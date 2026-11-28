@@ -1,0 +1,58 @@
+name: Instalacion aislada GH 220
+on:
+  push:
+    branches: [install/gh220-overlay-20261128]
+    paths: ['.github/workflows/install-gh220-overlay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Cotejar base y reproducir exclusivamente el HTML autorizado
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/gh220-overlay"
+          path=plataforma/administracion.html
+          mkdir -p "$stage/plataforma"
+          curl --fail --silent --show-error -H 'Accept-Encoding: identity' -H 'Cache-Control: no-cache' 'https://anunciantes-guialocal.web.app/plataforma/administracion' -o "$stage/$path"
+          echo "81de69481030c013cce11c115030aec6e52644866e5f2b5b5d46e64866b6915d  $stage/$path" | sha256sum -c -
+          for commit in 9f52aacb465e157c372694f773fd0db1db1b062c e2182363cfe387c581d3e14cbebf8f4e0c85ba87; do
+            git cat-file -e "$commit^{commit}" || git fetch origin "$commit"
+            git show --format= "$commit" -- "$path" | patch --batch --forward --fuzz=0 -p1 -d "$stage"
+          done
+          echo "eff9b486a6a87b772ce4aad77cd20a21cca6318bfe079a42f83bb04e982c2a24  $stage/$path" | sha256sum -c -
+          test "$(find "$stage" -type f | wc -l)" -eq 1
+          code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' 'https://login.liqkoargentina.workers.dev/superadmin/dashboard')
+          case "$code" in 401|403) echo "Acceso sin autenticar rechazado: $code";; *) echo "Acceso sin autenticar inesperado: $code"; exit 1;; esac
+      - name: Publicar unicamente Administracion conservando los hashes activos
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+          GLD_HOSTING_FILES: /plataforma/administracion.html
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node scripts/desplegar-hosting.mjs "$RUNNER_TEMP/gh220-overlay" overlay '' sites/anunciantes-guialocal/versions/997b1c28c49b3ce1
+      - name: Verificar huella publicada
+        shell: bash
+        run: |
+          set -euo pipefail
+          for n in 1 2 3; do
+            curl --fail --silent --show-error -H 'Accept-Encoding: identity' -H 'Cache-Control: no-cache' "https://anunciantes-guialocal.web.app/plataforma/administracion?gh220check=$n" -o "$RUNNER_TEMP/gh220-served.html"
+            if echo "eff9b486a6a87b772ce4aad77cd20a21cca6318bfe079a42f83bb04e982c2a24  $RUNNER_TEMP/gh220-served.html" | sha256sum -c -; then exit 0; fi
+            sleep 5
+          done
+          exit 1
