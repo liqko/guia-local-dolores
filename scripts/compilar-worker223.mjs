@@ -8,6 +8,15 @@ replace("WORKER_VERSION = '222'","WORKER_VERSION = '223'");
 replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","async function cityBookIdentity(request,read=fetch,now=Date.now(),allowPush=false)");
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");
 replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));",`const data=await request.json();
+ if(['urgent','commit-urgent'].includes(data.op)){
+  const claims=JSON.parse(b64decode2(request.headers.get('Authorization').split('.')[1]));
+  if(claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización urgente manual requerida.'},403);
+  if(env.GLD_HOSTING_COORDINATION==='1'){
+   const owner='gh:'+claims.run_id+':urgent',token=request.headers.get('X-GLD-Hosting-Lease');
+   if(!token||!/^\\d+$/.test(String(claims.run_id)))return json({success:false,message:'Falta autorización de coordinación urgente.'},409);
+   try{await hostingCoord223(env,{action:'check',owner,token});}catch{return json({success:false,message:'La coordinación urgente no es vigente.'},409);}
+  }
+ }
  if(env.GLD_CUT_EXECUTOR==='cloudflare'&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  return handleCityBookCut223({data,env,report});
 }

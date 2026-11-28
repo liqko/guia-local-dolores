@@ -14,6 +14,10 @@ on:
       - "**/*.md"
   workflow_dispatch:
     inputs:
+      urgent_scope:
+        description: 'Urgencia expresamente autorizada: JSON de ciudad, módulo e identificadores (vacío: corte ordinario)'
+        type: string
+        default: ''
       recover_current:
         description: 'Recuperación excepcional con datos públicos actuales (no equivale al corte de las 01:00)'
         type: boolean
@@ -30,9 +34,31 @@ concurrency:
   group: firebase-hosting-live
   cancel-in-progress: false
 jobs:
+  urgent_publication:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.urgent_scope != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Publicar alcance urgente sobre última edición confirmada
+        env:
+          GLD_URGENT_SCOPE: ${{ inputs.urgent_scope }}
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node scripts/publicar-urgencia.mjs
   private_daily:
     name: Actualizar y confirmar edición diaria de Gran Hermano
-    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && inputs.urgent_scope != '')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -87,7 +113,7 @@ jobs:
           retention-days: 14
   build_and_deploy:
     needs: [control_integral_previo]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' && needs.control_integral_previo.result == 'success' || github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && inputs.recover_private)) }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' && needs.control_integral_previo.result == 'success' || github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && (inputs.recover_private || inputs.urgent_scope != ''))) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

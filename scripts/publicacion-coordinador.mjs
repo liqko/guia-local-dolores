@@ -9,8 +9,8 @@ export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&par
 const errorText=e=>String(e?.message??e).slice(0,350);
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 export class HostingCoordinator223 {
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,arm=async(_at)=>{},alert=(_part,_error)=>{}}){
-  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.arm=arm;this.alert=alert;
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{}}){
+  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
@@ -43,6 +43,7 @@ export class HostingCoordinator223 {
      await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;putLease({...current,intent});await this.arm(this.now()+LEASE_MS);}});
      active=intent.version;
     }
+    if(intent.urgentSummary)await this.confirmIntent(intent);
     const stamp=ownerCut(old.owner);
     this.storage.transactionSync(()=>{
      if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
@@ -79,6 +80,7 @@ export class HostingCoordinator223 {
    const value={owner:input.owner,token:this.uuid(),expires:this.now()+LEASE_MS};
    putLease(value);return done({token:value.token,expires:value.expires});
   }
+  if(input.action==='check'){requireLease();return done({ok:true});}
   if(input.action==='renew'){
    const value=requireLease();value.expires=now+LEASE_MS;putLease(value);return done({ok:true});
   }
@@ -88,7 +90,8 @@ export class HostingCoordinator223 {
   }
   if(input.action==='activate'){
    let value=requireLease();
-   const {expected,version}=input;
+   const {expected,version,urgentSummary}=input;
+   if(value.owner.endsWith(':urgent')&&(!urgentSummary||!validCut(urgentSummary.cutoff)||!urgentSummary.revisions||!urgentSummary.cities||new TextEncoder().encode(JSON.stringify(urgentSummary)).byteLength>1800000))throw Error('Falta resumen íntegro para activar la urgencia');
    if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión inválida');
    if(this.activating||value.intent&&(value.intent.expected!==expected||value.intent.version!==version))throw Error('Conflicto: activación pendiente');
    this.activating=true;
@@ -97,10 +100,10 @@ export class HostingCoordinator223 {
      value=requireLease();
      // Si se perdió una respuesta no reenviar un POST potencialmente aplicado.
      if(value.intent)throw Error('Activación sin confirmación; se conserva la intención y se comprueba la versión activa.');
-     putLease({...value,intent:{expected,version,at:this.now()},expires:this.now()+LEASE_MS});
+     putLease({...value,intent:{expected,version,at:this.now(),...(urgentSummary?{urgentSummary}:{})},expires:this.now()+LEASE_MS});
      await this.arm(this.now()+LEASE_MS);
     }});
-    value=requireLease();delete value.intent;putLease(value);return done({result});
+    value=requireLease();if(urgentSummary)await this.confirmIntent({urgentSummary});value=requireLease();delete value.intent;putLease(value);return done({result});
    }catch(error){
     // Una respuesta HTTP 4xx explícita prueba rechazo de esa petición.
     if(error?.releaseRejected===true&&Number.isInteger(error?.status)&&error.status>=400&&error.status<500){value=requireLease();delete value.intent;putLease(value);}

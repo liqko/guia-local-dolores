@@ -26,7 +26,8 @@ async function hostingExternal223(request,env){
  const input=await request.json();
  if(!['acquire','renew','activate','release'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
  const owner='gh:'+claims.run_id+':'+input.mode;
- return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version}));
+ if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
+ return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary}:{})}));
 }
 function hostingConfig223(env){
  if(env.GLD_CUT_EXECUTOR!=='cloudflare')return false;
@@ -48,6 +49,7 @@ function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
   releaseVersion:async options=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env)}),
   inspectVersion:async()=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env)}),
+  confirmIntent:async intent=>confirmUrgentIntent223(actor,intent),
   arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:String(error.message||error)}))
  });return actor.hostingCoordinator223;
 }
@@ -56,6 +58,15 @@ function localHostingEnv223(actor){
  const binding=actor.env.GLD_PUBLIC_CACHE,id=binding.idFromName(CITY_BOOK_SHARED).toString();
  const local=new Proxy(binding,{get(target,key){if(key==='get')return actorId=>actorId.toString()===id?{fetch:request=>actor.fetch(request)}:target.get(actorId);const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
  return new Proxy(actor.env,{get(target,key){return key==='GLD_PUBLIC_CACHE'?local:Reflect.get(target,key,target);}});
+}
+async function confirmUrgentIntent223(actor,intent){
+ const summary=intent.urgentSummary,env=localHostingEnv223(actor),report={operations:{}};
+ const w=GLD_PUBLICADOR223.createWebPublisher({initial:[['/summary.json',JSON.stringify(summary)]],identity:async()=> 'internal-urgent'});
+ const read=async(url,options)=>{
+  if(new URL(url).href==='https://login.liqkoargentina.workers.dev/internal/city-books')return handleCityBookCut223({data:JSON.parse(options.body),env,report});
+  return fetch(url,options);
+ };
+ await w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json'});
 }
 async function hostingWake223(actor){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
