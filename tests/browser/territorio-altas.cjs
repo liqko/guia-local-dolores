@@ -44,7 +44,7 @@ async function run() {
       const ghInvalidarCatalogoPublicoCiudades=()=>{}, informarAltura=()=>{};
       const GH_CITY_EDIT_PENDING=new Set();
       const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
-      ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('async function ghGuardarCambioCiudad('))}
+      ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('function ghRenderTodo(',html.indexOf('async function ghGuardarCambioCiudad(')))}
       ${html.slice(start,end)}
     ` });
     await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});ghRenderCiudades();});
