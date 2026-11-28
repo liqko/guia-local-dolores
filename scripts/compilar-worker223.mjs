@@ -23,8 +23,9 @@ replace(" async fetch(request){\n  if(this.actions138)return this.actions138.fet
    return this.privateDaily195.fetch(await request.json());
   }
   if(this.actions138)return this.actions138.fetch(request);`);
-replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;",`  let release=()=>{};
-  if(!['read','read-dashboard'].includes(body.action)){const prior=this.tail;this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;}`);
+replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;\n  const metrics={rows_read:0,rows_written:0},report={operations:{}};",`  let release=()=>{};
+  if(!['read','read-dashboard'].includes(body.action)){const prior=this.tail;this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;}
+  const metrics={rows_read:0,rows_written:0},report={operations:{}};`);
 replace("var app_main_v35_default = {\n  async fetch","var app_main_v35_default = {\n  async scheduled(controller,env){return scheduledCut223(controller,env);},\n  async fetch");
 replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));");
 const bundled=await build({entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,format:'iife',globalName:'GLD_PUBLICADOR223',platform:'browser',target:'es2022'});
