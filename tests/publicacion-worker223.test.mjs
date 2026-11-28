@@ -79,6 +79,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  const stateOf=async stamp=>(await coord({action:'status',cutoff:stamp})).state;
  const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
  return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,
+  makeUrgentCandidate(){const expected=live,version=prefix+'/versions/urgent'+(++seq);versions.set(version,{status:'FINALIZED',files:new Map(versions.get(live).files),config:{cleanUrls:true}});return {expected,version};},setReleaseFailure:v=>failRelease=v,
   counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
 }
 test('Worker compilado con Cron activo: corte real simulado y alarma retirada; llamadas concurrentes no duplican',async t=>{
@@ -110,4 +111,13 @@ test('Worker compilado: identidad externa inválida no accede a coordinación ni
  const f=await fixture(t);
  for(const path of ['/internal/hosting-coordination','/internal/city-books']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev'+path,{method:'POST',body:JSON.stringify({action:'wake',op:'urgent',cutoff})}),f.env);assert.equal(resp.status,401);}
  assert.equal(f.counts().reads,0);assert.equal(f.alarm(),null);
+});
+
+test('Worker compilado: urgencia activada, respuesta perdida y propietario desaparecido; confirma sin otro POST',async t=>{
+ const f=await fixture(t);await f.run();
+ const owner='gh:900:urgent',lease=await f.coord({action:'acquire',owner});assert(lease.token);
+ const args=f.makeUrgentCandidate();f.setReleaseFailure('after');
+ await assert.rejects(f.coord({action:'activate',owner,token:lease.token,...args,urgentSummary:{cutoff,revisions:{},cities:{}}}));
+ const sent=f.counts().posts;assert(f.alarm());f.restart();await f.fire(cutoff+21*60000);assert.equal(f.counts().posts,sent);
+ const next=await f.coord({action:'acquire',owner:'gh:901:code'});assert(next.token);await f.coord({action:'release',owner:'gh:901:code',token:next.token});
 });

@@ -260,7 +260,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   const claims={iss:'https://token.actions.githubusercontent.com',aud:'guialocal:publicacion-ciudades',
     repository_id:'987998657',repository_owner_id:'199677170',
     workflow_ref:'liqko/guia-local-dolores/.github/workflows/firebase-hosting-merge.yml@refs/heads/main',
-    ref:'refs/heads/main',event_name:'schedule',nbf:now-60,exp:now+300};
+    ref:'refs/heads/main',event_name:'schedule',run_id:'123',nbf:now-60,exp:now+300};
   const enc=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
   function token(payload){
     const message=enc({alg:'RS256',kid:jwk.kid})+'.'+enc(payload);
@@ -425,24 +425,53 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     publicStore:urgentConsumption.cloudflare.public_store,
   }));
   const installed={cutoff,manifest:urgent.manifest};
-  const response=await callWorker({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]});
+  const response=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]})}),env);
   assert.equal(response.status,200);
   await assert.rejects(aplicarCorte({previous:installed,source:await response.json(),stage:urgentStage,
     readPublished:()=>assert.fail('Una revisión vieja no requiere descargas')}),/revisión publicada/);
 
 
-  // En el día siguiente, el ordinario todavía no está confirmado: la urgencia usa el índice anterior.
+  const urgentRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(new Request(url,options),env);const p=url.pathname.slice(1);return new Response(await readFile(join(urgentStage,p)).catch(()=>readFile(join(stage,p))));};
+  await publicarPaquetes({mode:'commit-urgent',stage:urgentStage,cutoff,ghSummaryPath:urgentSummary,identity:async()=>urgentIdentity,read:urgentRead});
+  // El día anterior se preparó una alta que nunca llegó a publicarse.
+  clock=cutoff+86400000-1000;
+  await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte'},adult,{anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'},{anunciante_id:'nunca-publicado',nombre:'No publicar'}]);
   clock=cutoff+86400000+1000;
+  await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Urgencia del día siguiente'},adult,{anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'}]);
   const laterToken=token({...claims,event_name:'workflow_dispatch',nbf:Math.floor(clock/1000)-10,exp:Math.floor(clock/1000)+300});
   assert.equal(await cityBookIdentity(request(laterToken),async()=>Response.json({keys:[jwk]}),clock),true);
-  const laterCall=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
-  const late=await laterCall({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]});
+  let leaseToken;
+  const compiled=source.includes('hostingExternal223');
+  if(compiled){
+   env.GLD_CUT_EXECUTOR='cloudflare';env.GLD_HOSTING_COORDINATION='1';
+   const acq=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/hosting-coordination',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({mode:'urgent',action:'acquire'})}),env);
+   assert.equal(acq.status,200);leaseToken=(await acq.json()).token;assert(leaseToken);
+   const denied=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]})}),env);
+   assert.equal(denied.status,409,'La urgencia requiere la exclusión vigente');
+  }
+  const laterCall=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json',...(leaseToken?{'X-GLD-Hosting-Lease':leaseToken}:{})},body:JSON.stringify(body)}),env);
+  const late=await laterCall({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico','nunca-publicado'],from:revision}]});
   assert.equal(late.status,200);const latePacket=await late.json();assert.equal(latePacket.cutoff,cutoff);assert.equal(latePacket.urgentDay,cutoff+86400000);
-  assert.equal(latePacket.cities[0].changes.guide.upsert[0].nombre,'Después del corte');
+  assert.equal(latePacket.cities[0].changes.guide.upsert[0].nombre,'Urgencia del día siguiente');
+  assert(latePacket.cities[0].changes.guide.remove.includes('nunca-publicado'));
   assert.equal((await laterCall({op:'urgent',cutoff:cutoff+86400000,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]})).status,409);
+  if(compiled)assert.equal((await laterCall({op:'read-public',cutoff:cutoff+86400000,publishedCutoff:cutoff,known:['DOL','BAL']})).status,409);
+  const lateStage=await mkdtemp(join(tmpdir(),'urgente-atrasado-'));t.after(()=>rm(lateStage,{recursive:true,force:true}));
+  await mkdir(join(lateStage,'plataforma'));await writeFile(join(lateStage,'plataforma','territorio-cache.js'),'const paquetes = /* GLD_CITY_BOOKS */ {};');
+  const oldRead=async p=>JSON.parse(await readFile(join(urgentStage,p)).catch(()=>readFile(join(stage,p))));
+  const lateResult=await aplicarCorte({previous:installed,source:latePacket,stage:lateStage,readPublished:oldRead,reusePublished:true});
+  assert.equal(lateResult.cutoff,cutoff);
   const expiry=await exportCityBookCut({env,cache,after:cutoff,cutoff:cutoff+86400000,known:['DOL','BAL'],report:{}});
   assert.deepEqual(expiry.cities.find(x=>x.city==='DOL').replacements.activities.actividades,[]);
   assert.equal(expiry.cities.find(x=>x.city==='DOL').changes.guide.upsert.find(row=>row.anunciante_id==='normal').nombre,'Edición ordinaria posterior');
+  assert(expiry.urgentGuards.some(g=>g.id==='nunca-publicado'));
+  const delayed=await mkdtemp(join(tmpdir(),'ordinario-atrasado-'));t.after(()=>rm(delayed,{recursive:true,force:true}));await mkdir(join(delayed,'plataforma'));await writeFile(join(delayed,'plataforma','territorio-cache.js'),'const paquetes = /* GLD_CITY_BOOKS */ {};');
+  const delayedResult=await aplicarCorte({previous:{cutoff,manifest:lateResult.manifest},source:expiry,stage:delayed,reusePublished:true,readPublished:async p=>JSON.parse(await readFile(join(lateStage,p)).catch(()=>readFile(join(urgentStage,p))).catch(()=>readFile(join(stage,p))))});
+  const finalCity=delayedResult.manifest.DOL,finalBook=JSON.parse(await readFile(join(delayed,'plataforma','paquetes-ciudad',finalCity.key,'completo-'+finalCity.revision+'.json')));
+  assert.equal(finalBook.modules.guide.results.find(x=>x.anunciante_id==='publico').nombre,'Urgencia del día siguiente');
+  assert.equal(finalBook.modules.guide.results.find(x=>x.anunciante_id==='normal').nombre,'Edición ordinaria posterior');
+  assert(!JSON.stringify(finalBook).includes('nunca-publicado'));assert(!String(await readFile(join(delayed,'plataforma','paquetes-ciudad','publicacion.json'))).includes('nunca-publicado'));
+  if(compiled){const res=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/hosting-coordination',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({mode:'urgent',action:'release',token:leaseToken})}),env);assert.equal(res.status,200);}
 
 });
 
