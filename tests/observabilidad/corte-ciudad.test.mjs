@@ -431,7 +431,14 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     readPublished:()=>assert.fail('Una revisión vieja no requiere descargas')}),/revisión publicada/);
 
 
+  // En el día siguiente, el ordinario todavía no está confirmado: la urgencia usa el índice anterior.
   clock=cutoff+86400000+1000;
+  const laterToken=token({...claims,event_name:'workflow_dispatch',nbf:Math.floor(clock/1000)-10,exp:Math.floor(clock/1000)+300});
+  const laterCall=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
+  const late=await laterCall({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]});
+  assert.equal(late.status,200);const latePacket=await late.json();assert.equal(latePacket.cutoff,cutoff);assert.equal(latePacket.urgentDay,cutoff+86400000);
+  assert.equal(latePacket.cities[0].changes.guide.upsert[0].nombre,'Después del corte');
+  assert.equal((await laterCall({op:'urgent',cutoff:cutoff+86400000,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]})).status,409);
   const expiry=await exportCityBookCut({env,cache,after:cutoff,cutoff:cutoff+86400000,known:['DOL','BAL'],report:{}});
   assert.deepEqual(expiry.cities.find(x=>x.city==='DOL').replacements.activities.actividades,[]);
   assert.equal(expiry.cities.find(x=>x.city==='DOL').changes.guide.upsert.find(row=>row.anunciante_id==='normal').nombre,'Edición ordinaria posterior');

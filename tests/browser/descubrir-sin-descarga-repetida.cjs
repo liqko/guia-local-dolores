@@ -63,6 +63,7 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
     });
     if(primed)break;
   }
+  assert.equal(new URL(page.url()).searchParams.get('ciudad'),'Dolores');
   assert(primed,'El navegador debe haber guardado HTML público después de entrar');
   const requestsBeforeCache=counter.documentGET;
   await page.reload({waitUntil:'load'});
