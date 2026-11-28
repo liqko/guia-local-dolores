@@ -38,11 +38,11 @@ async function scheduledCut223(controller,env){
  return hostingCoord223(env,{action:'wake'});
 }
 const HOSTING_WAKE_MARK223='hosting-cut-wake223';
+async function hostingAlarmQueue223(actor,fn){const prior=actor.hostingAlarmTail223??Promise.resolve();let release=()=>{};actor.hostingAlarmTail223=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;try{return await fn();}finally{release();}}
 async function armHostingWake223(actor,at){
  if(actor.env.GLD_CUT_EXECUTOR!=='cloudflare')return;
  if(!Number.isFinite(at))return;
- const storage=actor.state.storage,prior=await storage.getAlarm();
- if(prior===null||prior<=Date.now()||at<prior){await storage.put(HOSTING_WAKE_MARK223,true);await storage.setAlarm(at);}
+ await hostingAlarmQueue223(actor,async()=>{const storage=actor.state.storage,prior=await storage.getAlarm();if(prior===null||prior<=Date.now()||at<prior){await storage.put(HOSTING_WAKE_MARK223,true);await storage.setAlarm(at);}});
 }
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
@@ -70,9 +70,7 @@ async function hostingWake223(actor){
    for(const previous of plan.pending)await runCut223(env,previous,true);
    return await runCut223(env,cutoff,false);
   }finally{
-   const plan=await coordinator.dispatch({action:'wake-plan',cutoff:cityBookBoundary(cityBookDay(Date.now()))});
-   if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}
-   else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}
+   await hostingAlarmQueue223(actor,async()=>{const plan=await coordinator.dispatch({action:'wake-plan',cutoff:cityBookBoundary(cityBookDay(Date.now()))});if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }

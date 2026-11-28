@@ -241,8 +241,9 @@
   }
   try {
     const parent=Reflect.get(root,'parent');
-    if (parent && parent !== root && parent.GLD_PAQUETE_CIUDAD) {
-      root.GLD_PAQUETE_CIUDAD = parent.GLD_PAQUETE_CIUDAD;
+    const inherited=parent&&Reflect.get(parent,'GLD_PAQUETE_CIUDAD');
+    if (parent && !Object.is(parent,root) && inherited) {
+      root.GLD_PAQUETE_CIUDAD = inherited;
       return;
     }
   } catch (_) {}

@@ -119,12 +119,12 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   const urgent = source.urgent === true;
   const urgentDay=source.urgentDay??source.cutoff;
   if(urgent&&(!Number.isSafeInteger(urgentDay)||ultimoCorte(urgentDay)!==urgentDay||urgentDay<source.cutoff))throw Error('Fecha urgente inválida');
-  const protection=new Map();
-  const putProtection=(city,name,day,ids)=>{const k=JSON.stringify([city,name]),entry=protection.get(k)??{city,module:name,days:new Map()};for(const id of ids)entry.days.set(id,Math.max(day,entry.days.get(id)??0));protection.set(k,entry);};
-  const priorUrgent=previous.urgentOverrides??[];
-  if(!Array.isArray(priorUrgent)||priorUrgent.length>10000)throw Error('Protección urgente inválida');
-  for(const e of priorUrgent){if(typeof e?.city!=='string'||typeof e.module!=='string'||!Number.isSafeInteger(e.day)||ultimoCorte(e.day)!==e.day||!Array.isArray(e.ids)||e.ids.some(id=>typeof id!=='string'||!id))throw Error('Protección urgente inválida');if(e.day>=source.cutoff&&Object.hasOwn(manifest,e.city))putProtection(e.city,e.module,e.day,e.ids);}
-  const protectedIds=(city,name)=>new Set(protection.get(JSON.stringify([city,name]))?.days.keys()??[]);
+  // Los IDs autorizados para una urgencia se conservan sólo en el coordinador privado.
+  // El corte histórico no puede revertirlos antes de que su diario los incorpore.
+  const protection=new Map(),guards=source.urgentGuards??[];
+  if(!Array.isArray(guards)||guards.length>10000)throw Error('Protección urgente inválida');
+  for(const e of guards){if(typeof e?.city!=='string'||typeof e.module!=='string'||typeof e.id!=='string'||!e.id)throw Error('Protección urgente inválida');const key=JSON.stringify([e.city,e.module]),ids=protection.get(key)??new Set();ids.add(e.id);protection.set(key,ids);}
+  const protectedIds=(city,name)=>protection.get(JSON.stringify([city,name]))??new Set();
   if (urgent && (source.cutoff !== source.after || initial.length || retired.length || source.schema)) {
     throw Error('Una publicación urgente sólo aplica diferencias de registros a la edición vigente');
   }
@@ -198,7 +198,6 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
       }
       files.set(prefix + 'cambios-' + from + '-' + revision + '.json',{city,from,revision,changes:combined,...(next.schema?{schema:next.schema}:{})});
     }
-    if(urgent)for(const [name,change] of Object.entries(changes)){const spec=descriptors[name];putProtection(city,name,urgentDay,[...change.remove,...change.upsert.map(row=>idOf(row,spec.id))]);}
     old.revision = revision;
     old.deltas = keep;
   }
@@ -223,8 +222,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
       }
     }
     await mkdir(join(stage,publicPath),{recursive:true});
-    const urgentOverrides=[];for(const {city,module,days} of protection.values())if(Object.hasOwn(manifest,city)){const groups=new Map();for(const [id,day] of days){const group=groups.get(day)??[];group.push(id);groups.set(day,group);}for(const [day,ids] of groups)urgentOverrides.push({city,module,day,ids:ids.sort()});}
-    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...(urgentOverrides.length?{urgentOverrides}:{}),...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...((source.recoveredAt??(source.cutoff===source.after?previous.recoveredAt:undefined))===undefined?{}:{recoveredAt:source.recoveredAt??previous.recoveredAt})}));
+    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...((source.recoveredAt??(source.cutoff===source.after?previous.recoveredAt:undefined))===undefined?{}:{recoveredAt:source.recoveredAt??previous.recoveredAt})}));
   }
   if(ghSummaryPath){
     const cities=Object.create(null),revisions=Object.create(null),prior=source.gh_summary?.revisions??{};
@@ -349,10 +347,10 @@ async function readJson(read, url, settings) {
 
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag}=settings;
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag,coordinationToken}=settings;
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
-    headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json'},
+    headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
     body:JSON.stringify(body),
   });
   if(mode==='private'){
@@ -420,12 +418,11 @@ async function publicarPaquetes(settings) {
   if (source.cutoff !== cutoff || !Number.isSafeInteger(source.after) ||
       (previous && source.after < previous.cutoff)) throw Error('El Worker devolvió otro corte');
   if(source.recoveredAt!==undefined&&!recoverCurrent)throw Error('Recuperación no autorizada');
-  const result=await aplicarCorte({previous:{cutoff:source.after,manifest,schema:previous?.schema,recoveredAt:previous?.recoveredAt,urgentOverrides:previous?.urgentOverrides},source,readPublished,stage,forceStage,reusePublished,ghSummaryPath});
+  const result=await aplicarCorte({previous:{cutoff:source.after,manifest,schema:previous?.schema,recoveredAt:previous?.recoveredAt},source,readPublished,stage,forceStage,reusePublished,ghSummaryPath});
   if(privateSeparate&&previous&&previous.cutoff<cutoff&&!result.changed&&!forceStage){
     await mkdir(join(stage,'plataforma/paquetes-ciudad'),{recursive:true});
-    const {recoveredAt:oldRecovery,urgentOverrides:oldUrgent,...prior}=previous;
-    const urgentOverrides=(oldUrgent??[]).filter(x=>x.day>=cutoff);
-    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff,...(urgentOverrides.length?{urgentOverrides}:{}),...(source.recoveredAt===undefined?{}:{recoveredAt:source.recoveredAt})}));
+    const {recoveredAt:oldRecovery,...prior}=previous;
+    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff,...(source.recoveredAt===undefined?{}:{recoveredAt:source.recoveredAt})}));
     return {...result,watermark:true};
   }
   return result;
