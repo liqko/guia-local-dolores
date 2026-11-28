@@ -359,6 +359,7 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
       gh_summary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
       if(gh_summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(gh_summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==gh_summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
     }
+    if(gh_summary&&installed?.recoveredAt!==undefined)gh_summary.recoveredAt=installed.recoveredAt;
     const result = await call({op:privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
     if (result?.success !== true) throw Error('El último corte no quedó confirmado');
     if(privateSeparate&&result.cutoff!==cutoff)throw Error('El Worker no confirmó el corte público esperado');
@@ -444,11 +445,8 @@ async function stagePaths(stage,dir=''){
   return files;
 }
 
-async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=()=>{}}){
-  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
-  const rollback=mode==='rollback'||mode==='rollback-check';
-  const overlay=mode==='overlay';
-  const seo=mode==='seo',data=mode==='data';
+function hostingApi(token,read,observe){
+  if(!token)throw Error('Falta autorización de Hosting.');
   const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
   const call=async(path,{method='GET',body,bytes}={})=>{
     const url=new URL(path,api);
@@ -469,7 +467,28 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
     return raw&&!bytes?JSON.parse(raw):null;
   };
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
+  return {call,latest,metrics};
+}
+async function releaseHostingVersion({expected,version,token,read=fetch,observe=()=>{},beforeSubmit=async()=>{}}){
+  const {call,latest,metrics}=hostingApi(token,read,observe);
+  if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión Hosting inválida.');
   const active=await latest();
+  if(active===version)return {previous:expected,version,metrics};
+  if(active!==expected)throw Object.assign(Error('Cambió Hosting antes de activar.'),{code:'HOSTING_STALE_BASE'});
+  await beforeSubmit();
+  await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});
+  if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
+  return {previous:expected,version,metrics};
+}
+async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=()=>{},release,checkpoint=async()=>{},resume}){
+  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
+  const rollback=mode==='rollback'||mode==='rollback-check';
+  const overlay=mode==='overlay';
+  const seo=mode==='seo',data=mode==='data';
+  const {call,latest,metrics}=hostingApi(token,read,observe);
+  const active=await latest();
+  if(resume?.version===active&&resume?.base&&resume.base!==active)return {previous:resume.base,version:active,metrics};
+  if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
   const listFiles=async version=>{
     const files=new Map();
@@ -508,6 +527,7 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
   const previous=await listFiles(active);
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
   const activate=async version=>{
+    if(release){await release({expected:active,version});return {previous:active,version,metrics};}
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
     await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});
     if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
@@ -582,8 +602,10 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
   if(!config)throw Error('Falta la configuración de la edición activa.');
   if(mode==='code'&&filesUnchanged&&isDeepStrictEqual(config,(await call(active)).config))
     return {previous:active,version:active,metrics};
-  const {name}=await call(site+'/versions',{method:'POST',body:{config}});
+  const name=resume?.version??(await call(site+'/versions',{method:'POST',body:{config}})).name;
   if(!name?.startsWith(site+'/versions/'))throw Error('Firebase devolvió una versión inválida.');
+  if(!resume)await checkpoint({base:active,version:name,phase:'draft'});
+  if(resume){const existing=await call(name);if(existing.status==='FINALIZED'){await checkpoint({base:active,version:name,phase:'finalized'});return activate(name);}if(existing.status!=='CREATED')throw Error('Estado de versión Hosting no recuperable.');}
   const entries=[...result];
   for(let i=0;i<entries.length;i+=1000){
     const {uploadRequiredHashes=[],uploadUrl}=await call(name+':populateFiles',{
@@ -595,6 +617,7 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
     }
   }
   await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
+  await checkpoint({base:active,version:name,phase:'finalized'});
   return activate(name);}
-return {deployHosting,servingConfig};
+return {deployHosting,servingConfig,releaseHostingVersion};
 }
