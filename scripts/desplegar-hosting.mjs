@@ -36,10 +36,10 @@ async function stagePaths(stage,dir=''){
 }
 
 export async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=()=>{}}){
-  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
+  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
   const rollback=mode==='rollback'||mode==='rollback-check';
   const overlay=mode==='overlay';
-  const seo=mode==='seo';
+  const seo=mode==='seo',data=mode==='data';
   const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
   const call=async(path,{method='GET',body,bytes}={})=>{
     const url=new URL(path,api);
@@ -89,12 +89,12 @@ export async function deployHosting({stage,mode,token,read=fetch,target,expected
       throw Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.');
     }
   }
-  if(seo){
+  if(seo||data){
     const response=await read(new URL('https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js'),{
       method:'HEAD',redirect:'error',signal:AbortSignal.timeout(30000),headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'},
     });
     if(!baseIndex?.territoryEtag||!response.ok||response.headers.get('etag')!==baseIndex.territoryEtag)
-      throw Error('Cambió el catálogo territorial durante la preparación SEO.');
+      throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
   }
   const previous=await listFiles(active);
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
@@ -134,6 +134,10 @@ export async function deployHosting({stage,mode,token,read=fetch,target,expected
   }
   if(urgent&&files.some(path=>!path.startsWith(packageRoot)))throw Error('La publicación urgente incluye archivos ajenos a los paquetes.');
   if (urgent) for(const [path,hash] of previous) if(watermark||!path.startsWith(packageRoot))result.set(path,hash);
+  if(data){
+    if(!baseIndex?.etag||!baseIndex?.territoryEtag||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
+    for(const [path,hash] of previous)if(!isPublishedData(path))result.set(path,hash);
+  }
   if(!overlay&&!seo&&!files.includes(manifestPath)){
     if(urgent)throw Error('Falta la edición urgente preparada.');
     if(previous.has(manifestPath))throw Error('El despliegue perdería el índice de paquetes vigente.');
@@ -162,10 +166,10 @@ export async function deployHosting({stage,mode,token,read=fetch,target,expected
     changed.set(hash,bytes);
   }
   const filesUnchanged=result.size===previous.size&&[...result].every(([path,hash])=>previous.get(path)===hash);
-  if((urgent||seo)&&filesUnchanged){
+  if((urgent||seo||data)&&filesUnchanged){
     return {previous:active,version:active,metrics};
   }
-  const config=urgent||overlay||seo?(await call(active)).config:servingConfig(JSON.parse(await readFile('firebase.json','utf8')).hosting);
+  const config=urgent||overlay||seo||data?(await call(active)).config:servingConfig(JSON.parse(await readFile('firebase.json','utf8')).hosting);
   if(!config)throw Error('Falta la configuración de la edición activa.');
   if(mode==='code'&&filesUnchanged&&isDeepStrictEqual(config,(await call(active)).config))
     return {previous:active,version:active,metrics};

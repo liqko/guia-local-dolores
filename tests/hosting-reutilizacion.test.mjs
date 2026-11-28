@@ -325,3 +325,30 @@ test('Hosting conserva SEO al publicar datos y renueva sólo SEO tras validar am
   assert(last['/sitemap.xml']);
   assert(last['/robots.txt']);
 });
+
+test('corte data preserva todos los hashes de software/SEO, elimina sólo paquetes retirados y verifica dos ETags',async t=>{
+ const stage=await mkdtemp(join(tmpdir(),'gld-data-only-'));t.after(()=>rm(stage,{recursive:true,force:true}));
+ await mkdir(join(stage,root,'QQ'),{recursive:true});
+ const site='sites/anunciantes-guialocal/versions/',base=site+'base',next=site+'new';
+ const old={'/plataforma/administracion.html':'a'.repeat(64),'/plataforma/assets/app/logo.webp':'b'.repeat(64),'/sitemap.xml':'c'.repeat(64),'/plataforma/territorio-cache.js':'d'.repeat(64),[root+'publicacion.json']:'e'.repeat(64),[root+'QQ/completo-1.json']:'f'.repeat(64),[root+'Qg/completo-2.json']:'1'.repeat(64)};
+ const write=async(path,body)=>writeFile(join(stage,path),body);
+ await write('/plataforma/territorio-cache.js','catálogo preparado');
+ await write(root+'publicacion.json',JSON.stringify({cutoff:cutoff+86400000,manifest:{A:manifest.A}}));
+ let active=base,created=0,published=null,etag='"territory"';
+ const read=async(url,{method,body})=>{
+  if(method==='HEAD')return new Response(null,{headers:{etag:url.pathname.endsWith('territorio-cache.js')?etag:'"index"'}});
+  if(method==='GET'&&url.pathname.endsWith('/releases'))return Response.json({releases:[{version:{name:active}}]});
+  if(url.pathname.endsWith('/files'))return Response.json({files:Object.entries(active===base?old:published).map(([path,hash])=>({path,hash}))});
+  if(method==='GET'&&url.pathname.endsWith('/base'))return Response.json({config:{cleanUrls:true}});
+  if(url.pathname.endsWith('/versions')){created++;return Response.json({name:next});}
+  if(url.pathname.endsWith(':populateFiles')){published=JSON.parse(body).files;assert(!Object.hasOwn(published,root+'Qg/completo-2.json'));for(const k of ['/plataforma/administracion.html','/plataforma/assets/app/logo.webp','/sitemap.xml',root+'QQ/completo-1.json'])assert.equal(published[k],old[k]);return Response.json({uploadRequiredHashes:[],uploadUrl:'https://upload-firebasehosting.googleapis.com/x'});}
+  if(method==='PATCH')return Response.json({});
+  if(method==='POST'&&url.pathname.endsWith('/releases')){active=url.searchParams.get('versionName');return Response.json({});}
+  assert.fail(url.href);
+ };
+ const args={stage,mode:'data',token:'fixture',read,baseIndex:{status:200,etag:'"index"',territoryEtag:'"territory"'}};
+ etag='"concurrent"';await assert.rejects(deployHosting(args),/Cambió el catálogo/);assert.equal(created,0);etag='"territory"';
+ await write('/plataforma/administracion.html','ajeno');await assert.rejects(deployHosting(args),/sólo admite/);assert.equal(created,0);await rm(join(stage,'plataforma/administracion.html'));
+ assert.equal((await deployHosting(args)).version,next);assert.equal(created,1);
+ assert.equal((await deployHosting(args)).version,next);assert.equal(created,1);
+});

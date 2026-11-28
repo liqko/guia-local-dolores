@@ -42,7 +42,7 @@ async function githubIdentity(read,observe) {
 }
 
 export async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=githubIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath}) {
+  identity=githubIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag}) {
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json'},
@@ -81,7 +81,7 @@ export async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultim
   if(planPath){
     if(base.status!==404&&(!base.etag||!/^"[^"\r\n]+"$/.test(base.etag)))throw Error('Falta huella verificable del índice instalado.');
     const contentHash=previous&&createHash('sha256').update(JSON.stringify({manifest:previous.manifest,schema:previous.schema})).digest('hex');
-    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash}),{mode:0o600});
+    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{})}),{mode:0o600});
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
@@ -124,7 +124,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const operations=[];
   const result = await publicarPaquetes({mode,stage,
     observe:operation=>operations.push(operation),
-    planPath:process.env.GLD_HOSTING_PLAN,ghSummaryPath:process.env.GLD_GH_PUBLIC_SUMMARY,
+    planPath:process.env.GLD_HOSTING_PLAN,ghSummaryPath:process.env.GLD_GH_PUBLIC_SUMMARY,territoryEtag:process.env.GLD_TERRITORY_ETAG,
     ...(cutoff?{cutoff:Number(cutoff)}:{}),forceStage:process.env.GLD_STAGE_UNCHANGED==='1',reusePublished:process.env.GLD_REUSE_PUBLISHED==='1',
     privateSeparate:process.env.GLD_PRIVATE_DAILY_SEPARATE==='1',verifyPublished:process.env.GLD_VERIFY_PUBLISHED==='1',recoverCurrent:process.env.GLD_RECOVER_CURRENT==='1',
     ...(mode==='urgent'?{urgentScope:JSON.parse(process.env.GLD_URGENT_SCOPE??'null')}:{}),

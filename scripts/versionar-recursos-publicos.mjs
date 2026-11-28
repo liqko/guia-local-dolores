@@ -30,7 +30,7 @@ export async function versionarRecursos(stage){
   if(page==='carcasa.html')html=html.replace("url:'./empleo.html'","url:'./empleo'");
   const scripts=[...html.matchAll(/<script\b[^>]*\bsrc=["'](\/plataforma\/[^"'?]+\.js)(?:\?[^"']*)?["'][^>]*>/gi)];
   for(const [tag,source] of scripts){
-   if(source.startsWith(prefix))continue;
+   if(source.startsWith(prefix)||source==='/plataforma/territorio-cache.js')continue;
    if(!files.has(source)){
     let script=await readFile(join(stage,source),'utf8');
     if(source==='/plataforma/marca-global.js')script=script.replace("footer.src='/plataforma/pie.html'","footer.src='/plataforma/pie'");
@@ -43,6 +43,13 @@ export async function versionarRecursos(stage){
  }
  // El mismo motor visual debe tener una única URL inmutable, también en
  // interfaces privadas y páginas que no usan el paquete público de ciudad.
+ // La instantánea territorial es información mutable, nunca un recurso inmutable.
+ for(const page of await readdir(join(stage,'plataforma'))){
+  if(!page.endsWith('.html'))continue;
+  const file=join(stage,'plataforma',page),html=await readFile(file,'utf8');
+  const next=html.replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
+  if(next!==html)await writeFile(file,next);
+ }
  const appearance='/plataforma/apariencia.js';
  if(!files.has(appearance))await publish(appearance);
  for(const page of await readdir(join(stage,'plataforma'))){
