@@ -634,5 +634,6 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
   await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
   await checkpoint({base:active,version:name,phase:'finalized'});
   return activate(name);}
-return {deployHosting,servingConfig,releaseHostingVersion};
+async function inspectHostingVersion({token,read=fetch,observe=()=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
+return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion};
 }

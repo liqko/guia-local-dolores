@@ -65,8 +65,8 @@ export class HostingCoordinator223 {
    for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
    const times=[];
    const add=(part,block=0)=>{if(!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS)times.push(Math.max(now+1000,part.nextAt??0,block));};
-   add(current.private,current.private.claim?.expires??0);add(current.public,held?.expires??0);
-   for(const stamp of pending){const old=loadCut(stamp);add(old.public,held?.expires??0);}
+   add(current.private,current.private.claim?.expires??0);if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)add(current.public,held?.expires??0);
+   if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)for(const stamp of pending){const old=loadCut(stamp);add(old.public,held?.expires??0);}
    if(held?.intent&&(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)times.push(Math.max(now+1000,held.expires));
    return done({pending:pending.reverse(),nextAt:times.length?Math.min(...times):null});
   }

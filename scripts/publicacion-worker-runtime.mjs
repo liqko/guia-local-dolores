@@ -4,7 +4,7 @@ import {executeDaily223} from './publicacion-programada.mjs';
 export {createWebPublisher};
 export {HostingCoordinator223} from './publicacion-coordinador.mjs';
 const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
-export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=()=>{},now=Date.now,alert=()=>{}}){
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=()=>{},now=Date.now,alert=()=>{},historical=false}){
  const identity=async()=> 'internal-scheduled';
  const prepare=async(recoverCurrent=false)=>{
   const w=createWebPublisher({identity});
@@ -14,7 +14,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   const files=w.files().filter(([path])=>path==='/plan.json'||path==='/summary.json'||mode==='data'&&path.startsWith('/stage/')||mode==='watermark'&&path===index);
   return {files,mode,verify:mode!=='none'};
  };
- return executeDaily223({cutoff,coord,privateCut,now,alert,prepare:async()=>{
+ return executeDaily223({cutoff,coord,privateCut,now,alert,historical,prepare:async()=>{
   try{return await prepare();}catch(error){
    if(!/Cambió una regla pública después del cierre/.test(String(error?.message||error)))throw error;
    return prepare(true);
