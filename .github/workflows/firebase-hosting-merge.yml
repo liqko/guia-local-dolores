@@ -24,13 +24,15 @@ on:
         default: false
   schedule:
     - cron: "21 4 * * *"
+env:
+  GLD_HOSTING_COORDINATION: ${{ vars.GLD_HOSTING_COORDINATION || '0' }}
 concurrency:
   group: firebase-hosting-live
   cancel-in-progress: false
 jobs:
   private_daily:
     name: Actualizar y confirmar edición diaria de Gran Hermano
-    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -85,7 +87,7 @@ jobs:
           retention-days: 14
   build_and_deploy:
     needs: [control_integral_previo]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' && needs.control_integral_previo.result == 'success' || github.event_name != 'push' && !(github.event_name == 'workflow_dispatch' && inputs.recover_private)) }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' && needs.control_integral_previo.result == 'success' || github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && inputs.recover_private)) }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

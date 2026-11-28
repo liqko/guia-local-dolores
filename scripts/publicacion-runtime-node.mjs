@@ -8,7 +8,7 @@ import {createCutCore,createTerritoryCore,createPublisherCore,createHostingCore}
 const deps={io,join,isDeepStrictEqual,bookTools,encodeCity:city=>Buffer.from(city).toString('base64url'),sha256:value=>createHash('sha256').update(value).digest('hex'),gzip:gzipSync,byteLength:value=>Buffer.byteLength(value)};
 const cut=createCutCore(deps),territory=createTerritoryCore(deps),hosting=createHostingCore(deps);
 const audience='guialocal:publicacion-ciudades';
-async function githubIdentity(read,observe) {
+export async function githubIdentity(read=fetch,observe) {
   const {ACTIONS_ID_TOKEN_REQUEST_URL:url,ACTIONS_ID_TOKEN_REQUEST_TOKEN:token} = process.env;
   if (!url || !token) throw Error('Falta identidad del trabajo de publicación');
   const target = new URL(url);

@@ -30,7 +30,7 @@ export class HostingCoordinator223 {
    const old=lease();
    if(old&&(old.expires>now||old.intent&&old.owner!==input.owner)||this.activating)return done({busy:true});
    const value={owner:input.owner,token:this.uuid(),expires:now+LEASE_MS,...(old?.intent?{intent:old.intent}:{})};
-   putLease(value);return done({token:value.token,expires:value.expires});
+   putLease(value);return done({token:value.token,expires:value.expires,...(value.intent?{resume:value.intent}:{})});
   }
   if(input.action==='renew'){
    const value=requireLease();value.expires=now+LEASE_MS;putLease(value);return done({ok:true});
@@ -55,7 +55,7 @@ export class HostingCoordinator223 {
     value=requireLease();delete value.intent;putLease(value);return done({result});
    }catch(error){
     // Una respuesta HTTP 4xx explícita prueba rechazo de esa petición.
-    if(Number.isInteger(error?.status)&&error.status>=400&&error.status<500){value=requireLease();delete value.intent;putLease(value);}
+    if(error?.releaseRejected===true&&Number.isInteger(error?.status)&&error.status>=400&&error.status<500){value=requireLease();delete value.intent;putLease(value);}
     throw error;
    }finally{this.activating=false;}
   }
@@ -106,7 +106,7 @@ export class HostingCoordinator223 {
    if(s.public.phase!=='released')throw Error('Falta publicar los datos');
    this.storage.transactionSync(()=>{
     s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);
-    q('DELETE FROM hosting_cut_files223 WHERE cutoff<=?',cutoff);
+    q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
     q('DELETE FROM hosting_cut223 WHERE cutoff<?',cutoff-14*DAY);
    });return done({state:s});
   }

@@ -1,0 +1,30 @@
+// Adaptador de producción de Worker. No hay disco ni lógica de proyección duplicada.
+import {createWebPublisher} from './publicacion-runtime-web.mjs';
+import {executeDaily223} from './publicacion-programada.mjs';
+export {createWebPublisher};
+export {HostingCoordinator223} from './publicacion-coordinador.mjs';
+const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=()=>{},now=Date.now,alert=()=>{}}){
+ const identity=async()=> 'internal-scheduled';
+ const prepare=async(recoverCurrent=false)=>{
+  const w=createWebPublisher({identity});
+  const territory=await w.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read,scheduled:true,stageUnchanged:true,dataOnly:true});
+  const result=await w.publicarPaquetes({mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryEtag:territory.territoryEtag,recoverCurrent,observe});
+  const mode=result.changed||territory.changed?'data':result.watermark?'watermark':'none';
+  const files=w.files().filter(([path])=>path==='/plan.json'||path==='/summary.json'||mode==='data'&&path.startsWith('/stage/')||mode==='watermark'&&path===index);
+  return {files,mode,verify:mode!=='none'};
+ };
+ return executeDaily223({cutoff,coord,privateCut,now,alert,prepare:async()=>{
+  try{return await prepare();}catch(error){
+   if(!/Cambió una regla pública después del cierre/.test(String(error?.message||error)))throw error;
+   return prepare(true);
+  }
+ },deploy:async({files,mode,checkpoint,resume,release})=>{
+  const w=createWebPublisher({initial:files,identity});
+  const baseIndex=JSON.parse(await w.io.readFile('/plan.json','utf8'));
+  return w.deployHosting({stage:'/stage',mode,token:await hostingToken(),read,baseIndex,observe,checkpoint,resume,release});
+ },confirm:async({files,verify})=>{
+  const w=createWebPublisher({initial:files,identity});
+  return w.publicarPaquetes({mode:'commit',stage:'/stage',cutoff,read,privateSeparate:true,verifyPublished:verify,ghSummaryPath:'/summary.json',observe});
+ }});
+}

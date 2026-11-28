@@ -7,7 +7,7 @@ const cutoff=Date.UTC(2026,10,28,4), base='sites/anunciantes-guialocal/versions/
 function fixture(){
  const db=new DatabaseSync(':memory:');let now=cutoff,live=base,posts=0,failAfter=false,failStatus=0;
  const storage={sql:{exec(s,...args){const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const a=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:a.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}}};
- const releaseVersion=async({expected,version,beforeSubmit})=>{if(live===version)return {version};if(live!==expected)throw Object.assign(Error('base'),{code:'HOSTING_STALE_BASE'});await beforeSubmit();posts++;if(failStatus)throw Object.assign(Error('reject'),{status:failStatus});live=version;if(failAfter)throw Error('transport');return {version};};
+ const releaseVersion=async({expected,version,beforeSubmit})=>{if(live===version)return {version};if(live!==expected)throw Object.assign(Error('base'),{code:'HOSTING_STALE_BASE'});await beforeSubmit();posts++;if(failStatus)throw Object.assign(Error('reject'),{status:failStatus,releaseRejected:true});live=version;if(failAfter)throw Error('transport');return {version};};
  let n=0;const make=()=>new HostingCoordinator223(storage,{now:()=>now,uuid:()=>String(++n),releaseVersion});let actor=make();
  let privateCalls=0,prepareCalls=0,confirmCalls=0,deployCalls=0;
  const files=[['/summary.json','{}'],['/plan.json','{}']];
