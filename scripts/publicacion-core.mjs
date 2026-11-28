@@ -463,7 +463,7 @@ function hostingApi(token,read,observe){
     metrics.responseBodyBytes+=received;
     if(bytes)metrics.uploadBytes+=sent;
     observe({method,path:url.pathname,status:response.status,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes)});
-    if(!response.ok)throw Error('Hosting: '+method+' '+url.pathname+' respondió '+response.status);
+    if(!response.ok)throw Object.assign(Error('Hosting: '+method+' '+url.pathname+' respondió '+response.status),{status:response.status});
     return raw&&!bytes?JSON.parse(raw):null;
   };
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
@@ -487,7 +487,7 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
   const seo=mode==='seo',data=mode==='data';
   const {call,latest,metrics}=hostingApi(token,read,observe);
   const active=await latest();
-  if(resume?.version===active&&resume?.base&&resume.base!==active)return {previous:resume.base,version:active,metrics};
+  if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
   if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
   const listFiles=async version=>{
