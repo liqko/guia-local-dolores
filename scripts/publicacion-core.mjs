@@ -325,7 +325,8 @@ const worker = 'https://login.liqkoargentina.workers.dev/internal/city-books';
 const hosting = 'https://anunciantes-guialocal.web.app/';
 
 
-async function readJson(read, url, {allowMissing, observe=()=>{}, capture=()=>{}, ...options} = {}) {
+async function readJson(read, url, settings) {
+  const {allowMissing=false,observe=(_step)=>{},capture=(_response)=>{},...options}=settings??{};
   const response = await read(url, {...options,redirect:'error',signal:AbortSignal.timeout(90000)});
   const raw=await response.text(),target=new URL(url);
   let consumption=null;
@@ -346,8 +347,9 @@ async function readJson(read, url, {allowMissing, observe=()=>{}, capture=()=>{}
   return JSON.parse(raw);
 }
 
-async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag}) {
+async function publicarPaquetes(settings) {
+  const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag}=settings;
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json'},
@@ -380,12 +382,13 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');
-  let base;
+  let base={status:0,etag:null};
   const previous = await readJson(read,new URL(indexPath,hosting),{
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
     capture:response=>{base={status:response.status,etag:response.headers.get('etag')};},
   });
   if(planPath){
+    if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
     if(base.status!==404&&(!base.etag||!/^"[^"\r\n]+"$/.test(base.etag)))throw Error('Falta huella verificable del índice instalado.');
     const contentHash=previous&&await sha256(JSON.stringify({manifest:previous.manifest,schema:previous.schema}));
     await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{})}),{mode:0o600});
@@ -463,7 +466,8 @@ async function stagePaths(stage,dir=''){
 function hostingApi(token,read,observe){
   if(!token)throw Error('Falta autorización de Hosting.');
   const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
-  const call=async(path,{method='GET',body,bytes}={})=>{
+  const call=async(path,...args)=>{
+    const {method='GET',body,bytes}=args[0]??{};
     const url=new URL(path,api);
     if(!['firebasehosting.googleapis.com','upload-firebasehosting.googleapis.com'].includes(url.hostname)||url.protocol!=='https:')throw Error('Destino Hosting inválido.');
     const payload=bytes??(body?JSON.stringify(body):undefined);
@@ -484,7 +488,8 @@ function hostingApi(token,read,observe){
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
   return {call,latest,metrics};
 }
-async function releaseHostingVersion({expected,version,token,read=fetch,observe=()=>{},beforeSubmit=async()=>{}}){
+async function releaseHostingVersion(settings){
+  const {expected,version,token,read=fetch,observe=(_step)=>{},beforeSubmit=async()=>{}}=settings;
   const {call,latest,metrics}=hostingApi(token,read,observe);
   if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión Hosting inválida.');
   const active=await latest();
@@ -495,7 +500,8 @@ async function releaseHostingVersion({expected,version,token,read=fetch,observe=
   if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
   return {previous:expected,version,metrics};
 }
-async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=()=>{},release,checkpoint=async()=>{},resume}){
+async function deployHosting(settings){
+  const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
   if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
   const rollback=mode==='rollback'||mode==='rollback-check';
   const overlay=mode==='overlay';
@@ -634,6 +640,6 @@ async function deployHosting({stage,mode,token,read=fetch,target,expected,baseIn
   await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
   await checkpoint({base:active,version:name,phase:'finalized'});
   return activate(name);}
-async function inspectHostingVersion({token,read=fetch,observe=()=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
+async function inspectHostingVersion({token,read=fetch,observe=(_step)=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
 return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion};
 }

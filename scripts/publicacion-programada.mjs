@@ -1,6 +1,6 @@
 // Un único ejecutor lógico del corte. Las dependencias son el publicador común y el DO existente.
 import {cutDue} from './publicacion-coordinador.mjs';
-export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,confirm,now=Date.now,alert=()=>{},historical=false}){
+export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,confirm,now=Date.now,alert=(_part,_error)=>{},historical=false}){
  const status=await coord({action:'status',cutoff});
  const report={cutoff,private:status.state.private.phase,public:status.state.public.phase};
  const runPrivate=async()=>{

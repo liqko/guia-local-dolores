@@ -2,6 +2,8 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {build} from 'esbuild';
 let worker=await readFile('worker/worker206.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
+replace("WORKER 222","WORKER 223");
+replace("VERSIÓN 222","VERSIÓN 223");
 replace("WORKER_VERSION = '222'","WORKER_VERSION = '223'");
 replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","async function cityBookIdentity(request,read=fetch,now=Date.now(),allowPush=false)");
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");

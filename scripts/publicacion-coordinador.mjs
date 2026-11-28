@@ -9,7 +9,7 @@ export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&par
 const errorText=e=>String(e?.message??e).slice(0,350);
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 export class HostingCoordinator223 {
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,arm=async()=>{},alert=()=>{}}){
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,arm=async(_at)=>{},alert=(_part,_error)=>{}}){
   this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.arm=arm;this.alert=alert;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');

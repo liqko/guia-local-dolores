@@ -13,7 +13,8 @@ function equal(a,b){
 function encodeCity(city){return btoa(String.fromCharCode(...enc.encode(city))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');}
 async function sha256(value){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(value)))].map(v=>v.toString(16).padStart(2,'0')).join('');}
 async function gzip(value){return new Uint8Array(await new Response(new Blob([bytes(value)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());}
-export function createWebPublisher({initial=[],limit=24*1024*1024,identity=async()=>{throw Error('Identidad no suministrada')}}={}){
+export function createWebPublisher(...args){
+ const {initial=[],limit=24*1024*1024,identity=async()=>{throw Error('Identidad no suministrada')}}=args[0]??{};
  const data=new Map(),dirs=new Set(['/']);let size=0;
  function addDirs(path){let p=path;while(p!=='/'){p=p.slice(0,p.lastIndexOf('/'))||'/';dirs.add(p);}}
  function put(path,value){path=pathOf(path);const b=bytes(value),previous=data.get(path);if(size-(previous?.byteLength||0)+b.byteLength>limit)throw Error('Límite de preparación en memoria');size+=b.byteLength-(previous?.byteLength||0);data.set(path,b);addDirs(path);}

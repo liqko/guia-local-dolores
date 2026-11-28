@@ -4,7 +4,7 @@ import {executeDaily223} from './publicacion-programada.mjs';
 export {createWebPublisher};
 export {HostingCoordinator223} from './publicacion-coordinador.mjs';
 const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
-export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=()=>{},now=Date.now,alert=()=>{},historical=false}){
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false}){
  const identity=async()=> 'internal-scheduled';
  const prepare=async(recoverCurrent=false)=>{
   const w=createWebPublisher({identity});

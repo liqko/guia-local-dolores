@@ -240,8 +240,9 @@
     return;
   }
   try {
-    if (root.parent !== root && root.parent.GLD_PAQUETE_CIUDAD) {
-      root.GLD_PAQUETE_CIUDAD = root.parent.GLD_PAQUETE_CIUDAD;
+    const parent=Reflect.get(root,'parent');
+    if (parent && parent !== root && parent.GLD_PAQUETE_CIUDAD) {
+      root.GLD_PAQUETE_CIUDAD = parent.GLD_PAQUETE_CIUDAD;
       return;
     }
   } catch (_) {}
