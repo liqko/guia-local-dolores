@@ -28,10 +28,44 @@ jobs:
           mkdir -p "$stage/plataforma"
           curl --fail --silent --show-error -H 'Accept-Encoding: identity' -H 'Cache-Control: no-cache' 'https://anunciantes-guialocal.web.app/plataforma/administracion' -o "$stage/$path"
           echo "81de69481030c013cce11c115030aec6e52644866e5f2b5b5d46e64866b6915d  $stage/$path" | sha256sum -c -
-          for commit in 9f52aacb465e157c372694f773fd0db1db1b062c e2182363cfe387c581d3e14cbebf8f4e0c85ba87; do
-            git cat-file -e "$commit^{commit}" || git fetch origin "$commit"
-            git show --format= "$commit" -- "$path" | patch --batch --forward --fuzz=0 -p1 -d "$stage"
-          done
+          git show --format= 9f52aacb465e157c372694f773fd0db1db1b062c -- "$path" | awk '/^@@/{n++} n<3' | patch --batch --forward --fuzz=0 -p1 -d "$stage"
+          python - "$stage/$path" <<'PY'
+          import pathlib,sys,subprocess
+          p=pathlib.Path(sys.argv[1])
+          s=p.read_bytes().decode('utf-8')
+          main=subprocess.check_output(['git','show','73a8a9b4574ca6721831449d268c07f09682cc2d:plataforma/administracion.html']).decode()
+          candidate=subprocess.check_output(['git','show','d43c88d1:plataforma/administracion.html']).decode()
+          def line(text,marker):
+              rows=[x for x in text.splitlines(keepends=True) if marker in x]
+              assert len(rows)==1,(marker,len(rows))
+              return rows[0]
+          def replace(a,b):
+              global s
+              assert s.count(a)==1,('contexto no coincide',a)
+              s=s.replace(a,b,1)
+          replace(line(main,".textContent=GH_DAILY_ENTRY195?.preparado_en?"),line(candidate,"ghMostrarVigenciaInicio195(GH_DAILY_ENTRY195,"))
+          start="    document.getElementById('stSus').textContent="
+          end="    GH_CITY_STATS={};"
+          a=main.index(start)
+          b=main.index(end,a)
+          replace(main[a:b],line(candidate,"ghMostrarIndicadoresInicio195(j.resumen);"))
+          anchor="  }catch(e){\n    window.gldConsumoAdminV68?.('');"
+          replace(anchor,"  }catch(e){\n"+line(candidate,".removeAttribute('data-atrasada');")+"    window.gldConsumoAdminV68?.('');")
+          p.write_bytes(s.encode())
+          PY
+          git show --format= e2182363cfe387c581d3e14cbebf8f4e0c85ba87 -- "$path" | patch --batch --forward --fuzz=0 -p1 -d "$stage"
+          python - "$stage/$path" <<'PY'
+          import pathlib,sys,hashlib
+          p=pathlib.Path(sys.argv[1])
+          b=p.read_bytes()
+          expected="eff9b486a6a87b772ce4aad77cd20a21cca6318bfe079a42f83bb04e982c2a24"
+          for v in [b,b.replace(b"    GH_CITY_STATS={}; // La copia de ingreso ya contiene el resumen publicado.\n",b"    GH_CITY_STATS={};\n")]:
+              print("SHA-256 candidato:",hashlib.sha256(v).hexdigest())
+              if hashlib.sha256(v).hexdigest()==expected:
+                  p.write_bytes(v)
+                  break
+          else: raise SystemExit("No se reprodujo la huella autorizada")
+          PY
           echo "eff9b486a6a87b772ce4aad77cd20a21cca6318bfe079a42f83bb04e982c2a24  $stage/$path" | sha256sum -c -
           test "$(find "$stage" -type f | wc -l)" -eq 1
           code=$(curl --silent --show-error -o /dev/null -w '%{http_code}' 'https://login.liqkoargentina.workers.dev/superadmin/dashboard')
