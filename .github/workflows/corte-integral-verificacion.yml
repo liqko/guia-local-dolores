@@ -1,0 +1,29 @@
+name: Corte integral — pruebas acotadas sin desplegar
+on:
+  push:
+    branches: [fix/corte-integral-20261128]
+    paths-ignore: ['auditorias/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Worker completo, ingreso y publicador
+        run: |
+          node --check --input-type=module < worker/worker206.txt
+          node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs
+      - name: Sintaxis de Administración integrada
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';import vm from 'node:vm';
+          const h=readFileSync('plataforma/administracion.html','utf8');
+          for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=/.test(m[1])&&!/type=["'](?:application\/json|application\/ld\+json)/.test(m[1]))new vm.Script(m[2]);
+          NODE
+      - name: Huellas
+        run: sha256sum worker/worker206.txt plataforma/administracion.html scripts/desplegar-hosting.mjs scripts/publicar-paquetes-ciudad.mjs
