@@ -186,7 +186,7 @@ async function run() {
         assert.equal(posts.at(-1).method,'PATCH');
         assert.equal(posts.at(-1).item[field],id);
         assert.equal(backend.packet('admin')[collection].find(row=>row[field]===id).nombre,title);
-        assert.equal(backend.packet('public')[collection].find(row=>row[field]===id).nombre,title);
+        assert.equal(backend.packet('public')[collection].find(row=>row[field]===id)[collection==='ciudades'?'ciudad_visible':'nombre'],title);
       }
       assert.equal(posts.length,before+3);
     }
