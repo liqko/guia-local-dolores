@@ -43,13 +43,11 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
   browser=await chromium.launch({headless:true,executablePath:process.env.GLD_CHROME||undefined,args:['--no-sandbox']});
   const ctx=await browser.newContext({serviceWorkers:'allow'});
   const page=await ctx.newPage();
-  page.on('response',r=>{if(r.url().includes('/descubrir'))console.log('CACHE_RESP',r.status(),r.fromServiceWorker(),r.url());});
-  ctx.on('serviceworker',w=>w.on('console',m=>console.log('SW',m.text())));
   const base='http://127.0.0.1:'+server.address().port;
   await page.goto(base+'/descubrir?ciudad=Dolores',{waitUntil:'load'});
   await page.waitForFunction(async()=>{
    const r=await navigator.serviceWorker.getRegistration('/descubrir');
-   return !!r?.active && !!navigator.serviceWorker.controller;
+   return !!r?.active && navigator.serviceWorker.controller?.scriptURL===r.active.scriptURL;
   },null,{timeout:18000});
   const registrations=await page.evaluate(async()=>(await navigator.serviceWorker.getRegistrations()).map(r=>new URL(r.scope).pathname));
   assert(registrations.includes('/'), 'Falta caché pública');
@@ -58,12 +56,11 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
   // Medimos recargas sólo después de que el SW haya guardado el HTML real.
   let primed=false;
   for(let attempt=0;attempt<5;attempt++){
-    await page.reload({waitUntil:'load'});
+    await page.goto(base+'/descubrir?ciudad=Dolores',{waitUntil:'load'});
     primed=await page.evaluate(async()=>{
       const cache=await caches.open('gld-public-document-v1');
       return !!await cache.match('/descubrir',{ignoreVary:true});
     });
-    console.log('CACHE_DIAGNOSTICO',attempt,await page.evaluate(async()=>({url:location.href,controller:navigator.serviceWorker.controller?.scriptURL,keys:await caches.keys(),entries:(await (await caches.open('gld-public-document-v1')).keys()).map(r=>r.url)})),counter);
     if(primed)break;
   }
   assert(primed,'El navegador debe haber guardado HTML público después de entrar');

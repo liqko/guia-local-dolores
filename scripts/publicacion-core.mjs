@@ -117,6 +117,14 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   const unchangedBooks = new Map();
   const initial = source.initial ?? [], retired = source.retired ?? [];
   const urgent = source.urgent === true;
+  const urgentDay=source.urgentDay??source.cutoff;
+  if(urgent&&(!Number.isSafeInteger(urgentDay)||ultimoCorte(urgentDay)!==urgentDay||urgentDay<source.cutoff))throw Error('Fecha urgente inválida');
+  const protection=new Map();
+  const putProtection=(city,name,day,ids)=>{const k=JSON.stringify([city,name]),entry=protection.get(k)??{city,module:name,days:new Map()};for(const id of ids)entry.days.set(id,Math.max(day,entry.days.get(id)??0));protection.set(k,entry);};
+  const priorUrgent=previous.urgentOverrides??[];
+  if(!Array.isArray(priorUrgent)||priorUrgent.length>10000)throw Error('Protección urgente inválida');
+  for(const e of priorUrgent){if(typeof e?.city!=='string'||typeof e.module!=='string'||!Number.isSafeInteger(e.day)||ultimoCorte(e.day)!==e.day||!Array.isArray(e.ids)||e.ids.some(id=>typeof id!=='string'||!id))throw Error('Protección urgente inválida');if(e.day>=source.cutoff&&Object.hasOwn(manifest,e.city))putProtection(e.city,e.module,e.day,e.ids);}
+  const protectedIds=(city,name)=>new Set(protection.get(JSON.stringify([city,name]))?.days.keys()??[]);
   if (urgent && (source.cutoff !== source.after || initial.length || retired.length || source.schema)) {
     throw Error('Una publicación urgente sólo aplica diferencias de registros a la edición vigente');
   }
@@ -156,8 +164,9 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
     const targetSchema=source.schema??book.schema;
     const descriptors=schemaOf(targetSchema?{schema:targetSchema}:book);
     const changesInput={...input.changes};
-    for (const [name,replacement] of Object.entries(input.replacements??{})) {
+    for (let [name,replacement] of Object.entries(input.replacements??{})) {
       if (!Object.hasOwn(descriptors,name)||Object.hasOwn(changesInput,name)) throw Error('Módulo público duplicado o inválido');
+      if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=book.modules[name]?.[field]??[];replacement={...replacement,[field]:[...replacement[field].filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
       const modules={...book.modules};
       for(const [key,{field}] of Object.entries(descriptors))if(!modules[key])modules[key]={success:true,[field]:[]};
       const replaced={...book,...(targetSchema?{schema:targetSchema}:{}),modules:{...modules,[name]:replacement}};
@@ -168,6 +177,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
         changesInput[name]=delta;
       }
     }
+    if(!urgent)for(const [name,change] of Object.entries(changesInput)){const ids=protectedIds(city,name);if(ids.size){const spec=descriptors[name];changesInput[name]={...change,upsert:change.upsert.filter(row=>!ids.has(idOf(row,spec.id))),remove:change.remove.filter(id=>!ids.has(id))};}}
     const {next,changes} = publicChanges(book,{city,from:old.revision,revision,changes:changesInput,...(targetSchema?{schema:targetSchema}:{})});
     const schemaChanged=!isDeepStrictEqual(book.schema,next.schema);
     if (!Object.keys(changes).length&&!schemaChanged) {
@@ -188,6 +198,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
       }
       files.set(prefix + 'cambios-' + from + '-' + revision + '.json',{city,from,revision,changes:combined,...(next.schema?{schema:next.schema}:{})});
     }
+    if(urgent)for(const [name,change] of Object.entries(changes)){const spec=descriptors[name];putProtection(city,name,urgentDay,[...change.remove,...change.upsert.map(row=>idOf(row,spec.id))]);}
     old.revision = revision;
     old.deltas = keep;
   }
@@ -212,7 +223,8 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
       }
     }
     await mkdir(join(stage,publicPath),{recursive:true});
-    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...((source.recoveredAt??(source.cutoff===source.after?previous.recoveredAt:undefined))===undefined?{}:{recoveredAt:source.recoveredAt??previous.recoveredAt})}));
+    const urgentOverrides=[];for(const {city,module,days} of protection.values())if(Object.hasOwn(manifest,city)){const groups=new Map();for(const [id,day] of days){const group=groups.get(day)??[];group.push(id);groups.set(day,group);}for(const [day,ids] of groups)urgentOverrides.push({city,module,day,ids:ids.sort()});}
+    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...(urgentOverrides.length?{urgentOverrides}:{}),...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...((source.recoveredAt??(source.cutoff===source.after?previous.recoveredAt:undefined))===undefined?{}:{recoveredAt:source.recoveredAt??previous.recoveredAt})}));
   }
   if(ghSummaryPath){
     const cities=Object.create(null),revisions=Object.create(null),prior=source.gh_summary?.revisions??{};
@@ -347,8 +359,9 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
     return {cutoff};
   }
   const indexPath='plataforma/paquetes-ciudad/publicacion.json';
-  if (mode === 'commit') {
+  if (mode === 'commit' || mode === 'commit-urgent') {
     let installed;
+    if(mode==='commit-urgent'&&!ghSummaryPath)throw Error('Falta resumen de publicación urgente');
     if(verifyPublished||ghSummaryPath){
       installed=await readJson(read,new URL(indexPath,hosting),{cache:'no-store',observe});
       if(installed.cutoff!==cutoff)throw Error('Hosting todavía no confirma el índice del corte');
@@ -360,9 +373,9 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
       if(gh_summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(gh_summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==gh_summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
     }
     if(gh_summary&&installed?.recoveredAt!==undefined)gh_summary.recoveredAt=installed.recoveredAt;
-    const result = await call({op:privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
+    const result = await call({op:mode==='commit-urgent'?'commit-urgent':privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
     if (result?.success !== true) throw Error('El último corte no quedó confirmado');
-    if(privateSeparate&&result.cutoff!==cutoff)throw Error('El Worker no confirmó el corte público esperado');
+    if((privateSeparate||mode==='commit-urgent')&&result.cutoff!==cutoff)throw Error('El Worker no confirmó el corte público esperado');
     if (result.private_daily?.status === 'pending') throw Error('El corte público quedó confirmado, pero falta preparar Gran Hermano. Reintentá el mismo publicador; no hace falta volver a publicar desde el panel.');
     return {cutoff};
   }
@@ -392,9 +405,10 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
       if (!Object.hasOwn(manifest,city)) throw Error('La ciudad urgente no tiene una edición publicada');
       return {city,module:entry.module,ids:entry.ids,from:manifest[city].revision};
     });
-    const source = await call({op:'urgent',cutoff,scope});
-    if (source.urgent !== true || source.cutoff !== cutoff || source.after !== cutoff) throw Error('Respuesta urgente inválida');
-    return aplicarCorte({previous:{...previous,cutoff},source,readPublished,stage,reusePublished,ghSummaryPath});
+    const baseCut=previous.cutoff;
+    const source = await call({op:'urgent',cutoff:baseCut,scope});
+    if (source.urgent !== true || source.cutoff !== baseCut || source.after !== baseCut) throw Error('Respuesta urgente inválida');
+    return aplicarCorte({previous,source,readPublished,stage,reusePublished,ghSummaryPath});
   }
 
   if(recoverCurrent&&(!privateSeparate||mode!=='cut'))throw Error('Recuperación excepcional fuera de alcance');
@@ -403,11 +417,12 @@ async function publicarPaquetes({mode,stage,forceStage=false,cutoff=ultimoCorte(
   if (source.cutoff !== cutoff || !Number.isSafeInteger(source.after) ||
       (previous && source.after < previous.cutoff)) throw Error('El Worker devolvió otro corte');
   if(source.recoveredAt!==undefined&&!recoverCurrent)throw Error('Recuperación no autorizada');
-  const result=await aplicarCorte({previous:{cutoff:source.after,manifest,schema:previous?.schema,recoveredAt:previous?.recoveredAt},source,readPublished,stage,forceStage,reusePublished,ghSummaryPath});
+  const result=await aplicarCorte({previous:{cutoff:source.after,manifest,schema:previous?.schema,recoveredAt:previous?.recoveredAt,urgentOverrides:previous?.urgentOverrides},source,readPublished,stage,forceStage,reusePublished,ghSummaryPath});
   if(privateSeparate&&previous&&previous.cutoff<cutoff&&!result.changed&&!forceStage){
     await mkdir(join(stage,'plataforma/paquetes-ciudad'),{recursive:true});
-    const {recoveredAt:oldRecovery,...prior}=previous;
-    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff,...(source.recoveredAt===undefined?{}:{recoveredAt:source.recoveredAt})}));
+    const {recoveredAt:oldRecovery,urgentOverrides:oldUrgent,...prior}=previous;
+    const urgentOverrides=(oldUrgent??[]).filter(x=>x.day>=cutoff);
+    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff,...(urgentOverrides.length?{urgentOverrides}:{}),...(source.recoveredAt===undefined?{}:{recoveredAt:source.recoveredAt})}));
     return {...result,watermark:true};
   }
   return result;

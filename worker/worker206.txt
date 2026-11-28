@@ -12127,8 +12127,10 @@ class GldPublicCache119 {
   const {cutoff}=input;
   if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>Date.now())throw Error('Invalid checkpoint');
   this.state.storage.transactionSync(()=>{
+   const previous=this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff;
+   if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
-   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const next=mergeGhPublished219(prior?JSON.parse(prior.value):null,input.gh_summary,cutoff),encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision]))}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
+   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,input.gh_summary,cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision]))}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
    this.query('DELETE FROM city_book_shared WHERE day<?',cityBookDay(cutoff)-CITY_BOOK_HORIZON);
    this.query('DELETE FROM city_book_due WHERE day<?',cityBookDay(cutoff));
   });
@@ -12408,7 +12410,7 @@ async function exportUrgentCityRows({env,cache,cutoff,scope,report}){
  if(!territorial)throw httpError('Falta el catálogo territorial publicado.',503);
  const active=new Set(packet(territorial).ciudades.filter(row=>row.activa!==false).map(row=>String(row.ciudad_id)));
  const cities=new Map(), sourceReads=new Map();
- const now=Date.now(),to=cityBookDay(cutoff);
+ const now=Date.now(),to=cityBookDay(now);
  for(const entry of scope){
   const {city,module,from}=entry,ids=[...new Set(entry.ids)].sort();
   if(!active.has(city)||!Object.hasOwn(features,module))throw httpError('Ciudad o módulo urgente inválido.',400);
@@ -12432,7 +12434,7 @@ async function exportUrgentCityRows({env,cache,cutoff,scope,report}){
   }
   cities.set(city,batch);
  }
- return {urgent:true,after:cutoff,cutoff,complete:true,cities:[...cities.values()]};
+ return {urgent:true,after:cutoff,cutoff,urgentDay:cityBookBoundary(to),complete:true,cities:[...cities.values()]};
 }
 
 async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,report,recoverCurrent=false}){
@@ -12589,15 +12591,16 @@ async function routeCityBookCut({request,env,report}){
  }
  if(!await cityBookIdentity(request))return json({success:false,message:'Identidad de publicación inválida.'},401,{'Cache-Control':'no-store'});
  const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));
- if(!Number.isSafeInteger(cutoff)||cutoff!==now)throw httpError('El corte no corresponde a la última 01:00.',400);
+ if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>now||(!['urgent','commit-urgent','commit-public'].includes(data.op)&&cutoff!==now))throw httpError('El corte no corresponde a una edición válida.',400);
  if(data.op==='private'||data.op==='private-recovery'){
   const result=await dailySubscribers195(env,data.op==='private-recovery'?'recover':'publish',cutoff);
   if(result?.success!==true||result.cutoff!==cutoff)throw httpError('El corte privado no quedó confirmado.',503);
   return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
  }
- if(data.op==='commit'||data.op==='commit-public'){
+ if(data.op==='commit'||data.op==='commit-public'||data.op==='commit-urgent'){
+  if(data.op==='commit-urgent'){const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});if(state.cutoff!==cutoff||!data.gh_summary)throw httpError('La edición urgente ya no corresponde a la última confirmada.',409);}
   await cityBookSharedState(env,{op:'city-book-commit',cutoff,...(data.gh_summary?{gh_summary:data.gh_summary}:{})});
-  if(data.op==='commit-public')return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
+  if(data.op==='commit-public'||data.op==='commit-urgent')return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
   // A private edition failure must not interrupt or undo the public publication.
   try{await dailySubscribers195(env,'commit',cutoff);report.private_daily195={status:'committed',cutoff};}
   catch{report.private_daily195={status:'pending',cutoff,reason:'PRIVATE_EDITION_COMMIT_FAILED'};}
@@ -12605,7 +12608,7 @@ async function routeCityBookCut({request,env,report}){
  }
  if(data.op==='urgent'){
   const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});
-  if(state.cutoff!==cutoff)throw httpError('Primero completá el corte ordinario vigente.',409);
+  if(state.cutoff!==cutoff)throw httpError('La publicación urgente debe partir de la última edición pública confirmada.',409);
   return json({...await exportUrgentCityRows({env,cache:createCache(env),cutoff,scope:data.scope,report}),...(state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
  }
  if(!['read','read-public','read-public-recovery'].includes(data.op)||!Array.isArray(data.known))throw httpError('Solicitud de corte inválida.',400);

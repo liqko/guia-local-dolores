@@ -14,8 +14,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     ...(mode==='urgent'?{urgentScope:JSON.parse(process.env.GLD_URGENT_SCOPE??'null')}:{}),
   });
   console.log(JSON.stringify({mode,operations}));
-  if (process.env.GITHUB_OUTPUT && mode !== 'commit') {
+  if (process.env.GITHUB_OUTPUT && !['commit','commit-urgent'].includes(mode)) {
     await appendFile(process.env.GITHUB_OUTPUT,'changed='+result.changed+'\nwatermark='+(result.watermark===true)+'\ncutoff='+(result.cutoff??'')+'\n');
   }
-  console.log(mode==='commit'?'Corte confirmado.':result.changed?'Paquetes listos para publicar.':'Paquetes sin cambios.');
+  console.log(['commit','commit-urgent'].includes(mode)?'Corte confirmado.':result.changed?'Paquetes listos para publicar.':'Paquetes sin cambios.');
 }
