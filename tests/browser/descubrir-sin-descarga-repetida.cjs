@@ -43,6 +43,8 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
   browser=await chromium.launch({headless:true,executablePath:process.env.GLD_CHROME||undefined,args:['--no-sandbox']});
   const ctx=await browser.newContext({serviceWorkers:'allow'});
   const page=await ctx.newPage();
+  page.on('response',r=>{if(r.url().includes('/descubrir'))console.log('CACHE_RESP',r.status(),r.fromServiceWorker(),r.url());});
+  ctx.on('serviceworker',w=>w.on('console',m=>console.log('SW',m.text())));
   const base='http://127.0.0.1:'+server.address().port;
   await page.goto(base+'/descubrir?ciudad=Dolores',{waitUntil:'load'});
   await page.waitForFunction(async()=>{
@@ -61,6 +63,7 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
       const cache=await caches.open('gld-public-document-v1');
       return !!await cache.match('/descubrir',{ignoreVary:true});
     });
+    console.log('CACHE_DIAGNOSTICO',attempt,await page.evaluate(async()=>({url:location.href,controller:navigator.serviceWorker.controller?.scriptURL,keys:await caches.keys(),entries:(await (await caches.open('gld-public-document-v1')).keys()).map(r=>r.url)})),counter);
     if(primed)break;
   }
   assert(primed,'El navegador debe haber guardado HTML público después de entrar');
