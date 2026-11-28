@@ -1,22 +1,23 @@
 // Un único ejecutor lógico del corte. Las dependencias son el publicador común y el DO existente.
 import {cutDue} from './publicacion-coordinador.mjs';
-export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,confirm,now=Date.now,alert=()=>{}}){
+export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,confirm,now=Date.now,alert=()=>{},historical=false}){
  const status=await coord({action:'status',cutoff});
  const report={cutoff,private:status.state.private.phase,public:status.state.public.phase};
  const runPrivate=async()=>{
-  if(!cutDue(status.state.private,now()))return;
+  if(historical||!cutDue(status.state.private,now()))return;
   const claim=await coord({action:'private-claim',cutoff});if(claim.busy)return;
   try{await privateCut(cutoff);await coord({action:'private-done',cutoff,token:claim.token});report.private='done';}
   catch(error){await coord({action:'private-fail',cutoff,token:claim.token,error:String(error?.message||error)});report.private='pending';alert('private',error);}
  };
  const runPublic=async()=>{
-  if(!cutDue(status.state.public,now()))return;
+  if(!cutDue(status.state.public,now())||historical&&status.state.public.phase!=='released')return;
   const lease=await coord({action:'acquire',owner:'daily:'+cutoff});if(lease.busy)return;
   const call=(action,args={})=>coord({action,cutoff,token:lease.token,...args});
   try{
    // Releer dentro de la exclusión: otra ejecución pudo haber concluido.
    let part=(await coord({action:'status',cutoff})).state.public;
-   if(!cutDue(part,now()))return;
+   if(!cutDue(part,now())||historical&&part.phase!=='released')return;
+   const started=await call('public-start');if(started.busy)return;part=started.state.public;
    if(part.phase==='pending'){
     const prepared=await prepare(cutoff);
     part=(await call('save-stage',prepared)).state.public;
