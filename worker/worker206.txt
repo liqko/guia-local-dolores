@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 219             ║
-// ║          VERSIÓN 219 · ANUNCIANTES Y VIGENCIAS            ║
+// ║                GUÍA LOCAL DOLORES · WORKER 221             ║
+// ║          VERSIÓN 221 · CONTINUIDAD DE GRAN HERMANO            ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '220';
+const WORKER_VERSION = '221';
 (function(root){
  'use strict';
  const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -11446,8 +11446,12 @@ async function dailyDashboard195(env,auth){
  const territory=structuredClone(top?packet.admin.territory:packet.admin.territory_public);
  if(!top)territory.ciudades=(territory.ciudades||[]).filter(c=>auth.ciudades.includes(String(c.ciudad_id||c.id)));
  const {suscriptores,anunciantes,ciudades}=packet.admin.resumen;
- const resumen=top?{suscriptores,anunciantes,ciudades,...read.public_summary?.counts}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
- return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,publicaciones_corte:top?read.public_summary?.cutoff??null:null,inbox,territory,...(top?{fixed:packet.admin.fixed}:{})}});
+ const privateCounts=Object.fromEntries(GH_PUBLISHED_GROUPS219.filter(key=>Number.isSafeInteger(packet.admin.resumen[key])&&packet.admin.resumen[key]>=0).map(key=>[key,packet.admin.resumen[key]]));
+ const confirmed=top&&read.public_summary&&read.public_summary.cutoff>=packet.corte?read.public_summary:null;
+ const fallback=top&&!confirmed&&GH_PUBLISHED_GROUPS219.every(key=>Object.hasOwn(privateCounts,key));
+ const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:privateCounts)}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
+ const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null}:fallback?{publicaciones_corte:null,publicaciones_origen:'copia_diaria',publicaciones_preparado_en:packet.preparado_en,publicaciones_corte_copia:packet.corte}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
+ return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:packet.admin.fixed}:{})}});
 }
 // Private subscriber editions share the existing 01:00 publication coordinator.
 // Public city books never receive these rows, their names or dates of birth.
@@ -11485,7 +11489,7 @@ class PrivateDaily195 {
      if(row){
       try{
        const summary=JSON.parse(row.counts);
-       if(Number.isSafeInteger(summary?.cutoff)&&summary.cutoff<=cutoff&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
+       if(Number.isSafeInteger(summary?.cutoff)&&summary.cutoff>0&&summary.cutoff===cityBookBoundary(cityBookDay(summary.cutoff))&&summary.cutoff<=cutoff&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
         result.public_summary={cutoff:summary.cutoff,counts:Object.fromEntries(GH_PUBLISHED_GROUPS219.map(key=>[key,summary.counts[key]]))};
       }catch{/* Un resumen dañado no invalida la copia privada. */}
      }

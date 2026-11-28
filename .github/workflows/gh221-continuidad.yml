@@ -1,0 +1,57 @@
+name: GH 221 continuidad e integracion sin publicar
+on:
+  push:
+    branches: [fix/gh220-continuidad-20261128]
+    paths: ['worker/**','tests/observabilidad/**','.github/workflows/gh221-continuidad.yml']
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Sintaxis y pruebas de continuidad y publicador
+        run: |
+          node --check --input-type=module < worker/worker206.txt
+          node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs
+      - name: Capturar HTML vigente exacto, sin desplegar
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error -H 'Accept-Encoding: identity' -H 'Cache-Control: no-cache' https://anunciantes-guialocal.web.app/plataforma/administracion -o plataforma/administracion.html
+          echo 'eff9b486a6a87b772ce4aad77cd20a21cca6318bfe079a42f83bb04e982c2a24  plataforma/administracion.html' | sha256sum -c -
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add plataforma/administracion.html
+          git commit -m 'Captura exacta del HTML GH actualmente servido, sin publicar'
+          git push origin HEAD:fix/gh220-continuidad-20261128
+          echo "HTML_VIGENTE_COMMIT=$(git rev-parse HEAD)"
+          echo "HTML_VIGENTE_BLOB=$(git rev-parse HEAD:plataforma/administracion.html)"
+      - name: Identificar la procedencia de los indicadores recuperados en el HTML candidato
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('plataforma/administracion.html')
+          s=p.read_text()
+          old="""    const publicDate=Number.isSafeInteger(cut)&&cut>0?date(cut):'';
+              status.textContent+=(status.textContent?' · ':'')+(publicLate?'Publicaciones atrasadas: ':'Publicaciones: ')+(publicDate||'resumen aún no confirmado');"""
+          new="""    const publicDate=Number.isSafeInteger(cut)&&cut>0?date(cut):'';
+              const copied=entry?.publicaciones_origen==='copia_diaria';
+              const copyDate=copied?date(entry.publicaciones_preparado_en):'';
+              status.textContent+=(status.textContent?' · ':'')+(copied?'Publicaciones: última copia diaria ('+(copyDate||'fecha no disponible')+'); resumen publicado aún no confirmado':(publicLate?'Publicaciones atrasadas: ':'Publicaciones: ')+(publicDate||'resumen aún no confirmado'));"""
+          # Indentation inside the shell heredoc is stripped by YAML, not inside the string.
+          if old not in s:
+              old=old.replace('    status.textContent','    status.textContent',1)
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          git add plataforma/administracion.html
+          git commit -m 'Mostrar fecha y procedencia de publicaciones recuperadas'
+          git push origin HEAD:fix/gh220-continuidad-20261128
+          echo "CANDIDATO=$(git rev-parse HEAD)"
+          sha256sum worker/worker206.txt plataforma/administracion.html
