@@ -11,9 +11,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Preparar herramientas de prueba y compilar
+        run: |
+          npm install --no-save --package-lock=false playwright@1.55.0 esbuild@0.25.12 typescript@5.9.3
+          node scripts/compilar-worker223.mjs
       - name: Worker completo, ingreso y publicador
         run: |
           node --check --input-type=module < worker/worker206.txt
@@ -29,12 +35,11 @@ jobs:
         run: sha256sum worker/worker206.txt plataforma/administracion.html scripts/desplegar-hosting.mjs scripts/publicar-paquetes-ciudad.mjs
       - name: Diagnóstico navegador público y territorio
         run: |
-          npm install --no-save --package-lock=false playwright@1.55.0 esbuild@0.25.12 typescript@5.9.3
           GLD_CHROME="$(command -v google-chrome)" node --test tests/browser/descubrir-sin-descarga-repetida.cjs tests/browser/sw-descargas-cache.cjs
           GLD_CHROME="$(command -v google-chrome)" node tests/browser/territorio-altas.cjs
-      - name: Compilar candidato Worker 223 sin publicar
+      - name: Verificar candidato compilado sin publicar
+        if: always()
         run: |
-          node scripts/compilar-worker223.mjs
           node --check entregas/worker223.mjs
           node --test tests/publicacion-worker223.test.mjs
           GLD_WORKER=../../entregas/worker223.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs

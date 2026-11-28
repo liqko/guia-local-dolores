@@ -434,6 +434,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   // En el día siguiente, el ordinario todavía no está confirmado: la urgencia usa el índice anterior.
   clock=cutoff+86400000+1000;
   const laterToken=token({...claims,event_name:'workflow_dispatch',nbf:Math.floor(clock/1000)-10,exp:Math.floor(clock/1000)+300});
+  assert.equal(await cityBookIdentity(request(laterToken),async()=>Response.json({keys:[jwk]}),clock),true);
   const laterCall=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify(body)}),env);
   const late=await laterCall({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]});
   assert.equal(late.status,200);const latePacket=await late.json();assert.equal(latePacket.cutoff,cutoff);assert.equal(latePacket.urgentDay,cutoff+86400000);
