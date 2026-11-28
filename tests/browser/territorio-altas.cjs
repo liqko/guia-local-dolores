@@ -6,7 +6,7 @@ async function run() {
   const html = readFileSync('plataforma/administracion.html', 'utf8');
   const start = html.indexOf('function ghTerrId_(');
   const end = html.indexOf('async function buscarSus(', start);
-  const controls = html.match(/<div class="toolbar">[^\n]+?<button id="btnCiudadesRefresh">[^\n]+?<\/div><div id="territorioAlta"><\/div>/)?.[0];
+  const controls = html.slice(html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">'),html.indexOf('<div class="cfgpane',html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">')+1));
   assert(start >= 0 && end > start && controls);
   const ref=process.env.GLD_TERRITORY_WORKER_REF;
   const source=ref?require('node:child_process').execFileSync('git',['show',ref+':worker/worker206.txt'],{encoding:'utf8',maxBuffer:5_000_000}):readFileSync('worker/worker206.txt','utf8');
@@ -24,7 +24,7 @@ async function run() {
     const posts = [];
     await page.route('**/*', async route => {
       const request = route.request();
-      if (new URL(request.url()).pathname === '/') return route.fulfill({ contentType:'text/html; charset=utf-8', body:'<style>'+styles+'</style>'+controls+'<select id=ciuSelect><option value=DOL>Dolores</option></select><div id=ciudadDetalle></div>' });
+      if (new URL(request.url()).pathname === '/') return route.fulfill({ contentType:'text/html; charset=utf-8', body:'<style>'+styles+'</style>'+controls });
       const path = new URL(request.url()).pathname;
       const { item } = request.postDataJSON();
       posts.push({path,item,method:request.method()});
@@ -37,22 +37,30 @@ async function run() {
     });
     await page.goto('https://fixture.invalid');
     await page.addScriptTag({ content:`
-      let GH_COUNTRIES=[{pais_id:'AR',nombre:'Argentina'},{pais_id:'UY',nombre:'Uruguay'}];
-      let GH_PROVINCES=[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'},{provincia_id:'MO',pais_id:'UY',nombre:'Montevideo'}];
+      let GH_COUNTRIES=[{pais_id:'AR',pais:'Argentina'},{pais_id:'UY',nombre:'Uruguay'}];
+      let GH_PROVINCES=[{provincia_id:'BA',pais_id:'AR',provincia:'Buenos Aires'},{provincia_id:'MO',pais_id:'UY',nombre:'Montevideo'}];
       let GH_CITIES=[];
       const esc=String, TOKEN=${JSON.stringify(session())}, TERRITORY_API_ORIGIN=location.origin;
-      const ghInvalidarCatalogoPublicoCiudades=()=>{}, ghRenderCiudades=()=>{};
+      const ghInvalidarCatalogoPublicoCiudades=()=>{}, informarAltura=()=>{};
       const GH_CITY_EDIT_PENDING=new Set();
       const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
-      ${html.slice(html.indexOf('function ghRenderCiudadEdicion('),html.indexOf('async function ghGuardarCambioCiudad('))}
+      ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('async function ghGuardarCambioCiudad('))}
       ${html.slice(start,end)}
     ` });
-    await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores'});ghRenderCiudadEdicion();});
+    await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});ghRenderCiudades();});
+    assert.equal(await page.locator('#ghTerrPais option[value=AR]').textContent(),'Argentina');
+    await page.locator('#ghTerrPais').selectOption('AR');
+    assert.equal(await page.locator('#ghTerrProv option[value=BA]').textContent(),'Buenos Aires');
+    assert.equal(await page.locator('#ghTerrProv option[value=MO]').count(),0);
+    await page.locator('#ghTerrProv').selectOption('BA');
+    await page.locator('#ciuSelect').selectOption('DOL');
+    await page.evaluate(()=>ghRenderCiudadEdicion());
+    assert.equal(posts.length,0);
     for(const width of [390,1024]){
       await page.setViewportSize({width,height:844});
-      const refresh=page.locator('.toolbar button').last();
-      assert(await refresh.isVisible());
-      assert.equal(await refresh.textContent(),'Actualizar');
+      const refresh=page.locator('#btnCiudadesRefresh');
+      assert(!(await refresh.isVisible()));
+      assert.equal(await refresh.textContent(),'Recuperar catálogo');
       assert.equal(await refresh.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(46, 125, 50)');
       const remove=page.getByRole('button',{name:'Eliminar ciudad'});
       assert(await remove.isVisible());
@@ -61,24 +69,24 @@ async function run() {
     await page.setViewportSize({width:390,height:844});
     const form = page.locator('#territorioAlta');
     async function open(name, value) {
-      await page.getByRole('button', { name, exact:true }).click();
+      await page.locator(name).click();
       await form.locator('input').fill(value);
     }
     async function save() {
       await form.getByRole('button', { name:'Guardar' }).click();
       await form.getByRole('button', { name:'Guardar' }).waitFor({ state:'detached' });
     }
-    await open('+ País','País de ensayo');
+    await open('#ghTerrPais + button','País de ensayo');
     await form.getByRole('button', { name:'Cancelar' }).click();
     assert.equal(posts.length,0);
-    await open('+ País','País de ensayo');
+    await open('#ghTerrPais + button','País de ensayo');
     await save();
     const country = posts[0].item.pais_id;
-    await open('+ Provincia / Estado','Provincia de ensayo');
+    await open('#ghTerrNewProv','Provincia de ensayo');
     await form.locator('[data-terr-pais]').selectOption(country);
     await save();
     const region = posts[1].item.provincia_id;
-    await open('+ Ciudad / Partido','Ciudad de ensayo');
+    await open('#ghTerrNewCity','Ciudad de ensayo');
     await form.locator('[data-terr-pais]').selectOption(country);
     const province = form.locator('[data-terr-prov]');
     assert.deepEqual(await province.locator('option').evaluateAll(options=>options.map(option=>option.value)), ['', region]);
@@ -164,16 +172,15 @@ async function run() {
     }
     if(!ref){
       const before=posts.length;
-      await page.getByRole('button',{name:'Editar país',exact:true}).click();
-      await form.locator('select').selectOption(country);
+      await page.locator('#ghTerrEditPais').click();
       await save();
       assert.equal(posts.length,before);
       for(const [label,id,title,collection,field] of [
-        ['Editar país',country,'País actualizado','paises','pais_id'],
-        ['Editar provincia / estado',region,'Provincia actualizada','provincias','provincia_id']
+        ['#ghTerrEditPais',country,'País actualizado','paises','pais_id'],
+        ['#ghTerrEditProv',region,'Provincia actualizada','provincias','provincia_id'],
+        ['#ghTerrEditCity',posts[2].item.ciudad_id,'Ciudad actualizada','ciudades','ciudad_id']
       ]){
-        await page.getByRole('button',{name:label,exact:true}).click();
-        await form.locator('select').selectOption(id);
+        await page.locator(label).click();
         await form.locator('input').fill(title);
         await save();
         assert.equal(posts.at(-1).method,'PATCH');
@@ -181,7 +188,7 @@ async function run() {
         assert.equal(backend.packet('admin')[collection].find(row=>row[field]===id).nombre,title);
         assert.equal(backend.packet('public')[collection].find(row=>row[field]===id).nombre,title);
       }
-      assert.equal(posts.length,before+2);
+      assert.equal(posts.length,before+3);
     }
     const now=Math.floor((Date.now()-4*3600000)/86400000);
     const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
