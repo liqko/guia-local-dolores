@@ -1311,6 +1311,7 @@ async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) 
   if (!id4 || !nombre || !pais_id || !provincia_id) return json({ success: false, message: "Faltan datos obligatorios de ciudad" }, 400);
   const prov = admin.provincias.find((x) => text3(x.provincia_id || x.id) === provincia_id);
   if (!prov || text3(prov.pais_id) !== pais_id) return json({ success: false, message: "Provincia/país inválidos" }, 400);
+  if ((await db.get(C.ciudades, id4))?.eliminada === true) return json({ success: false, code: "CITY_ID_RETIRED", message: "Ese identificador perteneció a una ciudad eliminada; usá otro." }, 409);
   const saved = await db.patch(C.ciudades, id4, { ...item, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : true, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
   const pub = packet(await cache.get(PUBLIC_KEY)), now = (/* @__PURE__ */ new Date()).toISOString();
   const nextAdmin = { ...admin, updated_at: now, ciudades: sortCities(upsert(admin.ciudades, "ciudad_id", saved)) };
@@ -1325,11 +1326,213 @@ async function rebuildTerritory(ctx){
  if(!report)return json({success:false,message:'Falta contexto del coordinador territorial.'},503);
  return GLD_ACTIONS138.route({...ctx,path:'/superadmin/territory/rebuild-cache'},report);
 }
+// P4-0007 (definición del usuario, 28/11): eliminación territorial integral por el administrador principal, aunque la ciudad tenga contenido.
+// Tres instancias: 1) ciudad suspendida; 2) simulación con inventario y plan vigente 24 h; 3) confirmación con el nombre exacto.
+// Se borra el contenido exclusivo de la ciudad; lo que también pertenece a otras ciudades, las cuentas y el historial se conservan y se reproyectan.
+// El avance queda en KV por fases: cada llamada procesa un lote y el reintento continúa desde el último lote confirmado.
+const CITY_PURGE146={batch:15,planTtl:864e5,
+ phases:[["evento_programacion","ciudad_id","event","evento_id"],["eventos","ciudad_id","event"],["@events","","event"],
+  ["actividad_horarios","ciudad_id","activity","actividad_id"],["actividades","ciudad_id","activity"],["@activities","","activity"],
+  ["promos","ciudad_id","promo"],["publicidad_segmentacion","ciudad_id","publicity","publicidad_id"],["publicidades","ciudad_id","publicity"],["@publicity","","publicity"],
+  ["farmacias_ciclos","ciudad_id","farm"],["farmacias_ciclo_sedes","ciudad_id","farm_sede"],["farmacias_participantes","ciudad_id","row"],
+  ["efemerides_bis","ciudad_id","efem"],["empleos","ciudad_id","job"],["lugares","ciudad_id","row"],["anunciantes_sedes","ciudad_id","sede"],
+  ["anunciantes","ciudad_id","advertiser"],["@guide","","advertiser"],["@afectados","","advertiser"],
+  ["suscriptores","ciudad_origen_id","subscriber"],["suscriptores","ciudad_predeterminada_id","subscriber"]],
+ preserved:[["solicitudes_anunciante","ciudad_id"],["solicitudes_soporte","ciudad_id"],["publicidad_ubicaciones","ciudad_id"]],
+ ids:{evento_programacion:"evento_programacion_id",eventos:"evento_id",actividad_horarios:"actividad_horario_id",actividades:"actividad_id",promos:"promo_id",publicidad_segmentacion:"segmentacion_id",publicidades:"publicidad_id",farmacias_ciclos:"ciclo_id",farmacias_ciclo_sedes:"id",farmacias_participantes:"participante_id",efemerides_bis:"efemeride_id",empleos:"empleo_id",lugares:"lugar_id",anunciantes_sedes:"sede_id",anunciantes:"anunciante_id",suscriptores:"suscriptor_id"}
+};
+const cityPurgeKeys146=(/** @type {string} */ city)=>[guideCityKey2(city),promoCityKey(city),eventsCityKey(city),activityCityKeyV2(city),publicityCityKey(city),publicityCityKeyV2(city),efemCityKey(city),efemCityKeyV2(city),farmCityKey(city),farmCityKeyV2(city),"employment:city:v1:"+city];
+async function cityPurgePacketIds146(/** @type {any} */ cache,/** @type {string} */ source,/** @type {string} */ city){
+ /** @type {Record<string,[string,string,string]>} */
+ const map={"@events":[eventsCityKey(city),"events","evento_id"],"@activities":[activityCityKeyV2(city),"actividades","actividad_id"],"@publicity":[publicityCityKeyV2(city),"publicidades","publicidad_id"],"@guide":[guideCityKey2(city),"anunciantes","anunciante_id"]};
+ const [key,field,idField]=map[source];
+ return ((await cache.get(key))?.[field]||[]).map((/** @type {any} */ r)=>text3(r[idField]||r.id));
+}
+async function cityPurgeEvent146(/** @type {any} */ x,/** @type {string} */ id){
+ const {db,cache,city}=x,current=await db.get("eventos",id);
+ if(!current){await syncEventV2({db,cache,current:{evento_id:id,ciudad_id:city},next:null,previousProgramacion:[]});return;}
+ const embedded=Number(current.programacion_version)===2&&Array.isArray(current.programacion);
+ const prog=embedded?current.programacion:await db.queryEqual("evento_programacion","evento_id",id,500);
+ const local=(/** @type {any} */ p)=>text3(p.ciudad_id||current.ciudad_id)===city,rest=prog.filter((/** @type {any} */ p)=>!local(p));
+ const others=[...new Set(rest.map((/** @type {any} */ p)=>text3(p.ciudad_id||current.ciudad_id)).filter(Boolean))];
+ if(!embedded)for(const p of prog)if(!others.length||local(p)){const pid=text3(p.evento_programacion_id||p.id);if(pid)await db.delete("evento_programacion",pid);}
+ if(!others.length){await db.delete("eventos",id);await syncEventV2({db,cache,current,next:null,previousProgramacion:prog});return;}
+ const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{programacion:rest}:{})};
+ const next=Object.keys(patch).length?await db.patch("eventos",id,patch):current;
+ await syncEventV2({db,cache,current,next,previousProgramacion:prog,programacion:rest});
+}
+async function cityPurgeActivity146(/** @type {any} */ x,/** @type {string} */ id){
+ const {db,cache,city}=x,current=await db.get("actividades",id);
+ if(!current){await syncActivityPreparedV2({cache,activityId:id,current:null,next:null,horarios:[],previousCities:[city]});return;}
+ const embedded=Number(current.horarios_version)===2&&Array.isArray(current.horarios);
+ const hs=embedded?current.horarios:await db.queryEqual("actividad_horarios","actividad_id",id,500);
+ const local=(/** @type {any} */ h)=>text3(h.ciudad_id||current.ciudad_id)===city,rest=hs.filter((/** @type {any} */ h)=>!local(h));
+ const others=[...new Set(rest.map((/** @type {any} */ h)=>text3(h.ciudad_id||current.ciudad_id)).filter(Boolean))];
+ const previousCities=[...new Set([city,text3(current.ciudad_id),...hs.map((/** @type {any} */ h)=>text3(h.ciudad_id))].filter(Boolean))];
+ if(!embedded)for(const h of hs)if(!others.length||local(h)){const hid=text3(h.actividad_horario_id||h.id);if(hid)await db.delete("actividad_horarios",hid);}
+ if(!others.length){await db.delete("actividades",id);await syncActivityPreparedV2({cache,activityId:id,current,next:null,horarios:[],previousCities});return;}
+ const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{horarios:rest}:{})};
+ const next=Object.keys(patch).length?await db.patch("actividades",id,patch):current;
+ await syncActivityPreparedV2({cache,activityId:id,current,next,horarios:rest,previousCities});
+}
+async function cityPurgePublicity146(/** @type {any} */ x,/** @type {string} */ id){
+ const {db,cache,city}=x,version=await db.getVersioned("publicidades",id),current=version.doc;
+ if(!current){await syncPublicityPreparedV2({cache,publicityId:id,current:null,next:null,previousCities:[city]});return;}
+ const embedded=Number(current.relaciones_version)===2,legacy=!embedded||current.legacy_children===true;
+ const seg=embedded?current.segmentacion||[]:await db.queryEqual("publicidad_segmentacion","publicidad_id",id,500);
+ const media=embedded?current.media||[]:await db.queryEqual("publicidad_media","publicidad_id",id,500);
+ const rest=seg.filter((/** @type {any} */ s)=>text3(s.ciudad_id)!==city),others=[...new Set(rest.map((/** @type {any} */ s)=>text3(s.ciudad_id)).filter(Boolean))];
+ const previousCities=[...new Set([city,...seg.map((/** @type {any} */ s)=>text3(s.ciudad_id))].filter(Boolean))];
+ if(!others.length){
+  // Mismo mecanismo que la baja del anunciante: libera su cupo y borra sus relaciones en una sola confirmación.
+  const aid=text3(current.anunciante_id),{state,options}=await publicityStateV101(db,aid);
+  state.activas=(state.activas||[]).filter((/** @type {string} */ v)=>v!==id);state.guardadas=(state.guardadas||[]).filter((/** @type {string} */ v)=>v!==id);
+  const changes=[{collection:"publicidades",id,remove:true,before:current,options:{updateTime:version.updateTime}}];
+  if(legacy)for(const [collection,key] of [["publicidad_media","media_id"],["publicidad_segmentacion","segmentacion_id"]])for(const row of await db.queryEqual(collection,"publicidad_id",id,500))changes.push({collection,id:text3(row[key]||row.id),remove:true,before:row,options:{updateTime:undefined}});
+  await publicityCommitV101(db,cache,aid,state,options,changes);
+  await syncPublicityPreparedV2({cache,publicityId:id,current,next:null,previousCities});return;
+ }
+ if(legacy)for(const s of seg)if(text3(s.ciudad_id)===city){const sid=text3(s.segmentacion_id||s.id);if(sid)await db.delete("publicidad_segmentacion",sid);}
+ const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{segmentacion:rest}:{})};
+ const next=Object.keys(patch).length?await db.patch("publicidades",id,patch):current;
+ await syncPublicityPreparedV2({cache,publicityId:id,current,next,media,segmentacion:rest,previousCities});
+}
+async function cityPurgeFarm146(/** @type {any} */ x,/** @type {string} */ cycleId){
+ const {db,cache,city}=x,current=await db.get("farmacias_ciclos",cycleId);
+ if(current&&text3(current.ciudad_id)!==city)return false;
+ for(const p of await db.queryEqual("farmacias_ciclo_sedes","ciclo_id",cycleId,500)){const pid=text3(p.id||cycleId+"__"+text3(p.sede_id));if(pid)await db.delete("farmacias_ciclo_sedes",pid);}
+ if(current)await db.delete("farmacias_ciclos",cycleId);
+ await syncFarmCyclePreparedV2({cache,cycleId,current,next:null,previousCity:city});
+ return true;
+}
+async function cityPurgeAdvertiser146(/** @type {any} */ x,/** @type {string} */ aid){
+ const {db,cache,city}=x,doc=await db.get("anunciantes",aid);
+ if(doc){
+  const ids=Array.isArray(doc.ciudad_ids)?doc.ciudad_ids.map(text3).filter(Boolean):null;
+  /** @type {any} */ const patch={};
+  if(ids&&ids.includes(city))patch.ciudad_ids=ids.filter((/** @type {string} */ c)=>c!==city);
+  if(text3(doc.ciudad_id)===city){
+   const sedes=await db.queryEqual("anunciantes_sedes","anunciante_id",aid,500);
+   const others=[...new Set([...sedes.map((/** @type {any} */ s)=>text3(s.ciudad_id)),...(patch.ciudad_ids||ids||[])].filter(c=>c&&c!==city))];
+   // Sin otra ciudad, el anunciante, su titularidad y su historial se conservan sin ciudad publicada.
+   patch.ciudad_id=others[0]||"";if(!others.length)patch.ciudad_eliminada_id=city;
+  }
+  if(Object.keys(patch).length)await db.patch("anunciantes",aid,patch);
+ }
+ await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,affectedCityIds:[city]}),syncAdvertiserIndexV2({db,cache,advertiserId:aid})]);
+}
+async function cityPurgeUnit146(/** @type {any} */ x,/** @type {string} */ kind,/** @type {string} */ source,/** @type {string} */ field,/** @type {string} */ id,/** @type {any} */ row){
+ const {db,cache,env,city}=x;
+ if(kind==="event")return cityPurgeEvent146(x,id);
+ if(kind==="activity")return cityPurgeActivity146(x,id);
+ if(kind==="publicity")return cityPurgePublicity146(x,id);
+ if(kind==="farm")return cityPurgeFarm146(x,id);
+ if(kind==="advertiser")return cityPurgeAdvertiser146(x,id);
+ if(kind==="farm_sede"){const cid=text3(row.ciclo_id);if(cid&&await cityPurgeFarm146(x,cid))return;return db.delete(source,id);}
+ if(kind==="promo"){await db.delete(source,id);return syncPromo({cache,current:row,next:null});}
+ if(kind==="efem"){await db.delete(source,id);return syncEfemeridePreparedV2({cache,efemerideId:id,previous:row,next:null});}
+ if(kind==="job"){
+  const cities=[...new Set([...(Array.isArray(row.ciudad_ids)?row.ciudad_ids:[]),row.ciudad_id].map(text3).filter(Boolean))],rest=cities.filter(c=>c!==city);
+  let next=null;
+  if(rest.length)next=await db.patch(source,id,{ciudad_id:text3(row.ciudad_id)===city?rest[0]:text3(row.ciudad_id),ciudad_ids:rest});else await db.delete(source,id);
+  try{await syncEmpleo109({cache,current:row,next});}catch(error){if(/** @type {any} */ (error)?.status!==400)throw error;}
+  return;
+ }
+ if(kind==="subscriber"){const next=await db.patch(source,id,{[field]:""});return syncSubscriberDirectory195(env,row,next);}
+ return db.delete(source,id);
+}
+async function deleteCity146({ env, request: request2, db, cache, idFromPath = "" }) {
+ const a=await authOr401(env,request2);
+ if(a instanceof Response)return a;
+ if(a.rol!=="SUPERADMIN_PRINCIPAL")return json({success:false,message:"Solo el administrador principal puede eliminar ciudades."},403);
+ const id=text3(idFromPath);
+ if(!id||id.includes("/"))return json({success:false,message:"Ciudad inválida."},400);
+ /** @type {any} */ let body={};try{body=await GLD_ACTIONS138.readJson(request2)||{};}catch(_){}
+ const modo=text3(body.modo).toLowerCase(),jobKey="territorio:baja146:"+id,planKey="territorio:baja146:plan:"+id;
+ const [city,saved,adminPacket]=await Promise.all([db.get(C.ciudades,id),cache.get(jobKey),cache.get(ADMIN_KEY)]);
+ const retired=!city||city.eliminada===true,listed=packet(adminPacket).ciudades.some(r=>text3(r.ciudad_id||r.id)===id);
+ if(retired&&!saved&&!listed)return json({success:true,eliminada:true,ciudad_id:id,registros_procesados:0});
+ const finish=async(/** @type {any} */ job)=>{
+  const url=new URL(request2.url);url.pathname="/superadmin/territory/rebuild-cache";url.search="";
+  const rebuilt=await rebuildTerritory({env,request:new Request(url.toString(),{method:"POST",headers:{Authorization:request2.headers.get("Authorization")||""}}),db,cache});
+  if(!rebuilt.ok)return json({success:false,pendiente:true,message:"La ciudad se eliminó de la fuente, pero falta actualizar el catálogo territorial. Reintentá la eliminación."},503);
+  await Promise.all([cache.del(jobKey),cache.del(planKey)]);
+  return json({success:true,eliminada:true,ciudad_id:id,registros_procesados:Number(job?.procesados)||0,anunciantes_actualizados:(job?.afectados||[]).length,conservados:CITY_PURGE146.preserved.map(p=>p[0])});
+ };
+ if(retired&&!saved)return finish(null);
+ if(!retired&&active(city))return json({success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."},409);
+ const nombre=text3(city?.ciudad_visible||city?.nombre||city?.ciudad||saved?.nombre);
+ if(modo==="simular"){
+  if(saved)return json({success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya hay una eliminación en curso; continuala con su plan.",plan_id:saved.plan_id,confirmacion_requerida:nombre},409);
+  /** @type {Record<string,any>} */ const inventario={},conservados={};let lecturas=0,kvLecturas=1;
+  const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const n=(await db.queryEqual(collection,field,id,1000)).length;lecturas+=Math.max(n,1);if(n)target[collection+"."+field]=n>=1000?"1000+":n;};
+  for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){kvLecturas++;const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);
+  for(const [collection,field] of CITY_PURGE146.preserved)await count(collection,field,conservados);
+  const plan={plan_id:crypto.randomUUID(),ciudad_id:id,nombre,creado:Date.now(),inventario,conservados};
+  await cache.put(planKey,plan);
+  return json({success:true,modo:"simular",plan_id:plan.plan_id,ciudad_id:id,nombre,confirmacion_requerida:nombre,vence_en:new Date(plan.creado+CITY_PURGE146.planTtl).toISOString(),inventario,conservados,consumo:{firestore_lecturas:lecturas,firestore_escrituras:0,kv_lecturas:kvLecturas,kv_escrituras:1}});
+ }
+ if(modo!=="ejecutar")return json({success:false,message:"Indicá modo «simular» o «ejecutar». No se eliminó nada."},400);
+ /** @type {any} */ let job=saved;
+ if(!job){
+  const plan=await cache.get(planKey);
+  if(!plan||plan.plan_id!==text3(body.plan_id)||Date.now()-Number(plan.creado)>CITY_PURGE146.planTtl)return json({success:false,code:"CITY_PLAN_REQUIRED",message:"Simulá la eliminación y confirmá con el plan vigente (24 h). No se eliminó nada."},409);
+  if(!nombre||text3(body.confirmacion)!==nombre)return json({success:false,code:"CITY_CONFIRMATION_MISMATCH",message:"El nombre escrito no coincide con la ciudad. No se eliminó nada."},409);
+  job={plan_id:plan.plan_id,ciudad_id:id,nombre,iniciada_en:new Date().toISOString(),fase:0,hechos:{},afectados:[],ultimos:[],procesados:0};
+  await cache.put(jobKey,job);
+ }else if(job.plan_id!==text3(body.plan_id))return json({success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Hay una eliminación en curso con otro plan.",plan_id:job.plan_id},409);
+ // Protección frente a ejecuciones simultáneas: una sola llamada por vez sobre el avance registrado.
+ if(saved&&Number(saved.lease_hasta)>Date.now())return json({success:false,code:"CITY_DELETION_BUSY",pendiente:true,message:"Otra ejecución de esta eliminación está en curso; reintentá en un minuto."},409);
+ job.lease_hasta=Date.now()+6e4;await cache.put(jobKey,job);
+ const done=async(/** @type {Response} */ response)=>{job.lease_hasta=0;await cache.put(jobKey,job);return response;};
+ const x={db,cache,env,city:id};
+ let budget=CITY_PURGE146.batch;
+ try{
+  while(job.fase<CITY_PURGE146.phases.length&&budget>0){
+   const [source,field,kind,parent]=CITY_PURGE146.phases[job.fase],phaseKey=job.fase+":"+source;
+   /** @type {{id:string,row?:any}[]} */ let units=[];
+   if(source.startsWith("@")){
+    const finished=new Set(job.hechos[phaseKey]||[]),ids=source==="@afectados"?job.afectados:await cityPurgePacketIds146(cache,source,id);
+    units=[...new Set(ids.map(text3).filter((/** @type {string} */ v)=>v&&!finished.has(v)))].slice(0,budget).map(uid=>({id:String(uid)}));
+   }else{
+    const rows=(await db.queryEqual(source,field,id,budget)).filter((/** @type {any} */ r)=>text3(r[field])===id);
+    units=rows.map((/** @type {any} */ r)=>({id:text3(parent?r[parent]:r[CITY_PURGE146.ids[source]]||r.id),row:r}));
+    if(units.some(u=>!u.id))return done(json({success:false,message:"Registro sin ID en "+source+". Se detuvo la eliminación; la ciudad queda suspendida."},409));
+    units=[...new Map(units.map(u=>[u.id,u])).values()];
+    if(units.some(u=>job.ultimos.includes(source+"/"+u.id)))return done(json({success:false,message:"La eliminación no avanza en "+source+"; se detuvo para revisar. La ciudad queda suspendida."},500));
+   }
+   if(!units.length){job.fase++;job.ultimos=[];await cache.put(jobKey,job);continue;}
+   if(kind==="sede"){job.afectados=[...new Set([...job.afectados,...units.map(u=>text3(u.row?.anunciante_id)).filter(Boolean)])];await cache.put(jobKey,job);}
+   for(const u of units){await cityPurgeUnit146(x,kind,source,field,u.id,u.row);job.procesados++;budget--;}
+   if(source.startsWith("@"))job.hechos[phaseKey]=[...(job.hechos[phaseKey]||[]),...units.map(u=>u.id)];else job.ultimos=units.map(u=>source+"/"+u.id);
+   await cache.put(jobKey,job);
+  }
+  if(job.fase>=CITY_PURGE146.phases.length&&!retired){
+   // Verificación final: si apareció un registro de la ciudad durante la eliminación, se vuelve a su fase antes de cerrar.
+   for(let i=0;i<CITY_PURGE146.phases.length;i++){
+    const [source,field]=CITY_PURGE146.phases[i];
+    if(source.startsWith("@"))continue;
+    if((await db.queryEqual(source,field,id,1)).some((/** @type {any} */ r)=>text3(r[field])===id)){job.fase=i;job.ultimos=[];break;}
+   }
+  }
+ }catch(error){
+  return done(json({success:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,message:"La eliminación se interrumpió ("+(/** @type {any} */ (error)?.message||"error")+"). Reintentá: continúa desde el último lote confirmado."},503));
+ }
+ if(job.fase<CITY_PURGE146.phases.length)return done(json({success:true,eliminada:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,fase:CITY_PURGE146.phases[job.fase][0],procesados:job.procesados}));
+ if(!retired){
+  await Promise.all(cityPurgeKeys146(id).map(key=>cache.del(key)));
+  // Lápida: la ficha queda marcada y fuera de los catálogos; su ID no se reutiliza, así no revive permisos ni historiales que la nombran.
+  await db.patch(C.ciudades,id,{eliminada:true,activa:false,eliminada_en:new Date().toISOString(),eliminada_por:text3(a.email||a.id||"")});
+ }
+ job.lease_hasta=0;
+ const result=await finish(job);
+ return result.status===503?done(result):result;
+}
 async function rebuildTerritoryRaw138({ env, request: request2, db, cache }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
   if (!["SUPERADMIN_PRINCIPAL", "SUPERADMIN"].includes(a.rol)) return json({ success: false, message: "Permiso insuficiente" }, 403);
-  const [paises, provincias, ciudades] = await Promise.all([db.listCollection(C.paises), db.listCollection(C.provincias), db.listCollection(C.ciudades)]);
+  const [paises, provincias, ciudades] = await Promise.all([db.listCollection(C.paises), db.listCollection(C.provincias), db.listCollection(C.ciudades).then((rows) => rows.filter((c) => c.eliminada !== true))]);
   const now = (/* @__PURE__ */ new Date()).toISOString(), admin = { version: 1, updated_at: now, paises, provincias, ciudades: sortCities(ciudades) };
   const pub = { version: 1, updated_at: now, paises: paises.filter(active), provincias: provincias.filter(active), ciudades: sortCities(ciudades.filter(active).map((x) => publicCity(x, admin))) };
   await Promise.all([cache.put(ADMIN_KEY, admin), cache.put(PUBLIC_KEY, pub)]);
@@ -1528,6 +1731,27 @@ function eventCities(event, programacion = []) {
   if (programacion.length) return [...new Set(programacion.filter((p) => p.activo !== false).map((p) => text7(p.ciudad_id || event.ciudad_id)).filter(Boolean))];
   return [text7(event.ciudad_id)].filter(Boolean);
 }
+// P4-0003: fin público de un evento (hora Argentina) = fin de su última función activa.
+// Una función cuyo horario de fin no supera al de inicio termina al día siguiente (cruza la medianoche).
+function eventPublicEnd206(row){
+ const day=/^\d{4}-\d{2}-\d{2}$/,hhmm=v=>{const m=text7(v).match(/^(\d{2}):(\d{2})/);return m?m[1]+':'+m[2]:'';};
+ let end=null;
+ for(const p of Array.isArray(row?.programacion)?row.programacion:[]){
+  if(!p||p.activo===false||!day.test(text7(p.fecha)))continue;
+  const desde=hhmm(p.hora_desde),hasta=hhmm(p.hora_hasta);
+  let t=Date.parse(text7(p.fecha)+'T'+(hasta||'23:59')+':59.999-03:00');
+  if(hasta&&desde&&hasta<=desde)t+=86400000;
+  if(Number.isFinite(t)&&(end===null||t>end))end=t;
+ }
+ if(end===null){const f=text7(row?.fecha_hasta||row?.fecha_desde||row?.fecha);if(day.test(f))end=Date.parse(f+'T23:59:59.999-03:00');}
+ return Number.isFinite(end)?new Date(end).toISOString():'';
+}
+// En el corte de las 01:00 se retiran los eventos finalizados antes del corte; los paneles conservan el registro.
+function eventActiveAt206(row,at){
+ if(!Number.isFinite(at))return true;
+ const end=eventPublicEnd206(row);
+ return !end||Date.parse(end)>=at;
+}
 function cityEvent(event, programacion, city) {
   const local = programacion.filter((p) => p.activo !== false && text7(p.ciudad_id || event.ciudad_id) === city);
   const dates = local.map((p) => text7(p.fecha)).filter(Boolean).sort();
@@ -1562,13 +1786,13 @@ async function syncEventV2({ db, cache, current = null, next = null, previousPro
   await putPreparedRelationsV1({ cache, type: "event", id: id4, next, data: programacion });
   return { success: true, ciudades_actualizadas: cities };
 }
-async function getEventsCityV2({ cache, cityId }) {
+async function getEventsCityV2({ cache, cityId, at = null }) {
   const city=text7(cityId);
   if(!city)return {success:false,message:'ciudad_id obligatorio',status:400};
   const [packet,virtual]=await Promise.all([cache.get(eventsCityKey(city)),city==='VIRTUAL'?Promise.resolve(null):cache.get(eventsCityKey('VIRTUAL'))]);
   const byId=new Map();
   for(const row of [...(packet?.events||packet?.eventos||[]),...(virtual?.events||virtual?.eventos||[])])byId.set(text7(row.evento_id||row.id),row);
-  return {success:true,...packet,ciudad_id:city,events:sort2(await GLD_EVENTS145.publicRows([...byId.values()],city,cache)),cold:!packet&&!virtual};
+  return {success:true,...packet,ciudad_id:city,events:sort2((await GLD_EVENTS145.publicRows([...byId.values()],city,cache)).filter(row=>eventActiveAt206(row,at))),cold:!packet&&!virtual};
 }
 async function rebuildEventsAllV2({ db, cache }) {
   const [events, programas] = await Promise.all([
@@ -1784,7 +2008,7 @@ async function routePublicV4({ path, request: request2, url, cache, cityBookCuto
     return out(await getPromosCity({ cache, cityId: city }));
   }
   if (path === "/events-new" && request2.method === "GET") {
-    const r = await getEventsCityV2({ cache, cityId: city });
+    const r = await getEventsCityV2({ cache, cityId: city, at: cityBookCutoff });
     if (r.status) return json(r, r.status);
     return publicJson({ success: true, events: r.events || [], data: r.events || [], ...r });
   }
@@ -4231,7 +4455,7 @@ async function farmSaveCycleV2({ db, cache, advertiserId, body, allowedCityIds =
   const merged = { ...current || {}, ...payload };
   const city = text35(merged.ciudad_id);
   if (!city) throw new Error("Falta ciudad.");
-  if (allowedCityIds.length && !allowedCityIds.includes(city)) throw new Error("La ciudad no está habilitada para esta cuenta.");
+  if (!allowedCityIds.includes(city)) throw new Error(allowedCityIds.length?"La ciudad no está habilitada para esta cuenta.":"Esta cuenta no tiene ciudades habilitadas para Farmacias de turno.");
   if (!text35(merged.fecha_inicio)) throw new Error("Falta fecha de inicio.");
   if (!text35(merged.hora_inicio)) throw new Error("Falta hora de inicio.");
   const dur = Math.max(1, Number(merged.duracion_horas || 24));
@@ -4444,9 +4668,7 @@ async function routePanelV3({ path, request: request2, url, env, db, cache }) {
       return json(await farmaciasPanelData({ db, advertiserId: aid, featureAllowed: (a) => featureEnabled(a, "TURNOS_FARMA") || truthy2(a && a.turnos_farma) }));
     }
     if (action === "guardar_ciclo") {
-      const admin = await db.get("anunciantes_administracion", aid);
-      const territory = await cache.get("territorio:public:v1") || {};
-      const allowed = Array.isArray(admin && admin.farmacias_ciudades) && admin.farmacias_ciudades.length ? admin.farmacias_ciudades.map(text36) : (territory.ciudades || []).map((c) => text36(c.ciudad_id || c.id)).filter(Boolean);
+      const allowed = await allowedFarmCities({ db, cache, aid });
       return json(await farmSaveCycleV2({ db, cache, advertiserId: aid, body, allowedCityIds: allowed }));
     }
     return null;
@@ -4606,9 +4828,7 @@ async function farmaciasPanelDataV3({db,cache,advertiserId,featureAllowed,allowe
     return{...c,participantes};
   }));
 
-  const ciudades=allowedCityIds.length
-    ? ((territorio&&territorio.ciudades)||[]).filter(c=>allowedCityIds.includes(text(c.ciudad_id||c.id)))
-    : ((territorio&&territorio.ciudades)||[]);
+  const ciudades=((territorio&&territorio.ciudades)||[]).filter(c=>allowedCityIds.includes(text(c.ciudad_id||c.id)));
 
   const farmacias=await pharmacyCatalog(cache,ciudades.map(c=>text(c.ciudad_id||c.id)).filter(Boolean),cicloData);
   return{
@@ -4669,16 +4889,19 @@ async function requirePanel2(env, request2, aid, moduleName, write = false) {
 }
 async function allowedFarmCities({ db, cache, aid }) {
   if(db.panelReadDb)db=db.panelReadDb();
-  const admin = await db.get("anunciantes_administracion", aid);
-  const territory = await cache.get("territorio:public:v1") || {};
-  const cfgRoot = admin && admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
+  return farmCitiesFromAdmin(await db.get("anunciantes_administracion", aid), cache);
+}
+// Ciudades de Farmacias de turno: «todas» sólo con configuración explícita; sin ciudades asignadas se niega.
+async function farmCitiesFromAdmin(admin, cache) {
+  if (!admin) return [];
+  const cfgRoot = admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
   const cfg = cfgRoot.TURNOS_FARMA || cfgRoot.FARMACIAS || cfgRoot.turnos_farma || {};
-  const all = truthy3(cfg.todas_ciudades) || text40(admin && admin.turnos_farma) === "*";
-  const ids6 = Array.isArray(cfg.ciudades) ? cfg.ciudades.map(text40).filter(Boolean) : text40(admin && admin.turnos_farma).split(/[;,|]+/).map(text40).filter((v) => v && v !== "*");
-  if (all || !ids6.length) {
+  if (truthy3(cfg.todas_ciudades) || text40(admin.turnos_farma) === "*") {
+    const territory = await cache.get("territorio:public:v1") || {};
     return (territory.ciudades || []).map((c) => text40(c.ciudad_id || c.id)).filter(Boolean);
   }
-  return [...new Set(ids6)];
+  const ids6 = Array.isArray(cfg.ciudades) ? cfg.ciudades : Array.isArray(admin.farmacias_ciudades) ? admin.farmacias_ciudades : text40(admin.turnos_farma).split(/[;,|]+/).filter((v) => v && v.trim() !== "*");
+  return [...new Set(ids6.map(text40).filter(Boolean))];
 }
 async function routePanelV4(ctx) {
   const { path, request: request2, url, env, cache } = ctx;
@@ -5096,7 +5319,7 @@ function advertiserRow({ advertiser, admin, sedes }) {
     verificado: admin && admin.verificado === true,
     gold: admin && admin.gold === true,
     inactivo_motivo: text42(admin && admin.inactivo_motivo),
-    vigencia_hasta: text42(admin && admin.vigencia_hasta),
+    vigencia_hasta: text42(publicValidity155(admin)),
     con_titular: admin && admin.con_titular === true,
     segmento_id: text42(advertiser && advertiser.segmento_id),
     ciudad_ids: cities,
@@ -7213,7 +7436,7 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
   const merged={...(current||{}),...payload};
   const city=text(merged.ciudad_id);
   if(!city)throw new Error("Falta ciudad.");
-  if(allowedCityIds.length&&!allowedCityIds.includes(city))throw new Error("La ciudad no está habilitada para esta cuenta.");
+  if(!allowedCityIds.includes(city))throw new Error(allowedCityIds.length?"La ciudad no está habilitada para esta cuenta.":"Esta cuenta no tiene ciudades habilitadas para Farmacias de turno.");
   if(!text(merged.fecha_inicio))throw new Error("Falta fecha de inicio.");
   if(!text(merged.hora_inicio))throw new Error("Falta hora de inicio.");
 
@@ -7337,17 +7560,7 @@ function aidOf9(url, b = {}) {
 }
 var truthy7 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text68(v).toLowerCase());
 async function allowedFarmCities2({ db, cache, aid }) {
-  const admin = await db.get("anunciantes_administracion", aid);
-  if (!admin) return [];
-  const root = admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
-  const cfg = root.TURNOS_FARMA || root.FARMACIAS || root.turnos_farma || {};
-  const all = truthy7(cfg.todas_ciudades) || text68(admin.turnos_farma) === "*";
-  if (all) {
-    const territory = await cache.get("territorio:public:v1");
-    return (territory && territory.ciudades || []).map((c) => text68(c.ciudad_id || c.id)).filter(Boolean);
-  }
-  const arr = Array.isArray(cfg.ciudades) ? cfg.ciudades : Array.isArray(admin.farmacias_ciudades) ? admin.farmacias_ciudades : text68(admin.turnos_farma).split(/[;,|]+/).map(text68).filter((v) => v && v !== "*");
-  return [...new Set(arr.map(text68).filter(Boolean))];
+  return allowedFarmCities({ db, cache, aid });
 }
 async function routePanelV15(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
@@ -7437,6 +7650,8 @@ async function routeAdminV3({ path, request: request2, env, db, cache }) {
   if (m && request2.method === "PATCH") return saveCountry({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
   m = path.match(/^\/superadmin\/provinces\/([^/]+)$/);
   if (m && request2.method === "PATCH") return saveProvince({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
+  const cityDeletion = path.match(/^\/superadmin\/cities\/([^/]+)\/eliminacion$/);
+  if (cityDeletion && request2.method === "POST") return deleteCity146({ env, request: request2, db, cache, idFromPath: decodeURIComponent(cityDeletion[1]) });
   m = path.match(/^\/superadmin\/cities\/([^/]+)$/);
   if (m && request2.method === "PATCH") return saveCity({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
   const a = await requireAdmin(env, request2);
@@ -11403,7 +11618,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=null){
  const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report),top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
  let [adminTerritory,publicTerritory,advertiserIndex]=await Promise.all([cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY)]);
  if(!adminTerritory||!publicTerritory){
-  const [paises,provincias,ciudades]=await Promise.all([db.listCollection(C.paises),db.listCollection(C.provincias),db.listCollection(C.ciudades)]),updated_at=new Date().toISOString();
+  const [paises,provincias,ciudades]=await Promise.all([db.listCollection(C.paises),db.listCollection(C.provincias),db.listCollection(C.ciudades).then(rows=>rows.filter(c=>c.eliminada!==true))]),updated_at=new Date().toISOString();
   adminTerritory={version:1,updated_at,paises,provincias,ciudades:sortCities(ciudades)};
   publicTerritory={version:1,updated_at,paises:paises.filter(active),provincias:provincias.filter(active),ciudades:sortCities(ciudades.filter(active).map(x=>publicCity(x,adminTerritory)))};
   await Promise.all([cache.put('territorio:admin:v1',adminTerritory),cache.put('territorio:public:v1',publicTerritory)]);
@@ -12505,6 +12720,8 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
      }
      if(key.startsWith('publicity:contract:v101:'))rememberValidity(value,name,city);
     }
+    // El corte siguiente al fin de cada evento vuelve a proyectar la ciudad y lo retira.
+    if(name==='events'&&definition?.module==='events')for(const row of value?.[definition.field]||[])rememberDate(eventPublicEnd206(row),name,city,true);
     return value;
    },
   };
@@ -12960,6 +13177,8 @@ async function routeAdvertiserActivity155(ctx){
  }else if(accion==='quitar_excepcion'){
   if(!before.vigencia_excepcion?.modo)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:publicValidity155(before),excepcion:null,firestore_writes:0});
   patch.vigencia_excepcion=null;
+  const e=before.vigencia_excepcion;
+  if(e.modo==='FECHA'&&!e.base_conservada&&String(before.vigencia_hasta||'')===String(e.hasta||'')){const base=validityBeforeException155(before);if(base!==null)patch.vigencia_hasta=base;}
  }else if(accion==='excepcion'){
   // Excepción individual: sólo Gran Hermano y niveles habilitados; la regla del nivel no cambia.
   const rules=await loadValidityRules155(cache);
@@ -12970,14 +13189,14 @@ async function routeAdvertiserActivity155(ctx){
   if(motivo.length<3||motivo.length>500)throw httpError('Indicá el motivo de la excepción.',400);
   const prev=before.vigencia_excepcion||{};
   if(prev.modo===modo&&String(prev.hasta||'')===(modo==='FECHA'?hasta:'')&&prev.motivo===motivo)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:publicValidity155(before),excepcion:prev,firestore_writes:0});
-  patch.vigencia_excepcion={modo,...(modo==='FECHA'?{hasta}:{}),motivo,por:actor,en:now};
-  if(modo==='FECHA')patch.vigencia_hasta=hasta;
+  patch.vigencia_excepcion={modo,...(modo==='FECHA'?{hasta}:{}),motivo,por:actor,en:now,base_conservada:true};
  }else{
+  const op=String(body.operacion_id||'').trim().slice(0,80);if(op&&before.renovacion_operacion_id===op)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:publicValidity155(before),firestore_writes:0});
   const rules=await loadValidityRules155(cache),rule=validityRule155(before,rules);
   if(before.vigencia_excepcion?.modo)throw httpError('Tiene una excepción de vigencia: se administra desde su ficha en Gran Hermano.',409);
-  if(rule.modo!=='DIAS')throw httpError(rule.modo==='CONTRATACION'?'La vigencia de este nivel se renueva con una nueva contratación.':'Este anuncio tiene vigencia permanente: no necesita renovación.',409);
   const renewal=validityRenew155(before,rules);
-  const op=String(body.operacion_id||'').trim().slice(0,80);if(op&&before.renovacion_operacion_id===op)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:before.vigencia_hasta||'',firestore_writes:0});if(op)patch.renovacion_operacion_id=op;
+  if(!renewal)throw httpError(rule.modo==='CONTRATACION'?'La vigencia de este nivel se renueva con una nueva contratación.':'Este anuncio tiene vigencia permanente: no necesita renovación.',409);
+  if(op)patch.renovacion_operacion_id=op;
   Object.assign(patch,renewal);
   patch.renovaciones=[...(Array.isArray(before.renovaciones)?before.renovaciones:[]).slice(-23),{en:now,por:actor,hasta:patch.vigencia_hasta}];
  }
@@ -13005,22 +13224,22 @@ async function routeAdvertiserValidityRegularization155(ctx){
  if(modo==='simular'){
   const [relations,index,rules]=await Promise.all([db.listCollection('suscriptor_anunciante'),cache.get(ADMIN_ADVERTISERS_KEY),loadValidityRules155(cache)]);
   const owners=new Map(),rows=new Map((index?.results||[]).map(x=>[String(x.id),x]));
-  for(const r of relations||[])if(roleName159(r.rol)==='PROPIETARIO'&&truthy(r.activo)&&r.anunciante_id)owners.set(String(r.anunciante_id),(owners.get(String(r.anunciante_id))||0)+1);
+  for(const r of relations||[])if(roleName159(r.rol)==='PROPIETARIO'&&truthy(r.activo)&&r.anunciante_id){const k=String(r.anunciante_id);owners.set(k,{count:(owners.get(k)?.count||0)+1,rel:String(r.id||r.relacion_id||r.suscriptor_anunciante_id||r.suscriptor_id+'__'+k),sid:String(r.suscriptor_id||'')});}
   const s={vinculos_leidos:(relations||[]).length,anunciantes_en_indice:rows.size,con_titular_unico:0,ya_regularizados:0,a_regularizar:0,inician_vigencia:0,conservan_vigencia:0,pasan_a_permanente:0,sin_cambio_de_vigencia:0,multiples_titulares:[],fuera_del_indice:[],ciudades_a_actualizar:0};
   const candidates=[];
-  for(const [aid,count] of owners){
+  for(const [aid,{count,rel,sid}] of owners){
    if(count>1){s.multiples_titulares.push(aid);continue;}
    s.con_titular_unico++;const row=rows.get(aid);
    if(row?.con_titular===true){s.ya_regularizados++;continue;}
    if(!row)s.fuera_del_indice.push(aid);
-   candidates.push(aid);s.a_regularizar++;
+   candidates.push({aid,rel,sid});s.a_regularizar++;
    const change=validityOnOwner155({nivel:row?.nivel,con_titular:true,vigencia_hasta:row?.vigencia_hasta||''},rules,now);
    if(change.vigencia_hasta)s.inician_vigencia++,s.ciudades_a_actualizar+=(row?.ciudad_ids||[]).length;
    else if(change.vigencia_hasta==='')s.pasan_a_permanente++,s.ciudades_a_actualizar+=(row?.ciudad_ids||[]).length;
    else if(row?.vigencia_hasta)s.conservan_vigencia++;else s.sin_cambio_de_vigencia++;
   }
   const lotes=Math.ceil(s.a_regularizar/lote),tarjetas=s.inician_vigencia+s.pasan_a_permanente;
-  s.consumo_estimado={firestore_lecturas:s.vinculos_leidos+s.a_regularizar,firestore_escrituras_max:s.a_regularizar,kv_lecturas:3+2*lotes+tarjetas,kv_escrituras:1+2*lotes+tarjetas,durable_objects_ciudades:s.ciudades_a_actualizar,llamadas_ejecutar:lotes,detalle:'Vínculos: una sola lectura en la simulación. Simulación: índice, catálogo y plan. Cada lote: plan e índice (lectura y escritura). Cada anuncio con vigencia nueva: su tarjeta pública.'};
+  s.consumo_estimado={firestore_lecturas:s.vinculos_leidos+2*s.a_regularizar,firestore_escrituras_max:s.a_regularizar,kv_lecturas:3+2*lotes+tarjetas,kv_escrituras:1+2*lotes+tarjetas,durable_objects_ciudades:s.ciudades_a_actualizar,llamadas_ejecutar:lotes,detalle:'Vínculos: una sola lectura en la simulación. Al ejecutar, cada candidato lee su ficha y su propio vínculo de titular para confirmar que no cambió. Simulación: índice, catálogo y plan. Cada lote: plan e índice (lectura y escritura). Cada anuncio con vigencia nueva: su tarjeta pública.'};
   const plan_id=crypto.randomUUID();
   await cache.put(VALIDITY_REGULARIZATION_KEY155,{plan_id,creado:now,por:String(auth.sid||''),rules,candidates,cursor:0});
   return json({success:true,modo,lote,plan_id,...s,firestore_writes:0});
@@ -13029,20 +13248,32 @@ async function routeAdvertiserValidityRegularization155(ctx){
  const plan=await cache.get(VALIDITY_REGULARIZATION_KEY155);
  if(!plan||plan.plan_id!==String(body.plan_id||'')||Date.parse(now)-Date.parse(plan.creado)>86400000)return json({success:false,message:'Simulá nuevamente antes de ejecutar.'},409);
  const rules=plan.rules,candidates=Array.isArray(plan.candidates)?plan.candidates:[];
- let cursor=Number(plan.cursor)||0,escrituras=0,omitidos=0,sincronizaciones=0;const indexPatches=new Map(),inicio=cursor;
+ if(!candidates.every(c=>c&&typeof c==='object'&&c.aid&&c.rel))return json({success:false,message:'Simulá nuevamente antes de ejecutar.'},409);
+ let cursor=Number(plan.cursor)||0,escrituras=0,omitidos=0,sincronizaciones=0,recuperadas=0;const cambios=[];const indexPatches=new Map(),inicio=cursor;
  for(;cursor<candidates.length&&cursor-inicio<lote;cursor++){
-  const aid=candidates[cursor],v=await db.getVersioned('anunciantes_administracion',aid);
+  const c=candidates[cursor],aid=String(c.aid);
+  const [v,rel]=await Promise.all([db.getVersioned('anunciantes_administracion',aid),db.get('suscriptor_anunciante',String(c.rel))]);
   if(!v.doc||!v.updateTime){omitidos++;continue;}
-  if(v.doc.con_titular===true){indexPatches.set(aid,{con_titular:true});continue;}
+  if(v.doc.con_titular===true){
+   // Reintento tras una interrupción posterior al guardado: proyecta la ficha confirmada sin volver a escribir Firestore.
+   const hasta=publicValidity155(v.doc);indexPatches.set(aid,{con_titular:true,vigencia_hasta:String(v.doc.vigencia_hasta||'')});
+   const base=await guideBaseForMutationInternal(cache,aid);
+   if(base?.cards?.some(card=>String(card.vigente_hasta||'')!==hasta)){await patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:{vigente_hasta:hasta}});recuperadas++;}
+   continue;
+  }
+  // La titularidad pudo cambiar después de simular: se confirma el vínculo y la ficha actúa como cerrojo.
+  if(!rel||String(rel.anunciante_id)!==aid||String(rel.suscriptor_id)!==String(c.sid)||roleName159(rel.rol)!=='PROPIETARIO'||!truthy(rel.activo)){cambios.push(aid);continue;}
   const patch={con_titular:true,...validityOnOwner155({...v.doc,con_titular:true},rules,now),actualizado_en:now,actualizado_por:String(auth.sid||'')};
-  const [saved]=await db.commitPatches([{collection:'anunciantes_administracion',id:aid,before:v.doc,patch,options:{updateTime:v.updateTime}}]);
+  let saved;
+  try{[saved]=await db.commitPatches([{collection:'anunciantes_administracion',id:aid,before:v.doc,patch,options:{updateTime:v.updateTime}}]);}
+  catch(error){if(error?.status!==409)throw error;cambios.push(aid);continue;}
   escrituras++;const doc=saved||{...v.doc,...patch};
   indexPatches.set(aid,{con_titular:true,...(Object.hasOwn(patch,'vigencia_hasta')?{vigencia_hasta:doc.vigencia_hasta||''}:{})});
   if(Object.hasOwn(patch,'vigencia_hasta')){const g=await patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:{vigente_hasta:publicValidity155(doc)}});if(g?.needs_full_sync){await syncGuideAdvertiserV2({db,cache,advertiserId:aid});sincronizaciones++;}}
  }
  if(indexPatches.size)await patchAdvertiserIndexRowsV2({cache,patches:indexPatches});
  if(cursor!==inicio)await cache.put(VALIDITY_REGULARIZATION_KEY155,{...plan,cursor});
- return json({success:true,modo,lote,plan_id:plan.plan_id,procesados:cursor-inicio,escrituras,omitidos,sincronizaciones_completas:sincronizaciones,pendientes:candidates.length-cursor,firestore_writes:escrituras});
+ return json({success:true,modo,lote,plan_id:plan.plan_id,procesados:cursor-inicio,escrituras,omitidos,omitidos_por_cambio_titularidad:cambios.length,anunciantes_con_cambio:cambios,sincronizaciones_completas:sincronizaciones,proyecciones_recuperadas:recuperadas,pendientes:candidates.length-cursor,firestore_writes:escrituras});
 }
 async function routeAdvertiserCreate155(ctx){
  const {path,request,db,cache,env}=ctx;
@@ -13053,6 +13284,7 @@ async function routeAdvertiserCreate155(ctx){
  const op=clean(body.operacion_id).toLowerCase(),sid=clean(body.suscriptor_id),nombre=clean(body.nombre),city=clean(body.ciudad_id);
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(op))throw httpError('Falta el identificador de la operación.',400);
  if(!nombre)throw httpError('Completá el nombre del anuncio.',400);
+ if(clean(body.direccion)&&!city)throw httpError('Elegí la ciudad para guardar la dirección.',400);
  if(city.includes('/')||sid.includes('/'))throw httpError('Datos de alta inválidos.',400);
  const level=newAdvertiserLevel155(body.nivel);if(!/^[0-9A-Za-z_-]{1,20}$/.test(level))throw httpError('Nivel inválido.',400);
  const aid='ADV-'+op.replace(/-/g,'').slice(0,16).toUpperCase();
@@ -13061,10 +13293,13 @@ async function routeAdvertiserCreate155(ctx){
  for(const k of ['actividad','descripcion','whatsapp','mail','web','direccion'])detalle[k]=clean(body[k]).slice(0,k==='descripcion'?2000:300);
  const creation=moderatedCreation155({nombre:nombre.slice(0,200),ciudad_id:city,detalle},aid,level,now);
  creation.admin.creado_por=clean(auth.sid);
- try{if(sid)await commitOwnership155({cache,env:undefined,active:true,extra:[],expectedRevision:undefined,expectedOwnershipRevision:undefined,snapshot:undefined,db,aid,sid,actor:auth.sid,creation,advertiserName:creation.advertiser.nombre});
-  else await commitNewOwnership155({db,aid,sid:'',actor:auth.sid,creation,extra:[],rules:await loadValidityRules155(cache)});}
+ let result;
+ try{result=sid?await commitOwnership155({cache,env:undefined,active:true,extra:[],expectedRevision:undefined,expectedOwnershipRevision:undefined,snapshot:undefined,db,aid,sid,actor:auth.sid,creation,advertiserName:creation.advertiser.nombre})
+  :await commitNewOwnership155({db,aid,sid:'',actor:auth.sid,creation,extra:[],rules:await loadValidityRules155(cache)});}
  catch(error){if(error?.status===404)return json({success:false,message:error.message},404);throw error;}
- await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed:creation}),syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed:creation})]);
+ // Proyecciones con los documentos confirmados, incluida la vigencia calculada al guardar.
+ const confirmed=result?.created||creation;
+ await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed}),syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed})]);
  return json({success:true,updated:true,anunciante_id:aid,nivel:level,titular:sid||null});
 }
 async function routeAtomicAdvertiserInternal(ctx){
@@ -13965,7 +14200,14 @@ function advertiserValidityRules155(levels){
 }
 async function loadValidityRules155(cache){return advertiserValidityRules155((await getCommerceCatalogs(cache))?.niveles_anunciante);}
 function validityRule155(admin,rules){const lv=rules?.[String(admin?.nivel??'').trim()];return lv?.[admin?.con_titular===true?'con_titular':'sin_titular']||{modo:'PERMANENTE',dias:0};}
-function publicValidity155(admin){return admin?.vigencia_excepcion?.modo==='PERMANENTE'?'':String(admin?.vigencia_hasta||'').trim();}
+function publicValidity155(admin){const e=admin?.vigencia_excepcion;return e?.modo==='PERMANENTE'?'':e?.modo==='FECHA'&&e.hasta?String(e.hasta):String(admin?.vigencia_hasta||'').trim();}
+// Excepciones anteriores que reemplazaron la vigencia: sólo se recupera con renovación o regla registradas antes de la excepción.
+function validityBeforeException155(admin){
+ const at=String(admin?.vigencia_excepcion?.en||''),r=admin?.vigencia_regla,proofs=[];
+ for(const x of Array.isArray(admin?.renovaciones)?admin.renovaciones:[])if(x?.hasta&&x.en&&String(x.en)<=at)proofs.push({en:String(x.en),hasta:String(x.hasta)});
+ if(r?.en&&String(r.en)<=at&&r.origen!=='RENOVACION'&&['DIAS','CONTRATACION'].includes(r.modo)&&Number(r.dias)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(admin?.vigencia_desde||'')))proofs.push({en:String(r.en),hasta:addDays155(admin.vigencia_desde,Number(r.dias))});
+ return proofs.sort((a,b)=>a.en<b.en?-1:a.en>b.en?1:0).pop()?.hasta??null;
+}
 function validityPeriod155(at,r,origen){const today=argentinaDay155(at);return {vigencia_desde:today,vigencia_hasta:addDays155(today,r.dias),vigencia_regla:{modo:r.modo,dias:r.dias,origen,en:isoAt155(at)}};}
 function validityCurrent155(admin,at){return String(admin?.vigencia_hasta||'')>=argentinaDay155(at);}
 function validityOrigin155(admin){return admin?.con_titular===true?'TITULAR':'SIN_TITULAR';}
@@ -13996,13 +14238,15 @@ function validityOnContract155(admin,rules,at){
 }
 /** @param {any} admin @param {any} rules @param {number|string} [at] */
 function validityRenew155(admin,rules,at=Date.now()){
- const r=validityRule155(admin,rules);if(r.modo!=='DIAS'||admin?.vigencia_excepcion?.modo)return null;
+ const r=validityRule155(admin,rules);if(admin?.vigencia_excepcion?.modo)return null;
+ if(r.modo==='PERMANENTE')return admin?.vigencia_hasta?{vigencia_desde:'',vigencia_hasta:'',vigencia_regla:{modo:'PERMANENTE',dias:0,origen:'RENOVACION',en:isoAt155(at)}}:null;
+ if(r.modo!=='DIAS')return null;
  const today=argentinaDay155(at),current=String(admin?.vigencia_hasta||'').trim(),base=current&&current>=today?current:today;
  return {vigencia_hasta:addDays155(base,r.dias),...(!current||current<today?{vigencia_desde:today}:{}),vigencia_regla:{modo:'DIAS',dias:r.dias,origen:'RENOVACION',en:isoAt155(at)}};
 }
 async function projectAdvertiserAdmin155({db,cache,aid,doc=undefined,extra={},guidePatch=undefined,indexPatch=undefined}){
  const motivo=doc?.inactivo_motivo||'';
- const [guide,index]=await Promise.all([patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:guidePatch||{...extra,inactivo_motivo:motivo,vigente_hasta:publicValidity155(doc)}}),patchAdvertiserIndexCommercialV2({cache,advertiserId:aid,patch:indexPatch||{...extra,inactivo_motivo:motivo,vigencia_hasta:doc?.vigencia_hasta||''}})]);
+ const [guide,index]=await Promise.all([patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:guidePatch||{...extra,inactivo_motivo:motivo,vigente_hasta:publicValidity155(doc)}}),patchAdvertiserIndexCommercialV2({cache,advertiserId:aid,patch:indexPatch||{...extra,inactivo_motivo:motivo,vigencia_hasta:publicValidity155(doc)}})]);
  if(guide?.needs_full_sync||index?.needs_rebuild)await Promise.all([guide?.needs_full_sync?syncGuideAdvertiserV2({db,cache,advertiserId:aid}):null,index?.needs_rebuild?syncAdvertiserIndexV2({db,cache,advertiserId:aid}):null]);
 }
 function advertiserPublicState155(admin,advertiser=undefined,sedes=undefined,at=Date.now()){
