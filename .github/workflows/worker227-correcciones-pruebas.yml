@@ -1,4 +1,4 @@
-name: Worker 227 — pruebas aisladas de correcciones diagnósticas
+name: Worker 228 — pruebas aisladas de correcciones diagnósticas
 on:
   push:
     branches: [fix/worker227-diagnosticos-20261129]
@@ -27,46 +27,33 @@ jobs:
           ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/worker-base/node_modules"
           (cd "$RUNNER_TEMP/worker-base" && node scripts/compilar-worker226.mjs 227)
           echo 'f14220d284e91fd57890db23a86ee2c61ec8f8ed7ff7257857c9f6b630779fa6  worker227.mjs' | (cd "$RUNNER_TEMP/worker-base/entregas" && sha256sum -c -)
-          node scripts/compilar-worker226.mjs 227
-          node --check entregas/worker227.mjs
+          node scripts/compilar-worker226.mjs 228
+          node --check entregas/worker228.mjs
       - name: Pruebas específicas antes y después
         run: |
           base="$RUNNER_TEMP/worker-base/entregas/worker227.mjs"
-          node auditorias/worker227-regresiones.cjs "$base" entregas/worker227.mjs
-          node auditorias/worker227-contratos.cjs "$base" entregas/worker227.mjs
+          node auditorias/worker227-regresiones.cjs "$base" entregas/worker228.mjs
+          node auditorias/worker227-contratos.cjs "$base" entregas/worker228.mjs
       - name: Tipado ordinario y regresiones existentes
         if: always()
         run: |
-          node tests/worker/diagnosticos-editor.cjs entregas/worker227.mjs
-          tests="tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs"
-          before=0; after=0
-          (cd "$RUNNER_TEMP/worker-base" && GLD_WORKER=../../entregas/worker227.mjs node --test $tests) > "$RUNNER_TEMP/regression-base.log" 2>&1 || before=$?
-          GLD_WORKER=../../entregas/worker227.mjs node --test $tests > "$RUNNER_TEMP/regression-actual.log" 2>&1 || after=$?
-          echo "REGRESIONES BASE=$before ACTUAL=$after"
-          for phase in base actual; do
-            echo "REGRESIONES $phase:"
-            grep -E 'ℹ (tests|pass|fail)|^✖ |ReferenceError|AssertionError' "$RUNNER_TEMP/regression-$phase.log" | cut -c 1-500 || true
-          done
-          test "$before" -eq 0 && test "$after" -eq 0
+          node tests/worker/diagnosticos-editor.cjs entregas/worker228.mjs
+          GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs
       - name: Regresiones de publicación y continuidad (sin despliegue)
         if: always()
         run: |
-          GLD_CUT_WORKER=entregas/worker227.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
-          GLD_WORKER=../../entregas/worker227.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
+          GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
+          GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
       - name: Integración de titulares y Eventos (servicios simulados)
         if: always()
         run: |
           result=0
           for script in tests/roles159/integration.mjs tests/eventos145/integration.mjs; do
-            before=0; after=0
-            (cd "$RUNNER_TEMP/worker-base" && GLD_WORKER=../../entregas/worker227.mjs node "$script") > "$RUNNER_TEMP/integration-base.log" 2>&1 || before=$?
-            GLD_WORKER=../../entregas/worker227.mjs node "$script" > "$RUNNER_TEMP/integration-actual.log" 2>&1 || after=$?
-            echo "$script BASE=$before ACTUAL=$after"
-            for phase in base actual; do
-              echo "$phase:"
-              tail -n 16 "$RUNNER_TEMP/integration-$phase.log" | cut -c 1-450
-            done
-            if [ "$before" -ne 0 ] || [ "$after" -ne 0 ]; then result=1; fi
+            status=0
+            GLD_WORKER=../../entregas/worker228.mjs node "$script" > "$RUNNER_TEMP/integration-actual.log" 2>&1 || status=$?
+            echo "$script ACTUAL=$status"
+            tail -n 18 "$RUNNER_TEMP/integration-actual.log" | cut -c 1-500
+            if [ "$status" -ne 0 ]; then result=1; fi
           done
           exit "$result"
       - name: Comparación por perfiles diagnósticos
@@ -76,7 +63,7 @@ jobs:
           const ts=require('typescript'),fs=require('fs');
           const base={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,skipLibCheck:true};
           for(const name of ['base','actual']){
-            const f=name==='base'?process.env.RUNNER_TEMP+'/worker-base/entregas/worker227.mjs':process.cwd()+'/entregas/worker227.mjs';
+            const f=name==='base'?process.env.RUNNER_TEMP+'/worker-base/entregas/worker227.mjs':process.cwd()+'/entregas/worker228.mjs';
             for(const [profile,opts] of [['ordinario',{}],['webworker',{target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}],['estricto',{strict:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}]]) {
               const options={...base,...opts},p=ts.createProgram([f],options),d=ts.getPreEmitDiagnostics(p),s=ts.sys,ls=ts.createLanguageService({getScriptFileNames:()=>[f],getScriptVersion:()=> '1',getScriptSnapshot:f=>{const t=s.readFile(f);return t===undefined?undefined:ts.ScriptSnapshot.fromString(t)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>options,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:s.fileExists,readFile:s.readFile,readDirectory:s.readDirectory,directoryExists:s.directoryExists,getDirectories:s.getDirectories});
               const suggestions=ls.getSuggestionDiagnostics(f);ls.dispose();const counts={};for(const x of [...d,...suggestions]){const k=ts.DiagnosticCategory[x.category]+' TS'+x.code;counts[k]=(counts[k]||0)+1;}console.log(JSON.stringify({name,profile,compiler:d.length,suggestions:suggestions.length,counts}));
