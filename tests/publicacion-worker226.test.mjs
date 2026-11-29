@@ -7,7 +7,7 @@ test('Worker integrado: versión y Cron inactivo por defecto, sin bindings ni pu
  const env=new Proxy({}, {get(_,key){if(key==='GLD_CUT_EXECUTOR')return undefined;throw Error('No debe acceder a '+String(key));}});
  assert.equal(await worker.default.scheduled({scheduledTime:Date.now()},env),undefined);
  const s=await readFile(artifact,'utf8');
- assert.ok(s.includes("WORKER_VERSION = '"+artifact.match(/worker(226|227)/)[1]+"'"));assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
+ assert.ok(s.includes("WORKER_VERSION = '"+artifact.match(/worker(226|227|228)/)[1]+"'"));assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
 });
 test('Cron no arranca con configuración incompleta',async()=>{
  await assert.rejects(worker.default.scheduled({scheduledTime:Date.now()},{GLD_CUT_EXECUTOR:'cloudflare'}),/Activación incompleta/);
