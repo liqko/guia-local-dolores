@@ -37,13 +37,13 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>{m.doStub++;return actor.fetch(r);}};}};
  const template=(await readFile('plataforma/territorio-cache.js','utf8'));
  const web=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js',template]]});
- await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territory)});
+ await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territoryChanged?{...territory,version:2}:territory)});
  const terr=(await web.io.readFile('/stage/plataforma/territorio-cache.js','utf8')).replace('/* GLD_CITY_BOOKS */ {}','/* GLD_CITY_BOOKS */ JSON.parse("{}")');
  const hashOf=b=>createHash('sha256').update(b).digest('hex');
  const stored=(body)=>{const bytes=gzipSync(body),hash=hashOf(bytes);bodies.set(hash,bytes);return hash;};
  const files=new Map([[index,stored(JSON.stringify({cutoff:sameCut?cutoff:cutoff-DAY,manifest:{}}))],[territoryPath,stored(terr)],['/plataforma/administracion.html',stored('SOFTWARE EXISTENTE')],['/sitemap.xml',stored('SEO EXISTENTE')]]);
  versions.set(live,{status:'FINALIZED',files,config:{cleanUrls:true}});
- if(territoryChanged)raw.set('territorio:public:v1',{...territory,version:2});
+
  const reply=(v,status=200)=>Response.json(v,{status});
  const hostFetch=async(input,opt={})=>{
   const u=new URL(input instanceof Request?input.url:input),method=opt.method??'GET';
@@ -143,5 +143,6 @@ for(const scenario of ['normal','sin-cambios','repetido','recuperado','fallos'])
  if(scenario==='fallos'){let n=0;while(f.alarm()!==null&&n++<12)await f.fire();assert.equal(f.alarm(),null);}
  const metrics=f.metrics();console.log('ECONOMIA '+scenario+' '+JSON.stringify(metrics));
  if(scenario==='fallos'){assert.equal(metrics.posts,0);assert.equal(metrics.actual,0);}
+ else if(scenario==='normal')assert(metrics.hostingUploadBytes>55,'Debe cambiar realmente catálogo territorial');
  else {const state=await f.stateOf(cutoff);assert.equal(state.private.phase,'done');assert.equal(state.public.phase,'done');}
 });
