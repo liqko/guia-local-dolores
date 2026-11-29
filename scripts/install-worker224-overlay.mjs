@@ -23,7 +23,7 @@ async function live(path){
  const aliases=(versionConfig.rewrites??[]).filter(r=>r.path===path&&typeof r.glob==='string'&&!r.glob.includes('*')).map(r=>r.glob);
  const choices=[...new Set([path,...aliases,...(path.endsWith('.html')?[path.slice(0,-5)]:[])])];
  let last;
- for(const url of choices){const r=await fetch(origin+url,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},redirect:'follow'});if(!r.ok||new URL(r.url).origin!==origin)continue;const b=Buffer.from(await r.arrayBuffer());last=hash(b);if(last===old[path])return b;}
+ for(const url of choices){const r=await fetch(origin+url,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},redirect:'follow'});if(!r.ok||new URL(r.url).origin!==origin)continue;const b=Buffer.from(await r.arrayBuffer());last=hash(b);const etag=r.headers.get('etag');if(last===old[path]||etag===JSON.stringify(old[path]))return b;}
  throw Error('La huella del recurso servido no coincide con Firebase: '+path+' '+last+' != '+old[path]);}
 async function put(path,b){const buf=Buffer.isBuffer(b)?b:Buffer.from(b);const h=hash(buf);if(old[path]===h)return;const target=join(stage,path);await mkdir(dirname(target),{recursive:true});await writeFile(target,buf);manifest.delta[path]={before:old[path]??null,after:h,rawSha256:sha(buf)};}
 const gh='/plataforma/administracion.html',login='/plataforma/login.html',reader='/plataforma/paquete-ciudad.js';
