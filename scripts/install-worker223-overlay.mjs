@@ -21,7 +21,13 @@ const active=await latest();if(active!==expected)throw Error('Cambió la edició
 const old=await inventory(active);
 const versionConfig=(await api(active)).config;
 const manifest={base:active,old,config:versionConfig,delta:{}};
-async function live(path){const r=await fetch(origin+path,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},redirect:'follow'});if(!r.ok||new URL(r.url).origin!==origin)throw Error('No se pudo leer '+path+' '+r.status);const b=Buffer.from(await r.arrayBuffer());if(hash(b)!==old[path])throw Error('La huella del recurso servido no coincide con Firebase: '+path+' '+hash(b)+' != '+old[path]);return b;}
+async function live(path,optional=false){
+ const aliases=(versionConfig.rewrites??[]).filter(r=>r.path===path&&typeof r.glob==='string'&&!r.glob.includes('*')).map(r=>r.glob);
+ const choices=[...new Set([path,...aliases,...(path.endsWith('.html')?[path.slice(0,-5)]:[])])];
+ let last,hasReader=false;
+ for(const url of choices){const r=await fetch(origin+url,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},redirect:'follow'});if(!r.ok||new URL(r.url).origin!==origin)continue;const b=Buffer.from(await r.arrayBuffer());last=hash(b);hasReader ||= /paquete-ciudad\.js/.test(b.toString());if(last===old[path])return b;}
+ if(optional&&!hasReader&&!/paquete-ciudad\.js/.test(source(candidate,path).toString())){console.log('Ruta ajena conservada sin descarga verificable: '+path);return null;}
+ throw Error('La huella del recurso servido no coincide con Firebase: '+path+' '+last+' != '+old[path]);}
 function source(rev,path){return execFileSync('git',['show',rev+':'+path.slice(1)],{maxBuffer:5*1024*1024});}
 async function put(path,b){const buf=Buffer.isBuffer(b)?b:Buffer.from(b);const h=hash(buf);if(old[path]===h)return;const target=join(stage,path);await mkdir(dirname(target),{recursive:true});await writeFile(target,buf);manifest.delta[path]={before:old[path]??null,after:h,rawSha256:sha(buf)};}
 function one(s,a,b,label){if(!a||s.split(a).length!==2)throw Error('Contexto no único '+label);return s.replace(a,b);}
@@ -43,7 +49,8 @@ const newPath='/plataforma/assets/app/'+newRawHash+'-paquete-ciudad.js';
 const readerPaths=Object.keys(old).filter(p=>/^\/plataforma\/assets\/app\/[a-f0-9]{20}-paquete-ciudad\.js$/.test(p));
 const replacedRefs={};
 for(const path of Object.keys(old).filter(p=>p.startsWith('/plataforma/')&&p.endsWith('.html'))){
- const buf=path===gh?Buffer.from(newGh):await live(path);
+ const buf=path===gh?Buffer.from(newGh):await live(path,true);
+ if(!buf)continue;
  const s=buf.toString();
  const refs=[...new Set([...s.matchAll(/\/plataforma\/assets\/app\/[a-f0-9]{20}-paquete-ciudad\.js/g)].map(m=>m[0]))];
  if(!refs.length)continue;
