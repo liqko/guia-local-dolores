@@ -65,3 +65,68 @@ test('OAuth: respuesta nula o token no textual no contamina caché',async()=>{
  }
  assert.equal((await run(candidate,{access_token:'ok',expires_in:3600})).token,'ok');
 });
+
+test('JSON compartido: ausencia compatible, objeto válido y rechazo de valores inválidos',async()=>{
+ const fn=build(candidate,'objectBody227',{httpError});
+ const request=raw=>new Request('https://local.test/commerce',{method:'POST',...(raw===undefined?{}:{body:raw})});
+ assert.deepEqual(await fn(request(),true),{});
+ assert.deepEqual(await fn(request('{"action":"guardar"}'),true),{action:'guardar'});
+ for(const raw of ['null','[]','17','"cadena"','{',''])await assert.rejects(fn(request(raw),true),{status:400});
+ await assert.rejects(fn(request()),{status:400});
+ for(const name of [...candidate.matchAll(/^async function (bodyOf\d*)\(/gm)].map(m=>m[1])){
+  const parser=build(candidate,name,{objectBody227:fn});
+  assert.deepEqual(await parser(request()),{});
+  assert.deepEqual(await parser(request('{"a":1}')),{a:1});
+  await assert.rejects(parser(request('null')),{status:400});
+ }
+});
+test('Mapas Firestore: las claves especiales permanecen datos propios',()=>{
+ const make=src=>new Function(['fromFs','fieldsFromFs','toFs'].map(n=>extract(src,n)).join('\n')+';return {toFs,fieldsFromFs}')();
+ const old=make(base),next=make(candidate),raw=JSON.parse('{"__proto__":{"privilegio":true},"constructor":"x","normal":1}');
+ const encoded=next.toFs(raw).mapValue.fields;
+ assert.equal(Object.hasOwn(old.toFs(raw).mapValue.fields,'__proto__'),false);
+ assert.equal(Object.hasOwn(encoded,'__proto__'),true);
+ const decoded=next.fieldsFromFs(encoded);
+ assert.deepEqual(decoded,raw);assert.equal(Object.getPrototypeOf(decoded),Object.prototype);assert.equal(decoded.privilegio,undefined);
+});
+test('Listados: una clave heredada se rechaza antes de consultar caché',async()=>{
+ const run=async(src,tipo)=>{
+  let reads=0;const url=new URL('https://local.test/superadmin/listados?tipo='+encodeURIComponent(tipo));
+  const fn=build(src,'routeDirectories102',{verifyAdmin:async()=>auth,isTopAdmin2:()=>true,DIRECTORY102:{suscriptores:'suscriptores'},json,directoryKey102:x=>x});
+  const res=await fn({path:url.pathname,url,request:new Request(url),env:{},cache:{get:async()=>{reads++;return null;}}});
+  return {status:res.status,reads};
+ };
+ for(const tipo of ['constructor','toString','__proto__']){assert.deepEqual(await run(base,tipo),{status:200,reads:1});assert.deepEqual(await run(candidate,tipo),{status:400,reads:0});}
+ assert.deepEqual(await run(candidate,'suscriptores'),{status:200,reads:1});
+});
+test('Firestore: respuesta inválida no equivale a colección vacía',async()=>{
+ const make=(src,pages,rows)=>{
+  let reads=0;const deps={httpError,PUBLICATION_COLLECTIONS:new Set(),text:String,token:async()=> 'T',request:async()=>pages.shift(),fetch:async()=>rows instanceof Response?rows:Response.json(rows),toFs:x=>({stringValue:x}),docToJs:d=>d?{id:d.name?.split('/').pop()}:null,noteSource119:()=>{reads++;}};
+  if(src===candidate){deps.firestoreListDocument227=build(src,'firestoreListDocument227',{httpError});deps.firestoreListPage227=build(src,'firestoreListPage227',{httpError,firestoreListDocument227:deps.firestoreListDocument227});}
+  return {db:build(src,'createDb',deps)({FIREBASE_PROJECT_ID:'P'}),reads:()=>reads};
+ };
+ const doc={name:'projects/P/databases/(default)/documents/c/A',fields:{}};
+ assert.deepEqual(await make(base,[null],[]).db.listCollection('c'),[]);
+ for(const raw of [null,[],{documents:null},{documents:[null]},{nextPageToken:123}])await assert.rejects(make(candidate,[raw],[]).db.listCollection('c'),{status:503});
+ assert.deepEqual(await make(candidate,[{}],[]).db.listCollection('c'),[]);
+ assert.deepEqual(await make(candidate,[{documents:[doc],nextPageToken:'P'},{}],[]).db.listCollection('c'),[{id:'A'}]);
+ assert.deepEqual(await make(candidate,[{}],[]).db.listPage102('c'),{rows:[],nextPageToken:''});
+ assert.deepEqual(await make(base,[],{bad:true}).db.queryEqual('c','f','v'),[]);
+ for(const raw of [null,{},[null],[{error:{code:13}}],[{document:null}],new Response('not json')])await assert.rejects(make(candidate,[],raw).db.queryEqual('c','f','v'),{status:503});
+ assert.deepEqual(await make(candidate,[],[{readTime:'T'}]).db.queryEqual('c','f','v'),[]);
+ const valid=make(candidate,[],[{document:doc},{readTime:'T'}]);assert.deepEqual(await valid.db.queryEqual('c','f','v'),[{id:'A'}]);assert.equal(valid.reads(),1);
+});
+test('Despacho completo: JSON nulo no provoca 500 ni solicitudes externas',async()=>{
+ const {pathToFileURL}=require('node:url'),path=require('node:path');
+ const worker=(await import(pathToFileURL(path.resolve(process.argv[3])).href)).default;
+ const fetchOriginal=globalThis.fetch;let calls=0;
+ globalThis.fetch=async()=>{calls++;throw Error('unexpected external request');};
+ const env={GLD_CACHE_KV:{get:async()=>null,put:async()=>{throw Error('unexpected write');},delete:async()=>{throw Error('unexpected delete');}}};
+ try{
+  for(const p of ['/promos','/events-new','/actividades','/publicidad','/commerce','/suscriptores']){
+   const res=await worker.fetch(new Request('https://local.test'+p,{method:'POST',body:'null',headers:{'Content-Type':'application/json'}}),env,{waitUntil(){}});
+   assert.equal(res.status,400,p);
+  }
+  assert.equal(calls,0);
+ }finally{globalThis.fetch=fetchOriginal;}
+});
