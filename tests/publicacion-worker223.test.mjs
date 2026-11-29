@@ -60,7 +60,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(p===prefix+'/channels/live/releases'){
    if(method==='GET')return reply({releases:[{version:{name:live}}]});
    if(method==='POST'){posts++;const v=u.searchParams.get('versionName');assert.equal(versions.get(v)?.status,'FINALIZED');
-    if(failRelease==='before'){failRelease='';throw Error('transport before activation');}
+    if(failRelease==='before'||failRelease==='always-before'){if(failRelease==='before')failRelease='';throw Error('transport before activation');}
     if(live!==v){live=v;actual++;}
     if(failRelease==='after'){failRelease='';throw Error('transport after activation');}
     return reply({version:{name:v}});
@@ -145,4 +145,13 @@ for(const scenario of ['normal','sin-cambios','repetido','recuperado','fallos'])
  if(scenario==='fallos'){assert.equal(metrics.posts,0);assert.equal(metrics.actual,0);}
  else if(scenario==='normal')assert(metrics.hostingUploadBytes>55,'Debe cambiar realmente catálogo territorial');
  else {const state=await f.stateOf(cutoff);assert.equal(state.private.phase,'done');assert.equal(state.public.phase,'done');}
+});
+
+test('economia fallo-tardio',async t=>{
+ const f=await fixture(t,{territoryChanged:true,releaseFailure:'always-before'});
+ await f.run();
+ let n=0;while(f.alarm()!==null&&n++<12)await f.fire();
+ assert.equal(f.alarm(),null,'El presupuesto no permite alarmas indefinidas');
+ const m=f.metrics();console.log('ECONOMIA fallo-tardio '+JSON.stringify(m));
+ assert.equal(m.actual,0);assert.equal(m.created,1);assert.equal(f.indexOf().cutoff,cutoff-DAY);
 });
