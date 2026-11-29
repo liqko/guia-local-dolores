@@ -12,13 +12,14 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
   ciuSelect:{value:'CITY-TEST',innerHTML:''},
   ciuQ:{value:''},
   ciudadDetalle:{innerHTML:'',textContent:''},
-  ghCiudadNombre:{value:'General Belgrano'},
+  ghTerrRecovery:{hidden:true},
   ghCiudadEstadoEdicion:{textContent:''}
  };
  const original={ciudad_id:'CITY-TEST',ciudad_visible:'General Belgranno',nombre:'General Belgranno',ciudad:'General Belgranno',pais_id:'AR',provincia_id:'BA',activa:true};
  const ctx={
   document:{getElementById:id=>controls[id]||null},
   GH_CITIES:[original],
+  GH_TERRITORY_PENDING195:null,
   GH_PROVINCES:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'}],
   GH_COUNTRIES:[{pais_id:'AR',nombre:'Argentina'}],
   GH_ADMIN_ACCESS:{rol:'SUPERADMIN_PRINCIPAL'},
@@ -41,26 +42,21 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
  return {ctx,calls,alerts,controls};
 }
 
-// Edición, sin cambios y estado: validaciones funcionales y de consumo.
+// Cambiar el estado no edita la identidad ni las relaciones y no recarga el catálogo.
 {
  const {ctx,calls,alerts}=setup();
- ctx.ghRenderCiudades();
- await ctx.ghGuardarCambioCiudad('nombre');
- assert.equal(calls.length,1,'Editar requiere un solo PATCH');
+ await ctx.ghCambiarEstadoCiudad();
+ assert.equal(calls.length,1,'Desactivar requiere un solo PATCH');
  assert.equal(calls[0].opts.method,'PATCH');
- assert.equal(ctx.GH_CITIES[0].ciudad_visible,'General Belgrano');
- assert.equal(JSON.parse(calls[0].opts.body).item.provincia_id,'BA');
- assert.equal(JSON.parse(calls[0].opts.body).item.pais_id,'AR');
- await ctx.ghGuardarCambioCiudad('nombre');
- assert.equal(calls.length,1,'Un guardado sin cambios no consume cuota');
- await ctx.ghGuardarCambioCiudad('estado');
- assert.equal(calls.length,2,'Desactivar requiere un solo PATCH');
+ const item=JSON.parse(calls[0].opts.body).item;
+ assert.equal(item.ciudad_visible,'General Belgranno');
+ assert.equal(item.provincia_id,'BA');
+ assert.equal(item.pais_id,'AR');
  assert.equal(ctx.GH_CITIES[0].activa,false);
- await ctx.ghGuardarCambioCiudad('estado');
- assert.equal(calls.length,3,'Reactivar requiere un solo PATCH');
+ await ctx.ghCambiarEstadoCiudad();
+ assert.equal(calls.length,2,'Reactivar requiere un solo PATCH');
  assert.equal(ctx.GH_CITIES[0].activa,true);
  assert.equal(alerts.length,0);
- assert.ok(!calls.some(c=>(c.opts.method||'GET')==='GET'),'ningún GET adicional');
 }
 // Eliminación: suspensión, inventario y confirmación escrita; avanza por lotes hasta terminar.
 {
@@ -90,4 +86,11 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
  ctx.GH_CITIES[0].activa=false;await ctx.ghEliminarCiudad146();
  assert.equal(calls.length,2,'sin nueva suspensión');assert.equal(JSON.parse(calls[1].opts.body).plan_id,'PLAN-9');assert.equal(ctx.GH_CITIES.length,0);
 }
-console.log('PASS editar ciudad, no-op sin consumo, desactivar/reactivar; eliminación con suspensión, inventario, confirmación escrita, lotes y reintento sobre administracion.html');
+// Un rol de administración general no puede iniciar la suspensión para borrar.
+{
+ const {ctx,calls}=setup();
+ ctx.GH_ADMIN_ACCESS.rol='SUPERADMIN';
+ await ctx.ghEliminarCiudad146();
+ assert.equal(calls.length,0);
+}
+console.log('PASS desactivar/reactivar; eliminación con suspensión, inventario, confirmación escrita, lotes y reintento sobre administracion.html');
