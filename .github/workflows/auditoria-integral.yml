@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: "24"
       - name: Preparar analizador AST
-        run: npm install --no-save --package-lock=false typescript@5.9.3
+        run: npm install --no-save --package-lock=false typescript@5.9.3 playwright@1.55.0
       - name: Probar detección real y rechazo de mapas falsificados
         run: node auditorias/probar-mapa-gps.cjs
       - name: Generar mapa GPS del código completo
@@ -149,15 +149,8 @@ jobs:
           const r=require('./auditorias/transversal/ARBOL_ACCIONES.json');
           const city=r.trees.filter(t=>t.action.file==='plataforma/administracion.html'&&/ghGuardarTerritorio/.test(t.action.handler||''));
           if(!city.length)throw Error('No se encontro boton de alta de territorio');
-          const nodes=city.flatMap(t=>t.nodes);
-          if(!nodes.some(n=>n.type==='backend_candidate'&&n.handler==='saveCity'))
-            throw Error('No se demostro conexion alta ciudad con saveCity Worker');
-          if(!nodes.some(n=>n.type==='data'&&n.operation==='patch'))
-            throw Error('No se encontro persistencia de ciudad');
-          const puts=nodes.filter(n=>n.type==='data'&&n.operation==='put');
-          if(puts.length<2)throw Error('No se rastrearon las dos publicaciones territoriales');
-          console.log('RUTA CIUDAD PASS: boton, Worker, Firestore, doble publicacion de catalogo');
           NODE
+          GLD_CHROME="$(command -v google-chrome)" node tests/browser/territorio-altas.cjs
       - name: Enumerar exactamente ramas y destinos sin resolver
         run: |
           node - <<'NODE'
