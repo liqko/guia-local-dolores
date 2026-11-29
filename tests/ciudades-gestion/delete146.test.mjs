@@ -26,7 +26,9 @@ function seed(){return {
  solicitudes_soporte:[{solicitud_id:'SS1',ciudad_id:CITY}],solicitudes_anunciante:[{solicitud_id:'SA1',ciudad_id:CITY}]
 };}
 const IDF={ciudades:'ciudad_id',eventos:'evento_id',evento_programacion:'evento_programacion_id',actividades:'actividad_id',actividad_horarios:'actividad_horario_id',promos:'promo_id',publicidades:'publicidad_id',publicidad_segmentacion:'segmentacion_id',publicidad_media:'media_id',publicidad_estado:'anunciante_id',farmacias_ciclos:'ciclo_id',farmacias_ciclo_sedes:'id',efemerides_bis:'efemeride_id',empleos:'empleo_id',lugares:'lugar_id',anunciantes_sedes:'sede_id',anunciantes:'anunciante_id',suscriptores:'suscriptor_id',solicitudes_soporte:'solicitud_id',solicitudes_anunciante:'solicitud_id'};
-function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=null,onSync=null}={}){
+function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=null,onSync=null,loseAck=[]}={}){
+ // Firestore confirma la escritura pero la respuesta se pierde (una vez por documento): la marca «aplicado» no llega a registrarse.
+ const lost=new Set(loseAck),ack=key=>{if(lost.delete(key))throw Error('respuesta perdida tras confirmar '+key);};
  const tick=()=>new Promise(r=>setImmediate(r));
  const store=new Map(Object.entries(data).map(([c,rows])=>[c,new Map(rows.map(r=>[r[IDF[c]],J(r)]))]));
  const col=c=>{if(!store.has(c))store.set(c,new Map());return store.get(c);};
@@ -62,9 +64,9 @@ function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=n
   get:async(c,id)=>{await tick();log.reads++;const d=col(c).get(id);return d?J(d):null;},
   getVersioned:async(c,id)=>{await tick();log.reads++;const d=col(c).get(id);return {doc:d?J(d):null,updateTime:d?'t1':undefined};},
   queryEqual:async(c,f,v,n)=>{await tick();log.reads++;return J([...col(c).values()].filter(r=>r[f]===v).slice(0,n));},
-  delete:async(c,id)=>{await tick();log.deletes.push(c+'/'+id);log.writes.push('delete '+c+'/'+id);col(c).delete(id);},
-  patch:async(c,id,p,o={})=>{await tick();if(o.mustExist&&!col(c).has(id))throw Object.assign(Error('missing'),{status:409});log.writes.push('patch '+c+'/'+id);const next={...(col(c).get(id)||{}),...J(p)};col(c).set(id,next);return J(next);},
-  commitPatches:async entries=>{await tick();for(const e of entries){if(e.remove){log.deletes.push(e.collection+'/'+e.id);log.writes.push('delete '+e.collection+'/'+e.id);col(e.collection).delete(e.id);}else{log.writes.push('patch '+e.collection+'/'+e.id);col(e.collection).set(e.id,{...(col(e.collection).get(e.id)||{}),...J(e.patch)});}}}
+  delete:async(c,id)=>{await tick();log.deletes.push(c+'/'+id);log.writes.push('delete '+c+'/'+id);col(c).delete(id);ack(c+'/'+id);},
+  patch:async(c,id,p,o={})=>{await tick();if(o.mustExist&&!col(c).has(id))throw Object.assign(Error('missing'),{status:409});log.writes.push('patch '+c+'/'+id);const next={...(col(c).get(id)||{}),...J(p)};col(c).set(id,next);ack(c+'/'+id);return J(next);},
+  commitPatches:async entries=>{await tick();for(const e of entries){if(e.remove){log.deletes.push(e.collection+'/'+e.id);log.writes.push('delete '+e.collection+'/'+e.id);col(e.collection).delete(e.id);}else{log.writes.push('patch '+e.collection+'/'+e.id);col(e.collection).set(e.id,{...(col(e.collection).get(e.id)||{}),...J(e.patch)});}}for(const e of entries)ack(e.collection+'/'+e.id);return [];}
  };
  const cache={get:async k=>{await tick();return kv.has(k)?J(kv.get(k)):null;},put:async(k,v)=>{kv.set(k,J(v));},del:async k=>{kv.delete(k);}};
  // Coordinador territorial real del Worker (GLD_ACTIONS138.Coordinator) sobre SQLite real; sólo se simulan Firestore y KV.
@@ -159,6 +161,35 @@ test('recuperación tras escribir Firestore: la intención durable completa la p
  assert.equal(y.col('ciudades').get(CITY).eliminada,true);assert.ok(y.job(),'falló el catálogo: se conserva el avance');
  const writes=y.log.writes.length;y.setRebuild(true);const ok=await y.call(EXEC(s2.body.plan_id));
  assert.equal(ok.body.eliminada,true);assert.equal(y.log.writes.length,writes,'completar el catálogo no reescribe datos');assert.equal(y.job(),null);
+});
+test('recuperación tras confirmar Firestore sin registrar «aplicado»: el reintento comprueba el estado y no repite escrituras',async()=>{
+ const lose=['eventos/E1','empleos/J1','publicidades/PU1','suscriptores/U1'];
+ const x=setup({loseAck:lose});const sim=await x.call({modo:'simular'});
+ const seen=new Set();let r;
+ for(let i=0;i<80;i++){
+  r=await x.call(EXEC(sim.body.plan_id));
+  if(r.status===503){const it=x.job().intento;assert.ok(it,'queda la intención durable');assert.equal(it.aplicado,undefined,'la marca no llegó a registrarse');seen.add(it.id);}
+  if(r.body.eliminada)break;
+ }
+ assert.deepEqual([...seen].sort(),['E1','J1','PU1','U1'],'se simularon las cuatro pérdidas');
+ // Cada escritura cuya respuesta se perdió figura una sola vez: el reintento la encontró hecha.
+ for(const k of lose)assert.equal(x.log.writes.filter(v=>v.endsWith(' '+k)).length,1,'una sola escritura en '+k);
+ assert.equal(r.body.eliminada,true);
+ assert.equal(new Set(x.log.deletes).size,x.log.deletes.length,'ningún borrado se repite');
+ for(const k of ['empleos/J1','suscriptores/U1','publicidad_estado/ANU-1'])assert.equal(x.log.writes.filter(v=>v.endsWith(' '+k)).length,1,'una sola escritura en '+k);
+ assert.deepEqual(x.col('empleos').get('J1').ciudad_ids,[OTHER]);assert.equal(x.col('suscriptores').get('U1').ciudad_predeterminada_id,'');
+ assert.ok(!x.kv.get('events:city:v2:'+CITY)?.events.some(e=>e.evento_id==='E1'),'la proyección del evento se completó');
+ assert.ok(x.log.synced.some(s=>s[0]==='subscriber'&&s[1]==='U1'),'el directorio del suscriptor se reproyectó');
+ assert.ok(x.col('eventos').has('E4'),'otras ciudades intactas');assert.ok(x.col('anunciantes_sedes').has('SD-Y'));
+});
+// La alarma del coordinador también reintenta en modo de comprobación.
+test('recuperación por alarma tras confirmar Firestore sin «aplicado»: no repite la escritura',async()=>{
+ const x=setup({loseAck:['eventos/E1']});const sim=await x.call({modo:'simular'});
+ let r;for(let i=0;i<20&&!(r&&r.status===503);i++)r=await x.call(EXEC(sim.body.plan_id));
+ assert.equal(r.status,503);const w=x.log.writes.length;
+ await x.coord.alarm();
+ assert.equal(x.job().intento,null);assert.deepEqual(x.log.writes.slice(w).filter(v=>/eventos\/E1$|evento_programacion\/P[12]$/.test(v)),[]);
+ assert.ok(!x.kv.get('events:city:v2:'+CITY).events.some(e=>e.evento_id==='E1'));
 });
 test('concurrencia: solicitudes simultáneas reales sobre el coordinador se ejecutan de a una, sin escrituras duplicadas',async()=>{
  const x=setup();const sim=await x.call({modo:'simular'});

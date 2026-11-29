@@ -1545,8 +1545,19 @@ async function cityPurgeProject146(/** @type {any} */ x,/** @type {any} */ s){
 /** @param {any} v @returns {any} */
 function cityStable146(v){return Array.isArray(v)?v.map(cityStable146):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,cityStable146(v[k])])):v;}
 async function cityPrint146(/** @type {any} */ v){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(cityStable146(v))))),b=>b.toString(16).padStart(2,"0")).join("");}
-async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save){
- if(!s.aplicado){await cityPurgeApply146(x,s);s.aplicado=true;await save();}
+// Reintento de una intención sin «aplicado»: Firestore pudo confirmar antes de que se registrara la marca. Cada escritura se compara
+// antes con el estado actual y se omite si ya está hecha; así no se repiten escrituras confirmadas.
+function cityReconcileDb146(/** @type {any} */ db){
+ const same=(/** @type {any} */ cur,/** @type {any} */ patch)=>!!cur&&Object.entries(patch||{}).every(([k,v])=>JSON.stringify(cityStable146(cur[k]))===JSON.stringify(cityStable146(v)));
+ return new Proxy(db,{get(t,k){
+  if(k==="delete")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any[]} */ ...a)=>{if(await t.get(c,id))return t.delete(c,id,...a);};
+  if(k==="patch")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any} */ p,/** @type {any[]} */ ...a)=>{const cur=await t.get(c,id);return same(cur,p)?cur:t.patch(c,id,p,...a);};
+  if(k==="commitPatches")return async(/** @type {any[]} */ entries,/** @type {any[]} */ ...a)=>{const keep=[];for(const e of entries){const cur=await t.get(e.collection,e.id);if(e.remove?cur:!same(cur,e.patch))keep.push(e);}return keep.length?t.commitPatches(keep,...a):[];};
+  const v=Reflect.get(t,k);return typeof v==="function"?v.bind(t):v;
+ }});
+}
+async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save,retry=false){
+ if(!s.aplicado){await cityPurgeApply146(retry?{...x,db:cityReconcileDb146(x.db)}:x,s);s.aplicado=true;await save();}
  await cityPurgeProject146(x,s);
 }
 // Núcleo de la eliminación integral. Lo ejecuta el coordinador territorial (DO único, serializado): una sola ejecución por vez,
@@ -1608,7 +1619,7 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
    }
    job.verificado=true;await store.put(jobKey,job);
   }
-  if(job.intento){await cityPurgeUnit146(x,job.intento,()=>store.put(jobKey,job));job.intento=null;job.procesados++;await store.put(jobKey,job);}
+  if(job.intento){await cityPurgeUnit146(x,job.intento,()=>store.put(jobKey,job),true);job.intento=null;job.procesados++;await store.put(jobKey,job);}
   while(job.fase<CITY_PURGE146.phases.length&&budget>0){
    const [source,field,kind,parent]=CITY_PURGE146.phases[job.fase],phaseKey=job.fase+":"+source;
    /** @type {{id:string,row?:any}[]} */ let units=[];
@@ -1662,7 +1673,7 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
 // Recuperación por alarma: completa la unidad cuya escritura pudo confirmarse sin su proyección.
 async function cityDelete146Recover(/** @type {any} */ {store,db,cache,env}){
  for(const [key,job] of store.list())if(key.startsWith("job:")&&job?.intento){
-  await cityPurgeUnit146({db,cache,env,city:key.slice(4)},job.intento,()=>store.put(key,job));
+  await cityPurgeUnit146({db,cache,env,city:key.slice(4)},job.intento,()=>store.put(key,job),true);
   job.intento=null;job.procesados=(Number(job.procesados)||0)+1;await store.put(key,job);
  }
 }
@@ -12448,7 +12459,7 @@ class GldPublicCache119 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_due (day INTEGER NOT NULL,kind TEXT NOT NULL,city TEXT NOT NULL,PRIMARY KEY(day,kind,city))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_state (slot INTEGER PRIMARY KEY,cutoff INTEGER NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_shared_revision (slot INTEGER PRIMARY KEY,revision INTEGER NOT NULL)');
-  this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_once224 (name TEXT PRIMARY KEY,day INTEGER NOT NULL)');
+  this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_once224 (name TEXT PRIMARY KEY,to_day INTEGER NOT NULL,done INTEGER NOT NULL DEFAULT 0)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_urgent_guard223 (day INTEGER NOT NULL,city TEXT NOT NULL,module TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(day,city,module,id))');
   if(input.op==='city-book-guard-urgent'){
    if(input.day!==cityBookDay(Date.now())||!Array.isArray(input.guards)||input.guards.length>10000||input.guards.some(g=>typeof g.city!=='string'||typeof g.module!=='string'||typeof g.id!=='string'||!g.id||g.id.length>180))throw Error('Protección urgente inválida');
@@ -12464,9 +12475,10 @@ class GldPublicCache119 {
    return {ok:true};
   }
   if(input.op==='city-book-once'){
-   if(typeof input.name!=='string'||!/^[a-z0-9-]{1,64}$/.test(input.name)||!Number.isSafeInteger(input.day))throw Error('Invalid once');
-   this.query('INSERT OR IGNORE INTO city_book_once224(name,day) VALUES(?,?)',input.name,input.day);
-   return {day:this.query('SELECT day FROM city_book_once224 WHERE name=?',input.name)[0]?.day??input.day};
+   // Pendiente hasta que city-book-commit confirme una edición que la incluyó: una publicación fallida la repite en el próximo intento.
+   if(typeof input.name!=='string'||!/^[a-z0-9-]{1,64}$/.test(input.name)||!Number.isSafeInteger(input.to))throw Error('Invalid once');
+   this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,0) ON CONFLICT(name) DO UPDATE SET to_day=MAX(to_day,excluded.to_day) WHERE done=0',input.name,input.to);
+   return {pending:(this.query('SELECT done FROM city_book_once224 WHERE name=?',input.name)[0]?.done??0)===0};
   }
   if(input.op==='city-book-add-due'){
    this.state.storage.transactionSync(()=>{
@@ -12494,6 +12506,7 @@ class GldPublicCache119 {
    const previous=this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff;
    if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
+   this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND to_day<=?',cityBookDay(cutoff));
    if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,input.gh_summary,cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
    this.query('DELETE FROM city_book_shared WHERE day<?',cityBookDay(cutoff)-CITY_BOOK_HORIZON);
    this.query('DELETE FROM city_book_due WHERE day<?',cityBookDay(cutoff));
@@ -12813,9 +12826,8 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
  const before=await cityBookSharedState(env,{op:'city-book-shared-changes',from,to});
  if(before.later&&!recoverCurrent)throw httpError('Cambió una regla pública después del cierre del corte.',503);
  if(recoverCurrent&&!before.later)throw httpError('La recuperación excepcional requiere un corte bloqueado por reglas posteriores.',409);
- // Reproyección única de Eventos (autorizada 29/11/2026): el primer corte del Worker 224 vuelve a armar los paquetes públicos de Eventos para retirar los finalizados publicados antes y registrar sus fechas de retiro. Sólo cambia la publicación pública; Firestore, Anunciante y Gran Hermano conservan los eventos. Repetir la misma ventana vuelve a aplicarla; las siguientes no.
- const eventsOnce=recoverCurrent?null:await cityBookSharedState(env,{op:'city-book-once',name:'events-retire224',day:to-1});
- const eventsRebuild=!!eventsOnce&&eventsOnce.day>=from&&eventsOnce.day<to;
+ // Reproyección única de Eventos (autorizada 29/11/2026): los cortes del Worker 224 vuelven a armar los paquetes públicos de Eventos hasta que se confirma una edición que la incluye; así se retiran los finalizados publicados antes y se registran sus fechas de retiro. Sólo cambia la publicación pública; Firestore, Anunciante y Gran Hermano conservan los eventos.
+ const eventsRebuild=(await cityBookSharedState(env,{op:'city-book-once',name:'events-retire224',to})).pending===true;
  // The historical shared rules were not recorded by earlier Workers. Only an
  // explicitly requested authenticated recovery can use today's public state.
  const recoveredAt=recoverCurrent?Date.now():null;
