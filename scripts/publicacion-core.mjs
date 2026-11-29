@@ -493,7 +493,7 @@ async function releaseHostingVersion(settings){
   if(active===version)return {previous:expected,version,metrics};
   if(active!==expected)throw Object.assign(Error('Cambió Hosting antes de activar.'),{code:'HOSTING_STALE_BASE'});
   await beforeSubmit();
-  try{await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});}catch(error){if(Number.isInteger(error?.status)&&error.status>=400&&error.status<500)error.releaseRejected=true;throw error;}
+  try{await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});}catch(error){if(error&&typeof error==='object'&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500)Object.assign(error,{releaseRejected:true});throw error;}
   if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
   return {previous:expected,version,metrics};
 }

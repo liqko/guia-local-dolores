@@ -171,6 +171,7 @@
     const schema=schemaOf(book);
     const name=Object.keys(schema).find(name=>context===undefined?name===family:
       (schema[name].family||name)===family&&schema[name].context===context);
+    if(name===undefined)return null;
     const spec=schema[name],payload=book.modules[name];
     if(!payload)return null;
     return spec.window?{...payload,[spec.field]:payload[spec.field].filter(row=>visibleAt(row,spec.window))}:payload;

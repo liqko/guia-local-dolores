@@ -29,7 +29,7 @@ replace("  if(this.actions138)return this.actions138.fetch(request);","  if(this
 replace(" async fetch(request){\n  if(this.actions138)return this.actions138.fetch(request);",` async fetch(request){
   const internalHost=new URL(request.url).hostname;
   if(internalHost==='hosting-coordinator.internal'){
-   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:String(error.message||error),code:error.code},{status:503});}
+   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error)},{status:503});}
   }
   if(internalHost==='private-daily.internal'){
    if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
