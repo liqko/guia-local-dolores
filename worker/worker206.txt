@@ -1508,7 +1508,7 @@ async function cityPurgeApply146(/** @type {any} */ x,/** @type {any} */ s){
  if(s.kind==="advertiser")return cityPatchLive146(db,"anunciantes",s.id,cityAdvertiserPatch146(s,city));
  if(s.kind==="promo")return cityRemove146(db,s.source,s.id);
  if(s.kind==="job"){const next=cityJobNext146(s.row,city);return next?cityPatchLive146(db,s.source,s.id,next):cityRemove146(db,s.source,s.id);}
- if(s.kind==="subscriber"){if(await db.get(s.source,s.id))await db.patch(s.source,s.id,{[s.field]:""},{mustExist:true});return;}
+ if(s.kind==="subscriber"){const v=await db.getVersioned(s.source,s.id);if(!v.doc||text3(v.doc[s.field])!==city){s.omitido=true;return;}await db.patch(s.source,s.id,{[s.field]:""},{mustExist:true,updateTime:v.updateTime});return;}
  return db.delete(s.source,s.id);
 }
 // Proyecciones de la unidad a partir de la instantánea: se repiten sin efectos adicionales.
@@ -1539,7 +1539,7 @@ async function cityPurgeProject146(/** @type {any} */ x,/** @type {any} */ s){
  if(s.kind==="promo")return syncPromo({cache,current:s.row,next:null});
  if(s.kind==="efem")return syncEfemeridePreparedV2({cache,efemerideId:s.id,previous:s.row,next:null});
  if(s.kind==="job"){const next=cityJobNext146(s.row,city);try{await syncEmpleo109({cache,current:s.row,next:next?{...s.row,...next}:null});}catch(error){if(/** @type {any} */ (error)?.status!==400)throw error;}return;}
- if(s.kind==="subscriber")return syncSubscriberDirectory195(env,s.row,{...s.row,[s.field]:""});
+ if(s.kind==="subscriber"&&!s.omitido)return syncSubscriberDirectory195(env,s.row,{...s.row,[s.field]:""});
 }
 // Dos marcas durables: «aplicado» tras confirmar Firestore; la intención se borra recién después de proyectar.
 async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save){
