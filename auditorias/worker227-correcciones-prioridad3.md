@@ -55,3 +55,6 @@ La reducción estricta incluye TS7006 2025→1995, TS2339 443→368, TS7053 160�
 
 ### Pendientes y límites
 No se completó la clasificación funcional de las 3477 incidencias estrictas ni el tratamiento exhaustivo de todos los grupos. El número de diagnósticos no es número de defectos independientes. Pendiente resolver fallos de titularidad/alta, validar contratos de datos y tipos restantes, y reejecutar pruebas completas antes de aceptar una única versión instalable. No se modificaron los perfiles del compilador ni se añadieron supresiones globales. Los cambios abarcan únicamente Worker, pruebas y documentación/CI de la rama; ningún cambio en scripts del corte de las 01:00, interfaces, Hosting, infraestructura, main, bases de datos productivas ni Cloudflare. No se autorizó publicación.
+
+### Confirmación comparativa final de esta ejecución
+La ejecución 46310298115 (12efc09e) terminó con las mismas cifras diagnósticas y compilación aprobada. Confirmó los mismos cinco casos fallidos de regresión (39/44 tanto en base como acumulado) y la misma integración fallida de titularidad; Eventos145 aprobado en ambas. No se acredita una nueva regresión en las suites ejecutadas. No se certifica cierre del inventario ni se habilita entrega. 
