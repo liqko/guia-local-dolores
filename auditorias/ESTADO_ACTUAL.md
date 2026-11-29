@@ -1,3 +1,11 @@
+## 29/11/2026 — PR #90 integrado y bloque selectivo verificado en producción
+
+Fusión `c210069a` y Worker 226 activo con revisión `57631174860bf377a47c82ae1b3fdd86865779ae11ae36400bddc101566b3078`. Hosting pasó de `0422e28535c830da` a `0f206dd27208075b`. El control autenticado cotejó las cuatro huellas públicas y el manifiesto `347fcdcaeb94dc455e1eebff22ba891152669d59475b069954f685ec126a00b3`: tres reemplazos, un recurso nuevo, 270 archivos intactos y configuración idéntica. Sin reinstalación ni cambio del programador. [Publicación](https://github.com/liqko/guia-local-dolores/actions/runs/46297738712) · [Cotejo de producción](https://github.com/liqko/guia-local-dolores/actions/runs/46297909599).
+
+Alta, reclamo y administración devuelven 200. Catálogo de alta completa y territorio público disponibles. La búsqueda de reclamo exige sesión y devuelve 401 sin ella. El flujo posterior de navegador de Carcasa/Eventos volvió a fallar en `Sin nuevo paquete`, aserción ya registrada en el Worker 218. Su causa actual aún no se comprobó. El despliegue selectivo y el cotejo independiente sí finalizaron con éxito. Los fallos de Netlify se atribuyen al comando de compilación de su preview según el control independiente informado por el titular.
+
+Pendiente: comprobación funcional autenticada de las correcciones comerciales en producción. El corte de la 01:00 se retoma tras esa comprobación.
+
 ## 29/11/2026 — PR #90: Worker 226 y límite de redes compartidas
 
 Sobre 604837f8, ambas altas (Suscriptor y Gran Hermano) llaman el mismo validador de redes compartidas que la edición. El alta reutiliza los límites del catálogo ya leído, conserva el tratamiento de redes deshabilitadas y el sitio web queda fuera del conteo conforme a la regla vigente. Sin cambios en interfaz ni en corte. Pruebas específicas locales 41/41, con casos sobre el límite, en el límite y deshabilitado, y comprobación de una sola carga de catálogo para el alta completa. Worker 226 completo SHA-256 12add2081bd12f76ba42016eeb59fe27349e2f123c6f22cefd54a59398b121d6, revisión HTTP 57631174860bf377a47c82ae1b3fdd86865779ae11ae36400bddc101566b3078. El versionador oficial reproduce las cuatro huellas de Firebase del candidato 225. Se conserva el mecanismo de publicación selectiva con base explícita.
