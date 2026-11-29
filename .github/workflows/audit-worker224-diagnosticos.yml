@@ -1,0 +1,68 @@
+name: Auditoría estática Worker 224 instalado
+on:
+  push:
+    branches: [audit/worker224-diagnosticos-20261129]
+    paths: ['.github/workflows/audit-worker224-diagnosticos.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund typescript@5.9.3 esbuild@0.25.12
+      - name: Identidad de la fuente instalada y candidato 224
+        run: |
+          mkdir -p diagnostic-results
+          node scripts/compilar-worker223.mjs
+          sha256sum auditorias/worker224-produccion-snapshot.js entregas/worker223.mjs | tee diagnostic-results/huellas.txt
+          if cmp -s auditorias/worker224-produccion-snapshot.js entregas/worker223.mjs; then echo IDENTICOS; else echo DIFERENTES; fi
+          node --check --input-type=module < auditorias/worker224-produccion-snapshot.js
+      - name: Inventario íntegro de diagnósticos por perfil
+        if: always()
+        run: |
+          mkdir -p diagnostic-results
+          node <<'NODE'
+          const ts=require('typescript'),fs=require('fs'),path=require('path');
+          const src=fs.readFileSync('auditorias/worker224-produccion-snapshot.js','utf8');
+          const base={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,skipLibCheck:true};
+          const profiles=[
+            ['vigente-mjs',{},'worker.mjs'],
+            ['vigente-js',{},'worker-v129.js'],
+            ['webworker-es2022',{target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']},'worker-v129.js'],
+            ['historico-dom-webworker',{target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.dom.d.ts','lib.webworker.d.ts']},'worker-v129.js'],
+            ['es5-dom',{target:ts.ScriptTarget.ES5},'worker-v129.js'],
+            ['es5-lib',{target:ts.ScriptTarget.ES5,lib:['lib.es5.d.ts']},'worker-v129.js'],
+            ['strict-webworker',{strict:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']},'worker-v129.js'],
+            ['unused-webworker',{noUnusedLocals:true,noUnusedParameters:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']},'worker-v129.js']
+          ];
+          const summaries=[];
+          for(const [name,override,file] of profiles){
+            const options={...base,...override},filename=path.resolve('diagnostic-results',file);
+            const host=ts.createCompilerHost(options),rf=host.readFile,fe=host.fileExists,gf=host.getSourceFile;
+            host.readFile=f=>f===filename?src:rf(f);host.fileExists=f=>f===filename||fe(f);
+            host.getSourceFile=(f,l,e,n)=>f===filename?ts.createSourceFile(f,src,l,true,ts.ScriptKind.JS):gf(f,l,e,n);
+            const program=ts.createProgram([filename],options,host);
+            const lists={compiler:ts.getPreEmitDiagnostics(program),suggestions:[]};
+            const sys=ts.sys,ls=ts.createLanguageService({getScriptFileNames:()=>[filename],getScriptVersion:()=> '1',getScriptSnapshot:f=>{const s=host.readFile(f);return s===undefined?undefined:ts.ScriptSnapshot.fromString(s)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>options,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:host.fileExists,readFile:host.readFile,readDirectory:sys.readDirectory,directoryExists:sys.directoryExists,getDirectories:sys.getDirectories});
+            lists.suggestions=ls.getSuggestionDiagnostics(filename);ls.dispose();
+            const rows=Object.entries(lists).flatMap(([origin,ds])=>ds.map(d=>{
+              const p=d.file&&d.start!==undefined?d.file.getLineAndCharacterOfPosition(d.start):null;
+              return {origin,category:ts.DiagnosticCategory[d.category],code:'TS'+d.code,file:d.file?path.basename(d.file.fileName):null,line:p?p.line+1:null,column:p?p.character+1:null,length:d.length??null,message:ts.flattenDiagnosticMessageText(d.messageText,' '),source:p&&d.file.fileName===filename?src.split('\n')[p.line]:null};
+            }));
+            const counts={};for(const d of rows){const k=d.origin+' '+d.category+' '+d.code;counts[k]=(counts[k]||0)+1;}
+            const summary={profile:name,options,compiler:lists.compiler.length,suggestions:lists.suggestions.length,counts,line9511:rows.filter(d=>d.line===9511&&d.file===file)};
+            summaries.push(summary);fs.writeFileSync('diagnostic-results/'+name+'.json',JSON.stringify({summary,diagnostics:rows},null,2));console.log(JSON.stringify(summary));
+          }
+          fs.writeFileSync('diagnostic-results/summary.json',JSON.stringify({typescript:ts.version,lines:src.split('\n').length,profiles:summaries},null,2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: worker224-diagnosticos-completos
+          path: diagnostic-results/
+          retention-days: 14
