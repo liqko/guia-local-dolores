@@ -713,7 +713,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  doc.contenido_adulto=Object.hasOwn(data,'contenido_adulto')?adultFlag(data.contenido_adulto):adultFlag(current?.contenido_adulto);
  if(adultFlag(linkedContent147?.contenido_adulto))doc.contenido_adulto=true;
  doc.vigente_desde=cfg.vigente_desde||current?.vigente_desde||'';doc.vigente_hasta=cfg.vigente_hasta||current?.vigente_hasta||'';
- let storedTags;try{storedTags=pubTags107(current?.tags||[]);doc.tags=Object.hasOwn(data,'tags')?pubTags107(data.tags):storedTags;}catch(error){throw httpError(error.message,400);}
+ let storedTags;try{storedTags=pubTags107(current?.tags||[]);doc.tags=Object.hasOwn(data,'tags')?pubTags107(data.tags):storedTags;}catch(error){throw httpError(errorMessage227(error),400);}
  const relationValue=publicityRelationsComparableV101;
  if(new TextEncoder().encode(JSON.stringify(doc)).byteLength>800000)throw httpError('La cobertura y el contenido son demasiado extensos para una sola pieza. Reducí la selección o distribuí la campaña entre varias piezas.',400);
  const same=current&&JSON.stringify(storedTags)===JSON.stringify(doc.tags)&&fields.every((/** @type {any} */ k)=>text(current[k])===doc[k])&&current.formato===formato&&adultFlag(current.contenido_adulto)===doc.contenido_adulto&&JSON.stringify(relationValue(oldMedia))===JSON.stringify(relationValue(media))&&JSON.stringify(relationValue(oldSeg))===JSON.stringify(relationValue(segmentacion));
@@ -845,6 +845,11 @@ async function objectBody227(request,allowEmpty=false){
   try{body=await request.json();}catch{throw httpError('Solicitud JSON inválida.',400);}
   if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud JSON inválida.',400);
   return body;
+}
+/** @param {unknown} error */
+function errorMessage227(error){
+ if(error&&typeof error==='object'&&'message' in error&&error.message)return String(error.message);
+ return String(error??'Error no identificado.');
 }
 function text(v) {
   return String(v ?? "").trim();
@@ -6354,7 +6359,7 @@ async function subscriberMailBridgeV2({ env, db, cache, body }) {
     await upsertSubscriberIndexV2({ cache, subscriber: saved });
     return data;
   } catch (e) {
-    if (e.name === "AbortError") throw new Error("El servicio de correo demoró demasiado. Volvé a intentar.");
+    if (e instanceof Error && e.name === "AbortError") throw new Error("El servicio de correo demoró demasiado. Volvé a intentar.");
     throw e;
   } finally {
     clearTimeout(timer);
@@ -8064,7 +8069,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     const adContract=adminPatch.funcionalidades_config.PUBLICIDAD;
     if(adContract){
       if(adContract.reglas_version===147){
-        try{globalThis.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(e.message,400);}
+        try{globalThis.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(errorMessage227(e),400);}
         const catalogs=await cache.get(KEYS.publicidad)||{};
         const locations=new Set((catalogs.ubicaciones||[]).filter(u=>globalThis.GLD_AD_RULES147.section(u)&&active3(u)).map(u=>String(u.ubicacion_id||u.id)));
         if(adContract.ubicaciones_ids.some(id=>!locations.has(id)))throw httpError('Publicidad sólo admite Guía, Eventos y Actividades habilitadas.',400);
@@ -8865,7 +8870,7 @@ async function gldRutaPreciosAdmin162(ctx){
  let body;
  try{body=await request.json();}catch(_){return json({success:false,message:'JSON inválido'},400);}
  let next;
- try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:String(e.message||e)},400);}
+ try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
  const current=await gldLeerPrecios162({cache,db,reconstruir:true});
  if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
   return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
@@ -9052,7 +9057,7 @@ async function gldFuncEndpoint166(ctx){
  let body;
  try{body=await request.json()}catch(_){return json({success:false,message:'JSON inválido'},400)}
  let reglas;
- try{reglas=gldFuncValidate166(body.reglas)}catch(e){return json({success:false,message:String(e.message||e)},400)}
+ try{reglas=gldFuncValidate166(body.reglas)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
  const old=await gldFuncPacket166(cache,db,true);
  if(!Number.isSafeInteger(body.revision)||body.revision!==old.revision)return json({success:false,message:'Configuración modificada en otra sesión. Volvé a cargar.',revision:old.revision},409);
  if(JSON.stringify(old.reglas)===JSON.stringify(reglas))return json({success:true,updated:false,revision:old.revision,firestore_writes:0});
@@ -9148,7 +9153,7 @@ async function gldCoefAdmin173(ctx){
   if(request.method==='GET')return json({success:true,...await gldCoefRead173({cache,db,rebuild:true})});
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await request.json()}catch(_){return json({success:false,message:'JSON inválido'},400)}
-  let levels;try{levels=gldCoefNormalize173(payload?.levels)}catch(e){return json({success:false,message:String(e.message||e)},400)}
+  let levels;try{levels=gldCoefNormalize173(payload?.levels)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
   const prev=await gldCoefRead173({cache,db,rebuild:true});
   if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
    return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
@@ -9236,7 +9241,7 @@ async function gldCoefAdmin173(ctx){
    const names=selected.map(id=>GLD_COBERTURA_DESTINOS183.find(x=>x.id===id).nombre);
    pushRow('Cobertura · '+names.join(' y ')+(extra.descuento_porcentaje>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,selected.length);
   }
- }catch(e){return json({success:false,message:String(e.message||e)},400)}
+ }catch(e){return json({success:false,message:errorMessage227(e)},400)}
  // Los tres formatos cuentan como una única funcionalidad para el coeficiente.
  const hasPublicity=allowedFormats.some(key=>(formats[key]??0)>0);
  const count=GLD_COEF_TYPES173.filter(k=>k==='publicidad'?hasPublicity:items[k]>0).length;
@@ -9375,7 +9380,7 @@ async function gldCerrarContrato185(ctx){
  }
  let saved;
  try{saved=await db.patch('anunciantes_administracion',aid,patch,{mustExist:true,updateTime:version.updateTime})}
- catch(e){return json({success:false,message:'No se confirmó la contratación. La ficha pudo cambiar: '+String(e.message||e)},409)}
+ catch(e){return json({success:false,message:'No se confirmó la contratación. La ficha pudo cambiar: '+errorMessage227(e)},409)}
  // Mantener proyecciones existentes: reutilizar el mismo registro efectivo.
  await projectAdvertiserAdmin155({db,cache,aid,doc:saved||{...previous,...patch},extra:patch});
  await cache.put('publicity:contract:v101:'+aid,
@@ -9595,7 +9600,7 @@ async function gldRolesGuardarConjunto191(ctx,auth,read){
     entries.push({collection:'personal_comercial',id:existing?.key||gldKeyCom190(sid,role),patch:{suscriptor_id:sid,rol:role,activo,ciudades,comision_porcentaje:n,comision_supervision_porcentaje:role==='SUPERVISOR'?k:0,supervisor_id:manager,actualizado_en:now,actualizado_por:auth.sid},options:existing?{mustExist:true}:{mustNotExist:true}});
    }
   }
- }catch(e){return json({success:false,message:String(e.message||e)},400);}
+ }catch(e){return json({success:false,message:errorMessage227(e)},400);}
  if(!entries.length)return json({success:true,actualizados:0,message:'No había modificaciones para guardar.'});
  // Firestore :commit aplica las escrituras de forma atómica.
  // La revisión administrativa se invalida antes de confirmar para no conservar permisos antiguos.
@@ -11564,7 +11569,7 @@ async function archiveTermsV81(db,cache,terms){
  const cached=await cache.get(TERMS_VERSION_KEY(terms.version));if(cached?.archivada)return cached;
  const snapshot={...terms,hash:await termsHashV81(terms),archivado_en:new Date().toISOString()};
  try{await db.patch('terminos_anunciantes',terms.version,snapshot,{mustNotExist:true,newDocument:true});}
- catch(error){if(!/409|ALREADY_EXISTS|FAILED_PRECONDITION/.test(error.message))throw error;const old=await db.get('terminos_anunciantes',terms.version);if(!old||old.hash!==snapshot.hash)throw Error('No se puede modificar una versión histórica de términos.');}
+ catch(error){if(!/409|ALREADY_EXISTS|FAILED_PRECONDITION/.test(errorMessage227(error)))throw error;const old=await db.get('terminos_anunciantes',terms.version);if(!old||old.hash!==snapshot.hash)throw Error('No se puede modificar una versión histórica de términos.');}
  const archived={...snapshot,archivada:true};await cache.put(TERMS_VERSION_KEY(terms.version),archived);return archived;
 }
 async function routeAdvertiserTermsV80({path,request,env,db,cache,url}){
