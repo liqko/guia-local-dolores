@@ -74,6 +74,12 @@ function applyDelta(path,liveBytes){
 for(const path of allowed){
  const b=await live(path);
  if(sha(b)!==expectedRaw[path])throw Error('Edición servida distinta a la verificada 223: '+path);
+ if(path===gh){
+  const t=b.toString(),a=t.indexOf('const GH_CITY_EDIT_PENDING='),z=t.indexOf('function ghRenderTodo()',a);
+  if(a<0||z<a)throw Error('Editor territorial no encontrado');
+  console.log('EDITOR ACTIVO\n'+t.slice(a,z));
+  await diffOnly(source(base,gh),b,gh+'-comparacion-base');
+ }
  const after=applyDelta(path,b);
  await diffOnly(b,after,path);
  await put(path,after);
