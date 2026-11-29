@@ -139,5 +139,5 @@ test('ruta, lápida y catálogos',()=>{
  assert.ok(!/request2\.method === "DELETE"\) return deleteCity146/.test(w),'sin baja directa sin plan');
  assert.match(w,/\(await db\.get\(C\.ciudades, id4\)\)\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);
  assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?rows\)? ?=> ?rows\.filter\(\(?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
- assert.match(w.slice(0,400),/WORKER 220/);assert.match(w.slice(0,400),/VERSIÓN 220/);assert.ok(!/\b219\b/.test(w.slice(0,400)),'encabezado sin 219');
+ const v=w.match(/WORKER_VERSION = '(\d+)'/)[1];assert.match(w.slice(0,400),new RegExp('WORKER '+v));assert.match(w.slice(0,400),new RegExp('VERSIÓN '+v));
 });
