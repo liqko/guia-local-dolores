@@ -933,7 +933,7 @@ function docToJs(doc, id4 = "") {
   if (!doc) return null;
   return { id: id4 || String(doc.name || "").split("/").pop(), ...fieldsFromFs(doc.fields || {}) };
 }
-async function request(env, path, { method = "GET", body = null, allow404 = false } = {}) {
+async function request(env, path, { method = "GET", body = /** @type {Record<string, unknown>|null} */ (null), allow404 = false } = {}) {
   const r = await fetch(base(env) + "/" + path, { method, headers: { Authorization: "Bearer " + await token(env), ...body !== null ? { "Content-Type": "application/json" } : {} }, ...body !== null ? { body: JSON.stringify(body) } : {} });
   if (allow404 && r.status === 404) return null;
   const raw = await r.text();
@@ -1971,7 +1971,7 @@ function cityEvent(event, programacion, city) {
     ...dates.length ? { fecha_desde: dates[0], fecha_hasta: dates.at(-1) } : {}
   }, local);
 }
-async function syncEventV2({ db, cache, current = null, next = null, previousProgramacion = [], programacion: provided = void 0 }) {
+async function syncEventV2({ db, cache, current = /** @type {Record<string, unknown>|null} */ (null), next = /** @type {Record<string, unknown>|null} */ (null), previousProgramacion = /** @type {Record<string, unknown>[]} */ ([]), programacion: provided = /** @type {Record<string, unknown>[]|undefined} */ (void 0) }) {
   const id4 = text7(next?.evento_id || current?.evento_id || next?.id || current?.id);
   const previous = await cache.get(coverageKey(id4));
   const programacion = provided ?? (next ? await getPreparedRelationsV1({
@@ -2048,7 +2048,7 @@ function isActive(p) {
 function sort4(rows) {
   return [...rows].sort((a, b) => text9(a.titulo || a.nombre_interno).localeCompare(text9(b.titulo || b.nombre_interno), "es", { sensitivity: "base" }));
 }
-async function syncPublicity({ db, cache, publicityId, previousCities = [] }) {
+async function syncPublicity({ db, cache, publicityId, previousCities = /** @type {string[]} */ ([]) }) {
   const id4 = text9(publicityId);
   const doc = await db.get("publicidades", id4);
   const seg = doc ? await db.queryEqual("publicidad_segmentacion", "publicidad_id", id4) : [];
@@ -2444,7 +2444,7 @@ function isPublic3(a,at=Date.now()) {
 function sort5(rows) {
   return [...rows].sort((a, b) => text16(a.nombre).localeCompare(text16(b.nombre), "es", { sensitivity: "base" }));
 }
-async function syncActivityPreparedV2({ cache, activityId, current = null, next = null, horarios = [], previousCities = [] }) {
+async function syncActivityPreparedV2({ cache, activityId, current = /** @type {Record<string, unknown>|null} */ (null), next = /** @type {Record<string, unknown>|null} */ (null), horarios = /** @type {Record<string, unknown>[]} */ ([]), previousCities = /** @type {string[]} */ ([]) }) {
   const id4 = text16(activityId || next && next.actividad_id || current && current.actividad_id);
   const currentCities = [...new Set((horarios || []).map((h) => text16(h.ciudad_id)).filter(Boolean))];
   const targets = [...new Set([...(previousCities || []).map(text16), ...currentCities].filter(Boolean))];
@@ -2556,11 +2556,11 @@ function sort6(rows) {
 async function syncPublicityPreparedV2({
   cache,
   publicityId,
-  current = null,
-  next = null,
-  segmentacion = [],
-  media = [],
-  previousCities = []
+  current = /** @type {Record<string, unknown>|null} */ (null),
+  next = /** @type {Record<string, unknown>|null} */ (null),
+  segmentacion = /** @type {Record<string, unknown>[]} */ ([]),
+  media = /** @type {Record<string, unknown>[]} */ ([]),
+  previousCities = /** @type {string[]} */ ([])
 }) {
   const id4 = text18(publicityId || next && next.publicidad_id || current && current.publicidad_id);
   const adminKey="publicity:private:v101:"+encodeURIComponent(id4);
@@ -2932,10 +2932,10 @@ function sortTurnos2(rows){
 async function syncFarmCyclePreparedV2({
   cache,
   cycleId,
-  current=null,
-  next=null,
-  participantes=[],
-  sedes=[],
+  current=/** @type {Record<string, unknown>|null} */ (null),
+  next=/** @type {Record<string, unknown>|null} */ (null),
+  participantes=/** @type {Record<string, unknown>[]} */ ([]),
+  sedes=/** @type {Record<string, unknown>[]} */ ([]),
   previousCity=""
 }){
   const id=text24(cycleId||next&&next.ciclo_id||current&&current.ciclo_id);
@@ -3144,7 +3144,7 @@ async function routePublicV12(ctx) {
 // One authoritative private access record per account. Password verifiers remain
 // in the existing mail projection; ordinary sessions never read that projection.
 // SQL mutations are serialized by the existing Durable Object request queue.
-async function accessRecord201(env, sid, command = { action: 'read' }) {
+async function accessRecord201(env, sid, command = /** @type {{action:'read'|'revoke'|'policy'|'admin'|'invalidate-admin',deleted?:boolean,policy?:{activo:boolean,revision:string},admin?:Record<string,unknown>,generation?:number}} */ ({ action: 'read' })) {
   sid=String(sid||'').trim();
   if(!sid||!env.GLD_PUBLIC_CACHE)throw httpError('Registro de acceso no disponible.',503);
   const report=env.__gldRequestReport119;
@@ -3586,7 +3586,7 @@ function comparable(v) {
 function sameValueV1(a, b) {
   return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 }
-function changedFieldsV1(current, next, { timestamps = ["actualizado", "actualizado_en"], touch = false, fields = null } = {}) {
+function changedFieldsV1(current, next, { timestamps = ["actualizado", "actualizado_en"], touch = false, fields = /** @type {string[]|null} */ (null) } = {}) {
   if (!current) return { ...next };
   const patch = {};
   for (const [k, v] of Object.entries(next)) {
@@ -3870,7 +3870,7 @@ async function validateEvent({ db, cache, advertiserId, data, validateLocations 
     await validateLocation({ db, cache, advertiserId, row: data, fallbackCity: data.ciudad_id,allowVirtualLinkless:level==="FREE" });
   }
 }
-async function replaceProgramacion({ db, eventId, programacion, fallbackCity, previous = void 0, embedded = false }) {
+async function replaceProgramacion({ db, eventId, programacion, fallbackCity, previous = /** @type {Record<string, unknown>[]|undefined} */ (void 0), embedded = false }) {
   const old = previous ?? await db.queryEqual("evento_programacion", "evento_id", eventId, 500);
   const byId = new Map(old.map((p) => [text30(p.evento_programacion_id || p.id), p]));
   const kept = /* @__PURE__ */ new Set(), saved = [];
@@ -5332,7 +5332,7 @@ function buildGuideCardBaseV2({ advertiser, admin, sedes, catalogs, territory, c
     }))
   };
 }
-async function syncGuideAdvertiserV2({ db, cache, advertiserId, affectedCityIds = [], confirmed = undefined }) {
+async function syncGuideAdvertiserV2({ db, cache, advertiserId, affectedCityIds = /** @type {string[]} */ ([]), confirmed = undefined }) {
   const aid = text41(advertiserId);
   const [advertiser, admin, sedes, catalogs, territory, previousBase] = await Promise.all([
     confirmed ? confirmed.advertiser : db.get("anunciantes", aid),
@@ -5625,7 +5625,7 @@ async function patchAdvertiserIndexRowsV2({ cache, patches }) {
 async function patchAdvertiserIndexCommercialV2({ cache, advertiserId, patch }) {
   return patchAdvertiserIndexRowsV2({ cache, patches: new Map([[text42(advertiserId), patch || {}]]) });
 }
-async function searchAdvertisersV2({ cache, q = "", cityId = "", limit = 100, offset = null }) {
+async function searchAdvertisersV2({ cache, q = "", cityId = "", limit = 100, offset = /** @type {number|null} */ (null) }) {
   const packet2 = await cache.get(ADMIN_ADVERTISERS_KEY);
   const needle = norm6(q), city = text42(cityId);
   let rows = packet2 && Array.isArray(packet2.results) ? packet2.results : [];
@@ -5634,7 +5634,7 @@ async function searchAdvertisersV2({ cache, q = "", cityId = "", limit = 100, of
   if(offset!==null){const start=Math.max(0,Number(offset)||0);return {success:true,results:rows.slice(start,start+10),total:rows.length,next_offset:start+10<rows.length?start+10:null,source:'kv'};}
   return { success: true, results: city&&!needle?rows:rows.slice(0, Math.max(1, Math.min(250, Number(limit) || 100))), source: "kv" };
 }
-async function searchSubscribersV2({ cache, q = "", tipo = "", cityId = "", limit = 100, offset = null }) {
+async function searchSubscribersV2({ cache, q = "", tipo = "", cityId = "", limit = 100, offset = /** @type {number|null} */ (null) }) {
   const packet2 = await cache.get(ADMIN_SUBSCRIBERS_KEY);
   const needle = norm6(q), wanted = text42(tipo).toUpperCase();
   let rows = packet2 && Array.isArray(packet2.results) ? packet2.results : [];
@@ -6871,7 +6871,7 @@ async function patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId, patch 
   await patchAdminIndex(cache, aid, patch, base2.ciudades || []);
   return { success: true, updated: true, firestore_reads: 0 };
 }
-async function patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId, savedSedes = [], deletedSedeId = "" }) {
+async function patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId, savedSedes = /** @type {Record<string, unknown>[]} */ ([]), deletedSedeId = "" }) {
   const aid = text56(advertiserId);
   const [base2, catalogs, territory] = await Promise.all([
     guideBaseForMutationInternal(cache,aid),
@@ -7046,7 +7046,7 @@ async function routePanelV11(ctx) {
 var {patchChildRowsV1} = (() => {
 const text=v=>String(v??'').trim();
 // Sólo reutiliza IDs que pertenecen al padre consultado; conserva filas sin cambios.
-async function patchChildRowsV1({db,collection,idField,prefix,previous=[],desired=[],matchKey=undefined,embedded=false}){
+async function patchChildRowsV1({db,collection,idField,prefix,previous=/** @type {Record<string, unknown>[]} */ ([]),desired=/** @type {Record<string, unknown>[]} */ ([]),matchKey=/** @type {((row:Record<string, unknown>)=>unknown)|undefined} */ (undefined),embedded=false}){
   if(db.rememberPanelRows)db.rememberPanelRows(collection,previous);
   const byId=new Map(previous.map(r=>[text(r[idField]||r.id),r]));
   const used=new Set(),prepared=[];
@@ -10931,7 +10931,7 @@ function withAuthCacheV58(db,env){
 
 // A single access classification, independent of content moderation.
 function adultFlag(value){return value===true||value===1||['true','1','si','sí'].includes(String(value??'').trim().toLowerCase());}
-function adultFields(current={},payload={}){
+function adultFields(current=/** @type {{contenido_adulto?:unknown}|null} */ ({}),payload=/** @type {{contenido_adulto?:unknown}} */ ({})){
  const flag=Object.hasOwn(payload,'contenido_adulto')?adultFlag(payload.contenido_adulto):adultFlag(current?.contenido_adulto);
  return {contenido_adulto:flag,revision_adulto:flag?'PENDIENTE':'NO_APLICA'};
 }
@@ -11778,7 +11778,7 @@ function mergeGhPublished219(previous,delta,cutoff){
  if(recoveredAt!==undefined&&(!Number.isSafeInteger(recoveredAt)||recoveredAt<cutoff||recoveredAt>=cutoff+CITY_BOOK_DAY_MS))throw Error('Fecha de recuperación inválida.');
  return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt})},cutoff);
 }
-async function prepareEntry195(env,report,subscribers,preparedSource=null){
+async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {{listCollection:(collection:string)=>Promise<Record<string,unknown>[]>,commitPatches:(entries:unknown[])=>Promise<unknown>}|null} */ (null)){
  const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(scoped);
  // Source reads are permitted only in this daily producer, never on entry.
  const source=preparedSource||observeDbV41(createDb(scoped),report);
@@ -13410,7 +13410,7 @@ async function routeAdvertiserValidityRegularization155(ctx){
   const [relations,index,rules]=await Promise.all([db.listCollection('suscriptor_anunciante'),cache.get(ADMIN_ADVERTISERS_KEY),loadValidityRules155(cache)]);
   const owners=new Map(),rows=new Map((index?.results||[]).map(x=>[String(x.id),x]));
   for(const r of relations||[])if(roleName159(r.rol)==='PROPIETARIO'&&truthy(r.activo)&&r.anunciante_id){const k=String(r.anunciante_id);owners.set(k,{count:(owners.get(k)?.count||0)+1,rel:String(r.id||r.relacion_id||r.suscriptor_anunciante_id||r.suscriptor_id+'__'+k),sid:String(r.suscriptor_id||'')});}
-  const s={vinculos_leidos:(relations||[]).length,anunciantes_en_indice:rows.size,con_titular_unico:0,ya_regularizados:0,a_regularizar:0,inician_vigencia:0,conservan_vigencia:0,pasan_a_permanente:0,sin_cambio_de_vigencia:0,multiples_titulares:[],fuera_del_indice:[],ciudades_a_actualizar:0};
+  const s={vinculos_leidos:(relations||[]).length,anunciantes_en_indice:rows.size,con_titular_unico:0,ya_regularizados:0,a_regularizar:0,inician_vigencia:0,conservan_vigencia:0,pasan_a_permanente:0,sin_cambio_de_vigencia:0,multiples_titulares:/** @type {string[]} */ ([]),fuera_del_indice:/** @type {string[]} */ ([]),ciudades_a_actualizar:0};
   const candidates=[];
   for(const [aid,{count,rel,sid}] of owners){
    if(count>1){s.multiples_titulares.push(aid);continue;}
@@ -14427,7 +14427,7 @@ function validityRenew155(admin,rules,at=Date.now()){
  const today=argentinaDay155(at),current=String(admin?.vigencia_hasta||'').trim(),base=current&&current>=today?current:today;
  return {vigencia_hasta:addDays155(base,r.dias),...(!current||current<today?{vigencia_desde:today}:{}),vigencia_regla:{modo:'DIAS',dias:r.dias,origen:'RENOVACION',en:isoAt155(at)}};
 }
-async function projectAdvertiserAdmin155({db,cache,aid,doc=undefined,extra={},guidePatch=undefined,indexPatch=undefined}){
+async function projectAdvertiserAdmin155({db,cache,aid,doc=undefined,extra={},guidePatch=/** @type {Record<string,unknown>|undefined} */ (undefined),indexPatch=/** @type {Record<string,unknown>|undefined} */ (undefined)}){
  const motivo=doc?.inactivo_motivo||'';
  const [guide,index]=await Promise.all([patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:guidePatch||{...extra,inactivo_motivo:motivo,vigente_hasta:publicValidity155(doc)}}),patchAdvertiserIndexCommercialV2({cache,advertiserId:aid,patch:indexPatch||{...extra,inactivo_motivo:motivo,vigencia_hasta:publicValidity155(doc)}})]);
  if(guide?.needs_full_sync||index?.needs_rebuild)await Promise.all([guide?.needs_full_sync?syncGuideAdvertiserV2({db,cache,advertiserId:aid}):null,index?.needs_rebuild?syncAdvertiserIndexV2({db,cache,advertiserId:aid}):null]);
@@ -14448,7 +14448,7 @@ function newAdvertiserLevel155(requested=undefined){return String(requested??'')
 function moderatedCreation155(req,aid,level,now,cache){
  return prepareAdvertiserCreation({body:{...req.detalle,nombre:req.nombre,ciudad:req.ciudad_id},cache,aid,level,now});
 }
-async function commitNewOwnership155({db,aid,sid,actor,creation,extra,rules=undefined}){
+async function commitNewOwnership155({db,aid,sid,actor,creation,extra,rules=/** @type {Awaited<ReturnType<typeof loadValidityRules155>>|undefined} */ (undefined)}){
  const {advertiser,admin,sedes=[]}=creation;
  if(advertiser?.id!==aid||admin?.id!==aid||sedes.some(row=>row.anunciante_id!==aid||!row.sede_id))throw httpError('Alta de anunciante inconsistente.',400);
  if((await db.queryEqual('suscriptor_anunciante','anunciante_id',aid,1)).length)throw httpError('El identificador ya tiene vínculos. Reintentá el alta.',409);
@@ -14465,7 +14465,7 @@ async function commitNewOwnership155({db,aid,sid,actor,creation,extra,rules=unde
  return {success:true,updated:true,relacion:publicRelation155(row),revision:await wholeRevisionInternal(row),created};
 }
 // Ownership changes share the existing administration document as a CAS fence.
-async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,extra=[],expectedRevision=undefined,expectedOwnershipRevision=undefined,advertiserName=undefined,snapshot=undefined,creation=undefined,cache=undefined}){
+async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,extra=/** @type {{collection:string,id:string,before:unknown,patch:Record<string,unknown>,options:Record<string,unknown>}[]} */ ([]),expectedRevision=/** @type {string|undefined} */ (undefined),expectedOwnershipRevision=/** @type {string|undefined} */ (undefined),advertiserName=/** @type {string|undefined} */ (undefined),snapshot=/** @type {Awaited<ReturnType<typeof ownershipSnapshot155>>|undefined} */ (undefined),creation=/** @type {Awaited<ReturnType<typeof prepareAdvertiserCreation>>|null|undefined} */ (undefined),cache=undefined}){
  if(!aid||!sid||String(aid).includes('/')||String(sid).includes('/'))throw httpError('Identificador de titularidad inválido.',400);
  const futureOwner=active?await db.get('suscriptores',sid):null;
  if(active&&!subscriberEligible155(futureOwner))throw httpError('El futuro propietario no está registrado o está inactivo.',404);
