@@ -38,7 +38,16 @@ jobs:
         if: always()
         run: |
           node tests/worker/diagnosticos-editor.cjs entregas/worker227.mjs
-          GLD_WORKER=../../entregas/worker227.mjs node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs
+          tests="tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs"
+          before=0; after=0
+          (cd "$RUNNER_TEMP/worker-base" && GLD_WORKER=../../entregas/worker227.mjs node --test $tests) > "$RUNNER_TEMP/regression-base.log" 2>&1 || before=$?
+          GLD_WORKER=../../entregas/worker227.mjs node --test $tests > "$RUNNER_TEMP/regression-actual.log" 2>&1 || after=$?
+          echo "REGRESIONES BASE=$before ACTUAL=$after"
+          for phase in base actual; do
+            echo "REGRESIONES $phase:"
+            grep -E 'ℹ (tests|pass|fail)|^✖ |ReferenceError|AssertionError' "$RUNNER_TEMP/regression-$phase.log" | cut -c 1-500 || true
+          done
+          test "$before" -eq 0 && test "$after" -eq 0
       - name: Regresiones de publicación y continuidad (sin despliegue)
         if: always()
         run: |
