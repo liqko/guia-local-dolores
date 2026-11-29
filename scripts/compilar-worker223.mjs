@@ -2,9 +2,9 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {build} from 'esbuild';
 let worker=await readFile('worker/worker206.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
-replace("WORKER 222","WORKER 223");
-replace("VERSIÓN 222","VERSIÓN 223");
-replace("WORKER_VERSION = '222'","WORKER_VERSION = '223'");
+replace("WORKER 222","WORKER 224");
+replace("VERSIÓN 222","VERSIÓN 224");
+replace("WORKER_VERSION = '222'","WORKER_VERSION = '224'");
 replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","async function cityBookIdentity(request,read=fetch,now=Date.now(),allowPush=false)");
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");
 replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));",`const data=await request.json();
@@ -42,4 +42,4 @@ replace("if(path==='/internal/city-books')return await traced(await routeCityBoo
 const bundled=await build({entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,format:'iife',globalName:'GLD_PUBLICADOR223',platform:'browser',target:'es2022'});
 await mkdir('entregas',{recursive:true});
 await writeFile('entregas/worker223.mjs',worker+'\n'+await readFile('scripts/publicacion-worker-bridge.txt','utf8')+'\n'+bundled.outputFiles[0].text);
-console.log('Worker 223 compilado: GH222 + núcleo único + coordinación y scheduled desactivado por defecto.');
+console.log('Worker 224 compilado (entrega entregas/worker223.mjs): GH222 + P4-0007 + núcleo único + coordinación y scheduled desactivado por defecto.');

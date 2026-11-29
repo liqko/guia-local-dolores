@@ -949,7 +949,8 @@ const CITY_FENCED146 = new Set(['evento_programacion','eventos','actividad_horar
 // Ciudades que una escritura agrega a una colección depurada por la eliminación territorial.
 // Principal: la ciudad asignada directamente (ciudad_id y ciudades de cuenta); las listas pueden conservar ciudades ya retiradas.
 function cityRefs146(entry) {
-  if (entry.remove || !CITY_FENCED146.has(entry.collection) || entry.options?.[CITY_PURGE_WRITE146] === true) return [];
+  // Las escrituras de autoridad de Gran Hermano sólo cambian el estado de moderación o su baja residual; no agregan contenido territorial.
+  if (entry.remove || !CITY_FENCED146.has(entry.collection) || entry.options?.[CITY_PURGE_WRITE146] === true || entry.options?.[PUBLICATION_AUTHORITY_WRITE] === true) return [];
   const p = entry.patch || {}, out = new Map();
   const add = (v, primary) => { const t = String(v ?? '').trim(); if (t) out.set(t, out.get(t) === true || primary); };
   for (const k of ['ciudad_id','ciudad_origen_id','ciudad_predeterminada_id']) add(p[k], true);
@@ -1016,7 +1017,7 @@ function createDb(env) {
     const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
     const rows=read.ok?await read.json():null;
     // En eliminación: rechaza toda referencia nueva. Retirada: rechaza asignarla como ciudad principal.
-    const closed=rows?.some(r=>{const c=r.found?docToJs(r.found,''):null,id=String(r.found?.name||'').split('/').pop();return c&&(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true);});
+    const closed=rows?.some((/** @type {any} */ r)=>{const c=/** @type {any} */ (r.found?docToJs(r.found,''):null);const id=String(r.found?.name||'').split('/').pop();return c&&(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true);});
     if(!rows||closed){
       await fetch(base(env)+':rollback',{method:'POST',headers,body:JSON.stringify({transaction})}).catch(()=>null);
       if(!rows)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
