@@ -125,8 +125,13 @@ test('Despacho completo: JSON nulo no provoca 500 ni solicitudes externas',async
  try{
   for(const p of ['/promos','/events-new','/actividades','/publicidad','/commerce','/suscriptores']){
    const res=await worker.fetch(new Request('https://local.test'+p,{method:'POST',body:'null',headers:{'Content-Type':'application/json'}}),env,{waitUntil(){}});
-   assert.equal(res.status,400,p);
+   assert.equal(res.status,400,p+': '+await res.text());
   }
   assert.equal(calls,0);
  }finally{globalThis.fetch=fetchOriginal;}
+});
+
+test('Excepciones: mensajes preservados sin un segundo fallo por null',()=>{
+ const fn=build(candidate,'errorMessage227',{});
+ for(const [value,expected] of [[null,'Error no identificado.'],[undefined,'Error no identificado.'],[new Error('mensaje'),'mensaje'],[{message:'detalle'},'detalle'],['cadena','cadena']])assert.equal(fn(value),expected);
 });
