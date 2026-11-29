@@ -947,6 +947,7 @@ async function request(env, path, { method = "GET", body = null, allow404 = fals
     if(['PATCH','DELETE'].includes(method)&&[409,412].includes(r.status))throw httpError('Hubo otro cambio simultáneo. Volvé a abrir la ficha antes de guardar.',409);
     throw new Error(`Firestore ${method} ${path}: ${r.status} ${raw.slice(0, 250)}`);
   }
+  if(method!=='DELETE'&&(!j||typeof j!=='object'||Array.isArray(j)))throw httpError('La fuente devolvió una respuesta inválida. Reintentá.',503);
   return j;
 }
 function firestoreFieldName115(value){
@@ -1019,15 +1020,22 @@ function createDb(env) {
     return {...entry,before:current,options:{...options,...(doc?{updateTime:options.updateTime||doc.updateTime}:{mustNotExist:!options.mustExist})}};
   }
   async function sourceDocument119(collection,id){
-    if(!env.GLD_PUBLIC_CACHE||!RECOVERABLE119.has(collection))return rememberPublication(collection,id,await request(env,`${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,{allow404:true}));
+    if(!env.GLD_PUBLIC_CACHE||!RECOVERABLE119.has(collection)){
+      const doc=await request(env,`${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,{allow404:true});
+      return rememberPublication(collection,id,doc===null?null:firestoreListDocument227(doc));
+    }
     // batchGet costs one document read, just like get. Its server readTime also
     // proves an absent record without inventing a client-clock delete version.
     const name='projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/'+collection+'/'+id;
     const response=await fetch(base(env)+':batchGet',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify({documents:[name]})});
     if(!response.ok)throw httpError('No se pudo consultar el registro. Reintentá.',503);
-    const records=await response.json(),record=records.find(x=>x.found?.name===name||x.missing===name);
-    if(!record)throw Error('Firestore batchGet missing response');
-    const d=record.found||null;noteSource119(env,collection,id,docToJs(d,id),d?.updateTime||record.readTime);return rememberPublication(collection,id,d);
+    const records=await response.json().catch(()=>null);
+    if(!Array.isArray(records)||records.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw httpError('La fuente devolvió un registro inválido. Reintentá.',503);
+    const matching=records.filter(x=>x.found?.name===name||x.missing===name);
+    if(matching.length!==1)throw httpError('La fuente no confirmó el registro. Reintentá.',503);
+    const record=matching[0];
+    if(record.found&&record.missing)throw httpError('La fuente devolvió un registro ambiguo. Reintentá.',503);
+    const d=record.found?firestoreListDocument227(record.found):null;noteSource119(env,collection,id,docToJs(d,id),d?.updateTime||record.readTime);return rememberPublication(collection,id,d);
   }
   // Cerco territorial: la ficha de cada ciudad referida se lee dentro de una transacción Firestore y el commit
   // usa la misma transacción. Si la eliminación marca la ciudad entre la lectura y el commit, Firestore rechaza el commit.
@@ -1100,7 +1108,7 @@ function createDb(env) {
       const fields=Object.fromEntries(Object.entries(clean2).map(([k,v])=>[k,toFs(v)]));
       const previous210=['anunciantes_sedes','suscriptor_anunciante','promos','eventos','actividades','publicidades','farmacias_ciclos','publicidad_media','publicidad_segmentacion'].includes(collection)&&!clean2.anunciante_id
         ?(Object.hasOwn(entry,'before')?entry.before:docToJs(await sourceDocument119(collection,id4),id4)):null;
-      const d = await request(env, `${encodeURIComponent(collection)}/${encodeURIComponent(id4)}?${qs}`, { method: "PATCH", body: { fields } });
+      const d = firestoreListDocument227(await request(env, `${encodeURIComponent(collection)}/${encodeURIComponent(id4)}?${qs}`, { method: "PATCH", body: { fields } }));
       rememberPublication(collection,id4,d);
       await invalidateGhDetailsFromWrites210(env,[{collection,id:id4,patch:clean2,before:previous210}]);
       noteSource119(env,collection,id4,docToJs(d,id4),d?.updateTime);
@@ -8868,7 +8876,7 @@ async function gldRutaPreciosAdmin162(ctx){
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
- try{body=await request.json();}catch(_){return json({success:false,message:'JSON inválido'},400);}
+ try{body=await objectBody227(request);}catch(_){return json({success:false,message:'JSON inválido'},400);}
  let next;
  try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
  const current=await gldLeerPrecios162({cache,db,reconstruir:true});
@@ -9055,7 +9063,7 @@ async function gldFuncEndpoint166(ctx){
  if(request.method!=='POST')return json({success:false,message:'Método no admitido'},405);
  if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
- try{body=await request.json()}catch(_){return json({success:false,message:'JSON inválido'},400)}
+ try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
  let reglas;
  try{reglas=gldFuncValidate166(body.reglas)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
  const old=await gldFuncPacket166(cache,db,true);
@@ -9152,7 +9160,7 @@ async function gldCoefAdmin173(ctx){
   if(!principal)return json({success:false,message:'Solo Gran Hermano principal administra coeficientes.'},403);
   if(request.method==='GET')return json({success:true,...await gldCoefRead173({cache,db,rebuild:true})});
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
-  let payload;try{payload=await request.json()}catch(_){return json({success:false,message:'JSON inválido'},400)}
+  let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
   let levels;try{levels=gldCoefNormalize173(payload?.levels)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
   const prev=await gldCoefRead173({cache,db,rebuild:true});
   if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
@@ -9168,7 +9176,7 @@ async function gldCoefAdmin173(ctx){
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(String(auth.rol||'')))
   return json({success:false,message:'Acceso comercial no habilitado'},403);
- let body;try{body=await request.json()}catch(_){return json({success:false,message:'JSON inválido'},400)}
+ let body;try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
  const level=body?.nivel===''?null:Number(body?.nivel);
  if(level!==null&&(!Number.isSafeInteger(level)||level<1||level>6))
   return json({success:false,message:'Nivel inválido'},400);
