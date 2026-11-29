@@ -1547,17 +1547,23 @@ function cityStable146(v){return Array.isArray(v)?v.map(cityStable146):v&&typeof
 async function cityPrint146(/** @type {any} */ v){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(cityStable146(v))))),b=>b.toString(16).padStart(2,"0")).join("");}
 // Reintento de una intención sin «aplicado»: Firestore pudo confirmar antes de que se registrara la marca. Cada escritura se compara
 // antes con el estado actual y se omite si ya está hecha; así no se repiten escrituras confirmadas.
-function cityReconcileDb146(/** @type {any} */ db){
+// Reintento tras perder la respuesta de Firestore: omite lo ya escrito y aplica igual su invalidación de Gran Hermano.
+function cityReconcileDb146(/** @type {any} */ db,/** @type {any[]} */ done){
  const same=(/** @type {any} */ cur,/** @type {any} */ patch)=>!!cur&&Object.entries(patch||{}).every(([k,v])=>JSON.stringify(cityStable146(cur[k]))===JSON.stringify(cityStable146(v)));
  return new Proxy(db,{get(t,k){
-  if(k==="delete")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any[]} */ ...a)=>{if(await t.get(c,id))return t.delete(c,id,...a);};
-  if(k==="patch")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any} */ p,/** @type {any[]} */ ...a)=>{const cur=await t.get(c,id);return same(cur,p)?cur:t.patch(c,id,p,...a);};
-  if(k==="commitPatches")return async(/** @type {any[]} */ entries,/** @type {any[]} */ ...a)=>{const keep=[];for(const e of entries){const cur=await t.get(e.collection,e.id);if(e.remove?cur:!same(cur,e.patch))keep.push(e);}return keep.length?t.commitPatches(keep,...a):[];};
+  if(k==="delete")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any[]} */ ...a)=>{if(await t.get(c,id))return t.delete(c,id,...a);done.push({collection:c,id,remove:true});};
+  if(k==="patch")return async(/** @type {string} */ c,/** @type {string} */ id,/** @type {any} */ p,/** @type {any[]} */ ...a)=>{const cur=await t.get(c,id);if(!same(cur,p))return t.patch(c,id,p,...a);done.push({collection:c,id,patch:p,before:cur});return cur;};
+  if(k==="commitPatches")return async(/** @type {any[]} */ entries,/** @type {any[]} */ ...a)=>{const keep=[];for(const e of entries){const cur=await t.get(e.collection,e.id);if(e.remove?cur:!same(cur,e.patch))keep.push(e);else done.push({...e,before:cur||e.before});}return keep.length?t.commitPatches(keep,...a):[];};
   const v=Reflect.get(t,k);return typeof v==="function"?v.bind(t):v;
  }});
 }
 async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save,retry=false){
- if(!s.aplicado){await cityPurgeApply146(retry?{...x,db:cityReconcileDb146(x.db)}:x,s);s.aplicado=true;await save();}
+ if(!s.aplicado){
+  const done=/** @type {any[]} */([]);
+  await cityPurgeApply146(retry?{...x,db:cityReconcileDb146(x.db,done)}:x,s);
+  if(done.length)await invalidateGhDetailsFromWrites210(x.env,[...done,{collection:s.source,id:s.id,before:s.current||s.doc||s.row}]);
+  s.aplicado=true;await save();
+ }
  await cityPurgeProject146(x,s);
 }
 // Núcleo de la eliminación integral. Lo ejecuta el coordinador territorial (DO único, serializado): una sola ejecución por vez,

@@ -32,7 +32,7 @@ function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=n
  const tick=()=>new Promise(r=>setImmediate(r));
  const store=new Map(Object.entries(data).map(([c,rows])=>[c,new Map(rows.map(r=>[r[IDF[c]],J(r)]))]));
  const col=c=>{if(!store.has(c))store.set(c,new Map());return store.get(c);};
- const log={writes:[],deletes:[],reads:0,synced:[],rebuilds:0};
+ const log={writes:[],deletes:[],reads:0,synced:[],rebuilds:0,invalid:[]};
  const kv=new Map([
   ['territorio:admin:v1',{ciudades:[{ciudad_id:CITY}]}],
   ['events:city:v2:'+CITY,{events:[{evento_id:'E1'},{evento_id:'E2'},{evento_id:'E3'}]}],
@@ -55,6 +55,7 @@ function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=n
   syncPromo:sync('promo'),syncEfemeridePreparedV2:sync('efem'),syncEmpleo109:sync('job'),syncFarmCyclePreparedV2:sync('farm'),
   syncGuideAdvertiserV2:sync('guide',a=>drop('guide:city:v1:'+CITY,'anunciantes','anunciante_id',a.advertiserId)),
   syncAdvertiserIndexV2:sync('index'),syncSubscriberDirectory195:async(env,prev,next)=>{log.synced.push(['subscriber',next.suscriptor_id]);},
+  invalidateGhDetailsFromWrites210:async(env,entries)=>{for(const e of entries)log.invalid.push(e.collection+'/'+e.id);},
   publicityStateV101:async(db,aid)=>({state:J(col('publicidad_estado').get(aid)||{activas:[],guardadas:[]}),options:{}}),
   publicityCommitV101:async(db,cache,aid,state,options,changes)=>{await db.commitPatches([{collection:'publicidad_estado',id:aid,patch:state},...changes]);}};
  Object.assign(ctx,{PUBLICATION_AUTHORITY_WRITE:Symbol('publication'),CITY_PURGE_WRITE146:Symbol('purge'),publicationAuthority:r=>r?.administracion_publicacion?.estado||'LIBRE'});
@@ -163,7 +164,7 @@ test('recuperación tras escribir Firestore: la intención durable completa la p
  assert.equal(ok.body.eliminada,true);assert.equal(y.log.writes.length,writes,'completar el catálogo no reescribe datos');assert.equal(y.job(),null);
 });
 test('recuperación tras confirmar Firestore sin registrar «aplicado»: el reintento comprueba el estado y no repite escrituras',async()=>{
- const lose=['eventos/E1','empleos/J1','publicidades/PU1','suscriptores/U1'];
+ const lose=['eventos/E1','empleos/J1','publicidades/PU1','suscriptores/U1','anunciantes/ANU-1'];
  const x=setup({loseAck:lose});const sim=await x.call({modo:'simular'});
  const seen=new Set();let r;
  for(let i=0;i<80;i++){
@@ -171,7 +172,9 @@ test('recuperación tras confirmar Firestore sin registrar «aplicado»: el rein
   if(r.status===503){const it=x.job().intento;assert.ok(it,'queda la intención durable');assert.equal(it.aplicado,undefined,'la marca no llegó a registrarse');seen.add(it.id);}
   if(r.body.eliminada)break;
  }
- assert.deepEqual([...seen].sort(),['E1','J1','PU1','U1'],'se simularon las cuatro pérdidas');
+ assert.deepEqual([...seen].sort(),['ANU-1','E1','J1','PU1','U1'],'se simularon las cinco pérdidas');
+ // La escritura omitida conserva su invalidación de la ficha de Gran Hermano.
+ for(const k of ['anunciantes/ANU-1','eventos/E1','empleos/J1'])assert.ok(x.log.invalid.includes(k),'se invalida '+k);
  // Cada escritura cuya respuesta se perdió figura una sola vez: el reintento la encontró hecha.
  for(const k of lose)assert.equal(x.log.writes.filter(v=>v.endsWith(' '+k)).length,1,'una sola escritura en '+k);
  assert.equal(r.body.eliminada,true);
