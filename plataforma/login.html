@@ -802,7 +802,8 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
 +.panel textarea{width:100%;max-width:100%;min-height:112px;box-sizing:border-box;resize:vertical;line-height:1.5;padding:10px;font:inherit;overflow-wrap:anywhere}
 +.panel input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]){min-height:44px;box-sizing:border-box}
 +</style>
-<script defer src="/plataforma/marca-global.js?v=2"></script>
+<script defer src="/plataforma/marca-global.js?v=2" data-gld-marca-css="/plataforma/assets/app/92e230a528100e254d08-marca-global.css" data-gld-pie-css="/plataforma/assets/app/a01b17593828b9af5b12-pie.css" data-gld-pie="/plataforma/assets/app/0841150ae4b2ba041bbe-pie-componente.txt" data-gld-logo="/plataforma/assets/app/ca90ade56142d6a5d8b9-logo-guia-local.webp" data-gld-fondo="/plataforma/assets/app/601af6ad1be5a777ad57-fondo-ciudad.webp"></script>
+<script src="/plataforma/commerce-form.js"></script>
 </head>
 <body>
   <div class="container">
@@ -887,7 +888,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
           <div class="small-muted">Hasta 500 caracteres.</div>
         </div>
       </div>
-      <div id="alta-anunciante-completo" hidden aria-live="polite"></div><div id="alta-reclamo155" hidden><label for="alta-reclamo-ciudad">Ciudad</label><select id="alta-reclamo-ciudad"><option value="">Seleccioná una ciudad</option></select><label for="alta-reclamo-buscar155">Seleccioná el anunciante</label><input id="alta-reclamo-buscar155" type="search" list="alta-reclamo-opciones155" aria-autocomplete="list" aria-describedby="alta-reclamo-status155" placeholder="Elegí la ciudad para ver anunciantes" autocomplete="off" disabled><datalist id="alta-reclamo-opciones155"></datalist><p id="alta-reclamo-status155" role="status" aria-live="polite"></p><select id="alta-reclamo-id155" hidden data-no-searchable="true" aria-hidden="true" tabindex="-1" aria-label="Anunciante elegido"><option value="">Sin seleccionar</option></select><label>¿Qué relación tenés con el anunciante y cómo podemos verificarla?<textarea id="alta-reclamo-motivo155" rows="4" minlength="20" maxlength="2000"></textarea></label><p>El reclamo se somete a revisión por parte de la administración de la plataforma. Enviarlo no concede acceso ni reemplaza a los responsables actuales. El proceso puede demorar hasta 72 horas.</p></div><div id="alta-anunciante-ayuda" class="small-muted" style="margin-top:8px"></div>
+      <div id="alta-anunciante-completo" hidden aria-live="polite"></div><div id="alta-reclamo155" hidden><label for="alta-reclamo-buscar155">Seleccioná el anunciante</label><input id="alta-reclamo-buscar155" type="search" list="alta-reclamo-opciones155" aria-autocomplete="list" aria-describedby="alta-reclamo-status155" placeholder="Buscá por nombre del anunciante" autocomplete="off"><datalist id="alta-reclamo-opciones155"></datalist><p id="alta-reclamo-status155" role="status" aria-live="polite"></p><select id="alta-reclamo-id155" hidden data-no-searchable="true" aria-hidden="true" tabindex="-1" aria-label="Anunciante elegido"><option value="">Sin seleccionar</option></select><label>¿Qué relación tenés con el anunciante y cómo podemos verificarla?<textarea id="alta-reclamo-motivo155" rows="4" minlength="20" maxlength="2000"></textarea></label><p>El reclamo se somete a revisión por parte de la administración de la plataforma. Enviarlo no concede acceso ni reemplaza a los responsables actuales. El proceso puede demorar hasta 72 horas.</p></div><div id="alta-anunciante-ayuda" class="small-muted" style="margin-top:8px"></div>
       <button id="btnEnviarAltaAnunciante" class="primary" type="button">Enviar solicitud</button>
       <button id="btnVolverDesdeAltaAnunciante" class="secondary" type="button">Volver</button>
     </div>
@@ -1987,30 +1988,16 @@ let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[
 let editingEfemActive = null;
 let efemGroupsOpen = { GENERAL:true, PROVINCIAL:true, LOCAL:true };
 
-const COMMERCE_DATA_FIELDS = [
-  "contenido_adulto","actividad","descripcion","tags","logo","link"
-];
-
-const COMMERCE_SEDE_FIELDS = [
-  "instagram","facebook","youtube","tiktok","linkedin","x","web",
-  "nombre_sede","contacto_publico_elegido","direccion","lat","lng","maps","horarios_atencion","servicios_iconos",
-  "telefono","telefono2","telefono3","telefono4","telefono5",
-  "whatsapp","whatsapp2","whatsapp3","whatsapp4","whatsapp5",
-  "mail","mail2","mail3",
-  "img1","img2","img3","img4","img5","img6","img7","img8","img9","img10"
-];
-const COMMERCE_IMAGE_FIELDS = new Set(COMMERCE_DATA_FIELDS.filter((fieldName)=> /^(logo|img\d+)$/.test(fieldName)));
+const {COMMERCE_DATA_FIELDS,COMMERCE_SEDE_FIELDS,COMMERCE_IMAGE_FIELDS}=GLD_COMMERCE_FORM;
 let currentCommerceSedes = [];
 let commerceCatalogs = {
   segmentos:[], categorias:[], ciudades:[],
   actividades_clave:[], acciones:[], nodos:[], niveles_anunciante:[]
 };
-const COMMERCE_IMAGE_UPLOAD_NOTE = `
-  <b>Imágenes (URL)</b><br>
-  Logo: formato 1:1.<br>
-  Imágenes de ficha: formato 1:1 o 9:16.<br>
-  Usá enlaces públicos.
-`;
+let commerceSharedNetworksAvailable=false;
+const {buildCommerceFieldsMarkup,buildCommerceCreationPayload,buildCommerceSavePayload,buildCommerceSedesPayload,gldLimitesCargaNivel198_}=GLD_COMMERCE_FORM.create({
+ htmlEscape,gldEditEqual_,current:()=>({catalogs:commerceCatalogs,session:sesion,sharedNetworks:commerceSharedNetworksAvailable,baseline:commerceEditBaseline})
+});
 
 function debugLog(...args){ console.log(...args); }
 
@@ -2131,14 +2118,9 @@ async function enviarSoporteV73_(){
 }
 
 let claimSearchSequence155=0,claimSearchTimer155=0;
-function gldClaimCityIds155_(item){
- return [item?.ciudad_id,item?.ciudad_visible,...(Array.isArray(item?.ciudad_ids)?item.ciudad_ids:[])].filter(Boolean).map(v=>String(v).trim());
-}
-function gldClaimCityMatches155_(item,cityId){
- return gldClaimCityIds155_(item).includes(String(cityId||'').trim());
-}
 function gldClaimOptionLabel155_(item){
- return String(item.nombre||item.id)+' · '+String(item.id);
+ const sedes=(item.sedes||[]).map(sede=>[sede.nombre,sede.ciudad].filter(Boolean).join(' — ')).filter(Boolean);
+ return [item.nombre||item.id,item.id,...sedes].join(' · ');
 }
 function gldClaimResolveChoice155_(){
  const input=document.getElementById('alta-reclamo-buscar155');
@@ -2156,44 +2138,18 @@ function gldClaimReset155_(message){
  document.getElementById('alta-anunciante-nombre').value='';
  comercios=[];
 }
-async function gldClaimLoadCities155_(){
- const sel=document.getElementById('alta-reclamo-ciudad');
- sel.disabled=true;sel.replaceChildren(new Option('Cargando ciudades…',''));
- try{
-  const territory=await gldTerritoryPublic_();
-  const cities=(territory.ciudades||[]).filter(c=>c.ciudad_id);
-  const options=new Map();
-  for(const city of cities){
-   const label=String(city.ciudad_visible||city.ciudad||city.nombre||city.ciudad_nombre||'').trim();
-   // Los identificadores técnicos no son nombres de ciudades y no deben aparecer como opciones.
-   if(!label||/^CIUDAD[_ -]?\\d+$/i.test(label)||label===String(city.ciudad_id))continue;
-   const province=String(city.provincia_visible||city.provincia||'').trim();
-   const country=String(city.pais_visible||city.pais||'').trim();
-   const visible=[label,province,country].filter(Boolean).join(' · ');
-   options.set(String(city.ciudad_id),visible);
-  }
-  sel.replaceChildren(new Option('Seleccioná una ciudad',''));
-  for(const [id,label] of [...options].sort((a,b)=>a[1].localeCompare(b[1],'es')))sel.add(new Option(label,id));
-  if(!options.size)throw Error('No hay ciudades con nombres disponibles.');
-  sel.disabled=false;
- }catch(error){
-  sel.replaceChildren(new Option('No se pudieron cargar las ciudades',''));
-  document.getElementById('alta-reclamo-status155').textContent='No se pudieron cargar las ciudades. Reabrí el reclamo para reintentar.';
- }
-}
 async function buscarAnuncioReclamo155(){
- const city=document.getElementById('alta-reclamo-ciudad').value;
- if(!city){gldClaimReset155_('Seleccioná primero una ciudad.');return;}
  const seq=++claimSearchSequence155,status=document.getElementById('alta-reclamo-status155');
  const input=document.getElementById('alta-reclamo-buscar155');
  const term=input.value.trim();
+ if(!term){gldClaimReset155_('Escribí el nombre del anunciante.');return;}
  if(gldClaimResolveChoice155_()){status.textContent='Anunciante seleccionado.';return;}
  status.textContent='Buscando anunciantes…';
  try{
   const r=await fetch(WORKER_ORIGIN+'/advertisers/claim-options?q='+encodeURIComponent(term),{headers:gldAuthHeaders_()});
   const j=await r.json();if(seq!==claimSearchSequence155)return;
   if(!r.ok||!j.success)throw Error(j.message||'No se pudo buscar el anunciante.');
-  const items=(Array.isArray(j.results)?j.results:[]).filter(item=>gldClaimCityMatches155_(item,city));
+  const items=Array.isArray(j.results)?j.results:[];
   comercios=items;
   const select=document.getElementById('alta-reclamo-id155');
   select.replaceChildren(new Option('Sin seleccionar',''));
@@ -2204,20 +2160,11 @@ async function buscarAnuncioReclamo155(){
    options.append(new Option(gldClaimOptionLabel155_(item),gldClaimOptionLabel155_(item)));
   }
   gldClaimResolveChoice155_();
-  status.textContent=j.hay_mas?'Escribí más letras para encontrar otros anunciantes.':items.length?'Elegí un anunciante de las sugerencias.':'No se encontraron anunciantes para esta ciudad.';
+  status.textContent=j.hay_mas?'Escribí más letras para encontrar otros anunciantes.':items.length?'Elegí un anunciante de las sugerencias.':'No se encontraron anunciantes con ese nombre.';
  }catch(error){if(seq===claimSearchSequence155)gldClaimReset155_(String(error.message||error));}
 }
-document.getElementById('alta-reclamo-ciudad')?.addEventListener('change',()=>{
- clearTimeout(claimSearchTimer155);++claimSearchSequence155;
- const chosen=!!document.getElementById('alta-reclamo-ciudad').value;
- const input=document.getElementById('alta-reclamo-buscar155');
- input.disabled=!chosen;
- input.value='';
- input.placeholder=chosen?'Escribí o elegí un anunciante':'Elegí la ciudad para ver anunciantes';
- gldClaimReset155_(chosen?'':'Seleccioná una ciudad.');
- if(chosen)buscarAnuncioReclamo155();
-});
 document.getElementById('alta-reclamo-buscar155')?.addEventListener('input',()=>{
+ ++claimSearchSequence155;
  if(gldClaimResolveChoice155_()){clearTimeout(claimSearchTimer155);document.getElementById('alta-reclamo-status155').textContent='Anunciante seleccionado.';return;}
  document.getElementById('alta-reclamo-id155').value='';
  clearTimeout(claimSearchTimer155);
@@ -2239,8 +2186,7 @@ function abrirSolicitudAnunciante_(modo){
   ++claimSearchSequence155;
   clearTimeout(claimSearchTimer155);
   document.getElementById('alta-reclamo-buscar155').value='';
-  document.getElementById('alta-reclamo-buscar155').disabled=true;
-  gldClaimReset155_('Seleccioná primero una ciudad.');
+  gldClaimReset155_('Escribí el nombre del anunciante.');
   document.getElementById('alta-crear-aviso').hidden=esReclamo;
   document.getElementById('alta-anunciante-modo').value=esReclamo?'RECLAMAR':'CREAR';
   document.getElementById('alta-anunciante-titulo').textContent=esReclamo?'Reclamar un anuncio existente':'Crear un anuncio';
@@ -2275,8 +2221,7 @@ function abrirSolicitudAnunciante_(modo){
   if(boxCompleto){boxCompleto.hidden=esReclamo;boxCompleto.dataset.ready='';boxCompleto.replaceChildren();}
   mostrarPanel('alta-anunciante');
   window.GLD_PUBLICACION_UI111?.syncAlta?.();
-  if(esReclamo)gldClaimLoadCities155_();
-  else cargarAltaCompleta_();
+  if(!esReclamo)cargarAltaCompleta_();
 }
 
 
@@ -2303,44 +2248,8 @@ async function cargarAltaCompleta_(){
   box.dataset.ready='1';
  }catch(error){box.dataset.ready='';box.textContent='No se pudo cargar la ficha completa: '+String(error.message||error)+'. Volvé a abrir Crear anuncio para reintentar.';}
 }
-document.getElementById('alta-anunciante-completo')?.addEventListener('change',event=>{
- if(event.target.name!=='redes_comunes_habilitado')return;
- const root=document.getElementById('alta-anunciante-completo');
- const enabled=event.target.checked;
- const common=root.querySelector('.common-network-fields');if(common)common.hidden=!enabled;
- for(const input of root.querySelectorAll('.commerce-sede-card input'))
-  if(['instagram','facebook','youtube','tiktok','linkedin','x','web'].includes(input.name)){
-   input.disabled=enabled;
-   if(input.closest('.data-field-card'))input.closest('.data-field-card').hidden=enabled;
-  }
-});
-document.getElementById('panel-alta-anunciante')?.addEventListener('click',event=>{
- if(document.getElementById('alta-anunciante-modo')?.value!=='CREAR')return;
- const add=event.target.closest('.btn-agregar-sede'),dup=event.target.closest('.btn-duplicar-sede'),del=event.target.closest('.btn-eliminar-sede');
- if(!add&&!dup&&!del)return;
- event.preventDefault();event.stopPropagation();
- const root=document.getElementById('alta-anunciante-completo'),wrap=root?.querySelector('.commerce-sedes-wrap');
- if(!wrap)return;
- if(del){
-  const card=del.closest('.commerce-sede-card');
-  if(wrap.querySelectorAll('.commerce-sede-card').length<=1){alert('El anuncio necesita al menos una sede.');return;}
-  if(confirm('¿Quitar esta sede del formulario?'))card?.remove();return;
- }
- const lim=gldLimitesCargaNivel198_();
- if(lim.sedes>=0&&wrap.querySelectorAll('.commerce-sede-card').length>=lim.sedes){alert('Se admiten hasta '+lim.sedes+' sedes.');return;}
- const card=dup?.closest('.commerce-sede-card');
- const temp=document.createElement('div');
- temp.innerHTML=buildCommerceFieldsMarkup({}, {}, [{nombre_sede:'Nueva sede'}]);
- const clone=card?.cloneNode(true)||temp.querySelector('.commerce-sede-card');
- if(!clone)return;
- if(!card){
-  clone.querySelectorAll('input[type="text"],textarea').forEach(x=>x.value='');
-  clone.querySelectorAll('select').forEach(x=>x.selectedIndex=0);
-  clone.querySelectorAll('input[type="checkbox"]').forEach(x=>x.checked=false);
- }
- const sid=clone.querySelector('[name="sede_id"]');if(sid)sid.value='';
- if(card)card.insertAdjacentElement('afterend',clone);else add.before(clone);
- const title=clone.querySelector('.commerce-sede-title');if(title)title.textContent='Nueva sede';
+GLD_COMMERCE_FORM.bindCreation(document.getElementById('alta-anunciante-completo'),{
+ buildCommerceFieldsMarkup,gldLimitesCargaNivel198_
 });
 async function enviarSolicitudAnunciante_(){
   if(!sesionSuscriptor?.suscriptor_id || !gldSubscriberToken){
@@ -2353,22 +2262,15 @@ async function enviarSolicitudAnunciante_(){
   const selectedClaim=(comercios||[]).find(x=>String(x.id)===document.getElementById('alta-reclamo-id155').value);
   const nombre=modo==='RECLAMAR'?String(selectedClaim?.nombre||'').trim():String(document.getElementById('alta-anunciante-nombre')?.value||'').trim();
   if(!nombre){ alert(modo==='RECLAMAR'?'Seleccioná un anunciante existente.':'Completá el nombre del anunciante.'); return; }
-  if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id){ alert('Primero iniciá sesión con tu cuenta.'); return; }
-  const coincidencia=modo==='RECLAMAR'?selectedClaim:(comercios||[]).find(x=>String(x.nombre||'').trim().toLowerCase()===nombre.toLowerCase());
   if(modo==='RECLAMAR'&&document.getElementById('alta-reclamo-motivo155').value.trim().length<20){alert('Explicá cómo podemos verificar tu relación con el anunciante (al menos 20 caracteres).');return;}
-  if(modo==='RECLAMAR' && (!coincidencia || !coincidencia.id || !gldClaimCityMatches155_(coincidencia,document.getElementById('alta-reclamo-ciudad').value))){
-    alert('Para reclamar, seleccioná un anuncio que ya exista en Guía Local.');
-    return;
-  }
   const payload={
     action:'solicitar_anunciante',
     motivo:document.getElementById('alta-reclamo-motivo155').value.trim(),
     suscriptor_id:sesionSuscriptor.suscriptor_id,
     modo,
     nombre,
-    anunciante_id:coincidencia&&coincidencia.id ? coincidencia.id : '',
+    anunciante_id:modo==='RECLAMAR'?selectedClaim.id:'',
     actividad:String(document.getElementById('alta-anunciante-actividad')?.value||'').trim(),
-    ciudad:String(document.getElementById('alta-anunciante-ciudad')?.value||'').trim(),
     direccion:String(document.getElementById('alta-anunciante-direccion')?.value||'').trim(),
     whatsapp:String(document.getElementById('alta-anunciante-whatsapp')?.value||'').trim(),
     mail:String(document.getElementById('alta-anunciante-mail')?.value||'').trim(),
@@ -2380,18 +2282,7 @@ async function enviarSolicitudAnunciante_(){
     if(box?.dataset.ready!=='1'){alert('No se cargó el formulario completo.');return;}
     let datos,sedes;
     try{
-      datos=buildCommerceSavePayload(box);
-      sedes=buildCommerceSedesPayload(box).sedes;
-      const lim=gldLimitesCargaNivel198_();
-      if(!sedes.length)throw Error('Agregá al menos una sede.');
-      if(lim.sedes>=0&&sedes.length>lim.sedes)throw Error('Superaste el cupo de sedes.');
-      if(!datos.segmento_id)throw Error('Seleccioná un segmento.');
-      if(!datos.categoria_id)throw Error('Seleccioná al menos una categoría.');
-      for(const field of ['actividad','descripcion','tags'])if(lim[field]>=0&&String(datos[field]||'').length>lim[field])throw Error('Excediste el límite de '+field+'.');
-      for(const [idx,sede] of sedes.entries()){
-        if(!sede.ciudad_id||!commerceCatalogs.ciudades.some(c=>String(c.ciudad_id)===sede.ciudad_id))throw Error('Seleccioná una ciudad válida para la sede '+(idx+1)+'.');
-        if(!String(sede.nombre_sede||'').trim())sede.nombre_sede='Sede '+(idx+1);
-      }
+      ({datos,sedes}=buildCommerceCreationPayload(box));
     }catch(error){alert(String(error.message||error));return;}
     payload.datos=datos;payload.sedes=sedes;payload.ciudad=sedes[0].ciudad_id;
     payload.actividad=datos.actividad||'';payload.descripcion=datos.descripcion||'';
@@ -3354,35 +3245,13 @@ function isHttpUrl(value){
   }
 }
 
-function mediaRuleMessage_(kind){
-  const rules={
-    logo:'1:1',
-    ficha:'1:1 o 9:16',
-    publicidad_imagen:'9:16',
-    publicidad_video:'9:16'
-  };
-  return rules[kind]||'';
-}
-
-function mediaRuleMarkup_(kind){
-  const msg=mediaRuleMessage_(kind);
-  return msg ? `<div class="media-rule-note"><strong>Formato:</strong> ${htmlEscape(msg)}</div>` : '';
-}
-
-
-let commerceSharedNetworksAvailable=false;
-function commerceSharedNetworksMarkup_(datos,sedes){
- const first=(sedes||[])[0]||{},common=datos.redes_web_comunes||{};
- const labels={instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',linkedin:'LinkedIn',x:'X',web:'Web'};
- return '<details class="commerce-common-networks" open><summary><b>Redes y web compartidas</b></summary><label><input type="checkbox" name="redes_comunes_habilitado" '+(common.habilitado===true?'checked':'')+' '+(commerceSharedNetworksAvailable?'':'disabled')+' style="width:auto"> Usar las mismas redes y web para todas las sedes</label><p class="small-muted">'+(commerceSharedNetworksAvailable?'':'Esta opción requiere actualizar el Worker. ')+'Se guardan una sola vez. Al desactivar esta opción, cada sede vuelve a usar sus datos independientes.</p><div class="common-network-fields" '+(common.habilitado===true?'':'hidden')+'>'+Object.keys(labels).map(k=>'<label>'+labels[k]+'<input name="red_comun_'+k+'" value="'+htmlEscape(common[k]??first[k]??(k==='web'?datos.link:'')??'')+'"></label>').join('')+'</div></details>';
-}
 function commerceRefreshCommonNetworks_(){
- const form=document.getElementById('form-datos-comercio');if(!form)return;
- const enabled=!!form.querySelector('[name="redes_comunes_habilitado"]')?.checked;
- const box=form.querySelector('.common-network-fields');if(box)box.hidden=!enabled;
- for(const input of form.querySelectorAll('.commerce-sede-card input'))if(['instagram','facebook','youtube','tiktok','linkedin','x','web'].includes(input.name)){input.disabled=enabled;input.closest('.data-field-card').hidden=enabled;}
+ const form=document.getElementById('form-datos-comercio');
+ if(form)GLD_COMMERCE_FORM.refresh(form);
 }
-document.addEventListener('change',e=>{if(e.target.name==='redes_comunes_habilitado')commerceRefreshCommonNetworks_();});
+document.addEventListener('change',e=>{
+ if(['redes_comunes_habilitado','ciudad_id'].includes(e.target.name))commerceRefreshCommonNetworks_();
+});
 
 // Contadores para los textos de Información del anunciante y sus sedes.
 function gldCommerceUpdateCounter_(el){
@@ -3411,256 +3280,6 @@ function gldCommerceUpdateAllCounters_(root){
  (root||document.getElementById('form-datos-comercio'))?.querySelectorAll('input[type="text"],textarea').forEach(gldCommerceUpdateCounter_);
 }
 document.addEventListener('input',event=>gldCommerceUpdateCounter_(event.target));
-function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[]){
-  const values = (datos && typeof datos === 'object') ? datos : {};
-  let html = '<div class="data-fields-grid">';
-
-  const segmentos = Array.isArray(commerceCatalogs.segmentos) ? commerceCatalogs.segmentos : [];
-  const categorias = Array.isArray(commerceCatalogs.categorias) ? commerceCatalogs.categorias : [];
-  const ciudades = Array.isArray(commerceCatalogs.ciudades) ? commerceCatalogs.ciudades : [];
-
-  const segmentoActual = String(values.segmento_id || clasificacion.segmento_id || '').trim();
-  const categoriasActuales = new Set(
-    String(values.categoria_ids || values.categoria_id || clasificacion.categoria_ids || clasificacion.categoria_id || '')
-      .split(/[;,|\n]+/).map(v=>v.trim()).filter(Boolean)
-  );
-
-  html += `<div class="data-field-card">
-    <label><strong>SEGMENTO</strong></label>
-    <select name="segmento_id">
-      <option value="">Seleccioná un segmento</option>
-      ${segmentos.map(s=>{
-        const id=String(s.segmento_id||'').trim();
-        const nombre=String(s.nombre||'').trim();
-        return `<option value="${htmlEscape(id)}"${id===segmentoActual?' selected':''}>${htmlEscape(nombre)}</option>`;
-      }).join('')}
-    </select>
-  </div>`;
-
-  html += `<div class="data-field-card" style="grid-column:1/-1">
-    <label><strong>CATEGORÍAS · ${(()=>{const max=gldLimitesCargaNivel198_().categorias;return max===-1?'SIN LÍMITE':max===0?'CARGA NO HABILITADA':'MÁXIMO '+max;})()}</strong></label>
-    <details class="multi-select-dropdown">
-      <summary>Seleccionar categorías</summary>
-      <div style="padding:10px 4px 2px">
-        ${categorias.map(c=>{
-          const id=String(c.categoria_id||'').trim();
-          const nombre=String(c.nombre||'').trim();
-          return `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0">
-            <input type="checkbox" name="categoria_id_item" value="${htmlEscape(id)}"${categoriasActuales.has(id)?' checked':''} style="width:auto;margin:2px 0 0">
-            <span>${htmlEscape(nombre)}</span>
-          </label>`;
-        }).join('')}
-      </div>
-    </details>
-  </div>`;
-
-  let imageNoteRendered = false;
-
-  const nivelActual=String((sesion&&sesion.administracion&&sesion.administracion.nivel)??'').trim();
-  const reglaNivel=GLD_CLASSIFICATION.findLevel(commerceCatalogs.niveles_anunciante,nivelActual);
-  const reglasNivel=GLD_CLASSIFICATION.rules(reglaNivel,nivelActual);
-  // Topes de carga generales; el nivel 1–6 sólo regula publicación.
-  const carga=gldLimitesCargaNivel198_();
-  const limiteCampo=fieldName=>Object.hasOwn(carga,fieldName)?carga[fieldName]:null;
-
-  COMMERCE_DATA_FIELDS.forEach((fieldName)=>{
-    if(fieldName==='link')return;
-    if(fieldName==='contenido_adulto'){html+='<label>Contenido para mayores de 18 años<select name="contenido_adulto" data-adult-selector disabled><option value="false" '+(values.contenido_adulto===true?'':'selected')+'>No · Para todas las edades</option><option value="true" '+(values.contenido_adulto===true?'selected':'')+'>Sí · +18</option></select></label>';return;}
-    const rawValue = values[fieldName];
-    const fieldValue = rawValue === undefined || rawValue === null ? '' : String(rawValue);
-    const upperName = fieldName.toUpperCase();
-
-    if(COMMERCE_IMAGE_FIELDS.has(fieldName)){
-      if(!imageNoteRendered){
-        html += `<div class="data-image-note info-banner" style="grid-column:1 / -1">${COMMERCE_IMAGE_UPLOAD_NOTE}</div>`;
-        imageNoteRendered = true;
-      }
-      const mediaKind = fieldName==='logo' ? 'logo' : 'ficha';
-      html += `<div class="data-field-card image-field">
-        <label><strong>${htmlEscape(upperName)}</strong></label>
-        ${fieldValue ? `<img src="${htmlEscape(fieldValue)}" alt="${htmlEscape(upperName)}" style="width:120px;height:80px;object-fit:contain;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
-        ${mediaRuleMarkup_(mediaKind)}
-        <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(fieldValue)}" placeholder="https://..." />
-      </div>`;
-      return;
-    }
-
-    let maxLengthAttr = '';
-    const maxLengthNum = limiteCampo(fieldName);
-    if(maxLengthNum!==null && maxLengthNum>=0) maxLengthAttr = ' maxlength="'+maxLengthNum+'"';
-    // Carga 0 = no se admiten datos nuevos; mostrar lo ya guardado para permitir corregirlo.
-    const restrictionHtml = maxLengthNum===0 ? ' <span style="color:var(--gld-theme-warn,#a6570d);font-weight:700;font-size:.9em">(Carga no habilitada: 0 caracteres)</span>' : maxLengthNum===-1 ? ' <span class="small-muted">(Sin límite de caracteres)</span>' : maxLengthNum!==null && maxLengthNum>0 ? ` <span class="small-muted">(Máximo ${maxLengthNum} caracteres)</span>` : '';
-    const labelHtml = `<strong>${htmlEscape(fieldName==='actividad'?'ACTIVIDAD / ACLARACIÓN DEL NOMBRE':upperName)}</strong>${restrictionHtml}`;
-
-    if(['descripcion','adicionales','tags','actividad','nombre'].includes(fieldName)){
-      html += `<div class="data-field-card" style="grid-column:1/-1">
-        <label>${labelHtml}</label>
-        ${fieldName==='actividad'?'<p class="small-muted">Usá este espacio cuando el nombre del comercio no indique claramente a qué se dedica. Por ejemplo: si se llama «La Bonita», podés aclarar «Carnicería». Si se llama «Carnicería La Bonita», no hace falta repetirlo.</p>':''}
-        <textarea name="${htmlEscape(fieldName)}" rows="${fieldName==='actividad'?2:4}"${maxLengthAttr}${maxLengthNum!==null?' data-gld-char-max="'+maxLengthNum+'"':''}>${htmlEscape(fieldValue)}</textarea>
-      </div>`;
-    }else{
-      html += `<div class="data-field-card">
-        <label>${labelHtml}</label>
-        <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(fieldValue)}"${maxLengthAttr}${maxLengthNum!==null?' data-gld-char-max="'+maxLengthNum+'"':''} />
-      </div>`;
-    }
-  });
-
-  html += '</div>';
-  html += `<input type="hidden" name="__id" value="${htmlEscape((sesion && sesion.id) || '')}"/>`;
-
-  html += '<input type="hidden" name="link" value="'+htmlEscape(values.link||'')+'">';
-  html += commerceSharedNetworksMarkup_(values,sedes);
-  html += `<div class="commerce-sedes-wrap">
-    <h3>Sedes</h3>`;
-  const sedeList = Array.isArray(sedes) ? sedes : [];
-
-  sedeList.forEach((sede, index)=>{
-    const rel = sede.relaciones || {};
-    const actSel = new Set((rel.actividades||(sede.actividad_ids||[]).map(actividad_id=>({actividad_id}))).map(x=>String(x.actividad_id||'').trim()));
-    const accSel = new Set((rel.acciones||(sede.accion_ids||[]).map(accion_id=>({accion_id}))).map(x=>String(x.accion_id||'').trim()));
-    const nodoSel = new Set((rel.nodos||(sede.nodo_ids||[]).map(nodo_id=>({nodo_id}))).map(x=>String(x.nodo_id||'').trim()));
-    const ciudadActual = String(sede.ciudad_id||'').trim();
-
-    html += `<details class="commerce-sede-card" data-sede-index="${index}" ${index===0 ? 'open' : ''}>
-      <summary class="commerce-sede-summary">
-        <span class="commerce-sede-title">${htmlEscape(sede.nombre_sede || `Sede ${index+1}`)}</span>
-        <span class="small-muted">${htmlEscape(sede.direccion || '')}</span>
-      </summary>
-      <div class="commerce-sede-body">
-        <div class="sede-actions">
-          <button type="button" class="btn-duplicar-sede">Duplicar sede</button>
-          <button type="button" class="btn-eliminar-sede">Borrar sede</button>
-        </div>
-        <input type="hidden" name="sede_id" value="${htmlEscape(sede.sede_id || '')}">
-        <div class="commerce-sede-grid">
-
-`;
-
-    const ciudadMarkup=`      <div class="sede-section">
-        <div class="sede-section-title">Ubicación</div>
-      </div>
-      <div class="data-field-card" style="grid-column:1/-1">
-        <label><strong>CIUDAD</strong></label>
-        <select name="ciudad_id">
-          <option value="">Seleccioná una ciudad</option>
-          ${ciudades.map(c=>{
-            const id=String(c.ciudad_id||'').trim();
-            const ciudad=String(c.ciudad||c.nombre||'').trim();
-            const provincia=String(c.provincia||'').trim();
-            const pais=String(c.pais||'').trim();
-            const label=[ciudad, provincia ? `- ${provincia}` : '', pais ? `(${pais})` : ''].filter(Boolean).join(' ');
-            return `<option value="${htmlEscape(id)}"
-              data-pais-id="${htmlEscape(String(c.pais_id||''))}"
-              data-provincia-id="${htmlEscape(String(c.provincia_id||''))}"
-              data-codigo-postal="${htmlEscape(String(c.codigo_postal||''))}"
-              ${id===ciudadActual?'selected':''}>${htmlEscape(label)}</option>`;
-          }).join('')}
-        </select>
-      </div>`;
-    let previousGroup='';
-    COMMERCE_SEDE_FIELDS.filter(fieldName=>!/^img\d+$/.test(fieldName)).forEach(fieldName=>{
-      const value = sede[fieldName] === undefined || sede[fieldName] === null ? '' : String(sede[fieldName]);
-      if(fieldName==='contacto_publico_elegido'){
-        {
-          html += '<div class="data-field-card" style="grid-column:1/-1"><label><strong>Contacto alternativo si no hay dirección</strong></label>'+
-            '<select name="contacto_publico_elegido">'+
-            [['','Elegir automáticamente'],['telefono','Teléfono'],['whatsapp','WhatsApp'],['instagram','Instagram'],['facebook','Facebook'],['youtube','YouTube'],['tiktok','TikTok'],['linkedin','LinkedIn'],['x','X']].map(([id,label])=>'<option value="'+id+'"'+(value===id?' selected':'')+'>'+label+'</option>').join('')+
-            '</select><small>La elección no borra los demás contactos guardados.</small></div>';
-        }
-        return;
-      }
-      const isImage = /^img\d+$/.test(fieldName);
-      const imageNumber = isImage ? Number(fieldName.replace('img','')) : 0;
-      // Las imágenes que se pueden CARGAR son independientes de las que el nivel publica.
-      const imagenesMax=carga.imagenes===-1?10:Math.max(0,Math.min(10,carga.imagenes));
-      if(isImage && imageNumber>imagenesMax) return;
-      const group=['instagram','facebook','youtube','tiktok','linkedin','x','web'].includes(fieldName)?'Redes y web':['nombre_sede','direccion','lat','lng','maps'].includes(fieldName)?'Ubicación':/^(telefono|whatsapp|mail)\d*$/.test(fieldName)?'Teléfonos y contacto':fieldName==='horarios_atencion'?'Horarios':fieldName==='servicios_iconos'?'Prestaciones y servicios':'Otros';
-      if(group!==previousGroup){html+=group==='Ubicación'?ciudadMarkup:'<div class="sede-section"><div class="sede-section-title">'+group+'</div></div>';previousGroup=group;}
-      if(fieldName==='servicios_iconos'){
-        const chosen=String(sede.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean);
-        const opts=(commerceCatalogs.prestaciones||[]).filter(x=>x.activo!==false).map(x=>[String(x.prestacion_id||x.id||''),String(x.nombre||'')]).filter(([id,nombre])=>id&&nombre);
-        const cfg=commerceCatalogs.niveles_anunciante.find(x=>String(x.nivel_id||x.id||'')==='CONFIG_GENERAL_ANUNCIANTES')||{};
-        const grupo='comercial'; // Máximo de carga del nivel 6 para todos.
-        const visible=opts;
-        html+='<div class="data-field-card" style="grid-column:1/-1"><label><strong>PRESTACIONES Y SERVICIOS DE ESTA SEDE</strong></label><p class="small-muted">Marcá las prestaciones que ofrece esta sede. Las características como accesibilidad se seleccionan en Acciones, aquí mismo.</p>'+visible.map(([id,label])=>'<label style="display:inline-flex;align-items:center;gap:6px;margin:6px 14px 6px 0"><input type="checkbox" name="servicios_iconos_opcion" value="'+id+'" '+(chosen.includes(id)?'checked':'')+'>'+htmlEscape(label)+'</label>').join('')+'<input type="hidden" name="servicios_iconos" value="'+htmlEscape(chosen.filter(id=>id!=="accesibilidad").join(','))+'"><details class="multi-select-dropdown" style="margin-top:12px"><summary>Acciones de esta sede</summary><div style="padding:10px 4px 2px">'+(commerceCatalogs.acciones||[]).map(accion=>{const id=String(accion.accion_id||accion.id||'').trim(),nombre=String(accion.nombre||'').trim(),descripcion=String(accion.descripcion||'').trim();return '<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="checkbox" name="rel_accion" value="'+htmlEscape(id)+'" '+(accSel.has(id)?'checked':'')+' style="width:auto;margin:2px 0 0"><span><strong>'+htmlEscape(nombre)+'</strong>'+(descripcion?'<br><span class="small-muted">'+htmlEscape(descripcion)+'</span>':'')+'</span></label>';}).join('')+'</div></details></div>';
-        return;
-      }
-      if(fieldName==='horarios_atencion'){
-        html += `<div class="data-field-card" style="grid-column:1/-1">
-          <label><strong>HORARIOS DE ATENCIÓN</strong></label>
-          <p class="small-muted">Indicalos por sede. Ejemplo: Lunes a viernes de 9 a 13 y de 16 a 20; sábados de 9 a 13. Si no tenés horario fijo, podés aclararlo.</p>
-          <textarea name="horarios_atencion" maxlength="350" rows="3" data-gld-char-max="350">${htmlEscape(value)}</textarea>
-          <small class="small-muted">Máximo 350 caracteres.</small>
-        </div>`;
-        return;
-      }
-      html += `<div class="data-field-card${isImage ? ' image-field' : ''}">
-        <label><strong>${htmlEscape(fieldName.toUpperCase())}</strong></label>
-        ${isImage && value ? `<img src="${htmlEscape(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
-        ${isImage ? mediaRuleMarkup_('ficha') : ''}
-        <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(value)}">
-      </div>`;
-    });
-
-    const relationBox = (title, items, idField, inputName, selectedSet) => `
-      <div class="data-field-card" style="grid-column:1/-1">
-        <label><strong>${htmlEscape(title)}</strong></label>
-        <details class="multi-select-dropdown">
-          <summary>Seleccionar ${htmlEscape(title.toLowerCase())}</summary>
-          <div style="padding:10px 4px 2px">
-            ${(items||[]).map(item=>{
-              const id=String(item[idField]||'').trim();
-              const nombre=String(item.nombre||'').trim();
-              const descripcion=String(item.descripcion||'').trim();
-              return `<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
-                <input type="checkbox" name="${inputName}" value="${htmlEscape(id)}"${selectedSet.has(id)?' checked':''} style="width:auto;margin:2px 0 0">
-                <span><strong>${htmlEscape(nombre)}</strong>${descripcion ? `<br><span class="small-muted">${htmlEscape(descripcion)}</span>` : ''}</span>
-              </label>`;
-            }).join('')}
-          </div>
-        </details>
-      </div>`;
-
-    html += `<div class="info-banner" style="grid-column:1/-1">
-      <strong>Seleccioná las actividades clave y los nodos que correspondan a esta sede. Las acciones están disponibles dentro de Prestaciones y servicios.</strong><br>
-      Seleccioná solo lo que corresponda. La información podrá ser sometida a verificación por Guía Local.
-    </div>`;
-
-    html += relationBox('ACTIVIDADES CLAVE', commerceCatalogs.actividades_clave, 'actividad_id', 'rel_actividad', actSel);
-    html += relationBox('NODOS', commerceCatalogs.nodos, 'nodo_id', 'rel_nodo', nodoSel);
-
-    // Imágenes al final de los campos editables de la sede, después de las relaciones.
-    html += '<div class="sede-section"><div class="sede-section-title">Imágenes</div></div>';
-    const imagenesMaxSede=carga.imagenes===-1?10:Math.max(0,Math.min(10,carga.imagenes));
-    COMMERCE_SEDE_FIELDS.filter(fieldName=>/^img\d+$/.test(fieldName)).forEach(fieldName=>{
-      if(Number(fieldName.slice(3))>imagenesMaxSede)return;
-      const value=String(sede[fieldName]??'');
-      html += `<div class="data-field-card image-field">
-        <label><strong>${htmlEscape(fieldName.toUpperCase())}</strong></label>
-        ${value? `<img src="${htmlEscape(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">`:''}
-        ${mediaRuleMarkup_('ficha')}
-        <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(value)}">
-      </div>`;
-    });
-    const estadoOriginal=String(sede.estado??'').trim();
-    const inactiva=sede.activo===false||/^(inactiv|pausad|suspendid|baja|false|0)/i.test(estadoOriginal);
-    const estadoTexto=inactiva?'INACTIVA':'ACTIVA';
-    const estadoColor=inactiva?'#b42318':'#087443';
-    html += '<div class="data-field-card" style="grid-column:1/-1"><label><strong>ESTADO (solo lectura)</strong></label><div role="status" style="display:inline-block;font-weight:800;border-radius:8px;padding:7px 12px;color:#fff;background:'+estadoColor+'">'+estadoTexto+'</div></div>';
-
-    html += '</div></div></details>';
-  });
-
-  if(!sedeList.length){
-    html += '<div class="small-muted">Este anunciante todavía no tiene sedes cargadas.</div>';
-  }
-
-  html += '<button type="button" class="btn-agregar-sede">Agregar sede</button>';
-  html += '</div>';
-  return html;
-}
-
 function enfocarAvisoFormulario_(elId){
   const aviso=document.getElementById(elId);
   const destino=aviso&&!aviso.hidden?aviso:aviso?.closest('[data-module-form]');
@@ -6305,7 +5924,7 @@ function commerceBuildDataPatch_(){
 function commerceBuildSedesPatch_(){
   if(!commerceEditBaseline) commerceBeginEditSession_();
 
-  const full=buildCommerceSedesPayload();
+  const full=buildCommerceSedesPayload(undefined,true);
   const baselineById=new Map(
     (commerceEditBaseline.sedes||[])
       .filter(s=>String(s.sede_id||'').trim())
@@ -6348,66 +5967,6 @@ function commerceBuildSedesPatch_(){
   };
 }
 
-function buildCommerceSavePayload(formOverride){
-  const form = formOverride || document.getElementById('form-datos-comercio');
-  const payload = { action:'set_datos' };
-  const id = String(form?.querySelector('[name="__id"]')?.value || (sesion && sesion.id) || '').trim();
-  if(id){
-    payload.id = id;
-    payload.__id = id;
-    payload.comercio_id = id;
-  }
-  COMMERCE_DATA_FIELDS.forEach((fieldName)=>{
-    if(fieldName==='contenido_adulto'){if(window.GLD_ADULT_SUPPORTED)payload[fieldName]=form?.querySelector('[name="contenido_adulto"]')?.value==='true';return;}
-    const input=form?.querySelector(`[name="${fieldName}"]`);
-    if(input)payload[fieldName] = String(input.value || '').trim();
-  });
-  if(commerceSharedNetworksAvailable)payload.redes_web_comunes={habilitado:!!form?.querySelector('[name="redes_comunes_habilitado"]')?.checked,...Object.fromEntries(['instagram','facebook','youtube','tiktok','linkedin','x','web'].map(k=>[k,String(form?.querySelector('[name="red_comun_'+k+'"]')?.value||'').trim()]))};
-  payload.segmento_id = String(form?.querySelector('[name="segmento_id"]')?.value || '').trim();
-  const catsElegidas=Array.from(form?.querySelectorAll('[name="categoria_id_item"]:checked') || [])
-    .map(el=>String(el.value||'').trim()).filter(Boolean);
-  const maxCategorias=gldLimitesCargaNivel198_().categorias;
-  const categoriasAnteriores=String(commerceEditBaseline?.datos?.categoria_id||'').split(/[;,|\n]+/).map(v=>v.trim()).filter(Boolean);
-  const categoriasModificadas=!commerceEditBaseline||!gldEditEqual_(catsElegidas.join(';'),categoriasAnteriores.join(';'));
-  if(maxCategorias>=0&&catsElegidas.length>maxCategorias&&(formOverride||categoriasModificadas))
-    throw Error('Podés seleccionar hasta '+maxCategorias+' categorías.');
-  payload.categoria_id=catsElegidas.join(';');
-  return payload;
-}
-
-function buildCommerceSedesPayload(formOverride){
-  const form = formOverride || document.getElementById('form-datos-comercio');
-  const id = String(form?.querySelector('[name="__id"]')?.value || (sesion && sesion.id) || '').trim();
-  const sedes = Array.from(form?.querySelectorAll('.commerce-sede-card') || []).map(card => {
-    const sede = {
-      sede_id:String(card.querySelector('[name="sede_id"]')?.value || '').trim()
-    };
-    COMMERCE_SEDE_FIELDS.forEach(fieldName => {
-      if(fieldName==='servicios_iconos'){
-        const prev=String(card.querySelector('[name="servicios_iconos"]')?.value||'').split(',').map(x=>x.trim()).filter(Boolean);
-        const shown=[...card.querySelectorAll('[name="servicios_iconos_opcion"]')].map(x=>x.value);
-        const selected=[...card.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value);
-        sede.servicios_iconos=[...new Set([...prev.filter(x=>x!=='accesibilidad'&&!shown.includes(x)),...selected])].join(',');
-        return;
-      }
-      const input=card.querySelector(`[name="${fieldName}"]`);
-      if(input)sede[fieldName] = String(input.value || '').trim();
-    });
-    const ciudadSelect = card.querySelector('[name="ciudad_id"]');
-    const opt = ciudadSelect?.options?.[ciudadSelect.selectedIndex];
-    sede.ciudad_id = String(ciudadSelect?.value || '').trim();
-    sede.pais_id = String(opt?.dataset?.paisId || '').trim();
-    sede.provincia_id = String(opt?.dataset?.provinciaId || '').trim();
-    sede.codigo_postal = String(opt?.dataset?.codigoPostal || '').trim();
-    sede.actividad_ids = Array.from(card.querySelectorAll('[name="rel_actividad"]:checked')).map(x=>String(x.value||'').trim()).filter(Boolean);
-    sede.accion_ids = Array.from(card.querySelectorAll('[name="rel_accion"]:checked')).map(x=>String(x.value||'').trim()).filter(Boolean);
-    sede.nodo_ids = Array.from(card.querySelectorAll('[name="rel_nodo"]:checked')).map(x=>String(x.value||'').trim()).filter(Boolean);
-    return sede;
-  });
-  return { action:'set_sedes', id, __id:id, comercio_id:id, sedes };
-}
-
-
 function buildCommerceRelationsPayloads(){
   const form = document.getElementById('form-datos-comercio');
   const id = String(form?.querySelector('[name="__id"]')?.value || (sesion && sesion.id) || '').trim();
@@ -6426,21 +5985,6 @@ function buildCommerceRelationsPayloads(){
 
 
 // Reglas de carga administradas por Niveles, compartidas por la ficha y su validación.
-function gldLimitesCargaNivel198_(){
-  const cfg=(commerceCatalogs.niveles_anunciante||[]).find(x=>String(x.nivel_id||x.id||'')==='CONFIG_GENERAL_ANUNCIANTES');
-  if(!cfg)throw Error('Faltan las reglas de carga de Información del anunciante. Actualizá el panel antes de guardar.');
-  const grupo='comercial';
-  const defaults={actividad:80,descripcion:500,tags:300,categorias:3,imagenes:5,redes:6,sedes:-1};
-  const get=key=>{
-    const raw=cfg['carga_'+grupo+'_'+key+'_max']??cfg['carga_'+key+'_max']??defaults[key];
-    const n=Number(raw);
-    if(!Number.isSafeInteger(n)||n< -1)throw Error('Configuración inválida de Niveles: '+key);
-    return n;
-  };
-  const prestaciones=cfg['carga_'+grupo+'_prestaciones'];
-  return {...Object.fromEntries(Object.keys(defaults).map(k=>[k,get(k)])),
-    prestaciones:Array.isArray(prestaciones)?new Set(prestaciones):null};
-}
 function gldValidarCargaNivel198_(){
   const form=document.getElementById('form-datos-comercio');
   if(!form)return;
@@ -8562,22 +8106,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     return !!rel && esPropietarioRelacion_(rel);
   };
 
-  async function cargarCatalogoComerciosSilencioso_(){
-    try{
-      const r=await fetch(`${WORKER_ORIGIN}/advertisers/claim-options`,{mode:'cors',headers:gldAuthHeaders_()});
-      const j=await r.json().catch(()=>null);
-      if(r.ok && j && j.success===true && Array.isArray(j.results)){
-        comercios=j.results.map(c=>({
-          nombre:String(c.nombre||'').trim(),
-          id:String(c.id||'').trim(),
-          nivel:String(c.nivel||'').trim(),ciudad_ids:c.ciudad_ids||[]
-        })).filter(c=>c.id);
-      }
-    }catch(e){
-      debugLog('No se pudo cargar nombres de anunciantes',e);
-    }
-  }
-
   async function obtenerAutorizaciones_(){
     if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id || !gldSubscriberToken) return [];
     const data=await apiSuscriptores_({action:'session'});
@@ -9581,7 +9109,6 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       return;
       return;
     }
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarAnuncio')?.addEventListener('click',async()=>{
@@ -9593,23 +9120,18 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       document.getElementById('login-mail')?.focus();
       return;
     }
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnCrearAnuncioDenegado')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarAnuncioDenegado')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnCrearOtroAnuncio')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarOtroAnuncio')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnEnviarAltaAnunciante')?.addEventListener('click',enviarSolicitudAnunciante_);

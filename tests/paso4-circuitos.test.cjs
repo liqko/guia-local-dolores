@@ -235,7 +235,7 @@ test('P4-0020: GH reutiliza carga territorial por sesión pero Actualizar fuerza
   gh.setToken('S2');
   await gh.load();
   assert.equal(requests,3,'Otra sesión no debe reutilizar la copia anterior');
-  assert.match(src,/btnCiudadesRefresh'\)\.onclick=async function\(\)\{await ghCargarCiudades\(true\)/);
+  assert.match(src,/btnCiudadesRefresh'\)\.onclick=async function\(\)\{[^]*?await ghCargarCiudades\(true\)/);
   assert.match(src,/GLD_CATALOGO_TERRITORIAL\.load\(\)/,'El catálogo público de roles conserva permisos y ruta independiente');
 });
 

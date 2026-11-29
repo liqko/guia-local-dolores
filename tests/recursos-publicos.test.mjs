@@ -24,8 +24,9 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
    assert.deepEqual(await readFile(join(stage,first.files[original])),await readFile(join(stage,original)));
   }
   const brand=await readFile(join(stage,first.files['/plataforma/marca-global.js']),'utf8');
-  assert(!brand.includes('/plataforma/assets/marca/'));
-  assert(brand.includes("footer.src='/plataforma/pie'"));
+  assert.equal(brand,await readFile(join(stage,'plataforma/marca-global.js'),'utf8'));
+  assert(brand.includes("resources.gldPie||'/plataforma/pie'"));
+  assert(html.includes('data-gld-pie="'+first.files['/plataforma/pie-componente.txt']+'"'));
   assert(html.includes("url:'./empleo'"));
   assert(JSON.parse(await readFile('firebase.json','utf8')).hosting.cleanUrls);
   await reset();

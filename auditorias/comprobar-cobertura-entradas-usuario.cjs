@@ -31,11 +31,18 @@ for(const file of files){
  found+=mapped.length;total+=events.length;
 }
 const mandatory=[
- ['plataforma/suscriptores.html',926],['plataforma/suscriptores.html',930],
- ['plataforma/suscriptores.html',974],['plataforma/suscriptores.html',975],
- ['plataforma/suscriptores.html',976],['plataforma/carcasa.html',1555],
- ['plataforma/carcasa.html',1564],['plataforma/carcasa.html',1606]
+ ['plataforma/suscriptores.html','btn','onclick','goToCityId(btn.dataset.goCity)'],
+ ['plataforma/suscriptores.html','btn','onclick','async()=>{'],
+ ['plataforma/suscriptores.html',"el('personal-tab')",'onclick','personalEmploymentTab(false)'],
+ ['plataforma/suscriptores.html',"el('employment-tab')",'onclick','personalEmploymentTab(true)'],
+ ['plataforma/suscriptores.html',"el('empleo-opt-in')",'onchange','gld_empleo_opt_in'],
+ ['plataforma/carcasa.html','no','onclick','no.onclick=()=>{'],
+ ['plataforma/carcasa.html','favorite','onclick','favorite.onclick=async()=>{'],
+ ['plataforma/carcasa.html','yes','onclick','yes.onclick=async()=>{']
 ];
-for(const [file,line] of mandatory)assert(report.trees.some(t=>t.action.file===file&&t.action.line===line&&t.action.kind==='event_property'),
- 'Originally missing action still absent: '+file+':'+line);
+for(const [file,receiver,event,marker] of mandatory){
+ const source=fs.readFileSync(file,'utf8').split('\n');
+ assert(report.trees.some(({action})=>action.kind==='event_property'&&action.file===file&&action.receiver===receiver&&action.event===event&&source[action.line-1]?.includes(marker)),
+  'Originally missing action still absent: '+file+' '+receiver+'.'+event+' '+marker);
+}
 console.log('INTEGRIDAD_COBERTURA_EVENT_PROPERTY PASS '+JSON.stringify({total,mapped:found,knownEight:mandatory.length,perFile}));

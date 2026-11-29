@@ -169,7 +169,7 @@ test('alta completa conserva el circuito previo de reclamo y alta básica',()=>{
  assert.match(route,/solicitudes_anunciante/);
  assert.match(route,/const submitted=Array\.isArray\(body\.sedes\)\?body\.sedes:null/);
  assert.match(route,/submitted\|\|\[\{ciudad_id:body\.ciudad/);
- assert.match(route,/await commitOwnership155\(\{[^\n]*creation:\{advertiser:advertiserPayload/);
+ assert.match(route,/await commitOwnership155\(\{[^\n]*creation\}/);
  assert.match(worker,/entry\('suscriptor_anunciante',id,ownershipPatch155\(/);
  assert.match(route,/syncGuideAdvertiserV2/);
  assert.match(route,/syncAdvertiserIndexV2/);
@@ -181,7 +181,7 @@ test('alta completa valida catálogo, ciudades y persiste cada sede sin reemplaz
  assert.match(route,/Seleccioná un segmento y categorías válidas/);
  assert.match(route,/Seleccioná una ciudad válida para la sede/);
  assert.match(route,/const sedeRows=validSedes\.map/);
- assert.match(route,/creation:\{[^\n]*sedes:sedeRows\}/);
+ assert.match(route,/return \{advertiser:advertiserPayload,[^\n]*sedes:sedeRows\}/);
  assert.match(worker,/\.\.\.sedes\.map\(row=>entry\('anunciantes_sedes',row\.sede_id,row\)\)/);
  assert.match(route,/redes_web_comunes/);
  assert.match(worker,/alta_anunciante_completa:\s*true/);
@@ -192,10 +192,9 @@ test('pantalla de alta usa formulario completo y no envía al Worker incompatibl
  const login=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/login.html'),'utf8');
  assert.match(login,/async function cargarAltaCompleta_\(/);
  assert.match(login,/buildCommerceFieldsMarkup\(\{\}, \{\}, \[\{nombre_sede:'Principal'\}\]\)/);
- assert.match(login,/buildCommerceSavePayload\(box\)/);
- assert.match(login,/buildCommerceSedesPayload\(box\)/);
+ assert.match(login,/buildCommerceCreationPayload\(box\)/);
  assert.match(login,/catalog\.alta_anunciante_completa!==true/);
- assert.match(login,/\.btn-agregar-sede/);
- assert.match(login,/\.btn-eliminar-sede/);
- assert.match(login,/\.btn-duplicar-sede/);
+ const form=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/commerce-form.js'),'utf8');
+ assert.match(login,/GLD_COMMERCE_FORM.bindCreation/);
+ for(const name of ['agregar','eliminar','duplicar'])assert.match(form,new RegExp('btn-'+name+'-sede'));
 });

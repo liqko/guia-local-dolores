@@ -9,7 +9,7 @@ async function run() {
   const controls = html.slice(html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">'),html.indexOf('<div class="cfgpane',html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">')+1));
   assert(start >= 0 && end > start && controls);
   const ref=process.env.GLD_TERRITORY_WORKER_REF;
-  const source=ref?require('node:child_process').execFileSync('git',['show',ref+':worker/worker206.txt'],{encoding:'utf8',maxBuffer:5_000_000}):readFileSync('worker/worker206.txt','utf8');
+  const source=process.env.GLD_WORKER_SOURCE?readFileSync(process.env.GLD_WORKER_SOURCE,'utf8'):ref?require('node:child_process').execFileSync('git',['show',ref+':worker/worker206.txt'],{encoding:'utf8',maxBuffer:5_000_000}):readFileSync('worker/worker206.txt','utf8');
   const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const { fixture, session } = await import('../efemerides140/fixture.mjs');
   const backend = fixture(worker.GldPublicCache119);
@@ -43,9 +43,12 @@ async function run() {
       const esc=String, TOKEN=${JSON.stringify(session())}, TERRITORY_API_ORIGIN=location.origin;
       const ghInvalidarCatalogoPublicoCiudades=()=>{}, informarAltura=()=>{};
       const GH_CITY_EDIT_PENDING=new Set();
+      let GH_TERRITORY_PENDING195=null;
+      ${html.slice(html.indexOf('function ghNorm('),html.indexOf('\n',html.indexOf('function ghNorm(')))}
       const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
-      ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('function ghRenderTodo(',html.indexOf('async function ghGuardarCambioCiudad(')))}
+      ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('function ghRenderTodo(',html.indexOf('async function ghCambiarEstadoCiudad(')))}
       ${html.slice(start,end)}
+      ${html.slice(html.indexOf("document.getElementById('ciuQ').addEventListener"),html.indexOf('\n',html.indexOf("document.getElementById('ciuSelect').addEventListener")))}
     ` });
     await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});ghRenderCiudades();});
     assert.equal(await page.locator('#ghTerrPais option[value=AR]').textContent(),'Argentina');
@@ -59,14 +62,32 @@ async function run() {
     for(const width of [390,1024]){
       await page.setViewportSize({width,height:844});
       const refresh=page.locator('#btnCiudadesRefresh');
-      assert(!(await refresh.isVisible()));
-      assert.equal(await refresh.textContent(),'Recuperar catálogo');
+      assert(await refresh.isVisible());
+      assert(!(await page.locator('#ghTerrRecovery').isVisible()));
+      assert.equal(await refresh.textContent(),'Actualizar catálogo');
       assert.equal(await refresh.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(46, 125, 50)');
       const remove=page.getByRole('button',{name:'Eliminar ciudad'});
       assert(await remove.isVisible());
       assert.equal(await remove.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(198, 40, 40)');
     }
     await page.setViewportSize({width:390,height:844});
+    await page.evaluate(()=>{
+      GH_CITIES.push({ciudad_id:'DOL-UY',nombre:'Dolores',provincia_id:'MO',activa:false});
+      GH_CITIES.push({ciudad_id:'LEGACY',ciudad:'Colón',provincia:'Histórica',pais:'Argentina'});
+    });
+    const search=page.locator('#ciuQ');
+    await search.fill('dólo urú');
+    await page.locator('#ciuResultados').getByRole('button',{name:/Dolores.*Montevideo.*Uruguay.*Desactivada/}).click();
+    assert.equal(await page.locator('#ghTerrPais').inputValue(),'UY');
+    assert.equal(await page.locator('#ghTerrProv').inputValue(),'MO');
+    assert.match(await page.locator('#ciudadDetalle').textContent(),/DOL-UY/);
+    await search.fill('colon historica');
+    await page.locator('#ciuResultados').getByRole('button',{name:/Colón.*Histórica/}).click();
+    assert.match(await page.locator('#ciudadDetalle').textContent(),/LEGACY/);
+    await search.fill('sin coincidencias');
+    assert.match(await page.locator('#ciuResultados').textContent(),/No hay ciudades/);
+    await search.clear();
+    assert.equal(posts.length,0,'Seleccionar, buscar y limpiar no hacen solicitudes');
     const form = page.locator('#territorioAlta');
     async function open(name, value) {
       await page.locator(name).click();
@@ -189,6 +210,11 @@ async function run() {
         assert.equal(backend.packet('public')[collection].find(row=>row[field]===id)[collection==='ciudades'?'ciudad_visible':'nombre'],title);
       }
       assert.equal(posts.length,before+3);
+      await page.locator('#ghTerrEditCity').click();
+      assert(await form.locator('[data-terr-pais]').isDisabled());
+      assert(await form.locator('[data-terr-prov]').isDisabled());
+      await save();
+      assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
     }
     const now=Math.floor((Date.now()-4*3600000)/86400000);
     const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
