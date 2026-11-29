@@ -5,7 +5,7 @@ import {dirname,join} from 'node:path';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 const {GoogleAuth}=createRequire(import.meta.url)('google-auth-library');
-const candidate='cb4673a9721abdae662add99810f8ff123b8cc5d';
+const candidate='c08cc6b72eac4ef802d66ac924f6de2da82f618c';
 const site='sites/anunciantes-guialocal', origin='https://anunciantes-guialocal.web.app';
 const expected='sites/anunciantes-guialocal/versions/0422e28535c830da';
 const stage=process.env.RUNNER_TEMP+'/gld-224-overlay';
