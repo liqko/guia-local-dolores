@@ -312,6 +312,11 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   clock=cutoff+30000;
   await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte'},adult,
     {anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'}]);
+  // La reproyección única de Eventos del Worker 224 ya se aplicó en un corte anterior: este corte cubre el camino diferencial.
+  const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1');
+  const once=async day=>(await shared.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-once',name:'events-retire224',day})}))).json();
+  const previousDay=Math.floor((after-3*3600000)/86400000)-1;
+  assert.equal((await once(previousDay)).day,previousDay);
   calls.length=0;
   const cache={get:async key=>raw.get(key)??null};
   const report={};
@@ -327,6 +332,15 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.equal(calls.filter(x=>x.key==='events:city:v2:VIRTUAL'&&x.op==='city-book-changes').length,1);
   assert.ok(calls.some(x=>x.key==='guide:city:v1:DOL'&&x.op==='city-book-read'&&x.ids.length===4));
 
+  assert.equal((await once(previousDay+5)).day,previousDay,'la marca única no se reescribe');
+  // Primer corte del Worker 224: Eventos se reproyecta completo una sola vez (sólo paquete público) y la misma ventana repetida conserva el resultado.
+  actors.get('city-book-shared-v1').sql.exec('DELETE FROM city_book_once224');
+  for(let i=0;i<2;i++){
+    const first=await exportCityBookCut({env,cache,after,cutoff,known:['DOL','BAL'],report:{}});
+    for(const city of ['DOL','BAL'])assert.ok(first.cities.find(x=>x.city===city).replacements.events,'Eventos se reemplaza en '+city);
+    assert.equal(first.cities.find(x=>x.city==='BAL').replacements.events.events[0].evento_id,'virtual');
+    assert.equal(first.cities.find(x=>x.city==='DOL').changes.events,undefined);
+  }
   const stage=await mkdtemp(join(tmpdir(),'corte-hosting-'));
   t.after(()=>rm(stage,{recursive:true,force:true}));
   await mkdir(join(stage,'plataforma'));
