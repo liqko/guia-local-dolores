@@ -1,17 +1,11 @@
 /* Unidad 1. Ejecuta funciones del Worker único, nunca una implementación duplicada. */
-function load(source,crypto,TextEncoder,clone,sessionState,revoke){
- const cut=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);if(i<0||j<i)throw Error('No se encontró '+a);return source.slice(i,j)};
- const code=[
-  cut('function httpError(message, status) {','function text(v) {'),
-  cut('var text27 =','function publicSubscriber(s)'),
-  cut('function sessionAllows(','// reconstruccion/worker/modules/commerce-v2.js'),
-  cut('async function wholeRevisionInternal(','const PROFILE_REVISION_FIELDS_INTERNAL'),
-  cut('var text72 =','// Asignaciones administrativas'),
-  cut('function activeSessionRelation155(','async function routeAdvertiserAccess155('),
-  cut('function roleName159(','function contactSummary159('),
-  cut('var withPrivateCacheV46 =','var withPanelCacheV48 =')
- ].join('\n');
- return new Function('crypto','TextEncoder','structuredClone','subscriberSessionState','revokeSubscriberSessions','ADMIN_SUBSCRIBERS_KEY',code+'\nreturn {commitOwnership155,saveAdvertiserRelation155,ownershipSnapshot155,ownershipRevision155,wholeRevisionInternal,sessionAllows,activeOwners155,moderatedCreation155,withPrivateCacheV46,findSubscriberForRelation155};')(crypto,TextEncoder,clone,sessionState,revoke,'admin:index:subscribers:v2');
+async function load(source,crypto,TextEncoder,clone,sessionState,revoke){
+ const stubbed=source.replace('async function subscriberSessionState(env, sid) {','async function originalSubscriberSessionState(env, sid) {').replace('async function revokeSubscriberSessions(env, sid, { deleted = false } = {}) {','async function originalRevokeSubscriberSessions(env, sid, { deleted = false } = {}) {');
+ const key='__gldOwnershipFixture';
+ globalThis[key]={sessionState,revoke};
+ try{
+  return await import('data:text/javascript;base64,'+Buffer.from(stubbed+'\nconst {sessionState,revoke}=globalThis.__gldOwnershipFixture;\nconst subscriberSessionState=sessionState,revokeSubscriberSessions=revoke;\nexport {commitOwnership155,saveAdvertiserRelation155,ownershipSnapshot155,ownershipRevision155,wholeRevisionInternal,sessionAllows,activeOwners155,moderatedCreation155,withPrivateCacheV46,findSubscriberForRelation155};\n//# sourceURL=ownership-fixture.mjs').toString('base64'));
+ }finally{delete globalThis[key];}
 }
 const A='A',C='suscriptor_anunciante',ADM='anunciantes_administracion',GH={sid:'GH',rol:'SUPERADMIN_PRINCIPAL'};
 const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
