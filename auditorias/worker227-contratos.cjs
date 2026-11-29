@@ -172,3 +172,46 @@ test('Administración: JSON incorrecto no consulta ni escribe configuración',as
   for(const raw of ['null','[]','17','"cadena"','{'])assert.deepEqual(await invoke(candidate,name,path,raw,deps),{status:400,writes:0,reads:0});
  }
 });
+
+test('Cerco territorial: confirma cada documento, conserva ausencia explícita y rechaza respuestas parciales o ambiguas',()=>{
+ const docToJs=d=>d?d.fields||{}:null;
+ const check=build(candidate,'cityFenceRows228',{docToJs});
+ const a='projects/P/databases/(default)/documents/ciudades/A',b='projects/P/databases/(default)/documents/ciudades/B',refs=new Map([['A',true],['B',false]]);
+ const found=(name,fields={})=>({found:{name,fields}});
+ assert.equal(check([a,b],[found(a),found(b)],refs),'ok');
+ assert.equal(check([a,b],[found(a),{missing:b}],refs),'ok');
+ for(const rows of [null,{},[],[found(a)],[found(a),found(a)],[found(a),null],[found(a),found('other')],[found(a),{found:{name:b},missing:b}]])assert.equal(check([a,b],rows,refs),'invalid');
+ assert.equal(check([a,b],[found(a,{eliminada:true}),found(b)],refs),'closed');
+ assert.equal(check([a,b],[found(a),found(b,{eliminacion_en_curso:true})],refs),'closed');
+ assert.equal(check([a,b],[found(a),found(b,{eliminada:true})],refs),'ok');
+});
+test('Cerco territorial: respuesta incompleta revierte transacción y no confirma escritura',async()=>{
+ const {pathToFileURL}=require('node:url'),path=require('node:path');
+ const src=candidate+'\nexport {createDb,tokenCache};\n//# sourceURL=territory-contract-fixture.mjs';
+ const w=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+ w.tokenCache.token='fixture';w.tokenCache.expiresAt=Date.now()+60000;
+ const saved=globalThis.fetch,trace=[];
+ globalThis.fetch=async(input,options)=>{
+  const u=String(input),body=options.body?JSON.parse(options.body):{};
+  if(u.endsWith(':beginTransaction')){trace.push('begin');return Response.json({transaction:'T'});}
+  if(u.endsWith(':batchGet')){trace.push('read');assert.equal(body.transaction,'T');return Response.json([]);}
+  if(u.endsWith(':rollback')){trace.push('rollback');assert.equal(body.transaction,'T');return Response.json({});}
+  if(u.endsWith(':commit')){trace.push('commit');return Response.json({});}
+  throw Error('unexpected request '+u);
+ };
+ try{
+  await assert.rejects(w.createDb({FIREBASE_PROJECT_ID:'fixture'}).commitPatches([{collection:'anunciantes',id:'A',patch:{ciudad_id:'D'},options:{mustNotExist:true}}]),{status:503});
+  assert.deepEqual(trace,['begin','read','rollback']);
+ }finally{globalThis.fetch=saved;}
+});
+test('Campos de origen: valores malformados no se silencian como registros válidos',()=>{
+ const make=src=>new Function('httpError',['fromFs','fieldsFromFs','toFs'].map(n=>extract(src,n)).join('\n')+';return {fromFs,fieldsFromFs}')(httpError);
+ const {fromFs,fieldsFromFs}=make(candidate);
+ for(const v of [42,'malformado',[],true])assert.throws(()=>fromFs(v),{status:503});
+ for(const v of [42,'malformado',[],true])assert.throws(()=>fieldsFromFs(v),{status:503});
+ assert.deepEqual(fieldsFromFs({a:{stringValue:'válido'},b:{integerValue:'7'}}),{a:'válido',b:7});
+});
+test('Diagnóstico administrativo: cuerpo inválido no inicia lectura',async()=>{
+ const parser=build(candidate,'objectBody227',{httpError});
+ for(const raw of ['null','[]','17','"cadena"','{'])assert.deepEqual(await invoke(candidate,'routeDiagnosticsV87','/superadmin/diagnostics/session',raw,{objectBody227:parser}),{status:400,writes:0,reads:0});
+});
