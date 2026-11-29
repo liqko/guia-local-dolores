@@ -245,6 +245,8 @@ var GLD_ACTIONS138 = (() => {
    }
    await this.load(command,res);
    if(this.snapshot.pending)await this.resume(res,true);
+   const purge146=this.adapter.identify(command.path,command.method);
+   if(purge146?.kind==='city-delete')return this.cityDelete146(command,purge146.id,res);
    if(command.key){const prior=this.snapshot.receipts.find(r=>r.key===command.key&&Date.now()-r.at<86400000);if(prior){if(prior.fingerprint!==command.fingerprint)return {status:409,result:{success:false,message:'Ese identificador ya se usó para otra operación.'}};return {status:prior.status,result:{...prior.result,operation_replayed:true}};}}
    const plan=await this.adapter.prepare(command,this.snapshot.packets,res);
    if(plan.status>=400||!plan.writes.length&&!plan.updates.length)return {status:plan.status,result:plan.result};
@@ -255,6 +257,27 @@ var GLD_ACTIONS138 = (() => {
    this.persist(plan.writes.length?{...this.snapshot,pending:job}:this.publication(job,plan));
    await this.schedule();
    return this.resume(res,false);
+  }
+  cityStore146(){
+   return {get:(/** @type {string} */ k)=>{const row=this.query('SELECT value FROM city_delete146 WHERE city=?',k)[0];return row?JSON.parse(String(row.value)):null;},
+    put:(/** @type {string} */ k,/** @type {any} */ v)=>{this.query('INSERT INTO city_delete146(city,value) VALUES(?,?) ON CONFLICT(city) DO UPDATE SET value=excluded.value',k,this.encode(v));},
+    del:(/** @type {string} */ k)=>{this.query('DELETE FROM city_delete146 WHERE city=?',k);},
+    list:()=>this.query('SELECT city,value FROM city_delete146').map(r=>[String(r.city),JSON.parse(String(r.value))])};
+  }
+  cityResources146(res){
+   const report=res.report,env=coordinatedCities119(res.env,report);
+   const source=requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report);
+   return {env,db:withPanelCacheV48(withPrivateCacheV46(source,env),env,report),cache:createCache(env)};
+  }
+  // Eliminación territorial dentro del coordinador serializado: excluye otras ejecuciones y toda acción territorial concurrente.
+  async cityDelete146(command,id,res){
+   const {env,db,cache}=this.cityResources146(res);
+   try{
+    return await cityDelete146Core({auth:command.auth,id,body:command.body||{},db,cache,env,store:this.cityStore146(),
+     listed:(this.snapshot?.packets?.admin?.ciudades||[]).some(r=>String(r.ciudad_id||r.id)===id),
+     rebuild:async()=>(await this.execute({path:'/superadmin/territory/rebuild-cache',method:'POST',body:{},auth:command.auth,key:'',fingerprint:''},res)).status<400,
+     wake:async(on)=>{if(on){await this.mark();await this.schedule();}else if(!this.snapshot?.pending&&!this.cityStore146().list().some(([k,j])=>k.startsWith('job:')&&j?.intento))await this.cancel();}});
+   }finally{if(db.flushLoginCache)await db.flushLoginCache();}
   }
   async serialized(fn){const previous=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await previous;try{return await fn();}finally{release();}}
   async fetch(request,parsedBody){return this.serialized(async()=>{
@@ -276,6 +299,11 @@ var GLD_ACTIONS138 = (() => {
   async alarm(markerReads=0){return this.serialized(async()=>{
    this.metrics={rows_read:markerReads,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0,marker_get_calls:markerReads};this.markerKnown=true;
    if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.snapshot=row?JSON.parse(row.value):null;}
+   if(this.cityStore146().list().some(([k,j])=>k.startsWith('job:')&&j?.intento)){
+    const res=resources(this.env,{path:'/internal/city-delete-recovery',method:'ALARM'}),{env,db,cache}=this.cityResources146(res);
+    try{await cityDelete146Recover({store:this.cityStore146(),db,cache,env});}catch{await this.state.storage.setAlarm(Date.now()+300000);this.metrics.alarm_set_calls++;}
+    finally{if(db.flushLoginCache)await db.flushLoginCache();}
+   }
    if(!this.snapshot?.pending)return;
    const res=resources(this.env,this.snapshot.pending.command);
    try{await this.resume(res,true);res.report.status=200;}
@@ -916,6 +944,19 @@ function firestoreFieldName115(value){
 // the tombstone. Advertiser fields and moderation are independent of it.
 const PUBLICATION_COLLECTIONS = new Set(['anunciantes','promos','eventos','actividades','publicidades','empleos']);
 const PUBLICATION_AUTHORITY_WRITE = Symbol('publication authority write');
+const CITY_PURGE_WRITE146 = Symbol('city purge write');
+const CITY_FENCED146 = new Set(['evento_programacion','eventos','actividad_horarios','actividades','promos','publicidad_segmentacion','publicidades','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','efemerides_bis','empleos','lugares','anunciantes_sedes','anunciantes','suscriptores']);
+// Ciudades que una escritura agrega a una colección depurada por la eliminación territorial.
+// Principal: la ciudad asignada directamente (ciudad_id y ciudades de cuenta); las listas pueden conservar ciudades ya retiradas.
+function cityRefs146(entry) {
+  if (entry.remove || !CITY_FENCED146.has(entry.collection) || entry.options?.[CITY_PURGE_WRITE146] === true) return [];
+  const p = entry.patch || {}, out = new Map();
+  const add = (v, primary) => { const t = String(v ?? '').trim(); if (t) out.set(t, out.get(t) === true || primary); };
+  for (const k of ['ciudad_id','ciudad_origen_id','ciudad_predeterminada_id']) add(p[k], true);
+  if (Array.isArray(p.ciudad_ids)) p.ciudad_ids.forEach(v => add(v, false));
+  for (const k of ['programacion','horarios','segmentacion']) if (Array.isArray(p[k])) p[k].forEach(i => add(i?.ciudad_id, false));
+  return [...out].map(([city, primary]) => ({city, primary}));
+}
 function publicationAuthority(row) {
   return row?.administracion_publicacion?.estado || 'LIBRE';
 }
@@ -960,6 +1001,29 @@ function createDb(env) {
     if(!record)throw Error('Firestore batchGet missing response');
     const d=record.found||null;noteSource119(env,collection,id,docToJs(d,id),d?.updateTime||record.readTime);return rememberPublication(collection,id,d);
   }
+  // Cerco territorial: la ficha de cada ciudad referida se lee dentro de una transacción Firestore y el commit
+  // usa la misma transacción. Si la eliminación marca la ciudad entre la lectura y el commit, Firestore rechaza el commit.
+  async function cityFence146(entries){
+    /** @type {Map<string,boolean>} */ const refs=new Map();
+    for(const ref of entries.flatMap(cityRefs146))refs.set(ref.city,refs.get(ref.city)===true||ref.primary);
+    const cities=[...refs.keys()];
+    if(!cities.length)return null;
+    const headers={Authorization:'Bearer '+await token(env),'Content-Type':'application/json'};
+    const began=await fetch(base(env)+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
+    if(!began.ok)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
+    const transaction=(await began.json()).transaction;
+    const names=cities.map(c=>'projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/ciudades/'+c);
+    const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
+    const rows=read.ok?await read.json():null;
+    // En eliminación: rechaza toda referencia nueva. Retirada: rechaza asignarla como ciudad principal.
+    const closed=rows?.some(r=>{const c=r.found?docToJs(r.found,''):null,id=String(r.found?.name||'').split('/').pop();return c&&(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true);});
+    if(!rows||closed){
+      await fetch(base(env)+':rollback',{method:'POST',headers,body:JSON.stringify({transaction})}).catch(()=>null);
+      if(!rows)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
+      throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
+    }
+    return transaction;
+  }
   return {
     async commitPatches(/** @type {any[]} */ entries){
       if(!entries.length||entries.length>500)throw httpError('Demasiados cambios en una operación.',400);
@@ -971,7 +1035,8 @@ function createDb(env) {
         if(pre)write.currentDocument=pre;
         return write;
       });
-      const r=await fetch(base(env)+':commit',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify({writes})});
+      const transaction146=await cityFence146(entries);
+      const r=await fetch(base(env)+':commit',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify(transaction146?{writes,transaction:transaction146}:{writes})});
       if(!r.ok){if([400,409,412].includes(r.status))throw httpError('Hubo otro cambio simultáneo. Actualizá la lista y reintentá.',409);throw httpError('No se pudieron guardar los cambios. Reintentá.',503);}
       const committed119=await r.json();
       for(const entry of entries) publicationVersions.delete(entry.collection+'/'+entry.id);
@@ -990,6 +1055,12 @@ function createDb(env) {
       return {doc:docToJs(d,id4),updateTime:d?.updateTime};
     },
     async patch(collection, id4, patch, options = {}) {
+      if(!options.fieldPaths&&cityRefs146({collection,patch,options}).length){
+        // Con referencia territorial, la escritura pasa por el commit transaccional del cerco.
+        const before=PUBLICATION_COLLECTIONS.has(collection)?undefined:docToJs(await sourceDocument119(collection,id4),id4);
+        const [row]=await this.commitPatches([{collection,id:id4,patch,options,...(before===undefined?{}:{before})}]);
+        return row;
+      }
       const entry=await preparePublicationWrite({collection,id:id4,patch,options});
       const {mustExist=false,mustNotExist=false,fieldPaths=null,updateTime=null}=entry.options;
       const clean2 = {};
@@ -1355,146 +1426,174 @@ async function cityPurgePacketIds146(/** @type {any} */ cache,/** @type {string}
  const [key,field,idField]=map[source];
  return ((await cache.get(key))?.[field]||[]).map((/** @type {any} */ r)=>text3(r[idField]||r.id));
 }
-async function cityPurgeEvent146(/** @type {any} */ x,/** @type {string} */ id){
- const {db,cache,city}=x,current=await db.get("eventos",id);
- if(!current){await syncEventV2({db,cache,current:{evento_id:id,ciudad_id:city},next:null,previousProgramacion:[]});return;}
- const embedded=Number(current.programacion_version)===2&&Array.isArray(current.programacion);
- const prog=embedded?current.programacion:await db.queryEqual("evento_programacion","evento_id",id,500);
- const local=(/** @type {any} */ p)=>text3(p.ciudad_id||current.ciudad_id)===city,rest=prog.filter((/** @type {any} */ p)=>!local(p));
- const others=[...new Set(rest.map((/** @type {any} */ p)=>text3(p.ciudad_id||current.ciudad_id)).filter(Boolean))];
- if(!embedded)for(const p of prog)if(!others.length||local(p)){const pid=text3(p.evento_programacion_id||p.id);if(pid)await db.delete("evento_programacion",pid);}
- if(!others.length){await db.delete("eventos",id);await syncEventV2({db,cache,current,next:null,previousProgramacion:prog});return;}
- const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{programacion:rest}:{})};
- const next=Object.keys(patch).length?await db.patch("eventos",id,patch):current;
- await syncEventV2({db,cache,current,next,previousProgramacion:prog,programacion:rest});
+const CITY_TRUSTED146={[PUBLICATION_AUTHORITY_WRITE]:true,[CITY_PURGE_WRITE146]:true};
+const cityTombstone146=(/** @type {any} */ r)=>publicationAuthority(r)==='ELIMINADA';
+const cityLocal146=(/** @type {any} */ item,/** @type {any} */ owner,/** @type {string} */ city)=>text3(item?.ciudad_id||owner?.ciudad_id)===city;
+function citySplit146(/** @type {any[]} */ items,/** @type {any} */ owner,/** @type {string} */ city){
+ const rest=(items||[]).filter(i=>!cityLocal146(i,owner,city));
+ return {rest,others:[...new Set(rest.map(i=>text3(i?.ciudad_id||owner?.ciudad_id)).filter(Boolean))]};
 }
-async function cityPurgeActivity146(/** @type {any} */ x,/** @type {string} */ id){
- const {db,cache,city}=x,current=await db.get("actividades",id);
- if(!current){await syncActivityPreparedV2({cache,activityId:id,current:null,next:null,horarios:[],previousCities:[city]});return;}
- const embedded=Number(current.horarios_version)===2&&Array.isArray(current.horarios);
- const hs=embedded?current.horarios:await db.queryEqual("actividad_horarios","actividad_id",id,500);
- const local=(/** @type {any} */ h)=>text3(h.ciudad_id||current.ciudad_id)===city,rest=hs.filter((/** @type {any} */ h)=>!local(h));
- const others=[...new Set(rest.map((/** @type {any} */ h)=>text3(h.ciudad_id||current.ciudad_id)).filter(Boolean))];
- const previousCities=[...new Set([city,text3(current.ciudad_id),...hs.map((/** @type {any} */ h)=>text3(h.ciudad_id))].filter(Boolean))];
- if(!embedded)for(const h of hs)if(!others.length||local(h)){const hid=text3(h.actividad_horario_id||h.id);if(hid)await db.delete("actividad_horarios",hid);}
- if(!others.length){await db.delete("actividades",id);await syncActivityPreparedV2({cache,activityId:id,current,next:null,horarios:[],previousCities});return;}
- const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{horarios:rest}:{})};
- const next=Object.keys(patch).length?await db.patch("actividades",id,patch):current;
- await syncActivityPreparedV2({cache,activityId:id,current,next,horarios:rest,previousCities});
+async function cityRemove146(/** @type {any} */ db,/** @type {string} */ collection,/** @type {string} */ id){await db.commitPatches([{collection,id,remove:true,options:{...CITY_TRUSTED146}}]);}
+async function cityPatchLive146(/** @type {any} */ db,/** @type {string} */ collection,/** @type {string} */ id,/** @type {any} */ patch){
+ // Sólo se corrige un registro existente: un PATCH sobre uno ya borrado lo recrearía.
+ if(Object.keys(patch).length&&await db.get(collection,id))await db.patch(collection,id,patch,{...CITY_TRUSTED146,mustExist:true});
 }
-async function cityPurgePublicity146(/** @type {any} */ x,/** @type {string} */ id){
- const {db,cache,city}=x,version=await db.getVersioned("publicidades",id),current=version.doc;
- if(!current){await syncPublicityPreparedV2({cache,publicityId:id,current:null,next:null,previousCities:[city]});return;}
- const embedded=Number(current.relaciones_version)===2,legacy=!embedded||current.legacy_children===true;
- const seg=embedded?current.segmentacion||[]:await db.queryEqual("publicidad_segmentacion","publicidad_id",id,500);
- const media=embedded?current.media||[]:await db.queryEqual("publicidad_media","publicidad_id",id,500);
- const rest=seg.filter((/** @type {any} */ s)=>text3(s.ciudad_id)!==city),others=[...new Set(rest.map((/** @type {any} */ s)=>text3(s.ciudad_id)).filter(Boolean))];
- const previousCities=[...new Set([city,...seg.map((/** @type {any} */ s)=>text3(s.ciudad_id))].filter(Boolean))];
- if(!others.length){
-  // Mismo mecanismo que la baja del anunciante: libera su cupo y borra sus relaciones en una sola confirmación.
-  const aid=text3(current.anunciante_id),{state,options}=await publicityStateV101(db,aid);
-  state.activas=(state.activas||[]).filter((/** @type {string} */ v)=>v!==id);state.guardadas=(state.guardadas||[]).filter((/** @type {string} */ v)=>v!==id);
-  const changes=[{collection:"publicidades",id,remove:true,before:current,options:{updateTime:version.updateTime}}];
-  if(legacy)for(const [collection,key] of [["publicidad_media","media_id"],["publicidad_segmentacion","segmentacion_id"]])for(const row of await db.queryEqual(collection,"publicidad_id",id,500))changes.push({collection,id:text3(row[key]||row.id),remove:true,before:row,options:{updateTime:undefined}});
-  await publicityCommitV101(db,cache,aid,state,options,changes);
-  await syncPublicityPreparedV2({cache,publicityId:id,current,next:null,previousCities});return;
+const CITY_NESTED146={event:{doc:"eventos",child:"evento_programacion",childId:"evento_programacion_id",parent:"evento_id",list:"programacion",flag:"programacion_version"},activity:{doc:"actividades",child:"actividad_horarios",childId:"actividad_horario_id",parent:"actividad_id",list:"horarios",flag:"horarios_version"}};
+// Instantánea de la unidad: se persiste antes de escribir Firestore y basta para reaplicar y reproyectar tras una interrupción.
+async function cityPurgeRead146(/** @type {any} */ x,/** @type {string} */ kind,/** @type {string} */ source,/** @type {string} */ field,/** @type {string} */ id,/** @type {any} */ row){
+ const {db,city}=x;
+ if(kind==="event"||kind==="activity"){
+  const P=CITY_NESTED146[kind],current=await db.get(P.doc,id),embedded=!!current&&Number(current[P.flag])===2&&Array.isArray(current[P.list]);
+  return {kind,source,field,id,current,embedded,items:!current?[]:embedded?current[P.list]:await db.queryEqual(P.child,P.parent,id,500)};
  }
- if(legacy)for(const s of seg)if(text3(s.ciudad_id)===city){const sid=text3(s.segmentacion_id||s.id);if(sid)await db.delete("publicidad_segmentacion",sid);}
- const patch={...(text3(current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(embedded?{segmentacion:rest}:{})};
- const next=Object.keys(patch).length?await db.patch("publicidades",id,patch):current;
- await syncPublicityPreparedV2({cache,publicityId:id,current,next,media,segmentacion:rest,previousCities});
+ if(kind==="publicity"){
+  const current=await db.get("publicidades",id),embedded=!!current&&Number(current.relaciones_version)===2,legacy=!!current&&(!embedded||current.legacy_children===true);
+  return {kind,source,field,id,current,embedded,legacy,seg:!current?[]:embedded?current.segmentacion||[]:await db.queryEqual("publicidad_segmentacion","publicidad_id",id,500),media:!current?[]:embedded?current.media||[]:await db.queryEqual("publicidad_media","publicidad_id",id,500)};
+ }
+ if(kind==="farm_sede"){const cid=text3(row?.ciclo_id),cycle=cid?await db.get("farmacias_ciclos",cid):null;if(cid&&(!cycle||text3(cycle.ciudad_id)===city))return cityPurgeRead146(x,"farm",source,field,cid,null);return {kind:"row",source,field,id,row};}
+ if(kind==="farm"){const current=await db.get("farmacias_ciclos",id),own=!current||text3(current.ciudad_id)===city;return {kind,source,field,id,current,own,parts:own?await db.queryEqual("farmacias_ciclo_sedes","ciclo_id",id,500):[]};}
+ if(kind==="advertiser"){const doc=await db.get("anunciantes",id);return {kind,source,field,id,doc,sedes:doc&&text3(doc.ciudad_id)===city?await db.queryEqual("anunciantes_sedes","anunciante_id",id,500):[]};}
+ return {kind,source,field,id,row};
 }
-async function cityPurgeFarm146(/** @type {any} */ x,/** @type {string} */ cycleId){
- const {db,cache,city}=x,current=await db.get("farmacias_ciclos",cycleId);
- if(current&&text3(current.ciudad_id)!==city)return false;
- for(const p of await db.queryEqual("farmacias_ciclo_sedes","ciclo_id",cycleId,500)){const pid=text3(p.id||cycleId+"__"+text3(p.sede_id));if(pid)await db.delete("farmacias_ciclo_sedes",pid);}
- if(current)await db.delete("farmacias_ciclos",cycleId);
- await syncFarmCyclePreparedV2({cache,cycleId,current,next:null,previousCity:city});
- return true;
+function cityAdvertiserPatch146(/** @type {any} */ s,/** @type {string} */ city){
+ const doc=s.doc;if(!doc)return {};
+ const ids=Array.isArray(doc.ciudad_ids)?doc.ciudad_ids.map(text3).filter(Boolean):null;
+ /** @type {any} */ const patch={};
+ if(ids&&ids.includes(city))patch.ciudad_ids=ids.filter((/** @type {string} */ c)=>c!==city);
+ if(text3(doc.ciudad_id)===city){
+  const others=[...new Set([...s.sedes.map((/** @type {any} */ r)=>text3(r.ciudad_id)),...(patch.ciudad_ids||ids||[])].filter(c=>c&&c!==city))];
+  // Sin otra ciudad, el anunciante, su titularidad y su historial se conservan sin ciudad publicada.
+  patch.ciudad_id=others[0]||"";if(!others.length)patch.ciudad_eliminada_id=city;
+ }
+ return patch;
 }
-async function cityPurgeAdvertiser146(/** @type {any} */ x,/** @type {string} */ aid){
- const {db,cache,city}=x,doc=await db.get("anunciantes",aid);
- if(doc){
-  const ids=Array.isArray(doc.ciudad_ids)?doc.ciudad_ids.map(text3).filter(Boolean):null;
-  /** @type {any} */ const patch={};
-  if(ids&&ids.includes(city))patch.ciudad_ids=ids.filter((/** @type {string} */ c)=>c!==city);
-  if(text3(doc.ciudad_id)===city){
-   const sedes=await db.queryEqual("anunciantes_sedes","anunciante_id",aid,500);
-   const others=[...new Set([...sedes.map((/** @type {any} */ s)=>text3(s.ciudad_id)),...(patch.ciudad_ids||ids||[])].filter(c=>c&&c!==city))];
-   // Sin otra ciudad, el anunciante, su titularidad y su historial se conservan sin ciudad publicada.
-   patch.ciudad_id=others[0]||"";if(!others.length)patch.ciudad_eliminada_id=city;
+function cityJobNext146(/** @type {any} */ row,/** @type {string} */ city){
+ const rest=[...new Set([...(Array.isArray(row.ciudad_ids)?row.ciudad_ids:[]),row.ciudad_id].map(text3).filter(Boolean))].filter(c=>c!==city);
+ return rest.length?{ciudad_id:text3(row.ciudad_id)===city?rest[0]:text3(row.ciudad_id),ciudad_ids:rest}:null;
+}
+function cityOriginPatch146(/** @type {any} */ s,/** @type {string[]} */ others,/** @type {any[]} */ rest,/** @type {string} */ list,/** @type {string} */ city){
+ return {...(text3(s.current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(s.embedded?{[list]:rest}:{})};
+}
+// Escrituras de la unidad. Idempotentes: un reintento sobre una unidad ya aplicada no repite efectos confirmados.
+async function cityPurgeApply146(/** @type {any} */ x,/** @type {any} */ s){
+ const {db,cache,city}=x;
+ if(s.kind==="event"||s.kind==="activity"){
+  if(!s.current)return;
+  const P=CITY_NESTED146[s.kind],{rest,others}=citySplit146(s.items,s.current,city);
+  if(!s.embedded)for(const it of s.items)if(!others.length||cityLocal146(it,s.current,city)){const cid=text3(it[P.childId]||it.id);if(cid)await db.delete(P.child,cid);}
+  if(!others.length)return cityRemove146(db,P.doc,s.id);
+  return cityPatchLive146(db,P.doc,s.id,cityOriginPatch146(s,others,rest,P.list,city));
+ }
+ if(s.kind==="publicity"){
+  if(!s.current)return;
+  const rest=s.seg.filter((/** @type {any} */ r)=>text3(r.ciudad_id)!==city),others=[...new Set(rest.map((/** @type {any} */ r)=>text3(r.ciudad_id)).filter(Boolean))];
+  if(!others.length){
+   // Mismo mecanismo que la baja del anunciante: libera el cupo y borra relaciones en una sola confirmación.
+   const version=await db.getVersioned("publicidades",s.id),aid=text3(s.current.anunciante_id),{state,options}=await publicityStateV101(db,aid);
+   state.activas=(state.activas||[]).filter((/** @type {string} */ v)=>v!==s.id);state.guardadas=(state.guardadas||[]).filter((/** @type {string} */ v)=>v!==s.id);
+   const changes=[];
+   if(version.doc)changes.push({collection:"publicidades",id:s.id,remove:true,before:version.doc,options:{updateTime:version.updateTime,...CITY_TRUSTED146}});
+   if(s.legacy)for(const [collection,key] of [["publicidad_media","media_id"],["publicidad_segmentacion","segmentacion_id"]])for(const row of await db.queryEqual(collection,"publicidad_id",s.id,500))changes.push({collection,id:text3(row[key]||row.id),remove:true,before:row,options:{updateTime:undefined}});
+   return publicityCommitV101(db,cache,aid,state,options,changes);
   }
-  if(Object.keys(patch).length)await db.patch("anunciantes",aid,patch);
+  if(s.legacy)for(const r of s.seg)if(text3(r.ciudad_id)===city){const sid=text3(r.segmentacion_id||r.id);if(sid)await db.delete("publicidad_segmentacion",sid);}
+  return cityPatchLive146(db,"publicidades",s.id,{...(text3(s.current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(s.embedded?{segmentacion:rest}:{})});
  }
- await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,affectedCityIds:[city]}),syncAdvertiserIndexV2({db,cache,advertiserId:aid})]);
+ if(s.kind==="farm"){
+  if(!s.own)return;
+  for(const r of s.parts){const pid=text3(r.id||s.id+"__"+text3(r.sede_id));if(pid)await db.delete("farmacias_ciclo_sedes",pid);}
+  if(s.current)await db.delete("farmacias_ciclos",s.id);return;
+ }
+ if(s.kind==="advertiser")return cityPatchLive146(db,"anunciantes",s.id,cityAdvertiserPatch146(s,city));
+ if(s.kind==="promo")return cityRemove146(db,s.source,s.id);
+ if(s.kind==="job"){const next=cityJobNext146(s.row,city);return next?cityPatchLive146(db,s.source,s.id,next):cityRemove146(db,s.source,s.id);}
+ if(s.kind==="subscriber"){if(await db.get(s.source,s.id))await db.patch(s.source,s.id,{[s.field]:""},{mustExist:true});return;}
+ return db.delete(s.source,s.id);
 }
-async function cityPurgeUnit146(/** @type {any} */ x,/** @type {string} */ kind,/** @type {string} */ source,/** @type {string} */ field,/** @type {string} */ id,/** @type {any} */ row){
+// Proyecciones de la unidad a partir de la instantánea: se repiten sin efectos adicionales.
+async function cityPurgeProject146(/** @type {any} */ x,/** @type {any} */ s){
  const {db,cache,env,city}=x;
- if(kind==="event")return cityPurgeEvent146(x,id);
- if(kind==="activity")return cityPurgeActivity146(x,id);
- if(kind==="publicity")return cityPurgePublicity146(x,id);
- if(kind==="farm")return cityPurgeFarm146(x,id);
- if(kind==="advertiser")return cityPurgeAdvertiser146(x,id);
- if(kind==="farm_sede"){const cid=text3(row.ciclo_id);if(cid&&await cityPurgeFarm146(x,cid))return;return db.delete(source,id);}
- if(kind==="promo"){await db.delete(source,id);return syncPromo({cache,current:row,next:null});}
- if(kind==="efem"){await db.delete(source,id);return syncEfemeridePreparedV2({cache,efemerideId:id,previous:row,next:null});}
- if(kind==="job"){
-  const cities=[...new Set([...(Array.isArray(row.ciudad_ids)?row.ciudad_ids:[]),row.ciudad_id].map(text3).filter(Boolean))],rest=cities.filter(c=>c!==city);
-  let next=null;
-  if(rest.length)next=await db.patch(source,id,{ciudad_id:text3(row.ciudad_id)===city?rest[0]:text3(row.ciudad_id),ciudad_ids:rest});else await db.delete(source,id);
-  try{await syncEmpleo109({cache,current:row,next});}catch(error){if(/** @type {any} */ (error)?.status!==400)throw error;}
-  return;
+ if(s.kind==="event"){
+  if(!s.current)return syncEventV2({db,cache,current:{evento_id:s.id,ciudad_id:city},next:null,previousProgramacion:[]});
+  const {rest,others}=citySplit146(s.items,s.current,city);
+  if(!others.length)return syncEventV2({db,cache,current:s.current,next:null,previousProgramacion:s.items});
+  return syncEventV2({db,cache,current:s.current,next:{...s.current,...cityOriginPatch146(s,others,rest,"programacion",city)},previousProgramacion:s.items,programacion:rest});
  }
- if(kind==="subscriber"){const next=await db.patch(source,id,{[field]:""});return syncSubscriberDirectory195(env,row,next);}
- return db.delete(source,id);
+ if(s.kind==="activity"){
+  const previousCities=[...new Set([city,text3(s.current?.ciudad_id),...s.items.map((/** @type {any} */ h)=>text3(h.ciudad_id))].filter(Boolean))];
+  if(!s.current)return syncActivityPreparedV2({cache,activityId:s.id,current:null,next:null,horarios:[],previousCities});
+  const {rest,others}=citySplit146(s.items,s.current,city);
+  if(!others.length)return syncActivityPreparedV2({cache,activityId:s.id,current:s.current,next:null,horarios:[],previousCities});
+  return syncActivityPreparedV2({cache,activityId:s.id,current:s.current,next:{...s.current,...cityOriginPatch146(s,others,rest,"horarios",city)},horarios:rest,previousCities});
+ }
+ if(s.kind==="publicity"){
+  const previousCities=[...new Set([city,...s.seg.map((/** @type {any} */ r)=>text3(r.ciudad_id))].filter(Boolean))];
+  if(!s.current)return syncPublicityPreparedV2({cache,publicityId:s.id,current:null,next:null,previousCities});
+  const rest=s.seg.filter((/** @type {any} */ r)=>text3(r.ciudad_id)!==city),others=[...new Set(rest.map((/** @type {any} */ r)=>text3(r.ciudad_id)).filter(Boolean))];
+  if(!others.length)return syncPublicityPreparedV2({cache,publicityId:s.id,current:s.current,next:null,previousCities});
+  return syncPublicityPreparedV2({cache,publicityId:s.id,current:s.current,next:{...s.current,...(text3(s.current.ciudad_id)===city?{ciudad_id:others[0]}:{}),...(s.embedded?{segmentacion:rest}:{})},media:s.media,segmentacion:rest,previousCities});
+ }
+ if(s.kind==="farm"){if(s.own)await syncFarmCyclePreparedV2({cache,cycleId:s.id,current:s.current,next:null,previousCity:city});return;}
+ if(s.kind==="advertiser"){await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:s.id,affectedCityIds:[city]}),syncAdvertiserIndexV2({db,cache,advertiserId:s.id})]);return;}
+ if(s.kind==="promo")return syncPromo({cache,current:s.row,next:null});
+ if(s.kind==="efem")return syncEfemeridePreparedV2({cache,efemerideId:s.id,previous:s.row,next:null});
+ if(s.kind==="job"){const next=cityJobNext146(s.row,city);try{await syncEmpleo109({cache,current:s.row,next:next?{...s.row,...next}:null});}catch(error){if(/** @type {any} */ (error)?.status!==400)throw error;}return;}
+ if(s.kind==="subscriber")return syncSubscriberDirectory195(env,s.row,{...s.row,[s.field]:""});
 }
-async function deleteCity146({ env, request: request2, db, cache, idFromPath = "" }) {
- const a=await authOr401(env,request2);
- if(a instanceof Response)return a;
- if(a.rol!=="SUPERADMIN_PRINCIPAL")return json({success:false,message:"Solo el administrador principal puede eliminar ciudades."},403);
- const id=text3(idFromPath);
- if(!id||id.includes("/"))return json({success:false,message:"Ciudad inválida."},400);
- /** @type {any} */ let body={};try{body=await GLD_ACTIONS138.readJson(request2)||{};}catch(_){}
- const modo=text3(body.modo).toLowerCase(),jobKey="territorio:baja146:"+id,planKey="territorio:baja146:plan:"+id;
- const [city,saved,adminPacket]=await Promise.all([db.get(C.ciudades,id),cache.get(jobKey),cache.get(ADMIN_KEY)]);
- const retired=!city||city.eliminada===true,listed=packet(adminPacket).ciudades.some(r=>text3(r.ciudad_id||r.id)===id);
- if(retired&&!saved&&!listed)return json({success:true,eliminada:true,ciudad_id:id,registros_procesados:0});
+// Dos marcas durables: «aplicado» tras confirmar Firestore; la intención se borra recién después de proyectar.
+async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save){
+ if(!s.aplicado){await cityPurgeApply146(x,s);s.aplicado=true;await save();}
+ await cityPurgeProject146(x,s);
+}
+// Núcleo de la eliminación integral. Lo ejecuta el coordinador territorial (DO único, serializado): una sola ejecución por vez,
+// avance, plan e intención por unidad en su SQLite. `store` y `rebuild` los provee el coordinador.
+async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,cache,env,store,listed,rebuild,wake}){
+ const reply=(/** @type {number} */ status,/** @type {any} */ result)=>({status,result});
+ if(auth?.rol!=="SUPERADMIN_PRINCIPAL")return reply(403,{success:false,message:"Solo el administrador principal puede eliminar ciudades."});
+ const id=text3(rawId);
+ if(!id||id.includes("/"))return reply(400,{success:false,message:"Ciudad inválida."});
+ const modo=text3(body.modo).toLowerCase(),jobKey="job:"+id,planKey="plan:"+id;
+ const city=await db.get(C.ciudades,id),saved=await store.get(jobKey);
+ const retired=!city||city.eliminada===true;
+ if(retired&&!saved&&!listed)return reply(200,{success:true,eliminada:true,ciudad_id:id,registros_procesados:0});
  const finish=async(/** @type {any} */ job)=>{
-  const url=new URL(request2.url);url.pathname="/superadmin/territory/rebuild-cache";url.search="";
-  const rebuilt=await rebuildTerritory({env,request:new Request(url.toString(),{method:"POST",headers:{Authorization:request2.headers.get("Authorization")||""}}),db,cache});
-  if(!rebuilt.ok)return json({success:false,pendiente:true,message:"La ciudad se eliminó de la fuente, pero falta actualizar el catálogo territorial. Reintentá la eliminación."},503);
-  await Promise.all([cache.del(jobKey),cache.del(planKey)]);
-  return json({success:true,eliminada:true,ciudad_id:id,registros_procesados:Number(job?.procesados)||0,anunciantes_actualizados:(job?.afectados||[]).length,conservados:CITY_PURGE146.preserved.map(p=>p[0])});
+  if(!await rebuild()){if(job)await store.put(jobKey,job);return reply(503,{success:false,pendiente:true,message:"La ciudad se eliminó de la fuente, pero falta actualizar el catálogo territorial. Reintentá la eliminación."});}
+  await store.del(jobKey);await store.del(planKey);
+  return reply(200,{success:true,eliminada:true,ciudad_id:id,registros_procesados:Number(job?.procesados)||0,anunciantes_actualizados:(job?.afectados||[]).length,conservados:CITY_PURGE146.preserved.map(p=>p[0])});
  };
  if(retired&&!saved)return finish(null);
- if(!retired&&active(city))return json({success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."},409);
+ if(!retired&&active(city)&&!saved)return reply(409,{success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."});
  const nombre=text3(city?.ciudad_visible||city?.nombre||city?.ciudad||saved?.nombre);
+ const liveRows=async(/** @type {string} */ source,/** @type {string} */ field,/** @type {number} */ limit)=>{const rows=(await db.queryEqual(source,field,id,limit)).filter((/** @type {any} */ r)=>text3(r[field])===id);return {rows,live:rows.filter((/** @type {any} */ r)=>!cityTombstone146(r))};};
  if(modo==="simular"){
-  if(saved)return json({success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya hay una eliminación en curso; continuala con su plan.",plan_id:saved.plan_id,confirmacion_requerida:nombre},409);
-  /** @type {Record<string,any>} */ const inventario={},conservados={};let lecturas=0,kvLecturas=1;
-  const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const n=(await db.queryEqual(collection,field,id,1000)).length;lecturas+=Math.max(n,1);if(n)target[collection+"."+field]=n>=1000?"1000+":n;};
-  for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){kvLecturas++;const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);
+  if(saved)return reply(409,{success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya hay una eliminación en curso; continuala con su plan.",plan_id:saved.plan_id,confirmacion_requerida:nombre});
+  /** @type {Record<string,any>} */ const inventario={},conservados={};let lecturas=0;
+  const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
+  for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);
   for(const [collection,field] of CITY_PURGE146.preserved)await count(collection,field,conservados);
   const plan={plan_id:crypto.randomUUID(),ciudad_id:id,nombre,creado:Date.now(),inventario,conservados};
-  await cache.put(planKey,plan);
-  return json({success:true,modo:"simular",plan_id:plan.plan_id,ciudad_id:id,nombre,confirmacion_requerida:nombre,vence_en:new Date(plan.creado+CITY_PURGE146.planTtl).toISOString(),inventario,conservados,consumo:{firestore_lecturas:lecturas,firestore_escrituras:0,kv_lecturas:kvLecturas,kv_escrituras:1}});
+  await store.put(planKey,plan);
+  return reply(200,{success:true,modo:"simular",plan_id:plan.plan_id,ciudad_id:id,nombre,confirmacion_requerida:nombre,vence_en:new Date(plan.creado+CITY_PURGE146.planTtl).toISOString(),inventario,conservados,consumo:{firestore_lecturas:lecturas,firestore_escrituras:0,kv_lecturas:4}});
  }
- if(modo!=="ejecutar")return json({success:false,message:"Indicá modo «simular» o «ejecutar». No se eliminó nada."},400);
+ if(modo!=="ejecutar")return reply(400,{success:false,message:"Indicá modo «simular» o «ejecutar». No se eliminó nada."});
  /** @type {any} */ let job=saved;
  if(!job){
-  const plan=await cache.get(planKey);
-  if(!plan||plan.plan_id!==text3(body.plan_id)||Date.now()-Number(plan.creado)>CITY_PURGE146.planTtl)return json({success:false,code:"CITY_PLAN_REQUIRED",message:"Simulá la eliminación y confirmá con el plan vigente (24 h). No se eliminó nada."},409);
-  if(!nombre||text3(body.confirmacion)!==nombre)return json({success:false,code:"CITY_CONFIRMATION_MISMATCH",message:"El nombre escrito no coincide con la ciudad. No se eliminó nada."},409);
-  job={plan_id:plan.plan_id,ciudad_id:id,nombre,iniciada_en:new Date().toISOString(),fase:0,hechos:{},afectados:[],ultimos:[],procesados:0};
-  await cache.put(jobKey,job);
- }else if(job.plan_id!==text3(body.plan_id))return json({success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Hay una eliminación en curso con otro plan.",plan_id:job.plan_id},409);
- // Protección frente a ejecuciones simultáneas: una sola llamada por vez sobre el avance registrado.
- if(saved&&Number(saved.lease_hasta)>Date.now())return json({success:false,code:"CITY_DELETION_BUSY",pendiente:true,message:"Otra ejecución de esta eliminación está en curso; reintentá en un minuto."},409);
- job.lease_hasta=Date.now()+6e4;await cache.put(jobKey,job);
- const done=async(/** @type {Response} */ response)=>{job.lease_hasta=0;await cache.put(jobKey,job);return response;};
+  const plan=await store.get(planKey);
+  const other=store.list().find((/** @type {any[]} */ [k])=>k.startsWith("job:")&&k!==jobKey);
+  // Una sola eliminación territorial en curso: sus escrituras nunca apuntan a otra ciudad cercada.
+  if(other)return reply(409,{success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya se está eliminando otra ciudad ("+String(other[0]).slice(4)+"); terminala antes de iniciar esta.",ciudad_en_curso:String(other[0]).slice(4)});
+  if(!plan||plan.plan_id!==text3(body.plan_id)||Date.now()-Number(plan.creado)>CITY_PURGE146.planTtl)return reply(409,{success:false,code:"CITY_PLAN_REQUIRED",message:"Simulá la eliminación y confirmá con el plan vigente (24 h). No se eliminó nada."});
+  if(!nombre||text3(body.confirmacion)!==nombre)return reply(409,{success:false,code:"CITY_CONFIRMATION_MISMATCH",message:"El nombre escrito no coincide con la ciudad. No se eliminó nada."});
+  job={plan_id:plan.plan_id,ciudad_id:id,nombre,iniciada_en:new Date().toISOString(),fase:0,hechos:{},omitidos:{},afectados:[],ultimos:[],procesados:0,cercada:false,intento:null};
+  await store.put(jobKey,job);
+ }else if(job.plan_id!==text3(body.plan_id))return reply(409,{success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Hay una eliminación en curso con otro plan.",plan_id:job.plan_id});
  const x={db,cache,env,city:id};
  let budget=CITY_PURGE146.batch;
  try{
+  if(wake)await wake(true);
+  // Cerco: con la ficha marcada, createDb rechaza en la misma transacción toda escritura que agregue esta ciudad.
+  if(!job.cercada&&!retired){await db.patch(C.ciudades,id,{eliminacion_en_curso:true,eliminacion_plan_id:job.plan_id},{mustExist:true});job.cercada=true;await store.put(jobKey,job);}
+  if(job.intento){await cityPurgeUnit146(x,job.intento,()=>store.put(jobKey,job));job.intento=null;job.procesados++;await store.put(jobKey,job);}
   while(job.fase<CITY_PURGE146.phases.length&&budget>0){
    const [source,field,kind,parent]=CITY_PURGE146.phases[job.fase],phaseKey=job.fase+":"+source;
    /** @type {{id:string,row?:any}[]} */ let units=[];
@@ -1502,38 +1601,54 @@ async function deleteCity146({ env, request: request2, db, cache, idFromPath = "
     const finished=new Set(job.hechos[phaseKey]||[]),ids=source==="@afectados"?job.afectados:await cityPurgePacketIds146(cache,source,id);
     units=[...new Set(ids.map(text3).filter((/** @type {string} */ v)=>v&&!finished.has(v)))].slice(0,budget).map(uid=>({id:String(uid)}));
    }else{
-    const rows=(await db.queryEqual(source,field,id,budget)).filter((/** @type {any} */ r)=>text3(r[field])===id);
-    units=rows.map((/** @type {any} */ r)=>({id:text3(parent?r[parent]:r[CITY_PURGE146.ids[source]]||r.id),row:r}));
-    if(units.some(u=>!u.id))return done(json({success:false,message:"Registro sin ID en "+source+". Se detuvo la eliminación; la ciudad queda suspendida."},409));
+    const skip=Number(job.omitidos[phaseKey])||0,{rows,live}=await liveRows(source,field,budget+skip),dead=rows.length-live.length;
+    if(!live.length&&rows.length>=budget+skip&&dead>skip){job.omitidos[phaseKey]=dead;continue;}
+    job.omitidos[phaseKey]=Math.max(skip,dead);
+    units=live.slice(0,budget).map((/** @type {any} */ r)=>({id:text3(parent?r[parent]:r[CITY_PURGE146.ids[source]]||r.id),row:r}));
+    if(units.some(u=>!u.id))return reply(409,{success:false,message:"Registro sin ID en "+source+". Se detuvo la eliminación; la ciudad queda suspendida."});
     units=[...new Map(units.map(u=>[u.id,u])).values()];
-    if(units.some(u=>job.ultimos.includes(source+"/"+u.id)))return done(json({success:false,message:"La eliminación no avanza en "+source+"; se detuvo para revisar. La ciudad queda suspendida."},500));
+    if(units.some(u=>job.ultimos.includes(source+"/"+u.id)))return reply(500,{success:false,message:"La eliminación no avanza en "+source+"; se detuvo para revisar. La ciudad queda suspendida."});
    }
-   if(!units.length){job.fase++;job.ultimos=[];await cache.put(jobKey,job);continue;}
-   if(kind==="sede"){job.afectados=[...new Set([...job.afectados,...units.map(u=>text3(u.row?.anunciante_id)).filter(Boolean)])];await cache.put(jobKey,job);}
-   for(const u of units){await cityPurgeUnit146(x,kind,source,field,u.id,u.row);job.procesados++;budget--;}
-   if(source.startsWith("@"))job.hechos[phaseKey]=[...(job.hechos[phaseKey]||[]),...units.map(u=>u.id)];else job.ultimos=units.map(u=>source+"/"+u.id);
-   await cache.put(jobKey,job);
+   if(!units.length){job.fase++;job.ultimos=[];await store.put(jobKey,job);continue;}
+   for(const u of units){
+    const snapshot=await cityPurgeRead146(x,kind,source,field,u.id,u.row);
+    if(kind==="sede"&&text3(u.row?.anunciante_id))job.afectados=[...new Set([...job.afectados,text3(u.row.anunciante_id)])];
+    job.intento=snapshot;await store.put(jobKey,job);
+    await cityPurgeUnit146(x,snapshot,()=>store.put(jobKey,job));
+    job.intento=null;job.procesados++;budget--;
+    if(source.startsWith("@"))job.hechos[phaseKey]=[...(job.hechos[phaseKey]||[]),u.id];
+    await store.put(jobKey,job);
+   }
+   if(!source.startsWith("@"))job.ultimos=units.map(u=>source+"/"+u.id);
+   await store.put(jobKey,job);
   }
   if(job.fase>=CITY_PURGE146.phases.length&&!retired){
-   // Verificación final: si apareció un registro de la ciudad durante la eliminación, se vuelve a su fase antes de cerrar.
+   // Verificación final bajo el cerco: lo que se haya guardado antes de la marca vuelve a su fase.
    for(let i=0;i<CITY_PURGE146.phases.length;i++){
-    const [source,field]=CITY_PURGE146.phases[i];
-    if(source.startsWith("@"))continue;
-    if((await db.queryEqual(source,field,id,1)).some((/** @type {any} */ r)=>text3(r[field])===id)){job.fase=i;job.ultimos=[];break;}
+    const [source,field]=CITY_PURGE146.phases[i];if(source.startsWith("@"))continue;
+    const skip=Number(job.omitidos[i+":"+source])||0;
+    if((await liveRows(source,field,skip+1)).live.length){job.fase=i;job.ultimos=[];break;}
    }
+   await store.put(jobKey,job);
   }
  }catch(error){
-  return done(json({success:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,message:"La eliminación se interrumpió ("+(/** @type {any} */ (error)?.message||"error")+"). Reintentá: continúa desde el último lote confirmado."},503));
+  await store.put(jobKey,job);
+  return reply(503,{success:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,message:"La eliminación se interrumpió ("+(/** @type {any} */ (error)?.message||"error")+"). Reintentá: continúa desde el último lote confirmado y completa las copias pendientes."});
  }
- if(job.fase<CITY_PURGE146.phases.length)return done(json({success:true,eliminada:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,fase:CITY_PURGE146.phases[job.fase][0],procesados:job.procesados}));
+ if(job.fase<CITY_PURGE146.phases.length){if(wake)await wake(false);return reply(200,{success:true,eliminada:false,pendiente:true,ciudad_id:id,plan_id:job.plan_id,fase:CITY_PURGE146.phases[job.fase][0],procesados:job.procesados});}
  if(!retired){
   await Promise.all(cityPurgeKeys146(id).map(key=>cache.del(key)));
   // Lápida: la ficha queda marcada y fuera de los catálogos; su ID no se reutiliza, así no revive permisos ni historiales que la nombran.
-  await db.patch(C.ciudades,id,{eliminada:true,activa:false,eliminada_en:new Date().toISOString(),eliminada_por:text3(a.email||a.id||"")});
+  await db.patch(C.ciudades,id,{eliminada:true,activa:false,eliminacion_en_curso:true,eliminada_en:new Date().toISOString(),eliminada_por:text3(auth.email||auth.id||auth.sid||"")},{mustExist:true});
  }
- job.lease_hasta=0;
- const result=await finish(job);
- return result.status===503?done(result):result;
+ const out=await finish(job);if(wake)await wake(false);return out;
+}
+// Recuperación por alarma: completa la unidad cuya escritura pudo confirmarse sin su proyección.
+async function cityDelete146Recover(/** @type {any} */ {store,db,cache,env}){
+ for(const [key,job] of store.list())if(key.startsWith("job:")&&job?.intento){
+  await cityPurgeUnit146({db,cache,env,city:key.slice(4)},job.intento,()=>store.put(key,job));
+  job.intento=null;job.procesados=(Number(job.procesados)||0)+1;await store.put(key,job);
+ }
 }
 async function rebuildTerritoryRaw138({ env, request: request2, db, cache }) {
   const a = await authOr401(env, request2);
@@ -7657,8 +7772,6 @@ async function routeAdminV3({ path, request: request2, env, db, cache }) {
   if (m && request2.method === "PATCH") return saveCountry({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
   m = path.match(/^\/superadmin\/provinces\/([^/]+)$/);
   if (m && request2.method === "PATCH") return saveProvince({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
-  const cityDeletion = path.match(/^\/superadmin\/cities\/([^/]+)\/eliminacion$/);
-  if (cityDeletion && request2.method === "POST") return deleteCity146({ env, request: request2, db, cache, idFromPath: decodeURIComponent(cityDeletion[1]) });
   m = path.match(/^\/superadmin\/cities\/([^/]+)$/);
   if (m && request2.method === "PATCH") return saveCity({ env, request: request2, db, cache, idFromPath: decodeURIComponent(m[1]) });
   const a = await requireAdmin(env, request2);
