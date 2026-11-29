@@ -1,0 +1,50 @@
+name: Instalación selectiva 224 — dos rutas
+on:
+  push:
+    branches: [install/worker224-overlay-20261129]
+    paths: ['.github/workflows/install-worker224-overlay.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GLD_HOSTING_COORDINATION: ${{ vars.GLD_HOSTING_COORDINATION || '0' }}
+      GLD_CUT_EXECUTOR: ${{ vars.GLD_CUT_EXECUTOR || 'github' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Control previo de edición activa, delta y circuito simulado
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+          GLD_PUBLISH: '0'
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node scripts/install-worker224-overlay.mjs
+      - name: Publicar sólo el delta autorizado y verificar inventario y configuración
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+          GLD_PUBLISH: '1'
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          export GLD_EXPECTED_DELTA="$(node -p "require('./manifiesto-overlay224.json').deltaDigest")"
+          node scripts/install-worker224-overlay.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overlay224-huellas
+          path: |
+            manifiesto-overlay224.json
+            resultado-overlay224.json
