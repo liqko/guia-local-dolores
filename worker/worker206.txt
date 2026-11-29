@@ -892,6 +892,7 @@ function base(env) {
 }
 function fromFs(v) {
   if (v == null) return null;
+  if(typeof v!=='object'||Array.isArray(v))throw httpError('La fuente devolvió un valor inválido.',503);
   if ("stringValue" in v) return v.stringValue;
   if ("booleanValue" in v) return v.booleanValue;
   if ("integerValue" in v) return Number(v.integerValue);
@@ -903,6 +904,7 @@ function fromFs(v) {
   return null;
 }
 function fieldsFromFs(fields) {
+  if(fields!=null&&(typeof fields!=='object'||Array.isArray(fields)))throw httpError('La fuente devolvió campos inválidos.',503);
   return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,fromFs(v)]));
 }
 function toFs(v) {
@@ -7826,11 +7828,7 @@ async function routeAdminV3({ path, request: request2, env, db, cache }) {
     return json(env.GLD_PUBLIC_CACHE?await pendingActor126(env,'pending-events-read'):await pendingEventsV2({db,limit:100}));
   }
   if (path === "/superadmin/moderation/events/resolve" && request2.method === "POST") {
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await resolveEventModerationV2({
       db,
       cache,
@@ -8179,11 +8177,7 @@ async function routeAdminV4(ctx) {
   if (m && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await updateAdvertiserCommercialV2({
       db,
       cache,
@@ -8298,11 +8292,7 @@ async function routeAdminV5(ctx) {
   if (m && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await updateAdvertiserProfileV2({
       db,
       cache,
@@ -8315,11 +8305,7 @@ async function routeAdminV5(ctx) {
   if (m && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await updateAdvertiserSedeRelationsV2({
       db,
       cache,
@@ -8492,11 +8478,7 @@ async function routeAdminV6(ctx) {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if (!canModerate(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await resolvePendingV2({
       db,
       cache,
@@ -9295,7 +9277,7 @@ async function gldCerrarContrato185(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(String(auth.rol||'')))
   return json({success:false,message:'La contratación requiere autorización comercial de Gran Hermano.'},403);
- let body;try{body=await request.json()}catch(_){return json({success:false,message:'Datos inválidos'},400)}
+ let body;try{body=await objectBody227(request)}catch(_){return json({success:false,message:'Datos inválidos'},400)}
  const aid=String(body?.anunciante_id||'').trim(),op=String(body?.operacion_id||'').trim();
  if(!aid||aid.length>180||aid.includes('/')||!/^CT_[A-Za-z0-9_-]{12,70}$/.test(op))
   return json({success:false,message:'Elegí un anunciante registrado y una operación válida.'},400);
@@ -9651,7 +9633,7 @@ async function rolesInternosRoute188(ctx){
  let read;
  if(path==='/superadmin/internal-roles/bulk')return gldRolesGuardarConjunto191(ctx,auth,read);
  if(path==='/superadmin/commercial/personnel'){
-  const body=request.method==='POST'?await request.json().catch(()=>({})):null;
+  const body=request.method==='POST'?await objectBody227(request,true):null;
   const sid=String(body?.suscriptor_id||url.searchParams.get('suscriptor_id')||'').trim();
   const rol=String(body?.rol||url.searchParams.get('rol')||'VENDEDOR').toUpperCase();
   if(!sid||sid.length>180||sid.includes('/'))return json({success:false,message:'Suscriptor inválido.'},400);
@@ -9771,11 +9753,7 @@ async function routeAdminV9(ctx) {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if (!canManageCatalogs(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await saveAdminCatalogV2({
       db,
       cache,
@@ -9894,15 +9872,12 @@ async function superadminDashboardV2({ cache }) {
 async function routeAdminV10(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   if (path === "/superadmin/session/login" && request2.method === "POST") {
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     const out2 = await superadminLoginV2({ env, db, body });
     if(!out2.success)return json(out2,401);
     // The identity was just authenticated above. Use the permissions of the
     // freshly issued server token; do not repeat authentication in another GET.
+    if(typeof out2.token!=='string'||!out2.token.includes('.'))throw httpError('No se pudo confirmar la sesión administrativa.',503);
     const issued=JSON.parse(b64decode(out2.token.split('.')[0]));
     const prepared=await dailyDashboard195(env,{...issued,ok:true});
     const entry=await prepared.json();
@@ -10263,11 +10238,7 @@ async function routeAdminV11(ctx) {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if (!canModerate2(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
-    let body = {};
-    try {
-      body = await request2.json();
-    } catch (_) {
-    }
+    const body=await objectBody227(request2);
     return json(await resolvePendingV3({
       env, verificacion:String(body.verificacion||""),
       db,
@@ -11492,7 +11463,7 @@ async function routePublicationsV77(ctx){
   return json({success:true,results:items.sort((a,b)=>b.fecha.localeCompare(a.fecha)),next_offset:offset+100<keys.length?offset+100:null,source:'kv'});
  }
  if(path!=='/suscriptores'||request.method!=='POST')return null;
- const body=await request.clone().json().catch(()=>({}));if(body.action!=='solicitar_anunciante')return null;
+ const body=await GLD_ACTIONS138.readJson(request);if(body.action!=='solicitar_anunciante')return null;
  const s=await verifySubscriberSession(env,request);if(!s.ok)return json({success:false,message:s.message},401);
  if(String(body.modo).toUpperCase()==='RECLAMAR'){
   if(s.admin_panel)publicationErrorV77('Ingresá con tu cuenta personal para reclamar.',403);
@@ -12198,12 +12169,12 @@ async function routeDiagnosticShareV90({path,request,url,env,cache}){
 async function routeDiagnosticsV87({path,request,env,cache}){
  if(path!=='/superadmin/diagnostics/session')return null;
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
- const body=await request.json().catch(()=>({}));
+ const body=await objectBody227(request);
  if(body.action==='validate'){
   const parts=String(body.capability||'').split('.');
   if(parts.length!==2||parts[1]!==await hmac(env,parts[0]))return json({success:false,message:'Diagnóstico no autorizado.'},401);
   let p;try{p=JSON.parse(b64decode(parts[0]));}catch{return json({success:false},401);}
-  if(p.typ!=='GLD_DIAGNOSTIC'||!p.sid||!Number.isFinite(p.exp)||p.exp<=Date.now())return json({success:false},401);
+  if(!p||typeof p!=='object'||p.typ!=='GLD_DIAGNOSTIC'||!p.sid||!Number.isFinite(p.exp)||p.exp<=Date.now())return json({success:false},401);
   const {policy,state}=await accessRecord201(env,p.sid);
   if(state.deleted||Number(state.version||0)!==Number(p.sv||0)||policy&&(!policy.activo||policy.revision!==p.access_revision))return json({success:false},401);
   return json({success:true,expires_at:p.exp,source:'kv'});
