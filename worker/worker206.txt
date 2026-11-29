@@ -980,6 +980,20 @@ function checkPublicationWrite(entry, current) {
     throw httpError('La publicación está restringida por Gran Hermano.',403);
   }
 }
+/** @param {unknown} doc */
+function firestoreListDocument227(doc){
+ if(!doc||typeof doc!=='object'||!('name' in doc)||typeof doc.name!=='string'||!doc.name)
+   throw httpError('La fuente devolvió un documento inválido. Reintentá.',503);
+ return doc;
+}
+/** @param {unknown} page */
+function firestoreListPage227(page){
+ if(!page||typeof page!=='object'||Array.isArray(page))throw httpError('La fuente devolvió un listado inválido. Reintentá.',503);
+ if('documents' in page&&!Array.isArray(page.documents)||'nextPageToken' in page&&typeof page.nextPageToken!=='string')
+  throw httpError('La fuente devolvió un listado inválido. Reintentá.',503);
+ const documents='documents' in page&&Array.isArray(page.documents)?page.documents.map(firestoreListDocument227):[];
+ return {documents,nextPageToken:'nextPageToken' in page?String(page.nextPageToken):''};
+}
 function createDb(env) {
   const publicationVersions = new Map();
   function rememberPublication(collection,id,doc) {
@@ -1108,8 +1122,8 @@ function createDb(env) {
      */
     async listPage102(/** @type {string} */ collection,pageToken='') {
       const qs=new URLSearchParams({pageSize:'500'});if(pageToken)qs.set('pageToken',pageToken);
-      const page=await request(env,encodeURIComponent(collection)+'?'+qs)||{};
-      return {rows:(page.documents||[]).map(d=>docToJs(d)),nextPageToken:String(page.nextPageToken||'')};
+      const page=firestoreListPage227(await request(env,encodeURIComponent(collection)+'?'+qs));
+      return {rows:page.documents.map(d=>docToJs(d)),nextPageToken:page.nextPageToken};
     },
     async listCollection(collection, pageSize = 1e3) {
       let pageToken = "";
@@ -1117,9 +1131,9 @@ function createDb(env) {
       do {
         const qs = new URLSearchParams({ pageSize: String(pageSize) });
         if (pageToken) qs.set("pageToken", pageToken);
-        const j = await request(env, `${encodeURIComponent(collection)}?${qs}`) || {};
-        for (const d of j.documents || []) {const row=docToJs(d);noteSource119(env,collection,row.id,row,d.updateTime);out2.push(row);}
-        pageToken = String(j.nextPageToken || "");
+        const j=firestoreListPage227(await request(env,`${encodeURIComponent(collection)}?${qs}`));
+        for(const d of j.documents){const row=docToJs(d);if(!row)throw httpError('La fuente devolvió un documento inválido.',503);noteSource119(env,collection,row.id,row,'updateTime' in d?d.updateTime:undefined);out2.push(row);}
+        pageToken=j.nextPageToken;
       } while (pageToken);
       return out2;
     },
@@ -1127,9 +1141,11 @@ function createDb(env) {
       const project = text(env.FIREBASE_PROJECT_ID);
       const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents:runQuery`;
       const r = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + await token(env), "Content-Type": "application/json" }, body: JSON.stringify({ structuredQuery: { from: [{ collectionId: collection }], where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: toFs(value) } }, limit: Number(limit) } }) });
-      const rows = await r.json().catch(() => []);
+      const rows = await r.json().catch(()=>null);
       if (!r.ok) throw new Error(`Firestore query ${collection}.${field}: ${r.status}`);
-      return (Array.isArray(rows) ? rows : []).filter((x) => x.document).map((x) => {const row=docToJs(x.document);noteSource119(env,collection,row.id,row,x.document.updateTime);return row;});
+      if(!Array.isArray(rows)||rows.some(x=>!x||typeof x!=='object'||Array.isArray(x)||Object.hasOwn(x,'error')))
+       throw httpError('La fuente devolvió una consulta inválida. Reintentá.',503);
+      return rows.filter(x=>Object.hasOwn(x,'document')).map(x=>{const d=firestoreListDocument227(x.document),row=docToJs(d);if(!row)throw httpError('La fuente devolvió un documento inválido.',503);noteSource119(env,collection,row.id,row,'updateTime' in d?d.updateTime:undefined);return row;});
     }
   };
 }
@@ -13427,7 +13443,7 @@ async function routeAdvertiserCreate155(ctx){
  if(path!=='/superadmin/advertisers/create'||request.method!=='POST')return null;
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  if(!isTopAdmin(auth))throw httpError('No tenés permiso para crear anunciantes.',403);
- const body=await request.clone().json().catch(()=>({})),clean=v=>String(v??'').trim();
+ const body=await GLD_ACTIONS138.readJson(request),clean=v=>String(v??'').trim();
  const op=clean(body.operacion_id).toLowerCase(),sid=clean(body.suscriptor_id);
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(op))throw httpError('Falta el identificador de la operación.',400);
  if(sid.includes('/'))throw httpError('Datos de alta inválidos.',400);
@@ -13451,7 +13467,7 @@ async function routeAtomicAdvertiserInternal(ctx){
  if(request.method!=='POST')return null;
  const match=path.match(/^\/superadmin\/advertisers\/([^/]+)\/save$/);
  if(!match&&path!=='/commerce')return null;
- const body=await request.clone().json().catch(()=>({}));
+ const body=await GLD_ACTIONS138.readJson(request);
  if(!match&&String(body.action||body.accion||'').toLowerCase()!=='save_ficha')return null;
  if(match){
   const auth=await verifyAdmin(ctx.env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
@@ -13642,7 +13658,7 @@ async function routeGuideDispatch132(ctx){
  if(request.method!=='POST'||env.__gldGuideActor132||!env.GLD_PUBLIC_CACHE)return null;
  const admin=path.match(/^\/superadmin\/advertisers\/([^/]+)\/(save|commercial|profile|sedes\/relations)$/);
  if(!admin&&path!=='/commerce')return null;
- const body=await request.clone().json().catch(()=>({}));
+ const body=await GLD_ACTIONS138.readJson(request);
  if(!admin&&!['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede'].includes(actionOf4(url,body)))return null;
  const aid=admin?decodeURIComponent(admin[1]):aidOf4(url,body);
  if(!aid)throw httpError('Falta el anunciante.',400);
@@ -14554,7 +14570,7 @@ async function ownerSummaries159(db,relations){
 async function ownerTeamRoute159(ctx){
  const {path,request,env,db,cache,url}=ctx;
  if(!['/commerce/team','/commerce/team/search','/commerce/team/responsables'].includes(path))return null;
- const body=request.method==='POST'?await request.clone().json().catch(()=>({})):{};
+ const body=request.method==='POST'?await GLD_ACTIONS138.readJson(request):{};
  const aid=String(body.advertiserId||url.searchParams.get('advertiserId')||'').trim();if(!aid)throw httpError('Falta el anunciante.',400);
  const session=await verifySubscriberSession(env,request);if(!session.ok)throw httpError(session.message,401);
  const owner=(session.auth||[]).find(r=>String(r.anunciante_id)===aid&&roleName159(r.rol)==='PROPIETARIO'&&activeSessionRelation155(r));
