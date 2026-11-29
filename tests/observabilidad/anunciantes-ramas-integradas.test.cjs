@@ -68,12 +68,21 @@ test('Worker reclama el anuncio completo sin consultar sedes',async()=>{
  assert.equal(writes[0].row.anunciante_id,'A1');
  assert(!Object.hasOwn(writes[0].row,'ciudad_id'));
 });
+function commerceFixture(max=1){
+ const slice=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)));
+ let catalogReads=0;
+ const catalog={niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES',carga_comercial_redes_max:max}],segmentos:[{segmento_id:'SEG'}],categorias:[{categoria_id:'CAT'}]};
+ const text=v=>String(v??'').trim(),fail=(m,status)=>{throw Object.assign(Error(m),{status});};
+ const {prepareAdvertiserCreation,validateCommerceFieldsV86}=new Function('publicationErrorV77','httpError','getCommerceCatalogs','text','adultFields','adultFlag','gldPrestacionesCatalogo200','active3',
+  slice('const REDES_WEB_FIELDS=','function sedeConRedesComunes')+
+  slice('async function commerceLoadLimitsV153','async function commerceSetDatos(')+
+  slice('async function prepareAdvertiserCreation(','const LEGACY_ADVERTISER_TERMS_V81')+
+  'return {prepareAdvertiserCreation,validateCommerceFieldsV86};')(
+  fail,fail,async()=>{catalogReads++;return catalog;},text,(_,v)=>v,v=>v===true,()=>[],()=>true);
+ return {prepareAdvertiserCreation,validateCommerceFieldsV86,catalogReads:()=>catalogReads};
+}
 test('núcleo de alta exige una ciudad válida por sede, incluso sin dirección',async()=>{
- const start=worker.indexOf('async function prepareAdvertiserCreation('),end=worker.indexOf('const LEGACY_ADVERTISER_TERMS_V81',start);
- const prepare=new Function('publicationErrorV77','getCommerceCatalogs','text','adultFields','adultFlag',
-  worker.slice(start,end)+'return prepareAdvertiserCreation;')(
-  m=>{throw Error(m);},async()=>({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}],segmentos:[{segmento_id:'SEG'}],categorias:[{categoria_id:'CAT'}]}),
-  v=>String(v??'').trim(),(_,v)=>v,v=>v===true);
+ const {prepareAdvertiserCreation:prepare}=commerceFixture();
  const cache={get:async()=>({ciudades:[{ciudad_id:'DOL',pais_id:'AR'},{ciudad_id:'MAI',pais_id:'AR'}]})};
  const create=body=>prepare({body:{nombre:'Prueba',datos:{segmento_id:'SEG',categoria_id:'CAT'},...body},cache,aid:'A1',now:'now',level:'3'});
  await assert.rejects(create({ciudad:'DOL',sedes:[{}]}),/ciudad válida/);
@@ -82,6 +91,26 @@ test('núcleo de alta exige una ciudad válida por sede, incluso sin dirección'
  const saved=await create({sedes:[{ciudad_id:'DOL'},{ciudad_id:'MAI',pais_id:'AJENO',direccion:'Calle 1'}]});
  assert.equal(saved.advertiser.ciudad_id,'DOL');assert.equal(saved.sedes[0].direccion,undefined);
  assert.equal(saved.sedes[1].ciudad_id,'MAI');assert.equal(saved.sedes[1].pais_id,'AR');
+});
+
+test('alta y edición aplican el mismo límite vigente de redes compartidas',async()=>{
+ const cache={get:async()=>({ciudades:[{ciudad_id:'DOL'}]})};
+ const over={habilitado:true,instagram:'uno',facebook:'dos',web:'sitio'};
+ const atLimit={...over,facebook:'  '};
+ for(const level of ['3','6']){
+  const f=commerceFixture();
+  const create=redes_web_comunes=>f.prepareAdvertiserCreation({cache,aid:'NEW',now:'now',level,body:{
+   nombre:'Prueba',datos:{segmento_id:'SEG',categoria_id:'CAT',redes_web_comunes},sedes:[{ciudad_id:'DOL'}]
+  }});
+  const edit=redes_web_comunes=>f.validateCommerceFieldsV86({cache,advertiserId:'EXISTING',patch:{redes_web_comunes}});
+  await assert.rejects(create(over),/máximo de 1 redes/);
+  assert.equal(f.catalogReads(),1,'el alta reutiliza el catálogo cargado');
+  await assert.rejects(edit(over),/máximo de 1 redes/);
+  assert.equal((await create(atLimit)).advertiser.redes_web_comunes.facebook,'');
+  assert.equal((await create({...over,habilitado:false})).advertiser.redes_web_comunes.habilitado,false);
+ }
+ assert.match(worker,/const creation=await prepareAdvertiserCreation\(\{body,cache,aid,now,level:newAdvertiserLevel155\(\)\}\)/);
+ assert.match(worker,/const creation=await prepareAdvertiserCreation\(\{body:\{\.\.\.body,ciudad:body\.ciudad\?\?body\.ciudad_id\},cache,aid,now,level\}\)/);
 });
 
 test('buscar por nombre devuelve sedes y distingue anuncios homónimos desde el índice',async()=>{
