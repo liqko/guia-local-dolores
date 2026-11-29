@@ -47,8 +47,19 @@ jobs:
       - name: Integración de titulares y Eventos (servicios simulados)
         if: always()
         run: |
-          GLD_WORKER=../../entregas/worker227.mjs node tests/roles159/integration.mjs
-          GLD_WORKER=../../entregas/worker227.mjs node tests/eventos145/integration.mjs
+          result=0
+          for script in tests/roles159/integration.mjs tests/eventos145/integration.mjs; do
+            before=0; after=0
+            (cd "$RUNNER_TEMP/worker-base" && GLD_WORKER=../../entregas/worker227.mjs node "$script") > "$RUNNER_TEMP/integration-base.log" 2>&1 || before=$?
+            GLD_WORKER=../../entregas/worker227.mjs node "$script" > "$RUNNER_TEMP/integration-actual.log" 2>&1 || after=$?
+            echo "$script BASE=$before ACTUAL=$after"
+            for phase in base actual; do
+              echo "$phase:"
+              tail -n 16 "$RUNNER_TEMP/integration-$phase.log" | cut -c 1-450
+            done
+            if [ "$before" -ne 0 ] || [ "$after" -ne 0 ]; then result=1; fi
+          done
+          exit "$result"
       - name: Comparación por perfiles diagnósticos
         if: always()
         run: |
