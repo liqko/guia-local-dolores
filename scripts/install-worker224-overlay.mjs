@@ -5,10 +5,10 @@ import {dirname,join} from 'node:path';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 const {GoogleAuth}=createRequire(import.meta.url)('google-auth-library');
-const candidate='604837f8f2047bc687b039172f971cabada7d2f3';
+const candidate='943308ebc3567bc23b91a038f1fd0c998fa7db22';
 const site='sites/anunciantes-guialocal', origin='https://anunciantes-guialocal.web.app';
 const expected='sites/anunciantes-guialocal/versions/0422e28535c830da';
-const stage=process.env.RUNNER_TEMP+'/gld-225-overlay';
+const stage=process.env.RUNNER_TEMP+'/gld-226-overlay';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hash=b=>sha(gzipSync(b));
 const token=await new GoogleAuth({credentials:JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),scopes:['https://www.googleapis.com/auth/firebase.hosting.readonly']}).getAccessToken();
@@ -34,7 +34,7 @@ const expectedRaw={
  [login]:'058474f7650887b9cc31b5d7b3877f2a7851aacb9e066180b4af5805226d3e94',
  [reader]:'9cf8f149446578a4ee4899e25ecdd2effb476cdc4be63141d8b70ba2aded5138'
 };
-const checkout=join(process.env.RUNNER_TEMP,'gld-225-source');
+const checkout=join(process.env.RUNNER_TEMP,'gld-226-source');
 execFileSync('git',['worktree','add','--detach',checkout,candidate],{stdio:'inherit'});
 execFileSync(process.execPath,[join(checkout,'scripts/versionar-recursos-publicos.mjs'),checkout],{stdio:'inherit'});
 for(const path of allowed){
