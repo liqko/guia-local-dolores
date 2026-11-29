@@ -137,7 +137,7 @@ test('concurrencia: una ejecución por vez y verificación final de registros nu
 test('ruta, lápida y catálogos',()=>{
  assert.match(w,/cityDeletion && request2\.method === "POST"\) return deleteCity146\(/);
  assert.ok(!/request2\.method === "DELETE"\) return deleteCity146/.test(w),'sin baja directa sin plan');
- assert.match(w,/\(await db\.get\(C\.ciudades, id4\)\)\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);
+ assert.match(w,/const prior146 = await db\.get\(C\.ciudades, id4\);\n  if \(prior146\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);assert.match(w,/prior146\?\.eliminacion_en_curso === true\) return json\(\{ success: false, code: "CITY_DELETION_IN_PROGRESS"/);assert.match(w,/async get\(collection,id\)\{if\(collection!==C\.ciudades\)throw Error\('Unsupported territorial read'\);return resources\.db\.get\(collection,id\);\}/);
  assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?rows\)? ?=> ?rows\.filter\(\(?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
  const v=w.match(/WORKER_VERSION = '(\d+)'/)[1];assert.match(w.slice(0,400),new RegExp('WORKER '+v));assert.match(w.slice(0,400),new RegExp('VERSIÓN '+v));
 });

@@ -93,6 +93,8 @@ var GLD_ACTIONS138 = (() => {
   if(path==='/superadmin/territory/rebuild-cache'&&method==='POST')return {kind:'rebuild'};
   const create=path.match(/^\/superadmin\/(countries|provinces|cities)\/create$/);
   if(create&&method==='POST')return {kind:create[1],id:''};
+  const purge=path.match(/^\/superadmin\/cities\/([^/]+)\/eliminacion$/);
+  if(purge&&method==='POST')return {kind:'city-delete',id:decodeURIComponent(purge[1])};
   const edit=path.match(/^\/superadmin\/(countries|provinces|cities)\/([^/]+)$/);
   if(edit&&method==='PATCH')return {kind:edit[1],id:decodeURIComponent(edit[2])};
   return null;
@@ -130,6 +132,8 @@ var GLD_ACTIONS138 = (() => {
     if(isChanged)writes.push({collection,id:String(id),patch:clone(patch),before:clone(before)});
     return resolved?.[collection+'/'+id]||candidate;
    },
+   // saveCity consulta la ficha fuente para impedir reutilizar o editar una ciudad eliminada o en eliminación.
+   async get(collection,id){if(collection!==C.ciudades)throw Error('Unsupported territorial read');return resources.db.get(collection,id);},
    async listCollection(collection){
     const value=resolved?.lists?.[collection]||await resources.db.listCollection(collection);
     lists[collection]=value;return clone(value);
@@ -160,6 +164,7 @@ var GLD_ACTIONS138 = (() => {
   constructor(state,env,adapter=territoryAdapter){
    this.state=state;this.env=env;this.adapter=adapter;this.snapshot=null;this.tail=Promise.resolve();this.markerKnown=false;
    state.storage.sql.exec('CREATE TABLE IF NOT EXISTS shared_action138 (slot INTEGER PRIMARY KEY, value TEXT NOT NULL)');
+   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS city_delete146 (city TEXT PRIMARY KEY, value TEXT NOT NULL)');
   }
   query(sql,...args){try{const cursor=this.state.storage.sql.exec(sql,...args),rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead||0;this.metrics.rows_written+=cursor.rowsWritten||0;return rows;}catch(error){this.metrics.sql_failures=(this.metrics.sql_failures||0)+1;throw error;}}
   measured(){return this.metrics.sql_failures?{...this.metrics,rows_read:null,rows_written:null}:this.metrics;}
@@ -1311,7 +1316,9 @@ async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) 
   if (!id4 || !nombre || !pais_id || !provincia_id) return json({ success: false, message: "Faltan datos obligatorios de ciudad" }, 400);
   const prov = admin.provincias.find((x) => text3(x.provincia_id || x.id) === provincia_id);
   if (!prov || text3(prov.pais_id) !== pais_id) return json({ success: false, message: "Provincia/país inválidos" }, 400);
-  if ((await db.get(C.ciudades, id4))?.eliminada === true) return json({ success: false, code: "CITY_ID_RETIRED", message: "Ese identificador perteneció a una ciudad eliminada; usá otro." }, 409);
+  const prior146 = await db.get(C.ciudades, id4);
+  if (prior146?.eliminada === true) return json({ success: false, code: "CITY_ID_RETIRED", message: "Ese identificador perteneció a una ciudad eliminada; usá otro." }, 409);
+  if (prior146?.eliminacion_en_curso === true) return json({ success: false, code: "CITY_DELETION_IN_PROGRESS", message: "La ciudad se está eliminando; no admite cambios." }, 409);
   const saved = await db.patch(C.ciudades, id4, { ...item, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : true, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
   const pub = packet(await cache.get(PUBLIC_KEY)), now = (/* @__PURE__ */ new Date()).toISOString();
   const nextAdmin = { ...admin, updated_at: now, ciudades: sortCities(upsert(admin.ciudades, "ciudad_id", saved)) };
