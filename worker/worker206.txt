@@ -1605,7 +1605,8 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
     const skip=Number(job.omitidos[phaseKey])||0,{rows,live}=await liveRows(source,field,budget+skip),dead=rows.length-live.length;
     if(!live.length&&rows.length>=budget+skip&&dead>skip){job.omitidos[phaseKey]=dead;continue;}
     job.omitidos[phaseKey]=Math.max(skip,dead);
-    units=live.slice(0,budget).map((/** @type {any} */ r)=>({id:text3(parent?r[parent]:r[CITY_PURGE146.ids[source]]||r.id),row:r}));
+    // Empleos: el documento es el registro (record_id); empleo_id identifica el ciclo publicado.
+    units=live.slice(0,budget).map((/** @type {any} */ r)=>({id:text3(parent?r[parent]:source==="empleos"?r.record_id||r.id||r.empleo_id:r[CITY_PURGE146.ids[source]]||r.id),row:r}));
     if(units.some(u=>!u.id))return reply(409,{success:false,message:"Registro sin ID en "+source+". Se detuvo la eliminación; la ciudad queda suspendida."});
     units=[...new Map(units.map(u=>[u.id,u])).values()];
     if(units.some(u=>job.ultimos.includes(source+"/"+u.id)))return reply(500,{success:false,message:"La eliminación no avanza en "+source+"; se detuvo para revisar. La ciudad queda suspendida."});
