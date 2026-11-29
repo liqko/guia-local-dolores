@@ -1,3 +1,11 @@
+## 29/11/2026 — Instalación autorizada Worker 223: detención por configuración y delta no permitido
+
+Worker 223 instalado; no reinstalar. Consola Cloudflare producción: DO/KV vinculados; no figuran GLD_HOSTING_COORDINATION, GLD_HOSTING_CLIENT_EMAIL, GLD_HOSTING_PRIVATE_KEY ni GLD_CUT_EXECUTOR; no hay activadores cron configurados. PR [#89](https://github.com/liqko/guia-local-dolores/pull/89) en borrador, base 8fa62df6, código aprobado cffdd783. Sin fusión ni despliegue. No se repitieron las 106 pruebas.
+
+**Manifiesto real:** [CI 46267357878](https://github.com/liqko/guia-local-dolores/actions/runs/46267357878), [artefacto 15311848780](https://github.com/liqko/guia-local-dolores/actions/runs/46267357878/artifacts/15311848780), rama install/worker223-preflight-20261129, 78e833ca. Publicador aprobado con GET/HEAD reales y escrituras simuladas; cero escrituras en Hosting. Primer intento 46267309376 bloqueó HEAD; corregido sin habilitar escrituras. Firebase activo a88bc8ed2ecc6547, 273 archivos; propuesta 263, 30 rutas de delta (1 alta, 18 reemplazos, 11 eliminaciones). Eliminaría logo/fondo WebP, iconos institucionales, marca-global.css y pie.css. No publicar: main no contiene entrega institucional instalada. Recuperar fuente exacta y recalcular manifiesto antes de fusionar. GitHub Actions confirmó GLD_HOSTING_COORDINATION efectivo 0 y GLD_CUT_EXECUTOR efectivo github. Conector no expone escritura de variables Actions; consola GitHub en Opera sin sesión. No retirar ejecutor anterior antes de confirmar el nuevo.
+
+GH observado: última copia 28/11 10:09:33 ART, 10 ciudades, 303 anunciantes, 5 suscriptores, cuatro indicadores sin confirmar. No se hizo corte extraordinario. Consumos y puntualidad pendientes. Producción sin cambios durante este control. Autorización vigente. Continuar desde pasos 2/3: recuperar entrega institucional y validar delta, completar configuración Cloudflare y variables GitHub, sin reinstalar Worker.
+
 ## 28/11/2026 — Worker 223 integrado: entrega y procedimiento condicionado a autorización
 
 **Candidato de código:** `cffdd78305c8b90861cc9770fb40982059e9bbf5`. Rama `fix/corte-integral-20261128`. Integra los seis commits concurrentes de main hasta `8fa62df6` mediante merge `82abd50c`. **No publicado:** main, Hosting, Worker activo y cron no modificados durante esta intervención.
