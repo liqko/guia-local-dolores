@@ -1,3 +1,14 @@
+## PASO 4 — CONTROL GENERAL
+
+- Total de intervenciones identificadas: 45
+- Pendientes de diagnóstico: 18
+- Diagnosticadas: 6
+- En corrección: 14
+- Corregidas y probadas localmente: 6
+- Publicadas y verificadas: 1
+- Bloqueadas: 0
+- Mediciones comparativas completas: 0
+
 ## 29/11/2026 — P4-0007: editor reconciliado y probado; integración y Hosting pendientes
 
 **Candidato territorial:** [80edb68d](https://github.com/liqko/guia-local-dolores/commit/80edb68d6655d4858d2f918550c6550a0d7eceda), [PR #90](https://github.com/liqko/guia-local-dolores/pull/90), desde main 024a226b. El Worker activo responde 224 en `/__version`. El compilado local coincide con el SHA-256 del artefacto instalado según el registro (1bd38aa21f7cc0d1c1f3a6207071be10104be2f1a63e8ecb1f5857ef3cba544d).

@@ -5051,11 +5051,12 @@ async function farmCitiesFromAdmin(admin, cache) {
   if (!admin) return [];
   const cfgRoot = admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
   const cfg = cfgRoot.TURNOS_FARMA || cfgRoot.FARMACIAS || cfgRoot.turnos_farma || {};
-  if (truthy3(cfg.todas_ciudades) || text40(admin.turnos_farma) === "*") {
+  const scoped=Object.hasOwn(cfg,"todas_ciudades")||Array.isArray(cfg.ciudades);
+  if (truthy3(cfg.todas_ciudades) || (!scoped&&!Array.isArray(admin.farmacias_ciudades)&&text40(admin.turnos_farma) === "*")) {
     const territory = await cache.get("territorio:public:v1") || {};
     return (territory.ciudades || []).map((c) => text40(c.ciudad_id || c.id)).filter(Boolean);
   }
-  const ids6 = Array.isArray(cfg.ciudades) ? cfg.ciudades : Array.isArray(admin.farmacias_ciudades) ? admin.farmacias_ciudades : text40(admin.turnos_farma).split(/[;,|]+/).filter((v) => v && v.trim() !== "*");
+  const ids6 = Array.isArray(cfg.ciudades) ? cfg.ciudades : scoped ? [] : Array.isArray(admin.farmacias_ciudades) ? admin.farmacias_ciudades : text40(admin.turnos_farma).split(/[;,|]+/).filter((v) => v && v.trim() !== "*");
   return [...new Set(ids6.map(text40).filter(Boolean))];
 }
 async function routePanelV4(ctx) {
@@ -6545,6 +6546,7 @@ async function commerceSetDatosV3({db,cache,advertiserId,body}){
   const version=await db.getVersioned('anunciantes',advertiserId);
   if(!version.doc||!version.updateTime||body.revision_datos!==await wholeRevisionInternal(version.doc))throw httpError('Los datos del anuncio cambiaron mientras los editabas. Volvé a abrirlos antes de guardar.',409);
   existingAdult=version.doc;delta=changedFieldsV1(existingAdult,patch);
+  await requireAdvertiserCity({db:reader,cache,advertiserId,advertiser:existingAdult});
   if(!limites&&requiereCupos(delta))limites=await commerceLoadLimitsV153({db,cache,advertiserId});
   await validateCommerceFieldsV86({db,cache,advertiserId,patch:delta,limits:limites});
   for(const key of Object.keys(patch))delete patch[key];
@@ -8205,6 +8207,14 @@ var text74 = (v) => String(v ?? "").trim();
 function isTopAdmin2(auth) {
   return ["SUPERADMIN_PRINCIPAL", "SUPERADMIN"].includes(text74(auth && auth.rol).toUpperCase());
 }
+async function requireAdvertiserCity({db,cache,advertiserId,advertiser}){
+  const territory=await cache.get('territorio:public:v1');
+  const cities=new Set((territory?.ciudades||[]).map(row=>text(row.ciudad_id||row.id)).filter(Boolean));
+  if(cities.has(text(advertiser?.ciudad_id)))return;
+  const sedes=await db.queryEqual('anunciantes_sedes','anunciante_id',advertiserId,500);
+  if(!sedes.some(sede=>active3(sede)&&cities.has(text(sede.ciudad_id))))throw httpError('Seleccioná una ciudad válida para el anuncio antes de editar sus datos.',400);
+}
+
 async function updateAdvertiserProfileV2({ db, cache, auth, advertiserId, payload }) {
   if (!isTopAdmin2(auth)) throw new Error("No tenés permiso para modificar los datos del anunciante.");
   const aid = text74(advertiserId);
@@ -8231,6 +8241,7 @@ async function updateAdvertiserProfileV2({ db, cache, auth, advertiserId, payloa
   if(!/^[a-f0-9]{64}$/.test(String(payload.revision_perfil||'')))throw httpError('Volvé a abrir la ficha antes de guardar sus datos.',409);
   const version=await db.getVersioned('anunciantes',aid);
   if(!version.doc||!version.updateTime||payload.revision_perfil!==await fieldRevisionInternal(version.doc,PROFILE_REVISION_FIELDS_INTERNAL))throw httpError('Los datos cambiaron mientras los editabas. Volvé a abrir la ficha para conservar ambos cambios.',409);
+  await requireAdvertiserCity({db,cache,advertiserId:aid,advertiser:version.doc});
   const savedProfile=await db.patch("anunciantes", aid, patch, { mustExist: true,updateTime:version.updateTime });
   await patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId: aid, patch });
   return {
@@ -8432,7 +8443,7 @@ async function resolvePendingV2({ db, cache, auth, tipo, id: id4, decision, nive
     if (modo === "CREAR") {
       const level = newAdvertiserLevel155(nivel);
       aid = newAdvertiserId();
-      creation=moderatedCreation155(req,aid,level,now);
+      creation=await moderatedCreation155(req,aid,level,now,cache);
       advertiserName=creation.advertiser.nombre;
     } else if (modo === "RECLAMAR") {
       const advertiser=aid?await db.get("anunciantes",aid):null;
@@ -10055,7 +10066,7 @@ async function resolvePendingV3({ db, cache, env, auth, tipo, id: id4, decision,
     if (modo === "CREAR") {
       const level = newAdvertiserLevel155(nivel);
       aid = newAdvertiserId2();
-      creation=moderatedCreation155(req,aid,level,now);
+      creation=await moderatedCreation155(req,aid,level,now,cache);
       advertiserName=creation.advertiser.nombre;
     } else if (modo === "RECLAMAR") {
       const advertiser=aid?await db.get("anunciantes",aid):null;
@@ -11477,10 +11488,26 @@ async function routePublicationsV77(ctx){
  if(String(body.modo).toUpperCase()==='RECLAMAR'){
   const aid=String(body.anunciante_id||'').trim(),existing=aid?await db.get('anunciantes',aid):null;if(!existing)publicationErrorV77('Seleccioná un anunciante existente.');
   const reason=String(body.motivo||'').trim();if(reason.length<20||reason.length>2000)publicationErrorV77('Explicá tu relación con el anunciante y cómo podemos verificarla (20 a 2000 caracteres).');
-  const id='REQ-'+crypto.randomUUID(),now=new Date().toISOString();await db.patch('solicitudes_anunciante',id,{detalle:{descripcion:reason,mail:String(body.mail||''),whatsapp:String(body.whatsapp||'')},solicitud_id:id,modo:'RECLAMAR',anunciante_id:aid,suscriptor_id:s.sid,nombre:existing.nombre,ciudad_id:existing.ciudad_id||'',estado:'PENDIENTE',creado_en:now,declaracion_publicacion:{version:PUBLICATION_TERMS_V77,usuario_id:s.sid,fecha:now}},{newDocument:true});return json({success:true,solicitud_id:id,message:'Reclamo enviado para verificar la titularidad. No modifica la publicación existente.'});
+  const city=text(body.ciudad);
+  if(!city||city.includes('/'))publicationErrorV77('Seleccioná la ciudad del reclamo.');
+  if(city!==text(existing.ciudad_id)){
+   const sites=await db.queryEqual('anunciantes_sedes','anunciante_id',aid,500);
+   if(!sites.some(row=>active3(row)&&text(row.ciudad_id)===city))publicationErrorV77('El anunciante no tiene una sede activa en esa ciudad.');
+  }
+  const id='REQ-'+crypto.randomUUID(),now=new Date().toISOString();await db.patch('solicitudes_anunciante',id,{detalle:{descripcion:reason,mail:String(body.mail||''),whatsapp:String(body.whatsapp||'')},solicitud_id:id,modo:'RECLAMAR',anunciante_id:aid,suscriptor_id:s.sid,nombre:existing.nombre,ciudad_id:city,estado:'PENDIENTE',creado_en:now,declaracion_publicacion:{version:PUBLICATION_TERMS_V77,usuario_id:s.sid,fecha:now}},{newDocument:true});return json({success:true,solicitud_id:id,message:'Reclamo enviado para verificar la titularidad. No modifica la publicación existente.'});
  }
  if(String(body.modo).toUpperCase()!=='CREAR')publicationErrorV77('Tipo de solicitud inválido.');
 
+ const aid='ANU-'+crypto.randomUUID(),now=new Date().toISOString();
+ const creation=await prepareAdvertiserCreation({body,cache,aid,now,level:newAdvertiserLevel155()});
+ const policy=publicationPolicyV77(body,ctx.publication.rules);
+ const ownership=await commitOwnership155({cache,env:undefined,active:true,extra:[],expectedRevision:undefined,expectedOwnershipRevision:undefined,advertiserName:undefined,snapshot:undefined,db,aid,sid:s.sid,actor:s.sid,creation});
+ const confirmed=ownership.created;
+ await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed}),syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed})]);
+ return json({success:true,anunciante_id:aid,publicado:!policy.contenido_adulto&&policy.estado_moderacion==='PUBLICADO',revision_adulto:policy.revision_adulto,estado_moderacion:policy.estado_moderacion,message:'Anuncio creado. Volvé a iniciar sesión para acceder a su panel. La clasificación comercial y los cupos se asignan desde Gran Hermano.'});
+}
+
+async function prepareAdvertiserCreation({body,cache,aid,now,level}){
  const cityPacket=await cache.get('territorio:public:v1');
  const cities=Array.isArray(cityPacket?.ciudades)?cityPacket.ciudades:[];
  const byCity=v=>cities.filter(c=>String(c.ciudad_id||c.id).trim()===String(v||'').trim()||String(c.ciudad_visible||c.nombre||'').trim().toLowerCase()===String(v||'').trim().toLowerCase());
@@ -11524,7 +11551,8 @@ async function routePublicationsV77(ctx){
  if(sourceSedes.length>100)publicationErrorV77('Cantidad de sedes inválida.');
  const validSedes=sourceSedes.map((row,index)=>{
    if(!row||typeof row!=='object'||Array.isArray(row))publicationErrorV77('Sede inválida.');
-   const matches=byCity(row.ciudad_id||body.ciudad);
+   const cityId=text(row.ciudad_id);
+   const matches=!cityId?[]:submitted?cities.filter(c=>text(c.ciudad_id||c.id)===cityId):byCity(cityId);
    if(matches.length!==1)publicationErrorV77('Seleccioná una ciudad válida para la sede '+(index+1)+'.');
    const {sede_id,anunciante_id,revision_sede,...source}=row;
    const allowed=['nombre_sede','contacto_publico_elegido','direccion','lat','lng','maps','horarios_atencion','servicios_iconos','telefono','telefono2','telefono3','telefono4','telefono5','whatsapp','whatsapp2','whatsapp3','whatsapp4','whatsapp5','mail','mail2','mail3','instagram','facebook','youtube','tiktok','linkedin','x','web','img1','img2','img3','img4','img5','img6','img7','img8','img9','img10','pais_id','provincia_id','codigo_postal','actividad_ids','accion_ids','nodo_ids'];
@@ -11534,32 +11562,27 @@ async function routePublicationsV77(ctx){
      if(Array.isArray(value)&&['actividad_ids','accion_ids','nodo_ids'].includes(field))clean[field]=[...new Set(value.map(v=>String(v||'').trim()).filter(Boolean))].slice(0,100);
      else if(typeof value==='string'&&value.trim())clean[field]=value.trim();
    }
-   return {...clean,ciudad_id:String(matches[0].ciudad_id||matches[0].id),nombre_sede:clean.nombre_sede||'Sede '+(index+1)};
+   const match=matches[0];
+   return {...clean,pais_id:text(match.pais_id),provincia_id:text(match.provincia_id),ciudad_id:String(match.ciudad_id||match.id),nombre_sede:clean.nombre_sede||'Sede '+(index+1)};
  });
  const activity=String(info.actividad??body.actividad??'').trim(),description=String(info.descripcion??body.descripcion??'').trim(),tags=String(info.tags??'').trim();
- if(activity.length>80||description.length>500||tags.length>300)publicationErrorV77('Los textos exceden los límites de carga.');
- const city=validSedes[0].ciudad_id,aid='ANU-'+crypto.randomUUID(),now=new Date().toISOString();
+ if(!submitted&&(activity.length>80||description.length>500||tags.length>300))publicationErrorV77('Los textos exceden los límites de carga.');
+ const city=validSedes[0].ciudad_id;
  const advertiserPayload={
    id:aid,nombre:String(body.nombre).trim(),actividad:activity,descripcion:description,tags,
    segmento_id:String(info.segmento_id||'').trim(),categoria_id:String(info.categoria_id||'').trim(),
    logo:String(info.logo||'').trim(),link:String(info.link||'').trim(),
    mail:String(validSedes[0].mail||body.mail||''),whatsapp:String(validSedes[0].whatsapp||body.whatsapp||''),
    web:String(validSedes[0].web||body.web||''),ciudad_id:city,
-   contenido_adulto:adultFlag(info.contenido_adulto??body.contenido_adulto),
+   ...adultFields({}, {contenido_adulto:adultFlag(info.contenido_adulto??body.contenido_adulto)}),
+   ...(info.redes_web_comunes?{redes_web_comunes:redesWebComunes(info.redes_web_comunes)}:{}),
    creado_en:now,actualizado_en:now
  };
- if(info.redes_web_comunes&&typeof info.redes_web_comunes==='object')advertiserPayload.redes_web_comunes=info.redes_web_comunes;
  const sedeRows=validSedes.map((sede,index)=>({
    ...sede,sede_id:'SED-'+crypto.randomUUID(),anunciante_id:aid,
    activo:true,creado_en:now,actualizado_en:now
  }));
- const policy=publicationPolicyV77(body,ctx.publication.rules);
- const ownership=await commitOwnership155({cache,env:undefined,active:true,extra:[],expectedRevision:undefined,expectedOwnershipRevision:undefined,advertiserName:undefined,snapshot:undefined,db,aid,sid:s.sid,actor:s.sid,creation:{advertiser:advertiserPayload,admin:{id:aid,aprobado:true,nivel:newAdvertiserLevel155(),subnivel:'',funcionalidades:[],creado_en:now,actualizado_en:now},sedes:sedeRows}});
- const savedSedes=ownership.created.sedes;
- const createdDb={...db,queryEqual:(collection,field,value,limit)=>collection==='anunciantes_sedes'&&field==='anunciante_id'&&String(value)===aid?Promise.resolve(savedSedes):db.queryEqual(collection,field,value,limit)};
- await syncGuideAdvertiserV2({db:createdDb,cache,advertiserId:aid});
- await syncAdvertiserIndexV2({db:createdDb,cache,advertiserId:aid});
- return json({success:true,anunciante_id:aid,publicado:!policy.contenido_adulto&&policy.estado_moderacion==='PUBLICADO',revision_adulto:policy.revision_adulto,estado_moderacion:policy.estado_moderacion,message:'Anuncio creado. Volvé a iniciar sesión para acceder a su panel. La clasificación comercial y los cupos se asignan desde Gran Hermano.'});
+ return {advertiser:advertiserPayload,admin:{id:aid,aprobado:true,nivel:level,subnivel:'',funcionalidades:[],creado_en:now,actualizado_en:now},sedes:sedeRows};
 }
 
 const LEGACY_ADVERTISER_TERMS_V81={"version": "2026-10-11", "titulo": "Términos y condiciones para anunciantes", "contenido": "Estas condiciones se aplican al uso del panel y a la publicación de fichas de anunciantes, eventos, actividades, promociones y publicidades. Se complementan con la política de privacidad y con las condiciones particulares de cada servicio contratado.\n\n1. Cuenta y autorizaciones\n\nIngresá con tu cuenta personal y administrá únicamente los anunciantes para los que tengas autorización. Protegé tus credenciales y comunicá a Soporte cualquier acceso indebido. Compartir una cuenta no reemplaza la asignación de permisos a cada persona.\n\n2. Información veraz y actualizada\n\nQuien publica debe proporcionar información veraz, suficiente y actualizada sobre su identidad, oferta, ubicación, fechas, horarios, precios y condiciones, cuando corresponda. Debe corregir los errores e informar cambios, cancelaciones y restricciones. No se permite suplantar identidades ni difundir ofertas engañosas.\n\n3. Derechos y autorizaciones\n\nPublicá únicamente textos, imágenes, videos, marcas y otros materiales que puedas utilizar legítimamente. Contá con los derechos, permisos y autorizaciones necesarios, incluidos los relativos a datos personales e imágenes de otras personas. Autorizás a Guía Local a mostrar y distribuir ese contenido dentro de sus servicios para dar visibilidad a tu publicación; conservás los derechos que te correspondan.\n\n4. Publicaciones para mayores de 18 años\n\nMarcá “Sí · +18” cuando el contenido, producto, servicio o espectáculo sea exclusivo para adultos. Estas publicaciones requieren revisión y su visualización se restringe a usuarios con sesión iniciada, edad habilitada y aceptación de acceso. Marcá “No” cuando la publicación sea apta para cualquier público. Las condiciones particulares de admisión del evento deben indicarse también en su información. La marca +18 no permite publicar contenido prohibido.\n\n5. Contenido y conductas prohibidas\n\nNo publiques contenido que promueva o facilite violencia, amenazas, acoso, abuso, explotación, discriminación o actividades ilícitas. Tampoco material íntimo sin consentimiento, explotación sexual de menores ni información personal ajena sin fundamento legítimo. Estas reglas se aplican a todas las publicaciones, incluidas las marcadas +18.\n\n6. Responsabilidad por la publicación\n\nLa persona que carga o modifica contenido y el anunciante responsable deben cumplir las obligaciones legales y administrativas que les correspondan. Esto incluye las habilitaciones, derechos y autorizaciones exigibles para su actividad, la exactitud de la oferta y el cumplimiento de lo anunciado. La declaración de cada publicación confirma estos compromisos.\n\n7. Controles y responsabilidad de Guía Local\n\nGuía Local utiliza controles automatizados y puede realizar revisiones humanas. Los controles pueden detectar incumplimientos o requerir revisión, pero no garantizan detectar todos los errores ni certifican la legalidad o veracidad de una publicación. La publicación directa o la aprobación de una revisión no reemplazan las obligaciones de quien publica.\n\nLa plataforma puede solicitar aclaraciones, limitar la difusión, retirar contenido o restringir accesos ante incumplimientos, reclamos fundados o requerimientos de autoridades. Estas condiciones no excluyen ni limitan las responsabilidades y obligaciones que la legislación aplicable imponga a Guía Local, ni los derechos que no puedan renunciarse.\n\n8. Soporte y cambios\n\nUsá el espacio Soporte del panel para registrar consultas, solicitar correcciones o plantear una revisión de medidas sobre tus publicaciones. Las funcionalidades y cupos disponibles son los asignados al anunciante; aceptar estas condiciones no contrata servicios pagos ni habilita prestaciones adicionales.\n\nPodés consultar esta versión en cualquier momento. Los cambios sustanciales se comunicarán y requerirán una nueva aceptación en el panel."};
@@ -13448,17 +13471,14 @@ async function routeAdvertiserCreate155(ctx){
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  if(!isTopAdmin(auth))throw httpError('No tenés permiso para crear anunciantes.',403);
  const body=await request.clone().json().catch(()=>({})),clean=v=>String(v??'').trim();
- const op=clean(body.operacion_id).toLowerCase(),sid=clean(body.suscriptor_id),nombre=clean(body.nombre),city=clean(body.ciudad_id);
+ const op=clean(body.operacion_id).toLowerCase(),sid=clean(body.suscriptor_id);
  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(op))throw httpError('Falta el identificador de la operación.',400);
- if(!nombre)throw httpError('Completá el nombre del anuncio.',400);
- if(clean(body.direccion)&&!city)throw httpError('Elegí la ciudad para guardar la dirección.',400);
- if(city.includes('/')||sid.includes('/'))throw httpError('Datos de alta inválidos.',400);
+ if(sid.includes('/'))throw httpError('Datos de alta inválidos.',400);
  const level=newAdvertiserLevel155(body.nivel);if(!/^[0-9A-Za-z_-]{1,20}$/.test(level))throw httpError('Nivel inválido.',400);
  const aid='ADV-'+op.replace(/-/g,'').slice(0,16).toUpperCase();
  if(await db.get('anunciantes',aid))return json({success:true,updated:false,anunciante_id:aid,firestore_writes:0});
- const now=new Date().toISOString(),detalle={};
- for(const k of ['actividad','descripcion','whatsapp','mail','web','direccion'])detalle[k]=clean(body[k]).slice(0,k==='descripcion'?2000:300);
- const creation=moderatedCreation155({nombre:nombre.slice(0,200),ciudad_id:city,detalle},aid,level,now);
+ const now=new Date().toISOString();
+ const creation=await prepareAdvertiserCreation({body:{...body,ciudad:body.ciudad??body.ciudad_id},cache,aid,now,level});
  creation.admin.creado_por=clean(auth.sid);
  let result;
  try{result=sid?await commitOwnership155({cache,env:undefined,active:true,extra:[],expectedRevision:undefined,expectedOwnershipRevision:undefined,snapshot:undefined,db,aid,sid,actor:auth.sid,creation,advertiserName:creation.advertiser.nombre})
@@ -14428,11 +14448,8 @@ function guideCardVisible155(card,at=Date.now()){return !!card&&card.aprobado!==
 // Todo anunciante nuevo recibe el nivel 3 salvo que Gran Hermano elija otro al aprobar.
 const DEFAULT_ADVERTISER_LEVEL155='3';
 function newAdvertiserLevel155(requested=undefined){return String(requested??'').trim()||DEFAULT_ADVERTISER_LEVEL155;}
-function moderatedCreation155(req,aid,level,now){
- const clean=v=>String(v??'').trim(),detail=req.detalle||{},city=clean(req.ciudad_id),sedeId='SED-'+aid+'-MAIN';
- return {advertiser:{id:aid,nombre:clean(req.nombre),actividad:clean(detail.actividad),descripcion:clean(detail.descripcion),whatsapp:clean(detail.whatsapp),mail:clean(detail.mail),web:clean(detail.web),creado_en:now,actualizado_en:now},
- admin:{id:aid,aprobado:true,nivel:level,subnivel:'0',verificado:false,gold:false,funcionalidades:[],creado_en:now,actualizado_en:now},
- sedes:city?[{sede_id:sedeId,anunciante_id:aid,ciudad_id:city,nombre_sede:'Principal',direccion:clean(detail.direccion),whatsapp:clean(detail.whatsapp),mail:clean(detail.mail),web:clean(detail.web),activo:true,creado_en:now,actualizado_en:now}]:[]};
+function moderatedCreation155(req,aid,level,now,cache){
+ return prepareAdvertiserCreation({body:{...req.detalle,nombre:req.nombre,ciudad:req.ciudad_id},cache,aid,level,now});
 }
 async function commitNewOwnership155({db,aid,sid,actor,creation,extra,rules=undefined}){
  const {advertiser,admin,sedes=[]}=creation;

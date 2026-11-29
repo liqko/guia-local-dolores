@@ -22,7 +22,7 @@ export async function versionarRecursos(stage){
  for(const name of await readdir(join(stage,'plataforma'))){
   if(!name.endsWith('.html'))continue;
   const html=await readFile(join(stage,'plataforma',name),'utf8');
-  if(name==='pie.html'||/\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?paquete-ciudad\.js/.test(html))pages.push(name);
+  if(['pie.html','administracion.html'].includes(name)||/\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?paquete-ciudad\.js/.test(html))pages.push(name);
  }
  for(const page of pages){
   const file=join(stage,'plataforma',page);
@@ -50,13 +50,13 @@ export async function versionarRecursos(stage){
   const next=html.replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
   if(next!==html)await writeFile(file,next);
  }
- const appearance='/plataforma/apariencia.js';
- if(!files.has(appearance))await publish(appearance);
+ const commonScripts=['/plataforma/apariencia.js','/plataforma/commerce-form.js'];
+ for(const script of commonScripts)if(!files.has(script))await publish(script);
  for(const page of await readdir(join(stage,'plataforma'))){
   if(!page.endsWith('.html')||pages.includes(page))continue;
   const file=join(stage,'plataforma',page);
   const html=await readFile(file,'utf8');
-  const next=html.replace(/(\bsrc=["'])\/plataforma\/apariencia\.js(?:\?[^"']*)?(["'])/gi,(_,a,b)=>a+files.get(appearance)+b);
+  const next=html.replace(/(\bsrc=["'])(\/plataforma\/(?:apariencia|commerce-form)\.js)(?:\?[^"']*)?(["'])/gi,(_,a,src,b)=>a+files.get(src)+b);
   if(next!==html)await writeFile(file,next);
  }
  return {pages,resources:files.size,files:Object.fromEntries(files)};
