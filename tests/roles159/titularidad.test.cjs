@@ -38,7 +38,7 @@ function fixture(){
 async function run(source,crypto,Encoder,assert){
  const state=async(env,sid)=>({version:env.states.get(sid)||0,deleted:false});
  const revoke=async(env,sid)=>env.states.set(sid,(env.states.get(sid)||0)+1);
- const api=load(source,crypto,Encoder,clone,state,revoke),passed=[];
+ const api=await load(source,crypto,Encoder,clone,state,revoke),passed=[];
  const {commitOwnership155:change,saveAdvertiserRelation155:save,ownershipRevision155:revision,wholeRevisionInternal:rowRevision,sessionAllows:allows,activeOwners155:owners,withPrivateCacheV46:cacheDb,findSubscriberForRelation155:find}=api;
  const basic=()=>{const f=fixture();f.seedAd();for(const sid of ['OLD','NEW','THIRD','M','D'])f.seedUser(sid);return f;};
  const active=f=>owners(f.rows(C,'anunciante_id',A)).map(r=>r.suscriptor_id).sort();
@@ -114,7 +114,7 @@ async function run(source,crypto,Encoder,assert){
  });
  await check('Alta: anuncio, administración, sede, propietario y solicitud son indivisibles',async()=>{
   const f=fixture();f.seedUser('NEW');f.seed('solicitudes_anunciante','Q',{estado:'PENDIENTE'});
-  const creation=api.moderatedCreation155({nombre:'Comercio nuevo',ciudad_id:'D',detalle:{direccion:'Calle 1'}},A,'4','2026-11-27T00:00:00Z');
+  const creation=await api.moderatedCreation155({nombre:'Comercio nuevo',ciudad_id:'D',detalle:{direccion:'Calle 1'}},A,'4','2026-11-27T00:00:00Z',{get:async()=>({ciudades:[{ciudad_id:'D'}]})});
   const q=f.read('solicitudes_anunciante','Q'),extra=[{collection:'solicitudes_anunciante',id:'Q',before:q.doc,patch:{estado:'APROBADA'},options:{updateTime:'obsolete'}}];
   await reject(change({db:f.db,aid:A,sid:'NEW',actor:'GH',creation,extra}),409);assert.equal(f.read('anunciantes',A).doc,null);assert.equal(f.read(ADM,A).doc,null);assert.deepEqual(active(f),[]);
   extra[0].options.updateTime=q.updateTime;const result=await change({db:f.db,aid:A,sid:'NEW',actor:'GH',creation,extra});
