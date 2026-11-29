@@ -74,7 +74,7 @@ var GLD_ACTIONS138 = (() => {
  const equal=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
  const changed=(current,patch,ignored=[])=>!current||Object.keys(patch).some(k=>!ignored.includes(k)&&patch[k]!==undefined&&!equal(current[k],patch[k]));
  async function readJson(request){
-  if(!bodies.has(request))bodies.set(request,request.clone().json());
+  if(!bodies.has(request))bodies.set(request,objectBody227(request.clone(),true));
   return clone(await bodies.get(request));
  }
  async function authenticate(env,request,verify,kind='admin'){
@@ -325,7 +325,7 @@ var GLD_ACTIONS138 = (() => {
   if(!auth.ok)return json({success:false,message:auth.message},401);
   if(!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(auth.rol))return json({success:false,message:'El acceso de moderador está limitado a las publicaciones y ciudades asignadas.'},403);
   if(!ctx.env.GLD_PUBLIC_CACHE)return json({success:false,message:'No está disponible el coordinador territorial. No se guardaron cambios.'},503);
-  const body=ctx.request.method==='GET'?{}:await readJson(ctx.request).catch(()=>({})),rawKey=ctx.request.headers.get('Idempotency-Key')||'';
+  const body=ctx.request.method==='GET'?{}:await readJson(ctx.request),rawKey=ctx.request.headers.get('Idempotency-Key')||'';
   if(rawKey&&!/^[A-Za-z0-9:_-]{1,100}$/.test(rawKey))return json({success:false,message:'Identificador de operación inválido.'},400);
   const command={path:ctx.path,method:ctx.request.method,body,auth,key:rawKey?auth.sid+':'+rawKey:'',fingerprint:await hash({path:ctx.path,method:ctx.request.method,body})};
   const stub=ctx.env.GLD_PUBLIC_CACHE.get(ctx.env.GLD_PUBLIC_CACHE.idFromName(actorName));
@@ -419,7 +419,7 @@ async function routeDirectories102(/** @type {any} */ ctx){
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  const kind=String(url.searchParams.get('tipo')||'');
  if(!isTopAdmin2(auth)||kind==='moderadores'&&auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'No tenés permiso para consultar este listado.'},403);
- if(!DIRECTORY102[kind])return json({success:false,message:'Listado inválido.'},400);
+ if(!Object.hasOwn(DIRECTORY102,kind))return json({success:false,message:'Listado inválido.'},400);
  const key=directoryKey102(/** @type {string} */ kind);
  if(path.endsWith('/prepare')){
   if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
@@ -462,6 +462,7 @@ function reviewReference102(/** @type {any} */ body){
  return tipo&&id?{tipo,id}:null;
 }
 async function validateReview102(/** @type {any} */ db,/** @type {string} */ aid,/** @type {any} */ reference,/** @type {string} */ sid=''){
+ if(!reference||!Object.hasOwn(REVIEW102,reference.tipo))throw httpError('Tipo de revisión inválido.',400);
  const row=await db.get(REVIEW102[reference.tipo],reference.tipo==='EMPLEO'?empRecord109(reference.id):reference.id);
  if(reference.tipo==='EMPLEO'&&(!row||row.empleo_id!==reference.id||!aid&&(row.owner_type!=='PERSONA'||row.owner_id!==sid)))throw httpError('La publicación no pertenece a esta cuenta o ya venció su período.',403);
  if(!row||String(row.anunciante_id||'')!==aid)throw httpError('La publicación no pertenece a este anunciante.',403);
@@ -492,7 +493,7 @@ async function knownReviews102(/** @type {any} */ db,/** @type {any} */ cache,/*
 async function rejectReview102(/** @type {any} */ ctx,/** @type {any} */ auth,/** @type {string} */ id,/** @type {string} */ nota){
  const {db,cache}=ctx,version=await db.getVersioned('solicitudes_soporte',id),current=version.doc;
  if(!current)throw httpError('Solicitud no encontrada.',400);
- const reference=current.revision||reviewReference102(current);if(!reference||!REVIEW102[reference.tipo])throw httpError('La solicitud no corresponde a una revisión de publicación.',400);
+ const reference=current.revision||reviewReference102(current);if(!reference||!Object.hasOwn(REVIEW102,reference.tipo))throw httpError('La solicitud no corresponde a una revisión de publicación.',400);
  const collection=REVIEW102[reference.tipo],recordId=reference.tipo==='EMPLEO'?empRecord109(reference.id):reference.id,publication=await db.getVersioned(collection,recordId),row=publication.doc;
  if(reference.tipo==='EMPLEO'&&(!row||row.empleo_id!==reference.id||!current.anunciante_id&&row.owner_id!==current.suscriptor_id))throw httpError('La publicación de esta revisión ya no está vigente.',409);
  if(!row||String(row.anunciante_id||'')!==String(current.anunciante_id||''))throw httpError('La publicación no coincide con la solicitud.',409);
@@ -837,6 +838,14 @@ var tokenCache = { token: "", expiresAt: 0, pending: null };
 function httpError(message, status) {
   return Object.assign(new Error(message), { status });
 }
+/** @param {Request} request @param {boolean} allowEmpty */
+async function objectBody227(request,allowEmpty=false){
+  if(allowEmpty&&request.body===null)return {};
+  let body;
+  try{body=await request.json();}catch{throw httpError('Solicitud JSON inválida.',400);}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud JSON inválida.',400);
+  return body;
+}
 function text(v) {
   return String(v ?? "").trim();
 }
@@ -903,9 +912,7 @@ function fromFs(v) {
   return null;
 }
 function fieldsFromFs(fields) {
-  const o = {};
-  for (const [k, v] of Object.entries(fields || {})) o[k] = fromFs(v);
-  return o;
+  return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,fromFs(v)]));
 }
 function toFs(v) {
   if (v == null) return { nullValue: null };
@@ -913,8 +920,7 @@ function toFs(v) {
   if (typeof v === "boolean") return { booleanValue: v };
   if (typeof v === "number") return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   if (typeof v === "object") {
-    const fields = {};
-    for (const [k, x] of Object.entries(v)) if (x !== void 0) fields[k] = toFs(x);
+    const fields=Object.fromEntries(Object.entries(v).filter(([,x])=>x!==undefined).map(([k,x])=>[k,toFs(x)]));
     return { mapValue: { fields } };
   }
   return { stringValue: String(v) };
@@ -1066,15 +1072,13 @@ function createDb(env) {
       }
       const entry=await preparePublicationWrite({collection,id:id4,patch,options});
       const {mustExist=false,mustNotExist=false,fieldPaths=null,updateTime=null}=entry.options;
-      const clean2 = {};
-      for (const [k, v] of Object.entries(patch || {})) if (v !== void 0) clean2[k] = v;
+      const clean2=Object.fromEntries(Object.entries(patch||{}).filter(([,v])=>v!==undefined));
       const qs = new URLSearchParams();
       (fieldPaths||Object.keys(clean2).map(firestoreFieldName115)).forEach((k) => qs.append("updateMask.fieldPaths", k));
       if (updateTime) qs.set("currentDocument.updateTime", updateTime);
       else if (mustExist) qs.set("currentDocument.exists", "true");
       if (mustNotExist) qs.set("currentDocument.exists", "false");
-      const fields = {};
-      for (const [k, v] of Object.entries(clean2)) fields[k] = toFs(v);
+      const fields=Object.fromEntries(Object.entries(clean2).map(([k,v])=>[k,toFs(v)]));
       const previous210=['anunciantes_sedes','suscriptor_anunciante','promos','eventos','actividades','publicidades','farmacias_ciclos','publicidad_media','publicidad_segmentacion'].includes(collection)&&!clean2.anunciante_id
         ?(Object.hasOwn(entry,'before')?entry.before:docToJs(await sourceDocument119(collection,id4),id4)):null;
       const d = await request(env, `${encodeURIComponent(collection)}/${encodeURIComponent(id4)}?${qs}`, { method: "PATCH", body: { fields } });
@@ -3354,7 +3358,7 @@ function sessionAllows(session2, advertiserId, moduleName, { write = false } = {
     efemerides: ["EFEMERIDES", "EF LOCAL", "EF GENERAL", "EF_LOCAL", "EF_GENERAL"]
   };
   const perms2 = new Set(text27(rel.permisos).split(/[;,|\n]/).map((x) => text27(x).toUpperCase()).filter(Boolean));
-  return (aliases[moduleName] || []).some((x) => perms2.has(x));
+  return (Object.hasOwn(aliases,moduleName)?aliases[moduleName]:[]).some((x) => perms2.has(x));
 }
 
 // reconstruccion/worker/modules/commerce-v2.js
@@ -4664,11 +4668,7 @@ async function farmSaveCycleV2({ db, cache, advertiserId, body, allowedCityIds =
 var text36 = (v) => String(v ?? "").trim();
 var truthy2 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text36(v).toLowerCase());
 async function bodyOf(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf(url, b = {}) {
   return text36(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -5003,11 +5003,7 @@ return {farmaciasPanelDataV3};
 var text40 = (v) => String(v ?? "").trim();
 var truthy3 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text40(v).toLowerCase());
 async function bodyOf2(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf2(url, b = {}) {
   return text40(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -5659,11 +5655,7 @@ async function subscriberDetailV2({ db, subscriberId }) {
 
 var text43 = (v) => String(v ?? "").trim();
 async function bodyOf3(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf3(url, b = {}) {
   return text43(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -5861,11 +5853,7 @@ return {listFavoritesV2,addFavoriteV2,removeFavoriteV2,favoriteProjectionCommand
 
 var text45 = (v) => String(v ?? "").trim();
 async function bodyOf4(request2) {
-  try {
-    return await request2.clone().json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2.clone(),true);
 }
 async function routePanelV6(ctx) {
   const { path, request: request2, url, env, db } = ctx;
@@ -6051,11 +6039,7 @@ async function recoveryBridgeV2({ env, body }) {
 
 var text47 = (v) => String(v ?? "").trim();
 async function bodyOf5(request2) {
-  try {
-    return await request2.clone().json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2.clone(),true);
 }
 async function routePanelV7(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
@@ -6363,11 +6347,7 @@ async function subscriberMailBridgeV2({ env, db, cache, body }) {
 
 var text52 = (v) => String(v ?? "").trim();
 async function bodyOf6(request2) {
-  try {
-    return await request2.clone().json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2.clone(),true);
 }
 async function routePanelV8(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
@@ -6463,11 +6443,7 @@ async function deleteSubscriberAccountSecureV2({ env, request: request2, db, bod
 
 var text54 = (v) => String(v ?? "").trim();
 async function bodyOf7(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 async function routePanelV9(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
@@ -6896,11 +6872,7 @@ async function patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId, saved
 
 var text57 = (v) => String(v ?? "").trim();
 async function bodyOf8(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf4(url, b = {}) {
   return text57(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -6986,11 +6958,7 @@ async function promoListOwnV3({ db, advertiserId }) {
 
 var text59 = (v) => String(v ?? "").trim();
 async function bodyOf9(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf5(url, b = {}) {
   return text59(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -7267,11 +7235,7 @@ async function activityActionV3({ db, cache, advertiserId, action, activityId })
 
 var text62 = (v) => String(v ?? "").trim();
 async function bodyOf10(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf6(url, b = {}) {
   return text62(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -7334,11 +7298,7 @@ return {publicitySaveV4,publicityActiveChangeV4,publicityDeleteSafeV4};
 
 var text64 = (v) => String(v ?? "").trim();
 async function bodyOf11(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf7(url, b = {}) {
   return text64(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -7518,11 +7478,7 @@ async function efemDeleteV3({ db, cache, id: id4, permisos }) {
 var text66 = (v) => String(v ?? "").trim();
 var truthy6 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text66(v).toLowerCase());
 async function bodyOf12(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf8(url, b = {}) {
   return text66(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -7702,11 +7658,7 @@ return {farmSaveCycleV3};
 
 var text68 = (v) => String(v ?? "").trim();
 async function bodyOf13(request2) {
-  try {
-    return await request2.json();
-  } catch (_) {
-    return {};
-  }
+  return objectBody227(request2,true);
 }
 function actionOf9(url, b = {}) {
   return text68(b.action || b.accion || url.searchParams.get("action")).toLowerCase();
@@ -8722,7 +8674,7 @@ function sortRows(rows) {
   });
 }
 async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
-  const t = text79(tipo).toLowerCase(), def = defs[t];
+  const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[t]:null;
   if(t==='publicidad_ubicaciones'||t==='publicidad_categorias'){const p=await getPublicidadCatalogs(cache);return {success:true,tipo:t,results:t==='publicidad_ubicaciones'?p.ubicaciones:p.categorias,source:'kv'};}
   if (!def) return { success: false, message: "Catálogo no reconocido." };
   const packet2 = await cache.get(ADMIN_KEY2) || {};
@@ -8739,7 +8691,7 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   return { success: true, tipo: t, results: sortRows(rows), source: "kv", ...(t === "niveles_anunciante" ? { vigencia_reglas: advertiserValidityRules155(rows) } : {}) };
 }
 async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
-  const t = text79(tipo).toLowerCase(), def = defs[t];
+  const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[t]:null;
   if (!def) throw new Error("Catálogo no reconocido.");
   if (!item || typeof item !== "object") throw new Error("Item inválido.");
   const id4 = text79(item[def.idField] || item.id);
@@ -9569,7 +9521,7 @@ async function gldVendedores190(read,sid){
 async function gldRolesGuardarConjunto191(ctx,auth,read){
  const {request,env,db,cache}=ctx;
  if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405);
- const body=await request.json().catch(()=>({}));
+ const body=await objectBody227(request);
  const sid=String(body.suscriptor_id||'').trim();
  if(!sid||sid.length>180||sid.includes('/')||sid===auth.sid)return json({success:false,message:'Suscriptor inválido o cuenta principal protegida.'},400);
  const roles=body.roles;
@@ -11380,8 +11332,8 @@ function publicationDbV77(base,context,cache){
  });return wrap(base);
 }
 async function preparePublicationV77(ctx){
- if(ctx.request.method!=='POST')return;
- const body=await GLD_ACTIONS138.readJson(ctx.request).catch(()=>({})),action=String(body?.action||body?.accion||ctx.url.searchParams.get('action')||'').toLowerCase();
+ if(ctx.request.method!=='POST'||!['/promos','/events-new','/actividades','/publicidad','/commerce','/suscriptores'].includes(ctx.path))return;
+ const body=await GLD_ACTIONS138.readJson(ctx.request),action=String(body?.action||body?.accion||ctx.url.searchParams.get('action')||'').toLowerCase();
  // Reclamar una ficha existente solicita acceso; no publica contenido nuevo.
  if(ctx.path==='/suscriptores'&&action==='solicitar_anunciante'&&String(body.modo||'').toUpperCase()==='RECLAMAR')return;
  const promoData=body.payload&&typeof body.payload==='object'?body.payload:body;
