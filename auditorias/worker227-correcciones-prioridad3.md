@@ -58,3 +58,43 @@ No se completó la clasificación funcional de las 3477 incidencias estrictas ni
 
 ### Confirmación comparativa final de esta ejecución
 La ejecución 46310298115 (12efc09e) terminó con las mismas cifras diagnósticas y compilación aprobada. Confirmó los mismos cinco casos fallidos de regresión (39/44 tanto en base como acumulado) y la misma integración fallida de titularidad; Eventos145 aprobado en ambas. No se acredita una nueva regresión en las suites ejecutadas. No se certifica cierre del inventario ni se habilita entrega. 
+
+
+## Worker 228 — cierre de regresiones funcionales y compilación
+Base: f38d4acdba3a2f7976e1c8d3fbec6022e922b8e5 (continuación), preservando las correcciones acumuladas del Worker 227. Fuente validada: 02acd1510fdc996b2b15dcd366481aa07051d108; revisión oficial 0049cce8c3194d9e7a259c3c34d0fe08f5f48935c894eadc06c371dbfe7df915.
+Ejecución íntegra aprobada: https://github.com/liqko/guia-local-dolores/actions/runs/46314732308 . Comparación con el artefacto original 227 recompilado y verificado contra su SHA-256 instalado.
+
+### Resolución de pruebas anteriormente fallidas
+- Titularidad: el simulador REST omitía beginTransaction y rollback; el alta caía en un parser de URL de documento para una URL de transacción. Se agregó el contrato de simulación, un documento territorial válido y ciudad en las altas básicas. Se mantuvo la transacción real.
+- Las pruebas unitarias utilizaban recortes que omitían prepareAdvertiserCreation y suponían que moderatedCreation155 era síncrona. Ahora ejecutan las funciones del Worker completo, sustituyendo sólo la gestión de sesión en la prueba unitaria de titularidad, con las mismas comprobaciones de conflicto y permisos.
+- Las comprobaciones de GH esperaban elementos del formulario previo (ghAltaCiudad, ghAltaDescripcion) y código de alta duplicado. Se contrastan con el formulario común, sus campos dinámicos y la ruta de creación vigente. No se modificó HTML ni interfaz. La integración de titularidad confirma altas, permisos, transferencia, vigencia, idempotencia y rechazo de cuentas no verificadas.
+- Se comprobó el nivel 3 predeterminado con la función asíncrona y catálogo territorial real simulado.
+- No se omitieron suites fallidas ni se alteró el perfil de tipos para lograr aprobación.
+
+### Cambios reales del Worker en esta continuación
+- 41a9ea77, 49c6522d: validación de la confirmación transaccional territorial: se exige identificador de transacción válido y una respuesta inequívoca por cada documento; rollback ante lectura parcial/inválida o ciudad restringida. Se conserva el contrato previo ante ausencia explícitamente confirmada (distinto de falta de confirmación). No agrega lecturas en la operación válida.
+- 41a9ea77: comprobación de claves propias en revisión, moderación y catálogos; cuerpos válidos para regularización y sesión administrativa.
+- 55d1305e: parser de objetos en ocho despachos administrativos, contratación, roles y diagnóstico; verificación de contenido del token antes de acceder a la copia; rechazo de campos de Firestore que no corresponden a objetos. No se cambió la programación del corte.
+- 02acd151: pruebas directas de respuesta incompleta/ambigua, rollback sin commit, campos inválidos y cuerpo inválido de diagnóstico.
+- El compilador oficial admite 228 (único cambio al script de compilación). Sin cambios en el puente ni en los módulos del corte.
+
+### Comparación por grupos (perfil estricto, sin sumar perfiles)
+| Grupo | 227 original | 228 | Observación |
+|---|---:|---:|---|
+| T1 Tipado implícito | 2799 | 2774 | Contratos de auxiliares y parámetros precisados en la rama; resta deuda de documentación de tipos. |
+| T2 Índices dinámicos | 176 | 168 | Guardas de claves de catálogo, revisión y mapas; quedan accesos dinámicos por tipar/validar individualmente. |
+| T3 Propiedades y estructura | 455 | 349 | Contratos JSON, estructura de respuestas y campos; quedan estructuras dinámicas. |
+| T4 Valores ausentes | 84 | 81 | Validación de nulidad de solicitudes, autenticación y confirmaciones de origen; queda revisión exhaustiva. |
+| T5 Excepciones desconocidas | 29 | 8 | Manejo robusto de errores y estados; quedan expresiones en código heredado/integrado. |
+| T6 Incompatibilidades | 80 | 62 | Tipos de cupo, promesa de token y claves; queda revisión exhaustiva. |
+| FP1 Contexto navegador incluido | 1 | 1 | reload en módulo navegador incluido por el compilador; no se silenció. |
+| TOTAL estricto | 3624 | 3443 | -181; no equivale a 3443 defectos funcionales. |
+| Sugerencias ordinarias (no sumar) | 2081 | 2044 | -37. |
+| Diagnósticos ordinarios | 0 | 0 | Sin nuevos diagnósticos. |
+| S3 sin uso (subconjunto de sugerencias) | 35 | 29 | -6; conservar interfaces y parámetros aún requeridos por contratos. |
+
+Los resultados funcionales verificados no equivalen a haber inspeccionado individualmente todos los 3443 diagnósticos del perfil estricto. No se certifica ausencia de defectos no probados; se conserva el inventario pendiente, sin supresiones.
+
+### Pruebas y consumos
+160/160 pruebas Node reportadas: 9+32 específicas, 44 regresiones de roles/alta y formularios, 30 publicación coordinada, 45 continuidad/territorio. Integraciones de titularidad y Eventos aprobadas adicionalmente. Compilación oficial y sintaxis aprobadas. Lecturas de configuración: Actividades 2→1 y Publicidad 1→0; recuperación Free sin escritura; rechazo de solicitudes y transacción incompleta sin commit. Sin medición de ahorro real en producción.
+El paso de entrega única del workflow sólo sube un artefacto 228 con huella si toda la ejecución aprueba. Commit de entrega 8ae55f5434456b85b1b763b1117f37d762ca4687. No se modifica main, Hosting, Cloudflare, datos reales ni corte de las 01:00; no es una autorización de despliegue.
