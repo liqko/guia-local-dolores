@@ -13321,7 +13321,11 @@ async function routeAdvertiserActivity155(ctx){
   if(motivo.length<3||motivo.length>500)throw httpError('Indicá el motivo de la excepción.',400);
   const prev=before.vigencia_excepcion||{};
   if(prev.modo===modo&&String(prev.hasta||'')===(modo==='FECHA'?hasta:'')&&prev.motivo===motivo)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:publicValidity155(before),excepcion:prev,firestore_writes:0});
-  patch.vigencia_excepcion={modo,...(modo==='FECHA'?{hasta}:{}),motivo,por:actor,en:now,base_conservada:true};
+  // Excepción anterior al Worker 220 que sobrescribió la vigencia base: se restituye la base registrada antes de reemplazarla.
+  const legacy=prev.modo==='FECHA'&&!prev.base_conservada&&String(before.vigencia_hasta||'')===String(prev.hasta||'');
+  const base=legacy?validityBeforeException155(before):null;
+  if(base!==null)patch.vigencia_hasta=base;
+  patch.vigencia_excepcion={modo,...(modo==='FECHA'?{hasta}:{}),motivo,por:actor,en:now,base_conservada:!legacy||base!==null};
  }else{
   const op=String(body.operacion_id||'').trim().slice(0,80);if(op&&before.renovacion_operacion_id===op)return json({success:true,updated:false,anunciante_id:aid,estado:advertiserPublicState155(before),vigencia_hasta:publicValidity155(before),firestore_writes:0});
   const rules=await loadValidityRules155(cache),rule=validityRule155(before,rules);
