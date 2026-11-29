@@ -44,7 +44,7 @@ function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=n
  const sync=(name,fn=()=>{})=>async a=>{if(failOnce&&!failed&&failOnce(name,a)){failed=true;throw Error('corte simulado');}if(onSync)onSync(name,a,col);log.synced.push([name,J(a.next===undefined?null:a.next)?.[Object.keys(a).find(k=>k.endsWith('Id'))]??a.advertiserId??a.cycleId??a.efemerideId??a.publicityId??a.activityId??(a.current?.evento_id||a.next?.evento_id||a.current?.promo_id||a.current?.empleo_id)]);fn(a);};
  const ctx={json:(body,status=200)=>({status,ok:status<400,body:J(body)}),text3:v=>String(v??'').trim(),packet:v=>({ciudades:v?.ciudades||[]}),active:r=>r.activa!==false,ADMIN_KEY:'territorio:admin:v1',C:{ciudades:'ciudades'},
   guideCityKey2:c=>'guide:city:v1:'+c,promoCityKey:c=>'promos:city:v1:'+c,eventsCityKey:c=>'events:city:v2:'+c,activityCityKeyV2:c=>'activities:city:v2:'+c,publicityCityKey:c=>'publicity:city:v1:'+c,publicityCityKeyV2:c=>'publicity:city:v2:'+c,efemCityKey:c=>'efemerides:city:v1:'+c,efemCityKeyV2:c=>'efemerides:city:v2:'+c,farmCityKey:c=>'farmacias:city:v1:'+c,farmCityKeyV2:c=>'farmacias:city:v2:'+c,
-  authOr401:async()=>({ok:true,rol,email:'admin@test'}),GLD_ACTIONS138:{readJson:async r=>J(r.body||{})},Response:class{},URL,crypto:globalThis.crypto,
+  authOr401:async()=>({ok:true,rol,email:'admin@test'}),GLD_ACTIONS138:{readJson:async r=>J(r.body||{})},Response:class{},URL,crypto:globalThis.crypto,TextEncoder,
   Request:class{constructor(u,o){this.url=u;this.method=o.method;}},
   rebuildTerritory:async({request})=>{log.rebuilds++;assert.match(request.url,/\/superadmin\/territory\/rebuild-cache$/);return {ok:rebuildOk};},
   syncEventV2:sync('event',a=>{const id=a.next?.evento_id||a.current?.evento_id;if(!a.next||!(a.programacion||[]).some(p=>(p.ciudad_id||a.next.ciudad_id)===CITY))drop('events:city:v2:'+CITY,'events','evento_id',id);}),
@@ -269,4 +269,12 @@ test('inventario vencido: contenido agregado después de simular exige simular d
  assert.equal(x.col('ciudades').get(CITY).eliminacion_en_curso,false,'se levanta el cerco');
  const again=await x.call({modo:'simular'});assert.equal(again.status,200);
  const done=await runAll(x,again.body.plan_id);assert.equal(done.status,200);assert.equal(x.ids('eventos').includes('E-NUEVO'),false,'el contenido nuevo se trata con el plan renovado');
+});
+
+test('inventario vencido con los mismos totales: un registro modificado después de simular también exige simular de nuevo',async()=>{
+ const x=setup();const sim=await x.call({modo:'simular'});
+ x.col('eventos').set('E1',{...x.col('eventos').get('E1'),titulo:'cambiado tras simular'});
+ const before=x.ids('eventos');
+ const r=await x.call(EXEC(sim.body.plan_id));
+ assert.equal(r.status,409);assert.equal(r.body.code,'CITY_PLAN_STALE');assert.deepEqual(x.ids('eventos'),before);
 });

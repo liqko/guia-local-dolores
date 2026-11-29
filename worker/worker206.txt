@@ -1542,6 +1542,9 @@ async function cityPurgeProject146(/** @type {any} */ x,/** @type {any} */ s){
  if(s.kind==="subscriber"&&!s.omitido)return syncSubscriberDirectory195(env,s.row,{...s.row,[s.field]:""});
 }
 // Dos marcas durables: «aplicado» tras confirmar Firestore; la intención se borra recién después de proyectar.
+/** @param {any} v @returns {any} */
+function cityStable146(v){return Array.isArray(v)?v.map(cityStable146):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,cityStable146(v[k])])):v;}
+async function cityPrint146(/** @type {any} */ v){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(cityStable146(v))))),b=>b.toString(16).padStart(2,"0")).join("");}
 async function cityPurgeUnit146(/** @type {any} */ x,/** @type {any} */ s,/** @type {()=>any} */ save){
  if(!s.aplicado){await cityPurgeApply146(x,s);s.aplicado=true;await save();}
  await cityPurgeProject146(x,s);
@@ -1566,14 +1569,15 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
  if(!retired&&active(city)&&!saved)return reply(409,{success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."});
  const nombre=text3(city?.ciudad_visible||city?.nombre||city?.ciudad||saved?.nombre);
  const liveRows=async(/** @type {string} */ source,/** @type {string} */ field,/** @type {number} */ limit)=>{const rows=(await db.queryEqual(source,field,id,limit)).filter((/** @type {any} */ r)=>text3(r[field])===id);return {rows,live:rows.filter((/** @type {any} */ r)=>!cityTombstone146(r))};};
- /** @type {Record<string,any>} */ let inventario={},conservados={};let lecturas=0;
- const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
- const inventory=async()=>{inventario={};conservados={};for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);return inventario;};
+ /** @type {Record<string,any>} */ let inventario={},conservados={};let lecturas=0;/** @type {any[]} */ let seen=[];
+ const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);seen.push([collection,field,live]);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
+ // La huella cubre el contenido inventariado, no sólo sus totales: cualquier cambio posterior a la simulación exige confirmar de nuevo.
+ const inventory=async()=>{inventario={};conservados={};seen=[];for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const ids=await cityPurgePacketIds146(cache,source,id);seen.push([source,ids]);if(ids.length)inventario["publicados:"+source.slice(1)]=ids.length;}}else await count(source,field,inventario);return {inventario,huella:await cityPrint146(seen)};};
  if(modo==="simular"){
   if(saved)return reply(409,{success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya hay una eliminación en curso; continuala con su plan.",plan_id:saved.plan_id,confirmacion_requerida:nombre});
-  await inventory();
+  const {huella}=await inventory();
   for(const [collection,field] of CITY_PURGE146.preserved)await count(collection,field,conservados);
-  const plan={plan_id:crypto.randomUUID(),ciudad_id:id,nombre,creado:Date.now(),inventario,conservados};
+  const plan={plan_id:crypto.randomUUID(),ciudad_id:id,nombre,creado:Date.now(),inventario,conservados,huella};
   await store.put(planKey,plan);
   return reply(200,{success:true,modo:"simular",plan_id:plan.plan_id,ciudad_id:id,nombre,confirmacion_requerida:nombre,vence_en:new Date(plan.creado+CITY_PURGE146.planTtl).toISOString(),inventario,conservados,consumo:{firestore_lecturas:lecturas,firestore_escrituras:0,kv_lecturas:4}});
  }
@@ -1598,9 +1602,9 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
   // Con el cerco ya activo, el contenido debe coincidir con el inventario confirmado; si cambió, se levanta el cerco y se exige simular de nuevo.
   if(job.cercada&&!job.verificado&&!retired){
    const plan=await store.get(planKey),now=await inventory();
-   if(!plan||JSON.stringify(Object.entries(now).sort())!==JSON.stringify(Object.entries(plan.inventario||{}).sort())){
+   if(!plan||!plan.huella||now.huella!==plan.huella){
     await db.patch(C.ciudades,id,{eliminacion_en_curso:false,eliminacion_plan_id:""},{mustExist:true});await store.del(jobKey);await store.del(planKey);
-    return reply(409,{success:false,code:"CITY_PLAN_STALE",message:"El contenido de la ciudad cambió desde la simulación. Volvé a simular y confirmar. No se eliminó nada.",inventario:now});
+    return reply(409,{success:false,code:"CITY_PLAN_STALE",message:"El contenido de la ciudad cambió desde la simulación. Volvé a simular y confirmar. No se eliminó nada.",inventario:now.inventario});
    }
    job.verificado=true;await store.put(jobKey,job);
   }
