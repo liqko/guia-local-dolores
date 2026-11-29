@@ -5,10 +5,10 @@ import {dirname,join} from 'node:path';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 const {GoogleAuth}=createRequire(import.meta.url)('google-auth-library');
-const candidate='c08cc6b72eac4ef802d66ac924f6de2da82f618c';
+const candidate='604837f8f2047bc687b039172f971cabada7d2f3';
 const site='sites/anunciantes-guialocal', origin='https://anunciantes-guialocal.web.app';
 const expected='sites/anunciantes-guialocal/versions/0422e28535c830da';
-const stage=process.env.RUNNER_TEMP+'/gld-224-overlay';
+const stage=process.env.RUNNER_TEMP+'/gld-225-overlay';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hash=b=>sha(gzipSync(b));
 const token=await new GoogleAuth({credentials:JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),scopes:['https://www.googleapis.com/auth/firebase.hosting.readonly']}).getAccessToken();
@@ -27,14 +27,14 @@ async function live(path){
  throw Error('La huella del recurso servido no coincide con Firebase: '+path+' '+last+' != '+old[path]);}
 async function put(path,b){const buf=Buffer.isBuffer(b)?b:Buffer.from(b);const h=hash(buf);if(old[path]===h)return;const target=join(stage,path);await mkdir(dirname(target),{recursive:true});await writeFile(target,buf);manifest.delta[path]={before:old[path]??null,after:h,rawSha256:sha(buf)};}
 const gh='/plataforma/administracion.html',login='/plataforma/login.html',reader='/plataforma/paquete-ciudad.js';
-const form='/plataforma/assets/app/d359b518df884abd3ec7-commerce-form.js';
+const form='/plataforma/assets/app/89891ff6360285970b78-commerce-form.js';
 const allowed=new Set([gh,login,reader,form]);
 const expectedRaw={
  [gh]:'aada86f227462f6faab06a7ca0cf16b27b68805c7a6b505fe5a32018fe190e84',
  [login]:'058474f7650887b9cc31b5d7b3877f2a7851aacb9e066180b4af5805226d3e94',
  [reader]:'9cf8f149446578a4ee4899e25ecdd2effb476cdc4be63141d8b70ba2aded5138'
 };
-const checkout=join(process.env.RUNNER_TEMP,'gld-224-source');
+const checkout=join(process.env.RUNNER_TEMP,'gld-225-source');
 execFileSync('git',['worktree','add','--detach',checkout,candidate],{stdio:'inherit'});
 execFileSync(process.execPath,[join(checkout,'scripts/versionar-recursos-publicos.mjs'),checkout],{stdio:'inherit'});
 for(const path of allowed){
