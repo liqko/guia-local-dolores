@@ -6,20 +6,21 @@ export {HostingCoordinator223} from './publicacion-coordinador.mjs';
 const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
 export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false}){
  const identity=async()=> 'internal-scheduled';
- const prepare=async(recoverCurrent=false)=>{
+ const prepare=async()=>{
   const w=createWebPublisher({identity});
   const territory=await w.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read,scheduled:true,stageUnchanged:true,dataOnly:true});
-  const result=await w.publicarPaquetes({mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryEtag:territory.territoryEtag,recoverCurrent,observe});
+  const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryEtag:territory.territoryEtag,observe};
+  let result;
+  try{result=await w.publicarPaquetes(settings);}catch(error){
+   if(!/Cambió una regla pública después del cierre/.test(String(error?.message||error)))throw error;
+   // Rechazo anterior a aplicar diferencias; conservar catálogo y su huella.
+   result=await w.publicarPaquetes({...settings,recoverCurrent:true});
+  }
   const mode=result.changed||territory.changed?'data':result.watermark?'watermark':'none';
   const files=w.files().filter(([path])=>path==='/plan.json'||path==='/summary.json'||mode==='data'&&path.startsWith('/stage/')||mode==='watermark'&&path===index);
   return {files,mode,verify:mode!=='none'};
  };
- return executeDaily223({cutoff,coord,privateCut,now,alert,historical,prepare:async()=>{
-  try{return await prepare();}catch(error){
-   if(!/Cambió una regla pública después del cierre/.test(String(error?.message||error)))throw error;
-   return prepare(true);
-  }
- },deploy:async({files,mode,checkpoint,resume,release})=>{
+ return executeDaily223({cutoff,coord,privateCut,now,alert,historical,prepare,deploy:async({files,mode,checkpoint,resume,release})=>{
   const w=createWebPublisher({initial:files,identity});
   const baseIndex=JSON.parse(await w.io.readFile('/plan.json','utf8'));
   return w.deployHosting({stage:'/stage',mode,token:await hostingToken(),read,baseIndex,observe,checkpoint,resume,release});
