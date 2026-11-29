@@ -476,7 +476,7 @@ async function knownReviews102(/** @type {any} */ db,/** @type {any} */ cache,/*
  const result=[];
  for(const row of rows){
   if(aid&&String(row.anunciante_id||'')!==aid)continue;
-  const ref=row.revision||reviewReference102(row);if(!ref)continue;
+  const ref=row.revision||reviewReference102(row);if(!ref||!Object.hasOwn(REVIEW102,ref.tipo))continue;
   const entry={tipo:ref.tipo,id:ref.id,estado:row.estado,solicitud_id:row.solicitud_id||row.id};result.push(entry);
   if(row.estado==='CERRADA'){
    const key='review:closed:v102:'+REVIEW102[ref.tipo]+':'+ref.id;
@@ -986,6 +986,24 @@ function firestoreListPage227(page){
  const documents='documents' in page&&Array.isArray(page.documents)?page.documents.map(firestoreListDocument227):[];
  return {documents,nextPageToken:'nextPageToken' in page?String(page.nextPageToken):''};
 }
+/** @param {string[]} names @param {unknown} rows @param {Map<string,boolean>} refs */
+function cityFenceRows228(names,rows,refs){
+ if(!Array.isArray(rows)||rows.length!==names.length)return 'invalid';
+ const expected=new Set(names),seen=new Set();
+ let closed=false;
+ for(const row of rows){
+  if(!row||typeof row!=='object'||Array.isArray(row))return 'invalid';
+  const name=row.found?.name??row.missing;
+  if(typeof name!=='string'||!expected.has(name)||seen.has(name)||Boolean(row.found)===Boolean(row.missing))return 'invalid';
+  seen.add(name);
+  if(!row.found){closed=true;continue;}
+  const c=docToJs(row.found,'');
+  if(!c)return 'invalid';
+  const id=name.split('/').pop()||'';
+  if(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true)closed=true;
+ }
+ return closed?'closed':'ok';
+}
 function createDb(env) {
   const publicationVersions = new Map();
   function rememberPublication(collection,id,doc) {
@@ -1033,18 +1051,20 @@ function createDb(env) {
     const headers={Authorization:'Bearer '+await token(env),'Content-Type':'application/json'};
     const began=await fetch(base(env)+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
     if(!began.ok)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
-    const transaction=(await began.json()).transaction;
+    const started=await began.json().catch(()=>null),transaction=started?.transaction;
+    if(typeof transaction!=='string'||!transaction)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
     const names=cities.map(c=>'projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/ciudades/'+c);
-    const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
-    const rows=read.ok?await read.json():null;
-    // En eliminación: rechaza toda referencia nueva. Retirada: rechaza asignarla como ciudad principal.
-    const closed=rows?.some((/** @type {any} */ r)=>{const c=/** @type {any} */ (r.found?docToJs(r.found,''):null);const id=String(r.found?.name||'').split('/').pop();return c&&(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true);});
-    if(!rows||closed){
+    try{
+      const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
+      const rows=read.ok?await read.json().catch(()=>null):null;
+      const confirmed=cityFenceRows228(names,rows,refs);
+      if(confirmed==='closed')throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
+      if(confirmed!=='ok')throw httpError('No se pudo validar la ciudad. Reintentá.',503);
+      return transaction;
+    }catch(error){
       await fetch(base(env)+':rollback',{method:'POST',headers,body:JSON.stringify({transaction})}).catch(()=>null);
-      if(!rows)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
-      throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
+      throw error;
     }
-    return transaction;
   }
   return {
     async commitPatches(/** @type {any[]} */ entries){
@@ -9737,7 +9757,7 @@ async function routeAdminV9(ctx) {
   if(path==='/superadmin/gh/fixed')return ghFixedEndpoint169(ctx);
   if(path==='/superadmin/catalogs/functional-settings')return gldFuncEndpoint166(ctx);
   let m = path.match(/^\/superadmin\/catalogs\/([^/]+)$/);
-  if(m&&!defs[decodeURIComponent(m[1])])return routeAdminV8(ctx);
+  if(m&&!Object.hasOwn(defs,decodeURIComponent(m[1])))return routeAdminV8(ctx);
   if (m && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
@@ -11430,7 +11450,7 @@ async function routePublicationsV77(ctx){
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
   const defs={ANUNCIANTE:'anunciantes',PUBLICIDAD:'publicidades',PROMO:'promos',EMPLEO:'empleos'};
-  const tipo=String(body.tipo||'').toUpperCase(),id=String(body.id||''),decision=String(body.decision||'').toUpperCase(),collection=defs[tipo];
+  const tipo=String(body.tipo||'').toUpperCase(),id=String(body.id||''),decision=String(body.decision||'').toUpperCase(),collection=Object.hasOwn(defs,tipo)?defs[tipo]:null;
   if(!collection||!id||!['APROBAR','RECHAZAR'].includes(decision))return json({success:false,message:'Decisión inválida'},400);
   if(!gldReviewAllowed189(auth,tipo,decision))return json({success:false,message:'Permiso insuficiente'},403);
   const ref=tipo==='EMPLEO'?empRecord109(id):id,version=await db.getVersioned(collection,ref),current=version.doc;
@@ -13395,7 +13415,7 @@ async function routeAdvertiserValidityRegularization155(ctx){
  if(path!=='/superadmin/advertisers/validity-regularization'||request.method!=='POST')return null;
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  if(!isTopAdmin(auth))return json({success:false,message:'Sin autorización para regularizar vigencias.'},403);
- const body=await request.json().catch(()=>({})),modo=String(body.modo||'simular');
+ const body=await objectBody227(request),modo=String(body.modo||'simular');
  if(!['simular','ejecutar'].includes(modo))return json({success:false,message:'Modo inválido.'},400);
  const lote=Math.min(Math.max(Number.parseInt(body.lote,10)||50,1),100),now=new Date().toISOString();
  if(modo==='simular'){
@@ -14328,7 +14348,7 @@ async function verifyAdminPanel155(env,request,p){
  if(!p.sid||!p.aid||!Number.isFinite(p.exp)||p.exp<=Date.now()||!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(p.admin_role))return {ok:false,message:'El acceso administrativo venció. Volvé a abrir el panel desde Gran Hermano.'};
  const {policy,state}=await accessRecord201(env,p.sid);
  if(state.deleted||Number(p.sv||0)!==Number(state.version||0)||policy&&(!policy.activo||policy.revision!==p.access_revision))return {ok:false,message:'El acceso administrativo fue revocado.'};
- const url=new URL(request.url),body=request.method==='POST'?await request.clone().json().catch(()=>({})):{};
+ const url=new URL(request.url),body=request.method==='POST'?await GLD_ACTIONS138.readJson(request):{};
  if(['/empleo','/empleo/panel'].includes(url.pathname)&&String(body.anunciante_id||url.searchParams.get('anunciante_id')||'')!==p.aid)return {ok:false,message:'Este acceso requiere el anunciante autorizado.'};
  const action=String(body.action||body.accion||url.searchParams.get('action')||'').toLowerCase();
  if(!adminPanelRoute155(request,{action}))throw httpError('Esta sesión solo permite gestionar el panel del anunciante.',401);
