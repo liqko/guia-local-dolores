@@ -291,9 +291,9 @@ var GLD_ACTIONS138 = (() => {
     const publications=identify(command.path,command.method)?.kind==='rebuild'?{[ADMIN_KEY]:this.snapshot.packets.admin,[PUBLIC_KEY]:this.snapshot.packets.public}:undefined;
     return Response.json({...outcome,publications,metrics:this.measured(),operations:res.report.operations,kv:res.report.kv});
    }catch(error){
-    const status=[400,401,403,409,503].includes(error.status)?error.status:503;
+    const proposed=errorStatus227(error),status=proposed!==undefined&&[400,401,403,409,503].includes(proposed)?proposed:503;
     if(res)res.report.status=status;
-    return Response.json({status,result:{success:false,message:String(error.message||error),...(this.snapshot?.pending?{code:'TERRITORY_SYNC_PENDING',operation_pending:true}:{})},metrics:this.measured(),operations:res?.report.operations||{},kv:res?.report.kv||null});
+    return Response.json({status,result:{success:false,message:errorMessage227(error),...(this.snapshot?.pending?{code:'TERRITORY_SYNC_PENDING',operation_pending:true}:{})},metrics:this.measured(),operations:res?.report.operations||{},kv:res?.report.kv||null});
    }
   });}
   async alarm(markerReads=0){return this.serialized(async()=>{
@@ -310,8 +310,8 @@ var GLD_ACTIONS138 = (() => {
    catch(error){
     const pending={...this.snapshot.pending,attempts:(this.snapshot.pending.attempts||0)+1};
     this.persist({...this.snapshot,pending});
-    if(pending.attempts<6&&error.status!==409){await this.state.storage.setAlarm(Date.now()+Math.min(3600000,60000*2**pending.attempts));this.metrics.alarm_set_calls++;this.metrics.rows_written++;}
-    res.report.status=503;res.report.error=String(error.message||error);
+    if(pending.attempts<6&&errorStatus227(error)!==409){await this.state.storage.setAlarm(Date.now()+Math.min(3600000,60000*2**pending.attempts));this.metrics.alarm_set_calls++;this.metrics.rows_written++;}
+    res.report.status=503;res.report.error=errorMessage227(error);
    }finally{
     res.report.action_store138={calls:1,...this.measured()};
     res.report.consumption=consumption136(res.report);res.report.consumption.cloudflare.worker_requests=0;
@@ -850,6 +850,14 @@ async function objectBody227(request,allowEmpty=false){
 function errorMessage227(error){
  if(error&&typeof error==='object'&&'message' in error&&error.message)return String(error.message);
  return String(error??'Error no identificado.');
+}
+/** @param {unknown} error */
+function errorStatus227(error){
+ return error&&typeof error==='object'&&'status' in error&&typeof error.status==='number'?error.status:undefined;
+}
+/** @param {unknown} error */
+function errorCode227(error){
+ return error&&typeof error==='object'&&'code' in error?error.code:undefined;
 }
 function text(v) {
   return String(v ?? "").trim();
@@ -9482,7 +9490,7 @@ class PrivateRoles192 {
    const source=this.sourceFactory?this.sourceFactory():createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db);
    return Response.json({value,operations:report.operations,metrics:this.metrics,source_versions:report.source_versions119||{}});
-  }catch(error){return Response.json({error:String(error.message||error),operations:report.operations,metrics:this.metrics},{status:[400,401,403,409,503].includes(error.status)?error.status:503});}
+  }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
   finally{release();}
  }
 }
@@ -12694,7 +12702,7 @@ GldPublicCache119.prototype.privateFavoritesProjection=async function(body){
   const save=async packet=>{query('INSERT INTO packet(slot,value,deleted) VALUES(1,?,0) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,deleted=0',JSON.stringify(packet));};
   const value=await executeFavoriteProjection({sid,command:body,db,load,save});
   return Response.json({value,metrics,operations:report.operations});
- }catch(error){return Response.json({error:'PRIVATE_FAVORITES_UNAVAILABLE',metrics,operations:report.operations},{status:[400,409,503].includes(error.status)?error.status:503});}
+ }catch(error){const status=errorStatus227(error);return Response.json({error:'PRIVATE_FAVORITES_UNAVAILABLE',metrics,operations:report.operations},{status:status!==undefined&&[400,409,503].includes(status)?status:503});}
 };
 // Un único registro en el origen. Publicador y navegador reciben su contrato en cada libro.
 // Cada funcionalidad declara su proyección pública y su almacén; no se añade un caso al transporte.
@@ -14305,7 +14313,8 @@ var app_main_v35_default = {
 
       return await traced(json({success:false,message:"Ruta no encontrada"},404));
     }catch(err){
-      return await traced(json({success:false,message:String(err&&err.message?err.message:err),...(err?.code?{code:err.code}:{})},[400,401,403,409,412,503].includes(err?.status)?err.status:500));
+      const status=errorStatus227(err),code=errorCode227(err);
+      return await traced(json({success:false,message:errorMessage227(err),...(code?{code}:{})},status!==undefined&&[400,401,403,409,412,503].includes(status)?status:500));
     }finally{
       delete report.source_versions119;delete report.source_parents119;
       if(request.method!=="OPTIONS")console.log(JSON.stringify(finishObservationV42(report)));
