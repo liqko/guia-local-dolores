@@ -280,7 +280,7 @@ async function publishedSnapshot(source){
 async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false}){
  let installedPacket=dataOnly?await readPublished(read):null;
  if(dataOnly&&(!scheduled||preserve||!installedPacket?.etag||!/^"[^"\r\n]+"$/.test(installedPacket.etag)))throw Error('Falta huella del catálogo instalado para el corte.');
- let source=dataOnly?installedPacket.source:await readFile(file,'utf8');
+ let source=installedPacket?installedPacket.source:await readFile(file,'utf8');
  if(dataOnly){
   await publishedSnapshot(source);
   const publishedLine=/^const published = \{.+\};$/m,booksLine=/^const paquetes = \/\* GLD_CITY_BOOKS \*\/ JSON\.parse\(.+\);$/m;
@@ -310,10 +310,10 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  // Si no se puede leer Hosting durante un push, conservar el comportamiento de arranque.
  const installed=installedPacket?.source??existing??(await readPublished(read).catch(error=>{if(scheduled)throw error;return null;}))?.source;
  const changed=revisionLine.exec(installed??'')?.[1]!==revision;
- if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(dataOnly?{territoryEtag:installedPacket.etag}:{})};
+ if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryEtag:installedPacket.etag}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
- return {changed,revision,...(dataOnly?{territoryEtag:installedPacket.etag}:{})};
+ return {changed,revision,...(installedPacket?{territoryEtag:installedPacket.etag}:{})};
 }
 return {preparePublicTerritory};
 }
