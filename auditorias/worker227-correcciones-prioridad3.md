@@ -98,3 +98,6 @@ Los resultados funcionales verificados no equivalen a haber inspeccionado indivi
 ### Pruebas y consumos
 160/160 pruebas Node reportadas: 9+32 específicas, 44 regresiones de roles/alta y formularios, 30 publicación coordinada, 45 continuidad/territorio. Integraciones de titularidad y Eventos aprobadas adicionalmente. Compilación oficial y sintaxis aprobadas. Lecturas de configuración: Actividades 2→1 y Publicidad 1→0; recuperación Free sin escritura; rechazo de solicitudes y transacción incompleta sin commit. Sin medición de ahorro real en producción.
 El paso de entrega única del workflow sólo sube un artefacto 228 con huella si toda la ejecución aprueba. Commit de entrega 8ae55f5434456b85b1b763b1117f37d762ca4687. No se modifica main, Hosting, Cloudflare, datos reales ni corte de las 01:00; no es una autorización de despliegue.
+
+### Entrega única confirmada
+Ejecución final 46314899108, resultado success; artefacto 15331276818 (worker228-final). Enlace: https://github.com/liqko/guia-local-dolores/actions/runs/46314899108/artifacts/15331276818. SHA-256 del MJS: f06a888353a353efff4001c0739e44abc9394902fdf2b38ab78ea13e972a21de. Archivo descargado, huella verificada localmente, sintaxis Node aprobada, WORKER_VERSION 228. Repetidas 160/160 pruebas y ambas integraciones sin fallos. Entrega para instalación autorizada; no desplegada. 
