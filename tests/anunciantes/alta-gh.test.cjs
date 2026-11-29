@@ -2,13 +2,15 @@
 const fs=require('fs'),assert=require('node:assert/strict'),test=require('node:test');
 const gh=fs.readFileSync(__dirname+'/../../plataforma/administracion.html','utf8'),w=fs.readFileSync(__dirname+'/../../worker/worker206.txt','utf8');
 test('GH crea con operación idempotente, titular por correo exacto y nivel 3 preseleccionado',()=>{
- for(const id of ['ghAltaNombre','ghAltaCiudad','ghAltaTitular','ghAltaNivel','ghAltaDescripcion','ghAltaCrear'])assert.ok(gh.includes('id="'+id+'"'),id);
+ for(const id of ['ghAltaNombre','ghAltaForm','ghAltaTitular','ghAltaNivel','ghAltaCrear'])assert.ok(gh.includes('id="'+id+'"'),id);
  assert.ok(gh.includes("ghAdminRequest_('/advertisers/create',{operacion_id:GH_ALTA_OPERACION155"));
  assert.ok(gh.includes("GH_ALTA_OPERACION155||=crypto.randomUUID()"));
  assert.ok(gh.includes("String(p.mail||'').trim().toLowerCase()===mail&&p.activo!==false"));
  assert.ok(gh.includes('<summary><b>Crear anuncio</b></summary>'));assert.ok(gh.includes('await detalleAnu(saved.anunciante_id);'));
   assert.match(gh,/ghAdminRequest_\('\/advertisers\/create',\{operacion_id:GH_ALTA_OPERACION155,nombre,suscriptor_id,nivel:v\('ghAltaNivel'\),datos,sedes\}/);
- assert.match(gh,/rows="4"[^>]*id="ghAltaDescripcion"|id="ghAltaDescripcion" rows="4"/);
+ assert.ok(gh.includes("ghCommerceForm.buildCommerceFieldsMarkup({}, {}, [{nombre_sede:'Principal'}])"));
+ assert.ok(gh.includes('ghCommerceForm.buildCommerceCreationPayload(ghAltaForm)'));
+ assert.ok(gh.includes('GLD_COMMERCE_FORM.bindCreation(ghAltaForm,ghCommerceForm)'));
 });
 test('Worker: una sola ruta de alta, reutiliza commitOwnership155 y moderatedCreation155',()=>{
  assert.equal((w.match(/async function routeAdvertiserCreate155\(/g)||[]).length,1);
