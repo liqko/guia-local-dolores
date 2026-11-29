@@ -10,3 +10,34 @@ test('T5: rechazo inequívoco de Hosting frente a respuesta ambigua',async()=>{c
 test('T2: recuperación con clave ausente no escribe la copia ni confirma la operación',async()=>{const {GLD_ACTIONS138:g}=await loaded;const actor=new g.Coordinator(fixtureState(),{},{keys:()=>({public:'catalog:public'})});actor.snapshot={pending:{phase:'publish',ready:{keys:['missing']},index:0},packets:{public:{}}};let reads=0,writes=0;const cache={get:async()=>{reads++;},put:async()=>{writes++;}};await assert.rejects(actor.resume({cache},true),/Unexpected publication slot/);assert.equal(reads,0);assert.equal(writes,0);assert.ok(actor.snapshot.pending);});
 
 test('T2: moderador no obtiene permiso por propiedades heredadas del catálogo de revisiones',async()=>{const {gldReviewAllowed189:allow}=await loaded;const auth={rol:'ADMIN_LOCAL',perfil:'MODERADOR',permisos:{acciones:['Promociones.aprobar']}};for(const key of ['constructor','__proto__','toString','valueOf','INEXISTENTE'])assert.equal(allow(auth,key,'APROBAR'),false);});
+
+test('T3: excepciones Free consultan la configuración publicada, conservan el estado y no escriben sin autorización',async()=>{
+ const {readFileSync}=require('node:fs'), src=readFileSync(process.argv[2],'utf8');
+ const extract=name=>{const start=src.search(new RegExp('^(?:async )?function '+name+'\\(','m'));assert.ok(start>=0);return src.slice(start,src.indexOf('\n}',start)+2);};
+ const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',sid:'S'},json=(body,status=200)=>Response.json(body,{status}),httpError=(message,status)=>Object.assign(Error(message),{status});
+ const admin={funcionalidades_config:{EVENTOS_FREE:{sin_limites:true}}};let rule=true,missing=false,configReads=0,writes=0;
+ const deps={verifyAdmin:async()=>auth,json,httpError,ADMIN_ADVERTISERS_KEY:'index',gldFuncPacket166:async(_c,_d,fallback)=>{assert.equal(fallback,false);configReads++;return {reglas:missing?{}:{EVENTOS_FREE:{admite_excepciones:rule}}};},gldFuncRules166:(p,id)=>p.reglas[id],freeEventAssignedQuota114:()=>0,gldValorParticular168:()=>0,gldCupoMayor202:()=>0,patchGuideAdminFieldsV2:async()=>{}};
+ const fn=new Function(...Object.keys(deps),extract('freeEventPolicyV95')+'\n'+extract('routeModeratorsV72')+'\nreturn routeModeratorsV72')(...Object.values(deps));
+ const db={get:async()=>admin,getVersioned:async()=>({doc:admin,updateTime:'T'}),patch:async(c,id,patch,opts)=>{assert.equal(c,'anunciantes_administracion');assert.equal(id,'A');assert.equal(opts.updateTime,'T');writes++;Object.assign(admin,patch);}};
+ const cache={get:async key=>{assert.equal(key,'index');return {results:[{id:'A',ciudad_ids:['D']}]};}};
+ const run=async(method,body)=>{const url=new URL('https://local.test/superadmin/free-event-exceptions?anunciante_id=A');return fn({path:url.pathname,url,request:new Request(url,{method,...(body===undefined?{}:{body:JSON.stringify(body)})}),env:{},db,cache});};
+ let res=await run('GET');assert.equal(res.status,200);assert.equal((await res.json()).sin_limites,true);assert.equal(writes,0);
+ res=await run('POST',{sin_limites:false});assert.equal(res.status,200);assert.equal((await res.json()).updated,true);assert.equal(writes,1);
+ res=await run('POST',{sin_limites:false});assert.equal((await res.json()).updated,false);assert.equal(writes,1);
+ rule=false;res=await run('POST',{sin_limites:true});assert.equal(res.status,403);assert.equal(writes,1);
+ missing=true;await assert.rejects(run('GET'),{status:503});assert.equal(writes,1);
+ assert.equal(configReads,5);
+});
+test('T2: métricas KV cuentan claves especiales como datos y no interceptan miembros heredados',async()=>{
+ const src=fs.readFileSync(process.argv[2],'utf8'),start=src.indexOf('function observeKv117(');assert.ok(start>=0);
+ const fn=new Function(src.slice(start,src.indexOf('\n}',start)+2)+';return observeKv117')();
+ const trace=[],report={},raw={get:async k=>{trace.push(['get',k]);return 'ok';},put:async k=>{trace.push(['put',k]);}};
+ const env=fn({GLD_CACHE_KV:raw},report);assert.equal(typeof env.GLD_CACHE_KV.toString(),'string');
+ await env.GLD_CACHE_KV.get('guide:city:v1:D');await env.GLD_CACHE_KV.put('__proto__','x');await env.GLD_CACHE_KV.put('constructor','x');
+ assert.equal(report.kv.get_calls,1);assert.equal(report.kv.put_calls,2);assert.equal(report.kv.write_groups.__proto__,1);assert.equal(report.kv.write_groups.constructor,1);assert.equal(trace.length,3);
+});
+test('T3: fallback publicitario delega al motor mensual, sin contador histórico',async()=>{
+ const src=fs.readFileSync(process.argv[2],'utf8'),start=src.indexOf('async function publicityActiveChangeV3(');assert.ok(start>=0);
+ let received;const fn=new Function('publicityActiveMonthlyV101',src.slice(start,src.indexOf('\n}',start)+2)+';return publicityActiveChangeV3')(async input=>{received=input;return {success:true};});
+ const db={},cache={},ids=['P'];assert.deepEqual(await fn({db,cache,advertiserId:'A',ids}),{success:true});assert.deepEqual(received,{db,cache,advertiserId:'A',ids});
+});

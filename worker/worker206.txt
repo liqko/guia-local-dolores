@@ -5,6 +5,11 @@
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
 const WORKER_VERSION = '222';
+/** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {{efemeride_id:string,tipo:string,provincia_id:string,ciudad_id:string,tipo_fecha:string,nombre:string,descripcion:string,imagen:string,activo:boolean,origen:string,mes?:number,dia?:number,semana_mes?:number|'ULTIMA',dia_semana?:string,actualizado_en?:string,creado_en?:string,creado_por?:string}} GLDEfemeride228 */
+/** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,quotaReceiptOnly?:boolean}} GLDWriteOptions228 */
+/** @typedef {{revision?:number,reglas?:{EVENTOS_FREE?:object}}} GLDFreeRulesPacket228 */
+
 (function(root){
  'use strict';
  const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -1089,8 +1094,7 @@ function createDb(env) {
       const writes=entries.map(e=>{
         const pre=e.options?.updateTime?{updateTime:e.options.updateTime}:e.options?.mustNotExist?{exists:false}:e.options?.mustExist?{exists:true}:null;
         const write=e.remove?{delete:name(e.collection,e.id)}:{update:{name:name(e.collection,e.id),fields:Object.fromEntries(Object.entries(e.patch).filter(([,v])=>v!==undefined).map(([k,v])=>[k,toFs(v)]))},updateMask:{fieldPaths:Object.keys(e.patch).filter(k=>e.patch[k]!==undefined).map(firestoreFieldName115)}};
-        if(pre)write.currentDocument=pre;
-        return write;
+        return pre?{...write,currentDocument:pre}:write;
       });
       const transaction146=await cityFence146(entries);
       const r=await fetch(base(env)+':commit',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify(transaction146?{writes,transaction:transaction146}:{writes})});
@@ -1111,6 +1115,7 @@ function createDb(env) {
       noteSource119(env,collection,id4,docToJs(d,id4),d?.updateTime);
       return {doc:docToJs(d,id4),updateTime:d?.updateTime};
     },
+    /** @param {GLDWriteOptions228} [options] */
     async patch(collection, id4, patch, options = {}) {
       if(!options.fieldPaths&&cityRefs146({collection,patch,options}).length){
         // Con referencia territorial, la escritura pasa por el commit transaccional del cerco.
@@ -1393,12 +1398,10 @@ async function territoryAdmin({ env, request: request2, cache }) {
 async function saveCountry({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
-  let body = {};
-  try {
-    body = await GLD_ACTIONS138.readJson(request2);
-  } catch (_) {
-  }
-  const item = body.item && typeof body.item === "object" ? body.item : body;
+  const body = await GLD_ACTIONS138.readJson(request2);
+  if(Object.hasOwn(body,'item')&&(!body.item||typeof body.item!=='object'||Array.isArray(body.item)))
+    return json({success:false,message:'Registro territorial inválido.'},400);
+  const item = Object.hasOwn(body,'item') ? body.item : body;
   const id4 = text3(idFromPath || item.pais_id || item.id), nombre = text3(item.pais_visible || item.nombre || item.pais);
   if (!id4 || !nombre) return json({ success: false, message: "Faltan pais_id o nombre" }, 400);
   const saved = await db.patch(C.paises, id4, { ...item, pais_id: id4, nombre, pais_visible: nombre, activo: item.activo !== void 0 ? bool(item.activo) : true, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
@@ -1412,12 +1415,10 @@ async function saveCountry({ env, request: request2, db, cache, idFromPath = "" 
 async function saveProvince({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
-  let body = {};
-  try {
-    body = await GLD_ACTIONS138.readJson(request2);
-  } catch (_) {
-  }
-  const item = body.item && typeof body.item === "object" ? body.item : body;
+  const body = await GLD_ACTIONS138.readJson(request2);
+  if(Object.hasOwn(body,'item')&&(!body.item||typeof body.item!=='object'||Array.isArray(body.item)))
+    return json({success:false,message:'Registro territorial inválido.'},400);
+  const item = Object.hasOwn(body,'item') ? body.item : body;
   const id4 = text3(idFromPath || item.provincia_id || item.id), nombre = text3(item.provincia_visible || item.nombre || item.provincia), pais_id = text3(item.pais_id);
   const admin = packet(await cache.get(ADMIN_KEY));
   if (!id4 || !nombre || !pais_id) return json({ success: false, message: "Faltan provincia_id, nombre o pais_id" }, 400);
@@ -1433,12 +1434,10 @@ async function saveProvince({ env, request: request2, db, cache, idFromPath = ""
 async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
-  let body = {};
-  try {
-    body = await GLD_ACTIONS138.readJson(request2);
-  } catch (_) {
-  }
-  const item = body.item && typeof body.item === "object" ? body.item : body;
+  const body = await GLD_ACTIONS138.readJson(request2);
+  if(Object.hasOwn(body,'item')&&(!body.item||typeof body.item!=='object'||Array.isArray(body.item)))
+    return json({success:false,message:'Registro territorial inválido.'},400);
+  const item = Object.hasOwn(body,'item') ? body.item : body;
   const admin = packet(await cache.get(ADMIN_KEY));
   const id4 = text3(idFromPath || item.ciudad_id || item.id), nombre = text3(item.ciudad_visible || item.nombre || item.ciudad), pais_id = text3(item.pais_id), provincia_id = text3(item.provincia_id);
   if (!id4 || !nombre || !pais_id || !provincia_id) return json({ success: false, message: "Faltan datos obligatorios de ciudad" }, 400);
@@ -2120,6 +2119,7 @@ async function getEfemCity({ cache, cityId }) {
 var text11 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 function dayNumber(raw) {
   const s = text11(raw).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  /** @type {Record<string,number>} */
   const map = { DOMINGO: 0, LUNES: 1, MARTES: 2, MIERCOLES: 3, JUEVES: 4, VIERNES: 5, SABADO: 6 };
   if (Object.prototype.hasOwnProperty.call(map, s)) return map[s];
   const n = Number(s);
@@ -2831,6 +2831,7 @@ async function rebuildEfemeridesAllV3({ db, cache }) {
 var text22 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 function dayNumber2(raw) {
   const s = text22(raw).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  /** @type {Record<string,number>} */
   const map = { DOMINGO: 0, LUNES: 1, MARTES: 2, MIERCOLES: 3, JUEVES: 4, VIERNES: 5, SABADO: 6 };
   if (Object.prototype.hasOwnProperty.call(map, s)) return map[s];
   const n = Number(s);
@@ -3495,6 +3496,7 @@ async function validateCommerceFieldsV86(options){
 
 async function commerceSetDatos({ db, cache, advertiserId, body }) {
   const reserved = /* @__PURE__ */ new Set(["action", "accion", "id", "__id", "comercio_id", "advertiserId", "advertiser_id"]);
+  /** @type {GLDRecord228} */
   const patch = { actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   for (const [k, v] of Object.entries(body || {})) {
     if (reserved.has(k)) continue;
@@ -3563,6 +3565,7 @@ async function commerceSetRelacionesSede({ db, advertiserId, body }) {
   if (!current || text28(current.anunciante_id) !== text28(advertiserId)) {
     throw new Error("La sede no pertenece al anunciante.");
   }
+  /** @type {GLDRecord228} */
   const patch = { actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   if (body.actividad_ids !== void 0) patch.actividad_ids = ids2(body.actividad_ids);
   if (body.accion_ids !== void 0) patch.accion_ids = ids2(body.accion_ids);
@@ -3967,7 +3970,8 @@ function gldValidarDescripcionFree167(descripcion,policy){
  if(Number.isSafeInteger(max)&&max>=0&&String(descripcion??'').length>max)
    throw new Error('La descripción de Eventos Free admite hasta '+max+' caracteres.');
 }
-function freeEventPolicyV95(admin,packet=null){
+/** @param {GLDFreeRulesPacket228} packet */
+function freeEventPolicyV95(admin,packet){
  const cfg=admin?.funcionalidades_config?.EVENTOS_FREE||{};
  if(!packet?.reglas?.EVENTOS_FREE)throw httpError('La configuración de Eventos Free no está disponible. Revisá Administración → Funcionalidades.',503);
  const global=gldFuncRules166(packet,'EVENTOS_FREE');
@@ -4466,42 +4470,8 @@ function dateKeyArgentina() {
 }
 function configFromAdmin(admin) {return publicityContractV101(admin);}
 async function publicityActiveChangeV3({ db, cache, advertiserId, ids: ids6 }) {
-  const admin = await db.get("anunciantes_administracion", advertiserId);
-  if (!admin) throw new Error("No existe la administración del anunciante.");
-  const cfg = configFromAdmin(admin);
-  const selected = [...new Set((Array.isArray(ids6) ? ids6 : []).map(text33).filter(Boolean))];
-  if (cfg.activas_max <= 0) throw new Error("sin_cupo_publicidades_activas");
-  if (selected.length > cfg.activas_max) throw new Error("supera_publicidades_activas_max");
-  const own = await db.queryEqual("publicidades", "anunciante_id", advertiserId, 500);
-  const ownIds = new Set(own.map((p) => text33(p.publicidad_id || p.id)).filter(Boolean));
-  if (selected.some((id4) => !ownIds.has(id4))) throw new Error("publicidad_no_pertenece_al_anunciante");
-  const current = own.filter((p) => text33(p.estado).toUpperCase() === "ACTIVA").map((p) => text33(p.publicidad_id || p.id)).sort();
-  const next = [...selected].sort();
-  if (JSON.stringify(current) === JSON.stringify(next)) return { success: true, sin_cambios: true };
-  const fecha = dateKeyArgentina(), changeId = advertiserId + "_" + fecha;
-  const change = await db.get("publicidad_cambios", changeId);
-  const usados = Number(change && change.usados || 0);
-  if (cfg.cambios_activos_por_dia_max <= 0 || usados >= cfg.cambios_activos_por_dia_max) {
-    throw new Error("cambio_activos_diario_agotado");
-  }
-  const changed = [];
-  for (const p of own) {
-    const id4 = text33(p.publicidad_id || p.id);
-    const should = selected.includes(id4);
-    const is = text33(p.estado).toUpperCase() === "ACTIVA";
-    if (is === should) continue;
-    await db.patch("publicidades", id4, { estado: should ? "ACTIVA" : "INACTIVA", actualizado: (/* @__PURE__ */ new Date()).toISOString() }, { mustExist: true });
-    changed.push(id4);
-  }
-  await db.patch("publicidad_cambios", changeId, {
-    cambio_id: changeId,
-    anunciante_id: advertiserId,
-    fecha,
-    usados: usados + 1,
-    actualizado: (/* @__PURE__ */ new Date()).toISOString()
-  });
-  for (const id4 of changed) await syncPublicity({ db, cache, publicityId: id4 });
-  return { success: true, sin_cambios: false, cambios: changed.length };
+  // La ruta vigente V13 utiliza el motor mensual; conservar el mismo contrato en el fallback.
+  return publicityActiveMonthlyV101({db,cache,advertiserId,ids:ids6});
 }
 async function publicityDeleteSafeV3({ db, cache, advertiserId, publicityId }) {
   const id4 = text33(publicityId);
@@ -4553,6 +4523,7 @@ var text34 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool14 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text34(v).toLowerCase());
 function sanitize(payload) {
   const p = payload && typeof payload === "object" ? payload : {};
+  /** @type {GLDEfemeride228} */
   const out2 = {
     efemeride_id: text34(p.efemeride_id || p.id),
     tipo: text34(p.tipo).toUpperCase(),
@@ -6012,6 +5983,7 @@ async function updateSubscriberProfileV2({ env, request: request2, db, body }) {
   currentProfile ||= await db.cachedSubscriberProjection(text46(s.sid));
   if(!currentProfile||(currentProfile.activo!==undefined&&!truthy4(currentProfile.activo)))throw new Error("Suscriptor no activo.");
   const allowed = ["nombre", "whatsapp", "tipo_usuario", "ciudad_origen_id"];
+  /** @type {GLDRecord228} */
   const patch = { actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   for (const key3 of allowed) {
     if (Object.prototype.hasOwnProperty.call(body || {}, key3) && text46(body[key3])!==text46(currentProfile[key3])) patch[key3] = text46(body[key3]);
@@ -6356,6 +6328,7 @@ async function subscriberMailBridgeV2({ env, db, cache, body }) {
     "confirmar_verificacion"
   ]);
   if (!allowed.has(action)) throw new Error("Acción de correo inválida.");
+  /** @type {{action:string,mail:string,codigo:string,clave_nueva:string,nueva_clave?:string,serverSecret?:string}} */
   const payload = {
     action,
     mail: text51(body && body.mail || body && body.email),
@@ -6560,6 +6533,7 @@ async function commercePanelDataV3({db,advertiserId,catalogs}){
 }
 
 async function commerceSetDatosV3({db,cache,advertiserId,body}){
+  /** @type {GLDRecord228} */
   const patch={actualizado_en:new Date().toISOString()};
   for(const [k,v] of Object.entries(body||{})){
     if(!DATA_ALLOWED.has(k))continue;
@@ -6623,6 +6597,7 @@ async function commerceSetSedesV3({db,cache,advertiserId,body}){
         if(items.some(x=>!enabled.has(x)&&!prev.has(x)))throw Error('La prestación no está habilitada en Gran Hermano para esta sede.');
       }
     }
+    /** @type {GLDRecord228} */
     const patch={sede_id:id,anunciante_id:advertiserId};
     for(const [k,v] of Object.entries(raw||{})){
       if(SEDE_ALLOWED.has(k))patch[k]=['actividad_ids','accion_ids','nodo_ids'].includes(k)?ids(v):v;
@@ -7257,6 +7232,7 @@ async function activityActionV3({ db, cache, advertiserId, action, activityId })
     await syncActivityPreparedV2({ cache, activityId, current, next: null, horarios: [], previousCities: cities });
     return { success: true, deleted: true, actividad_id: activityId };
   }
+  /** @type {GLDRecord228} */
   const patch = { actualizado: (/* @__PURE__ */ new Date()).toISOString() };
   if (action === "pausar") {
     patch.activo = false;
@@ -7431,6 +7407,7 @@ var bool17 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].inc
 var norm12 = (v) => text65(v).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function sanitize2(payload) {
   const p = payload && typeof payload === "object" ? payload : {};
+  /** @type {GLDEfemeride228} */
   const out2 = {
     efemeride_id: text65(p.efemeride_id || p.id),
     tipo: text65(p.tipo).toUpperCase(),
@@ -8229,6 +8206,7 @@ async function updateAdvertiserProfileV2({ db, cache, auth, advertiserId, payloa
   if (!isTopAdmin2(auth)) throw new Error("No tenés permiso para modificar los datos del anunciante.");
   const aid = text74(advertiserId);
   if (!aid) throw new Error("Falta anunciante_id.");
+  /** @type {GLDRecord228} */
   const patch = { actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   let touched = false;
   if (Object.prototype.hasOwnProperty.call(payload, "segmento_id")) {
@@ -8280,6 +8258,7 @@ async function updateAdvertiserSedeRelationsV2({ db, cache, auth, advertiserId, 
     if (!current || text74(current.anunciante_id) !== aid) {
       throw new Error("La sede " + sid + " no pertenece al anunciante.");
     }
+    /** @type {Record<string,string[]>} */
     const patch = {};
     if (Object.prototype.hasOwnProperty.call(raw, "actividad_ids")) {
       patch.actividad_ids = Array.isArray(raw.actividad_ids) ? raw.actividad_ids.map(text74).filter(Boolean) : [];
@@ -10103,7 +10082,9 @@ function moderatorAllowsV72(auth,kind) {
 function assertModeratorV72(auth,kind,decision=""){
   if(!moderatorAllowsV72(auth,kind)){throw httpError("No tenés permiso para moderar este tipo de publicación.",403);}
   if(decision&&["ADMINISTRADOR","MODERADOR","VENDEDOR"].includes(auth.perfil)){
-   const area={EVENTO:"Eventos",ACTIVIDAD:"Actividades",ANUNCIANTE:"Anunciantes"}[kind];
+   /** @type {Record<string,string>} */
+   const areas={EVENTO:"Eventos",ACTIVIDAD:"Actividades",ANUNCIANTE:"Anunciantes"};
+   const area=Object.hasOwn(areas,kind)?areas[kind]:null;
    const action=decision==="APROBAR"?"aprobar":"rechazar";
    if(!area||!auth.permisos?.acciones?.includes(area+"."+action))throw httpError("No tenés permiso para esta decisión.",403);
   }
@@ -11081,6 +11062,7 @@ async function routeSupportConversationV74(ctx){
   return json({success:true,revisiones:reviews,results:rows.filter(r=>personal?!r.anunciante_id:aid?String(r.anunciante_id||'')===aid:true).map(r=>({solicitud_id:r.solicitud_id||r.id,tipo:r.tipo,estado:r.estado,detalle:r.detalle,asunto:String(r.detalle||'').match(/^Publicación: (.+)$/m)?.[1]||String(r.detalle||'').split('\n')[0].slice(0,100),anunciante_id:r.anunciante_id||'',revision:r.revision||reviewReference102(r),creado_en:r.creado_en}))});
  }
  if(!["/support/conversation","/support/reply","/superadmin/support/conversation","/superadmin/support/reply"].includes(path))return null;
+ /** @type {{solicitud_id?:unknown,texto?:unknown,request_key?:unknown}} */
  let body={};if(request.method==="POST"){try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Mensaje inválido.");}catch{return json({success:false,message:"Mensaje inválido."},400);}}
  const id=String(body.solicitud_id||url.searchParams.get("solicitud_id")||"").trim();
  if(!id)return json({success:false,message:"Falta la solicitud."},400);
@@ -11227,6 +11209,7 @@ async function routeModeratorsV72(ctx){
     const allowed=index.results.filter(row=>auth.rol!=="ADMIN_LOCAL"||(row.ciudad_ids?.length&&row.ciudad_ids.every(city=>adminCityIdsV71(auth.ciudades).includes(String(city)))));
     const aid=String(url.searchParams.get('anunciante_id')||'').trim();
     if(request.method==="GET"&&!aid)return json({success:true,results:allowed.map(row=>({id:row.id,nombre:row.nombre,ciudad_ids:row.ciudad_ids}))});
+    /** @type {{anunciante_id?:unknown,sin_limites?:boolean}} */
     let body={};if(request.method==="POST"){try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Solicitud inválida.");}catch{return json({success:false,message:"Solicitud inválida."},400);}}
     const target=aid||String(body.anunciante_id||'').trim();
     if(!allowed.some(row=>String(row.id)===target))return json({success:false,message:"El anunciante no pertenece a tu ámbito autorizado."},403);
@@ -11241,9 +11224,12 @@ async function routeModeratorsV72(ctx){
     const read=db.panelReadDb?db.panelReadDb():db;
     const admin=versioned?.doc||await read.get('anunciantes_administracion',target);
     if(!admin)return json({success:false,message:"Administración del anunciante no encontrada."},404);
-    if(request.method==='GET')return json({success:true,sin_limites:freeEventPolicyV95(admin).sin_limites});
-    if(typeof body.sin_limites!=='boolean'||Object.keys(body).some(k=>!['anunciante_id','sin_limites'].includes(k)))return json({success:false,message:"Indicá únicamente la excepción de Eventos Free."},400);
-    if(freeEventPolicyV95(admin).sin_limites===body.sin_limites)return json({success:true,updated:false,sin_limites:body.sin_limites});
+    if(request.method==='POST'&&(typeof body.sin_limites!=='boolean'||Object.keys(body).some(k=>!['anunciante_id','sin_limites'].includes(k))))return json({success:false,message:"Indicá únicamente la excepción de Eventos Free."},400);
+    const settings=await gldFuncPacket166(cache,db,false);
+    const policy=freeEventPolicyV95(admin,settings);
+    if(request.method==='GET')return json({success:true,sin_limites:policy.sin_limites});
+    if(body.sin_limites&&!gldFuncRules166(settings,'EVENTOS_FREE').admite_excepciones)return json({success:false,message:'La configuración general no admite excepciones de Eventos Free.'},403);
+    if(policy.sin_limites===body.sin_limites)return json({success:true,updated:false,sin_limites:body.sin_limites});
     const config=structuredClone(admin.funcionalidades_config||{});
     config.EVENTOS_FREE={...(config.EVENTOS_FREE||{}),sin_limites:body.sin_limites};
     const patch={funcionalidades_config:config,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid,eventos_free_excepcion:{sin_limites:body.sin_limites,usuario_id:auth.sid,rol:auth.rol,fecha:new Date().toISOString()}};
@@ -11272,12 +11258,15 @@ async function publicationResidual({cache,collection,id}) {
   return base?.anunciante_id===id&&base.cards?.some(card=>String(card.id)===id)
    ?{id,anunciante_id:id,ciudad_id:base.ciudades?.[0]}:null;
  }
+ /** @type {Record<string,string>} */
  const keys={publicidades:'publicity:private:v101:',promos:PROMOS_ADMIN_PREFIX_V91,eventos:'publication:recent:latest:v77:eventos:',actividades:'publication:recent:latest:v77:actividades:'};
  if(!Object.hasOwn(keys,collection))return null;
  const packet=await cache.get(keys[collection]+encodeURIComponent(id));
  if(!packet||packet.retirado||packet.deleted)return null;
  const row=collection==='promos'?packet.row:['eventos','actividades'].includes(collection)?packet.publicacion:packet;
- const field={promos:'promo_id',publicidades:'publicidad_id',eventos:'evento_id',actividades:'actividad_id'}[collection];
+ /** @type {Record<string,string>} */
+ const idFields={promos:'promo_id',publicidades:'publicidad_id',eventos:'evento_id',actividades:'actividad_id'};
+ const field=idFields[collection];
  return row&&!row.eliminada&&String(row[field]||row.id)===id&&String(row.anunciante_id||row.id_comercio||'').trim()?row:null;
 }
 async function setPublicationAuthority({db,cache,collection,id,version,auth,state,residual=null}) {
@@ -12276,6 +12265,7 @@ async function routeEmpleo109(/** @type {any} */ ctx){
   const [saved]=await db.commitPatches([{collection:'empleos',id:record,before:r,patch:{...patch,actualizado_en:new Date().toISOString()},options:{updateTime:v.updateTime}}]);await syncEmpleo109({cache,current:r,next:saved});return json({success:true,item:saved});
  }
  if(!['/empleo/panel','/empleo'].includes(path))return null;
+ /** @type {{anunciante_id?:unknown,action?:unknown,payload?:GLDRecord228,declaracion_publicacion?:unknown}} */
  let body={};if(request.method==='POST'){try{body=await request.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Solicitud inválida.');}catch{throw httpError('Solicitud inválida.',400);}}
  const aid=String(body.anunciante_id||url.searchParams.get('anunciante_id')||''),owner=await empOwner109(ctx,aid);
  if(path==='/empleo/panel'&&request.method==='GET'){
@@ -12338,13 +12328,16 @@ async function routeEmpleo109(/** @type {any} */ ctx){
 }
 function observeKv117(env,report){
  const original=env.GLD_CACHE_KV;if(!original)return env;
- const stats=report.kv={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:{},read_groups:{}};
- const names={get:'get_calls',put:'put_calls',delete:'delete_calls',list:'list_calls'},methods=new Map();
+ /** @type {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups:Record<string,number>,read_groups:Record<string,number>}} */
+ const stats=report.kv={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:Object.create(null),read_groups:Object.create(null)};
+ /** @type {Map<PropertyKey,'get_calls'|'put_calls'|'delete_calls'|'list_calls'>} */
+ const names=new Map([['get','get_calls'],['put','put_calls'],['delete','delete_calls'],['list','list_calls']]);
+ const methods=new Map();
  const binding=new Proxy(original,{get(target,property){
   const method=Reflect.get(target,property,target);if(typeof method!=='function')return method;
-  if(!names[property])return method.bind(target);
+  const counter=names.get(property);if(!counter)return method.bind(target);
   if(!methods.has(property))methods.set(property,async(...args)=>{
-   stats[names[property]]++;
+   stats[counter]++;
    if(property==='get'){
     // Versioned namespaces classify reads without logging document or account IDs.
     const prefix=/^[a-z][a-z_-]*(?::[a-z][a-z_-]*){0,3}:v\d+(?=:|$)/.exec(String(args[0]||''))?.[0];
@@ -13307,6 +13300,7 @@ async function stageAdvertiserSaveInternal(db,cache,operation){
   pending.set(key,entry);
  }
  const stagedDb={...db,
+  /** @param {GLDWriteOptions228} [options] */
   async patch(collection,id,patch,options={}){
    const current=options.mustNotExist||options.newDocument?null:(await db.getVersioned(collection,id)).doc;
    add({collection,id,before:current,patch,options});return {...current,...patch,id};
