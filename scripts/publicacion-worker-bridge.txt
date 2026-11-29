@@ -73,11 +73,20 @@ async function hostingWake223(actor){
  if(!hostingConfig223(actor.env))return {disabled:true};
  const work=(async()=>{
   const coordinator=hostingActor223(actor),env=localHostingEnv223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
-  // Arm BEFORE doing I/O so an interrupted invocation is not the last opportunity to recover.
+  let plan=await coordinator.dispatch({action:'wake-plan',cutoff});
+  if(plan.nextAt===null){
+   await hostingAlarmQueue223(actor,async()=>{
+    const storage=actor.state.storage;
+    if(!(await storage.get(HOSTING_WAKE_MARK223)))return;
+    const latest=await coordinator.dispatch({action:'wake-plan',cutoff});
+    if(latest.nextAt===null){await storage.deleteAlarm();await storage.delete(HOSTING_WAKE_MARK223);}
+   });
+   return {cutoff,private:plan.state.private.phase,public:plan.state.public.phase};
+  }
+  // Arm before external I/O so an interrupted invocation can recover.
   await armHostingWake223(actor,Date.now()+20*60000);
   try{
-   await coordinator.dispatch({action:'reconcile'});
-   const plan=await coordinator.dispatch({action:'wake-plan',cutoff});
+   if(plan.hasIntent){await coordinator.dispatch({action:'reconcile'});plan=await coordinator.dispatch({action:'wake-plan',cutoff});}
    for(const previous of plan.pending)await runCut223(env,previous,true);
    return await runCut223(env,cutoff,false);
   }finally{

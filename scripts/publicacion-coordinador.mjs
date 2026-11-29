@@ -1,7 +1,7 @@
 // Estado persistente y exclusión de publicaciones en el Durable Object compartido existente.
 // La activación remota no entra en la cola que sirve GH ni las mutaciones de datos.
-const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=6;
-const backoff=attempts=>Math.min(3600000,60000*2**Math.max(0,attempts-1));
+const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
+const backoff=attempts=>attempts<=1?60000:300000;
 const validCut=cutoff=>Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
 const validOwner=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,140}$/.test(value);
 const initial=cutoff=>({cutoff,private:{phase:'pending',attempts:0,nextAt:0},public:{phase:'pending',attempts:0,nextAt:0}});
@@ -29,7 +29,7 @@ export class HostingCoordinator223 {
   const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
   const reconcile=async old=>{
-   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling)return false;
+   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||(old.intent.reconcileFailures??0)>=MAX_ATTEMPTS)return false;
    this.reconciling=true;
    const intent=old.intent;
    try{
@@ -55,7 +55,7 @@ export class HostingCoordinator223 {
     if(error?.releaseRejected===true&&error.status>=400&&error.status<500){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
     const failures=(current.intent.reconcileFailures??0)+1,delay=backoff(failures);
     putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures}});
-    if(failures<=MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
+    if(failures<MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
     return false;
    }finally{this.reconciling=false;}
   };
@@ -69,7 +69,7 @@ export class HostingCoordinator223 {
    add(current.private,current.private.claim?.expires??0);if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)add(current.public,held?.expires??0);
    if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)for(const stamp of pending){const old=loadCut(stamp);add(old.public,held?.expires??0);}
    if(held?.intent&&(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)times.push(Math.max(now+1000,held.expires));
-   return done({pending:pending.reverse(),nextAt:times.length?Math.min(...times):null});
+   return done({state:current,pending:pending.reverse(),nextAt:times.length?Math.min(...times):null,hasIntent:!!held?.intent});
   }
   if(input.action==='status')return done({state:state()});
   if(input.action==='acquire'){
@@ -124,7 +124,7 @@ export class HostingCoordinator223 {
   if(current.owner!=='daily:'+cutoff)throw Error('Coordinación de corte ajena');
   const s=state();
   if(input.action==='public-start'){
-   if(!cutDue(s.public,now))return done({busy:true});s.public={...s.public,attempts:s.public.attempts+1,nextAt:now+LEASE_MS};save(s);return done({state:s});
+   if(!cutDue(s.public,now)||input.historical===true&&s.public.phase!=='released')return done({busy:true});s.public={...s.public,attempts:s.public.attempts+1,nextAt:now+LEASE_MS};save(s);return done({state:s});
   }
   if(input.action==='read-stage'){
    const files=new Map();

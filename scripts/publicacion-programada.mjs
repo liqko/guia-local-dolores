@@ -14,17 +14,16 @@ export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,co
   const lease=await coord({action:'acquire',owner:'daily:'+cutoff});if(lease.busy)return;
   const call=(action,args={})=>coord({action,cutoff,token:lease.token,...args});
   try{
-   // Releer dentro de la exclusión: otra ejecución pudo haber concluido.
-   let part=(await coord({action:'status',cutoff})).state.public;
-   if(!cutDue(part,now())||historical&&part.phase!=='released')return;
-   const started=await call('public-start');if(started.busy)return;part=started.state.public;
+   // public-start comprueba fase y vigencia bajo el mismo lease.
+   const started=await call('public-start',{historical});if(started.busy)return;let part=started.state.public;
+   let files;
    if(part.phase==='pending'){
     const prepared=await prepare(cutoff);
     part=(await call('save-stage',prepared)).state.public;
-   }
-   const {files}=await call('read-stage');
+    files=prepared.files; // Persistido; sólo releer al recuperar otro intento.
+   }else ({files}=await call('read-stage'));
    if(part.phase!=='released'){
-    await call('renew');
+    if(part.mode!=='none')await call('renew');
     const result=part.mode==='none'?{version:null}:await deploy({files,mode:part.mode,resume:part.checkpoint,checkpoint:c=>call('checkpoint',{checkpoint:c}),release:args=>call('activate',args)});
     part=(await call('published',{version:result.version})).state.public;
    }

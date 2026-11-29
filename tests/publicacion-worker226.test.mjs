@@ -17,13 +17,14 @@ import {generateKeyPairSync,createHash} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
-async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false}={}){
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false}={}){
  let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
  let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
  t.mock.method(Date,'now',()=>clock);
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  const map=new Map(),versions=new Map(),bodies=new Map(),actorStates=new Map();
- const storage={sql:{exec(s,...args){const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}},get:async k=>map.get(k),put:async(k,v)=>{map.set(k,v);},delete:async k=>map.delete(k),getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at;},deleteAlarm:async()=>{alarm=null;}};
+ const m={sqlRead:0,sqlWrite:0,kvGet:0,kvPut:0,kvDelete:0,kvList:0,storageRead:0,storageWrite:0,alarmSet:0,alarmDelete:0,workerCron:0,doStub:0,alarmFire:0,hostingGet:0,hostingHead:0,hostingBytes:0,hostingApi:0,hostingApiResponseBytes:0,hostingUploadBytes:0,oauth:0,firestoreCalls:0};
+ const storage={sql:{exec(s,...args){const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);m.sqlRead+=rows.length;return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);m.sqlWrite+=r.changes;return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}},get:async k=>{m.storageRead++;return map.get(k);},put:async(k,v)=>{m.storageWrite++;map.set(k,v);},delete:async k=>{m.storageWrite++;map.delete(k);},getAlarm:async()=>alarm,setAlarm:async at=>{m.alarmSet++;alarm=at;},deleteAlarm:async()=>{m.alarmDelete++;alarm=null;}};
  const state={storage};
  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
  const territory={success:true,version:1,paises:[],provincias:[],ciudades:[]};
@@ -31,17 +32,18 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  const pairs=[['eventos','estado_moderacion','PENDIENTE'],['eventos','estado_moderacion','REVISION'],['actividades','aprobado',false],['solicitudes_anunciante','estado','PENDIENTE'],...['anunciantes','publicidades','promos','empleos'].map(c=>[c,'estado_moderacion','PENDIENTE']),...['empleos','promos','anunciantes','eventos','actividades','publicidades'].map(c=>[c,'revision_adulto','PENDIENTE']),...['PENDIENTE','EN_ATENCION'].map(v=>['solicitudes_soporte','estado',v])];
  for(const [c,f,v]of pairs){const k='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(k,{version:48,data:[],revision:''});}
  const env={GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_CITY_BOOK_CAPTURE:'1',GLD_HOSTING_CLIENT_EMAIL:'fixture@example.test',GLD_HOSTING_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),SERVER_SECRET:'fixture',
- GLD_CACHE_KV:{async get(k){if(k==='admin:index:subscribers:v2'){privateReads++;if(failPrivate)throw Error('private unavailable');}if(k==='territorio:public:v1'&&failTerritory)throw Error('territory unavailable');return raw.has(k)?JSON.stringify(raw.get(k)):null;},async put(k,v){raw.set(k,JSON.parse(v));},async delete(k){raw.delete(k);},async list({prefix}){return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
+ GLD_CACHE_KV:{async get(k){m.kvGet++;if(k==='admin:index:subscribers:v2'){privateReads++;if(failPrivate)throw Error('private unavailable');}if(k==='territorio:public:v1'&&failTerritory)throw Error('territory unavailable');return raw.has(k)?JSON.stringify(raw.get(k)):null;},async put(k,v){m.kvPut++;raw.set(k,JSON.parse(v));},async delete(k){m.kvDelete++;raw.delete(k);},async list({prefix}){m.kvList++;return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
  let actor=new worker.GldPublicCache119(state,env);
- env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>actor.fetch(r)};}};
+ env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>{m.doStub++;return actor.fetch(r);}};}};
  const template=(await readFile('plataforma/territorio-cache.js','utf8'));
  const web=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js',template]]});
- await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territory)});
+ await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territoryChanged?{...territory,version:2}:territory)});
  const terr=(await web.io.readFile('/stage/plataforma/territorio-cache.js','utf8')).replace('/* GLD_CITY_BOOKS */ {}','/* GLD_CITY_BOOKS */ JSON.parse("{}")');
  const hashOf=b=>createHash('sha256').update(b).digest('hex');
  const stored=(body)=>{const bytes=gzipSync(body),hash=hashOf(bytes);bodies.set(hash,bytes);return hash;};
- const files=new Map([[index,stored(JSON.stringify({cutoff:cutoff-DAY,manifest:{}}))],[territoryPath,stored(terr)],['/plataforma/administracion.html',stored('SOFTWARE EXISTENTE')],['/sitemap.xml',stored('SEO EXISTENTE')]]);
+ const files=new Map([[index,stored(JSON.stringify({cutoff:sameCut?cutoff:cutoff-DAY,manifest:{}}))],[territoryPath,stored(terr)],['/plataforma/administracion.html',stored('SOFTWARE EXISTENTE')],['/sitemap.xml',stored('SEO EXISTENTE')]]);
  versions.set(live,{status:'FINALIZED',files,config:{cleanUrls:true}});
+
  const reply=(v,status=200)=>Response.json(v,{status});
  const hostFetch=async(input,opt={})=>{
   const u=new URL(input instanceof Request?input.url:input),method=opt.method??'GET';
@@ -58,7 +60,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(p===prefix+'/channels/live/releases'){
    if(method==='GET')return reply({releases:[{version:{name:live}}]});
    if(method==='POST'){posts++;const v=u.searchParams.get('versionName');assert.equal(versions.get(v)?.status,'FINALIZED');
-    if(failRelease==='before'){failRelease='';throw Error('transport before activation');}
+    if(failRelease==='before'||failRelease==='always-before'){if(failRelease==='before')failRelease='';throw Error('transport before activation');}
     if(live!==v){live=v;actual++;}
     if(failRelease==='after'){failRelease='';throw Error('transport after activation');}
     return reply({version:{name:v}});
@@ -72,21 +74,37 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(method==='GET')return reply({status:v.status,config:v.config});
   assert.fail(method+' '+p);
  };
- t.mock.method(globalThis,'fetch',hostFetch);
+ t.mock.method(globalThis,'fetch',async(input,opt={})=>{
+  const u=new URL(input instanceof Request?input.url:input),method=opt.method??'GET';
+  if(u.hostname==='oauth2.googleapis.com')m.oauth++;
+  if(u.hostname==='firestore.googleapis.com'){m.firestoreCalls++;throw Error('Fixture: Firestore no autorizado');}
+  if(u.hostname==='anunciantes-guialocal.web.app'){if(method==='HEAD')m.hostingHead++;else m.hostingGet++;}
+  if(u.hostname==='firebasehosting.googleapis.com'||u.hostname==='upload-firebasehosting.googleapis.com')m.hostingApi++;
+  if(u.hostname==='upload-firebasehosting.googleapis.com')m.hostingUploadBytes+=Buffer.byteLength(opt.body);
+  const r=await hostFetch(input,opt);
+  const bytes=(await r.clone().arrayBuffer()).byteLength;
+  if(u.hostname==='anunciantes-guialocal.web.app')m.hostingBytes+=bytes;
+  if(u.hostname==='firebasehosting.googleapis.com'||u.hostname==='upload-firebasehosting.googleapis.com')m.hostingApiResponseBytes+=bytes;
+  return r;
+ });
  const coord=async input=>{const res=await actor.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));const data=await res.json();assert.equal(res.status,200,data.error);return data;};
- const run=()=>worker.default.scheduled({scheduledTime:clock},env);
- const fire=async at=>{assert(alarm!==null,'Debe quedar alarma persistida');clock=at??Math.max(clock,alarm);alarm=null;return actor.alarm();};
+ const run=()=>{m.workerCron++;return worker.default.scheduled({scheduledTime:clock},env);};
+ const fire=async at=>{assert(alarm!==null,'Debe quedar alarma persistida');clock=at??Math.max(clock,alarm);alarm=null;m.alarmFire++;return actor.alarm();};
  const stateOf=async stamp=>(await coord({action:'status',cutoff:stamp})).state;
  const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
  return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,
   makeUrgentCandidate(){const expected=live,version=prefix+'/versions/urgent'+(++seq);versions.set(version,{status:'FINALIZED',files:new Map(versions.get(live).files),config:{cleanUrls:true}});return {expected,version};},setReleaseFailure:v=>failRelease=v,
-  counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
+  metrics:()=>({...m,posts,actual,created}),counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
 }
 test('Worker compilado con Cron activo: corte real simulado y alarma retirada; llamadas concurrentes no duplican',async t=>{
  const f=await fixture(t);
  const reports=await Promise.all([f.run(),f.run()]);assert(reports.every(x=>x.public==='done'&&x.private==='done'));
  assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().actual,1);assert.equal(f.counts().created,1);assert.equal(f.alarm(),null);
- const old=f.counts();await f.run();assert.equal(f.counts().posts,old.posts);assert.equal(f.counts().privateReads,old.privateReads);assert.equal(f.counts().reads,old.reads);f.assertSoftware();
+ const before=f.metrics();await f.run();const after=f.metrics();
+ for(const key of ['hostingApi','hostingGet','hostingHead','hostingUploadBytes','firestoreCalls','kvGet','kvPut','alarmSet','posts']){
+  assert.equal(after[key],before[key],key+' debe quedar intacto al repetir el corte confirmado');
+ }
+ f.assertSoftware();
 });
 test('Worker compilado: falla privada y pérdida de respuesta pública, reinicio y cambio de día recuperan sin repetir versión',async t=>{
  const f=await fixture(t,{privateFail:true,releaseFailure:'after'});await f.run();
@@ -102,10 +120,10 @@ test('Worker compilado: alarma automática tras error previo a activar, conserva
  assert.equal(f.counts().actual,1);assert.equal(f.counts().created,1);assert.equal((await f.stateOf(cutoff)).public.phase,'done');
  const acquired=await f.coord({action:'acquire',owner:'gh:46:code'});assert(acquired.token);await f.coord({action:'release',owner:'gh:46:code',token:acquired.token});f.assertSoftware();
 });
-test('Worker compilado: presupuesto de seis intentos; sin consultas periódicas una vez agotado',async t=>{
+test('Worker compilado: presupuesto de tres intentos; sin consultas periódicas una vez agotado',async t=>{
  const f=await fixture(t,{territoryFail:true,privateFail:true});await f.run();
  let count=0;while(f.alarm()!==null&&count++<8)await f.fire();
- const s=await f.stateOf(cutoff);assert.equal(s.private.attempts,6);assert.equal(s.public.attempts,6);assert.equal(f.alarm(),null);assert.equal(f.counts().posts,0);assert.equal(f.indexOf().cutoff,cutoff-DAY);
+ const s=await f.stateOf(cutoff);assert.equal(s.private.attempts,3);assert.equal(s.public.attempts,3);assert.equal(f.alarm(),null);assert.equal(f.counts().posts,0);assert.equal(f.indexOf().cutoff,cutoff-DAY);
 });
 test('Worker compilado: identidad externa inválida no accede a coordinación ni corte',async t=>{
  const f=await fixture(t);
@@ -120,4 +138,24 @@ test('Worker compilado: urgencia activada, respuesta perdida y propietario desap
  await assert.rejects(f.coord({action:'activate',owner,token:lease.token,...args,urgentSummary:{cutoff,revisions:{},cities:{}}}));
  const sent=f.counts().posts;assert(f.alarm());f.restart();await f.fire(cutoff+21*60000);assert.equal(f.counts().posts,sent);
  const next=await f.coord({action:'acquire',owner:'gh:901:code'});assert(next.token);await f.coord({action:'release',owner:'gh:901:code',token:next.token});
+});
+
+for(const scenario of ['normal','sin-cambios','repetido','recuperado','fallos'])test('economia '+scenario,async t=>{
+ const f=await fixture(t,{territoryChanged:scenario==='normal',sameCut:scenario==='repetido',releaseFailure:scenario==='recuperado'?'after':'',privateFail:scenario==='fallos',territoryFail:scenario==='fallos'});
+ await f.run();
+ if(scenario==='recuperado'){f.restart();await f.fire(cutoff+21*60000);}
+ if(scenario==='fallos'){let n=0;while(f.alarm()!==null&&n++<12)await f.fire();assert.equal(f.alarm(),null);}
+ const metrics=f.metrics();console.log('ECONOMIA '+scenario+' '+JSON.stringify(metrics));
+ if(scenario==='fallos'){assert.equal(metrics.posts,0);assert.equal(metrics.actual,0);}
+ else if(scenario==='normal')assert(metrics.hostingUploadBytes>55,'Debe cambiar realmente catálogo territorial');
+ else {const state=await f.stateOf(cutoff);assert.equal(state.private.phase,'done');assert.equal(state.public.phase,'done');}
+});
+
+test('economia fallo-tardio',async t=>{
+ const f=await fixture(t,{territoryChanged:true,releaseFailure:'always-before'});
+ await f.run();
+ let n=0;while(f.alarm()!==null&&n++<12)await f.fire();
+ assert.equal(f.alarm(),null,'El presupuesto no permite alarmas indefinidas');
+ const m=f.metrics();console.log('ECONOMIA fallo-tardio '+JSON.stringify(m));
+ assert.equal(m.actual,0);assert.equal(m.created,1);assert.equal(f.indexOf().cutoff,cutoff-DAY);
 });
