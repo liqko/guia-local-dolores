@@ -43,28 +43,17 @@ for(const path of [sw,reader]){
  if(!b.equals(before)&&!b.equals(after))throw Error('El archivo activo tiene cambios ajenos que deben preservarse: '+path+' '+sha(b));
  await diffOnly(b,after,path);await put(path,after);
 }
+// El cambio Reflect.get es de compatibilidad del lector empaquetado en Worker;
+ // no modifica el contrato de herencia en un navegador. Se conserva toda URL
+ // inmutable existente y no se reescriben páginas que la referencian.
 const oldReader=source(base,reader),newReader=source(candidate,reader);
-const oldRawHash=sha(oldReader).slice(0,20),newRawHash=sha(newReader).slice(0,20);
-const newPath='/plataforma/assets/app/'+newRawHash+'-paquete-ciudad.js';
 const readerPaths=Object.keys(old).filter(p=>/^\/plataforma\/assets\/app\/[a-f0-9]{20}-paquete-ciudad\.js$/.test(p));
 const replacedRefs={};
-for(const path of Object.keys(old).filter(p=>p.startsWith('/plataforma/')&&p.endsWith('.html'))){
- const buf=path===gh?Buffer.from(newGh):await live(path,true);
- if(!buf)continue;
- const s=buf.toString();
- const refs=[...new Set([...s.matchAll(/\/plataforma\/assets\/app\/[a-f0-9]{20}-paquete-ciudad\.js/g)].map(m=>m[0]))];
- if(!refs.length)continue;
- let next=s;
- for(const ref of refs){
-  if(ref===newPath){if(old[ref]!==hash(newReader))throw Error('Recurso inmutable nuevo con huella incompatible');continue;}
-  if(!readerPaths.includes(ref)||ref!=='/plataforma/assets/app/'+oldRawHash+'-paquete-ciudad.js'||old[ref]!==hash(oldReader))throw Error('Referencia lector diferente: '+path+' '+ref);
-  next=next.replaceAll(ref,newPath);(replacedRefs[path]??=[]).push(ref);
- }
- if(next!==s){await put(path,next);await diffOnly(s,next,path);}
-}
-if(Object.keys(replacedRefs).length){await put(newPath,newReader);}
+const activeReader='/plataforma/assets/app/'+sha(oldReader).slice(0,20)+'-paquete-ciudad.js';
+if(!readerPaths.includes(activeReader)||old[activeReader]!==hash(oldReader))throw Error('Lector inmutable anterior no comprobado');
+manifest.immutableReader={path:activeReader,hash:old[activeReader],unchanged:true};
 manifest.replacedRefs=replacedRefs;
-const allowed=new Set([gh,sw,reader,newPath,...Object.keys(replacedRefs)]);
+const allowed=new Set([gh,sw,reader]);
 for(const path of Object.keys(manifest.delta)){if(!allowed.has(path)||path.includes('/marca/')||path.includes('/paquetes-ciudad/'))throw Error('Fuera del alcance '+path);}
 if(!manifest.delta[gh]||!manifest.delta[sw])throw Error('No se prepararon GH y SW');
 const deltaDigest=sha(JSON.stringify(Object.entries(manifest.delta).sort(([a],[b])=>a.localeCompare(b))));
