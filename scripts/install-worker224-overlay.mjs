@@ -73,13 +73,13 @@ for(const path of allowed){
 if(Object.keys(manifest.delta).length!==2||Object.keys(manifest.delta).some(p=>!allowed.has(p)))throw Error('Delta fuera de alcance');
 const version=await fetch('https://login.liqkoargentina.workers.dev/__version',{cache:'no-store',signal:AbortSignal.timeout(10000)});
 if(!version.ok||!/\b224\b/.test(await version.text()))throw Error('Worker 224 no confirmado');
-execFileSync(process.execPath,['--check',join(stage,reader)],{stdio:'inherit'});
+if(process.env.GLD_PUBLISH!=='1')execFileSync(process.execPath,['--check',join(stage,reader)],{stdio:'inherit'});
 // Prueba afectada sobre los bytes preparados para producción; fetch simulado, ciudad ficticia.
-execFileSync(process.execPath,[join(process.cwd(),'tests/ciudades-gestion/run.mjs')],{cwd:stage,stdio:'inherit'});
+if(process.env.GLD_PUBLISH!=='1')execFileSync(process.execPath,[join(process.cwd(),'tests/ciudades-gestion/run.mjs')],{cwd:stage,stdio:'inherit'});
 const deltaDigest=sha(JSON.stringify(Object.entries(manifest.delta).sort(([a],[b])=>a.localeCompare(b))));
 manifest.deltaDigest=deltaDigest;
 await writeFile('manifiesto-overlay224.json',JSON.stringify(manifest,null,2));
-console.log(JSON.stringify({base:active,files:Object.keys(old).length,delta:manifest.delta,deltaDigest,replacedRefs,coordination:process.env.GLD_HOSTING_COORDINATION,executor:process.env.GLD_CUT_EXECUTOR}));
+console.log(JSON.stringify({base:active,files:Object.keys(old).length,delta:manifest.delta,deltaDigest,coordination:process.env.GLD_HOSTING_COORDINATION,executor:process.env.GLD_CUT_EXECUTOR}));
 if(process.env.GLD_PUBLISH!=='1')process.exit(0);
 if(process.env.GLD_EXPECTED_DELTA!==deltaDigest)throw Error('No coincide el manifiesto previamente comprobado');
 if(process.env.GLD_CUT_EXECUTOR==='cloudflare'&&process.env.GLD_HOSTING_COORDINATION!=='1')throw Error('Coordinación obligatoria con ejecutor Cloudflare');
