@@ -1,4 +1,4 @@
-name: Preflight de lectura — instalación selectiva Worker 226
+name: Verificación productiva de cuatro rutas del Worker 226
 on:
   push:
     branches: [install/worker224-overlay-20261129]
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Verificar huellas, ETag y dependencias del candidato 226
+      - name: Cotejar inventario, configuración y huellas en producción
         env:
           GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
           GLD_PUBLISH: '0'
@@ -32,20 +32,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/install-worker224-overlay.mjs
-      - name: Publicar sólo el delta autorizado y verificar inventario y configuración
-        if: ${{ false }}
-        env:
-          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
-          GLD_PUBLISH: '1'
-        run: |
-          set -euo pipefail
-          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
-          export GLD_EXPECTED_DELTA="$(node -p "require('./manifiesto-overlay224.json').deltaDigest")"
-          node scripts/install-worker224-overlay.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: overlay226-huellas
+          name: verificacion226-produccion
           path: |
-            manifiesto-overlay224.json
             resultado-overlay224.json
