@@ -398,6 +398,8 @@ function bindCreation(root,form){
  root.addEventListener('click',event=>{
   const button=event.target.closest('.btn-agregar-sede,.btn-duplicar-sede,.btn-eliminar-sede');
   if(!button)return;
+  event.preventDefault();
+  event.stopPropagation();
   const wrap=root.querySelector('.commerce-sedes-wrap');
   const cards=wrap.querySelectorAll('.commerce-sede-card');
   const card=button.closest('.commerce-sede-card');
