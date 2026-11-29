@@ -135,3 +135,36 @@ test('Excepciones: mensajes preservados sin un segundo fallo por null',()=>{
  const fn=build(candidate,'errorMessage227',{});
  for(const [value,expected] of [[null,'Error no identificado.'],[undefined,'Error no identificado.'],[new Error('mensaje'),'mensaje'],[{message:'detalle'},'detalle'],['cadena','cadena']])assert.equal(fn(value),expected);
 });
+
+test('Firestore REST: un 200 inválido no se confunde con ausencia; 404 real y DELETE compatibles',async()=>{
+ const get=(src,response)=>build(src,'request',{base:()=> 'https://local.test',token:async()=> 'T',fetch:async()=>response,httpError});
+ for(const raw of ['null','[]','17','{',''])assert.equal(await get(base,new Response(raw))({},'c/A',{allow404:true})===null||raw==='[]'||raw==='17',true);
+ for(const raw of ['null','[]','17','{',''])await assert.rejects(get(candidate,new Response(raw))({},'c/A',{allow404:true}),{status:503});
+ assert.equal(await get(candidate,new Response(null,{status:404}))({},'c/A',{allow404:true}),null);
+ assert.equal(await get(candidate,new Response(null,{status:204}))({},'c/A',{method:'DELETE'}),null);
+ const doc={name:'projects/P/databases/(default)/documents/c/A',fields:{}};
+ assert.deepEqual(await get(candidate,Response.json(doc))({},'c/A'),doc);
+});
+test('Firestore batchGet: ausencia confirmada, documento válido y respuesta ambigua',async()=>{
+ const name='projects/P/databases/(default)/documents/c/A',doc={name,fields:{},updateTime:'T'};
+ const run=async(raw,remote=true)=>{
+  let notes=0;
+  const deps={httpError,PUBLICATION_COLLECTIONS:new Set(),RECOVERABLE119:new Set(['c']),text:String,token:async()=> 'T',base:()=> 'https://local.test',request:async()=>raw,fetch:async()=>Response.json(raw),docToJs:d=>d?{id:d.name?.split('/').pop()}:null,noteSource119:()=>{notes++;}};
+  deps.firestoreListDocument227=build(candidate,'firestoreListDocument227',{httpError});
+  const db=build(candidate,'createDb',deps)({FIREBASE_PROJECT_ID:'P',...(remote?{GLD_PUBLIC_CACHE:{}}:{})});
+  return {result:await db.get('c','A'),notes};
+ };
+ for(const raw of [null,{},[],[null],[{found:doc,missing:name}],[{found:doc},{missing:name}]])await assert.rejects(run(raw),{status:503});
+ assert.deepEqual((await run([{missing:name,readTime:'T'}])).result,null);
+ assert.deepEqual((await run([{found:doc}])).result,{id:'A'});
+ await assert.rejects(run({},false),{status:503});
+ assert.equal((await run(null,false)).result,null);
+ assert.deepEqual((await run(doc,false)).result,{id:'A'});
+});
+test('Administración: JSON incorrecto no consulta ni escribe configuración',async()=>{
+ const parser=build(candidate,'objectBody227',{httpError}),messages=build(candidate,'errorMessage227',{});
+ for(const [name,path] of [['gldRutaPreciosAdmin162','/superadmin/catalogs/prices'],['gldFuncEndpoint166','/superadmin/catalogs/functions'],['gldCoefAdmin173','/superadmin/sales/coefficients'],['gldCoefAdmin173','/superadmin/sales/quote']]){
+  const deps={objectBody227:parser,errorMessage227:messages,canManageCatalogs:()=>true};
+  for(const raw of ['null','[]','17','"cadena"','{'])assert.deepEqual(await invoke(candidate,name,path,raw,deps),{status:400,writes:0,reads:0});
+ }
+});
