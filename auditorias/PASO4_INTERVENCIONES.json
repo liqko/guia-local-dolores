@@ -536,11 +536,12 @@
       "prioridad": "alta",
       "causa": "Cotejo 28/11 con Worker 219: GH «Eliminar ciudad» (ghEliminarCiudad146) suspende la ciudad con PATCH y luego llama DELETE /superadmin/cities/:id, ruta inexistente en el Worker vigente (GLD_ACTIONS138.identify sólo admite create/PATCH; deleteCity146 se retiró con worker/modules en eae4394f). Resultado: la ciudad queda suspendida y GH informa error; no hay borrado inseguro posible, pero la baja no funciona. tests/ciudades-gestion/delete146.test.mjs lee un módulo inexistente y no está en CI.",
       "estado": "corregida_probada_local",
-      "correccion": "Worker 220 (e588f82b): POST /superadmin/cities/:id/eliminacion, sólo SUPERADMIN_PRINCIPAL. Tres instancias: ciudad suspendida; simulación con inventario por colección (plan de impacto, sin escrituras, plan en KV vigente 24 h); ejecución con plan_id y el nombre exacto. Fases por lotes de 15 con avance en KV (territorio:baja146:<id>): eventos, actividades, publicidades y empleos compartidos se conservan con las funciones/segmentos/ciudades restantes y cambian de ciudad de origen; lo exclusivo se borra con sus relaciones (publicidad libera cupo vía publicityCommitV101); promos, farmacias, efemérides, lugares y sedes locales se borran; anunciantes nunca se borran (ciudad de otra sede, o sin ciudad con ciudad_eliminada_id); cuentas conservadas con su ciudad vaciada; solicitudes y ubicaciones de publicidad conservadas. Cada cambio usa los sincronizadores existentes. Al final se retiran los paquetes de la ciudad, la ficha queda como lápida (ID no reutilizable), se reconstruye el catálogo; reintentos idempotentes. Limitaciones: referencias en arreglos (permisos, ciudades_ids de contratos, ciudad_ids de empleos con otra ciudad principal, publicidades v2 no publicadas de otra ciudad) no se consultan; la lápida impide que revivan. Concurrencia: una sola ejecución por vez (lease de 60 s en el avance) y verificación final que vuelve a la fase si apareció un registro de la ciudad durante la eliminación.",
+      "correccion": "Worker 220 (e588f82b): POST /superadmin/cities/:id/eliminacion, sólo SUPERADMIN_PRINCIPAL. Tres instancias: ciudad suspendida; simulación con inventario por colección (plan de impacto, sin escrituras, plan en KV vigente 24 h); ejecución con plan_id y el nombre exacto. Fases por lotes de 15 con avance en KV (territorio:baja146:<id>): eventos, actividades, publicidades y empleos compartidos se conservan con las funciones/segmentos/ciudades restantes y cambian de ciudad de origen; lo exclusivo se borra con sus relaciones (publicidad libera cupo vía publicityCommitV101); promos, farmacias, efemérides, lugares y sedes locales se borran; anunciantes nunca se borran (ciudad de otra sede, o sin ciudad con ciudad_eliminada_id); cuentas conservadas con su ciudad vaciada; solicitudes y ubicaciones de publicidad conservadas. Cada cambio usa los sincronizadores existentes. Al final se retiran los paquetes de la ciudad, la ficha queda como lápida (ID no reutilizable), se reconstruye el catálogo; reintentos idempotentes. Limitaciones: referencias en arreglos (permisos, ciudades_ids de contratos, ciudad_ids de empleos con otra ciudad principal, publicidades v2 no publicadas de otra ciudad) no se consultan; la lápida impide que revivan. Concurrencia: una sola ejecución por vez (lease de 60 s en el avance) y verificación final que vuelve a la fase si apareció un registro de la ciudad durante la eliminación. | Worker 224 (29/11, 9db39905, sobre 223): exclusión mutua en el coordinador territorial GLD_ACTIONS138 (DO serializado, SQLite city_delete146) en lugar del lease KV; intención por unidad persistida antes de Firestore con marca aplicado posterior y proyección recuperable por reintento o alarma; cerco transaccional en createDb (beginTransaction + batchGet de la ciudad + commit) con marca eliminacion_en_curso, 409 ante nuevas referencias.",
       "pruebas": [
         "tests/ciudades-gestion/delete146.test.mjs (instancias y rechazos sin escrituras, eliminación integral, interrupción, concurrencia y catálogo)",
         "tests/ciudades-gestion/run.mjs actualizada a administracion.html: edición, guardado sin cambios, suspender/reactivar, eliminación por lotes, cancelación y reintento",
-        "diagnósticos del editor Worker 220 completo = 0; node --check OK"
+        "diagnósticos del editor Worker 220 completo = 0; node --check OK",
+        "Worker 224: delete146 7/7 con tres solicitudes simultáneas reales sobre el Coordinator (máximo 1 en curso; control sin serialización = 2), recuperación post-Firestore por reintento y alarma, escritor concurrente entre batchGet y commit = 409; CI 46266991369 SUCCESS (compilado 224: 8 + 34 regresiones, diagnósticos 0)"
       ],
       "consumos": {
         "antes": null,
@@ -551,10 +552,14 @@
         "ac353955",
         "61629b04",
         "e588f82b",
-        "723f2b9d"
+        "723f2b9d",
+        "ccca9867",
+        "9ff7cf33",
+        "adb71f69",
+        "9db39905"
       ],
       "publicacion": "no",
-      "siguiente": "Instalar sólo con autorización; comprobar con sesión real sobre una ciudad de prueba.",
+      "siguiente": "Instalar Worker 224 compilado sólo con autorización (artefacto 15312622264, SHA-256 efbaa8ec…); publicar administracion.html después; comprobar con sesión real sobre una ciudad de prueba.",
       "objetivos": [
         1,
         3
