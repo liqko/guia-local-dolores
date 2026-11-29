@@ -49,3 +49,13 @@ test('T2: las listas de roles no interpretan claves heredadas como colecciones',
  const db=await fn({env:{},db:base});assert.deepEqual(await db.get('superadmins','M'),{id:'M'});assert.equal(reads,0);
  assert.deepEqual(await db.get('constructor','M'),{c:'constructor',id:'M'});assert.deepEqual(await db.listCollection('__proto__'),['__proto__']);assert.deepEqual(await db.queryEqual('toString','id','M'),[{c:'toString',f:'id',v:'M'}]);assert.equal(reads,3);
 });
+
+test('T2: catálogo de precios distingue importe cero, ausencia y catálogo adicional propio',async()=>{
+ const src=fs.readFileSync(process.argv[2],'utf8'),a=src.indexOf('function gldPreciosNormalizar162('),b=src.indexOf('function gldPreciosPublicos162(');assert.ok(a>=0&&b>=0);
+ const fn=new Function('GLD_PRECIOS_FUNC162',src.slice(a,src.indexOf('\n}',a)+2)+'\n'+src.slice(b,src.indexOf('\n}',b)+2)+';return {gldPreciosNormalizar162,gldPreciosPublicos162}')(['eventos_free','publicidad']);
+ const input={niveles:{'1':{importe:0,publico:true},'2':{importe:null,publico:false}},funcionalidades:{eventos_free:{importe:0,publico:true}}};
+ const catalog=fn.gldPreciosNormalizar162(input);assert.equal(catalog.niveles['1'].importe,0);assert.equal(catalog.niveles['2'].importe,null);assert.equal(catalog.niveles['3'].importe,null);
+ assert.deepEqual(fn.gldPreciosPublicos162({precios:input}),{niveles:{'1':0},funcionalidades:{eventos_free:0}});
+ assert.throws(()=>fn.gldPreciosNormalizar162({niveles:{'1':{importe:'0',publico:true}}}),/importes/);
+ assert.throws(()=>fn.gldPreciosNormalizar162({niveles:{'1':{importe:null,publico:true}}}),/sin definir/);
+});
