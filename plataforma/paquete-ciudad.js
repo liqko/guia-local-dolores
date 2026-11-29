@@ -250,17 +250,20 @@
   const verificationKey='gld-publicaciones-revalidar-desde';
   let verifySince=0;
   try { verifySince=Number(root.sessionStorage.getItem(verificationKey))||0; } catch (_) {}
+  // Acceso indirecto: el editor de Cloudflare compila este archivo con tipos de Worker, sin DOM.
+  const offline=()=>Reflect.get(root,'navigator')?.onLine===false;
+  const listen=(type,fn)=>Reflect.apply(Reflect.get(root,'addEventListener'),root,[type,fn]);
   function recheck(){
-    if(root.navigator.onLine===false)return;
+    if(offline())return;
     root.sessionStorage.setItem(verificationKey,String(Date.now()));
     root.location.reload();
   }
-  root.addEventListener('online',recheck);
-  root.addEventListener('pageshow',event=>{if(event.persisted)recheck();});
+  listen('online',recheck);
+  listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();});
   const storage=localBooks();
   const embedded=city=>root.GLD_CATALOGO_TERRITORIAL?.paqueteCiudad?.(city);
   async function fetchJson(path, options={}){
-    if(root.navigator.onLine===false)throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
+    if(offline())throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
     let response;
     try{response=await root.fetch(path,{...options,signal:AbortSignal.timeout(6500)});}
     catch(cause){throw Object.assign(Error('No se pudo conectar con Hosting',{cause}),{transportUnavailable:true});}
@@ -285,7 +288,7 @@
   let verification, verified=false, retryAfter=0;
   function verify(){
     if(verified||verification)return verification;
-    if(root.navigator.onLine===false||Date.now()<retryAfter)return;
+    if(offline()||Date.now()<retryAfter)return;
     verification=fetchJson('/plataforma/paquetes-ciudad/publicacion.json',{cache:verifySince?'no-store':'no-cache'}).then(data=>{
       if(!Number.isSafeInteger(data?.cutoff)||!data.manifest||typeof data.manifest!=='object'||Array.isArray(data.manifest)){
         throw Error('Índice de publicaciones inválido');
@@ -330,7 +333,7 @@
       if(!verifySince)return books.get(cityId);
       const city=String(cityId??'').trim();
       let entry=checks.get(city);
-      if(!entry||(entry.retryAfter&&Date.now()>=entry.retryAfter&&root.navigator.onLine!==false)){
+      if(!entry||(entry.retryAfter&&Date.now()>=entry.retryAfter&&!offline())){
         entry={retryAfter:0};
         entry.request=getVerified(city,entry);
         checks.set(city,entry);

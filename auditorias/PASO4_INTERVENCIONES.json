@@ -171,15 +171,20 @@
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Hipótesis histórica; comprobar Worker vigente antes de considerar reparación",
-      "estado": "pendiente_diagnostico",
-      "correccion": null,
+      "causa": "Cotejo 28/11 con Worker 219: published() (gldPublicacionAdmisible206 + pausado) y GLD_EVENTS145.publicRows/matches filtran autoridad, estado, pausa y alcance, pero ningún criterio por fecha: syncEventV2/rebuildEventsAllV2 conservan en events:city:v2 los eventos cuya programación ya pasó. Filtro por fecha en clientes no verificado. No hay regla de negocio aprobada de vencimiento de eventos en AGENTS.md ni ARQUITECTURA_Y_CONTROL.md.",
+      "estado": "corregida_probada_local",
+      "correccion": "Regla aprobada 28/11: eventPublicEnd206 calcula el fin de la última función activa en hora Argentina (hora_hasta <= hora_desde cruza la medianoche; sin hora de fin = fin del día; sin programación usa fecha_hasta). getEventsCityV2 recibe el instante del corte (cityBookCutoff) y excluye eventos finalizados antes de él; el libro de ciudad agenda la reproyección del día de fin (rememberDate). Firestore, paneles de Anunciante y GH y consultas sin corte no cambian.",
       "pruebas": [
         "Prueba de circuito incorporada a auditoria-integral.yml (CI 604c11f0; ejecución pendiente de comprobar)",
         "CI 45233563729 SUCCESS: node --test pasó circuitos y contratos (pruebas aisladas, NO browser/live)",
         "Revisión estática Worker vigente: getEventsCityV2 usa GLD_EVENTS145.publicRows que filtra ámbito territorial, y paquete syncEventV2 mantiene vencidos salvo regla temporal específica; docs/estado-guia.json eventos_vencidos146 indica explícitamente que vencido sin pausa sigue contando como activo",
         "23/11: navegador real con ciudad_id DOL (BUE - ARG) cargó Eventos sin error, mostró 0 tarjetas y mensaje de filtro vacío; no demuestra que no existan eventos esperados ni valida vencimiento.",
-        "25/11, 91db050b: Eventos: alta, edición, bloqueo y baja autenticados en ensayo; baja de copia pública visible por referencia histórica y 404 para ID totalmente ausente."
+        "25/11, 91db050b: Eventos: alta, edición, bloqueo y baja autenticados en ensayo; baja de copia pública visible por referencia histórica y 404 para ID totalmente ausente.",
+        "tests/eventos/vencimiento-corte.test.cjs 3/3",
+        "tests/eventos-paquete.test.cjs 2/2",
+        "tests/eventos145/integration.mjs PASS",
+        "tests/observabilidad/corte-ciudad.test.mjs 7/7",
+        "tests/publicacion-generica.test.mjs 6/6"
       ],
       "consumos": {
         "antes": {
@@ -197,11 +202,10 @@
         "motivo": "Línea base real de solicitudes/CPU/error HTTP para la ruta; NO recuento de lecturas Firestore/KV ni comparación tras despliegue. No atribuye todas las solicitudes a una misma acción."
       },
       "commits": [
-        "fb5b525906a148c9a98206ba039e216c953e3b3e",
-        "91db050b3722b59e22a2e066703ff70a58773378"
+        "f1165280"
       ],
-      "publicacion": "sin_cambio",
-      "siguiente": "Contrastar política histórica de vencidos con regla de negocio aprobada, test con datos de fecha y moderación antes de cambiar publicación",
+      "publicacion": "no",
+      "siguiente": "Instalar sólo con autorización; verificar en el primer corte real que el evento finalizado sale del paquete y sigue en los paneles.",
       "objetivos": [
         1,
         3
@@ -518,29 +522,45 @@
     },
     {
       "id": "P4-0007",
+      "revision_pr88": "29/11/2026 — Revisión automática de PR #88 (6 hallazgos) sobre 04d8d58c: corregidos 4 en commits 7bce94d9 (baja de empleos por ID de documento record_id), f6e275a0 (suscriptores: sólo limpia la ciudad si sigue vigente, con precondición updateTime; si el usuario ya eligió otra, se omite y no se reproyecta), af94493a (con el cerco activo se recalcula el inventario; si difiere del plan confirmado se levanta el cerco, se descarta el plan y responde 409 CITY_PLAN_STALE sin borrar; costo: una lectura de inventario adicional por ejecución confirmada) y c7f4ba0a (editar una excepción FECHA heredada restituye la vigencia base registrada). Rechazado: referencias secundarias en ciudad_ids/borradores (límite ya informado; identificador no reutilizable). Escalado: eventos publicados antes de instalar sin fecha de retiro registrada (requiere una reproyección única de Eventos al instalar). Pruebas locales: delete146 8/8, anunciantes+formularios 42/42, ciudades-gestion PASS, artefacto 8/8 y regresiones 34/34, diagnóstico fuente 0. Artefacto local recompilado SHA-256 ed8bf1e75d23ea9a8a76091eb59644df144ea0788272c34dadd393eb1b6500e8 (reemplaza efbaa8ec… y c91c1fb9…; el definitivo es el del CI de este push). Segunda ronda (sobre d5949d0f): 179ba625 (reintento de suscriptores con el campo ya vacío completa el índice) y 7bc063fd (el plan guarda una huella SHA-256 del contenido inventariado; un registro modificado con iguales totales también exige simular de nuevo); delete146 9/9. Eventos (autorizado 29/11): 10278a8a reproyecta una sola vez los paquetes públicos de Eventos en el primer corte ordinario del 224 (marca durable city_book_once224 en el estado compartido del corte; repetir la misma ventana la reaplica, las siguientes no). Sólo cambia la publicación pública: Firestore, Anunciante y Gran Hermano conservan los eventos finalizados; sin eliminación física ni reglas por antigüedad. corte-ciudad+eventos 10/10. Artefacto local SHA-256 3eb41656311fc613ee0a33c41eed7a46b2683dd2b21b891f9e594180c5aeac43. Control independiente 29/11 (sobre main con Worker 223 y su Hosting, merge 325154d1): 616e972a (1) la reproyección única de Eventos queda pendiente hasta que city-book-commit confirme una edición que la incluyó (to_day/done en city_book_once224, también en recuperación excepcional); una publicación fallida o sin confirmar la repite en el próximo intento; (2) eliminación de ciudades: si Firestore confirma y se pierde la respuesta antes de registrar «aplicado», el reintento manual o la alarma comparan cada escritura con el estado actual y omiten las ya hechas (cityReconcileDb146), sin repetir escrituras. Pruebas: delete146 11/11 (2 nuevas; sin la corrección fallan), corte-ciudad+eventos 10/10, publicación/anunciantes 75/75, compilado 34/34, ciudades-gestion aprobada, diagnóstico fuente y compilado 0. Revisión automática: una escritura omitida en el reintento también omitía su invalidación de la ficha de Gran Hermano; corregido en 5306a70e (se invalida igual; delete146 11/11, sin la corrección falla). Editor de Cloudflare: 7 errores de tipos (navigator, online, pageshow, persisted) en el código de navegador de plataforma/paquete-ciudad.js incluido en el compilado, heredados del 223; corregido en d166471b con acceso indirecto, sin cambio de comportamiento (comprobado con tipos de Worker sin DOM: 0 de esos errores; paquete-ciudad, territorio, eventos, publicación 44/44, compilado 34/34, navegador aislado aprobado). paquete-ciudad.js pasa a integrar la entrega de Hosting. Artefacto definitivo local SHA-256 1bd38aa21f7cc0d1c1f3a6207071be10104be2f1a63e8ecb1f5857ef3cba544d (reemplaza b95cd217…). No instalado ni publicado; regularización real sin ejecutar. No instalado ni publicado; regularización real no ejecutada.",
       "funcionalidad": "Gran Hermano / territorio y permisos",
-      "problema": "Alta y baja de ciudad con requisitos de relaciones y protección de referencias no acreditados",
+      "problema": "Eliminación de ciudad: redefinida y ratificada por el titular 28/11 como eliminación territorial integral aunque tenga contenido asociado",
       "sintomas": [
         "CIU-006 y CIU-008 detectaban alta conjunta y DELETE sin ruta localizada en corte histórico"
       ],
       "evidencia": [
         "auditorias/ARQUITECTURA_Y_CONTROL.md CIU-006/008",
-        "auditorias/PLAN_EJECUCION_TRANSVERSAL.json CIU-P01"
+        "auditorias/PLAN_EJECUCION_TRANSVERSAL.json CIU-P01",
+        "28/11/2026 — Prueba histórica pendiente no bloqueante: tests/ciudades-gestion/run.mjs busca el editor territorial en plataforma/granhermano.html, no en plataforma/administracion.html. Verificar referencias y vigencia; actualizar o retirar la prueba obsoleta en la intervención correspondiente, conservando cobertura de editar, guardado sin cambios, suspender y reactivar. No eliminar archivo productivo sin comprobar consumidores. Evidencia: commit 54e6fb00, tests/ciudades-gestion/run.mjs, líneas 5–7 y 34–49."
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Contrato de altas y dispatcher de baja requieren cotejo con versión actual",
-      "estado": "pendiente_diagnostico",
-      "correccion": null,
-      "pruebas": [],
+      "causa": "Cotejo 28/11 con Worker 219: GH «Eliminar ciudad» (ghEliminarCiudad146) suspende la ciudad con PATCH y luego llama DELETE /superadmin/cities/:id, ruta inexistente en el Worker vigente (GLD_ACTIONS138.identify sólo admite create/PATCH; deleteCity146 se retiró con worker/modules en eae4394f). Resultado: la ciudad queda suspendida y GH informa error; no hay borrado inseguro posible, pero la baja no funciona. tests/ciudades-gestion/delete146.test.mjs lee un módulo inexistente y no está en CI.",
+      "estado": "corregida_probada_local",
+      "correccion": "Worker 220 (e588f82b): POST /superadmin/cities/:id/eliminacion, sólo SUPERADMIN_PRINCIPAL. Tres instancias: ciudad suspendida; simulación con inventario por colección (plan de impacto, sin escrituras, plan en KV vigente 24 h); ejecución con plan_id y el nombre exacto. Fases por lotes de 15 con avance en KV (territorio:baja146:<id>): eventos, actividades, publicidades y empleos compartidos se conservan con las funciones/segmentos/ciudades restantes y cambian de ciudad de origen; lo exclusivo se borra con sus relaciones (publicidad libera cupo vía publicityCommitV101); promos, farmacias, efemérides, lugares y sedes locales se borran; anunciantes nunca se borran (ciudad de otra sede, o sin ciudad con ciudad_eliminada_id); cuentas conservadas con su ciudad vaciada; solicitudes y ubicaciones de publicidad conservadas. Cada cambio usa los sincronizadores existentes. Al final se retiran los paquetes de la ciudad, la ficha queda como lápida (ID no reutilizable), se reconstruye el catálogo; reintentos idempotentes. Limitaciones: referencias en arreglos (permisos, ciudades_ids de contratos, ciudad_ids de empleos con otra ciudad principal, publicidades v2 no publicadas de otra ciudad) no se consultan; la lápida impide que revivan. Concurrencia: una sola ejecución por vez (lease de 60 s en el avance) y verificación final que vuelve a la fase si apareció un registro de la ciudad durante la eliminación. | Worker 224 (29/11, 9db39905, sobre 223): exclusión mutua en el coordinador territorial GLD_ACTIONS138 (DO serializado, SQLite city_delete146) en lugar del lease KV; intención por unidad persistida antes de Firestore con marca aplicado posterior y proyección recuperable por reintento o alarma; cerco transaccional en createDb (beginTransaction + batchGet de la ciudad + commit) con marca eliminacion_en_curso, 409 ante nuevas referencias.",
+      "pruebas": [
+        "tests/ciudades-gestion/delete146.test.mjs (instancias y rechazos sin escrituras, eliminación integral, interrupción, concurrencia y catálogo)",
+        "tests/ciudades-gestion/run.mjs actualizada a administracion.html: edición, guardado sin cambios, suspender/reactivar, eliminación por lotes, cancelación y reintento",
+        "diagnósticos del editor Worker 220 completo = 0; node --check OK",
+        "Worker 224: delete146 7/7 con tres solicitudes simultáneas reales sobre el Coordinator (máximo 1 en curso; control sin serialización = 2), recuperación post-Firestore por reintento y alarma, escritor concurrente entre batchGet y commit = 409; CI 46266991369 SUCCESS (compilado 224: 8 + 34 regresiones, diagnósticos 0)"
+      ],
       "consumos": {
         "antes": null,
         "despues": null,
         "motivo": "No hay lectura/escritura controlada real"
       },
-      "commits": [],
-      "publicacion": "sin_cambio",
-      "siguiente": "Inspeccionar dispatcher vigente y simular negativas de referencias sin tocar Firestore",
+      "commits": [
+        "ac353955",
+        "61629b04",
+        "e588f82b",
+        "723f2b9d",
+        "ccca9867",
+        "9ff7cf33",
+        "adb71f69",
+        "9db39905"
+      ],
+      "publicacion": "no",
+      "siguiente": "Instalar Worker 224 compilado sólo con autorización (artefacto 15312622264, SHA-256 efbaa8ec…); publicar administracion.html después; comprobar con sesión real sobre una ciudad de prueba.",
       "objetivos": [
         1,
         3
@@ -553,11 +573,11 @@
             "auditorias/ARQUITECTURA_Y_CONTROL.md CIU-006/008",
             "auditorias/PLAN_EJECUCION_TRANSVERSAL.json CIU-P01"
           ],
-          "accion_necesaria": "Inspeccionar dispatcher vigente y simular negativas de referencias sin tocar Firestore",
-          "estado": "pendiente",
+          "accion_necesaria": "Completar baja integral por funcionalidad conforme a definición ratificada; comprobar aislamiento territorial, recuperación, confirmaciones y actualización de proyecciones; conservar evidencia de la baja restringida anterior.",
+          "estado": "probada_aislada",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Diagnóstico estático sobre código vigente; sin prueba productiva.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -1270,8 +1290,8 @@
         "AUD-00120"
       ],
       "prioridad": "alta",
-      "causa": "Mutación del estado anterior usado para calcular delta",
-      "estado": "pendiente_diagnostico",
+      "causa": "Cotejo 28/11 con código vigente: ghNuevaPrestacion_ ya no inserta en la copia de comparación; valida id/ícono, evita duplicado y llama directamente a ghGuardarCatalogo(\"prestaciones\",id,row), que construye el ítem y lo envía. El síntoma histórico no se reproduce estáticamente.",
+      "estado": "corregida_codigo_vigente",
       "correccion": null,
       "pruebas": [],
       "consumos": {
@@ -1281,7 +1301,7 @@
       },
       "commits": [],
       "publicacion": "sin_cambio",
-      "siguiente": "Cotejar caso actual y probar el circuito completo en entorno no productivo",
+      "siguiente": "Prueba con sesión real de GH (sin sesión: usuario eligió «Omitir por ahora»). No requiere cambio de código.",
       "objetivos": [
         1,
         3
@@ -1297,7 +1317,7 @@
           "estado": "pendiente",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -1321,8 +1341,8 @@
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Validación léxica no admite valor configurado -1",
-      "estado": "pendiente_diagnostico",
+      "causa": "Cotejo 28/11 con código vigente: ghCupoCargaMin_ admite -1 (salvo categorias_max, mínimo 1) y ghCupoCargaValor_ acepta /^(?:-1|\\d+)$/; el Worker (validación de carga y publicationErrorV77) rechaza sólo valores < -1. El rechazo histórico de -1 ya no existe en el código.",
+      "estado": "corregida_codigo_vigente",
       "correccion": null,
       "pruebas": [],
       "consumos": {
@@ -1332,7 +1352,7 @@
       },
       "commits": [],
       "publicacion": "sin_cambio",
-      "siguiente": "Cotejar caso actual y probar el circuito completo en entorno no productivo",
+      "siguiente": "Prueba con sesión real de GH (sin sesión: usuario eligió «Omitir por ahora»). No requiere cambio de código.",
       "objetivos": [
         1,
         3
@@ -1348,7 +1368,7 @@
           "estado": "pendiente",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -1426,8 +1446,8 @@
         "AUD-00123"
       ],
       "prioridad": "alta",
-      "causa": "Compatibilidad de niveles pendiente de confirmar",
-      "estado": "pendiente_diagnostico",
+      "causa": "Cotejo 28/11 con código vigente: todos los selectores y filtros de nivel en administracion.html generan/aceptan sólo 1–6 (precios, funcionalidades habilitadas, segmentación, contratación) y el Worker rechaza contrataciones con nivel <1 o >6. No hay referencias a nivel 7 en plataforma/.",
+      "estado": "corregida_codigo_vigente",
       "correccion": null,
       "pruebas": [],
       "consumos": {
@@ -1437,7 +1457,7 @@
       },
       "commits": [],
       "publicacion": "sin_cambio",
-      "siguiente": "Comprobar opciones permitidas y decisión comercial vigente",
+      "siguiente": "Prueba con sesión real de GH; decisión comercial vigente sin cambios (6 niveles).",
       "objetivos": [
         3
       ],
@@ -1452,7 +1472,7 @@
           "estado": "pendiente",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -1479,8 +1499,8 @@
         "AUD-00103"
       ],
       "prioridad": "alta",
-      "causa": "Alcance de interfaz limitado en corte anterior",
-      "estado": "pendiente_diagnostico",
+      "causa": "Cotejo 28/11 con código vigente: ghGuardarTerritorio da alta independiente a país, provincia y ciudad (POST /superadmin/{countries|provinces|cities}/create; edición PATCH), con validación de país/provincia, protección de doble envío y sin escribir si no hay cambios. GLD_ACTIONS138.identify admite create/PATCH para los tres tipos y bloquea mover una provincia con ciudades a otro país. La baja de ciudad es P4-0007.",
+      "estado": "corregida_codigo_vigente",
       "correccion": null,
       "pruebas": [],
       "consumos": {
@@ -1490,7 +1510,7 @@
       },
       "commits": [],
       "publicacion": "sin_cambio",
-      "siguiente": "Contrastar código actual con contrato de alta independiente",
+      "siguiente": "Prueba con sesión real de GH; sin cambio de código.",
       "objetivos": [
         1,
         3
@@ -1507,7 +1527,7 @@
           "estado": "pendiente",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -2005,18 +2025,23 @@
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Hallazgo histórico de autorización que exige cotejo actual",
-      "estado": "pendiente_diagnostico",
-      "correccion": null,
-      "pruebas": [],
+      "causa": "Confirmado en Worker 219: allowedFarmCities (rutas V3/V4) devolvía todas las ciudades con lista vacía y farmSaveCycleV2/V3 y farmaciasPanelDataV3 trataban la lista vacía como permiso total; tres resolvedores distintos.",
+      "estado": "en_correccion",
+      "correccion": "Resolvedor único allowedFarmCities/farmCitiesFromAdmin (todas sólo con todas_ciudades o turnos_farma=\"*\"; luego ciudades configuradas, farmacias_ciudades o lista de turnos_farma); vacío = denegado en guardado y panel. Territorio leído sólo con «todas».",
+      "pruebas": [
+        "tests/farmacias/autorizacion-ciudades.test.cjs 2/2 PASS (28/11); diagnósticos editor 0; paso4-circuitos+publicacion-reglas206 53/53; roles159 integration 6/6; actividades-panel-consumo PASS. tests/farmacias139/run.mjs obsoleto (usa worker/login-farmacias139.mjs inexistente), fuera de CI.",
+        "28/11 61629b04: tests/farmacias/autorizacion-ciudades.test.cjs 3/3 compara el resolvedor previo (main f528dbe3) con el vigente en cada formato guardado (TURNOS_FARMA/FARMACIAS/turnos_farma, farmacias_ciudades, cadena con ; , |, '*', todas_ciudades): idénticos salvo 'sin ciudades' (antes todas, ahora ninguna). GH ya no guarda Farmacias habilitado sin ciudades ni «todas»."
+      ],
       "consumos": {
         "antes": null,
         "despues": null,
         "motivo": "Sin métricas reales antes/después bajo condiciones equivalentes"
       },
-      "commits": [],
+      "commits": [
+        "61629b04"
+      ],
       "publicacion": "sin_cambio",
-      "siguiente": "Confirmar en Worker actual, probar rol sin ciudad y sincronización de sedes",
+      "siguiente": "Antes de instalar: confirmar en GH que cada operador de Farmacias tenga ciudades asignadas o «todas», porque la lista vacía deja de habilitar todas. Pendientes: FARM-V137-GUIA-FUENTE (turnos asociados a Guía) y sincronización de sedes; T02 imágenes.",
       "objetivos": [
         1,
         3,
@@ -2030,13 +2055,16 @@
             "docs/FARMACIAS_RECONSTRUCCION.md: hallazgos Worker V137; prototipo no instalado"
           ],
           "accion_necesaria": "Confirmar en Worker actual, probar rol sin ciudad y sincronización de sedes",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
-          "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "estado": "preparada",
+          "correccion_aplicada": "Resolvedor único allowedFarmCities/farmCitiesFromAdmin (todas sólo con todas_ciudades o turnos_farma=\"*\"; luego ciudades configuradas, farmacias_ciudades o lista de turnos_farma); vacío = denegado en guardado y panel. Territorio leído sólo con «todas».",
+          "prueba": "Rol sin ciudades: guardar ciclo rechazado y panel sin ciudades; «todas» explícito; ciudades configuradas.",
+          "resultado_prueba": "Autorización: prueba local aprobada. Fuente Guía y sincronización de sedes: pendientes de diagnóstico.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "local: sin «todas» 0 lecturas KV de territorio (antes 1 en rutas V3/V4)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [
             "FARM-V137-AUTORIZACION-VACIA",
@@ -2140,8 +2168,8 @@
         "AUD-00001"
       ],
       "prioridad": "alta",
-      "causa": "Preparación de copia al abrir panel; vigencia pendiente",
-      "estado": "pendiente_diagnostico",
+      "causa": "Cotejo 28/11 con Worker 219: el 503 COMMERCE_COPY_PREPARING es la respuesta diseñada mientras el Durable Object prepara por primera vez la copia del anuncio (commerce-master-read209 → requestCommercePreparation209) o recupera un guardado (guideJob132). sesion-persistente.js (cargado en login.html y administracion.html, v=87) reintenta sólo lecturas GET con espera acotada (1+2+4+5+5 s, cancelable) y no reintenta escrituras ni otros errores. Cubierto por tests/anunciante-formularios/espera-copia209.test.mjs y tests/guia/copia-persistente209.mjs (CI de publicación).",
+      "estado": "diagnosticada",
       "correccion": null,
       "pruebas": [],
       "consumos": {
@@ -2151,7 +2179,7 @@
       },
       "commits": [],
       "publicacion": "sin_cambio",
-      "siguiente": "Probar acceso autorizado no productivo y espera/reintento seguro",
+      "siguiente": "Probar con sesión real de GH «Abrir panel» sobre un anuncio sin copia preparada y medir tiempo de preparación; si supera ~17 s, el panel muestra error y requiere reintento manual. Bloqueado: sin sesión (usuario: «Omitir por ahora»).",
       "objetivos": [
         1,
         3,
@@ -2168,7 +2196,7 @@
           "estado": "pendiente",
           "correccion_aplicada": null,
           "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "resultado_prueba": "Mitigación presente y cubierta por pruebas locales/CI; prueba con sesión real pendiente.",
           "consumos": {
             "antes": null,
             "despues": null
@@ -3102,7 +3130,7 @@
       "aud": [],
       "prioridad": "actual",
       "causa": "Proyecciones posteriores a la persistencia implementadas con sincronización completa en lugar de las funciones diferenciales existentes",
-      "estado": "diagnosticada",
+      "estado": "corregida_probada_local",
       "correccion": "Proyección diferencial con patchGuideAdminFieldsV2/patchAdvertiserIndexCommercialV2; sync con documentos confirmados; verificación de correo en commitOwnership155; estado_publico desde documentos ya leídos; UI actualizada con la respuesta; idempotencia de renovación",
       "pruebas": [
         "tests/anunciantes/*.test.cjs",
@@ -3132,13 +3160,16 @@
             "https://github.com/liqko/guia-local-dolores/pull/83/files — revisión Devin, fallo 5, plataforma/administracion.html:1359-1362 (commit 16c9c517); pendiente de confirmar en versión vigente."
           ],
           "accion_necesaria": "Validar dirección y ciudad tanto en formulario como Worker; conservar alta básica sólo con nombre y evitar pérdida silenciosa.",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
+          "estado": "probada_aislada",
+          "correccion_aplicada": "Worker rechaza dirección sin ciudad (400) antes de leer Firestore; formulario GH lo valida localmente y conserva los datos; dirección con ciudad sigue persistiendo en la sede.",
           "prueba": "Alta con nombre solo válida; dirección sin ciudad rechazada conservando formulario; dirección con ciudad persistida en sede.",
-          "resultado_prueba": "Hallazgo de revisión de código; corrección y prueba específica real pendientes de acreditar.",
+          "resultado_prueba": "integration.mjs Unidad 4 PASS (400 sin registros) y alta-gh.test PASS.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "simulada (tests locales; no acredita consumo real)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [],
           "numero_ejecucion": 66
@@ -3179,19 +3210,22 @@
       "aud": [],
       "prioridad": "actual",
       "causa": "Regla de vigencia limitada a un nivel y no vinculada a titularidad ni al publicador",
-      "estado": "diagnosticada",
+      "estado": "corregida_probada_local",
       "correccion": "ADVERTISER_VALIDITY155 y funciones validity*; con_titular en el fence de titularidad; contratación 4-6; guía con validity:true y evaluación al instante del corte",
       "pruebas": [
         "tests/anunciantes/estado.test.cjs",
         "tests/roles159/integration.mjs",
         "tests/observabilidad/corte-ciudad.test.mjs",
-        "tests/publicacion-generica.test.mjs"
+        "tests/publicacion-generica.test.mjs",
+        "28/11 c6db71ad: la prueba exige que exista la tarjeta de Guía antes de comprobar vigente_hasta"
       ],
       "consumos": {
         "antes": null,
         "despues": null
       },
-      "commits": [],
+      "commits": [
+        "c6db71ad"
+      ],
       "publicacion": "no",
       "siguiente": "Resolver las tareas pendientes registradas en esta intervención y verificar el circuito real con autorización; conservar el trabajo ya aprobado.",
       "objetivos": [
@@ -3206,13 +3240,16 @@
             "https://github.com/liqko/guia-local-dolores/pull/83/files — revisión Devin, fallo 1, worker/worker206.txt:12968-12971 (commit 16c9c517); pendiente de confirmar en versión vigente."
           ],
           "accion_necesaria": "Usar documentos confirmados del alta en las dos proyecciones, sin releer Firestore.",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
+          "estado": "probada_aislada",
+          "correccion_aplicada": "Alta GH proyecta Guía e índice con los documentos confirmados por la escritura atómica (`result.created`), incluida la vigencia calculada; sin releer la ficha.",
           "prueba": "Alta de nivel 3 con titular y ciudad: comprobar fecha en tarjeta e índice y retirada en corte al vencimiento sin editar; medir operaciones.",
-          "resultado_prueba": "Hallazgo de revisión de código; corrección y prueba específica real pendientes de acreditar.",
+          "resultado_prueba": "integration.mjs: vigencia del alta igual en ficha, listado GH y tarjeta; 0 GET de anunciantes_administracion en la proyección. corte-ciudad 7/7 PASS (retirada por vigente_hasta sin cambios).",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "simulada (tests locales; no acredita consumo real)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [],
           "numero_ejecucion": 62
@@ -3236,7 +3273,7 @@
       "aud": [],
       "prioridad": "actual",
       "causa": "Definición inicial implementada como constante",
-      "estado": "diagnosticada",
+      "estado": "corregida_probada_local",
       "correccion": "Catálogo niveles_anunciante como fuente única, resolvedor advertiserValidityRules155, vigencia_regla por anunciante, segmento GH y excepción desde la ficha por la ruta de actividad existente",
       "pruebas": [
         "tests/anunciantes/estado.test.cjs",
@@ -3261,13 +3298,16 @@
             "https://github.com/liqko/guia-local-dolores/pull/83/files — revisión Devin, fallo 2, worker/worker206.txt:12877-12878 (commit 16c9c517); pendiente de confirmar en versión vigente."
           ],
           "accion_necesaria": "Separar vigencia base de excepción; al quitarla reproyectar fecha original; recuperar fechas sobrescritas sólo con evidencia fiable.",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
+          "estado": "probada_aislada",
+          "correccion_aplicada": "La excepción con fecha ya no pisa `vigencia_hasta` (base_conservada); la fecha pública/índice usa publicValidity155. Quitarla restaura la base; excepciones antiguas se recuperan sólo con renovación o regla registradas antes de la excepción (validityBeforeException155); sin evidencia no se altera.",
           "prueba": "Otorgar vigencia, aplicar excepción con fecha y retirarla; verificar fecha base, paneles y tarjeta pública.",
-          "resultado_prueba": "Hallazgo de revisión de código; corrección y prueba específica real pendientes de acreditar.",
+          "resultado_prueba": "estado.test PASS (casos con/sin evidencia); integration.mjs PASS (aplicar y quitar excepción FECHA conserva y restaura la base).",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "simulada (tests locales; no acredita consumo real)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [],
           "numero_ejecucion": 63
@@ -3279,13 +3319,16 @@
             "https://github.com/liqko/guia-local-dolores/pull/83/files — revisión Devin, fallo 4, worker/worker206.txt:12880-12883 (commit 16c9c517); pendiente de confirmar en versión vigente."
           ],
           "accion_necesaria": "Permitir renovar una vigencia finita con regla permanente, preservar la vigencia otorgada hasta la renovación y reproyectar sin fecha.",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
+          "estado": "probada_aislada",
+          "correccion_aplicada": "validityRenew155 con regla vigente PERMANENTE convierte una vigencia finita otorgada en permanente; el reintento con el mismo operacion_id se resuelve antes de leer reglas.",
           "prueba": "Cambiar regla sin alterar fecha otorgada; renovar tras vencimiento, comprobar recuperación pública y reintento sin escritura.",
-          "resultado_prueba": "Hallazgo de revisión de código; corrección y prueba específica real pendientes de acreditar.",
+          "resultado_prueba": "estado.test PASS; integration.mjs PASS (vencido recuperado, reintento 0 escrituras, ya permanente = 409).",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "simulada (tests locales; no acredita consumo real)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [],
           "numero_ejecucion": 65
@@ -3308,19 +3351,21 @@
       "aud": [],
       "prioridad": "actual",
       "causa": "Pendientes previos a la instalación",
-      "estado": "diagnosticada",
+      "estado": "corregida_probada_local",
       "correccion": "validityOnLevelChange155; ruta y control GH de regularización simular/ejecutar; patchAdvertiserIndexRowsV2; WORKER_VERSION 219; versiones de recursos 219",
       "pruebas": [
         "tests/anunciantes/estado.test.cjs",
         "tests/roles159/integration.mjs",
-        "tests/publication-integrity.mjs"
+        "tests/publication-integrity.mjs",
+        "28/11 c6db71ad: reintento tras interrupción posterior al commit Firestore recupera índice y tarjeta (proyecciones_recuperadas) sin repetir escrituras; tests/roles159/integration.mjs PASS"
       ],
       "consumos": {
         "antes": null,
         "despues": null
       },
       "commits": [
-        "bbbc4150"
+        "bbbc4150",
+        "c6db71ad"
       ],
       "publicacion": "no",
       "siguiente": "Resolver las tareas pendientes registradas en esta intervención y verificar el circuito real con autorización; conservar el trabajo ya aprobado.",
@@ -3336,13 +3381,16 @@
             "https://github.com/liqko/guia-local-dolores/pull/83/files — revisión Devin, fallo 3, worker/worker206.txt:12939-12942 (commit 16c9c517); pendiente de confirmar en versión vigente."
           ],
           "accion_necesaria": "Validar revisión de titularidad al ejecutar con precondición; omitir discrepancias e informar; no releer todos los vínculos por lote.",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
+          "estado": "probada_aislada",
+          "correccion_aplicada": "El plan guarda por candidato su vínculo de titular; ejecutar lee sólo ese vínculo y la ficha, omite e informa (`anunciantes_con_cambio`) si el vínculo ya no es propietario activo, y trata 409 de CAS como cambio. Plan antiguo sin vínculo = 409 'Simulá nuevamente'. Estimación: +1 lectura por candidato.",
           "prueba": "Simular, revocar titular, ejecutar sobre datos de prueba; comprobar que no reasigna vigencia y contabilizar lecturas; probar reintento.",
-          "resultado_prueba": "Hallazgo de revisión de código; corrección y prueba específica real pendientes de acreditar.",
+          "resultado_prueba": "integration.mjs PASS: simular, revocar, ejecutar = 0 escrituras y anuncio informado; sin consultas completas de vínculos; repetir = 0 escrituras.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "medicion": "simulada (tests locales; no acredita consumo real)",
+              "produccion": "sin medir: no instalado"
+            }
           },
           "hallazgos_ids": [],
           "numero_ejecucion": 64

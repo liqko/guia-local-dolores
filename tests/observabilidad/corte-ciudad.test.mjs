@@ -312,6 +312,10 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   clock=cutoff+30000;
   await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte'},adult,
     {anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'}]);
+  // La reproyección única de Eventos del Worker 224 ya se confirmó en un corte anterior: este corte cubre el camino diferencial.
+  const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1'),sharedSql=q=>actors.get('city-book-shared-v1').sql.exec(q);
+  const once=async to=>(await shared.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-once',name:'events-retire224',to})}))).json();
+  assert.equal((await once(0)).pending,true);sharedSql('UPDATE city_book_once224 SET done=1');
   calls.length=0;
   const cache={get:async key=>raw.get(key)??null};
   const report={};
@@ -327,6 +331,16 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.equal(calls.filter(x=>x.key==='events:city:v2:VIRTUAL'&&x.op==='city-book-changes').length,1);
   assert.ok(calls.some(x=>x.key==='guide:city:v1:DOL'&&x.op==='city-book-read'&&x.ids.length===4));
 
+  assert.equal((await once(99999)).pending,false,'una vez confirmada no se reabre');
+  // Primer corte del Worker 224: Eventos se reproyecta completo (sólo paquete público). Mientras ninguna edición que lo incluya se confirme
+  // (publicación fallida o no confirmada), cada nuevo intento lo vuelve a incluir.
+  sharedSql('DELETE FROM city_book_once224');
+  for(let i=0;i<2;i++){
+    const first=await exportCityBookCut({env,cache,after,cutoff,known:['DOL','BAL'],report:{}});
+    for(const city of ['DOL','BAL'])assert.ok(first.cities.find(x=>x.city===city).replacements.events,'Eventos se reemplaza en '+city);
+    assert.equal(first.cities.find(x=>x.city==='BAL').replacements.events.events[0].evento_id,'virtual');
+    assert.equal(first.cities.find(x=>x.city==='DOL').changes.events,undefined);
+  }
   const stage=await mkdtemp(join(tmpdir(),'corte-hosting-'));
   t.after(()=>rm(stage,{recursive:true,force:true}));
   await mkdir(join(stage,'plataforma'));
@@ -357,7 +371,9 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   let commitConsumption;
   await publicarPaquetes({mode:'commit',stage,cutoff,privateSeparate:true,ghSummaryPath:summaryPath,verifyPublished:true,identity:async()=>good,read:publishRead,observe:o=>{if(o.service==='worker')commitConsumption=o.consumption;}});
   assert(commitConsumption);assert.equal(commitConsumption.firestore.read_calls,0);assert.equal(commitConsumption.firestore.write_calls,0);assert(commitConsumption.cloudflare.public_store.components.some(c=>c.operation==='city-book-commit'));
-  assert.equal(commitConsumption.cloudflare.public_store.rows_written,2);
+  // La primera confirmación del 224 también cierra la marca única (una fila más); repetirla no escribe.
+  assert.equal(commitConsumption.cloudflare.public_store.rows_written,3);
+  assert.deepEqual(sharedSql("SELECT done FROM city_book_once224 WHERE name='events-retire224'").map(r=>r.done),[1]);
   t.diagnostic(JSON.stringify({ghSummaryCommit:commitConsumption.cloudflare.public_store,firestore:commitConsumption.firestore,kv:commitConsumption.cloudflare.kv}));
   const invalid={...stagedSummary,revisions:{...stagedSummary.revisions,BAL:999},cities:{}};
   assert.equal((await callWorker({op:'commit-public',cutoff,gh_summary:invalid})).status,503);
@@ -374,6 +390,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   const retry=await callWorker({op:'read',cutoff,publishedCutoff:cutoff,known:['DOL','BAL']});
   assert.equal(retry.status,200);
   assert.deepEqual((await retry.json()).cities,[]);
+  const afterCommit=await exportCityBookCut({env,cache,after,cutoff,known:['DOL','BAL'],report:{}});
+  for(const city of ['DOL','BAL'])assert.equal(afterCommit.cities.find(x=>x.city===city)?.replacements?.events,undefined,'confirmada: Eventos ya no se reproyecta en '+city);
 
   const urgentStage=await mkdtemp(join(tmpdir(),'urgente-hosting-'));
   t.after(()=>rm(urgentStage,{recursive:true,force:true}));
