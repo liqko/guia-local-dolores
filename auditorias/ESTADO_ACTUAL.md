@@ -10,6 +10,8 @@ Apariencia conserva los bytes del archivo de origen, con generación de la huell
 
 **Instalación y E7.** PR #90 conserva los cambios comprobados. Candidato manual y publicación aún pendientes de autorización y de completar los controles del PR. Propuesta de rutas del publicador selectivo: /plataforma/administracion.html, /plataforma/login.html, /plataforma/paquete-ciudad.js y /plataforma/assets/app/d359b518df884abd3ec7-commerce-form.js. Las huellas preparadas son ea8628eb79f7050bd6a67663b52fb9f60410e046f843b1fcf94ec262947fd166, 8e25716cb28aa5fd38510128b135af97f9d629464e6f6c7729c1e588fe77d03a, e2d2b2db873704f47e98cd2eb92a45c1677fbe0a37fd152e7fc4afbed41927bc y d359b518df884abd3ec74a96247ee8218c474ba486c138368848907719f6f201, respectivamente. Falta preflight autenticado contra la versión activa, instalación manual, confirmación del encabezado, publicación selectiva, cotejo del inventario y circuitos autenticados. No se modificó el programador ni la instalación activa.
 
+Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas de origen, tres reemplazos y un alta de recurso inmutable. El ETag fuerte de Login coincide con el inventario autenticado y los bytes servidos se cotejaron por SHA-256. Manifiesto 1efb92f97b304abb589b174c5a7853453abadb9b3a529b56c8ab70c0295c634b. [Preflight](https://github.com/liqko/guia-local-dolores/actions/runs/46287529772) · [Worker compilado](https://github.com/liqko/guia-local-dolores/actions/runs/46287272682/artifacts/15320431347) · [Mapa transversal vigente](MAPA_TRANSVERSAL_CIUDADES.md)
+
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
