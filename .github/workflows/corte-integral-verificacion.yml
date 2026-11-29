@@ -1,12 +1,13 @@
 name: Corte integral — pruebas acotadas sin desplegar
 on:
   push:
-    branches: [fix/corte-integral-20261128, devin/1795958114-worker224-p4-0007, fix/p4-0007-territorio-224]
+    branches: [fix/corte-0100-continuidad, fix/corte-integral-20261128, devin/1795958114-worker224-p4-0007, fix/p4-0007-territorio-224]
     paths-ignore: ['auditorias/**']
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.ref_name != 'fix/corte-0100-continuidad'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -62,4 +63,34 @@ jobs:
           path: |
             entregas/worker226.mjs
             entregas/diagnosticos-worker226.txt
+          retention-days: 14
+
+  verify-recovery:
+    if: github.ref_name == 'fix/corte-0100-continuidad'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compilar y verificar recuperación y activación programada
+        run: |
+          npm install --no-save --package-lock=false esbuild@0.25.12 typescript@5.9.3
+          node scripts/compilar-worker226.mjs 227
+          node --check entregas/worker227.mjs
+          GLD_CUT_WORKER=entregas/worker227.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
+          git worktree add --detach "$RUNNER_TEMP/corte-base" 521ec79f
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/corte-base/node_modules"
+          (cd "$RUNNER_TEMP/corte-base" && node scripts/compilar-worker226.mjs)
+          node tests/worker/diagnosticos-editor.cjs entregas/worker227.mjs --comparar "$RUNNER_TEMP/corte-base/entregas/worker226.mjs"
+          (cd entregas && sha256sum worker227.mjs | tee worker227.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker227-candidato-no-publicado
+          path: |
+            entregas/worker227.mjs
+            entregas/worker227.sha256
           retention-days: 14

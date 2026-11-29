@@ -3,6 +3,13 @@
 const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
 const backoff=attempts=>attempts<=1?60000:300000;
 const validCut=cutoff=>Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+const cutDay=now=>Math.floor((now-4*3600000)/DAY);
+const validVersion=value=>typeof value==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value);
+const exhausted=held=>(held?.intent?.reconcileFailures??0)>=MAX_ATTEMPTS;
+const canInspectExhausted=(held,now)=>exhausted(held)&&
+ cutDay(now)>cutDay(held.intent.exhaustedAt??held.expires)&&
+ held.intent.lastInspectionDay!==cutDay(now)&&
+ now>=Math.max(held.expires,(held.intent.lastSubmittedAt??held.expires)+LEASE_MS);
 const validOwner=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,140}$/.test(value);
 const initial=cutoff=>({cutoff,private:{phase:'pending',attempts:0,nextAt:0},public:{phase:'pending',attempts:0,nextAt:0}});
 export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS&&part.nextAt<=now;
@@ -29,32 +36,55 @@ export class HostingCoordinator223 {
   const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
   const reconcile=async old=>{
-   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||(old.intent.reconcileFailures??0)>=MAX_ATTEMPTS)return false;
+   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
    this.reconciling=true;
    const intent=old.intent;
+   const readOnly=exhausted(old);
    try{
+    if(readOnly){
+     // Reservar la única consulta del día antes de salir al proveedor, incluso si el objeto se reinicia.
+     intent.lastInspectionDay=cutDay(this.now());
+     putLease({...old,intent});
+    }
     // Sólo la intención persistida puede recuperar su propia activación; no se publica una edición distinta.
     let active=this.inspectVersion?await this.inspectVersion():null;
+    if(readOnly&&!validVersion(active))throw Error('Hosting no confirmó una versión activa válida.');
+    if(readOnly&&active!==intent.version){
+     const stamp=ownerCut(old.owner);
+     this.storage.transactionSync(()=>{
+      if(validCut(stamp)){
+       const prior=loadCut(stamp);
+       if(prior.public.phase!=='done'){
+        prior.public={...prior.public,phase:'superseded',nextAt:0};
+        storeCut(prior);
+        q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',stamp);
+       }
+      }
+      q('DELETE FROM hosting_lease223 WHERE slot=1');
+     });
+     return true;
+    }
     if(active!==intent.version){
      if(active&&active!==intent.expected)throw Object.assign(Error('Una versión ajena sustituyó la base de una activación incierta; no se revierte.'),{code:'HOSTING_FOREIGN_RELEASE'});
      if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS)throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
-     await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;putLease({...current,intent});await this.arm(this.now()+LEASE_MS);}});
+     await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
      active=intent.version;
     }
     if(intent.urgentSummary)await this.confirmIntent(intent);
     const stamp=ownerCut(old.owner);
     this.storage.transactionSync(()=>{
-     if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
+     if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',attempts:readOnly?Math.min(prior.public.attempts,MAX_ATTEMPTS-1):prior.public.attempts,version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
      q('DELETE FROM hosting_lease223 WHERE slot=1');
     });
     return true;
    }catch(error){
     const current=lease();if(current?.token!==old.token)throw error;
+    if(readOnly){this.alert('hosting-intent',error);return false;}
     if(error?.releaseRejected===true&&error.status>=400&&error.status<500){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
     const failures=(current.intent.reconcileFailures??0)+1,delay=backoff(failures);
-    putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures}});
+    putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures,...(failures===MAX_ATTEMPTS?{exhaustedAt:this.now()}: {})}});
     if(failures<MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
     return false;
    }finally{this.reconciling=false;}
@@ -66,9 +96,13 @@ export class HostingCoordinator223 {
    for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
    const times=[];
    const add=(part,block=0)=>{if(!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS)times.push(Math.max(now+1000,part.nextAt??0,block));};
-   add(current.private,current.private.claim?.expires??0);if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)add(current.public,held?.expires??0);
-   if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)for(const stamp of pending){const old=loadCut(stamp);add(old.public,held?.expires??0);}
-   if(held?.intent&&(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)times.push(Math.max(now+1000,held.expires));
+   add(current.private,current.private.claim?.expires??0);
+   const canReconcile=!exhausted(held)||canInspectExhausted(held,now);
+   if(canReconcile){
+    add(current.public,held?.expires??0);
+    for(const stamp of pending)add(loadCut(stamp).public,held?.expires??0);
+    if(held?.intent)times.push(Math.max(now+1000,held.expires));
+   }
    return done({state:current,pending:pending.reverse(),nextAt:times.length?Math.min(...times):null,hasIntent:!!held?.intent});
   }
   if(input.action==='status')return done({state:state()});
@@ -92,7 +126,7 @@ export class HostingCoordinator223 {
    let value=requireLease();
    const {expected,version,urgentSummary}=input;
    if(value.owner.endsWith(':urgent')&&(!urgentSummary||!validCut(urgentSummary.cutoff)||!urgentSummary.revisions||!urgentSummary.cities||new TextEncoder().encode(JSON.stringify(urgentSummary)).byteLength>1800000))throw Error('Falta resumen íntegro para activar la urgencia');
-   if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión inválida');
+   if(![expected,version].every(validVersion))throw Error('Versión inválida');
    if(this.activating||value.intent&&(value.intent.expected!==expected||value.intent.version!==version))throw Error('Conflicto: activación pendiente');
    this.activating=true;
    try{

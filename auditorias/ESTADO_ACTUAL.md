@@ -1,3 +1,11 @@
+## 29/11/2026 — Worker 227 preparado para el corte de las 01:00
+
+Base `521ec79f`. Los tres intentos mantienen su límite. En un nuevo día lógico, tras la ventana de exclusión, el coordinador puede comprobar una vez al día la versión activa. Si Hosting acredita la edición pendiente, continúa su confirmación. Si acredita otra, cierra la intención agotada y permite nuevas publicaciones sin reactivar la edición anterior ni alterar la copia privada. Si Hosting no aporta evidencia válida, mantiene la exclusión hasta la próxima oportunidad, sin alarmas periódicas ni reenvío agotado.
+
+30 pruebas afectadas aprobadas, incluida la ejecución programada simulada del día siguiente, con una sola activación nueva y preservación de los recursos de software. Cero diagnósticos de editor. SHA-256 del archivo `f14220d284e91fd57890db23a86ee2c61ec8f8ed7ff7257857c9f6b630779fa6`. Revisión expuesta por `/__version` del candidato `f63b49a0f04be4d4c9f23ea737ac2f735d93ccd0380bcb570a8f92e0726bf28e`.
+
+Cloudflare sigue sirviendo 226 según `/__version`. La consulta de variables GitHub Actions devolvió 403. Pendientes la verificación de bindings e identidad autorizada de Firebase Hosting, la última copia privada y sus siete indicadores, la instalación y el traspaso autorizado como ejecutor único, y la comprobación del próximo corte automático, su integridad y su costo en producción. No se modificó la configuración productiva.
+
 ## 29/11/2026 — Corte 01:00 retomado sobre Worker 226
 
 Por instrucción del titular se reanudó el corte, con la comprobación comercial autenticada del PR #90 aún pendiente. Base `88507052`; se trasladaron las mejoras de `fix/corte-economia-20261129` al coordinador existente. La preparación reutiliza la etapa en memoria en el primer intento y recupera desde SQLite tras interrupción. Se evita la relectura del estado público bajo lease, se conserva el catálogo ante recuperación excepcional y se acotan los reintentos. Una invocación posterior a un corte ya confirmado no rearma el watchdog ni consulta Hosting, Firestore o KV en el ensayo. Si hay trabajo pendiente, se conserva el watchdog previo al I/O externo.

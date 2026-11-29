@@ -12,7 +12,7 @@ function fixture(){
  let privateCalls=0,prepareCalls=0,confirmCalls=0,deployCalls=0;
  const files=[['/summary.json','{}'],['/plan.json','{}']];
  const opts={cutoff,coord:x=>actor.dispatch(x),now:()=>now,privateCut:async()=>{privateCalls++;},prepare:async()=>{prepareCalls++;return {files,mode:'data',verify:true};},deploy:async({resume,checkpoint,release})=>{deployCalls++;if(!resume)await checkpoint({base,version,phase:'draft'});await checkpoint({base,version,phase:'finalized'});await release({expected:base,version});return {version};},confirm:async()=>{confirmCalls++;}};
- return {opts,run:()=>executeDaily223(opts),status:async()=> (await opts.coord({action:'status',cutoff})).state,counts:()=>({posts,privateCalls,prepareCalls,confirmCalls,deployCalls}),advance:(ms=60001)=>{now+=ms;},restart:()=>{actor=make();},failAfter:v=>{failAfter=v;},failStatus:v=>{failStatus=v;},inspectFail:v=>{inspectFail=v;},inspections:()=>inspections,close:()=>db.close()};
+ return {opts,run:()=>executeDaily223(opts),status:async()=> (await opts.coord({action:'status',cutoff})).state,counts:()=>({posts,privateCalls,prepareCalls,confirmCalls,deployCalls}),advance:(ms=60001)=>{now+=ms;},restart:()=>{actor=make();},failAfter:v=>{failAfter=v;},failStatus:v=>{failStatus=v;},inspectFail:v=>{inspectFail=v;},inspections:()=>inspections,setLive:value=>{live=value;},close:()=>db.close()};
 }
 test('corte normal y repetición: confirma una vez ambas ramas',async()=>{const f=fixture();try{assert.deepEqual(await f.run(),{cutoff,private:'done',public:'done'});await f.run();assert.deepEqual(f.counts(),{posts:1,privateCalls:1,prepareCalls:1,confirmCalls:1,deployCalls:1});}finally{f.close();}});
 test('sin cambios confirma sin activar Hosting',async()=>{const f=fixture();try{f.opts.prepare=async()=>({files:[['/summary.json','{}'],['/plan.json','{}']],mode:'none'});assert.equal((await f.run()).public,'done');assert.equal(f.counts().posts,0);assert.equal(f.counts().deployCalls,0);}finally{f.close();}});
@@ -29,4 +29,25 @@ test('intención de propietario desaparecido al día siguiente: un propietario n
 
 test('primera ejecución reutiliza preparación persistida y omite status redundante; recuperación sí relee',async()=>{const f=fixture();try{const raw=f.opts.coord,actions=[];f.opts.coord=x=>{actions.push(x.action);return raw(x);};const original=f.opts.confirm;f.opts.confirm=async()=>{throw Error('confirm');};await f.run();assert.equal(actions.filter(x=>x==='status').length,1);assert.equal(actions.filter(x=>x==='read-stage').length,0);assert(actions.includes('save-stage'));f.advance();f.opts.confirm=original;await f.run();assert.equal(actions.filter(x=>x==='read-stage').length,1);assert.equal(f.counts().posts,1);}finally{f.close();}});
 test('modo none evita renovación previa a despliegue inexistente',async()=>{const f=fixture();try{const raw=f.opts.coord,actions=[];f.opts.coord=x=>{actions.push(x.action);return raw(x);};f.opts.prepare=async()=>({files:[['/summary.json','{}'],['/plan.json','{}']],mode:'none'});await f.run();assert.equal(actions.filter(x=>x==='renew').length,1);assert.equal(actions.filter(x=>x==='read-stage').length,0);}finally{f.close();}});
-test('reconciliación agotada conserva bloqueo seguro sin consultas ni POST después del cambio de día',async()=>{const f=fixture();try{f.failAfter(true);await f.run();f.inspectFail(true);for(let i=0;i<3;i++){f.advance(21*60000);await f.opts.coord({action:'reconcile'});}assert.equal(f.inspections(),3);f.restart();f.advance(86400000);for(let i=0;i<3;i++){await f.opts.coord({action:'reconcile'});assert.equal((await f.opts.coord({action:'acquire',owner:'gh:77:code'})).busy,true);f.advance(21*60000);}assert.equal(f.inspections(),3);assert.equal(f.counts().posts,1);}finally{f.close();}});
+for(const [active,phase] of [[version,'released'],[base,'superseded'],['sites/anunciantes-guialocal/versions/foreign','superseded']]){
+ test('recuperación agotada con versión activa '+active,async()=>{
+  const f=fixture(),coord=f.opts.coord;
+  try{
+   f.failAfter(true);await f.run();f.inspectFail(true);
+   for(let i=0;i<3;i++){f.advance(21*60000);await coord({action:'reconcile'});}
+   assert.equal(f.inspections(),3);
+   assert.equal((await coord({action:'wake-plan',cutoff})).nextAt,null);
+   f.advance(86400000);f.restart();
+   const nextCut=cutoff+86400000,owner='gh:77:code';
+   assert((await coord({action:'wake-plan',cutoff:nextCut})).nextAt);
+   assert.equal((await coord({action:'acquire',owner})).busy,true);
+   f.inspectFail(false);f.setLive(active);f.restart();
+   assert.equal((await coord({action:'acquire',owner})).busy,true);
+   assert.equal(f.inspections(),4,'Una consulta incluso después de reiniciar');
+   f.advance(86400000);
+   const next=await coord({action:'acquire',owner});
+   assert(next.token);assert.equal(f.inspections(),5);assert.equal(f.counts().posts,1);
+   const old=await f.status();assert.equal(old.private.phase,'done');assert.equal(old.public.phase,phase);
+  }finally{f.close();}
+ });
+}

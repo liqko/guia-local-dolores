@@ -1,12 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-const worker=await import('../entregas/worker226.mjs');
+const artifact=process.env.GLD_CUT_WORKER??'entregas/worker226.mjs';
+const worker=await import('../'+artifact);
 test('Worker integrado: versión y Cron inactivo por defecto, sin bindings ni publicaciones',async()=>{
  const env=new Proxy({}, {get(_,key){if(key==='GLD_CUT_EXECUTOR')return undefined;throw Error('No debe acceder a '+String(key));}});
  assert.equal(await worker.default.scheduled({scheduledTime:Date.now()},env),undefined);
- const s=await readFile('entregas/worker226.mjs','utf8');
- assert.match(s,/WORKER_VERSION = '226'/);assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
+ const s=await readFile(artifact,'utf8');
+ assert.ok(s.includes("WORKER_VERSION = '"+artifact.match(/worker(226|227)/)[1]+"'"));assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
 });
 test('Cron no arranca con configuración incompleta',async()=>{
  await assert.rejects(worker.default.scheduled({scheduledTime:Date.now()},{GLD_CUT_EXECUTOR:'cloudflare'}),/Activación incompleta/);
@@ -88,7 +89,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   return r;
  });
  const coord=async input=>{const res=await actor.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));const data=await res.json();assert.equal(res.status,200,data.error);return data;};
- const run=()=>{m.workerCron++;return worker.default.scheduled({scheduledTime:clock},env);};
+ const run=(at=clock)=>{clock=at;m.workerCron++;return worker.default.scheduled({scheduledTime:clock},env);};
  const fire=async at=>{assert(alarm!==null,'Debe quedar alarma persistida');clock=at??Math.max(clock,alarm);alarm=null;m.alarmFire++;return actor.alarm();};
  const stateOf=async stamp=>(await coord({action:'status',cutoff:stamp})).state;
  const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
@@ -158,4 +159,11 @@ test('economia fallo-tardio',async t=>{
  assert.equal(f.alarm(),null,'El presupuesto no permite alarmas indefinidas');
  const m=f.metrics();console.log('ECONOMIA fallo-tardio '+JSON.stringify(m));
  assert.equal(m.actual,0);assert.equal(m.created,1);assert.equal(f.indexOf().cutoff,cutoff-DAY);
+ f.restart();f.setReleaseFailure('');await f.run(cutoff+DAY+1000);
+ assert.equal((await f.stateOf(cutoff)).public.phase,'superseded');
+ assert.equal((await f.stateOf(cutoff+DAY)).public.phase,'done');
+ assert.equal((await f.stateOf(cutoff+DAY)).private.phase,'done');
+ assert.equal(f.indexOf().cutoff,cutoff+DAY);
+ assert.equal(f.counts().posts,m.posts+1,'Sólo se activa la edición del nuevo corte');
+ assert.equal(f.alarm(),null);f.assertSoftware();
 });
