@@ -455,7 +455,7 @@ async function routeDirectories102(/** @type {any} */ ctx){
 
 const REVIEW102={ACTIVIDAD:'actividades',EVENTO:'eventos',EVENTO_FREE:'eventos',PROMO:'promos',PUBLICIDAD:'publicidades',EMPLEO:'empleos'};
 function reviewReference102(/** @type {any} */ body){
- if(body.revision&&REVIEW102[body.revision.tipo]&&/^[\w-]{1,180}$/.test(body.revision.id))return {tipo:body.revision.tipo,id:body.revision.id};
+ if(body.revision&&Object.hasOwn(REVIEW102,body.revision.tipo)&&/^[\w-]{1,180}$/.test(body.revision.id))return {tipo:body.revision.tipo,id:body.revision.id};
  const detail=String(body.detalle||'');if(!detail.startsWith('Solicitud de revisión de publicación rechazada\n'))return null;
  const type=detail.match(/^Tipo: (.+)$/m)?.[1],id=detail.match(/^Referencia: ([\w-]{1,180})$/m)?.[1];
  const tipo=({'Actividad':'ACTIVIDAD','Evento VIP':'EVENTO','Evento Free':'EVENTO_FREE','Promoción':'PROMO','Publicidad':'PUBLICIDAD'})[type||''];
@@ -562,7 +562,8 @@ async function routeAdminPublicityV101(/** @type {any} */ ctx){
   return json({success:true,results:rows.filter(p=>p&&!p.eliminada&&publicationAuthority(p)!=='ELIMINADA').map(p=>({...p,estado_efectivo:directoryState102(p)})),preparado:!!await cache.get('publicity:private:ready:v101'),next_cursor:page.list_complete?null:page.cursor});
  }
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
- const body=await request.json(),id=text(body.publicidad_id),action=text(body.action);
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+ const id=text(body.publicidad_id),action=text(body.action);
  const states={pausar:'PAUSADA',eliminar:'ELIMINADA',bloquear:'BLOQUEADA',suspender:'SUSPENDIDA',levantar_restriccion:'LIBRE'};
  if(!id||!Object.hasOwn(states,action))return json({success:false,message:'Acción inválida.'},400);
  const version=await db.getVersioned('publicidades',id);
@@ -831,6 +832,7 @@ function gldClassificationV86(){
 }
 const GLD_CLASSIFICATION_V86=gldClassificationV86();
 // reconstruccion/worker/core/db.js
+/** @type {{token:string,expiresAt:number,pending:Promise<string>|null}} */
 var tokenCache = { token: "", expiresAt: 0, pending: null };
 function httpError(message, status) {
   return Object.assign(new Error(message), { status });
@@ -869,7 +871,7 @@ async function newToken(env) {
   const jwt = unsigned + "." + b64url(new Uint8Array(sig));
   const r = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: jwt }) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw new Error("No se pudo obtener token Google.");
+  if (!r.ok || typeof j?.access_token!=="string" || !j.access_token.trim()) throw new Error("No se pudo obtener token Google.");
   tokenCache.token = j.access_token;
   tokenCache.expiresAt = Date.now() + Math.max(60, Number(j.expires_in || 3600) - 120) * 1e3;
   return tokenCache.token;
@@ -8970,6 +8972,7 @@ function gldFuncRules166(packet,id){
  if(['ediciones_dia_max','ediciones_semana_max','ediciones_mes_max'].some(k=>Number.isSafeInteger(row[k])))row.ediciones_max=null;
  return row;
 }
+/** @param {number|null} [fallback] */
 function gldValorParticular168(global,cfg,field,fallback=null){
  // Una regla general establece el mínimo. La ficha puede ampliarlo si admite excepciones.
  // -1 es ilimitado; 0 significa ninguno. No hace falta un checkbox adicional.
@@ -10152,7 +10155,8 @@ async function roleRoutes155({path,request,env,db,cache,url}){
   if(request.method==="GET")return json({success:true,catalogo:ROLE_CATALOG155,roles:(await rolePolicy155(cache)).roles,operativos:[...ROLE_SUPPORTED155]});
   if(!principal)return json({success:false,message:"Solo la cuenta principal puede cambiar los roles."},403);
   if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
-  const body=await request.json().catch(()=>({}));
+  const body=await request.json().catch(()=>null);
+  if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
   if(ROLE_SET155.some(x=>!Array.isArray(body.roles?.[x])))return json({success:false,message:"Faltan perfiles."},400);
   const policy={version:155,roles:Object.fromEntries(ROLE_SET155.map(x=>[x,roleGrants155(body.roles[x])])),actualizado_en:new Date().toISOString(),actualizado_por:auth.sid};
   await db.patch("configuracion","roles_permisos_v155",{...policy,id:"roles_permisos_v155"});
@@ -10161,7 +10165,8 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  }
  if(!principal){const cap=(await rolePolicy155(cache)).roles[auth.perfil]||[],grants=auth.permisos?.acciones||[];auth.permisos={...auth.permisos,acciones:grants.filter(x=>cap.includes(x)&&ROLE_SUPPORTED155.has(x))};}
  if(!principal&&!roleCanAssign155(auth,"MODERADOR")&&!roleCanAssign155(auth,"VENDEDOR"))return json({success:false,message:"No autorizado."},403);
- const body=request.method==="POST"?await request.json().catch(()=>({})):{};
+ const body=request.method==="POST"?await request.json().catch(()=>null):{};
+ if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
  const sid=String(body.suscriptor_id||url.searchParams.get("suscriptor_id")||"").trim();
  if(!sid)return json({success:false,message:"Falta suscriptor."},400);
  const read=db.panelReadDb?db.panelReadDb():db;
@@ -10205,11 +10210,11 @@ async function roleGate155({path,request,env,cache}){
  if(path==="/superadmin/access"&&request.method==="POST"&&auth.permisos?.acciones?.some(x=>x.startsWith("Personal.asignar ")))return null;
  const actions=auth.permisos?.acciones||[],can=a=>actions.includes(a+".aprobar")||actions.includes(a+".rechazar");
  if(perfil!=="VENDEDOR"&&(["Eventos","Actividades","Anunciantes","Publicidad","Promociones"].some(can)||actions.includes("Anunciantes.modificar"))){
-  if(request.method==="POST"&&path==="/superadmin/moderation/resolve"){const b=await request.clone().json().catch(()=>({}));const kind={EVENTO:"Eventos",ACTIVIDAD:"Actividades",ANUNCIANTE:"Anunciantes"}[String(b.tipo||"").toUpperCase()];const decision=String(b.decision||"").toUpperCase()==="APROBAR"?"aprobar":"rechazar";if(!kind||!actions.includes(kind+"."+decision))return json({success:false,message:"No tenes permiso para esta decision."},403);}
+  if(request.method==="POST"&&path==="/superadmin/moderation/resolve"){const b=await request.clone().json().catch(()=>null);if(!b||typeof b!=='object'||Array.isArray(b)||!['APROBAR','RECHAZAR'].includes(String(b.decision||'').toUpperCase()))return json({success:false,message:'Decisión inválida'},400);const kind={EVENTO:"Eventos",ACTIVIDAD:"Actividades",ANUNCIANTE:"Anunciantes"}[String(b.tipo||"").toUpperCase()];const decision=String(b.decision||"").toUpperCase()==="APROBAR"?"aprobar":"rechazar";if(!kind||!actions.includes(kind+"."+decision))return json({success:false,message:"No tenes permiso para esta decision."},403);}
   if(request.method==="GET"&&["/superadmin/inbox","/superadmin/moderation/pending"].includes(path))return null;
   if(path==="/superadmin/publications/blocked"&&["GET","POST"].includes(request.method)){
    if(request.method==="POST"){
-    const b=await request.clone().json().catch(()=>({})),kind=String(b.tipo||"").toUpperCase(),decision=String(b.decision||"").toUpperCase();
+    const b=await request.clone().json().catch(()=>null);if(!b||typeof b!=='object'||Array.isArray(b))return json({success:false,message:'Decisión inválida'},400);const kind=String(b.tipo||"").toUpperCase(),decision=String(b.decision||"").toUpperCase();
     const area=({PUBLICIDAD:"Publicidad",PROMO:"Promociones",ANUNCIANTE:"Anunciantes"})[kind];
     if(!area||!["APROBAR","RECHAZAR"].includes(decision))return json({success:false,message:"Decisión inválida"},400);
     if(!(kind==="ANUNCIANTE"?actions.includes("Anunciantes.modificar"):actions.includes(area+"."+(decision==="APROBAR"?"aprobar":"rechazar"))))
@@ -11024,7 +11029,7 @@ async function routeAdult(ctx){
  const {path,request,env,db,cache}=ctx;
  if(path==='/adult/access'&&request.method==='POST'){
   const s=await verifySubscriberSession(env,request);if(!s.ok)return json({success:false,code:'LOGIN_REQUIRED',message:'Iniciá sesión para visualizar contenido +18.'},401);
-  const body=await request.json();if(body.confirmar!==true)return json({success:false,message:'Confirmá que querés visualizar contenido +18.'},400);
+  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);if(body.confirmar!==true)return json({success:false,message:'Confirmá que querés visualizar contenido +18.'},400);
   const profile=await db.cachedSubscriberProjection(s.sid),age=adultAge(profile?.fecha_nacimiento);
   if(!profile||profile.activo===false||age===null||age<18)return json({success:false,code:age===null?'AGE_UNKNOWN':'UNDERAGE',message:age===null?'Completá tu fecha de nacimiento en Mi Guía → Mis datos. Si ya hay una fecha registrada, pedí su corrección en Soporte.':'Tu edad no permite visualizar contenido +18.'},403);
   const payload=b642(JSON.stringify({typ:'GLD_ADULT_ACCESS',sid:s.sid,sv:s.sv||0,exp:s.persistent===true?Date.now()+60*60*1000:Math.min(Number(s.exp),Date.now()+60*60*1000)}));
@@ -11040,7 +11045,8 @@ async function routeAdult(ctx){
   return json({success:true,results:groups.flat()});
  }
  if(request.method!=='POST')return json({success:false,message:'Método inválido'},405);
- const {tipo,id,decision}=await request.json(),def=defs[tipo];if(!def||!id||!['APROBAR','RECHAZAR'].includes(decision))return json({success:false,message:'Decisión inválida'},400);
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+ const {tipo,id,decision}=body,def=Object.hasOwn(defs,tipo)?defs[tipo]:null;if(!def||typeof id!=='string'||!id||!['APROBAR','RECHAZAR'].includes(decision))return json({success:false,message:'Decisión inválida'},400);
  const ref=def[0]==='empleos'?empRecord109(id):id,version=await db.getVersioned(def[0],ref);
  const current=version.doc;if(!current||def[0]==='empleos'&&current.empleo_id!==id||rejectedActivity(current)||!adultFlag(current.contenido_adulto)||current.revision_adulto!=='PENDIENTE')return json({success:false,message:'No hay una revisión +18 pendiente.'},409);
  const patch={revision_adulto:decision==='APROBAR'?'APROBADO':'RECHAZADO',adulto_revisado_por:auth.sid,adulto_revisado_en:new Date().toISOString(),actualizado:new Date().toISOString()};
@@ -11113,7 +11119,7 @@ async function routeSupportV73(ctx){
  const {path,request,env,db,cache,url}=ctx;
  const collection="solicitudes_soporte";
  if(path==="/support/requests"&&request.method==="POST"){
-  let body;try{body=await request.json();}catch{return json({success:false,message:"Solicitud inválida."},400);}
+  let body;try{body=await request.json();if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);}catch{return json({success:false,message:"Solicitud inválida."},400);}
   const tipo=String(body.tipo||"").toUpperCase(),mail=String(body.mail||"").trim().toLowerCase(),detalle=String(body.detalle||"").trim();
   if(!["SOPORTE","RECUPERACION"].includes(tipo)||!/^\S+@\S+\.\S+$/.test(mail)||mail.length>200||detalle.length<5||detalle.length>2000)return json({success:false,message:"Indicá un correo válido y el motivo de la solicitud."},400);
   let auth=null;
@@ -11125,6 +11131,7 @@ async function routeSupportV73(ctx){
   const requestKey=String(body.request_key||"");
   if(tipo==="RECUPERACION"&&!/^[a-f0-9-]{36}$/i.test(requestKey))return json({success:false,message:"Volvé a enviar la solicitud desde la plataforma."},400);
   const reference102=reviewReference102(body);
+  if(reference102&&!auth)return json({success:false,message:'Las revisiones de publicaciones requieren una cuenta autenticada.'},401);
   if(reference102){await validateReview102(db,aid,reference102,auth.sid);const priorReviews=await knownReviews102(db,cache,auth.sid,aid);const priorReview=priorReviews.find(r=>r.tipo===reference102.tipo&&r.id===reference102.id);if(priorReview)return json(priorReview.estado==='CERRADA'?{success:false,message:'La revisión ya fue atendida. No se admite una nueva apelación.'}:{success:true,repetida:true,solicitud_id:priorReview.solicitud_id,estado:priorReview.estado},priorReview.estado==='CERRADA'?409:200);}
   const day=new Date().toISOString().slice(0,10),digest=await hmac(env,JSON.stringify([day,tipo,mail,detalle,auth?.sid||"",aid,requestKey]));
   const id=reference102?"REV-"+(await hmac(env,JSON.stringify([reference102.tipo,reference102.id]))).slice(0,28):"SOL-"+digest.slice(0,28),key="support:record:v73:"+id;
@@ -11150,7 +11157,7 @@ async function routeSupportV73(ctx){
   return json({success:true,results:result,cantidades:{recuperacion:result.filter(x=>x.tipo==="RECUPERACION").length,soporte:result.filter(x=>x.tipo==="SOPORTE").length,total:result.length}});
  }
  if(path==="/superadmin/support/resolve"&&request.method==="POST"){
-  let body;try{body=await request.json();}catch{return json({success:false,message:"Solicitud inválida."},400);}
+  let body;try{body=await request.json();if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);}catch{return json({success:false,message:"Solicitud inválida."},400);}
   const id=String(body.solicitud_id||"").trim(),estado=String(body.estado||"").toUpperCase(),nota=String(body.nota||"").trim();
   if(!id||!["EN_ATENCION","CERRADA"].includes(estado)||nota.length>2000||(estado==="CERRADA"&&!nota))return json({success:false,message:"Al cerrar, indicá cómo fue atendida la solicitud."},400);
   if(body.decision_revision==='RECHAZAR'){if(estado!=='CERRADA')return json({success:false,message:'El rechazo definitivo debe cerrar la solicitud.'},400);return rejectReview102(ctx,auth,id,nota);}
@@ -11439,7 +11446,8 @@ async function routePublicationsV77(ctx){
   const read=db.panelReadDb?db.panelReadDb():db;
   if(request.method==='GET')return json({success:true,results:await gldReviewList189(auth,read)});
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
-  const body=await request.json().catch(()=>({})),defs={ANUNCIANTE:'anunciantes',PUBLICIDAD:'publicidades',PROMO:'promos',EMPLEO:'empleos'};
+  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+  const defs={ANUNCIANTE:'anunciantes',PUBLICIDAD:'publicidades',PROMO:'promos',EMPLEO:'empleos'};
   const tipo=String(body.tipo||'').toUpperCase(),id=String(body.id||''),decision=String(body.decision||'').toUpperCase(),collection=defs[tipo];
   if(!collection||!id||!['APROBAR','RECHAZAR'].includes(decision))return json({success:false,message:'Decisión inválida'},400);
   if(!gldReviewAllowed189(auth,tipo,decision))return json({success:false,message:'Permiso insuficiente'},403);
@@ -11457,7 +11465,8 @@ async function routePublicationsV77(ctx){
   const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
   if(!canModerate2(auth))return json({success:false,message:'Sin permiso'},403);
   if(request.method==='POST'){
-   const body=await request.json(),c=String(body.collection||''),id=String(body.id||'');
+   const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+   const c=String(body.collection||''),id=String(body.id||'');
    const kinds={eventos:'EVENTO',actividades:'ACTIVIDAD',anunciantes:'ANUNCIANTE',publicidades:'PUBLICIDAD',promos:'PROMO'};
    const states={retirar:'SUSPENDIDA',pausar:'PAUSADA',bloquear:'BLOQUEADA',eliminar:'ELIMINADA',levantar_restriccion:'LIBRE'};
    if(!Object.hasOwn(kinds,c)||!id||!Object.hasOwn(states,body.action))publicationErrorV77('Acción inválida.');
@@ -11613,7 +11622,8 @@ async function routeAdvertiserTermsV80({path,request,env,db,cache,url}){
    return json({success:true,actual:active,historial:await cache.get('advertiser:terms:history:v81')||[{version:active.version,titulo:active.titulo,hash:active.hash}]});
   }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405);
-  const body=await request.json().catch(()=>({})),titulo=String(body.titulo||'').trim(),contenido=String(body.contenido||'').trim();
+  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+  const titulo=String(body.titulo||'').trim(),contenido=String(body.contenido||'').trim();
   if(body.action!=='publicar'||titulo.length<5||titulo.length>200||contenido.length<100||contenido.length>50000)return json({success:false,message:'Indicá el título y el texto completo de los términos.'},400);
   const hash=await termsHashV81({titulo,contenido});if(hash===active.hash)return json({success:true,actual:active,sin_cambios:true});
   await archiveTermsV81(db,cache,await knownTermsV81(cache,LEGACY_ADVERTISER_TERMS_V81.version));
@@ -11631,7 +11641,7 @@ async function routeAdvertiserTermsV80({path,request,env,db,cache,url}){
  const terms=await currentTermsV81(cache),prior=account.historial_terminos_anunciante?.[terms.version]||account.aceptacion_terminos_anunciante;
  const valid=prior?.version===terms.version&&prior?.usuario_id===session.sid&&!!prior?.fecha&&(!prior.hash||prior.hash===terms.hash);
  if(request.method==='GET')return json({success:true,version:terms.version,hash:terms.hash,aceptada:valid,aceptacion:valid?prior:null,requiere_revision:!valid&&!!prior,terms:valid?{version:terms.version,titulo:terms.titulo,hash:terms.hash}:terms});
- const body=await request.json().catch(()=>({}));
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
  if(body.aceptada!==true)return json({success:false,message:'Marcá la aceptación de los términos antes de continuar.'},400);
  if(body.version!==terms.version||body.hash&&body.hash!==terms.hash)return json({success:false,code:'TERMS_REVIEW_REQUIRED',message:'Revisá y aceptá la versión vigente de los términos.'},412);
  await archiveTermsV81(db,cache,terms);
@@ -11702,7 +11712,8 @@ async function routeAdminPromosV91(ctx){
   return json({success:true,preparado:true,results:items.filter(x=>x&&!x.deleted&&x.row).map(x=>({...x.row,promo_id:x.id,estado_panel:promoStateV91(x.row)})),next_cursor:page.list_complete?null:page.cursor,source:'kv'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
- const body=await request.json(),id=String(body.promo_id||body.id||'').trim(),action=String(body.action||'').toLowerCase();
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+ const id=String(body.promo_id||body.id||'').trim(),action=String(body.action||'').toLowerCase();
  if(!id||!['pausar','reanudar','borrar','aprobar','rechazar'].includes(action))return json({success:false,message:'Acción o promoción inválida.'},400);
  const version=await db.getVersioned('promos',id),current=version.doc;
  const states={pausar:'PAUSADA',reanudar:'LIBRE',borrar:'ELIMINADA'};
@@ -12080,7 +12091,8 @@ async function routeSubscriberTerritoryV84(ctx){
  const current=await db.cachedSubscriberProjection(auth.sid);if(!current||(current.activo!==undefined&&!truthy4(current.activo)))return json({success:false,message:'Cuenta no activa.'},403);
  if(request.method==='GET')return json({success:true,suscriptor:publicProfile(current)});
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
- const body=await request.json(),patch={},links={};
+ const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
+ const patch={},links={};
  const res=Object.hasOwn(body,'residencia_declarada')?await residenceV84(cache,body.residencia_declarada):current.residencia_declarada;
  if(Object.hasOwn(body,'residencia_declarada')){
   const comparable=r=>r?JSON.stringify({ciudad_id:r.ciudad_id||'',ciudad:r.ciudad||'',provincia:r.provincia||'',pais:r.pais||''}):'';
@@ -14564,7 +14576,7 @@ async function routeAdvertiserAccess155(ctx){
  if(match[2]==='responsables'){
   if(request.method==='GET')return json(await findSubscriberForRelation155(cache,ctx.url.searchParams.get('q')));
   if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405);
-  const body=await request.json();if(body.rol!=='PROPIETARIO')throw httpError('La delegación de funciones se realiza desde el panel del propietario.',403);
+  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);if(body.rol!=='PROPIETARIO')throw httpError('La delegación de funciones se realiza desde el panel del propietario.',403);
   try{
    const result=await saveAdvertiserRelation155({db,env,auth,aid:id,body,cache});
    // La asignación o revocación del titular cambia sólo la vigencia publicada.
