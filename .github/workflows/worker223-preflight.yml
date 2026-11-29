@@ -1,0 +1,88 @@
+name: Instalación 223 — manifiesto real sin publicar
+on:
+  push:
+    branches: [install/worker223-preflight-20261129]
+    paths: ['.github/workflows/worker223-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GLD_HOSTING_COORDINATION: ${{ vars.GLD_HOSTING_COORDINATION || '0' }}
+      GLD_CUT_EXECUTOR: ${{ vars.GLD_CUT_EXECUTOR || 'github' }}
+      GLD_REUSE_PUBLISHED: '1'
+      GLD_PRIVATE_DAILY_SEPARATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar exclusivamente software con la edición pública instalada
+        run: |
+          set -euo pipefail
+          mkdir -p hosting-public
+          cp -a plataforma hosting-public/plataforma
+          cp plataforma/404.html hosting-public/404.html
+          cp manifest.webmanifest hosting-public/manifest.webmanifest
+          node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --preserve
+          export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
+          node scripts/publicar-paquetes-ciudad.mjs preserve hosting-public
+          node scripts/versionar-recursos-publicos.mjs hosting-public
+      - name: Calcular delta con el publicador aprobado y sólo GET reales
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node --input-type=module <<'NODE'
+          import {createRequire} from 'node:module';
+          import {readFile,writeFile} from 'node:fs/promises';
+          import {deployHosting} from './scripts/publicacion-runtime-node.mjs';
+          const {GoogleAuth}=createRequire(import.meta.url)('google-auth-library');
+          const credentials=JSON.parse(process.env.GLD_HOSTING_CREDENTIALS??'null');
+          if(credentials?.type!=='service_account')throw Error('Faltan credenciales de Hosting');
+          const token=await new GoogleAuth({credentials,scopes:['https://www.googleapis.com/auth/firebase.hosting']}).getAccessToken();
+          const previous=new Map(), planned=new Map();
+          let version,configuration,liveConfiguration;
+          const fake='sites/anunciantes-guialocal/versions/preflight-no-release';
+          const read=async(input,opts={})=>{
+            const url=new URL(input),method=opts.method??'GET';
+            if(method==='GET'){
+              const response=await fetch(input,opts);
+              if(url.hostname==='firebasehosting.googleapis.com'&&response.ok){
+                const j=await response.clone().json();
+                if(url.pathname.endsWith('/channels/live/releases'))version=j.releases?.[0]?.version?.name;
+                if(url.pathname.endsWith('/files'))for(const f of j.files??[])previous.set(f.path,f.hash);
+                if(url.pathname.endsWith('/'+version?.split('/').at(-1)))liveConfiguration=j.config;
+              }
+              return response;
+            }
+            if(url.hostname!=='firebasehosting.googleapis.com')throw Error('Intento de escritura fuera de simulación');
+            if(method==='POST'&&url.pathname.endsWith('/versions')){
+              configuration=JSON.parse(opts.body).config;return Response.json({name:fake});
+            }
+            if(method==='POST'&&url.pathname.endsWith('/preflight-no-release:populateFiles')){
+              for(const [path,hash] of Object.entries(JSON.parse(opts.body).files))planned.set(path,hash);
+              return Response.json({uploadRequiredHashes:[]});
+            }
+            if(method==='PATCH'&&url.pathname.endsWith('/preflight-no-release'))return Response.json({status:'FINALIZED'});
+            throw Error('Escritura bloqueada: '+method+' '+url.pathname);
+          };
+          const baseIndex=JSON.parse(await readFile(process.env.RUNNER_TEMP+'/gld-hosting-base.json','utf8'));
+          const result=await deployHosting({stage:'hosting-public',mode:'code',baseIndex,token,read,release:async({expected,version})=>{if(expected!==version&&version!==fake)throw Error('Activación no simulada');}});
+          if(!planned.size&&result.previous===result.version)for(const [p,h] of previous)planned.set(p,h);
+          if(!version||!previous.size||!planned.size)throw Error('Manifiesto incompleto');
+          const paths=[...new Set([...previous.keys(),...planned.keys()])].sort();
+          const delta=paths.filter(p=>previous.get(p)!==planned.get(p)).map(p=>({path:p,previous:previous.get(p)??null,next:planned.get(p)??null}));
+          const manifest={version,previousCount:previous.size,nextCount:planned.size,delta,baseIndex,configuration,liveConfiguration,github:{coordination:process.env.GLD_HOSTING_COORDINATION,executor:process.env.GLD_CUT_EXECUTOR},networkWrites:0};
+          await writeFile('manifiesto-223.json',JSON.stringify(manifest,null,2));
+          console.log(JSON.stringify({version,previousCount:previous.size,nextCount:planned.size,delta,github:manifest.github,cutoff:baseIndex.cutoff,networkWrites:0}));
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: manifiesto-real-worker223-sin-publicar
+          path: manifiesto-223.json
