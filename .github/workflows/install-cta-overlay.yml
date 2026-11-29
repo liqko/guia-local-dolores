@@ -1,0 +1,86 @@
+name: Publicar exclusivamente enlaces CTA corregidos
+on:
+  push:
+    branches: [install/cta-enlaces-20261129]
+    paths: ['.github/workflows/install-cta-overlay.yml']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GLD_HOSTING_COORDINATION: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verificar y aplicar solamente tres enlaces sobre la edición activa
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node --input-type=module <<'NODE'
+          import {createHash} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          import {readFile,writeFile,mkdir} from 'node:fs/promises';
+          import {join,dirname} from 'node:path';
+          import {createRequire} from 'node:module';
+          import {execFileSync} from 'node:child_process';
+          import {isDeepStrictEqual} from 'node:util';
+          const {GoogleAuth}=createRequire(import.meta.url)('google-auth-library');
+          const site='sites/anunciantes-guialocal', origin='https://anunciantes-guialocal.web.app', publicOrigin='https://guialocal.ar';
+          const stage=join(process.env.RUNNER_TEMP,'gld-cta-overlay');
+          const sha=b=>createHash('sha256').update(b).digest('hex');
+          const hash=b=>sha(gzipSync(b));
+          const token=await new GoogleAuth({credentials:JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),scopes:['https://www.googleapis.com/auth/firebase.hosting']}).getAccessToken();
+          async function api(path){const r=await fetch('https://firebasehosting.googleapis.com/v1beta1/'+path,{headers:{Authorization:'Bearer '+token},redirect:'error'});if(!r.ok)throw Error('GET '+path+' '+r.status);return r.json();}
+          async function latest(){return (await api(site+'/channels/live/releases?pageSize=1')).releases[0].version.name;}
+          async function inventory(version){const out={};let page='';do{const j=await api(version+'/files?pageSize=1000&status=ACTIVE'+(page?'&pageToken='+encodeURIComponent(page):''));for(const {path,hash} of j.files??[]){if(Object.hasOwn(out,path)||!/^[a-f0-9]{64}$/.test(hash))throw Error('Inventario inválido '+path);out[path]=hash;}page=j.nextPageToken;}while(page);return out;}
+          async function served(url){const r=await fetch(url,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},redirect:'follow'});if(!r.ok)throw Error('HTTP '+r.status+' '+url);return Buffer.from(await r.arrayBuffer());}
+          const active=await latest(), old=await inventory(active), config=(await api(active)).config;
+          const obsolete='href="https://guialocal.ar/login-anunciantes/"';
+          const destinations={'/plataforma/eventos.html':'cargar-evento-free','/plataforma/promos.html':'anunciantes','/plataforma/actividades.html':'anunciantes'};
+          const delta={};
+          for(const [p,d] of Object.entries(destinations)){
+            const replacement='href="https://guialocal.ar/'+d+'"';
+            const source=(await readFile(p.slice(1))).toString();
+            if(source.split(replacement).length!==2||source.includes(obsolete))throw Error('Fuente no coincide '+p);
+            const b=await served(origin+p);
+            if(hash(b)!==old[p])throw Error('Huella activa no coincide '+p);
+            const s=b.toString('utf8');
+            if(!Buffer.from(s).equals(b)||s.split(obsolete).length!==2)throw Error('Contexto activo no único '+p);
+            const updated=Buffer.from(s.replace(obsolete,replacement));
+            if(updated.toString().replace(replacement,obsolete)!==s)throw Error('Cambio ajeno '+p);
+            const dest=await served(publicOrigin+'/'+d);
+            if(!dest.toString().includes('eventos-free-panel')||!dest.toString().includes('login-panel'))throw Error('Destino no corresponde al panel '+d);
+            const f=join(stage,p);await mkdir(dirname(f),{recursive:true});await writeFile(f,updated);
+            delta[p]={before:old[p],after:hash(updated),rawSha256:sha(updated)};
+          }
+          const paths=Object.keys(delta).sort();
+          await writeFile('manifiesto-cta.json',JSON.stringify({active,old,config,delta},null,2));
+          console.log(JSON.stringify({active,files:Object.keys(old).length,delta}));
+          if(paths.length!==3||await latest()!==active)throw Error('Base cambió o alcance inválido');
+          // Reutilizar publicador oficial y coordinación habilitada; nunca omitir su autorización.
+          execFileSync(process.execPath,['scripts/desplegar-hosting.mjs',stage,'overlay','',active],{stdio:'inherit',env:{...process.env,GLD_HOSTING_FILES:paths.join(',')}});
+          const published=await latest(), after=await inventory(published), afterConfig=(await api(published)).config;
+          const expected={...old,...Object.fromEntries(paths.map(p=>[p,delta[p].after]))};
+          if(!isDeepStrictEqual(after,expected)||!isDeepStrictEqual(afterConfig,config))throw Error('Inventario final distinto del autorizado');
+          for(const p of paths)if(sha(await served(publicOrigin+p+'?gld-cta='+delta[p].rawSha256.slice(0,12)))!==delta[p].rawSha256)throw Error('Huella pública diferente '+p);
+          const result={published,verified:paths,unchanged:Object.keys(old).length-3,configUnchanged:true};
+          console.log(JSON.stringify(result));await writeFile('resultado-cta.json',JSON.stringify(result,null,2));
+          NODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: huellas-cta
+          path: |
+            manifiesto-cta.json
+            resultado-cta.json
