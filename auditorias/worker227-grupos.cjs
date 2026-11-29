@@ -41,3 +41,11 @@ test('T3: fallback publicitario delega al motor mensual, sin contador histórico
  let received;const fn=new Function('publicityActiveMonthlyV101',src.slice(start,src.indexOf('\n}',start)+2)+';return publicityActiveChangeV3')(async input=>{received=input;return {success:true};});
  const db={},cache={},ids=['P'];assert.deepEqual(await fn({db,cache,advertiserId:'A',ids}),{success:true});assert.deepEqual(received,{db,cache,advertiserId:'A',ids});
 });
+
+test('T2: las listas de roles no interpretan claves heredadas como colecciones',async()=>{
+ const src=fs.readFileSync(process.argv[2],'utf8'),start=src.indexOf('async function rolesRead192(');assert.ok(start>=0);
+ const fn=new Function('roleActor192',src.slice(start,src.indexOf('\n}',start)+2)+';return rolesRead192')(async()=>({moderators:[{id:'M'}],commerce:[],subscribers:{}}));
+ let reads=0;const base={get:async(c,id)=>{reads++;return {c,id};},listCollection:async c=>{reads++;return [c];},queryEqual:async(c,f,v)=>{reads++;return [{c,f,v}];}};
+ const db=await fn({env:{},db:base});assert.deepEqual(await db.get('superadmins','M'),{id:'M'});assert.equal(reads,0);
+ assert.deepEqual(await db.get('constructor','M'),{c:'constructor',id:'M'});assert.deepEqual(await db.listCollection('__proto__'),['__proto__']);assert.deepEqual(await db.queryEqual('toString','id','M'),[{c:'toString',f:'id',v:'M'}]);assert.equal(reads,3);
+});
