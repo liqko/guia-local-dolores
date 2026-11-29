@@ -18,18 +18,8 @@ on:
         description: 'Urgencia expresamente autorizada: JSON de ciudad, módulo e identificadores (vacío: corte ordinario)'
         type: string
         default: ''
-      recover_current:
-        description: 'Recuperación excepcional con datos públicos actuales (no equivale al corte de las 01:00)'
-        type: boolean
-        default: false
-      recover_private:
-        description: 'Regenerar exclusivamente la copia privada de Gran Hermano'
-        type: boolean
-        default: false
-  schedule:
-    - cron: "21 4 * * *"
 env:
-  GLD_HOSTING_COORDINATION: ${{ vars.GLD_HOSTING_COORDINATION || '0' }}
+  GLD_HOSTING_COORDINATION: '1'
 concurrency:
   group: firebase-hosting-live
   cancel-in-progress: false
@@ -56,31 +46,6 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/publicar-urgencia.mjs
-  private_daily:
-    name: Actualizar y confirmar edición diaria de Gran Hermano
-    if: github.ref == 'refs/heads/main' && github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && inputs.urgent_scope != '')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Confirmar la edición privada con recuperación acotada
-        env:
-          GLD_RECOVER_CURRENT: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_private && '1' || '0' }}
-        run: |
-          set -euo pipefail
-          cutoff=$(node --input-type=module -e "import {ultimoCorte} from './scripts/aplicar-corte-paquetes-ciudad.mjs';console.log(ultimoCorte())")
-          for delay in 0 10 30; do
-            sleep "$delay"
-            if node scripts/publicar-paquetes-ciudad.mjs private '' "$cutoff"; then exit 0; fi
-          done
-          exit 1
   control_integral_previo:
     name: Control de seguridad antes de publicar
     if: github.event_name == 'push'
@@ -113,7 +78,7 @@ jobs:
           retention-days: 14
   build_and_deploy:
     needs: [control_integral_previo]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'push' && needs.control_integral_previo.result == 'success' || github.event_name != 'push' && vars.GLD_CUT_EXECUTOR != 'cloudflare' && !(github.event_name == 'workflow_dispatch' && (inputs.recover_private || inputs.urgent_scope != ''))) }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.control_integral_previo.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
