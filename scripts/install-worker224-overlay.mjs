@@ -55,7 +55,15 @@ function applyDelta(path,liveBytes){
    const before=h.filter(l=>l[0]!=='+').map(l=>l.slice(1)),after=h.filter(l=>l[0]!=='-').map(l=>l.slice(1));
    const matches=[];
    for(let i=0;i<=lines.length-before.length;i++)if(before.every((l,j)=>lines[i+j]===l))matches.push(i);
-   if(matches.length!==1)throw Error('Contexto ausente o ambiguo '+path+' coincidencias='+matches.length);
+   if(matches.length!==1){
+    const changed=h.filter(l=>l[0]==='-').map(l=>l.slice(1));
+    console.log('HUNK NO APLICADO '+path+'\n'+h.join('\n'));
+    for(const line of changed.slice(0,3)){
+     const ix=lines.findIndex(l=>l===line);
+     if(ix>=0)console.log('CONTEXTO ACTIVO '+ix+'\n'+lines.slice(Math.max(0,ix-4),ix+5).join('\n'));
+    }
+    throw Error('Contexto ausente o ambiguo '+path+' coincidencias='+matches.length);
+   }
    lines.splice(matches[0],before.length,...after);
   }
   return Buffer.from(lines.join('\n'));
