@@ -31,10 +31,13 @@ self.addEventListener('fetch',event=>{
       }
     }
     try{
-      const fresh=await fetch(request,{cache:'no-store'});
+      // La carcasa es un recurso estático común: no asociar la copia a query, sesión ni cookies.
+      const fresh=await fetch(PAGE,{cache:'no-store',credentials:'omit',redirect:'error'});
       // La ruta /descubrir sirve exclusivamente el documento público estático.
       // Jamás guardar respuestas redirigidas hacia una pantalla de acceso.
       if(fresh.ok&&fresh.status===200&&!fresh.redirected&&
+         /^text\/html(?:;|$)/i.test(fresh.headers.get('Content-Type')||'')&&
+         !/\b(?:private|no-store)\b/i.test(fresh.headers.get('Cache-Control')||'')&&
          new URL(fresh.url).origin===self.location.origin&&
          new URL(fresh.url).pathname===PAGE){
         await cache.put(PAGE,fresh.clone());

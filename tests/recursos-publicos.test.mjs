@@ -13,7 +13,8 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   const first=await versionarRecursos(stage);
   assert(first.resources>10);
   const html=await readFile(join(stage,'plataforma/carcasa.html'),'utf8');
-  assert(!/<script\b[^>]*src=["']\/plataforma\/(?!assets\/app\/)/.test(html));
+  assert(!/<script\b[^>]*src=["']\/plataforma\/(?!assets\/app\/|territorio-cache\.js)/.test(html));
+  assert(html.includes('src="/plataforma/territorio-cache.js"'));
   const footer=await readFile(join(stage,'plataforma/pie.html'),'utf8');
   const telemetry=first.files['/plataforma/telemetria.js'];
   assert(html.includes('src="'+telemetry+'"'));
@@ -33,7 +34,8 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   await reset();
   await writeFile(join(stage,'plataforma/territorio-cache.js'),'window.GLD_CATALOGO_TERRITORIAL={revision:2};');
   const changed=await versionarRecursos(stage);
-  assert.notEqual(changed.files['/plataforma/territorio-cache.js'],first.files['/plataforma/territorio-cache.js']);
+  assert.equal(changed.files['/plataforma/territorio-cache.js'],undefined);
+  assert.equal(first.files['/plataforma/territorio-cache.js'],undefined);
   assert.equal(changed.files['/plataforma/paquete-ciudad.js'],first.files['/plataforma/paquete-ciudad.js']);
   const built=await readFile(join(stage,'plataforma/carcasa.html'),'utf8');
   await versionarRecursos(stage);

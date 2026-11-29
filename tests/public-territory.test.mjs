@@ -100,7 +100,7 @@ test('el push conserva el catálogo instalado y el corte incorpora País y Provi
  const {ultimoCorte}=await import('../scripts/aplicar-corte-paquetes-ciudad.mjs');
  assert.equal(ultimoCorte(Date.parse('2026-11-27T04:21:00Z')),Date.parse('2026-11-27T04:00:00Z'));
  assert.equal(ultimoCorte(Date.parse('2026-11-27T03:59:59Z')),Date.parse('2026-11-26T04:00:00Z'));
- assert.match(workflow,/territorio-cache\.js --scheduled --stage-unchanged[\s\S]*?else\s+node scripts\/prepare-public-territory\.mjs hosting-public\/plataforma\/territorio-cache\.js --preserve/);
+ assert.match(workflow,/territorio-cache\.js --scheduled --stage-unchanged --data-only[\s\S]*?else\s+node scripts\/prepare-public-territory\.mjs hosting-public\/plataforma\/territorio-cache\.js --preserve/);
  assert.equal((await preparePublicTerritory({file,read,preserve:true})).changed,false);
  assert.equal(await readFile(file,'utf8'),installed);
  assert.equal(calls.length,1);
@@ -113,4 +113,17 @@ test('el push conserva el catálogo instalado y el corte incorpora País y Provi
  assert.equal(data.paises.at(-1).pais_id,'UY');
  assert.equal(data.provincias.at(-1).pais_id,'UY');
  assert.equal(user.stats().requests,0);
+});
+
+test('corte de datos conserva el código del catálogo activo y cambia sólo las instantáneas',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'gld-territory-data-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const file=join(dir,'territorio-cache.js');await writeFile(file,template);
+ await preparePublicTerritory({file,read:async()=>Response.json(packet)});
+ const active=(await readFile(file,'utf8')).replace('/* GLD_CITY_BOOKS */ {}','/* GLD_CITY_BOOKS */ JSON.parse("{}")')+'\n// código instalado distinto de main\n';
+ const changed={...packet,ciudades:[...packet.ciudades,{ciudad_id:'TAN',ciudad_visible:'Tandil'}]};
+ const requests=[];
+ const result=await preparePublicTerritory({file,scheduled:true,stageUnchanged:true,dataOnly:true,read:async url=>{requests.push(url);return url.endsWith('.js')?new Response(active,{headers:{etag:'"current"'}}):Response.json(changed);}});
+ assert.equal(result.changed,true);assert.equal(result.territoryEtag,'"current"');assert.equal(requests.length,2);
+ const text=await readFile(file,'utf8');assert(text.includes('// código instalado distinto de main'));assert(text.includes('/* GLD_CITY_BOOKS */ {}'));
+ assert.equal((await browser(text).load()).ciudades.length,2);
 });

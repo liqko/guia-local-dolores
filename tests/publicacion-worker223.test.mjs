@@ -1,0 +1,123 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+const worker=await import('../entregas/worker223.mjs');
+test('Worker integrado: versión y Cron inactivo por defecto, sin bindings ni publicaciones',async()=>{
+ const env=new Proxy({}, {get(_,key){if(key==='GLD_CUT_EXECUTOR')return undefined;throw Error('No debe acceder a '+String(key));}});
+ assert.equal(await worker.default.scheduled({scheduledTime:Date.now()},env),undefined);
+ const s=await readFile('entregas/worker223.mjs','utf8');
+ assert.match(s,/WORKER_VERSION = '223'/);assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
+});
+test('Cron no arranca con configuración incompleta',async()=>{
+ await assert.rejects(worker.default.scheduled({scheduledTime:Date.now()},{GLD_CUT_EXECUTOR:'cloudflare'}),/Activación incompleta/);
+});
+
+import {DatabaseSync} from 'node:sqlite';
+import {generateKeyPairSync,createHash} from 'node:crypto';
+import {gzipSync,gunzipSync} from 'node:zlib';
+import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
+const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false}={}){
+ let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
+ let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
+ t.mock.method(Date,'now',()=>clock);
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ const map=new Map(),versions=new Map(),bodies=new Map(),actorStates=new Map();
+ const storage={sql:{exec(s,...args){const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}},get:async k=>map.get(k),put:async(k,v)=>{map.set(k,v);},delete:async k=>map.delete(k),getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at;},deleteAlarm:async()=>{alarm=null;}};
+ const state={storage};
+ const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const territory={success:true,version:1,paises:[],provincias:[],ciudades:[]};
+ const raw=new Map(Object.entries({'admin:index:subscribers:v2':{version:2,results:[{id:'secret',suscriptor_id:'secret',nombre:'PRIVADO',fecha_nacimiento:'1990-01-01',activo:true}]},'admin:index:advertisers:v2':{version:2,results:[]},'territorio:admin:v1':territory,'territorio:public:v1':territory,'admin:gh:fixed:v169':{version:169,catalogos:{},reglas:{revision:0,reglas:{}},precios:{revision:0,precios:{}}}}));
+ const pairs=[['eventos','estado_moderacion','PENDIENTE'],['eventos','estado_moderacion','REVISION'],['actividades','aprobado',false],['solicitudes_anunciante','estado','PENDIENTE'],...['anunciantes','publicidades','promos','empleos'].map(c=>[c,'estado_moderacion','PENDIENTE']),...['empleos','promos','anunciantes','eventos','actividades','publicidades'].map(c=>[c,'revision_adulto','PENDIENTE']),...['PENDIENTE','EN_ATENCION'].map(v=>['solicitudes_soporte','estado',v])];
+ for(const [c,f,v]of pairs){const k='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(k,{version:48,data:[],revision:''});}
+ const env={GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_CITY_BOOK_CAPTURE:'1',GLD_HOSTING_CLIENT_EMAIL:'fixture@example.test',GLD_HOSTING_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),SERVER_SECRET:'fixture',
+ GLD_CACHE_KV:{async get(k){if(k==='admin:index:subscribers:v2'){privateReads++;if(failPrivate)throw Error('private unavailable');}if(k==='territorio:public:v1'&&failTerritory)throw Error('territory unavailable');return raw.has(k)?JSON.stringify(raw.get(k)):null;},async put(k,v){raw.set(k,JSON.parse(v));},async delete(k){raw.delete(k);},async list({prefix}){return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
+ let actor=new worker.GldPublicCache119(state,env);
+ env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>actor.fetch(r)};}};
+ const template=(await readFile('plataforma/territorio-cache.js','utf8'));
+ const web=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js',template]]});
+ await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territory)});
+ const terr=(await web.io.readFile('/stage/plataforma/territorio-cache.js','utf8')).replace('/* GLD_CITY_BOOKS */ {}','/* GLD_CITY_BOOKS */ JSON.parse("{}")');
+ const hashOf=b=>createHash('sha256').update(b).digest('hex');
+ const stored=(body)=>{const bytes=gzipSync(body),hash=hashOf(bytes);bodies.set(hash,bytes);return hash;};
+ const files=new Map([[index,stored(JSON.stringify({cutoff:cutoff-DAY,manifest:{}}))],[territoryPath,stored(terr)],['/plataforma/administracion.html',stored('SOFTWARE EXISTENTE')],['/sitemap.xml',stored('SEO EXISTENTE')]]);
+ versions.set(live,{status:'FINALIZED',files,config:{cleanUrls:true}});
+ const reply=(v,status=200)=>Response.json(v,{status});
+ const hostFetch=async(input,opt={})=>{
+  const u=new URL(input instanceof Request?input.url:input),method=opt.method??'GET';
+  reads++;
+  if(u.hostname==='oauth2.googleapis.com'){assert.equal(method,'POST');return reply({access_token:'fixture-token',expires_in:3600});}
+  if(u.hostname==='anunciantes-guialocal.web.app'){
+   const h=versions.get(live).files.get(u.pathname);if(!h)return new Response(null,{status:404});
+   const b=gunzipSync(bodies.get(h));return new Response(method==='HEAD'?null:b,{headers:{etag:'"'+hashOf(b)+'"'}});
+  }
+  if(u.hostname==='upload-firebasehosting.googleapis.com'){const hash=u.pathname.split('/').at(-1);const b=Buffer.from(opt.body);assert.equal(hashOf(b),hash);bodies.set(hash,b);return new Response('');}
+  assert.equal(u.hostname,'firebasehosting.googleapis.com','No se permite tráfico externo de la simulación');
+  assert.equal(opt.headers.Authorization,'Bearer fixture-token');
+  const p=u.pathname.replace('/v1beta1/','');
+  if(p===prefix+'/channels/live/releases'){
+   if(method==='GET')return reply({releases:[{version:{name:live}}]});
+   if(method==='POST'){posts++;const v=u.searchParams.get('versionName');assert.equal(versions.get(v)?.status,'FINALIZED');
+    if(failRelease==='before'){failRelease='';throw Error('transport before activation');}
+    if(live!==v){live=v;actual++;}
+    if(failRelease==='after'){failRelease='';throw Error('transport after activation');}
+    return reply({version:{name:v}});
+   }
+  }
+  if(p===prefix+'/versions'&&method==='POST'){const name=prefix+'/versions/candidate'+(++seq);created++;versions.set(name,{status:'CREATED',files:new Map(),config:JSON.parse(opt.body).config});return reply({name});}
+  if(p.endsWith('/files')){const v=versions.get(p.slice(0,-6));assert(v);return reply({files:[...v.files].map(([path,hash])=>({path,hash}))});}
+  if(p.endsWith(':populateFiles')){const v=versions.get(p.slice(0,-14));assert(v);for(const [path,h]of Object.entries(JSON.parse(opt.body).files))v.files.set(path,h);return reply({uploadRequiredHashes:[...new Set([...v.files.values()].filter(h=>!bodies.has(h)))],uploadUrl:'https://upload-firebasehosting.googleapis.com/upload'});}
+  const v=versions.get(p);assert(v,'Unknown Hosting operation '+method+' '+p);
+  if(method==='PATCH'){v.status=JSON.parse(opt.body).status;return reply({status:v.status});}
+  if(method==='GET')return reply({status:v.status,config:v.config});
+  assert.fail(method+' '+p);
+ };
+ t.mock.method(globalThis,'fetch',hostFetch);
+ const coord=async input=>{const res=await actor.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));const data=await res.json();assert.equal(res.status,200,data.error);return data;};
+ const run=()=>worker.default.scheduled({scheduledTime:clock},env);
+ const fire=async at=>{assert(alarm!==null,'Debe quedar alarma persistida');clock=at??Math.max(clock,alarm);alarm=null;return actor.alarm();};
+ const stateOf=async stamp=>(await coord({action:'status',cutoff:stamp})).state;
+ const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
+ return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,
+  makeUrgentCandidate(){const expected=live,version=prefix+'/versions/urgent'+(++seq);versions.set(version,{status:'FINALIZED',files:new Map(versions.get(live).files),config:{cleanUrls:true}});return {expected,version};},setReleaseFailure:v=>failRelease=v,
+  counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
+}
+test('Worker compilado con Cron activo: corte real simulado y alarma retirada; llamadas concurrentes no duplican',async t=>{
+ const f=await fixture(t);
+ const reports=await Promise.all([f.run(),f.run()]);assert(reports.every(x=>x.public==='done'&&x.private==='done'));
+ assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().actual,1);assert.equal(f.counts().created,1);assert.equal(f.alarm(),null);
+ const old=f.counts();await f.run();assert.equal(f.counts().posts,old.posts);assert.equal(f.counts().privateReads,old.privateReads);assert.equal(f.counts().reads,old.reads);f.assertSoftware();
+});
+test('Worker compilado: falla privada y pérdida de respuesta pública, reinicio y cambio de día recuperan sin repetir versión',async t=>{
+ const f=await fixture(t,{privateFail:true,releaseFailure:'after'});await f.run();
+ assert.equal((await f.stateOf(cutoff)).public.phase,'finalized');assert.equal((await f.stateOf(cutoff)).private.phase,'pending');assert.equal(f.counts().posts,1);assert(f.alarm());
+ f.restart();f.setPrivateFail(false);await f.fire(cutoff+DAY+1000);
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');assert.equal((await f.stateOf(cutoff+DAY)).public.phase,'done');assert.equal((await f.stateOf(cutoff+DAY)).private.phase,'done');
+ assert.equal(f.counts().posts,2,'una activación lógica por día');assert.equal(f.indexOf().cutoff,cutoff+DAY);assert.equal(f.alarm(),null);f.assertSoftware();
+});
+test('Worker compilado: alarma automática tras error previo a activar, conserva borrador y permite propietario posterior',async t=>{
+ const f=await fixture(t,{releaseFailure:'before'});await f.run();assert(f.alarm());assert.equal(f.counts().actual,0);
+ assert.equal((await f.coord({action:'acquire',owner:'gh:45:code'})).busy,true);
+ f.restart();await f.fire(cutoff+21*60000);
+ assert.equal(f.counts().actual,1);assert.equal(f.counts().created,1);assert.equal((await f.stateOf(cutoff)).public.phase,'done');
+ const acquired=await f.coord({action:'acquire',owner:'gh:46:code'});assert(acquired.token);await f.coord({action:'release',owner:'gh:46:code',token:acquired.token});f.assertSoftware();
+});
+test('Worker compilado: presupuesto de seis intentos; sin consultas periódicas una vez agotado',async t=>{
+ const f=await fixture(t,{territoryFail:true,privateFail:true});await f.run();
+ let count=0;while(f.alarm()!==null&&count++<8)await f.fire();
+ const s=await f.stateOf(cutoff);assert.equal(s.private.attempts,6);assert.equal(s.public.attempts,6);assert.equal(f.alarm(),null);assert.equal(f.counts().posts,0);assert.equal(f.indexOf().cutoff,cutoff-DAY);
+});
+test('Worker compilado: identidad externa inválida no accede a coordinación ni corte',async t=>{
+ const f=await fixture(t);
+ for(const path of ['/internal/hosting-coordination','/internal/city-books']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev'+path,{method:'POST',body:JSON.stringify({action:'wake',op:'urgent',cutoff})}),f.env);assert.equal(resp.status,401);}
+ assert.equal(f.counts().reads,0);assert.equal(f.alarm(),null);
+});
+
+test('Worker compilado: urgencia activada, respuesta perdida y propietario desaparecido; confirma sin otro POST',async t=>{
+ const f=await fixture(t);await f.run();
+ const owner='gh:900:urgent',lease=await f.coord({action:'acquire',owner});assert(lease.token);
+ const args=f.makeUrgentCandidate();f.setReleaseFailure('after');
+ await assert.rejects(f.coord({action:'activate',owner,token:lease.token,...args,urgentSummary:{cutoff,revisions:{},cities:{}}}));
+ const sent=f.counts().posts;assert(f.alarm());f.restart();await f.fire(cutoff+21*60000);assert.equal(f.counts().posts,sent);
+ const next=await f.coord({action:'acquire',owner:'gh:901:code'});assert(next.token);await f.coord({action:'release',owner:'gh:901:code',token:next.token});
+});

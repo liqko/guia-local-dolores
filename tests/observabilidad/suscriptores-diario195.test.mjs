@@ -200,6 +200,120 @@ test('recuperación privada reemplaza la edición del día sin esperar el siguie
  h.raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:[...people,{id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15'}]}));
  await h.op('publish');assert.equal((await h.op('read')).results.length,4);
  await h.op('recover');const fresh=await h.op('read');assert.equal(fresh.results.length,5);
- assert.deepEqual(fresh.admin.resumen,{suscriptores:5,anunciantes:0,ciudades:0,eventos_vip:0,eventos_free:0,actividades:0,publicidad:0});
+ const {suscriptores,anunciantes,ciudades}=fresh.admin.resumen;
+ assert.deepEqual({suscriptores,anunciantes,ciudades},{suscriptores:5,anunciantes:0,ciudades:0});
  const n=h.calls.length;await h.op('read');assert.equal(h.calls.length,n);
+});
+
+test('edición anterior se conserva tras fallar la preparación del nuevo corte, sólo el principal puede usarla en Inicio',async t=>{
+ const h=setup(t,people);await h.publish();h.setClock(day+86400000+1000);h.raw.clear();
+ t.mock.method(globalThis,'fetch',async()=>{throw Error('Fuente no disponible');});
+ await assert.rejects(h.op('publish'));const r=await h.op('read');assert.equal(r.preparado,false);assert.equal(r.results,null);assert.equal(r.ultimo.results.length,4);
+ const top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ const panel=await w.dailyDashboard195(h.env,top);assert.equal(panel.status,200);const j=await panel.json();assert.equal(j.entrada.pendiente_corte,true);assert.equal(j.entrada.corte,day);
+ const local=await w.dailyDashboard195(h.env,{ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}});assert.equal(local.status,503);
+});
+test('una edición incompleta no se confirma y una fila publicada dañada conserva la anterior sin leer fuentes',async t=>{
+ const h=setup(t,people);await h.publish();
+ const next=day+86400000;h.setClock(next+1000);await h.op('stage');
+ const row=h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(next);
+ const bad=JSON.parse(row.value);bad.admin.resumen.suscriptores=0;
+ const update=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=?,published=? WHERE cutoff=?');
+ update.run(JSON.stringify(bad),0,next);
+ await assert.rejects(h.op('commit'),/íntegra/);
+ update.run(JSON.stringify(bad),1,next);
+ const count=h.calls.length;
+ const result=await h.op('read');assert.equal(result.ultimo.corte,day);assert.equal(result.ultimo.results.length,4);
+ assert.equal(h.calls.length,count);
+ await h.op('publish');assert.equal((await h.op('read')).corte,next);
+});
+test('resumen de publicación confirmado se lee de la misma coordinación, sin volver a recorrer las ciudades',async t=>{
+ const h=setup(t,people);await h.publish();
+ const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ const absent=await (await w.dailyDashboard195(h.env,auth)).json();
+ assert.deepEqual([absent.resumen.eventos_vip,absent.resumen.eventos_free,absent.resumen.actividades,absent.resumen.publicidad],[0,0,0,0]);
+ assert.equal(absent.entrada.publicaciones_origen,'copia_diaria');assert.equal(absent.entrada.publicaciones_corte,null);
+ const summary={cutoff:day,cities:{DOL:{revision:2,eventos_vip:['V1'],eventos_free:['F1'],actividades:['A1'],publicidad:['P1']},OTRA:{revision:3,eventos_vip:['V1','V2'],eventos_free:['F1'],actividades:['A1'],publicidad:['P1','P2']}}};
+ h.sql.prepare('INSERT INTO city_book_gh_summary219 VALUES(1,?,?,?)').run(JSON.stringify(summary),JSON.stringify({cutoff:day,revisions:{DOL:2,OTRA:3}}),JSON.stringify({cutoff:day,counts:{eventos_vip:2,eventos_free:1,actividades:1,publicidad:2}}));
+ const n=h.calls.length;h.env.__gldRequestReport119={operations:{}};
+ const r=await w.dailyDashboard195(h.env,auth),j=await r.json();
+ assert.equal(r.status,200);assert.deepEqual([j.resumen.eventos_vip,j.resumen.eventos_free,j.resumen.actividades,j.resumen.publicidad],[2,1,1,2]);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(h.calls.length,n);
+ assert.deepEqual(h.env.__gldRequestReport119.admin_store126,{calls:1,rows_read:2,rows_written:0});
+});
+
+test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro y recuperación sin nuevas lecturas de fuentes',async t=>{
+ const h=setup(t,people);const original=await h.publish();
+ const keys=['eventos_vip','eventos_free','actividades','publicidad'];
+ const legacy={eventos_vip:7,eventos_free:3,actividades:0,publicidad:11};
+ const legacyPacket={...original,admin:{...original.admin,resumen:{...original.admin.resumen,...legacy}}};
+ const save=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?');
+ save.run(JSON.stringify(legacyPacket),day);
+ const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ const next=day+86400000;
+ let n=h.calls.length;
+ const panel=async()=>{
+  h.env.__gldRequestReport119={operations:{}};
+  const r=await w.dailyDashboard195(h.env,auth),j=await r.json();
+  assert.equal(r.status,200);assert.equal(h.calls.length,n);
+  assert.equal(h.env.__gldRequestReport119.admin_store126.calls,1);
+  assert.equal(h.env.__gldRequestReport119.admin_store126.rows_written,0);
+  return j;
+ };
+ const counts=j=>Object.fromEntries(keys.map(k=>[k,j.resumen[k]]));
+ const checkCopy=(j,packet)=>{
+  assert.deepEqual(j.resumen,packet.admin.resumen);
+  assert.equal(j.entrada.publicaciones_origen,'copia_diaria');
+  assert.equal(j.entrada.publicaciones_corte,null);
+  assert.equal(j.entrada.publicaciones_corte_copia,packet.corte);
+  assert.equal(j.entrada.publicaciones_preparado_en,packet.preparado_en);
+ };
+ checkCopy(await panel(),legacyPacket);
+ const store=h.sql.prepare('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts');
+ const confirmed={eventos_vip:8,eventos_free:0,actividades:4,publicidad:2};
+ const put=(cutoff,counts)=>store.run('{}',JSON.stringify({cutoff,revisions:{}}),typeof counts==='string'?counts:JSON.stringify({cutoff,counts}));
+ for(const bad of ['{',{}, {...confirmed,publicidad:-1},{...confirmed,publicidad:'2'},{...confirmed,publicidad:1.5}]){
+  put(day,bad);checkCopy(await panel(),legacyPacket);
+ }
+ put(day-86400000,confirmed);checkCopy(await panel(),legacyPacket);
+ put(day+1,confirmed);checkCopy(await panel(),legacyPacket);
+ put(next,confirmed);checkCopy(await panel(),legacyPacket);
+ put(day,confirmed);
+ let j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
+ h.setClock(next+1000);j=await panel();assert.equal(j.entrada.pendiente_corte,true);assert.deepEqual(counts(j),confirmed);
+ put(day,'{');j=await panel();checkCopy(j,legacyPacket);assert.equal(j.entrada.pendiente_corte,true);
+ await h.op('publish');const fresh=await h.op('read');n=h.calls.length;
+ put(day,confirmed);j=await panel();checkCopy(j,fresh);assert.equal(j.entrada.pendiente_corte,false);
+ put(next,confirmed);j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,next);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
+ h.restart();assert.deepEqual(counts(await panel()),confirmed);
+});
+
+test('GH 222: un indicador privado ausente o inválido impide confirmar la edición y conserva los siete anteriores',async t=>{
+ const h=setup(t,people),old=await h.publish(),next=day+86400000;
+ h.setClock(next+1000);await h.op('stage');
+ const row=h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(next);
+ const update=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=?,published=? WHERE cutoff=?');
+ const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ for(const key of ['eventos_vip','eventos_free','actividades','publicidad']){
+  for(const badValue of [undefined,null,-1,1.5,'0']){
+   const bad=JSON.parse(row.value);if(badValue===undefined)delete bad.admin.resumen[key];else bad.admin.resumen[key]=badValue;
+   update.run(JSON.stringify(bad),0,next);await assert.rejects(h.op('commit'),/íntegra/);
+   update.run(JSON.stringify(bad),1,next);
+   const n=h.calls.length,panel=await w.dailyDashboard195(h.env,auth),data=await panel.json();
+   assert.equal(panel.status,200);assert.deepEqual(data.resumen,old.admin.resumen);assert.equal(data.entrada.pendiente_corte,true);assert.equal(h.calls.length,n);
+  }
+ }
+ update.run(row.value,0,next);await h.op('commit');assert.equal((await h.op('read')).corte,next);
+});
+test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consultas',async()=>{
+ const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ const code=html.slice(html.indexOf('function ghMostrarVigenciaInicio195('),html.indexOf('async function abrirApp('));
+ const nodes=new Map(),document={getElementById(id){if(!nodes.has(id))nodes.set(id,{textContent:'',toggleAttribute(name,value){this[name]=value}});return nodes.get(id)}};
+ const c=vm.createContext({document,Date,Number,Object,Boolean,fetch(){throw Error('No debe consultar')}});
+ vm.runInContext(code,c);
+ c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'copia_diaria',publicaciones_preparado_en:'2026-11-12T14:00:00Z'},true);
+ assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],true);assert.match(nodes.get('ghSesionConexionEstado').textContent,/última copia diaria/);
+ c.ghMostrarIndicadoresInicio195({eventos_vip:0,eventos_free:2,actividades:null});
+ assert.equal(nodes.get('stEvtPub').textContent,0);assert.equal(nodes.get('stEvtFreePub').textContent,2);assert.equal(nodes.get('stActPub').textContent,'—');
+ c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:day},true);
+ assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],false);
 });

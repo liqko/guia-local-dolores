@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
+import {aplicarCorte,ultimoCorte} from '../scripts/aplicar-corte-paquetes-ciudad.mjs';
+import {lists} from '../plataforma/paquete-ciudad.js';
+test('el mismo núcleo produce exactamente los mismos paquetes e indicadores en Web y Node',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'gld-portable-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const catalog='const paquetes = /* GLD_CITY_BOOKS */ {};';
+ await mkdir(join(dir,'plataforma'),{recursive:true});await writeFile(join(dir,'plataforma/territorio-cache.js'),catalog);
+ const web=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js',catalog]]});
+ const day=ultimoCorte(Date.parse('2026-11-28T05:00:00Z')),city='DOL',book={city,revision:1,modules:Object.fromEntries(Object.entries(lists).map(([name,[field]])=>[name,{success:true,[field]:[]}]))};
+ const args={previous:{cutoff:day-86400000,manifest:{}},source:{after:day-86400000,cutoff:day,complete:true,cities:[],initial:[book]},readPublished:async()=>{throw Error('No descargar de nuevo')},reusePublished:true};
+ const n=await aplicarCorte({...args,stage:dir,ghSummaryPath:join(dir,'summary.json')});
+ const w=await web.aplicarCorte({...args,stage:'/stage',ghSummaryPath:'/stage/summary.json'});
+ assert.deepEqual(w,n);
+ for(const [path,body] of web.files())assert.equal(body,await readFile(join(dir,path.slice('/stage/'.length)),'utf8'));
+ assert.equal(web.ultimoCorte(day),day);
+});
