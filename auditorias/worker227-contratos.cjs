@@ -134,6 +134,10 @@ test('Despacho completo: JSON nulo no provoca 500 ni solicitudes externas',async
 test('Excepciones: mensajes preservados sin un segundo fallo por null',()=>{
  const fn=build(candidate,'errorMessage227',{});
  for(const [value,expected] of [[null,'Error no identificado.'],[undefined,'Error no identificado.'],[new Error('mensaje'),'mensaje'],[{message:'detalle'},'detalle'],['cadena','cadena']])assert.equal(fn(value),expected);
+ const status=build(candidate,'errorStatus227',{}),code=build(candidate,'errorCode227',{});
+ assert.equal(status(Object.assign(new Error('conflicto'),{status:409})),409);
+ assert.equal(status(null),undefined);assert.equal(status({status:'409'}),undefined);
+ assert.equal(code({code:'REINTENTAR'}),'REINTENTAR');assert.equal(code(null),undefined);
 });
 
 test('Firestore REST: un 200 inválido no se confunde con ausencia; 404 real y DELETE compatibles',async()=>{
