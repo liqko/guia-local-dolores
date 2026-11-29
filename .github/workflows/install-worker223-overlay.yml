@@ -1,0 +1,42 @@
+name: Instalación selectiva 223 — comprobar huellas activas
+on:
+  push:
+    branches: [install/worker223-preflight-20261129]
+    paths: ['.github/workflows/install-worker223-overlay.yml','scripts/install-worker223-overlay.mjs']
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      GLD_HOSTING_COORDINATION: ${{ vars.GLD_HOSTING_COORDINATION || '0' }}
+      GLD_CUT_EXECUTOR: ${{ vars.GLD_CUT_EXECUTOR || 'github' }}
+      GLD_PUBLISH: '0'
+      GLD_EXPECTED_DELTA: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar overlay sin reconstruir ni publicar la plataforma
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node scripts/install-worker223-overlay.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overlay223-huellas
+          path: |
+            manifiesto-overlay223.json
+            resultado-overlay223.json
