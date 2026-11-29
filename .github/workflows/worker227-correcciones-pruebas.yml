@@ -20,7 +20,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Inventario estricto sin entrega ni pruebas no afectadas
+        if: github.event.head_commit.message == 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3
+          node scripts/compilar-worker226.mjs 228
+          node --check entregas/worker228.mjs
+          node auditorias/worker227-inventario.cjs entregas/worker228.mjs
       - name: Compilación de prueba aislada
+        if: github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3
           git worktree add --detach "$RUNNER_TEMP/worker-base" 12575b14e0f7d59c9fb213a86faaed8ab30bdd00
@@ -30,22 +38,23 @@ jobs:
           node scripts/compilar-worker226.mjs 228
           node --check entregas/worker228.mjs
       - name: Pruebas específicas antes y después
+        if: github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           base="$RUNNER_TEMP/worker-base/entregas/worker227.mjs"
           node auditorias/worker227-regresiones.cjs "$base" entregas/worker228.mjs
           node auditorias/worker227-contratos.cjs "$base" entregas/worker228.mjs
       - name: Tipado ordinario y regresiones existentes
-        if: always()
+        if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           node tests/worker/diagnosticos-editor.cjs entregas/worker228.mjs
           GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs
       - name: Regresiones de publicación y continuidad (sin despliegue)
-        if: always()
+        if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
           GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
       - name: Integración de titulares y Eventos (servicios simulados)
-        if: always()
+        if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           result=0
           for script in tests/roles159/integration.mjs tests/eventos145/integration.mjs; do
@@ -57,7 +66,7 @@ jobs:
           done
           exit "$result"
       - name: Comparación por perfiles diagnósticos
-        if: always()
+        if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
           node <<'NODE'
           const ts=require('typescript'),fs=require('fs');

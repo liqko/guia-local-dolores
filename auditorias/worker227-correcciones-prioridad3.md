@@ -101,3 +101,10 @@ El paso de entrega única del workflow sólo sube un artefacto 228 con huella si
 
 ### Entrega única confirmada
 Ejecución final 46314899108, resultado success; artefacto 15331276818 (worker228-final). Enlace: https://github.com/liqko/guia-local-dolores/actions/runs/46314899108/artifacts/15331276818. SHA-256 del MJS: f06a888353a353efff4001c0739e44abc9394902fdf2b38ab78ea13e972a21de. Archivo descargado, huella verificada localmente, sintaxis Node aprobada, WORKER_VERSION 228. Repetidas 160/160 pruebas y ambas integraciones sin fallos. Entrega para instalación autorizada; no desplegada. 
+
+
+## Continuación de clasificación exhaustiva — 29/11/2026
+- Punto de partida comprobado: e247e17884728adb307d3c4fd1d964bd7b93f23d; 3443 diagnósticos estrictos, 160/160 pruebas y dos integraciones previas aprobadas. La entrega anterior no acredita cierre del inventario y queda como antecedente, no como nueva entrega definitiva.
+- Integrados los cuatro commits concurrentes de main hasta 2a7d46ba7d970f0fcc0bc03bed2d8ca52fc2b1a1 mediante f6bdaa2388376156126e0782af95ddd59ad75b6d. La comparación posterior confirma 0 commits pendientes de main. No se alteraron fuentes del Worker en esa integración.
+- Incorporado inventario reproducible por diagnóstico (código, posición, ámbito y mensaje) sobre la compilación oficial, manteniendo los perfiles originales y sin supresiones. Ejecución específica sin subir instalables ni repetir suites no afectadas. No se da por revisado ningún diagnóstico por su mera inclusión en un grupo.
+- Bloqueo del entorno local de esta conversación: sin acceso de red a GitHub; se utiliza exclusivamente el conector y Actions de pruebas en la rama. No se ha modificado producción ni main.
