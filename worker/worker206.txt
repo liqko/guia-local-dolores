@@ -11085,7 +11085,7 @@ async function routeSupportConversationV74(ctx){
   return json({success:true,revisiones:reviews,results:rows.filter(r=>personal?!r.anunciante_id:aid?String(r.anunciante_id||'')===aid:true).map(r=>({solicitud_id:r.solicitud_id||r.id,tipo:r.tipo,estado:r.estado,detalle:r.detalle,asunto:String(r.detalle||'').match(/^Publicación: (.+)$/m)?.[1]||String(r.detalle||'').split('\n')[0].slice(0,100),anunciante_id:r.anunciante_id||'',revision:r.revision||reviewReference102(r),creado_en:r.creado_en}))});
  }
  if(!["/support/conversation","/support/reply","/superadmin/support/conversation","/superadmin/support/reply"].includes(path))return null;
- let body={};if(request.method==="POST"){try{body=await request.json();}catch{return json({success:false,message:"Mensaje inválido."},400);}}
+ let body={};if(request.method==="POST"){try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Mensaje inválido.");}catch{return json({success:false,message:"Mensaje inválido."},400);}}
  const id=String(body.solicitud_id||url.searchParams.get("solicitud_id")||"").trim();
  if(!id)return json({success:false,message:"Falta la solicitud."},400);
  const actor=await supportActorV74(env,request,id,admin);if(!actor.ok)return json({success:false,message:"Ingresá a tu cuenta o abrí el enlace de tu solicitud."},401);
@@ -11198,7 +11198,8 @@ async function routeModeratorsV72(ctx){
       return json({success:true,deleted:true,rol:'MODERADOR',message:'Rol eliminado. El suscriptor y los roles comerciales permanecen.'});
     }
     if(path==="/superadmin/moderators"&&request.method==="POST"){
-      const body=await request.json();const sid=String(body.suscriptor_id||"").trim();
+      let body;try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Solicitud inválida.");}catch{return json({success:false,message:"Solicitud inválida."},400);}
+      const sid=String(body.suscriptor_id||"").trim();
       if(!sid||sid===auth.sid)return json({success:false,message:"Elegí otro suscriptor; tu acceso principal se conserva."},400);
       const ciudades=adminCityIdsV71(body.ciudades);const activo=body.activo===true;
       const moderacion=Object.fromEntries(["EVENTO","ACTIVIDAD","ANUNCIANTE","ANUNCIANTE_MODIFICACION","PUBLICIDAD","PROMO"].map(k=>[k,body.permisos?.moderacion?.[k]===true]));
@@ -11229,7 +11230,7 @@ async function routeModeratorsV72(ctx){
     const allowed=index.results.filter(row=>auth.rol!=="ADMIN_LOCAL"||(row.ciudad_ids?.length&&row.ciudad_ids.every(city=>adminCityIdsV71(auth.ciudades).includes(String(city)))));
     const aid=String(url.searchParams.get('anunciante_id')||'').trim();
     if(request.method==="GET"&&!aid)return json({success:true,results:allowed.map(row=>({id:row.id,nombre:row.nombre,ciudad_ids:row.ciudad_ids}))});
-    let body={};if(request.method==="POST")body=await request.json();
+    let body={};if(request.method==="POST"){try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Solicitud inválida.");}catch{return json({success:false,message:"Solicitud inválida."},400);}}
     const target=aid||String(body.anunciante_id||'').trim();
     if(!allowed.some(row=>String(row.id)===target))return json({success:false,message:"El anunciante no pertenece a tu ámbito autorizado."},403);
     if(!['GET','POST'].includes(request.method))return json({success:false,message:"Operación no disponible."},405);
@@ -12260,7 +12261,8 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  }
  if(path==='/empleo/admin'&&request.method==='POST'){
   const auth=await requireAdmin(env,request);if(!auth||!isTopAdmin2(auth))throw httpError('La gestión de Empleo requiere Gran Hermano.',403);
-  const b=await request.json(),id=String(b.id||''),record=empRecord109(id),v=await db.getVersioned('empleos',record),r=v.doc;
+  let b;try{b=await request.json();if(!b||typeof b!=='object'||Array.isArray(b))throw Error('Solicitud inválida.');}catch{throw httpError('Solicitud inválida.',400);}
+  const id=String(b.id||''),record=empRecord109(id),v=await db.getVersioned('empleos',record),r=v.doc;
   if(!r||r.empleo_id!==id)throw httpError('La publicación cambió. Actualizá el listado.',409);
   if(!['aprobar','rechazar','pausar','eliminar'].includes(b.action))throw httpError('Acción inválida.',400);
   if(['aprobar','rechazar'].includes(b.action)&&r.estado_moderacion!=='PENDIENTE')throw httpError('No hay una revisión pendiente.',409);
@@ -12270,7 +12272,7 @@ async function routeEmpleo109(/** @type {any} */ ctx){
   const [saved]=await db.commitPatches([{collection:'empleos',id:record,before:r,patch:{...patch,actualizado_en:new Date().toISOString()},options:{updateTime:v.updateTime}}]);await syncEmpleo109({cache,current:r,next:saved});return json({success:true,item:saved});
  }
  if(!['/empleo/panel','/empleo'].includes(path))return null;
- let body={};if(request.method==='POST'){try{body=await request.json();}catch{throw httpError('Solicitud inválida.',400);}}
+ let body={};if(request.method==='POST'){try{body=await request.json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Solicitud inválida.');}catch{throw httpError('Solicitud inválida.',400);}}
  const aid=String(body.anunciante_id||url.searchParams.get('anunciante_id')||''),owner=await empOwner109(ctx,aid);
  if(path==='/empleo/panel'&&request.method==='GET'){
   const hit=await cache.get('employment:record:v109:'+owner.record);let row=hit?.row||null;
