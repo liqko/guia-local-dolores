@@ -1,0 +1,55 @@
+name: Worker 227 — pruebas aisladas de correcciones diagnósticas
+on:
+  push:
+    branches: [fix/worker227-diagnosticos-20261129]
+    paths:
+      - 'worker/worker206.txt'
+      - 'auditorias/worker227-*.cjs'
+      - '.github/workflows/worker227-correcciones-pruebas.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compilación de prueba aislada
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3
+          git worktree add --detach "$RUNNER_TEMP/worker-base" 12575b14e0f7d59c9fb213a86faaed8ab30bdd00
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/worker-base/node_modules"
+          (cd "$RUNNER_TEMP/worker-base" && node scripts/compilar-worker226.mjs 227)
+          echo 'f14220d284e91fd57890db23a86ee2c61ec8f8ed7ff7257857c9f6b630779fa6  worker227.mjs' | (cd "$RUNNER_TEMP/worker-base/entregas" && sha256sum -c -)
+          node scripts/compilar-worker226.mjs 227
+          node --check entregas/worker227.mjs
+      - name: Pruebas específicas antes y después
+        run: |
+          base="$RUNNER_TEMP/worker-base/entregas/worker227.mjs"
+          node auditorias/worker227-regresiones.cjs "$base" entregas/worker227.mjs
+          node auditorias/worker227-contratos.cjs "$base" entregas/worker227.mjs
+      - name: Tipado ordinario y regresiones existentes
+        if: always()
+        run: |
+          node tests/worker/diagnosticos-editor.cjs entregas/worker227.mjs
+          GLD_WORKER_SOURCE="$GITHUB_WORKSPACE/entregas/worker227.mjs" node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs
+      - name: Comparación por perfiles diagnósticos
+        if: always()
+        run: |
+          node <<'NODE'
+          const ts=require('typescript'),fs=require('fs');
+          const base={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,skipLibCheck:true};
+          for(const name of ['base','actual']){
+            const f=name==='base'?process.env.RUNNER_TEMP+'/worker-base/entregas/worker227.mjs':process.cwd()+'/entregas/worker227.mjs';
+            for(const [profile,opts] of [['ordinario',{}],['webworker',{target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}],['estricto',{strict:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}]]) {
+              const options={...base,...opts},p=ts.createProgram([f],options),d=ts.getPreEmitDiagnostics(p),s=ts.sys,ls=ts.createLanguageService({getScriptFileNames:()=>[f],getScriptVersion:()=> '1',getScriptSnapshot:f=>{const t=s.readFile(f);return t===undefined?undefined:ts.ScriptSnapshot.fromString(t)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>options,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:s.fileExists,readFile:s.readFile,readDirectory:s.readDirectory,directoryExists:s.directoryExists,getDirectories:s.getDirectories});
+              const suggestions=ls.getSuggestionDiagnostics(f);ls.dispose();const counts={};for(const x of [...d,...suggestions]){const k=ts.DiagnosticCategory[x.category]+' TS'+x.code;counts[k]=(counts[k]||0)+1;}console.log(JSON.stringify({name,profile,compiler:d.length,suggestions:suggestions.length,counts}));
+            }
+          }
+          NODE
