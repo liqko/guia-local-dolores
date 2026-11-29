@@ -888,7 +888,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
           <div class="small-muted">Hasta 500 caracteres.</div>
         </div>
       </div>
-      <div id="alta-anunciante-completo" hidden aria-live="polite"></div><div id="alta-reclamo155" hidden><label for="alta-reclamo-ciudad">Ciudad</label><select id="alta-reclamo-ciudad"><option value="">Seleccioná una ciudad</option></select><label for="alta-reclamo-buscar155">Seleccioná el anunciante</label><input id="alta-reclamo-buscar155" type="search" list="alta-reclamo-opciones155" aria-autocomplete="list" aria-describedby="alta-reclamo-status155" placeholder="Elegí la ciudad para ver anunciantes" autocomplete="off" disabled><datalist id="alta-reclamo-opciones155"></datalist><p id="alta-reclamo-status155" role="status" aria-live="polite"></p><select id="alta-reclamo-id155" hidden data-no-searchable="true" aria-hidden="true" tabindex="-1" aria-label="Anunciante elegido"><option value="">Sin seleccionar</option></select><label>¿Qué relación tenés con el anunciante y cómo podemos verificarla?<textarea id="alta-reclamo-motivo155" rows="4" minlength="20" maxlength="2000"></textarea></label><p>El reclamo se somete a revisión por parte de la administración de la plataforma. Enviarlo no concede acceso ni reemplaza a los responsables actuales. El proceso puede demorar hasta 72 horas.</p></div><div id="alta-anunciante-ayuda" class="small-muted" style="margin-top:8px"></div>
+      <div id="alta-anunciante-completo" hidden aria-live="polite"></div><div id="alta-reclamo155" hidden><label for="alta-reclamo-buscar155">Seleccioná el anunciante</label><input id="alta-reclamo-buscar155" type="search" list="alta-reclamo-opciones155" aria-autocomplete="list" aria-describedby="alta-reclamo-status155" placeholder="Buscá por nombre del anunciante" autocomplete="off"><datalist id="alta-reclamo-opciones155"></datalist><p id="alta-reclamo-status155" role="status" aria-live="polite"></p><select id="alta-reclamo-id155" hidden data-no-searchable="true" aria-hidden="true" tabindex="-1" aria-label="Anunciante elegido"><option value="">Sin seleccionar</option></select><label>¿Qué relación tenés con el anunciante y cómo podemos verificarla?<textarea id="alta-reclamo-motivo155" rows="4" minlength="20" maxlength="2000"></textarea></label><p>El reclamo se somete a revisión por parte de la administración de la plataforma. Enviarlo no concede acceso ni reemplaza a los responsables actuales. El proceso puede demorar hasta 72 horas.</p></div><div id="alta-anunciante-ayuda" class="small-muted" style="margin-top:8px"></div>
       <button id="btnEnviarAltaAnunciante" class="primary" type="button">Enviar solicitud</button>
       <button id="btnVolverDesdeAltaAnunciante" class="secondary" type="button">Volver</button>
     </div>
@@ -1995,7 +1995,7 @@ let commerceCatalogs = {
   actividades_clave:[], acciones:[], nodos:[], niveles_anunciante:[]
 };
 let commerceSharedNetworksAvailable=false;
-const {buildCommerceFieldsMarkup,buildCommerceSavePayload,buildCommerceSedesPayload,gldLimitesCargaNivel198_}=GLD_COMMERCE_FORM.create({
+const {buildCommerceFieldsMarkup,buildCommerceCreationPayload,buildCommerceSavePayload,buildCommerceSedesPayload,gldLimitesCargaNivel198_}=GLD_COMMERCE_FORM.create({
  htmlEscape,gldEditEqual_,current:()=>({catalogs:commerceCatalogs,session:sesion,sharedNetworks:commerceSharedNetworksAvailable,baseline:commerceEditBaseline})
 });
 
@@ -2118,14 +2118,9 @@ async function enviarSoporteV73_(){
 }
 
 let claimSearchSequence155=0,claimSearchTimer155=0;
-function gldClaimCityIds155_(item){
- return [item?.ciudad_id,item?.ciudad_visible,...(Array.isArray(item?.ciudad_ids)?item.ciudad_ids:[])].filter(Boolean).map(v=>String(v).trim());
-}
-function gldClaimCityMatches155_(item,cityId){
- return gldClaimCityIds155_(item).includes(String(cityId||'').trim());
-}
 function gldClaimOptionLabel155_(item){
- return String(item.nombre||item.id)+' · '+String(item.id);
+ const sedes=(item.sedes||[]).map(sede=>[sede.nombre,sede.ciudad].filter(Boolean).join(' — ')).filter(Boolean);
+ return [item.nombre||item.id,item.id,...sedes].join(' · ');
 }
 function gldClaimResolveChoice155_(){
  const input=document.getElementById('alta-reclamo-buscar155');
@@ -2143,44 +2138,18 @@ function gldClaimReset155_(message){
  document.getElementById('alta-anunciante-nombre').value='';
  comercios=[];
 }
-async function gldClaimLoadCities155_(){
- const sel=document.getElementById('alta-reclamo-ciudad');
- sel.disabled=true;sel.replaceChildren(new Option('Cargando ciudades…',''));
- try{
-  const territory=await gldTerritoryPublic_();
-  const cities=(territory.ciudades||[]).filter(c=>c.ciudad_id);
-  const options=new Map();
-  for(const city of cities){
-   const label=String(city.ciudad_visible||city.ciudad||city.nombre||city.ciudad_nombre||'').trim();
-   // Los identificadores técnicos no son nombres de ciudades y no deben aparecer como opciones.
-   if(!label||/^CIUDAD[_ -]?\\d+$/i.test(label)||label===String(city.ciudad_id))continue;
-   const province=String(city.provincia_visible||city.provincia||'').trim();
-   const country=String(city.pais_visible||city.pais||'').trim();
-   const visible=[label,province,country].filter(Boolean).join(' · ');
-   options.set(String(city.ciudad_id),visible);
-  }
-  sel.replaceChildren(new Option('Seleccioná una ciudad',''));
-  for(const [id,label] of [...options].sort((a,b)=>a[1].localeCompare(b[1],'es')))sel.add(new Option(label,id));
-  if(!options.size)throw Error('No hay ciudades con nombres disponibles.');
-  sel.disabled=false;
- }catch(error){
-  sel.replaceChildren(new Option('No se pudieron cargar las ciudades',''));
-  document.getElementById('alta-reclamo-status155').textContent='No se pudieron cargar las ciudades. Reabrí el reclamo para reintentar.';
- }
-}
 async function buscarAnuncioReclamo155(){
- const city=document.getElementById('alta-reclamo-ciudad').value;
- if(!city){gldClaimReset155_('Seleccioná primero una ciudad.');return;}
  const seq=++claimSearchSequence155,status=document.getElementById('alta-reclamo-status155');
  const input=document.getElementById('alta-reclamo-buscar155');
  const term=input.value.trim();
+ if(!term){gldClaimReset155_('Escribí el nombre del anunciante.');return;}
  if(gldClaimResolveChoice155_()){status.textContent='Anunciante seleccionado.';return;}
  status.textContent='Buscando anunciantes…';
  try{
   const r=await fetch(WORKER_ORIGIN+'/advertisers/claim-options?q='+encodeURIComponent(term),{headers:gldAuthHeaders_()});
   const j=await r.json();if(seq!==claimSearchSequence155)return;
   if(!r.ok||!j.success)throw Error(j.message||'No se pudo buscar el anunciante.');
-  const items=(Array.isArray(j.results)?j.results:[]).filter(item=>gldClaimCityMatches155_(item,city));
+  const items=Array.isArray(j.results)?j.results:[];
   comercios=items;
   const select=document.getElementById('alta-reclamo-id155');
   select.replaceChildren(new Option('Sin seleccionar',''));
@@ -2191,20 +2160,11 @@ async function buscarAnuncioReclamo155(){
    options.append(new Option(gldClaimOptionLabel155_(item),gldClaimOptionLabel155_(item)));
   }
   gldClaimResolveChoice155_();
-  status.textContent=j.hay_mas?'Escribí más letras para encontrar otros anunciantes.':items.length?'Elegí un anunciante de las sugerencias.':'No se encontraron anunciantes para esta ciudad.';
+  status.textContent=j.hay_mas?'Escribí más letras para encontrar otros anunciantes.':items.length?'Elegí un anunciante de las sugerencias.':'No se encontraron anunciantes con ese nombre.';
  }catch(error){if(seq===claimSearchSequence155)gldClaimReset155_(String(error.message||error));}
 }
-document.getElementById('alta-reclamo-ciudad')?.addEventListener('change',()=>{
- clearTimeout(claimSearchTimer155);++claimSearchSequence155;
- const chosen=!!document.getElementById('alta-reclamo-ciudad').value;
- const input=document.getElementById('alta-reclamo-buscar155');
- input.disabled=!chosen;
- input.value='';
- input.placeholder=chosen?'Escribí o elegí un anunciante':'Elegí la ciudad para ver anunciantes';
- gldClaimReset155_(chosen?'':'Seleccioná una ciudad.');
- if(chosen)buscarAnuncioReclamo155();
-});
 document.getElementById('alta-reclamo-buscar155')?.addEventListener('input',()=>{
+ ++claimSearchSequence155;
  if(gldClaimResolveChoice155_()){clearTimeout(claimSearchTimer155);document.getElementById('alta-reclamo-status155').textContent='Anunciante seleccionado.';return;}
  document.getElementById('alta-reclamo-id155').value='';
  clearTimeout(claimSearchTimer155);
@@ -2226,8 +2186,7 @@ function abrirSolicitudAnunciante_(modo){
   ++claimSearchSequence155;
   clearTimeout(claimSearchTimer155);
   document.getElementById('alta-reclamo-buscar155').value='';
-  document.getElementById('alta-reclamo-buscar155').disabled=true;
-  gldClaimReset155_('Seleccioná primero una ciudad.');
+  gldClaimReset155_('Escribí el nombre del anunciante.');
   document.getElementById('alta-crear-aviso').hidden=esReclamo;
   document.getElementById('alta-anunciante-modo').value=esReclamo?'RECLAMAR':'CREAR';
   document.getElementById('alta-anunciante-titulo').textContent=esReclamo?'Reclamar un anuncio existente':'Crear un anuncio';
@@ -2262,8 +2221,7 @@ function abrirSolicitudAnunciante_(modo){
   if(boxCompleto){boxCompleto.hidden=esReclamo;boxCompleto.dataset.ready='';boxCompleto.replaceChildren();}
   mostrarPanel('alta-anunciante');
   window.GLD_PUBLICACION_UI111?.syncAlta?.();
-  if(esReclamo)gldClaimLoadCities155_();
-  else cargarAltaCompleta_();
+  if(!esReclamo)cargarAltaCompleta_();
 }
 
 
@@ -2301,26 +2259,18 @@ async function enviarSolicitudAnunciante_(){
     return;
   }
   const modo=String(document.getElementById('alta-anunciante-modo')?.value||'CREAR').toUpperCase();
-  const ciudadReclamo=modo==='RECLAMAR'?String(document.getElementById('alta-reclamo-ciudad').value||'').trim():'';
   const selectedClaim=(comercios||[]).find(x=>String(x.id)===document.getElementById('alta-reclamo-id155').value);
   const nombre=modo==='RECLAMAR'?String(selectedClaim?.nombre||'').trim():String(document.getElementById('alta-anunciante-nombre')?.value||'').trim();
   if(!nombre){ alert(modo==='RECLAMAR'?'Seleccioná un anunciante existente.':'Completá el nombre del anunciante.'); return; }
-  if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id){ alert('Primero iniciá sesión con tu cuenta.'); return; }
-  const coincidencia=modo==='RECLAMAR'?selectedClaim:(comercios||[]).find(x=>String(x.nombre||'').trim().toLowerCase()===nombre.toLowerCase());
   if(modo==='RECLAMAR'&&document.getElementById('alta-reclamo-motivo155').value.trim().length<20){alert('Explicá cómo podemos verificar tu relación con el anunciante (al menos 20 caracteres).');return;}
-  if(modo==='RECLAMAR' && (!coincidencia || !coincidencia.id || !gldClaimCityMatches155_(coincidencia,ciudadReclamo))){
-    alert('Para reclamar, seleccioná un anuncio que ya exista en Guía Local.');
-    return;
-  }
   const payload={
     action:'solicitar_anunciante',
     motivo:document.getElementById('alta-reclamo-motivo155').value.trim(),
     suscriptor_id:sesionSuscriptor.suscriptor_id,
     modo,
     nombre,
-    anunciante_id:coincidencia&&coincidencia.id ? coincidencia.id : '',
+    anunciante_id:modo==='RECLAMAR'?selectedClaim.id:'',
     actividad:String(document.getElementById('alta-anunciante-actividad')?.value||'').trim(),
-    ciudad:ciudadReclamo,
     direccion:String(document.getElementById('alta-anunciante-direccion')?.value||'').trim(),
     whatsapp:String(document.getElementById('alta-anunciante-whatsapp')?.value||'').trim(),
     mail:String(document.getElementById('alta-anunciante-mail')?.value||'').trim(),
@@ -2332,17 +2282,7 @@ async function enviarSolicitudAnunciante_(){
     if(box?.dataset.ready!=='1'){alert('No se cargó el formulario completo.');return;}
     let datos,sedes;
     try{
-      datos=buildCommerceSavePayload(box);
-      sedes=buildCommerceSedesPayload(box).sedes;
-      const lim=gldLimitesCargaNivel198_();
-      if(!sedes.length)throw Error('Agregá al menos una sede.');
-      if(lim.sedes>=0&&sedes.length>lim.sedes)throw Error('Superaste el cupo de sedes.');
-      if(!datos.segmento_id)throw Error('Seleccioná un segmento.');
-      if(!datos.categoria_id)throw Error('Seleccioná al menos una categoría.');
-      for(const field of ['actividad','descripcion','tags'])if(lim[field]>=0&&String(datos[field]||'').length>lim[field])throw Error('Excediste el límite de '+field+'.');
-      for(const [idx,sede] of sedes.entries()){
-        if(!String(sede.nombre_sede||'').trim())sede.nombre_sede='Sede '+(idx+1);
-      }
+      ({datos,sedes}=buildCommerceCreationPayload(box));
     }catch(error){alert(String(error.message||error));return;}
     payload.datos=datos;payload.sedes=sedes;payload.ciudad=sedes[0].ciudad_id;
     payload.actividad=datos.actividad||'';payload.descripcion=datos.descripcion||'';
@@ -8166,22 +8106,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     return !!rel && esPropietarioRelacion_(rel);
   };
 
-  async function cargarCatalogoComerciosSilencioso_(){
-    try{
-      const r=await fetch(`${WORKER_ORIGIN}/advertisers/claim-options`,{mode:'cors',headers:gldAuthHeaders_()});
-      const j=await r.json().catch(()=>null);
-      if(r.ok && j && j.success===true && Array.isArray(j.results)){
-        comercios=j.results.map(c=>({
-          nombre:String(c.nombre||'').trim(),
-          id:String(c.id||'').trim(),
-          nivel:String(c.nivel||'').trim(),ciudad_ids:c.ciudad_ids||[]
-        })).filter(c=>c.id);
-      }
-    }catch(e){
-      debugLog('No se pudo cargar nombres de anunciantes',e);
-    }
-  }
-
   async function obtenerAutorizaciones_(){
     if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id || !gldSubscriberToken) return [];
     const data=await apiSuscriptores_({action:'session'});
@@ -9185,7 +9109,6 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       return;
       return;
     }
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarAnuncio')?.addEventListener('click',async()=>{
@@ -9197,23 +9120,18 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       document.getElementById('login-mail')?.focus();
       return;
     }
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnCrearAnuncioDenegado')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarAnuncioDenegado')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnCrearOtroAnuncio')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('CREAR');
   });
   document.getElementById('btnReclamarOtroAnuncio')?.addEventListener('click',async()=>{
-    await cargarCatalogoComerciosSilencioso_();
     abrirSolicitudAnunciante_('RECLAMAR');
   });
   document.getElementById('btnEnviarAltaAnunciante')?.addEventListener('click',enviarSolicitudAnunciante_);

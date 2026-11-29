@@ -1399,9 +1399,7 @@ async function ghCrearAnunciante155(){
   if(ghAltaForm.dataset.ready!=='1'){status.textContent='Abrí el formulario y esperá a que termine de cargar.';return;}
   if(button.disabled)return;button.disabled=true;
   try{
-    const datos=ghCommerceForm.buildCommerceSavePayload(ghAltaForm);
-    const {sedes}=ghCommerceForm.buildCommerceSedesPayload(ghAltaForm);
-    if(!datos.segmento_id||!datos.categoria_id)throw Error('Seleccioná un segmento y al menos una categoría.');
+    const {datos,sedes}=ghCommerceForm.buildCommerceCreationPayload(ghAltaForm);
     let suscriptor_id='';
     if(mail){
       status.textContent='Buscando titular…';
@@ -1428,7 +1426,7 @@ function ghRenderAnunciantesPendientes(){
     const crear=String(x.modo||'').toUpperCase()==='CREAR'; const d=x.detalle||{};
     const opts=niveles.map(n=>{const v=String(n.numero??n.nivel_id??n.id);return '<option value="'+esc(v)+'"'+(v==='3'?' selected':'')+'>'+esc(GLD_CLASSIFICATION.levelLabel(n))+'</option>';}).join('')||'<option value="3">Nivel 3</option>';
     const nivel=crear?'<label>Nivel al aprobar</label><select data-anu-nivel="'+esc(x.id||'')+'">'+opts+'</select>':'';
-    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(x.ciudad_id||'Sin ciudad')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions"><button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button></div></div>';
+    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(crear?(x.ciudad_id||'Sin ciudad'):'Anuncio completo')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions"><button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button></div></div>';
   }).join('')||'<div class="success">No hay altas ni reclamos pendientes.</div>';
   window.GH_DIRECTORY_LOCAL102?.(box,'altas',GH_PENDING_ADVERTISERS.map(x=>x.id).join(','),ghRenderAnunciantesPendientes);
 }
@@ -2303,7 +2301,7 @@ async function detalleAnu(id){
       '</details>'+
       '<details class="card" id="anuSeccionInformacion">'+
        '<summary><b>Información cargada por el anunciante</b> · Solo consulta</summary>'+
-       '<p class="muted">Estos datos y las sedes se modifican desde el panel del anunciante, no desde esta ficha administrativa.</p>'+
+       '<p class="muted">Para modificar los datos y las sedes, elegí «Abrir panel del anunciante». El acceso administrativo habilita el mismo editor comercial.</p>'+
        '<div class="kv"><b>Contenido para mayores de 18 años</b><span>'+(a.contenido_adulto===true?'Sí · +18':'No · Para todas las edades')+'</span></div>'+
        (perfilConsulta||'<p class="muted">Sin datos de perfil para mostrar.</p>')+
        '<h3 style="margin-top:16px">Sedes y relaciones</h3>'+

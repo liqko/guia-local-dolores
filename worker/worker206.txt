@@ -5478,6 +5478,7 @@ function advertiserRow({ advertiser, admin, sedes }) {
     vigencia_hasta: text42(publicValidity155(admin)),
     con_titular: admin && admin.con_titular === true,
     segmento_id: text42(advertiser && advertiser.segmento_id),
+    sedes_reclamo:(sedes||[]).filter(active3).map(sede=>({nombre:text42(sede.nombre_sede),ciudad_id:text42(sede.ciudad_id)})),
     ciudad_ids: cities,
     search: norm6([id4, nombre, advertiser && advertiser.actividad, advertiser && advertiser.descripcion].filter(Boolean).join(" "))
   };
@@ -11487,15 +11488,9 @@ async function routePublicationsV77(ctx){
  const s=await verifySubscriberSession(env,request);if(!s.ok)return json({success:false,message:s.message},401);
  if(String(body.modo).toUpperCase()==='RECLAMAR'){
   if(s.admin_panel)publicationErrorV77('Ingresá con tu cuenta personal para reclamar.',403);
-  const aid=String(body.anunciante_id||'').trim(),existing=aid?await db.get('anunciantes',aid):null;if(!existing)publicationErrorV77('Seleccioná un anunciante existente.');
+  const aid=String(body.anunciante_id||'').trim(),existing=aid&&!aid.includes('/')?await db.get('anunciantes',aid):null;if(!existing)publicationErrorV77('Seleccioná un anunciante existente.');
   const reason=String(body.motivo||'').trim();if(reason.length<20||reason.length>2000)publicationErrorV77('Explicá tu relación con el anunciante y cómo podemos verificarla (20 a 2000 caracteres).');
-  const city=text(body.ciudad);
-  if(!city||city.includes('/'))publicationErrorV77('Seleccioná la ciudad del reclamo.');
-  if(city!==text(existing.ciudad_id)){
-   const sites=await db.queryEqual('anunciantes_sedes','anunciante_id',aid,500);
-   if(!sites.some(row=>active3(row)&&text(row.ciudad_id)===city))publicationErrorV77('El anunciante no tiene una sede activa en esa ciudad.');
-  }
-  const id='REQ-'+crypto.randomUUID(),now=new Date().toISOString();await db.patch('solicitudes_anunciante',id,{detalle:{descripcion:reason,mail:String(body.mail||''),whatsapp:String(body.whatsapp||'')},solicitud_id:id,modo:'RECLAMAR',anunciante_id:aid,suscriptor_id:s.sid,nombre:existing.nombre,ciudad_id:city,estado:'PENDIENTE',creado_en:now,declaracion_publicacion:{version:PUBLICATION_TERMS_V77,usuario_id:s.sid,fecha:now}},{newDocument:true});return json({success:true,solicitud_id:id,message:'Reclamo enviado para verificar la titularidad. No modifica la publicación existente.'});
+  const id='REQ-'+crypto.randomUUID(),now=new Date().toISOString();await db.patch('solicitudes_anunciante',id,{detalle:{descripcion:reason,mail:String(body.mail||''),whatsapp:String(body.whatsapp||'')},solicitud_id:id,modo:'RECLAMAR',anunciante_id:aid,suscriptor_id:s.sid,nombre:existing.nombre,estado:'PENDIENTE',creado_en:now,declaracion_publicacion:{version:PUBLICATION_TERMS_V77,usuario_id:s.sid,fecha:now}},{newDocument:true});return json({success:true,solicitud_id:id,message:'Reclamo enviado para verificar la titularidad. No modifica la publicación existente.'});
  }
  if(String(body.modo).toUpperCase()!=='CREAR')publicationErrorV77('Tipo de solicitud inválido.');
 
@@ -14552,9 +14547,15 @@ async function routeAdvertiserAccess155(ctx){
   if(request.method!=='GET')return json({success:false,message:'Método no permitido.'},405);
   const user=await verifySubscriberSession(env,request);if(!user.ok||user.admin_panel)return json({success:false,message:'Ingresá con tu cuenta personal para reclamar.'},401);
   const index=await cache.get(ADMIN_ADVERTISERS_KEY);if(!Array.isArray(index?.results))return json({success:false,message:'El catálogo de anuncios no está disponible. Reintentá más tarde.'},503);
-  const needle=norm6(ctx.url.searchParams.get('q')||''),city=String(ctx.url.searchParams.get('ciudad_id')||'').trim();
-  const rows=index.results.filter(r=>r.aprobado!==false&&(!city||(r.ciudad_ids||[]).map(String).includes(city))&&(!needle||norm6([r.id,r.nombre,...r.ciudad_ids||[]].join(' ')).includes(needle)));
-  return json({success:true,results:rows.slice(0,100).map(r=>({id:String(r.id),nombre:String(r.nombre||r.id),ciudad_ids:r.ciudad_ids||[]})),hay_mas:rows.length>100});
+  const needle=norm6(ctx.url.searchParams.get('q')||'');
+  const rows=index.results.filter(r=>r.aprobado!==false&&needle&&norm6(r.nombre||'').includes(needle));
+  const matches=rows.slice(0,100);
+  const territory=matches.length?await cache.get('territorio:public:v1'):null;
+  const cities=new Map((territory?.ciudades||[]).map(c=>[String(c.ciudad_id||c.id),String(c.ciudad_visible||c.nombre||c.ciudad||'')]));
+  return json({success:true,results:matches.map(r=>({
+   id:String(r.id),nombre:String(r.nombre||r.id),
+   sedes:(r.sedes_reclamo||(r.ciudad_ids||[]).map(ciudad_id=>({ciudad_id,nombre:''}))).map(s=>({nombre:s.nombre,ciudad:cities.get(String(s.ciudad_id))||''}))
+  })),hay_mas:rows.length>100});
  }
 
  let match=path.match(/^\/superadmin\/advertisers\/([^/]+)\/(panel-access|responsables)$/),reset=path.match(/^\/superadmin\/subscribers\/([^/]+)\/reset-access$/);

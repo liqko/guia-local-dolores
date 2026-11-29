@@ -177,9 +177,9 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
           <option value="">Seleccioná una ciudad</option>
           ${ciudades.map(c=>{
             const id=String(c.ciudad_id||'').trim();
-            const ciudad=String(c.ciudad||c.nombre||'').trim();
-            const provincia=String(c.provincia||'').trim();
-            const pais=String(c.pais||'').trim();
+            const ciudad=String(c.ciudad_visible||c.ciudad||c.nombre||'').trim();
+            const provincia=String(c.provincia_visible||c.provincia||'').trim();
+            const pais=String(c.pais_visible||c.pais||'').trim();
             const label=[ciudad, provincia ? `- ${provincia}` : '', pais ? `(${pais})` : ''].filter(Boolean).join(' ');
             return `<option value="${htmlEscape(id)}"
               data-pais-id="${htmlEscape(String(c.pais_id||''))}"
@@ -369,7 +369,7 @@ function gldLimitesCargaNivel198_(commerceCatalogs){
     prestaciones:Array.isArray(prestaciones)?new Set(prestaciones):null};
 }
 
-return {buildCommerceFieldsMarkup(datos,clasificacion,sedes){
+const formApi={buildCommerceFieldsMarkup(datos,clasificacion,sedes){
  const {catalogs:commerceCatalogs,session:sesion,sharedNetworks:commerceSharedNetworksAvailable}=context.current();
  return buildCommerceFieldsMarkup(datos,clasificacion,sedes,{commerceCatalogs,sesion,commerceSharedNetworksAvailable});
 },buildCommerceSavePayload(form){
@@ -379,6 +379,21 @@ return {buildCommerceFieldsMarkup(datos,clasificacion,sedes){
  const {catalogs:commerceCatalogs,session:sesion}=context.current();
  return buildCommerceSedesPayload(form,{commerceCatalogs,sesion,validateCity});
 },gldLimitesCargaNivel198_:()=>gldLimitesCargaNivel198_(context.current().catalogs)};
+formApi.buildCommerceCreationPayload=(box)=>{
+ const datos=formApi.buildCommerceSavePayload(box);
+ const {sedes}=formApi.buildCommerceSedesPayload(box);
+ const lim=formApi.gldLimitesCargaNivel198_();
+ if(!sedes.length)throw Error('Agregá al menos una sede.');
+ if(lim.sedes>=0&&sedes.length>lim.sedes)throw Error('Superaste el cupo de sedes.');
+ if(!datos.segmento_id)throw Error('Seleccioná un segmento.');
+ if(!datos.categoria_id)throw Error('Seleccioná al menos una categoría.');
+ for(const field of ['actividad','descripcion','tags'])if(lim[field]>=0&&String(datos[field]||'').length>lim[field])throw Error('Excediste el límite de '+field+'.');
+ for(const [idx,sede] of sedes.entries()){
+  if(!String(sede.nombre_sede||'').trim())sede.nombre_sede='Sede '+(idx+1);
+ }
+ return {datos,sedes};
+};
+return formApi;
 }
 function refresh(root){
  const enabled=!!root.querySelector('[name="redes_comunes_habilitado"]')?.checked;

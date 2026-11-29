@@ -192,8 +192,7 @@ test('pantalla de alta usa formulario completo y no envía al Worker incompatibl
  const login=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/login.html'),'utf8');
  assert.match(login,/async function cargarAltaCompleta_\(/);
  assert.match(login,/buildCommerceFieldsMarkup\(\{\}, \{\}, \[\{nombre_sede:'Principal'\}\]\)/);
- assert.match(login,/buildCommerceSavePayload\(box\)/);
- assert.match(login,/buildCommerceSedesPayload\(box\)/);
+ assert.match(login,/buildCommerceCreationPayload\(box\)/);
  assert.match(login,/catalog\.alta_anunciante_completa!==true/);
  const form=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/commerce-form.js'),'utf8');
  assert.match(login,/GLD_COMMERCE_FORM.bindCreation/);
