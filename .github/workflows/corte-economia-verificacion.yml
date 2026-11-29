@@ -1,0 +1,41 @@
+name: Corte 223 — control económico sin publicar
+on:
+  push:
+    branches: [fix/corte-economia-20261129]
+    paths: ['.github/workflows/corte-economia-verificacion.yml','scripts/publicacion-*.mjs','tests/publicacion-*.test.mjs']
+permissions:
+  contents: read
+jobs:
+  economy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Compilar candidato y comprobar cambios afectados
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false esbuild@0.25.12
+          node scripts/compilar-worker223.mjs
+          node --check entregas/worker223.mjs
+          node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker223.test.mjs tests/publicacion-portable.test.mjs
+      - name: Comparar escenarios contra Worker 223 aprobado con las mismas entradas
+        if: always()
+        run: |
+          set -euo pipefail
+          git worktree add --detach "$RUNNER_TEMP/baseline" 875af9f982864e33e3d094b7342f7475ea022f74
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/baseline/node_modules"
+          cp tests/publicacion-worker223.test.mjs "$RUNNER_TEMP/baseline/tests/publicacion-worker223.test.mjs"
+          (cd "$RUNNER_TEMP/baseline" && node scripts/compilar-worker223.mjs && node --test --test-name-pattern='economia ' tests/publicacion-worker223.test.mjs) | tee economia-antes.log
+          node --test --test-name-pattern='economia ' tests/publicacion-worker223.test.mjs | tee economia-despues.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: economia-corte-223-simulacion
+          path: |
+            economia-antes.log
+            economia-despues.log
