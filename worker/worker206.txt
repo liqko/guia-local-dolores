@@ -3993,9 +3993,9 @@ async function createEventV3({ db, cache, advertiserId, payload, max, advertiser
   await GLD_EVENTS145.scope({db,cache,advertiserId,data,advertiser});
   await validateEvent({ db, cache, advertiserId, data, level });
   const q = await quota2({ db, advertiserId, max, free });
+  if(operation145){const prior=q.own.find(e=>e.operation_id145===operation145);if(prior){if(prior.operation_fingerprint145!==fingerprint145)throw httpError('Ese identificador corresponde a otro evento.',409);if(prior.eliminado)throw httpError('Ese evento fue borrado. Actualizá el listado antes de crear otro.',409);return {success:true,operation_recovered:true,evento_id:prior.evento_id,evento:prior};}}
   if(free&&!unlimited&&Number.isSafeInteger(policy.guardadas_max)&&policy.guardadas_max>=0&&q.total>=policy.guardadas_max)
     throw new Error('Alcanzaste el máximo de '+policy.guardadas_max+' Eventos Free guardados.');
-  if(operation145){const prior=q.own.find(e=>e.operation_id145===operation145);if(prior){if(prior.operation_fingerprint145!==fingerprint145)throw httpError('Ese identificador corresponde a otro evento.',409);if(prior.eliminado)throw httpError('Ese evento fue borrado. Actualizá el listado antes de crear otro.',409);return {success:true,operation_recovered:true,evento_id:prior.evento_id,evento:prior};}}
   if(!free&&!unlimited){
     const globalMonthly=Number.isSafeInteger(vipSettings166.altas_mensuales_max)?vipSettings166.altas_mensuales_max:5;
     const cap=gldCupoRuntime202(gldCupoMayor202(globalMonthly,Number(max||0)));
@@ -7213,8 +7213,6 @@ async function activityActionV3({ db, cache, advertiserId, action, activityId })
     if (!admin || !enabled2(admin)) throw new Error("No tenés habilitado el módulo Actividades.");
     const own = await db.queryEqual("actividades", "anunciante_id", advertiserId, 500);
     const active4 = own.filter((a) => text61(a.actividad_id || a.id) !== text61(activityId) && bool16(a.activo) && text61(a.estado).toUpperCase() !== "PAUSADA").length;
-    const settings=gldFuncRules166(await gldFuncPacket166(cache,db,false),'ACTIVIDADES');
-    const cfg=admin?.funcionalidades_config?.ACTIVIDADES||{};
     const max=quota4(admin);
     if (max <= 0 || active4 >= max) throw new Error("actividades_cupo_activo_completo");
   }
@@ -7323,8 +7321,6 @@ async function publicitySaveV4({db,cache,advertiserId,body,config=/** @type {any
  return publicitySaveMonthlyV101({db,cache,advertiserId,body,config:cfg});
 }
 async function publicityActiveChangeV4({db,cache,advertiserId,ids,admin}){
- const global=gldFuncRules166(await gldFuncPacket166(cache,db,false),'PUBLICIDAD');
- const special=global.admite_excepciones===true&&admin?.funcionalidades_config?.PUBLICIDAD?.excepcion_cupo===true;
  // El contrato determina los espacios activos; el motor mensual valida su cantidad.
  return publicityActiveMonthlyV101({db,cache,advertiserId,ids});
 }
