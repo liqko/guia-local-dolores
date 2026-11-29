@@ -258,3 +258,15 @@ test('ruta, lápida y catálogos',()=>{
  assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?rows\)? ?=> ?rows\.filter\(\(?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
  const v=w.match(/WORKER_VERSION = '(\d+)'/)[1];assert.match(w.slice(0,400),new RegExp('WORKER '+v));assert.match(w.slice(0,400),new RegExp('VERSIÓN '+v));
 });
+
+test('inventario vencido: contenido agregado después de simular exige simular de nuevo, sin borrar nada',async()=>{
+ const x=setup();const sim=await x.call({modo:'simular'});
+ x.col('eventos').set('E-NUEVO',{evento_id:'E-NUEVO',ciudad_id:CITY});
+ const before=x.ids('eventos');
+ const r=await x.call(EXEC(sim.body.plan_id));
+ assert.equal(r.status,409);assert.equal(r.body.code,'CITY_PLAN_STALE');
+ assert.deepEqual(x.ids('eventos'),before,'no se borró nada');
+ assert.equal(x.col('ciudades').get(CITY).eliminacion_en_curso,false,'se levanta el cerco');
+ const again=await x.call({modo:'simular'});assert.equal(again.status,200);
+ const done=await runAll(x,again.body.plan_id);assert.equal(done.status,200);assert.equal(x.ids('eventos').includes('E-NUEVO'),false,'el contenido nuevo se trata con el plan renovado');
+});

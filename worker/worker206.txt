@@ -1566,11 +1566,12 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
  if(!retired&&active(city)&&!saved)return reply(409,{success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."});
  const nombre=text3(city?.ciudad_visible||city?.nombre||city?.ciudad||saved?.nombre);
  const liveRows=async(/** @type {string} */ source,/** @type {string} */ field,/** @type {number} */ limit)=>{const rows=(await db.queryEqual(source,field,id,limit)).filter((/** @type {any} */ r)=>text3(r[field])===id);return {rows,live:rows.filter((/** @type {any} */ r)=>!cityTombstone146(r))};};
+ /** @type {Record<string,any>} */ let inventario={},conservados={};let lecturas=0;
+ const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
+ const inventory=async()=>{inventario={};conservados={};for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);return inventario;};
  if(modo==="simular"){
   if(saved)return reply(409,{success:false,code:"CITY_DELETION_IN_PROGRESS",message:"Ya hay una eliminación en curso; continuala con su plan.",plan_id:saved.plan_id,confirmacion_requerida:nombre});
-  /** @type {Record<string,any>} */ const inventario={},conservados={};let lecturas=0;
-  const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
-  for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const n=(await cityPurgePacketIds146(cache,source,id)).length;if(n)inventario["publicados:"+source.slice(1)]=n;}}else await count(source,field,inventario);
+  await inventory();
   for(const [collection,field] of CITY_PURGE146.preserved)await count(collection,field,conservados);
   const plan={plan_id:crypto.randomUUID(),ciudad_id:id,nombre,creado:Date.now(),inventario,conservados};
   await store.put(planKey,plan);
@@ -1594,6 +1595,15 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
   if(wake)await wake(true);
   // Cerco: con la ficha marcada, createDb rechaza en la misma transacción toda escritura que agregue esta ciudad.
   if(!job.cercada&&!retired){await db.patch(C.ciudades,id,{eliminacion_en_curso:true,eliminacion_plan_id:job.plan_id},{mustExist:true});job.cercada=true;await store.put(jobKey,job);}
+  // Con el cerco ya activo, el contenido debe coincidir con el inventario confirmado; si cambió, se levanta el cerco y se exige simular de nuevo.
+  if(job.cercada&&!job.verificado&&!retired){
+   const plan=await store.get(planKey),now=await inventory();
+   if(!plan||JSON.stringify(Object.entries(now).sort())!==JSON.stringify(Object.entries(plan.inventario||{}).sort())){
+    await db.patch(C.ciudades,id,{eliminacion_en_curso:false,eliminacion_plan_id:""},{mustExist:true});await store.del(jobKey);await store.del(planKey);
+    return reply(409,{success:false,code:"CITY_PLAN_STALE",message:"El contenido de la ciudad cambió desde la simulación. Volvé a simular y confirmar. No se eliminó nada.",inventario:now});
+   }
+   job.verificado=true;await store.put(jobKey,job);
+  }
   if(job.intento){await cityPurgeUnit146(x,job.intento,()=>store.put(jobKey,job));job.intento=null;job.procesados++;await store.put(jobKey,job);}
   while(job.fase<CITY_PURGE146.phases.length&&budget>0){
    const [source,field,kind,parent]=CITY_PURGE146.phases[job.fase],phaseKey=job.fase+":"+source;
