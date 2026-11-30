@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { createHostingCore } from './publicacion-core.mjs';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
@@ -70,6 +71,7 @@ assert.equal(versionResponse.headers.get('x-gld-worker-version'), '229');
 assert.equal(versionResponse.headers.get('x-gld-worker-revision'), revision);
 assert.equal(process.env.GLD_HOSTING_COORDINATION, '1');
 
+const { releaseHostingVersion } = createHostingCore({ byteLength: Buffer.byteLength });
 const identity = await githubIdentity();
 async function coordinate(action, args = {}) {
   const response = await fetch(worker + '/internal/hosting-coordination', {
@@ -108,7 +110,12 @@ try {
       assert.equal(expected, base);
       assert.deepEqual(await manifest(version), intended, 'El borrador contiene diferencias fuera de alcance');
       await coordinate('renew', { token: lease.token });
-      await coordinate('activate', { token: lease.token, expected, version });
+      // The installed coordinator holds the lease. Its edge client rejects redirect:'error'
+      // on its initial Firebase GET, so the existing Node transport submits the release.
+      await releaseHostingVersion({
+        expected, version, token,
+        beforeSubmit: async () => { await coordinate('renew', { token: lease.token }); },
+      });
     },
   });
 
