@@ -8064,8 +8064,8 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     adminTouched = true;
   }
   if (Object.prototype.hasOwnProperty.call(payload, "funcionalidades")) {
-    adminPatch.funcionalidades = Array.isArray(payload.funcionalidades) ? payload.funcionalidades.map(text72).filter(Boolean) : text72(payload.funcionalidades).split(/[;,|\n]/).map(text72).filter(Boolean);
-    adminPatch.funcionalidades = [...new Set(adminPatch.funcionalidades.map(canonicalFeatureId112))];
+    const selected = Array.isArray(payload.funcionalidades) ? payload.funcionalidades.map(text72).filter(Boolean) : text72(payload.funcionalidades).split(/[;,|\n]/).map(text72).filter(Boolean);
+    adminPatch.funcionalidades = [...new Set(selected.map(canonicalFeatureId112))];
     adminPatch.publi = false;
     adminTouched = true;
   }
@@ -8077,10 +8077,12 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
       if(!/^[A-Z][A-Z0-9_ %]{0,80}$/i.test(name)||['__proto__','constructor','prototype'].includes(name.toLowerCase())||!cfg||typeof cfg!=='object'||Array.isArray(cfg))throw httpError('Configuración inválida para '+name+'.',400);
       for(const key of ['ciudades','provincias','ubicaciones_ids','ciudades_ids','categorias_keys'])if(Object.hasOwn(cfg,key)&&(!Array.isArray(cfg[key])||cfg[key].some(v=>typeof v!=='string')))throw httpError('Cobertura inválida para '+name+'.',400);
     }
-    adminPatch.funcionalidades_config = structuredClone(payload.funcionalidades_config);
-    if(adminPatch.funcionalidades_config.PUBLI){adminPatch.funcionalidades_config.PUBLICIDAD??=adminPatch.funcionalidades_config.PUBLI;delete adminPatch.funcionalidades_config.PUBLI;}
+    /** @type {Record<string,GLDFeatureConfig228>} */
+    const config = structuredClone(payload.funcionalidades_config);
+    if(config.PUBLI){config.PUBLICIDAD??=config.PUBLI;delete config.PUBLI;}
+    adminPatch.funcionalidades_config=config;
     for(const key of ["PROMOS","PROMOCIONES","EVENTOS","EVENTOS_VIP","EVENTOS_FREE","ACTIVIDADES","PUBLICIDAD","PUBLI"]){
-      const cfg=adminPatch.funcionalidades_config[key];if(!cfg||typeof cfg!=="object")continue;
+      const cfg=config[key];if(!cfg||typeof cfg!=="object")continue;
       delete cfg.max_guardadas;delete cfg.guardadas;
     }
     adminTouched = true;

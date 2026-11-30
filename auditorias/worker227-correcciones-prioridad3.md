@@ -149,3 +149,5 @@ Ejecución final 46314899108, resultado success; artefacto 15331276818 (worker22
 
 ### Octava intervención — contratos comerciales, titularidad y vigencias (en verificación)
 - Contrato reutilizable de parche comercial y configuración de prestaciones; validación temprana de registros y arreglos de cobertura, rechazo de claves peligrosas. Se conservan niveles, vigencias y cuotas. Se ajustan discriminantes de resultados de titularidad y campos realmente retornados por el acceso al panel, límites y cotizaciones, inventario de ciudades y respuestas de regularización. Sin despliegue ni instalable.
+
+- CI 46327137467: compilación y editor ordinario 0, 13 específicas + 98 regresiones e integración Eventos correctas. Inventario 2754, pero no se acepta reapertura de seis T4 por inferencia de propiedades opcionales: se mantienen referencias locales ya inicializadas, sin cambiar su contenido. Pendiente validación del ajuste.
