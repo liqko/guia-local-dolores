@@ -215,6 +215,21 @@ test('Worker 229: interrupción tras activar durante la recuperación manual; el
  const second=await f.coord({action:'manual-run',by:'principal'});
  assert.equal(second.result.ok,true,second.result.message);assert.equal(f.counts().posts,1,'no repite la activación');assert.equal(f.indexOf().cutoff,cutoff);f.assertSoftware();
 });
+test('Worker 229: activaciones agotadas sin efecto; la recuperación manual respeta la ventana de la petición previa y luego desbloquea',async t=>{
+ const f=await fixture(t,{territoryChanged:true,releaseFailure:'always-before'});await f.run();
+ let n=0;while(f.alarm()!==null&&n++<12)await f.fire();
+ assert.equal(f.alarm(),null);assert.equal(f.counts().actual,0);
+ const postsBefore=f.counts().posts;f.setReleaseFailure('');f.restart();
+ const first=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(first.result.ok,false);
+ {
+  assert.match(first.result.message,/todavía puede completarse/);assert.equal(f.counts().posts,postsBefore,'no reenvía dentro de la ventana');
+  assert(f.alarm()!==null&&f.alarm()>f.clock());
+  let k=0;while(f.alarm()!==null&&k++<6)await f.fire();
+ }
+ const s=await f.stateOf(cutoff);
+ assert.equal(s.public.phase,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().posts,postsBefore+1);f.assertSoftware();
+});
 test('Worker 229: la recuperación manual exige sesión y es exclusiva del administrador principal',async t=>{
  const f=await fixture(t);
  for(const method of ['GET','POST']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev/superadmin/publication/daily-recovery',{method,...(method==='POST'?{body:'{"confirmar":true}'}:{})}),f.env);assert.equal(resp.status,401);}

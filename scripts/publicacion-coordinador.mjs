@@ -69,6 +69,9 @@ export class HostingCoordinator223 {
     if(active!==intent.version){
      if(active&&active!==intent.expected)throw Object.assign(Error('Una versión ajena sustituyó la base de una activación incierta; no se revierte.'),{code:'HOSTING_FOREIGN_RELEASE'});
      if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS)throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
+     // Tras una inspección adelantada por la recuperación manual, no se reenvía antes de que venza la ventana de la petición previa.
+     const protectUntil=(intent.lastSubmittedAt??intent.at??0)+LEASE_MS;
+     if(intent.manualAt&&this.now()<protectUntil){const current=lease();if(current?.token===old.token){putLease({...current,expires:protectUntil});await this.arm(protectUntil);}return false;}
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
      await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
@@ -113,7 +116,7 @@ export class HostingCoordinator223 {
    const rows=q('SELECT cutoff,value FROM hosting_cut223 ORDER BY cutoff DESC LIMIT 15');
    const confirmed=rows.map(r=>JSON.parse(r.value)).find(v=>v.public?.phase==='done');
    const held=lease();
-   return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held)}:null});
+   return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
   }
   if(input.action==='manual-open'){
    const s=state();
@@ -125,7 +128,7 @@ export class HostingCoordinator223 {
     save({...s,manual});
     const held=lease();
     // Intención propia del corte diario (u otra ya agotada): se inspecciona ahora; nunca se adelanta la de otro publicador vigente.
-    if(held?.intent&&(exhausted(held)||String(held.owner??'').startsWith('daily:')))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0}});
+    if(held?.intent&&(exhausted(held)||String(held.owner??'').startsWith('daily:')))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0,reconcileAttempts:0,manualAt:now}});
    });
    return done({state:{...s,manual}});
   }
