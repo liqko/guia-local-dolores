@@ -8817,7 +8817,7 @@ function gldPreciosNormalizar162(input,strict=false){
    throw Error('El descuento debe ser un porcentaje entero entre 0 y 100.');
   const texto=item?.descuento_texto??'';
   if(typeof texto!=='string'||texto.length>120)throw Error('El texto del descuento no puede superar los 120 caracteres.');
-  if(descuento!==undefined&&descuento!==null&&descuento>0&&(precio===undefined||precio===null||precio===0))
+  if(typeof descuento==='number'&&descuento>0&&(precio===undefined||precio===null||precio===0))
    throw Error('Para aplicar un descuento debe haber un precio mayor que cero.');
   return {importe:typeof precio==='number'?precio:null,publico,descuento_porcentaje:typeof descuento==='number'?descuento:null,descuento_texto:texto.trim()};
  }
@@ -9246,7 +9246,7 @@ async function gldCoefAdmin173(ctx){
    if(extra?.modalidad_cobro==='funcionalidad_destino')
     throw Error('La cobertura por funcionalidad requiere seleccionar Eventos y/o Actividades, no cantidad libre.');
    if(!extra||extra.activo===false)throw Error('Adicional no disponible: '+id);
-   if(Array.isArray(extra.niveles_habilitados)&&!extra.niveles_habilitados.includes(level))
+   if(Array.isArray(extra.niveles_habilitados)&&(level===null||!extra.niveles_habilitados.includes(level)))
     throw Error('El adicional '+extra.nombre+' no está habilitado para el nivel seleccionado.');
    if(extra.asociacion_tipo==='nivel'&&String(level)!==extra.asociacion_id)
     throw Error('El adicional '+extra.nombre+' no corresponde al nivel seleccionado.');
@@ -9255,18 +9255,18 @@ async function gldCoefAdmin173(ctx){
       extra.asociacion_id==='eventos_free'?false:items[extra.asociacion_id]>0;
     if(!applicable)throw Error('El adicional '+extra.nombre+' requiere contratar la funcionalidad asociada.');
    }
-   pushRow('Adicional · '+extra.nombre+(extra.descuento_porcentaje>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,quantity);
+   pushRow('Adicional · '+extra.nombre+((extra.descuento_porcentaje??0)>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,quantity);
   }
   for(const [id,selected] of Object.entries(destinosCobertura)){
    if(!selected.length)continue;
    const extra=p.adicionales?.[id];
    if(!extra||extra.activo===false||extra.modalidad_cobro!=='funcionalidad_destino')
     throw Error('Adicional de cobertura no disponible.');
-   if(Array.isArray(extra.niveles_habilitados)&&!extra.niveles_habilitados.includes(level))
+   if(Array.isArray(extra.niveles_habilitados)&&(level===null||!extra.niveles_habilitados.includes(level)))
     throw Error('La cobertura adicional no está habilitada para el nivel seleccionado.');
    if(!allowedFormats.some(k=>formats[k]>0))throw Error('Para ampliar cobertura tenés que contratar un formato publicitario.');
    const names=selected.map(id=>{const destination=GLD_COBERTURA_DESTINOS183.find(x=>x.id===id);if(!destination)throw Error('Destinos de cobertura inválidos');return destination.nombre;});
-   pushRow('Cobertura · '+names.join(' y ')+(extra.descuento_porcentaje>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,selected.length);
+   pushRow('Cobertura · '+names.join(' y ')+((extra.descuento_porcentaje??0)>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,selected.length);
   }
  }catch(e){return json({success:false,message:errorMessage227(e)},400)}
  // Los tres formatos cuentan como una única funcionalidad para el coeficiente.
