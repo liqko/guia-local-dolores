@@ -197,7 +197,8 @@ jobs:
           const old=path.join(process.env.RUNNER_TEMP,'worker228-anterior/entregas/worker228.mjs'),now=path.resolve('entregas/worker228.mjs');
           const a=fs.readFileSync(old,'utf8'),b=fs.readFileSync(now,'utf8');
           assert.equal((a.match(/revision_sedes\?:string/g)||[]).length,2);
-          assert.equal(b,a.replaceAll('revision_sedes?:string','revision_sedes?:Record<string,string>'),'Sólo pueden cambiar los dos contratos');
+          const normalizeRevision=s=>{const re=/'X-GLD-Worker-Revision':'[a-f0-9]{64}'/g;assert.equal((s.match(re)||[]).length,1);return s.replace(re,"'X-GLD-Worker-Revision':'<revision>'");};
+          assert.equal(normalizeRevision(b),normalizeRevision(a.replaceAll('revision_sedes?:string','revision_sedes?:Record<string,string>')),'Sólo pueden cambiar los dos contratos y la huella derivada por el compilador');
           const base={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,skipLibCheck:true};
           for(const [name,options] of [['ordinario',{}],['estricto',{strict:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}],['dom',{strict:true,lib:['lib.esnext.d.ts','lib.dom.d.ts']}],['strictNullChecks',{strictNullChecks:true}],['noImplicitAny',{noImplicitAny:true}]]) {
             for(const [version,file] of [['anterior',old],['actual',now]]){
