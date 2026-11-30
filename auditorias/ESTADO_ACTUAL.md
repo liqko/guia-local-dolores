@@ -1,3 +1,13 @@
+## 30/11/2026 — Worker 230 compilado y verificado en GitHub Actions
+
+Base definitiva del 229 `fd8cf0d`, rama `fix/worker230-publicacion`, implementación final `aeb4e8b`. El fetch compartido usa redirección manual y rechaza HTTP 3xx sin seguir el destino. Se revisaron el catálogo, el índice, Firebase Hosting, OAuth, activación, reconciliación y confirmación. Las huellas del corte siguen basadas en contenido comprimido y en el inventario autenticado.
+
+El registro de Gran Hermano recupera el último corte público confirmado entre los registros persistidos y distingue la hora programada y la hora efectiva en ART. La telemetría registra intentos HTTP aunque fallen antes de los encabezados o durante el cuerpo, con bytes desconocidos como nulos. Registra SQLite del coordinador cuando falla y marca las respuestas sin contadores. CPU, duración facturable y consumos de una recuperación real requieren evidencia de producción.
+
+CI oficial aprobado en workerd con Firebase simulado, SQLite real del Durable Object, redirección con fetch nativo, fallos antes y después de encabezados y recuperación con una sola activación y confirmación. Pruebas 2+65+13+89 aprobadas, integraciones Titularidad y Eventos aprobadas, puerta T1=1666, otros=0, FP1=1. [Ejecución oficial](https://github.com/liqko/guia-local-dolores/actions/runs/46519780096).
+
+[Instalable Worker 230 y HTML de Administración](https://github.com/liqko/guia-local-dolores/actions/runs/46519780096/artifacts/15426094544). SHA-256 de `worker230.mjs`: `ef359aaaa6e01676fd4e04b25863aea5918f976d7f095cae9cff1e82b5212915`. Revisión HTTP esperada `e0a0dc3723c0ecfe6a5a610261e9160b424ba447118cd885cd8a5ca7e158e24a`. Candidato verificado, pendiente de autorización de instalación y publicación.
+
 ## 30/11/2026 — Worker 229 activo y publicación selectiva pendiente
 
 Cloudflare sirve `X-GLD-Worker-Version: 229` y revisión `6044f38a721648c22ead70f6faa52ba26a1ad8984b86544fed51d00468e7212f`. El código instalado expone `GET|POST /superadmin/publication/daily-recovery`, exige el rol `SUPERADMIN_PRINCIPAL` y requiere `confirmar:true` para ejecutar. Se cotejó el contrato con la interfaz aprobada.
