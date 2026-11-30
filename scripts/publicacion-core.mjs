@@ -55,11 +55,7 @@ function publicChanges(before, batch) {
     }
   }
   const next = applyDelta(before,batch);
-  const changes = {};
-  for (const name of Object.keys(batch.changes)) {
-    const change = moduleChange(before,next,name);
-    if (change) changes[name] = change;
-  }
+  const changes = Object.fromEntries(Object.keys(batch.changes).map(name=>[name,moduleChange(before,next,name)]).filter(([,change])=>Boolean(change)));
   return {next,changes};
 }
 
@@ -91,8 +87,7 @@ function combineChanges(earlier, latest, schema) {
 // source is produced by the public projection export. A missing or partial cut
 // must fail instead of treating an unavailable city as a day with no changes.
 function ghCityMembership219(book){
- const groups={revision:book.revision,eventos_vip:[],eventos_free:[],actividades:[],publicidad:[]};
- const sets=Object.fromEntries(Object.keys(groups).filter(k=>k!=='revision').map(k=>[k,new Set()]));
+ const sets={eventos_vip:new Set(),eventos_free:new Set(),actividades:new Set(),publicidad:new Set()};
  for(const [name,spec] of Object.entries(schemaOf(book))){
   if(name!=='events'&&name!=='activities'&&name!=='ads'&&spec.family!=='ads'&&!name.startsWith('ads_'))continue;
   for(const row of book.modules[name]?.[spec.field]||[]){
@@ -100,8 +95,7 @@ function ghCityMembership219(book){
    sets[name==='events'?(String(row.nivel||'').toUpperCase()==='FREE'?'eventos_free':'eventos_vip'):name==='activities'?'actividades':'publicidad'].add(id);
   }
  }
- for(const [key,ids] of Object.entries(sets))groups[key]=[...ids].sort();
- return groups;
+ return {revision:book.revision,eventos_vip:[...sets.eventos_vip].sort(),eventos_free:[...sets.eventos_free].sort(),actividades:[...sets.actividades].sort(),publicidad:[...sets.publicidad].sort()};
 }
 async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath }) {
   requireCut(previous.cutoff);
