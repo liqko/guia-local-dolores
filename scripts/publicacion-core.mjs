@@ -251,7 +251,7 @@ export async function readPublicationResponse(read,url,options,observe){
  let response,raw,complete=false;
  try{
   response=await read(url,{...options,redirect:'manual'});
-  if(response.type==='opaqueredirect'||response.status>=300&&response.status<400)throw Error('Redirección HTTP rechazada ('+response.status+').');
+  if(response.status===0||response.status>=300&&response.status<400)throw Error('Redirección HTTP rechazada ('+response.status+').');
   raw=await response.text();
   complete=true;
   return {response,raw};

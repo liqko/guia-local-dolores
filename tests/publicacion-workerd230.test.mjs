@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { Miniflare } from 'miniflare';
+import { readPublicationResponse } from '../scripts/publicacion-core.mjs';
 
 test('workerd ejecuta el coordinador compilado y el corte, incluidos fallos de transporte y redirecciones', async () => {
   const artifact = await readFile('entregas/worker230.mjs', 'utf8');
@@ -162,4 +163,19 @@ test('Gran Hermano distingue la hora argentina del corte y su confirmación', as
   assert.match(lines[0], /01:00:00 \(ART\)/);
   assert.match(lines[1], /01:00:00 \(ART\).*01:10:00 \(ART\)/);
   assert.equal(button.disabled, true);
+});
+
+test('el transporte rechaza una respuesta opaca antes de leer su cuerpo', async () => {
+  const observations = [];
+  const read = async (url, options) => {
+    assert.equal(options.redirect, 'manual');
+    return Response.error();
+  };
+  await assert.rejects(
+    readPublicationResponse(read, 'https://fixture.test/', {}, (response, raw, complete) => {
+      observations.push({ status: response.status, raw, complete });
+    }),
+    /Redirección HTTP rechazada/,
+  );
+  assert.deepEqual(observations, [{ status: 0, raw: undefined, complete: false }]);
 });
