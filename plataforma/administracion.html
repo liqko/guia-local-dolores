@@ -1179,11 +1179,12 @@ function ghMostrarVigenciaInicio195(entry,showPublications){
 const GH_RECUPERACION229_FASES={pending:'pendiente de preparar',staged:'preparada',draft:'cargando en Hosting',finalized:'lista para activar',released:'publicada, falta confirmar',done:'confirmada',superseded:'reemplazada por un corte posterior'};
 function ghRecuperacion229Mostrar(data){
   const node=document.getElementById('ghRecuperacion229Estado');
-  const fecha=v=>{const d=new Date(v??NaN);return Number.isFinite(d.getTime())?d.toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'sin dato';};
+  const formato=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
+  const fecha=v=>Number.isFinite(v)&&Number.isFinite(new Date(v).getTime())?formato.format(v)+' (ART)':'sin dato';
   const s=data?.state||{},pub=s.public||{},priv=s.private||{},manual=s.manual||{};
   const lineas=[
-    'Corte de las 01:00 del '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
-    'Último corte confirmado: '+(data?.lastConfirmed?fecha(data.lastConfirmed.cutoff)+' (confirmado el '+fecha(data.lastConfirmed.confirmedAt)+')':'sin dato en los últimos 15 días')+'.',
+    'Corte programado: '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
+    'Último corte confirmado: '+(data?.lastConfirmed?fecha(data.lastConfirmed.cutoff)+' · Confirmación: '+fecha(data.lastConfirmed.confirmedAt):'sin confirmación registrada')+'.',
   ];
   const motivo=pub.phase!=='done'&&pub.error||priv.phase!=='done'&&priv.error;
   if(motivo)lineas.push('Motivo del último fallo: '+motivo+(pub.attempts>=3?' (reintentos automáticos agotados)':''));
