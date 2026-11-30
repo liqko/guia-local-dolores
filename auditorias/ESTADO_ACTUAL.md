@@ -1,3 +1,9 @@
+## 30/11/2026 — Administración para Worker 230 publicada y cotejada
+
+Firebase Hosting pasó de `4347e4a4e52cea05` a `30f54a8c15a5b54f`. El inventario autenticado del borrador y el activo confirmaron un único reemplazo, `/plataforma/administracion.html`, 273 rutas con huellas intactas y configuración idéntica. El HTML servido en la ruta física y en `/administracion` coincide con el candidato. SHA-256 de los bytes servidos `072d742105940507bd89baff6fe4cdad0f086ef0fd89caae059d436132682660`. SHA-256 de Firebase `041528b9d3e0e1db09dc5296d460d711a5e7a9d77c9c142603538cb10b0da825`.
+
+La activación usó el publicador selectivo bajo el coordinador del Worker 230 corregido, revisión `8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23`, confirmada antes y después. Se retiró el flujo temporal. Controles de Hosting 9/9 y de Administración aprobados. [Ejecución y cotejo](https://github.com/liqko/guia-local-dolores/actions/runs/46531585980).
+
 ## 30/11/2026 — Administración publicada selectivamente para Worker 229
 
 Firebase Hosting pasó de `0f206dd27208075b` a `4347e4a4e52cea05`. El inventario autenticado antes de activar y el posterior confirmaron un único reemplazo, `/plataforma/administracion.html`, 273 rutas con huellas intactas y configuración idéntica. SHA-256 del HTML servido `1ab5694be1f7069bc241a1c45c8858dd576722c2be896367f5cfa9e7694cc830`; del inventario Firebase `e106f958314386f7c553498aabdd176dac0fa2ff968e6f60c801039f17713e0d`. Worker 229, revisión `6044f38a721648c22ead70f6faa52ba26a1ad8984b86544fed51d00468e7212f`.
