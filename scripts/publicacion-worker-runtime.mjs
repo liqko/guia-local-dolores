@@ -12,7 +12,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryEtag:territory.territoryEtag,observe};
   let result;
   try{result=await w.publicarPaquetes(settings);}catch(error){
-   if(!/Cambió una regla pública después del cierre/.test(String(error?.message||error)))throw error;
+   if(!/Cambió una regla pública después del cierre/.test(String(error!==null&&(typeof error==='object'||typeof error==='function')&&'message' in error&&error.message||error)))throw error;
    // Rechazo anterior a aplicar diferencias; conservar catálogo y su huella.
    result=await w.publicarPaquetes({...settings,recoverCurrent:true});
   }
