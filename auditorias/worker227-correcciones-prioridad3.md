@@ -142,3 +142,5 @@ Ejecución final 46314899108, resultado success; artefacto 15331276818 (worker22
 
 ### Séptima intervención — contratos de publicación, reglas y observador DB (en verificación)
 - Se preservan las comprobaciones de propiedad propia al acceder a catálogos y estados; se tipan claves previamente verificadas. Se corrigen fallbacks de distribución, relaciones territoriales y registro de revisiones para no interpretar miembros heredados como datos. Contratos explícitos de reglas, contador de períodos, proyección de moderación y respuesta de guardado. Observador de DB genérico con conservación de receptor, resultados, errores y contadores; prueba dirigida añadida. Sin entregable intermedio ni publicación.
+
+- CI inicial 46326810930: 12/12 pruebas dirigidas aprobadas; no se aceptan los dos errores ordinarios de restricción genérica en Reflect.get y el nuevo T6. Se explicita el contrato y se comprueban objeto y método invocable antes de delegar. Pendiente CI corregido.

@@ -10285,8 +10285,14 @@ async function routeAdminV11(ctx) {
   return routeAdminV10(ctx);
 }
 
-/** @template {object} T @param {T} db @param {GLDReport228} report @returns {T} */
+/**
+ * @template {object} T
+ * @param {T} db
+ * @param {GLDReport228} report
+ * @returns {T}
+ */
 function observeDbV41(db, report) {
+  if(!db||typeof db!=='object')throw new TypeError('Origen DB inválido.');
   /** @type {Record<string,(...args:unknown[])=>Promise<unknown>>} */
   const observed = Object.create(null);
   for (const operation of Object.keys(db)) {
@@ -10298,7 +10304,9 @@ function observeDbV41(db, report) {
       const stat = report.operations[key3] || (report.operations[key3] = { operation:reportedOperation, collection, field, calls: 0, documents_returned: 0, failures: 0 });
       stat.calls++;
       try {
-        const result = await Reflect.apply(Reflect.get(db,operation),db,args);
+        const method=Reflect.get(db,operation);
+        if(typeof method!=='function')throw new TypeError('Operación DB inválida: '+operation);
+        const result = await Reflect.apply(method,db,args);
         if(operation==="listPage102")stat.documents_returned+=result.rows.length;
         else if (operation === "getVersioned") stat.documents_returned += result.doc ? 1 : 0;
         else if (operation === "get" || operation === "queryEqual" || operation === "listCollection") {
