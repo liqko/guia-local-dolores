@@ -100,7 +100,19 @@ jobs:
           const ls=ts.createLanguageService({getScriptFileNames:()=>[compiledPath],getScriptVersion:()=> '1',getScriptSnapshot:f=>{const t=ts.sys.readFile(f);return t===undefined?undefined:ts.ScriptSnapshot.fromString(t)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>opts,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:ts.sys.fileExists,readFile:ts.sys.readFile,readDirectory:ts.sys.readDirectory,directoryExists:ts.sys.directoryExists,getDirectories:ts.sys.getDirectories});
           const strictCodes=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
           const baseline=ls.getSemanticDiagnostics(compiledPath);
-          const all=ls.getCombinedCodeFix({type:'file',fileName:compiledPath},'inferFromUsage',{},{}).changes.find(c=>c.fileName===compiledPath)?.textChanges||[];
+          // La corrección masiva de TS 5.9.3 falla en algunos JSDoc del archivo consolidado.
+          // Recuperar propuestas individuales sin omitir el diagnóstico que no admite corrección.
+          let all=[],failed=0;const seen=new Set();
+          for(const d of baseline){
+            if(!strictCodes.has(d.code)||d.start===undefined)continue;
+            try{
+              const fix=ls.getCodeFixesAtPosition(compiledPath,d.start,d.start+d.length,[d.code],{indentSize:2,tabSize:2,newLineCharacter:'\n',convertTabsToSpaces:true},{})
+                .find(f=>f.fixName==='inferFromUsage');
+              const edits=fix?.changes.find(c=>c.fileName===compiledPath)?.textChanges||[];
+              for(const e of edits){const key=JSON.stringify(e);if(!seen.has(key)){all.push(e);seen.add(key);}}
+            }catch{failed++;}
+          }
+          console.log('CONTRACT_PROPOSALS '+JSON.stringify({edits:all.length,failed}));
           ls.dispose();
           const mapped=[];
           for(const e of all){
