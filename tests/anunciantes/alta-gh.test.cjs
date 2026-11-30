@@ -16,7 +16,10 @@ test('Worker: una sola ruta de alta, reutiliza commitOwnership155 y moderatedCre
  assert.equal((w.match(/async function routeAdvertiserCreate155\(/g)||[]).length,1);
  assert.equal((w.match(/await routeAdvertiserCreate155\(ctx\)/g)||[]).length,1);
  const body=w.slice(w.indexOf('async function routeAdvertiserCreate155('),w.indexOf('async function routeAtomicAdvertiserInternal('));
- assert.ok(body.includes('prepareAdvertiserCreation(')&&body.includes('const confirmed=result?.created||creation;'));
+ assert.ok(body.includes('prepareAdvertiserCreation('));
+ assert.match(body,/const confirmed=result&&'created' in result\?result\.created:creation;/);
+ assert.match(body,/syncGuideAdvertiserV2\(\{db,cache,advertiserId:aid,confirmed\}\)/);
+ assert.match(body,/syncAdvertiserIndexV2\(\{db,cache,advertiserId:aid,confirmed\}\)/);
  assert.match(w,/matches\.length!==1\)publicationErrorV77\('Seleccioná una ciudad válida/);
  assert.ok(body.includes('prepareAdvertiserCreation(')&&body.includes('commitOwnership155(')&&body.includes('isTopAdmin(auth)')&&body.includes('newAdvertiserLevel155('));
 });
