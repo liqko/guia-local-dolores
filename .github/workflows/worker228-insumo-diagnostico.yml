@@ -1,0 +1,29 @@
+name: Worker 228 — insumo de análisis de fuentes (sin instalable)
+on:
+  push:
+    branches: [fix/worker227-diagnosticos-20261129]
+    paths:
+      - '.github/workflows/worker228-insumo-diagnostico.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3
+      - name: Empaquetar únicamente fuentes y herramientas para análisis aislado
+        run: |
+          tar -czf /tmp/worker228-fuentes.tar.gz worker/worker206.txt scripts/compilar-worker226.mjs scripts/publicacion-*.mjs scripts/publicacion-worker-bridge.txt plataforma/paquete-ciudad.js auditorias/worker227-*.cjs node_modules/typescript node_modules/esbuild node_modules/@esbuild
+      - uses: actions/upload-artifact@v4
+        with:
+          name: worker228-insumo-fuentes-no-instalable
+          path: /tmp/worker228-fuentes.tar.gz
+          if-no-files-found: error
+          retention-days: 1
