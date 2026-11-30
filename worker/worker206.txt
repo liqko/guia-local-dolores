@@ -9425,7 +9425,7 @@ async function gldCerrarContrato185(ctx){
   PROMOS:['promos','promociones'],PUBLICIDAD:['publicidad','publi']
  })){
   const active=activeFeatures.has(key);
-  for(const alias of aliases)patch[alias]=active;
+  for(const alias of aliases)Object.defineProperty(patch,alias,{value:active,enumerable:true,configurable:true,writable:true});
  }
  let saved;
  try{saved=await db.patch('anunciantes_administracion',aid,patch,{mustExist:true,updateTime:version.updateTime})}
@@ -9537,7 +9537,7 @@ async function roleActor192(env,body){
  if(report){
   const metrics=report.admin_store126??={calls:0,rows_read:0,rows_written:0};metrics.calls++;
   for(const k of ['rows_read','rows_written'])metrics[k]+=result.metrics?.[k]||0;
-  for(const [key,stat]of Object.entries(result.operations||{})){const own=report.operations[key]??={operation:stat.operation,collection:stat.collection,field:stat.field||'',calls:0,documents_returned:0,failures:0};for(const f of ['calls','documents_returned','failures'])own[f]+=Number(stat[f]||0);}
+  for(const [key,stat]of Object.entries(result.operations||{})){const own=report.operations[key]??={operation:stat.operation,collection:stat.collection,field:stat.field||'',calls:0,documents_returned:0,failures:0};for(const f of /** @type {const} */ (['calls','documents_returned','failures']))own[f]+=Number(stat[f]||0);}
   if(result.source_versions)Object.assign(report.source_versions119??={},result.source_versions);
  }
  if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status});
@@ -12199,7 +12199,7 @@ function diagnosticRowsV90(rows){
     firestore:counts(m.firestore,['read_calls','documents_returned','write_calls','delete_calls','billed_reads','billed_writes','billed_deletes','failures']),
     cloudflare:{...counts(m.cloudflare,['worker_requests','cpu_ms','do_duration_gbs','storage_bytes']),kv:counts(m.cloudflare?.kv,['get_calls','put_calls','delete_calls','list_calls','failures']),admin_store:counts(m.cloudflare?.admin_store,['calls','rows_read','rows_written']),public_store:{...counts(publicStore,['calls','rows_read','rows_written','legacy_gets','legacy_lists']),components:Array.isArray(publicStore?.components)?publicStore.components.slice(0,40).map(c=>({...counts(c,['rows_read','rows_written','legacy_gets','status']),module:identifier(c.module),operation:identifier(c.operation),reads:Array.isArray(c.reads)?c.reads.slice(0,20).map(p=>({module:identifier(p.module),source:identifier(p.source)})):null})):[]}},
     coverage:{status:'INCOMPLETO',operation_counters:m.coverage?.operation_counters==='REGISTRADOS'?'REGISTRADOS':'INCOMPLETO',missing:Array.isArray(m.coverage?.missing)?m.coverage.missing.slice(0,30).map(x=>identifier(x)).filter(Boolean):['missing-coverage']}};
-   const add=(a,b)=>a===null||b===null?null:a+b,c=clean.consumo.cloudflare;
+   const add=(/** @type {number|null} */ a,/** @type {number|null} */ b)=>a===null||b===null?null:a+b,c=clean.consumo.cloudflare;
    clean.cf_sql_lecturas=add(c.public_store.rows_read,c.admin_store.rows_read);clean.cf_sql_escrituras=add(c.public_store.rows_written,c.admin_store.rows_written);
    clean.cf_kv_lecturas=add(c.kv.get_calls,c.public_store.legacy_gets);clean.cf_kv_escrituras=c.kv.put_calls;clean.cf_kv_borrados=c.kv.delete_calls;clean.cf_kv_listados=add(c.kv.list_calls,c.public_store.legacy_lists);clean.cobertura='INCOMPLETO';
   }
@@ -12987,12 +12987,14 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
  const cities=[],initial=[];
  for(const city of active){
   if(!previous.has(city)){
-   const modules={};
+   /** @type {Record<string,Awaited<ReturnType<typeof projectCityBookRows>>>} */
+   const modules=Object.create(null);
    for(const name of Object.keys(features))modules[name]=await projection(name,city,null);
    initial.push({city,revision:to+1,schema,modules});
    continue;
   }
-  const changes={},replacements={};
+  /** @type {Record<string,{upsert:unknown[],remove:string[]}>} */ const changes=Object.create(null);
+  /** @type {Record<string,Awaited<ReturnType<typeof projectCityBookRows>>>} */ const replacements=Object.create(null);
   for(const [name,spec] of Object.entries(features)){
    if(recoverCurrent){replacements[name]=await projection(name,city,null);continue;}
    const delta=await journal(spec.store.prefix+city);
@@ -13000,7 +13002,7 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
    const ids=[...new Set([...delta.changes,...(virtual?.changes||[])].map(row=>row.id))];
    const enrolled=knownSchema?Object.hasOwn(knownSchema,name):['guide','events','promos','activities','ads','pharmacy'].includes(name);
    const derived=!enrolled||knownSchema&&knownSchema[name]&&!samePublicValueInternal(knownSchema[name],schema[name])||(spec.watchShared||[]).some(kind=>dirty.has(kind))||due.has(name+'\0'+city)||name==='events'&&eventsRebuild||
-    (spec.watch||[]).some(dependency=>changes[dependency]||replacements[dependency]);
+    (spec.watch||[]).some((/** @type {string} */ dependency)=>Object.hasOwn(changes,dependency)||Object.hasOwn(replacements,dependency));
    if(!ids.length&&!derived)continue;
    if(spec.family==='ads'||derived){
     replacements[name]=await projection(name,city,null);
@@ -13124,7 +13126,9 @@ function coordinatedCities119(env,report,shareReads=false){
   return pending;
  }
  async function call(key,op,value){
-  const def=cityDefinition119(key),stamps={},authorityCutoffs={};
+  const def=cityDefinition119(key);
+  /** @type {Record<string,string>} */ const stamps=Object.create(null);
+  /** @type {Record<string,number>} */ const authorityCutoffs=Object.create(null);
   for(const row of [...(bases.get(key)?.[def.field]||[]),...(value?.[def.field]||[])]){
    const id=String(row[def.id]||row.id||''),sourceId=def.collection+'/'+def.sourceId(id);
    stamps[id]=report.source_versions119?.[sourceId]||'';
@@ -13251,8 +13255,8 @@ GldPublicCache119.prototype.reconcileLegacy125=async function(key){
  const actor=this.env.GLD_PUBLIC_CACHE.get(this.env.GLD_PUBLIC_CACHE.idFromName('migration-source-snapshot-v125:'+def.module));
  const response=await actor.fetch(new Request('https://migration.internal/',{method:'POST',body:JSON.stringify({op:'migration-snapshot',module:def.module,key,fingerprint:hash,ids:(basePacket?.[def.field]||[]).map(row=>String(row[def.id]||row.id||''))})}));
  const result=await response.json();
- for(const metric of ['rows_read','rows_written','legacy_gets','legacy_lists'])this.metrics[metric]=(this.metrics[metric]||0)+(result.metrics?.[metric]||0);
- for(const [k,stat]of Object.entries(result.metrics?.source_operations||{})){const own=report.operations[k]??={...stat,calls:0,documents_returned:0,failures:0};for(const f of ['calls','documents_returned','failures'])own[f]+=stat[f]||0;}
+ for(const metric of /** @type {const} */ (['rows_read','rows_written','legacy_gets','legacy_lists']))this.metrics[metric]=(this.metrics[metric]||0)+(result.metrics?.[metric]||0);
+ for(const [k,stat]of Object.entries(result.metrics?.source_operations||{})){const own=report.operations[k]??={...stat,calls:0,documents_returned:0,failures:0};for(const f of /** @type {const} */ (['calls','documents_returned','failures']))own[f]+=stat[f]||0;}
  if(!response.ok)throw Error(result.error||'Source migration snapshot unavailable');
  const packet=result.packet,db=observeDbV41(createDb(sourceEnv),report);
  if(def.bootstrapOnce)packet.__gld_bootstrap_at=result.source_count?result.bootstrap_at:0;
@@ -14144,8 +14148,8 @@ GldPublicCache119.prototype.businessExecute143=async function(command){
 
 GldPublicCache119.prototype.businessSave143=async function(command){
  const original=this.state,counts={storage_get_calls:0,storage_put_calls:0,alarm_set_calls:0,alarm_cancel_calls:0};
- const names={get:'storage_get_calls',put:'storage_put_calls',setAlarm:'alarm_set_calls',deleteAlarm:'alarm_cancel_calls'};
- const storage=new Proxy(original.storage,{get(target,key){const value=Reflect.get(target,key,target);return typeof value==='function'?(...args)=>{if(names[key])counts[names[key]]++;return value.apply(target,args);}:value;}});
+ const names=/** @type {const} */ ({get:'storage_get_calls',put:'storage_put_calls',setAlarm:'alarm_set_calls',deleteAlarm:'alarm_cancel_calls'});
+ const storage=new Proxy(original.storage,{get(target,key){const value=Reflect.get(target,key,target);return typeof value==='function'?(...args)=>{if(typeof key==='string'&&Object.hasOwn(names,key)){const name=names[/** @type {keyof typeof names} */ (key)];counts[name]++;}return value.apply(target,args);}:value;}});
  this.state=new Proxy(original,{get(target,key){return key==='storage'?storage:Reflect.get(target,key,target);}});
  let response;
  try{
@@ -14458,6 +14462,7 @@ function ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before}){
 // (Gran Hermano → Configuración de plataforma → Niveles → Vigencia y renovación de anuncios).
 // Los valores iniciales rigen sólo para un nivel cuyo catálogo todavía no guardó su regla.
 // Cada vigencia se otorga con la regla del momento: cambiar una regla no altera las ya otorgadas.
+/** @type {Record<string,[string,number,string,number,boolean]>} */
 const ADVERTISER_VALIDITY_INITIAL155={'1':['DIAS',90,'PERMANENTE',0,false],'2':['DIAS',90,'PERMANENTE',0,false],'3':['DIAS',30,'PERMANENTE',0,false],'4':['CONTRATACION',90,'CONTRATACION',90,true],'5':['CONTRATACION',90,'CONTRATACION',90,true],'6':['CONTRATACION',90,'CONTRATACION',90,true]};
 const VALIDITY_MODES155=['PERMANENTE','DIAS','CONTRATACION'];
 /** @param {number|string} [at] */
@@ -14466,12 +14471,14 @@ function addDays155(day,n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.get
 function isoAt155(at){return new Date(typeof at==='string'?Date.parse(at):at).toISOString();}
 function validityLevelKey155(row){return String(row?.numero??row?.nivel_id??row?.id??'').trim();}
 function advertiserValidityRules155(levels){
- const rule=(modo,dias)=>({modo,dias:modo==='PERMANENTE'?0:dias}),out={};
+ const rule=(/** @type {string} */ modo,/** @type {number} */ dias)=>({modo,dias:modo==='PERMANENTE'?0:dias});
+ /** @type {Record<string,{con_titular:ReturnType<typeof rule>,sin_titular:ReturnType<typeof rule>,excepciones:boolean}>} */
+ const out=Object.create(null);
  for(const [k,[cm,cd,sm,sd,ex]] of Object.entries(ADVERTISER_VALIDITY_INITIAL155))out[k]={con_titular:rule(cm,cd),sin_titular:rule(sm,sd),excepciones:ex};
  for(const row of Array.isArray(levels)?levels:[]){
   const key=validityLevelKey155(row);if(!key||key==='CONFIG_GENERAL_ANUNCIANTES')continue;
   const base=out[key]||{con_titular:rule('PERMANENTE',0),sin_titular:rule('PERMANENTE',0),excepciones:false};
-  const pick=(p,b)=>{const m=String(row[p+'_modo']||'').toUpperCase();if(!VALIDITY_MODES155.includes(m))return b;const d=Number(row[p+'_dias']);return rule(m,Number.isSafeInteger(d)&&d>0?d:b.dias||0);};
+  const pick=(/** @type {string} */ p,/** @type {ReturnType<typeof rule>} */ b)=>{const m=String(row[p+'_modo']||'').toUpperCase();if(!VALIDITY_MODES155.includes(m))return b;const d=Number(row[p+'_dias']);return rule(m,Number.isSafeInteger(d)&&d>0?d:b.dias||0);};
   out[key]={con_titular:pick('vigencia_con_titular',base.con_titular),sin_titular:pick('vigencia_sin_titular',base.sin_titular),excepciones:typeof row.vigencia_excepciones==='boolean'?row.vigencia_excepciones:base.excepciones};
  }
  return out;
