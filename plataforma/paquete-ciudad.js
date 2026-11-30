@@ -254,16 +254,22 @@
   let verifySince=0;
   function session(){
     const store='sessionStorage' in root?root.sessionStorage:undefined;
-    if(!store||typeof store!=='object'||!('getItem' in store)||typeof store.getItem!=='function'||!('setItem' in store)||typeof store.setItem!=='function')throw Error('Almacenamiento de sesión no disponible');
+    if(!store||typeof store!=='object')throw Error('Almacenamiento de sesión no disponible');
     return store;
   }
-  try { verifySince=Number(session().getItem(verificationKey))||0; } catch (_) {}
+  try {
+    const store=session();
+    if(!('getItem' in store)||typeof store.getItem!=='function')throw Error('Lectura de sesión no disponible');
+    verifySince=Number(store.getItem(verificationKey))||0;
+  } catch (_) {}
   // Acceso indirecto: el editor de Cloudflare compila este archivo con tipos de Worker, sin DOM.
   const offline=()=>Reflect.get(root,'navigator')?.onLine===false;
   const listen=(type,fn)=>Reflect.apply(Reflect.get(root,'addEventListener'),root,[type,fn]);
   function recheck(){
     if(offline())return;
-    session().setItem(verificationKey,String(Date.now()));
+    const store=session();
+    if(!('setItem' in store)||typeof store.setItem!=='function')throw Error('Escritura de sesión no disponible');
+    store.setItem(verificationKey,String(Date.now()));
     root.location.reload();
   }
   listen('online',recheck);
