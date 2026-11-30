@@ -185,6 +185,31 @@ jobs:
       - name: Lote de contratos de uso comunes (sin entrega)
         if: success() && github.event.head_commit.message == 'Validar lote amplio de contratos T1 sin entrega'
         run: node auditorias/worker227-lote-t1.cjs
+      - name: Regresión de contratos revision_sedes y discrepancia de editor
+        if: success() && github.event.head_commit.message == 'Generar entrega única Worker 228 sin despliegue'
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/worker228-anterior" db89db9c559bafe409dc1da639589f061e2a2f7c
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/worker228-anterior/node_modules"
+          (cd "$RUNNER_TEMP/worker228-anterior" && node scripts/compilar-worker226.mjs 228)
+          echo 'e3c7ea5848ec699b8f5de1e1f0c17bb34039d49646692e08187b4c78d8b27afe  worker228.mjs' | (cd "$RUNNER_TEMP/worker228-anterior/entregas" && sha256sum -c -)
+          node <<'NODE'
+          const ts=require('typescript'),fs=require('node:fs'),assert=require('node:assert/strict'),path=require('node:path');
+          const old=path.join(process.env.RUNNER_TEMP,'worker228-anterior/entregas/worker228.mjs'),now=path.resolve('entregas/worker228.mjs');
+          const a=fs.readFileSync(old,'utf8'),b=fs.readFileSync(now,'utf8');
+          assert.equal((a.match(/revision_sedes\?:string/g)||[]).length,2);
+          assert.equal(b,a.replaceAll('revision_sedes?:string','revision_sedes?:Record<string,string>'),'Sólo pueden cambiar los dos contratos');
+          const base={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,skipLibCheck:true};
+          for(const [name,options] of [['ordinario',{}],['estricto',{strict:true,target:ts.ScriptTarget.ES2022,lib:['lib.es2022.d.ts','lib.webworker.d.ts']}],['dom',{strict:true,lib:['lib.esnext.d.ts','lib.dom.d.ts']}],['strictNullChecks',{strictNullChecks:true}],['noImplicitAny',{noImplicitAny:true}]]) {
+            for(const [version,file] of [['anterior',old],['actual',now]]){
+              const program=ts.createProgram([file],{...base,...options});
+              const d=ts.getPreEmitDiagnostics(program).filter(d=>d.code===2322);
+              const rows=d.map(x=>({line:x.file&&x.start!==undefined?x.file.getLineAndCharacterOfPosition(x.start).line+1:null,message:ts.flattenDiagnosticMessageText(x.messageText,' '),source:x.file&&x.start!==undefined?x.file.text.split(/\r?\n/)[x.file.getLineAndCharacterOfPosition(x.start).line]:null}));
+              const target=rows.filter(x=>x.source?.includes('output.revision_sedes'));
+              console.log('REVISION_SEDES_EDITOR '+JSON.stringify({ts:ts.version,name,version,total:rows.length,target}));
+              if(version==='actual')assert.equal(target.length,0);
+            }
+          }
+          NODE
       - name: Huella de la única entrega 228
         if: success() && github.event.head_commit.message == 'Generar entrega única Worker 228 sin despliegue'
         run: |
