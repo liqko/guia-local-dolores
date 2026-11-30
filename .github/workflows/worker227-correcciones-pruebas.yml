@@ -61,7 +61,7 @@ jobs:
       - name: Regresiones de publicación y continuidad (sin despliegue)
         if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
         run: |
-          GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
+          GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs
           GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
       - name: Integración de titulares y Eventos (servicios simulados)
         if: always() && github.event.head_commit.message != 'Inventariar diagnósticos estrictos Worker 228 sin entrega'
@@ -169,6 +169,19 @@ jobs:
       - name: Huella de la única entrega 228
         if: success() && github.event.head_commit.message == 'Generar entrega única Worker 228 sin despliegue'
         run: |
+          node <<'NODE'
+          const ts=require('typescript'),path=require('node:path');
+          const file=path.resolve('entregas/worker228.mjs');
+          const program=ts.createProgram([file],{allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,skipLibCheck:true,lib:['lib.es2022.d.ts','lib.webworker.d.ts'],strict:true});
+          const pending=ts.getPreEmitDiagnostics(program).filter(d=>{
+            // FP1: el lector de navegador no ejecuta location.reload en el contexto Worker.
+            const msg=ts.flattenDiagnosticMessageText(d.messageText,' ');
+            if(d.code!==2339||!d.file||d.start===undefined||!msg.includes("Property 'reload' does not exist"))return true;
+            const line=d.file.getLineAndCharacterOfPosition(d.start).line;
+            return !d.file.text.split(/\r?\n/)[line].includes('root.location.reload(');
+          });
+          if(pending.length)throw new Error('Entrega bloqueada: '+pending.length+' diagnósticos estrictos pendientes');
+          NODE
           cd entregas
           sha256sum worker228.mjs | tee worker228.sha256
       - name: Conservar único instalable verificado
