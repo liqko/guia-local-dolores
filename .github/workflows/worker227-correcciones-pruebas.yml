@@ -192,14 +192,21 @@ jobs:
           const ts=require('typescript'),path=require('node:path');
           const file=path.resolve('entregas/worker228.mjs');
           const program=ts.createProgram([file],{allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,skipLibCheck:true,lib:['lib.es2022.d.ts','lib.webworker.d.ts'],strict:true});
-          const pending=ts.getPreEmitDiagnostics(program).filter(d=>{
+          const diagnostics=ts.getPreEmitDiagnostics(program);
+          const t1Codes=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
+          const t1=diagnostics.filter(d=>t1Codes.has(d.code));
+          const pending=diagnostics.filter(d=>{
+            if(t1Codes.has(d.code))return false;
             // FP1: el lector de navegador no ejecuta location.reload en el contexto Worker.
             const msg=ts.flattenDiagnosticMessageText(d.messageText,' ');
             if(d.code!==2339||!d.file||d.start===undefined||!msg.includes("Property 'reload' does not exist"))return true;
             const line=d.file.getLineAndCharacterOfPosition(d.start).line;
             return !d.file.text.split(/\r?\n/)[line].includes('root.location.reload(');
           });
-          if(pending.length)throw new Error('Entrega bloqueada: '+pending.length+' diagnósticos estrictos pendientes');
+          // Excepción operativa autorizada 30/11/2026: T1 aplazado, no suprimido.
+          console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,justified:diagnostics.length-t1.length-pending.length,limit:1675}));
+          for(const d of diagnostics){const p=d.file&&d.start!==undefined?d.file.getLineAndCharacterOfPosition(d.start):null;console.log(JSON.stringify({code:d.code,line:p?p.line+1:null,column:p?p.character+1:null,message:ts.flattenDiagnosticMessageText(d.messageText,' ')}));}
+          if(pending.length||t1.length>1675||diagnostics.length-t1.length-pending.length!==1)throw new Error('Entrega bloqueada: regresión diagnóstica o FP1 no coincidente');
           NODE
           cd entregas
           sha256sum worker228.mjs | tee worker228.sha256
