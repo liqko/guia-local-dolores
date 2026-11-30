@@ -81,6 +81,11 @@ function advertisingContentValid147(row,type,aid,at=Date.now()){
  if(end&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&end<today)return false;
  return type==='EVENTO'?published(row)&&isVip(row):isPublic3(row,at);
 }
+/**
+ * @param {string} type
+ * @param {string} id
+ * @param {string} city
+ */
 function advertisingLink147(type,id,city){
  const url=new URL(type==='EVENTO'?'https://anunciantes-guialocal.web.app/plataforma/eventos.html':'https://anunciantes-guialocal.web.app/plataforma/actividades.html');
  url.searchParams.set(type==='EVENTO'?'evento_id':'actividad_id',id);url.searchParams.set('ciudad_id',city);return url.href;
@@ -115,6 +120,10 @@ var GLD_ACTIONS138 = (() => {
   scopes.set(env,new Map([['admin',Promise.resolve(clone(auth))]]));bodies.set(request,Promise.resolve(clone(body)));
   internalEnvironments.add(env);
  }
+ /**
+   * @param {string} path
+   * @param {string} method
+   */
  function identify(path,method){
   if(path==='/superadmin/territory/action-status'&&method==='GET')return {kind:'status'};
   if(path==='/superadmin/territory/rebuild-cache'&&method==='POST')return {kind:'rebuild'};
@@ -736,7 +745,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
      }
    }else{
      const schedules=await getPreparedRelationsV1({cache,type:'activity',id:doc.contenido_id,current:original,load:()=>db.queryEqual('actividad_horarios','actividad_id',doc.contenido_id,500)});
-     const sourceCities=new Set(schedules.map(h=>text(h.ciudad_id)));
+     const sourceCities=new Set(schedules.map(/** @type {{ ciudad_id: unknown; }} */ h=>text(h.ciudad_id)));
      if(segmentacion.some(s=>!sourceCities.has(s.ciudad_id)&&!sourceCities.has('VIRTUAL')))throw httpError('La publicidad debe respetar las ciudades donde se publica la actividad.',403);
    }
    doc.cta_destino='';
@@ -850,6 +859,10 @@ const SESSION_RENEWALS_V87 = new WeakMap();
 // reconstruccion/worker/core/db.js
 /** @type {{token:string,expiresAt:number,pending:Promise<string>|null}} */
 var tokenCache = { token: "", expiresAt: 0, pending: null };
+/**
+ * @param {string | undefined} message
+ * @param {number} status
+ */
 function httpError(message, status) {
   return Object.assign(new Error(message), { status });
 }
@@ -885,9 +898,12 @@ function text(/** @type {unknown} */ v) {
 function b64url(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
-  bytes.forEach((x) => binary += String.fromCharCode(x));
+  bytes.forEach((/** @type {number} */ x) => binary += String.fromCharCode(x));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+/**
+ * @param {string} pem
+ */
 function pemBuffer(pem) {
   const clean2 = String(pem || "").replace(/\\n/g, "\n").replace("-----BEGIN PRIVATE KEY-----", "").replace("-----END PRIVATE KEY-----", "").replace(/\s+/g, "");
   const bin = atob(clean2);
@@ -895,6 +911,9 @@ function pemBuffer(pem) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
 }
+/**
+ * @param {{ FIREBASE_PROJECT_ID: unknown; FIREBASE_CLIENT_EMAIL: unknown; FIREBASE_PRIVATE_KEY: unknown; }} env
+ */
 async function newToken(env) {
   const project = text(env.FIREBASE_PROJECT_ID), email = text(env.FIREBASE_CLIENT_EMAIL), privateKey = text(env.FIREBASE_PRIVATE_KEY);
   if (!project || !email || !privateKey) throw new Error("Faltan credenciales Firebase.");
@@ -928,6 +947,9 @@ async function token(env) {
     tokenCache.pending = null;
   }
 }
+/**
+ * @param {{ FIREBASE_PROJECT_ID: unknown; }} env
+ */
 function base(env) {
   const project = text(env.FIREBASE_PROJECT_ID);
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(project)}/databases/(default)/documents`;
@@ -949,6 +971,9 @@ function fieldsFromFs(fields) {
   if(fields!=null&&(typeof fields!=='object'||Array.isArray(fields)))throw httpError('La fuente devolvió campos inválidos.',503);
   return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,fromFs(v)]));
 }
+/**
+ * @param {unknown} v
+ */
 function toFs(v) {
   if (v == null) return { nullValue: null };
   if (Array.isArray(v)) return { arrayValue: { values: v.map(toFs) } };
@@ -2455,7 +2480,7 @@ async function routePublicV5(ctx) {
 
 // reconstruccion/worker/modules/publicidad-public-v2.js
 var text14 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm = (v) => text14(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
+var norm = (/** @type {unknown} */ v) => text14(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
 // La publicación de Publicidad se resuelve exclusivamente en publicidadPublicaV3.
 // Se eliminó el lector público V2 duplicado y sus validaciones independientes.
 async function routePublicV6(ctx) {
@@ -2678,7 +2703,7 @@ async function rebuildPublicityAllV2({ db, cache }) {
 
 // reconstruccion/worker/modules/publicidad-public-v3.js
 var text19 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm2 = (v) => text19(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
+var norm2 = (/** @type {unknown} */ v) => text19(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
 var bool9 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa", "aprobado", "aprobada"].includes(text19(v).toLowerCase());
 function parseDate2(v) {
   const s = text19(v);
@@ -2930,7 +2955,7 @@ async function routePublicV10(ctx) {
   return routePublicV9(ctx);
 }
 
-const text24=v=>String(v??"").trim();
+const text24=(/** @type {unknown} */ v)=>String(v??"").trim();
 const farmCityKeyV2=cityId=>"farmacias:city:v2:"+text24(cityId);
 
 async function prepareFarmSedes(cache,city,sedes,guide=null){
@@ -3262,7 +3287,7 @@ var C2 = {
   admin: "anunciantes_administracion"
 };
 var text27 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm3 = (v) => text27(v).toLowerCase();
+var norm3 = (/** @type {unknown} */ v) => text27(v).toLowerCase();
 function truthy(v) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "yes", "x", "activo", "activa"].includes(norm3(v));
@@ -3644,7 +3669,7 @@ var bool11 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].inc
 var paused = (p) => bool11(p && p.pausado);
 function categoryFrom(catalogs, value) {
   const needle = text29(value);
-  const norm14 = (s) => text29(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const norm14 = (/** @type {unknown} */ s) => text29(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return (catalogs.categorias || []).find(
     (c) => text29(c.categoria_id || c.id) === needle || norm14(c.nombre || c.titulo || c.categoria || c.id) === norm14(needle)
   ) || null;
@@ -3839,7 +3864,7 @@ var text30 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool12 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text30(v).toLowerCase());
 var isFree = (e) => text30(e && e.nivel).toUpperCase() === "FREE";
 var isVip = (e) => !isFree(e);
-var norm4 = (v) => text30(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
+var norm4 = (/** @type {unknown} */ v) => text30(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
 function id(prefix) {
   return prefix + "-" + crypto.randomUUID();
 }
@@ -4383,7 +4408,7 @@ async function validateSchedule({ db, cache, advertiserId, h }) {
 
 // reconstruccion/worker/modules/publicidad-v2.js
 var {publicitySaveV2} = (() => {
-const text=v=>String(v??"").trim();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 
 
@@ -4934,7 +4959,7 @@ var {publicidadPanelDataV2} = (() => {
  * PUBLICIDAD PANEL V2
  * Catálogos desde KV. Hijos sólo de las publicidades del anunciante.
  */
-const text=v=>String(v??"").trim();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 async function publicidadPanelDataV2({db,cache,advertiserId,featureEnabled,configFromAdmin}){
   if(db.panelReadDb)db=db.panelReadDb();
@@ -4993,7 +5018,7 @@ var {farmaciasPanelDataV3} = (() => {
  * FARMACIAS PANEL V3
  * Sin scans globales: ciclos se consultan por anunciante_id.
  */
-const text=v=>String(v??"").trim();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 const active=v=>!text(v)||["activa","activo","true","1","x"].includes(text(v).toLowerCase());
 // Selección territorial desde la guía preparada: el administrador de turnos
 // no es necesariamente propietario de las farmacias que participan.
@@ -5070,7 +5095,7 @@ function aidOf2(url, b = {}) {
 }
 function farmFeatureEnabled(admin){
   // Mismos nombres históricos que habilitan la pestaña del panel.
-  const normalize=v=>String(v??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const normalize=(/** @type {unknown} */ v)=>String(v??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
   const aliases=new Set(["TURNOSFARMA","FARMACIA","FARMACIAS","FARMACIASTURNO","FARMACIASDETURNO"]);
   const raw=Array.isArray(admin&&admin.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades??"").trim().split(/[;,|\n]/);
   if(raw.some(v=>aliases.has(normalize(v))))return true;
@@ -5512,7 +5537,7 @@ async function rebuildGuideAllV2({ db, cache }) {
 }
 
 var text42 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm6 = (v) => text42(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+var norm6 = (/** @type {unknown} */ v) => text42(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 var ADMIN_ADVERTISERS_KEY = "admin:index:advertisers:v2";
 var ADMIN_SUBSCRIBERS_KEY = "admin:index:subscribers:v2";
 function sortByName(rows) {
@@ -5799,7 +5824,7 @@ var {listFavoritesV2,addFavoriteV2,removeFavoriteV2,favoriteProjectionCommand,ex
  * Requiere sesión HMAC. Nunca acepta suscriptor_id ajeno al token.
  */
 
-const text=v=>String(v??"").trim();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 const allowedTypes=new Set(["ANUNCIANTE","EVENTO","PROMO","ACTIVIDAD","CIUDAD"]);
 
 function typeOf(v){
@@ -5943,7 +5968,7 @@ async function routePanelV6(ctx) {
 
 // reconstruccion/worker/modules/suscriptor-cuenta-v2.js
 var text46 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm7 = (v) => text46(v).toLowerCase();
+var norm7 = (/** @type {unknown} */ v) => text46(v).toLowerCase();
 var truthy4 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(norm7(v));
 async function session(env, request2) {
   const s = await verifySubscriberSession(env, request2);
@@ -6131,8 +6156,8 @@ var subscriberLoginV2 = (() => {
  * SUSCRIPTOR LOGIN V2
  * Login con verificación de correo + sesión HMAC autosuficiente.
  */
-const text=v=>String(v??"").trim();
-const norm=v=>text(v).toLowerCase();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
+const norm=(/** @type {unknown} */ v)=>text(v).toLowerCase();
 const truthy=v=>v===true||v===1||["true","1","si","sí","yes","x","activo","activa"].includes(norm(v));
 
 function b64(input){
@@ -6242,7 +6267,7 @@ return subscriberLoginV2;
 
 // reconstruccion/worker/modules/suscriptor-registro-v3.js
 var text49 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm9 = (v) => text49(v).toLowerCase();
+var norm9 = (/** @type {unknown} */ v) => text49(v).toLowerCase();
 function publicProfile2(s) {
   return {
     ...subscriberTerritoryV84(s),
@@ -6297,7 +6322,7 @@ async function createSubscriberV3({ db, cache, body }) {
 }
 
 var text50 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm10 = (v) => text50(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+var norm10 = (/** @type {unknown} */ v) => text50(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 function rowOf(s) {
   const id4 = text50(s && s.suscriptor_id || s && s.id);
   const nombre = text50(s && s.nombre), mail = text50(s && s.mail), whatsapp = text50(s && s.whatsapp);
@@ -6350,7 +6375,7 @@ async function removeSubscriberIndexV2({ cache, subscriberId }) {
 
 // reconstruccion/worker/modules/suscriptor-mail-v2.js
 var text51 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm11 = (v) => text51(v).toLowerCase();
+var norm11 = (/** @type {unknown} */ v) => text51(v).toLowerCase();
 async function subscriberMailBridgeV2({ env, db, cache, body }) {
   const url = text51(env.SUSCRIPTORES_RECOVERY_URL);
   if (!url) throw new Error("Servicio de correo de suscriptores no configurado.");
@@ -6528,7 +6553,7 @@ async function routePanelV9(ctx) {
 
 // reconstruccion/worker/modules/commerce-v3.js
 var {commercePanelDataV3,commerceSetDatosV3,commerceSetSedesV3,commerceDeleteSedeV3} = (() => {
-function text(v){return String(v??"").trim();}
+function text(/** @type {unknown} */ v){return String(v??"").trim();}
 function ids(v){
   if(Array.isArray(v))return [...new Set(v.map(text).filter(Boolean))];
   return [...new Set(text(v).split(/[;,|\n]/).map(text).filter(Boolean))];
@@ -7057,7 +7082,7 @@ async function routePanelV11(ctx) {
 }
 
 var {patchChildRowsV1} = (() => {
-const text=v=>String(v??'').trim();
+const text=(/** @type {unknown} */ v)=>String(v??'').trim();
 // Sólo reutiliza IDs que pertenecen al padre consultado; conserva filas sin cambios.
 async function patchChildRowsV1({db,collection,idField,prefix,previous=/** @type {Record<string, unknown>[]} */ ([]),desired=/** @type {Record<string, unknown>[]} */ ([]),matchKey=/** @type {((row:Record<string, unknown>)=>unknown)|undefined} */ (undefined),embedded=false}){
   if(db.rememberPanelRows)db.rememberPanelRows(collection,previous);
@@ -7439,7 +7464,7 @@ async function routePanelV13(ctx) {
 // reconstruccion/worker/modules/efemerides-v3.js
 var text65 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool17 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text65(v).toLowerCase());
-var norm12 = (v) => text65(v).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+var norm12 = (/** @type {unknown} */ v) => text65(v).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function sanitize2(payload) {
   const p = payload && typeof payload === "object" ? payload : {};
   /** @type {GLDEfemeride228} */
@@ -7611,7 +7636,7 @@ async function routePanelV14(ctx) {
 // reconstruccion/worker/modules/farmacias-v3.js
 var {farmSaveCycleV3} = (() => {
 
-const text=v=>String(v??"").trim();
+const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
   const payload=body&&body.payload&&typeof body.payload==="object"?body.payload:body||{};
@@ -9822,7 +9847,7 @@ async function routeAdminV9(ctx) {
 
 // reconstruccion/worker/modules/superadmin-session-v2.js
 var text81 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var norm13 = (v) => text81(v).toLowerCase();
+var norm13 = (/** @type {unknown} */ v) => text81(v).toLowerCase();
 function b644(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
@@ -10437,7 +10462,7 @@ function publicDbGuardV44(report){
 
 var withPrivateCacheV46 = (() => {
 /** Caché privada del login y favoritos, mantenida por mutaciones. No guarda contraseñas ni sustituye la autenticación. */
-const text=v=>String(v??'').trim();
+const text=(/** @type {unknown} */ v)=>String(v??'').trim();
 const relationKey=sid=>'login:relations:v45:'+text(sid);
 const recordKey=(collection,id)=>'login:record:v45:'+collection+':'+text(id);
 const panelAdminKey=id=>'panel:administration:v47:'+text(id);
@@ -10719,7 +10744,7 @@ var withPanelCacheV48 = (() => {
 /** Lecturas privadas del panel. Listas por propietario y cambios por documento. */
 /** @type {Record<string,string|string[]>} */
 const fields={empleos:['owner_id','estado_moderacion','revision_adulto'],anunciantes:['revision_adulto','estado_moderacion'],efemerides_bis:['tipo','provincia_id','ciudad_id'],eventos:['anunciante_id','estado_moderacion','ciudad_id','revision_adulto'],evento_programacion:'evento_id',actividades:['anunciante_id','aprobado','revision_adulto'],solicitudes_anunciante:'estado',solicitudes_soporte:['estado','suscriptor_id'],solicitudes_soporte_mensajes:'solicitud_id',actividad_horarios:'actividad_id',promos:['anunciante_id','revision_adulto','estado_moderacion'],anunciantes_sedes:'anunciante_id',farmacias_ciclos:'anunciante_id',farmacias_ciclo_sedes:'ciclo_id',publicidades:['anunciante_id','revision_adulto','estado_moderacion'],publicidad_media:'publicidad_id',publicidad_segmentacion:'publicidad_id'};
-const text=v=>String(v??'').trim();
+const text=(/** @type {unknown} */ v)=>String(v??'').trim();
 const queryKey=(c,v,field)=>'panel:query:v48:'+c+':'+(c==='efemerides_bis'||c==='solicitudes_soporte'||field==='estado_moderacion'||field==='ciudad_id'||field==='aprobado'||field==='revision_adulto'?field+':':'')+encodeURIComponent(text(v));
 /** @param {string} c @param {string} field */
 const matchesField=(c,field)=>{const entry=Object.hasOwn(fields,c)?fields[c]:undefined;return Array.isArray(entry)?entry.includes(field):entry===field;};
@@ -10942,7 +10967,7 @@ return withPanelCacheV48;
 // Private authentication projection. Passwords never stored in KV or public responses.
 function withAuthCacheV58(db,env){
  const kv=env.GLD_CACHE_KV,rawRows=new Map(),enc=new TextEncoder();
- const text=v=>String(v??'').trim(),norm=v=>text(v).toLowerCase();
+ const text=(/** @type {unknown} */ v)=>String(v??'').trim(),norm=v=>text(v).toLowerCase();
  const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
  const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
  async function mailKey(mail){const secret=text(env.SERVER_SECRET);if(!secret)throw Error('Falta SERVER_SECRET');const key=await crypto.subtle.importKey('raw',enc.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return 'auth:mail:v58:'+hex(await crypto.subtle.sign('HMAC',key,enc.encode(norm(mail))));}
@@ -11407,7 +11432,7 @@ async function syncPublicationReviewV77({db,cache,collection,id,current,next}){
 const PUBLICATION_TERMS_V77='2026-10-11';
 function publicationErrorV77(message,status=400){throw httpError(message,status);}
 function publicationPolicyV77(row,rules,previous){
- const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const normalize=(/** @type {unknown} */ v)=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
  const fields=['nombre','nombre_evento','titulo','actividad','descripcion','texto','promo','otros','tags','adicionales','lugar','lugar_texto'];
  const collect=value=>{if(Array.isArray(value))return value.flatMap(collect);if(!value||typeof value!=='object')return [];return [...fields.map(k=>value[k]??''),...Object.entries(value).filter(([k,v])=>!fields.includes(k)&&v&&typeof v==='object').flatMap(([,v])=>collect(v))];};
  const text=' '+normalize(collect(row).join(' '))+' ';
@@ -14221,7 +14246,7 @@ GldPublicCache119.prototype.businessStatus143=async function(body){
 
 // Distribution is independent from the event's physical/virtual location.
 var GLD_EVENTS145=(()=>{
- const text=v=>String(v??'').trim();
+ const text=(/** @type {unknown} */ v)=>String(v??'').trim();
  const virtual=row=>text(row?.ciudad_id)==='VIRTUAL'||text(row?.modalidad).toUpperCase()==='VIRTUAL';
  const hasVirtual=row=>virtual(row)||(row?.programacion||[]).some(virtual);
  const revision=row=>fieldRevisionInternal(row,Object.keys(row||{}).filter(k=>!['id','__id','_version','revision_evento145'].includes(k)));
