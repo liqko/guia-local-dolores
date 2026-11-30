@@ -6,6 +6,10 @@
 // No se eliminan registros históricos de Firestore.
 const WORKER_VERSION = '222';
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {string | Uint8Array | number[]} GLDBase64Input228 */
+/** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
+/** @typedef {{FIREBASE_PROJECT_ID:unknown,FIREBASE_CLIENT_EMAIL:unknown,FIREBASE_PRIVATE_KEY:unknown}} GLDFirestoreCredentials228 */
+/** @typedef {{FIREBASE_PROJECT_ID:unknown}} GLDFirestoreProject228 */
 /** @typedef {GLDRecord228 & {reglas_version?:number,activas_max?:number,cantidad?:number,ubicaciones_ids?:string[],ciudades_ids?:string[],categorias_keys?:string[],ciudades_sin_limite?:boolean,categorias_sin_limite?:boolean,cobertura_tipo?:string,vigente_desde?:string,vigente_hasta?:string,todas_ciudades?:boolean,todas_provincias?:boolean,ciudades?:string[],provincias?:string[],sin_limites?:boolean}} GLDFeatureConfig228 */
 /** @typedef {GLDRecord228 & {actualizado_en:string,actualizado_por:string,nivel?:string,subnivel?:string,aprobado?:boolean,verificado?:boolean,gold?:boolean,funcionalidades?:string[],publi?:boolean,funcionalidades_config?:Record<string,GLDFeatureConfig228>,turnos_farma?:string,farmacias_ciudades?:string[],efemerides_todas_ciudades?:boolean,efemerides_ciudades?:string[],efemerides_todas_provincias?:boolean,efemerides_provincias?:string[]}} GLDCommercialPatch228 */
 /** @typedef {GLDRecord228 & {nombre:string,activo:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
@@ -895,6 +899,7 @@ function errorCode227(error){
 function text(/** @type {unknown} */ v) {
   return String(v ?? "").trim();
 }
+/** @param {GLDBase64Input228} input */
 function b64url(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
@@ -912,7 +917,7 @@ function pemBuffer(pem) {
   return bytes.buffer;
 }
 /**
- * @param {{ FIREBASE_PROJECT_ID: unknown; FIREBASE_CLIENT_EMAIL: unknown; FIREBASE_PRIVATE_KEY: unknown; }} env
+ * @param {GLDFirestoreCredentials228} env
  */
 async function newToken(env) {
   const project = text(env.FIREBASE_PROJECT_ID), email = text(env.FIREBASE_CLIENT_EMAIL), privateKey = text(env.FIREBASE_PRIVATE_KEY);
@@ -937,6 +942,7 @@ async function newToken(env) {
   tokenCache.expiresAt = Date.now() + Math.max(60, Number(j.expires_in || 3600) - 120) * 1e3;
   return tokenCache.token;
 }
+/** @param {GLDFirestoreCredentials228} env */
 async function token(env) {
   if (tokenCache.token && Date.now() < tokenCache.expiresAt) return tokenCache.token;
   if (tokenCache.pending) return tokenCache.pending;
@@ -948,7 +954,7 @@ async function token(env) {
   }
 }
 /**
- * @param {{ FIREBASE_PROJECT_ID: unknown; }} env
+ * @param {GLDFirestoreProject228} env
  */
 function base(env) {
   const project = text(env.FIREBASE_PROJECT_ID);
@@ -973,6 +979,7 @@ function fieldsFromFs(fields) {
 }
 /**
  * @param {unknown} v
+ * @returns {GLDFirestoreValue228}
  */
 function toFs(v) {
   if (v == null) return { nullValue: null };
@@ -1005,7 +1012,7 @@ async function request(env, path, { method = "GET", body = /** @type {Record<str
   if(method!=='DELETE'&&(!j||typeof j!=='object'||Array.isArray(j)))throw httpError('La fuente devolvió una respuesta inválida. Reintentá.',503);
   return j;
 }
-function firestoreFieldName115(value){
+function firestoreFieldName115(/** @type {unknown} */ value){
  const key=String(value);
  return /^[A-Za-z_][A-Za-z_0-9]*$/.test(key)?key:'`'+key.replace(/\\/g,'\\\\').replace(/`/g,'\\`')+'`';
 }
@@ -1329,9 +1336,11 @@ function cors(){
     "Access-Control-Expose-Headers":"X-GLD-Request-Id,X-GLD-Worker-Version,X-GLD-Read-Calls,X-GLD-Documents-Returned,X-GLD-Write-Calls,X-GLD-Delete-Calls,X-GLD-Source,X-GLD-Public-Blocked,X-GLD-Action,X-GLD-Operations,X-GLD-Cache-Checks,X-GLD-Session-Token,X-GLD-Session-Kind,X-GLD-Consumption"
   };
 }
+/** @param {unknown} data @param {number} [status] @param {Record<string,string>} [extraHeaders] */
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...cors(), ...extraHeaders } });
 }
+/** @param {unknown} data */
 function publicJson(data, status = 200) {
   return json(data, status, { "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400" });
 }
@@ -1340,12 +1349,14 @@ function publicJson(data, status = 200) {
 function text2(/** @type {unknown} */ v) {
   return String(v ?? "").trim();
 }
+/** @param {GLDBase64Input228} input */
 function b64(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
   bytes.forEach((x) => binary += String.fromCharCode(x));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+/** @param {string} s */
 function b64decode(s) {
   s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4) s += "=";
@@ -1389,7 +1400,7 @@ var PUBLIC_KEY = "territorio:public:v1";
 var ADMIN_KEY = "territorio:admin:v1";
 var C = { paises: "paises", provincias: "provincias", ciudades: "ciudades" };
 var text3 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-function bool(v) {
+function bool(/** @type {unknown} */ v) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "activo", "activa"].includes(text3(v).toLowerCase());
 }
@@ -1648,7 +1659,8 @@ async function cityPurgeProject146(/** @type {any} */ x,/** @type {any} */ s){
 }
 // Dos marcas durables: «aplicado» tras confirmar Firestore; la intención se borra recién después de proyectar.
 /** @param {any} v @returns {any} */
-function cityStable146(v){return Array.isArray(v)?v.map(cityStable146):v&&typeof v==="object"?Object.fromEntries(Object.keys(v).sort().map(k=>[k,cityStable146(v[k])])):v;}
+/** @param {unknown} v @returns {unknown} */
+function cityStable146(v){if(Array.isArray(v))return v.map(cityStable146);if(v&&typeof v==="object"){const row=/** @type {GLDRecord228} */ (v);return Object.fromEntries(Object.keys(row).sort().map(k=>[k,cityStable146(row[k])]));}return v;}
 async function cityPrint146(/** @type {any} */ v){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(cityStable146(v))))),b=>b.toString(16).padStart(2,"0")).join("");}
 // Reintento de una intención sin «aplicado»: Firestore pudo confirmar antes de que se registrara la marca. Cada escritura se compara
 // antes con el estado actual y se omite si ya está hecha; así no se repiten escrituras confirmadas.
@@ -2168,7 +2180,7 @@ async function getEfemCity({ cache, cityId }) {
 
 // reconstruccion/worker/modules/efemerides-public-v2.js
 var text11 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-function dayNumber(raw) {
+function dayNumber(/** @type {unknown} */ raw) {
   const s = text11(raw).toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   /** @type {Record<string,number>} */
   const map = { DOMINGO: 0, LUNES: 1, MARTES: 2, MIERCOLES: 3, JUEVES: 4, VIERNES: 5, SABADO: 6 };
@@ -2176,7 +2188,7 @@ function dayNumber(raw) {
   const n = Number(s);
   return Number.isInteger(n) && n >= 0 && n <= 6 ? n : -1;
 }
-function dateFrom(raw) {
+function dateFrom(/** @type {unknown} */ raw) {
   const s = text11(raw);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
     const [y, m, d] = s.split("-").map(Number);
@@ -2705,7 +2717,7 @@ async function rebuildPublicityAllV2({ db, cache }) {
 var text19 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm2 = (/** @type {unknown} */ v) => text19(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
 var bool9 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa", "aprobado", "aprobada"].includes(text19(v).toLowerCase());
-function parseDate2(v) {
+function parseDate2(/** @type {unknown} */ v) {
   const s = text19(v);
   if (!s) return null;
   const d = new Date(s);
@@ -3288,7 +3300,7 @@ var C2 = {
 };
 var text27 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm3 = (/** @type {unknown} */ v) => text27(v).toLowerCase();
-function truthy(v) {
+function truthy(/** @type {unknown} */ v) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "yes", "x", "activo", "activa"].includes(norm3(v));
 }
@@ -3311,6 +3323,7 @@ function b642(input) {
   bytes.forEach((x) => bin += String.fromCharCode(x));
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
+/** @param {string} s */
 function b64decode2(s) {
   s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
   while (s.length % 4) s += "=";
@@ -3470,7 +3483,7 @@ function sessionAllows(session2, advertiserId, moduleName, { write = false } = {
 function text28(/** @type {unknown} */ v) {
   return String(v ?? "").trim();
 }
-function ids2(v) {
+function ids2(/** @type {unknown} */ v) {
   if (Array.isArray(v)) return [...new Set(v.map(text28).filter(Boolean))];
   return [...new Set(text28(v).split(/[;,|\n]/).map(text28).filter(Boolean))];
 }
@@ -3640,11 +3653,13 @@ async function commerceDeleteSede({ db, advertiserId, body }) {
   return { success: true, deleted: true, sede_id: id4 };
 }
 
+/** @param {unknown} v @returns {unknown} */
 function comparable(v) {
   if (Array.isArray(v)) return v.map(comparable);
-  if (v && typeof v === "object") return Object.fromEntries(Object.keys(v).sort().map((k) => [k, comparable(v[k])]));
+  if (v && typeof v === "object") {const row=/** @type {GLDRecord228} */ (v);return Object.fromEntries(Object.keys(row).sort().map((k) => [k, comparable(row[k])]));}
   return v;
 }
+/** @param {unknown} a @param {unknown} b */
 function sameValueV1(a, b) {
   return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 }
@@ -4412,7 +4427,7 @@ const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 
 
-function parseCategoriaKey(value){
+function parseCategoriaKey(/** @type {unknown} */ value){
   const raw=text(value);
   const idx=raw.indexOf(":");
   if(idx>0){
@@ -4744,7 +4759,7 @@ async function farmSaveCycleV2({ db, cache, advertiserId, body, allowedCityIds =
 
 var text36 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var truthy2 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text36(v).toLowerCase());
-async function bodyOf(request2) {
+async function bodyOf(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -5082,7 +5097,7 @@ return {farmaciasPanelDataV3};
 
 var text40 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var truthy3 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text40(v).toLowerCase());
-async function bodyOf2(request2) {
+async function bodyOf2(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -5737,7 +5752,7 @@ async function subscriberDetailV2({ db, subscriberId }) {
 }
 
 var text43 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf3(request2) {
+async function bodyOf3(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -5827,7 +5842,7 @@ var {listFavoritesV2,addFavoriteV2,removeFavoriteV2,favoriteProjectionCommand,ex
 const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 const allowedTypes=new Set(["ANUNCIANTE","EVENTO","PROMO","ACTIVIDAD","CIUDAD"]);
 
-function typeOf(v){
+function typeOf(/** @type {unknown} */ v){
   const t=text(v).toUpperCase();
   return allowedTypes.has(t)?t:"";
 }
@@ -5937,7 +5952,7 @@ return {listFavoritesV2,addFavoriteV2,removeFavoriteV2,favoriteProjectionCommand
 })();
 
 var text45 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf4(request2) {
+async function bodyOf4(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
 async function routePanelV6(ctx) {
@@ -6124,7 +6139,7 @@ async function recoveryBridgeV2({ env, body }) {
 }
 
 var text47 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf5(request2) {
+async function bodyOf5(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
 async function routePanelV7(ctx) {
@@ -6433,7 +6448,7 @@ async function subscriberMailBridgeV2({ env, db, cache, body }) {
 }
 
 var text52 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf6(request2) {
+async function bodyOf6(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
 async function routePanelV8(ctx) {
@@ -6529,7 +6544,7 @@ async function deleteSubscriberAccountSecureV2({ env, request: request2, db, bod
 }
 
 var text54 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf7(request2) {
+async function bodyOf7(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 async function routePanelV9(ctx) {
@@ -6554,7 +6569,7 @@ async function routePanelV9(ctx) {
 // reconstruccion/worker/modules/commerce-v3.js
 var {commercePanelDataV3,commerceSetDatosV3,commerceSetSedesV3,commerceDeleteSedeV3} = (() => {
 function text(/** @type {unknown} */ v){return String(v??"").trim();}
-function ids(v){
+function ids(/** @type {unknown} */ v){
   if(Array.isArray(v))return [...new Set(v.map(text).filter(Boolean))];
   return [...new Set(text(v).split(/[;,|\n]/).map(text).filter(Boolean))];
 }
@@ -6962,7 +6977,7 @@ async function patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId, saved
 }
 
 var text57 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf8(request2) {
+async function bodyOf8(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -7050,7 +7065,7 @@ async function promoListOwnV3({ db, advertiserId }) {
 }
 
 var text59 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf9(request2) {
+async function bodyOf9(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -7330,7 +7345,7 @@ async function activityActionV3({ db, cache, advertiserId, action, activityId })
 }
 
 var text62 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf10(request2) {
+async function bodyOf10(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -7395,7 +7410,7 @@ return {publicitySaveV4,publicityActiveChangeV4,publicityDeleteSafeV4};
 })();
 
 var text64 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf11(request2) {
+async function bodyOf11(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -7578,7 +7593,7 @@ async function efemDeleteV3({ db, cache, id: id4, permisos }) {
 
 var text66 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var truthy6 = (v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text66(v).toLowerCase());
-async function bodyOf12(request2) {
+async function bodyOf12(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -7760,7 +7775,7 @@ return {farmSaveCycleV3};
 })();
 
 var text68 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-async function bodyOf13(request2) {
+async function bodyOf13(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
 /** @param {URL} url @param {Record<string,unknown>} b */
@@ -10381,6 +10396,7 @@ function observeDbV41(db, report) {
 function observationPathV41(path) {
   return String(path).replace(/(\/diagnostics\/shared\/)[^/]+/g, "$1:token").replace(/(\/advertisers\/)(?!search(?:\/|$))[^/]+/g, "$1:id").replace(/(\/subscribers\/)(?!search(?:\/|$))[^/]+/g, "$1:id");
 }
+/** @param {Request} request2 @param {URL} url @param {GLDHttpReport228} report */
 async function observationActionV43(request2, url, report) {
   let action = url.searchParams.get("action") || "";
   if (request2.method === "POST") {
@@ -12515,7 +12531,7 @@ function cityBookCaptureEnabled(env){
  return env.GLD_CITY_BOOK_CAPTURE==='1'||(env.GLD_CITY_BOOK_CAPTURE===undefined&&Boolean(env.GLD_PUBLIC_CACHE));
 }
 const cityBookTracked191=def=>!!def&&Object.values(PUBLIC_FEATURES191).some(spec=>spec.store?.module===def.module);
-function cityBookDay(now) { return Math.floor((now - 4 * 3600000) / CITY_BOOK_DAY_MS); }
+function cityBookDay(/** @type {number} */ now) { return Math.floor((now - 4 * 3600000) / CITY_BOOK_DAY_MS); }
 function cityBookHistory(previous, day, value, before) {
  const history = JSON.parse(previous || '[]').filter(([date]) => date >= day - CITY_BOOK_HORIZON);
  if(history.at(-1)?.[0] === day) before=history.pop()[2];
@@ -12888,7 +12904,7 @@ async function cityBookSharedState(env,input){
  return result;
 }
 const CITY_BOOK_OFFSET_MS = 4 * 3600000;
-function cityBookBoundary(day){return day*CITY_BOOK_DAY_MS+CITY_BOOK_OFFSET_MS;}
+function cityBookBoundary(/** @type {number} */ day){return day*CITY_BOOK_DAY_MS+CITY_BOOK_OFFSET_MS;}
 
 async function cityBookActor(env,key,op,params,report){
  const name='public-city-v119:'+key;
@@ -13422,11 +13438,13 @@ GldPublicCache119.prototype.pending126=async function(op){
  this.pendingRows126=value;return {value};
 };
 
+/** @param {unknown} a @param {unknown} b @returns {boolean} */
 function sameCacheData129(a,b){
  if(a===b)return true;
  if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
  if(Array.isArray(a)!==Array.isArray(b))return false;
- const keys=Object.keys(a);return keys.length===Object.keys(b).length&&keys.every(k=>Object.hasOwn(b,k)&&sameCacheData129(a[k],b[k]));
+ const left=/** @type {GLDRecord228} */ (a),right=/** @type {GLDRecord228} */ (b);
+ const keys=Object.keys(left);return keys.length===Object.keys(right).length&&keys.every(k=>Object.hasOwn(right,k)&&sameCacheData129(left[k],right[k]));
 }
 async function stageAdvertiserSaveInternal(db,cache,operation){
  const pending=new Map(),cacheChanges=new Map(),cacheReads=new Map();
@@ -14517,8 +14535,8 @@ const ADVERTISER_VALIDITY_INITIAL155={'1':['DIAS',90,'PERMANENTE',0,false],'2':[
 const VALIDITY_MODES155=['PERMANENTE','DIAS','CONTRATACION'];
 /** @param {number|string} [at] */
 function argentinaDay155(at=Date.now()){return new Date((typeof at==='string'?Date.parse(at):at)-3*3600e3).toISOString().slice(0,10);}
-function addDays155(day,n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
-function isoAt155(at){return new Date(typeof at==='string'?Date.parse(at):at).toISOString();}
+function addDays155(/** @type {string} */ day,/** @type {number} */ n){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function isoAt155(/** @type {string|number} */ at){return new Date(typeof at==='string'?Date.parse(at):at).toISOString();}
 function validityLevelKey155(row){return String(row?.numero??row?.nivel_id??row?.id??'').trim();}
 function advertiserValidityRules155(levels){
  const rule=(/** @type {string} */ modo,/** @type {number} */ dias)=>({modo,dias:modo==='PERMANENTE'?0:dias});
@@ -14737,7 +14755,7 @@ async function routeAdvertiserAccess155(ctx){
  return json({success:true,token:encoded+'.'+await hmac(env,encoded),expires_at:payload.exp,administracion:admin||{},relacion:{anunciante_id:id,anunciante_nombre:payload.nombre,rol:'ADMINISTRADOR',permisos:ADMIN_PANEL_PERMISSIONS155}});
 }
 
-function roleName159(value){return String(value||'').trim().toUpperCase().replace('COADMINISTRADOR','ADMINISTRADOR');}
+function roleName159(/** @type {unknown} */ value){return String(value||'').trim().toUpperCase().replace('COADMINISTRADOR','ADMINISTRADOR');}
 function contactSummary159(row,sid){return {suscriptor_id:String(sid),nombre:String(row?.nombre||''),mail:String(row?.mail||''),whatsapp:String(row?.whatsapp||row?.telefono||'')};}
 async function ownerSummaries159(db,relations){
  const ids=[...new Set(activeOwners155(relations).map(r=>String(r.suscriptor_id||'')).filter(Boolean))];
