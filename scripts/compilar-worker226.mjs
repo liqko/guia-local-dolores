@@ -42,6 +42,7 @@ replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolv
 replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions138)","GldPublicCache119.prototype.alarm=async function(){\n if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR===\'cloudflare\')return hostingWake223(this);await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}\n if(this.actions138)");
 replace("var app_main_v35_default = {\n  async fetch","var app_main_v35_default = {\n  async scheduled(controller,env){return scheduledCut223(controller,env);},\n  async fetch");
 replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));");
+replace(" if(path==='/superadmin/publications/recent'){"," if(path==='/superadmin/publication/daily-recovery')return hostingRecoveryRoute229(request,env);\n if(path==='/superadmin/publications/recent'){");
 const bundled=await build({entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,format:'iife',globalName:'GLD_PUBLICADOR223',platform:'browser',target:'es2022'});
 const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
 const runtime=bundled.outputFiles[0].text;

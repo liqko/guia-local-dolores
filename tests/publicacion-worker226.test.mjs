@@ -218,6 +218,6 @@ test('Worker 229: interrupción tras activar durante la recuperación manual; el
 test('Worker 229: la recuperación manual exige sesión y es exclusiva del administrador principal',async t=>{
  const f=await fixture(t);
  for(const method of ['GET','POST']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev/superadmin/publication/daily-recovery',{method,...(method==='POST'?{body:'{"confirmar":true}'}:{})}),f.env);assert.equal(resp.status,401);}
- const s=await readFile(artifact,'utf8');assert.match(s,/daily-recovery'\)\{\n  const auth=await requireAdmin\(env,request\);[^\n]*\n  if\(auth\.rol!=='SUPERADMIN_PRINCIPAL'\)/);
+ const s=await readFile(artifact,'utf8');assert.match(s,/daily-recovery'\)return hostingRecoveryRoute229\(request,env\);/);assert.match(s,/async function hostingRecoveryRoute229\(request,env\)\{\n const auth=await requireAdmin\(env,request\);[^\n]*\n if\(auth\.rol!=='SUPERADMIN_PRINCIPAL'\)/);
  assert.equal(f.counts().posts,0);
 });
