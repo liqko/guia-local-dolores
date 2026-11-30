@@ -239,6 +239,24 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
 }
 return {aplicarCorte,ultimoCorte,ghCityMembership219};
 }
+// Consume only a response from the explicitly selected origin and record failed attempts too.
+/**
+ * @preserve
+ * @param {(url: string|URL, options: RequestInit) => Promise<Response>} read
+ * @param {string|URL} url
+ * @param {RequestInit} options
+ * @param {(response: Response|undefined, raw: string|undefined, complete: boolean) => void} observe
+ */
+export async function readPublicationResponse(read,url,options,observe){
+ let response,raw,complete=false;
+ try{
+  response=await read(url,{...options,redirect:'manual'});
+  if(response.type==='opaqueredirect'||response.status>=300&&response.status<400)throw Error('Redirección HTTP rechazada ('+response.status+').');
+  raw=await response.text();
+  complete=true;
+  return {response,raw};
+ }finally{observe(response,raw,complete);}
+}
 export function createTerritoryCore({io,sha256,...deps}){
 const {gzip}=deps;
 const {readFile,writeFile}=io;
@@ -263,10 +281,21 @@ async function snapshot(received){
  return {data,revision:await sha256(JSON.stringify(data))};
 }
 
-async function readPublished(read){
- const response=await read(LIVE,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+/**
+ * @preserve
+ * @param {typeof fetch} read
+ * @param {string} url
+ * @param {(step: Record<string, unknown>) => void} observe
+ */
+const readTerritory=(read,url,observe)=>readPublicationResponse(read,url,{cache:'no-store',signal:AbortSignal.timeout(20000)},(response,raw,complete)=>observe({service:'territorio',method:'GET',path:new URL(url).pathname,status:response?.status??null,requestBodyBytes:0,responseBodyBytes:raw===undefined?null:new TextEncoder().encode(raw).byteLength,complete}));
+/**
+ * @preserve
+ * @param {typeof fetch} read
+ * @param {(step: Record<string, unknown>) => void} observe
+ */
+async function readPublished(read,observe){
+ const {response,raw:source}=await readTerritory(read,LIVE,observe);
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
- const source=await response.text();
  return {source,hash:await sha256(await gzip(source))};
 }
 async function publishedSnapshot(source){
@@ -277,8 +306,8 @@ async function publishedSnapshot(source){
  return prepared;
 }
 
-async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false}){
- let installedPacket=dataOnly?await readPublished(read):null;
+async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false,observe=()=>{}}){
+ let installedPacket=dataOnly?await readPublished(read,observe):null;
  if(dataOnly&&(!scheduled||preserve||!installedPacket?.hash))throw Error('Falta huella del catálogo instalado para el corte.');
  let source=installedPacket?installedPacket.source:await readFile(file,'utf8');
  if(dataOnly){
@@ -290,17 +319,17 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  if(source.split(MARKER).length!==2)throw Error('Marcador de catálogo público ausente o duplicado.');
  let prepared,existing;
  if(preserve){
-  existing=(await readPublished(read)).source;
+  existing=(await readPublished(read,observe)).source;
   prepared=await publishedSnapshot(existing);
  }else{
   try{
-   const response=await read(WORKER,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+   const {response,raw}=await readTerritory(read,WORKER,observe);
    if(!response.ok)throw Error('Catálogo público no disponible (HTTP '+response.status+').');
-   prepared=await snapshot(await response.json());
+   prepared=await snapshot(JSON.parse(raw));
   }catch(error){
    if(scheduled)throw error;
    // En un push se puede conservar el catálogo instalado si falla el origen.
-   existing=(await readPublished(read).catch(()=>null))?.source;
+   existing=(await readPublished(read,observe).catch(()=>null))?.source;
    try{prepared=await publishedSnapshot(existing);}catch{throw error;}
    console.warn('Catálogo de origen temporalmente inaccesible. Se conserva el publicado.');
   }
@@ -308,7 +337,7 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  const {data,revision}=prepared;
  // En push se prepara la copia aunque no cambie; el indicador debe reflejar el cambio real.
  // Si no se puede leer Hosting durante un push, conservar el comportamiento de arranque.
- const installed=installedPacket?.source??existing??(await readPublished(read).catch(error=>{if(scheduled)throw error;return null;}))?.source;
+ const installed=installedPacket?.source??existing??(await readPublished(read,observe).catch(error=>{if(scheduled)throw error;return null;}))?.source;
  const changed=revisionLine.exec(installed??'')?.[1]!==revision;
  if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
@@ -326,16 +355,17 @@ const hosting = 'https://anunciantes-guialocal.web.app/';
 
 async function readJson(read, url, settings) {
   const {allowMissing=false,observe=(_step)=>{},capture=(_captured)=>{},...options}=settings??{};
-  const response = await read(url, {...options,redirect:'error',signal:AbortSignal.timeout(90000)});
-  const raw=await response.text(),target=new URL(url);
-  let consumption=null;
-  if(target.href===worker){
-    const header=response.headers.get('X-GLD-Consumption');
-    if(header)try{consumption=JSON.parse(decodeURIComponent(header));}catch{}
-  }
-  observe({service:target.origin===new URL(hosting).origin?'hosting':target.href===worker?'worker':'identidad',
-    method:options.method??'GET',status:response.status,requestBodyBytes:byteLength(options.body??''),
-    responseBodyBytes:byteLength(raw),...(target.href===worker?{consumption}:{})});
+  const target=new URL(url);
+  const {response,raw}=await readPublicationResponse(read,url,{...options,signal:AbortSignal.timeout(90000)},(response,raw,complete)=>{
+    let consumption=null;
+    if(target.href===worker){
+      const header=response?.headers.get('X-GLD-Consumption');
+      if(header)try{consumption=JSON.parse(decodeURIComponent(header));}catch{}
+    }
+    observe({service:target.origin===new URL(hosting).origin?'hosting':target.href===worker?'worker':'identidad',
+      method:options.method??'GET',status:response?.status??null,requestBodyBytes:byteLength(options.body??''),
+      responseBodyBytes:raw===undefined?null:byteLength(raw),complete,...(target.href===worker?{consumption}:{})});
+  });
   capture({response,raw});
   if (response.status === 404 && allowMissing) return null;
   if (!response.ok) {
@@ -467,19 +497,19 @@ function hostingApi(token,read,observe){
   const call=async(path,...args)=>{
     const {method='GET',body,bytes}=args[0]??{};
     const url=new URL(path,api);
-    if(!['firebasehosting.googleapis.com','upload-firebasehosting.googleapis.com'].includes(url.hostname)||url.protocol!=='https:')throw Error('Destino Hosting inválido.');
+    if(!['https://firebasehosting.googleapis.com','https://upload-firebasehosting.googleapis.com'].includes(url.origin)||url.username||url.password)throw Error('Destino Hosting inválido.');
     const payload=bytes??(body?JSON.stringify(body):undefined);
     const sent=payload?byteLength(payload):0;
-    const response=await read(url,{method,redirect:'error',signal:AbortSignal.timeout(90000),
+    const {response,raw}=await readPublicationResponse(read,url,{method,signal:AbortSignal.timeout(90000),
       headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:bytes?{'Content-Type':'application/octet-stream'}:{})},
-      ...(payload?{body:payload}:{})});
-    const raw=await response.text();
-    const received=byteLength(raw);
-    metrics.requests++;
-    metrics.requestBodyBytes+=sent;
-    metrics.responseBodyBytes+=received;
-    if(bytes)metrics.uploadBytes+=sent;
-    observe({method,path:url.pathname,status:response.status,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes)});
+      ...(payload?{body:payload}:{})},(response,raw,complete)=>{
+      const received=raw===undefined?null:byteLength(raw);
+      metrics.requests++;
+      metrics.requestBodyBytes+=sent;
+      metrics.responseBodyBytes+=received??0;
+      if(bytes)metrics.uploadBytes+=sent;
+      observe({service:'firebase-hosting',method,path:url.pathname,status:response?.status??null,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes),complete});
+    });
     if(!response.ok)throw Object.assign(Error('Hosting: '+method+' '+url.pathname+' respondió '+response.status),{status:response.status});
     return raw&&!bytes?JSON.parse(raw):null;
   };

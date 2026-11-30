@@ -27,6 +27,7 @@ export class HostingCoordinator223 {
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};
   const q=(statement,...args)=>{const c=this.sql.exec(statement,...args),rows=[...c];metrics.rows_read+=c.rowsRead??rows.length;metrics.rows_written+=c.rowsWritten??0;return rows;};
+  try{
   const lease=()=>{const row=q('SELECT value FROM hosting_lease223 WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
   const putLease=value=>q('INSERT INTO hosting_lease223(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
   const requireLease=()=>{const value=lease();if(!value||value.token!==input.token||(input.owner&&value.owner!==input.owner)||value.expires<=this.now())throw Error('Conflicto: coordinación de Hosting vencida o ajena');return value;};
@@ -113,8 +114,8 @@ export class HostingCoordinator223 {
   if(input.action==='status')return done({state:state()});
   // Recuperación manual (Gran Hermano): independiente de horarios y reintentos agotados; mismo lease y mismas etapas.
   if(input.action==='manual-status'){
-   const rows=q('SELECT cutoff,value FROM hosting_cut223 ORDER BY cutoff DESC LIMIT 15');
-   const confirmed=rows.map(r=>JSON.parse(r.value)).find(v=>v.public?.phase==='done');
+   const row=q("SELECT value FROM hosting_cut223 WHERE cutoff<=? AND json_extract(value,'$.public.phase')='done' ORDER BY cutoff DESC LIMIT 1",cutoff)[0];
+   const confirmed=row?JSON.parse(row.value):null;
    const held=lease();
    return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
   }
@@ -236,5 +237,6 @@ export class HostingCoordinator223 {
    return done({state:s,held:!!current.intent});
   }
   throw Error('Operación de coordinación inválida');
+  }catch(error){throw Object.assign(error instanceof Error?error:Error(String(error)),{metrics});}
  }
 }

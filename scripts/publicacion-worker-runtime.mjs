@@ -1,3 +1,4 @@
+export {readPublicationResponse} from './publicacion-core.mjs';
 // Adaptador de producción de Worker. No hay disco ni lógica de proyección duplicada.
 import {createWebPublisher} from './publicacion-runtime-web.mjs';
 import {executeDaily223} from './publicacion-programada.mjs';
@@ -9,8 +10,8 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
  const prepare=async()=>{
   const w=createWebPublisher({identity});
   // Versión autenticada antes de leer: cualquier activación posterior invalida esta preparación.
-  const baseVersion=await w.inspectHostingVersion({token:await hostingToken(),read,observe});
-  const territory=await w.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read,scheduled:true,stageUnchanged:true,dataOnly:true});
+  const baseVersion=await w.inspectHostingVersion({token:await hostingToken(observe),read,observe});
+  const territory=await w.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read,scheduled:true,stageUnchanged:true,dataOnly:true,observe});
   const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryHash:territory.territoryHash,baseVersion,observe};
   let result;
   try{result=await w.publicarPaquetes(settings);}catch(error){
@@ -25,7 +26,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
  return executeDaily223({cutoff,coord,privateCut,now,alert,historical,prepare,deploy:async({files,mode,checkpoint,resume,release})=>{
   const w=createWebPublisher({initial:files,identity});
   const baseIndex=JSON.parse(await w.io.readFile('/plan.json','utf8'));
-  return w.deployHosting({stage:'/stage',mode,token:await hostingToken(),read,baseIndex,observe,checkpoint,resume,release});
+  return w.deployHosting({stage:'/stage',mode,token:await hostingToken(observe),read,baseIndex,observe,checkpoint,resume,release});
  },confirm:async({files,verify})=>{
   const w=createWebPublisher({initial:files,identity});
   return w.publicarPaquetes({mode:'commit',stage:'/stage',cutoff,read,privateSeparate:true,verifyPublished:verify,ghSummaryPath:'/summary.json',observe});
