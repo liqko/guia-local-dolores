@@ -1,5 +1,9 @@
 // Núcleo único de publicación. Los adaptadores Node y Web aportan E/S, compresión y hash.
 // No depende de disco, credenciales, GitHub, Buffer ni APIs específicas de un runtime.
+// Cloudflare entrega ETags débiles y con sufijo de compresión (W/"<sha256>-br"). Se conserva sólo la huella,
+// que coincide con el hash autenticado del inventario de Firebase; la comparación válida es contra ese inventario.
+const HOSTING_HASH229=/^(?:W\/)?"?([0-9a-f]{64})(?:-[a-z0-9]+)?"?$/i;
+
 export function createCutCore({io,join,isDeepStrictEqual,encodeCity,bookTools}){
 const {readFile,writeFile,mkdir}=io;
 const { applyDelta, idOf, schemaOf, validBook } = bookTools;
@@ -261,7 +265,7 @@ async function snapshot(received){
 async function readPublished(read){
  const response=await read(LIVE,{cache:'no-store',signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
- return {source:await response.text(),etag:response.headers.get('etag')};
+ return {source:await response.text(),etag:(HOSTING_HASH229.exec(String(response.headers.get('etag')??''))?.[1]?.toLowerCase()??null)};
 }
 async function publishedSnapshot(source){
  const stored=source?.match(/^const published = (\{.+\});$/m)?.[1];
@@ -273,7 +277,7 @@ async function publishedSnapshot(source){
 
 async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false}){
  let installedPacket=dataOnly?await readPublished(read):null;
- if(dataOnly&&(!scheduled||preserve||!installedPacket?.etag||!/^"[^"\r\n]+"$/.test(installedPacket.etag)))throw Error('Falta huella del catálogo instalado para el corte.');
+ if(dataOnly&&(!scheduled||preserve||!installedPacket?.etag))throw Error('Falta huella del catálogo instalado para el corte.');
  let source=installedPacket?installedPacket.source:await readFile(file,'utf8');
  if(dataOnly){
   await publishedSnapshot(source);
@@ -341,7 +345,7 @@ async function readJson(read, url, settings) {
 
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag,coordinationToken}=settings;
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag,baseVersion,coordinationToken}=settings;
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
@@ -374,16 +378,16 @@ async function publicarPaquetes(settings) {
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');
-  let base={status:0,etag:null};
+  let base={status:0,etag:HOSTING_HASH229.exec('')?.[1]??null};
   const previous = await readJson(read,new URL(indexPath,hosting),{
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
-    capture:response=>{base={status:response.status,etag:response.headers.get('etag')};},
+    capture:response=>{base={status:response.status,etag:(HOSTING_HASH229.exec(String(response.headers.get('etag')??''))?.[1]?.toLowerCase()??null)};},
   });
   if(planPath){
     if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
-    if(base.status!==404&&(!base.etag||!/^"[^"\r\n]+"$/.test(base.etag)))throw Error('Falta huella verificable del índice instalado.');
+    if(base.status!==404&&!base.etag)throw Error('Falta huella verificable del índice instalado.');
     const contentHash=previous&&await sha256(JSON.stringify({manifest:previous.manifest,schema:previous.schema}));
-    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{})}),{mode:0o600});
+    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
@@ -519,24 +523,19 @@ async function deployHosting(settings){
   if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
   if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
     !/^[A-Za-z0-9_-]+$/.test(target.slice((site+'/versions/').length))))throw Error('Indicá las dos versiones y verificá cuál está activa.');
-  if(baseIndex){
-    const url=new URL(manifestPath,'https://anunciantes-guialocal.web.app');
-    const response=await read(url,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(30000),
-      headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'}});
-    observe({service:'hosting-index',method:'HEAD',path:url.pathname,status:response.status,requestBodyBytes:0,responseBodyBytes:0,upload:false});
-    if(response.status!==baseIndex.status||(response.status!==404&&
-      (!baseIndex.etag||response.headers.get('etag')!==baseIndex.etag))){
-      throw Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.');
-    }
-  }
-  if(seo||data){
-    const response=await read(new URL('https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js'),{
-      method:'HEAD',redirect:'error',signal:AbortSignal.timeout(30000),headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'},
-    });
-    if(!baseIndex?.territoryEtag||!response.ok||response.headers.get('etag')!==baseIndex.territoryEtag)
-      throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
-  }
+  // La versión autenticada de Firebase identifica la edición; los ETag de transporte no se consultan.
+  const staleIndex=()=>Object.assign(Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.'),{code:'HOSTING_STALE_BASE'});
+  const staleTerritory=()=>Object.assign(Error('Cambió el catálogo territorial durante la preparación de la edición.'),{code:'HOSTING_STALE_BASE'});
+  if(baseIndex?.version&&baseIndex.version!==active)throw staleIndex();
   const previous=await listFiles(active);
+  if(baseIndex){
+    const indexHash=(HOSTING_HASH229.exec(String(baseIndex.etag??''))?.[1]?.toLowerCase()??null),territoryHash=(HOSTING_HASH229.exec(String(baseIndex.territoryEtag??''))?.[1]?.toLowerCase()??null);
+    // Los archivos leídos al preparar deben ser los de la versión activa: su huella coincide con el inventario autenticado.
+    if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||previous.get(manifestPath)!==indexHash))
+      throw staleIndex();
+    if((seo||data)&&(!territoryHash||previous.get('/plataforma/territorio-cache.js')!==territoryHash))
+      throw staleTerritory();
+  }else if(seo||data)throw Error('Falta el plan de la edición vigente.');
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
   const activate=async version=>{
     if(release){await release({expected:active,version});return {previous:active,version,metrics};}

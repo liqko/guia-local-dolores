@@ -11853,6 +11853,16 @@ async function routePublicationsV77(ctx){
   await syncPublicationReviewV77({db,cache,collection,id,current,next:saved});
   return json({success:true,item:saved});
  }
+ if(path==='/superadmin/publication/daily-recovery'){
+  const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
+  if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal'},403);
+  if(!['GET','POST'].includes(request.method))return json({success:false,message:'Método no permitido'},405);
+  if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
+  if(request.method==='POST'){const body=await request.json().catch(()=>null);if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);}
+  try{
+   return json({success:true,...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
+  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
+ }
  if(path==='/superadmin/publications/recent'){
   const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
   if(!canModerate2(auth))return json({success:false,message:'Sin permiso'},403);

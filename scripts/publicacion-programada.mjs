@@ -32,7 +32,10 @@ export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,co
   }catch(error){
    const message=errorMessage(error);
    const rebase=(error!==null&&(typeof error==='object'||typeof error==='function')&&'code' in error&&error.code==='HOSTING_STALE_BASE')||/Cambió el índice de Hosting|Cambió el catálogo territorial/.test(message);
-   await call('public-fail',{error:message,rebase});report.public='pending';alert('public',error);
+   // 4xx de Hosting (salvo 408/409/429) no se corrige reintentando; red, 5xx y cambios de base sí.
+   const status=error!==null&&typeof error==='object'&&'status' in error?Number(error.status):0;
+   const permanent=!rebase&&status>=400&&status<500&&![408,409,429].includes(status);
+   await call('public-fail',{error:message,rebase,permanent});report.public='pending';alert('public',error);
   }finally{await call('release');}
  };
  const settled=await Promise.allSettled([runPrivate(),runPublic()]);

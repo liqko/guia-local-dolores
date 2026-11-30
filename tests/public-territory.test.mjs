@@ -122,8 +122,8 @@ test('corte de datos conserva el código del catálogo activo y cambia sólo las
  const active=(await readFile(file,'utf8')).replace('/* GLD_CITY_BOOKS */ {}','/* GLD_CITY_BOOKS */ JSON.parse("{}")')+'\n// código instalado distinto de main\n';
  const changed={...packet,ciudades:[...packet.ciudades,{ciudad_id:'TAN',ciudad_visible:'Tandil'}]};
  const requests=[];
- const result=await preparePublicTerritory({file,scheduled:true,stageUnchanged:true,dataOnly:true,read:async url=>{requests.push(url);return url.endsWith('.js')?new Response(active,{headers:{etag:'"current"'}}):Response.json(changed);}});
- assert.equal(result.changed,true);assert.equal(result.territoryEtag,'"current"');assert.equal(requests.length,2);
+ const result=await preparePublicTerritory({file,scheduled:true,stageUnchanged:true,dataOnly:true,read:async url=>{requests.push(url);return url.endsWith('.js')?new Response(active,{headers:{etag:'W/"'+'c'.repeat(64)+'-br"'}}):Response.json(changed);}});
+ assert.equal(result.changed,true);assert.equal(result.territoryEtag,'c'.repeat(64));assert.equal(requests.length,2);
  const text=await readFile(file,'utf8');assert(text.includes('// código instalado distinto de main'));assert(text.includes('/* GLD_CITY_BOOKS */ {}'));
  assert.equal((await browser(text).load()).ciudades.length,2);
 });
