@@ -14,6 +14,8 @@ const validOwner=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,140}$/.test(
 const initial=cutoff=>({cutoff,private:{phase:'pending',attempts:0,nextAt:0},public:{phase:'pending',attempts:0,nextAt:0}});
 export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS&&part.nextAt<=now;
 const errorText=e=>String(e?.message??e).slice(0,350);
+// El proveedor sólo confirma rechazos de activación con un código HTTP entero.
+function isReleaseRejected(error){return error!==null&&(typeof error==='object'||typeof error==='function')&&'releaseRejected' in error&&error.releaseRejected===true&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500;}
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 export class HostingCoordinator223 {
  constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{}}){
@@ -82,7 +84,7 @@ export class HostingCoordinator223 {
    }catch(error){
     const current=lease();if(current?.token!==old.token)throw error;
     if(readOnly){this.alert('hosting-intent',error);return false;}
-    if(error?.releaseRejected===true&&error.status>=400&&error.status<500){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
+    if(isReleaseRejected(error)){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
     const failures=(current.intent.reconcileFailures??0)+1,delay=backoff(failures);
     putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures,...(failures===MAX_ATTEMPTS?{exhaustedAt:this.now()}: {})}});
     if(failures<MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
@@ -140,7 +142,7 @@ export class HostingCoordinator223 {
     value=requireLease();if(urgentSummary)await this.confirmIntent({urgentSummary});value=requireLease();delete value.intent;putLease(value);return done({result});
    }catch(error){
     // Una respuesta HTTP 4xx explícita prueba rechazo de esa petición.
-    if(error?.releaseRejected===true&&Number.isInteger(error?.status)&&error.status>=400&&error.status<500){value=requireLease();delete value.intent;putLease(value);}
+    if(isReleaseRejected(error)){value=requireLease();delete value.intent;putLease(value);}
     throw error;
    }finally{this.activating=false;}
   }
