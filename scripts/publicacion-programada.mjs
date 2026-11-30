@@ -1,5 +1,6 @@
 // Un único ejecutor lógico del corte. Las dependencias son el publicador común y el DO existente.
 import {cutDue} from './publicacion-coordinador.mjs';
+const errorMessage=error=>String(error!==null&&(typeof error==='object'||typeof error==='function')&&'message' in error&&error.message||error);
 export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,confirm,now=Date.now,alert=(_part,_error)=>{},historical=false}){
  const status=await coord({action:'status',cutoff});
  const report={cutoff,private:status.state.private.phase,public:status.state.public.phase};
@@ -7,7 +8,7 @@ export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,co
   if(historical||!cutDue(status.state.private,now()))return;
   const claim=await coord({action:'private-claim',cutoff});if(claim.busy)return;
   try{await privateCut(cutoff);await coord({action:'private-done',cutoff,token:claim.token});report.private='done';}
-  catch(error){await coord({action:'private-fail',cutoff,token:claim.token,error:String(error?.message||error)});report.private='pending';alert('private',error);}
+  catch(error){await coord({action:'private-fail',cutoff,token:claim.token,error:errorMessage(error)});report.private='pending';alert('private',error);}
  };
  const runPublic=async()=>{
   if(!cutDue(status.state.public,now())||historical&&status.state.public.phase!=='released')return;
@@ -29,8 +30,8 @@ export async function executeDaily223({cutoff,coord,privateCut,prepare,deploy,co
    }
    await call('renew');await confirm({cutoff,files,verify:part.verify});await call('public-done');report.public='done';
   }catch(error){
-   const message=String(error?.message||error);
-   const rebase=error?.code==='HOSTING_STALE_BASE'||/Cambió el índice de Hosting|Cambió el catálogo territorial/.test(message);
+   const message=errorMessage(error);
+   const rebase=(error!==null&&(typeof error==='object'||typeof error==='function')&&'code' in error&&error.code==='HOSTING_STALE_BASE')||/Cambió el índice de Hosting|Cambió el catálogo territorial/.test(message);
    await call('public-fail',{error:message,rebase});report.public='pending';alert('public',error);
   }finally{await call('release');}
  };
