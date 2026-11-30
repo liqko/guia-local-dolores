@@ -130,7 +130,7 @@
           if (!validBook(book, city) || book.revision !== info.revision) throw Error('Versión inválida');
         } catch (error) {
           if (!stillCurrent(city, info)) return api.get(city);
-          if (!isDelta || error?.transportUnavailable) throw error;
+          if (!isDelta || error!==null&&(typeof error==='object'||typeof error==='function')&&'transportUnavailable' in error&&error.transportUnavailable) throw error;
           // Recuperar desde la misma publicación estática, sin volver al Worker.
           book = await fetchJson(prefix + 'completo-' + info.revision + '.json');
           if (!validBook(book, city) || book.revision !== info.revision) throw Error('Versión inválida');
@@ -182,7 +182,9 @@
     // Una comprobación de autoridad permite retirar filas; el corte sigue
     // siendo el único que puede incorporar contenido nuevo a la edición.
     const previous=moduleFrom(book.needsVerification,family,context);
-    const [field,id]=lists[family];
+    const entry=Object.entries(lists).find(([name])=>name===family);
+    if(!entry)throw Error('Familia pública inválida');
+    const [field,id]=entry[1];
     if(current?.success!==true||!Array.isArray(current[field]))throw Error('Publicaciones vigentes no disponibles');
     const rows=previous?.[field]||[];
     if(!rows.length)return {...current,[field]:[]};
@@ -244,25 +246,35 @@
     const parent=Reflect.get(root,'parent');
     const inherited=parent&&Reflect.get(parent,'GLD_PAQUETE_CIUDAD');
     if (parent && !Object.is(parent,root) && inherited) {
-      root.GLD_PAQUETE_CIUDAD = inherited;
+      Object.assign(root,{GLD_PAQUETE_CIUDAD:inherited});
       return;
     }
   } catch (_) {}
   const verificationKey='gld-publicaciones-revalidar-desde';
   let verifySince=0;
-  try { verifySince=Number(root.sessionStorage.getItem(verificationKey))||0; } catch (_) {}
+  function session(){
+    const store='sessionStorage' in root?root.sessionStorage:undefined;
+    if(!store||typeof store!=='object'||!('getItem' in store)||typeof store.getItem!=='function'||!('setItem' in store)||typeof store.setItem!=='function')throw Error('Almacenamiento de sesión no disponible');
+    return store;
+  }
+  try { verifySince=Number(session().getItem(verificationKey))||0; } catch (_) {}
   // Acceso indirecto: el editor de Cloudflare compila este archivo con tipos de Worker, sin DOM.
   const offline=()=>Reflect.get(root,'navigator')?.onLine===false;
   const listen=(type,fn)=>Reflect.apply(Reflect.get(root,'addEventListener'),root,[type,fn]);
   function recheck(){
     if(offline())return;
-    root.sessionStorage.setItem(verificationKey,String(Date.now()));
+    session().setItem(verificationKey,String(Date.now()));
     root.location.reload();
   }
   listen('online',recheck);
   listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();});
   const storage=localBooks();
-  const embedded=city=>root.GLD_CATALOGO_TERRITORIAL?.paqueteCiudad?.(city);
+  const embedded=city=>{
+    const catalog='GLD_CATALOGO_TERRITORIAL' in root?root.GLD_CATALOGO_TERRITORIAL:undefined;
+    if(!catalog||typeof catalog!=='object'||!('paqueteCiudad' in catalog)||catalog.paqueteCiudad==null)return undefined;
+    if(typeof catalog.paqueteCiudad!=='function')throw Error('Catálogo territorial inválido');
+    return catalog.paqueteCiudad(city);
+  };
   async function fetchJson(path, options={}){
     if(offline())throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
     let response;
@@ -328,7 +340,7 @@
     const independent=withoutStalePublications(previous)??{city,stale:true,modules:{}};
     return {...independent,needsVerification:published&&!Object.hasOwn(published.manifest,city)?{}:previous??{}};
   }
-  root.GLD_PAQUETE_CIUDAD={
+  Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     async get(cityId){
       await verify();
       if(!verifySince)return books.get(cityId);
@@ -345,5 +357,5 @@
       return moduleFrom(await this.get(cityId),family,context);
     },
     replaceWithVerifiedRows,
-  };
+  }});
 })(globalThis);
