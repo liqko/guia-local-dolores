@@ -50,7 +50,7 @@ function hostingActor223(actor){
   releaseVersion:async options=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env)}),
   inspectVersion:async()=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env)}),
   confirmIntent:async intent=>confirmUrgentIntent223(actor,intent),
-  arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:String(error.message||error)}))
+  arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
  });return actor.hostingCoordinator223;
 }
 // Reuse the same object without a nested request to its own binding during an alarm.
@@ -96,18 +96,20 @@ async function hostingWake223(actor){
 }
 async function runCut223(env,cutoff,historical=false){
  if(!hostingConfig223(env))return;
- const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:'CRON',path:'/internal/city-books',operations:{},hosting:/** @type {Record<string,unknown>[]} */ ([])};
+ /** @type {{event:string,worker_version:string,started_at:string,status:number,method:string,path:string,operations:Record<string,GLDOperationCounter228>,hosting:Record<string,unknown>[],result?:Awaited<ReturnType<typeof GLD_PUBLICADOR223.runCloudflareCut223>>}} */
+ const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:'CRON',path:'/internal/city-books',operations:{},hosting:[]};
  const scoped=coordinatedCities119(requestCache121(observeKv117(env,report),report),report);
+ /** @param {string|URL} url @param {RequestInit} [options] */
  const read=async(url,options={})=>{
   const target=new URL(url);
   if(target.href==='https://login.liqkoargentina.workers.dev/internal/city-books'){
-   try{return await handleCityBookCut223({data:JSON.parse(options.body),env:scoped,report});}catch(error){return json({success:false,message:errorMessage227(error)},httpFailureStatus228(error));}
+   try{if(typeof options.body!=='string')throw Error('Cuerpo interno de corte inválido.');return await handleCityBookCut223({data:JSON.parse(options.body),env:scoped,report});}catch(error){return json({success:false,message:errorMessage227(error)},httpFailureStatus228(error));}
   }
   if(target.origin==='https://login.liqkoargentina.workers.dev'&&target.pathname==='/territory/public')return territoryPublic({cache:createCache(scoped)});
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:input=>hostingCoord223(scoped,input),privateCut:async cutoff=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:()=>hostingToken223(env),observe:step=>report.hosting.push(step),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:String(error.message||error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:input=>hostingCoord223(scoped,input),privateCut:async cutoff=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:()=>hostingToken223(env),observe:step=>report.hosting.push(step),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
