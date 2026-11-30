@@ -1,3 +1,9 @@
+## 30/11/2026 — Worker 230 corregido para el editor de Cloudflare
+
+El instalable del run 46519780096 queda sustituido. El TS2367 del artefacto anterior se reprodujo con `@cloudflare/workers-types@5.20261129.1`. El transporte conserva `redirect: 'manual'` y rechaza los estados 3xx y 0 sin seguir destinos. El control oficial verifica el compilado completo con esas definiciones de Cloudflare y conserva los controles previos. GitHub Actions aprobó las pruebas afectadas y el perfil nativo informó cero diagnósticos.
+
+[Instalable vigente](https://github.com/liqko/guia-local-dolores/actions/runs/46530325756/artifacts/15432275739) · [CI oficial](https://github.com/liqko/guia-local-dolores/actions/runs/46530325756). SHA-256 del Worker `c58b7525ebc7a7835a94f6d344b16e79ff439496f0edf6636c11d0d1169659ff`. Revisión HTTP esperada `8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23`. Producción sin cambios.
+
 ## 30/11/2026 — Worker 230 compilado y verificado en GitHub Actions
 
 Base definitiva del 229 `fd8cf0d`, rama `fix/worker230-publicacion`, implementación final `aeb4e8b`. El fetch compartido usa redirección manual y rechaza HTTP 3xx sin seguir el destino. Se revisaron el catálogo, el índice, Firebase Hosting, OAuth, activación, reconciliación y confirmación. Las huellas del corte siguen basadas en contenido comprimido y en el inventario autenticado.
@@ -6,7 +12,7 @@ El registro de Gran Hermano recupera el último corte público confirmado entre 
 
 CI oficial aprobado en workerd con Firebase simulado, SQLite real del Durable Object, redirección con fetch nativo, fallos antes y después de encabezados y recuperación con una sola activación y confirmación. Pruebas 2+65+13+89 aprobadas, integraciones Titularidad y Eventos aprobadas, puerta T1=1666, otros=0, FP1=1. [Ejecución oficial](https://github.com/liqko/guia-local-dolores/actions/runs/46519780096).
 
-[Instalable Worker 230 y HTML de Administración](https://github.com/liqko/guia-local-dolores/actions/runs/46519780096/artifacts/15426094544). SHA-256 de `worker230.mjs`: `ef359aaaa6e01676fd4e04b25863aea5918f976d7f095cae9cff1e82b5212915`. Revisión HTTP esperada `e0a0dc3723c0ecfe6a5a610261e9160b424ba447118cd885cd8a5ca7e158e24a`. Candidato verificado, pendiente de autorización de instalación y publicación.
+[Instalable anterior 230, sustituido](https://github.com/liqko/guia-local-dolores/actions/runs/46519780096/artifacts/15426094544). SHA-256 de `worker230.mjs`: `ef359aaaa6e01676fd4e04b25863aea5918f976d7f095cae9cff1e82b5212915`. Revisión HTTP esperada `e0a0dc3723c0ecfe6a5a610261e9160b424ba447118cd885cd8a5ca7e158e24a`. Candidato verificado, pendiente de autorización de instalación y publicación.
 
 ## 30/11/2026 — Worker 229 activo y publicación selectiva pendiente
 
