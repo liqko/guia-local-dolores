@@ -1274,7 +1274,7 @@ function createCache(env) {
   if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
     throw new Error("Falta binding GLD_CACHE_KV.");
   }
-  return {
+  const cache={
     invalidatePendingEvents126:env.GLD_PUBLIC_CACHE?()=>pendingActor126(env,'pending-events-invalidate'):null,
     async get(key3) {
       const raw = await kv.get(key3);
@@ -1288,10 +1288,11 @@ function createCache(env) {
     async put(key3, value, options) {
       await kv.put(key3, JSON.stringify(value), options);
     },
-    async del(key3) {
+    async del(/** @type {string} */ key3) {
       if (typeof kv.delete === "function") await kv.delete(key3);
     }
   };
+  return /** @type {typeof cache & {ensureGuideBaseInternal?:(aid:string)=>ReturnType<typeof ensureGuideBaseFromPrivateInternal>}} */ (cache);
 }
 
 // reconstruccion/worker/core/http.js
@@ -1665,8 +1666,9 @@ async function cityDelete146Core(/** @type {any} */ {auth,id:rawId,body={},db,ca
  if(!retired&&active(city)&&!saved)return reply(409,{success:false,code:"CITY_MUST_BE_SUSPENDED",message:"Primero debe suspenderse la ciudad; no se eliminó nada."});
  const nombre=text3(city?.ciudad_visible||city?.nombre||city?.ciudad||saved?.nombre);
  const liveRows=async(/** @type {string} */ source,/** @type {string} */ field,/** @type {number} */ limit)=>{const rows=(await db.queryEqual(source,field,id,limit)).filter((/** @type {any} */ r)=>text3(r[field])===id);return {rows,live:rows.filter((/** @type {any} */ r)=>!cityTombstone146(r))};};
- /** @type {Record<string,number|string>} */ let inventario={};/** @type {Record<string,number|string>} */ let conservados={};let lecturas=0;/** @type {any[]} */ let seen=[];
- const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,any>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);seen.push([collection,field,live]);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
+ /** @type {Record<string,number|string>} */ let inventario={};
+ /** @type {Record<string,number|string>} */ let conservados={};let lecturas=0;/** @type {any[]} */ let seen=[];
+ const count=async(/** @type {string} */ collection,/** @type {string} */ field,/** @type {Record<string,number|string>} */ target)=>{const {rows,live}=await liveRows(collection,field,1000);lecturas+=Math.max(rows.length,1);seen.push([collection,field,live]);if(live.length)target[collection+"."+field]=rows.length>=1000?"1000+":live.length;if(rows.length>live.length)conservados["lapidas:"+collection]=rows.length-live.length;};
  // La huella cubre el contenido inventariado, no sólo sus totales: cualquier cambio posterior a la simulación exige confirmar de nuevo.
  const inventory=async()=>{inventario={};conservados={};seen=[];for(const [source,field] of CITY_PURGE146.phases)if(source.startsWith("@")){if(source!=="@afectados"){const ids=await cityPurgePacketIds146(cache,source,id);seen.push([source,ids]);if(ids.length)inventario["publicados:"+source.slice(1)]=ids.length;}}else await count(source,field,inventario);return {inventario,huella:await cityPrint146(seen)};};
  if(modo==="simular"){
