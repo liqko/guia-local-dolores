@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import * as io from 'node:fs/promises';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -71,7 +72,7 @@ assert.equal(versionResponse.headers.get('x-gld-worker-version'), '229');
 assert.equal(versionResponse.headers.get('x-gld-worker-revision'), revision);
 assert.equal(process.env.GLD_HOSTING_COORDINATION, '1');
 
-const { releaseHostingVersion } = createHostingCore({ byteLength: Buffer.byteLength });
+const { releaseHostingVersion } = createHostingCore({ io, byteLength: Buffer.byteLength });
 const identity = await githubIdentity();
 async function coordinate(action, args = {}) {
   const response = await fetch(worker + '/internal/hosting-coordination', {
