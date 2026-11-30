@@ -69,6 +69,9 @@ export class HostingCoordinator223 {
     if(active!==intent.version){
      if(active&&active!==intent.expected)throw Object.assign(Error('Una versión ajena sustituyó la base de una activación incierta; no se revierte.'),{code:'HOSTING_FOREIGN_RELEASE'});
      if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS)throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
+     // Tras una inspección adelantada por la recuperación manual, no se reenvía antes de que venza la ventana de la petición previa.
+     const protectUntil=(intent.lastSubmittedAt??intent.at??0)+LEASE_MS;
+     if(intent.manualAt&&this.now()<protectUntil){const current=lease();if(current?.token===old.token){putLease({...current,expires:protectUntil});await this.arm(protectUntil);}return false;}
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
      await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
@@ -108,6 +111,30 @@ export class HostingCoordinator223 {
    return done({state:current,pending:pending.reverse(),nextAt:times.length?Math.min(...times):null,hasIntent:!!held?.intent});
   }
   if(input.action==='status')return done({state:state()});
+  // Recuperación manual (Gran Hermano): independiente de horarios y reintentos agotados; mismo lease y mismas etapas.
+  if(input.action==='manual-status'){
+   const rows=q('SELECT cutoff,value FROM hosting_cut223 ORDER BY cutoff DESC LIMIT 15');
+   const confirmed=rows.map(r=>JSON.parse(r.value)).find(v=>v.public?.phase==='done');
+   const held=lease();
+   return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
+  }
+  if(input.action==='manual-open'){
+   const s=state();
+   if(s.public.phase==='done'&&s.private.phase==='done')return done({state:s,done:true});
+   const manual={by:String(input.by??'').slice(0,140),at:now,count:(s.manual?.count??0)+1};
+   if(!['done','superseded'].includes(s.public.phase))s.public={...s.public,attempts:0,nextAt:0,stopped:false};
+   if(!['done','superseded'].includes(s.private.phase)&&!(s.private.claim&&s.private.claim.expires>now))s.private={...s.private,attempts:0,nextAt:0,claim:null};
+   this.storage.transactionSync(()=>{
+    save({...s,manual});
+    const held=lease();
+    // Sólo la intención propia del corte diario se inspecciona ahora; la de otro publicador (código, urgencia) conserva su ciclo.
+    if(held?.intent&&String(held.owner??'').startsWith('daily:'))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0,reconcileAttempts:0,manualAt:now}});
+   });
+   return done({state:{...s,manual}});
+  }
+  if(input.action==='manual-result'){
+   const s=state();s.manual={...(s.manual??{}),result:{at:now,ok:input.ok===true,message:String(input.message??'').slice(0,350)}};save(s);return done({state:s});
+  }
   if(input.action==='acquire'){
    if(!validOwner(input.owner))throw Error('Responsable inválido');
    let old=lease();
@@ -204,6 +231,8 @@ export class HostingCoordinator223 {
    if(input.rebase===true&&!current.intent&&s.public.phase!=='released'){
     this.storage.transactionSync(()=>{q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);s.public=retry({phase:'pending',attempts:s.public.attempts,nextAt:0},now,input.error);save(s);});
    }else{s.public=retry(s.public,now,input.error);save(s);}
+   // Defecto persistente: sin reintentos automáticos inútiles; queda para la recuperación manual.
+   if(input.permanent===true){s.public={...s.public,attempts:MAX_ATTEMPTS,stopped:true};save(s);}
    return done({state:s,held:!!current.intent});
   }
   throw Error('Operación de coordinación inválida');

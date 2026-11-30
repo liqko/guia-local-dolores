@@ -61,7 +61,7 @@ test('corte sin cambios prepara sólo índice y no confirma antes de verlo insta
     return Response.json({releases:[{version:{name:active}}]});
   };
   const contentHash=createHash('sha256').update(JSON.stringify({manifest})).digest('hex');
-  const deploy={stage,mode:'watermark',token:'fixture',read:readApi,baseIndex:{status:200,etag:'"prior"',cutoff,contentHash}};
+  const deploy={stage,mode:'watermark',token:'fixture',read:readApi,baseIndex:{status:200,hash:'b'.repeat(64),cutoff,contentHash}};
   await assert.rejects(deployHosting({...deploy,baseIndex:{...deploy.baseIndex,contentHash:'incorrect'}}),/cambió el contenido/);
   assert.equal(uploads,0);
   assert.equal((await deployHosting(deploy)).version,site+'new');
@@ -108,13 +108,14 @@ test('Hosting conserva archivos y rutas ajenos al despacho urgente por sus hashe
     await writeFile(join(stage,path),JSON.stringify(value));
   }
   const calls=[];
-  let active=old, stagedFiles, etag='"base"';
+  let active=old, stagedFiles, etag='a'.repeat(64);
+  const listedOld={...untouched,[root+'publicacion.json']:'a'.repeat(64)};
   const api=async(url,options)=>{
     calls.push([url.pathname,options.method]);
     if(options.method==='HEAD')return new Response(null,{headers:{etag}});
     const json=()=>JSON.parse(options.body);
     if(options.method==='GET'&&url.pathname.endsWith('/releases'))return Response.json({releases:[{version:{name:active}}]});
-    if(url.pathname.endsWith('/files'))return Response.json({files:Object.entries(active===old?untouched:stagedFiles).map(([path,hash])=>({path,hash}))});
+    if(url.pathname.endsWith('/files'))return Response.json({files:Object.entries(active===old?listedOld:stagedFiles).map(([path,hash])=>({path,hash}))});
     if(options.method==='GET'&&url.pathname.endsWith('/base'))return Response.json({config});
     if(url.pathname.endsWith('/versions')){
       assert.deepEqual(json(),{config});
@@ -138,24 +139,25 @@ test('Hosting conserva archivos y rutas ajenos al despacho urgente por sus hashe
     assert.fail(url.href);
   };
   const steps=[];
-  const options={stage,mode:'urgent',token:'fixture',read:api,baseIndex:{status:200,etag}};
+  const options={stage,mode:'urgent',token:'fixture',read:api,baseIndex:{status:200,hash:etag}};
   const result=await deployHosting({...options,observe:step=>steps.push(step)});
   assert.equal(result.previous,old);
   assert.equal(result.version,version);
-  assert.equal(result.metrics.requests,calls.length-1);
+  assert.equal(result.metrics.requests,calls.length);
   assert.equal(result.metrics.requestBodyBytes,steps.reduce((sum,step)=>sum+step.requestBodyBytes,0));
   assert.equal(result.metrics.responseBodyBytes,steps.reduce((sum,step)=>sum+step.responseBodyBytes,0));
   assert(result.metrics.uploadBytes>0);
   t.diagnostic(JSON.stringify(result.metrics));
   assert.equal(calls.filter(([path,method])=>path.startsWith('/upload')&&method==='POST').length,1);
-  const same=await deployHosting(options);
-  assert.equal(same.metrics.requests,2);
+  // Reintento tras activar: el punto de control reconoce la versión ya activa sin volver a publicar.
+  const same=await deployHosting({...options,resume:{base:old,version}});
+  assert.equal(same.version,version);
+  assert.equal(same.metrics.requests,1);
   assert.equal(same.metrics.uploadBytes,0);
-  etag='"otro"';
   await assert.rejects(deployHosting(options),/Cambió el índice/);
-  etag='"base"';
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:stagedFiles[root+'publicacion.json'],version:old}}),/Cambió el índice/);
   await writeFile(join(stage,'plataforma','carcasa.html'),'modificación ajena');
-  await assert.rejects(deployHosting(options),/ajenos/);
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:stagedFiles[root+'publicacion.json']}}),/ajenos/);
   assert.equal(calls.filter(([path,method])=>path.endsWith('/releases')&&method==='POST').length,1);
 });
 
@@ -231,8 +233,8 @@ test('el bloque de main conserva datos, inicialización de Firebase y recursos a
     }
     assert.fail(url.href);
   };
-  const options={stage,mode:'overlay',expected:base,baseIndex:{status:200,etag:'"base"'},overlayPaths,token:'fixture',read};
-  await assert.rejects(deployHosting({...options,baseIndex:{status:200,etag:'"otro"'}}),/Cambió el índice/);
+  const options={stage,mode:'overlay',expected:base,baseIndex:{status:200,hash:'a'.repeat(64)},overlayPaths,token:'fixture',read};
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:'f'.repeat(64)}}),/Cambió el índice/);
   assert.equal(uploads,0);
   const result=await deployHosting(options);
   assert.equal(result.version,candidate);
@@ -306,19 +308,19 @@ test('Hosting conserva SEO al publicar datos y renueva sólo SEO tras validar am
     if(method==='POST'&&url.pathname.endsWith('/releases')){active=url.searchParams.get('versionName');return Response.json({});}
     return Response.json({config});
   };
-  const baseIndex={status:200,etag:'"index"',territoryEtag:'"catalogue"'};
+  const baseIndex={status:200,hash:'d'.repeat(64),territoryHash:'9'.repeat(64)};
   await deployHosting({stage:data,mode:'code',read,token:'fixture',baseIndex});
   assert.equal(last[page],hashes[page]);
   assert.equal(last['/__/firebase/init.js'],staticFiles['/__/firebase/init.js']);
   assert.equal(last['/plataforma/assets/app/previo.js'],staticFiles['/plataforma/assets/app/previo.js']);
-  Object.assign(hashes,last);
+  Object.assign(hashes,last);baseIndex.hash=hashes[index];
   assert.equal((await deployHosting({stage:data,mode:'code',read,token:'fixture',baseIndex})).version,active);
   assert.equal(creates,1);
-  territory='"other"';
+  hashes['/plataforma/territorio-cache.js']='8'.repeat(64);
   const args={stage:seo,mode:'seo',read,token:'fixture',baseIndex};
   await assert.rejects(deployHosting(args),/Cambió el catálogo/);
   assert.equal(creates,1);
-  territory='"catalogue"';
+  hashes['/plataforma/territorio-cache.js']='9'.repeat(64);
   await deployHosting(args);
   const { [page]:removed, ...untouched }=hashes;
   assert.deepEqual(Object.fromEntries(Object.entries(last).filter(([path])=>!['/sitemap.xml','/robots.txt'].includes(path))),untouched);
@@ -326,7 +328,7 @@ test('Hosting conserva SEO al publicar datos y renueva sólo SEO tras validar am
   assert(last['/robots.txt']);
 });
 
-test('corte data preserva todos los hashes de software/SEO, elimina sólo paquetes retirados y verifica dos ETags',async t=>{
+test('corte data preserva todos los hashes de software/SEO, elimina sólo paquetes retirados y verifica las dos huellas contra el inventario',async t=>{
  const stage=await mkdtemp(join(tmpdir(),'gld-data-only-'));t.after(()=>rm(stage,{recursive:true,force:true}));
  await mkdir(join(stage,root,'QQ'),{recursive:true});
  const site='sites/anunciantes-guialocal/versions/',base=site+'base',next=site+'new';
@@ -346,9 +348,10 @@ test('corte data preserva todos los hashes de software/SEO, elimina sólo paquet
   if(method==='POST'&&url.pathname.endsWith('/releases')){active=url.searchParams.get('versionName');return Response.json({});}
   assert.fail(url.href);
  };
- const args={stage,mode:'data',token:'fixture',read,baseIndex:{status:200,etag:'"index"',territoryEtag:'"territory"'}};
- etag='"concurrent"';await assert.rejects(deployHosting(args),/Cambió el catálogo/);assert.equal(created,0);etag='"territory"';
+ const args={stage,mode:'data',token:'fixture',read,baseIndex:{status:200,hash:'e'.repeat(64),territoryHash:'d'.repeat(64),version:base}};
+ old['/plataforma/territorio-cache.js']='0'.repeat(64);await assert.rejects(deployHosting(args),/Cambió el catálogo/);assert.equal(created,0);old['/plataforma/territorio-cache.js']='d'.repeat(64);
+ active=site+'ajena';await assert.rejects(deployHosting(args),/Cambió el índice/);assert.equal(created,0);active=base;
  await write('/plataforma/administracion.html','ajeno');await assert.rejects(deployHosting(args),/sólo admite/);assert.equal(created,0);await rm(join(stage,'plataforma/administracion.html'));
  assert.equal((await deployHosting(args)).version,next);assert.equal(created,1);
- assert.equal((await deployHosting(args)).version,next);assert.equal(created,1);
+ assert.equal((await deployHosting({...args,resume:{base,version:next}})).version,next);assert.equal(created,1);
 });

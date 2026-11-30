@@ -7,7 +7,7 @@ test('Worker integrado: versión y Cron inactivo por defecto, sin bindings ni pu
  const env=new Proxy({}, {get(_,key){if(key==='GLD_CUT_EXECUTOR')return undefined;throw Error('No debe acceder a '+String(key));}});
  assert.equal(await worker.default.scheduled({scheduledTime:Date.now()},env),undefined);
  const s=await readFile(artifact,'utf8');
- assert.ok(s.includes("WORKER_VERSION = '"+artifact.match(/worker(226|227|228)/)[1]+"'"));assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
+ assert.ok(s.includes("WORKER_VERSION = '"+artifact.match(/worker(226|227|228|229)/)[1]+"'"));assert.match(s,/HostingCoordinator223/);assert.match(s,/runCloudflareCut223/);
 });
 test('Cron no arranca con configuración incompleta',async()=>{
  await assert.rejects(worker.default.scheduled({scheduledTime:Date.now()},{GLD_CUT_EXECUTOR:'cloudflare'}),/Activación incompleta/);
@@ -18,7 +18,7 @@ import {generateKeyPairSync,createHash} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
-async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false}={}){
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false}={}){
  let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
  let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
  t.mock.method(Date,'now',()=>clock);
@@ -52,7 +52,10 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(u.hostname==='oauth2.googleapis.com'){assert.equal(method,'POST');return reply({access_token:'fixture-token',expires_in:3600});}
   if(u.hostname==='anunciantes-guialocal.web.app'){
    const h=versions.get(live).files.get(u.pathname);if(!h)return new Response(null,{status:404});
-   const b=gunzipSync(bodies.get(h));return new Response(method==='HEAD'?null:b,{headers:{etag:'"'+hashOf(b)+'"'}});
+   // Otra publicación activa una versión distinta justo después de que el corte leyó el índice.
+   if(foreignSwap&&u.pathname===index){foreignSwap=false;const foreign=prefix+'/versions/ajena';versions.set(foreign,{status:'FINALIZED',files:new Map([...versions.get(live).files,[index,stored(JSON.stringify({cutoff:cutoff-DAY,manifest:{},ajena:true}))]]),config:{cleanUrls:true}});live=foreign;}
+   const b=gunzipSync(bodies.get(h));// ETag débil y ajeno al contenido: el corte debe ignorarlo y calcular la huella del contenido.
+   return new Response(method==='HEAD'?null:b,{headers:{etag:'W/"'+'0'.repeat(64)+'-br"'}});
   }
   if(u.hostname==='upload-firebasehosting.googleapis.com'){const hash=u.pathname.split('/').at(-1);const b=Buffer.from(opt.body);assert.equal(hashOf(b),hash);bodies.set(hash,b);return new Response('');}
   assert.equal(u.hostname,'firebasehosting.googleapis.com','No se permite tráfico externo de la simulación');
@@ -166,4 +169,82 @@ test('economia fallo-tardio',async t=>{
  assert.equal(f.indexOf().cutoff,cutoff+DAY);
  assert.equal(f.counts().posts,m.posts+1,'Sólo se activa la edición del nuevo corte');
  assert.equal(f.alarm(),null);f.assertSoftware();
+});
+
+test('Worker 229: el corte ignora el ETag (débil y sin relación con el contenido) y no consulta encabezados',async t=>{
+ const f=await fixture(t,{territoryChanged:true});const r=await f.run();
+ assert.equal(r.public,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.metrics().hostingHead,0);assert.equal(f.counts().posts,1);f.assertSoftware();
+});
+test('Worker 229: cambio de versión activa durante la preparación no reemplaza la edición vigente y se rehace sobre la nueva',async t=>{
+ const f=await fixture(t,{territoryChanged:true,foreignSwap:true});await f.run();
+ const s=await f.stateOf(cutoff);assert.equal(s.public.phase,'pending');assert.match(s.public.error,/Cambió el índice/);
+ assert.equal(f.counts().posts,0);assert.equal(f.counts().created,0);assert.equal(f.indexOf().ajena,true,'la edición vigente queda intacta');
+ await f.fire();
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.indexOf().ajena,undefined);assert.equal(f.counts().posts,1);f.assertSoftware();
+});
+test('Worker 229: reintentos agotados; recuperación manual independiente, sin repetir etapas confirmadas',async t=>{
+ const f=await fixture(t,{territoryFail:true,privateFail:true});await f.run();
+ let n=0;while(f.alarm()!==null&&n++<8)await f.fire();
+ assert.equal(f.alarm(),null);assert.equal((await f.stateOf(cutoff)).public.attempts,3);
+ const status=await f.coord({action:'manual-status'});assert.equal(status.state.public.phase,'pending');assert.equal(status.lastConfirmed,null);assert.match(status.state.public.error,/territory unavailable/);
+ f.setTerritoryFail(false);f.setPrivateFail(false);f.restart();
+ const before=f.metrics();
+ const done=await f.coord({action:'manual-run',by:'principal@guia.test'});
+ const after=f.metrics(),delta=Object.fromEntries(Object.keys(after).map(k=>[k,after[k]-before[k]]));console.log('ECONOMIA manual '+JSON.stringify(delta));
+ assert.equal(done.result.ok,true,done.result.message);assert.equal(done.state.public.phase,'done');assert.equal(done.state.private.phase,'done');
+ assert.equal(done.lastConfirmed.cutoff,cutoff);assert.equal(done.state.manual.by,'principal@guia.test');assert.equal(done.state.manual.result.ok,true);
+ assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().posts,1);assert.equal(delta.firestoreCalls,0);
+ const again=await f.coord({action:'manual-run',by:'principal@guia.test'});
+ assert.equal(again.result.message,'No hay actualizaciones pendientes.');assert.equal(f.counts().posts,1);f.assertSoftware();
+});
+test('Worker 229: recuperaciones manuales simultáneas y con el programador usan el mismo coordinador sin duplicar',async t=>{
+ const f=await fixture(t,{territoryFail:true});await f.run();
+ let n=0;while(f.alarm()!==null&&n++<8)await f.fire();
+ f.setTerritoryFail(false);
+ const results=await Promise.all([f.coord({action:'manual-run',by:'a'}),f.coord({action:'manual-run',by:'b'}),f.run()]);
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');assert.equal(f.counts().posts,1);assert.equal(f.counts().created,1);
+ assert(results.slice(0,2).some(r=>r.result.ok||r.busy));f.assertSoftware();
+});
+test('Worker 229: interrupción tras activar durante la recuperación manual; el reintento confirma sin otra activación',async t=>{
+ const f=await fixture(t,{territoryFail:true});await f.run();
+ let n=0;while(f.alarm()!==null&&n++<8)await f.fire();
+ f.setTerritoryFail(false);f.setReleaseFailure('after');
+ const first=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(first.result.ok,false);assert.equal(f.counts().posts,1);assert.equal(f.counts().actual,1);
+ f.restart();
+ const second=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(second.result.ok,true,second.result.message);assert.equal(f.counts().posts,1,'no repite la activación');assert.equal(f.indexOf().cutoff,cutoff);f.assertSoftware();
+});
+test('Worker 229: activaciones agotadas sin efecto; la recuperación manual respeta la ventana de la petición previa y luego desbloquea',async t=>{
+ const f=await fixture(t,{territoryChanged:true,releaseFailure:'always-before'});await f.run();
+ let n=0;while(f.alarm()!==null&&n++<12)await f.fire();
+ assert.equal(f.alarm(),null);assert.equal(f.counts().actual,0);
+ const postsBefore=f.counts().posts;f.setReleaseFailure('');f.restart();
+ const first=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(first.result.ok,false);
+ {
+  assert.match(first.result.message,/todavía puede completarse/);assert.equal(f.counts().posts,postsBefore,'no reenvía dentro de la ventana');
+  assert(f.alarm()!==null&&f.alarm()>f.clock());
+  let k=0;while(f.alarm()!==null&&k++<6)await f.fire();
+ }
+ const s=await f.stateOf(cutoff);
+ assert.equal(s.public.phase,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().posts,postsBefore+1);f.assertSoftware();
+});
+test('Worker 229: la recuperación manual no reactiva un despliegue de código agotado',async t=>{
+ const f=await fixture(t,{territoryFail:true});await f.run();
+ const owner='gh:900:code',lease=await f.coord({action:'acquire',owner});assert(lease.token);
+ const args=f.makeUrgentCandidate();f.setReleaseFailure('always-before');
+ await assert.rejects(f.coord({action:'activate',owner,token:lease.token,...args}));
+ let n=0;while(f.alarm()!==null&&n++<20)await f.fire();
+ const posts=f.counts().posts;f.setReleaseFailure('');f.setTerritoryFail(false);f.restart();
+ const r=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(r.result.ok,false);assert.equal(f.counts().posts,posts,'no reenvía la versión de código');assert.equal(f.counts().actual,0);
+ let k=0;while(f.alarm()!==null&&k++<20)await f.fire();
+ assert.equal(f.counts().posts,posts,'tampoco al vencer la ventana');
+});
+test('Worker 229: la recuperación manual exige sesión y es exclusiva del administrador principal',async t=>{
+ const f=await fixture(t);
+ for(const method of ['GET','POST']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev/superadmin/publication/daily-recovery',{method,...(method==='POST'?{body:'{"confirmar":true}'}:{})}),f.env);assert.equal(resp.status,401);}
+ const s=await readFile(artifact,'utf8');assert.match(s,/daily-recovery'\)return hostingRecoveryRoute229\(request,env\);/);assert.match(s,/async function hostingRecoveryRoute229\(request,env\)\{\n const auth=await requireAdmin\(env,request\);[^\n]*\n if\(auth\.rol!=='SUPERADMIN_PRINCIPAL'\)/);
+ assert.equal(f.counts().posts,0);
 });

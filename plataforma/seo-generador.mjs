@@ -1,5 +1,6 @@
 import {readFile, writeFile, mkdir, appendFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
@@ -231,12 +232,12 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
   const cities=parseCities(territory.text);
   const fingerprint=createHash('sha256').update(await readFile(new URL(import.meta.url))).update(JSON.stringify({cities,manifest,schema})).digest('hex');
   if(sitemap.text.includes('<!-- gld-seo-sha256 '+fingerprint+' -->'))return {changed:false};
-  const etag=index.response.headers.get('etag');
-  const territoryEtag=territory.response.headers.get('etag');
-  if(!planPath||!etag||!territoryEtag)throw Error('Falta la huella de la edición vigente para publicar SEO');
+  // Huella de Firebase (SHA-256 del gzip del contenido leído); se contrasta con el inventario autenticado al publicar.
+  const fileHash=text=>createHash('sha256').update(gzipSync(text)).digest('hex');
+  if(!planPath)throw Error('Falta la huella de la edición vigente para publicar SEO');
   await mkdir(stage,{recursive:true});
   const result=await generarSeoPublico(stage,{edition:{cities,manifest},fingerprint,readBook:async path=>(await get('/'+path)).text});
-  await writeFile(planPath,JSON.stringify({status:index.response.status,etag,territoryEtag}));
+  await writeFile(planPath,JSON.stringify({status:index.response.status,hash:fileHash(index.text),territoryHash:fileHash(territory.text)}));
   return {changed:true,...result};
 }
 
