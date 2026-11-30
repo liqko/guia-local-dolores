@@ -33,7 +33,7 @@ jobs:
           node auditorias/worker227-inventario.cjs entregas/worker228.mjs
           node auditorias/worker227-grupos.cjs entregas/worker228.mjs
           node tests/worker/diagnosticos-editor.cjs entregas/worker228.mjs
-          GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs
+          GLD_CUT_WORKER=entregas/worker228.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs
           GLD_WORKER=../../entregas/worker228.mjs node --test tests/observabilidad/suscriptores-diario195.test.mjs tests/ciudades-gestion/delete146.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/paquete-ciudad.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs
           GLD_WORKER=../../entregas/worker228.mjs node tests/eventos145/integration.mjs
       - name: Compilación de prueba aislada
@@ -88,6 +88,71 @@ jobs:
               const suggestions=ls.getSuggestionDiagnostics(f);ls.dispose();const counts={};for(const x of [...d,...suggestions]){const k=ts.DiagnosticCategory[x.category]+' TS'+x.code;counts[k]=(counts[k]||0)+1;}console.log(JSON.stringify({name,profile,compiler:d.length,suggestions:suggestions.length,counts}));
             }
           }
+          NODE
+      - name: Inferencia conservadora de contratos reutilizables
+        if: success() && github.event.head_commit.message == 'Inferir contratos de uso Worker 228 sin entrega'
+        run: |
+          node <<'NODE'
+          const ts=require('typescript'),fs=require('node:fs'),cp=require('node:child_process'),path=require('node:path'),crypto=require('node:crypto');
+          const rawPath='worker/worker206.txt',compiledPath=path.resolve('entregas/worker228.mjs');
+          const raw=fs.readFileSync(rawPath,'utf8'),original=fs.readFileSync(compiledPath,'utf8');
+          const opts={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,skipLibCheck:true,lib:['lib.es2022.d.ts','lib.webworker.d.ts'],strict:true};
+          const ls=ts.createLanguageService({getScriptFileNames:()=>[compiledPath],getScriptVersion:()=> '1',getScriptSnapshot:f=>{const t=ts.sys.readFile(f);return t===undefined?undefined:ts.ScriptSnapshot.fromString(t)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>opts,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:ts.sys.fileExists,readFile:ts.sys.readFile,readDirectory:ts.sys.readDirectory,directoryExists:ts.sys.directoryExists,getDirectories:ts.sys.getDirectories});
+          const strictCodes=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
+          const baseline=ls.getSemanticDiagnostics(compiledPath);
+          const all=ls.getCombinedCodeFix({type:'file',fileName:compiledPath},'inferFromUsage',{},{}).changes.find(c=>c.fileName===compiledPath)?.textChanges||[];
+          ls.dispose();
+          const mapped=[];
+          for(const e of all){
+            const p=e.span.start,t=e.newText;
+            if(e.span.length!==0||!t||t.length>2000||!/^\s*\/\*\*[\s\S]*?\*\/\s*$/.test(t)||/\bany\b|@ts-|@satisfies|@deprecated|\bFunction\b|\bObject\b/.test(t))continue;
+            // No duplicar un JSDoc que la corrección de TypeScript pretendía reemplazar.
+            if(all.some(d=>d.span.length>0&&d.span.start<=p&&d.span.start+d.span.length>=p))continue;
+            let at=-1;
+            for(const n of [150,100,60,40]){
+              if(p<n||p+n>original.length)continue;
+              const anchor=original.slice(p-n,p+n),idx=raw.indexOf(anchor);
+              if(idx>=0&&raw.indexOf(anchor,idx+1)<0){at=idx+n;break;}
+            }
+            if(at<0||mapped.some(x=>x.at===at))continue;
+            mapped.push({at,text:t,before:raw.slice(Math.max(0,at-40),at),after:raw.slice(at,at+40)});
+          }
+          mapped.sort((a,b)=>a.at-b.at);
+          // Las propuestas se conservan únicamente cuando son anotaciones y el AST ejecutable no cambia.
+          const printer=ts.createPrinter({removeComments:true});
+          const syntax=s=>printer.printFile(ts.createSourceFile('worker.mjs',s,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS));
+          const beforeSyntax=syntax(raw);
+          const count=d=>Object.fromEntries([...new Set(d.map(x=>x.code))].map(c=>[c,d.filter(x=>x.code===c).length]));
+          const getDiagnostics=(options)=>ts.getPreEmitDiagnostics(ts.createProgram([compiledPath],options));
+          const baseAll=getDiagnostics(opts),baseCounts=count(baseAll),ordinary={...opts,strict:false,lib:undefined,target:ts.ScriptTarget.ESNext};
+          const ordinaryBase=getDiagnostics(ordinary).length;
+          let accepted=[],attempts=0,last=baseCounts;
+          const apply=rows=>[...rows].sort((a,b)=>b.at-a.at).reduce((s,e)=>s.slice(0,e.at)+e.text+s.slice(e.at),raw);
+          function verify(rows){
+            if(++attempts>30)return false;
+            const patched=apply(rows);
+            if(syntax(patched)!==beforeSyntax)return false;
+            fs.writeFileSync(rawPath,patched);
+            try{cp.execFileSync(process.execPath,['scripts/compilar-worker226.mjs','228'],{stdio:'pipe'});}catch{return false;}
+            const diag=getDiagnostics(opts),counts=count(diag);
+            const prevTotal=Object.values(last).reduce((a,b)=>a+b,0);
+            if(diag.length>=prevTotal||getDiagnostics(ordinary).length>ordinaryBase)return false;
+            for(const [code,n] of Object.entries(counts))if(!strictCodes.has(Number(code))&&n>(baseCounts[code]||0))return false;
+            last=counts;return true;
+          }
+          function select(batch){
+            if(!batch.length||attempts>=30)return;
+            if(verify([...accepted,...batch])){accepted.push(...batch);return;}
+            if(batch.length===1)return;
+            const mid=Math.ceil(batch.length/2);select(batch.slice(0,mid));select(batch.slice(mid));
+          }
+          try{
+            // Procesar en grupos para que una inferencia incompatible no bloquee las restantes.
+            const candidates=mapped.slice(0,350);
+            for(let i=0;i<candidates.length&&attempts<30;i+=70)select(candidates.slice(i,i+70));
+            console.log('CONTRACT_META '+JSON.stringify({sourceSha256:crypto.createHash('sha256').update(raw).digest('hex'),sourceLength:raw.length,baseCounts,accepted:accepted.length,available:mapped.length,attempts,after:last,baselineSemantic:baseline.length}));
+            for(const row of accepted)console.log('CONTRACT_PATCH '+JSON.stringify(row));
+          }finally{fs.writeFileSync(rawPath,raw);fs.writeFileSync(compiledPath,original);}
           NODE
       - name: Huella de la única entrega 228
         if: success() && github.event.head_commit.message == 'Generar entrega única Worker 228 sin despliegue'
