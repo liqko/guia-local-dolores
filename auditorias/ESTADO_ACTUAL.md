@@ -1,3 +1,9 @@
+## 30/11/2026 — Worker 228: T2 y T3 cerrados en CI, T1 pendiente (rama de trabajo)
+
+Rama `fix/worker227-diagnosticos-20261129`. Base de la continuación `33628966`, CI 46327244437, 2748 diagnósticos estrictos. [CI 46427953641](https://github.com/liqko/guia-local-dolores/actions/runs/46427953641) valida `cdbc5296560d077804cc155ff94ae2a532859f29`: T1 2640, T2/T3/T4/T5/T6 0, FP1 1 identificado en lector de navegador; ordinario 0, 173/173 pruebas Node e integraciones Titularidad y Eventos aprobadas. No se declara cierre de Worker 228.
+
+La última fuente `73e665eea686ac5f7c499bc91c9bd356c0f84893` incorpora nueve anotaciones inferidas y 28 normalizadores; `2d217a39eba534c2940a211f6a0efe8292cf2717` amplía la suite del lector y bloquea el instalable ante diagnósticos estrictos pendientes. Falta comprobar CI de ambos commits porque Opera dejó de responder y el conector no expuso checks. Retomar desde la punta de la rama y conservar todas las correcciones; completar T1 con contratos reutilizables sin reabrir T2–T6. [Registro técnico detallado](https://github.com/liqko/guia-local-dolores/blob/fix/worker227-diagnosticos-20261129/auditorias/worker227-correcciones-prioridad3.md), actualizado en `3b9e76561913d4e11697570744ce6989df5d7b80`. No se generaron instalables intermedios ni se publicó, integró main o modificó producción.
+
 ## 29/11/2026 — Worker 227 preparado para el corte de las 01:00
 
 Base `521ec79f`. Los tres intentos mantienen su límite. En un nuevo día lógico, tras la ventana de exclusión, el coordinador puede comprobar una vez al día la versión activa. Si Hosting acredita la edición pendiente, continúa su confirmación. Si acredita otra, cierra la intención agotada y permite nuevas publicaciones sin reactivar la edición anterior ni alterar la copia privada. Si Hosting no aporta evidencia válida, mantiene la exclusión hasta la próxima oportunidad, sin alarmas periódicas ni reenvío agotado.
