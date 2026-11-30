@@ -4,7 +4,7 @@ Firebase Hosting pasó de `0f206dd27208075b` a `4347e4a4e52cea05`. El inventario
 
 El coordinador existente mantuvo la exclusión. Su transporte en Cloudflare rechazó `redirect: error` antes de enviar la activación; se usó la rutina existente de Hosting en Node, bajo el mismo bloqueo, para activar el borrador previamente cotejado. El flujo temporal se retiró. Pruebas de Hosting 9/9 y control de Administración aprobado. [Publicación y huellas](https://github.com/liqko/guia-local-dolores/actions/runs/46516701826).
 
-El HTML servido incluye «Recuperar actualización pendiente» para `SUPERADMIN_PRINCIPAL`. Pendiente de observar con sesión real. La recuperación queda a cargo del titular, con resultado y consumos reales por comprobar después.
+El HTML servido incluye «Recuperar actualización pendiente». Se ejecutó su lógica de visibilidad con entradas controladas: visible para `SUPERADMIN_PRINCIPAL` con Worker 229 y sin resumen, oculto para `SUPERADMIN` y `ADMIN_LOCAL`. Pendiente de observar con sesión real. La recuperación queda a cargo del titular, con resultado y consumos reales por comprobar después.
 
 ## 29/11/2026 — PR #90 integrado y bloque selectivo verificado en producción
 
