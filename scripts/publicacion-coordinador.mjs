@@ -127,8 +127,8 @@ export class HostingCoordinator223 {
    this.storage.transactionSync(()=>{
     save({...s,manual});
     const held=lease();
-    // Intención propia del corte diario (u otra ya agotada): se inspecciona ahora; nunca se adelanta la de otro publicador vigente.
-    if(held?.intent&&(exhausted(held)||String(held.owner??'').startsWith('daily:')))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0,reconcileAttempts:0,manualAt:now}});
+    // Sólo la intención propia del corte diario se inspecciona ahora; la de otro publicador (código, urgencia) conserva su ciclo.
+    if(held?.intent&&String(held.owner??'').startsWith('daily:'))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0,reconcileAttempts:0,manualAt:now}});
    });
    return done({state:{...s,manual}});
   }

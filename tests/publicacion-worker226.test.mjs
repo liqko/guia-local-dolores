@@ -230,6 +230,18 @@ test('Worker 229: activaciones agotadas sin efecto; la recuperación manual resp
  const s=await f.stateOf(cutoff);
  assert.equal(s.public.phase,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().posts,postsBefore+1);f.assertSoftware();
 });
+test('Worker 229: la recuperación manual no reactiva un despliegue de código agotado',async t=>{
+ const f=await fixture(t,{territoryFail:true});await f.run();
+ const owner='gh:900:code',lease=await f.coord({action:'acquire',owner});assert(lease.token);
+ const args=f.makeUrgentCandidate();f.setReleaseFailure('always-before');
+ await assert.rejects(f.coord({action:'activate',owner,token:lease.token,...args}));
+ let n=0;while(f.alarm()!==null&&n++<20)await f.fire();
+ const posts=f.counts().posts;f.setReleaseFailure('');f.setTerritoryFail(false);f.restart();
+ const r=await f.coord({action:'manual-run',by:'principal'});
+ assert.equal(r.result.ok,false);assert.equal(f.counts().posts,posts,'no reenvía la versión de código');assert.equal(f.counts().actual,0);
+ let k=0;while(f.alarm()!==null&&k++<20)await f.fire();
+ assert.equal(f.counts().posts,posts,'tampoco al vencer la ventana');
+});
 test('Worker 229: la recuperación manual exige sesión y es exclusiva del administrador principal',async t=>{
  const f=await fixture(t);
  for(const method of ['GET','POST']){const resp=await worker.default.fetch(new Request('https://login.liqkoargentina.workers.dev/superadmin/publication/daily-recovery',{method,...(method==='POST'?{body:'{"confirmar":true}'}:{})}),f.env);assert.equal(resp.status,401);}
