@@ -1,3 +1,11 @@
+## 30/11/2026 — Administración publicada selectivamente para Worker 229
+
+Firebase Hosting pasó de `0f206dd27208075b` a `4347e4a4e52cea05`. El inventario autenticado antes de activar y el posterior confirmaron un único reemplazo, `/plataforma/administracion.html`, 273 rutas con huellas intactas y configuración idéntica. SHA-256 del HTML servido `1ab5694be1f7069bc241a1c45c8858dd576722c2be896367f5cfa9e7694cc830`; del inventario Firebase `e106f958314386f7c553498aabdd176dac0fa2ff968e6f60c801039f17713e0d`. Worker 229, revisión `6044f38a721648c22ead70f6faa52ba26a1ad8984b86544fed51d00468e7212f`.
+
+El coordinador existente mantuvo la exclusión. Su transporte en Cloudflare rechazó `redirect: error` antes de enviar la activación; se usó la rutina existente de Hosting en Node, bajo el mismo bloqueo, para activar el borrador previamente cotejado. El flujo temporal se retiró. Pruebas de Hosting 9/9 y control de Administración aprobado. [Publicación y huellas](https://github.com/liqko/guia-local-dolores/actions/runs/46516701826).
+
+El HTML servido incluye «Recuperar actualización pendiente» para `SUPERADMIN_PRINCIPAL`. Pendiente de observar con sesión real. La recuperación queda a cargo del titular, con resultado y consumos reales por comprobar después.
+
 ## 29/11/2026 — PR #90 integrado y bloque selectivo verificado en producción
 
 Fusión `c210069a` y Worker 226 activo con revisión `57631174860bf377a47c82ae1b3fdd86865779ae11ae36400bddc101566b3078`. Hosting pasó de `0422e28535c830da` a `0f206dd27208075b`. El control autenticado cotejó las cuatro huellas públicas y el manifiesto `347fcdcaeb94dc455e1eebff22ba891152669d59475b069954f685ec126a00b3`: tres reemplazos, un recurso nuevo, 270 archivos intactos y configuración idéntica. Sin reinstalación ni cambio del programador. [Publicación](https://github.com/liqko/guia-local-dolores/actions/runs/46297738712) · [Cotejo de producción](https://github.com/liqko/guia-local-dolores/actions/runs/46297909599).
