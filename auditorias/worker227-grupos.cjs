@@ -59,3 +59,10 @@ test('T2: catálogo de precios distingue importe cero, ausencia y catálogo adic
  assert.throws(()=>fn.gldPreciosNormalizar162({niveles:{'1':{importe:'0',publico:true}}}),/importes/);
  assert.throws(()=>fn.gldPreciosNormalizar162({niveles:{'1':{importe:null,publico:true}}}),/sin definir/);
 });
+
+
+test('T2/T3: observador conserva métodos, receptor, resultados y fallos',async()=>{
+ const start=src.indexOf('function observeDbV41(');const observe=new Function('httpError',src.slice(start,src.indexOf('\n}',start)+2)+';return observeDbV41')((m,status)=>Object.assign(Error(m),{status}));
+ const trace=[],db={get:async function(c,id){assert.equal(this,db);trace.push([c,id]);return {id};},getVersioned:async function(c,id){assert.equal(this,db);return {doc:{id},updateTime:'T'};},queryEqual:async function(){throw Error('db failure');},commitPatches:async function(entries){assert.equal(this,db);return entries.map(e=>e.id);}};const report={operations:{}},wrapped=observe(db,report);
+ assert.deepEqual(await wrapped.get('A','1'),{id:'1'});assert.deepEqual(await wrapped.getVersioned('A','1'),{doc:{id:'1'},updateTime:'T'});await assert.rejects(wrapped.queryEqual('A','id','1'),/db failure/);assert.deepEqual(await wrapped.commitPatches([{collection:'A',id:'1'}]),['1']);assert.equal(report.operations['get:A'].calls,2);assert.equal(report.operations['get:A'].documents_returned,2);assert.equal(report.operations['queryEqual:A:id'].failures,1);assert.equal(report.operations['patch:A'].calls,1);assert.equal(trace.length,1);
+});
