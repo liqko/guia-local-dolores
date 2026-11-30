@@ -6,6 +6,13 @@
 // No se eliminan registros históricos de Firestore.
 const WORKER_VERSION = '222';
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {{activo?:unknown,activa?:unknown}} GLDActiveRecord228 */
+/** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
+/** @typedef {{expiration?:number,expirationTtl?:number,metadata?:unknown}} GLDKvWriteOptions228 */
+/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
+/** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
+/** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
+/** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
 /** @typedef {string | Uint8Array | number[]} GLDBase64Input228 */
 /** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
 /** @typedef {{FIREBASE_PROJECT_ID:unknown,FIREBASE_CLIENT_EMAIL:unknown,FIREBASE_PRIVATE_KEY:unknown}} GLDFirestoreCredentials228 */
@@ -1311,6 +1318,7 @@ function createCache(env) {
   }
   const cache={
     invalidatePendingEvents126:env.GLD_PUBLIC_CACHE?()=>pendingActor126(env,'pending-events-invalidate'):null,
+    /** @param {string} key3 */
     async get(key3) {
       const raw = await kv.get(key3);
       if (!raw) return null;
@@ -1320,6 +1328,7 @@ function createCache(env) {
         return null;
       }
     },
+    /** @param {string} key3 @param {unknown} value @param {GLDKvWriteOptions228} [options] */
     async put(key3, value, options) {
       await kv.put(key3, JSON.stringify(value), options);
     },
@@ -1407,6 +1416,7 @@ function bool(/** @type {unknown} */ v) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "activo", "activa"].includes(text3(v).toLowerCase());
 }
+/** @param {GLDActiveRecord228} row */
 function active(row) {
   if (row.activa === void 0 && row.activo === void 0) return true;
   return bool(row.activa ?? row.activo);
@@ -2318,6 +2328,7 @@ var KEYS = {
   publicidad: "catalogs:publicidad:v1",
   admin: "admin:catalogs:v2"
 };
+/** @param {GLDActiveRecord228} x */
 function active2(x) {
   if (x.activo === void 0 && x.activa === void 0) return true;
   const v = x.activo ?? x.activa;
@@ -2732,9 +2743,11 @@ function valid(p, now = Date.now()) {
   if (hasta !== null && now > hasta) return false;
   return true;
 }
+/** @param {GLDActiveRecord228|null|undefined} s */
 function activeSeg2(s) {
   return s && (s.activo === void 0 && s.activa === void 0 || bool9(s.activo ?? s.activa));
 }
+/** @param {GLDActiveRecord228|null|undefined} m */
 function activeMedia2(m) {
   return m && (m.activo === void 0 && m.activa === void 0 || bool9(m.activo ?? m.activa));
 }
@@ -3116,6 +3129,7 @@ function fmtDate(d) {
 function fmtTime(d) {
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 }
+/** @param {unknown} dateStr */
 function requestedDay(dateStr) {
   const m = text25(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return null;
@@ -3123,6 +3137,7 @@ function requestedDay(dateStr) {
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1e3);
   return { start, end };
 }
+/** @param {number} a @param {number} b */
 function gcd(a, b) {
   a = Math.abs(a);
   b = Math.abs(b);
@@ -3310,6 +3325,7 @@ function truthy(/** @type {unknown} */ v) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "yes", "x", "activo", "activa"].includes(norm3(v));
 }
+/** @param {GLDSubscriberView228} s */
 function publicSubscriber(s) {
   return {
     ...subscriberTerritoryV84(s),
@@ -3323,6 +3339,7 @@ function publicSubscriber(s) {
     activo: s.activo
   };
 }
+/** @param {GLDBase64Input228} input */
 function b642(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let bin = "";
@@ -5585,6 +5602,7 @@ function advertiserRow({ advertiser, admin, sedes }) {
     search: norm6([id4, nombre, advertiser && advertiser.actividad, advertiser && advertiser.descripcion].filter(Boolean).join(" "))
   };
 }
+/** @param {GLDSubscriberView228} s */
 function subscriberRow(s) {
   const id4 = text42(s.suscriptor_id || s.id);
   const nombre = text42(s.nombre), mail = text42(s.mail), whatsapp = text42(s.whatsapp || s.telefono);
@@ -5720,7 +5738,8 @@ async function advertiserUsageV62(db,aid){
 
 async function wholeRevisionInternal(row){return fieldRevisionInternal(row||{},Object.keys(row||{}).filter(k=>k!=='_version'));}
 async function fieldRevisionInternal(row,keys){
- const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+ /** @type {GLDCanonicalValue228} */
+ const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable((/** @type {GLDRecord228} */ (v))[k])])):v;
  const value=Object.fromEntries(keys.filter(k=>Object.hasOwn(row||{},k)).map(k=>[k,row[k]]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(stable(value))))),v=>v.toString(16).padStart(2,'0')).join('');
 }
@@ -5729,7 +5748,8 @@ const SEDE_REVISION_FIELDS_INTERNAL=['actividad_ids','accion_ids','nodo_ids'];
 
 async function commercialRevisionInternal(row){
  const keys=['nivel','subnivel','aprobado','verificado','gold','funcionalidades','funcionalidades_config'];
- const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+ /** @type {GLDCanonicalValue228} */
+ const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable((/** @type {GLDRecord228} */ (v))[k])])):v;
  const value=Object.fromEntries(keys.filter(k=>Object.hasOwn(row||{},k)).map(k=>[k,row[k]]));
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(stable(value))));
  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
@@ -5996,6 +6016,7 @@ async function session(env, request2) {
   if (!s.ok) throw new Error(s.message || "Sesión inválida.");
   return s;
 }
+/** @param {GLDSubscriberView228} s */
 function publicProfile(s) {
   return {
     ...subscriberTerritoryV84(s),
@@ -6181,6 +6202,7 @@ const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 const norm=(/** @type {unknown} */ v)=>text(v).toLowerCase();
 const truthy=(/** @type {unknown} */ v)=>v===true||v===1||["true","1","si","sí","yes","x","activo","activa"].includes(norm(v));
 
+/** @param {GLDBase64Input228} input */
 function b64(input){
   const bytes=typeof input==="string"?new TextEncoder().encode(input):input;
   let bin="";bytes.forEach(x=>bin+=String.fromCharCode(x));
@@ -6198,6 +6220,7 @@ async function issue(env,payload){
   const body=b64(JSON.stringify({...payload,iat:now,exp:null,persistent:true,typ:"GLD_SUBSCRIBER"}));
   return body+"."+await hmac(env,body);
 }
+/** @param {GLDSubscriberView228} s */
 function publicSubscriber(s){
   return {
     ...subscriberTerritoryV84(s),
@@ -6289,6 +6312,7 @@ return subscriberLoginV2;
 // reconstruccion/worker/modules/suscriptor-registro-v3.js
 var text49 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm9 = (/** @type {unknown} */ v) => text49(v).toLowerCase();
+/** @param {GLDSubscriberView228} s */
 function publicProfile2(s) {
   return {
     ...subscriberTerritoryV84(s),
@@ -6344,6 +6368,7 @@ async function createSubscriberV3({ db, cache, body }) {
 
 var text50 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm10 = (/** @type {unknown} */ v) => text50(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+/** @param {GLDSubscriberView228} s */
 function rowOf(s) {
   const id4 = text50(s && s.suscriptor_id || s && s.id);
   const nombre = text50(s && s.nombre), mail = text50(s && s.mail), whatsapp = text50(s && s.whatsapp);
@@ -8047,10 +8072,12 @@ function gldContratoPiso202(admin,feature){
  const count=Number(raw[key]??raw[feature]??0);
  return Number.isSafeInteger(count)&&count>0?count:0;
 }
+/** @param {number} a @param {number} b */
 function gldCupoMayor202(a,b){
  if(a===-1||b===-1)return -1;
  return Math.max(Number.isSafeInteger(a)&&a>=0?a:0,Number.isSafeInteger(b)&&b>=0?b:0);
 }
+/** @param {number} value */
 function gldCupoRuntime202(value){
  return value===-1?Number.MAX_SAFE_INTEGER:value;
 }
@@ -8771,6 +8798,7 @@ var defs = {
   actividades_categorias: { collection: "actividades_categorias", idField: "categoria_id", moduleKey: KEYS.actividades, moduleField: "categorias" },
   moderacion_18: { collection: "eventos_moderacion_palabras", idField: "regla_id", moduleKey: "", moduleField: "" }
 };
+/** @param {GLDActiveRecord228} x */
 function active3(x) {
   if (x.activo === void 0 && x.activa === void 0) return true;
   const v = x.activo ?? x.activa;
@@ -9870,6 +9898,7 @@ async function routeAdminV9(ctx) {
 // reconstruccion/worker/modules/superadmin-session-v2.js
 var text81 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm13 = (/** @type {unknown} */ v) => text81(v).toLowerCase();
+/** @param {GLDBase64Input228} input */
 function b644(input) {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   let binary = "";
@@ -10223,6 +10252,7 @@ const ROLE_DEFAULT155={"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Ac
 const ROLE_SET155=["ADMINISTRADOR","MODERADOR","VENDEDOR"];
 const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
 async function rolePolicy155(cache){const p=await cache.get("admin:roles:config:v155");return p?.roles?p:{roles:ROLE_DEFAULT155};}
+/** @param {unknown} v */
 function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
 function roleCanAssign155(auth,role){
  if(auth.rol==="SUPERADMIN_PRINCIPAL")return true;
@@ -10492,7 +10522,7 @@ var withPrivateCacheV46 = (() => {
 /** Caché privada del login y favoritos, mantenida por mutaciones. No guarda contraseñas ni sustituye la autenticación. */
 const text=(/** @type {unknown} */ v)=>String(v??'').trim();
 const relationKey=(/** @type {unknown} */ sid)=>'login:relations:v45:'+text(sid);
-const recordKey=(collection,id)=>'login:record:v45:'+collection+':'+text(id);
+const recordKey=(/** @type {string} */ collection,/** @type {unknown} */ id)=>'login:record:v45:'+collection+':'+text(id);
 const panelAdminKey=(/** @type {unknown} */ id)=>'panel:administration:v47:'+text(id);
 const favoriteKey=(/** @type {unknown} */ sid)=>'subscriber:favorites:v46:'+text(sid);
 const advertiserCollections=new Set(['anunciantes','anunciantes_administracion']);
@@ -10531,7 +10561,7 @@ function withPrivateCacheV46(db,env){
   }
   const favoriteChanges=new Map();
   const deletedSubscribers=new Set();
-  const favoriteDelta=(sid,id)=>favoriteKey(sid)+':delta:'+text(id);
+  const favoriteDelta=(/** @type {string} */ sid,/** @type {unknown} */ id)=>favoriteKey(sid)+':delta:'+text(id);
   async function putRequired(key,value){
     try{await kv.put(key,value)}catch(first){if(GLD_BUSINESS143.quotaError(first))throw first;await new Promise(resolve=>setTimeout(resolve,1100));await kv.put(key,value)}
   }
@@ -10773,7 +10803,7 @@ var withPanelCacheV48 = (() => {
 /** @type {Record<string,string|string[]>} */
 const fields={empleos:['owner_id','estado_moderacion','revision_adulto'],anunciantes:['revision_adulto','estado_moderacion'],efemerides_bis:['tipo','provincia_id','ciudad_id'],eventos:['anunciante_id','estado_moderacion','ciudad_id','revision_adulto'],evento_programacion:'evento_id',actividades:['anunciante_id','aprobado','revision_adulto'],solicitudes_anunciante:'estado',solicitudes_soporte:['estado','suscriptor_id'],solicitudes_soporte_mensajes:'solicitud_id',actividad_horarios:'actividad_id',promos:['anunciante_id','revision_adulto','estado_moderacion'],anunciantes_sedes:'anunciante_id',farmacias_ciclos:'anunciante_id',farmacias_ciclo_sedes:'ciclo_id',publicidades:['anunciante_id','revision_adulto','estado_moderacion'],publicidad_media:'publicidad_id',publicidad_segmentacion:'publicidad_id'};
 const text=(/** @type {unknown} */ v)=>String(v??'').trim();
-const queryKey=(c,v,field)=>'panel:query:v48:'+c+':'+(c==='efemerides_bis'||c==='solicitudes_soporte'||field==='estado_moderacion'||field==='ciudad_id'||field==='aprobado'||field==='revision_adulto'?field+':':'')+encodeURIComponent(text(v));
+const queryKey=(/** @type {string} */ c,/** @type {unknown} */ v,/** @type {string} */ field)=>'panel:query:v48:'+c+':'+(c==='efemerides_bis'||c==='solicitudes_soporte'||field==='estado_moderacion'||field==='ciudad_id'||field==='aprobado'||field==='revision_adulto'?field+':':'')+encodeURIComponent(text(v));
 /** @param {string} c @param {string} field */
 const matchesField=(c,field)=>{const entry=Object.hasOwn(fields,c)?fields[c]:undefined;return Array.isArray(entry)?entry.includes(field):entry===field;};
 function trackedQueryValue130(field,value){if(field==='estado_moderacion')return value==='PENDIENTE'||value==='REVISION';if(field==='revision_adulto')return value==='PENDIENTE';if(field==='aprobado')return value===false;return true;}
@@ -12525,8 +12555,10 @@ function noteSource119(env,c,id,doc,stamp){
  const parents={evento_programacion:['eventos','evento_id'],actividad_horarios:['actividades','actividad_id'],publicidad_media:['publicidades','publicidad_id'],publicidad_segmentacion:['publicidades','publicidad_id'],anunciantes_administracion:['anunciantes','anunciante_id'],anunciantes_sedes:['anunciantes','anunciante_id'],farmacias_ciclo_sedes:['farmacias_ciclos','ciclo_id']};
  const p=Object.hasOwn(parents,c)?parents[/** @type {keyof typeof parents} */ (c)]:null;if(p){const parent=doc?.[p[1]]||(c==='anunciantes_administracion'?id:'')||parentsSeen[c+'/'+id];if(parent){parentsSeen[c+'/'+id]=parent;put(p[0]+'/'+parent);}}
 }
+/** @param {unknown} a @param {unknown} b */
 function samePublicValueInternal(a,b){
- const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
+ /** @type {GLDCanonicalValue228} */
+ const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable((/** @type {GLDRecord228} */ (v))[k])])):v;
  return JSON.stringify(stable(a))===JSON.stringify(stable(b));
 }
 function sortPublicCity119(key,rows){
@@ -14033,8 +14065,10 @@ function consumptionBase136(report){
 // advertiser actor; no source mutation is retried by recovery.
 var GLD_BUSINESS143=(()=>{
  const collections=new Set([...PUBLICATION_COLLECTIONS,'publicidad_estado','publicidad_media','publicidad_segmentacion','evento_programacion','actividad_horarios']);
+ /** @param {unknown} a @param {unknown} b */
  const equal=(a,b)=>JSON.stringify(normalize(a))===JSON.stringify(normalize(b));
- function normalize(v){return Array.isArray(v)?v.map(normalize):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize(v[k])])):v;}
+ /** @param {unknown} v @returns {unknown} */
+ function normalize(v){return Array.isArray(v)?v.map(normalize):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,normalize((/** @type {GLDRecord228} */ (v))[k])])):v;}
  const quotaError=e=>/KV (?:put|delete|list|get)\(\) limit exceeded|daily.*(?:write|quota).*limit|quota.*exceeded/i.test(String(e?.message||e));
  const uuid=v=>/^[a-f0-9-]{36}$/i.test(String(v||''))?String(v):'';
  async function dispatch(ctx){
