@@ -54,8 +54,8 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
    const h=versions.get(live).files.get(u.pathname);if(!h)return new Response(null,{status:404});
    // Otra publicación activa una versión distinta justo después de que el corte leyó el índice.
    if(foreignSwap&&u.pathname===index){foreignSwap=false;const foreign=prefix+'/versions/ajena';versions.set(foreign,{status:'FINALIZED',files:new Map([...versions.get(live).files,[index,stored(JSON.stringify({cutoff:cutoff-DAY,manifest:{},ajena:true}))]]),config:{cleanUrls:true}});live=foreign;}
-   const b=gunzipSync(bodies.get(h));// Como Cloudflare: ETag débil con sufijo de compresión; la huella es el hash gzip del inventario.
-   return new Response(method==='HEAD'?null:b,{headers:{etag:'W/"'+h+'-br"'}});
+   const b=gunzipSync(bodies.get(h));// ETag débil y ajeno al contenido: el corte debe ignorarlo y calcular la huella del contenido.
+   return new Response(method==='HEAD'?null:b,{headers:{etag:'W/"'+'0'.repeat(64)+'-br"'}});
   }
   if(u.hostname==='upload-firebasehosting.googleapis.com'){const hash=u.pathname.split('/').at(-1);const b=Buffer.from(opt.body);assert.equal(hashOf(b),hash);bodies.set(hash,b);return new Response('');}
   assert.equal(u.hostname,'firebasehosting.googleapis.com','No se permite tráfico externo de la simulación');
@@ -171,7 +171,7 @@ test('economia fallo-tardio',async t=>{
  assert.equal(f.alarm(),null);f.assertSoftware();
 });
 
-test('Worker 229: ETag débil de Cloudflare no bloquea el corte y no consulta encabezados',async t=>{
+test('Worker 229: el corte ignora el ETag (débil y sin relación con el contenido) y no consulta encabezados',async t=>{
  const f=await fixture(t,{territoryChanged:true});const r=await f.run();
  assert.equal(r.public,'done');assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.metrics().hostingHead,0);assert.equal(f.counts().posts,1);f.assertSoftware();
 });

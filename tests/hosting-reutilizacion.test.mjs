@@ -61,7 +61,7 @@ test('corte sin cambios prepara sólo índice y no confirma antes de verlo insta
     return Response.json({releases:[{version:{name:active}}]});
   };
   const contentHash=createHash('sha256').update(JSON.stringify({manifest})).digest('hex');
-  const deploy={stage,mode:'watermark',token:'fixture',read:readApi,baseIndex:{status:200,etag:'b'.repeat(64),cutoff,contentHash}};
+  const deploy={stage,mode:'watermark',token:'fixture',read:readApi,baseIndex:{status:200,hash:'b'.repeat(64),cutoff,contentHash}};
   await assert.rejects(deployHosting({...deploy,baseIndex:{...deploy.baseIndex,contentHash:'incorrect'}}),/cambió el contenido/);
   assert.equal(uploads,0);
   assert.equal((await deployHosting(deploy)).version,site+'new');
@@ -139,7 +139,7 @@ test('Hosting conserva archivos y rutas ajenos al despacho urgente por sus hashe
     assert.fail(url.href);
   };
   const steps=[];
-  const options={stage,mode:'urgent',token:'fixture',read:api,baseIndex:{status:200,etag}};
+  const options={stage,mode:'urgent',token:'fixture',read:api,baseIndex:{status:200,hash:etag}};
   const result=await deployHosting({...options,observe:step=>steps.push(step)});
   assert.equal(result.previous,old);
   assert.equal(result.version,version);
@@ -155,9 +155,9 @@ test('Hosting conserva archivos y rutas ajenos al despacho urgente por sus hashe
   assert.equal(same.metrics.requests,1);
   assert.equal(same.metrics.uploadBytes,0);
   await assert.rejects(deployHosting(options),/Cambió el índice/);
-  await assert.rejects(deployHosting({...options,baseIndex:{status:200,etag:'W/"'+stagedFiles[root+'publicacion.json']+'-br"',version:old}}),/Cambió el índice/);
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:stagedFiles[root+'publicacion.json'],version:old}}),/Cambió el índice/);
   await writeFile(join(stage,'plataforma','carcasa.html'),'modificación ajena');
-  await assert.rejects(deployHosting({...options,baseIndex:{status:200,etag:'W/"'+stagedFiles[root+'publicacion.json']+'-br"'}}),/ajenos/);
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:stagedFiles[root+'publicacion.json']}}),/ajenos/);
   assert.equal(calls.filter(([path,method])=>path.endsWith('/releases')&&method==='POST').length,1);
 });
 
@@ -233,8 +233,8 @@ test('el bloque de main conserva datos, inicialización de Firebase y recursos a
     }
     assert.fail(url.href);
   };
-  const options={stage,mode:'overlay',expected:base,baseIndex:{status:200,etag:'W/"'+'a'.repeat(64)+'-br"'},overlayPaths,token:'fixture',read};
-  await assert.rejects(deployHosting({...options,baseIndex:{status:200,etag:'"otro"'}}),/Cambió el índice/);
+  const options={stage,mode:'overlay',expected:base,baseIndex:{status:200,hash:'a'.repeat(64)},overlayPaths,token:'fixture',read};
+  await assert.rejects(deployHosting({...options,baseIndex:{status:200,hash:'f'.repeat(64)}}),/Cambió el índice/);
   assert.equal(uploads,0);
   const result=await deployHosting(options);
   assert.equal(result.version,candidate);
@@ -308,12 +308,12 @@ test('Hosting conserva SEO al publicar datos y renueva sólo SEO tras validar am
     if(method==='POST'&&url.pathname.endsWith('/releases')){active=url.searchParams.get('versionName');return Response.json({});}
     return Response.json({config});
   };
-  const baseIndex={status:200,etag:'d'.repeat(64),territoryEtag:'W/"'+'9'.repeat(64)+'-br"'};
+  const baseIndex={status:200,hash:'d'.repeat(64),territoryHash:'9'.repeat(64)};
   await deployHosting({stage:data,mode:'code',read,token:'fixture',baseIndex});
   assert.equal(last[page],hashes[page]);
   assert.equal(last['/__/firebase/init.js'],staticFiles['/__/firebase/init.js']);
   assert.equal(last['/plataforma/assets/app/previo.js'],staticFiles['/plataforma/assets/app/previo.js']);
-  Object.assign(hashes,last);baseIndex.etag=hashes[index];
+  Object.assign(hashes,last);baseIndex.hash=hashes[index];
   assert.equal((await deployHosting({stage:data,mode:'code',read,token:'fixture',baseIndex})).version,active);
   assert.equal(creates,1);
   hashes['/plataforma/territorio-cache.js']='8'.repeat(64);
@@ -328,7 +328,7 @@ test('Hosting conserva SEO al publicar datos y renueva sólo SEO tras validar am
   assert(last['/robots.txt']);
 });
 
-test('corte data preserva todos los hashes de software/SEO, elimina sólo paquetes retirados y verifica dos ETags',async t=>{
+test('corte data preserva todos los hashes de software/SEO, elimina sólo paquetes retirados y verifica las dos huellas contra el inventario',async t=>{
  const stage=await mkdtemp(join(tmpdir(),'gld-data-only-'));t.after(()=>rm(stage,{recursive:true,force:true}));
  await mkdir(join(stage,root,'QQ'),{recursive:true});
  const site='sites/anunciantes-guialocal/versions/',base=site+'base',next=site+'new';
@@ -348,7 +348,7 @@ test('corte data preserva todos los hashes de software/SEO, elimina sólo paquet
   if(method==='POST'&&url.pathname.endsWith('/releases')){active=url.searchParams.get('versionName');return Response.json({});}
   assert.fail(url.href);
  };
- const args={stage,mode:'data',token:'fixture',read,baseIndex:{status:200,etag:'W/"'+'e'.repeat(64)+'-br"',territoryEtag:'W/"'+'d'.repeat(64)+'"',version:base}};
+ const args={stage,mode:'data',token:'fixture',read,baseIndex:{status:200,hash:'e'.repeat(64),territoryHash:'d'.repeat(64),version:base}};
  old['/plataforma/territorio-cache.js']='0'.repeat(64);await assert.rejects(deployHosting(args),/Cambió el catálogo/);assert.equal(created,0);old['/plataforma/territorio-cache.js']='d'.repeat(64);
  active=site+'ajena';await assert.rejects(deployHosting(args),/Cambió el índice/);assert.equal(created,0);active=base;
  await write('/plataforma/administracion.html','ajeno');await assert.rejects(deployHosting(args),/sólo admite/);assert.equal(created,0);await rm(join(stage,'plataforma/administracion.html'));

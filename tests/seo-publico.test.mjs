@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {generarSeoPublico,prepararSeoInstalado} from '../plataforma/seo-generador.mjs';
 
 test('la verificación SEO ocurre después de confirmar el corte y conserva un aviso recuperable',async()=>{
@@ -33,7 +35,7 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   await assert.rejects(readFile(planPath),{code:'ENOENT'});
   missing=false;
   assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
-  assert.deepEqual(JSON.parse(await readFile(planPath,'utf8')),{status:200,etag:'"'+'2'.repeat(64)+'"',territoryEtag:'W/"'+'1'.repeat(64)+'-br"'});
+  assert.deepEqual(JSON.parse(await readFile(planPath,'utf8')),{status:200,hash:createHash('sha256').update(gzipSync(JSON.stringify({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}}))).digest('hex'),territoryHash:createHash('sha256').update(gzipSync('const published = '+JSON.stringify({data:{ciudades:cities}})+';')).digest('hex')});
   const events=await readFile(join(stage,'seo/dolores-bue-arg/eventos/index.html'),'utf8');
   assert.match(events,/Visible/);
   assert.doesNotMatch(events,/Restringido/);

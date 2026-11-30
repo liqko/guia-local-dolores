@@ -1,8 +1,8 @@
 // Núcleo único de publicación. Los adaptadores Node y Web aportan E/S, compresión y hash.
 // No depende de disco, credenciales, GitHub, Buffer ni APIs específicas de un runtime.
-// Cloudflare entrega ETags débiles y con sufijo de compresión (W/"<sha256>-br"). Se conserva sólo la huella,
-// que coincide con el hash autenticado del inventario de Firebase; la comparación válida es contra ese inventario.
-const HOSTING_HASH229=/^(?:W\/)?"?([0-9a-f]{64})(?:-[a-z0-9]+)?"?$/i;
+// La edición se identifica por la versión autenticada de Firebase y la huella de cada archivo: SHA-256 del gzip
+// del contenido leído, igual al hash del inventario de Firebase. Los encabezados ETag no intervienen.
+const HOSTING_FILE_HASH229=/^[0-9a-f]{64}$/;
 
 export function createCutCore({io,join,isDeepStrictEqual,encodeCity,bookTools}){
 const {readFile,writeFile,mkdir}=io;
@@ -239,7 +239,8 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
 }
 return {aplicarCorte,ultimoCorte,ghCityMembership219};
 }
-export function createTerritoryCore({io,sha256}){
+export function createTerritoryCore({io,sha256,...deps}){
+const {gzip}=deps;
 const {readFile,writeFile}=io;
 const WORKER='https://login.liqkoargentina.workers.dev/territory/public';
 const LIVE='https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js';
@@ -265,7 +266,8 @@ async function snapshot(received){
 async function readPublished(read){
  const response=await read(LIVE,{cache:'no-store',signal:AbortSignal.timeout(20000)});
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
- return {source:await response.text(),etag:(HOSTING_HASH229.exec(String(response.headers.get('etag')??''))?.[1]?.toLowerCase()??null)};
+ const source=await response.text();
+ return {source,hash:await sha256(await gzip(source))};
 }
 async function publishedSnapshot(source){
  const stored=source?.match(/^const published = (\{.+\});$/m)?.[1];
@@ -277,7 +279,7 @@ async function publishedSnapshot(source){
 
 async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false}){
  let installedPacket=dataOnly?await readPublished(read):null;
- if(dataOnly&&(!scheduled||preserve||!installedPacket?.etag))throw Error('Falta huella del catálogo instalado para el corte.');
+ if(dataOnly&&(!scheduled||preserve||!installedPacket?.hash))throw Error('Falta huella del catálogo instalado para el corte.');
  let source=installedPacket?installedPacket.source:await readFile(file,'utf8');
  if(dataOnly){
   await publishedSnapshot(source);
@@ -308,21 +310,22 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  // Si no se puede leer Hosting durante un push, conservar el comportamiento de arranque.
  const installed=installedPacket?.source??existing??(await readPublished(read).catch(error=>{if(scheduled)throw error;return null;}))?.source;
  const changed=revisionLine.exec(installed??'')?.[1]!==revision;
- if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryEtag:installedPacket.etag}:{})};
+ if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
- return {changed,revision,...(installedPacket?{territoryEtag:installedPacket.etag}:{})};
+ return {changed,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
 }
 return {preparePublicTerritory};
 }
-export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity}){
+export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity,...deps}){
+const {gzip}=deps;
 const {readFile,writeFile,mkdir}=io;
 const worker = 'https://login.liqkoargentina.workers.dev/internal/city-books';
 const hosting = 'https://anunciantes-guialocal.web.app/';
 
 
 async function readJson(read, url, settings) {
-  const {allowMissing=false,observe=(_step)=>{},capture=(_response)=>{},...options}=settings??{};
+  const {allowMissing=false,observe=(_step)=>{},capture=(_captured)=>{},...options}=settings??{};
   const response = await read(url, {...options,redirect:'error',signal:AbortSignal.timeout(90000)});
   const raw=await response.text(),target=new URL(url);
   let consumption=null;
@@ -333,7 +336,7 @@ async function readJson(read, url, settings) {
   observe({service:target.origin===new URL(hosting).origin?'hosting':target.href===worker?'worker':'identidad',
     method:options.method??'GET',status:response.status,requestBodyBytes:byteLength(options.body??''),
     responseBodyBytes:byteLength(raw),...(target.href===worker?{consumption}:{})});
-  capture(response);
+  capture({response,raw});
   if (response.status === 404 && allowMissing) return null;
   if (!response.ok) {
     let detail='';
@@ -345,7 +348,7 @@ async function readJson(read, url, settings) {
 
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag,baseVersion,coordinationToken}=settings;
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryHash,baseVersion,coordinationToken}=settings;
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
@@ -378,16 +381,16 @@ async function publicarPaquetes(settings) {
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');
-  let base={status:0,etag:HOSTING_HASH229.exec('')?.[1]??null};
+  let base={status:0,hash:null},indexSource='';
   const previous = await readJson(read,new URL(indexPath,hosting),{
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
-    capture:response=>{base={status:response.status,etag:(HOSTING_HASH229.exec(String(response.headers.get('etag')??''))?.[1]?.toLowerCase()??null)};},
+    capture:captured=>{base={status:captured.response.status,hash:null};indexSource=captured.raw;},
   });
   if(planPath){
     if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
-    if(base.status!==404&&!base.etag)throw Error('Falta huella verificable del índice instalado.');
+    if(base.status===200)base.hash=await sha256(await gzip(indexSource));
     const contentHash=previous&&await sha256(JSON.stringify({manifest:previous.manifest,schema:previous.schema}));
-    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
+    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryHash?{territoryHash}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
@@ -523,14 +526,13 @@ async function deployHosting(settings){
   if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
   if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
     !/^[A-Za-z0-9_-]+$/.test(target.slice((site+'/versions/').length))))throw Error('Indicá las dos versiones y verificá cuál está activa.');
-  // La versión autenticada de Firebase identifica la edición; los ETag de transporte no se consultan.
+  // La versión autenticada de Firebase identifica la edición; los archivos leídos al preparar deben tener su huella en ese inventario.
   const staleIndex=()=>Object.assign(Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.'),{code:'HOSTING_STALE_BASE'});
   const staleTerritory=()=>Object.assign(Error('Cambió el catálogo territorial durante la preparación de la edición.'),{code:'HOSTING_STALE_BASE'});
   if(baseIndex?.version&&baseIndex.version!==active)throw staleIndex();
   const previous=await listFiles(active);
   if(baseIndex){
-    const indexHash=(HOSTING_HASH229.exec(String(baseIndex.etag??''))?.[1]?.toLowerCase()??null),territoryHash=(HOSTING_HASH229.exec(String(baseIndex.territoryEtag??''))?.[1]?.toLowerCase()??null);
-    // Los archivos leídos al preparar deben ser los de la versión activa: su huella coincide con el inventario autenticado.
+    const indexHash=HOSTING_FILE_HASH229.test(String(baseIndex.hash))?baseIndex.hash:null,territoryHash=HOSTING_FILE_HASH229.test(String(baseIndex.territoryHash))?baseIndex.territoryHash:null;
     if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||previous.get(manifestPath)!==indexHash))
       throw staleIndex();
     if((seo||data)&&(!territoryHash||previous.get('/plataforma/territorio-cache.js')!==territoryHash))
@@ -559,12 +561,12 @@ async function deployHosting(settings){
   const watermark=mode==='watermark',urgent=mode==='urgent'||watermark;
   const files=staged;
   if(mode==='code'&&files.some(isSeo))throw Error('La publicación de plataforma no incluye archivos SEO.');
-  if(seo&&(!baseIndex?.etag||!files.includes('/sitemap.xml')||!files.includes('/robots.txt')||files.some(path=>!isSeo(path))))
+  if(seo&&(!baseIndex?.hash||!files.includes('/sitemap.xml')||!files.includes('/robots.txt')||files.some(path=>!isSeo(path))))
     throw Error('El bloque SEO no corresponde al índice publicado o incluye archivos ajenos.');
   if(seo)for(const [path,hash] of previous)if(!isSeo(path))result.set(path,hash);
   if(mode==='code')for(const [path,hash] of previous)
     if(isSeo(path)||path.startsWith('/__/firebase/')||path.startsWith('/plataforma/assets/app/'))result.set(path,hash);
-  if(watermark&&(!baseIndex?.etag||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
+  if(watermark&&(!baseIndex?.hash||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
   if(overlay){
     const allowed=new Set(overlayPaths);
     if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js')){
@@ -575,7 +577,7 @@ async function deployHosting(settings){
   if(urgent&&files.some(path=>!path.startsWith(packageRoot)))throw Error('La publicación urgente incluye archivos ajenos a los paquetes.');
   if (urgent) for(const [path,hash] of previous) if(watermark||!path.startsWith(packageRoot))result.set(path,hash);
   if(data){
-    if(!baseIndex?.etag||!baseIndex?.territoryEtag||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
+    if(!baseIndex?.hash||!baseIndex?.territoryHash||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
     for(const [path,hash] of previous)if(!isPublishedData(path))result.set(path,hash);
   }
   if(!overlay&&!seo&&!files.includes(manifestPath)){
