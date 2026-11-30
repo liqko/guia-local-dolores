@@ -1,0 +1,161 @@
+'use strict';
+// Aplicación de contratos compartidos en lote; sólo propuestas verificadas, jamás publicación.
+const fs=require('node:fs'),path=require('node:path'),ts=require('typescript'),cp=require('node:child_process'),crypto=require('node:crypto');
+const rawPath='worker/worker206.txt',file=path.resolve('entregas/worker228.mjs');
+const raw=fs.readFileSync(rawPath,'utf8'),original=fs.readFileSync(file,'utf8');
+const opts={allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,skipLibCheck:true,lib:['lib.es2022.d.ts','lib.webworker.d.ts'],strict:true};
+const T1=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
+const fp=d=>d.code===2339&&d.file&&d.start!==undefined&&ts.flattenDiagnosticMessageText(d.messageText,' ').includes("Property 'reload' does not exist")&&d.file.text.slice(d.file.getPositionOfLineAndCharacter(d.file.getLineAndCharacterOfPosition(d.start).line,0),d.start+15).includes('root.location.reload');
+let source=original,version=0;
+const host={getScriptFileNames:()=>[file],getScriptVersion:f=>f===file?String(version):'0',getScriptSnapshot:f=>{const s=f===file?source:ts.sys.readFile(f);return s===undefined?undefined:ts.ScriptSnapshot.fromString(s)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>opts,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:ts.sys.fileExists,readFile:ts.sys.readFile,readDirectory:ts.sys.readDirectory,directoryExists:ts.sys.directoryExists,getDirectories:ts.sys.getDirectories};
+const ls=ts.createLanguageService(host);
+const diagnostics=()=>[...ls.getSyntacticDiagnostics(file),...ls.getSemanticDiagnostics(file)];
+const base=diagnostics(),baseBad=base.filter(d=>!T1.has(d.code)&&!fp(d));
+if(baseBad.length)throw Error('La base tiene diagnósticos ajenos a T1: '+baseBad.length);
+const sf=ls.getProgram().getSourceFile(file),checker=ls.getProgram().getTypeChecker();
+const dpos=base.filter(d=>[7006,7031,7019].includes(d.code)).map(d=>d.start);
+const common=new Set(['path','request','url','cache','db','advertiserId','cityId','subscriberId','aid','sid','report']);
+const identifiers=new Set(['id','id4','key','collection','field','kind','type','role','action','method','name','c','f','eventId','activityId','publicityId','promoId','efemerideId','cycleId','sedeId','moderatorId','city','moduleName','scopeId','section','prefix','idField','relationId','sessionId','sourceId','sourceKey','targetId','actorId','idFromPath','rawId','dayKey','status','decision','permisosKey','query','categoryId','segmentoId','excludeId','fallbackCity','previousCity','deletedSedeId']);
+const records=new Set(['row','current','previous','next','body','data','payload','patch','admin','advertiser','subscriber','card','catalogs','territory','auth','config','cfg','packet','marker','before','after','entry','item','result','record','scope','context','permissions','permisos','command','input','doc','snapshot']);
+const rowArrays=new Set(['rows','sedes','programacion','horarios','entries','items','records','relations','cards','changes','writes','updates','previousProgramacion']);
+const strings=new Set(['ids','cityIds','affectedCityIds','previousCityIds','previousCities','allowedCityIds','keys','fields','names','roles']);
+const numeric=new Set(['limit','offset','max','min','count','total','cupo','cupoMax','cupoFromAdmin','pageSize','cutoff','cityBookCutoff','day','days','statusCode','ttl','expirationTtl','revision','at']);
+const bools=new Set(['active','activo','enabled','featureAllowed','featureEnabled','canSee','write','force','rebuild','recoverCurrent','includeCatalogs','visibilityOnly','allowVirtualLinkless','embedded','validateLocations','deleted','required','optional','fallback','saveCompaction','shareReads','readOnly126']);
+const textSafe=/^(?:text\d*|norm\d*|bool\d*|truthy\d*|String|Number|Boolean|parseInt|parseFloat)$/;
+function typeFor(name,local,body,p){
+ if(name==='request2')return 'Request';
+ if(name==='url')return /\burl\.(?:pathname|searchParams|origin|hostname|href)\b/.test(body)?'URL':undefined;
+ if(name==='request')return /\brequest\.(?:json|headers|method|url|clone|text|body)\b/.test(body)?'Request':undefined;
+ if(name==='cache'||name==='db'){
+  const methods=[...new Set([...body.matchAll(new RegExp('\\b'+local+'\\??\\.(\\w+)','g'))].map(x=>x[1]))];
+  const allowed=name==='cache'?['get','put','del']:['get','getVersioned','queryEqual','listCollection','listPage102','patch','delete','commitPatches'];
+  if(methods.some(m=>!allowed.includes(m)))return undefined;
+  const port=name==='cache'?'GLDCachePort228':'GLDSourceDb228';
+  return methods.length?('Pick<'+port+','+methods.map(m=>"'"+m+"'").join('|')+'>'):port;
+ }
+ if(name==='env'){
+  const methods=[...new Set([...body.matchAll(/\benv\??\.(\w+)/g)].map(x=>x[1]))];
+  if(methods.length&&methods.every(m=>['FIREBASE_PROJECT_ID','FIREBASE_CLIENT_EMAIL','FIREBASE_PRIVATE_KEY'].includes(m)))return 'GLDFirestoreCredentials228';
+  if(methods.length===1&&methods[0]==='SERVER_SECRET')return '{SERVER_SECRET:unknown}';
+  return undefined;
+ }
+ if(name==='report')return 'GLDHttpReport228';
+ if(common.has(name))return "GLDCommonPorts228['"+name+"']";
+ if(identifiers.has(name))return 'string';
+ if(numeric.has(name))return 'number';
+ if(bools.has(name))return 'boolean';
+ if(strings.has(name))return 'string[]';
+ if(rowArrays.has(name))return 'GLDRecord228[]';
+ if(records.has(name))return 'GLDRecord228'+(new RegExp('\\b'+local+'\\?\\.').test(body)?'|null|undefined':'');
+ if(name==='now')return new RegExp('\\b'+local+'\\.(?:slice|split|substring)').test(body)?'string':new RegExp('\\b'+local+'\\s*[-+*/<>]|(?:Date\\.now\\(\\)|\\d+)\\s*[-+*/<>]\\s*'+local+'\\b').test(body)?'number':undefined;
+ if(name==='value'||name==='raw'||name==='v'||name==='x'){
+  // Sólo entradas consumidas por una conversión o comparación, no registros con propiedades no validadas.
+  const safe=new RegExp('\\b(?:text\\d*|norm\\d*|bool\\d*|truthy\\d*|String|Number|Boolean|parseInt|parseFloat)\\(\\s*'+local+'\\b');
+  if(safe.test(body)&&!new RegExp('\\b'+local+'\\??\\.|\\b'+local+'\\[').test(body))return 'unknown';
+ }
+ return undefined;
+}
+function mapAt(p){
+ for(const n of [120,80,48,24]){
+  if(p<n||p+n>original.length)continue;
+  const anchor=original.slice(p-n,p+n),i=raw.indexOf(anchor);
+  if(i>=0&&raw.indexOf(anchor,i+1)<0)return i+n;
+ }
+ return -1;
+}
+const proposals=[],used=new Set();
+function add(p,text,group,label){
+ if(!text||/\bany\b|@ts-|@satisfies/.test(text))return;
+ const at=mapAt(p);
+ if(at<0||used.has(p))return;
+ used.add(p);proposals.push({p,at,text,group,label,before:raw.slice(Math.max(0,at-40),at),after:raw.slice(at,at+40)});
+}
+function visit(n){
+ if(ts.isFunctionLike(n)&&n.body&&n.parameters.length){
+  const body=n.body.getText(sf),label=n.name?.getText(sf)||'anónimo';
+  const declaration=ts.isFunctionDeclaration(n)&&!n.jsDoc?.length;
+  const annotations=[];
+  for(const p of n.parameters){
+   const a=p.name.getStart(sf),b=p.name.end;
+   if(!dpos.some(x=>x>=a&&x<b)||ts.getJSDocType(p)||p.dotDotDotToken)continue;
+   let type,group;
+   if(ts.isIdentifier(p.name)){
+    const name=p.name.text;type=typeFor(name,name,body,p);group=name==='cache'||name==='db'||name==='env'?'ports':records.has(name)||rowArrays.has(name)?'records':'scalar';
+   }else if(ts.isObjectBindingPattern(p.name)){
+    const fields=[],shared=[];
+    let valid=true;
+    for(const e of p.name.elements){
+     if(e.dotDotDotToken||!ts.isIdentifier(e.name)||e.propertyName&&!ts.isIdentifier(e.propertyName)){valid=false;break;}
+     const name=e.propertyName?.text||e.name.text,local=e.name.text;
+     let t=typeFor(name,local,body,e);
+     if(e.initializer){
+      const jt=ts.getJSDocType(e.initializer);
+      if(jt)t=jt.getText(sf);
+      if(!t){const it=checker.typeToString(checker.getTypeAtLocation(e.initializer));if(/^(string|number|boolean)$/.test(it))t=it;}
+     }
+     if(!t){valid=false;break;}
+     if(common.has(name)&&!e.initializer&&t==="GLDCommonPorts228['"+name+"']")shared.push(name);
+     else fields.push(name+(e.initializer?'?':'')+':'+t);
+    }
+    if(valid&&fields.length+shared.length){
+     const parts=[];
+     if(shared.length)parts.push('Pick<GLDCommonPorts228,'+shared.map(x=>"'"+x+"'").join('|')+'>');
+     if(fields.length)parts.push('{'+fields.join(',')+'}');
+     type=parts.join(' & ');group='context';
+    }
+   }
+   if(!type||/\bany\b/.test(type))continue;
+   if(declaration){annotations.push({name:ts.isIdentifier(p.name)?p.name.text:'options',type,group});}
+   else {
+    // No alterar la sintaxis de flechas sin paréntesis ni comentarios preexistentes.
+    if(ts.isArrowFunction(n)&&n.parameters.length===1&&original.slice(n.getStart(sf),p.getStart(sf)).trimEnd().slice(-1)!=='(')continue;
+    add(p.getStart(sf),'/** @type {'+type+'} */ ',group,label);
+   }
+  }
+  if(annotations.length){
+   const pos=n.getStart(sf),group=annotations.some(a=>a.group==='context')?'context':annotations.some(a=>a.group==='ports')?'ports':annotations.some(a=>a.group==='records')?'records':'scalar';
+   add(pos,'/** '+annotations.map(a=>'@param {'+a.type+'} '+a.name).join(' ')+' */\n'+(original.slice(original.lastIndexOf('\n',pos-1)+1,pos).match(/^\s*$/)?.[0]||''),group,label);
+  }
+ }
+ ts.forEachChild(n,visit);
+}
+visit(sf);
+console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['scalar','ports','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
+const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
+const printer=ts.createPrinter({removeComments:true});
+const syntax=s=>printer.printFile(ts.createSourceFile('worker.mjs',s,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS));
+const rawSyntax=syntax(raw);
+let accepted=[],remaining=base.length,trials=0;
+const rejected=[];
+const queue=[];
+for(const group of ['scalar','ports','records','context']){
+ const members=proposals.filter(x=>x.group===group);
+ for(let i=0;i<members.length;i+=16)queue.push(members.slice(i,i+16));
+}
+while(queue.length&&trials<105){
+ const batch=queue.shift();trials++;
+ const candidate=[...accepted,...batch];
+ source=apply(original,candidate,'p');version++;
+ const ds=diagnostics(),bad=ds.filter(d=>!T1.has(d.code)&&!fp(d));
+ if(!bad.length&&ds.length<remaining){
+  accepted=candidate;remaining=ds.length;
+  console.log('BATCH_ACCEPT '+JSON.stringify({trial:trials,size:batch.length,total:accepted.length,remaining}));
+ }else if(batch.length>1){
+  const mid=Math.ceil(batch.length/2);queue.push(batch.slice(0,mid),batch.slice(mid));
+ }else rejected.push({label:batch[0].label,group:batch[0].group,errors:bad.slice(0,2).map(d=>({code:d.code,msg:ts.flattenDiagnosticMessageText(d.messageText,' ')}))});
+}
+ls.dispose();
+const finalRaw=apply(raw,accepted,'at');
+if(syntax(finalRaw)!==rawSyntax)throw Error('El lote cambió la sintaxis ejecutable');
+try{
+ fs.writeFileSync(rawPath,finalRaw);
+ cp.execFileSync(process.execPath,['scripts/compilar-worker226.mjs','228'],{stdio:'pipe'});
+ const actual=ts.getPreEmitDiagnostics(ts.createProgram([file],opts));
+ const bad=actual.filter(d=>!T1.has(d.code)&&!fp(d));
+ if(bad.length||actual.length>remaining)throw Error('Validación compilada discrepante: '+actual.length+' / '+remaining+' / otros '+bad.length);
+ const ordinary=ts.getPreEmitDiagnostics(ts.createProgram([file],{...opts,strict:false,target:ts.ScriptTarget.ESNext,lib:undefined}));
+ if(ordinary.length)throw Error('Regresión ordinaria: '+ordinary.length);
+ console.log('BATCH_META '+JSON.stringify({sourceLength:raw.length,sha256:crypto.createHash('sha256').update(raw).digest('hex'),base:base.length,strict:actual.length,t1:actual.filter(d=>T1.has(d.code)).length,other:bad.length,accepted:accepted.length,proposals:proposals.length,trials,remainingGroups:queue.length}));
+ for(const {at,text,before,after,group,label} of accepted)console.log('BATCH_PATCH '+JSON.stringify({at,text,before,after,group,label}));
+ for(const r of rejected.slice(0,30))console.log('BATCH_REJECT '+JSON.stringify(r));
+}finally{fs.writeFileSync(rawPath,raw);fs.writeFileSync(file,original);}
