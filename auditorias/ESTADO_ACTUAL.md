@@ -1,3 +1,11 @@
+## 30/11/2026 — Worker 229 activo y publicación selectiva pendiente
+
+Cloudflare sirve `X-GLD-Worker-Version: 229` y revisión `6044f38a721648c22ead70f6faa52ba26a1ad8984b86544fed51d00468e7212f`. El código instalado expone `GET|POST /superadmin/publication/daily-recovery`, exige el rol `SUPERADMIN_PRINCIPAL` y requiere `confirmar:true` para ejecutar. Se cotejó el contrato con la interfaz aprobada.
+
+La huella SHA-256 de Administración servida es `38bccc9af66ccb10729cd29610db9e384f1a425bbb36a0bffa160893ac00f18b`, igual al control de producción del Worker 226. El parche aprobado de recuperación aplica sobre esos bytes conservando las correcciones publicadas. Candidato local de una única ruta con SHA-256 `1ab5694be1f7069bc241a1c45c8858dd576722c2be896367f5cfa9e7694cc830`.
+
+Publicación pendiente. El overlay histórico está fijado a una versión y un manifiesto anteriores. El flujo coordinado existente autentica exclusivamente el workflow de main y su entrada selectiva por push vuelve a ejecutar los controles ya aprobados. La entrada manual disponible está destinada a publicación urgente de datos. Quedan pendientes el inventario y cotejo posterior de Hosting y la verificación del botón con sesión real del administrador principal. El titular ejecutará la recuperación una vez comprobado el despliegue. Resultado y consumos reales pendientes de esa operación.
+
 ## 30/11/2026 — Worker 229: corte identificado por versión de Firebase y recuperación manual desde Gran Hermano
 
 Base `e04d858f5d61f93204011d4817372c00852342d5` (rama `fix/worker227-diagnosticos-20261129`, Worker 228 instalado). Estado: **implementado y probado localmente; no instalado, no publicado, sin integrar a main**.
