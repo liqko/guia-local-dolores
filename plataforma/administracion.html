@@ -1206,14 +1206,15 @@ async function ghRecuperacion229(ejecutar){
   }catch(e){node.textContent=e.message||String(e);btn.disabled=false;}
   finally{ver.disabled=false;}
 }
-function ghRecuperacion229Preparar(workerInfo){
+// Sin resumen (copia diaria ausente o error) la versión del Worker es desconocida: se muestra y la ruta responde.
+function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   const box=document.getElementById('ghRecuperacion229');
-  const visible=Number(workerInfo?.version)>=229&&GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL';
+  const visible=(sinResumen&&!workerInfo||Number(workerInfo?.version)>=229)&&GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL';
   box.hidden=!visible;if(!visible||box.dataset.listo)return;box.dataset.listo='1';
   document.getElementById('ghRecuperacion229Btn').addEventListener('click',()=>ghRecuperacion229(true));
   document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
   // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
-  if(document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
+  if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
 }
 
 function ghMostrarIndicadoresInicio195(resumen){
@@ -1262,6 +1263,7 @@ async function abrirApp(prefetched=null){
       document.getElementById('app').style.display='block';
       ghApplyAccessV72();
       document.getElementById('ghSesionConexionEstado').textContent='No se pudo actualizar el resumen. Tu sesión sigue abierta.';
+      ghRecuperacion229Preparar(window.GLD_ADMIN_WORKER_INFO195||null,true);
       if(e.code!=='GH_DAILY_NOT_PREPARED')ghRestaurarNavegacion();
       else document.getElementById('ghSesionConexionEstado').textContent=e.message;
     }
