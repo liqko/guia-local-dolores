@@ -13,6 +13,7 @@ export class Publication230Fixture {
   const cutoff=Date.UTC(2026,10,30,4), now=()=>cutoff+10000;
   const web=GLD_PUBLICADOR223.createWebPublisher(), steps=[];
   const observe=step=>steps.push(step);
+  const sql=[];
   let failure='network', releases=0, confirmed=0;
   let nativeRedirect;
   try{await GLD_PUBLICADOR223.readPublicationResponse(fetch,'https://fixture.test/redirect',{},response=>{nativeRedirect=response?.status;});}
@@ -49,6 +50,7 @@ export class Publication230Fixture {
    }
    if(req.headers.get('Authorization')!=='Bearer fixture')throw Error('Identidad ausente');
    if(path.endsWith('/channels/live/releases')){
+    if(failure==='body')return new Response(new ReadableStream({start(controller){controller.error(new Error('Cuerpo interrumpido'));}}),{status:200});
     if(failure==='network')throw Error('Transporte sin respuesta');
     if(req.method==='POST'){releases++;active=target.searchParams.get('versionName');index=draft;}
     return Response.json({releases:[{version:{name:active}}]});
@@ -62,13 +64,17 @@ export class Publication230Fixture {
   };
   const hostingToken=async()=> 'fixture';
   const coordinator=new GLD_PUBLICADOR223.HostingCoordinator223(this.state.storage,{
-   now,releaseVersion:options=>web.releaseHostingVersion({...options,token:'fixture',read,observe}),
+   now,observe:(input,metrics,ok)=>sql.push({action:input.action,metrics,ok}),releaseVersion:options=>web.releaseHostingVersion({...options,token:'fixture',read,observe}),
    inspectVersion:()=>web.inspectHostingVersion({token:'fixture',read,observe}),
   });
   const coord=input=>coordinator.dispatch(input);
   const run=()=>GLD_PUBLICADOR223.runCloudflareCut223({cutoff,now,coord,privateCut:async()=>{},read,hostingToken,observe});
   await run();
   const noResponse=steps.find(step=>step.status===null&&!step.complete);
+  await coord({action:'manual-open',cutoff});
+  failure='body';
+  await run();
+  const brokenBody=steps.find(step=>step.status===200&&!step.complete);
   await coord({action:'manual-open',cutoff});
   failure='redirect';
   await run();
@@ -81,7 +87,10 @@ export class Publication230Fixture {
    this.state.storage.sql.exec('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?)',future,JSON.stringify({cutoff:future,public:{phase:'pending'}}));
   }
   const status=await coord({action:'manual-status',cutoff:cutoff+16*86400000});
-  return Response.json({noResponse,redirect,nativeRedirect,releases,confirmed,result,lastConfirmed:status.lastConfirmed});
+  await coord({action:'acquire',owner:'gh:1:overlay'});
+  try{await coord({action:'renew',token:'invalid'});}catch{}
+  const failedSql=sql.find(step=>step.action==='renew'&&!step.ok);
+  return Response.json({noResponse,brokenBody,failedSql,redirect,nativeRedirect,releases,confirmed,result,lastConfirmed:status.lastConfirmed});
  }
 }
 `;
@@ -115,6 +124,9 @@ export class Publication230Fixture {
     assert.equal(response.status, 200, raw);
     const result = JSON.parse(raw);
     assert.equal(result.noResponse?.service, 'firebase-hosting');
+    assert.equal(result.brokenBody?.service, 'firebase-hosting');
+    assert.equal(result.brokenBody?.responseBodyBytes, null);
+    assert.ok(result.failedSql?.metrics.rows_read > 0);
     assert.equal(result.redirect?.service, 'hosting');
     assert.equal(result.nativeRedirect, 302);
     assert.deepEqual(nativeRequests, ['/redirect']);

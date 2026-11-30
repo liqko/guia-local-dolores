@@ -17,9 +17,18 @@ const errorText=e=>String(e?.message??e).slice(0,350);
 // El proveedor sólo confirma rechazos de activación con un código HTTP entero.
 function isReleaseRejected(error){return error!==null&&(typeof error==='object'||typeof error==='function')&&'releaseRejected' in error&&error.releaseRejected===true&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500;}
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
+/**
+ * @preserve
+ * @typedef {{now?:()=>number,uuid?:()=>string,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
+ */
 export class HostingCoordinator223 {
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{}}){
-  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;
+ /**
+  * @preserve
+  * @param {any} storage
+  * @param {GLDHostingCoordinatorOptions230} options
+  */
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
+  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;this.observe=observe;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
@@ -27,6 +36,7 @@ export class HostingCoordinator223 {
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};
   const q=(statement,...args)=>{const c=this.sql.exec(statement,...args),rows=[...c];metrics.rows_read+=c.rowsRead??rows.length;metrics.rows_written+=c.rowsWritten??0;return rows;};
+  let ok=false;
   try{
   const lease=()=>{const row=q('SELECT value FROM hosting_lease223 WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
   const putLease=value=>q('INSERT INTO hosting_lease223(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
@@ -34,7 +44,7 @@ export class HostingCoordinator223 {
   const cutoff=input.cutoff,now=this.now();
   const state=()=>{if(!validCut(cutoff))throw Error('Corte inválido');const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',cutoff)[0];return row?JSON.parse(row.value):initial(cutoff);};
   const save=value=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',cutoff,JSON.stringify(value));
-  const done=value=>({...value,metrics});
+  const done=value=>{ok=true;return {...value,metrics};};
   const loadCut=stamp=>{const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',stamp)[0];return row?JSON.parse(row.value):initial(stamp);};
   const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
@@ -238,5 +248,6 @@ export class HostingCoordinator223 {
   }
   throw Error('Operación de coordinación inválida');
   }catch(error){throw Object.assign(error instanceof Error?error:Error(String(error)),{metrics});}
+  finally{this.observe(input,metrics,ok);}
  }
 }

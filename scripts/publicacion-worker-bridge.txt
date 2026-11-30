@@ -16,15 +16,18 @@ async function hostingToken223(env,observe=()=>{}){
 async function hostingCoord223(env,input){
  const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
  const report=env.__gldRequestReport119;
- const counters=report?(report.hosting_coord223??={calls:0,rows_read:0,rows_written:0,failures:0}):null;
+ const counters=report?(report.hosting_coord223??={calls:0,rows_read:0,rows_written:0,failures:0,unreported:0}):null;
  if(counters)counters.calls++;
+ let reported=false;
  try{
   const response=await stub.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));
   const result=await response.json();
-  if(counters){counters.rows_read+=Number(result.metrics?.rows_read||0);counters.rows_written+=Number(result.metrics?.rows_written||0);}
+  reported=Number.isFinite(result.metrics?.rows_read)&&Number.isFinite(result.metrics?.rows_written);
+  if(counters&&reported){counters.rows_read+=result.metrics.rows_read;counters.rows_written+=result.metrics.rows_written;}
   if(!response.ok)throw Object.assign(Error(result.error||'No se pudo coordinar Hosting'),{code:result.code});
   return result;
  }catch(error){if(counters)counters.failures++;throw error;}
+ finally{if(counters&&!reported)counters.unreported++;}
 
 }
 async function hostingExternal223(request,env){
@@ -64,12 +67,16 @@ async function observeHosting223(action,run){
  try{const result=await run(step=>hosting.push(step));ok=true;return result;}
  finally{console.log(JSON.stringify({event:'gld_hosting223',worker_version:WORKER_VERSION,action,ok,hosting}));}
 }
+/** @param {{action:string,cutoff?:number}} input @param {{rows_read:number,rows_written:number}} metrics @param {boolean} ok */
+function observeHostingCoordinator230(input,metrics,ok){
+ console.log(JSON.stringify({event:'gld_hosting_coordinator',worker_version:WORKER_VERSION,action:input.action,cutoff:input.cutoff??null,ok,...metrics}));
+}
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
   inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
   confirmIntent:async intent=>confirmUrgentIntent223(actor,intent),
-  arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
+  observe:observeHostingCoordinator230,arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
  });return actor.hostingCoordinator223;
 }
 // Reuse the same object without a nested request to its own binding during an alarm.
@@ -87,7 +94,7 @@ async function confirmUrgentIntent223(actor,intent){
  };
  await observeHosting223('confirm-urgent',observe=>w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json',observe}));
 }
-async function hostingWake223(actor){
+async function hostingWake223(actor,trigger='scheduled'){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
  if(!hostingConfig223(actor.env))return {disabled:true};
  const work=(async()=>{
@@ -106,17 +113,17 @@ async function hostingWake223(actor){
   await armHostingWake223(actor,Date.now()+20*60000);
   try{
    if(plan.hasIntent){await coordinator.dispatch({action:'reconcile'});plan=await coordinator.dispatch({action:'wake-plan',cutoff});}
-   for(const previous of plan.pending)await runCut223(env,previous,true);
-   return await runCut223(env,cutoff,false);
+   for(const previous of plan.pending)await runCut223(env,previous,true,trigger);
+   return await runCut223(env,cutoff,false,trigger);
   }finally{
    await hostingAlarmQueue223(actor,async()=>{const plan=await coordinator.dispatch({action:'wake-plan',cutoff:cityBookBoundary(cityBookDay(Date.now()))});if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
-async function runCut223(env,cutoff,historical=false){
+async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
  if(!hostingConfig223(env))return;
- /** @type {{event:string,worker_version:string,started_at:string,status:number,method:string,path:string,operations:Record<string,GLDOperationCounter228>,hosting:Record<string,unknown>[],result?:Awaited<ReturnType<typeof GLD_PUBLICADOR223.runCloudflareCut223>>}} */
- const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:'CRON',path:'/internal/city-books',operations:{},hosting:[]};
+ /** @type {{event:string,worker_version:string,started_at:string,status:number,method:string,path:string,cutoff:number,trigger:string,operations:Record<string,GLDOperationCounter228>,hosting:Record<string,unknown>[],result?:Awaited<ReturnType<typeof GLD_PUBLICADOR223.runCloudflareCut223>>}} */
+ const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:trigger==='manual'?'POST':'CRON',path:'/internal/city-books',cutoff,trigger,operations:{},hosting:[]};
  const scoped=coordinatedCities119(requestCache121(observeKv117(env,report),report),report);
  /** @param {string|URL} url @param {RequestInit} [options] */
  const read=async(url,options={})=>{
@@ -142,7 +149,7 @@ async function hostingManual229(actor,input){
  const opened=await coordinator.dispatch({action:'manual-open',cutoff,by:input.by});
  if(opened.done)return {...await coordinator.dispatch({action:'manual-status',cutoff}),result:{ok:true,message:'No hay actualizaciones pendientes.'}};
  let failure='';
- try{await hostingWake223(actor);}catch(error){failure=errorMessage227(error);}
+ try{await hostingWake223(actor,'manual');}catch(error){failure=errorMessage227(error);}
  const after=await coordinator.dispatch({action:'manual-status',cutoff}),s=after.state;
  const ok=s.public.phase==='done'&&s.private.phase==='done';
  const message=ok?'Actualización recuperada y confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||s.private.error||'La actualización sigue pendiente.'));
