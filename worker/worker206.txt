@@ -9,17 +9,22 @@ const WORKER_VERSION = '222';
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
 /** @typedef {{modo:string,dias:number}} GLDValidityRule231 */
 /** @typedef {Record<string,{con_titular:GLDValidityRule231,sin_titular:GLDValidityRule231,excepciones:boolean}>} GLDValidityRules231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */
 /** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */
+/** @typedef {GLDReadDb231 & {panelReadDb?:()=>GLDReadDb231}} GLDFarmPanelDb231 */
+/** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:(admin:GLDRecord228)=>boolean}} GLDFarmPanel231 */
 /** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */
+/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,id:string,permisos:GLDEfemerideScope228}} GLDEfemMutation231 */
 /** @typedef {{efemerides_grl:unknown,efemerides_provincial:unknown,todas_provincias:unknown,provincias:string|string[],efemerides_local:unknown,todas_ciudades:unknown,ciudades:string|string[]}} GLDEfemerideScope228 */
 /** @typedef {{activo?:unknown,activa?:unknown}} GLDActiveRecord228 */
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
 /** @typedef {{expiration?:number,expirationTtl?:number,metadata?:unknown}} GLDKvWriteOptions228 */
+/** @typedef {{cache:GLDCachePort228,cityId:string,fecha?:string}} GLDCityDateRead231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
 /** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
@@ -2261,6 +2266,7 @@ function matchesCity(e, city, territory) {
   }
   return false;
 }
+/** @param {GLDSyncPorts231 & {efemerideId:unknown,previous?:GLDRecord228|null}} options */
 async function syncEfemeride({ db, cache, efemerideId, previous = null }) {
   const id4 = text10(efemerideId), next = await db.get("efemerides_bis", id4), territory = await cache.get("territorio:public:v1") || {};
   const targets = /* @__PURE__ */ new Set();
@@ -2326,6 +2332,7 @@ function matches(row, /** @type {Date} */ date) {
   }
   return false;
 }
+/** @param {GLDCityDateRead231} options */
 async function efemeridesPublicV2({ cache, cityId, fecha = "" }) {
   const base2 = await getEfemCity({ cache, cityId });
   if (base2.status) return base2;
@@ -2354,6 +2361,7 @@ function sortTurnos(rows) {
     return ad.localeCompare(bd);
   });
 }
+/** @param {GLDSyncPorts231 & {cycleId:unknown,previousCity?:string}} options */
 async function syncFarmCycle({ db, cache, cycleId, previousCity = "" }) {
   const id4 = text12(cycleId);
   const cycle = await db.get("farmacias_ciclos", id4);
@@ -3078,6 +3086,7 @@ function matches2(row, /** @type {Date} */ date) {
   }
   return false;
 }
+/** @param {GLDCityDateRead231} options */
 async function efemeridesPublicV3({ cache, cityId, fecha = "" }) {
   const base2 = await getEfemCityV2({ cache, cityId });
   if (base2.status) return base2;
@@ -3339,6 +3348,7 @@ function turnosForCycle(cycle, dateStr, now = Date.now()) {
   }
   return rows;
 }
+/** @param {GLDCityDateRead231} options */
 async function farmTurnosPublicV3({ cache, cityId, fecha = "" }) {
   const city = text25(cityId);
   const date = text25(fecha) || fmtDate(/* @__PURE__ */ new Date());
@@ -4736,6 +4746,7 @@ function dateKeyArgentina() {
 * @param {unknown} admin
 */
 function configFromAdmin(admin) {return publicityContractV101(admin);}
+/** @param {Omit<GLDDeletePublicity231,'publicityId'> & {ids:unknown[]}} options */
 async function publicityActiveChangeV3({ db, cache, advertiserId, ids: ids6 }) {
   // La ruta vigente V13 utiliza el motor mensual; conservar el mismo contrato en el fallback.
   return publicityActiveMonthlyV101({db,cache,advertiserId,ids:ids6});
@@ -4865,6 +4876,7 @@ async function efemSaveV2({ db, cache, advertiserId, body, permisos }) {
   await syncEfemeride({ db, cache, efemerideId: id4, previous: existing });
   return { success: true, efemeride: await db.get("efemerides_bis", id4) };
 }
+/** @param {GLDEfemMutation231 & {activo:unknown}} options */
 async function efemToggleV2({ db, cache, id: id4, activo, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
@@ -4873,6 +4885,7 @@ async function efemToggleV2({ db, cache, id: id4, activo, permisos }) {
   await syncEfemeride({ db, cache, efemerideId: id4, previous: existing });
   return { success: true };
 }
+/** @param {GLDEfemMutation231} options */
 async function efemDeleteV2({ db, cache, id: id4, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
@@ -4883,6 +4896,7 @@ async function efemDeleteV2({ db, cache, id: id4, permisos }) {
 }
 
 // reconstruccion/worker/modules/farmacias.js
+/** @param {GLDFarmPanel231} options */
 async function farmaciasPanelData({ db, advertiserId, featureAllowed }) {
   const admin = await db.get("anunciantes_administracion", advertiserId);
   if (!admin || !featureAllowed(admin)) return { success: false, message: "Farmacias de turno no habilitado." };
@@ -5265,6 +5279,7 @@ async function pharmacyCatalog(cache,cityIds,cycles){
   return [...result.values()].sort((a,b)=>text(a.nombre_ref||a.nombre_sede).localeCompare(text(b.nombre_ref||b.nombre_sede),"es"));
 }
 
+/** @param {GLDFarmPanel231 & {cache:GLDCachePort228,allowedCityIds?:string[]}} options */
 async function farmaciasPanelDataV3({db,cache,advertiserId,featureAllowed,allowedCityIds=[]}){
   if(db.panelReadDb)db=db.panelReadDb();
   const admin=await db.get("anunciantes_administracion",advertiserId);
@@ -5340,6 +5355,7 @@ async function requirePanel2(env, request2, aid, moduleName, write = false) {
   }
   return { session: s };
 }
+/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */
 async function allowedFarmCities({ db, cache, aid }) {
   if(db.panelReadDb)db=db.panelReadDb();
   return farmCitiesFromAdmin(await db.get("anunciantes_administracion", aid), cache);
@@ -7663,6 +7679,7 @@ async function publicitySaveV4({db,cache,advertiserId,body,config=/** @type {any
   throw httpError('Las posiciones contratadas superan el máximo general configurado para Publicidad.',409);
  return publicitySaveMonthlyV101({db,cache,advertiserId,body,config:cfg});
 }
+/** @param {Omit<GLDDeletePublicity231,'publicityId'> & {ids:unknown[],admin:GLDRecord228}} options */
 async function publicityActiveChangeV4({db,cache,advertiserId,ids,admin}){
  // El contrato determina los espacios activos; el motor mensual valida su cantidad.
  return publicityActiveMonthlyV101({db,cache,advertiserId,ids});
@@ -7836,6 +7853,7 @@ async function efemSaveV3({ db, cache, advertiserId, body, permisos }) {
   await syncEfemeridePreparedV2({ cache, efemerideId: id4, previous: existing, next: saved });
   return { success: true, efemeride: saved };
 }
+/** @param {GLDEfemMutation231 & {activo:unknown}} options */
 async function efemToggleV3({ db, cache, id: id4, activo, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
@@ -7849,6 +7867,7 @@ async function efemToggleV3({ db, cache, id: id4, activo, permisos }) {
   await syncEfemeridePreparedV2({ cache, efemerideId: id4, previous: existing, next: saved });
   return { success: true, efemeride: saved };
 }
+/** @param {GLDEfemMutation231} options */
 async function efemDeleteV3({ db, cache, id: id4, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
@@ -8054,6 +8073,7 @@ function actionOf9(url, b = {}) {
 function aidOf9(url, b = {}) {
   return text68(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
+/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */
 async function allowedFarmCities2({ db, cache, aid }) {
   return allowedFarmCities({ db, cache, aid });
 }
