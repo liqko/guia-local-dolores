@@ -9,6 +9,8 @@ const WORKER_VERSION = '222';
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {GLDFarmPanelDb231 & {cachedPanelRows?:(collection:string,field:string,value:unknown)=>Promise<GLDRecord228[]|null>,notePanelCacheCheck?:(entry:object)=>void}} GLDDuplicateDb231 */
+/** @typedef {{db:GLDDuplicateDb231,advertiserId:string,data:GLDRecord228}} GLDDuplicateEvent231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
@@ -16,6 +18,8 @@ const WORKER_VERSION = '222';
 /** @typedef {Record<string,{con_titular:GLDValidityRule231,sin_titular:GLDValidityRule231,excepciones:boolean}>} GLDValidityRules231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */
 /** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */
+/** @typedef {GLDSourceDb228 & {panelReadDb?:(scope?:{advertiserId?:string})=>GLDSourceDb228,rememberPanelRows?:(collection:string,rows:unknown)=>void}} GLDCommerceDb231 */
+/** @typedef {{db:GLDCommerceDb231,cache:GLDCachePort228,advertiserId:string,body:GLDRecord228}} GLDCommerceWrite231 */
 /** @typedef {GLDReadDb231 & {panelReadDb?:()=>GLDReadDb231}} GLDFarmPanelDb231 */
 /** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:(admin:GLDRecord228)=>boolean}} GLDFarmPanel231 */
 /** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */
@@ -1099,9 +1103,11 @@ function cityRefs146(entry) {
   for (const k of ['programacion','horarios','segmentacion']) if (Array.isArray(p[k])) p[k].forEach(i => add(i?.ciudad_id, false));
   return [...out].map(([city, primary]) => ({city, primary}));
 }
+/** @param {GLDRecord228 & {administracion_publicacion?:{estado?:string}}|null|undefined} row */
 function publicationAuthority(row) {
   return row?.administracion_publicacion?.estado || 'LIBRE';
 }
+/** @param {{options?:GLDWriteOptions228 & Partial<Record<typeof PUBLICATION_AUTHORITY_WRITE,boolean>>,patch?:GLDRecord228,remove?:boolean}} entry @param {GLDRecord228 & {administracion_publicacion?:{estado?:string}}|null|undefined} current */
 function checkPublicationWrite(entry, current) {
   const trusted = entry.options?.[PUBLICATION_AUTHORITY_WRITE] === true;
   const paths = [...Object.keys(entry.patch || {}), ...(entry.options?.fieldPaths || [])];
@@ -2055,6 +2061,7 @@ async function rebuildPromosAll({ db, cache }) {
 var text6 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var key = (/** @type {string} */ type, /** @type {unknown} */ id4) => "relations:prepared:v1:" + type + ":" + text6(id4);
 var revision = (/** @type {GLDRecord228|null|undefined} */ row) => text6(row?.actualizado || row?.actualizado_en || row?.creado);
+/** @param {{cache:Pick<GLDCachePort228,'get'>,type:string,id:unknown,current:GLDRecord228,load:()=>Promise<unknown>}} options */
 async function getPreparedRelationsV1({ cache, type, id: id4, current, load }) {
   if(type==="event" && Number(current?.programacion_version)===2 && Array.isArray(current?.programacion))return current.programacion;
   if(type==="activity" && Number(current?.horarios_version)===2 && Array.isArray(current?.horarios))return current.horarios;
@@ -3751,6 +3758,7 @@ async function validateCommerceFieldsV86(options){
  }
 }
 
+/** @param {GLDCommerceWrite231} options */
 async function commerceSetDatos({ db, cache, advertiserId, body }) {
   const reserved = /* @__PURE__ */ new Set(["action", "accion", "id", "__id", "comercio_id", "advertiserId", "advertiser_id"]);
   /** @type {GLDRecord228} */
@@ -3815,6 +3823,7 @@ async function commerceSetSedes({ db, cache, advertiserId, body }) {
   return {success:true,updated:!!saved.length,id:advertiserId,sedes:saved};
 }
 
+/** @param {GLDDeleteSede231} options */
 async function commerceSetRelacionesSede({ db, advertiserId, body }) {
   const id4 = text28(body && body.sede_id);
   if (!id4) throw new Error("Falta sede_id.");
@@ -4049,6 +4058,7 @@ async function promoUpdateV2({ db, cache, advertiserId, body, cupoFromAdmin }) {
   await syncPromo({ cache, current, next: saved });
   return { success: true, promo_id: id4, promo: saved };
 }
+/** @param {GLDDeleteSede231 & {cache:GLDCachePort228,body:GLDRecord228 & {payload?:GLDRecord228}}} options */
 async function promoDeleteV2({ db, cache, advertiserId, body }) {
   const data = body && body.payload && typeof body.payload === "object" ? body.payload : body || {};
   const id4 = text29(data.promo_id);
@@ -4078,6 +4088,7 @@ function id(prefix) {
 function cityExists2(territory, /** @type {string} */ cid) {
   return (territory && territory.ciudades || []).some((/** @type {GLDRecord228} */ c) => text30(c.ciudad_id || c.id) === text30(cid));
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,row:GLDRecord228,fallbackCity?:string,allowVirtualLinkless?:boolean}} options */
 async function validateLocation({ db, cache, advertiserId, row, fallbackCity = "", allowVirtualLinkless=false }) {
   const city = text30(row.ciudad_id || fallbackCity);
   const mode=text30(row.modalidad).toUpperCase();
@@ -4197,10 +4208,11 @@ async function quota2({ db, advertiserId, max, free = false, exclude = "" }) {
   };
 }
 /** @param {GLDRecord228[]} rows */
-function freeDuplicateMatchesV75(rows,/** @type {GLDRecord228} */ data){
+function freeDuplicateMatchesV75(/** @type {GLDRecord228[]|null|undefined} */ rows,/** @type {GLDRecord228} */ data){
  const city=text30(data.ciudad_id),name=norm4(data.nombre_evento),place=norm4(data.lugar||data.lugar_texto),date=text30(data.fecha_desde);
  return (rows||[]).filter(isFree).filter((/** @type {GLDRecord228} */ e)=>!e.eliminado).filter((/** @type {GLDRecord228} */ e)=>text30(e.ciudad_id)===city&&date&&text30(e.fecha_desde)===date&&((name&&norm4(e.nombre_evento)===name)||(place&&norm4(e.lugar||e.lugar_texto)===place))).slice(0,5);
 }
+/** @param {GLDDuplicateEvent231} options */
 async function eventDuplicateCheckV75({db,advertiserId,data}){
  const city=text30(data.ciudad_id);if(!city)return [];
  if(db.cachedPanelRows){
@@ -4211,6 +4223,7 @@ async function eventDuplicateCheckV75({db,advertiserId,data}){
  const read=db.panelReadDb?db.panelReadDb():db;
  return freeDuplicateMatchesV75(await read.queryEqual('eventos','ciudad_id',city,500),data);
 }
+/** @param {GLDDuplicateEvent231} options */
 async function similarFree({db,advertiserId,data}){
  return eventDuplicateCheckV75({db,advertiserId,data});
 }
@@ -4602,6 +4615,7 @@ function enabled(admin) {
   const raw = Array.isArray(admin && admin.funcionalidades) ? admin.funcionalidades : text31(admin && admin.funcionalidades).split(/[;,|\n]/);
   return raw.map((/** @type {unknown} */ x) => text31(x).toUpperCase()).includes("ACTIVIDADES");
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,h:GLDRecord228}} options */
 async function validateSchedule({ db, cache, advertiserId, h }) {
   const city = text31(h && h.ciudad_id);
   if (!city) throw new Error("Cada horario necesita ciudad.");
@@ -4775,6 +4789,7 @@ async function publicityDeleteSafeV3({ db, cache, advertiserId, publicityId }) {
 }
 
 // reconstruccion/worker/modules/efemerides.js
+/** @param {{db:GLDFarmPanelDb231,permisos:(advertiserId:string)=>Promise<GLDEfemerideScope228>,advertiserId:string,canSee:(row:GLDRecord228,p:GLDEfemerideScope228)=>boolean}} options */
 async function efemeridesPanelData({ db, permisos, advertiserId, canSee: canSee3 }) {
   if(db.panelReadDb)db=db.panelReadDb();
   const p = await permisos(advertiserId);
@@ -5178,6 +5193,7 @@ async function eventsPanelDataV2({ db, cache, advertiserId, featureEnabled: feat
     eventos_free: enriched.filter(isFree2)
   };
 }
+/** @param {Omit<GLDDuplicateEvent231,'data'> & {payload:GLDRecord228}} options */
 async function checkFreeDuplicatesV2({db,advertiserId,payload}){
  return eventDuplicateCheckV75({db,advertiserId,data:payload&&typeof payload==='object'?payload:{}});
 }
@@ -7433,6 +7449,7 @@ function enabled2(admin) {
   const raw = Array.isArray(admin && admin.funcionalidades) ? admin.funcionalidades : text61(admin && admin.funcionalidades).split(/[;,|\n]/);
   return raw.map((/** @type {unknown} */ x) => text61(x).toUpperCase()).includes("ACTIVIDADES");
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,h:GLDRecord228}} options */
 async function validateHorario({ db, cache, advertiserId, h }) {
   const city=text61(h&&h.ciudad_id),type=text61(h?.tipo_lugar).toUpperCase();
   const mode=text61(h?.modalidad||(type.includes('VIRTUAL')||type.includes('ONLINE')?'VIRTUAL':'PRESENCIAL')).toUpperCase();
