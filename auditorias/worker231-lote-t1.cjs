@@ -132,7 +132,67 @@ function visit(n){
  ts.forEachChild(n,visit);
 }
 visit(sf);
-// Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
+// Vincular llamadas directas al símbolo de la función, no a su nombre textual.
+// Aceptar únicamente argumentos cuya forma esté acreditada por todos los usos
+// visibles; no inferir contratos si una función escapa como callback o valor.
+const references=new Map();
+function collectRefs(n){
+ if(ts.isIdentifier(n)){
+  const symbol=checker.getSymbolAtLocation(n);
+  const decl=symbol?.valueDeclaration;
+  if(decl&&ts.isFunctionDeclaration(decl)&&decl.name&&n!==decl.name&&decl.getSourceFile()===sf){
+   const entry=references.get(decl)||{calls:[],escape:false};
+   if(ts.isCallExpression(n.parent)&&n.parent.expression===n&&!n.parent.arguments.some(ts.isSpreadElement))entry.calls.push(n.parent);
+   else entry.escape=true;
+   references.set(decl,entry);
+  }
+ }
+ ts.forEachChild(n,collectRefs);
+}
+collectRefs(sf);
+const format=ts.TypeFormatFlags.NoTruncation|ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+function observedType(type,node){
+ if(type.flags&(ts.TypeFlags.Any|ts.TypeFlags.Unknown|ts.TypeFlags.Never|ts.TypeFlags.TypeParameter))return null;
+ if(type.isUnion()){
+  const types=type.types.map(t=>observedType(t,node));
+  return types.every(Boolean)?[...new Set(types)].join('|'):null;
+ }
+ if(type.flags&ts.TypeFlags.StringLike)return 'string';
+ if(type.flags&ts.TypeFlags.NumberLike)return 'number';
+ if(type.flags&ts.TypeFlags.BooleanLike)return 'boolean';
+ if(type.flags&ts.TypeFlags.Null)return 'null';
+ if(type.flags&ts.TypeFlags.Undefined)return 'undefined';
+ if(checker.isArrayType(type)){
+  const element=checker.getTypeArguments(type)[0];
+  const t=element&&observedType(element,node);
+  return t?'('+t+')[]':null;
+ }
+ const name=type.aliasSymbol?.getName()||type.getSymbol()?.getName();
+ if(name&&(/^(?:GLD[A-Za-z0-9_]+|Request|Response|URL|Headers|Date|Uint8Array|ArrayBuffer)$/.test(name))){
+  const out=checker.typeToString(type,node,format);
+  return out.length<=180&&!/\bany\b|typeof import|__type/.test(out)?out:null;
+ }
+ return null;
+}
+let direct=0;
+for(const [decl,{calls,escape}] of references){
+ if(escape||!calls.length||!decl.body||decl.modifiers?.some(x=>x.kind===ts.SyntaxKind.ExportKeyword))continue;
+ for(let i=0;i<decl.parameters.length;i++){
+  const p=decl.parameters[i];
+  if(!ts.isIdentifier(p.name)||p.dotDotDotToken||ts.getJSDocType(p)||!dpos.some(x=>x>=p.name.getStart(sf)&&x<p.name.end))continue;
+  const args=calls.map(c=>c.arguments[i]);
+  if(args.some(a=>!a))continue; // no reducir una firma con llamada omitida
+  const types=args.map(a=>observedType(checker.getTypeAtLocation(a),a));
+  if(!types.every(Boolean))continue;
+  const t=[...new Set(types.flatMap(x=>x.split('|')))].join('|');
+  if(!t||/^(null|undefined|null\|undefined|undefined\|null)$/.test(t)||t.length>200)continue;
+  const previous=proposals.length;
+  add(p.getStart(sf),'/** @type {'+t+'} */ ','callsites',decl.name.text);
+  if(proposals.length>previous)direct++;
+ }
+}
+console.log('CALLSITE_INFERENCE '+JSON.stringify({functions:references.size,direct}));
+ // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
 const inferenceDeadline=Date.now()+150*1000;
 let inferred=0,attempted=0;
 for(const d of base){
@@ -156,7 +216,7 @@ for(const d of base){
  }
 }
 console.log('INFERENCE '+JSON.stringify({attempted,inferred}));
-console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['scalar','ports','inferred','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
+console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['callsites','scalar','ports','inferred','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
 const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
 const printer=ts.createPrinter({removeComments:true});
 const syntax=s=>printer.printFile(ts.createSourceFile('worker.mjs',s,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS));
@@ -164,7 +224,7 @@ const rawSyntax=syntax(raw);
 let accepted=[],remaining=base.length,trials=0;
 const rejected=[];
 const queue=[];
-for(const group of ['scalar','ports','inferred','records','context']){
+for(const group of ['callsites','scalar','ports','inferred','records','context']){
  const members=proposals.filter(x=>x.group===group);
  for(let i=0;i<members.length;i+=8)queue.push(members.slice(i,i+8));
 }
