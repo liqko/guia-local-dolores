@@ -38,6 +38,7 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
 /** @typedef {{expiration?:number,expirationTtl?:number,metadata?:unknown}} GLDKvWriteOptions228 */
 /** @typedef {{cache:GLDCachePort228,cityId:string,fecha?:string}} GLDCityDateRead231 */
+/** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDSourceDb228,cache:GLDCachePort228,report:GLDHttpReport228}} GLDAdminRoute231 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number,publicVisibilityOnly?:boolean}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
 /** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
@@ -3597,6 +3598,7 @@ function relationPermissions(/** @type {GLDRecord228} */ rel, /** @type {GLDReco
   const raw = rel.permisos_definidos===true?text27(rel.permisos):text27(rel.permisos) || text27(admin && admin.funcionalidades);
   return raw.split(/[;,|\n]/).map((x) => text27(x).toUpperCase()).filter(Boolean);
 }
+/** @param {{env:GLDRecord228,db:Pick<GLDSourceDb228,'get'|'queryEqual'>,body:GLDRecord228}} options */
 async function subscriberLogin({ env, db, body }) {
   const mail = norm3(body.mail), clave = text27(body.clave);
   if (!mail || !clave) return { success: false, message: "Falta mail o clave" };
@@ -3736,6 +3738,7 @@ async function commercePanelData({ db, advertiserId, catalogs }) {
     }
   };
 }
+/** @param {{db?:unknown,cache:GLDCachePort228,advertiserId:unknown,catalogs?:ReturnType<typeof getCommerceCatalogs> extends Promise<infer C>?C:never}} options */
 async function commerceLoadLimitsV153({db,cache,advertiserId,catalogs:providedCatalogs=undefined}){
  // Fuente única: Configuración de plataforma → Niveles → CONFIG_GENERAL_ANUNCIANTES.
  // Usa el catálogo ya cacheado y recibido por el formulario, sin lecturas Firestore extra.
@@ -7266,6 +7269,7 @@ async function patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId, patch 
   await patchAdminIndex(cache, aid, patch, base2.ciudades || []);
   return { success: true, updated: true, firestore_reads: 0 };
 }
+/** @param {{cache:GLDCachePort228,advertiserId:unknown,savedSedes?:GLDRecord228[],deletedSedeId?:string}} options */
 async function patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId, savedSedes = /** @type {Record<string, unknown>[]} */ ([]), deletedSedeId = "" }) {
   const aid = text56(advertiserId);
   const [base2, catalogs, territory] = await Promise.all([
@@ -7532,6 +7536,7 @@ async function validateHorario({ db, cache, advertiserId, h }) {
   }
   if(!text61(h.lugar_texto)||!text61(h.direccion))throw new Error('El lugar físico necesita nombre y dirección.');
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,body:GLDRecord228 & {payload?:GLDRecord228}}} options */
 async function activitySaveV3({ db, cache, advertiserId, body }) {
   const admin = await db.get("anunciantes_administracion", advertiserId);
   if (!admin || !enabled2(admin)) throw new Error("No tenés habilitado el módulo Actividades.");
@@ -8196,6 +8201,7 @@ async function pendingEventsV2({ db, limit = 100 }) {
     }))
   };
 }
+/** @param {GLDSyncPorts231 & {eventId:string,decision:string,moderatorId:string,auth:GLDRecord228}} options */
 async function resolveEventModerationV2({ db, cache, eventId, decision, moderatorId, auth }) {
   const id4 = text69(eventId), dec = text69(decision).toUpperCase();
   if (!id4) throw new Error("Falta evento_id.");
@@ -8227,6 +8233,7 @@ async function requireAdmin(env, request2) {
   const a = await verifyAdmin(env, request2);
   return a.ok ? a : null;
 }
+/** @param {GLDAdminRoute231} options */
 async function routeAdminV3({ path, request: request2, env, db, cache }) {
   if (!path.startsWith("/superadmin/")) return null;
   if (path === "/superadmin/territory" && request2.method === "GET") return territoryAdmin({ env, request: request2, cache });
@@ -8614,6 +8621,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
 }
 
 var text73 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV4(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   let m = path.match(/^\/superadmin\/advertisers\/([^/]+)\/commercial$/);
@@ -8735,6 +8743,7 @@ async function updateAdvertiserSedeRelationsV2({ db, cache, auth, advertiserId, 
   return { success: true, updated: !!writes, revision_sedes:Object.fromEntries(await Promise.all(savedSedes.map(async row=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), sedes_actualizadas: writes, firestore_writes: writes };
 }
 
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV5(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   let m = path.match(/^\/superadmin\/advertisers\/([^/]+)\/profile$/);
@@ -8911,6 +8920,7 @@ function canModerate(auth) {
   const role = text76(auth && auth.rol).toUpperCase();
   return ["SUPERADMIN_PRINCIPAL", "SUPERADMIN", "ADMIN_LOCAL"].includes(role);
 }
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV6(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   if (path === "/superadmin/efemerides/rebuild-cache" && request2.method === "POST") {
@@ -8946,6 +8956,7 @@ async function routeAdminV6(ctx) {
 }
 
 // reconstruccion/worker/maintenance/rebuild-all-v2.js
+/** @param {GLDSyncPorts231 & {env:GLDRecord228,request:Request}} options */
 async function rebuildAllReadModelsV2({ env, request: request2, db, cache }) {
   const started = (/* @__PURE__ */ new Date()).toISOString();
   const territoryResponse = await rebuildTerritory({ env, request: request2, db, cache });
@@ -8993,6 +9004,7 @@ async function rebuildAllReadModelsV2({ env, request: request2, db, cache }) {
 }
 
 var text77 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV7(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   if (path === "/superadmin/rebuild-all-cache" && request2.method === "POST") {
@@ -9076,6 +9088,7 @@ async function adminSubscriberDetailV2({ db, id: id4 }) {
   return subscriberDetailV2({ db, subscriberId: id4 });
 }
 
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV8(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/superadmin/advertisers/search" && request2.method === "GET") {
@@ -10240,6 +10253,7 @@ async function rolesInternosRoute188(ctx){
 function canManageCatalogs(auth) {
   return ["SUPERADMIN_PRINCIPAL", "SUPERADMIN"].includes(text80(auth && auth.rol).toUpperCase());
 }
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV9(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if(['/superadmin/commercial/personnel','/superadmin/internal-roles/list','/superadmin/internal-roles/person','/superadmin/internal-roles/bulk'].includes(path))return rolesInternosRoute188(ctx);
@@ -10383,6 +10397,7 @@ async function superadminDashboardV2({ cache }) {
   };
 }
 
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV10(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   if (path === "/superadmin/session/login" && request2.method === "POST") {
@@ -10745,6 +10760,7 @@ async function prepareInbox195({db},auth){
     const [moderation,blocked,adult,supportRows]=await Promise.all([pendingPromise,blockedPromise,adultPromise,supportPromise]);
     return {success:true,moderation,blocked,adult,support:{success:true,results:supportRows,cantidades:{recuperacion:supportRows.filter(x=>x.tipo==='RECUPERACION').length,soporte:supportRows.filter(x=>x.tipo==='SOPORTE').length,total:supportRows.length}},version:195};
 }
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdminV11(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
   // Consulta unificada de asuntos de Gran Hermano. Reutiliza las gestiones existentes.
