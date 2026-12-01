@@ -44,8 +44,15 @@ const get=async(path,method='GET')=>{
 };
 const exact=async path=>{
  const response=await get(path);
- if(!matchesInventory(response.body,previous.get(path))){
-  report.hashMismatches??=[];report.hashMismatches.push({path,installedHash:previous.get(path),servedHash:sha(response.body),computedGzip:firebaseHash(response.body),etag:response.etag});
+ const inventory=previous.get(path);
+ if(!matchesInventory(response.body,inventory)){
+  // El ETag fuerte de Firebase identifica la misma huella del inventario, aunque
+  // los bytes descomprimidos no reproduzcan la compresión original.
+  if(response.etag==='"'+inventory+'"'){
+   report.strongEtagMatches??=[];report.strongEtagMatches.push({path,installedHash:inventory,servedHash:sha(response.body),etag:response.etag});
+  }else{
+   report.hashMismatches??=[];report.hashMismatches.push({path,installedHash:inventory,servedHash:sha(response.body),computedGzip:firebaseHash(response.body),etag:response.etag});
+  }
  }
  return response.body;
 };
@@ -103,6 +110,17 @@ try{
   if(html!==original&&!report.hashMismatches?.some(x=>x.path===path))await add(path,Buffer.from(html));
  }
  // Metadatos del origen CDN, no una prueba de reutilización de caché local.
+ report.publicAliases=[];
+ for(const host of [origin,'https://guialocal.ar']){
+  for(const path of ['/','/descubrir']){
+   try{
+    const response=await fetch(host+path,{headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},signal:AbortSignal.timeout(30000)});
+    const html=await response.text(),tag=[...html.matchAll(brandTag)][0]?.[0];
+    const data={host,path,status:response.status,url:response.url,etag:response.headers.get('etag'),cache:response.headers.get('cache-control'),sha256:sha(html),brandTag:tag??null};
+    report.publicAliases.push(data);
+   }catch(e){report.publicAliases.push({host,path,error:String(e)});}
+  }
+ }
  const observed=new Set(report.observations.flatMap(o=>[o.logo,o.fondo]));
  report.liveResourceHeaders=[];
  for(const path of observed){const {body,...headers}=await get(path,'HEAD');report.liveResourceHeaders.push({path,...headers});}
