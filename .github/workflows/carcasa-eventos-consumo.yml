@@ -27,3 +27,24 @@ jobs:
           name: carcasa-eventos-consumo
           path: test-results/carcasa-eventos-*.json
           retention-days: 7
+
+  preflight_recursos:
+    if: github.ref == 'refs/heads/fix/p4-recursos-institucionales-20261201'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+      - name: Cotejar edición activa y preparar exclusivamente overlay local (GET)
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: node scripts/preparar-overlay-recursos-publicos.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: overlay-recursos-institucionales
+          path: test-results/overlay-recursos
+          retention-days: 7
