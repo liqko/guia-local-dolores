@@ -115,3 +115,11 @@ BATCH_PATCH {"at":921714,"text":"/** @type {{ type: string; }} */ ","before":")r
 BATCH_PATCH {"at":927613,"text":"/**\n* @param {string} c\n* @param {string} id\n* @param {null} row\n*/\n ","before":".get(k)===pending)cache.delete(k);}\n }\n ","after":"function remember(c,id,row){cache.set(c+","group":"inferred","label":"remember"}
 BATCH_PATCH {"at":939462,"text":"/** @type {string} */ ","before":"119.prototype.pending126=async function(","after":"op){\n if(!this.pendingTable126){this.sql","group":"inferred","label":"inferencia"}
 BATCH_PATCH {"at":966914,"text":"/** @type {{ op: string; }} */ ","before":"otype.commerceRequest209=async function(","after":"body){\n /** @type {GLDReport228} */\n con","group":"inferred","label":"inferencia"}
+
+## Lote validado 46687388173
+
+Base: 7efb0126e577839c13f099251f5954b863a27eb9. Compilación, perfiles de diagnóstico, workerd, regresiones e integraciones aprobados. Sin instalable ni despliegue.
+
+BATCH_META {"sourceLength":1068418,"sha256":"d42fcb37bed9b4854186a8db846efb7572a2783845a4c57746903ea024e9ed58","base":1381,"strict":1380,"t1":1379,"other":0,"accepted":1,"proposals":85,"trials":163,"remainingGroups":0}
+
+BATCH_PATCH {"at":607355,"text":"/** @type {GLDSourceDb228} */ ","before":"','pending');});\n }\n async execute(body,","after":"db){\n  await this.recover(db);\n  if(body","group":"ports","label":"execute"}
