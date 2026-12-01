@@ -6,6 +6,7 @@
 // No se eliminan registros históricos de Firestore.
 const WORKER_VERSION = '222';
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
 /** @typedef {{efemerides_grl:unknown,efemerides_provincial:unknown,todas_provincias:unknown,provincias:string|string[],efemerides_local:unknown,todas_ciudades:unknown,ciudades:string|string[]}} GLDEfemerideScope228 */
 /** @typedef {{activo?:unknown,activa?:unknown}} GLDActiveRecord228 */
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
@@ -3273,12 +3274,15 @@ function gcd(a, b) {
   }
   return a || 1;
 }
+/** @param {GLDFarmCycle231} cycle */
 function sedeMap(cycle) {
   return new Map((cycle.sedes || []).map((/** @type {GLDRecord228} */ s) => [text25(s.sede_id || s.id), s]));
 }
+/** @param {GLDFarmCycle231} cycle */
 function sortedParticipants(cycle) {
   return [...cycle.participantes || []].filter((p) => p && p.activo !== false && text25(p.sede_id)).sort((a, b) => Number(a.orden || 999999) - Number(b.orden || 999999));
 }
+/** @param {GLDFarmCycle231} cycle @param {unknown} dateStr */
 function turnosForCycle(cycle, dateStr, now = Date.now()) {
   const parts = sortedParticipants(cycle);
   const n = parts.length;
@@ -3324,7 +3328,7 @@ async function farmTurnosPublicV3({ cache, cityId, fecha = "" }) {
   const date = text25(fecha) || fmtDate(/* @__PURE__ */ new Date());
   const base2 = await getFarmCityV2({ cache, cityId: city });
   if (base2.status) return base2;
-  const turnos = (base2.ciclos || []).filter((/** @type {{ activo: boolean; }} */ c) => c.activo !== false).flatMap((/** @type {string} */ c) => turnosForCycle(c, date)).sort((/** @type {GLDRecord228} */ a, /** @type {GLDRecord228} */ b) => {
+  const turnos = (base2.ciclos || []).filter((/** @type {{ activo: boolean; }} */ c) => c.activo !== false).flatMap((/** @type {GLDFarmCycle231} */ c) => turnosForCycle(c, date)).sort((/** @type {GLDRecord228} */ a, /** @type {GLDRecord228} */ b) => {
     const ka = text25(a.fecha_desde) + " " + text25(a.hora_desde) + " " + text25(a.nombre_sede);
     const kb = text25(b.fecha_desde) + " " + text25(b.hora_desde) + " " + text25(b.nombre_sede);
     return ka.localeCompare(kb, "es", { sensitivity: "base" });
@@ -9031,13 +9035,14 @@ function active3(x) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "x", "activo", "activa"].includes(text79(v).toLowerCase());
 }
-/** @param {GLDRecord228} item */
+/** @param {GLDRecord228[]|null|undefined} rows @param {string} idField @param {GLDRecord228} item */
 function upsert4(rows, idField, item) {
   const id4 = text79(item[idField] || item.id);
   const out2 = (rows || []).filter((x) => text79(x[idField] || x.id) !== id4);
   out2.push(item);
   return out2;
 }
+/** @param {GLDRecord228[]|null|undefined} rows */
 function sortRows(rows) {
   return [...rows || []].sort((a, b) => {
     const ao = Number(a.orden ?? a.prioridad ?? a.numero ?? 999999);
@@ -10475,12 +10480,13 @@ function assertModeratorV72(auth,kind,decision=""){
    if(!area||!auth.permisos?.acciones?.includes(area+"."+action))throw httpError("No tenés permiso para esta decisión.",403);
   }
 }
-/** @param {GLDRecord228} auth @param {GLDRecord228} item */
+/** @param {GLDRecord228} auth @param {GLDRecord228|null|undefined} item */
 function adminCanCityV71(auth,item) {
   if(auth.rol!=="ADMIN_LOCAL")return true;
   const city=String(item&&item.ciudad_id||"").trim();
   return !!city && adminCityIdsV71(auth.ciudades).includes(city);
 }
+/** @param {GLDRecord228} auth @param {GLDRecord228|null|undefined} item */
 function assertAdminCityV71(auth,item) {
   if(!adminCanCityV71(auth,item)){
     throw httpError("No tenés permiso para moderar contenido de esta ciudad. Revisá tus ciudades asignadas y volvé a iniciar sesión.",403);
@@ -15078,7 +15084,7 @@ function advertiserPublicState155(admin,advertiser=/** @type {Record<string,unkn
  if(advertiser!==undefined&&(!String(advertiser?.nombre||'').trim()||Array.isArray(sedes)&&!sedes.some(r=>r&&String(r.ciudad_id||'').trim()&&r.activo!==false)))return {estado:'INACTIVO',motivo:'FICHA_INCOMPLETA',visible:false};
  return {estado:'ACTIVO',motivo:'',visible:true,...(expiring?{vigencia_hasta:until}:{})};
 }
-/** @param {GLDRecord228} card */
+/** @param {GLDRecord228|null|undefined} card */
 function guideCardVisible155(card,at=Date.now()){return !!card&&card.aprobado!==false&&!card.inactivo_motivo&&!(card.vigente_hasta&&String(card.vigente_hasta)<argentinaDay155(at));}
 // Todo anunciante nuevo recibe el nivel 3 salvo que Gran Hermano elija otro al aprobar.
 const DEFAULT_ADVERTISER_LEVEL155='3';
