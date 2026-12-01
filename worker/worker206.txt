@@ -3509,12 +3509,12 @@ class AccessRecord201 {
     }catch(error){return Response.json({error:'ACCESS_RECORD_UNAVAILABLE',metrics},{status:503});}
   }
 }
-/** @param {GLDCommonPorts228['sid']} sid */
-async function subscriberSessionState(/** @type {GLDRecord228} */ env, sid) {
+/** @param {GLDRecord228} env @param {GLDCommonPorts228['sid']} sid */
+async function subscriberSessionState(env, sid) {
   return (await accessRecord201(env,sid)).state;
 }
-/** @param {GLDCommonPorts228['sid']} sid */
-async function revokeSubscriberSessions(/** @type {GLDRecord228} */ env, sid, { deleted = false } = {}) {
+/** @param {GLDRecord228} env @param {GLDCommonPorts228['sid']} sid */
+async function revokeSubscriberSessions(env, sid, { deleted = false } = {}) {
   await accessRecord201(env,sid,{action:'revoke',deleted});
 }
 
@@ -11300,7 +11300,7 @@ const matchesField=(c,field)=>{const entry=Object.hasOwn(fields,c)?fields[c]:und
 function trackedQueryValue130(field,value){if(field==='estado_moderacion')return value==='PENDIENTE'||value==='REVISION';if(field==='revision_adulto')return value==='PENDIENTE';if(field==='aprobado')return value===false;return true;}
 const advertiserKey=(/** @type {unknown} */ id)=>'panel:record:v53:anunciantes:'+encodeURIComponent(text(id));
 const docKey=(/** @type {unknown} */ id)=>'panel:record:v48:publicidad_cambios:'+encodeURIComponent(text(id));
-/** @param {GLDHttpReport228} report */
+/** @param {GLDReport228} report */
 function withPanelCacheV48(db,env,report){
   const kv=env.GLD_CACHE_KV,known=new Map(),changes=new Map(),records=new Map(),pending=new Map(),directoryChanges102=new Map();
   const copy=x=>x==null?x:structuredClone(x);
@@ -13158,9 +13158,16 @@ function cityBookHistory(previous, day, value, before) {
  history.push([day,value,before]);
  return JSON.stringify(history);
 }
+/** @typedef {{aid:string,attempts:number}} GLDCommercePreparation231 */
 class GldPublicCache119 {
  constructor(state,env){
   this.state=state;this.env=env;this.sql=state.storage.sql;this.cached=null;
+  /** @type {string|undefined} */
+  this.legacyFingerprint125=undefined;
+  /** @type {string|undefined} */
+  this.guideAid132=undefined;
+  /** @type {GLDCommercePreparation231|null|undefined} */
+  this.commercePreparation209=undefined;
   /** @type {{rows_read:number,rows_written:number,legacy_gets:number,legacy_lists?:number,source_operations?:Record<string,unknown>,read_paths?:object[]}} */
   this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
   this.sql.exec('CREATE TABLE IF NOT EXISTS packet (slot INTEGER PRIMARY KEY, value TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)');
@@ -14379,6 +14386,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  return Response.json({detail,prepared:true,metrics:this.metrics,operations:report.operations,kv:report.kv});
 };
 
+/** @param {{op:string,aid?:unknown,report?:GLDReport228,changes?:{c:string,id:unknown,row:GLDRecord228|null}[]}} body @returns {Promise<GLDRecord228|null>} */
 GldPublicCache119.prototype.commerceMaster209=async function(body){
  const aid=String(body.aid||'').trim();
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('La copia no pertenece al anunciante.');

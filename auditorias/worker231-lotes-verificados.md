@@ -360,3 +360,6 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 
 - Continuidad de `908ec3453c075af9fd525ad721558af93dbd1e13`. Se tiparon los cursores KV según su terminación, se reutilizó la firma de consulta en ambos adaptadores, y se precisaron los entornos de sesión, los bindings de firma y el contrato de representación pública. Se preservó la lectura de configuración exclusivamente desde caché en las rutas públicas.
 - Compilación y perfiles de editor estándar y Cloudflare aprobados, con cero diagnósticos en ambos. Cuatro pruebas de contratos aprobadas. El perfil estricto pasó de 836 a 792 T1, con cero diagnósticos de otras familias. La firma de decodificación de Firestore requiere propagar contratos por colección y se mantuvo fuera de este lote.
+
+- La ejecución 46729049124 detectó una incompatibilidad textual del fixture de Titularidad con dos firmas anotadas en línea. Se reubicó el JSDoc sin cambiar las firmas ejecutables ni el fixture. Titularidad aprobó en el ensayo dirigido.
+- Se especificaron el mensaje interno de la copia comercial y el estado de preparación en el Durable Object. Se reutilizaron los campos de observación que recibe la capa de caché. Perfil estricto: 786 T1, cero diagnósticos de otras familias. Ambos perfiles de editor dieron cero.
