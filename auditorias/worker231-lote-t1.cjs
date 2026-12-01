@@ -185,6 +185,10 @@ function observedType(type,node){
  if(type.flags&ts.TypeFlags.BooleanLike)return 'boolean';
  if(type.flags&ts.TypeFlags.Null)return 'null';
  if(type.flags&ts.TypeFlags.Undefined)return 'undefined';
+ if(checker.isTupleType(type)){
+  const out=checker.typeToString(type,node,format);
+  return out.length<=400&&!/\b(?:any|unknown|never)\b|typeof |import\(|__type/.test(out)?out:null;
+ }
  if(checker.isArrayType(type)){
   const element=checker.getTypeArguments(type)[0];
   const t=element&&observedType(element,node);
@@ -194,6 +198,13 @@ function observedType(type,node){
  if(name&&(/^(?:GLD[A-Za-z0-9_]+|Request|Response|URL|Headers|Date|Uint8Array|ArrayBuffer)$/.test(name))){
   const out=checker.typeToString(type,node,format);
   return out.length<=180&&!/\bany\b|typeof import|__type/.test(out)?out:null;
+ }
+ // Las formas estructurales sólo se toman de argumentos cuyo tipo está
+ // resuelto por el compilador; nunca del nombre de una variable.
+ if(type.flags&ts.TypeFlags.Object){
+  const out=checker.typeToString(type,node,format|ts.TypeFormatFlags.InTypeAlias);
+  if(out.startsWith('{')&&out.endsWith('}')&&out.length<=400&&
+     !/\b(?:any|unknown|never)\b|typeof |import\(|__type|__object/.test(out))return out;
  }
  return null;
 }
@@ -208,7 +219,7 @@ for(const [decl,{calls,escape}] of references){
   const types=args.map(a=>observedType(checker.getTypeAtLocation(a),a));
   if(!types.every(Boolean))continue;
   const t=composeUnion(types);
-  if(!t||types.every(x=>x==='null'||x==='undefined'||/^\(?null\)?\|\(?undefined\)?$/.test(x)||/^\(?undefined\)?\|\(?null\)?$/.test(x))||t.length>200)continue;
+  if(!t||types.every(x=>x==='null'||x==='undefined'||/^\(?null\)?\|\(?undefined\)?$/.test(x)||/^\(?undefined\)?\|\(?null\)?$/.test(x))||t.length>600)continue;
   const previous=proposals.length;
   add(p.getStart(sf),'/** @type {'+t+'} */ ','callsites',decl.name.text);
   if(proposals.length>previous)direct++;
@@ -216,10 +227,10 @@ for(const [decl,{calls,escape}] of references){
 }
 console.log('CALLSITE_INFERENCE '+JSON.stringify({functions:references.size,direct}));
  // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
-const inferenceDeadline=Date.now()+150*1000;
+const inferenceDeadline=Date.now()+180*1000;
 let inferred=0,attempted=0;
 for(const d of base){
- if(Date.now()>inferenceDeadline||attempted>=400)break;
+ if(Date.now()>inferenceDeadline||attempted>=900)break;
  if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
  let n=ts.getTokenAtPosition(sf,d.start);
  while(n&&!ts.isFunctionLike(n))n=n.parent;
@@ -249,7 +260,7 @@ const rejected=[];
 const queue=[];
 for(const group of ['callsites','scalar','ports','inferred','records','context']){
  const members=proposals.filter(x=>x.group===group);
- for(let i=0;i<members.length;i+=8)queue.push(members.slice(i,i+8));
+ for(let i=0;i<members.length;i+=24)queue.push(members.slice(i,i+24));
 }
 const maxTrials=Number(process.env.GLD_T1_MAX_TRIALS||260),deadline=Date.now()+12*60*1000;
 while(queue.length&&trials<maxTrials&&Date.now()<deadline){
