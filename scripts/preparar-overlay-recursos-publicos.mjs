@@ -13,6 +13,8 @@ const token=await auth.getAccessToken();
 const site='sites/anunciantes-guialocal',origin='https://anunciantes-guialocal.web.app';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const firebaseHash=b=>sha(gzipSync(b));
+// Firebase puede conservar un hash de transporte de una compresión distinta.
+const matchesInventory=(bytes,hash)=>sha(bytes)===hash||Array.from({length:10},(_,level)=>sha(gzipSync(bytes,{level}))).includes(hash);
 const api=async path=>{
  const r=await fetch('https://firebasehosting.googleapis.com/v1beta1/'+path,{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(30000)});
  assert(r.ok,'GET Hosting '+r.status+' '+path);return r.json();
@@ -36,26 +38,31 @@ const footerPattern=/<footer\b[\s\S]*?<\/footer>/i;
 const attrs=/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi;
 const src=/\bsrc=(["'])([^"']+)\1/i;
 const get=async(path,method='GET')=>{
- const response=await fetch(origin+path,{method,headers:{'Accept-Encoding':'identity'},signal:AbortSignal.timeout(30000)});
+ const response=await fetch(origin+path,{method,headers:{'Accept-Encoding':'identity','Cache-Control':'no-cache'},signal:AbortSignal.timeout(30000)});
  assert(response.ok,'HTTP '+response.status+' '+path);
  return {body:method==='HEAD'?null:Buffer.from(await response.arrayBuffer()),cache:response.headers.get('cache-control'),age:response.headers.get('age'),etag:response.headers.get('etag'),length:response.headers.get('content-length')};
 };
 const exact=async path=>{
- const response=await get(path);assert.equal(firebaseHash(response.body),previous.get(path),'Huellas de edición instalada no coinciden: '+path);return response.body;
+ const response=await get(path);assert(matchesInventory(response.body,previous.get(path)),'Huellas de edición instalada no coinciden: '+path);return response.body;
 };
 const staged=new Map();
-const add=(path,bytes)=>{
+const add=async(path,bytes)=>{
  assert(!path.startsWith('/plataforma/paquetes-ciudad/')&&path!=='/plataforma/territorio-cache.js');
  const hash=firebaseHash(bytes);
  if(previous.get(path)===hash)return;
- if(path.startsWith('/plataforma/assets/app/'))assert(!previous.has(path),'Colisión de recurso inmutable: '+path);
+ if(path.startsWith('/plataforma/assets/app/')&&previous.has(path)){
+  const actual=await get(path);
+  assert.deepEqual(actual.body,bytes,'Colisión de contenido inmutable: '+path);
+  report.reusedImmutable??=[];report.reusedImmutable.push({path,installedHash:previous.get(path),decodedHash:sha(bytes)});
+  return;
+ }
  staged.set(path,{bytes,hash});
 };
 try{
  await cp('plataforma',join(stage,'plataforma'),{recursive:true});
  const built=await versionarRecursos(stage);
  const permanent=Object.entries(built.files).filter(([p])=>p.startsWith('/plataforma/assets/marca/')||['/plataforma/marca-global.js','/plataforma/marca-global.css','/plataforma/pie.css','/plataforma/pie-componente.txt'].includes(p));
- for(const [,target] of permanent) add(target,await readFile(join(stage,target)));
+ for(const [,target] of permanent) await add(target,await readFile(join(stage,target)));
  const targetBrand=built.files['/plataforma/marca-global.js'];
  const brandBytes=await readFile(join(stage,targetBrand));
  const checkedScripts=new Map();
@@ -88,7 +95,7 @@ try{
    assert.equal(normalize(oldFooter),normalize(newFooter),'El pie instalado tiene cambios de contenido no integrados');
    html=html.replace(oldFooter,newFooter).replace(/\bhref=(["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?pie\.css(?:\?[^"']*)?\1/g,'href="'+built.files['/plataforma/pie.css']+'"');
   }
-  add(path,Buffer.from(html));
+  if(html!==original)await add(path,Buffer.from(html));
  }
  // Metadatos del origen CDN, no una prueba de reutilización de caché local.
  const observed=new Set(report.observations.flatMap(o=>[o.logo,o.fondo]));
