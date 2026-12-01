@@ -11,7 +11,7 @@ on:
       - 'tests/**'
       - '.github/workflows/worker230-entrega.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -29,6 +29,16 @@ jobs:
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3 miniflare@4.20260730.0 @cloudflare/workers-types@5.20261129.1
           node scripts/compilar-worker226.mjs 231
           node --check entregas/worker231.mjs
+      - name: Aplicar contratos T1 y conservar candidato validado
+        if: github.event.head_commit.message == 'Aplicar lote verificado Worker 231 sin despliegue'
+        env:
+          GLD_PERSIST_VERIFIED_BATCH: '1'
+        run: |
+          set -o pipefail
+          node auditorias/worker231-lote-t1.cjs | tee /tmp/worker231-lote.log
+          node --check entregas/worker231.mjs
+          git diff --check -- worker/worker206.txt
+          if git diff --quiet -- worker/worker206.txt; then echo 'No hubo correcciones verificadas'; exit 1; fi
       - name: Verificar el compilado en workerd
         run: |
           cp entregas/worker231.mjs entregas/worker230.mjs
@@ -73,6 +83,28 @@ jobs:
           if(pending.length||t1.length>1666||diagnostics.length-t1.length-pending.length!==1)throw new Error('Entrega bloqueada: regresión diagnóstica o FP1 no coincidente');
           NODE
           cd entregas && sha256sum worker231.mjs | tee worker231.sha256
+      - name: Registrar e incorporar sólo correcciones con todos los controles aprobados
+        if: success() && github.event.head_commit.message == 'Aplicar lote verificado Worker 231 sin despliegue' && github.ref == 'refs/heads/fix/worker230-publicacion'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(grep -c '^BATCH_META ' /tmp/worker231-lote.log)" = 1
+          {
+            printf '\n## Lote validado %s\n\n' "$GITHUB_RUN_ID"
+            printf 'Base: %s. Compilación, perfiles de diagnóstico, workerd, regresiones e integraciones aprobados. Sin instalable ni despliegue.\n\n' "$GITHUB_SHA"
+            grep '^BATCH_META ' /tmp/worker231-lote.log
+            printf '\n'
+            grep '^BATCH_PATCH ' /tmp/worker231-lote.log
+          } >> auditorias/worker231-lotes-verificados.md
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- worker/worker206.txt auditorias/worker231-lotes-verificados.md
+          git diff --cached --check
+          git commit -m "Incorporar contratos T1 verificados del Worker 231 (sin despliegue)"
+          gh auth setup-git
+          git push origin HEAD:refs/heads/fix/worker230-publicacion
       - name: Conservar instalable 231 exclusivamente con cierre completo
         if: success() && github.event.head_commit.message == 'Generar entrega definitiva Worker 231 sin despliegue'
         uses: actions/upload-artifact@v4
