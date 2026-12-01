@@ -2,7 +2,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 const target=process.argv[2]??'226';
-if(!['226','227','228','229','230'].includes(target))throw Error('Versión de compilación no admitida');
+if(!['226','227','228','229','230','231'].includes(target))throw Error('Versión de compilación no admitida');
 let worker=await readFile('worker/worker206.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
 replace("WORKER 222","WORKER "+target);
