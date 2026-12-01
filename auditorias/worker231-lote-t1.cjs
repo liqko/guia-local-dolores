@@ -121,7 +121,31 @@ function visit(n){
  ts.forEachChild(n,visit);
 }
 visit(sf);
-console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['scalar','ports','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
+// Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
+const inferenceDeadline=Date.now()+90*1000;
+let inferred=0,attempted=0;
+for(const d of base){
+ if(Date.now()>inferenceDeadline||attempted>=120)break;
+ if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
+ let n=ts.getTokenAtPosition(sf,d.start);
+ while(n&&!ts.isFunctionLike(n))n=n.parent;
+ if(n&&proposals.some(p=>p.p>=n.getFullStart()&&p.p<n.end))continue;
+ attempted++;
+ const fixes=ls.getCodeFixesAtPosition(file,d.start,d.start+d.length,[d.code],{},{});
+ for(const fix of fixes){
+  if(!/infer/i.test(fix.fixName+' '+fix.description)||fix.changes.length!==1||fix.changes[0].fileName!==file)continue;
+  const edits=fix.changes[0].textChanges;
+  if(edits.length!==1)continue;
+  const e=edits[0];
+  if(e.span.length!==0||!/^\s*\/\*\*[\s\S]*?\*\/\s*$/.test(e.newText)||!/@(?:param|type|returns?)\b/.test(e.newText)||/\b(?:any|unknown|Function|Object)\b|@ts-|@satisfies/.test(e.newText))continue;
+  const previous=proposals.length;
+  add(e.span.start,e.newText,'inferred',n?.name?.getText(sf)||'inferencia');
+  if(proposals.length>previous)inferred++;
+  break;
+ }
+}
+console.log('INFERENCE '+JSON.stringify({attempted,inferred}));
+console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['scalar','ports','inferred','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
 const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
 const printer=ts.createPrinter({removeComments:true});
 const syntax=s=>printer.printFile(ts.createSourceFile('worker.mjs',s,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS));
@@ -129,11 +153,12 @@ const rawSyntax=syntax(raw);
 let accepted=[],remaining=base.length,trials=0;
 const rejected=[];
 const queue=[];
-for(const group of ['scalar','ports','records','context']){
+for(const group of ['scalar','ports','inferred','records','context']){
  const members=proposals.filter(x=>x.group===group);
- for(let i=0;i<members.length;i+=16)queue.push(members.slice(i,i+16));
+ for(let i=0;i<members.length;i+=8)queue.push(members.slice(i,i+8));
 }
-while(queue.length&&trials<105){
+const maxTrials=Number(process.env.GLD_T1_MAX_TRIALS||260),deadline=Date.now()+12*60*1000;
+while(queue.length&&trials<maxTrials&&Date.now()<deadline){
  const batch=queue.shift();trials++;
  const candidate=[...accepted,...batch];
  source=apply(original,candidate,'p');version++;
@@ -142,7 +167,7 @@ while(queue.length&&trials<105){
   accepted=candidate;remaining=ds.length;
   console.log('BATCH_ACCEPT '+JSON.stringify({trial:trials,size:batch.length,total:accepted.length,remaining}));
  }else if(batch.length>1){
-  const mid=Math.ceil(batch.length/2);queue.push(batch.slice(0,mid),batch.slice(mid));
+  const mid=Math.ceil(batch.length/2);queue.unshift(batch.slice(0,mid),batch.slice(mid));
  }else rejected.push({label:batch[0].label,group:batch[0].group,errors:bad.slice(0,2).map(d=>({code:d.code,msg:ts.flattenDiagnosticMessageText(d.messageText,' ')}))});
 }
 ls.dispose();
