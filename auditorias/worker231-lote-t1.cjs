@@ -19,7 +19,7 @@ const common=new Set(['path','request','url','cache','db','advertiserId','cityId
 const identifiers=new Set(['id','id4','key','collection','field','kind','type','role','action','method','name','c','f','eventId','activityId','publicityId','promoId','efemerideId','cycleId','sedeId','moderatorId','city','moduleName','scopeId','section','prefix','idField','relationId','sessionId','sourceId','sourceKey','targetId','actorId','idFromPath','rawId','dayKey','status','decision','permisosKey','query','categoryId','segmentoId','excludeId','fallbackCity','previousCity','deletedSedeId']);
 const records=new Set(['row','current','previous','next','body','data','payload','patch','admin','advertiser','subscriber','card','catalogs','territory','auth','config','cfg','packet','marker','before','after','entry','item','result','record','scope','context','permissions','permisos','command','input','doc','snapshot']);
 const rowArrays=new Set(['rows','sedes','programacion','horarios','entries','items','records','relations','cards','changes','writes','updates','previousProgramacion']);
-const strings=new Set(['ids','cityIds','affectedCityIds','previousCityIds','previousCities','allowedCityIds','keys','fields','names','roles']);
+const strings=new Set(['ids','cityIds','affectedCityIds','previousCityIds','previousCities','allowedCityIds','keys','names','roles']);
 const numeric=new Set(['limit','offset','max','min','count','total','cupo','cupoMax','cupoFromAdmin','pageSize','cutoff','cityBookCutoff','day','days','statusCode','ttl','expirationTtl','revision','at']);
 const bools=new Set(['active','activo','enabled','featureAllowed','featureEnabled','canSee','write','force','rebuild','recoverCurrent','includeCatalogs','visibilityOnly','allowVirtualLinkless','embedded','validateLocations','deleted','required','optional','fallback','saveCompaction','shareReads','readOnly126']);
 const textSafe=/^(?:text\d*|norm\d*|bool\d*|truthy\d*|String|Number|Boolean|parseInt|parseFloat)$/;
@@ -40,14 +40,25 @@ function typeFor(name,local,body,p){
   if(methods.length===1&&methods[0]==='SERVER_SECRET')return '{SERVER_SECRET:unknown}';
   return undefined;
  }
- if(name==='report')return 'GLDHttpReport228';
- if(common.has(name))return "GLDCommonPorts228['"+name+"']";
- if(identifiers.has(name))return 'string';
- if(numeric.has(name))return 'number';
- if(bools.has(name))return 'boolean';
- if(strings.has(name))return 'string[]';
- if(rowArrays.has(name))return 'GLDRecord228[]';
- if(records.has(name))return 'GLDRecord228'+(new RegExp('\\b'+local+'\\?\\.').test(body)?'|null|undefined':'');
+ // No decidir tipos por nombres. Exigir evidencia de operaciones del cuerpo y no
+ // reducir un parámetro que contempla formas alternativas o valores ausentes.
+ const esc=local.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
+ const match=pattern=>new RegExp(pattern.replaceAll('@',()=>esc)).test(body);
+ const nullable=match('\\b@\\s*(?:==|===|!=|!==)\\s*(?:null|undefined|void 0)|\\b@\\?\\.|\\b@\\s*\\|\\||\\b@\\s*\\?\\?|\\bif\\s*\\(\\s*!@\\b|\\bif\\s*\\(\\s*@\\s*\\)');
+ const rejectsArray=match('Array\\.isArray\\(\\s*@\\s*\\)\\s*\\)\\s*throw');
+ const arrayUse=match('\\b@\\.(?:map|filter|reduce|forEach|flatMap|every|some|find|findIndex|sort|push|join|slice|includes)\\s*\\(|\\bof\\s+@\\b|\\.\\.\\.\\s*@\\b');
+ const objectUse=match('Object\\.(?:entries|keys|values|hasOwn)\\(\\s*@\\b|\\b@\\??\\.(?!map\\b|filter\\b|reduce\\b|forEach\\b|flatMap\\b|every\\b|some\\b|find\\b|findIndex\\b|sort\\b|push\\b|join\\b|slice\\b|includes\\b|length\\b|trim\\b|split\\b|startsWith\\b|endsWith\\b|toUpperCase\\b|toLowerCase\\b|replace\\b|match\\b|substring\\b)[A-Za-z_$][\\w$]*');
+ const strUse=match('\\b@\\??\\.(?:trim|split|startsWith|endsWith|toUpperCase|toLowerCase|replace|match|substring|charAt)\\s*\\(');
+ const suffix=nullable?'|null|undefined':'';
+ if(name==='report')return undefined;
+ if(common.has(name)&&['advertiserId','cityId','subscriberId','aid','sid','path'].includes(name)&&strUse)return "GLDCommonPorts228['"+name+"']"+suffix;
+ if(identifiers.has(name)&&strUse&&!arrayUse&&!objectUse)return 'string'+suffix;
+ if(numeric.has(name)&&match('\\b@\\s*(?:[-*/%]|[<>]=?)\\s*\\d|\\bNumber\\.(?:isInteger|isSafeInteger|isFinite)\\(\\s*@\\s*\\)')&&!objectUse&&!arrayUse)return 'number'+suffix;
+ if(bools.has(name)&&match('\\b@\\s*(?:===|!==)\\s*(?:true|false)\\b'))return 'boolean'+suffix;
+ if(strings.has(name)&&arrayUse&&!objectUse&&!rejectsArray)return undefined; // la colección no acredita el tipo de sus elementos
+ if(rowArrays.has(name)&&arrayUse&&!rejectsArray)return undefined; // inferir los elementos desde usos o llamadas reales
+ if(records.has(name)&&objectUse&&!arrayUse&&!strUse)return 'GLDRecord228'+suffix;
+ if(name==='fields'&&rejectsArray&&match('Object\\.entries\\(\\s*@\\b'))return 'GLDRecord228'+suffix;
  if(name==='now')return new RegExp('\\b'+local+'\\.(?:slice|split|substring)').test(body)?'string':new RegExp('\\b'+local+'\\s*[-+*/<>]|(?:Date\\.now\\(\\)|\\d+)\\s*[-+*/<>]\\s*'+local+'\\b').test(body)?'number':undefined;
  if(name==='value'||name==='raw'||name==='v'||name==='x'){
   // Sólo entradas consumidas por una conversión o comparación, no registros con propiedades no validadas.
@@ -122,14 +133,14 @@ function visit(n){
 }
 visit(sf);
 // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
-const inferenceDeadline=Date.now()+90*1000;
+const inferenceDeadline=Date.now()+150*1000;
 let inferred=0,attempted=0;
 for(const d of base){
- if(Date.now()>inferenceDeadline||attempted>=120)break;
+ if(Date.now()>inferenceDeadline||attempted>=400)break;
  if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
  let n=ts.getTokenAtPosition(sf,d.start);
  while(n&&!ts.isFunctionLike(n))n=n.parent;
- if(n&&proposals.some(p=>p.p>=n.getFullStart()&&p.p<n.end))continue;
+ if(n&&proposals.some(p=>p.p>=d.start-40&&p.p<=d.start))continue;
  attempted++;
  const fixes=ls.getCodeFixesAtPosition(file,d.start,d.start+d.length,[d.code],{},{});
  for(const fix of fixes){
