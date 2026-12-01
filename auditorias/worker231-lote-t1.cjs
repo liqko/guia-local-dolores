@@ -9,7 +9,27 @@ const T1=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
 const fp=d=>d.code===2339&&d.file&&d.start!==undefined&&ts.flattenDiagnosticMessageText(d.messageText,' ').includes("Property 'reload' does not exist")&&d.file.text.slice(d.file.getPositionOfLineAndCharacter(d.file.getLineAndCharacterOfPosition(d.start).line,0),d.start+15).includes('root.location.reload');
 let source=original,version=0;
 const host={getScriptFileNames:()=>[file],getScriptVersion:f=>f===file?String(version):'0',getScriptSnapshot:f=>{const s=f===file?source:ts.sys.readFile(f);return s===undefined?undefined:ts.ScriptSnapshot.fromString(s)},getCurrentDirectory:()=>process.cwd(),getCompilationSettings:()=>opts,getDefaultLibFileName:o=>ts.getDefaultLibFilePath(o),fileExists:ts.sys.fileExists,readFile:ts.sys.readFile,readDirectory:ts.sys.readDirectory,directoryExists:ts.sys.directoryExists,getDirectories:ts.sys.getDirectories};
-const ls=ts.createLanguageService(host);
+let ls=ts.createLanguageService(host);
+// Una excepción interna del compilador invalida únicamente la inferencia
+// que la provocó. Los errores ajenos a TypeScript y las puertas finales
+// nunca se absorben. Reconstruir el servicio evita reutilizar estado dañado.
+const isTsInternal=error=>/^Debug Failure\b/.test(String(error?.message||''))&&/typescript[\\/]lib[\\/]typescript\.js/.test(String(error?.stack||''));
+const isolatedInference=(operation,reject)=>{try{return {ok:true,value:operation()};}catch(error){if(!isTsInternal(error))throw error;reject(error);return {ok:false};}};
+function resetService(){ls.dispose();ls=ts.createLanguageService(host);}
+function verifyIsolation(){
+ const assert=require('node:assert/strict');
+ const problem=new Error('Debug Failure. False expression.');
+ problem.stack+='\n at fake (node_modules/typescript/lib/typescript.js:1:1)';
+ const rejected=[],values=[];
+ for(const n of [1,2,3]){
+  const r=isolatedInference(()=>{if(n===2)throw problem;return n;},e=>rejected.push(e.message));
+  if(r.ok)values.push(r.value);
+ }
+ assert.deepEqual(values,[1,3]);assert.equal(rejected.length,1);
+ assert.throws(()=>isolatedInference(()=>{throw new Error('I/O error');},()=>{}),/I\/O error/);
+ console.log('INFERENCE_ISOLATION_OK');
+}
+verifyIsolation();
 const diagnostics=()=>[...ls.getSyntacticDiagnostics(file),...ls.getSemanticDiagnostics(file)];
 const base=diagnostics(),baseBad=base.filter(d=>!T1.has(d.code)&&!fp(d));
 if(baseBad.length)throw Error('La base tiene diagnósticos ajenos a T1: '+baseBad.length);
@@ -228,7 +248,7 @@ for(const [decl,{calls,escape}] of references){
 console.log('CALLSITE_INFERENCE '+JSON.stringify({functions:references.size,direct}));
  // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
 const inferenceDeadline=Date.now()+180*1000;
-let inferred=0,attempted=0;
+let inferred=0,attempted=0,inferenceFailures=0;
 for(const d of base){
  if(Date.now()>inferenceDeadline||attempted>=900)break;
  if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
@@ -236,7 +256,14 @@ for(const d of base){
  while(n&&!ts.isFunctionLike(n))n=n.parent;
  if(n&&proposals.some(p=>p.p>=d.start-40&&p.p<=d.start))continue;
  attempted++;
- const fixes=ls.getCodeFixesAtPosition(file,d.start,d.start+d.length,[d.code],{},{});
+ const outcome=isolatedInference(()=>ls.getCodeFixesAtPosition(file,d.start,d.start+d.length,[d.code],{},{}),error=>{
+  inferenceFailures++;
+  const loc=sf.getLineAndCharacterOfPosition(d.start);
+  console.log('INFERENCE_REJECT '+JSON.stringify({code:d.code,line:loc.line+1,column:loc.character+1,label:n?.name?.getText(sf)||'anónimo',reason:error.message}));
+  resetService();
+ });
+ if(!outcome.ok)continue;
+ const fixes=outcome.value;
  for(const fix of fixes){
   if(!/infer/i.test(fix.fixName+' '+fix.description)||fix.changes.length!==1||fix.changes[0].fileName!==file)continue;
   const edits=fix.changes[0].textChanges;
@@ -249,7 +276,7 @@ for(const d of base){
   break;
  }
 }
-console.log('INFERENCE '+JSON.stringify({attempted,inferred}));
+console.log('INFERENCE '+JSON.stringify({attempted,inferred,inferenceFailures}));
 console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:Object.fromEntries(['callsites','scalar','ports','inferred','records','context'].map(g=>[g,proposals.filter(p=>p.group===g).length]))}));
 const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
 const printer=ts.createPrinter({removeComments:true});
@@ -267,7 +294,16 @@ while(queue.length&&trials<maxTrials&&Date.now()<deadline){
  const batch=queue.shift();trials++;
  const candidate=[...accepted,...batch];
  source=apply(original,candidate,'p');version++;
- const ds=diagnostics(),bad=ds.filter(d=>!T1.has(d.code)&&!fp(d));
+ const check=isolatedInference(diagnostics,error=>{
+  console.log('BATCH_INTERNAL_REJECT '+JSON.stringify({trial:trials,labels:batch.map(p=>p.label),reason:error.message}));
+  resetService();
+ });
+ if(!check.ok){
+  if(batch.length>1){const mid=Math.ceil(batch.length/2);queue.unshift(batch.slice(0,mid),batch.slice(mid));}
+  else rejected.push({label:batch[0].label,group:batch[0].group,errors:[{code:'TS_INTERNAL',msg:'Excepción interna aislada; propuesta descartada'}]});
+  continue;
+ }
+ const ds=check.value,bad=ds.filter(d=>!T1.has(d.code)&&!fp(d));
  if(!bad.length&&ds.length<remaining){
   accepted=candidate;remaining=ds.length;
   console.log('BATCH_ACCEPT '+JSON.stringify({trial:trials,size:batch.length,total:accepted.length,remaining}));
