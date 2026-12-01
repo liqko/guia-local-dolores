@@ -3162,7 +3162,7 @@ async function syncFarmCyclePreparedV2({
     }
 
     const guide=(await cache.get("guide:city:v1:"+city))||{};
-    const completeRows=await Promise.all(rows.map(async (/** @type {GLDRecord228} */ c)=>({...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide)).sedes})));
+    const completeRows=await Promise.all(rows.map(async (/** @type {GLDFarmCycle231} */ c)=>({...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide)).sedes})));
     await cache.put(key,{
       version:2,
       ciudad_id:city,
@@ -3184,11 +3184,11 @@ async function getFarmCityV2({cache,cityId}){
   if(!packet)return{success:true,ciudad_id:city,ciclos:[],cold:true};
   if(!(packet.ciclos||[]).length)return{success:true,...packet};
   const guide=(await cache.get("guide:city:v1:"+city))||{};
-  const context=await prepareFarmSedes(cache,city,packet.ciclos.flatMap((/** @type {GLDRecord228} */ c)=>c.sedes||[]),guide);
+  const context=await prepareFarmSedes(cache,city,packet.ciclos.flatMap((/** @type {GLDFarmCycle231} */ c)=>c.sedes||[]),guide);
   if(packet.names_revision===context.revision)return{success:true,...packet};
   // Actualizar únicamente la copia KV del ciclo existente. Nunca Firestore,
   // nunca cambiar fechas, orden o participantes, ni exigir recrear el ciclo.
-  const ciclos=await Promise.all(packet.ciclos.map(async (/** @type {GLDRecord228} */ c)=>({...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide)).sedes})));
+  const ciclos=await Promise.all(packet.ciclos.map(async (/** @type {GLDFarmCycle231} */ c)=>({...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide)).sedes})));
   const next={...packet,ciclos,names_revision:context.revision};
   try{await cache.put(key,next)}catch(_){} // KV puede propagar lentamente; la respuesta sigue completa.
   return{success:true,...next};
