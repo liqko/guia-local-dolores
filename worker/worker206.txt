@@ -13,6 +13,7 @@ const WORKER_VERSION = '222';
 /** @typedef {{db:GLDDuplicateDb231,advertiserId:string,data:GLDRecord228}} GLDDuplicateEvent231 */
 /** @typedef {{env:GLDRecord228,request:Request,cache:GLDReadWriteCache231}} GLDTerritoryContext231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
+/** @typedef {GLDRecord228 & {icono?:string,nombre?:string,vigencia_con_titular_modo?:string,vigencia_sin_titular_modo?:string,vigencia_con_titular_dias?:number,vigencia_sin_titular_dias?:number}} GLDCatalogItem231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
 /** @typedef {{modo:string,dias:number}} GLDValidityRule231 */
@@ -32,6 +33,7 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
 /** @typedef {{expiration?:number,expirationTtl?:number,metadata?:unknown}} GLDKvWriteOptions228 */
 /** @typedef {{cache:GLDCachePort228,cityId:string,fecha?:string}} GLDCityDateRead231 */
+/** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number,publicVisibilityOnly?:boolean}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
 /** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
@@ -2412,6 +2414,7 @@ async function getFarmCity({ cache, cityId }) {
 
 var text13 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var out = (r) => r.status ? json(r, r.status) : publicJson(r);
+/** @param {GLDPublicRoute231} options */
 async function routePublicV4({ path, request: request2, url, cache, cityBookCutoff }) {
   if (path === "/territory/public" && request2.method === "GET") return territoryPublic({ cache });
   if (path === "/guide" && request2.method === "GET") return guidePublic({ url, cache, at: cityBookCutoff });
@@ -2593,6 +2596,7 @@ async function publicGuideCatalogsV2({ cache }) {
   };
 }
 
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV5(ctx) {
   const { path, request: request2, cache } = ctx;
   if (path === "/__version" && request2.method === "GET") {
@@ -2639,6 +2643,7 @@ var text14 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm = (/** @type {unknown} */ v) => text14(v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\s_-]+/g, "");
 // La publicación de Publicidad se resuelve exclusivamente en publicidadPublicaV3.
 // Se eliminó el lector público V2 duplicado y sus validaciones independientes.
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV6(ctx) {
   return routePublicV5(ctx);
 }
@@ -2747,6 +2752,7 @@ async function rebuildActivitiesAllV2({ db, cache }) {
 }
 
 var text17 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV7(ctx) {
   const { path, request: request2, url, cache } = ctx;
   if (path === "/actividades" && request2.method === "GET") {
@@ -2968,6 +2974,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
 }
 
 var text20 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV9(ctx) {
   const { path, request: request2, url, cache } = ctx;
   if (path === "/publicidad" && request2.method === "GET") {
@@ -3118,6 +3125,7 @@ async function efemeridesPublicV3({ cache, cityId, fecha = "" }) {
 }
 
 var text23 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV10(ctx) {
   const { path, request: request2, url, cache } = ctx;
   if (path === "/efemerides" && request2.method === "GET") {
@@ -3380,6 +3388,7 @@ async function farmTurnosPublicV3({ cache, cityId, fecha = "" }) {
 }
 
 var text26 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDPublicRoute231} ctx */
 async function routePublicV12(ctx) {
   const { path, request: request2, url, cache } = ctx;
   if (path === "/farmacias" && request2.method === "GET") {
@@ -9149,6 +9158,7 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   }
   return { success: true, tipo: t, results: sortRows(rows), source: "kv", ...(t === "niveles_anunciante" ? { vigencia_reglas: advertiserValidityRules155(rows) } : {}) };
 }
+/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */
 async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
   if (!def) throw new Error("Catálogo no reconocido.");
@@ -9172,7 +9182,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   }
   if(t==='niveles_anunciante'){
     for(const p of ['vigencia_con_titular','vigencia_sin_titular']){
-      const m=item[p+'_modo'],d=item[p+'_dias'],mode=m??current?.[p+'_modo'];
+      const m=/** @type {string|undefined} */ (item[p+'_modo']),d=/** @type {number|undefined} */ (item[p+'_dias']),mode=m??current?.[p+'_modo'];
       if(m!==undefined&&!VALIDITY_MODES155.includes(m))throw Error('Condición de vigencia inválida en '+p+'.');
       if(d!==undefined&&(!Number.isSafeInteger(d)||d<1||d>3650))throw Error('Cantidad de días inválida en '+p+'.');
       if(m!==undefined&&m!=='PERMANENTE'&&!Number.isSafeInteger(d??current?.[p+'_dias']))throw Error('Indicá la cantidad de días en '+p+'.');
@@ -9280,6 +9290,8 @@ function gldPreciosNormalizar162(input,strict=false){
  }
  return result;
 }
+/** @overload @param {{cache:GLDReadWriteCache231,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,reconstruir:false}} options @returns {ReturnType<GLDCachePort228['get']>} */
+/** @overload @param {{cache:GLDReadWriteCache231,db:GLDSourceDb228,reconstruir?:boolean}} options @returns {ReturnType<GLDCachePort228['get']>} */
 /** @param {{cache:GLDReadWriteCache231,db:GLDSourceDb228,reconstruir?:boolean}} options */
 async function gldLeerPrecios162({cache,db,reconstruir=false}){
  const packet=await cache.get(GLD_PRECIOS_CLAVE162);
