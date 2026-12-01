@@ -9789,7 +9789,14 @@ this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_rows (collection TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(collection,id))');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
  }
+ /**
+* @param {string} sql
+* @param {string[]} args
+*/
  query(sql,...args){const cursor=this.state.storage.sql.exec(sql,...args);const rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead??rows.length;this.metrics.rows_written+=cursor.rowsWritten??0;return rows;}
+ /**
+* @param {GLDRecord228 | null | undefined} row
+*/
  put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));}
  async directory(/** @type {string} */ c,/** @type {Pick<GLDSourceDb228,'listCollection'>} */ db){
   if(!['superadmins','personal_comercial'].includes(c))throw Error('Colección privada no habilitada para listado');
@@ -10867,7 +10874,7 @@ function withPrivateCacheV46(db,env){
       return {packet:null,rev};
     }catch(_){return {packet:null,rev}}
   }
-  async function save(/** @type {string} */ key,data,rev,meta={}){
+  async function save(/** @type {string} */ key,data,/** @type {string} */ rev,meta={}){
     // Llenado opcional. Una falla deja la caché fría, sin romper el login.
     if(!kv||typeof kv.put!=='function'||dirty.has(key))return;
     try{await kv.put(key+':'+rev,JSON.stringify({version:46,data,...meta}))}catch(_){}
@@ -13073,6 +13080,10 @@ class GldPublicCache119 {
   });
   return {ok:true};
  }
+ /**
+* @param {string} sql
+* @param {(string | number | null | undefined)[]} args
+*/
  query(sql,...args){const cursor=this.sql.exec(sql,...args),rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead||0;this.metrics.rows_written+=cursor.rowsWritten||0;return rows;}
  /**
 * @param {unknown} key
@@ -13107,6 +13118,9 @@ class GldPublicCache119 {
   const packet=JSON.parse(chunks.map(row=>row.value).join(''));
   if(!Array.isArray(packet.efemerides))throw Error('Invalid persistent Efemerides packet');return packet;
  }
+ /**
+* @param {{ module: string; field: string | number; }} def
+*/
  async read(/** @type {string} */ key,def){
   const trace={module:def.module,source:'unknown'};
   (this.metrics.read_paths??=[]).push(trace);
@@ -13212,6 +13226,9 @@ class GldPublicCache119 {
   this.cached=nextPacket&&JSON.stringify(nextPacket).length<2000000?nextPacket:null;
   return {ok:true};
  }
+ /**
+* @param {Request} request
+*/
  async fetch(request){
   if(this.actions138)return this.actions138.fetch(request);
   // Preserve ordering across external I/O without the 30-second input gate.
@@ -13632,7 +13649,7 @@ function coordinatedCities119(env,report,shareReads=false){
   return result;
  }
  const binding=new Proxy(kv,{get(target,prop){
-  if(prop==='get')return async(/** @type {string} */ key,options)=>{if(!cityDefinition119(key)||options?.type&&options.type!=='text')return target.get(key,options);const {value}=await read(key);bases.set(key,value);return value?JSON.stringify(value):null;};
+  if(prop==='get')return async(/** @type {string} */ key,/** @type {{ type: string; }} */ options)=>{if(!cityDefinition119(key)||options?.type&&options.type!=='text')return target.get(key,options);const {value}=await read(key);bases.set(key,value);return value?JSON.stringify(value):null;};
   if(prop==='put')return async(/** @type {string} */ key,value,options)=>{if(!cityDefinition119(key)){await cityBookMarkShared(env,key);return target.put(key,value,options);}if(options&&Object.keys(options).length)throw Error('Public cache TTL unsupported');const packet=JSON.parse(value);
    if(!bases.has(key)){
     // A full catalog rebuild has no preceding city read. Capture the current
@@ -13706,6 +13723,11 @@ function requestDb119(db,report){
   try{return structuredClone(await pending);}catch(error){if(cache.get(k)===pending)cache.delete(k);throw error;}
   finally{if(version!==epoch(c)&&cache.get(k)===pending)cache.delete(k);}
  }
+ /**
+* @param {string} c
+* @param {string} id
+* @param {null} row
+*/
  function remember(c,id,row){cache.set(c+'\u0000get:'+String(id),Promise.resolve(structuredClone(row)));}
  return {...db,
   get:(/** @type {string} */ c,/** @type {string} */ id)=>once(c,'get:'+String(id),'get',()=>db.get(c,id)),
@@ -13855,7 +13877,7 @@ async function pendingActor126(env,/** @type {string} */ op){
  if(!response.ok)throw Error(result.error||'No se pudo consultar la moderación.');
  return result.value;
 }
-GldPublicCache119.prototype.pending126=async function(op){
+GldPublicCache119.prototype.pending126=async function(/** @type {string} */ op){
  if(!this.pendingTable126){this.sql.exec('CREATE TABLE IF NOT EXISTS pending_events_cache (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.pendingTable126=true;}
  if(op==='pending-events-invalidate'){this.query('DELETE FROM pending_events_cache');this.pendingRows126=undefined;return {value:null};}
  if(this.pendingRows126!==undefined)return {value:this.pendingRows126};
@@ -14181,7 +14203,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(body){
  this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(response));
  return response;
 };
-GldPublicCache119.prototype.commerceRequest209=async function(body){
+GldPublicCache119.prototype.commerceRequest209=async function(/** @type {{ op: string; }} */ body){
  /** @type {GLDReport228} */
  const report={operations:{}};
  try{
@@ -14953,7 +14975,7 @@ export {app_main_v35_default as default,GldPublicCache119,exportCityBookCut,city
 // Administrative access uses a short-lived capability for exactly one advertiser.
 const ADMIN_PANEL_PERMISSIONS155='PROMOS,EVENTOS,EVENTOS_FREE,ACTIVIDADES,PUBLICIDAD,TURNOS_FARMA,EFEMERIDES,EFEMERIDES_LOCAL,EFEMERIDES_PROVINCIAL,EFEMERIDES_GRL';
 /** @param {Request} request */
-function adminPanelRoute155(request,p){
+function adminPanelRoute155(request,/** @type {{ action: string; }} */ p){
  const url=new URL(request.url),path=url.pathname.replace(/\/$/,'');
  if(path==='/suscriptores')return ['GET','POST'].includes(request.method)&&['session','anunciantes_autorizados'].includes(p.action);
  if(path==='/advertiser/terms')return request.method==='GET';
@@ -15061,7 +15083,7 @@ function validityOnLevelChange155(admin,rules,at=Date.now()){
  if(r.modo==='PERMANENTE'&&admin?.vigencia_hasta)return {vigencia_desde:'',vigencia_hasta:'',vigencia_regla:{modo:'PERMANENTE',dias:0,origen:'CAMBIO_NIVEL',en:isoAt155(at)}};
  return {};
 }
-function validityOnContract155(admin,rules,/** @type {string|number} */ at){
+function validityOnContract155(admin,/** @type {{ [x: string]: { con_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; sin_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; excepciones: boolean; }; }} */ rules,/** @type {string|number} */ at){
  if(admin?.vigencia_excepcion?.modo)return {};
  const r=validityRule155(admin,rules);
  if(r.modo==='CONTRATACION')return validityPeriod155(at,r,'CONTRATACION');

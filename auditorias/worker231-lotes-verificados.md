@@ -96,3 +96,22 @@ BATCH_PATCH {"at":898073,"text":"/** @type {string} */ ","before":"}\n\nasync fu
 BATCH_PATCH {"at":906340,"text":"/** @type {boolean} */ ","before":"\n function rememberDate(value,kind,city,","after":"end){\n  const text=String(value||'').tri","group":"callsites","label":"rememberDate"}
 BATCH_PATCH {"at":906924,"text":"/** @type {string} */ ","before":"ty,true);\n }\n async function projection(","after":"name,city,ids){\n  const spec=features[na","group":"callsites","label":"projection"}
 BATCH_PATCH {"at":1040331,"text":"/** @type {string} */ ","before":"null;\n}\nfunction validityPeriod155(at,r,","after":"origen){const today=argentinaDay155(at);","group":"callsites","label":"validityPeriod155"}
+
+## Lote validado 46678047915
+
+Base: ac6515a8b893b0ebb3a46de3dc5cd55558f4dfab. Compilación, perfiles de diagnóstico, workerd, regresiones e integraciones aprobados. Sin instalable ni despliegue.
+
+BATCH_META {"sourceLength":1067387,"sha256":"d1f22e4c663270a730899e5e3e35885af263415fdfcd16ebe46d8d385e790650","base":1399,"strict":1383,"t1":1382,"other":0,"accepted":12,"proposals":106,"trials":198,"remainingGroups":0}
+
+BATCH_PATCH {"at":1043591,"text":"/** @type {{ [x: string]: { con_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; sin_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; excepciones: boolean; }; }} */ ","before":"\n}\nfunction validityOnContract155(admin,","after":"rules,/** @type {string|number} */ at){\n","group":"callsites","label":"validityOnContract155"}
+BATCH_PATCH {"at":672863,"text":"/** @type {string} */ ","before":"ion save(/** @type {string} */ key,data,","after":"rev,meta={}){\n    // Llenado opcional. U","group":"callsites","label":"save"}
+BATCH_PATCH {"at":1033529,"text":"/** @type {{ action: string; }} */ ","before":" */\nfunction adminPanelRoute155(request,","after":"p){\n const url=new URL(request.url),path","group":"callsites","label":"adminPanelRoute155"}
+BATCH_PATCH {"at":604631,"text":"/**\n* @param {string} sql\n* @param {string[]} args\n*/\n ","before":"PRIMARY KEY,value TEXT NOT NULL)');\n }\n ","after":"query(sql,...args){const cursor=this.sta","group":"inferred","label":"query"}
+BATCH_PATCH {"at":604844,"text":"/**\n* @param {GLDRecord228 | null | undefined} row\n*/\n ","before":"n+=cursor.rowsWritten??0;return rows;}\n ","after":"put(/** @type {string} */ c,/** @type {s","group":"inferred","label":"put"}
+BATCH_PATCH {"at":877938,"text":"/**\n* @param {string} sql\n* @param {(string | number | null | undefined)[]} args\n*/\n ","before":"cutoff));\n  });\n  return {ok:true};\n }\n ","after":"query(sql,...args){const cursor=this.sql","group":"inferred","label":"query"}
+BATCH_PATCH {"at":880267,"text":"/**\n* @param {{ module: string; field: string | number; }} def\n*/\n ","before":" Efemerides packet');return packet;\n }\n ","after":"async read(/** @type {string} */ key,def","group":"inferred","label":"read"}
+BATCH_PATCH {"at":888036,"text":"/**\n* @param {Request} request\n*/\n ","before":"extPacket:null;\n  return {ok:true};\n }\n ","after":"async fetch(request){\n  if(this.actions1","group":"inferred","label":"fetch"}
+BATCH_PATCH {"at":921714,"text":"/** @type {{ type: string; }} */ ","before":")return async(/** @type {string} */ key,","after":"options)=>{if(!cityDefinition119(key)||o","group":"inferred","label":"inferencia"}
+BATCH_PATCH {"at":927613,"text":"/**\n* @param {string} c\n* @param {string} id\n* @param {null} row\n*/\n ","before":".get(k)===pending)cache.delete(k);}\n }\n ","after":"function remember(c,id,row){cache.set(c+","group":"inferred","label":"remember"}
+BATCH_PATCH {"at":939462,"text":"/** @type {string} */ ","before":"119.prototype.pending126=async function(","after":"op){\n if(!this.pendingTable126){this.sql","group":"inferred","label":"inferencia"}
+BATCH_PATCH {"at":966914,"text":"/** @type {{ op: string; }} */ ","before":"otype.commerceRequest209=async function(","after":"body){\n /** @type {GLDReport228} */\n con","group":"inferred","label":"inferencia"}
