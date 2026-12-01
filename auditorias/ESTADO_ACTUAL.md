@@ -1,3 +1,7 @@
+## 01/12/2026 — Worker 231 en revisión estricta
+
+Continuidad de `a168eb8cfe442717b8f1b51ce11de11121b8b0aa` en `fix/worker230-publicacion`. El [registro del lote](worker231-lotes-verificados.md) conserva la conciliación de las cinco familias del run 46721373189 y las pruebas realizadas. La entrega definitiva requiere cierre del perfil estricto y revisión semántica integral. Esta intervención se limita a la rama de trabajo.
+
 ## 30/11/2026 — Worker 230 corregido para el editor de Cloudflare
 
 El instalable del run 46519780096 queda sustituido. El TS2367 del artefacto anterior se reprodujo con `@cloudflare/workers-types@5.20261129.1`. El transporte conserva `redirect: 'manual'` y rechaza los estados 3xx y 0 sin seguir destinos. El control oficial verifica el compilado completo con esas definiciones de Cloudflare y conserva los controles previos. GitHub Actions aprobó las pruebas afectadas y el perfil nativo informó cero diagnósticos.

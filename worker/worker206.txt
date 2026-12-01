@@ -16,6 +16,8 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDSubscriberSession231 & {db:GLDSourceDb228}} GLDSubscriberAccess231 */
 /** @typedef {GLDSubscriberAccess231 & {body:GLDRecord228}} GLDSubscriberMutation231 */
 /** @typedef {GLDSourceDb228 & {cachedSubscriberProjection:(sid:string)=>Promise<GLDSubscriberView228|null>}} GLDSubscriberProjectionDb231 */
+/** @typedef {GLDCommerceDb231 & GLDSubscriberProjectionDb231 & {panelAdministration?:(aid:string)=>Promise<GLDRecord228|null>,commerceMasterRead209?:(aid:unknown)=>Promise<GLDRecord228|null>}} GLDPrivateRouteDb231 */
+/** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDPrivateRouteDb231,cache:GLDCachePort228,report?:GLDHttpReport228}} GLDPrivateRoute231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {GLDRecord228 & {icono?:string,nombre?:string,vigencia_con_titular_modo?:string,vigencia_sin_titular_modo?:string,vigencia_con_titular_dias?:number,vigencia_sin_titular_dias?:number}} GLDCatalogItem231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
@@ -1418,7 +1420,7 @@ function createCache(env) {
       if (typeof kv.delete === "function") await kv.delete(key3);
     }
   };
-  return /** @type {typeof cache & {ensureGuideBaseInternal?:(aid:string)=>ReturnType<typeof ensureGuideBaseFromPrivateInternal>}} */ (cache);
+  return /** @type {typeof cache & {ensureGuideBaseInternal?:(aid:string)=>Promise<GLDRecord228|null>}} */ (cache);
 }
 
 // reconstruccion/worker/core/http.js
@@ -1459,7 +1461,7 @@ function b64decode(s) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
-/** @param {{SERVER_SECRET:unknown}} env */
+/** @param {{SERVER_SECRET?:unknown}} env */
 async function hmac(env, /** @type {string} */ value) {
   const secret = text2(env.SERVER_SECRET);
   if (!secret) throw new Error("Falta SERVER_SECRET");
@@ -1928,9 +1930,10 @@ var bool2 = (/** @type {unknown} */ v) => {
 var ids = (/** @type {unknown} */ v) => Array.isArray(v) ? v.map(text4).filter(Boolean) : text4(v).split(/[;,|\n]/).map(text4).filter(Boolean);
 var guideCityKey = (/** @type {unknown} */ cityId) => "guide:city:v1:" + text4(cityId);
 const REDES_WEB_FIELDS=['instagram','facebook','youtube','tiktok','linkedin','x','web'];
-function redesWebComunes(/** @type {GLDRecord228} */ value){
+function redesWebComunes(/** @type {unknown} */ value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Configuración de redes y web inválida.');
- return {habilitado:value.habilitado===true,...Object.fromEntries(REDES_WEB_FIELDS.map(k=>[k,String(value[k]??'').trim()]))};
+ const fields=/** @type {GLDRecord228} */ (value);
+ return {habilitado:fields.habilitado===true,...Object.fromEntries(REDES_WEB_FIELDS.map(k=>[k,String(fields[k]??'').trim()]))};
 }
 function sedeConRedesComunes(sede,common){
  if(common?.habilitado!==true)return sede;
@@ -3800,6 +3803,7 @@ async function commerceSetDatos({ db, cache, advertiserId, body }) {
   const saved = await db.patch("anunciantes", advertiserId, patch, { mustExist: true });
   return { success: true, updated: true, id: advertiserId, advertiser: saved };
 }
+/** @param {GLDCommerceWrite231 & {body:GLDRecord228 & {sedes:GLDRecord228[]}}} options */
 async function commerceSetSedes({ db, cache, advertiserId, body }) {
   const incoming=Array.isArray(body?.sedes)?body.sedes:[];
   if(incoming.length>100)throw Error('Demasiadas sedes en una operación.');
@@ -3836,6 +3840,7 @@ async function commerceSetSedes({ db, cache, advertiserId, body }) {
           throw Error('Se admiten hasta '+limites.redes+' redes cargadas por sede.');
       }
     }
+    /** @type {GLDRecord228 & {sede_id:string,anunciante_id:string,actualizado_en:string}} */
     const patch={...(raw||{}),sede_id:id,anunciante_id:advertiserId,actualizado_en:new Date().toISOString()};
     if('actividad_ids' in patch)patch.actividad_ids=ids2(patch.actividad_ids);
     if('accion_ids' in patch)patch.accion_ids=ids2(patch.accion_ids);
@@ -5069,6 +5074,7 @@ function efemPermisos(admin){
   };
 }
 
+/** @param {GLDPrivateRoute231} options */
 async function routePanelV3({ path, request: request2, url, env, db, cache }) {
   if (path === "/suscriptores" && request2.method === "POST") {
     const body = await bodyOf(request2), action = actionOf(url, body);
@@ -5427,6 +5433,7 @@ async function farmCitiesFromAdmin(admin, cache) {
   const ids6 = Array.isArray(cfg.ciudades) ? cfg.ciudades : scoped ? [] : Array.isArray(admin.farmacias_ciudades) ? admin.farmacias_ciudades : text40(admin.turnos_farma).split(/[;,|]+/).filter((v) => v && v.trim() !== "*");
   return [...new Set(ids6.map(text40).filter(Boolean))];
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV4(ctx) {
   const { path, request: request2, url, env, cache } = ctx;
   let db = ctx.db;
@@ -5705,6 +5712,7 @@ async function syncGuideAdvertiserV2({ db, cache, advertiserId, affectedCityIds 
   });
   return { success: true, advertiser_id: aid, ciudades_actualizadas: targets };
 }
+/** @param {{db:GLDCommerceDb231 & {panelAdministration?:(aid:string)=>Promise<GLDRecord228|null>},cache:GLDCachePort228,advertiserId:unknown}} options */
 async function ensureGuideBaseFromPrivateInternal({db,cache,advertiserId}){
  const aid=String(advertiserId||'').trim(),key=guideAdvertiserKey(aid),existing=await cache.get(key);
  if(existing&&Array.isArray(existing.cards))return existing;
@@ -6073,6 +6081,7 @@ async function requirePanel3(env, request2, aid, write = false) {
   }
   return { session: s };
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV5(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/commerce" && request2.method === "GET") {
@@ -6266,6 +6275,7 @@ var text45 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf4(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV6(ctx) {
   const { path, request: request2, url, env, db } = ctx;
   if (path === "/suscriptores" && request2.method === "GET") {
@@ -6462,6 +6472,7 @@ var text47 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf5(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV7(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/suscriptores" && request2.method === "GET") {
@@ -6501,7 +6512,7 @@ function b64(input){
   let bin="";bytes.forEach(x=>bin+=String.fromCharCode(x));
   return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");
 }
-/** @param {{SERVER_SECRET:unknown}} env */
+/** @param {{SERVER_SECRET?:unknown}} env */
 async function hmac(env,/** @type {string} */ value){
   const secret=text(env.SERVER_SECRET);
   if(!secret)throw new Error("Falta SERVER_SECRET");
@@ -6782,6 +6793,7 @@ var text52 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf6(/** @type {Request} */ request2) {
   return objectBody227(request2.clone(),true);
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV8(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/suscriptores" && request2.method === "GET") {
@@ -6879,6 +6891,7 @@ var text54 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf7(/** @type {Request} */ request2) {
   return objectBody227(request2,true);
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV9(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/suscriptores" && request2.method === "POST") {
@@ -6939,6 +6952,7 @@ async function commercePanelDataV3({db,advertiserId,catalogs}){
   }};
 }
 
+/** @param {GLDCommerceWrite231} options */
 async function commerceSetDatosV3({db,cache,advertiserId,body}){
   /** @type {GLDRecord228} */
   const patch={actualizado_en:new Date().toISOString()};
@@ -6970,6 +6984,7 @@ async function commerceSetDatosV3({db,cache,advertiserId,body}){
   return{success:true,updated:true,id:advertiserId,revision_datos:await wholeRevisionInternal(saved),patch:{...patch,estado_moderacion:saved.estado_moderacion,motivo_revision:saved.motivo_revision,declaracion_publicacion:saved.declaracion_publicacion},advertiser:saved};
 }
 
+/** @param {GLDCommerceWrite231 & {body:GLDRecord228 & {sedes:GLDRecord228[]}}} options */
 async function commerceSetSedesV3({db,cache,advertiserId,body}){
   const incoming=Array.isArray(body&&body.sedes)?body.sedes:[];
   if(incoming.length>100)throw new Error('Demasiadas sedes en una operación.');
@@ -7343,6 +7358,7 @@ async function requirePanel4(env, request2, aid, write = false) {
   }
   return { session: s };
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV10(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/commerce" && request2.method === "GET") {
@@ -7424,6 +7440,7 @@ function actionOf5(url, b = {}) {
 function aidOf5(url, b = {}) {
   return text59(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV11(ctx) {
   const { path, request: request2, url, env, db } = ctx;
   if (path === "/promos" && request2.method === "POST") {
@@ -7712,6 +7729,7 @@ function actionOf6(url, b = {}) {
 function aidOf6(url, b = {}) {
   return text62(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV12(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/actividades" && request2.method === "POST") {
@@ -7779,6 +7797,7 @@ function actionOf7(url, b = {}) {
 function aidOf7(url, b = {}) {
   return text64(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV13(ctx) {
   const { path, request: request2, url, env, cache } = ctx;
   let db=ctx.db;
@@ -7799,7 +7818,7 @@ async function routePanelV13(ctx) {
       const currentAdmin=await db.get('anunciantes_administracion',aid);
       if(!featureEnabled2(currentAdmin,'PUBLICIDAD')&&action!=='eliminar'){
        const active=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter((/** @type {GLDRecord228} */ p)=>p.estado==='ACTIVA').map((/** @type {GLDRecord228} */ p)=>text(p.publicidad_id||p.id));
-       if(action!=='actualizar_activos'||(body.publicidad_ids||[]).some((/** @type {unknown} */ id)=>!active.includes(id)))return json({success:false,message:'Publicidad no está habilitada para este anunciante.'},403);
+       if(action!=='actualizar_activos'||(body.publicidad_ids||[]).some((/** @type {unknown} */ id)=>!active.some(activeId=>activeId===id)))return json({success:false,message:'Publicidad no está habilitada para este anunciante.'},403);
       }
       if (action === "guardar") {
         const admin = currentAdmin;
@@ -7982,6 +8001,7 @@ function efemPermisos2(admin){
   };
 }
 
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV14(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/efemerides" && request2.method === "POST") {
@@ -8153,6 +8173,7 @@ function aidOf9(url, b = {}) {
 async function allowedFarmCities2({ db, cache, aid }) {
   return allowedFarmCities({ db, cache, aid });
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routePanelV15(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/farmacias" && request2.method === "POST") {
@@ -8656,6 +8677,7 @@ var text74 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 function isTopAdmin2(auth) {
   return ["SUPERADMIN_PRINCIPAL", "SUPERADMIN"].includes(text74(auth && auth.rol).toUpperCase());
 }
+/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,cache:Pick<GLDCachePort228,'get'>,advertiserId:string,advertiser:GLDRecord228|null}} options */
 async function requireAdvertiserCity({db,cache,advertiserId,advertiser}){
   const territory=await cache.get('territorio:public:v1');
   const cities=new Set((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ row)=>text(row.ciudad_id||row.id)).filter(Boolean));
@@ -10661,6 +10683,7 @@ function roleCanAssign155(auth,/** @type {string} */ role){
  const a=auth.permisos?.acciones||[];
  return auth.perfil==="ADMINISTRADOR"&&role!=="ADMINISTRADOR"&&a.includes(role==="MODERADOR"?"Personal.asignar moderadores":"Personal.asignar vendedores");
 }
+/** @param {GLDSyncPorts231 & {db:GLDCommerceDb231,path:string,request:Request,env:GLDRecord228,url:URL}} options */
 async function roleRoutes155({path,request,env,db,cache,url}){
  if(!["/superadmin/roles","/superadmin/access"].includes(path))return null;
  const auth=await verifyAdmin(env,request);
@@ -10713,6 +10736,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
 }
 /** @param {Request} request */
 function roleClaim155(request){try{const part=String(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"").split(".")[0];return JSON.parse(b64decode(part)).perfil||"";}catch{return "";}}
+/** @param {{path:string,request:Request,env:GLDRecord228,cache:GLDCachePort228}} options */
 async function roleGate155({path,request,env,cache}){
  if(!path.startsWith("/superadmin/")||path==="/superadmin/session/login")return null;
  const perfil=roleClaim155(request);
@@ -12850,6 +12874,7 @@ async function routeDiagnosticShareV90({path,request,url,env,cache}){
 }
 
 // Diagnostics capabilities are read-only and cannot serve as administrator sessions.
+/** @param {{path:string,request:Request,env:GLDRecord228 & {SERVER_SECRET?:unknown},cache:GLDCachePort228}} options */
 async function routeDiagnosticsV87({path,request,env,cache}){
  if(path!=='/superadmin/diagnostics/session')return null;
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
