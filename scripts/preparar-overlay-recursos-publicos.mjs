@@ -43,7 +43,11 @@ const get=async(path,method='GET')=>{
  return {body:method==='HEAD'?null:Buffer.from(await response.arrayBuffer()),cache:response.headers.get('cache-control'),age:response.headers.get('age'),etag:response.headers.get('etag'),length:response.headers.get('content-length')};
 };
 const exact=async path=>{
- const response=await get(path);assert(matchesInventory(response.body,previous.get(path)),'Huellas de edición instalada no coinciden: '+path);return response.body;
+ const response=await get(path);
+ if(!matchesInventory(response.body,previous.get(path))){
+  report.hashMismatches??=[];report.hashMismatches.push({path,installedHash:previous.get(path),servedHash:sha(response.body),computedGzip:firebaseHash(response.body),etag:response.etag});
+ }
+ return response.body;
 };
 const staged=new Map();
 const add=async(path,bytes)=>{
@@ -66,7 +70,8 @@ try{
  const targetBrand=built.files['/plataforma/marca-global.js'];
  const brandBytes=await readFile(join(stage,targetBrand));
  const checkedScripts=new Map();
- for(const page of built.pages){
+ const priority=['inicio.html','carcasa.html','suscriptores.html','login.html','administracion.html','pie.html'];
+ for(const page of [...new Set([...priority,...built.pages])]){
   const path='/plataforma/'+page;if(!previous.has(path))continue;
   const candidate=await readFile(join(stage,path),'utf8');
   const target=[...candidate.matchAll(brandTag)];
@@ -95,13 +100,14 @@ try{
    assert.equal(normalize(oldFooter),normalize(newFooter),'El pie instalado tiene cambios de contenido no integrados');
    html=html.replace(oldFooter,newFooter).replace(/\bhref=(["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?pie\.css(?:\?[^"']*)?\1/g,'href="'+built.files['/plataforma/pie.css']+'"');
   }
-  if(html!==original)await add(path,Buffer.from(html));
+  if(html!==original&&!report.hashMismatches?.some(x=>x.path===path))await add(path,Buffer.from(html));
  }
  // Metadatos del origen CDN, no una prueba de reutilización de caché local.
  const observed=new Set(report.observations.flatMap(o=>[o.logo,o.fondo]));
  report.liveResourceHeaders=[];
  for(const path of observed){const {body,...headers}=await get(path,'HEAD');report.liveResourceHeaders.push({path,...headers});}
  assert.equal(await latest(),live,'Cambió la edición activa durante el cotejo; repetir sobre la nueva base');
+ assert(!report.hashMismatches?.length,'No se pudo vincular la totalidad de los cuerpos HTTP con el inventario activo; no se genera overlay.');
  const result=new Map(previous);
  for(const [path,entry] of staged)result.set(path,entry.hash);
  assert([...previous].every(([path,hash])=>staged.has(path)||result.get(path)===hash));
