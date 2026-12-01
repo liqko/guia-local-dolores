@@ -1,6 +1,6 @@
 ## 01/12/2026 — Worker 231 en revisión estricta
 
-Continuidad de `a168eb8cfe442717b8f1b51ce11de11121b8b0aa` en `fix/worker230-publicacion`. El [registro del lote](worker231-lotes-verificados.md) conserva la conciliación de las cinco familias del run 46721373189 y las pruebas realizadas. El perfil estricto conserva 699 diagnósticos T1. La entrega definitiva requiere resolverlos y completar la revisión semántica integral. Esta intervención se limita a la rama de trabajo.
+Continuidad de `a168eb8cfe442717b8f1b51ce11de11121b8b0aa` en `fix/worker230-publicacion`. El [registro del lote](worker231-lotes-verificados.md) conserva la conciliación de las cinco familias del run 46721373189 y las pruebas realizadas. El perfil estricto conserva 632 diagnósticos T1. La entrega definitiva requiere resolverlos y completar la revisión semántica integral. Esta intervención se limita a la rama de trabajo.
 
 ## 30/11/2026 — Worker 230 corregido para el editor de Cloudflare
 

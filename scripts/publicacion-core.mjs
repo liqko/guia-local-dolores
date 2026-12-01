@@ -4,6 +4,21 @@
 // del contenido leído, igual al hash del inventario de Firebase. Los encabezados ETag no intervienen.
 const HOSTING_FILE_HASH229=/^[0-9a-f]{64}$/;
 
+/**
+ * @preserve
+ * @typedef {Record<string,unknown>} GLDCutRow231
+ * @typedef {Record<string,GLDCutRow231 & {field:string,id:string,metadata:string[],family?:string}>} GLDCutSchema231
+ * @typedef {{city:string,revision:number,modules:Record<string,GLDCutRow231>,schema?:GLDCutSchema231}} GLDCutBook231
+ * @typedef {{upsert:GLDCutRow231[],remove:string[],metadata:GLDCutRow231}} GLDCutChange231
+ * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCutChange231>,schema?:GLDCutSchema231}} GLDCutDelta231
+ * @typedef {Record<string,{key:string,revision:number,deltas:number[]}>} GLDCutManifest231
+ * @typedef {{cutoff:number,manifest:GLDCutManifest231,schema?:GLDCutSchema231,recoveredAt?:number}} GLDCutIndex231
+ * @typedef {{city:string,from?:number,changes?:Record<string,GLDCutChange231>,replacements?:Record<string,GLDCutRow231>}} GLDCutCityChange231
+ * @typedef {{after:number,cutoff:number,complete:boolean,cities:GLDCutCityChange231[],initial?:GLDCutBook231[],retired?:string[],urgent?:boolean,urgentDay?:number,urgentGuards?:{city:string,module:string,id:string}[],schema?:GLDCutSchema231,recoveredAt?:number,gh_summary?:{revisions?:Record<string,number>}}} GLDCutSource231
+ * @typedef {{readFile:(path:string,encoding:'utf8')=>Promise<string>,writeFile:(path:string,contents:string,options?:{mode:number})=>Promise<void>,mkdir:(path:string,options:{recursive:boolean})=>Promise<unknown>}} GLDCutIo231
+ * @typedef {{applyDelta:(book:GLDCutBook231,delta:GLDCutDelta231)=>GLDCutBook231,idOf:(row:GLDCutRow231,key:string)=>string,schemaOf:(book:{schema?:GLDCutSchema231})=>GLDCutSchema231,validBook:(book:unknown,city:string)=>book is GLDCutBook231}} GLDCutBookTools231
+ * @param {{io:GLDCutIo231,join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,encodeCity:(city:string)=>string,bookTools:GLDCutBookTools231}} ports
+ */
 export function createCutCore({io,join,isDeepStrictEqual,encodeCity,bookTools}){
 const {readFile,writeFile,mkdir}=io;
 const { applyDelta, idOf, schemaOf, validBook } = bookTools;
@@ -17,10 +32,18 @@ function ultimoCorte(now = Date.now()) {
   return Math.floor((now - offsetMs) / dayMs) * dayMs + offsetMs;
 }
 
+/**
+ * @preserve
+ * @param {number} cut
+ */
 function requireCut(cut) {
   if (!Number.isSafeInteger(cut) || ultimoCorte(cut) !== cut) throw Error('Corte de publicación inválido');
 }
 
+/**
+ * @preserve
+ * @param {GLDCutManifest231} manifest
+ */
 function validateManifest(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw Error('Manifiesto inválido');
   for (const [city, entry] of Object.entries(manifest)) {
@@ -31,10 +54,28 @@ function validateManifest(manifest) {
   }
 }
 
+/**
+ * @preserve
+ * @param {unknown} payload
+ * @returns {GLDCutRow231[]}
+ */
+function publicationRows(payload){
+  if(!Array.isArray(payload))throw Error('Módulo público inválido');
+  return payload;
+}
+
+/**
+ * @preserve
+ * @param {GLDCutBook231} before
+ * @param {GLDCutBook231} after
+ * @param {string} name
+ * @returns {GLDCutChange231|undefined}
+ */
 function moduleChange(before, after, name) {
   const {field,id:idField}=schemaOf(after)[name];
-  const { [field]: oldRows, ...oldMetadata } = (before.modules[name]??{success:true,[field]:[]});
-  const { [field]: newRows, ...metadata } = after.modules[name];
+  const { [field]: previousPayload, ...oldMetadata } = (before.modules[name]??{success:true,[field]:[]});
+  const { [field]: nextPayload, ...metadata } = after.modules[name];
+  const oldRows=publicationRows(previousPayload),newRows=publicationRows(nextPayload);
   const oldIds = new Map(oldRows.map(row => [idOf(row, idField), row]));
   const newIds = new Set(newRows.map(row => idOf(row, idField)));
   if (oldIds.has('') || oldIds.size !== oldRows.length || newIds.has('') || newIds.size !== newRows.length) {
@@ -47,6 +88,11 @@ function moduleChange(before, after, name) {
   }
 }
 
+/**
+ * @preserve
+ * @param {GLDCutBook231} before
+ * @param {GLDCutDelta231} batch
+ */
 function publicChanges(before, batch) {
   for (const [name, change] of Object.entries(batch.changes ?? {})) {
     if (!Object.hasOwn(schemaOf(batch.schema?{schema:batch.schema}:before),name)) throw Error('Módulo de publicación inválido');
@@ -59,10 +105,20 @@ function publicChanges(before, batch) {
     }
   }
   const next = applyDelta(before,batch);
-  const changes = Object.fromEntries(Object.keys(batch.changes).map(name=>[name,moduleChange(before,next,name)]).filter(([,change])=>Boolean(change)));
+  /** @preserve @type {Record<string,GLDCutChange231>} */
+  const changes=Object.fromEntries(Object.keys(batch.changes).flatMap(name=>{
+    const change=moduleChange(before,next,name);
+    return change?[[name,change]]:[];
+  }));
   return {next,changes};
 }
 
+/**
+ * @preserve
+ * @param {Record<string,GLDCutChange231>} earlier
+ * @param {Record<string,GLDCutChange231>} latest
+ * @param {GLDCutSchema231} schema
+ */
 function combineChanges(earlier, latest, schema) {
   const result = {...earlier};
   for (const [name, change] of Object.entries(latest)) {
@@ -90,17 +146,25 @@ function combineChanges(earlier, latest, schema) {
 
 // source is produced by the public projection export. A missing or partial cut
 // must fail instead of treating an unavailable city as a day with no changes.
+/**
+ * @preserve
+ * @param {GLDCutBook231} book
+ */
 function ghCityMembership219(book){
  const sets={eventos_vip:new Set(),eventos_free:new Set(),actividades:new Set(),publicidad:new Set()};
  for(const [name,spec] of Object.entries(schemaOf(book))){
   if(name!=='events'&&name!=='activities'&&name!=='ads'&&spec.family!=='ads'&&!name.startsWith('ads_'))continue;
-  for(const row of book.modules[name]?.[spec.field]||[]){
+  for(const row of publicationRows(book.modules[name]?.[spec.field]||[])){
    const id=idOf(row,spec.id);if(!id)throw Error('Identidad de publicación inválida');
    sets[name==='events'?(String(row.nivel||'').toUpperCase()==='FREE'?'eventos_free':'eventos_vip'):name==='activities'?'actividades':'publicidad'].add(id);
   }
  }
  return {revision:book.revision,eventos_vip:[...sets.eventos_vip].sort(),eventos_free:[...sets.eventos_free].sort(),actividades:[...sets.actividades].sort(),publicidad:[...sets.publicidad].sort()};
 }
+/**
+ * @preserve
+ * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string}} options
+ */
 async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath }) {
   requireCut(previous.cutoff);
   requireCut(source.cutoff);
@@ -122,6 +186,11 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   const protection=new Map(),guards=source.urgentGuards??[];
   if(!Array.isArray(guards)||guards.length>10000)throw Error('Protección urgente inválida');
   for(const e of guards){if(typeof e?.city!=='string'||typeof e.module!=='string'||typeof e.id!=='string'||!e.id)throw Error('Protección urgente inválida');const key=JSON.stringify([e.city,e.module]),ids=protection.get(key)??new Set();ids.add(e.id);protection.set(key,ids);}
+  /**
+   * @preserve
+   * @param {string} city
+   * @param {string} name
+   */
   const protectedIds=(city,name)=>protection.get(JSON.stringify([city,name]))??new Set();
   if (urgent && (source.cutoff !== source.after || initial.length || retired.length || source.schema)) {
     throw Error('Una publicación urgente sólo aplica diferencias de registros a la edición vigente');
@@ -164,7 +233,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
     const changesInput={...input.changes};
     for (let [name,replacement] of Object.entries(input.replacements??{})) {
       if (!Object.hasOwn(descriptors,name)||Object.hasOwn(changesInput,name)) throw Error('Módulo público duplicado o inválido');
-      if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=book.modules[name]?.[field]??[];replacement={...replacement,[field]:[...replacement[field].filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
+      if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=publicationRows(book.modules[name]?.[field]??[]);replacement={...replacement,[field]:[...publicationRows(replacement[field]).filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
       const modules={...book.modules};
       for(const [key,{field}] of Object.entries(descriptors))if(!modules[key])modules[key]={success:true,[field]:[]};
       const replaced={...book,...(targetSchema?{schema:targetSchema}:{}),modules:{...modules,[name]:replacement}};
