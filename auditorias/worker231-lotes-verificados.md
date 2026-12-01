@@ -1,0 +1,5 @@
+# Worker 231 — lotes T1
+
+## 01/12/2026 — lote 1
+
+Base fuente `59f2f89bcf9b57ba25e1d1241e726d77015f8759`. [CI de evaluación](https://github.com/liqko/guia-local-dolores/actions/runs/46661792989): 352 propuestas, 105 ensayos, 25 cambios aceptados; perfil estricto de candidato: T1 1666→1625, otros 0, FP1 1; perfil ordinario y Cloudflare aprobados, sintaxis ejecutable inalterada. El CI ejecutó regresiones de la base antes del lote; las regresiones del candidato incorporado están pendientes de su propia ejecución. Fuente incorporada mediante coincidencia exacta de las 25 anclas en [80ea7c88](https://github.com/liqko/guia-local-dolores/commit/80ea7c883c96a1a6122244038da929c1457c165a), blob `2ce3902b717d3603418e46139d9e04c73e453e0a`. Sin instalable ni despliegue. La prueba de versión fue corregida en `6aa15634`. El flujo de persistencia `7f19a2da` conserva sólo lotes con reducción T1 y controles completos, limita la escritura a la rama de trabajo y exige push fast-forward. No se considera completado el Worker 231.
