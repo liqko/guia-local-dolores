@@ -148,6 +148,8 @@ while(queue.length&&trials<105){
 ls.dispose();
 const finalRaw=apply(raw,accepted,'at');
 if(syntax(finalRaw)!==rawSyntax)throw Error('El lote cambió la sintaxis ejecutable');
+const persist=process.env.GLD_PERSIST_VERIFIED_BATCH==='1';
+let keep=false;
 try{
  fs.writeFileSync(rawPath,finalRaw);
  cp.execFileSync(process.execPath,['scripts/compilar-worker226.mjs','231'],{stdio:'pipe'});
@@ -161,4 +163,9 @@ try{
  console.log('BATCH_META '+JSON.stringify({sourceLength:raw.length,sha256:crypto.createHash('sha256').update(raw).digest('hex'),base:base.length,strict:actual.length,t1:actual.filter(d=>T1.has(d.code)).length,other:bad.length,accepted:accepted.length,proposals:proposals.length,trials,remainingGroups:queue.length}));
  for(const {at,text,before,after,group,label} of accepted)console.log('BATCH_PATCH '+JSON.stringify({at,text,before,after,group,label}));
  for(const r of rejected.slice(0,30))console.log('BATCH_REJECT '+JSON.stringify(r));
-}finally{fs.writeFileSync(rawPath,raw);fs.writeFileSync(file,original);}
+ if(persist){
+  const initialT1=base.filter(d=>T1.has(d.code)).length,finalT1=actual.filter(d=>T1.has(d.code)).length;
+  if(!accepted.length||finalT1>=initialT1||actual.filter(fp).length!==base.filter(fp).length)throw Error('No existe reducción T1 verificable o cambió FP1');
+  keep=true;
+ }
+}finally{if(!keep){fs.writeFileSync(rawPath,raw);fs.writeFileSync(file,original);}}
