@@ -12,6 +12,10 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDFarmPanelDb231 & {cachedPanelRows?:(collection:string,field:string,value:unknown)=>Promise<GLDRecord228[]|null>,notePanelCacheCheck?:(entry:object)=>void}} GLDDuplicateDb231 */
 /** @typedef {{db:GLDDuplicateDb231,advertiserId:string,data:GLDRecord228}} GLDDuplicateEvent231 */
 /** @typedef {{env:GLDRecord228,request:Request,cache:GLDReadWriteCache231}} GLDTerritoryContext231 */
+/** @typedef {{env:GLDRecord228,request:Request}} GLDSubscriberSession231 */
+/** @typedef {GLDSubscriberSession231 & {db:GLDSourceDb228}} GLDSubscriberAccess231 */
+/** @typedef {GLDSubscriberAccess231 & {body:GLDRecord228}} GLDSubscriberMutation231 */
+/** @typedef {GLDSourceDb228 & {cachedSubscriberProjection:(sid:string)=>Promise<GLDSubscriberView228|null>}} GLDSubscriberProjectionDb231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {GLDRecord228 & {icono?:string,nombre?:string,vigencia_con_titular_modo?:string,vigencia_sin_titular_modo?:string,vigencia_con_titular_dias?:number,vigencia_sin_titular_dias?:number}} GLDCatalogItem231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
@@ -3651,6 +3655,7 @@ async function subscriberLogin({ env, db, body }) {
     source: "firestore"
   };
 }
+/** @param {GLDSubscriberSession231} options */
 async function subscriberSession({ env, request: request2 }) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) return { success: false, message: s.message, status: 401 };
@@ -6228,14 +6233,17 @@ async function executeFavoriteProjection({sid,command,db,load,save}){
   await save({sid,dirty:false,rows:[...rows.values()]});
   return value;
 }
+/** @param {{env:GLDRecord228,request:Request,db:unknown,type?:string}} options */
 async function listFavoritesV2({env,request,db,type=""}){
   const session=await sessionOrThrow(env,request);
   return favoriteProjectionCommand(env,text(session.sid),{action:'list',tipo:type});
 }
+/** @param {{env:GLDRecord228,request:Request,db:unknown,body:GLDRecord228}} options */
 async function addFavoriteV2({env,request,db,body}){
   const session=await sessionOrThrow(env,request);
   return favoriteProjectionCommand(env,text(session.sid),{action:'add',tipo:body?.tipo,ref:body?.referencia_id,nombre_ref:body?.nombre_ref,ciudad_id:body?.ciudad_id});
 }
+/** @param {{env:GLDRecord228,request:Request,db:unknown,body:GLDRecord228}} options */
 async function removeFavoriteV2({env,request,db,body}){
   const session=await sessionOrThrow(env,request);
   return favoriteProjectionCommand(env,text(session.sid),{action:'remove',tipo:body?.tipo,ref:body?.referencia_id});
@@ -6326,6 +6334,7 @@ async function createSubscriberV2({ db, body }) {
   const saved = await db.patch("suscriptores", id4, doc);
   return { success: true, suscriptor: publicProfile(saved) };
 }
+/** @param {GLDSubscriberSession231 & {db:GLDSubscriberProjectionDb231}} options */
 async function getSubscriberProfileV2({ env, request: request2, db }) {
   const s = await session(env, request2);
   const doc = await db.cachedSubscriberProjection(text46(s.sid));
@@ -6333,6 +6342,7 @@ async function getSubscriberProfileV2({ env, request: request2, db }) {
   if (doc.activo !== void 0 && !truthy4(doc.activo)) throw new Error("Suscriptor no activo.");
   return { success: true, suscriptor: publicProfile(doc) };
 }
+/** @param {GLDSubscriberSession231 & {db:GLDSubscriberProjectionDb231,body:GLDRecord228}} options */
 async function updateSubscriberProfileV2({ env, request: request2, db, body }) {
   const s = await session(env, request2);
   let birthVersion = null, currentProfile = null;
@@ -6362,6 +6372,7 @@ async function updateSubscriberProfileV2({ env, request: request2, db, body }) {
   const saved = await db.patch("suscriptores", text46(s.sid), patch, { mustExist: true, updateTime:birthVersion });
   return { success: true, suscriptor: publicProfile(saved) };
 }
+/** @param {GLDSubscriberMutation231 & {cache:GLDCachePort228}} options */
 async function updateSubscriberCityV2({ env, request: request2, db, cache, body }) {
   const s = await session(env, request2);
   const city = text46(body && body.ciudad_id || body && body.ciudad_predeterminada_id);
@@ -6376,6 +6387,7 @@ async function updateSubscriberCityV2({ env, request: request2, db, cache, body 
   }, { mustExist: true });
   return { success: true, suscriptor: publicProfile(saved) };
 }
+/** @param {GLDSubscriberMutation231} options */
 async function changeSubscriberPasswordV2({ env, request: request2, db, body }) {
   const s = await session(env, request2);
   const actual = text46(body && body.clave_actual || body && body.actual);
@@ -6392,6 +6404,7 @@ async function changeSubscriberPasswordV2({ env, request: request2, db, body }) 
   await revokeSubscriberSessions(env, s.sid);
   return { success: true, message: "Clave actualizada. Volvé a ingresar." };
 }
+/** @param {GLDSubscriberAccess231} options */
 async function deleteSubscriberAccountV2({ env, request: request2, db }) {
   const s = await session(env, request2);
   const sid = text46(s.sid);
@@ -6410,6 +6423,7 @@ async function deleteSubscriberAccountV2({ env, request: request2, db }) {
   await db.delete("suscriptores", sid, { mustExist: true });
   return { success: true, deleted: true, suscriptor_id: sid };
 }
+/** @param {{env:GLDRecord228,body:GLDRecord228}} options */
 async function recoveryBridgeV2({ env, body }) {
   const url = text46(env.SUSCRIPTORES_RECOVERY_URL);
   if (!url) throw new Error("Recuperación de contraseña no configurada.");
@@ -6696,6 +6710,7 @@ async function removeSubscriberIndexV2({ cache, subscriberId }) {
 // reconstruccion/worker/modules/suscriptor-mail-v2.js
 var text51 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm11 = (/** @type {unknown} */ v) => text51(v).toLowerCase();
+/** @param {GLDSyncPorts231 & {env:GLDRecord228,body:GLDRecord228}} options */
 async function subscriberMailBridgeV2({ env, db, cache, body }) {
   const url = text51(env.SUSCRIPTORES_RECOVERY_URL);
   if (!url) throw new Error("Servicio de correo de suscriptores no configurado.");
@@ -6822,6 +6837,7 @@ async function routePanelV8(ctx) {
 
 // reconstruccion/worker/modules/suscriptor-delete-v2.js
 var text53 = (/** @type {unknown} */ v) => String(v ?? "").trim();
+/** @param {GLDSubscriberMutation231} options */
 async function deleteSubscriberAccountSecureV2({ env, request: request2, db, body }) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) throw new Error(s.message || "Sesión inválida.");
@@ -8993,6 +9009,7 @@ async function adminSearchAdvertisersV2({ cache, url }) {
     offset:url.searchParams.has("offset")?Number(url.searchParams.get("offset")):null
   });
 }
+/** @param {{cache:GLDCachePort228,url:URL,env:GLDRecord228}} options */
 async function adminSearchSubscribersV2({ cache, url, env }) {
   const packet=await dailySubscribers195(env,'read');
   if(!packet?.preparado)throw httpError('El listado diario de suscriptores todavía no está preparado.',503);
@@ -9042,6 +9059,7 @@ async function ghDetailActor204(env,/** @type {string} */ id,/** @type {string} 
 async function ghAdminDetailInvalidate203(cache,id,env){
  if(id)await ghDetailActor204(env,id,'gh-detail-invalidate204');
 }
+/** @param {{id:string,env:GLDRecord228,report:GLDHttpReport228}} options */
 async function adminAdvertiserDetailV2({ id: id4,env,report }) {
  return ghDetailActor204(env,id4,'gh-detail-read204',report);
 }
