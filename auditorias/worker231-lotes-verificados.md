@@ -335,3 +335,10 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El siguiente lote revisó contratos de normalización recursiva, el mensaje interno del coordinador territorial, los puertos de búsqueda y sincronización, y los datos de validación y duplicación de eventos y promociones. Conserva el orden de lecturas y escrituras y las comprobaciones de autorización. Se descartaron propuestas que introducían errores de parámetros en llamadores o que no admitían el mensaje ya parseado.
 - Perfil estricto del compilado con TypeScript 5.9.3: 977 T1, 88 menos que la base, y el TS2339 FP1 ya registrado. El inventario comprende 690 T1 de la fuente principal, 34 del puente y 253 del módulo empaquetado, que incluye las utilidades emitidas por esbuild. El perfil nativo con Workers Types 5.20261129.1 dio cero diagnósticos.
 - Quedan abiertos los contratos entre los adaptadores de persistencia y las rutas, el puente y el módulo empaquetado. La puerta de entrega y la revisión semántica integral siguen pendientes. La rama permanece sin instalable de entrega.
+
+### Contratos preservados en el empaquetado
+
+- GitHub Actions aprobó el lote anterior. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46723391913) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46723391771).
+- Se tiparon los datos de normalización en la fuente principal, los bindings y contadores del puente y la entrada y salida de archivos del adaptador Web. Los JSDoc `@preserve` mantienen los contratos en el compilado que analiza TypeScript.
+- El lector compartido ahora comprueba que su ubicación admite recarga antes de invocarla. El ensayo cubre reconexión, restauración de una página y orden entre persistencia de la marca y recarga. El TS2339 de FP1 dejó de aparecer y la puerta de CI dejó de exceptuarlo.
+- Compilación local, 3 pruebas de workerd y 66 pruebas de publicación aprobadas. Los dos perfiles de editor dieron cero diagnósticos. El perfil estricto informó 936 T1 y cero diagnósticos fuera de T1. Quedan 682 en la fuente principal, 23 en el puente y 231 en el módulo empaquetado.

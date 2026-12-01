@@ -9,6 +9,7 @@ on:
       - 'scripts/publicacion-*.mjs'
       - 'scripts/publicacion-worker-bridge.txt'
       - 'plataforma/administracion.html'
+      - 'plataforma/paquete-ciudad.js'
       - 'tests/**'
       - '.github/workflows/worker230-entrega.yml'
 permissions:
@@ -74,16 +75,10 @@ jobs:
           const diagnostics=ts.getPreEmitDiagnostics(program);
           const t1Codes=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
           const t1=diagnostics.filter(d=>t1Codes.has(d.code));
-          const pending=diagnostics.filter(d=>{
-            if(t1Codes.has(d.code))return false;
-            const msg=ts.flattenDiagnosticMessageText(d.messageText,' ');
-            if(d.code!==2339||!d.file||d.start===undefined||!msg.includes("Property 'reload' does not exist"))return true;
-            const line=d.file.getLineAndCharacterOfPosition(d.start).line;
-            return !d.file.text.split(/\r?\n/)[line].includes('root.location.reload(');
-          });
-          console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,justified:diagnostics.length-t1.length-pending.length,limit:1666}));
+          const pending=diagnostics.filter(d=>!t1Codes.has(d.code));
+          console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,limit:1666}));
           if(process.env.GITHUB_EVENT_PATH && require(process.env.GITHUB_EVENT_PATH).head_commit?.message==='Generar entrega definitiva Worker 231 sin despliegue' && t1.length!==0)throw Error('T1 pendiente: '+t1.length);
-          if(pending.length||t1.length>1666||diagnostics.length-t1.length-pending.length!==1)throw new Error('Entrega bloqueada: regresión diagnóstica o FP1 no coincidente');
+          if(pending.length||t1.length>1666)throw new Error('Entrega bloqueada: regresión diagnóstica');
           NODE
           cd entregas && sha256sum worker231.mjs | tee worker231.sha256
       - name: Registrar e incorporar sólo correcciones con todos los controles aprobados

@@ -264,13 +264,20 @@
   } catch (_) {}
   // Acceso indirecto: el editor de Cloudflare compila este archivo con tipos de Worker, sin DOM.
   const offline=()=>Reflect.get(root,'navigator')?.onLine===false;
+  /**
+   * @preserve
+   * @param {string} type
+   * @param {(event:Event)=>void} fn
+   */
   const listen=(type,fn)=>Reflect.apply(Reflect.get(root,'addEventListener'),root,[type,fn]);
   function recheck(){
     if(offline())return;
     const store=session();
     if(!('setItem' in store)||typeof store.setItem!=='function')throw Error('Escritura de sesión no disponible');
     store.setItem(verificationKey,String(Date.now()));
-    root.location.reload();
+    const location=root.location;
+    if(!location||!('reload' in location)||typeof location.reload!=='function')throw Error('Recarga de página no disponible');
+    location.reload();
   }
   listen('online',recheck);
   listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();});

@@ -1,6 +1,10 @@
 // Integración en el Worker existente. Incluida en el candidato 223 por el compilador.
+/** @typedef {{calls:number,rows_read:number,rows_written:number,failures:number,unreported:number}} GLDHostingCoordCounters231 */
+/** @typedef {{idFromName:(name:string)=>{toString:()=>string},get:(id:{toString:()=>string})=>{fetch:(request:Request)=>Promise<Response>}}} GLDHostingNamespace231 */
+/** @typedef {GLDRecord228 & {GLD_PUBLIC_CACHE?:GLDHostingNamespace231,GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown,__gldRequestReport119?:{hosting_coord223?:GLDHostingCoordCounters231}}} GLDHostingEnv231 */
+/** @type {{email:string,token:string,expires:number}|undefined} */
 let hostingTokenCache223;
-/** @param {{GLD_HOSTING_CLIENT_EMAIL?:string,GLD_HOSTING_PRIVATE_KEY?:string}} env @param {(step:Record<string,unknown>)=>void} observe */
+/** @param {{GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown}} env @param {(step:Record<string,unknown>)=>void} observe */
 async function hostingToken223(env,observe=()=>{}){
  const email=text(env.GLD_HOSTING_CLIENT_EMAIL),privateKey=text(env.GLD_HOSTING_PRIVATE_KEY);
  if(!email||!privateKey)throw Error('Falta identidad exclusiva de Firebase Hosting.');
@@ -13,8 +17,11 @@ async function hostingToken223(env,observe=()=>{}){
  const result=JSON.parse(raw);if(!response.ok||typeof result.access_token!=='string')throw Error('No se obtuvo autorización Hosting.');
  hostingTokenCache223={email,token:result.access_token,expires:Date.now()+Math.max(0,Math.min(3600,Number(result.expires_in)||0)-120)*1000};return result.access_token;
 }
+/** @param {GLDHostingEnv231} env @param {GLDRecord228} input */
 async function hostingCoord223(env,input){
- const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
+ const binding=env.GLD_PUBLIC_CACHE;
+ if(!binding)throw Error('Falta el coordinador de Hosting.');
+ const stub=binding.get(binding.idFromName(CITY_BOOK_SHARED));
  const report=env.__gldRequestReport119;
  const counters=report?(report.hosting_coord223??={calls:0,rows_read:0,rows_written:0,failures:0,unreported:0}):null;
  if(counters)counters.calls++;
@@ -30,21 +37,24 @@ async function hostingCoord223(env,input){
  finally{if(counters&&!reported)counters.unreported++;}
 
 }
+/** @param {Request} request @param {GLDHostingEnv231} env */
 async function hostingExternal223(request,env){
  if(env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'Coordinación no habilitada.'},503);
  if(request.method!=='POST'||!await cityBookIdentity(request,fetch,Date.now(),true))return json({success:false,message:'Identidad de publicación inválida.'},401);
- const claims=JSON.parse(b64decode2(request.headers.get('Authorization').split('.')[1]));
+ const claims=JSON.parse(b64decode2((request.headers.get('Authorization')||'').split('.')[1]));
  const input=await request.json();
  if(!['acquire','renew','activate','release'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
  const owner='gh:'+claims.run_id+':'+input.mode;
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
  return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary}:{})}));
 }
+/** @param {GLDHostingEnv231} env */
 function hostingConfig223(env){
  if(env.GLD_CUT_EXECUTOR!=='cloudflare')return false;
  if(env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE||!cityBookCaptureEnabled(env)||!env.GLD_HOSTING_CLIENT_EMAIL||!env.GLD_HOSTING_PRIVATE_KEY)throw Error('Activación incompleta del corte: se conserva la edición anterior.');
  return true;
 }
+/** @param {unknown} controller @param {GLDHostingEnv231} env */
 async function scheduledCut223(controller,env){
  if(!hostingConfig223(env))return;
  return hostingCoord223(env,{action:'wake'});
@@ -120,6 +130,7 @@ async function hostingWake223(actor,trigger='scheduled'){
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
+/** @param {GLDHostingEnv231} env @param {number} cutoff */
 async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
  if(!hostingConfig223(env))return;
  /** @type {{event:string,worker_version:string,started_at:string,status:number,method:string,path:string,cutoff:number,trigger:string,operations:Record<string,GLDOperationCounter228>,hosting:Record<string,unknown>[],result?:Awaited<ReturnType<typeof GLD_PUBLICADOR223.runCloudflareCut223>>}} */
