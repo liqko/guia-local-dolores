@@ -105,6 +105,8 @@ function mapAt(p){
 const proposals=[],used=new Set();
 function add(p,text,group,label){
  if(!text||/\bany\b|@ts-|@satisfies/.test(text))return;
+ // No aceptar inferencias exclusivamente nulas: no describen contratos de datos.
+ if(/@(?:type|param)\s*\{(?:null|undefined)\}/.test(text))return;
  const at=mapAt(p);
  if(at<0||used.has(p))return;
  used.add(p);proposals.push({p,at,text,group,label,before:raw.slice(Math.max(0,at-40),at),after:raw.slice(at,at+40)});
@@ -254,14 +256,14 @@ for(const [decl,{calls,escape}] of references){
 }
 console.log('CALLSITE_INFERENCE '+JSON.stringify({functions:references.size,direct}));
  // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
-const inferenceDeadline=Date.now()+65*1000;
+const inferenceDeadline=Date.now()+150*1000;
 let inferred=0,attempted=0,inferenceFailures=0;
 for(const d of base){
- if(Date.now()>inferenceDeadline||attempted>=240)break;
+ if(Date.now()>inferenceDeadline||attempted>=900)break;
  if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
  let n=ts.getTokenAtPosition(sf,d.start);
  while(n&&!ts.isFunctionLike(n))n=n.parent;
- if(n&&proposals.some(p=>p.p>=d.start-40&&p.p<=d.start))continue;
+ if(n&&proposals.some(p=>p.p===n.getStart(sf)))continue;
  attempted++;
  const outcome=isolatedInference(()=>ls.getCodeFixesAtPosition(file,d.start,d.start+d.length,[d.code],{},{}),error=>{
   inferenceFailures++;
@@ -337,7 +339,7 @@ try{
  if(ordinary.length)throw Error('Regresión ordinaria: '+ordinary.length);
  console.log('BATCH_META '+JSON.stringify({sourceLength:raw.length,sha256:crypto.createHash('sha256').update(raw).digest('hex'),base:base.length,strict:actual.length,t1:actual.filter(d=>T1.has(d.code)).length,other:bad.length,accepted:accepted.length,proposals:proposals.length,trials,remainingGroups:queue.length}));
  for(const {at,text,before,after,group,label} of accepted)console.log('BATCH_PATCH '+JSON.stringify({at,text,before,after,group,label}));
- for(const r of rejected.slice(0,30))console.log('BATCH_REJECT '+JSON.stringify(r));
+ for(const r of rejected.slice(0,100))console.log('BATCH_REJECT '+JSON.stringify(r));
  if(persist){
   const initialT1=base.filter(d=>T1.has(d.code)).length,finalT1=actual.filter(d=>T1.has(d.code)).length;
   if(!accepted.length||finalT1>=initialT1||actual.filter(fp).length!==base.filter(fp).length)throw Error('No existe reducción T1 verificable o cambió FP1');
