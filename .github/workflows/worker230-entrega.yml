@@ -78,6 +78,11 @@ jobs:
           const pending=diagnostics.filter(d=>!t1Codes.has(d.code));
           console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,limit:1666}));
           if(process.env.GITHUB_EVENT_PATH && require(process.env.GITHUB_EVENT_PATH).head_commit?.message==='Generar entrega definitiva Worker 231 sin despliegue' && t1.length!==0)throw Error('T1 pendiente: '+t1.length);
+          for(const diagnostic of pending){
+            const location=diagnostic.file && diagnostic.start!==undefined
+              ? diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start) : null;
+            console.error('TS'+diagnostic.code+(location?' línea '+(location.line+1)+':'+(location.character+1):'')+' '+ts.flattenDiagnosticMessageText(diagnostic.messageText,' '));
+          }
           if(pending.length||t1.length>1666)throw new Error('Entrega bloqueada: regresión diagnóstica');
           NODE
           cd entregas && sha256sum worker231.mjs | tee worker231.sha256

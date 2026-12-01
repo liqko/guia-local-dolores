@@ -369,3 +369,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - GitHub Actions aprobó el lote anterior y las regresiones de Titularidad. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46729431960) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46729431760).
 - Se compartió el contrato de reporte entre la traza HTTP, las consultas de caché y el cómputo de consumo. Se tiparon los contadores públicos de recuperación, el contexto opcional de ejecución y las entradas HTTP y del programador. Se preservaron los límites y el orden de operaciones.
 - 30 pruebas dirigidas de observabilidad, acceso y roles aprobadas. Perfiles de editor y compilación aprobados. Perfil estricto: 761 T1 y cero diagnósticos adicionales.
+
+### Lector de paquetes y puente de publicación
+
+- La ejecución 46730155608 aprobó las regresiones funcionales y detectó en la puerta estricta un TS7053 del contador de operaciones. Se tiparon las claves del contador según sus campos existentes y se añadió al registro de CI el detalle de diagnósticos fuera de las familias T1, conservando la misma condición de fallo.
+- Se tiparon el lector y sus formatos de paquete completo, delta, manifestación de revisiones y caché. Conserva la recuperación de una copia completa ante delta inválido, el rechazo de metadatos ajenos y la exclusión de respuestas de revisiones anteriores. El puente ahora declara el puerto de almacenamiento de la alarma y valida el cuerpo de confirmación urgente.
+- Compilación, sintaxis, dos perfiles de editor y 19 pruebas dirigidas aprobadas. Perfil estricto: 699 T1 y cero diagnósticos de otras familias, verificados con la misma lista de códigos de CI. Entrega y revisión integral pendientes.

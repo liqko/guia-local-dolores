@@ -1,6 +1,7 @@
 // Integración en el Worker existente. Incluida en el candidato 223 por el compilador.
 /** @typedef {{calls:number,rows_read:number,rows_written:number,failures:number,unreported:number}} GLDHostingCoordCounters231 */
-/** @typedef {{idFromName:(name:string)=>{toString:()=>string},get:(id:{toString:()=>string})=>{fetch:(request:Request)=>Promise<Response>}}} GLDHostingNamespace231 */
+/** @typedef {{toString:()=>string}} GLDHostingActorId231 */
+/** @typedef {{idFromName:(name:string)=>GLDHostingActorId231,get:(id:GLDHostingActorId231)=>{fetch:(request:Request)=>Promise<Response>}}} GLDHostingNamespace231 */
 /** @typedef {GLDRecord228 & {GLD_PUBLIC_CACHE?:GLDHostingNamespace231,GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown,__gldRequestReport119?:{hosting_coord223?:GLDHostingCoordCounters231}}} GLDHostingEnv231 */
 /** @type {{email:string,token:string,expires:number}|undefined} */
 let hostingTokenCache223;
@@ -60,7 +61,11 @@ async function scheduledCut223(controller,env){
  return hostingCoord223(env,{action:'wake'});
 }
 const HOSTING_WAKE_MARK223='hosting-cut-wake223';
+/** @typedef {{getAlarm:()=>Promise<number|null>,get:(key:string)=>Promise<unknown>,put:(key:string,value:unknown)=>Promise<void>,setAlarm:(at:number)=>Promise<void>,deleteAlarm:()=>Promise<void>,delete:(key:string)=>Promise<boolean>}} GLDHostingAlarmStorage231 */
+/** @typedef {{env:GLDHostingEnv231,state:{storage:GLDHostingAlarmStorage231},hostingAlarmTail223?:Promise<void>}} GLDHostingAlarmActor231 */
+/** @template T @param {GLDHostingAlarmActor231} actor @param {()=>Promise<T>} fn */
 async function hostingAlarmQueue223(actor,fn){const prior=actor.hostingAlarmTail223??Promise.resolve();let release=()=>{};actor.hostingAlarmTail223=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;try{return await fn();}finally{release();}}
+/** @param {GLDHostingAlarmActor231} actor @param {number} at */
 async function armHostingWake223(actor,at){
  if(actor.env.GLD_CUT_EXECUTOR!=='cloudflare')return;
  if(!Number.isFinite(at))return;
@@ -85,21 +90,29 @@ function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
   inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
-  confirmIntent:async intent=>confirmUrgentIntent223(actor,intent),
-  observe:observeHostingCoordinator230,arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
+  confirmIntent:async (/** @type {{urgentSummary:{cutoff:number}}} */ intent)=>confirmUrgentIntent223(actor,intent),
+  observe:observeHostingCoordinator230,arm:(/** @type {number} */ at)=>armHostingWake223(actor,at),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
  });return actor.hostingCoordinator223;
 }
 // Reuse the same object without a nested request to its own binding during an alarm.
+/** @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor */
 function localHostingEnv223(actor){
- const binding=actor.env.GLD_PUBLIC_CACHE,id=binding.idFromName(CITY_BOOK_SHARED).toString();
- const local=new Proxy(binding,{get(target,key){if(key==='get')return actorId=>actorId.toString()===id?{fetch:request=>actor.fetch(request)}:target.get(actorId);const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+ const binding=actor.env.GLD_PUBLIC_CACHE;
+ if(!binding)throw Error('Falta el coordinador de Hosting.');
+ const id=binding.idFromName(CITY_BOOK_SHARED).toString();
+ const local=new Proxy(binding,{get(target,key){if(key==='get')return (/** @type {GLDHostingActorId231} */ actorId)=>actorId.toString()===id?{fetch:(/** @type {Request} */ request)=>actor.fetch(request)}:target.get(actorId);const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
  return new Proxy(actor.env,{get(target,key){return key==='GLD_PUBLIC_CACHE'?local:Reflect.get(target,key,target);}});
 }
+/** @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor @param {{urgentSummary:{cutoff:number}}} intent */
 async function confirmUrgentIntent223(actor,intent){
  const summary=intent.urgentSummary,env=localHostingEnv223(actor),report={operations:{}};
  const w=GLD_PUBLICADOR223.createWebPublisher({initial:[['/summary.json',JSON.stringify(summary)]],identity:async()=> 'internal-urgent'});
+ /** @param {string|URL} url @param {RequestInit} options */
  const read=async(url,options)=>{
-  if(new URL(url).href==='https://login.liqkoargentina.workers.dev/internal/city-books')return handleCityBookCut223({data:JSON.parse(options.body),env,report});
+  if(new URL(url).href==='https://login.liqkoargentina.workers.dev/internal/city-books'){
+   if(typeof options.body!=='string')throw Error('Cuerpo interno de urgencia inválido.');
+   return handleCityBookCut223({data:JSON.parse(options.body),env,report});
+  }
   return fetch(url,options);
  };
  await observeHosting223('confirm-urgent',observe=>w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json',observe}));
@@ -146,7 +159,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:input=>hostingCoord223(scoped,input),privateCut:async cutoff=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:observe=>hostingToken223(env,observe),observe:step=>report.hosting.push(step),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
