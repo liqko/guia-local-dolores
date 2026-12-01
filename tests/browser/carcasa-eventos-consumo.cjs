@@ -66,7 +66,7 @@ async function fromLive(p){
     let tab=ctx.pages()[0]||await ctx.newPage();
     report.institutional=[];
     async function visit(name,reload=false){
-     if(reload)await tab.reload({waitUntil:'load'});else await tab.goto(origin+'/plataforma/'+name+'.html',{waitUntil:'load',timeout:60000});
+     if(reload)await tab.reload({waitUntil:'load'});else await tab.goto(origin+'/plataforma/'+name+'.html'+(name==='carcasa'?query:''),{waitUntil:'load',timeout:60000});
      await tab.locator('#gldPieGlobal').scrollIntoViewIfNeeded();
      await tab.waitForFunction(()=>{
       const root=document.querySelector('#gldPieGlobal')?.shadowRoot;
@@ -76,7 +76,7 @@ async function fromLive(p){
      assert.equal(await tab.locator('#gldPieGlobal iframe').count(),0);
      assert.equal(await tab.locator('#gldPieGlobal .gld-footer-socials a').count(),5);
      const assets=await tab.evaluate(()=>performance.getEntriesByType('resource').filter(entry=>
-      /\\/assets\\/app\\/[^/]+-(?:marca-global|pie[-.]|logo-guia-local|fondo-ciudad)/.test(entry.name)
+      /\/assets\/app\/[^/]+-(?:marca-global|pie[-.]|logo-guia-local|fondo-ciudad)/.test(entry.name)
      ).map(entry=>({file:new URL(entry.name).pathname,bytes:entry.transferSize,body:entry.encodedBodySize})));
      assert.equal(new Set(assets.map(entry=>entry.file)).size,13,'Marca, estilos, fragmento y gráficos compartidos');
      assert(assets.some(a=>a.file.endsWith('-logo-guia-local.webp')));
@@ -231,6 +231,6 @@ async function fromLive(p){
   await browser.close();server?.close();if(stage)await rm(stage,{recursive:true,force:true});
   report.finished=new Date().toISOString();
   await mkdir('test-results',{recursive:true});
-  await writeFile('test-results/carcasa-eventos-'+mode+'.json',JSON.stringify(report,null,2));
+  await writeFile('test-results/carcasa-eventos-'+mode+(institutionalOnly?'-institutional':'')+'.json',JSON.stringify(report,null,2));
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
