@@ -342,3 +342,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - Se tiparon los datos de normalización en la fuente principal, los bindings y contadores del puente y la entrada y salida de archivos del adaptador Web. Los JSDoc `@preserve` mantienen los contratos en el compilado que analiza TypeScript.
 - El lector compartido ahora comprueba que su ubicación admite recarga antes de invocarla. El ensayo cubre reconexión, restauración de una página y orden entre persistencia de la marca y recarga. El TS2339 de FP1 dejó de aparecer y la puerta de CI dejó de exceptuarlo.
 - Compilación local, 3 pruebas de workerd y 66 pruebas de publicación aprobadas. Los dos perfiles de editor dieron cero diagnósticos. El perfil estricto informó 936 T1 y cero diagnósticos fuera de T1. Quedan 682 en la fuente principal, 23 en el puente y 231 en el módulo empaquetado.
+
+### Protocolo del corte diario
+
+- CI del lote anterior aprobado con la nueva puerta sin FP1. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46724509061) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46724508990).
+- Se declararon los resultados por acción del coordinador, los datos persistidos de preparación, el transporte restringido a URL, las huellas de archivos y los contratos del adaptador del corte. Se verificaron las transiciones ocupada/disponible, el uso del identificador de exclusión, el contenido de la etapa y la recuperación de la misma revisión.
+- Cero diagnósticos en los dos perfiles de editor. El perfil estricto dio 884 T1 y cero diagnósticos adicionales. Sintaxis, workerd y 66 pruebas del circuito de publicación aprobados localmente. Sigue pendiente la revisión semántica integral.

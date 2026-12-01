@@ -2,11 +2,25 @@ export {readPublicationResponse} from './publicacion-core.mjs';
 // Adaptador de producción de Worker. No hay disco ni lógica de proyección duplicada.
 import {createWebPublisher} from './publicacion-runtime-web.mjs';
 import {executeDaily223} from './publicacion-programada.mjs';
+/** @import {GLDDailyOptions231,GLDDailyStage231} from './publicacion-programada.mjs' */
 export {createWebPublisher};
 export {HostingCoordinator223} from './publicacion-coordinador.mjs';
 const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
+/**
+ * @preserve
+ * @typedef {(step:Record<string,unknown>)=>void} GLDHostingObserver231
+ * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231}} GLDCloudflareCutOptions231
+ */
+/**
+ * @preserve
+ * @param {GLDCloudflareCutOptions231} options
+ */
 export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false}){
  const identity=async()=> 'internal-scheduled';
+ /**
+  * @preserve
+  * @returns {Promise<GLDDailyStage231>}
+  */
  const prepare=async()=>{
   const w=createWebPublisher({identity});
   // Versión autenticada antes de leer: cualquier activación posterior invalida esta preparación.

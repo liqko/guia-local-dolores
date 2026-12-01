@@ -239,10 +239,15 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
 }
 return {aplicarCorte,ultimoCorte,ghCityMembership219};
 }
+/**
+ * @preserve
+ * @typedef {(url:string|URL,options:RequestInit)=>Promise<Response>} GLDPublicationRead231
+ * @typedef {(step:Record<string,unknown>)=>void} GLDPublicationObserver231
+ */
 // Consume only a response from the explicitly selected origin and record failed attempts too.
 /**
  * @preserve
- * @param {(url: string|URL, options: RequestInit) => Promise<Response>} read
+ * @param {GLDPublicationRead231} read
  * @param {string|URL} url
  * @param {RequestInit} options
  * @param {(response: Response|undefined, raw: string|undefined, complete: boolean) => void} observe
@@ -283,14 +288,14 @@ async function snapshot(received){
 
 /**
  * @preserve
- * @param {typeof fetch} read
+ * @param {GLDPublicationRead231} read
  * @param {string} url
  * @param {(step: Record<string, unknown>) => void} observe
  */
 const readTerritory=(read,url,observe)=>readPublicationResponse(read,url,{cache:'no-store',signal:AbortSignal.timeout(20000)},(response,raw,complete)=>observe({service:'territorio',method:'GET',path:new URL(url).pathname,status:response?.status??null,requestBodyBytes:0,responseBodyBytes:raw===undefined?null:new TextEncoder().encode(raw).byteLength,complete}));
 /**
  * @preserve
- * @param {typeof fetch} read
+ * @param {GLDPublicationRead231} read
  * @param {(step: Record<string, unknown>) => void} observe
  */
 async function readPublished(read,observe){
@@ -306,6 +311,10 @@ async function publishedSnapshot(source){
  return prepared;
 }
 
+/**
+ * @preserve
+ * @param {{file:string,read?:GLDPublicationRead231,scheduled?:boolean,stageUnchanged?:boolean,preserve?:boolean,dataOnly?:boolean,observe?:GLDPublicationObserver231}} options
+ */
 async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false,observe=()=>{}}){
  let installedPacket=dataOnly?await readPublished(read,observe):null;
  if(dataOnly&&(!scheduled||preserve||!installedPacket?.hash))throw Error('Falta huella del catálogo instalado para el corte.');
@@ -662,6 +671,10 @@ async function deployHosting(settings){
   await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
   await checkpoint({base:active,version:name,phase:'finalized'});
   return activate(name);}
+/**
+ * @preserve
+ * @param {{token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ */
 async function inspectHostingVersion({token,read=fetch,observe=(_step)=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
 return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion};
 }

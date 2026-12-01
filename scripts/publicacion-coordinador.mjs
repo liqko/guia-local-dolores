@@ -1,21 +1,83 @@
 // Estado persistente y exclusión de publicaciones en el Durable Object compartido existente.
 // La activación remota no entra en la cola que sirve GH ni las mutaciones de datos.
 const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
+/**
+ * @preserve
+ * @typedef {{phase:string,attempts:number,nextAt:number}} GLDHostingCutPart231
+ * @typedef {{reconcileFailures?:number,exhaustedAt?:number,lastInspectionDay?:number,lastSubmittedAt?:number}} GLDHostingIntentTiming231
+ * @typedef {{expires:number,intent?:GLDHostingIntentTiming231}} GLDHostingLeaseTiming231
+ */
+/**
+ * @preserve
+ * @param {number} attempts
+ */
 const backoff=attempts=>attempts<=1?60000:300000;
-const validCut=cutoff=>Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+/**
+ * @preserve
+ * @param {unknown} cutoff
+ * @returns {cutoff is number}
+ */
+const validCut=cutoff=>typeof cutoff==='number'&&Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+/**
+ * @preserve
+ * @param {number} now
+ */
 const cutDay=now=>Math.floor((now-4*3600000)/DAY);
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {value is string}
+ */
 const validVersion=value=>typeof value==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value);
+/**
+ * @preserve
+ * @param {GLDHostingLeaseTiming231|null} held
+ */
 const exhausted=held=>(held?.intent?.reconcileFailures??0)>=MAX_ATTEMPTS;
-const canInspectExhausted=(held,now)=>exhausted(held)&&
+/**
+ * @preserve
+ * @param {GLDHostingLeaseTiming231|null} held
+ * @param {number} now
+ */
+const canInspectExhausted=(held,now)=>!!held?.intent&&exhausted(held)&&
  cutDay(now)>cutDay(held.intent.exhaustedAt??held.expires)&&
  held.intent.lastInspectionDay!==cutDay(now)&&
  now>=Math.max(held.expires,(held.intent.lastSubmittedAt??held.expires)+LEASE_MS);
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {value is string}
+ */
 const validOwner=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,140}$/.test(value);
+/**
+ * @preserve
+ * @param {number} cutoff
+ */
 const initial=cutoff=>({cutoff,private:{phase:'pending',attempts:0,nextAt:0},public:{phase:'pending',attempts:0,nextAt:0}});
+/**
+ * @preserve
+ * @param {GLDHostingCutPart231} part
+ * @param {number} now
+ */
 export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS&&part.nextAt<=now;
-const errorText=e=>String(e?.message??e).slice(0,350);
+/**
+ * @preserve
+ * @param {unknown} e
+ */
+const errorText=e=>String((e!==null&&(typeof e==='object'||typeof e==='function')&&'message' in e?e.message:undefined)??e).slice(0,350);
 // El proveedor sólo confirma rechazos de activación con un código HTTP entero.
+/**
+ * @preserve
+ * @param {unknown} error
+ */
 function isReleaseRejected(error){return error!==null&&(typeof error==='object'||typeof error==='function')&&'releaseRejected' in error&&error.releaseRejected===true&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500;}
+/**
+ * @preserve
+ * @template {GLDHostingCutPart231} T
+ * @param {T} part
+ * @param {number} now
+ * @param {unknown} error
+ */
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 /**
  * @preserve
@@ -35,6 +97,11 @@ export class HostingCoordinator223 {
  }
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};
+  /**
+   * @preserve
+   * @param {string} statement
+   * @param {...(string|number|null)} args
+   */
   const q=(statement,...args)=>{const c=this.sql.exec(statement,...args),rows=[...c];metrics.rows_read+=c.rowsRead??rows.length;metrics.rows_written+=c.rowsWritten??0;return rows;};
   let ok=false;
   try{
@@ -44,9 +111,22 @@ export class HostingCoordinator223 {
   const cutoff=input.cutoff,now=this.now();
   const state=()=>{if(!validCut(cutoff))throw Error('Corte inválido');const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',cutoff)[0];return row?JSON.parse(row.value):initial(cutoff);};
   const save=value=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',cutoff,JSON.stringify(value));
+  /**
+   * @preserve
+   * @template T
+   * @param {T & object} value
+   */
   const done=value=>{ok=true;return {...value,metrics};};
+  /**
+   * @preserve
+   * @param {number} stamp
+   */
   const loadCut=stamp=>{const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',stamp)[0];return row?JSON.parse(row.value):initial(stamp);};
   const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
+  /**
+   * @preserve
+   * @param {string} owner
+   */
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
   const reconcile=async old=>{
    if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
@@ -107,10 +187,17 @@ export class HostingCoordinator223 {
   };
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
   if(input.action==='wake-plan'){
-   const current=state(),held=lease(),pending=[];
+   const current=state(),held=lease();
+   /** @preserve @type {number[]} */
+   const pending=[];
    const oldRows=q('SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? ORDER BY cutoff DESC LIMIT 14',cutoff);
    for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
+   /** @preserve @type {number[]} */
    const times=[];
+   /**
+    * @preserve
+    * @param {GLDHostingCutPart231} part
+    */
    const add=(part,block=0)=>{if(!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS)times.push(Math.max(now+1000,part.nextAt??0,block));};
    add(current.private,current.private.claim?.expires??0);
    const canReconcile=!exhausted(held)||canInspectExhausted(held,now);

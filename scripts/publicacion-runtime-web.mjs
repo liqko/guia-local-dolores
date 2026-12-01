@@ -108,5 +108,10 @@ export function createWebPublisher(...args){
  const deps={io,join:pathOf,isDeepStrictEqual:equal,encodeCity,bookTools,sha256,gzip,byteLength};
  const cut=createCutCore(deps);
  return {...cut,...createTerritoryCore(deps),...createPublisherCore({...deps,...cut,defaultIdentity:identity}),...createHostingCore(deps),
-  files:()=>[...data].map(([path,value])=>[path,dec.decode(value)]),size:()=>size,io};
+  /**
+   * @preserve
+   * @returns {[string,string][]}
+   */
+  files(){return [...data].map(([path,value])=>[path,dec.decode(value)]);},
+  size:()=>size,io};
 }
