@@ -46,12 +46,41 @@ function makeGroup(name,entries){
  groups.push(result);
 }
 const typedefAnchor='/** @typedef {Record<string, unknown>} GLDRecord228 */';
-makeGroup('efemerides-permisos231',[
- [typedefAnchor,'/** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */\n/** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */\n/** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */\n'],
- ...['efemPermisos','efemPermisos2'].map(name=>['function '+name+'(admin','/** @param {GLDEfemPermissionAdmin231|null|undefined} admin */\n'])
-]);
 makeGroup('habilitacion-comercial231',[
- ...['enabled','enabled2','featureEnabled','featureEnabled2','farmFeatureEnabled'].map(name=>['function '+name+'(admin','/** @param {GLDRecord228} admin */\n'])
+ [typedefAnchor,'/** @typedef {GLDRecord228 & {funcionalidades?:unknown[]|string|null}} GLDCommercialFlags231 */\n'],
+ ...['enabled','enabled2','featureEnabled','farmFeatureEnabled'].map(name=>['function '+name+'(admin','/** @param {GLDCommercialFlags231} admin */\n']),
+ ['function featureEnabled2(admin, name)','/** @param {GLDCommercialFlags231} admin @param {unknown} name */\n']
+]);
+makeGroup('lecturas-publicas-ciudad231',[
+ ['/** @typedef {Pick<ReturnType<typeof createCache>', '/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */\n'],
+ ...['getGuideCity','getPromosCity','getPublicityCity','getEfemCity','getFarmCity'].map(name=>['async function '+name+'({ cache, cityId })','/** @param {GLDCityRead231} options */\n'])
+]);
+makeGroup('lecturas-fecha-ciudad231',[
+ ['/** @typedef {Pick<ReturnType<typeof createDb>', '/** @typedef {{cache:GLDCachePort228,cityId:unknown,fecha?:string}} GLDCityDateRead231 */\n'],
+ ...['efemeridesPublicV2','efemeridesPublicV3','farmTurnosPublicV3'].map(name=>['async function '+name+'({ cache, cityId, fecha = "" })','/** @param {GLDCityDateRead231} options */\n'])
+]);
+makeGroup('baja-sedes231',[
+ ['/** @typedef {GLDRecord228 & {activo?:unknown,participantes?', '/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */\n'],
+ ['async function commerceDeleteSede({ db, advertiserId, body })','/** @param {GLDDeleteSede231} options */\n'],
+ ['async function commerceDeleteSedeV3({db,advertiserId,body})','/** @param {GLDDeleteSede231} options */\n']
+]);
+makeGroup('baja-publicidad231',[
+ ["/** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */",'/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */\n'],
+ ['async function publicityDeleteSafeV3({ db, cache, advertiserId, publicityId })','/** @param {GLDDeletePublicity231} options */\n'],
+ ['async function publicityDeleteSafeV4({db,cache,advertiserId,publicityId})','/** @param {GLDDeletePublicity231} options */\n']
+]);
+makeGroup('lecturas-farmacia231',[
+ ["/** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */",'/** @typedef {{db:ReturnType<typeof createDb>,cache:GLDCachePort228,aid:string}} GLDFarmRead231 */\n'],
+ ['async function allowedFarmCities({ db, cache, aid })','/** @param {GLDFarmRead231} options */\n'],
+ ['async function allowedFarmCities2({ db, cache, aid })','/** @param {GLDFarmRead231} options */\n']
+]);
+makeGroup('actualizacion-indices231',[
+ ['async function removeSubscriberIndexV2({ cache, subscriberId })','/** @param {{cache:GLDCachePort228,subscriberId:unknown}} options */\n'],
+ ['async function patchGuideSegmentV2({ cache, advertiserId, segmentoId })','/** @param {{cache:GLDCachePort228,advertiserId:unknown,segmentoId:unknown}} options */\n'],
+ ['async function patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId, patch })','/** @param {{cache:GLDCachePort228,advertiserId:unknown,patch:GLDRecord228}} options */\n']
+]);
+makeGroup('cuotas-comerciales231',[
+ ...['quota3','quota4','configFromAdmin','cupo','cupo2'].filter(name=>name!=='cupo2').map(name=>['function '+name+'(admin','/** @param {GLDRecord228} admin */\n'])
 ]);
 const proposals=groups.flat();
 console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:groups.map(g=>({name:g[0].group,count:g.length}))}));
