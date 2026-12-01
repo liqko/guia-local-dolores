@@ -27,6 +27,7 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDSourceDb228 & {panelReadDb?:(scope?:{advertiserId?:string})=>GLDSourceDb228,rememberPanelRows?:(collection:string,rows:unknown)=>void}} GLDCommerceDb231 */
 /** @typedef {{db:GLDCommerceDb231,cache:GLDCachePort228,advertiserId:string,body:GLDRecord228}} GLDCommerceWrite231 */
 /** @typedef {GLDReadDb231 & {panelReadDb?:()=>GLDReadDb231}} GLDFarmPanelDb231 */
+/** @typedef {{db:GLDFarmPanelDb231,cache:GLDCachePort228,advertiserId:string,cupoFromAdmin:(admin:GLDRecord228)=>number}} GLDPromoQuota231 */
 /** @typedef {GLDFarmPanelDb231 & {commerceMasterRead209?:(advertiserId:unknown)=>Promise<GLDRecord228|null>}} GLDPanelMasterDb231 */
 /** @typedef {{db:GLDPanelMasterDb231,cache:GLDCachePort228,advertiserId:string}} GLDPanelRead231 */
 /** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:(admin:GLDRecord228)=>boolean}} GLDFarmPanel231 */
@@ -3937,6 +3938,7 @@ async function promosPanelDataV2({ db, cache, advertiserId, cupoFromAdmin }) {
     promos_guardadas_max: cupoGuardado(cupoFromAdmin(admin))
   };
 }
+/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,cache:Pick<GLDCachePort228,'get'>,advertiserId:string,data:GLDRecord228}} options */
 async function validateContext({ db, cache, advertiserId, data }) {
   const [territory, catalogs] = await Promise.all([
     cache.get("territorio:public:v1"),
@@ -3960,6 +3962,7 @@ async function validateContext({ db, cache, advertiserId, data }) {
     logo_categoria: text29(cat.logo)
   };
 }
+/** @param {GLDPromoQuota231 & {excludeId?:string}} options */
 async function quota({ db, cache, advertiserId, cupoFromAdmin, excludeId = "" }) {
   if(db.panelReadDb)db=db.panelReadDb();
   const [admin, promos] = await Promise.all([
@@ -3982,6 +3985,7 @@ function gldValidarPromo168(data,general,admin){
  if(Object.hasOwn(data,'promo')&&Number.isSafeInteger(maxPromo)&&maxPromo>=0&&String(data.promo??'').length>maxPromo)throw httpError('El texto de la promo admite hasta '+maxPromo+' caracteres.',400);
  if(Object.hasOwn(data,'otros')&&Number.isSafeInteger(maxOtros)&&maxOtros>=0&&String(data.otros??'').length>maxOtros)throw httpError('La aclaración adicional admite hasta '+maxOtros+' caracteres.',400);
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,body:GLDRecord228 & {payload?:GLDRecord228},cupoFromAdmin:(admin:GLDRecord228)=>number}} options */
 async function promoCreateV2({ db, cache, advertiserId, body, cupoFromAdmin }) {
   const data = body && body.payload && typeof body.payload === "object" ? body.payload : body || {};
 
@@ -4013,6 +4017,7 @@ async function promoCreateV2({ db, cache, advertiserId, body, cupoFromAdmin }) {
   await syncPromo({ cache, next: saved });
   return { success: true, promo: saved };
 }
+/** @param {GLDSyncPorts231 & {advertiserId:string,body:GLDRecord228 & {payload?:GLDRecord228},cupoFromAdmin:(admin:GLDRecord228)=>number}} options */
 async function promoUpdateV2({ db, cache, advertiserId, body, cupoFromAdmin }) {
   const data = body && body.payload && typeof body.payload === "object" ? body.payload : body || {};
 
@@ -5234,6 +5239,7 @@ var {publicidadPanelDataV2} = (() => {
  */
 const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
+/** @param {GLDPanelRead231 & {featureEnabled:(admin:GLDRecord228)=>boolean,configFromAdmin:(admin:GLDRecord228)=>ReturnType<typeof publicityContractV101>}} options */
 async function publicidadPanelDataV2({db,cache,advertiserId,featureEnabled,configFromAdmin}){
   if(db.panelReadDb)db=db.panelReadDb();
   const [master,docs,catalogs]=await Promise.all([
@@ -5245,6 +5251,7 @@ async function publicidadPanelDataV2({db,cache,advertiserId,featureEnabled,confi
   if(!admin)return{success:false,message:"No existe la administración del anunciante."};
   if(!featureEnabled(admin))return{success:false,message:"El anunciante no tiene PUBLICIDAD habilitada."};
 
+  /** @type {(GLDRecord228 & {media:unknown,segmentacion:unknown,estado_efectivo:string})[]} */
   const publicidades=await Promise.all(docs.filter(p=>publicationAuthority(p)!=='ELIMINADA').map(async (/** @type {GLDRecord228} */ p)=>{
     const id=text(p.publicidad_id||p.id);
     const [media,segmentacion]=await Promise.all([
@@ -5647,6 +5654,7 @@ function buildGuideCardBaseV2({ advertiser, admin, sedes, catalogs, territory, c
     }))
   };
 }
+/** @param {GLDSyncPorts231 & {advertiserId:unknown,affectedCityIds?:string[],confirmed?:{advertiser:GLDRecord228|null,admin:GLDRecord228|null,sedes:GLDRecord228[]}}} options */
 async function syncGuideAdvertiserV2({ db, cache, advertiserId, affectedCityIds = /** @type {string[]} */ ([]), confirmed = /** @type {{advertiser:Record<string,unknown>|null,admin:Record<string,unknown>|null,sedes:Record<string,unknown>[]}|undefined} */ (undefined) }) {
   const aid = text41(advertiserId);
   const [advertiser, admin, sedes, catalogs, territory, previousBase] = await Promise.all([
@@ -7243,6 +7251,7 @@ function applyCardData(card, patch, catalogs) {
   }
   return out2;
 }
+/** @param {{cache:GLDReadWriteCache231,advertiserId:unknown,patch:GLDRecord228|null}} options */
 async function patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId, patch }) {
   const aid = text56(advertiserId);
   const [base2, catalogs] = await Promise.all([
