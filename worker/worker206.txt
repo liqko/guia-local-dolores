@@ -9,15 +9,18 @@ const WORKER_VERSION = '222';
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
 /** @typedef {Record<string, unknown>} GLDRecord228 */
+/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
 /** @typedef {{modo:string,dias:number}} GLDValidityRule231 */
 /** @typedef {Record<string,{con_titular:GLDValidityRule231,sin_titular:GLDValidityRule231,excepciones:boolean}>} GLDValidityRules231 */
+/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */
 /** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */
 /** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */
 /** @typedef {{efemerides_grl:unknown,efemerides_provincial:unknown,todas_provincias:unknown,provincias:string|string[],efemerides_local:unknown,todas_ciudades:unknown,ciudades:string|string[]}} GLDEfemerideScope228 */
 /** @typedef {{activo?:unknown,activa?:unknown}} GLDActiveRecord228 */
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
 /** @typedef {{expiration?:number,expirationTtl?:number,metadata?:unknown}} GLDKvWriteOptions228 */
+/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
 /** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
@@ -1911,6 +1914,7 @@ function tarjetaConRedesComunes(card){
  return {...card,sedes:(card.sedes||[]).map(s=>sedeConRedesComunes(s,cfg))};
 }
 
+/** @param {GLDCityRead231} options */
 async function getGuideCity({ cache, cityId }) {
   const city = text4(cityId);
   if (!city) return { success: false, message: "ciudad_id obligatorio", status: 400 };
@@ -2015,6 +2019,7 @@ async function syncPromo({ cache, current = /** @type {Record<string,unknown>|nu
   await syncAdminPromoV91(cache,current,next);
   return { success: true, ciudades_actualizadas: cities };
 }
+/** @param {GLDCityRead231} options */
 async function getPromosCity({ cache, cityId }) {
   const city = text5(cityId);
   if (!city) return { success: false, message: "ciudad_id obligatorio", status: 400 };
@@ -2234,6 +2239,7 @@ async function syncPublicity({ db, cache, publicityId, previousCities = /** @typ
   }
   return { success: true, ciudades_actualizadas: targets };
 }
+/** @param {GLDCityRead231} options */
 async function getPublicityCity({ cache, cityId }) {
   const city = text9(cityId);
   if (!city) return { success: false, message: "ciudad_id obligatorio", status: 400 };
@@ -2274,6 +2280,7 @@ async function syncEfemeride({ db, cache, efemerideId, previous = null }) {
   }
   return { success: true, ciudades_actualizadas: [...targets] };
 }
+/** @param {GLDCityRead231} options */
 async function getEfemCity({ cache, cityId }) {
   const city = text10(cityId);
   if (!city) return { success: false, message: "ciudad_id obligatorio", status: 400 };
@@ -2370,6 +2377,7 @@ async function syncFarmCycle({ db, cache, cycleId, previousCity = "" }) {
   }
   return { success: true, ciudades_actualizadas: targets };
 }
+/** @param {GLDCityRead231} options */
 async function getFarmCity({ cache, cityId }) {
   const city = text12(cityId);
   if (!city) return { success: false, message: "ciudad_id obligatorio", status: 400 };
@@ -3812,6 +3820,7 @@ async function commerceSetRelacionesSede({ db, advertiserId, body }) {
   await db.patch("anunciantes_sedes", id4, patch, { mustExist: true });
   return { success: true, updated: true, sede_id: id4 };
 }
+/** @param {GLDDeleteSede231} options */
 async function commerceDeleteSede({ db, advertiserId, body }) {
   const id4 = text28(body && body.sede_id);
   if (!id4) throw new Error("Falta sede_id.");
@@ -4731,6 +4740,7 @@ async function publicityActiveChangeV3({ db, cache, advertiserId, ids: ids6 }) {
   // La ruta vigente V13 utiliza el motor mensual; conservar el mismo contrato en el fallback.
   return publicityActiveMonthlyV101({db,cache,advertiserId,ids:ids6});
 }
+/** @param {GLDDeletePublicity231} options */
 async function publicityDeleteSafeV3({ db, cache, advertiserId, publicityId }) {
   const id4 = text33(publicityId);
   if (!id4) throw new Error("Falta publicidad_id.");
@@ -6948,6 +6958,7 @@ async function commerceSetSedesV3({db,cache,advertiserId,body}){
 
 }
 
+/** @param {GLDDeleteSede231} options */
 async function commerceDeleteSedeV3({db,advertiserId,body}){
   const id=text(body&&body.sede_id);
   if(!id)throw new Error("Falta sede_id.");
@@ -7657,6 +7668,7 @@ async function publicityActiveChangeV4({db,cache,advertiserId,ids,admin}){
  return publicityActiveMonthlyV101({db,cache,advertiserId,ids});
 }
 
+/** @param {GLDDeletePublicity231} options */
 async function publicityDeleteSafeV4({db,cache,advertiserId,publicityId}){return publicityDeleteMonthlyV101({db,cache,advertiserId,publicityId});}
 
 return {publicitySaveV4,publicityActiveChangeV4,publicityDeleteSafeV4};
