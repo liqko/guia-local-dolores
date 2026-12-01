@@ -123,3 +123,13 @@ Base: 7efb0126e577839c13f099251f5954b863a27eb9. Compilación, perfiles de diagn�
 BATCH_META {"sourceLength":1068418,"sha256":"d42fcb37bed9b4854186a8db846efb7572a2783845a4c57746903ea024e9ed58","base":1381,"strict":1380,"t1":1379,"other":0,"accepted":1,"proposals":85,"trials":163,"remainingGroups":0}
 
 BATCH_PATCH {"at":607355,"text":"/** @type {GLDSourceDb228} */ ","before":"','pending');});\n }\n async execute(body,","after":"db){\n  await this.recover(db);\n  if(body","group":"ports","label":"execute"}
+
+## Lote validado 46700350530
+
+Base: d02e4ad28037a5e5b7aacc162e594f90e69f05cf. Compilación, perfiles de diagnóstico, workerd, regresiones e integraciones aprobados. Sin instalable ni despliegue.
+
+BATCH_META {"sourceLength":1068448,"sha256":"f29d8b34e7fe3c34249c3af2d76efb963fca16f57fd745dad19f4924b3dd4839","base":1380,"strict":1378,"t1":1377,"other":0,"accepted":3,"proposals":8,"trials":2,"remainingGroups":0}
+
+BATCH_PATCH {"at":402,"text":"/** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */\n/** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */\n/** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */\n","before":"irestore.\nconst WORKER_VERSION = '222';\n","after":"/** @typedef {Record<string, unknown>} G","group":"efemerides-permisos231","label":"/** @typedef {Record<string, unknown>} GLDRecord228 */"}
+BATCH_PATCH {"at":329511,"text":"/** @param {GLDEfemPermissionAdmin231|null|undefined} admin */\n","before":"iser_id=aid;\n  return { session: s };\n}\n","after":"function efemPermisos(admin){\n  const a=","group":"efemerides-permisos231","label":"function efemPermisos(admin"}
+BATCH_PATCH {"at":490290,"text":"/** @param {GLDEfemPermissionAdmin231|null|undefined} admin */\n","before":"_id\") || url.searchParams.get(\"id\"));\n}\n","after":"function efemPermisos2(admin){\n  const a","group":"efemerides-permisos231","label":"function efemPermisos2(admin"}
