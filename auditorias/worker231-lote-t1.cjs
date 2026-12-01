@@ -45,43 +45,16 @@ function makeGroup(name,entries){
  });
  groups.push(result);
 }
-const typedefAnchor='/** @typedef {Record<string, unknown>} GLDRecord228 */';
-makeGroup('habilitacion-comercial231',[
- [typedefAnchor,'/** @typedef {GLDRecord228 & {funcionalidades?:unknown[]|string|null}} GLDCommercialFlags231 */\n'],
- ...['enabled','enabled2','featureEnabled','farmFeatureEnabled'].map(name=>['function '+name+'(admin','/** @param {GLDCommercialFlags231} admin */\n']),
- ['function featureEnabled2(admin, name)','/** @param {GLDCommercialFlags231} admin @param {unknown} name */\n']
-]);
-makeGroup('lecturas-publicas-ciudad231',[
- ['/** @typedef {Pick<ReturnType<typeof createCache>', '/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */\n'],
- ...['getGuideCity','getPromosCity','getPublicityCity','getEfemCity','getFarmCity'].map(name=>['async function '+name+'({ cache, cityId })','/** @param {GLDCityRead231} options */\n'])
-]);
-makeGroup('lecturas-fecha-ciudad231',[
- ['/** @typedef {Pick<ReturnType<typeof createDb>', '/** @typedef {{cache:GLDCachePort228,cityId:unknown,fecha?:string}} GLDCityDateRead231 */\n'],
- ...['efemeridesPublicV2','efemeridesPublicV3','farmTurnosPublicV3'].map(name=>['async function '+name+'({ cache, cityId, fecha = "" })','/** @param {GLDCityDateRead231} options */\n'])
-]);
-makeGroup('baja-sedes231',[
- ['/** @typedef {GLDRecord228 & {activo?:unknown,participantes?', '/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */\n'],
- ['async function commerceDeleteSede({ db, advertiserId, body })','/** @param {GLDDeleteSede231} options */\n'],
- ['async function commerceDeleteSedeV3({db,advertiserId,body})','/** @param {GLDDeleteSede231} options */\n']
-]);
-makeGroup('baja-publicidad231',[
- ["/** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */",'/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */\n'],
- ['async function publicityDeleteSafeV3({ db, cache, advertiserId, publicityId })','/** @param {GLDDeletePublicity231} options */\n'],
- ['async function publicityDeleteSafeV4({db,cache,advertiserId,publicityId})','/** @param {GLDDeletePublicity231} options */\n']
-]);
-makeGroup('lecturas-farmacia231',[
- ["/** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */",'/** @typedef {{db:ReturnType<typeof createDb>,cache:GLDCachePort228,aid:string}} GLDFarmRead231 */\n'],
- ['async function allowedFarmCities({ db, cache, aid })','/** @param {GLDFarmRead231} options */\n'],
- ['async function allowedFarmCities2({ db, cache, aid })','/** @param {GLDFarmRead231} options */\n']
-]);
-makeGroup('actualizacion-indices231',[
- ['async function removeSubscriberIndexV2({ cache, subscriberId })','/** @param {{cache:GLDCachePort228,subscriberId:unknown}} options */\n'],
- ['async function patchGuideSegmentV2({ cache, advertiserId, segmentoId })','/** @param {{cache:GLDCachePort228,advertiserId:unknown,segmentoId:unknown}} options */\n'],
- ['async function patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId, patch })','/** @param {{cache:GLDCachePort228,advertiserId:unknown,patch:GLDRecord228}} options */\n']
-]);
-makeGroup('cuotas-comerciales231',[
- ...['quota3','quota4','configFromAdmin','cupo','cupo2'].filter(name=>name!=='cupo2').map(name=>['function '+name+'(admin','/** @param {GLDRecord228} admin */\n'])
-]);
+makeGroup("fechas-ciudad",[["/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */","/** @typedef {{cache:GLDCachePort228,cityId:string,fecha?:string}} GLDCityDateRead231 */\n"],["async function efemeridesPublicV2(","/** @param {GLDCityDateRead231} options */\n"],["async function efemeridesPublicV3(","/** @param {GLDCityDateRead231} options */\n"],["async function farmTurnosPublicV3(","/** @param {GLDCityDateRead231} options */\n"]]);
+makeGroup("relaciones-preparadas",[["/** @typedef {Record<string, unknown>} GLDRecord228 */","/** @typedef {{cache:GLDCachePort228,type:string,id:unknown}} GLDPreparedRelation231 */\n"],["async function getPreparedRelationsV1(","/** @param {GLDPreparedRelation231 & {current:GLDRecord228|null|undefined,load:()=>Promise<unknown>}} options */\n"],["async function putPreparedRelationsV1(","/** @param {GLDPreparedRelation231 & {next:GLDRecord228|null|undefined,data:unknown}} options */\n"]]);
+makeGroup("mutaciones-efemerides",[["/** @typedef {{efemerides_grl:unknown,","/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,id:string,permisos:GLDEfemerideScope228}} GLDEfemMutation231 */\n"],["async function efemDeleteV2(","/** @param {GLDEfemMutation231} options */\n"],["async function efemDeleteV3(","/** @param {GLDEfemMutation231} options */\n"],["async function efemToggleV2(","/** @param {GLDEfemMutation231 & {activo:unknown}} options */\n"],["async function efemToggleV3(","/** @param {GLDEfemMutation231 & {activo:unknown}} options */\n"]]);
+makeGroup("sincronizacion-territorial",[["/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */","/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */\n"],["async function syncFarmCycle(","/** @param {GLDSyncPorts231 & {cycleId:unknown,previousCity?:string}} options */\n"],["async function syncEfemeride(","/** @param {GLDSyncPorts231 & {efemerideId:unknown,previous?:GLDRecord228|null}} options */\n"]]);
+makeGroup("lecturas-moderacion",[["async function pendingEventsV2(","/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,limit?:number}} options */\n"],["async function pendingAllV3(","/** @param {{db:GLDSourceDb228}} options */\n"]]);
+makeGroup("lecturas-catalogos",[["async function listAdminCatalogV2(","/** @param {{cache:GLDCachePort228,tipo:string,cityId?:string}} options */\n"],["async function gldLeerPrecios162(","/** @param {{cache:GLDCachePort228,db:GLDSourceDb228,reconstruir?:boolean}} options */\n"]]);
+makeGroup("escrituras-comerciales",[["/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,advertiserId:unknown,publicityId:unknown}} GLDDeletePublicity231 */","/** @typedef {GLDDeleteSede231 & {cache:GLDCachePort228}} GLDCommerceMutation231 */\n"],["async function commerceSetDatos(","/** @param {GLDCommerceMutation231} options */\n"],["async function commerceSetSedes(","/** @param {GLDCommerceMutation231} options */\n"],["async function commerceSetDatosV3(","/** @param {GLDCommerceMutation231} options */\n"],["async function commerceSetSedesV3(","/** @param {GLDCommerceMutation231} options */\n"],["async function activitySaveV3(","/** @param {GLDCommerceMutation231} options */\n"],["async function commerceSetRelacionesSede(","/** @param {GLDDeleteSede231} options */\n"]]);
+makeGroup("publicidad-activacion",[["async function publicityActiveChangeV3(","/** @param {Omit<GLDDeletePublicity231,'publicityId'> & {ids:unknown[]}} options */\n"],["async function publicityActiveChangeV4(","/** @param {Omit<GLDDeletePublicity231,'publicityId'> & {ids:unknown[],admin:GLDRecord228}} options */\n"]]);
+makeGroup("panel-farmacias",[["/** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */","/** @typedef {GLDReadDb231 & {panelReadDb?:()=>GLDReadDb231}} GLDFarmPanelDb231 */\n/** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:(admin:GLDRecord228)=>boolean}} GLDFarmPanel231 */\n"],["async function farmaciasPanelData(","/** @param {GLDFarmPanel231} options */\n"],["async function farmaciasPanelDataV3(","/** @param {GLDFarmPanel231 & {cache:GLDCachePort228,allowedCityIds?:string[]}} options */\n"],["async function allowedFarmCities(","/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */\n"],["async function allowedFarmCities2(","/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */\n"]]);
+makeGroup("indices-caches",[["async function removeSubscriberIndexV2(","/** @param {{cache:GLDCachePort228,subscriberId:unknown}} options */\n"],["async function patchAdvertiserIndexRowsV2(","/** @param {{cache:GLDCachePort228,patches:GLDRecord228[]}} options */\n"],["async function upsertSubscriberIndexV2(","/** @param {{cache:GLDCachePort228,subscriber:GLDRecord228}} options */\n"]]);
 const proposals=groups.flat();
 console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:groups.map(g=>({name:g[0].group,count:g.length}))}));
 const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
@@ -109,7 +82,7 @@ while(queue.length&&trials<maxTrials&&Date.now()<deadline){
  if(!bad.length&&ds.length<remaining){
   accepted=candidate;remaining=ds.length;
   console.log('BATCH_ACCEPT '+JSON.stringify({trial:trials,size:batch.length,total:accepted.length,remaining}));
- }else rejected.push({label:batch[0].label,group:batch[0].group,errors:bad.slice(0,2).map(d=>({code:d.code,msg:ts.flattenDiagnosticMessageText(d.messageText,' ')}))});
+ }else rejected.push({label:batch[0].label,group:batch[0].group,errors:bad.slice(0,20).map(d=>({code:d.code,line:d.file&&d.start!==undefined?d.file.getLineAndCharacterOfPosition(d.start).line+1:null,msg:ts.flattenDiagnosticMessageText(d.messageText,' ')}))});
 }
 ls.dispose();
 const finalRaw=apply(raw,accepted,'at');
