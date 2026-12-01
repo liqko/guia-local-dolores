@@ -7,6 +7,10 @@
 const WORKER_VERSION = '222';
 /** @typedef {Record<string, unknown>} GLDRecord228 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
+/** @typedef {{modo:string,dias:number}} GLDValidityRule231 */
+/** @typedef {Record<string,{con_titular:GLDValidityRule231,sin_titular:GLDValidityRule231,excepciones:boolean}>} GLDValidityRules231 */
+/** @typedef {Pick<GLDCachePort228,'get'|'put'>} GLDReadWriteCache231 */
+/** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */
 /** @typedef {{efemerides_grl:unknown,efemerides_provincial:unknown,todas_provincias:unknown,provincias:string|string[],efemerides_local:unknown,todas_ciudades:unknown,ciudades:string|string[]}} GLDEfemerideScope228 */
 /** @typedef {{activo?:unknown,activa?:unknown}} GLDActiveRecord228 */
 /** @typedef {GLDRecord228 & {residencia_declarada?:GLDResidenceInputV88|null}} GLDSubscriberView228 */
@@ -13726,7 +13730,7 @@ function requestDb119(db,report){
  /**
 * @param {string} c
 * @param {string} id
-* @param {null} row
+* @param {GLDRecord228|null|undefined} row
 */
  function remember(c,id,row){cache.set(c+'\u0000get:'+String(id),Promise.resolve(structuredClone(row)));}
  return {...db,
@@ -15033,7 +15037,7 @@ function isoAt155(/** @type {string|number} */ at){return new Date(typeof at==='
 function validityLevelKey155(row){return String(row?.numero??row?.nivel_id??row?.id??'').trim();}
 function advertiserValidityRules155(levels){
  const rule=(/** @type {string} */ modo,/** @type {number} */ dias)=>({modo,dias:modo==='PERMANENTE'?0:dias});
- /** @type {Record<string,{con_titular:ReturnType<typeof rule>,sin_titular:ReturnType<typeof rule>,excepciones:boolean}>} */
+ /** @type {GLDValidityRules231} */
  const out=Object.create(null);
  for(const [k,[cm,cd,sm,sd,ex]] of Object.entries(ADVERTISER_VALIDITY_INITIAL155))out[k]={con_titular:rule(cm,cd),sin_titular:rule(sm,sd),excepciones:ex};
  for(const row of Array.isArray(levels)?levels:[]){
@@ -15046,7 +15050,7 @@ function advertiserValidityRules155(levels){
 }
 /** @param {GLDCachePort228} cache */
 async function loadValidityRules155(cache){return advertiserValidityRules155((await getCommerceCatalogs(cache))?.niveles_anunciante);}
-/** @param {GLDRecord228|null|undefined} admin */
+/** @param {GLDRecord228|null|undefined} admin @param {GLDValidityRules231|null|undefined} rules */
 function validityRule155(admin,rules){const lv=rules?.[String(admin?.nivel??'').trim()];return lv?.[admin?.con_titular===true?'con_titular':'sin_titular']||{modo:'PERMANENTE',dias:0};}
 function publicValidity155(admin){const e=admin?.vigencia_excepcion;return e?.modo==='PERMANENTE'?'':e?.modo==='FECHA'&&e.hasta?String(e.hasta):String(admin?.vigencia_hasta||'').trim();}
 // Excepciones anteriores que reemplazaron la vigencia: sólo se recupera con renovación o regla registradas antes de la excepción.
@@ -15056,7 +15060,7 @@ function validityBeforeException155(admin){
  if(r?.en&&String(r.en)<=at&&r.origen!=='RENOVACION'&&['DIAS','CONTRATACION'].includes(r.modo)&&Number(r.dias)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(admin?.vigencia_desde||'')))proofs.push({en:String(r.en),hasta:addDays155(admin.vigencia_desde,Number(r.dias))});
  return proofs.sort((a,b)=>a.en<b.en?-1:a.en>b.en?1:0).pop()?.hasta??null;
 }
-function validityPeriod155(/** @type {string|number} */ at,r,/** @type {string} */ origen){const today=argentinaDay155(at);return {vigencia_desde:today,vigencia_hasta:addDays155(today,r.dias),vigencia_regla:{modo:r.modo,dias:r.dias,origen,en:isoAt155(at)}};}
+function validityPeriod155(/** @type {string|number} */ at,/** @type {GLDValidityRule231} */ r,/** @type {string} */ origen){const today=argentinaDay155(at);return {vigencia_desde:today,vigencia_hasta:addDays155(today,r.dias),vigencia_regla:{modo:r.modo,dias:r.dias,origen,en:isoAt155(at)}};}
 /**
 * @param {GLDRecord228} admin
 * @param {string | number | undefined} at
@@ -15065,7 +15069,7 @@ function validityCurrent155(admin,at){return String(admin?.vigencia_hasta||'')>=
 /** @param {GLDRecord228|null|undefined} admin */
 function validityOrigin155(admin){return admin?.con_titular===true?'TITULAR':'SIN_TITULAR';}
 // Alta y cambio de titular: aplica la regla del nuevo estado sin reiniciar una vigencia en curso.
-/** @param {any} admin @param {any} rules @param {number|string} [at] @returns {{vigencia_desde?:string,vigencia_hasta?:string,vigencia_regla?:{modo:string,dias:number,origen:string,en:string}}} */
+/** @param {any} admin @param {GLDValidityRules231|null|undefined} rules @param {number|string} [at] @returns {{vigencia_desde?:string,vigencia_hasta?:string,vigencia_regla?:{modo:string,dias:number,origen:string,en:string}}} */
 function validityOnOwner155(admin,rules,at=Date.now()){
  if(admin?.vigencia_excepcion?.modo)return {};
  const r=validityRule155(admin,rules);
@@ -15075,7 +15079,7 @@ function validityOnOwner155(admin,rules,at=Date.now()){
 }
 // Cambio efectivo de nivel desde GH: aplica la regla del nuevo nivel sin crear contrataciones.
 // Con regla por contratación se conserva la vigencia otorgada hasta la próxima contratación.
-/** @param {any} admin @param {any} rules @param {number|string} [at] */
+/** @param {any} admin @param {GLDValidityRules231|null|undefined} rules @param {number|string} [at] */
 function validityOnLevelChange155(admin,rules,at=Date.now()){
  if(admin?.vigencia_excepcion?.modo)return {};
  const r=validityRule155(admin,rules);
@@ -15083,13 +15087,13 @@ function validityOnLevelChange155(admin,rules,at=Date.now()){
  if(r.modo==='PERMANENTE'&&admin?.vigencia_hasta)return {vigencia_desde:'',vigencia_hasta:'',vigencia_regla:{modo:'PERMANENTE',dias:0,origen:'CAMBIO_NIVEL',en:isoAt155(at)}};
  return {};
 }
-function validityOnContract155(admin,/** @type {{ [x: string]: { con_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; sin_titular: ReturnType<(modo: string, dias: number) => { modo: string; dias: number; }>; excepciones: boolean; }; }} */ rules,/** @type {string|number} */ at){
+function validityOnContract155(admin,/** @type {GLDValidityRules231|null|undefined} */ rules,/** @type {string|number} */ at){
  if(admin?.vigencia_excepcion?.modo)return {};
  const r=validityRule155(admin,rules);
  if(r.modo==='CONTRATACION')return validityPeriod155(at,r,'CONTRATACION');
  return r.modo==='DIAS'&&!validityCurrent155(admin,at)?validityPeriod155(at,r,validityOrigin155(admin)):{};
 }
-/** @param {any} admin @param {any} rules @param {number|string} [at] */
+/** @param {any} admin @param {GLDValidityRules231|null|undefined} rules @param {number|string} [at] */
 function validityRenew155(admin,rules,at=Date.now()){
  const r=validityRule155(admin,rules);if(admin?.vigencia_excepcion?.modo)return null;
  if(r.modo==='PERMANENTE')return admin?.vigencia_hasta?{vigencia_desde:'',vigencia_hasta:'',vigencia_regla:{modo:'PERMANENTE',dias:0,origen:'RENOVACION',en:isoAt155(at)}}:null;
