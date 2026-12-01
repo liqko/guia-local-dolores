@@ -572,7 +572,9 @@ async function routeDirectories102(/** @type {any} */ ctx){
  const manifest=await cache.get(key+':manifest');if(!manifest)return json({success:true,preparado:false,results:[],total:null,next_cursor:null});
  let after='';const cursor=url.searchParams.get('cursor');if(cursor){try{after=JSON.parse(b64decode(cursor)).after;if(typeof after!=='string')throw Error();}catch{return json({success:false,message:'Página inválida. Actualizá el listado.'},400);}}
  const refs=await directoryReferences102(cache),q=norm6(url.searchParams.get('q')||''),city=String(url.searchParams.get('ciudad_id')||''),state=String(url.searchParams.get('estado')||''),clase=String(url.searchParams.get('clase')||'');
- const deltas=new Map();let deltaCursor;
+ const deltas=new Map();
+ /** @type {string|null|undefined} */
+ let deltaCursor;
  do{const p=await env.GLD_CACHE_KV.list({prefix:key+':delta:',...(deltaCursor?{cursor:deltaCursor}:{})});for(const k of p.keys){const d=await cache.get(k.name);if(d)deltas.set(d.id,d.row);}deltaCursor=p.list_complete?null:p.cursor;}while(deltaCursor);
  let total=0;/**
 * @type {{ order: string; id: string; titulo: string; anunciante_id: string; anunciante_nombre: string; ciudad_ids: unknown; ciudades: unknown; fecha: string; estado: unknown; clase: string; search: string; row: unknown; }[]}
@@ -1479,9 +1481,9 @@ async function hmac(env, /** @type {string} */ value) {
   return b64(new Uint8Array(sig));
 }
 /** @param {Request} request2 */
-async function verifyAdmin(env,request2){return GLD_BUSINESS143.trusted(env,request2,'admin')||await GLD_ACTIONS138.authenticate(env,request2,verifyAdminUncached138);}
+async function verifyAdmin(/** @type {GLDRecord228} */ env,request2){return GLD_BUSINESS143.trusted(env,request2,'admin')||await GLD_ACTIONS138.authenticate(env,request2,verifyAdminUncached138);}
 /** @param {Request} request2 */
-async function verifyAdminUncached138(env, request2) {
+async function verifyAdminUncached138(/** @type {GLDRecord228} */ env, request2) {
   const auth = text2(request2.headers.get("Authorization"));
   if (!auth.toLowerCase().startsWith("bearer ")) return { ok: false, message: "Sesión de administrador requerida" };
   const parts = auth.slice(7).trim().split(".");
@@ -1553,7 +1555,7 @@ function publicCity(row, admin) {
   };
 }
 /** @param {Request} request2 */
-async function authOr401(env, request2) {
+async function authOr401(/** @type {GLDRecord228} */ env, request2) {
   const a = await verifyAdmin(env, request2);
   return a.ok ? a : json({ success: false, message: a.message }, 401);
 }
@@ -2532,7 +2534,7 @@ async function getPublicidadCatalogs(/** @type {any} */ cache) {
   return {...packet,ubicaciones,categorias:[...native.values()]};
 }
 
-/** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:Pick<GLDCachePort228,'put'>}} options */
+/** @param {{db:Pick<GLDSourceDb228,'listCollection'|'get'>,cache:GLDReadWriteCache231}} options */
 async function rebuildCatalogs({ db, cache }) {
   const [
     segmentos,
@@ -2627,7 +2629,7 @@ async function routePublicV5(ctx) {
     const [catalogo,precios,funciones]=await Promise.all([
       publicGuideCatalogsV2({cache}),
       gldLeerPrecios162({cache,db:ctx.db,reconstruir:false}),
-      gldFuncPacket166(cache,ctx.db,false)
+      gldFuncPacket166(cache,undefined,false)
     ]);
     const normalizados=gldPreciosNormalizar162(precios?.precios);
     /** @type {{niveles:Record<string,Omit<GLDPriceRow228,'publico'>>,funcionalidades:Record<string,Omit<GLDPriceRow228,'publico'>>,adicionales?:Record<string,Omit<GLDAdditionalPrice228,'activo'>>}} */
@@ -3008,7 +3010,7 @@ async function routePublicV9(ctx) {
         categoryId: text20(url.searchParams.get("categoria_id"))
       });
       if(out2.status)return json(out2,out2.status);
-      const settings=await gldFuncPacket166(cache,ctx.db,false);
+      const settings=await gldFuncPacket166(cache,undefined,false);
       const normalized=text20(url.searchParams.get("modulo")).toUpperCase();
       const defaults={GUIA:{habilitado:true,cada_tarjetas:2},EVENTOS:{habilitado:true,cada_tarjetas:2},ACTIVIDADES:{habilitado:true,cada_tarjetas:2}};
       const distribution=settings?.reglas?.PUBLICIDAD?.distribucion;
@@ -3508,11 +3510,11 @@ class AccessRecord201 {
   }
 }
 /** @param {GLDCommonPorts228['sid']} sid */
-async function subscriberSessionState(env, sid) {
+async function subscriberSessionState(/** @type {GLDRecord228} */ env, sid) {
   return (await accessRecord201(env,sid)).state;
 }
 /** @param {GLDCommonPorts228['sid']} sid */
-async function revokeSubscriberSessions(env, sid, { deleted = false } = {}) {
+async function revokeSubscriberSessions(/** @type {GLDRecord228} */ env, sid, { deleted = false } = {}) {
   await accessRecord201(env,sid,{action:'revoke',deleted});
 }
 
@@ -3573,7 +3575,7 @@ async function hmac2(env, /** @type {string} */ value) {
   return b642(new Uint8Array(sig));
 }
 /** @param {GLDRecord228} payload */
-async function issueSession(env, payload) {
+async function issueSession(/** @type {GLDRecord228} */ env, payload) {
   const now = Date.now();
   const body = b642(JSON.stringify({
     ...payload,
@@ -3585,9 +3587,9 @@ async function issueSession(env, payload) {
   return body + "." + await hmac2(env, body);
 }
 /** @param {Request} request2 */
-async function verifySubscriberSession(env,request2){return GLD_BUSINESS143.trusted(env,request2,'subscriber')||await GLD_ACTIONS138.authenticate(env,request2,verifySubscriberSessionRaw143,'subscriber'); }
+async function verifySubscriberSession(/** @type {GLDRecord228} */ env,request2){return GLD_BUSINESS143.trusted(env,request2,'subscriber')||await GLD_ACTIONS138.authenticate(env,request2,verifySubscriberSessionRaw143,'subscriber'); }
 /** @param {Request} request2 */
-async function verifySubscriberSessionRaw143(env, request2) {
+async function verifySubscriberSessionRaw143(/** @type {GLDRecord228} */ env, request2) {
   const auth = text27(request2.headers.get("Authorization"));
   if (!auth.toLowerCase().startsWith("bearer ")) return { ok: false, message: "Sesión requerida" };
   const parts = auth.slice(7).trim().split(".");
@@ -5064,7 +5066,7 @@ function cupo(admin, /** @type {unknown} */ name) {
   return gldCupoFicha202(admin,text36(name).toUpperCase());
 }
 /** @param {Request} request2 @param {GLDCommonPorts228['aid']} aid @param {string} moduleName */
-async function requirePanel(env, request2, aid, moduleName, write = false) {
+async function requirePanel(/** @type {GLDRecord228 & {__gldRequestReport119?:GLDHttpReport228}} */ env, request2, aid, moduleName, write = false) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) return { response: json({ success: false, message: s.message }, 401) };
   if (aid && !sessionAllows(s, aid, moduleName, { write })) {
@@ -5422,7 +5424,7 @@ function cupo2(admin, /** @type {unknown} */ name) {
   return gldCupoFicha202(admin,text40(name).toUpperCase());
 }
 /** @param {Request} request2 @param {GLDCommonPorts228['aid']} aid @param {string} moduleName */
-async function requirePanel2(env, request2, aid, moduleName, write = false) {
+async function requirePanel2(/** @type {GLDRecord228} */ env, request2, aid, moduleName, write = false) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) return { response: json({ success: false, message: s.message }, 401) };
   if (aid && !sessionAllows(s, aid, moduleName, { write })) {
@@ -5436,7 +5438,7 @@ async function allowedFarmCities({ db, cache, aid }) {
   return farmCitiesFromAdmin(await db.get("anunciantes_administracion", aid), cache);
 }
 // Ciudades de Farmacias de turno: «todas» sólo con configuración explícita; sin ciudades asignadas se niega.
-async function farmCitiesFromAdmin(admin, cache) {
+async function farmCitiesFromAdmin(admin, /** @type {GLDCachePort228} */ cache) {
   if (!admin) return [];
   const cfgRoot = admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
   const cfg = cfgRoot.TURNOS_FARMA || cfgRoot.FARMACIAS || cfgRoot.turnos_farma || {};
@@ -6090,7 +6092,7 @@ function aidOf3(url, b = {}) {
   return text43(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
 /** @param {Request} request2 @param {GLDCommonPorts228['aid']} aid */
-async function requirePanel3(env, request2, aid, write = false) {
+async function requirePanel3(/** @type {GLDRecord228} */ env, request2, aid, write = false) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) return { response: json({ success: false, message: s.message }, 401) };
   if (!sessionAllows(s, aid, "modificar_datos", { write })) {
@@ -6185,7 +6187,7 @@ async function favoriteDocId(sid,type,ref){
   const bytes=new Uint8Array(hash);
   return "FAV-"+[...bytes].map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,40);
 }
-async function sessionOrThrow(env,request){
+async function sessionOrThrow(/** @type {GLDRecord228} */ env,request){
   const s=await verifySubscriberSession(env,request);
   if(!s.ok)throw httpError(s.message||"Sesión inválida.",401);
   return s;
@@ -6324,7 +6326,7 @@ var text46 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var norm7 = (/** @type {unknown} */ v) => text46(v).toLowerCase();
 var truthy4 = (/** @type {unknown} */ v) => v === true || v === 1 || ["true", "1", "si", "sí", "x", "activo", "activa"].includes(norm7(v));
 /** @param {Request} request2 */
-async function session(env, request2) {
+async function session(/** @type {GLDRecord228} */ env, request2) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) throw new Error(s.message || "Sesión inválida.");
   return s;
@@ -6538,7 +6540,7 @@ async function hmac(env,/** @type {string} */ value){
   return b64(new Uint8Array(sig));
 }
 /** @param {GLDRecord228} payload */
-async function issue(env,payload){
+async function issue(/** @type {GLDRecord228} */ env,payload){
   const now=Date.now();
   const body=b64(JSON.stringify({...payload,iat:now,exp:null,persistent:true,typ:"GLD_SUBSCRIBER"}));
   return body+"."+await hmac(env,body);
@@ -7367,7 +7369,7 @@ function aidOf4(url, b = {}) {
   return text57(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
 /** @param {Request} request2 @param {GLDCommonPorts228['aid']} aid */
-async function requirePanel4(env, request2, aid, write = false) {
+async function requirePanel4(/** @type {GLDRecord228} */ env, request2, aid, write = false) {
   const s = await verifySubscriberSession(env, request2);
   if (!s.ok) return { response: json({ success: false, message: s.message }, 401) };
   if (!sessionAllows(s, aid, "modificar_datos", { write })) {
@@ -8267,7 +8269,7 @@ async function resolveEventModerationV2({ db, cache, eventId, decision, moderato
 
 var text70 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 /** @param {Request} request2 */
-async function requireAdmin(env, request2) {
+async function requireAdmin(/** @type {GLDRecord228} */ env, request2) {
   const a = await verifyAdmin(env, request2);
   return a.ok ? a : null;
 }
@@ -9467,10 +9469,11 @@ const GLD_FUNC_DEFAULT166={
 /** @type {Record<string,string[]>} */
 const GLD_FUNC_NUMERIC_FIELDS168={"EVENTOS_FREE":["altas_mensuales_max","activas_max","ediciones_max","descripcion_max","guardadas_max","nombre_evento_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max","imagenes_max","enlaces_max"],"EVENTOS":["altas_mensuales_max","activas_max","ediciones_max","descripcion_max","imagenes_max","guardadas_max","nombre_evento_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max","enlaces_max"],"ACTIVIDADES":["activas_max","guardadas_max","ediciones_max","descripcion_max","imagenes_max","nombre_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max"],"PROMOS":["titulo_max","activas_max","guardadas_max","descripcion_max","condiciones_max","imagenes_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max"],"PUBLICIDAD":["activas_max","posiciones_max","guardadas_max","titulo_max","descripcion_max","cta_texto_max","carrusel_imagenes_min","carrusel_imagenes_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max"],"EMPLEO":["ofertas_activas_max","busquedas_activas_max","vigencia_dias","ediciones_max","descripcion_max","guardadas_max","titulo_max","enlaces_max","ediciones_dia_max","ediciones_semana_max","ediciones_mes_max","cambios_estado_semana_max"]};
 
-async function gldFuncPacket166(cache,db,withFallback=false){
+async function gldFuncPacket166(/** @type {GLDReadWriteCache231} */ cache,/** @type {Pick<GLDSourceDb228,'get'>|undefined} */ db,withFallback=false){
  const packet=await cache.get(GLD_FUNC_KEY166);
  if(packet&&packet.reglas)return packet;
  if(!withFallback)return {revision:0,reglas:{}};
+ if(!db)throw Error('Falta la fuente de configuración de funcionalidades.');
  const record=await db.get('configuracion_plataforma','FUNCIONALIDADES');
  const result={revision:Number.isSafeInteger(record?.revision)?record.revision:0,reglas:record?.reglas&&typeof record.reglas==='object'?record.reglas:{}};
  await cache.put(GLD_FUNC_KEY166,result);
@@ -9958,11 +9961,9 @@ function roleProjection192(/** @type {string} */ c,row){
  return Object.fromEntries(['id','suscriptor_id','nombre','mail','activo'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
 }
 class PrivateRoles192 {
+ /** @param {(() => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
-  this.state=state;this.env=env;/**
-* @type {(() => unknown) | null}
-*/
-this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
+  this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   this.metrics={rows_read:0,rows_written:0};
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_rows (collection TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(collection,id))');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
@@ -10344,7 +10345,7 @@ function b644(input) {
   bytes.forEach((x) => binary += String.fromCharCode(x));
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
-/** @param {{SERVER_SECRET:unknown}} env */
+/** @param {{SERVER_SECRET?:unknown}} env */
 async function hmac4(env, /** @type {string} */ value) {
   const secret = text81(env.SERVER_SECRET);
   if (!secret) throw new Error("Falta SERVER_SECRET");
@@ -10358,7 +10359,7 @@ async function hmac4(env, /** @type {string} */ value) {
   const sig = await crypto.subtle.sign("HMAC", key3, new TextEncoder().encode(value));
   return b644(new Uint8Array(sig));
 }
-async function issue2(env, payload) {
+async function issue2(/** @type {GLDRecord228} */ env, payload) {
   const body = b644(JSON.stringify({
     ...payload,
     iat: Date.now(),
@@ -11095,7 +11096,9 @@ function withPrivateCacheV46(db,env){
       dirty.delete(key);
     }
     for(const sid of deletedSubscribers){
-      if(kv&&kv.list&&kv.delete){const keys=[];let cursor;do{const page=await kv.list({prefix:favoriteKey(sid)+':',...(cursor?{cursor}:{})});keys.push(...page.keys.map((/** @type {GLDRecord228} */ k)=>k.name));cursor=page.list_complete?null:page.cursor;}while(cursor);await Promise.all(keys.map(key=>kv.delete(key)));}
+      if(kv&&kv.list&&kv.delete){const keys=[];
+ /** @type {string|null|undefined} */
+ let cursor;do{const page=await kv.list({prefix:favoriteKey(sid)+':',...(cursor?{cursor}:{})});keys.push(...page.keys.map((/** @type {GLDRecord228} */ k)=>k.name));cursor=page.list_complete?null:page.cursor;}while(cursor);await Promise.all(keys.map(key=>kv.delete(key)));}
       deletedSubscribers.delete(sid);
     }
   }
@@ -11110,7 +11113,9 @@ function withPrivateCacheV46(db,env){
     const rows=packet&&Array.isArray(packet.data)?packet.data:remember('suscriptor_anunciante',await db.queryEqual('suscriptor_anunciante','anunciante_id',aid,500));
     if(!packet)await save(key,rows,rev);
     const byId=new Map(rows.map((/** @type {any} */ r)=>[text(r.id),r]));
-    if(kv?.list){let cursor;do{const page=await kv.list({prefix:key+':delta:',...(cursor?{cursor}:{})});for(const entry of page.keys){const raw=await kv.get(entry.name,{cacheTtl:30});if(!raw)continue;const change=JSON.parse(raw);if(change.deleted)byId.delete(change.id);else byId.set(change.id,change.data);}cursor=page.list_complete?null:page.cursor;}while(cursor);}
+    if(kv?.list){
+ /** @type {string|null|undefined} */
+ let cursor;do{const page=await kv.list({prefix:key+':delta:',...(cursor?{cursor}:{})});for(const entry of page.keys){const raw=await kv.get(entry.name,{cacheTtl:30});if(!raw)continue;const change=JSON.parse(raw);if(change.deleted)byId.delete(change.id);else byId.set(change.id,change.data);}cursor=page.list_complete?null:page.cursor;}while(cursor);}
     return remember('suscriptor_anunciante',[...byId.values()]);
   }
 
@@ -11134,7 +11139,8 @@ function withPrivateCacheV46(db,env){
     const marker=JSON.parse(rawMarker);
     if(packet&&packet.delta_revision===marker.revision)return rows;
     const byId=new Map(rows.map(r=>[text(r.id||r.favorito_id),r]));
-    let cursor;
+ /** @type {string|null|undefined} */
+ let cursor;
     do{
       const page=await kv.list({prefix:favoriteKey(sid)+':delta:',...(cursor?{cursor}:{})});
       const changes=await Promise.all(page.keys.map(async (/** @type {GLDRecord228} */ entry)=>{const raw=await kv.get(entry.name,{cacheTtl:30});return raw?JSON.parse(raw):null}));
@@ -11174,6 +11180,7 @@ function withPrivateCacheV46(db,env){
       if(collection==='anunciantes_administracion'){await invalidate(panelAdminKey(id));if(row)administrationAfter104.set(panelAdminKey(id),row);}
     },
     async get(/** @type {string} */ collection,/** @type {string} */ id){const row=await db.get(collection,id);if(row)remember(collection,[row]);return row;},
+    /** @param {Parameters<GLDSourceDb228['queryEqual']>} args */
     async queryEqual(...args){return remember(args[0],await db.queryEqual(...args));},
     async commitPatches(entries){
       const affected=new Set();
@@ -11309,7 +11316,9 @@ function withPanelCacheV48(db,env,report){
     if(!marker&&!own.length)return packet.data;
     if(marker&&packet.revision===marker.revision&&!own.length)return packet.data;
     const byId=new Map(packet.data.map((/** @type {GLDRecord228} */ row)=>[text(row.id),row]));
-    if(marker&&kv?.list){let cursor;do{const page=await kv.list({prefix:key+':delta:',...(cursor?{cursor}:{})});for(const item of page.keys){const change=await read(item.name);if(change){if(change.deleted)byId.delete(change.id);else byId.set(change.id,change.data);}}cursor=page.list_complete?null:page.cursor;}while(cursor);}
+    if(marker&&kv?.list){
+ /** @type {string|null|undefined} */
+ let cursor;do{const page=await kv.list({prefix:key+':delta:',...(cursor?{cursor}:{})});for(const item of page.keys){const change=await read(item.name);if(change){if(change.deleted)byId.delete(change.id);else byId.set(change.id,change.data);}}cursor=page.list_complete?null:page.cursor;}while(cursor);}
     for(const c of own){if(c.deleted)byId.delete(c.id);else byId.set(c.id,c.data);}
     const data=[...byId.values()];
     if(saveCompaction&&marker&&!own.length&&Date.now()-marker.updated_at>60000)await optionalSave(key,{data,revision:marker.revision});
@@ -11496,6 +11505,7 @@ function withPanelCacheV48(db,env,report){
     panelReadDb(scope={}){return {...db,commerceMasterRead209:readCommerceMaster,get:(/** @type {string} */ c,/** @type {string} */ id)=>panelGet(c,id,scope),queryEqual:panelQuery};},
     flushLoginCache:flush,
     async get(/** @type {string} */ c,/** @type {string} */ id){const row=await db.get(c,id);if(fields[c])known.set(c+'/'+text(id),copy(row));return row;},
+    /** @param {Parameters<GLDSourceDb228['queryEqual']>} args */
     async queryEqual(...args){return remember(args[0],await db.queryEqual(...args));},
     /** @param {GLDWriteOptions228 & Partial<Record<typeof PUBLICATION_AUTHORITY_WRITE,boolean>>} [options] */
     async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){
@@ -11613,7 +11623,7 @@ function adultAge(/** @type {unknown} */ value,now=new Date(Date.now()-3*60*60*1
  return now.getUTCFullYear()-y-(now.getUTCMonth()<m-1||(now.getUTCMonth()===m-1&&now.getUTCDate()<d)?1:0);
 }
 /** @param {Request} request */
-async function adultGrant(env,request){
+async function adultGrant(/** @type {GLDRecord228} */ env,request){
  const token=String(request.headers.get('X-GLD-Adult-Token')||''),[body,sig]=token.split('.');
  if(!body||!sig||sig!==await hmac2(env,body))return false;
  let p;try{p=JSON.parse(b64decode2(body));}catch{return false;}
@@ -11622,9 +11632,11 @@ async function adultGrant(env,request){
  const s=await subscriberSessionState(env,p.sid);
  return !s.deleted&&Number(s.version||0)===Number(p.sv||0);
 }
-function adultPublic(value,authorized){
- if(Array.isArray(value))return value.map(x=>adultPublic(x,authorized)).filter(x=>x!==null);
- if(!value||typeof value!=='object')return value;
+/** @param {unknown} input @param {boolean} authorized @returns {unknown} */
+function adultPublic(input,authorized){
+ if(Array.isArray(input))return input.map(x=>adultPublic(x,authorized)).filter(x=>x!==null);
+ if(!input||typeof input!=='object')return input;
+ const value=/** @type {GLDRecord228 & {sedes?:GLDRecord228[]}} */ (input);
  if(value.revision_definitiva||['PENDIENTE','RECHAZADO','RECHAZADA'].includes(String(value.estado_moderacion||'').toUpperCase()))return null;
  if(adultFlag(value.contenido_adulto)){
   if(value.revision_adulto!=='APROBADO')return null;
@@ -11649,7 +11661,7 @@ function compactPublicVisibility(value,spec){
   return id?[{[spec.id]:id,...(restricted(row)?{bloqueado18:true}:{})}]:[];
  })};
 }
-async function adultPublicResponse(/** @type {Response} */ response,env,request,visibility=null){
+async function adultPublicResponse(/** @type {Response} */ response,/** @type {GLDRecord228} */ env,request,visibility=null){
  if(!response.headers.get('Content-Type')?.includes('application/json')||response.status!==200)return response;
  const body=await response.json(),authorized=await adultGrant(env,request),safe=adultPublic(body,authorized),headers=new Headers(response.headers);
  headers.set('Cache-Control','private, no-store');headers.set('Vary','X-GLD-Adult-Token');
@@ -12167,7 +12179,9 @@ async function routePublicationsV77(ctx){
    return json(await setPublicationAuthority({db,cache,collection:c,id,version,auth,state:states[/** @type {keyof typeof states} */ (body.action)],residual}));
   }
   const kv=env.GLD_CACHE_KV;if(!kv.list)return json({success:false,message:'Listado KV no disponible'},503);
-  const keys=[],recentPrefix='publication:recent:v77:',firstDay=new Date(Date.now()-10*86400000).toISOString().slice(0,10),lastDay=new Date().toISOString().slice(0,10);let recentCursor;
+  const keys=[],recentPrefix='publication:recent:v77:',firstDay=new Date(Date.now()-10*86400000).toISOString().slice(0,10),lastDay=new Date().toISOString().slice(0,10);
+ /** @type {string|null|undefined} */
+ let recentCursor;
   do{const page=await kv.list({prefix:recentPrefix,...(recentCursor?{cursor:recentCursor}:{})});for(const item of page.keys){const day=item.name.slice(recentPrefix.length,recentPrefix.length+10);if(day>=firstDay&&day<=lastDay)keys.push(item.name);}recentCursor=page.list_complete?null:page.cursor;}while(recentCursor);
   const cutoff=Date.now()-10*86400000,items=[],seen=new Set(),offset=Math.max(0,Math.floor(Number(ctx.url.searchParams.get('offset'))||0));keys.sort().reverse();
   for(const key of keys.slice(offset,offset+100)){let item=await cache.get(key);if(!item)continue;item=await cache.get('publication:recent:latest:v77:'+item.collection+':'+item.id)||item;const itemId=item.collection+':'+item.id;if(seen.has(itemId)||item.retirado||new Date(item.fecha).getTime()<cutoff)continue;seen.add(itemId);const kinds={eventos:'EVENTO',actividades:'ACTIVIDAD',anunciantes:'ANUNCIANTE',publicidades:'PUBLICIDAD'};const kind=Object.hasOwn(kinds,item.collection)?kinds[/** @type {keyof typeof kinds} */ (item.collection)]:undefined;if(auth.rol==='ADMIN_LOCAL'&&(!moderatorAllowsV72(auth,kind)||!item.ciudades.length||!item.ciudades.every((/** @type {string} */ c)=>adminCityIdsV71(auth.ciudades).includes(c))))continue;items.push({...item,tipo:kind});}
@@ -12280,7 +12294,7 @@ async function termsHashV81(/** @type {GLDRecord228} */ terms){return Array.from
 async function currentTermsV81(cache){const active=await cache.get(TERMS_ACTIVE_KEY);if(active)return active;const terms={...LEGACY_ADVERTISER_TERMS_V81};return {...terms,hash:await termsHashV81(terms)};}
 /** @param {Pick<GLDCachePort228,'get'>} cache */
 async function knownTermsV81(cache,version){if(version===LEGACY_ADVERTISER_TERMS_V81.version){const term=await cache.get(TERMS_VERSION_KEY(version));return term||{...LEGACY_ADVERTISER_TERMS_V81,hash:await termsHashV81(LEGACY_ADVERTISER_TERMS_V81)};}return cache.get(TERMS_VERSION_KEY(version));}
-async function archiveTermsV81(db,cache,/** @type {GLDRecord228} */ terms){
+async function archiveTermsV81(db,/** @type {GLDCachePort228} */ cache,/** @type {GLDRecord228} */ terms){
  const cached=await cache.get(TERMS_VERSION_KEY(terms.version));if(cached?.archivada)return cached;
  const snapshot={...terms,hash:await termsHashV81(terms),archivado_en:new Date().toISOString()};
  try{await db.patch('terminos_anunciantes',terms.version,snapshot,{mustNotExist:true,newDocument:true});}
@@ -12525,7 +12539,7 @@ async function dailyInboxForAuth195(packet,auth){
  }
  inbox.blocked=visible;inbox.adult=[];inbox.support={success:true,results:[],cantidades:{recuperacion:0,soporte:0,total:0}};return inbox;
 }
-async function dailyDashboard195(env,auth){
+async function dailyDashboard195(/** @type {GLDRecord228} */ env,auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);
  const top=isTopAdmin2(auth),read=await dailySubscribers195(env,top?'read-dashboard':'read');
  const packet=read.preparado?read:top?read.ultimo:null;
@@ -12631,7 +12645,8 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
      index={version:2,births_version:195,updated_at:new Date().toISOString(),results:sortByName((await source.listCollection('suscriptores')).map(subscriberRow))};
      await cache.put(ADMIN_SUBSCRIBERS_KEY,index);
     }else{
-    let cursor;do{const page=await env.GLD_CACHE_KV.list({prefix:BIRTHDAY_PREFIX_V91,...(cursor?{cursor}:{})});
+ /** @type {string|null|undefined} */
+ let cursor;do{const page=await env.GLD_CACHE_KV.list({prefix:BIRTHDAY_PREFIX_V91,...(cursor?{cursor}:{})});
      for(const key of page.keys){const value=await cache.get(key.name);if(!value)continue;let sid;try{sid=decodeURIComponent(key.name.slice(key.name.lastIndexOf(':')+1));}catch{continue;}legacy.set(sid,birthDateOnly_(value.fecha_nacimiento)||'');}
      cursor=page.list_complete?null:page.cursor;
     }while(cursor);
@@ -12709,7 +12724,7 @@ function birthdayList195(/** @type {GLDRecord228 & {results?:GLDRecord228[]}|nul
  return {...base,preparado:true,total:results.length,results,corte:packet.corte,preparado_en:packet.preparado_en};
 }
 /** @param {GLDCachePort228} cache */
-async function birthdaySummaryV83(env,cache,now=new Date()){
+async function birthdaySummaryV83(/** @type {GLDRecord228} */ env,cache,now=new Date()){
  return birthdayList195(await dailySubscribers195(env,'read'),now);
 }
 /** @param {GLDAdminRoute231} ctx */
@@ -13131,7 +13146,7 @@ function sortPublicCity119(key,rows){
 // existing public entity row, including tombstones. No source DB is reread.
 const CITY_BOOK_DAY_MS = 86400000;
 const CITY_BOOK_HORIZON = 14;
-function cityBookCaptureEnabled(env){
+function cityBookCaptureEnabled(/** @type {GLDRecord228} */ env){
  return env.GLD_CITY_BOOK_CAPTURE==='1'||(env.GLD_CITY_BOOK_CAPTURE===undefined&&Boolean(env.GLD_PUBLIC_CACHE));
 }
 const cityBookTracked191=def=>!!def&&Object.values(PUBLIC_FEATURES191).some(spec=>spec.store?.module===def.module);
@@ -13557,7 +13572,9 @@ async function projectCityBookRows(spec,/** @type {string} */ city,/** @type {nu
    return {success:true,ciudad_id:city,version:139,[spec.field]:[]};
   }
   if(!response?.ok)throw httpError('No se pudo preparar un módulo público del corte.',503);
-  const safe=adultPublic(await response.json(),false);
+  const published=adultPublic(await response.json(),false);
+  if(!published||typeof published!=='object'||Array.isArray(published))throw httpError('Proyección pública inválida.',503);
+  const safe=/** @type {GLDRecord228 & {version?:number}} */ (published);
   if(safe?.success!==true||!Array.isArray(safe[spec.field]))throw httpError('Proyección pública inválida.',503);
   return {success:true,[spec.field]:safe[spec.field],...Object.fromEntries((spec.metadata||[]).filter((/** @type {string | number} */ key)=>safe[key]!==undefined).map((/** @type {string | number} */ key)=>[key,safe[key]])),...(spec.emptyStatus?{ciudad_id:city,version:safe.version??139}:{})};
 }
@@ -14005,7 +14022,9 @@ GldPublicCache119.prototype.moduleSnapshot125=async function(body){
  const ready=this.query('SELECT slot FROM migration_ready WHERE slot=1').length;
  const known=this.query('SELECT hash FROM migration_fingerprints WHERE key=?',key)[0]?.hash||emptyHash;
  if(!ready||known!==fingerprint){
-  const fingerprints=new Map();let cursor;
+  const fingerprints=new Map();
+ /** @type {string|null|undefined} */
+ let cursor;
   do{
    this.metrics.legacy_lists=(this.metrics.legacy_lists||0)+1;
    const page=await this.env.GLD_CACHE_KV.list({prefix:module+':city:',...(cursor?{cursor}:{})});
@@ -15180,7 +15199,7 @@ function adminPanelRoute155(request,/** @type {{ action: string; }} */ p){
  return ['/commerce','/promos','/events-new','/actividades','/publicidad','/farmacias','/efemerides','/empleo','/empleo/panel'].includes(path)&&['GET','POST'].includes(request.method);
 }
 /** @param {Request} request */
-async function verifyAdminPanel155(env,request,p){
+async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,p){
  if(!p.sid||!p.aid||!Number.isFinite(p.exp)||p.exp<=Date.now()||!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(p.admin_role))return {ok:false,message:'El acceso administrativo venció. Volvé a abrir el panel desde Gran Hermano.'};
  const {policy,state}=await accessRecord201(env,p.sid);
  if(state.deleted||Number(p.sv||0)!==Number(state.version||0)||policy&&(!policy.activo||policy.revision!==p.access_revision))return {ok:false,message:'El acceso administrativo fue revocado.'};
