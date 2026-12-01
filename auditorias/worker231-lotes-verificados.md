@@ -363,3 +363,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 
 - La ejecución 46729049124 detectó una incompatibilidad textual del fixture de Titularidad con dos firmas anotadas en línea. Se reubicó el JSDoc sin cambiar las firmas ejecutables ni el fixture. Titularidad aprobó en el ensayo dirigido.
 - Se especificaron el mensaje interno de la copia comercial y el estado de preparación en el Durable Object. Se reutilizaron los campos de observación que recibe la capa de caché. Perfil estricto: 786 T1, cero diagnósticos de otras familias. Ambos perfiles de editor dieron cero.
+
+### Observación y entradas del Worker
+
+- GitHub Actions aprobó el lote anterior y las regresiones de Titularidad. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46729431960) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46729431760).
+- Se compartió el contrato de reporte entre la traza HTTP, las consultas de caché y el cómputo de consumo. Se tiparon los contadores públicos de recuperación, el contexto opcional de ejecución y las entradas HTTP y del programador. Se preservaron los límites y el orden de operaciones.
+- 30 pruebas dirigidas de observabilidad, acceso y roles aprobadas. Perfiles de editor y compilación aprobados. Perfil estricto: 761 T1 y cero diagnósticos adicionales.

@@ -47,6 +47,9 @@ const WORKER_VERSION = '222';
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
 /** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
+/** @typedef {{key?:string,observation?:{execution_id?:string},origin_request_id?:string,aid?:string}} GLDBusinessObservation231 */
+/** @typedef {GLDRecord228 & {__gldBusinessActor143?:{businessCommand143?:GLDBusinessObservation231}}} GLDRequestEnvironment231 */
+/** @typedef {{waitUntil:(work:Promise<unknown>)=>void}} GLDExecutionContext231 */
 /** @typedef {string | Uint8Array | number[]} GLDBase64Input228 */
 /** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
 /** @typedef {{FIREBASE_PROJECT_ID:unknown,FIREBASE_CLIENT_EMAIL:unknown,FIREBASE_PRIVATE_KEY:unknown}} GLDFirestoreCredentials228 */
@@ -61,7 +64,10 @@ const WORKER_VERSION = '222';
 /** @typedef {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups?:Record<string,number>,read_groups?:Record<string,number>}} GLDKvCounter228 */
 /** @typedef {{calls:number,rows_read:number|null,rows_written:number|null,alarm_set_calls?:number,alarm_cancel_calls?:number,shared_marker_calls?:number,alarm_cancel_failures?:number,failures?:number,legacy_gets?:number|null,legacy_lists?:number|null}} GLDStoreCounter228 */
 /** @typedef {{calls:number,rows_read:number,rows_written:number,cache_misses:number,kv?:{get_calls:number,put_calls:number,delete_calls:number,list_calls:number}}} GLDGhCounter228 */
-/** @typedef {{operations:Record<string,GLDOperationCounter228>,kv?:GLDKvCounter228,source_versions119?:Record<string,string>,source_parents119?:Record<string,string>,authorityCutoffs?:Record<string,number>,action_store138?:GLDStoreCounter228,commerce_store209?:GLDStoreCounter228,gh_detail_store204?:GLDGhCounter228,private_favorites_store?:GLDStoreCounter228,consumption?:ReturnType<typeof consumption136>,error?:string,source?:string,action?:string,cache_checks?:object[],public_blocked?:number,prepared?:number,total?:number|null,advertiser_id?:string,origin_request_id?:string,child_request_id?:string,execution_id?:string}} GLDReport228 */
+/** @typedef {{read_calls:number,documents_returned:number,write_calls:number,delete_calls:number,failures:number}} GLDObservationTotals231 */
+/** @typedef {{module:string,operation:string,rows_read:number|null,rows_written:number|null,legacy_gets:number|null,status:number|null,reads?:unknown}} GLDPublicStoreOperation231 */
+/** @typedef {{calls:number,rows_read:number,rows_written:number,legacy_gets:number,legacy_lists:number,components?:GLDPublicStoreOperation231[]}} GLDPublicStoreMetrics231 */
+/** @typedef {{operations:Record<string,GLDOperationCounter228>,kv?:GLDKvCounter228,source_versions119?:Record<string,string>,source_parents119?:Record<string,string>,authorityCutoffs?:Record<string,number>,action_store138?:GLDStoreCounter228,commerce_store209?:GLDStoreCounter228,gh_detail_store204?:GLDGhCounter228,private_favorites_store?:GLDStoreCounter228,consumption?:ReturnType<typeof consumption136>,error?:string,source?:string,action?:string,cache_checks?:object[],public_blocked?:number,prepared?:number,total?:number|null,advertiser_id?:string,origin_request_id?:string,child_request_id?:string,execution_id?:string,aud_claim?:string,cloudflare_ray?:string,totals?:GLDObservationTotals231,message?:string,cache_optimization?:{reads_reused:number,lists_reused:number,writes_unchanged:number,catalogs_reused:number},database_reuse?:{get:number,versioned:number,queries:number},public_store?:GLDPublicStoreMetrics231,public_cache_backend?:'legacy-kv'|'coordinated-sqlite',public_actor_reads_reused?:number,publication_recovery?:{attempted:number,recovered:number,pending:number},admin_store126?:GLDStoreCounter228,auth_store201?:GLDStoreCounter228}} GLDReport228 */
 /** @typedef {GLDReport228 & {event:string,worker_version:string,request_id:string,started_at:string,path:string,method:string,status:number}} GLDHttpReport228 */
 /** @typedef {{importe:number|null,publico:boolean,descuento_porcentaje:number|null,descuento_texto:string}} GLDPriceRow228 */
 /** @typedef {{nombre:string,descripcion:string,asociacion_tipo:'nivel'|'funcionalidad',asociacion_id:string,niveles_habilitados?:number[],importe:number|null,descuento_porcentaje:number|null,descuento_texto:string,modalidad_cobro:string,activo:boolean}} GLDAdditionalPrice228 */
@@ -173,6 +179,12 @@ var GLD_ACTIONS138 = (() => {
   if(!bodies.has(request))bodies.set(request,objectBody227(request.clone(),true));
   return clone(await bodies.get(request));
  }
+ /**
+  * @template T
+  * @param {GLDRecord228} env
+  * @param {Request} request
+  * @param {(env:GLDRecord228,request:Request)=>Promise<T>} verify
+  */
  async function authenticate(env,request,verify,kind='admin'){
   let scopes=identities.get(request);if(!scopes){scopes=new WeakMap();identities.set(request,scopes);}
   let roles=scopes.get(env);if(!roles){roles=new Map();scopes.set(env,roles);}
@@ -476,7 +488,7 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
   if(ctx.env.__gldPrimeCache138)for(const [key,value]of Object.entries(outcome.publications||{}))if([ADMIN_KEY,PUBLIC_KEY].includes(key))ctx.env.__gldPrimeCache138(key,JSON.stringify(value));
   return json(outcome.result,outcome.status);
  }
- return {readJson,authenticate,changed,equal,actorName,Coordinator,route,isInternal:env=>internalEnvironments.has(env)};
+ return {readJson,authenticate,changed,equal,actorName,Coordinator,route,isInternal:(/** @type {object} */ env)=>internalEnvironments.has(env)};
 })();
 
 function pubTags107(/** @type {any} */ value){
@@ -6187,7 +6199,7 @@ async function favoriteDocId(sid,type,ref){
   const bytes=new Uint8Array(hash);
   return "FAV-"+[...bytes].map(b=>b.toString(16).padStart(2,"0")).join("").slice(0,40);
 }
-async function sessionOrThrow(/** @type {GLDRecord228} */ env,request){
+async function sessionOrThrow(/** @type {GLDRecord228} */ env,/** @type {Request} */ request){
   const s=await verifySubscriberSession(env,request);
   if(!s.ok)throw httpError(s.message||"Sesión inválida.",401);
   return s;
@@ -10932,6 +10944,11 @@ async function observationActionV43(request2, url, report) {
   const value = String(action).trim().toLowerCase();
   return allowed.has(value) ? value : "";
 }
+/**
+ * @template {GLDReport228 & {method:string,path:string,status:number}} T
+ * @param {T} report
+ * @returns {T & {totals:GLDObservationTotals231}}
+ */
 function finishObservationV42(report) {
   const totals = { read_calls: 0, documents_returned: 0, write_calls: 0, delete_calls: 0, failures: 0 };
   for (const stat of Object.values(report.operations)) {
@@ -10943,13 +10960,14 @@ function finishObservationV42(report) {
   }
   report.totals = totals;
   report.message = `GLD ${report.method} ${report.path}${report.action ? " action=" + report.action : ""} | HTTP ${report.status} | consultas ${totals.read_calls}, documentos ${totals.documents_returned}, escrituras ${totals.write_calls}, eliminaciones ${totals.delete_calls}, fallos ${totals.failures}`;
-  return report;
+  return /** @type {T & {totals:GLDObservationTotals231}} */ (report);
 }
 
 /** @param {unknown} value */
 function observationUuid214(value){
   return typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value.toLowerCase():'';
 }
+/** @param {Request} request @param {GLDHttpReport228} report @param {GLDBusinessObservation231} [command] */
 function observationLink214(request,report,command){
   const aud=request.headers.get('X-GLD-Aud')||'';
   const execution=request.headers.get('X-GLD-Execution-Id')||command?.key||request.headers.get('Idempotency-Key')||'';
@@ -11661,7 +11679,7 @@ function compactPublicVisibility(value,spec){
   return id?[{[spec.id]:id,...(restricted(row)?{bloqueado18:true}:{})}]:[];
  })};
 }
-async function adultPublicResponse(/** @type {Response} */ response,/** @type {GLDRecord228} */ env,request,visibility=null){
+async function adultPublicResponse(/** @type {Response} */ response,/** @type {GLDRecord228} */ env,/** @type {Request} */ request,visibility=null){
  if(!response.headers.get('Content-Type')?.includes('application/json')||response.status!==200)return response;
  const body=await response.json(),authorized=await adultGrant(env,request),safe=adultPublic(body,authorized),headers=new Headers(response.headers);
  headers.set('Cache-Control','private, no-store');headers.set('Vary','X-GLD-Adult-Token');
@@ -12439,7 +12457,7 @@ async function routeAdminPromosV91(ctx){
 
 // Count the same eligible public records as the public routes, once per daily
 // edition. Deduplicate across city coverage and advertising placements.
-async function dailyPublicCounts218(env,report,territory){
+async function dailyPublicCounts218(env,/** @type {GLDReport228} */ report,territory){
  const cities=[...new Set((territory?.ciudades||[]).filter((/** @type {GLDRecord228} */ c)=>c.activa!==false&&c.activo!==false).map((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id||'')).filter((/** @type {string} */ c)=>c&&c!=='VIRTUAL'))];
  const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(coordinatedCities119(scoped,report,true));
  const features=await publicFeatures191(cache),sets={eventos_vip:new Set(),eventos_free:new Set(),actividades:new Set(),publicidad:new Set()};
@@ -12497,7 +12515,7 @@ function mergeGhPublished219(previous,delta,cutoff){
  if(recoveredAt!==undefined&&(!Number.isSafeInteger(recoveredAt)||recoveredAt<cutoff||recoveredAt>=cutoff+CITY_BOOK_DAY_MS))throw Error('Fecha de recuperación inválida.');
  return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt})},cutoff);
 }
-async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {{listCollection:(collection:string)=>Promise<Record<string,unknown>[]>,commitPatches:(entries:unknown[])=>Promise<unknown>}|null} */ (null)){
+async function prepareEntry195(env,/** @type {GLDReport228} */ report,subscribers,preparedSource=/** @type {{listCollection:(collection:string)=>Promise<Record<string,unknown>[]>,commitPatches:(entries:unknown[])=>Promise<unknown>}|null} */ (null)){
  const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(scoped);
  // Source reads are permitted only in this daily producer, never on entry.
  const source=preparedSource||observeDbV41(createDb(scoped),report);
@@ -13077,7 +13095,7 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  const [saved]=await db.commitPatches([{collection:'empleos',id:owner.record,before:current,patch:next,options:current?{updateTime:version.updateTime}:{mustNotExist:true}}]);
  await syncEmpleo109({cache,current,next:saved});return json({success:true,publicacion:saved});
 }
-function observeKv117(env,report){
+function observeKv117(env,/** @type {GLDReport228} */ report){
  const original=env.GLD_CACHE_KV;if(!original)return env;
  /** @type {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups:Record<string,number>,read_groups:Record<string,number>}} */
  const stats=report.kv={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:Object.create(null),read_groups:Object.create(null)};
@@ -13549,7 +13567,7 @@ async function cityBookSharedState(env,input){
 const CITY_BOOK_OFFSET_MS = 4 * 3600000;
 function cityBookBoundary(/** @type {number} */ day){return day*CITY_BOOK_DAY_MS+CITY_BOOK_OFFSET_MS;}
 
-async function cityBookActor(env,key,/** @type {string} */ op,params,report){
+async function cityBookActor(env,key,/** @type {string} */ op,params,/** @type {GLDReport228} */ report){
  const name='public-city-v119:'+key;
  const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(name));
  const response=await stub.fetch(new Request('https://public-cache.internal/',{
@@ -13558,7 +13576,7 @@ async function cityBookActor(env,key,/** @type {string} */ op,params,report){
  if(!response.ok)throw httpError('No se pudo leer el corte completo de la Guía.',503);
  const result=await response.json(),stats=report.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
  stats.calls++;
- for(const metric of ['rows_read','rows_written','legacy_gets','legacy_lists'])stats[metric]+=Number(result.metrics?.[metric]||0);
+ for(const metric of /** @type {const} */ (['rows_read','rows_written','legacy_gets','legacy_lists']))stats[metric]+=Number(result.metrics?.[metric]||0);
  return result;
 }
 
@@ -13771,7 +13789,7 @@ async function cityBookIdentity(request,read=fetch,now=Date.now()){
  }catch{return false;}
 }
 
-async function recoverCityBookPublications(env,report,cutoff=null){
+async function recoverCityBookPublications(env,/** @type {GLDReport228} */ report,cutoff=null){
  const {jobs}=await cityBookSharedState(env,{op:'city-book-recovery-list'});
  const stats=report.publication_recovery={attempted:0,recovered:0,pending:0};
  for(const {aid} of jobs){
@@ -13831,7 +13849,7 @@ async function routeCityBookCut({request,env,report}){
  }
  return json({...output,...(data.op!=='read'&&state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
 }
-function coordinatedCities119(env,report,shareReads=false){
+function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=false){
  if(!env.GLD_PUBLIC_CACHE){report.public_cache_backend='legacy-kv';return env;}
  report.public_cache_backend='coordinated-sqlite';
  const kv=env.GLD_CACHE_KV,bases=new Map(),reads=shareReads?new Map():null;
@@ -13857,13 +13875,14 @@ function coordinatedCities119(env,report,shareReads=false){
   const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('public-city-v119:'+key));
   const stats=report.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
   stats.calls++;
+  /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
   const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
-  for(const k of ['rows_read','rows_written','legacy_gets','legacy_lists'])stats[k]+=Number(result.metrics?.[k]||0);
+  for(const k of /** @type {const} */ (['rows_read','rows_written','legacy_gets','legacy_lists']))stats[k]+=Number(result.metrics?.[k]||0);
   for(const [key,entry]of Object.entries(result.metrics?.source_operations||{})){const target=report.operations[key]??={operation:entry.operation,collection:entry.collection,field:entry.field||'',calls:0,documents_returned:0,failures:0};for(const field of ['calls','documents_returned','failures'])target[field]+=Number(entry[field]||0);}
   if(!response.ok)throw Object.assign(Error(result.error||'Public cache unavailable'),{cacheRecoverable:true});
   return result;
@@ -13895,7 +13914,7 @@ function coordinatedCities119(env,report,shareReads=false){
 }
 
 // Request lifetime only. Authentication and expiry semantics remain unchanged.
-function requestCache121(env,report,readOnly126=false){
+function requestCache121(env,/** @type {GLDReport228} */ report,readOnly126=false){
  const native=env.GLD_CACHE_KV;if(!native)return env;
  let shared=PUBLIC_CATALOG_POOL126.get(env.__gldCatalogScope126);if(!shared){shared=new Map();PUBLIC_CATALOG_POOL126.set(env.__gldCatalogScope126,shared);}
  const values=new Map(),pending=new Map(),epochs=new Map(),lists=new Map();
@@ -13928,7 +13947,7 @@ function requestCache121(env,report,readOnly126=false){
  return new Proxy(env,{get(target,key){return key==='__gldPrimeCache138'?(cacheKey,value)=>{invalidate(cacheKey);values.set(cacheKey,value);}:key==='GLD_CACHE_KV'?kv:Reflect.get(target,key,target);}});
 }
 
-function requestDb119(db,report){
+function requestDb119(db,/** @type {GLDReport228} */ report){
  const cache=new Map(),epochs=new Map();
  const stats=report.database_reuse={get:0,versioned:0,queries:0};
  const epoch=c=>epochs.get(c)||0;
@@ -14469,7 +14488,7 @@ GldPublicCache119.prototype.runCommercePreparation209=async function(){
 };
 const commerceMigrationBindings209=new WeakSet();
 /** @param {Request} request */
-function commerceMigrationKick209(request,env,execution){
+function commerceMigrationKick209(/** @type {Request} */ request,env,execution){
  const binding=env.GLD_PUBLIC_CACHE,path=new URL(request.url).pathname;
  if(!binding||commerceMigrationBindings209.has(binding)||!['/','/suscriptores','/commerce','/superadmin/dashboard'].includes(path))return;
  commerceMigrationBindings209.add(binding);
@@ -14671,6 +14690,7 @@ GldPublicCache119.prototype.alarm=async function(){
 /**
 * @param {GLDHttpReport228} report
 */
+/** @param {GLDHttpReport228} report */
 function consumption136(report){
  const base=consumptionBase136(report),action=report.action_store138;
  const result={...base,...(report.execution_id?{execution_id:report.execution_id}:{}),cloudflare:{...base.cloudflare,
@@ -14687,6 +14707,7 @@ function consumption136(report){
  if(action?.alarm_cancel_calls||action?.alarm_cancel_failures)result.coverage.missing.push('action-store-alarm-cancellation-row-billing');
  return result;
 }
+/** @param {GLDHttpReport228} report */
 function consumptionBase136(report){
  const {totals}=finishObservationV42(report);
  const kv=report.kv,publicStore=report.public_store,adminStore=report.admin_store126,authStore=report.auth_store201;
@@ -14695,7 +14716,8 @@ function consumptionBase136(report){
  if(totals.read_calls||totals.write_calls||totals.delete_calls)absent.push('firestore-billed-operations');
  if(publicStore?.components?.some(c=>c.rows_read===null||c.rows_written===null||c.legacy_gets===null))absent.push('public-store-component');
  if(adminStore?.calls)absent.push('admin-store-internal-kv');
- const count=(obj,/** @type {string} */ key)=>obj?obj[key]??null:0;
+ /** @template {GLDStoreCounter228|GLDPublicStoreMetrics231} T @param {T|undefined} obj @param {keyof T} key */
+ const count=(obj,key)=>obj?obj[key]??null:0;
  return {schema:136,request_id:report.request_id,version:report.worker_version,
   firestore:{read_calls:totals.read_calls,documents_returned:totals.documents_returned,write_calls:totals.write_calls,delete_calls:totals.delete_calls,billed_reads:totals.read_calls?null:0,billed_writes:totals.write_calls?null:0,billed_deletes:totals.delete_calls?null:0,failures:totals.failures},
   cloudflare:{worker_requests:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written')},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
@@ -15090,6 +15112,7 @@ var GLD_EVENTS145=(()=>{
 })();
 
 var app_main_v35_default = {
+  /** @param {Request} request @param {GLDRequestEnvironment231} env @param {GLDExecutionContext231} [execution] */
   async fetch(request,env,execution){
     if(execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
     /** @type {GLDHttpReport228} */
