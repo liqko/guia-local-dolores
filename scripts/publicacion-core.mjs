@@ -270,10 +270,15 @@ const LIVE='https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js
 const MARKER='/* GLD_TERRITORY_SNAPSHOT */ null;';
 const revisionLine=/^\/\/ GLD_TERRITORY_REVISION ([a-f0-9]{64})$/m;
 
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonical(value){
  if(Array.isArray(value))return value.map(canonical);
  if(value===null||typeof value!=='object')return value;
- return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+ return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(Reflect.get(value,key))]));
 }
 
 async function snapshot(received){
@@ -303,8 +308,13 @@ async function readPublished(read,observe){
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
  return {source,hash:await sha256(await gzip(source))};
 }
+/**
+ * @preserve
+ * @param {string|undefined} source
+ */
 async function publishedSnapshot(source){
- const stored=source?.match(/^const published = (\{.+\});$/m)?.[1];
+ if(typeof source!=='string')throw Error('Falta el catálogo territorial instalado.');
+ const stored=source.match(/^const published = (\{.+\});$/m)?.[1];
  if(!stored)throw Error('Falta el catálogo territorial instalado.');
  const prepared=await snapshot(JSON.parse(stored).data);
  if(prepared.revision!==revisionLine.exec(source)?.[1])throw Error('Catálogo territorial instalado inválido.');
@@ -362,6 +372,12 @@ const worker = 'https://login.liqkoargentina.workers.dev/internal/city-books';
 const hosting = 'https://anunciantes-guialocal.web.app/';
 
 
+/**
+ * @preserve
+ * @param {GLDPublicationRead231} read
+ * @param {string|URL} url
+ * @param {RequestInit & {allowMissing?:boolean,observe?:GLDPublicationObserver231,capture?:(value:{response:Response,raw:string})=>void}} [settings]
+ */
 async function readJson(read, url, settings) {
   const {allowMissing=false,observe=(_step)=>{},capture=(_captured)=>{},...options}=settings??{};
   const target=new URL(url);
@@ -385,9 +401,17 @@ async function readJson(read, url, settings) {
   return JSON.parse(raw);
 }
 
+/**
+ * @preserve
+ * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,baseVersion?:string,coordinationToken?:string}} settings
+ */
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
   identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryHash,baseVersion,coordinationToken}=settings;
+  /**
+   * @preserve
+   * @param {Record<string,unknown>} body
+   */
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
@@ -433,6 +457,10 @@ async function publicarPaquetes(settings) {
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
+  /**
+   * @preserve
+   * @param {string} path
+   */
   const readPublished = path => readJson(read,new URL(path,hosting),{observe});
   if (mode === 'preserve') {
     return aplicarCorte({previous,
@@ -475,9 +503,21 @@ const site='sites/anunciantes-guialocal';
 const api='https://firebasehosting.googleapis.com/v1beta1/';
 const packageRoot='/plataforma/paquetes-ciudad/';
 const manifestPath=packageRoot+'publicacion.json';
+/**
+ * @preserve
+ * @param {string} path
+ */
 const isPublishedData=path=>path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js';
+/**
+ * @preserve
+ * @param {string} path
+ */
 const isSeo=path=>path.startsWith('/seo/')||path==='/sitemap.xml'||path==='/robots.txt';
 
+/**
+ * @preserve
+ * @param {{cleanUrls?:boolean,headers?:{source:string,headers:{key:string,value:string}[]}[],redirects?:{source:string,destination:string,type:number}[],rewrites?:{source:string,destination:string}[],public?:string,ignore?:string[]}} options
+ */
 function servingConfig({cleanUrls,headers=[],redirects=[],rewrites=[],...other}){
   if(Object.keys(other).some(key=>!['public','ignore'].includes(key)))throw Error('Configuración Hosting fuera del contrato del publicador.');
   return {
@@ -488,6 +528,11 @@ function servingConfig({cleanUrls,headers=[],redirects=[],rewrites=[],...other})
   };
 }
 
+/**
+ * @preserve
+ * @param {string} stage
+ * @returns {Promise<string[]>}
+ */
 async function stagePaths(stage,dir=''){
   const files=[];
   for(const entry of await readdir(join(stage,dir),{withFileTypes:true})){
@@ -500,9 +545,20 @@ async function stagePaths(stage,dir=''){
   return files;
 }
 
+/**
+ * @preserve
+ * @param {string} token
+ * @param {GLDPublicationRead231} read
+ * @param {GLDPublicationObserver231} observe
+ */
 function hostingApi(token,read,observe){
   if(!token)throw Error('Falta autorización de Hosting.');
   const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
+  /**
+   * @preserve
+   * @param {string} path
+   * @param {[options?:{method?:string,body?:object,bytes?:Uint8Array<ArrayBuffer> }|null]} args
+   */
   const call=async(path,...args)=>{
     const {method='GET',body,bytes}=args[0]??{};
     const url=new URL(path,api);
@@ -525,6 +581,10 @@ function hostingApi(token,read,observe){
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
   return {call,latest,metrics};
 }
+/**
+ * @preserve
+ * @param {{expected:string,version:string,token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,beforeSubmit?:()=>Promise<void>}} settings
+ */
 async function releaseHostingVersion(settings){
   const {expected,version,token,read=fetch,observe=(_step)=>{},beforeSubmit=async()=>{}}=settings;
   const {call,latest,metrics}=hostingApi(token,read,observe);
@@ -548,7 +608,12 @@ async function deployHosting(settings){
   if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
   if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
+  /**
+   * @preserve
+   * @param {string} version
+   */
   const listFiles=async version=>{
+    /** @preserve @type {Map<string,string>} */
     const files=new Map();
     let page='';
     do{
@@ -578,6 +643,10 @@ async function deployHosting(settings){
       throw staleTerritory();
   }else if(seo||data)throw Error('Falta el plan de la edición vigente.');
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
+  /**
+   * @preserve
+   * @param {string} version
+   */
   const activate=async version=>{
     if(release){await release({expected:active,version});return {previous:active,version,metrics};}
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
@@ -587,7 +656,11 @@ async function deployHosting(settings){
   };
   if(rollback){
     const old=await listFiles(target);
-    const packageEntries=files=>new Map([...files].filter(([path])=>isPublishedData(path)));
+    /**
+     * @preserve
+     * @param {Map<string,string>} fileInventory
+     */
+    const packageEntries=fileInventory=>new Map([...fileInventory].filter(([path])=>isPublishedData(path)));
     const livePackages=packageEntries(previous),oldPackages=packageEntries(old);
     if(livePackages.size!==oldPackages.size||[...livePackages].some(([path,hash])=>oldPackages.get(path)!==hash)){
       throw Error('La reversión restauraría un índice o paquete distinto. Revertí código conservando la edición pública vigente.');

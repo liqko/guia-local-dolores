@@ -3558,7 +3558,7 @@ function b64decode2(s) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
-/** @param {{SERVER_SECRET:unknown}} env */
+/** @param {{SERVER_SECRET?:unknown}} env */
 async function hmac2(env, /** @type {string} */ value) {
   const secret = text27(env.SERVER_SECRET);
   if (!secret) throw new Error("Falta SERVER_SECRET");
@@ -9391,6 +9391,7 @@ function gldPreciosPublicos162(packet){
  for(const key of Object.keys(p.funcionalidades))if(p.funcionalidades[key].publico)result.funcionalidades[key]=p.funcionalidades[key].importe;
  return result;
 }
+/** @param {GLDAdminRoute231} ctx */
 async function gldRutaPreciosAdmin162(ctx){
  const {path,request,env,cache,db}=ctx;
  if(path!=='/superadmin/catalogs/prices')return null;
@@ -9585,6 +9586,7 @@ function gldFuncValidate166(reglas){
  }
  return result;
 }
+/** @param {GLDAdminRoute231} ctx */
 async function gldFuncEndpoint166(ctx){
  const {request,env,db,cache}=ctx;
  const auth=await verifyAdmin(env,request);
@@ -9644,6 +9646,7 @@ async function ghFixedPacket169({cache,db}){
  await cache.put(GH_FIXED_PACKET_KEY169,packet);
  return {...packet,vigencias:advertiserValidityRules155(packet.catalogos.niveles_anunciante)};
 }
+/** @param {GLDAdminRoute231} ctx */
 async function ghFixedEndpoint169(ctx){
  const {request,env,cache,db}=ctx;
  if(request.method!=='GET')return json({success:false,message:'Metodo no permitido'},405);
@@ -9688,6 +9691,7 @@ async function gldCoefRead173({cache,db,rebuild=false}){
  await cache.put(GLD_COEF_KEY173,normalized);
  return normalized;
 }
+/** @param {GLDAdminRoute231} ctx */
 async function gldCoefAdmin173(ctx){
  const {path,request,env,cache,db}=ctx;
  const auth=await verifyAdmin(env,request);
@@ -9807,6 +9811,7 @@ const rows=[];let incomplete=false;
    Una venta se confirma exclusivamente contra un anunciante existente.
    Un único patch condicional registra el contrato y habilita funcionalidades.
    Presupuesto solo invoca /sales/quote; nunca escribe. */
+/** @param {GLDAdminRoute231} ctx */
 async function gldCerrarContrato185(ctx){
  const {path,request,env,db,cache}=ctx;
  if(path!=='/superadmin/sales/contracts/close')return null;
@@ -11600,8 +11605,8 @@ function birthDateOnly_(value){
  if(raw.length>10&&!Number.isFinite(Date.parse(raw)))return '';
  return match[1];
 }
-function adultAge(/** @type {string} */ birth,now=new Date(Date.now()-3*60*60*1000)){
- birth=birthDateOnly_(birth);
+function adultAge(/** @type {unknown} */ value,now=new Date(Date.now()-3*60*60*1000)){
+ const birth=birthDateOnly_(value);
  if(!birth)return null;
  const [y,m,d]=birth.split('-').map(Number),b=new Date(Date.UTC(y,m-1,d));
  if(b.getUTCFullYear()!==y||b.getUTCMonth()!==m-1||b.getUTCDate()!==d||b>now)return null;
@@ -11650,6 +11655,7 @@ async function adultPublicResponse(/** @type {Response} */ response,env,request,
  headers.set('Cache-Control','private, no-store');headers.set('Vary','X-GLD-Adult-Token');
  return new Response(JSON.stringify(visibility?compactPublicVisibility(safe,visibility):safe),{status:response.status,headers});
 }
+/** @param {GLDPublicRoute231 & {env:GLDRecord228}} ctx */
 async function publicVisibilityBatch(ctx){
  const city=ctx.url.searchParams.get('ciudad_id')?.trim();
  const requested=new Set(ctx.url.searchParams.getAll('modulo'));
@@ -11669,6 +11675,7 @@ async function publicVisibilityBatch(ctx){
  const modules=Object.fromEntries(results.flatMap(result=>result.status==='fulfilled'&&result.value?[result.value]:[]));
  return json({success:true,ciudad_id:city,modules},200,{'Cache-Control':'private, no-store','Vary':'X-GLD-Adult-Token'});
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routeAdult(ctx){
  const {path,request,env,db,cache}=ctx;
  if(path==='/adult/access'&&request.method==='POST'){
@@ -11727,6 +11734,7 @@ async function supportActorV74(env,request,/** @type {string} */ id,admin){
  }
  const a=await verifySubscriberSession(env,request);return a.ok?{ok:true,sid:a.sid}:{ok:false};
 }
+/** @param {GLDPrivateRoute231} ctx */
 async function routeSupportConversationV74(ctx){
  const {path,request,env,db,cache,url}=ctx,admin=path.startsWith("/superadmin/");
  if(path==="/support/mine"&&request.method==="GET"){
@@ -11763,6 +11771,7 @@ async function routeSupportConversationV74(ctx){
  return json({success:false,message:"Operación no disponible."},405);
 }
 
+/** @param {Omit<GLDPrivateRoute231,'db'> & {db:GLDPrivateRouteDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}}} ctx */
 async function routeSupportV73(ctx){
  const {path,request,env,db,cache,url}=ctx;
  const collection="solicitudes_soporte";
@@ -12674,7 +12683,7 @@ async function syncSubscriberDirectory195(env,previous,next){
  const sid=String(previous?.suscriptor_id||previous?.id||'').trim();
  if(sid)return removeSubscriberIndexV2({cache,subscriberId:sid});
 }
-/** @param {Record<string, any>} env @param {Record<string, any>} db @param {ReturnType<typeof createCache>} cache @param {Request} request */
+/** @param {GLDRecord228} env @param {unknown} db @param {unknown} cache @param {Request} request */
 async function prepareBirthdaysV91(env,db,cache,request){
  // Compatibility endpoint: reads only. It cannot prepare or activate an edition.
  const packet=await dailySubscribers195(env,'read');
@@ -12703,6 +12712,7 @@ function birthdayList195(/** @type {GLDRecord228 & {results?:GLDRecord228[]}|nul
 async function birthdaySummaryV83(env,cache,now=new Date()){
  return birthdayList195(await dailySubscribers195(env,'read'),now);
 }
+/** @param {GLDAdminRoute231} ctx */
 async function routeCalendarV83(ctx){
  const {path,request,env,db,cache,url}=ctx;
  if(!['/superadmin/birthdays','/superadmin/birthdays/prepare','/superadmin/ephemerides/upcoming'].includes(path))return null;
@@ -14122,6 +14132,7 @@ async function stageAdvertiserSaveInternal(db,cache,operation){
  return {...result,firestore_writes:pending.size};
 }
 // Unidades 2 y 7: activar, desactivar y renovar sin tocar identificador, datos, contratación ni acceso al panel.
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdvertiserActivity155(ctx){
  const {path,request,db,cache,env,url}=ctx;
  if(request.method!=='POST')return null;
@@ -14195,6 +14206,7 @@ async function routeAdvertiserActivity155(ctx){
 // regla vigente. «ejecutar» exige confirmación y el plan simulado: procesa lotes idempotentes sin
 // volver a leer los vínculos.
 const VALIDITY_REGULARIZATION_KEY155='admin:regularizacion155:plan';
+/** @param {GLDAdminRoute231} ctx */
 async function routeAdvertiserValidityRegularization155(ctx){
  const {path,request,db,cache,env}=ctx;
  if(path!=='/superadmin/advertisers/validity-regularization'||request.method!=='POST')return null;

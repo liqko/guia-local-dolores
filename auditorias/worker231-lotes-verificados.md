@@ -348,3 +348,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - CI del lote anterior aprobado con la nueva puerta sin FP1. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46724509061) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46724508990).
 - Se declararon los resultados por acción del coordinador, los datos persistidos de preparación, el transporte restringido a URL, las huellas de archivos y los contratos del adaptador del corte. Se verificaron las transiciones ocupada/disponible, el uso del identificador de exclusión, el contenido de la etapa y la recuperación de la misma revisión.
 - Cero diagnósticos en los dos perfiles de editor. El perfil estricto dio 884 T1 y cero diagnósticos adicionales. Sintaxis, workerd y 66 pruebas del circuito de publicación aprobados localmente. Sigue pendiente la revisión semántica integral.
+
+### Rutas administrativas y núcleo de publicación
+
+- CI del protocolo de corte aprobado. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46725366834).
+- Se reutilizaron los contratos de contexto en rutas administrativas, lectura pública, soporte y control de edad. Se tiparon las opciones del publicador, el inventario de Hosting, la enumeración de archivos y las solicitudes de lectura y activación. Los contratos conservan la comprobación del inventario, la redirección manual y la gestión existente de reintentos.
+- Compilación y sintaxis aprobadas. Los perfiles de editor estándar y Cloudflare dieron cero diagnósticos, workerd aprobó tres pruebas y el circuito de publicación aprobó 66. El perfil estricto mantiene 836 diagnósticos T1 (670 en la fuente principal, 23 en el puente y 143 en el módulo empaquetado). La reducción acumulada sobre la base validada es de 229 T1. El resultado estático no acredita revisión semántica integral ni entrega definitiva.
