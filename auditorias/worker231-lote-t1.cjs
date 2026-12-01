@@ -151,11 +151,34 @@ function collectRefs(n){
 }
 collectRefs(sf);
 const format=ts.TypeFormatFlags.NoTruncation|ts.TypeFormatFlags.UseAliasDefinedOutsideCurrentScope;
+// Conservar cada expresión de tipo íntegra: una barra puede pertenecer a un genérico,
+// a una unión dentro de un arreglo, a una función o incluso a un literal de cadena.
+function composeUnion(types){
+ const distinct=[...new Set(types)];
+ if(!distinct.length)return null;
+ return distinct.length===1?distinct[0]:distinct.map(t=>'('+t+')').join('|');
+}
+function verifyUnionComposition(){
+ const assert=require('node:assert/strict');
+ const inputs=[['(string|number)[]','null'],["Pick<GLDCachePort228,'get'|'put'>",'undefined'],['(x:string|number)=>boolean','null'],["'a|b'",'number']];
+ for(const types of inputs){
+  const composed=composeUnion([...types,types[0]]);
+  const test=ts.createSourceFile('union-test.ts','type Probe = '+composed+';',ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
+  assert.equal(test.parseDiagnostics.length,0,composed);
+  const union=test.statements[0].type;
+  assert.ok(ts.isUnionTypeNode(union),composed);
+  assert.deepEqual(union.types.map(t=>{assert.ok(ts.isParenthesizedTypeNode(t));return t.type.getText(test)}),types);
+ }
+ assert.equal(composeUnion(['string','string']),'string');
+ assert.equal(composeUnion([]),null);
+ console.log('UNION_COMPOSITION_OK');
+}
+verifyUnionComposition();
 function observedType(type,node){
  if(type.flags&(ts.TypeFlags.Any|ts.TypeFlags.Unknown|ts.TypeFlags.Never|ts.TypeFlags.TypeParameter))return null;
  if(type.isUnion()){
   const types=type.types.map(t=>observedType(t,node));
-  return types.every(Boolean)?[...new Set(types)].join('|'):null;
+  return types.every(Boolean)?composeUnion(types):null;
  }
  if(type.flags&ts.TypeFlags.StringLike)return 'string';
  if(type.flags&ts.TypeFlags.NumberLike)return 'number';
@@ -184,8 +207,8 @@ for(const [decl,{calls,escape}] of references){
   if(args.some(a=>!a))continue; // no reducir una firma con llamada omitida
   const types=args.map(a=>observedType(checker.getTypeAtLocation(a),a));
   if(!types.every(Boolean))continue;
-  const t=[...new Set(types.flatMap(x=>x.split('|')))].join('|');
-  if(!t||/^(null|undefined|null\|undefined|undefined\|null)$/.test(t)||t.length>200)continue;
+  const t=composeUnion(types);
+  if(!t||types.every(x=>x==='null'||x==='undefined'||/^\(?null\)?\|\(?undefined\)?$/.test(x)||/^\(?undefined\)?\|\(?null\)?$/.test(x))||t.length>200)continue;
   const previous=proposals.length;
   add(p.getStart(sf),'/** @type {'+t+'} */ ','callsites',decl.name.text);
   if(proposals.length>previous)direct++;
