@@ -12,6 +12,7 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent(CITY)+
 const mode=process.argv[2]||'public';
 const candidate=mode==='candidate';
 const generic=process.argv.includes('--generic');
+const institutionalOnly=process.argv.includes('--institutional-only');
 let fixture;
 const report={mode,started:new Date().toISOString(),scope:'Carcasa y Eventos públicos sin sesión, Chrome aislado, service worker habilitado. No mide autenticación ni facturación.',steps:[]};
 const remote=new Map();
@@ -28,7 +29,7 @@ async function fromLive(p){
  if(candidate){
   stage=await mkdtemp(path.join(tmpdir(),'gld-assets-'));
   await cp('plataforma',path.join(stage,'plataforma'),{recursive:true});
-  await writeFile(path.join(stage,'plataforma/territorio-cache.js'),(await fromLive('/plataforma/territorio-cache.js')).body);
+  if(!institutionalOnly)await writeFile(path.join(stage,'plataforma/territorio-cache.js'),(await fromLive('/plataforma/territorio-cache.js')).body);
   if(generic){fixture=await require('./preparar-publicacion-generica.cjs')(stage,fromLive,CITY);report.fixture={...fixture,old:undefined};}
   const {versionarRecursos}=await import('../../scripts/versionar-recursos-publicos.mjs');
   report.assets=await versionarRecursos(stage);
@@ -38,11 +39,11 @@ async function fromLive(p){
     let p=new URL(req.url,'http://localhost').pathname;
     if(p==='/descubrir')p='/plataforma/carcasa.html';
     let body,type;
-    if(!generic&&(p==='/plataforma/territorio-cache.js'||p.startsWith('/plataforma/paquetes-ciudad/'))){
+    if(!institutionalOnly&&!generic&&(p==='/plataforma/territorio-cache.js'||p.startsWith('/plataforma/paquetes-ciudad/'))){
      ({body,type}=await fromLive(p));
     }else{
      body=await readFile(path.join(stage,p));
-     type=({'html':'text/html','js':'text/javascript','json':'application/json','css':'text/css'})[p.split('.').at(-1)]||'application/octet-stream';
+     type=({'html':'text/html','js':'text/javascript','json':'application/json','css':'text/css','webp':'image/webp','svg':'image/svg+xml','png':'image/png','jpg':'image/jpeg','txt':'text/plain; charset=utf-8'})[p.split('.').at(-1)]||'application/octet-stream';
     }
     const etag='"'+createHash('sha256').update(body).digest('hex')+'"';
     const headers={'Content-Type':type,'ETag':etag,'Cache-Control':p.startsWith('/plataforma/assets/app/')?'public, max-age=31536000, immutable':'no-cache, max-age=0, must-revalidate'};
@@ -55,6 +56,47 @@ async function fromLive(p){
  }
  const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
  try{
+  async function checkInstitutional(){
+   // Perfil persistente: medir transferencia HTTP del navegador sin intervención del SW.
+   const profile=await mkdtemp(path.join(tmpdir(),'gld-institutional-profile-'));
+   let ctx;
+   try{
+    const launch=()=>chromium.launchPersistentContext(profile,{executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox'],serviceWorkers:'block'});
+    ctx=await launch();
+    let tab=ctx.pages()[0]||await ctx.newPage();
+    report.institutional=[];
+    async function visit(name,reload=false){
+     if(reload)await tab.reload({waitUntil:'load'});else await tab.goto(origin+'/plataforma/'+name+'.html',{waitUntil:'load',timeout:60000});
+     await tab.locator('#gldPieGlobal').scrollIntoViewIfNeeded();
+     await tab.waitForFunction(()=>{
+      const root=document.querySelector('#gldPieGlobal')?.shadowRoot;
+      const logo=document.querySelector('#gldMarcaGlobal img');
+      return logo?.complete&&logo.naturalWidth&&root?.querySelector('link')?.sheet&&Array.from(root.querySelectorAll('img')).every(img=>img.complete&&img.naturalWidth);
+     });
+     assert.equal(await tab.locator('#gldPieGlobal iframe').count(),0);
+     assert.equal(await tab.locator('#gldPieGlobal .gld-footer-socials a').count(),5);
+     const assets=await tab.evaluate(()=>performance.getEntriesByType('resource').filter(entry=>
+      /\\/assets\\/app\\/[^/]+-(?:marca-global|pie[-.]|logo-guia-local|fondo-ciudad)/.test(entry.name)
+     ).map(entry=>({file:new URL(entry.name).pathname,bytes:entry.transferSize,body:entry.encodedBodySize})));
+     assert.equal(new Set(assets.map(entry=>entry.file)).size,13,'Marca, estilos, fragmento y gráficos compartidos');
+     assert(assets.some(a=>a.file.endsWith('-logo-guia-local.webp')));
+     assert(assets.some(a=>a.file.endsWith('-fondo-ciudad.webp')));
+     const first=report.institutional[0];
+     if(first){
+      assert.deepEqual(assets.map(a=>a.file).sort(),first.assets.map(a=>a.file).sort());
+      assert(assets.every(a=>a.bytes===0),'Reutilización institucional sin transferencia: '+name);
+     }else assert(assets.every(a=>a.bytes>0),'Primera visita fría');
+     report.institutional.push({page:name,reload,assets,transfer:assets.reduce((n,a)=>n+a.bytes,0)});
+     console.log(JSON.stringify(report.institutional.at(-1)));
+    }
+    for(const name of ['inicio','carcasa','login','administracion','suscriptores'])await visit(name);
+    await visit('suscriptores',true);
+    await ctx.close();ctx=await launch();tab=ctx.pages()[0]||await ctx.newPage();
+    await visit('inicio');
+    report.institutionalReopened=true;
+   }finally{await ctx?.close();await rm(profile,{recursive:true,force:true});}
+  }
+  if(candidate&&institutionalOnly){await checkInstitutional();return;}
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
@@ -172,6 +214,7 @@ async function fromLive(p){
    report.historical.filtersWithoutEventRequests=true;
   }
   await direct.close();
+  if(candidate&&!generic)await checkInstitutional();
   if(generic){
    const upgrade=await browser.newContext({serviceWorkers:'block'}),up=await upgrade.newPage();let fetched=[];
    upgrade.on('request',r=>{if(r.url().includes('/paquetes-ciudad/'))fetched.push(r.url());});

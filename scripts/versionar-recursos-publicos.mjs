@@ -16,9 +16,13 @@ export async function versionarRecursos(stage){
   files.set(source,target);
   return target;
  }
- // Estos archivos forman la identidad de la carcasa. El contenido no se altera.
- for(const asset of ['/plataforma/assets/marca/logo-guia-local.png','/plataforma/assets/marca/fondo-ciudad.jpg'])await publish(asset);
+ // Las variantes recuperadas conservan los originales y comparten una URL por contenido.
  const brand='/plataforma/assets/marca/';
+ for(const [original,optimized] of [['logo-guia-local.png','logo-guia-local.webp'],['fondo-ciudad.jpg','fondo-ciudad.webp']]){
+  const target=await publish(brand+optimized);
+  files.delete(brand+optimized);
+  files.set(brand+original,target);
+ }
  const footerPath='/plataforma/pie.html', brandCss='/plataforma/marca-global.css', footerCss='/plataforma/pie.css';
  const footerHtml=await readFile(join(stage,footerPath),'utf8');
  const footer=footerHtml.match(/<footer\b[\s\S]*?<\/footer>/i)?.[0];
@@ -35,11 +39,12 @@ export async function versionarRecursos(stage){
   fondo:files.get(brand+'fondo-ciudad.jpg')
  };
  const attrs=Object.entries(institutional).map(([key,url])=>` data-gld-${key}="${url}"`).join('');
+ const sharedPages=new Set(['inicio.html','login.html','administracion.html','suscriptores.html','empleo.html','pie.html']);
  const pages=[];
  for(const name of await readdir(join(stage,'plataforma'))){
   if(!name.endsWith('.html'))continue;
   const html=await readFile(join(stage,'plataforma',name),'utf8');
-  if(['pie.html','administracion.html','login.html'].includes(name)||/\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?paquete-ciudad\.js/.test(html))pages.push(name);
+  if(sharedPages.has(name)||/\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?(?:paquete-ciudad|marca-global)\.js/.test(html))pages.push(name);
  }
  for(const page of pages){
   const file=join(stage,'plataforma',page);
@@ -56,8 +61,19 @@ export async function versionarRecursos(stage){
     }
     await publish(source,script);
    }
-   const brandAttrs=source==='/plataforma/marca-global.js'&&!tag.includes('data-gld-marca-css')?attrs:'';
-   html=html.replace(tag,tag.replace(/\bsrc=(["'])[^"']+\1/,'src="'+files.get(source)+'"'+brandAttrs));
+   // Las páginas ya pueden contener atributos de una edición anterior.
+   // Sustituirlos, no conservar hashes obsoletos ni duplicar atributos.
+   const isBrand=source==='/plataforma/marca-global.js';
+   const cleanTag=isBrand?tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,''):tag;
+   html=html.replace(tag,cleanTag.replace(/\bsrc=(["'])[^"']+\1/,'src="'+files.get(source)+'"'+(isBrand?attrs:'')));
+  }
+  // Empleo usa una hoja autónoma: no mover CSS con dependencias relativas.
+  const stylesheet='/plataforma/empleo.css';
+  if(page==='empleo.html'&&html.includes(stylesheet)){
+   const css=await readFile(join(stage,stylesheet),'utf8');
+   if(/\burl\s*\(|@import\b/i.test(css))throw Error('Revisar dependencias de empleo.css antes de versionarla.');
+   const target=await publish(stylesheet,css);
+   html=html.replace(/\bhref=(['"])\/plataforma\/empleo\.css(?:\?[^'"]*)?\1/g,'href="'+target+'"');
   }
   await writeFile(file,html);
  }

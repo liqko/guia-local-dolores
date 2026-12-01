@@ -1,3 +1,7 @@
+## 01/12/2026 — P4-0006-T01 y P4-0036-T01: recuperación de recursos institucionales
+
+01/12/2026: recuperación selectiva sobre b82de21a del versionador e imágenes WebP de a1e50a1f; incluye páginas con marca compartida, actualización de atributos obsoletos y hoja autónoma de Empleo; catálogo territorial sigue mutable. Originales idénticos a antecedente: logo 152980→42548 B; fondo 169532→118976 B. Pruebas de hash, identidad y navegador persistente incorporadas; CI y verificación de producción pendientes. No se modifica Worker, programador, datos, índice ni configuración. Rama `fix/p4-recursos-institucionales-20261201`, sin fusión ni despliegue. El registro del titular del 01/12 indica 305.853 B de logo PNG entre Inicio y Descubrir; no equivale a ahorro medido. Mantener tareas abiertas y preparar overlay de rutas estrictamente afectadas sobre inventario activo antes de autorizar cualquier publicación.
+
 ## 30/11/2026 — Administración para Worker 230 publicada y cotejada
 
 Firebase Hosting pasó de `4347e4a4e52cea05` a `30f54a8c15a5b54f`. El inventario autenticado del borrador y el activo confirmaron un único reemplazo, `/plataforma/administracion.html`, 273 rutas con huellas intactas y configuración idéntica. El HTML servido en la ruta física y en `/administracion` coincide con el candidato. SHA-256 de los bytes servidos `072d742105940507bd89baff6fe4cdad0f086ef0fd89caae059d436132682660`. SHA-256 de Firebase `041528b9d3e0e1db09dc5296d460d711a5e7a9d77c9c142603538cb10b0da825`.
