@@ -38,21 +38,18 @@ const sf=ls.getProgram().getSourceFile(file),checker=ls.getProgram().getTypeChec
 // El contrato de entrada refleja los formatos históricos que consumen los paneles.
 const groups=[];
 function makeGroup(name,entries){
- const result=entries.map(([anchor,text])=>{
+ const result=entries.map(([anchor,text,replace=false])=>{
   const p=original.indexOf(anchor),at=raw.indexOf(anchor);
   if(p<0||at<0||original.indexOf(anchor,p+1)>=0||raw.indexOf(anchor,at+1)>=0)throw Error('Ancla no única: '+anchor);
-  return {p,at,text,group:name,label:anchor,before:raw.slice(Math.max(0,at-40),at),after:raw.slice(at,at+40)};
+  return {p,at,text,remove:replace?anchor.length:0,group:name,label:anchor,before:raw.slice(Math.max(0,at-40),at),after:raw.slice(at,at+40)};
  });
  groups.push(result);
 }
-makeGroup("lectura-publica",[["async function guidePublic(","/** @param {{url:URL,cache:GLDCachePort228,at?:number}} options */\n"],["async function getEventsCityV2(","/** @param {{cache:Pick<GLDCachePort228,'get'>,cityId:unknown,at?:number|null}} options */\n"]]);
-makeGroup("catalogos-escritura",[["/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */","/** @typedef {GLDRecord228 & {icono?:string,nombre?:string} & Partial<Record<`${string}_modo`,string>> & Partial<Record<`${string}_dias`,number>>} GLDCatalogItem231 */\n"],["async function saveAdminCatalogV2(","/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */\n"]]);
-makeGroup("rutas-publicas",[["/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */","/** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number,publicVisibilityOnly?:boolean}} GLDPublicRoute231 */\n"],["async function routePublicV4(","/** @param {GLDPublicRoute231} options */\n"],["async function routePublicV5(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV6(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV7(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV9(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV10(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV12(","/** @param {GLDPublicRoute231} ctx */\n"]]);
-makeGroup("paneles-comerciales",[["/** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:","/** @typedef {GLDFarmPanelDb231 & {commerceMasterRead209?:(advertiserId:unknown)=>Promise<GLDRecord228|null>}} GLDPanelMasterDb231 */\n/** @typedef {{db:GLDPanelMasterDb231,cache:GLDCachePort228,advertiserId:string}} GLDPanelRead231 */\n"],["async function promosPanelDataV2(","/** @param {GLDPanelRead231 & {cupoFromAdmin:(admin:GLDRecord228)=>number}} options */\n"],["async function actividadesPanelData(","/** @param {GLDPanelRead231 & {featureAllowed:(admin:GLDRecord228)=>boolean,cupoMax:(admin:GLDRecord228)=>number}} options */\n"],["async function eventsPanelDataV2(","/** @param {GLDPanelRead231 & {featureEnabled:(admin:GLDRecord228,name:string)=>boolean,cupo:(admin:GLDRecord228,name:string)=>number}} options */\n"],["const conHorarios = await Promise.all(actividades.map","/** @type {(GLDRecord228 & {horarios:unknown})[]} */\n  "]]);
-makeGroup("territorio-administrativo",[["/** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */","/** @typedef {{env:GLDRecord228,request:Request,cache:GLDReadWriteCache231}} GLDTerritoryContext231 */\n"],["async function saveCountry(","/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */\n"],["async function saveProvince(","/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */\n"],["async function saveCity(","/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */\n"],["async function territoryAdmin(","/** @param {{env:GLDRecord228,request:Request,cache:Pick<GLDCachePort228,'get'>}} options */\n"],["async function rebuildTerritoryRaw138(","/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'listCollection'>}} options */\n"]]);
+makeGroup("catalogos-escritura",[["/** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */","/** @typedef {GLDRecord228 & {icono?:string,nombre?:string,vigencia_con_titular_modo?:string,vigencia_sin_titular_modo?:string,vigencia_con_titular_dias?:number,vigencia_sin_titular_dias?:number}} GLDCatalogItem231 */\n"],["async function saveAdminCatalogV2(","/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */\n"],["m=item[p+'_modo'],d=item[p+'_dias'],mode=m??current?.[p+'_modo'];","/** @type {string|undefined} */ "],["d=item[p+'_dias'],mode=m??current?.[p+'_modo'];","/** @type {number|undefined} */ "]]);
+makeGroup("rutas-publicas",[["/** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */","/** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number,publicVisibilityOnly?:boolean}} GLDPublicRoute231 */\n"],["async function routePublicV4(","/** @param {GLDPublicRoute231} options */\n"],["async function routePublicV5(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV6(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV7(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV9(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV10(","/** @param {GLDPublicRoute231} ctx */\n"],["async function routePublicV12(","/** @param {GLDPublicRoute231} ctx */\n"],["/** @param {{cache:GLDReadWriteCache231,db:GLDSourceDb228,reconstruir?:boolean}} options */","/** @param {{cache:GLDReadWriteCache231,db:GLDSourceDb228,reconstruir?:boolean}|{cache:GLDReadWriteCache231,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,reconstruir:false}} options */",true]]);
 const proposals=groups.flat();
 console.log('BATCH_CANDIDATES '+JSON.stringify({count:proposals.length,groups:groups.map(g=>({name:g[0].group,count:g.length}))}));
-const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]),s);
+const apply=(s,ps,key)=>[...ps].sort((a,b)=>b[key]-a[key]).reduce((v,e)=>v.slice(0,e[key])+e.text+v.slice(e[key]+(e.remove||0)),s);
 const printer=ts.createPrinter({removeComments:true});
 const syntax=s=>printer.printFile(ts.createSourceFile('worker.mjs',s,ts.ScriptTarget.ES2022,true,ts.ScriptKind.JS));
 const rawSyntax=syntax(raw);
@@ -63,7 +60,6 @@ queue.push(...groups);
 const maxTrials=Number(process.env.GLD_T1_MAX_TRIALS||260),deadline=Date.now()+12*60*1000;
 while(queue.length&&trials<maxTrials&&Date.now()<deadline){
  const batch=queue.shift();trials++;
- if(batch[0].group==='rutas-publicas'&&!accepted.some(p=>p.group==='lectura-publica')){rejected.push({group:'rutas-publicas',label:batch[0].label,errors:[{code:'DEPENDENCIA',msg:'Lectura pública todavía no aprobada'}]});continue;}
  const candidate=[...accepted,...batch];
  source=apply(original,candidate,'p');version++;
  const check=isolatedInference(diagnostics,error=>{
@@ -96,7 +92,7 @@ try{
  const ordinary=ts.getPreEmitDiagnostics(ts.createProgram([file],{...opts,strict:false,target:ts.ScriptTarget.ESNext,lib:undefined}));
  if(ordinary.length)throw Error('Regresión ordinaria: '+ordinary.length);
  console.log('BATCH_META '+JSON.stringify({sourceLength:raw.length,sha256:crypto.createHash('sha256').update(raw).digest('hex'),base:base.length,strict:actual.length,t1:actual.filter(d=>T1.has(d.code)).length,other:bad.length,accepted:accepted.length,proposals:proposals.length,trials,remainingGroups:queue.length}));
- for(const {at,text,before,after,group,label} of accepted)console.log('BATCH_PATCH '+JSON.stringify({at,text,before,after,group,label}));
+ for(const {at,text,before,after,group,label,remove} of accepted)console.log('BATCH_PATCH '+JSON.stringify({at,text,before,after,group,label,remove}));
  for(const r of rejected.slice(0,100))console.log('BATCH_REJECT '+JSON.stringify(r));
  if(persist){
   const initialT1=base.filter(d=>T1.has(d.code)).length,finalT1=actual.filter(d=>T1.has(d.code)).length;
