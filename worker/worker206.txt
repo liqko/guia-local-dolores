@@ -128,7 +128,7 @@ var GLD_ACTIONS138 = (() => {
  const clone=value=>structuredClone(value);
  const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).filter(k=>value[k]!==undefined).sort().map(k=>[k,stable(value[k])])):value;
  const equal=(/** @type {unknown} */ a,/** @type {unknown} */ b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
- const changed=(/** @type {GLDRecord228} */ current,/** @type {GLDRecord228} */ patch,ignored=[])=>!current||Object.keys(patch).some(k=>!ignored.includes(k)&&patch[k]!==undefined&&!equal(current[k],patch[k]));
+ const changed=(/** @type {GLDRecord228|null|undefined} */ current,/** @type {GLDRecord228} */ patch,ignored=[])=>!current||Object.keys(patch).some(k=>!ignored.includes(k)&&patch[k]!==undefined&&!equal(current[k],patch[k]));
  /** @param {Request} request */
  async function readJson(request){
   if(!bodies.has(request))bodies.set(request,objectBody227(request.clone(),true));
@@ -1478,7 +1478,7 @@ function packet(v) {
   const x = v && typeof v === "object" ? v : {};
   return { version: 1, updated_at: text3(x.updated_at), paises: Array.isArray(x.paises) ? x.paises : [], provincias: Array.isArray(x.provincias) ? x.provincias : [], ciudades: Array.isArray(x.ciudades) ? x.ciudades : [] };
 }
-/** @param {GLDRecord228[]} rows @param {string} idField @param {GLDRecord228} item */
+/** @param {GLDRecord228[]|null|undefined} rows @param {string} idField @param {GLDRecord228} item */
 function upsert(rows, idField, item) {
   const id4 = text3(item[idField] || item.id);
   const out2 = [...rows || []];
@@ -1487,11 +1487,11 @@ function upsert(rows, idField, item) {
   else out2.push(item);
   return out2;
 }
-/** @param {GLDRecord228[]} rows @param {string} idField @param {string} id4 */
+/** @param {GLDRecord228[]|null|undefined} rows @param {string} idField @param {string} id4 */
 function remove(rows, idField, id4) {
   return (rows || []).filter((/** @type {GLDRecord228} */ x) => text3(x[idField] || x.id) !== text3(id4));
 }
-/** @param {GLDRecord228[]} rows */
+/** @param {GLDRecord228[]|null|undefined} rows */
 function sortCities(rows) {
   return [...rows || []].sort((a, b) => text3(a.ciudad_visible || a.nombre || a.ciudad).localeCompare(text3(b.ciudad_visible || b.nombre || b.ciudad), "es", { sensitivity: "base" }));
 }
@@ -2421,7 +2421,7 @@ function active2(x) {
   if (v === true || v === 1) return true;
   return ["true", "1", "si", "sí", "x", "activo", "activa"].includes(String(v || "").trim().toLowerCase());
 }
-var onlyActive = (/** @type {GLDRecord228[]} */ rows) => (rows || []).filter(active2);
+var onlyActive = (/** @type {GLDRecord228[]|null|undefined} */ rows) => (rows || []).filter(active2);
 /** @param {Pick<GLDCachePort228,'get'>} cache */
 async function getCommerceCatalogs(cache) {
  const c=await cache.get(KEYS.commerce)||{segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],funcionalidades:[],niveles_anunciante:[]};
@@ -5219,7 +5219,7 @@ const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 const active=(/** @type {unknown} */ v)=>!text(v)||["activa","activo","true","1","x"].includes(text(v).toLowerCase());
 // Selección territorial desde la guía preparada: el administrador de turnos
 // no es necesariamente propietario de las farmacias que participan.
-/** @param {Pick<GLDCachePort228,'get'>} cache @param {string[]} cityIds */
+/** @param {Pick<GLDCachePort228,'get'>} cache @param {string[]} cityIds @param {GLDFarmCycle231[]} cycles */
 async function pharmacyCatalog(cache,cityIds,cycles){
   const catalogs=(await cache.get("catalogs:commerce:v1"))||{};
   const pharmacyIds=new Set((catalogs.categorias||[]).filter((/** @type {GLDRecord228} */ c)=>
@@ -5439,7 +5439,7 @@ function mapBy2(rows, field) {
   return m;
 }
 /** @param {string} idField */
-function relObjects2(/** @type {(undefined)|((string)[])} */ values, map, idField) {
+function relObjects2(/** @type {unknown} */ values, map, idField) {
   return ids3(values).map((id4) => {
     const x = map.get(id4) || {};
     return { [idField]: id4, nombre: text41(x.nombre), insignia: text41(x.insignia) };
@@ -7027,13 +7027,13 @@ function mapBy3(rows, field) {
   return m;
 }
 /** @param {string} idField */
-function relObjects3(/** @type {(undefined)|((string)[])} */ values, map, idField) {
+function relObjects3(/** @type {unknown} */ values, map, idField) {
   return ids5(values).map((id4) => {
     const x = map.get(id4) || {};
     return { [idField]: id4, nombre: text56(x.nombre), insignia: text56(x.insignia) };
   });
 }
-/** @param {Pick<GLDCachePort228,'get'|'put'>} cache @param {GLDCommonPorts228['cityId']} cityId @param {GLDRecord228} card */
+/** @param {Pick<GLDCachePort228,'get'|'put'>} cache @param {GLDCommonPorts228['cityId']} cityId @param {GLDRecord228|null} card */
 async function writeCityPacket(cache, cityId, /** @type {unknown} */ aid, card) {
   const key3 = guideCityKey2(cityId);
   const packet2 = await cache.get(key3) || { version: 2, ciudad_id: cityId, updated_at: "", anunciantes: [] };
@@ -7056,7 +7056,7 @@ function updateIndexRow(row, patch) {
   }
   return out2;
 }
-/** @param {Pick<GLDCachePort228,'get'|'put'>} cache @param {GLDCommonPorts228['aid']} aid @param {GLDRecord228} patch */
+/** @param {Pick<GLDCachePort228,'get'|'put'>} cache @param {GLDCommonPorts228['aid']} aid @param {GLDRecord228|null|undefined} patch */
 async function patchAdminIndex(cache, aid, patch, cities) {
   const packet2 = await cache.get(ADMIN_ADVERTISERS_KEY);
   if (!packet2 || !Array.isArray(packet2.results)) return;
@@ -15031,7 +15031,7 @@ function validityBeforeException155(admin){
  if(r?.en&&String(r.en)<=at&&r.origen!=='RENOVACION'&&['DIAS','CONTRATACION'].includes(r.modo)&&Number(r.dias)>0&&/^\d{4}-\d{2}-\d{2}$/.test(String(admin?.vigencia_desde||'')))proofs.push({en:String(r.en),hasta:addDays155(admin.vigencia_desde,Number(r.dias))});
  return proofs.sort((a,b)=>a.en<b.en?-1:a.en>b.en?1:0).pop()?.hasta??null;
 }
-function validityPeriod155(at,r,/** @type {string} */ origen){const today=argentinaDay155(at);return {vigencia_desde:today,vigencia_hasta:addDays155(today,r.dias),vigencia_regla:{modo:r.modo,dias:r.dias,origen,en:isoAt155(at)}};}
+function validityPeriod155(/** @type {string|number} */ at,r,/** @type {string} */ origen){const today=argentinaDay155(at);return {vigencia_desde:today,vigencia_hasta:addDays155(today,r.dias),vigencia_regla:{modo:r.modo,dias:r.dias,origen,en:isoAt155(at)}};}
 /**
 * @param {GLDRecord228} admin
 * @param {string | number | undefined} at
@@ -15058,7 +15058,7 @@ function validityOnLevelChange155(admin,rules,at=Date.now()){
  if(r.modo==='PERMANENTE'&&admin?.vigencia_hasta)return {vigencia_desde:'',vigencia_hasta:'',vigencia_regla:{modo:'PERMANENTE',dias:0,origen:'CAMBIO_NIVEL',en:isoAt155(at)}};
  return {};
 }
-function validityOnContract155(admin,rules,/** @type {string} */ at){
+function validityOnContract155(admin,rules,/** @type {string|number} */ at){
  if(admin?.vigencia_excepcion?.modo)return {};
  const r=validityRule155(admin,rules);
  if(r.modo==='CONTRATACION')return validityPeriod155(at,r,'CONTRATACION');
