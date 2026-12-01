@@ -52,6 +52,13 @@ function typeFor(name,local,body,p){
   const allowed=name==='cache'?['get','put','del']:['get','getVersioned','queryEqual','listCollection','listPage102','patch','delete','commitPatches'];
   if(methods.some(m=>!allowed.includes(m)))return undefined;
   const port=name==='cache'?'GLDCachePort228':'GLDSourceDb228';
+  // Cuando el puerto se reenvía a otra función, no perder las capacidades
+  // que el consumidor indirecto puede necesitar. La validación del lote
+  // rechaza automáticamente todo contrato no compatible con sus llamadas.
+  const forwarded=new RegExp('(?:[,(]\\s*'+local+'\\s*[,)]|[,{]\\s*'+local+'\\s*[,}])').test(body);
+  if(forwarded)return port;
+  if(name==='cache'&&methods.length===2&&methods.includes('get')&&methods.includes('put'))return 'GLDReadWriteCache231';
+  if(name==='db'&&methods.length===3&&['get','queryEqual','listCollection'].every(m=>methods.includes(m)))return 'GLDReadDb231';
   return methods.length?('Pick<'+port+','+methods.map(m=>"'"+m+"'").join('|')+'>'):port;
  }
  if(name==='env'){
@@ -247,10 +254,10 @@ for(const [decl,{calls,escape}] of references){
 }
 console.log('CALLSITE_INFERENCE '+JSON.stringify({functions:references.size,direct}));
  // Inferencia de TypeScript basada en usos reales, sólo inserciones JSDoc sin tipos de escape.
-const inferenceDeadline=Date.now()+180*1000;
+const inferenceDeadline=Date.now()+65*1000;
 let inferred=0,attempted=0,inferenceFailures=0;
 for(const d of base){
- if(Date.now()>inferenceDeadline||attempted>=900)break;
+ if(Date.now()>inferenceDeadline||attempted>=240)break;
  if(![7006,7031,7019,7023,7024,7008].includes(d.code)||d.start===undefined||!d.length)continue;
  let n=ts.getTokenAtPosition(sf,d.start);
  while(n&&!ts.isFunctionLike(n))n=n.parent;
@@ -285,9 +292,11 @@ const rawSyntax=syntax(raw);
 let accepted=[],remaining=base.length,trials=0;
 const rejected=[];
 const queue=[];
-for(const group of ['callsites','scalar','ports','inferred','records','context']){
+for(const group of ['ports','context','records','callsites','scalar','inferred']){
  const members=proposals.filter(x=>x.group===group);
- for(let i=0;i<members.length;i+=24)queue.push(members.slice(i,i+24));
+ // Priorizar puertos y contextos que propagan tipos a consumidores.
+ const width=['ports','context','records'].includes(group)?32:12;
+ for(let i=0;i<members.length;i+=width)queue.push(members.slice(i,i+width));
 }
 const maxTrials=Number(process.env.GLD_T1_MAX_TRIALS||260),deadline=Date.now()+12*60*1000;
 while(queue.length&&trials<maxTrials&&Date.now()<deadline){
