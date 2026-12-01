@@ -46,3 +46,53 @@ BATCH_PATCH {"at":166322,"text":"/** @param {{db:Pick<GLDSourceDb228,'queryEqual
 BATCH_PATCH {"at":168780,"text":"/** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:Pick<GLDCachePort228,'get'|'put'>}} options */\n","before":"06(row,at))),cold:!packet&&!virtual};\n}\n","after":"async function rebuildEventsAllV2({ db, ","group":"context","label":"rebuildEventsAllV2"}
 BATCH_PATCH {"at":534636,"text":"/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>}} options */\n","before":"text75(a && a.estado).toUpperCase());\n}\n","after":"async function pendingAllV2({ db }) {\n  ","group":"context","label":"pendingAllV2"}
 BATCH_PATCH {"at":544816,"text":"/** @param {{cache:GLDCachePort228,url:URL}} options */\n","before":"known} */ v) => String(v ?? \"\").trim();\n","after":"async function adminSearchAdvertisersV2(","group":"context","label":"adminSearchAdvertisersV2"}
+
+## Lote validado 46674369574
+
+Base: 77cd10a22ddc9ede6e2360d9c1e8f9bf35055c2d. Compilación, perfiles de diagnóstico, workerd, regresiones e integraciones aprobados. Sin instalable ni despliegue.
+
+BATCH_META {"sourceLength":1066005,"sha256":"463f58844fd6a2c2d4dcc882b97aa121c497d7aa4bf0c592240e32380b3186a8","base":1452,"strict":1409,"t1":1408,"other":0,"accepted":43,"proposals":130,"trials":180,"remainingGroups":0}
+
+BATCH_PATCH {"at":12911,"text":"/** @type {Request} */ ","before":"LDRecord228} body */\n function seed(env,","after":"request,auth,body){\n  let scopes=identit","group":"callsites","label":"seed"}
+BATCH_PATCH {"at":571076,"text":"/** @type {string} */ ","before":"sult;\n}\nfunction gldFuncRules166(packet,","after":"id){\n const defaults=Object.hasOwn(GLD_F","group":"callsites","label":"gldFuncRules166"}
+BATCH_PATCH {"at":94723,"text":"/** @type {string} */ ","before":"w Map();\n  function rememberPublication(","after":"collection,id,doc) {\n    if (PUBLICATION","group":"callsites","label":"rememberPublication"}
+BATCH_PATCH {"at":94734,"text":"/** @type {string} */ ","before":"function rememberPublication(collection,","after":"id,doc) {\n    if (PUBLICATION_COLLECTION","group":"callsites","label":"rememberPublication"}
+BATCH_PATCH {"at":547214,"text":"/** @type {string} */ ","before":"ilActor204(env,/** @type {string} */ id,","after":"op,outerReport=null){\n const aid=String(","group":"callsites","label":"ghDetailActor204"}
+BATCH_PATCH {"at":937225,"text":"/** @type {string} */ ","before":"']);\nasync function pendingActor126(env,","after":"op){\n const actor=env.GLD_PUBLIC_CACHE.g","group":"callsites","label":"pendingActor126"}
+BATCH_PATCH {"at":113278,"text":"/** @type {string} */ ","before":"known}} env */\nasync function hmac(env, ","after":"value) {\n  const secret = text2(env.SERV","group":"callsites","label":"hmac"}
+BATCH_PATCH {"at":176537,"text":"/** @type {Date} */ ","before":"Record228} row */\nfunction matches(row, ","after":"date) {\n  const type = text11(row.tipo_f","group":"callsites","label":"matches"}
+BATCH_PATCH {"at":220127,"text":"/** @type {Date} */ ","before":"ecord228} row */\nfunction matches2(row, ","after":"date) {\n  const type = text22(row.tipo_f","group":"callsites","label":"matches2"}
+BATCH_PATCH {"at":243767,"text":"/** @type {string} */ ","before":"nown}} env */\nasync function hmac2(env, ","after":"value) {\n  const secret = text27(env.SER","group":"callsites","label":"hmac2"}
+BATCH_PATCH {"at":262901,"text":"/** @type {string} */ ","before":" null;\n}\nfunction cityExists(territory, ","after":"cityId) {\n  return (territory.ciudades |","group":"callsites","label":"cityExists"}
+BATCH_PATCH {"at":273643,"text":"/** @type {string} */ ","before":"ID();\n}\nfunction cityExists2(territory, ","after":"cid) {\n  return (territory && territory.","group":"callsites","label":"cityExists2"}
+BATCH_PATCH {"at":511126,"text":"/** @type {string} */ ","before":" nuevas.\nfunction gldCupoFicha202(admin,","after":"feature){\n const id=canonicalFeatureId11","group":"callsites","label":"gldCupoFicha202"}
+BATCH_PATCH {"at":327592,"text":"/** @type {string} */ ","before":"id\"));\n}\nfunction featureEnabled(admin, ","after":"name) {\n  if(String(name||'').trim().toU","group":"callsites","label":"featureEnabled"}
+BATCH_PATCH {"at":357362,"text":"/** @type {(undefined)|((string)[])} */ ","before":"string} idField */\nfunction relObjects2(","after":"values, map, idField) {\n  return ids3(va","group":"callsites","label":"relObjects2"}
+BATCH_PATCH {"at":409593,"text":"/** @type {string} */ ","before":"nknown}} env */\nasync function hmac(env,","after":"value){\n  const secret=text(env.SERVER_S","group":"callsites","label":"hmac"}
+BATCH_PATCH {"at":444020,"text":"/** @type {(undefined)|((string)[])} */ ","before":"string} idField */\nfunction relObjects3(","after":"values, map, idField) {\n  return ids5(va","group":"callsites","label":"relObjects3"}
+BATCH_PATCH {"at":749776,"text":"/** @type {string} */ ","before":" function writePublicationModeration(db,","after":"collection,id,version,patch) {\n if(!vers","group":"callsites","label":"writePublicationModeration"}
+BATCH_PATCH {"at":749787,"text":"/** @type {string} */ ","before":"ritePublicationModeration(db,collection,","after":"id,version,patch) {\n if(!version.doc||pu","group":"callsites","label":"writePublicationModeration"}
+BATCH_PATCH {"at":511746,"text":"/** @type {string} */ ","before":"0);\n}\nfunction gldContratoPiso202(admin,","after":"feature){\n const contract=admin?.contrat","group":"callsites","label":"gldContratoPiso202"}
+BATCH_PATCH {"at":509448,"text":"/** @type {GLDCommercialPatch228} */ ","before":"aptureAdministrativeChanges198(previous,","after":"patch,auth){\n const state=administrative","group":"callsites","label":"captureAdministrativeChanges198"}
+BATCH_PATCH {"at":1045750,"text":"/** @type {string} */ ","before":"/\nfunction moderatedCreation155(req,aid,","after":"level,now,cache){\n return prepareAdverti","group":"callsites","label":"moderatedCreation155"}
+BATCH_PATCH {"at":1045756,"text":"/** @type {string} */ ","before":"tion moderatedCreation155(req,aid,level,","after":"now,cache){\n return prepareAdvertiserCre","group":"callsites","label":"moderatedCreation155"}
+BATCH_PATCH {"at":589193,"text":"/** @type {(GLDPriceRow228)|(GLDAdditionalPrice228)} */ ","before":"{string} name */\n function pushRow(name,","after":"price,quantity=1){\n  if(price?.importe==","group":"callsites","label":"pushRow"}
+BATCH_PATCH {"at":508607,"text":"/** @type {(string)[]} */ ","before":"atureAssignments198(purchased,overrides,","after":"legacy){\n const enabled=new Set([...lega","group":"callsites","label":"mergeFeatureAssignments198"}
+BATCH_PATCH {"at":1042288,"text":"/** @type {string} */ ","before":"ction validityOnContract155(admin,rules,","after":"at){\n if(admin?.vigencia_excepcion?.modo","group":"callsites","label":"validityOnContract155"}
+BATCH_PATCH {"at":603245,"text":"/** @type {string} */ ","before":"ined} row */\nfunction roleProjection192(","after":"c,row){\n if(!row)return null;\n if(c!=='s","group":"callsites","label":"roleProjection192"}
+BATCH_PATCH {"at":613062,"text":"/** @type {string} */ ","before":"/\nasync function gldLeerCom190(read,sid,","after":"rol){\n const key=gldKeyCom190(sid,rol),m","group":"callsites","label":"gldLeerCom190"}
+BATCH_PATCH {"at":630185,"text":"/** @type {string} */ ","before":"nown}} env */\nasync function hmac4(env, ","after":"value) {\n  const secret = text81(env.SER","group":"callsites","label":"hmac4"}
+BATCH_PATCH {"at":644460,"text":"/** @type {string} */ ","before":"nd);\n}\nfunction assertModeratorV72(auth,","after":"kind,decision=\"\"){\n  if(!moderatorAllows","group":"callsites","label":"assertModeratorV72"}
+BATCH_PATCH {"at":648816,"text":"/** @type {string} */ ","before":"(x)))];}\nfunction roleCanAssign155(auth,","after":"role){\n if(auth.rol===\"SUPERADMIN_PRINCI","group":"callsites","label":"roleCanAssign155"}
+BATCH_PATCH {"at":672079,"text":"/** @type {string} */ ","before":"et:null,rev}}\n  }\n  async function save(","after":"key,data,rev,meta={}){\n    // Llenado op","group":"callsites","label":"save"}
+BATCH_PATCH {"at":670578,"text":"/** @type {string} */ ","before":"key */\n  async function putRequired(key,","after":"value){\n    try{await kv.put(key,value)}","group":"callsites","label":"putRequired"}
+BATCH_PATCH {"at":677451,"text":"/** @type {string} */ ","before":";\n  }\n  async function overlayFavorites(","after":"sid,rows,packet,rev){\n    if(!kv||typeof","group":"callsites","label":"overlayFavorites"}
+BATCH_PATCH {"at":677467,"text":"/** @type {string} */ ","before":"nction overlayFavorites(sid,rows,packet,","after":"rev){\n    if(!kv||typeof kv.list!=='func","group":"callsites","label":"overlayFavorites"}
+BATCH_PATCH {"at":691927,"text":"/** @type {string} */ ","before":"ngify(value));}}\n  async function merge(","after":"key,packet,marker,saveCompaction=true){\n","group":"callsites","label":"merge"}
+BATCH_PATCH {"at":724340,"text":"/** @type {string} */ ","before":"nc function supportActorV74(env,request,","after":"id,admin){\n if(admin){const a=await veri","group":"callsites","label":"supportActorV74"}
+BATCH_PATCH {"at":759583,"text":"/** @type {string} */ ","before":"/\nasync function gldReviewScope189(auth,","after":"tipo,/** @type {GLDRecord228} */ row,id,","group":"callsites","label":"gldReviewScope189"}
+BATCH_PATCH {"at":718005,"text":"/** @type {Response} */ ","before":"};\n}\nasync function adultPublicResponse(","after":"response,env,request,visibility=null){\n ","group":"callsites","label":"adultPublicResponse"}
+BATCH_PATCH {"at":898073,"text":"/** @type {string} */ ","before":"}\n\nasync function cityBookActor(env,key,","after":"op,params,report){\n const name='public-c","group":"callsites","label":"cityBookActor"}
+BATCH_PATCH {"at":906340,"text":"/** @type {boolean} */ ","before":"\n function rememberDate(value,kind,city,","after":"end){\n  const text=String(value||'').tri","group":"callsites","label":"rememberDate"}
+BATCH_PATCH {"at":906924,"text":"/** @type {string} */ ","before":"ty,true);\n }\n async function projection(","after":"name,city,ids){\n  const spec=features[na","group":"callsites","label":"projection"}
+BATCH_PATCH {"at":1040331,"text":"/** @type {string} */ ","before":"null;\n}\nfunction validityPeriod155(at,r,","after":"origen){const today=argentinaDay155(at);","group":"callsites","label":"validityPeriod155"}
