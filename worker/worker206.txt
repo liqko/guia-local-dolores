@@ -11,6 +11,7 @@ const WORKER_VERSION = '222';
 /** @typedef {Record<string, unknown>} GLDRecord228 */
 /** @typedef {GLDFarmPanelDb231 & {cachedPanelRows?:(collection:string,field:string,value:unknown)=>Promise<GLDRecord228[]|null>,notePanelCacheCheck?:(entry:object)=>void}} GLDDuplicateDb231 */
 /** @typedef {{db:GLDDuplicateDb231,advertiserId:string,data:GLDRecord228}} GLDDuplicateEvent231 */
+/** @typedef {{env:GLDRecord228,request:Request,cache:GLDReadWriteCache231}} GLDTerritoryContext231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {{db:GLDSourceDb228,advertiserId:unknown,body:GLDRecord228}} GLDDeleteSede231 */
 /** @typedef {GLDRecord228 & {activo?:unknown,participantes?:GLDRecord228[]|null,sedes?:GLDRecord228[]|null}} GLDFarmCycle231 */
@@ -21,6 +22,8 @@ const WORKER_VERSION = '222';
 /** @typedef {GLDSourceDb228 & {panelReadDb?:(scope?:{advertiserId?:string})=>GLDSourceDb228,rememberPanelRows?:(collection:string,rows:unknown)=>void}} GLDCommerceDb231 */
 /** @typedef {{db:GLDCommerceDb231,cache:GLDCachePort228,advertiserId:string,body:GLDRecord228}} GLDCommerceWrite231 */
 /** @typedef {GLDReadDb231 & {panelReadDb?:()=>GLDReadDb231}} GLDFarmPanelDb231 */
+/** @typedef {GLDFarmPanelDb231 & {commerceMasterRead209?:(advertiserId:unknown)=>Promise<GLDRecord228|null>}} GLDPanelMasterDb231 */
+/** @typedef {{db:GLDPanelMasterDb231,cache:GLDCachePort228,advertiserId:string}} GLDPanelRead231 */
 /** @typedef {{db:GLDFarmPanelDb231,advertiserId:string,featureAllowed:(admin:GLDRecord228)=>boolean}} GLDFarmPanel231 */
 /** @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'listCollection'>} GLDReadDb231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228,id:string,permisos:GLDEfemerideScope228}} GLDEfemMutation231 */
@@ -1541,6 +1544,7 @@ async function territoryPublic({ cache }) {
   if (!p) return json({ success: false, message: "Catálogo territorial no inicializado" }, 503);
   return publicJson({ success: true, ...packet(p) });
 }
+/** @param {{env:GLDRecord228,request:Request,cache:Pick<GLDCachePort228,'get'>}} options */
 async function territoryAdmin({ env, request: request2, cache }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
@@ -1548,6 +1552,7 @@ async function territoryAdmin({ env, request: request2, cache }) {
   if (!p) return json({ success: false, message: "Catálogo territorial no inicializado" }, 503);
   return json({ success: true, ...packet(p) });
 }
+/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */
 async function saveCountry({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
@@ -1565,6 +1570,7 @@ async function saveCountry({ env, request: request2, db, cache, idFromPath = "" 
   await Promise.all([cache.put(ADMIN_KEY, nextAdmin), cache.put(PUBLIC_KEY, { ...pub, updated_at: now, paises })]);
   return json({ success: true, pais: saved });
 }
+/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */
 async function saveProvince({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
@@ -1584,6 +1590,7 @@ async function saveProvince({ env, request: request2, db, cache, idFromPath = ""
   await Promise.all([cache.put(ADMIN_KEY, nextAdmin), cache.put(PUBLIC_KEY, { ...pub, updated_at: now, provincias })]);
   return json({ success: true, provincia: saved });
 }
+/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'patch'|'get'>,idFromPath?:string}} options */
 async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
@@ -1892,6 +1899,7 @@ async function cityDelete146Recover(/** @type {any} */ {store,db,cache,env}){
   job.intento=null;job.procesados=(Number(job.procesados)||0)+1;await store.put(key,job);
  }
 }
+/** @param {GLDTerritoryContext231 & {db:Pick<GLDSourceDb228,'listCollection'>}} options */
 async function rebuildTerritoryRaw138({ env, request: request2, db, cache }) {
   const a = await authOr401(env, request2);
   if (a instanceof Response) return a;
@@ -1934,6 +1942,7 @@ async function getGuideCity({ cache, cityId }) {
   return { success: true, ...packet2, anunciantes:(packet2.anunciantes||[]).map(tarjetaConRedesComunes) };
 }
 // reconstruccion/worker/modules/guide.js
+/** @param {{url:URL,cache:GLDCachePort228,at?:number}} options */
 async function guidePublic({ url, cache, at = undefined }) {
   const cityId = String(url.searchParams.get("ciudad_id") || url.searchParams.get("ciudadId") || "").trim();
   const out2 = await getGuideCity({ cache, cityId });
@@ -2174,6 +2183,7 @@ async function syncEventV2({ db, cache, current = /** @type {Record<string, unkn
   await putPreparedRelationsV1({ cache, type: "event", id: id4, next, data: programacion });
   return { success: true, ciudades_actualizadas: cities };
 }
+/** @param {{cache:Pick<GLDCachePort228,'get'>,cityId:unknown,at?:number|null}} options */
 async function getEventsCityV2({ cache, cityId, at = null }) {
   const city=text7(cityId);
   if(!city)return {success:false,message:'ciudad_id obligatorio',status:400};
@@ -3893,6 +3903,7 @@ function cityExists(territory, /** @type {string} */ cityId) {
 function promoId() {
   return "PRO-" + crypto.randomUUID();
 }
+/** @param {GLDPanelRead231 & {cupoFromAdmin:(admin:GLDRecord228)=>number}} options */
 async function promosPanelDataV2({ db, cache, advertiserId, cupoFromAdmin }) {
   if(db.panelReadDb)db=db.panelReadDb();
   const [master,promos,catalogs]=await Promise.all([
@@ -4555,6 +4566,7 @@ async function duplicateVipV3({ db, cache, advertiserId, payload, max, advertise
 }
 
 // reconstruccion/worker/modules/actividades.js
+/** @param {GLDPanelRead231 & {featureAllowed:(admin:GLDRecord228)=>boolean,cupoMax:(admin:GLDRecord228)=>number}} options */
 async function actividadesPanelData({ db, cache, advertiserId, featureAllowed, cupoMax }) {
   if(db.panelReadDb)db=db.panelReadDb();
   const master=await commerceMaster205({db,cache,advertiserId,includeCatalogs:false});
@@ -4565,6 +4577,7 @@ async function actividadesPanelData({ db, cache, advertiserId, featureAllowed, c
     db.queryEqual("actividades", "anunciante_id", advertiserId,500)
   ]);
   const sedes=master.advertiser.sedes||[],advertiser=master.advertiser.datos;
+  /** @type {(GLDRecord228 & {horarios:unknown})[]} */
   const conHorarios = await Promise.all(actividades.map(async (/** @type {GLDRecord228} */ a) => ({
     ...a,
     ...(rejectedActivity(a)?{estado:"RECHAZADA",estado_moderacion:"RECHAZADO",aprobado:false}:{}),
@@ -5160,6 +5173,7 @@ async function routePanelV3({ path, request: request2, url, env, db, cache }) {
 // reconstruccion/worker/modules/eventos-panel-v2.js
 var text37 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var isFree2 = (/** @type {GLDRecord228} */ e) => text37(e && e.nivel).toUpperCase() === "FREE";
+/** @param {GLDPanelRead231 & {featureEnabled:(admin:GLDRecord228,name:string)=>boolean,cupo:(admin:GLDRecord228,name:string)=>number}} options */
 async function eventsPanelDataV2({ db, cache, advertiserId, featureEnabled: featureEnabled3, cupo: cupo3 }) {
   if(db.panelReadDb)db=db.panelReadDb();
   const [master,events,catalogs,freeSettings198]=await Promise.all([
