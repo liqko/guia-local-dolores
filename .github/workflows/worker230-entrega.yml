@@ -1,4 +1,4 @@
-name: Worker 230 — publicación y recuperación verificadas en workerd
+name: Worker 231 — diagnóstico y regresiones sin despliegue
 on:
   push:
     branches: ['fix/worker230-publicacion']
@@ -24,34 +24,39 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Compilar el Worker 230
+      - name: Compilar el Worker 231
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3 miniflare@4.20260730.0 @cloudflare/workers-types@5.20261129.1
-          node scripts/compilar-worker226.mjs 230
-          node --check entregas/worker230.mjs
+          node scripts/compilar-worker226.mjs 231
+          node --check entregas/worker231.mjs
       - name: Verificar el compilado en workerd
-        run: node --test tests/publicacion-workerd230.test.mjs
+        run: |
+          cp entregas/worker231.mjs entregas/worker230.mjs
+          node --test tests/publicacion-workerd230.test.mjs
       - name: Verificar publicación, recuperación, fecha y observabilidad
         run: |
-          GLD_CUT_WORKER=entregas/worker230.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
+          GLD_CUT_WORKER=entregas/worker231.mjs node --test tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
       - name: Diagnósticos y contrato del Worker
         run: |
-          node tests/worker/diagnosticos-editor.cjs entregas/worker230.mjs
-          node tests/worker/diagnosticos-editor.cjs entregas/worker230.mjs --cloudflare
-          node auditorias/worker227-grupos.cjs entregas/worker230.mjs
+          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs
+          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs --cloudflare
+          node auditorias/worker227-grupos.cjs entregas/worker231.mjs
       - name: Regresiones funcionales sobre el compilado
         run: |
-          GLD_WORKER=../../entregas/worker230.mjs node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
-          GLD_WORKER=../../entregas/worker230.mjs node tests/roles159/integration.mjs
-          GLD_WORKER=../../entregas/worker230.mjs node tests/eventos145/integration.mjs
+          GLD_WORKER=../../entregas/worker231.mjs node --test tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
+          GLD_WORKER=../../entregas/worker231.mjs node tests/roles159/integration.mjs
+          GLD_WORKER=../../entregas/worker231.mjs node tests/eventos145/integration.mjs
           node tests/publication-integrity.mjs
           node tests/ciudades-gestion/run.mjs
+      - name: Lote de contratos comunes sin entrega
+        if: success() && github.event.head_commit.message == 'Ejecutar lote amplio de contratos Worker 231 sin entrega'
+        run: node auditorias/worker231-lote-t1.cjs
       - name: Puerta de entrega y huella
         if: success()
         run: |
           node <<'NODE'
           const ts=require('typescript'),path=require('node:path');
-          const file=path.resolve('entregas/worker230.mjs');
+          const file=path.resolve('entregas/worker231.mjs');
           const program=ts.createProgram([file],{allowJs:true,checkJs:true,noEmit:true,target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,skipLibCheck:true,lib:['lib.es2022.d.ts','lib.webworker.d.ts'],strict:true});
           const diagnostics=ts.getPreEmitDiagnostics(program);
           const t1Codes=new Set([7006,7031,7023,7024,7034,7005,7019,7022,7008]);
@@ -63,18 +68,18 @@ jobs:
             const line=d.file.getLineAndCharacterOfPosition(d.start).line;
             return !d.file.text.split(/\r?\n/)[line].includes('root.location.reload(');
           });
-          console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,justified:diagnostics.length-t1.length-pending.length,limit:1675}));
-          if(pending.length||t1.length>1675||diagnostics.length-t1.length-pending.length!==1)throw new Error('Entrega bloqueada: regresión diagnóstica o FP1 no coincidente');
+          console.log('DELIVERY_GATE '+JSON.stringify({t1:t1.length,other:pending.length,justified:diagnostics.length-t1.length-pending.length,limit:1666}));
+          if(process.env.GITHUB_EVENT_PATH && require(process.env.GITHUB_EVENT_PATH).head_commit?.message==='Generar entrega definitiva Worker 231 sin despliegue' && t1.length!==0)throw Error('T1 pendiente: '+t1.length);
+          if(pending.length||t1.length>1666||diagnostics.length-t1.length-pending.length!==1)throw new Error('Entrega bloqueada: regresión diagnóstica o FP1 no coincidente');
           NODE
-          cd entregas && sha256sum worker230.mjs | tee worker230.sha256
-      - name: Conservar instalable 230
-        if: ${{ false }}
+          cd entregas && sha256sum worker231.mjs | tee worker231.sha256
+      - name: Conservar instalable 231 exclusivamente con cierre completo
+        if: success() && github.event.head_commit.message == 'Generar entrega definitiva Worker 231 sin despliegue'
         uses: actions/upload-artifact@v4
         with:
-          name: worker230-final
+          name: worker231-final
           path: |
-            entregas/worker230.mjs
-            entregas/worker230.sha256
-            plataforma/administracion.html
+            entregas/worker231.mjs
+            entregas/worker231.sha256
           if-no-files-found: error
           retention-days: 90
