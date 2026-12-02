@@ -61,10 +61,11 @@ function start(){
 }
 function choose(value){try{localStorage.setItem(KEY,value)}catch(_){return}if(value==='yes'){window['ga-disable-'+ID]=false;start()}else{window['ga-disable-'+ID]=true;for(const t of timers.values())clearTimeout(t);timers.clear();}}
 function controls(){let sameParent=false;try{sameParent=window.parent!==window&&window.parent.location.origin===location.origin&&/\/(?:carcasa(?:\.html)?|descubrir)\/?$/.test(window.parent.location.pathname)}catch(_){}if(sameParent)return;
- const box=document.createElement('div');box.setAttribute('role','region');box.setAttribute('aria-label','Preferencias de estadísticas');box.style.cssText='padding:8px;background:#fff;color:#222;border:1px solid #bbb;font:14px system-ui;';const msg=document.createElement('span');msg.textContent='¿Permitís estadísticas de uso con Google Analytics? ';box.append(msg);
- for(const [label,value] of [['Aceptar','yes'],['Rechazar','no']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{choose(value);msg.textContent='Preferencia guardada. ';};box.append(b)}
+ const box=document.createElement('div');box.setAttribute('role','region');box.setAttribute('aria-label','Preferencias de estadísticas');box.style.cssText='position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:12px;right:12px;max-width:520px;margin:auto;z-index:2147483647;padding:12px;background:#fff;color:#222;border:1px solid #bbb;border-radius:10px;box-shadow:0 4px 20px #0003;font:14px system-ui;display:flex;flex-wrap:wrap;align-items:center;gap:8px;';const msg=document.createElement('span');msg.textContent='¿Permitís estadísticas de uso con Google Analytics? ';box.append(msg);
+ for(const [label,value] of [['Aceptar','yes'],['Rechazar','no']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{choose(value);box.style.display='none';};box.append(b)}
  const link=document.createElement('a');link.href='/plataforma/privacidad.html';link.textContent=' Privacidad';box.append(link);document.body.append(box);
- if(preference())msg.textContent='Preferencias de estadísticas: ';
+ if(preference())box.style.display='none';
+ const settings=document.createElement('button');settings.type='button';settings.textContent='Preferencias de estadísticas';settings.style.cssText='position:fixed;bottom:0;left:0;z-index:2000;font:12px system-ui;background:#fff;color:#222;border:1px solid #bbb;padding:4px 8px;';settings.onclick=()=>{box.style.display='flex';};document.body.append(settings);
 }
 window.GLD_ANALYTICS={emit,refreshCity:()=>emit('city_view')};
 window.addEventListener('storage',e=>{if(e.key===KEY){if(e.newValue==='yes'){window['ga-disable-'+ID]=false;start()}else window['ga-disable-'+ID]=true}});
