@@ -1,6 +1,6 @@
-## 02/12/2026 — Worker 231 en corrección
+## 02/12/2026 — Worker 231 definitivo
 
-Saldo local de 112 diagnósticos estrictos pendientes, sin diagnósticos de otras familias. El [registro técnico](worker231-lotes-verificados.md) conserva contratos, cotejo semántico y resultados. Entrega definitiva pendiente.
+Los 1.666 diagnósticos T1 quedaron resueltos. La compilación definitiva aprobó el perfil estricto y ambos perfiles del editor con cero diagnósticos, las 175 pruebas obligatorias y las integraciones. Se confirmaron los consumos del corte simulado. El [registro técnico](worker231-lotes-verificados.md#cierre-del-worker-231) contiene la evidencia, la revisión semántica y la huella del compilado. Cierre en `fix/worker230-publicacion`, sin despliegue ni integración a main.
 
 ## 01/12/2026 — Worker 231 en revisión estricta
 

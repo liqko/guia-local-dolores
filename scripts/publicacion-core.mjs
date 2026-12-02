@@ -462,7 +462,11 @@ const hosting = 'https://anunciantes-guialocal.web.app/';
  * @param {Omit<RequestInit,'body'> & {body?:string,allowMissing?:boolean,observe?:GLDPublicationObserver231,capture?:(value:{response:Response,raw:string})=>void}} [settings]
  */
 async function readJson(read, url, settings) {
-  const {allowMissing=false,observe=(_step)=>{},capture=(_captured)=>{},...options}=settings??{};
+  /** @preserve @type {GLDPublicationObserver231} */
+  const ignoreObservation=()=>{};
+  /** @preserve @type {(value:{response:Response,raw:string})=>void} */
+  const ignoreCapture=()=>{};
+  const {allowMissing=false,observe=ignoreObservation,capture=ignoreCapture,...options}=settings??{};
   const target=new URL(url);
   const {response,raw}=await readPublicationResponse(read,url,{...options,signal:AbortSignal.timeout(90000)},(response,raw,complete)=>{
     let consumption=null;

@@ -103,6 +103,36 @@ export class HostingCoordinator223 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
  }
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'wake-plan',cutoff:number}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,pending:number[],nextAt:number|null,hasIntent:boolean,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-open',cutoff:number,by?:unknown}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,done?:boolean,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-status',cutoff:number}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-result',cutoff:number,ok:boolean,message:string}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {GLDHostingCommand231} input
+  * @returns {Promise<unknown>}
+  */
  /** @preserve @param {GLDHostingCommand231} input */
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};

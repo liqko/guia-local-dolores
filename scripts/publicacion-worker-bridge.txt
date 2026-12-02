@@ -84,6 +84,10 @@ async function observeHosting223(action,run){
 function observeHostingCoordinator230(input,metrics,ok){
  console.log(JSON.stringify({event:'gld_hosting_coordinator',worker_version:WORKER_VERSION,action:input.action,cutoff:input.cutoff??null,ok,...metrics}));
 }
+/**
+ * @typedef {GLDHostingAlarmActor231 & {fetch:(request:Request)=>Promise<Response>,hostingCoordinator223?:InstanceType<typeof GLD_PUBLICADOR223.HostingCoordinator223>,hostingWakePromise223?:Promise<unknown>|null}} GLDHostingActor231
+ * @param {GLDHostingActor231} actor
+ */
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
@@ -115,17 +119,23 @@ async function confirmUrgentIntent223(actor,intent){
  };
  await observeHosting223('confirm-urgent',observe=>w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json',observe}));
 }
+/** @param {GLDHostingActor231} actor */
 async function hostingWake223(actor,trigger='scheduled'){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
  if(!hostingConfig223(actor.env))return {disabled:true};
  const work=(async()=>{
   const coordinator=hostingActor223(actor),env=localHostingEnv223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
-  let plan=await coordinator.dispatch({action:'wake-plan',cutoff});
+  /** @param {number} stamp */
+  async function wakePlan(stamp){
+   const plan=await coordinator.dispatch({action:'wake-plan',cutoff:stamp});
+   return plan;
+  }
+  let plan=await wakePlan(cutoff);
   if(plan.nextAt===null){
    await hostingAlarmQueue223(actor,async()=>{
     const storage=actor.state.storage;
     if(!(await storage.get(HOSTING_WAKE_MARK223)))return;
-    const latest=await coordinator.dispatch({action:'wake-plan',cutoff});
+    const latest=await wakePlan(cutoff);
     if(latest.nextAt===null){await storage.deleteAlarm();await storage.delete(HOSTING_WAKE_MARK223);}
    });
    return {cutoff,private:plan.state.private.phase,public:plan.state.public.phase};
@@ -133,11 +143,11 @@ async function hostingWake223(actor,trigger='scheduled'){
   // Arm before external I/O so an interrupted invocation can recover.
   await armHostingWake223(actor,Date.now()+20*60000);
   try{
-   if(plan.hasIntent){await coordinator.dispatch({action:'reconcile'});plan=await coordinator.dispatch({action:'wake-plan',cutoff});}
+   if(plan.hasIntent){await coordinator.dispatch({action:'reconcile'});plan=await wakePlan(cutoff);}
    for(const previous of plan.pending)await runCut223(env,previous,true,trigger);
    return await runCut223(env,cutoff,false,trigger);
   }finally{
-   await hostingAlarmQueue223(actor,async()=>{const plan=await coordinator.dispatch({action:'wake-plan',cutoff:cityBookBoundary(cityBookDay(Date.now()))});if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
+   await hostingAlarmQueue223(actor,async()=>{const plan=await wakePlan(cityBookBoundary(cityBookDay(Date.now())));if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
