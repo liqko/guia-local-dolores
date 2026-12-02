@@ -438,3 +438,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El lote anterior de 228 T1 aprobó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46884830318) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46884830211).
 - Los objetos privados comparten los contratos de almacenamiento y comando. La revisión conserva la serialización de solicitudes, el orden de reconciliación, las comprobaciones de identidad y la revocación. La eliminación de una proyección preparada sólo exige las capacidades usadas por la operación y mantiene la lectura previa que evita borrar una clave ausente.
 - El perfil estricto local da 192 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 32 pruebas dirigidas.
+
+### Diario de publicaciones comerciales
+
+- El lote anterior de 192 T1 pasó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46885137016) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46885136988).
+- Se tiparon comandos, intenciones, referencias y recibos del diario comercial. El cotejo preserva la intención existente, la verificación de su huella, el registro antes de la mutación, la recuperación sin repetir la escritura y el máximo de seis reintentos.
+- El perfil estricto local da 173 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Aprobadas 25 pruebas dirigidas. La regresión histórica opcional de Publicidad 143 exige `worker/base-observado136.mjs`, ausente en esta rama, y terminó antes de cargar el Worker.
