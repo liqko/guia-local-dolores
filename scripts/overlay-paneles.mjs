@@ -165,7 +165,9 @@ try {
       assert.equal(catalogues.length,1,'Referencia territorial ambigua o ausente');
       const helpers=[...source.matchAll(helperTag)];
       assert.ok(helpers.length<=1,'Referencia duplicada del helper');
-      return source.replace(helperTag,'').replace(catalogueTag,tag=>tag+'\n<script src="'+helperPath+'"></script>');
+      if(helpers.length===1&&helpers[0].index>catalogues[0].index)return source;
+      const without=helpers.length?source.slice(0,helpers[0].index)+source.slice(helpers[0].index+helpers[0][0].length):source;
+      return without.replace(catalogueTag,tag=>tag+'\n<script src="'+helperPath+'"></script>');
     };
     assert.ok(updated.includes(helperPath),'El código fuente perdió el helper');
     assert.ok(before.files[helperPath],'Recurso territorial ausente en Hosting');
