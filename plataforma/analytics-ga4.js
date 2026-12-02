@@ -60,14 +60,14 @@ function start(){
  let searchTimer;document.addEventListener('input',e=>{if(!e.target.matches?.('#buscadorGlobal,#f-q'))return;clearTimeout(searchTimer);if(e.target.value.trim())searchTimer=setTimeout(()=>emit('search_use'),650);});
 }
 function choose(value){try{localStorage.setItem(KEY,value)}catch(_){return}if(value==='yes'){window['ga-disable-'+ID]=false;start()}else{window['ga-disable-'+ID]=true;for(const t of timers.values())clearTimeout(t);timers.clear();}}
-function controls(){let sameParent=false;try{sameParent=window.parent!==window&&window.parent.location.origin===location.origin&&/\/(?:carcasa(?:\.html)?|descubrir)\/?$/.test(window.parent.location.pathname)}catch(_){}if(sameParent)return;
+function controls(){if(window.GLD_POPUPS)return;let sameParent=false;try{sameParent=window.parent!==window&&window.parent.location.origin===location.origin&&/\/(?:carcasa(?:\.html)?|descubrir)\/?$/.test(window.parent.location.pathname)}catch(_){}if(sameParent)return;
  const box=document.createElement('div');box.setAttribute('role','region');box.setAttribute('aria-label','Preferencias de estadísticas');box.style.cssText='position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:12px;right:12px;max-width:520px;margin:auto;z-index:2147483647;padding:12px;background:#fff;color:#222;border:1px solid #bbb;border-radius:10px;box-shadow:0 4px 20px #0003;font:14px system-ui;display:flex;flex-wrap:wrap;align-items:center;gap:8px;';const msg=document.createElement('span');msg.textContent='¿Permitís estadísticas de uso con Google Analytics? ';box.append(msg);
  for(const [label,value] of [['Aceptar','yes'],['Rechazar','no']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{choose(value);box.style.display='none';};box.append(b)}
  const link=document.createElement('a');link.href='/plataforma/privacidad.html';link.textContent=' Privacidad';box.append(link);document.body.append(box);
  if(preference())box.style.display='none';
  const settings=document.createElement('button');settings.type='button';settings.textContent='Preferencias de estadísticas';settings.style.cssText='position:fixed;bottom:0;left:0;z-index:2000;font:12px system-ui;background:#fff;color:#222;border:1px solid #bbb;padding:4px 8px;';settings.onclick=()=>{box.style.display='flex';};document.body.append(settings);
 }
-window.GLD_ANALYTICS={emit,refreshCity:()=>emit('city_view')};
+window.GLD_ANALYTICS={emit,preference,choose,refreshCity:()=>emit('city_view')};
 window.addEventListener('storage',e=>{if(e.key===KEY){if(e.newValue==='yes'){window['ga-disable-'+ID]=false;start()}else window['ga-disable-'+ID]=true}});
  function ready(){controls();start()}
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready,{once:true});else ready();
