@@ -1,3 +1,4 @@
+// Reintento de publicación territorial 2026-12-02 tras incidencia de Actions.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
