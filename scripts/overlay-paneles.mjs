@@ -14,6 +14,16 @@ const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const hostingHash = bytes => sha(gzipSync(bytes));
+// Preflight local de las expresiones antes de consultar Hosting o adquirir el bloqueo.
+{
+  const input='<script src="/plataforma/assets/app/123abc-territorio-cache.js?v=2"></script>';
+  const result=input.replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
+  assert.equal(result,'<script src="/plataforma/territorio-cache.js"></script>');
+  const scripts=[...'<script>const x=1;</script>'.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+  assert.equal(scripts.length,1);
+  new Function(scripts[0][2]);
+  console.log('Preflight de referencias y sintaxis: aprobado');
+}
 const { GoogleAuth } = createRequire(import.meta.url)('google-auth-library');
 const token = await new GoogleAuth({
   credentials: JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),
