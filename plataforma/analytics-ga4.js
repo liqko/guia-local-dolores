@@ -7,7 +7,7 @@ const modules={'carcasa':'carcasa','anunciantes':'guia','promos':'promociones','
 const route=location.pathname.replace(/\/$/,'').split('/').pop().replace(/\.html$/,'');
 const page=route==='descubrir'?'carcasa':route;
 const module=modules[page];if(!module||['admin','panel'].includes(new URLSearchParams(location.search).get('modo')))return;
-let started=false,observer,mutation,lastModule='';const seen=new Set(),timers=new Map(),observed=new WeakSet(),intersecting=new WeakSet();
+let started=false,observer,mutation;const seen=new Set(),timers=new Map(),observed=new WeakSet(),intersecting=new WeakSet();
 const allowed=new Set(['module_view','advertiser_impression','advertiser_open','advertiser_contact','advertiser_share','advertiser_favorite','category_select','ad_impression','ad_click','content_impression','content_click','city_view','search_use']);
 const safe=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(v)?v:'';
 const preference=()=>{try{return localStorage.getItem(KEY)}catch(_){return null}};
