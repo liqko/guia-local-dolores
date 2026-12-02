@@ -401,3 +401,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - Los contratos de titularidad reutilizan la firma del commit de Firestore, el snapshot de la revisión administrativa y los puertos de preparación. El publicador y Hosting comparten contratos de utilidades y formatos de lectura para Node y Web.
 - El cotejo de instrucciones ejecutables confirmó que se conservan la revisión administrativa, su commit condicionado y la validación anterior que rechaza si falta el titular. La comprobación explícita del índice publicado requiere una etapa cuando se solicita cotejar el archivo local.
 - Perfil estricto local con 399 T1 y cero diagnósticos adicionales. 29 pruebas dirigidas aprobadas. Los cinco registros de consumo emitidos por esa selección coinciden con la referencia.
+
+### Compatibilidad nativa y contratos de lectura
+
+- El control nativo del lote de 399 T1 detectó una diferencia entre las bibliotecas del editor en el tipo del resultado de TextEncoder. El almacenamiento Web conserva el mismo búfer ordinario y sólo materializa una copia si la memoria recibida no usa ArrayBuffer. La comprobación del límite de preparación precede a la copia. [Validación que detectó el problema](https://github.com/liqko/guia-local-dolores/actions/runs/46882326415).
+- Se tiparon las entradas administrativas de sesión y proyección, los recibos de términos y las filas hijas. El corte urgente mantiene la verificación de identidad y sólo interpreta sus declaraciones si está presente la cabecera ya validada. El cotejo semántico confirmó que las lecturas del resumen de uso conservan el orden de invocación y siguen ejecutándose en paralelo.
+- El perfil estricto local queda en 366 T1 y cero diagnósticos de otras familias. Ambos perfiles de editor dan cero. Se aprobaron 43 pruebas dirigidas antes de adelantar la comprobación del límite a la copia en la ruta de búfer no ordinario.

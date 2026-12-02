@@ -9,6 +9,12 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 function bytes(value){return typeof value==='string'?enc.encode(value):value;}
 /**
  * @preserve
+ * @param {Uint8Array<ArrayBufferLike>} value
+ * @returns {value is Uint8Array<ArrayBuffer>}
+ */
+function hasArrayBuffer(value){return value.buffer instanceof ArrayBuffer;}
+/**
+ * @preserve
  * @param {string[]} parts
  */
 function pathOf(...parts){const path=parts.join('/').split('/').filter(Boolean);if(path.some(p=>p==='.'||p==='..'))throw Error('Ruta inválida');return '/'+path.join('/');}
@@ -65,7 +71,7 @@ export function createWebPublisher(...args){
   * @param {string} path
   * @param {string|Uint8Array<ArrayBuffer>} value
   */
- function put(path,value){path=pathOf(path);const b=bytes(value),previous=data.get(path);if(size-(previous?.byteLength||0)+b.byteLength>limit)throw Error('Límite de preparación en memoria');size+=b.byteLength-(previous?.byteLength||0);data.set(path,b);addDirs(path);}
+ function put(path,value){path=pathOf(path);const encoded=bytes(value),previous=data.get(path);if(size-(previous?.byteLength||0)+encoded.byteLength>limit)throw Error('Límite de preparación en memoria');const b=hasArrayBuffer(encoded)?encoded:new Uint8Array(encoded);size+=b.byteLength-(previous?.byteLength||0);data.set(path,b);addDirs(path);}
  for(const [path,value] of initial)put(path,value);
  const io={
   /**

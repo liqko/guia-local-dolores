@@ -12,7 +12,9 @@ replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","as
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");
 replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));",`const data=await request.json();
  if(['urgent','commit-urgent'].includes(data.op)){
-  const claims=JSON.parse(b64decode2(request.headers.get('Authorization').split('.')[1]));
+  const authorization=request.headers.get('Authorization');
+  if(!authorization)return json({success:false,message:'Identidad de publicación inválida.'},401,{'Cache-Control':'no-store'});
+  const claims=JSON.parse(b64decode2(authorization.split('.')[1]));
   if(claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización urgente manual requerida.'},403);
   if(env.GLD_HOSTING_COORDINATION==='1'){
    const owner='gh:'+claims.run_id+':urgent',token=request.headers.get('X-GLD-Hosting-Lease');
