@@ -28,6 +28,7 @@ function offerInstall(){if(offered||installed()||read('gld_app_installed_v1')===
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
 window.addEventListener('appinstalled',()=>{installPrompt=null;write('gld_app_installed_v1','1');});
 window.GLD_POPUPS={enqueue,consent};
-function init(){if(!document.body||!window.GLD_ANALYTICS)return;ready=true;consent();offerInstall();next();}
-if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
+function init(){if(ready||!document.body||!window.GLD_ANALYTICS)return;ready=true;consent();offerInstall();next();}
+document.addEventListener('DOMContentLoaded',init,{once:true});
+if(document.readyState==='complete')init();
 })();
