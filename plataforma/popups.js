@@ -28,7 +28,7 @@ function offerInstall(){if(offered||installed()||read('gld_app_installed_v1')===
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
 window.addEventListener('appinstalled',()=>{installPrompt=null;write('gld_app_installed_v1','1');});
 window.GLD_POPUPS={enqueue,consent};
-function init(){if(ready||!document.body||!window.GLD_ANALYTICS)return;ready=true;consent();offerInstall();next();}
+function init(){if(ready||!document.body||!window.GLD_ANALYTICS)return;ready=true;const button=document.createElement('button');button.type='button';button.textContent='Preferencias de estadísticas';button.style.cssText='display:block;margin:12px auto;padding:8px 12px;border:1px solid var(--gld-theme-border,#ccc);border-radius:8px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-text,#203844);font:14px system-ui;';button.onclick=()=>consent(true);document.body.append(button);consent();offerInstall();next();}
 document.addEventListener('DOMContentLoaded',init,{once:true});
 if(document.readyState==='complete')init();
 })();
