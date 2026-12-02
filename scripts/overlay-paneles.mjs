@@ -156,6 +156,26 @@ try {
       html=html.replace(/(<script\b[^>]*\bsrc=["'])(\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?)([^"'?]+)(?:\?[^"']*)?(["'])/gi,(all,pre,dir,name,quote)=>name===script?pre+target+quote:all);
     }
     for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type=["'](?:module|application\/json)/i.test(m[1]))new Function(m[2]);
+    // El recurso compartido debe existir y estar enlazado una sola vez. El
+    // HTML activo puede proceder de una publicación intermedia que omitió el enlace.
+    const helperTag=/<script\b[^>]*\bsrc=["']\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?ciudad-etiqueta\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi;
+    const catalogueTag=/<script\b[^>]*\bsrc=["']\/plataforma\/territorio-cache\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi;
+    const repairHelper=(source)=>{
+      const catalogues=[...source.matchAll(catalogueTag)];
+      assert.equal(catalogues.length,1,'Referencia territorial ambigua o ausente');
+      const helpers=[...source.matchAll(helperTag)];
+      assert.ok(helpers.length<=1,'Referencia duplicada del helper');
+      return source.replace(helperTag,'').replace(catalogueTag,tag=>tag+'\n<script src="'+helperPath+'"></script>');
+    };
+    assert.ok(updated.includes(helperPath),'El código fuente perdió el helper');
+    assert.ok(before.files[helperPath],'Recurso territorial ausente en Hosting');
+    const sample='<script src="/plataforma/territorio-cache.js"></script>';
+    assert.equal(repairHelper(repairHelper(sample)),repairHelper(sample),'Reparación no idempotente');
+    html=repairHelper(html);
+    assert.equal([...html.matchAll(helperTag)].length,1,'Sin referencia única del helper');
+    const expectedCalls=(updated.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length;
+    assert.equal((html.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length,expectedCalls,'Diferencia de llamadas territoriales');
+    for(const marker of ['gld-mis-anuncios','VOLVER / CAMBIAR DE ANUNCIANTE','IR A MI PANEL PERSONAL','btnCerrarSesionCuenta'])assert.ok(html.includes(marker),'Falta cambio comercial: '+marker);
     assert.ok(html.includes(helperPath),'Sin helper: '+path);
     await put(path,Buffer.from(html));
   }
