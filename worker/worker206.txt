@@ -784,7 +784,7 @@ async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid){
  const version=await db.getVersioned('publicidad_estado',aid);
  let state=version.doc;
  if(!state){
-  const rows=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter(row=>publicationAuthority(row)!=='ELIMINADA');
+  const rows=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter((/** @type {GLDRecord228} */ row)=>publicationAuthority(row)!=='ELIMINADA');
   state={anunciante_id:aid,iniciales_usadas:rows.length,guardadas:rows.map((/** @type {any} */ p)=>String(p.publicidad_id||p.id)),activas:rows.filter((/** @type {any} */ p)=>p.estado==='ACTIVA').map((/** @type {any} */ p)=>String(p.publicidad_id||p.id))};
  }
  state=structuredClone(state);
@@ -943,7 +943,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
 async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertiserId:aid,ids}){
  const cfg=publicityContractV101(await db.get('anunciantes_administracion',aid));
  const selected=[...new Set((ids||[]).map(text).filter(Boolean))];
- const own=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter(row=>publicationAuthority(row)!=='ELIMINADA');
+ const own=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter((/** @type {GLDRecord228} */ row)=>publicationAuthority(row)!=='ELIMINADA');
  const equal=(/** @type {any} */ a,/** @type {any} */ b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
  if(equal(own.filter((/** @type {any} */ p)=>p.estado==='ACTIVA').map((/** @type {any} */ p)=>text(p.publicidad_id||p.id)),selected))return {success:true,sin_cambios:true,publicidades:own};
  const {state,options}=await publicityStateV101(db,aid);
@@ -1999,10 +1999,12 @@ function redesWebComunes(/** @type {unknown} */ value){
  const fields=/** @type {GLDRecord228} */ (value);
  return {habilitado:fields.habilitado===true,...Object.fromEntries(REDES_WEB_FIELDS.map(k=>[k,String(fields[k]??'').trim()]))};
 }
+/** @param {GLDRecord228} sede @param {GLDRecord228|null|undefined} common */
 function sedeConRedesComunes(sede,common){
  if(common?.habilitado!==true)return sede;
  return {...sede,...Object.fromEntries(REDES_WEB_FIELDS.map(k=>[k,String(common[k]??'').trim()]))};
 }
+/** @param {GLDRecord228 & {sedes?:GLDRecord228[],redes_web_comunes?:GLDRecord228}} card */
 function tarjetaConRedesComunes(card){
  const cfg=card.redes_web_comunes;
  return {...card,sedes:(card.sedes||[]).map(s=>sedeConRedesComunes(s,cfg))};
@@ -2156,11 +2158,21 @@ async function getPreparedRelationsV1({ cache, type, id: id4, current, load }) {
   if (packet2 && packet2.revision === revision(current) && packet2.data) return packet2.data;
   return load();
 }
+/**
+ * @param {{cache:Pick<GLDCachePort228,'put'> & Partial<Pick<GLDCachePort228,'get'|'del'>>,type:string,id:unknown,next:GLDRecord228|null|undefined,data?:unknown}} options
+ */
 async function putPreparedRelationsV1({ cache, type, id: id4, next, data }) {
-  if(type==='event'&&Number(next?.programacion_version)===2&&Array.isArray(next.programacion))return;
-  if(type==='activity'&&Number(next?.horarios_version)===2&&Array.isArray(next.horarios))return;
+  if(type==='event'&&next&&Number(next.programacion_version)===2&&Array.isArray(next.programacion))return;
+  if(type==='activity'&&next&&Number(next.horarios_version)===2&&Array.isArray(next.horarios))return;
   if(['publicity-media','publicity-seg'].includes(type)&&Number(next?.relaciones_version)===2)return;
-  if(!next){if(await cache.get(key(type,id4)))await cache.del(key(type,id4));return;}
+  if(!next){
+    if(!cache.get)throw Error('Falta lectura de la proyección preparada.');
+    if(await cache.get(key(type,id4))){
+      if(!cache.del)throw Error('Falta eliminación de la proyección preparada.');
+      await cache.del(key(type,id4));
+    }
+    return;
+  }
   await cache.put(key(type,id4),{revision:revision(next),data});
 }
 
@@ -2225,8 +2237,7 @@ function eventActiveAt206(row,at){
  const end=eventPublicEnd206(row);
  return !end||Date.parse(end)>=at;
 }
-/** @param {GLDRecord228[]} programacion @param {string} city */
-/** @param {GLDRecord228} event */
+/** @param {GLDRecord228} event @param {GLDRecord228[]} programacion @param {string} city */
 function cityEvent(event, programacion, city) {
   const local = programacion.filter((p) => p.activo !== false && text7(p.ciudad_id || event.ciudad_id) === city);
   const dates = local.map((/** @type {GLDRecord228} */ p) => text7(p.fecha)).filter(Boolean).sort();
@@ -2492,7 +2503,7 @@ async function getFarmCity({ cache, cityId }) {
 }
 
 var text13 = (/** @type {unknown} */ v) => String(v ?? "").trim();
-var out = (r) => r.status ? json(r, r.status) : publicJson(r);
+var out = (/** @type {GLDRecord228 & {status?:number}} */ r) => r.status ? json(r, r.status) : publicJson(r);
 /** @param {GLDPublicRoute231} options */
 async function routePublicV4({ path, request: request2, url, cache, cityBookCutoff }) {
   if (path === "/territory/public" && request2.method === "GET") return territoryPublic({ cache });
@@ -3497,8 +3508,11 @@ async function routePublicV12(ctx) {
 // One authoritative private access record per account. Password verifiers remain
 // in the existing mail projection; ordinary sessions never read that projection.
 // SQL mutations are serialized by the existing Durable Object request queue.
-/** @param {GLDActorEnvironment231} env @param {GLDCommonPorts228['sid']} sid */
-async function accessRecord201(env, sid, command = /** @type {{action:'read'|'revoke'|'policy'|'admin'|'invalidate-admin',deleted?:boolean,policy?:{activo:boolean,revision:string},admin?:Record<string,unknown>,generation?:number}} */ ({ action: 'read' })) {
+/** @typedef {{exec:(statement:string,...args:(string|number|null|undefined)[])=>Iterable<{value:string}> & {rowsRead?:number,rowsWritten?:number}}} GLDPrivateSql231 */
+/** @typedef {{storage:{sql:GLDPrivateSql231}}} GLDPrivateActorState231 */
+/** @typedef {{action:'read'|'revoke'|'policy'|'admin'|'invalidate-admin',deleted?:boolean,policy?:{activo:boolean,revision:string},admin?:GLDRecord228,generation?:number}} GLDAccessCommand231 */
+/** @param {GLDActorEnvironment231} env @param {GLDCommonPorts228['sid']} sid @param {GLDAccessCommand231} [command] */
+async function accessRecord201(env, sid, command = { action: 'read' }) {
   sid=String(sid||'').trim();
   if(!sid||!env.GLD_PUBLIC_CACHE)throw httpError('Registro de acceso no disponible.',503);
   const report=env.__gldRequestReport119;
@@ -3517,7 +3531,9 @@ async function accessRecord201(env, sid, command = /** @type {{action:'read'|'re
   }catch(error){if(metrics)metrics.failures=(metrics.failures??0)+1;throw error;}
 }
 class AccessRecord201 {
+  /** @param {GLDPrivateActorState231} state @param {GLDRecord228 & {GLD_CACHE_KV:Pick<GLDKvTextStore231,'get'>}} env */
   constructor(state,env){this.sql=state.storage.sql;this.env=env;this.sql.exec('CREATE TABLE IF NOT EXISTS private_access201 (slot INTEGER PRIMARY KEY, value TEXT NOT NULL)');}
+  /** @param {GLDAccessCommand231 & {sid:string}} body */
   async fetch(body){
     const metrics={rows_read:0,rows_written:0,legacy_gets:0,legacy_failures:0};
     const query=(/** @type {string} */ sql,/** @type {(string | undefined)[]} */ ...args)=>{const cursor=this.sql.exec(sql,...args),rows=[...cursor];metrics.rows_read+=cursor.rowsRead||0;metrics.rows_written+=cursor.rowsWritten||0;return rows;};
@@ -3745,7 +3761,7 @@ async function subscriberSession({ env, request: request2 }) {
     persistent: s.persistent === true
   };
 }
-/** @param {GLDCommonPorts228['advertiserId']} advertiserId @param {string} moduleName */
+/** @param {{ok?:boolean,auth?:GLDRecord228[],admin_panel?:boolean,aid?:unknown}|null|undefined} session2 @param {GLDCommonPorts228['advertiserId']} advertiserId @param {string} moduleName */
 function sessionAllows(session2, advertiserId, moduleName, { write = false } = {}) {
   if (!session2 || !session2.ok) return false;
   const aid = text27(advertiserId);
@@ -3966,6 +3982,7 @@ function comparable(v) {
 function sameValueV1(a, b) {
   return JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 }
+/** @param {GLDRecord228|null|undefined} current @param {GLDRecord228} next */
 function changedFieldsV1(current, next, { timestamps = ["actualizado", "actualizado_en"], touch = false, fields = /** @type {string[]|null} */ (null) } = {}) {
   if (!current) return { ...next };
   /** @type {GLDRecord228} */
@@ -5627,7 +5644,7 @@ function mapBy2(rows, field) {
   return m;
 }
 /** @param {string} idField */
-function relObjects2(/** @type {unknown} */ values, map, idField) {
+function relObjects2(/** @type {unknown} */ values, /** @type {Map<string,GLDRecord228>} */ map, idField) {
   return ids3(values).map((id4) => {
     const x = map.get(id4) || {};
     return { [idField]: id4, nombre: text41(x.nombre), insignia: text41(x.insignia) };
@@ -5820,7 +5837,7 @@ async function ensureGuideBaseFromPrivateInternal({db,cache,advertiserId}){
  await cache.put(key,value);return value;
 }
 /** @param {GLDCommonPorts228['aid']} aid */
-async function guideBaseForMutationInternal(cache,aid){
+async function guideBaseForMutationInternal(/** @type {Pick<GLDCachePort228,'get'> & {ensureGuideBaseInternal?:(aid:string)=>Promise<unknown>}} */ cache,aid){
  const base=await cache.get(guideAdvertiserKey(aid));
  if(base&&Array.isArray(base.cards))return base;
  if(cache.ensureGuideBaseInternal)return cache.ensureGuideBaseInternal(aid);
@@ -7250,7 +7267,7 @@ function mapBy3(rows, field) {
   return m;
 }
 /** @param {string} idField */
-function relObjects3(/** @type {unknown} */ values, map, idField) {
+function relObjects3(/** @type {unknown} */ values, /** @type {Map<string,GLDRecord228>} */ map, idField) {
   return ids5(values).map((id4) => {
     const x = map.get(id4) || {};
     return { [idField]: id4, nombre: text56(x.nombre), insignia: text56(x.insignia) };
@@ -7280,7 +7297,7 @@ function updateIndexRow(row, patch) {
   return out2;
 }
 /** @param {Pick<GLDCachePort228,'get'|'put'>} cache @param {GLDCommonPorts228['aid']} aid @param {GLDRecord228|null|undefined} patch */
-async function patchAdminIndex(cache, aid, patch, cities) {
+async function patchAdminIndex(cache, aid, patch, /** @type {unknown} */ cities) {
   const packet2 = await cache.get(ADMIN_ADVERTISERS_KEY);
   if (!packet2 || !Array.isArray(packet2.results)) return;
   const rows = [...packet2.results];
@@ -10084,8 +10101,15 @@ function roleProjection192(/** @type {string} */ c,row){
  if(c!=='suscriptores')return structuredClone(row);
  return Object.fromEntries(['id','suscriptor_id','nombre','mail','activo'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
 }
+/**
+ * @typedef {{kind:'snapshot',sid?:unknown}
+ * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'patch',collection:string,id:string,patch:unknown,options?:GLDWriteOptions228}
+ * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
+ * | {kind:'commitPatches',entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
+ */
 class PrivateRoles192 {
- /** @param {(() => GLDSourceDb228)|null} [sourceFactory] */
+ /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void}}} state @param {GLDActorEnvironment231} env @param {(() => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
   this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   this.metrics={rows_read:0,rows_written:0};
@@ -10130,7 +10154,7 @@ class PrivateRoles192 {
   for(const ref of refs)rows.push({...ref,row:await db.get(ref.c,ref.id)});
   this.state.storage.transactionSync(()=>{for(const ref of rows)this.put(ref.c,ref.id,ref.row);this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');});
  }
- async execute(body,/** @type {GLDSourceDb228} */ db){
+ async execute(/** @type {GLDPrivateRoleCommand231} */ body,/** @type {GLDSourceDb228} */ db){
   await this.recover(db);
   if(body.kind==='snapshot'){
    const moderators=await this.directory('superadmins',db),commerce=await this.directory('personal_comercial',db);
@@ -10160,6 +10184,7 @@ class PrivateRoles192 {
   });
   return value;
  }
+ /** @param {GLDPrivateRoleCommand231} body */
  async fetch(body){
   const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;
   /** @type {GLDReport228} */
@@ -10189,10 +10214,10 @@ async function roleActor192(env,body){
  return result.value;
 }
 /** @param {Pick<GLDSourceDb228,'patch'|'delete'|'commitPatches'>} db */
-function roleSourceDb192(db,env){return {...db,
+function roleSourceDb192(db,/** @type {GLDActorEnvironment231} */ env){return {...db,
  patch:(/** @type {string} */ c,/** @type {string} */ id,/** @type {unknown} */ patch,options={})=>ROLE_SOURCE192.has(c)?roleActor192(env,{kind:'patch',collection:c,id,patch,options}):db.patch(c,id,patch,options),
  delete:(/** @type {string} */ c,/** @type {string} */ id,options={})=>ROLE_SOURCE192.has(c)?roleActor192(env,{kind:'delete',collection:c,id,options}):db.delete(c,id,options),
- commitPatches:entries=>entries.some(e=>ROLE_SOURCE192.has(e.collection))?roleActor192(env,{kind:'commitPatches',entries}):db.commitPatches(entries)
+ commitPatches:(/** @type {GLDSourceMutation231[]} */ entries)=>entries.some(e=>ROLE_SOURCE192.has(e.collection))?roleActor192(env,{kind:'commitPatches',entries}):db.commitPatches(entries)
 };}
 async function rolesRead192(ctx,sid=''){
  const snapshot=await roleActor192(ctx.env,{kind:'snapshot',sid}),base=ctx.db.panelReadDb?ctx.db.panelReadDb():ctx.db;

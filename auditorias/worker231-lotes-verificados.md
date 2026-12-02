@@ -432,3 +432,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - Se declararon los contratos de distribución de eventos, alcance de revisión y titularidad. El cotejo conserva las consultas territoriales condicionadas y la publicación global de eventos históricos sin alcance guardado.
 - El transporte del corte comparte el entorno entre el Worker y el puente. El manejador confirma que dispone del binding antes de ejecutar una operación interna. Se preservan autorizaciones, checkpoints, recuperación y orden de publicación.
 - El perfil estricto local da 228 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Pasaron 38 pruebas dirigidas y las integraciones de Eventos, Actividades y Guía.
+
+### Comandos de acceso y roles y proyecciones preparadas
+
+- El lote anterior de 228 T1 aprobó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46884830318) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46884830211).
+- Los objetos privados comparten los contratos de almacenamiento y comando. La revisión conserva la serialización de solicitudes, el orden de reconciliación, las comprobaciones de identidad y la revocación. La eliminación de una proyección preparada sólo exige las capacidades usadas por la operación y mantiene la lectura previa que evita borrar una clave ausente.
+- El perfil estricto local da 192 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 32 pruebas dirigidas.
