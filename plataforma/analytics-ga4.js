@@ -1,4 +1,4 @@
-/* GA4 public analytics. No requests to Guía Local backend. */
+/* GA4 public analytics. Visible consent release. No requests to Guía Local backend. */
 (function(){
 'use strict';
 if(window.GLD_ANALYTICS)return;
