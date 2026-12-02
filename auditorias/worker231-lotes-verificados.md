@@ -425,3 +425,10 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El lote anterior de 294 T1 aprobó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46883832809) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46883832854).
 - Se compartió el contrato de mutación entre la proyección privada, las escrituras preparadas de una ficha y la caché de la solicitud. Se tiparon el resumen publicado de Gran Hermano y su delta con las cuatro categorías originales. El cotejo confirmó que se conservan las invalidaciones y las lecturas, el orden de persistencia, los límites de escritura y los estados previos de moderación que requieren revisión.
 - El perfil estricto local da 256 T1 y cero diagnósticos de otras familias. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 45 pruebas dirigidas sobre el corte, el diario privado, el guardado de fichas y Titularidad.
+
+### Alcance de eventos y contrato de corte
+
+- El lote anterior de 256 T1 aprobó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46884322933) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46884322852).
+- Se declararon los contratos de distribución de eventos, alcance de revisión y titularidad. El cotejo conserva las consultas territoriales condicionadas y la publicación global de eventos históricos sin alcance guardado.
+- El transporte del corte comparte el entorno entre el Worker y el puente. El manejador confirma que dispone del binding antes de ejecutar una operación interna. Se preservan autorizaciones, checkpoints, recuperación y orden de publicación.
+- El perfil estricto local da 228 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Pasaron 38 pruebas dirigidas y las integraciones de Eventos, Actividades y Guía.

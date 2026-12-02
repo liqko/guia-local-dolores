@@ -25,7 +25,9 @@ replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundar
  if(env.GLD_CUT_EXECUTOR==='cloudflare'&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  return handleCityBookCut223({data,env,report});
 }
+/** @param {{data:GLDCityBookCutCommand231,env:GLDActorEnvironment231,report:GLDReport228}} options */
 async function handleCityBookCut223({data,env,report}){
+ if(!hasCityBookActor(env))throw httpError('Publicación de ciudades no habilitada.',404);
  const cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));`);
 replace("  if(this.actions138)return this.actions138.fetch(request);","  if(this.actions138)return this.actions138.fetch(request);");
 replace(" async fetch(request){\n  if(this.actions138)return this.actions138.fetch(request);",` async fetch(request){
