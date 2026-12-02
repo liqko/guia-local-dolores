@@ -509,10 +509,13 @@ async function publicarPaquetes(settings) {
       if(installed.cutoff!==cutoff)throw Error('Hosting todavía no confirma el índice del corte');
       if(verifyPublished){const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
     }
+    /** @preserve @type {{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}|undefined} */
     let gh_summary;
     if(ghSummaryPath){
-      gh_summary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
-      if(gh_summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(gh_summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==gh_summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
+      /** @preserve @type {{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}} */
+      const summary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
+      if(summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
+      gh_summary=summary;
     }
     if(gh_summary&&installed?.recoveredAt!==undefined)gh_summary.recoveredAt=installed.recoveredAt;
     const result = await call({op:mode==='commit-urgent'?'commit-urgent':privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
