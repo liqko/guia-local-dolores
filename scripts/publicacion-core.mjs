@@ -443,6 +443,11 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
 }
 return {preparePublicTerritory};
 }
+/**
+ * @preserve
+ * @typedef {{join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,sha256:(value:GLDPublicationBytes231)=>Promise<string>,byteLength:(value:GLDPublicationBytes231)=>number}} GLDPublicationUtilities231
+ * @param {GLDPublicationUtilities231 & {io:GLDCutIo231,aplicarCorte:ReturnType<typeof createCutCore>['aplicarCorte'],ultimoCorte:ReturnType<typeof createCutCore>['ultimoCorte'],defaultIdentity:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,gzip:(value:string)=>Promise<GLDPublicationBytes231>}} ports
+ */
 export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity,...deps}){
 const {gzip}=deps;
 const {readFile,writeFile,mkdir}=io;
@@ -454,7 +459,7 @@ const hosting = 'https://anunciantes-guialocal.web.app/';
  * @preserve
  * @param {GLDPublicationRead231} read
  * @param {string|URL} url
- * @param {RequestInit & {allowMissing?:boolean,observe?:GLDPublicationObserver231,capture?:(value:{response:Response,raw:string})=>void}} [settings]
+ * @param {Omit<RequestInit,'body'> & {body?:string,allowMissing?:boolean,observe?:GLDPublicationObserver231,capture?:(value:{response:Response,raw:string})=>void}} [settings]
  */
 async function readJson(read, url, settings) {
   const {allowMissing=false,observe=(_step)=>{},capture=(_captured)=>{},...options}=settings??{};
@@ -481,6 +486,7 @@ async function readJson(read, url, settings) {
 
 /**
  * @preserve
+ * @returns {Promise<{cutoff?:number,changed?:boolean,watermark?:boolean,manifest?:GLDCutManifest231}>}
  * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,baseVersion?:string,coordinationToken?:string}} settings
  */
 async function publicarPaquetes(settings) {
@@ -507,7 +513,7 @@ async function publicarPaquetes(settings) {
     if(verifyPublished||ghSummaryPath){
       installed=await readJson(read,new URL(indexPath,hosting),{cache:'no-store',observe});
       if(installed.cutoff!==cutoff)throw Error('Hosting todavía no confirma el índice del corte');
-      if(verifyPublished){const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
+      if(verifyPublished){if(stage===undefined)throw Error('Falta la etapa para comprobar el índice del corte');const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
     }
     /** @preserve @type {{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}|undefined} */
     let gh_summary;
@@ -525,7 +531,9 @@ async function publicarPaquetes(settings) {
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');
-  let base={status:0,hash:null},indexSource='';
+  /** @preserve @type {{status:number,hash:string|null}} */
+  let base={status:0,hash:null};
+  let indexSource='';
   const previous = await readJson(read,new URL(indexPath,hosting),{
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
     capture:captured=>{base={status:captured.response.status,hash:null};indexSource=captured.raw;},
@@ -578,6 +586,12 @@ async function publicarPaquetes(settings) {
 }
 return {publicarPaquetes,readJson};
 }
+/**
+ * @preserve
+ * @typedef {{name:string,isFile:()=>boolean,isDirectory:()=>boolean}} GLDHostingDirectoryEntry231
+ * @typedef {{(path:string,encoding:'utf8'):Promise<string>,(path:string):Promise<GLDPublicationBytes231>}} GLDHostingReadFile231
+ * @param {GLDPublicationUtilities231 & {io:{readFile:GLDHostingReadFile231,readdir:(path:string,options:{withFileTypes:true})=>Promise<GLDHostingDirectoryEntry231[]>},gzip:(value:GLDPublicationBytes231)=>Promise<GLDPublicationBytes231>}} ports
+ */
 export function createHostingCore({io,join,isDeepStrictEqual,sha256,gzip,byteLength}){
 const {readFile,readdir}=io;
 const site='sites/anunciantes-guialocal';

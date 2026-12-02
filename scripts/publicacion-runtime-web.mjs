@@ -52,7 +52,7 @@ function byteLength(value){return bytes(value).byteLength;}
  */
 export function createWebPublisher(...args){
  const {initial=[],limit=24*1024*1024,identity=async()=>{throw Error('Identidad no suministrada')}}=args[0]??{};
- /** @preserve @type {Map<string,Uint8Array<ArrayBufferLike>>} */
+ /** @preserve @type {Map<string,Uint8Array<ArrayBuffer>>} */
  const data=new Map();
  const dirs=new Set(['/']);let size=0;
  /**
@@ -80,7 +80,7 @@ export function createWebPublisher(...args){
    * @overload
    * @param {string} path
    * @param {string} [encoding]
-   * @returns {Promise<string|Uint8Array<ArrayBufferLike>>}
+   * @returns {Promise<string|Uint8Array<ArrayBuffer>>}
    */
   /**
    * @preserve

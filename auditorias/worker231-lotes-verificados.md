@@ -394,3 +394,10 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El lote anterior aprobó los controles oficiales. [Compilación e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46879738187) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46879738129).
 - Se compartieron contratos de moderación, publicidad, campos y permisos, roles privados, el diario de Guía y la coordinación del corte. Se cotejó el JavaScript ejecutable para preservar la lectura del diario después de preparar las referencias, la persistencia de la intención y el armado de la alarma antes de escribir en Firestore.
 - El perfil estricto reduce el saldo de 582 a 442 T1 y conserva cero diagnósticos adicionales. Ambos perfiles de editor y 27 pruebas dirigidas aprobados. El ensayo opcional aislado de reclamo de anuncios falla por ausencia de `GLD_ACTIONS138` en su fixture; se reprodujo el mismo error con la base `cf51aecb`.
+
+### Titularidad y puertos de publicación
+
+- CI del lote anterior verificó 442 T1, cero diagnósticos de otras familias, 175 pruebas y cero artefactos. Los diez registros de consumo coinciden con la ejecución 46732148932. [Compilación e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46881879196) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46881878976).
+- Los contratos de titularidad reutilizan la firma del commit de Firestore, el snapshot de la revisión administrativa y los puertos de preparación. El publicador y Hosting comparten contratos de utilidades y formatos de lectura para Node y Web.
+- El cotejo de instrucciones ejecutables confirmó que se conservan la revisión administrativa, su commit condicionado y la validación anterior que rechaza si falta el titular. La comprobación explícita del índice publicado requiere una etapa cuando se solicita cotejar el archivo local.
+- Perfil estricto local con 399 T1 y cero diagnósticos adicionales. 29 pruebas dirigidas aprobadas. Los cinco registros de consumo emitidos por esa selección coinciden con la referencia.
