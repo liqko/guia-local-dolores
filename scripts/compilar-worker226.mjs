@@ -47,9 +47,25 @@ replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions13
 replace("var app_main_v35_default = {","var app_main_v35_default = {\n  /** @param {unknown} controller @param {GLDHostingEnv231} env */\n  async scheduled(controller,env){return scheduledCut223(controller,env);},");
 replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));");
 replace(" if(path==='/superadmin/publications/recent'){"," if(path==='/superadmin/publication/daily-recovery')return hostingRecoveryRoute229(request,env);\n if(path==='/superadmin/publications/recent'){");
-const bundled=await build({entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,format:'iife',globalName:'GLD_PUBLICADOR223',platform:'browser',target:'es2022',legalComments:'inline'});
+const runtimeOptions={entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,platform:'browser',target:'es2022',legalComments:'inline'};
+const browserPackage={name:'paquete-ciudad-worker',setup(plugin){
+ plugin.onLoad({filter:/[\\/]plataforma[\\/]paquete-ciudad\.js$/},async({path})=>{
+  const source=await readFile(path,'utf8');
+  const header=/^\/\*[^*]*\*\/\s*\(function \(root\) \{\s*'use strict';/;
+  const commonJs=/  if \(typeof module !== 'undefined' && module\.exports\) \{\s*module\.exports = (\{[^{}]+\});\s*return;\s*\}/;
+  const branch=commonJs.exec(source);
+  if(!header.test(source)||!branch||source.match(new RegExp(commonJs.source,'g')).length!==1)throw Error('Contrato de exportación del paquete de ciudad no reconocido');
+  return {loader:'js',contents:source.slice(0,branch.index).replace(header,'const root=globalThis;')+'\nexport default '+branch[1]+';\n'};
+ });
+}};
+const bundled=await build(target==='231'?{...runtimeOptions,format:'esm',plugins:[browserPackage]}:{...runtimeOptions,format:'iife',globalName:'GLD_PUBLICADOR223'});
 const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
-const runtime=bundled.outputFiles[0].text;
+let runtime=bundled.outputFiles[0].text;
+if(target==='231'){
+ const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223\s*\};\s*$/;
+ if(!exports.test(runtime))throw Error('Exportaciones inesperadas en el publicador del Worker');
+ runtime='var GLD_PUBLICADOR223=(()=>{\n'+runtime.replace(exports,'\nreturn {HostingCoordinator223,createWebPublisher,readPublicationResponse,runCloudflareCut223};\n')+'})();\n';
+}
 const revision=createHash('sha256').update(worker+'\n'+bridge+'\n'+runtime).digest('hex');
 replace("'Cache-Control':'no-store'}});\n  }\n  if (path === \"/catalogs/public/guide\"", "'Cache-Control':'no-store','X-GLD-Worker-Revision':'"+revision+"'}});\n  }\n  if (path === \"/catalogs/public/guide\"");
 await mkdir('entregas',{recursive:true});

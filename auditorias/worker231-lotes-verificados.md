@@ -451,3 +451,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - Se tiparon comandos, exclusión, intenciones, checkpoints y estados persistidos de Hosting. Se cotejaron las ramas de activación incierta, la reconciliación, la edición urgente y las transacciones de etapa. Se conservan el máximo de tres intentos, las ventanas de protección y la secuencia de llamadas externas.
 - Se tiparon la sesión de suscriptor, los permisos comerciales, el diario privado y los datos de Guía. Se preserva el acceso a los catálogos y el comportamiento de cuotas y de revocación.
 - El perfil estricto local da 136 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 69 pruebas dirigidas.
+
+### Empaquetado nativo y guardado de Guía
+
+- Para Worker 231, el compilador usa la exportación ESM del mismo código compartido del paquete de ciudad. Verifica la forma de la rama CommonJS antes de trasladar su exportación y conserva el puerto privado de cuatro operaciones. Se eliminan adaptadores de entrega CommonJS innecesarios en el compilado de Cloudflare. El lector distribuido de navegador y las versiones de compilación 226–230 conservan su entrada original.
+- Se tiparon el comando de guardado, el puerto de diario y el contexto de despacho de Guía. La revisión verificó el reenvío de encabezados vigentes, el identificador de operación y el armado de la intención antes del guardado. Una entrada que no contiene un identificador de operación de texto válido se trata como ausente.
+- El perfil estricto local da 112 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Pasaron 50 pruebas dirigidas de compilación en workerd, publicación, lector de paquetes, acceso y Titularidad.

@@ -1,6 +1,6 @@
 ## 02/12/2026 — Worker 231 en corrección
 
-Saldo local de 136 diagnósticos estrictos pendientes, sin diagnósticos de otras familias. El [registro técnico](worker231-lotes-verificados.md) conserva contratos, cotejo semántico y resultados. Entrega definitiva pendiente.
+Saldo local de 112 diagnósticos estrictos pendientes, sin diagnósticos de otras familias. El [registro técnico](worker231-lotes-verificados.md) conserva contratos, cotejo semántico y resultados. Entrega definitiva pendiente.
 
 ## 01/12/2026 — Worker 231 en revisión estricta
 

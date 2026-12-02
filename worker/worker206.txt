@@ -67,7 +67,7 @@ const WORKER_VERSION = '222';
 /** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
 /** @typedef {{key?:string,observation?:{execution_id?:string},origin_request_id?:string,aid?:string}} GLDBusinessObservation231 */
 /** @typedef {GLDKvTextStore231 & {list?:(options:{prefix:string,limit?:number,cursor?:string})=>Promise<{keys:{name:string}[],list_complete:boolean,cursor?:string}>}} GLDKvNamespace231 */
-/** @typedef {GLDActorEnvironment231 & {__gldBusinessActor143?:{businessCommand143?:GLDBusinessObservation231},GLD_CACHE_KV?:GLDKvNamespace231}} GLDRequestEnvironment231 */
+/** @typedef {GLDActorEnvironment231 & {__gldGuideActor132?:Pick<GldPublicCache119,'beginGuide132'>,__gldBusinessActor143?:{businessCommand143?:GLDBusinessObservation231},GLD_CACHE_KV?:GLDKvNamespace231}} GLDRequestEnvironment231 */
 /** @typedef {{waitUntil:(work:Promise<unknown>)=>void}} GLDExecutionContext231 */
 /** @typedef {string | Uint8Array | number[]} GLDBase64Input228 */
 /** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
@@ -14546,6 +14546,7 @@ async function routeAdvertiserValidityRegularization155(ctx){
  if(cursor!==inicio)await cache.put(VALIDITY_REGULARIZATION_KEY155,{...plan,cursor});
  return json({success:true,modo,lote,plan_id:plan.plan_id,procesados:cursor-inicio,escrituras,omitidos,omitidos_por_cambio_titularidad:cambios.length,anunciantes_con_cambio:cambios,sincronizaciones_completas:sincronizaciones,proyecciones_recuperadas:recuperadas,pendientes:candidates.length-cursor,firestore_writes:escrituras});
 }
+/** @param {Omit<GLDAdminRoute231,'db'> & {db:GLDOwnershipDb231}} ctx */
 async function routeAdvertiserCreate155(ctx){
  const {path,request,db,cache,env}=ctx;
  if(path!=='/superadmin/advertisers/create'||request.method!=='POST')return null;
@@ -14570,6 +14571,7 @@ async function routeAdvertiserCreate155(ctx){
  await Promise.all([syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed}),syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed})]);
  return json({success:true,updated:true,anunciante_id:aid,nivel:level,titular:sid||null});
 }
+/** @param {Omit<GLDAdminRoute231,'db'> & {db:GLDCommerceDb231}} ctx */
 async function routeAtomicAdvertiserInternal(ctx){
  const {path,request,db,cache}=ctx;
  if(request.method!=='POST')return null;
@@ -14770,6 +14772,7 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
 // A durable, per-advertiser intent precedes the source commit. Recovery rebuilds
 // projections from current source; it never repeats the user's mutation.
 const GUIDE_SOURCE132=new Set(['anunciantes','anunciantes_administracion','anunciantes_sedes']);
+/** @param {Pick<GLDAdminRoute231,'path'|'url'|'request'> & {env:GLDActorEnvironment231}} ctx */
 async function routeGuideDispatch132(ctx){
  const {env,request,path,url}=ctx;
  if(request.method!=='POST'||env.__gldGuideActor132||!env.GLD_PUBLIC_CACHE)return null;
@@ -14782,23 +14785,27 @@ async function routeGuideDispatch132(ctx){
  if(admin){const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);if(!isTopAdmin(auth))throw httpError('No tenés permiso para modificar esta ficha.',403);}
  else{const auth=await requirePanel4(env,request,aid,true);if(auth.response)return auth.response;}
  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
- const response=await actor.fetch(new Request('https://guide-write.internal/',{method:'POST',body:JSON.stringify({op:'guide-save132',aid,url:request.url,headers:[...request.headers].filter(([key])=>!['host','content-length'].includes(key.toLowerCase())),body})}));
+ /** @type {[string,string][]} */
+ const forwarded=[];
+ request.headers.forEach((value,key)=>{if(!['host','content-length'].includes(key.toLowerCase()))forwarded.push([key,value]);});
+ const response=await actor.fetch(new Request('https://guide-write.internal/',{method:'POST',body:JSON.stringify({op:'guide-save132',aid,url:request.url,headers:forwarded,body})}));
  // La invalidación se ejecuta una sola vez dentro del guardado confirmado del actor.
  const renewal=SESSION_RENEWALS_V87.get(request);
  if(!renewal||response.headers.has('X-GLD-Session-Token'))return response;
  const headers=new Headers(response.headers);headers.set('X-GLD-Session-Token',renewal.token);headers.set('X-GLD-Session-Kind',renewal.kind);headers.set('Cache-Control','no-store');
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
+/** @template {GLDSourceDb228} T @param {T} db @param {{__gldGuideActor132?:Pick<GldPublicCache119,'beginGuide132'>}} env */
 function guideJournalDb132(db,env){
  const actor=env.__gldGuideActor132;
  if(!actor)return db;
- const begin=entries=>actor.beginGuide132(entries.filter(e=>GUIDE_SOURCE132.has(e.collection)));
+ const begin=(/** @type {GLDSourceMutation231[]} */ entries)=>actor.beginGuide132(entries.filter(e=>GUIDE_SOURCE132.has(e.collection)));
  return {...db,
-  async commitPatches(entries){await begin(entries);return db.commitPatches(entries);},
+  async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){await begin(entries);return db.commitPatches(entries);},
   /** @param {GLDWriteOptions228} [options] */
-  async patch(/** @type {string} */ collection,/** @type {string} */ id,patch,options={}){const before=GUIDE_SOURCE132.has(collection)&&!options.mustNotExist?(await db.getVersioned(collection,id)).doc:null;await begin([{collection,id,patch,before}]);return db.patch(collection,id,patch,options);},
+  async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={}){const before=GUIDE_SOURCE132.has(collection)&&!options.mustNotExist?(await db.getVersioned(collection,id)).doc:null;await begin([{collection,id,patch,before}]);return db.patch(collection,id,patch,options);},
   /**
-* @param {unknown} id
+* @param {string} id
 */
   async delete(/** @type {string} */ collection,id,options={}){const before=GUIDE_SOURCE132.has(collection)?(await db.getVersioned(collection,id)).doc:null;await begin([{collection,id,remove:true,before}]);return db.delete(collection,id,options);}
  };
@@ -14890,12 +14897,13 @@ GldPublicCache119.prototype.repairGuide132=async function(){
   await this.finishGuide132(sourceMatches132);report.status=200;
  }finally{delete report.source_versions119;delete report.source_parents119;console.log(JSON.stringify(finishObservationV42(report)));}
 };
-GldPublicCache119.prototype.guideSave132=async function(body){
+GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,url:string,headers:HeadersInit,body:GLDRecord228}} */ body){
  if((await this.businessState143()).pending){try{await this.repairBusiness143();}catch(error){await this.retryBusiness143(error);return json({success:false,previous_operation_pending:true,code:'PUBLICATION_SYNC_PENDING',message:'Hay una publicación anterior pendiente de sincronización. Este nuevo guardado no se aplicó.'},503);}}
 
  try{await this.repairGuide132();}catch(error){return json({success:false,message:'No se pudo terminar de sincronizar la ficha. La recuperación sigue programada; no repitas el cambio anterior.',code:'GUIDE_SYNC_PENDING'},503);}
  this.guideAid132=String(body.aid);
- this.guideOperation132=/^[a-f0-9-]{36}$/i.test(String(body.body.operation_id||''))?body.body.operation_id:'';
+ const operationId=body.body.operation_id;
+ this.guideOperation132=typeof operationId==='string'&&/^[a-f0-9-]{36}$/i.test(operationId)?operationId:'';
  const journal=this.guideState132;
  if(!journal)throw Error('Falta el diario de recuperación de Guía.');
  const receipt=(journal.receipts||[]).find(x=>x.operation_id===this.guideOperation132&&Date.now()-x.at<86400000);
