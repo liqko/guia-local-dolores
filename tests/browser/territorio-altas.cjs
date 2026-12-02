@@ -36,6 +36,9 @@ async function run() {
       return route.fulfill({ status:response.status, json:await response.json() });
     });
     await page.goto('https://fixture.invalid');
+    // Load the real shared helper, as the production HTML does.
+    await page.addScriptTag({content:readFileSync('plataforma/ciudad-etiqueta.js','utf8')});
+    assert.equal(await page.evaluate(()=>typeof window.GLD_CIUDAD_ETIQUETA?.label),'function');
     await page.addScriptTag({ content:`
       let GH_COUNTRIES=[{pais_id:'AR',pais:'Argentina'},{pais_id:'UY',nombre:'Uruguay'}];
       let GH_PROVINCES=[{provincia_id:'BA',pais_id:'AR',provincia:'Buenos Aires'},{provincia_id:'MO',pais_id:'UY',nombre:'Montevideo'}];
@@ -77,12 +80,12 @@ async function run() {
     });
     const search=page.locator('#ciuQ');
     await search.fill('dólo urú');
-    await page.locator('#ciuResultados').getByRole('button',{name:/Dolores.*Montevideo.*Uruguay.*Desactivada/}).click();
+    await page.locator('#ciuResultados').getByRole('button',{name:/DOLORES - MONTEVIDEO - URUGUAY.*Desactivada/}).click();
     assert.equal(await page.locator('#ghTerrPais').inputValue(),'UY');
     assert.equal(await page.locator('#ghTerrProv').inputValue(),'MO');
     assert.match(await page.locator('#ciudadDetalle').textContent(),/DOL-UY/);
     await search.fill('colon historica');
-    await page.locator('#ciuResultados').getByRole('button',{name:/Colón.*Histórica/}).click();
+    await page.locator('#ciuResultados').getByRole('button',{name:/COLÓN - HISTÓRICA/}).click();
     assert.match(await page.locator('#ciudadDetalle').textContent(),/LEGACY/);
     await search.fill('sin coincidencias');
     assert.match(await page.locator('#ciuResultados').textContent(),/No hay ciudades/);
