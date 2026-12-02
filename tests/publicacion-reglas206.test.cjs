@@ -80,6 +80,8 @@ test('guardar, moderar y publicar actividades comparten la política automática
 
 test('alta -> paquete v2 -> lectura pública, pausa y rechazo, sin escritura al leer',async()=>{
  const stubs2=stubs+`
+const NativeDate=globalThis.Date;
+class Date extends NativeDate { constructor(...args){super(...(args.length?args:[NativeDate.parse('2026-11-14T12:00:00Z')]));} static now(){return NativeDate.parse('2026-11-14T12:00:00Z');} }
 const activityCityKeyV2=id=>'activities:city:v2:'+id;
 const sort5=rows=>[...rows].sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||'')));
 const putPreparedRelationsV1=async()=>{};
