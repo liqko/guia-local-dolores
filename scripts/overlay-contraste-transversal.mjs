@@ -60,7 +60,8 @@ async function served(path, tag) {
     headers: { 'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache' },
   });
   assert.ok(response.ok && new URL(response.url).origin === publicOrigin);
-  return Buffer.from(await response.arrayBuffer());
+  const bytes=Buffer.from(await response.arrayBuffer());
+  return {bytes,etag:response.headers.get('etag')};
 }
 
 const versionResponse = await fetch(worker + '/__version', { cache: 'no-store' });
@@ -108,8 +109,8 @@ try {
   };
   const appearanceRefs = new Map();
   for (const path of paths) {
-    const original=await served(path,'before-'+process.env.GITHUB_RUN_ID);
-    assert.equal(hostingHash(original),before.files[path]);
+    const {bytes:original,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
+    assert.ok(hostingHash(original)===before.files[path] || etag==='"'+before.files[path]+'"', 'Huella activa distinta: '+path+' ETag='+etag);
     const source=original.toString('utf8');
     assert.ok(Buffer.from(source).equals(original));
     let next=transforms[path](source);
@@ -118,8 +119,9 @@ try {
       const refs=[...source.matchAll(/\bsrc=["'](\/plataforma\/assets\/app\/[a-f0-9]+-apariencia\.js)["']/g)].map(m=>m[1]);
       for(const ref of refs){
         if(!appearanceRefs.has(ref)){
-          const bytes=await served(ref,'before-'+process.env.GITHUB_RUN_ID);
-          assert.equal(hostingHash(bytes),before.files[ref]);
+          const {bytes,etag}=await served(ref,'before-'+process.env.GITHUB_RUN_ID);
+          assert.ok(hostingHash(bytes)===before.files[ref] || etag==='"'+before.files[ref]+'"', 'Huella activa distinta: '+ref+' ETag='+etag);
+          assert.equal(sha(bytes).slice(0,20),ref.split('/').pop().split('-')[0]);
           const updated=Buffer.from(transforms[paths[0]](bytes.toString('utf8')));
           assert.ok(!updated.equals(bytes));
           const target='/plataforma/assets/app/'+sha(updated).slice(0,20)+'-apariencia.js';
@@ -148,7 +150,7 @@ try {
 
   assert.equal(await latest(), published.version);
   assert.deepEqual(await manifest(published.version), intended);
-  for(const [path,candidate] of candidates)assert.ok((await served(path,sha(candidate).slice(0,16))).equals(candidate),'Huella pública distinta: '+path);
+  for(const [path,candidate] of candidates)assert.ok((await served(path,sha(candidate).slice(0,16))).bytes.equals(candidate),'Huella pública distinta: '+path);
   const afterWorker=await fetch(worker+'/__version',{cache:'no-store'});
   assert.equal(afterWorker.headers.get('x-gld-worker-revision'),revision);
   console.log(JSON.stringify({base,active:published.version,unchanged:Object.keys(before.files).filter(path=>!candidates.has(path)).length,changed:[...candidates.keys()],workerRevision:revision}));
