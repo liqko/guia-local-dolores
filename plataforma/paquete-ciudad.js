@@ -315,8 +315,13 @@
     /** @preserve @type {GLDCityRow231[]} */
     const rows=candidateRows;
     if(!rows.length)return {...current,[field]:[]};
+    /**
+     * @preserve
+     * @param {unknown} value
+     * @returns {boolean}
+     */
     const restricted=value=>Boolean(value&&typeof value==='object'&&
-      (value.bloqueado18===true||Object.values(value).some(restricted)));
+      (('bloqueado18' in value&&value.bloqueado18===true)||Object.values(value).some(restricted)));
     const candidateIds=new Set(rows.map(row=>idOf(row,id)).filter(Boolean));
     const visible=new Set();
     const hidden=new Set();
@@ -329,7 +334,15 @@
     return {...current,[field]:rows.filter(row=>{const key=idOf(row,id);return visible.has(key)&&!hidden.has(key);})};
   }
 
+  /**
+   * @preserve
+   * @typedef {{result:Partial<GLDCityBook231>|undefined,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
+   * @typedef {{get:(city:string)=>GLDCityDbRead231,put:(book:GLDCityBook231)=>unknown}} GLDCityObjectStore231
+   * @typedef {{error:unknown,objectStore:(name:string)=>GLDCityObjectStore231,oncomplete:((event:Event)=>void)|null,onabort:((event:Event)=>void)|null}} GLDCityTransaction231
+   * @typedef {{transaction:(store:string,mode?:'readwrite')=>GLDCityTransaction231}} GLDCityDatabase231
+   */
   function localBooks() {
+    /** @preserve @type {Promise<GLDCityDatabase231>|undefined} */
     let opened;
     function database() {
       if (!opened) opened = new Promise((resolve, reject) => {
@@ -341,6 +354,11 @@
       return opened;
     }
     return {
+      /**
+       * @preserve
+       * @param {string} city
+       * @returns {Promise<Partial<GLDCityBook231>|undefined>}
+       */
       async get(city) {
         const db = await database();
         return new Promise((resolve, reject) => {
@@ -349,6 +367,11 @@
           request.onerror = () => reject(request.error);
         });
       },
+      /**
+       * @preserve
+       * @param {GLDCityBook231} book
+       * @returns {Promise<Event>}
+       */
       async put(book) {
         const db = await database();
         return new Promise((resolve, reject) => {
@@ -409,12 +432,22 @@
   listen('online',recheck);
   listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();});
   const storage=localBooks();
+  /**
+   * @preserve
+   * @param {string} city
+   * @returns {GLDCityManifestEntry231|undefined}
+   */
   const embedded=city=>{
     const catalog='GLD_CATALOGO_TERRITORIAL' in root?root.GLD_CATALOGO_TERRITORIAL:undefined;
     if(!catalog||typeof catalog!=='object'||!('paqueteCiudad' in catalog)||catalog.paqueteCiudad==null)return undefined;
     if(typeof catalog.paqueteCiudad!=='function')throw Error('Catálogo territorial inválido');
     return catalog.paqueteCiudad(city);
   };
+  /**
+   * @preserve
+   * @param {string} path
+   * @param {RequestInit} [options]
+   */
   async function fetchJson(path, options={}){
     if(offline())throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
     let response;
@@ -423,7 +456,15 @@
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.json();
   }
-  let published, observed;
+  /** @preserve @typedef {{cutoff:number,manifest:Record<string,GLDCityManifestEntry231>}} GLDCityPublishedIndex231 */
+  /** @preserve @type {GLDCityPublishedIndex231|undefined} */
+  let published;
+  /** @preserve @type {GLDCityPublishedIndex231|undefined} */
+  let observed;
+  /**
+   * @preserve
+   * @param {string} city
+   */
   function newerEdition(city) {
     if (!observed || !Object.hasOwn(observed.manifest,city)) return null;
     const current=observed.manifest[city],previous=embedded(city);
@@ -438,7 +479,9 @@
     fetchJson,
   });
   const retryDelay=15000;
-  let verification, verified=false, retryAfter=0;
+  /** @preserve @type {Promise<void>|null|undefined} */
+  let verification;
+  let verified=false, retryAfter=0;
   function verify(){
     if(verified||verification)return verification;
     if(offline()||Date.now()<retryAfter)return;
@@ -453,6 +496,11 @@
     }).catch(()=>{retryAfter=Date.now()+retryDelay;}).finally(()=>{verification=null;});
     return verification;
   }
+  /**
+   * @preserve
+   * @param {string} city
+   * @param {{retryAfter:number}} entry
+   */
   async function getVerified(city,entry){
     await verify();
     const advanced=newerEdition(city);
@@ -476,11 +524,15 @@
       if(!embedded(city))return null;
       previous=await books.get(city);
     }
-    if(!validBook(previous,city))previous=null;
-    const independent=withoutStalePublications(previous)??{city,stale:true,modules:{}};
-    return {...independent,needsVerification:published&&!Object.hasOwn(published.manifest,city)?{}:previous??{}};
+    const verifiedPrevious=validBook(previous,city)?previous:null;
+    const independent=withoutStalePublications(verifiedPrevious)??{city,stale:true,modules:{}};
+    return {...independent,needsVerification:published&&!Object.hasOwn(published.manifest,city)?{}:verifiedPrevious??{}};
   }
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
+    /**
+     * @preserve
+     * @param {unknown} cityId
+     */
     async get(cityId){
       await verify();
       if(!verifySince)return books.get(cityId);
@@ -493,6 +545,12 @@
       }
       return entry.request;
     },
+    /**
+     * @preserve
+     * @param {unknown} cityId
+     * @param {string} family
+     * @param {string} [context]
+     */
     async module(cityId,family,context){
       return moduleFrom(await this.get(cityId),family,context);
     },

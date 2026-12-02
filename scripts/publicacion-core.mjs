@@ -331,6 +331,11 @@ export async function readPublicationResponse(read,url,options,observe){
   return {response,raw};
  }finally{observe(response,raw,complete);}
 }
+/**
+ * @preserve
+ * @typedef {string|Uint8Array<ArrayBuffer>} GLDPublicationBytes231
+ * @param {{io:Pick<GLDCutIo231,'readFile'|'writeFile'>,sha256:(input:GLDPublicationBytes231)=>Promise<string>,gzip:(input:string)=>Promise<GLDPublicationBytes231>}} ports
+ */
 export function createTerritoryCore({io,sha256,...deps}){
 const {gzip}=deps;
 const {readFile,writeFile}=io;
@@ -350,6 +355,10 @@ function canonical(value){
  return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(Reflect.get(value,key))]));
 }
 
+/**
+ * @preserve
+ * @param {{success?:unknown,version?:unknown,paises?:unknown,provincias?:unknown,ciudades?:unknown}|null|undefined} received
+ */
 async function snapshot(received){
  const {paises,provincias,ciudades}=received??{};
  if(received?.success!==true||![paises,provincias,ciudades].every(Array.isArray)){
@@ -666,9 +675,15 @@ async function releaseHostingVersion(settings){
   if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
   return {previous:expected,version,metrics};
 }
+/**
+ * @preserve
+ * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
+ * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ */
 async function deployHosting(settings){
   const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
-  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
+  if(typeof mode!=='string'||!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
   const rollback=mode==='rollback'||mode==='rollback-check';
   const overlay=mode==='overlay';
   const seo=mode==='seo',data=mode==='data';
@@ -723,7 +738,7 @@ async function deployHosting(settings){
     if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
     return {previous:active,version,metrics};
   };
-  if(rollback){
+  if(rollback&&target){
     const old=await listFiles(target);
     /**
      * @preserve
@@ -765,10 +780,11 @@ async function deployHosting(settings){
     if(urgent)throw Error('Falta la edición urgente preparada.');
     if(previous.has(manifestPath))throw Error('El despliegue perdería el índice de paquetes vigente.');
   }else if(!overlay&&!seo){
+    /** @preserve @type {GLDCutIndex231} */
     const book=JSON.parse(await readFile(join(stage,manifestPath),'utf8'));
     if(watermark){
       const contentHash=await sha256(JSON.stringify({manifest:book.manifest,schema:book.schema}));
-      if(contentHash!==baseIndex.contentHash||!Number.isSafeInteger(baseIndex.cutoff)||!Number.isSafeInteger(book.cutoff)||book.cutoff<=baseIndex.cutoff)
+      if(!baseIndex||contentHash!==baseIndex.contentHash||typeof baseIndex.cutoff!=='number'||!Number.isSafeInteger(baseIndex.cutoff)||!Number.isSafeInteger(book.cutoff)||book.cutoff<=baseIndex.cutoff)
         throw Error('El índice de vigencia cambió el contenido o no avanzó el corte.');
     }
     const expected=new Set([manifestPath]);

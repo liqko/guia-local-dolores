@@ -167,6 +167,11 @@ async function advertisingLinkedRows147(cache,type,city){
 
 // Shared request services and a durable action coordinator. Built into one Worker.
 // The coordinator is used only by territorial mutations; public reads stay on KV.
+/** @typedef {{path:string,method:string}} GLDTerritoryPath231 */
+/** @typedef {GLDTerritoryPath231 & {body:GLDRecord228 & {item?:GLDRecord228},auth:GLDRecord228 & {ok:boolean,rol:string},key?:string,fingerprint?:string}} GLDTerritoryCommand231 */
+/** @typedef {{paises?:GLDRecord228[],provincias?:GLDRecord228[],ciudades?:GLDRecord228[]}} GLDTerritoryCatalog231 */
+/** @typedef {{admin:GLDTerritoryCatalog231|null,public:GLDRecord228|null}} GLDTerritoryPackets231 */
+/** @typedef {{status:number,result:GLDRecord228,updates:[string,unknown][]}} GLDTerritoryReady231 */
 var GLD_ACTIONS138 = (() => {
  const bodies=new WeakMap(),identities=new WeakMap(),internalEnvironments=new WeakSet();
  const actorName='territory-actions-v138';
@@ -219,16 +224,23 @@ var GLD_ACTIONS138 = (() => {
   if(edit&&method==='PATCH')return {kind:edit[1],id:decodeURIComponent(edit[2])};
   return null;
  }
- const definition={countries:{collection:'paises',field:'paises',id:'pais_id'},provinces:{collection:'provincias',field:'provincias',id:'provincia_id'},cities:{collection:'ciudades',field:'ciudades',id:'ciudad_id'}};
+ const definition=/** @type {const} */ ({countries:{collection:'paises',field:'paises',id:'pais_id'},provinces:{collection:'provincias',field:'provincias',id:'provincia_id'},cities:{collection:'ciudades',field:'ciudades',id:'ciudad_id'}});
  /** @param {unknown} value */
  async function hash(value){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(stable(value))))),v=>v.toString(16).padStart(2,'0')).join('');}
+ /** @param {GLDActorEnvironment231} env @param {GLDTerritoryPath231} command */
  function resources(env,command){
   /** @type {GLDHttpReport228} */
   const report={event:'gld_action138',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:command.path,method:command.method,operations:{},status:500};
   const scoped=requestCache121(observeKv117(env,report),report,false);
   return {env:scoped,db:observeDbV41(createDb(scoped),report),cache:createCache(scoped),report};
  }
- async function prepare(command,packets,resources,resolved){
+ /**
+  * @param {GLDTerritoryCommand231} command
+  * @param {GLDTerritoryPackets231} packets
+  * @param {ReturnType<typeof resources>} ports
+  * @param {GLDRecord228 & {lists?:Record<string,GLDRecord228[]>}} [resolved]
+  */
+ async function prepare(command,packets,ports,resolved){
   const spec=identify(command.path,command.method);if(!spec)throw Error('Invalid territorial action');
   let body=command.body;
   if(spec.id&&(spec.kind==='countries'||spec.kind==='provinces')){
@@ -236,17 +248,19 @@ var GLD_ACTIONS138 = (() => {
    if(!current)return {status:404,result:{success:false,message:'El registro territorial no existe.'},writes:[],updates:[],lists:{}};
    const item=body.item&&typeof body.item==='object'?body.item:body;
    if(spec.kind==='provinces'&&item.pais_id!==undefined&&String(item.pais_id)!==String(current.pais_id)&&
-     packets.admin.ciudades?.some((/** @type {GLDRecord228} */ city)=>String(city.provincia_id)===spec.id)){
+     packets.admin?.ciudades?.some((/** @type {GLDRecord228} */ city)=>String(city.provincia_id)===spec.id)){
     return {status:409,result:{success:false,message:'La provincia tiene ciudades vinculadas y no puede cambiar de país.'},writes:[],updates:[],lists:{}};
    }
    body={item:{nombre:current.nombre,activo:current.activo,...(spec.kind==='provinces'?{pais_id:current.pais_id}:{}),...item}};
   }
   const request=new Request('https://territory-actions.internal'+command.path,{method:command.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  seed(resources.env,request,command.auth,body);
+  seed(ports.env,request,command.auth,body);
   /**
 * @type {{ collection: string; id: string; patch: unknown; before: unknown; }[]}
 */
-  const writes=[],updates=new Map();
+  const writes=[];
+  /** @type {Map<string,unknown>} */
+  const updates=new Map();
   /** @type {Record<string,unknown[]>} */ const lists=Object.create(null);
   const db={
    async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch){
@@ -259,9 +273,9 @@ var GLD_ACTIONS138 = (() => {
     return resolved?.[collection+'/'+id]||candidate;
    },
    // saveCity consulta la ficha fuente para impedir reutilizar o editar una ciudad eliminada o en eliminación.
-   async get(/** @type {string} */ collection,/** @type {string} */ id){if(collection!==C.ciudades)throw Error('Unsupported territorial read');return resources.db.get(collection,id);},
+   async get(/** @type {string} */ collection,/** @type {string} */ id){if(collection!==C.ciudades)throw Error('Unsupported territorial read');return ports.db.get(collection,id);},
    async listCollection(/** @type {string} */ collection){
-    const value=resolved?.lists?.[collection]||await resources.db.listCollection(collection);
+    const value=resolved?.lists?.[collection]||await ports.db.listCollection(collection);
     lists[collection]=value;return clone(value);
    }
   };
@@ -269,14 +283,14 @@ var GLD_ACTIONS138 = (() => {
 * @param {unknown} value
 */
 async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
-  const args={env:resources.env,request,db,cache,idFromPath:spec.id||''};
+  const args={env:ports.env,request,db,cache,idFromPath:spec.id||''};
   const fn=spec.kind==='rebuild'?rebuildTerritory:spec.kind==='countries'?saveCountry:spec.kind==='provinces'?saveProvince:saveCity;
   const response=await fn(args);
   if(!response)throw httpError('La operación territorial no devolvió confirmación.',503);
   const result=await response.json();
   if(response.status>=400)return {status:response.status,result,writes:[],updates:[],lists};
   // Rebuilding explicitly still scans Firestore, but does not rewrite equal packets.
-  const comparable=(/** @type {ArrayLike<unknown> | { [s: string]: unknown; }} */ p)=>p?Object.fromEntries(Object.entries(p).filter(([key])=>key!=='updated_at')):p;
+  const comparable=(/** @type {unknown} */ p)=>p?Object.fromEntries(Object.entries(p).filter(([key])=>key!=='updated_at')):p;
   const changedPackets=[...updates].filter(([key,value])=>!equal(comparable(key===ADMIN_KEY?packets.admin:packets.public),comparable(value)));
   const noop=!writes.length&&(!changedPackets.length||spec.kind!=='rebuild');
   return {status:response.status,result:{...result,updated:!noop},writes,updates:noop?[]:changedPackets,lists};
@@ -285,6 +299,7 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
   identify,prepare,
   keys:()=>({admin:ADMIN_KEY,public:PUBLIC_KEY}),
   authorize:(/** @type {{ ok: boolean; rol: string; }} */ auth)=>auth?.ok===true&&['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(auth.rol),
+  /** @param {GLDTerritoryPath231} command @param {ReturnType<typeof resources>} res */
   async bootstrap(command,res){
    const admin=await res.cache.get(ADMIN_KEY),pub=await res.cache.get(PUBLIC_KEY);
    if((!admin||!pub)&&identify(command.path,command.method)?.kind!=='rebuild')throw Object.assign(Error('Catálogo territorial no inicializado. Reconstruí el catálogo desde administración.'),{status:503});
@@ -305,7 +320,8 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
 */
   query(sql,...args){try{const cursor=this.state.storage.sql.exec(sql,...args),rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead||0;this.metrics.rows_written+=cursor.rowsWritten||0;return rows;}catch(error){this.metrics.sql_failures=(this.metrics.sql_failures||0)+1;throw error;}}
   measured(){return this.metrics.sql_failures?{...this.metrics,rows_read:null,rows_written:null}:this.metrics;}
-  async load(/** @type {GLDRecord228} */ command,res){
+  /** @param {GLDTerritoryPath231} command @param {ReturnType<typeof resources>} res */
+  async load(command,res){
    if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.markerKnown=!!row;this.snapshot=row?JSON.parse(row.value):{version:138,packets:null,pending:null,receipts:[]};}
    if(!this.snapshot.packets){
     this.snapshot={...this.snapshot,packets:await this.adapter.bootstrap(command,res)};
@@ -331,11 +347,13 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
   async schedule(){await this.state.storage.setAlarm(Date.now()+60000);this.metrics.alarm_set_calls++;this.metrics.rows_written++;}
   async mark(){if(!this.markerKnown){await this.state.storage.put('guide-intent-v132',{action_kind138:true,pending:null,receipts:[]});this.metrics.marker_put_calls=(this.metrics.marker_put_calls||0)+1;this.metrics.rows_written++;this.markerKnown=true;}}
   async cancel(){try{await this.state.storage.deleteAlarm();this.metrics.alarm_cancel_calls++;}catch{this.metrics.alarm_cancel_failures=(this.metrics.alarm_cancel_failures||0)+1;}}
+  /** @param {{command:GLDTerritoryCommand231,attempts?:number}} job @param {GLDTerritoryReady231} ready */
   publication(job,ready){
    const packets={...this.snapshot.packets};
    for(const [key,value]of ready.updates){const slot=Object.entries(this.adapter.keys()).find(([,cacheKey])=>cacheKey===key)?.[0];if(!slot)throw Error('Unexpected publication slot');packets[slot]=value;}
    return {...this.snapshot,packets,pending:{command:job.command,phase:'publish',ready:{status:ready.status,result:ready.result,keys:ready.updates.map(([key])=>key)},index:0,attempts:job.attempts||0}};
   }
+  /** @param {ReturnType<typeof resources>} res @param {boolean} recovering */
   async resume(res,recovering){
    let job=this.snapshot.pending;if(!job)return null;
    if(job.phase==='source'){
@@ -382,6 +400,7 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
    await this.cancel();
    return {status:job.ready.status,result:job.ready.result};
   }
+  /** @param {GLDTerritoryCommand231} command @param {ReturnType<typeof resources>} res */
   async execute(command,res){
    if(this.adapter.identify(command.path,command.method)?.kind==='status'){
     if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.markerKnown=!!row;this.snapshot=row?JSON.parse(row.value):{version:138,packets:null,pending:null,receipts:[]};}
@@ -409,17 +428,14 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
     del:(/** @type {string} */ k)=>{this.query('DELETE FROM city_delete146 WHERE city=?',k);},
     list:()=>this.query('SELECT city,value FROM city_delete146').map(r=>[String(r.city),JSON.parse(String(r.value))])};
   }
+  /** @param {ReturnType<typeof resources>} res */
   cityResources146(res){
    const report=res.report,env=coordinatedCities119(res.env,report);
    const source=requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report);
    return {env,db:withPanelCacheV48(withPrivateCacheV46(source,env),env,report),cache:createCache(env)};
   }
   // Eliminación territorial dentro del coordinador serializado: excluye otras ejecuciones y toda acción territorial concurrente.
-  /**
-* @param {GLDRecord228} command
-* @param {string | undefined} id
-* @param {unknown} res
-*/
+  /** @param {GLDTerritoryCommand231} command @param {string|undefined} id @param {ReturnType<typeof resources>} res */
   async cityDelete146(command,id,res){
    const {env,db,cache}=this.cityResources146(res);
    try{
@@ -431,7 +447,7 @@ async put(/** @type {string} */ key,value){updates.set(key,clone(value));}};
   }
   /** @template T @param {()=>Promise<T>} fn */
   async serialized(fn){const previous=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await previous;try{return await fn();}finally{release();}}
-  /** @param {Request} request @param {{command?:{path:string,method:string,auth:{ok:boolean,rol:string}}}} [parsedBody] */
+  /** @param {Request} request @param {{command?:GLDTerritoryCommand231}} [parsedBody] */
   async fetch(request,parsedBody){return this.serialized(async()=>{
    this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
    let res;
