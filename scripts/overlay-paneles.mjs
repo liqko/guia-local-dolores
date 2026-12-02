@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
-const paths = ["/plataforma/suscriptores.html","/plataforma/empleo-enlaces.js"];
+const paths = ["/plataforma/suscriptores.html"];
 const publicOrigin = 'https://anunciantes-guialocal.web.app';
 const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
@@ -98,28 +98,15 @@ try {
     candidates.set(path,candidate);
     intended.files[path]=hostingHash(candidate);
   }
-  const empleo = await readFile(resolve('plataforma/empleo-enlaces.js'));
-  const empleoVersion = '/plataforma/assets/app/'+sha(empleo).slice(0,20)+'-empleo-enlaces.js';
-  const check = await fetch(publicOrigin+'/plataforma/empleo?modo=panel',{cache:'no-store'});
-  assert.ok(check.ok,'Ruta de Empleo: '+check.status);
-  assert.match(await check.text(),/empleo/i);
-  await put(empleoVersion,empleo);
   for(const path of paths){
     const {bytes:original,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
     assert.ok(hostingHash(original)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const old=execFileSync('git',['show','082f606f0497e17b345d9abf314cd7032d8b48b5:'+path.slice(1)],{maxBuffer:10000000}).toString();
+    const old=execFileSync('git',['show','4dac51e65277a843ef05cc3ae494d3d0129448dc:'+path.slice(1)],{maxBuffer:10000000}).toString();
     let updated=await readFile(resolve('.'+path),'utf8');
-    if(path.endsWith('suscriptores.html'))updated=updated.replace('/plataforma/empleo-enlaces.js?v=112','/plataforma/empleo-enlaces.js?v=111');
     const active=original.toString('utf8');
     const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-merge-'));
     for(const [name,content] of [['active',active],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
     let merged;try{merged=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000});}catch(e){throw Error('Conflicto al aplicar interfaz: '+path);}
-    if(path.endsWith('suscriptores.html')){
-      const html=merged.toString('utf8');
-      const re=/\bsrc=["']\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?empleo-enlaces\.js(?:\?[^"']*)?["']/g;
-      assert.equal([...html.matchAll(re)].length,1);
-      merged=Buffer.from(html.replace(re,'src="'+empleoVersion+'"'));
-    }
     assert.ok(!merged.equals(original));
     await put(path,merged);
   }
