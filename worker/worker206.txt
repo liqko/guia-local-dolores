@@ -858,7 +858,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  for(const field of fields)doc[field]=text(data[field]??current?.[field]);
  for(const [field,value]of [['titulo',doc.titulo],['cta_texto',doc.cta_texto]]){
   const fieldKey=field==='titulo'?'titulo_max':'cta_texto_max',max=gldValorParticular168(general170,cfg,fieldKey,null);
-  if(Number.isSafeInteger(max)&&max>=0&&value.length>max)throw httpError('Supera el máximo de caracteres para '+field+'.',400);
+  if(isQuotaInteger231(max)&&max>=0&&value.length>max)throw httpError('Supera el máximo de caracteres para '+field+'.',400);
  }
  const locations150=(await cache.get(KEYS.publicidad))?.ubicaciones||[];
  const sections150=new Map(locations150.map((/** @type {GLDRecord228} */ row)=>[text(row.ubicacion_id||row.id),adRulesRoot228.GLD_AD_RULES147.section(row)]));
@@ -2349,6 +2349,7 @@ async function getPublicityCity({ cache, cityId }) {
 var text10 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool6 = (/** @type {unknown} */ v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text10(v).toLowerCase());
 var efemCityKey = (/** @type {unknown} */ cityId) => "efemerides:city:v1:" + text10(cityId);
+/** @param {GLDRecord228} e @param {string} city @param {GLDTerritoryCatalog231} territory */
 function matchesCity(e, city, territory) {
   const tipo = text10(e.tipo).toUpperCase();
   if (tipo === "GENERAL") return true;
@@ -3077,16 +3078,18 @@ async function routePublicV9(ctx) {
 var text21 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool10 = (/** @type {unknown} */ v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text21(v).toLowerCase());
 var efemCityKeyV2 = (/** @type {unknown} */ cityId) => "efemerides:city:v2:" + text21(cityId);
+/** @param {GLDRecord228|null|undefined} e @param {string} city @param {GLDTerritoryCatalog231} territory */
 function matchesCity2(e, city, territory) {
   const tipo = text21(e && e.tipo).toUpperCase();
   if (tipo === "GENERAL") return true;
-  if (tipo === "LOCAL") return text21(e.ciudad_id) === city;
+  if (tipo === "LOCAL") return text21(e?.ciudad_id) === city;
   if (tipo === "PROVINCIAL") {
     const c = (territory.ciudades || []).find((/** @type {GLDRecord228} */ x) => text21(x.ciudad_id || x.id) === city) || {};
-    return text21(e.provincia_id) === text21(c.provincia_id);
+    return text21(e?.provincia_id) === text21(c.provincia_id);
   }
   return false;
 }
+/** @param {GLDRecord228|null|undefined} e @param {GLDTerritoryCatalog231} territory */
 function targetsFor(e, territory) {
   const out2 = /* @__PURE__ */ new Set();
   if (!e) return out2;
@@ -4051,6 +4054,7 @@ async function quota({ db, cache, advertiserId, cupoFromAdmin, excludeId = "" })
   const cfg=admin?.funcionalidades_config?.PROMOS||{};
   return { max, active: active4, total:promos.length, totalMax:gldCupoRuntime202(gldValorParticular168(general,cfg,'guardadas_max',cupoGuardado(max))),general,admin };
 }
+/** @param {GLDRecord228} data @param {GLDRecord228} general @param {GLDAdvertiserFeatures231|null|undefined} admin */
 function gldValidarPromo168(data,general,admin){
  const cfg=admin?.funcionalidades_config?.PROMOS||{};
  const maxPromo=gldValorParticular168(general,cfg,'descripcion_max',300);
@@ -4423,7 +4427,7 @@ async function createEventV3({ db, cache, advertiserId, payload, max, advertiser
   const vipOverride166=admin166?.funcionalidades_config?.EVENTOS||{};
   const vipAllowed166=vipSettings166.admite_excepciones===true;
   const unlimited=free?!!policy?.sin_limites:vipAllowed166&&vipOverride166.sin_limites===true;
-  if(!unlimited&&policy)max=gldCupoRuntime202(Number.isSafeInteger(policy.activas_max)?policy.activas_max:-1);
+  if(!unlimited&&policy)max=gldCupoRuntime202(isQuotaInteger231(policy.activas_max)?policy.activas_max:-1);
   if(!unlimited&&!free){
    const effective=gldValorParticular168(vipSettings166,vipOverride166,'activas_max',vipSettings166.activas_max);
    max=gldCupoRuntime202(gldCupoMayor202(Number.isSafeInteger(Number(max))?Number(max):0,effective));
@@ -4431,14 +4435,14 @@ async function createEventV3({ db, cache, advertiserId, payload, max, advertiser
   if(free){removeFreeEventLinks(data);gldValidarDescripcionFree167(data.descripcion,policy);freeEventValidateConfigured198(data,policy);}
   else {
     const maxDescripcion=gldValorParticular168(vipSettings166,vipOverride166,'descripcion_max',null);
-    if(Number.isSafeInteger(maxDescripcion)&&maxDescripcion>=0&&String(data.descripcion??'').length>maxDescripcion)throw httpError('La descripción de Eventos VIP admite hasta '+maxDescripcion+' caracteres.',400);
+    if(isQuotaInteger231(maxDescripcion)&&maxDescripcion>=0&&String(data.descripcion??'').length>maxDescripcion)throw httpError('La descripción de Eventos VIP admite hasta '+maxDescripcion+' caracteres.',400);
   }
   if (!unlimited && Number(max || 0) === 0) throw new Error("El anunciante no tiene cupo de " + (free ? "Eventos Free" : "Eventos") + ".");
   await GLD_EVENTS145.scope({db,cache,advertiserId,data,advertiser});
   await validateEvent({ db, cache, advertiserId, data, level });
   const q = await quota2({ db, advertiserId, max, free });
   if(operation145){const prior=q.own.find((/** @type {GLDRecord228} */ e)=>e.operation_id145===operation145);if(prior){if(prior.operation_fingerprint145!==fingerprint145)throw httpError('Ese identificador corresponde a otro evento.',409);if(prior.eliminado)throw httpError('Ese evento fue borrado. Actualizá el listado antes de crear otro.',409);return {success:true,operation_recovered:true,evento_id:prior.evento_id,evento:prior};}}
-  if(policy&&!unlimited&&Number.isSafeInteger(policy.guardadas_max)&&policy.guardadas_max>=0&&q.total>=policy.guardadas_max)
+  if(policy&&!unlimited&&isQuotaInteger231(policy.guardadas_max)&&policy.guardadas_max>=0&&q.total>=policy.guardadas_max)
     throw new Error('Alcanzaste el máximo de '+policy.guardadas_max+' Eventos Free guardados.');
   if(!free&&!unlimited){
     const globalMonthly=Number.isSafeInteger(vipSettings166.altas_mensuales_max)?vipSettings166.altas_mensuales_max:5;
@@ -4544,16 +4548,16 @@ async function updateEventV3({ db, cache, advertiserId, payload, level = "VIP" }
     const [adminVip,packetVip]=await Promise.all([db.get('anunciantes_administracion',advertiserId),gldFuncPacket166(cache,db,true)]);
     const globalVip=gldFuncRules166(packetVip,'EVENTOS'),cfgVip=adminVip?.funcionalidades_config?.EVENTOS||{};
     const maxDesc=gldValorParticular168(globalVip,cfgVip,'descripcion_max',null);
-    if(Number.isSafeInteger(maxDesc)&&String(next.descripcion??'').length>maxDesc)throw httpError('La descripción de Eventos VIP admite hasta '+maxDesc+' caracteres.',400);
+    if(isQuotaInteger231(maxDesc)&&String(next.descripcion??'').length>maxDesc)throw httpError('La descripción de Eventos VIP admite hasta '+maxDesc+' caracteres.',400);
     const maxEdiciones=gldValorParticular168(globalVip,cfgVip,'ediciones_max',null);
-    if(Number.isSafeInteger(maxEdiciones)&&Number(current.ediciones_vip_contador||0)>=maxEdiciones)throw httpError('Se alcanzó la cantidad de ediciones permitidas para este evento VIP.',409);
+    if(isQuotaInteger231(maxEdiciones)&&Number(current.ediciones_vip_contador||0)>=maxEdiciones)throw httpError('Se alcanzó la cantidad de ediciones permitidas para este evento VIP.',409);
   }
   if(level==='FREE'&&(hasDataChanges||scheduleChanged)){
     policy=freeEventPolicyV95(await db.get("anunciantes_administracion",advertiserId),await gldFuncPacket166(cache,db,true));
     gldValidarDescripcionFree167(next.descripcion,policy);
     freeEventValidateConfigured198(next,policy);
     if(!policy.sin_limites){
-      if(Number.isSafeInteger(policy.ediciones_max)&&Number(current.ediciones_free_contador||0)>=policy.ediciones_max)throw httpError('Se alcanzó la cantidad de ediciones permitidas para este evento Free.',409);
+      if(isQuotaInteger231(policy.ediciones_max)&&Number(current.ediciones_free_contador||0)>=policy.ediciones_max)throw httpError('Se alcanzó la cantidad de ediciones permitidas para este evento Free.',409);
       const cachedAvailable=freeEventEditDateV95(current,policy);
       if(cachedAvailable&&Date.parse(cachedAvailable)>Date.now())throw httpError("Podés volver a modificar este evento el "+new Date(cachedAvailable).toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'})+".",409);
       editVersion=await db.getVersioned("eventos",eventId);
@@ -6286,17 +6290,19 @@ async function favoriteProjectionCommand(env,sid,command){
     return result.value;
   }catch(error){if(stats)stats.failures=(stats.failures??0)+1;throw error;}
 }
+/** @typedef {{sid:string,dirty:boolean,rows:GLDRecord228[]}} GLDFavoriteProjection231 */
+/** @param {{sid:string,command:GLDRecord228,db:Pick<GLDSourceDb228,'queryEqual'|'commitPatches'>,load:()=>Promise<GLDFavoriteProjection231|null>,save:(packet:GLDFavoriteProjection231)=>Promise<void>}} options */
 async function executeFavoriteProjection({sid,command,db,load,save}){
   const collection='suscriptor_favoritos';
   const normalize=(/** @type {GLDRecord228} */ row)=>({...row,id:text(row.id),suscriptor_id:text(row.suscriptor_id)});
   if(command.action==='invalidate'){await save({sid,dirty:true,rows:[]});return {success:true};}
-  if(!['list','add','remove'].includes(command.action))throw httpError('Operación de favoritos inválida.',400);
+  if(command.action!=='list'&&command.action!=='add'&&command.action!=='remove')throw httpError('Operación de favoritos inválida.',400);
   const tipo=typeOf(command.tipo),ref=text(command.ref);
   if((command.tipo&&!tipo)||(command.action!=='list'&&(!tipo||!ref)))throw httpError('Favorito inválido.',400);
   let packet=await load();
   if(packet&&packet.sid!==sid)throw httpError('Identidad de favoritos inválida.',503);
   const cold=!packet||packet.dirty;
-  if(cold){
+  if(!packet||cold){
     const source=await db.queryEqual(collection,'suscriptor_id',sid,501);
     if(source.length>500)throw httpError('El listado excede el límite de preparación.',503);
     if(source.some((/** @type {GLDRecord228} */ row)=>text(row.suscriptor_id)!==sid||!text(row.id)))throw httpError('Registro de favorito inválido.',503);
@@ -6304,7 +6310,8 @@ async function executeFavoriteProjection({sid,command,db,load,save}){
   }
   const active=(/** @type {GLDRecord228} */ row)=>row.activo===undefined||row.activo===true;
   const matches=(/** @type {GLDRecord228} */ row)=>typeOf(row.tipo)===tipo&&text(row.referencia_id)===ref;
-  const visible=()=>{const seen=new Set();return packet.rows.filter((/** @type {GLDRecord228} */ row)=>{
+  const projected=packet;
+  const visible=()=>{const seen=new Set();return projected.rows.filter((/** @type {GLDRecord228} */ row)=>{
     if(!active(row)||(tipo&&typeOf(row.tipo)!==tipo))return false;
     const key=JSON.stringify([typeOf(row.tipo),text(row.referencia_id)]);
     if(seen.has(key))return false;seen.add(key);return true;
@@ -7655,7 +7662,7 @@ async function activitySaveV3({ db, cache, advertiserId, body }) {
   const originalMax=quota4(admin);
   const globalCfg=gldFuncRules166(await gldFuncPacket166(cache,db,false),'ACTIVIDADES');
   const maxDescripcionActividad=gldValorParticular168(globalCfg,admin?.funcionalidades_config?.ACTIVIDADES,'descripcion_max',null);
-  if(Number.isSafeInteger(maxDescripcionActividad)&&maxDescripcionActividad>=0&&String(payload.descripcion??'').length>maxDescripcionActividad)throw httpError('La descripción de la actividad admite hasta '+maxDescripcionActividad+' caracteres.',400);
+  if(isQuotaInteger231(maxDescripcionActividad)&&maxDescripcionActividad>=0&&String(payload.descripcion??'').length>maxDescripcionActividad)throw httpError('La descripción de la actividad admite hasta '+maxDescripcionActividad+' caracteres.',400);
   const particular=gldValorParticular168(globalCfg,admin?.funcionalidades_config?.ACTIVIDADES,'activas_max',globalCfg.activas_max);
   const max=gldCupoRuntime202(gldCupoMayor202(originalMax,particular));
   const totalMax = gldCupoRuntime202(gldValorParticular168(globalCfg,admin?.funcionalidades_config?.ACTIVIDADES,'guardadas_max',cupoGuardado(max)));
@@ -7676,7 +7683,7 @@ async function activitySaveV3({ db, cache, advertiserId, body }) {
   const maxEdicionesActividad=gldValorParticular168(globalCfg,admin?.funcionalidades_config?.ACTIVIDADES,'ediciones_max',null);
   const modificacionSolicitada=!!current&&(Object.entries(payload).some(([k,v])=>!['actividad_id','horarios','ediciones_actividad_contador'].includes(k)&&!sameValueV1(v,current[k]))||
     (Array.isArray(payload.horarios)&&!sameValueV1(payload.horarios,oldSchedules)));
-  if(modificacionSolicitada&&Number.isSafeInteger(maxEdicionesActividad)&&Number(current.ediciones_actividad_contador||0)>=maxEdicionesActividad)throw httpError('Se alcanzó la cantidad de ediciones permitidas para esta actividad.',409);
+  if(modificacionSolicitada&&isQuotaInteger231(maxEdicionesActividad)&&Number(current.ediciones_actividad_contador||0)>=maxEdicionesActividad)throw httpError('Se alcanzó la cantidad de ediciones permitidas para esta actividad.',409);
   delete payload.ediciones_actividad_contador;
   const horarios = Array.isArray(payload.horarios) ? payload.horarios : [];
   const scheduleIds = horarios.map((/** @type {GLDRecord228} */ h) => text61(h?.actividad_horario_id || h?.id)).filter(Boolean);
@@ -8543,6 +8550,9 @@ function gldCupoMayor202(a,b){
 function gldCupoRuntime202(value){
  return value===-1?Number.MAX_SAFE_INTEGER:value;
 }
+/** @param {unknown} value @returns {value is number} */
+function isQuotaInteger231(value){return Number.isSafeInteger(value);}
+/** @param {GLDAdvertiserFeatures231|null|undefined} previous @param {Record<string,GLDRecord228>|null|undefined} next @param {Record<string,GLDRecord228>|null|undefined} globalRules */
 function gldValidarParametrosIndividuales202(previous,next,globalRules){
  const contract=previous?.contratacion_actual;
  for(const [rawName,cfg]of Object.entries(next||{})){
@@ -8553,12 +8563,13 @@ function gldValidarParametrosIndividuales202(previous,next,globalRules){
   for(const [field,value]of Object.entries(cfg)){
    // Se preservan campos históricos y comerciales. Sólo los límites numéricos del
    // catálogo general son parte de la regla de excepciones.
-   if(!Number.isSafeInteger(global[field]))continue;
+   const globalLimit=global[field];
+   if(!isQuotaInteger231(globalLimit))continue;
    if(JSON.stringify(old[field])===JSON.stringify(value))continue;
-   if(!Number.isSafeInteger(value)||value< -1)throw httpError('Parámetro inválido: '+id+' / '+field,400);
-   if(global.admite_excepciones!==true&&value!==global[field])
+   if(!isQuotaInteger231(value)||value< -1)throw httpError('Parámetro inválido: '+id+' / '+field,400);
+   if(global.admite_excepciones!==true&&value!==globalLimit)
     throw httpError(id+' no admite excepciones en '+field+'.',409);
-   if(global[field]===-1&&value!==-1||global[field]!==-1&&value!==-1&&value<global[field])
+   if(globalLimit===-1&&value!==-1||globalLimit!==-1&&value!==-1&&value<globalLimit)
     throw httpError(id+' / '+field+': no se puede reducir el parámetro general.',409);
   }
   const floor=contract?.estado==='CONFIRMADA'?gldContratoPiso202(previous,id):0;
@@ -8568,7 +8579,7 @@ function gldValidarParametrosIndividuales202(previous,next,globalRules){
     const value=cfg[quotaField],oldValue=old?.[quotaField];
     // Un valor anterior inferior al contrato se normaliza sin romper cambios
     // de otros parámetros. Una reducción nueva, en cambio, se rechaza.
-    if(value!==-1&&(!Number.isSafeInteger(value)||value<floor)&&
+    if(value!==-1&&(!isQuotaInteger231(value)||value<floor)&&
        JSON.stringify(value)!==JSON.stringify(oldValue))
      throw httpError(id+': el cupo no puede ser inferior a las '+floor+' unidades contratadas.',409);
    }
@@ -9570,21 +9581,38 @@ function gldFuncRules166(packet,/** @type {string} */ id){
  if(['ediciones_dia_max','ediciones_semana_max','ediciones_mes_max'].some(k=>Number.isSafeInteger(row[k])))row.ediciones_max=null;
  return row;
 }
-/** @param {number|null} [fallback] */
-function gldValorParticular168(global,cfg,/** @type {string} */ field,fallback=null){
+/** @typedef {GLDRecord228 & {parametros_especiales?:Record<string,{habilitado?:boolean,modo?:string,valor?:unknown}>}} GLDQuotaConfig231 */
+/**
+ * @overload
+ * @param {GLDRecord228|null|undefined} global
+ * @param {GLDQuotaConfig231|null|undefined} cfg
+ * @param {string} field
+ * @param {number} fallback
+ * @returns {number}
+ */
+/**
+ * @overload
+ * @param {GLDRecord228|null|undefined} global
+ * @param {GLDQuotaConfig231|null|undefined} cfg
+ * @param {string} field
+ * @param {number|null} [fallback]
+ * @returns {number|null}
+ */
+/** @param {GLDRecord228|null|undefined} global @param {GLDQuotaConfig231|null|undefined} cfg @param {string} field @param {number|null} [fallback] */
+function gldValorParticular168(global,cfg,field,fallback=null){
  // Una regla general establece el mínimo. La ficha puede ampliarlo si admite excepciones.
  // -1 es ilimitado; 0 significa ninguno. No hace falta un checkbox adicional.
- const base=Number.isSafeInteger(global?.[field])?global[field]:fallback;
+ const configured=global?.[field];
+ const base=typeof configured==='number'&&Number.isSafeInteger(configured)?configured:fallback;
  if(global?.admite_excepciones!==true)return base;
- const valid=v=>Number.isSafeInteger(v)&&v>=-1;
- const choose=(/** @type {number} */ v)=>{
-  if(!valid(v))return null;
+ const choose=(/** @type {unknown} */ v)=>{
+  if(typeof v!=='number'||!Number.isSafeInteger(v)||v< -1)return null;
   if(base===-1)return -1;
   if(base!==null&&base!==undefined&&v!==-1&&v<base)return base;
   return v;
  };
  // Campo directo de la ficha: tiene prioridad respecto de los controles antiguos.
- if(Object.hasOwn(cfg||{},field)){
+ if(cfg&&Object.hasOwn(cfg,field)){
   const direct=choose(cfg[field]);
   if(direct!==null)return direct;
  }
@@ -9594,7 +9622,7 @@ function gldValorParticular168(global,cfg,/** @type {string} */ field,fallback=n
  if(entry.modo==='ilimitado')return -1;
  if(entry.modo==='fijo')return choose(entry.valor)??base;
  const factor=entry.modo==='x2'?2:entry.modo==='x3'?3:entry.modo==='x4'?4:0;
- return factor&&Number.isSafeInteger(base)?choose(Math.min(Number.MAX_SAFE_INTEGER,base*factor))??base:base;
+ return factor&&base!==null&&Number.isSafeInteger(base)?choose(Math.min(Number.MAX_SAFE_INTEGER,base*factor))??base:base;
 }
 
 // Control calendario sin lecturas ni escrituras adicionales: contadores junto a la publicación.
@@ -9606,6 +9634,7 @@ function gldCalendario170(time=Date.now()){
  date.setUTCDate(date.getUTCDate()-dow);
  return {dia:day,semana:date.toISOString().slice(0,10),mes:day.slice(0,7)};
 }
+/** @param {{control_cambios170?:Record<string,{periodo:string,cantidad:number}>}|null|undefined} current @param {GLDRecord228|null|undefined} global @param {GLDQuotaConfig231|null|undefined} cfg */
 function gldControlEdicion170(current,global,cfg,estado=false){
  if(global?.admite_excepciones===true&&cfg?.sin_limites===true)return current?.control_cambios170||{};
  const period=gldCalendario170(),counters=current?.control_cambios170||{};
@@ -9615,7 +9644,7 @@ function gldControlEdicion170(current,global,cfg,estado=false){
  for(const [slot,field,p] of kinds){
   const max=gldValorParticular168(global,cfg,field,null);
   const old=counters[slot],n=old?.periodo===period[p]&&Number.isSafeInteger(old.cantidad)?old.cantidad:0;
-  if(max===0||Number.isSafeInteger(max)&&max>=0&&n>=max)throw httpError('Límite de '+(estado?'cambios de estado':'ediciones')+' alcanzado para '+p+'.',409);
+  if(max===0||max!==null&&Number.isSafeInteger(max)&&max>=0&&n>=max)throw httpError('Límite de '+(estado?'cambios de estado':'ediciones')+' alcanzado para '+p+'.',409);
   next[slot]={periodo:period[p],cantidad:n+1};
  }
  return next;
@@ -11643,8 +11672,8 @@ return withPanelCacheV48;
 function withAuthCacheV58(db,env){
  const kv=env.GLD_CACHE_KV,rawRows=new Map(),enc=new TextEncoder();
  const text=(/** @type {unknown} */ v)=>String(v??'').trim(),norm=(/** @type {unknown} */ v)=>text(v).toLowerCase();
- const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
- const unhex=s=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
+ const hex=(/** @type {ArrayBuffer|Uint8Array} */ b)=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
+ const unhex=(/** @type {string} */ s)=>Uint8Array.from(s.match(/../g)||[],v=>parseInt(v,16));
  /**
 * @param {unknown} mail
 */
@@ -11653,9 +11682,10 @@ function withAuthCacheV58(db,env){
  /** @param {string} key */
  async function load(key){if(!kv?.get)return null;const v=await kv.get(key,{cacheTtl:30});if(!v)return null;try{const p=JSON.parse(v);return p.version===58?p:null;}catch{return null;}}
  /** @param {string} key */
- async function put(key,p){if(!kv?.put)throw Error('Falta caché privada de autenticación');try{await kv.put(key,JSON.stringify({...p,version:58}));}catch{await new Promise(r=>setTimeout(r,1100));await kv.put(key,JSON.stringify({...p,version:58}));}}
- async function verifier(/** @type {unknown} */ password,salt){const key=await crypto.subtle.importKey('raw',enc.encode(text(password)),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:unhex(salt),iterations:100000,hash:'SHA-256'},key,256));}
- async function packet(row,prior){const {clave,...data}=row;let salt=prior?.salt,digest=prior?.digest;if(clave!==undefined){salt=hex(crypto.getRandomValues(new Uint8Array(16)));digest=await verifier(clave,salt);}if(!salt||!digest)throw Error('Falta verificador de cuenta');return {version:58,data,salt,digest};}
+ async function put(key,/** @type {GLDRecord228} */ p){if(!kv?.put)throw Error('Falta caché privada de autenticación');try{await kv.put(key,JSON.stringify({...p,version:58}));}catch{await new Promise(r=>setTimeout(r,1100));await kv.put(key,JSON.stringify({...p,version:58}));}}
+ async function verifier(/** @type {unknown} */ password,/** @type {string} */ salt){const key=await crypto.subtle.importKey('raw',enc.encode(text(password)),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:unhex(salt),iterations:100000,hash:'SHA-256'},key,256));}
+ async function packet(/** @type {GLDRecord228} */ row,/** @type {{salt?:string,digest?:string}|null|undefined} */ prior){const {clave,...data}=row;let salt=prior?.salt,digest=prior?.digest;if(clave!==undefined){salt=hex(crypto.getRandomValues(new Uint8Array(16)));digest=await verifier(clave,salt);}if(!salt||!digest)throw Error('Falta verificador de cuenta');return {version:58,data,salt,digest};}
+ /** @param {GLDRecord228} row @param {{salt?:string,digest?:string}|null} [prior] */
  async function store(row,prior){const p=await packet(row,prior),key=await mailKey(row.mail);await put(key,p);await put(sidKey(row.suscriptor_id||row.id),{mail_key:key,data:p.data});return p;}
  /** @param {string} id */
  async function previous(id){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};const row=await db.get('suscriptores',id);return {row,p:null};}
@@ -12611,16 +12641,17 @@ function mergeGhPublished219(previous,delta,cutoff){
  if(recoveredAt!==undefined&&(!Number.isSafeInteger(recoveredAt)||recoveredAt<cutoff||recoveredAt>=cutoff+CITY_BOOK_DAY_MS))throw Error('Fecha de recuperación inválida.');
  return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt})},cutoff);
 }
-async function prepareEntry195(env,/** @type {GLDReport228} */ report,subscribers,preparedSource=/** @type {{listCollection:(collection:string)=>Promise<Record<string,unknown>[]>,commitPatches:(entries:unknown[])=>Promise<unknown>}|null} */ (null)){
+/** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {GLDRecord228[]} subscribers */
+async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {{listCollection:(collection:string)=>Promise<Record<string,unknown>[]>,commitPatches:(entries:unknown[])=>Promise<unknown>}|null} */ (null)){
  const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(scoped);
  // Source reads are permitted only in this daily producer, never on entry.
  const source=preparedSource||observeDbV41(createDb(scoped),report);
  const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report),top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
  let [adminTerritory,publicTerritory,advertiserIndex]=await Promise.all([cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY)]);
  if(!adminTerritory||!publicTerritory){
-  const [paises,provincias,ciudades]=await Promise.all([db.listCollection(C.paises),db.listCollection(C.provincias),db.listCollection(C.ciudades).then(rows=>rows.filter(c=>c.eliminada!==true))]),updated_at=new Date().toISOString();
+  const [paises,provincias,ciudades]=await Promise.all([db.listCollection(C.paises),db.listCollection(C.provincias),db.listCollection(C.ciudades).then((/** @type {GLDRecord228[]} */ rows)=>rows.filter(c=>c.eliminada!==true))]),updated_at=new Date().toISOString();
   adminTerritory={version:1,updated_at,paises,provincias,ciudades:sortCities(ciudades)};
-  publicTerritory={version:1,updated_at,paises:paises.filter(active),provincias:provincias.filter(active),ciudades:sortCities(ciudades.filter(active).map(x=>publicCity(x,adminTerritory)))};
+  publicTerritory={version:1,updated_at,paises:paises.filter(active),provincias:provincias.filter(active),ciudades:sortCities(ciudades.filter(active).map((/** @type {GLDRecord228} */ x)=>publicCity(x,adminTerritory)))};
   await Promise.all([cache.put('territorio:admin:v1',adminTerritory),cache.put('territorio:public:v1',publicTerritory)]);
  }
  if(!Array.isArray(advertiserIndex?.results)){await rebuildAdminIndexesV2({db,cache});advertiserIndex=await cache.get(ADMIN_ADVERTISERS_KEY);}
@@ -13176,8 +13207,8 @@ async function routeEmpleo109(/** @type {any} */ ctx){
   const fields={sede_id:sedeId,sede_nombre:sede?String(sede.nombre_sede||''):'',condiciones_url:conditions,tipo:type,nombre:text('nombre',100),puesto:text('puesto',Math.max(0,gldValorParticular168(empleoGeneral170,empleoCfg170,'titulo_max',80))),titulo:text('puesto',Math.max(0,gldValorParticular168(empleoGeneral170,empleoCfg170,'titulo_max',80))),area:text('area',60),descripcion:text('descripcion',Math.max(0,gldValorParticular168(empleoGeneral170,empleoCfg170,'descripcion_max',1000))),modalidad:text('modalidad',20),disponibilidad:text('disponibilidad',30),tags,ciudad_id:city,ciudad_ids:coverage,contacto:contact,contenido_adulto:adultFlag(data.contenido_adulto)};
   const maxTitulo170=gldValorParticular168(empleoGeneral170,empleoCfg170,'titulo_max',null);
   const maxDescripcion170=gldValorParticular168(empleoGeneral170,empleoCfg170,'descripcion_max',null);
-  if(Number.isSafeInteger(maxTitulo170)&&maxTitulo170>=0&&fields.puesto.length>maxTitulo170)throw httpError('El título supera el límite configurado.',400);
-  if(Number.isSafeInteger(maxDescripcion170)&&maxDescripcion170>=0&&fields.descripcion.length>maxDescripcion170)throw httpError('La descripción supera el límite configurado.',400);
+  if(isQuotaInteger231(maxTitulo170)&&maxTitulo170>=0&&fields.puesto.length>maxTitulo170)throw httpError('El título supera el límite configurado.',400);
+  if(isQuotaInteger231(maxDescripcion170)&&maxDescripcion170>=0&&fields.descripcion.length>maxDescripcion170)throw httpError('La descripción supera el límite configurado.',400);
   if(!fields.nombre||!fields.puesto||!fields.descripcion||!EMP_AREAS109.includes(fields.area)||!['PRESENCIAL','REMOTO','MIXTO'].includes(fields.modalidad)||!['COMPLETA','PARCIAL','POR_HORAS','A_CONVENIR'].includes(fields.disponibilidad))throw httpError('Completá nombre público, puesto, rubro, descripción, modalidad y disponibilidad.',400);
   const same=current&&Object.entries(fields).every((/** @type {any} */ [k,v])=>JSON.stringify(v)===JSON.stringify(current[k]));if(same&&action==='guardar')return json({success:true,sin_cambios:true,publicacion:current});
   if(current&&action==='guardar'&&!['ediciones_dia_max','ediciones_semana_max','ediciones_mes_max'].some(k=>Number.isSafeInteger(empleoGeneral170[k]))&&current.ediciones>=1)throw httpError('Ya utilizaste la única modificación de este período de 30 días.',409);
