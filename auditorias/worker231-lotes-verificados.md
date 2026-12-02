@@ -444,3 +444,10 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El lote anterior de 192 T1 pasó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46885137016) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46885136988).
 - Se tiparon comandos, intenciones, referencias y recibos del diario comercial. El cotejo preserva la intención existente, la verificación de su huella, el registro antes de la mutación, la recuperación sin repetir la escritura y el máximo de seis reintentos.
 - El perfil estricto local da 173 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Aprobadas 25 pruebas dirigidas. La regresión histórica opcional de Publicidad 143 exige `worker/base-observado136.mjs`, ausente en esta rama, y terminó antes de cargar el Worker.
+
+### Coordinación de Hosting y sesión de suscriptor
+
+- El lote anterior de 173 T1 pasó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46885612816) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46885612827).
+- Se tiparon comandos, exclusión, intenciones, checkpoints y estados persistidos de Hosting. Se cotejaron las ramas de activación incierta, la reconciliación, la edición urgente y las transacciones de etapa. Se conservan el máximo de tres intentos, las ventanas de protección y la secuencia de llamadas externas.
+- Se tiparon la sesión de suscriptor, los permisos comerciales, el diario privado y los datos de Guía. Se preserva el acceso a los catálogos y el comportamiento de cuotas y de revocación.
+- El perfil estricto local da 136 T1 y cero diagnósticos adicionales. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 69 pruebas dirigidas.

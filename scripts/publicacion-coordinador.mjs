@@ -6,6 +6,14 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:string,attempts:number,nextAt:number}} GLDHostingCutPart231
  * @typedef {{reconcileFailures?:number,exhaustedAt?:number,lastInspectionDay?:number,lastSubmittedAt?:number}} GLDHostingIntentTiming231
  * @typedef {{expires:number,intent?:GLDHostingIntentTiming231}} GLDHostingLeaseTiming231
+ * @typedef {{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}} GLDHostingUrgentSummary231
+ * @typedef {GLDHostingIntentTiming231 & {expected:string,version:string,at:number,reconcileAttempts?:number,manualAt?:number,urgentSummary?:GLDHostingUrgentSummary231}} GLDHostingIntent231
+ * @typedef {{owner:string,token:string,expires:number,intent?:GLDHostingIntent231}} GLDHostingLease231
+ * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
+ * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
+ * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
  * @preserve
@@ -95,21 +103,26 @@ export class HostingCoordinator223 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
  }
+ /** @preserve @param {GLDHostingCommand231} input */
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};
   /**
    * @preserve
    * @param {string} statement
-   * @param {...(string|number|null)} args
+   * @param {...(string|number|null|undefined)} args
    */
   const q=(statement,...args)=>{const c=this.sql.exec(statement,...args),rows=[...c];metrics.rows_read+=c.rowsRead??rows.length;metrics.rows_written+=c.rowsWritten??0;return rows;};
   let ok=false;
   try{
+  /** @preserve @returns {GLDHostingLease231|null} */
   const lease=()=>{const row=q('SELECT value FROM hosting_lease223 WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
+  /** @preserve @param {GLDHostingLease231} value */
   const putLease=value=>q('INSERT INTO hosting_lease223(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
   const requireLease=()=>{const value=lease();if(!value||value.token!==input.token||(input.owner&&value.owner!==input.owner)||value.expires<=this.now())throw Error('Conflicto: coordinación de Hosting vencida o ajena');return value;};
   const cutoff=input.cutoff,now=this.now();
+  /** @preserve @returns {GLDHostingPersistedCut231} */
   const state=()=>{if(!validCut(cutoff))throw Error('Corte inválido');const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',cutoff)[0];return row?JSON.parse(row.value):initial(cutoff);};
+  /** @preserve @param {GLDHostingPersistedCut231} value */
   const save=value=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',cutoff,JSON.stringify(value));
   /**
    * @preserve
@@ -120,14 +133,17 @@ export class HostingCoordinator223 {
   /**
    * @preserve
    * @param {number} stamp
+   * @returns {GLDHostingPersistedCut231}
    */
   const loadCut=stamp=>{const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',stamp)[0];return row?JSON.parse(row.value):initial(stamp);};
-  const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
+  /** @preserve @param {GLDHostingPersistedCut231} storedCut */
+  const storeCut=storedCut=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',storedCut.cutoff,JSON.stringify(storedCut));
   /**
    * @preserve
    * @param {string} owner
    */
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
+  /** @preserve @param {GLDHostingLease231|null} old */
   const reconcile=async old=>{
    if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
    this.reconciling=true;
@@ -179,6 +195,7 @@ export class HostingCoordinator223 {
     const current=lease();if(current?.token!==old.token)throw error;
     if(readOnly){this.alert('hosting-intent',error);return false;}
     if(isReleaseRejected(error)){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
+    if(!current.intent)throw error;
     const failures=(current.intent.reconcileFailures??0)+1,delay=backoff(failures);
     putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures,...(failures===MAX_ATTEMPTS?{exhaustedAt:this.now()}: {})}});
     if(failures<MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
@@ -253,7 +270,7 @@ export class HostingCoordinator223 {
    let value=requireLease();
    const {expected,version,urgentSummary}=input;
    if(value.owner.endsWith(':urgent')&&(!urgentSummary||!validCut(urgentSummary.cutoff)||!urgentSummary.revisions||!urgentSummary.cities||new TextEncoder().encode(JSON.stringify(urgentSummary)).byteLength>1800000))throw Error('Falta resumen íntegro para activar la urgencia');
-   if(![expected,version].every(validVersion))throw Error('Versión inválida');
+   if(!validVersion(expected)||!validVersion(version))throw Error('Versión inválida');
    if(this.activating||value.intent&&(value.intent.expected!==expected||value.intent.version!==version))throw Error('Conflicto: activación pendiente');
    this.activating=true;
    try{
@@ -283,6 +300,7 @@ export class HostingCoordinator223 {
   }
   const current=requireLease();
   if(current.owner!=='daily:'+cutoff)throw Error('Coordinación de corte ajena');
+  if(!validCut(cutoff))throw Error('Corte inválido');
   const s=state();
   if(input.action==='public-start'){
    if(!cutDue(s.public,now)||input.historical===true&&s.public.phase!=='released')return done({busy:true});s.public={...s.public,attempts:s.public.attempts+1,nextAt:now+LEASE_MS};save(s);return done({state:s});
@@ -293,17 +311,18 @@ export class HostingCoordinator223 {
    return done({files:[...files]});
   }
   if(input.action==='save-stage'){
-   if(s.public.phase!=='pending'||!['data','watermark','none'].includes(input.mode)||!Array.isArray(input.files))throw Error('Etapa de corte incompatible');
+   const {mode,files}=input;
+   if(s.public.phase!=='pending'||(mode!=='data'&&mode!=='watermark'&&mode!=='none')||!Array.isArray(files))throw Error('Etapa de corte incompatible');
    const paths=new Set();let total=0;
-   for(const [path,body] of input.files){
+   for(const [path,body] of files){
     if(typeof path!=='string'||!/^\/(?:stage\/plataforma\/(?:territorio-cache\.js|paquetes-ciudad\/[A-Za-z0-9_\/.-]+\.json)|plan\.json|summary\.json)$/.test(path)||path.includes('..')||paths.has(path)||typeof body!=='string')throw Error('Archivo de corte inválido');
     paths.add(path);total+=new TextEncoder().encode(body).length;
    }
    if(total>24*1024*1024||!paths.has('/summary.json')||!paths.has('/plan.json'))throw Error('Preparación de corte inválida o demasiado grande');
    this.storage.transactionSync(()=>{
     q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
-    for(const [path,body] of input.files)for(let offset=0,part=0;offset<body.length||part===0;offset+=65536,part++)q('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(?,?,?,?)',cutoff,path,part,body.slice(offset,offset+65536));
-    s.public={...s.public,phase:'prepared',mode:input.mode,verify:input.verify===true,preparedAt:now,bytes:total};save(s);
+    for(const [path,body] of files)for(let offset=0,part=0;offset<body.length||part===0;offset+=65536,part++)q('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(?,?,?,?)',cutoff,path,part,body.slice(offset,offset+65536));
+    s.public={...s.public,phase:'prepared',mode,verify:input.verify===true,preparedAt:now,bytes:total};save(s);
    });
    return done({ok:true,state:s});
   }
