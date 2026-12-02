@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
-const paths = ["/plataforma/inicio.html","/plataforma/suscriptores.html","/plataforma/login.html","/plataforma/administracion.html","/plataforma/empleo.html"];
+const paths = ["/plataforma/login.html"];
 const publicOrigin = 'https://anunciantes-guialocal.web.app';
 const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
@@ -110,14 +110,14 @@ try {
     intended.files[path]=hostingHash(candidate);
   }
   const helperPath='/plataforma/ciudad-etiqueta.js';
-  await put(helperPath,await readFile(resolve('.'+helperPath)));
-  const changedScripts=["commerce-form.js","gh-calendario.js","gh-listados.js","gh-promos.js","empleo.js"];
-  const changedHtml=["inicio.html","suscriptores.html","login.html","administracion.html","empleo.html"];
+  assert.ok(before.files[helperPath], "Falta helper territorial activo");
+  const changedScripts=[];
+  const changedHtml=["login.html"];
   const scriptRefs=new Map();
   async function apply(path,source){
     const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
     assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const old=execFileSync('git',['show','6e151c3e6b19e5e776ebac15d1fcf2c1f544db15:plataforma/'+source],{maxBuffer:10000000}).toString();
+    const old=execFileSync('git',['show','1c620668d8f98bb0976443b6b2724c5d48b4898f:plataforma/'+source],{maxBuffer:10000000}).toString();
     const updated=await readFile(resolve('plataforma',source),'utf8');
     const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
     for(const [name,content] of [['active',bytes],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
@@ -143,7 +143,7 @@ try {
       if(remember){const url=all.slice(pre.length,-quote.length);if(refs.has(file))assert.equal(refs.get(file),url,'Referencias ambiguas: '+file);refs.set(file,url);}
       return pre+'/plataforma/'+file+quote;
     });
-    const old=norm(execFileSync('git',['show','6e151c3e6b19e5e776ebac15d1fcf2c1f544db15:plataforma/'+name],{maxBuffer:10000000}).toString());
+    const old=norm(execFileSync('git',['show','1c620668d8f98bb0976443b6b2724c5d48b4898f:plataforma/'+name],{maxBuffer:10000000}).toString());
     const updated=norm(await readFile(resolve('plataforma',name),'utf8'));
     const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
     for(const [key,content] of [['active',norm(bytes.toString('utf8'),true)],['base',old],['updated',updated]])await writeFile(join(dir,key),content);
