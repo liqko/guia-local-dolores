@@ -180,7 +180,7 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
             const ciudad=String(c.ciudad_visible||c.ciudad||c.nombre||'').trim();
             const provincia=String(c.provincia_visible||c.provincia||'').trim();
             const pais=String(c.pais_visible||c.pais||'').trim();
-            const label=[ciudad, provincia ? `- ${provincia}` : '', pais ? `(${pais})` : ''].filter(Boolean).join(' ');
+            const label=root.GLD_CIUDAD_ETIQUETA.label(c);
             return `<option value="${htmlEscape(id)}"
               data-pais-id="${htmlEscape(String(c.pais_id||''))}"
               data-provincia-id="${htmlEscape(String(c.provincia_id||''))}"

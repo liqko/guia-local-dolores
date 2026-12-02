@@ -66,7 +66,7 @@ function ensure(){
  for(const id of ['ghPromosSearch','ghPublicidadSearch','evQ']){const old=el(id)?.closest('.toolbar,.filters');if(old){old.hidden=true;old.style.display='none';}}
  for(const id of ['ghPromosPrepare','ghPublicidadPrepare'])if(el(id))el(id).hidden=true;
 }
-function updateCities(key){const select=el('dir-'+key+'-city');if(!select)return;const value=select.value;select.replaceChildren();const all=node('option','Todas las ciudades');all.value='';select.append(all);for(const c of GH_CITIES){const o=node('option',c.ciudad_visible||c.nombre||c.ciudad_id);o.value=c.ciudad_id||c.id;select.append(o);}select.value=value;}
+function updateCities(key){const select=el('dir-'+key+'-city');if(!select)return;const value=select.value;select.replaceChildren();const all=node('option','Todas las ciudades');all.value='';select.append(all);for(const c of GH_CITIES){const o=node('option',ghCiudadEtiqueta(c));o.value=c.ciudad_id||c.id;select.append(o);}select.value=value;}
 function filters(key){const k=key==='free'?'vip':key;return {q:el('dir-'+k+'-q')?.value||'',ciudad_id:el('dir-'+k+'-city')?.value||'',estado:el('dir-'+k+'-state')?.value||''};}
 function render(key,s){
  const d=defs[key],box=el(d.box);box.replaceChildren();

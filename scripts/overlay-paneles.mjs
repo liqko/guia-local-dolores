@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
-const paths = ["/plataforma/inicio.html","/plataforma/territorio-cache.js"];
+const paths = ["/plataforma/inicio.html","/plataforma/suscriptores.html","/plataforma/login.html","/plataforma/administracion.html","/plataforma/empleo.html"];
 const publicOrigin = 'https://anunciantes-guialocal.web.app';
 const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
@@ -98,32 +98,45 @@ try {
     candidates.set(path,candidate);
     intended.files[path]=hostingHash(candidate);
   }
-  const canonical='/plataforma/territorio-cache.js';
-  const catalog=await served(canonical,'catalog-'+process.env.GITHUB_RUN_ID);
-  assert.ok(hostingHash(catalog.bytes)===before.files[canonical]||catalog.etag==='"'+before.files[canonical]+'"','Huella de catálogo distinta');
-  const snapshot=catalog.bytes.toString('utf8').match(/const published = (\{[^\n]+\});/);
-  assert.ok(snapshot,'Falta instantánea territorial');
-  const data=JSON.parse(snapshot[1]).data;
-  assert.ok(data.success&&Array.isArray(data.ciudades));
-  console.log('Catálogo canónico:',data.ciudades.map(c=>c.ciudad_visible).join(', '));
-  const htmlPaths=Object.keys(before.files).filter(path=>/^\/plataforma\/[^/]+\.html$/.test(path)||/^\/[^/]+\.html$/.test(path));
-  const refPattern=/(<script\b[^>]*\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi;
-  const seen=[];
-  for(const path of htmlPaths){
-    const {bytes:original,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
-    const active=original.toString('utf8');
-    const refs=[...active.matchAll(refPattern)].map(m=>m[0]);
-    if(!refs.length)continue;
-    const next=active.replace(refPattern,'$1'+canonical+'$2');
-    seen.push(path);
-    if(next===active)continue;
-    assert.ok(hostingHash(original)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    console.log('Referencia antigua:',path,JSON.stringify(refs));
-    await put(path,Buffer.from(next));
+  const helperPath='/plataforma/ciudad-etiqueta.js';
+  await put(helperPath,await readFile(resolve('.'+helperPath)));
+  const changedScripts=["commerce-form.js","gh-calendario.js","gh-listados.js","gh-promos.js","empleo.js"];
+  const changedHtml=["inicio.html","suscriptores.html","login.html","administracion.html","empleo.html"];
+  const scriptRefs=new Map();
+  async function apply(path,source){
+    const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
+    assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
+    const old=execFileSync('git',['show','6e151c3e6b19e5e776ebac15d1fcf2c1f544db15:plataforma/'+source],{maxBuffer:10000000}).toString();
+    const updated=await readFile(resolve('plataforma',source),'utf8');
+    const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
+    for(const [name,content] of [['active',bytes],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
+    try{return execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000});}catch(e){throw Error('Conflicto: '+path);}
   }
-  assert.ok(seen.includes('/plataforma/inicio.html')&&seen.includes('/plataforma/suscriptores.html'),'Faltan pantallas territoriales');
-  console.log('Pantallas territoriales verificadas:',JSON.stringify(seen));
-  if(!candidates.size){console.log('Todas las referencias ya son canónicas');}else{
+  for(const name of changedScripts){
+    const path='/plataforma/'+name;
+    const bytes=await apply(path,name);new Function(bytes.toString('utf8'));await put(path,bytes);
+    const immutable='/plataforma/assets/app/'+sha(bytes).slice(0,20)+'-'+name;
+    if(!before.files[immutable])await put(immutable,bytes);
+    scriptRefs.set(name,immutable);
+  }
+  for(const name of changedHtml){
+    const path='/plataforma/'+name;
+    // The installed catalogue URL is canonical. Normalize the source anchor before merging.
+    const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
+    assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
+    const norm=v=>v.replace(/(\\bsrc=["'])\\/plataforma\\/(?:assets\\/app\\/[a-f0-9]+-)?territorio-cache\\.js(?:\\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
+    const old=norm(execFileSync('git',['show','6e151c3e6b19e5e776ebac15d1fcf2c1f544db15:plataforma/'+name],{maxBuffer:10000000}).toString());
+    const updated=norm(await readFile(resolve('plataforma',name),'utf8'));
+    const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
+    for(const [key,content] of [['active',norm(bytes.toString('utf8'))],['base',old],['updated',updated]])await writeFile(join(dir,key),content);
+    let html;try{html=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000}).toString();}catch(e){throw Error('Conflicto HTML: '+path);}
+    for(const [script,target] of scriptRefs){
+      html=html.replace(new RegExp('(<script\\\\b[^>]*\\\\bsrc=["\\\'])/plataforma/(?:assets/app/[a-f0-9]+-)?'+script.replaceAll('.','\\\\.')+'(?:\\\\?[^"\\\']*)?(["\\\'])','gi'),'$1'+target+'$2');
+    }
+    for(const m of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi))if(!/\\bsrc=|type=["'](?:module|application\\/json)/i.test(m[1]))new Function(m[2]);
+    assert.ok(html.includes(helperPath),'Sin helper: '+path);
+    await put(path,Buffer.from(html));
+  }
   const published = await deployHosting({
     stage, mode: 'overlay', token, expected: base, overlayPaths: [...candidates.keys()],
     release: async ({ expected, version }) => {
@@ -140,7 +153,6 @@ try {
   const afterWorker=await fetch(worker+'/__version',{cache:'no-store'});
   assert.equal(afterWorker.headers.get('x-gld-worker-revision'),revision);
   console.log(JSON.stringify({base,active:published.version,unchanged:Object.keys(before.files).filter(path=>!candidates.has(path)).length,changed:[...candidates.keys()],workerRevision:revision}));
-  }
 } finally {
   await coordinate('release', { token: lease.token });
 }

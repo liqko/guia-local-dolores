@@ -23,7 +23,7 @@ function render(){
  if(!prepared){summary.textContent=loaded?'Listado todavía sin preparar.':'Sin consultar';box.textContent=loaded?'La preparación inicial consulta los registros existentes. Después, los listados usan caché. No se muestra un cero como si la lista estuviera vacía.':'Abrí Promos para consultar su estado.';return;}
  const city=el('ghPromosCity').value,q=ghNorm(el('ghPromosSearch').value),filter=el('ghPromosState').value;
  const cities=[...new Set(rows.map(p=>String(p.ciudad_id||'')).filter(Boolean))];
- const select=el('ghPromosCity');select.innerHTML='<option value="">Todas las ciudades</option>'+cities.map(id=>{const c=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return '<option value="'+esc(id)+'">'+esc(c?.ciudad_visible||id)+'</option>';}).join('');select.value=cities.includes(city)?city:'';
+ const select=el('ghPromosCity');select.innerHTML='<option value="">Todas las ciudades</option>'+cities.map(id=>{const c=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return '<option value="'+esc(id)+'">'+esc(ghCiudadEtiqueta(c||{ciudad_id:id}))+'</option>';}).join('');select.value=cities.includes(city)?city:'';
  summary.textContent=rows.length+' guardada(s) · '+rows.filter(p=>state(p)==='ACTIVA').length+' activa(s) · '+rows.filter(p=>state(p)==='PAUSADA').length+' pausada(s) · '+rows.filter(p=>state(p)==='NO PUBLICADA').length+' no publicada(s) · '+pending+' pendiente(s) · '+rows.filter(expired).length+' vencida(s) por fecha';
  const filtered=rows.filter(p=>(!select.value||String(p.ciudad_id)===select.value)&&(!filter||state(p)===filter)&&(!q||ghNorm([p.promo,p.promo_id,p.anunciante_id,p.ciudad_id].join(' ')).includes(q)));
  box.innerHTML=filtered.map(p=>{

@@ -29,7 +29,7 @@ window.ghCalendarOpenV83=async function(force=false){
  const box=el('ghEphemeridesList'),select=el('ghEphemeridesCity');
  try{
   if(!GH_CITIES.length)await ghCargarCiudades();
-  if(select.options.length===1){select.innerHTML='<option value="">Todas las ciudades</option>'+GH_CITIES.map(c=>'<option value="'+esc(c.ciudad_id||c.id)+'">'+esc(c.ciudad_visible||c.nombre||c.ciudad_id||c.id)+'</option>').join('');}
+  if(select.options.length===1){select.innerHTML='<option value="">Todas las ciudades</option>'+GH_CITIES.map(c=>'<option value="'+esc(c.ciudad_id||c.id)+'">'+esc(ghCiudadEtiqueta(c))+'</option>').join('');}
   box.textContent='Consultando efemérides…';const city=select.value;
   const data=await get('/superadmin/ephemerides/upcoming'+(city?'?ciudad_id='+encodeURIComponent(city):''),force);
   if(select.value!==city)return;

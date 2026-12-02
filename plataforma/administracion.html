@@ -10,6 +10,7 @@
 <script src="/plataforma/telemetria.js"></script>
 <script src="/plataforma/sesion-persistente.js"></script>
 <script src="/plataforma/territorio-cache.js"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/consumo-v44.js" data-gld-consumo-panel data-gld-consumo-container="#ghPruebasPrivadasMediciones" data-gld-consumo-toolbar="#ghPruebasPrivadasControles"></script>
 
   <meta charset="UTF-8">
@@ -762,7 +763,7 @@ async function ghRolesConjuntoAbrir191(row){
   const make=(tag,text,cls)=>{const x=document.createElement(tag);if(text!=null)x.textContent=text;if(cls)x.className=cls;return x;};
   const input=(type,value)=>{const x=document.createElement('input');x.type=type;if(value!=null)x.value=value;return x;};
   const field=(parent,label,control)=>{const l=make('label',null,'gld-role-field191');l.append(make('span',label),control);parent.append(l);return control;};
-  const cities=(territory.ciudades||[]).map(c=>({id:String(c.ciudad_id||c.id||''),name:String(c.ciudad_visible||c.nombre||c.ciudad||c.id),country:String(c.pais_id||''),province:String(c.provincia_id||'')})).filter(c=>c.id);
+  const cities=(territory.ciudades||[]).map(c=>({id:String(c.ciudad_id||c.id||''),name:window.GLD_CIUDAD_ETIQUETA.label(c,territory),country:String(c.pais_id||''),province:String(c.provincia_id||'')})).filter(c=>c.id);
   const countries=new Map((territory.paises||territory.paises_activos||[]).map(x=>[String(x.pais_id||x.id),String(x.nombre||x.pais_visible||x.id)]));
   const provinces=new Map((territory.provincias||[]).map(x=>[String(x.provincia_id||x.id),String(x.nombre||x.provincia_visible||x.id)]));
   for(const role of ['MODERADOR','SUPERVISOR','VENDEDOR']){
@@ -977,7 +978,7 @@ async function ghRolesGeoCargar188(){
   GH_ROLES_GEO188={
    countries:(t.paises||t.paises_activos||[]).map(x=>({id:id(x.pais_id||x.id),name:String(x.nombre||x.pais_visible||x.pais||x.id)})),
    provinces:(t.provincias||[]).map(x=>({id:id(x.provincia_id||x.id),country:id(x.pais_id),name:String(x.nombre||x.provincia_visible||x.provincia||x.id)})),
-   cities:(t.ciudades||[]).map(x=>({id:id(x.ciudad_id||x.id),country:id(x.pais_id),province:id(x.provincia_id),name:String(x.ciudad_visible||x.nombre||x.ciudad||x.id)}))
+   cities:(t.ciudades||[]).map(x=>({id:id(x.ciudad_id||x.id),country:id(x.pais_id),province:id(x.provincia_id),name:window.GLD_CIUDAD_ETIQUETA.label(x,t)}))
   };
  }
  ghRolesOptions188('ghRolesListaPais188',GH_ROLES_GEO188.countries,'Todos los países');
@@ -1057,7 +1058,7 @@ async function ghEditarModerador(row){
   const provinceNames=new Map((territory.provincias||[]).map(p=>[String(p.provincia_id||p.id),String(p.nombre||p.provincia_visible||p.provincia||p.provincia_id||p.id)]));
   const countries=new Map();
   for(const city of cities){const country=city._country||'SIN_PAIS',province=city._province||'SIN_PROVINCIA';if(!countries.has(country))countries.set(country,new Map());const provinces=countries.get(country);if(!provinces.has(province))provinces.set(province,[]);provinces.get(province).push(city);}
-  const cityInput=c=>'<label class="gh-mod-check"><input type="checkbox" data-mod-city="'+esc(c._id)+'" '+(assigned.has(c._id)?'checked':'')+'><span>'+esc(c.ciudad_visible||c.nombre||c.ciudad||c._id)+'</span></label>';
+  const cityInput=c=>'<label class="gh-mod-check"><input type="checkbox" data-mod-city="'+esc(c._id)+'" '+(assigned.has(c._id)?'checked':'')+'><span>'+esc(window.GLD_CIUDAD_ETIQUETA.label(c,territory))+'</span></label>';
   const options=[...countries].sort((a,b)=>(countryNames.get(a[0])||a[0]).localeCompare(countryNames.get(b[0])||b[0],'es')).map(([country,provinces])=>'<details class="gh-mod-group"><summary>'+esc(countryNames.get(country)||country)+'</summary><div class="gh-mod-choices"><label class="gh-mod-check"><input type="checkbox" data-mod-group="country" data-country="'+esc(country)+'"><span>Seleccionar todas las ciudades de este país</span></label>'+[...provinces].sort((a,b)=>(provinceNames.get(a[0])||a[0]).localeCompare(provinceNames.get(b[0])||b[0],'es')).map(([province,items])=>'<details class="gh-mod-group"><summary>'+esc(provinceNames.get(province)||province)+'</summary><div class="gh-mod-choices"><label class="gh-mod-check"><input type="checkbox" data-mod-group="province" data-country="'+esc(country)+'" data-province="'+esc(province)+'"><span>Seleccionar todas las ciudades de esta provincia</span></label>'+items.sort((a,b)=>String(a.ciudad_visible||a.nombre||a._id).localeCompare(String(b.ciudad_visible||b.nombre||b._id),'es')).map(cityInput).join('')+'</div></details>').join('')+'</div></details>').join('');
   box.innerHTML='<h2>Editar permisos: '+esc(row.nombre||GH_MOD_SELECTED)+'</h2><p>'+esc(row.mail||'')+'</p><p role="status"><strong>Estado actual:</strong> '+(m?.activo===true?'Habilitado':'Pausado (sin acceso a la moderación)')+'</p><label class="gh-mod-check"><input type="checkbox" id="modActivo" '+(m?.activo===true?'checked':'')+'><span>Habilitar moderador (destildar para pausar)</span></label><p class="muted">El estado cambia al pulsar «Guardar permisos». Si está pausado, tildá esta opción para volver a habilitarlo.</p><h3>Ciudades asignadas</h3><div class="gh-mod-toolbar"><label class="gh-mod-check"><input type="checkbox" id="modTodasCiudades"><span>Seleccionar todas las ciudades</span></label><button type="button" class="sec" id="modQuitarTodas">Quitar todas</button><span class="gh-mod-count" id="modCantidad"></span></div><div id="modCiudades">'+options+'</div><h3>Permisos de moderación</h3><p class="muted">Elegí qué puede revisar este moderador en las ciudades asignadas. Publicidad y Promociones permiten resolver publicaciones pendientes. Las modificaciones de anunciantes corresponden únicamente a cambios que ingresen a revisión. Contenidos +18, Empleo y cambios administrativos de la ficha siguen reservados a Gran Hermano.</p>'+[['EVENTO','Eventos Free y VIP'],['ACTIVIDAD','Actividades'],['ANUNCIANTE','Altas y reclamos de anunciantes'],['ANUNCIANTE_MODIFICACION','Revisiones pendientes de modificaciones del anunciante'],['PUBLICIDAD','Publicidad pendiente de revisión'],['PROMO','Promociones pendientes de revisión']].map(([k,label])=>'<label class="gh-mod-check"><input type="checkbox" data-mod-perm="'+k+'" '+(perms[k]===true?'checked':'')+'><span>'+label+'</span></label>').join('')+'<p>Los cambios de permisos o la deshabilitación invalidan la sesión anterior.</p><button type="button" id="modGuardar" onclick="ghGuardarModerador()">Guardar permisos de moderación</button><button type="button" class="sec" id="modEliminar190" onclick="ghRolesEliminarModerador190()" hidden>Eliminar únicamente el rol de Moderador</button>';
   const removeRole=box.querySelector('#modEliminar190');if(removeRole)removeRole.hidden=!(m?.rol==='ADMIN_LOCAL'&&GH_ROLES_BACKEND190_READY);
@@ -1350,7 +1351,7 @@ async function ghCargarEventosPublicos(){
   ghRenderEventos();
 }
 function ghTerritoryApply195(j){
-  GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
+  window.GLD_CIUDAD_ETIQUETA.set(j);GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
   GH_COUNTRIES=Array.isArray(j.paises)?j.paises:[];
   GH_PROVINCES=Array.isArray(j.provincias)?j.provincias:[];
   const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(function(x){
@@ -1358,7 +1359,7 @@ function ghTerritoryApply195(j){
     const nm=ghTerrNombre('ciudad',x).trim();
     const province=GH_PROVINCES.find(p=>ghTerrIdOf('provincia',p)===String(x.provincia_id||''));
     const prov=province?ghTerrNombre('provincia',province).trim():String(x.provincia_visible||x.provincia||'').trim();
-    return '<option value="'+esc(id)+'">'+esc(nm+(prov?' · '+prov:''))+'</option>';
+    return '<option value="'+esc(id)+'">'+esc(window.GLD_CIUDAD_ETIQUETA.label(x,{ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES}))+'</option>';
   }).join('');
   const a=document.getElementById('evCiudad');if(a)a.innerHTML=opts;
   const b=document.getElementById('anuCiudad');if(b)b.innerHTML=opts;
@@ -1491,7 +1492,7 @@ function ghTerrSelected(tipo){const id=document.getElementById({pais:'ghTerrPais
 function ghCiudadEtiqueta(x){
  const province=GH_PROVINCES.find(p=>ghTerrIdOf('provincia',p)===String(x.provincia_id));
  const country=GH_COUNTRIES.find(p=>ghTerrIdOf('pais',p)===String(x.pais_id||province?.pais_id));
- return [ghTerrNombre('ciudad',x),province?ghTerrNombre('provincia',province):x.provincia_visible||x.provincia||x.provincia_id||'Provincia/estado sin informar',country?ghTerrNombre('pais',country):x.pais_visible||x.pais||x.pais_id||'País sin informar'].join(' · ');
+ return window.GLD_CIUDAD_ETIQUETA.label(x,{ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES});
 }
 function ghTerrOptions(tipo,rows,placeholder){
  return '<option value="">'+esc(placeholder)+'</option>'+[...rows].sort((a,b)=>ghTerrNombre(tipo,a).localeCompare(ghTerrNombre(tipo,b),'es')).map(x=>'<option value="'+esc(ghTerrIdOf(tipo,x))+'">'+esc(tipo==='ciudad'?ghCiudadEtiqueta(x):ghTerrNombre(tipo,x))+((tipo==='ciudad'?x.activa:x.activo)===false?(tipo==='ciudad'?' · Desactivada':' · Desactivado'):'')+'</option>').join('');
@@ -1736,8 +1737,8 @@ function ghGoView(name,{pendingOnly=false}={}){
   if(name==='empleo'){const frame=document.getElementById('empleoAdminFrame');if(!frame.src)frame.src='./empleo.html?modo=admin';}
   if(name==='farmacias'){
     const sel=document.getElementById('ghFarmaciaCiudad');
-    if(sel){const prev=sel.value;sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'">'+esc(x.ciudad_visible||x.nombre||x.ciudad_id||x.id)+'</option>').join('');sel.value=prev;}
-    if(!GH_CITIES.length)ghCargarCiudades().then(()=>{const p=document.getElementById('ghFarmaciaCiudad');p.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'">'+esc(x.ciudad_visible||x.nombre||x.ciudad_id||x.id)+'</option>').join('');});
+    if(sel){const prev=sel.value;sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'">'+esc(ghCiudadEtiqueta(x))+'</option>').join('');sel.value=prev;}
+    if(!GH_CITIES.length)ghCargarCiudades().then(()=>{const p=document.getElementById('ghFarmaciaCiudad');p.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'">'+esc(ghCiudadEtiqueta(x))+'</option>').join('');});
   }
   if(name==='ventas'){
     ghVentasSelect172('calculadora');
@@ -1758,7 +1759,7 @@ function ghGoView(name,{pendingOnly=false}={}){
   }
   if(name==='recientes'&&!document.getElementById('ghRecientesV77').children.length)ghPublicacionesV77();
   if(name==='suscriptores'){
-    ghCargarCiudades().then(()=>{const select=document.getElementById('susCiudad'),value=select.value;select.innerHTML='<option value="">Ciudad para filtrar vínculo</option>'+GH_CITIES.map(c=>'<option value="'+esc(c.ciudad_id||c.id)+'">'+esc(c.ciudad_visible||c.nombre||c.ciudad_id||c.id)+'</option>').join('');select.value=value;});
+    ghCargarCiudades().then(()=>{const select=document.getElementById('susCiudad'),value=select.value;select.innerHTML='<option value="">Ciudad para filtrar vínculo</option>'+GH_CITIES.map(c=>'<option value="'+esc(c.ciudad_id||c.id)+'">'+esc(ghCiudadEtiqueta(c))+'</option>').join('');select.value=value;});
     const box=document.getElementById('resSus');
     if(box) box.innerHTML='<div class="muted">Buscá un suscriptor por nombre, mail o ID.</div>';
   }
@@ -2162,7 +2163,7 @@ function ghFunctionEditor_(adm,catalog,usage){
     inputs+='</section></details><p>La publicidad acompaña la búsqueda utilizando los datos del anunciante y los tags de la campaña. No se contratan categorías por separado.</p>';
     inputs+=ghPublicidadFormats_(cfg);
    }
-  if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+'>'+esc(r.ciudad_visible||r.nombre||id)+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}
+  if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+'>'+esc(d.territory==='ciudades'?ghCiudadEtiqueta(r):r.nombre||r.provincia_visible||id)+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}
   if(d.territory)inputs='<details><summary>Territorio habilitado</summary>'+inputs+'</details>';
   return '<article class="function-card"><div class="function-heading"><h4>'+esc(d.name)+'</h4></div><label class="module-enable '+(on?'is-enabled':'is-disabled')+'"><input type="checkbox" data-anu-fun="'+esc(d.id)+'" '+(on?'checked':'')+' onchange="ghFunctionToggle_(this)"><strong data-gh-enabled-state>'+(on?'HABILITADO':'DESHABILITADO')+'</strong></label>'+contract+'<p class="module-enable-help">Un cupo por sí solo no habilita una funcionalidad.</p><details class="function-fields" open><summary><strong>Parámetros</strong></summary>'+inputs+'</details></article>';
  }).join('');
@@ -3492,7 +3493,7 @@ function ghNodoTipoOptions(tipo){
  return values.map(v=>'<option value="'+esc(v)+'" '+(v===(tipo||'NODO')?'selected':'')+'>'+esc(v)+'</option>').join('');
 }
 function ghNodoCityOptions(value){
- const rows=GH_CITIES.map(x=>({id:String(x.ciudad_id||x.id||''),name:x.ciudad_visible||x.nombre||x.ciudad||x.ciudad_id||x.id}));
+ const rows=GH_CITIES.map(x=>({id:String(x.ciudad_id||x.id||''),name:ghCiudadEtiqueta(x)}));
  if(value&&!rows.some(x=>x.id===value))rows.push({id:value,name:value});
  return '<option value="">Seleccioná una ciudad</option>'+rows.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===value?'selected':'')+'>'+esc(x.name)+'</option>').join('');
 }
