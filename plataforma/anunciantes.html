@@ -4,6 +4,7 @@
 <script src="/plataforma/apariencia.js"></script>
 
 <script src="/plataforma/telemetria.js?v=1"></script>
+<script defer src="/plataforma/analytics-ga4.js?v=1"></script>
 <script src="/plataforma/publicidad-distribucion.js?v=194"></script>
 <script src="/plataforma/imagenes-publicas.js?v=89"></script>
 <script src="/plataforma/tarjetas-imagenes.js?v=143"></script>
@@ -2763,7 +2764,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const enlaceWeb=enlaceWebGuiaInternal(item.link);
  if(item.bloqueado18) return window.GLD_ADULT.card();
           const nivelVisual = Number(item.nivel);
-          let html = `<div class="card nivel-${nivelVisual}">`;
+          const analyticsId=String(item.id||"").replace(/[^a-zA-Z0-9_-]/g,"");
+          const analyticsBranch=item.__sede_individual&&item.sedes?.length===1?String(item.sedes[0].sede_id||"").replace(/[^a-zA-Z0-9_-]/g,""):"";
+          let html = `<div class="card nivel-${nivelVisual}" data-gld-advertiser="${analyticsId}" data-gld-branch="${analyticsBranch}">`;
           {
             const anuncianteFavId=String(item.id||'').trim();
             const esFav=anuncianteFavId && gldFavoritosAnunciantes.has(anuncianteFavId);
@@ -3348,6 +3351,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           event.preventDefault();
           if(!fichaCompartida.get('anunciante_id'))gldEstadoAnteriorFicha_={pagina:paginaActual};
           fichaCompartida.set('anunciante_id',anuncianteId);
+          window.GLD_ANALYTICS?.emit('advertiser_open',{advertiser_id:anuncianteId,branch_id:String(url.searchParams.get('sede_id')||'')});
           const sedeId=String(url.searchParams.get('sede_id')||'').trim();
           if(sedeId)fichaCompartida.set('sede_id',sedeId);
           else fichaCompartida.delete('sede_id');
