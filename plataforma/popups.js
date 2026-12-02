@@ -6,10 +6,11 @@ const WEEK=7*86400000, KEY='gld_app_popup_last_v1';
 const read=k=>{try{return localStorage.getItem(k)}catch(_){return null}};
 const write=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(_){}};
 const installed=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-const queue=[];let active=null,dialog=null,installPrompt=null,ready=false,offered=false;
+const queue=[];let active=null,dialog=null,installPrompt=null,ready=false,offered=false,scheduled=false;
 function enqueue(item){if(active?.id===item.id||queue.some(x=>x.id===item.id))return;queue.push(item);queue.sort((a,b)=>a.priority-b.priority);next();}
 function next(){
  if(!ready||active||!queue.length)return;
+ if(document.body.classList.contains('gld-bloqueado-total')||document.querySelector('#gldSubscriberOverlay.activo,#gldCityPrefOverlay.activo')){setTimeout(next,500);return;}
  while(queue.length){const item=queue.shift();if(!item.eligible||item.eligible()){active=item;break}}
  if(!active)return;
  const item=active;
@@ -27,8 +28,9 @@ function consent(force=false){enqueue({id:'analytics',priority:0,title:'Estadís
 function offerInstall(){if(offered||installed()||read('gld_app_installed_v1')==='1'||Date.now()-Number(read(KEY)||0)<WEEK)return;offered=true;enqueue({id:'install',priority:10,title:'Instalá Guía Local',text:'Accedé directamente desde la pantalla de inicio de tu dispositivo.',eligible:()=>!installed()&&read('gld_app_installed_v1')!=='1',shown:()=>write(KEY,Date.now()),actions:[{label:'Instalar aplicación',run:()=>{if(installPrompt){const event=installPrompt;installPrompt=null;event.prompt().catch(()=>location.assign('/app'));}else location.assign('/app');}},{label:'Ahora no'}]});}
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installPrompt=e;});
 window.addEventListener('appinstalled',()=>{installPrompt=null;write('gld_app_installed_v1','1');});
-window.GLD_POPUPS={enqueue,consent};
-function init(){if(ready||!document.body||!window.GLD_ANALYTICS)return;ready=true;const button=document.createElement('button');button.type='button';button.textContent='Preferencias de estadísticas';button.style.cssText='display:block;margin:12px auto;padding:8px 12px;border:1px solid var(--gld-theme-border,#ccc);border-radius:8px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-text,#203844);font:14px system-ui;';button.onclick=()=>consent(true);document.body.append(button);consent();offerInstall();next();}
+function begin(){if(scheduled)return;scheduled=true;setTimeout(()=>{ready=true;consent();offerInstall();next()},10000);}
+window.GLD_POPUPS={enqueue,consent,begin};
+function init(){if(!document.body||!window.GLD_ANALYTICS)return;const button=document.createElement('button');button.type='button';button.textContent='Preferencias de estadísticas';button.style.cssText='display:block;margin:12px auto;padding:8px 12px;border:1px solid var(--gld-theme-border,#ccc);border-radius:8px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-text,#203844);font:14px system-ui;';button.onclick=()=>{ready=true;consent(true)};document.body.append(button);}
 document.addEventListener('DOMContentLoaded',init,{once:true});
 if(document.readyState==='complete')init();
 })();
