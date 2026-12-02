@@ -101,12 +101,25 @@ try {
   for(const path of paths){
     const {bytes:original,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
     assert.ok(hostingHash(original)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const old=execFileSync('git',['show','4dac51e65277a843ef05cc3ae494d3d0129448dc:'+path.slice(1)],{maxBuffer:10000000}).toString();
+    const old=execFileSync('git',['show','8dc1bdeeacc38828173ab68fcc3acb97a08863d0:'+path.slice(1)],{maxBuffer:10000000}).toString();
     let updated=await readFile(resolve('.'+path),'utf8');
     const active=original.toString('utf8');
+    const refs=[...active.matchAll(/<script\b[^>]*\bsrc=["']([^"']*territorio-cache\.js[^"']*)["']/gi)].map(m=>m[1]);
+    console.log('Referencias territoriales instaladas:',JSON.stringify(refs));
+    assert.equal(refs.length,1);
+    const catalog=await served('/plataforma/territorio-cache.js','catalog-'+process.env.GITHUB_RUN_ID);
+    const snapshot=catalog.bytes.toString('utf8').match(/const published = (\{[^\n]+\});/);
+    assert.ok(snapshot,'Falta instantánea territorial publicada');
+    console.log('Ciudades del catálogo activo:',JSON.parse(snapshot[1]).data.ciudades.map(c=>c.ciudad_visible).join(', '));
+    if(refs[0]!=='/plataforma/territorio-cache.js'){
+      const previous=await fetch(publicOrigin+refs[0],{cache:'no-store'});
+      if(previous.ok){const oldSnapshot=(await previous.text()).match(/const published = (\{[^\n]+\});/);if(oldSnapshot)console.log('Ciudades del recurso referenciado anteriormente:',JSON.parse(oldSnapshot[1]).data.ciudades.map(c=>c.ciudad_visible).join(', '));}
+    }
+    updated=updated.replace('/plataforma/territorio-cache.js','/plataforma/territorio-cache.js?v=2');
     const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-merge-'));
     for(const [name,content] of [['active',active],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
     let merged;try{merged=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000});}catch(e){throw Error('Conflicto al aplicar interfaz: '+path);}
+    merged=Buffer.from(merged.toString('utf8').replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2'));
     assert.ok(!merged.equals(original));
     await put(path,merged);
   }
