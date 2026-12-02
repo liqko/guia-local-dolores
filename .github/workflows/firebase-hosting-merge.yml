@@ -24,6 +24,26 @@ concurrency:
   group: firebase-hosting-live
   cancel-in-progress: false
 jobs:
+  overlay_contraste_transversal:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Aplicar y cotejar el overlay de contraste transversal
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
+          node scripts/overlay-contraste-transversal.mjs
   overlay_contraste_anunciantes:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes')
     runs-on: ubuntu-latest
@@ -68,7 +88,7 @@ jobs:
           node scripts/publicar-urgencia.mjs
   control_integral_previo:
     name: Control de seguridad antes de publicar
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes')
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal')
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
