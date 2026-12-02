@@ -109,78 +109,40 @@ try {
     candidates.set(path,candidate);
     intended.files[path]=hostingHash(candidate);
   }
-  const helperPath='/plataforma/ciudad-etiqueta.js';
-  assert.ok(before.files[helperPath], "Falta helper territorial activo");
-  const changedScripts=[];
-  const changedHtml=["login.html"];
-  const scriptRefs=new Map();
-  async function apply(path,source){
-    const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
-    assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const old=execFileSync('git',['show','1c620668d8f98bb0976443b6b2724c5d48b4898f:plataforma/'+source],{maxBuffer:10000000}).toString();
-    const updated=await readFile(resolve('plataforma',source),'utf8');
-    const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
-    for(const [name,content] of [['active',bytes],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
-    try{return execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000});}catch(e){throw Error('Conflicto: '+path);}
-  }
-  for(const name of changedScripts){
-    const path='/plataforma/'+name;
-    const bytes=await apply(path,name);new Function(bytes.toString('utf8'));await put(path,bytes);
-    const immutable='/plataforma/assets/app/'+sha(bytes).slice(0,20)+'-'+name;
-    if(!before.files[immutable])await put(immutable,bytes);
-    scriptRefs.set(name,immutable);
-  }
-  for(const name of changedHtml){
-    const path='/plataforma/'+name;
-    // The installed catalogue URL is canonical. Normalize the source anchor before merging.
-    const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
-    assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    // Normalize only script URL spelling for the three-way merge, retaining installed
-    // references for every resource not included in this selective publication.
-    const refs=new Map();
-    const scriptPattern=/(<script\b[^>]*\bsrc=["'])(\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?)([^"'?\/]+\.js)(?:\?[^"']*)?(["'])/gi;
-    const norm=(v,remember=false)=>v.replace(scriptPattern,(all,pre,dir,file,quote)=>{
-      if(remember){const url=all.slice(pre.length,-quote.length);if(refs.has(file))assert.equal(refs.get(file),url,'Referencias ambiguas: '+file);refs.set(file,url);}
-      return pre+'/plataforma/'+file+quote;
-    });
-    const old=norm(execFileSync('git',['show','1c620668d8f98bb0976443b6b2724c5d48b4898f:plataforma/'+name],{maxBuffer:10000000}).toString());
-    const updated=norm(await readFile(resolve('plataforma',name),'utf8'));
-    const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
-    for(const [key,content] of [['active',norm(bytes.toString('utf8'),true)],['base',old],['updated',updated]])await writeFile(join(dir,key),content);
-    let html;try{html=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000}).toString();}catch(e){throw Error('Conflicto HTML: '+path);}
-    html=html.replace(scriptPattern,(all,pre,dir,file,quote)=>{
-      const target=scriptRefs.get(file)||(file==='territorio-cache.js'?'/plataforma/territorio-cache.js':refs.get(file));
-      return target?pre+target+quote:all;
-    });
-    for(const [script,target] of scriptRefs){
-      html=html.replace(/(<script\b[^>]*\bsrc=["'])(\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?)([^"'?]+)(?:\?[^"']*)?(["'])/gi,(all,pre,dir,name,quote)=>name===script?pre+target+quote:all);
-    }
-    for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type=["'](?:module|application\/json)/i.test(m[1]))new Function(m[2]);
-    // El recurso compartido debe existir y estar enlazado una sola vez. El
-    // HTML activo puede proceder de una publicación intermedia que omitió el enlace.
-    const helperTag=/<script\b[^>]*\bsrc=["']\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?ciudad-etiqueta\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi;
-    const catalogueTag=/<script\b[^>]*\bsrc=["']\/plataforma\/territorio-cache\.js(?:\?[^"']*)?["'][^>]*>\s*<\/script>/gi;
-    const repairHelper=(source)=>{
-      const catalogues=[...source.matchAll(catalogueTag)];
-      assert.equal(catalogues.length,1,'Referencia territorial ambigua o ausente');
-      const helpers=[...source.matchAll(helperTag)];
-      assert.ok(helpers.length<=1,'Referencia duplicada del helper');
-      if(helpers.length===1&&helpers[0].index>catalogues[0].index)return source;
-      const without=helpers.length?source.slice(0,helpers[0].index)+source.slice(helpers[0].index+helpers[0][0].length):source;
-      return without.replace(catalogueTag,tag=>tag+'\n<script src="'+helperPath+'"></script>');
-    };
-    assert.ok(updated.includes(helperPath),'El código fuente perdió el helper');
-    assert.ok(before.files[helperPath],'Recurso territorial ausente en Hosting');
-    const sample='<script src="/plataforma/territorio-cache.js"></script>';
-    assert.equal(repairHelper(repairHelper(sample)),repairHelper(sample),'Reparación no idempotente');
-    html=repairHelper(html);
-    assert.equal([...html.matchAll(helperTag)].length,1,'Sin referencia única del helper');
-    const expectedCalls=(updated.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length;
-    assert.equal((html.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length,expectedCalls,'Diferencia de llamadas territoriales');
-    for(const marker of ['gld-mis-anuncios','VOLVER / CAMBIAR DE ANUNCIANTE','IR A MI PANEL PERSONAL','btnCerrarSesionCuenta'])assert.ok(html.includes(marker),'Falta cambio comercial: '+marker);
-    assert.ok(html.includes(helperPath),'Sin helper: '+path);
-    await put(path,Buffer.from(html));
-  }
+  // Apply only the approved commercial diff to the actual installed page.
+  const path='/plataforma/login.html';
+  const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
+  assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
+  const source=bytes.toString('utf8');
+  const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-commercial-surgical-'));
+  await mkdir(join(dir,'plataforma'),{recursive:true});
+  await writeFile(join(dir,'plataforma/login.html'),bytes);
+  const patch=execFileSync('git',['diff','--no-ext-diff','--binary','1c620668d8f98bb0976443b6b2724c5d48b4898f','e0b621e9a59f41b1ab9700302a4ad36e289e4f40','--','plataforma/login.html'],{maxBuffer:10000000});
+  assert.ok(patch.length>0,'Diferencia comercial vacía');
+  const apply=(args)=>execFileSync('git',['apply',...args,'-'],{cwd:dir,input:patch,maxBuffer:10000000});
+  apply(['--check']);
+  apply([]);
+  const candidate=await readFile(join(dir,'plataforma/login.html'));
+  const html=candidate.toString('utf8');
+  // Exact preservation of every installed external script reference and its order.
+  const scriptTags=v=>[...v.matchAll(/<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>/gi)].map(m=>m[0]);
+  assert.deepEqual(scriptTags(html),scriptTags(source),'Cambió una referencia de script instalada');
+  const territorial=scriptTags(html).filter(x=>/\/(?:[a-f0-9]+-)?ciudad-etiqueta\.js(?:[?"'])/i.test(x));
+  assert.equal(territorial.length,1,'Referencia territorial inexistente o duplicada');
+  const helperUrl=territorial[0].match(/\bsrc\s*=\s*["']([^"']+)["']/i)[1];
+  const helperPath=new URL(helperUrl,publicOrigin+path).pathname;
+  assert.ok(before.files[helperPath],'Recurso territorial referenciado no instalado: '+helperPath);
+  const calls=v=>(v.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length;
+  assert.equal(calls(html),calls(source),'Se modificaron llamadas territoriales');
+  assert.ok(calls(html)>0,'No hay consumidores territoriales');
+  for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type=["'](?:module|application\/json)/i.test(m[1]))new Function(m[2]);
+  for(const marker of ['gld-mis-anuncios','VOLVER / CAMBIAR DE ANUNCIANTE','IR A MI PANEL PERSONAL','btnCerrarSesionCuenta'])assert.ok(html.includes(marker),'Falta cambio comercial: '+marker);
+  // A reversible patch proves no unrelated bytes changed.
+  apply(['--reverse','--check']);
+  apply(['--reverse']);
+  assert.ok((await readFile(join(dir,'plataforma/login.html'))).equals(bytes),'El parche modificó bytes ajenos');
+  console.log(JSON.stringify({preflight:'parche comercial reversible aprobado',helperPath,territorialCalls:calls(html),externalScripts:scriptTags(html).length}));
+  await put(path,candidate);
   const published = await deployHosting({
     stage, mode: 'overlay', token, expected: base, overlayPaths: [...candidates.keys()],
     release: async ({ expected, version }) => {
