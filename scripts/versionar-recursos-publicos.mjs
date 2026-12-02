@@ -79,6 +79,12 @@ export async function versionarRecursos(stage){
   const next=html.replace(/(\bsrc=["'])\/plataforma\/apariencia\.js(?:\?[^"']*)?(["'])/gi,(_,a,b)=>a+files.get(appearance)+b);
   if(next!==html)await writeFile(file,next);
  }
+ // Fail closed: no HTML may retain a versioned territorial snapshot.
+ for(const page of await readdir(join(stage,'plataforma'))){
+  if(!page.endsWith('.html'))continue;
+  const html=await readFile(join(stage,'plataforma',page),'utf8');
+  if(/\bsrc=["']\/plataforma\/assets\/app\/[a-f0-9]+-territorio-cache\.js/i.test(html))throw Error('Catálogo territorial inmovilizado: '+page);
+ }
  return {pages,resources:files.size,files:Object.fromEntries(files)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){

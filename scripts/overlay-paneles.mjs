@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
-const paths = ["/plataforma/suscriptores.html"];
+const paths = ["/plataforma/inicio.html","/plataforma/territorio-cache.js"];
 const publicOrigin = 'https://anunciantes-guialocal.web.app';
 const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
@@ -98,36 +98,32 @@ try {
     candidates.set(path,candidate);
     intended.files[path]=hostingHash(candidate);
   }
-  for(const path of paths){
+  const canonical='/plataforma/territorio-cache.js';
+  const catalog=await served(canonical,'catalog-'+process.env.GITHUB_RUN_ID);
+  assert.ok(hostingHash(catalog.bytes)===before.files[canonical]||catalog.etag==='"'+before.files[canonical]+'"','Huella de catálogo distinta');
+  const snapshot=catalog.bytes.toString('utf8').match(/const published = (\{[^\n]+\});/);
+  assert.ok(snapshot,'Falta instantánea territorial');
+  const data=JSON.parse(snapshot[1]).data;
+  assert.ok(data.success&&Array.isArray(data.ciudades));
+  console.log('Catálogo canónico:',data.ciudades.map(c=>c.ciudad_visible).join(', '));
+  const htmlPaths=Object.keys(before.files).filter(path=>/^\/plataforma\/[^/]+\.html$/.test(path)||/^\/[^/]+\.html$/.test(path));
+  const refPattern=/(<script\b[^>]*\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi;
+  const seen=[];
+  for(const path of htmlPaths){
     const {bytes:original,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
-    assert.ok(hostingHash(original)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const old=execFileSync('git',['show','8dc1bdeeacc38828173ab68fcc3acb97a08863d0:'+path.slice(1)],{maxBuffer:10000000}).toString();
-    let updated=await readFile(resolve('.'+path),'utf8');
     const active=original.toString('utf8');
-    const refs=[...active.matchAll(/<script\b[^>]*\bsrc=["']([^"']*territorio-cache\.js[^"']*)["']/gi)].map(m=>m[1]);
-    console.log('Referencias territoriales instaladas:',JSON.stringify(refs));
-    assert.equal(refs.length,1);
-    const catalog=await served('/plataforma/territorio-cache.js','catalog-'+process.env.GITHUB_RUN_ID);
-    const snapshot=catalog.bytes.toString('utf8').match(/const published = (\{[^\n]+\});/);
-    assert.ok(snapshot,'Falta instantánea territorial publicada');
-    console.log('Ciudades del catálogo activo:',JSON.parse(snapshot[1]).data.ciudades.map(c=>c.ciudad_visible).join(', '));
-    if(refs[0]!=='/plataforma/territorio-cache.js'){
-      const previous=await fetch(publicOrigin+refs[0],{cache:'no-store'});
-      if(previous.ok){const oldSnapshot=(await previous.text()).match(/const published = (\{[^\n]+\});/);if(oldSnapshot)console.log('Ciudades del recurso referenciado anteriormente:',JSON.parse(oldSnapshot[1]).data.ciudades.map(c=>c.ciudad_visible).join(', '));}
-    }
-    updated=updated.replace('/plataforma/territorio-cache.js','/plataforma/territorio-cache.js?v=2');
-    const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-merge-'));
-    for(const [name,content] of [['active',active],['base',old],['updated',updated]])await writeFile(join(dir,name),content);
-    let merged;try{merged=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000});}catch(e){throw Error('Conflicto al aplicar interfaz: '+path);}
-    merged=Buffer.from(merged.toString('utf8').replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2'));
-    assert.ok(!merged.equals(original));
-    await put(path,merged);
+    const refs=[...active.matchAll(refPattern)].map(m=>m[0]);
+    if(!refs.length)continue;
+    const next=active.replace(refPattern,'$1'+canonical+'$2');
+    seen.push(path);
+    if(next===active)continue;
+    assert.ok(hostingHash(original)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
+    console.log('Referencia antigua:',path,JSON.stringify(refs));
+    await put(path,Buffer.from(next));
   }
-  // Check the actual published appearance script and unchanged non-CSS HTML.
-  for(const [path,bytes] of candidates){
-    if(path.endsWith('.js'))new Function(bytes.toString('utf8'));
-    assert.notEqual(intended.files[path],before.files[path]);
-  }
+  assert.ok(seen.includes('/plataforma/inicio.html')&&seen.includes('/plataforma/suscriptores.html'),'Faltan pantallas territoriales');
+  console.log('Pantallas territoriales verificadas:',JSON.stringify(seen));
+  if(!candidates.size){console.log('Todas las referencias ya son canónicas');}else{
   const published = await deployHosting({
     stage, mode: 'overlay', token, expected: base, overlayPaths: [...candidates.keys()],
     release: async ({ expected, version }) => {
@@ -144,6 +140,7 @@ try {
   const afterWorker=await fetch(worker+'/__version',{cache:'no-store'});
   assert.equal(afterWorker.headers.get('x-gld-worker-revision'),revision);
   console.log(JSON.stringify({base,active:published.version,unchanged:Object.keys(before.files).filter(path=>!candidates.has(path)).length,changed:[...candidates.keys()],workerRevision:revision}));
+  }
 } finally {
   await coordinate('release', { token: lease.token });
 }
