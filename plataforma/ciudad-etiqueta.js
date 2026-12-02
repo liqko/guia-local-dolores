@@ -16,5 +16,5 @@ function label(row,source=catalog){
  return [c.ciudad_visible||c.ciudad||c.nombre||key||'CIUDAD SIN INFORMAR',c.provincia_visible||c.provincia||p.provincia_visible||p.provincia||p.nombre||'PROVINCIA SIN INFORMAR',c.pais_visible||c.pais||n.pais_visible||n.pais||n.nombre||'PAÍS SIN INFORMAR'].map(x=>str(x).toLocaleUpperCase('es')).join(' - ');
 }
 root.GLD_CIUDAD_ETIQUETA={label,set};
-if(root.GLD_CATALOGO_TERRITORIAL)root.GLD_CATALOGO_TERRITORIAL.load().then(set).catch(()=>{});
+
 })(typeof window!=='undefined'?window:globalThis);

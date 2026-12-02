@@ -124,16 +124,16 @@ try {
     // The installed catalogue URL is canonical. Normalize the source anchor before merging.
     const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
     assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
-    const norm=v=>v.replace(/(\\bsrc=["'])\\/plataforma\\/(?:assets\\/app\\/[a-f0-9]+-)?territorio-cache\\.js(?:\\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
+    const norm=v=>v.replace(/(\bsrc=["'])\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?territorio-cache\.js(?:\?[^"']*)?(["'])/gi,'$1/plataforma/territorio-cache.js$2');
     const old=norm(execFileSync('git',['show','6e151c3e6b19e5e776ebac15d1fcf2c1f544db15:plataforma/'+name],{maxBuffer:10000000}).toString());
     const updated=norm(await readFile(resolve('plataforma',name),'utf8'));
     const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-city-'));
     for(const [key,content] of [['active',norm(bytes.toString('utf8'))],['base',old],['updated',updated]])await writeFile(join(dir,key),content);
     let html;try{html=execFileSync('git',['merge-file','-p',join(dir,'active'),join(dir,'base'),join(dir,'updated')],{maxBuffer:10000000}).toString();}catch(e){throw Error('Conflicto HTML: '+path);}
     for(const [script,target] of scriptRefs){
-      html=html.replace(new RegExp('(<script\\\\b[^>]*\\\\bsrc=["\\\'])/plataforma/(?:assets/app/[a-f0-9]+-)?'+script.replaceAll('.','\\\\.')+'(?:\\\\?[^"\\\']*)?(["\\\'])','gi'),'$1'+target+'$2');
+      html=html.replace(/(<script\b[^>]*\bsrc=["'])(\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?)([^"'?]+)(?:\?[^"']*)?(["'])/gi,(all,pre,dir,name,quote)=>name===script?pre+target+quote:all);
     }
-    for(const m of html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi))if(!/\\bsrc=|type=["'](?:module|application\\/json)/i.test(m[1]))new Function(m[2]);
+    for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type=["'](?:module|application\/json)/i.test(m[1]))new Function(m[2]);
     assert.ok(html.includes(helperPath),'Sin helper: '+path);
     await put(path,Buffer.from(html));
   }
