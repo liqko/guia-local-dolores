@@ -1,3 +1,18 @@
+## 02/12/2026 — Pendientes transversales de interfaz, nomenclatura y deuda técnica
+
+Registro maestro de pendientes detectados durante la corrección territorial. No abrir un ejecutor paralelo ni modificar el Worker durante el cierre de ciudades. Los siguientes identificadores locales de seguimiento no sustituyen ni renumeran las intervenciones P4 existentes; cotejar correspondencias antes de incorporarlas al inventario estructurado.
+
+| ID | Tipo | Hallazgo | Estado / acción pendiente |
+|---|---|---|---|
+| UI-20261202-01 | Funcional / presentación | Etiquetas de ciudades inconsistentes entre selectores, filtros y casillas de selección. | En corrección. Commit c35dae9b47985b08647ad32390528a5c690c8c1b incorpora función compartida; inventario de 42 controles identificados, incluidos dos antiguos. Completar residuales, comprobar fuentes y permisos, publicar selectivamente y verificar cada control. |
+| UI-20261202-02 | Funcional / permisos | Farmacias del anunciante prioriza ciudades devueltas por getPanelData; Efemérides usa catálogo territorial; Gran Hermano presenta consultas, no carga directa. | Diagnóstico parcial. Comprobar selectores en sesiones autorizadas, ciudades habilitadas y capacidad de carga delegada; no ampliar permisos por una corrección visual. |
+| UI-20261202-03 | Nomenclatura | La interfaz Roles internos sigue mostrando Moderador aunque el titular define Administrador como denominación del rol delegado. | Pendiente. Uniformar textos, ayuda y formularios sin confundir roles comerciales Supervisor y Vendedor. |
+| UI-20261202-04 | Funcional / autorización | Coexisten SUPERADMIN_PRINCIPAL, SUPERADMIN, ADMIN_LOCAL y perfil ADMINISTRADOR. El titular define dos niveles administrativos: un Administrador principal y Administradores delegados por permisos. | Pendiente diagnóstico de asignaciones reales, contratos y migración segura. No modificar roles ni Worker ahora. |
+| UI-20261202-05 | Deuda técnica | En administracion.html y gh-listados.js coexisten filtros anteriores y directorios actuales. Eventos anterior permanece operativo para ADMIN_LOCAL; Promociones y Publicidad conservan componentes antiguos ocultos para administración superior. | Pendiente de reconstruir dependencias y unificar componente de selección, preservando autorización, resultados y consumo. No eliminar código por estar oculto. |
+| UI-20261202-06 | Funcional / regresión | Siete HTML instalados apuntaban a catálogo territorial inmutable anterior (9 ciudades frente a 11). | Publicación correctiva verificada en ejecución 46921241437 y antecedente 46920706992. Pendiente comprobación DOM y control de referencias de consumidores tras futuros cortes/publicaciones; no basta comprobar la existencia del catálogo actualizado. |
+
+Prioridad vigente: UI-20261202-01. Los otros hallazgos se conservan para tratamiento separado. No confundir cambios en main, pruebas de código, despliegue y verificación productiva.
+
 ## 30/11/2026 — Administración para Worker 230 publicada y cotejada
 
 Firebase Hosting pasó de `4347e4a4e52cea05` a `30f54a8c15a5b54f`. El inventario autenticado del borrador y el activo confirmaron un único reemplazo, `/plataforma/administracion.html`, 273 rutas con huellas intactas y configuración idéntica. El HTML servido en la ruta física y en `/administracion` coincide con el candidato. SHA-256 de los bytes servidos `072d742105940507bd89baff6fe4cdad0f086ef0fd89caae059d436132682660`. SHA-256 de Firebase `041528b9d3e0e1db09dc5296d460d711a5e7a9d77c9c142603538cb10b0da825`.
