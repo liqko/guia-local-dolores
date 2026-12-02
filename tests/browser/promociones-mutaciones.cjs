@@ -76,7 +76,7 @@ async function run(){
       await page.goto(origin+'/anunciantes');
       const chooser=page.locator('#anunciantes-autorizados-lista button').first();
       const dashboard=page.locator('#panel-dashboard.active');
-      await chooser.or(dashboard).first().waitFor();
+      await chooser.filter({visible:true}).or(dashboard.filter({visible:true})).first().waitFor();
       if(await chooser.isVisible())await chooser.click();
       await dashboard.waitFor();
       if(await page.locator('#dashboard-navigation').getAttribute('open')===null)await page.locator('#dashboard-navigation-label').click();
