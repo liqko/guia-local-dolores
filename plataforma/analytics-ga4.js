@@ -4,7 +4,8 @@
 if(window.GLD_ANALYTICS)return;
 const ID='G-CNR1Y6VW06', KEY='gld_analytics_consent_v1';
 const modules={'carcasa':'carcasa','anunciantes':'guia','promos':'promociones','eventos':'eventos','actividades':'actividades','empleo':'empleo','farma_turnos':'farmacias'};
-const page=location.pathname.split('/').pop().replace(/\.html$/,'');
+const route=location.pathname.replace(/\/$/,'').split('/').pop().replace(/\.html$/,'');
+const page=route==='descubrir'?'carcasa':route;
 const module=modules[page];if(!module||['admin','panel'].includes(new URLSearchParams(location.search).get('modo')))return;
 let started=false,observer,mutation,lastModule='';const seen=new Set(),timers=new Map(),observed=new WeakSet(),intersecting=new WeakSet();
 const allowed=new Set(['module_view','advertiser_impression','advertiser_open','advertiser_contact','advertiser_share','advertiser_favorite','category_select','ad_impression','ad_click','content_impression','content_click','city_view','search_use']);
@@ -59,7 +60,7 @@ function start(){
  let searchTimer;document.addEventListener('input',e=>{if(!e.target.matches?.('#buscadorGlobal,#f-q'))return;clearTimeout(searchTimer);if(e.target.value.trim())searchTimer=setTimeout(()=>emit('search_use'),650);});
 }
 function choose(value){try{localStorage.setItem(KEY,value)}catch(_){return}if(value==='yes'){window['ga-disable-'+ID]=false;start()}else{window['ga-disable-'+ID]=true;for(const t of timers.values())clearTimeout(t);timers.clear();}}
-function controls(){let sameParent=false;try{sameParent=window.parent!==window&&window.parent.location.origin===location.origin&&/carcasa/.test(window.parent.location.pathname)}catch(_){}if(sameParent)return;
+function controls(){let sameParent=false;try{sameParent=window.parent!==window&&window.parent.location.origin===location.origin&&/\/(?:carcasa(?:\.html)?|descubrir)\/?$/.test(window.parent.location.pathname)}catch(_){}if(sameParent)return;
  const box=document.createElement('div');box.setAttribute('role','region');box.setAttribute('aria-label','Preferencias de estadísticas');box.style.cssText='padding:8px;background:#fff;color:#222;border:1px solid #bbb;font:14px system-ui;';const msg=document.createElement('span');msg.textContent='¿Permitís estadísticas de uso con Google Analytics? ';box.append(msg);
  for(const [label,value] of [['Aceptar','yes'],['Rechazar','no']]){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{choose(value);msg.textContent='Preferencia guardada. ';};box.append(b)}
  const link=document.createElement('a');link.href='/plataforma/privacidad.html';link.textContent=' Privacidad';box.append(link);document.body.append(box);
