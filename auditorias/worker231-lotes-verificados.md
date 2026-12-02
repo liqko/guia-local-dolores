@@ -419,3 +419,9 @@ BATCH_PATCH {"at":510914,"text":"/** @param {GLDSyncPorts231 & {eventId:string,d
 - El lote anterior de 332 T1 pasó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46883361325) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46883361372).
 - Se declararon las formas persistidas de favoritos, entradas de preparación privada y los límites globales e individuales. El cotejo preserva la marca persistente anterior al commit de favoritos, el descarte de acciones inválidas y todas las comparaciones de cupos. El valor histórico `-1`, el cero, los valores ausentes y las excepciones conservan sus interpretaciones.
 - El perfil estricto local da 294 T1 y cero diagnósticos de otras familias. El editor de la fuente y el perfil nativo del compilado dan cero. Aprobadas 58 pruebas dirigidas y las integraciones de Eventos, Actividades y Guía.
+
+### Escrituras coordinadas y resumen publicado
+
+- El lote anterior de 294 T1 aprobó ambos controles oficiales. [Compilado e integraciones](https://github.com/liqko/guia-local-dolores/actions/runs/46883832809) · [Diagnóstico de la fuente](https://github.com/liqko/guia-local-dolores/actions/runs/46883832854).
+- Se compartió el contrato de mutación entre la proyección privada, las escrituras preparadas de una ficha y la caché de la solicitud. Se tiparon el resumen publicado de Gran Hermano y su delta con las cuatro categorías originales. El cotejo confirmó que se conservan las invalidaciones y las lecturas, el orden de persistencia, los límites de escritura y los estados previos de moderación que requieren revisión.
+- El perfil estricto local da 256 T1 y cero diagnósticos de otras familias. El editor de la fuente y el perfil nativo del compilado dan cero. Se aprobaron 45 pruebas dirigidas sobre el corte, el diario privado, el guardado de fichas y Titularidad.
