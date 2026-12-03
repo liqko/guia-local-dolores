@@ -4,6 +4,8 @@ Candidato `93bc99ce` sobre `cdfb18aa`. P4-0010 y P4-0014: las fichas transmiten 
 
 P4-0039-T01: Chromium abre WhatsApp con `noopener` aunque `window.open` devuelva `null`; el código anterior confundía ese caso con un popup bloqueado. Se aísla la ventana en blanco antes de navegar. Chromium comprobó un único destino interceptado, sin `opener` ni `Referer`. Con popup bloqueado, el botón real muestra el diálogo de copia con la ficha y sede correctas. Comprobación solicitada completada en entorno controlado. Sin envío de mensajes.
 
+P4-0028-T02, candidato `6f48f6d2`: Farmacias alternativa muestra un icono local cuando falta el logo o falla su descarga. Chromium aprobó ausencia, HTTP 404 y logo válido; dos solicitudes de logo, cero del reemplazo. El caso real y el cotejo de Guía según nivel siguen abiertos.
+
 P4-0006 conserva la verificación ordinaria del índice: suprimirla sin señal equivalente afectaría la vigencia ante revocaciones y urgencias. La integridad estructural de Hosting y el Worker 231 siguen en sus ramas activas. Sin fusión ni publicación.
 
 ## 03/12/2026 — Paso 4: contingencia sin conexión y conciliación de pruebas
