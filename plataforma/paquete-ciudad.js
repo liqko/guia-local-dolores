@@ -9,7 +9,7 @@
    * @typedef {{field:string,id:string,metadata:string[],family?:string,context?:string,window?:GLDCityWindow231}} GLDCityModuleSpec231
    * @typedef {Record<string,GLDCityModuleSpec231>} GLDCitySchema231
    * @typedef {GLDCityRow231 & {success?:boolean}} GLDCityModule231
-   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,stale?:boolean}} GLDCityBook231
+   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,stale?:boolean,needsVerification?:GLDCityBook231}} GLDCityBook231
    * @typedef {{upsert:GLDCityRow231[],remove:(string|number)[],metadata?:GLDCityModule231}} GLDCityChange231
    * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCityChange231>,schema?:GLDCitySchema231}} GLDCityDelta231
    * @typedef {{key:string,revision:number,deltas?:number[]}} GLDCityManifestEntry231
