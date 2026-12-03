@@ -21,6 +21,7 @@ export function validateTerritory(source){
 export async function prepareSelective({source,stage,paths,read=fetch}){
  const allowed=authorizedPaths(paths.join(','));
  const candidates=new Map();
+ const authorized=new Set(allowed);
  for(const p of allowed){
   let bytes=await readFile(join(source,p));
   if(p==='/plataforma/territorio-cache.js'){
@@ -50,11 +51,16 @@ export async function prepareSelective({source,stage,paths,read=fetch}){
    const hash=createHash('sha256').update(bytes).digest('hex').slice(0,20);
    assert(basename(p).startsWith(hash+'-'),'Huella de recurso inválida: '+p);
   }
-  if(p.endsWith('.html')){
-   for(const match of bytes.toString().matchAll(/\b(?:src|href)=["'](\/plataforma\/assets\/app\/[^"']+)["']/g)){
+  if(p.endsWith('.html')||p.startsWith('/plataforma/assets/app/')){
+   for(const match of bytes.toString().matchAll(/(\/plataforma\/assets\/app\/[a-f0-9]{20}-[a-zA-Z0-9_.-]+)/g)){
     const asset=await readFile(join(source,match[1]));
     const hash=createHash('sha256').update(asset).digest('hex').slice(0,20);
     assert(basename(match[1]).startsWith(hash+'-'),'Referencia sin huella válida: '+match[1]);
+    if(!authorized.has(match[1])){
+     const response=await read('https://anunciantes-guialocal.web.app'+match[1],{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000)});
+     assert(response.ok,'Dependencia versionada no instalada ni autorizada: '+match[1]);
+     assert(Buffer.from(await response.arrayBuffer()).equals(asset),'Dependencia instalada no coincide: '+match[1]);
+    }
    }
   }
   const target=join(stage,p);await mkdir(dirname(target),{recursive:true});await writeFile(target,bytes,{flag:'wx'});
