@@ -1,3 +1,11 @@
+## 03/12/2026 — Paso 4: Favoritos sin estado conocido y detalle de Promociones
+
+Candidato `1e20447c` desde `03206a1e`, conciliado con main `3c0e20dd` tras el PR #100. El Worker, el publicador y sus controles conservan los mismos archivos que main en la rama candidata.
+
+P4-0012-T02: la contraprueba reproduce un POST al pulsar mientras el GET inicial sigue pendiente y falta una copia privada. La Guía distingue copia ausente de lista confirmada vacía. Un clic con estado desconocido espera o consulta, e informa cuándo volver a tocar el corazón. Node verificó además respuestas tardías, fallo de escritura, reintento y cambio de cuenta. Chromium con datos controlados: GET 503 inicial, consulta de recuperación, una baja confirmada y recarga con otro 503. Tres GET y un POST, cero POST con estado desconocido. Falta sesión autorizada y persistencia real de ensayo.
+
+P4-0011-T04: el campo público `otros` habilita «Ver más» aunque la fila carezca de `extras`. Chromium verificó apertura con Enter, estado independiente entre tarjetas, conservación al renderizar de nuevo y cierre sin solicitudes adicionales. Falta una tarjeta real publicada para el cierre. Sin fusión ni publicación.
+
 ## 03/12/2026 — Paso 4: filtros de ficha y contingencia al compartir
 
 Candidato `93bc99ce` sobre `cdfb18aa`. P4-0010 y P4-0014: las fichas transmiten ciudad y contexto comercial por URL a Promociones, Eventos y Actividades. El circuito conserva la sesión requerida de Carcasa, la reanudación después del ingreso y el reintento. El menú general abre el listado sin filtro y la repetición del menú ya abierto no vuelve a navegar. Se verificaron cero escrituras de los tres filtros en localStorage. Casos de Chromium con servicios simulados, tres pruebas acotadas de Node, sintaxis de cinco páginas y control de integridad aprobados. Faltan vista previa autenticada, evento publicado equivalente y transferencia física comparable.
