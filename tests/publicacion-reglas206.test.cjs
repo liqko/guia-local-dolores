@@ -4,16 +4,17 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const worker=fs.readFileSync(require('node:path').join(__dirname,'../worker/worker206.txt'),'utf8');
 const activityPage=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/actividades.html'),'utf8');
-const ts=require('typescript');
-const source=ts.createSourceFile('worker206.js',worker,ts.ScriptTarget.ESNext,true,ts.ScriptKind.JS);
 function extract(name){
- function visit(node){
-  if(ts.isFunctionDeclaration(node)&&node.name?.text===name)return node;
-  return ts.forEachChild(node,visit);
+ const start=worker.indexOf('function '+name+'(');
+ assert(start>=0,'Falta '+name);
+ // Los contratos de parámetros pueden contener llaves antes del cuerpo ejecutable.
+ const declaration=worker.slice(start).replace(/\/\*\*[\s\S]*?\*\//g,'');
+ const open=declaration.indexOf('{');
+ let depth=0;
+ for(let i=open;i<declaration.length;i++){
+  if(declaration[i]==='{')depth++;else if(declaration[i]==='}'&&--depth===0)return declaration.slice(0,i+1);
  }
- const declaration=visit(source);
- assert(declaration,'Falta '+name);
- return declaration.getText(source);
+ throw Error('Función incompleta: '+name);
 }
 const stubs=`
 const adultFlag=v=>v===true||v===1||['SI','SÍ','TRUE','1'].includes(String(v||'').toUpperCase());
