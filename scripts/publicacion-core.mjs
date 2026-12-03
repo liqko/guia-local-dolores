@@ -593,7 +593,7 @@ async function deployHosting(settings){
   if(watermark&&(!baseIndex?.etag||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
   if(overlay){
     const allowed=new Set(overlayPaths);
-    if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path.endsWith('-territorio-cache.js')){
+    if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path.endsWith('-territorio-cache.js'))){
       throw Error('El bloque incluye archivos fuera del alcance autorizado.');
     }
     const territoryPath='/plataforma/territorio-cache.js';
