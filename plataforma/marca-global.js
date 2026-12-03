@@ -94,6 +94,12 @@
     sincronizarMenu();
     window.addEventListener('resize',sincronizarMenu,{passive:true});
     navigation.append(drawer);
+    // La Carcasa aporta sus controles de cuenta existentes; no duplicar sesión ni acciones.
+    const cuenta=document.getElementById('gldCuentaSuperior');
+    if(cuenta){
+      list.querySelector('a[href="/mi-guia"]')?.remove();
+      navigation.appendChild(cuenta);
+    }
     const regreso=document.createElement('a');
     regreso.className='gld-volver-guia';
     regreso.href=urlGuiaActual();
