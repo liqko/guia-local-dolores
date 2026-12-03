@@ -30,6 +30,8 @@ const original=globalThis.fetch;
 globalThis.fetch=async(url,options={})=>{
  const u=new URL(String(url));if(u.host==='oauth2.googleapis.com')return Response.json({access_token:'test',expires_in:3600});assert.equal(u.host,'firestore.googleapis.com');
  const body=options.body?JSON.parse(options.body):null;
+ if(u.pathname.endsWith(':beginTransaction'))return Response.json({transaction:'fixture-transaction'});
+ if(u.pathname.endsWith(':rollback'))return Response.json({});
  if(u.pathname.endsWith(':batchGet')){return Response.json(body.documents.map(name=>{const path=name.split('/documents/')[1],[c,id]=path.split('/'),row=rows.get(path);calls.push({op:'GET',c,id});const readTime='2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z';return row?{found:doc(c,id,row),readTime}:{missing:name,readTime};}));}
  if(u.pathname.endsWith(':commit')){
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const current=rows.get(path);const pre=w.currentDocument;
@@ -46,6 +48,7 @@ globalThis.fetch=async(url,options={})=>{
  const row=rows.get(c+'/'+id);return row?Response.json(doc(c,id,row)):Response.json({error:{message:'not found'}},{status:404});
 };
 
+seed('ciudades','D',{ciudad_id:'D',ciudad_visible:'DOLORES',activa:true});
 seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_ids:['D']});
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT',ubicacion_id:'U',nombre:'Deportes'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]}));
 values.set('catalogs:commerce:v1',JSON.stringify({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]}));
@@ -230,7 +233,7 @@ try{
   assert.equal(retry.j.updated,false);assert.equal(retry.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,0,'Reintento sin escrituras');
   const chosen=await ok('admin','/superadmin/advertisers/create',{...body,operacion_id:'1c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nivel:'5'});
   assert.equal(rows.get('anunciantes_administracion/'+chosen.j.anunciante_id).nivel,'5');
-  const bare=await ok('admin','/superadmin/advertisers/create',{operacion_id:'2c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Básico sin titular'});
+  const bare=await ok('admin','/superadmin/advertisers/create',{operacion_id:'2c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Básico sin titular',ciudad_id:'D'});
   assert.equal(bare.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'alta sin releer sedes');assert.equal(bare.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes').length,1,'alta: sólo la comprobación de idempotencia');
   const bareId=bare.j.anunciante_id;assert.equal(bare.j.titular,null);assert.equal(rows.get('anunciantes_administracion/'+bareId).nivel,'3');
   assert.equal([...rows.values()].filter(r=>r.anunciante_id===bareId&&r.suscriptor_id).length,0,'Sin titular no se crean vínculos ficticios');
@@ -321,7 +324,7 @@ try{
    rows.set('suscriptores/U6',{...base,id:'U6',suscriptor_id:'U6',mail:'u6@test.invalid',email_verificado:false});rows.set('suscriptores/U7',{...base,id:'U7',suscriptor_id:'U7',mail:'u7@test.invalid',activo:false});
    const link=async(sid,status)=>{const d=(await ok('admin','/superadmin/advertisers/'+bareId)).j;return assertStatus('admin','/superadmin/advertisers/'+bareId+'/responsables',{suscriptor_id:sid,rol:'PROPIETARIO',activo:true,revision:d.revision_vinculo_nuevo,revision_titularidad:d.revision_titularidad},status);};
    await link('NOEXISTE',404);await link('U7',404);await link('U6',409);assert.deepEqual(owners(),[]);
-   await assertStatus('admin','/superadmin/advertisers/create',{operacion_id:'3c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Sin verificar',suscriptor_id:'U6'},409);
+   await assertStatus('admin','/superadmin/advertisers/create',{operacion_id:'3c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Sin verificar',ciudad_id:'D',suscriptor_id:'U6'},409);
    rows.get('suscriptores/U6').email_verificado=true;await link('U6',200);assert.deepEqual(owners(),['U6']);
    await link('N',200);assert.deepEqual(owners(),['N'],'transferencia mantiene titular único');
    assert.equal(rows.get('anunciantes/'+bareId).nombre.startsWith('Básico'),true);assert.equal(admB().contratacion_actual.operacion_id,'CT_unidad5basico0002','conserva contratación');

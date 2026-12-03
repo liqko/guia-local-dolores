@@ -1,77 +1,285 @@
 // Estado persistente y exclusión de publicaciones en el Durable Object compartido existente.
 // La activación remota no entra en la cola que sirve GH ni las mutaciones de datos.
-const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=6;
-const backoff=attempts=>Math.min(3600000,60000*2**Math.max(0,attempts-1));
-const validCut=cutoff=>Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
+/**
+ * @preserve
+ * @typedef {{phase:string,attempts:number,nextAt:number}} GLDHostingCutPart231
+ * @typedef {{reconcileFailures?:number,exhaustedAt?:number,lastInspectionDay?:number,lastSubmittedAt?:number}} GLDHostingIntentTiming231
+ * @typedef {{expires:number,intent?:GLDHostingIntentTiming231}} GLDHostingLeaseTiming231
+ * @typedef {{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}} GLDHostingUrgentSummary231
+ * @typedef {GLDHostingIntentTiming231 & {expected:string,version:string,at:number,reconcileAttempts?:number,manualAt?:number,urgentSummary?:GLDHostingUrgentSummary231}} GLDHostingIntent231
+ * @typedef {{owner:string,token:string,expires:number,intent?:GLDHostingIntent231}} GLDHostingLease231
+ * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
+ * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
+ * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
+ */
+/**
+ * @preserve
+ * @param {number} attempts
+ */
+const backoff=attempts=>attempts<=1?60000:300000;
+/**
+ * @preserve
+ * @param {unknown} cutoff
+ * @returns {cutoff is number}
+ */
+const validCut=cutoff=>typeof cutoff==='number'&&Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+/**
+ * @preserve
+ * @param {number} now
+ */
+const cutDay=now=>Math.floor((now-4*3600000)/DAY);
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {value is string}
+ */
+const validVersion=value=>typeof value==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value);
+/**
+ * @preserve
+ * @param {GLDHostingLeaseTiming231|null} held
+ */
+const exhausted=held=>(held?.intent?.reconcileFailures??0)>=MAX_ATTEMPTS;
+/**
+ * @preserve
+ * @param {GLDHostingLeaseTiming231|null} held
+ * @param {number} now
+ */
+const canInspectExhausted=(held,now)=>!!held?.intent&&exhausted(held)&&
+ cutDay(now)>cutDay(held.intent.exhaustedAt??held.expires)&&
+ held.intent.lastInspectionDay!==cutDay(now)&&
+ now>=Math.max(held.expires,(held.intent.lastSubmittedAt??held.expires)+LEASE_MS);
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {value is string}
+ */
 const validOwner=value=>typeof value==='string'&&/^[a-zA-Z0-9:_-]{1,140}$/.test(value);
+/**
+ * @preserve
+ * @param {number} cutoff
+ */
 const initial=cutoff=>({cutoff,private:{phase:'pending',attempts:0,nextAt:0},public:{phase:'pending',attempts:0,nextAt:0}});
+/**
+ * @preserve
+ * @param {GLDHostingCutPart231} part
+ * @param {number} now
+ */
 export const cutDue=(part,now)=>!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS&&part.nextAt<=now;
-const errorText=e=>String(e?.message??e).slice(0,350);
+/**
+ * @preserve
+ * @param {unknown} e
+ */
+const errorText=e=>String((e!==null&&(typeof e==='object'||typeof e==='function')&&'message' in e?e.message:undefined)??e).slice(0,350);
+// El proveedor sólo confirma rechazos de activación con un código HTTP entero.
+/**
+ * @preserve
+ * @param {unknown} error
+ */
+function isReleaseRejected(error){return error!==null&&(typeof error==='object'||typeof error==='function')&&'releaseRejected' in error&&error.releaseRejected===true&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500;}
+/**
+ * @preserve
+ * @template {GLDHostingCutPart231} T
+ * @param {T} part
+ * @param {number} now
+ * @param {unknown} error
+ */
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
+/**
+ * @preserve
+ * @typedef {{now?:()=>number,uuid?:()=>string,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
+ */
 export class HostingCoordinator223 {
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{}}){
-  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;
+ /**
+  * @preserve
+  * @param {any} storage
+  * @param {GLDHostingCoordinatorOptions230} options
+  */
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
+  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;this.observe=observe;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
  }
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'wake-plan',cutoff:number}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,pending:number[],nextAt:number|null,hasIntent:boolean,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-open',cutoff:number,by?:unknown}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,done?:boolean,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-status',cutoff:number}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {{action:'manual-result',cutoff:number,ok:boolean,message:string}} input
+  * @returns {Promise<{state:GLDHostingPersistedCut231,metrics:{rows_read:number,rows_written:number}}>}
+  */
+ /**
+  * @preserve
+  * @overload
+  * @param {GLDHostingCommand231} input
+  * @returns {Promise<unknown>}
+  */
+ /** @preserve @param {GLDHostingCommand231} input */
  async dispatch(input){
   const metrics={rows_read:0,rows_written:0};
+  /**
+   * @preserve
+   * @param {string} statement
+   * @param {...(string|number|null|undefined)} args
+   */
   const q=(statement,...args)=>{const c=this.sql.exec(statement,...args),rows=[...c];metrics.rows_read+=c.rowsRead??rows.length;metrics.rows_written+=c.rowsWritten??0;return rows;};
+  let ok=false;
+  try{
+  /** @preserve @returns {GLDHostingLease231|null} */
   const lease=()=>{const row=q('SELECT value FROM hosting_lease223 WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
+  /** @preserve @param {GLDHostingLease231} value */
   const putLease=value=>q('INSERT INTO hosting_lease223(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
   const requireLease=()=>{const value=lease();if(!value||value.token!==input.token||(input.owner&&value.owner!==input.owner)||value.expires<=this.now())throw Error('Conflicto: coordinación de Hosting vencida o ajena');return value;};
   const cutoff=input.cutoff,now=this.now();
+  /** @preserve @returns {GLDHostingPersistedCut231} */
   const state=()=>{if(!validCut(cutoff))throw Error('Corte inválido');const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',cutoff)[0];return row?JSON.parse(row.value):initial(cutoff);};
+  /** @preserve @param {GLDHostingPersistedCut231} value */
   const save=value=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',cutoff,JSON.stringify(value));
-  const done=value=>({...value,metrics});
+  /**
+   * @preserve
+   * @template T
+   * @param {T & object} value
+   */
+  const done=value=>{ok=true;return {...value,metrics};};
+  /**
+   * @preserve
+   * @param {number} stamp
+   * @returns {GLDHostingPersistedCut231}
+   */
   const loadCut=stamp=>{const row=q('SELECT value FROM hosting_cut223 WHERE cutoff=?',stamp)[0];return row?JSON.parse(row.value):initial(stamp);};
-  const storeCut=s=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',s.cutoff,JSON.stringify(s));
+  /** @preserve @param {GLDHostingPersistedCut231} storedCut */
+  const storeCut=storedCut=>q('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value',storedCut.cutoff,JSON.stringify(storedCut));
+  /**
+   * @preserve
+   * @param {string} owner
+   */
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
+  /** @preserve @param {GLDHostingLease231|null} old */
   const reconcile=async old=>{
-   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling)return false;
+   if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
    this.reconciling=true;
    const intent=old.intent;
+   const readOnly=exhausted(old);
    try{
+    if(readOnly){
+     // Reservar la única consulta del día antes de salir al proveedor, incluso si el objeto se reinicia.
+     intent.lastInspectionDay=cutDay(this.now());
+     putLease({...old,intent});
+    }
     // Sólo la intención persistida puede recuperar su propia activación; no se publica una edición distinta.
     let active=this.inspectVersion?await this.inspectVersion():null;
+    if(readOnly&&!validVersion(active))throw Error('Hosting no confirmó una versión activa válida.');
+    if(readOnly&&active!==intent.version){
+     const stamp=ownerCut(old.owner);
+     this.storage.transactionSync(()=>{
+      if(validCut(stamp)){
+       const prior=loadCut(stamp);
+       if(prior.public.phase!=='done'){
+        prior.public={...prior.public,phase:'superseded',nextAt:0};
+        storeCut(prior);
+        q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',stamp);
+       }
+      }
+      q('DELETE FROM hosting_lease223 WHERE slot=1');
+     });
+     return true;
+    }
     if(active!==intent.version){
      if(active&&active!==intent.expected)throw Object.assign(Error('Una versión ajena sustituyó la base de una activación incierta; no se revierte.'),{code:'HOSTING_FOREIGN_RELEASE'});
      if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS)throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
+     // Tras una inspección adelantada por la recuperación manual, no se reenvía antes de que venza la ventana de la petición previa.
+     const protectUntil=(intent.lastSubmittedAt??intent.at??0)+LEASE_MS;
+     if(intent.manualAt&&this.now()<protectUntil){const current=lease();if(current?.token===old.token){putLease({...current,expires:protectUntil});await this.arm(protectUntil);}return false;}
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
-     await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;putLease({...current,intent});await this.arm(this.now()+LEASE_MS);}});
+     await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
      active=intent.version;
     }
     if(intent.urgentSummary)await this.confirmIntent(intent);
     const stamp=ownerCut(old.owner);
     this.storage.transactionSync(()=>{
-     if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
+     if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',attempts:readOnly?Math.min(prior.public.attempts,MAX_ATTEMPTS-1):prior.public.attempts,version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
      q('DELETE FROM hosting_lease223 WHERE slot=1');
     });
     return true;
    }catch(error){
     const current=lease();if(current?.token!==old.token)throw error;
-    if(error?.releaseRejected===true&&error.status>=400&&error.status<500){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
+    if(readOnly){this.alert('hosting-intent',error);return false;}
+    if(isReleaseRejected(error)){q('DELETE FROM hosting_lease223 WHERE slot=1');const stamp=ownerCut(old.owner);if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.phase!=='done'){prior.public={...prior.public,nextAt:0,error:errorText(error)};storeCut(prior);}}return true;}
+    if(!current.intent)throw error;
     const failures=(current.intent.reconcileFailures??0)+1,delay=backoff(failures);
-    putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures}});
-    if(failures<=MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
+    putLease({...current,expires:this.now()+delay,intent:{...current.intent,reconcileFailures:failures,...(failures===MAX_ATTEMPTS?{exhaustedAt:this.now()}: {})}});
+    if(failures<MAX_ATTEMPTS)await this.arm(this.now()+delay);else this.alert('hosting-intent',error);
     return false;
    }finally{this.reconciling=false;}
   };
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
   if(input.action==='wake-plan'){
-   const current=state(),held=lease(),pending=[];
+   const current=state(),held=lease();
+   /** @preserve @type {number[]} */
+   const pending=[];
    const oldRows=q('SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? ORDER BY cutoff DESC LIMIT 14',cutoff);
    for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
+   /** @preserve @type {number[]} */
    const times=[];
+   /**
+    * @preserve
+    * @param {GLDHostingCutPart231} part
+    */
    const add=(part,block=0)=>{if(!['done','superseded'].includes(part.phase)&&part.attempts<MAX_ATTEMPTS)times.push(Math.max(now+1000,part.nextAt??0,block));};
-   add(current.private,current.private.claim?.expires??0);if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)add(current.public,held?.expires??0);
-   if(!held?.intent||(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)for(const stamp of pending){const old=loadCut(stamp);add(old.public,held?.expires??0);}
-   if(held?.intent&&(held.intent.reconcileFailures??0)<MAX_ATTEMPTS)times.push(Math.max(now+1000,held.expires));
-   return done({pending:pending.reverse(),nextAt:times.length?Math.min(...times):null});
+   add(current.private,current.private.claim?.expires??0);
+   const canReconcile=!exhausted(held)||canInspectExhausted(held,now);
+   if(canReconcile){
+    add(current.public,held?.expires??0);
+    for(const stamp of pending)add(loadCut(stamp).public,held?.expires??0);
+    if(held?.intent)times.push(Math.max(now+1000,held.expires));
+   }
+   return done({state:current,pending:pending.reverse(),nextAt:times.length?Math.min(...times):null,hasIntent:!!held?.intent});
   }
   if(input.action==='status')return done({state:state()});
+  // Recuperación manual (Gran Hermano): independiente de horarios y reintentos agotados; mismo lease y mismas etapas.
+  if(input.action==='manual-status'){
+   const row=q("SELECT value FROM hosting_cut223 WHERE cutoff<=? AND json_extract(value,'$.public.phase')='done' ORDER BY cutoff DESC LIMIT 1",cutoff)[0];
+   const confirmed=row?JSON.parse(row.value):null;
+   const held=lease();
+   return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
+  }
+  if(input.action==='manual-open'){
+   const s=state();
+   if(s.public.phase==='done'&&s.private.phase==='done')return done({state:s,done:true});
+   const manual={by:String(input.by??'').slice(0,140),at:now,count:(s.manual?.count??0)+1};
+   if(!['done','superseded'].includes(s.public.phase))s.public={...s.public,attempts:0,nextAt:0,stopped:false};
+   if(!['done','superseded'].includes(s.private.phase)&&!(s.private.claim&&s.private.claim.expires>now))s.private={...s.private,attempts:0,nextAt:0,claim:null};
+   this.storage.transactionSync(()=>{
+    save({...s,manual});
+    const held=lease();
+    // Sólo la intención propia del corte diario se inspecciona ahora; la de otro publicador (código, urgencia) conserva su ciclo.
+    if(held?.intent&&String(held.owner??'').startsWith('daily:'))putLease({...held,expires:Math.min(held.expires,now),intent:{...held.intent,reconcileFailures:0,reconcileAttempts:0,manualAt:now}});
+   });
+   return done({state:{...s,manual}});
+  }
+  if(input.action==='manual-result'){
+   const s=state();s.manual={...(s.manual??{}),result:{at:now,ok:input.ok===true,message:String(input.message??'').slice(0,350)}};save(s);return done({state:s});
+  }
   if(input.action==='acquire'){
    if(!validOwner(input.owner))throw Error('Responsable inválido');
    let old=lease();
@@ -92,7 +300,7 @@ export class HostingCoordinator223 {
    let value=requireLease();
    const {expected,version,urgentSummary}=input;
    if(value.owner.endsWith(':urgent')&&(!urgentSummary||!validCut(urgentSummary.cutoff)||!urgentSummary.revisions||!urgentSummary.cities||new TextEncoder().encode(JSON.stringify(urgentSummary)).byteLength>1800000))throw Error('Falta resumen íntegro para activar la urgencia');
-   if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión inválida');
+   if(!validVersion(expected)||!validVersion(version))throw Error('Versión inválida');
    if(this.activating||value.intent&&(value.intent.expected!==expected||value.intent.version!==version))throw Error('Conflicto: activación pendiente');
    this.activating=true;
    try{
@@ -106,7 +314,7 @@ export class HostingCoordinator223 {
     value=requireLease();if(urgentSummary)await this.confirmIntent({urgentSummary});value=requireLease();delete value.intent;putLease(value);return done({result});
    }catch(error){
     // Una respuesta HTTP 4xx explícita prueba rechazo de esa petición.
-    if(error?.releaseRejected===true&&Number.isInteger(error?.status)&&error.status>=400&&error.status<500){value=requireLease();delete value.intent;putLease(value);}
+    if(isReleaseRejected(error)){value=requireLease();delete value.intent;putLease(value);}
     throw error;
    }finally{this.activating=false;}
   }
@@ -122,9 +330,10 @@ export class HostingCoordinator223 {
   }
   const current=requireLease();
   if(current.owner!=='daily:'+cutoff)throw Error('Coordinación de corte ajena');
+  if(!validCut(cutoff))throw Error('Corte inválido');
   const s=state();
   if(input.action==='public-start'){
-   if(!cutDue(s.public,now))return done({busy:true});s.public={...s.public,attempts:s.public.attempts+1,nextAt:now+LEASE_MS};save(s);return done({state:s});
+   if(!cutDue(s.public,now)||input.historical===true&&s.public.phase!=='released')return done({busy:true});s.public={...s.public,attempts:s.public.attempts+1,nextAt:now+LEASE_MS};save(s);return done({state:s});
   }
   if(input.action==='read-stage'){
    const files=new Map();
@@ -132,17 +341,18 @@ export class HostingCoordinator223 {
    return done({files:[...files]});
   }
   if(input.action==='save-stage'){
-   if(s.public.phase!=='pending'||!['data','watermark','none'].includes(input.mode)||!Array.isArray(input.files))throw Error('Etapa de corte incompatible');
+   const {mode,files}=input;
+   if(s.public.phase!=='pending'||(mode!=='data'&&mode!=='watermark'&&mode!=='none')||!Array.isArray(files))throw Error('Etapa de corte incompatible');
    const paths=new Set();let total=0;
-   for(const [path,body] of input.files){
+   for(const [path,body] of files){
     if(typeof path!=='string'||!/^\/(?:stage\/plataforma\/(?:territorio-cache\.js|paquetes-ciudad\/[A-Za-z0-9_\/.-]+\.json)|plan\.json|summary\.json)$/.test(path)||path.includes('..')||paths.has(path)||typeof body!=='string')throw Error('Archivo de corte inválido');
     paths.add(path);total+=new TextEncoder().encode(body).length;
    }
    if(total>24*1024*1024||!paths.has('/summary.json')||!paths.has('/plan.json'))throw Error('Preparación de corte inválida o demasiado grande');
    this.storage.transactionSync(()=>{
     q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
-    for(const [path,body] of input.files)for(let offset=0,part=0;offset<body.length||part===0;offset+=65536,part++)q('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(?,?,?,?)',cutoff,path,part,body.slice(offset,offset+65536));
-    s.public={...s.public,phase:'prepared',mode:input.mode,verify:input.verify===true,preparedAt:now,bytes:total};save(s);
+    for(const [path,body] of files)for(let offset=0,part=0;offset<body.length||part===0;offset+=65536,part++)q('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(?,?,?,?)',cutoff,path,part,body.slice(offset,offset+65536));
+    s.public={...s.public,phase:'prepared',mode,verify:input.verify===true,preparedAt:now,bytes:total};save(s);
    });
    return done({ok:true,state:s});
   }
@@ -168,8 +378,12 @@ export class HostingCoordinator223 {
    if(input.rebase===true&&!current.intent&&s.public.phase!=='released'){
     this.storage.transactionSync(()=>{q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);s.public=retry({phase:'pending',attempts:s.public.attempts,nextAt:0},now,input.error);save(s);});
    }else{s.public=retry(s.public,now,input.error);save(s);}
+   // Defecto persistente: sin reintentos automáticos inútiles; queda para la recuperación manual.
+   if(input.permanent===true){s.public={...s.public,attempts:MAX_ATTEMPTS,stopped:true};save(s);}
    return done({state:s,held:!!current.intent});
   }
   throw Error('Operación de coordinación inválida');
+  }catch(error){throw Object.assign(error instanceof Error?error:Error(String(error)),{metrics});}
+  finally{this.observe(input,metrics,ok);}
  }
 }

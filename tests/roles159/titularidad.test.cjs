@@ -1,17 +1,11 @@
 /* Unidad 1. Ejecuta funciones del Worker único, nunca una implementación duplicada. */
-function load(source,crypto,TextEncoder,clone,sessionState,revoke){
- const cut=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);if(i<0||j<i)throw Error('No se encontró '+a);return source.slice(i,j)};
- const code=[
-  cut('function httpError(message, status) {','function text(v) {'),
-  cut('var text27 =','function publicSubscriber(s)'),
-  cut('function sessionAllows(','// reconstruccion/worker/modules/commerce-v2.js'),
-  cut('async function wholeRevisionInternal(','const PROFILE_REVISION_FIELDS_INTERNAL'),
-  cut('var text72 =','// Asignaciones administrativas'),
-  cut('function activeSessionRelation155(','async function routeAdvertiserAccess155('),
-  cut('function roleName159(','function contactSummary159('),
-  cut('var withPrivateCacheV46 =','var withPanelCacheV48 =')
- ].join('\n');
- return new Function('crypto','TextEncoder','structuredClone','subscriberSessionState','revokeSubscriberSessions','ADMIN_SUBSCRIBERS_KEY',code+'\nreturn {commitOwnership155,saveAdvertiserRelation155,ownershipSnapshot155,ownershipRevision155,wholeRevisionInternal,sessionAllows,activeOwners155,moderatedCreation155,withPrivateCacheV46,findSubscriberForRelation155};')(crypto,TextEncoder,clone,sessionState,revoke,'admin:index:subscribers:v2');
+async function load(source,crypto,TextEncoder,clone,sessionState,revoke){
+ const stubbed=source.replace('async function subscriberSessionState(env, sid) {','async function originalSubscriberSessionState(env, sid) {').replace('async function revokeSubscriberSessions(env, sid, { deleted = false } = {}) {','async function originalRevokeSubscriberSessions(env, sid, { deleted = false } = {}) {');
+ const key='__gldOwnershipFixture';
+ globalThis[key]={sessionState,revoke};
+ try{
+  return await import('data:text/javascript;base64,'+Buffer.from(stubbed+'\nconst {sessionState,revoke}=globalThis.__gldOwnershipFixture;\nconst subscriberSessionState=sessionState,revokeSubscriberSessions=revoke;\nexport {commitOwnership155,saveAdvertiserRelation155,ownershipSnapshot155,ownershipRevision155,wholeRevisionInternal,sessionAllows,activeOwners155,moderatedCreation155,withPrivateCacheV46,findSubscriberForRelation155};\n//# sourceURL=ownership-fixture.mjs').toString('base64'));
+ }finally{delete globalThis[key];}
 }
 const A='A',C='suscriptor_anunciante',ADM='anunciantes_administracion',GH={sid:'GH',rol:'SUPERADMIN_PRINCIPAL'};
 const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
@@ -44,7 +38,7 @@ function fixture(){
 async function run(source,crypto,Encoder,assert){
  const state=async(env,sid)=>({version:env.states.get(sid)||0,deleted:false});
  const revoke=async(env,sid)=>env.states.set(sid,(env.states.get(sid)||0)+1);
- const api=load(source,crypto,Encoder,clone,state,revoke),passed=[];
+ const api=await load(source,crypto,Encoder,clone,state,revoke),passed=[];
  const {commitOwnership155:change,saveAdvertiserRelation155:save,ownershipRevision155:revision,wholeRevisionInternal:rowRevision,sessionAllows:allows,activeOwners155:owners,withPrivateCacheV46:cacheDb,findSubscriberForRelation155:find}=api;
  const basic=()=>{const f=fixture();f.seedAd();for(const sid of ['OLD','NEW','THIRD','M','D'])f.seedUser(sid);return f;};
  const active=f=>owners(f.rows(C,'anunciante_id',A)).map(r=>r.suscriptor_id).sort();
@@ -120,7 +114,7 @@ async function run(source,crypto,Encoder,assert){
  });
  await check('Alta: anuncio, administración, sede, propietario y solicitud son indivisibles',async()=>{
   const f=fixture();f.seedUser('NEW');f.seed('solicitudes_anunciante','Q',{estado:'PENDIENTE'});
-  const creation=api.moderatedCreation155({nombre:'Comercio nuevo',ciudad_id:'D',detalle:{direccion:'Calle 1'}},A,'4','2026-11-27T00:00:00Z');
+  const creation=await api.moderatedCreation155({nombre:'Comercio nuevo',ciudad_id:'D',detalle:{direccion:'Calle 1'}},A,'4','2026-11-27T00:00:00Z',{get:async()=>({ciudades:[{ciudad_id:'D'}]})});
   const q=f.read('solicitudes_anunciante','Q'),extra=[{collection:'solicitudes_anunciante',id:'Q',before:q.doc,patch:{estado:'APROBADA'},options:{updateTime:'obsolete'}}];
   await reject(change({db:f.db,aid:A,sid:'NEW',actor:'GH',creation,extra}),409);assert.equal(f.read('anunciantes',A).doc,null);assert.equal(f.read(ADM,A).doc,null);assert.deepEqual(active(f),[]);
   extra[0].options.updateTime=q.updateTime;const result=await change({db:f.db,aid:A,sid:'NEW',actor:'GH',creation,extra});

@@ -1,16 +1,20 @@
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
+const target=process.argv[2]??'226';
+if(!['226','227','228','229','230','231'].includes(target))throw Error('Versión de compilación no admitida');
 let worker=await readFile('worker/worker206.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
-replace("WORKER 222","WORKER 226");
-replace("VERSIÓN 222","VERSIÓN 226");
-replace("WORKER_VERSION = '222'","WORKER_VERSION = '226'");
+replace("WORKER 222","WORKER "+target);
+replace("VERSIÓN 222","VERSIÓN "+target);
+replace("WORKER_VERSION = '222'","WORKER_VERSION = '"+target+"'");
 replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","async function cityBookIdentity(request,read=fetch,now=Date.now(),allowPush=false)");
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");
 replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));",`const data=await request.json();
  if(['urgent','commit-urgent'].includes(data.op)){
-  const claims=JSON.parse(b64decode2(request.headers.get('Authorization').split('.')[1]));
+  const authorization=request.headers.get('Authorization');
+  if(!authorization)return json({success:false,message:'Identidad de publicación inválida.'},401,{'Cache-Control':'no-store'});
+  const claims=JSON.parse(b64decode2(authorization.split('.')[1]));
   if(claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización urgente manual requerida.'},403);
   if(env.GLD_HOSTING_COORDINATION==='1'){
    const owner='gh:'+claims.run_id+':urgent',token=request.headers.get('X-GLD-Hosting-Lease');
@@ -21,30 +25,49 @@ replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundar
  if(env.GLD_CUT_EXECUTOR==='cloudflare'&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  return handleCityBookCut223({data,env,report});
 }
+/** @param {{data:GLDCityBookCutCommand231,env:GLDActorEnvironment231,report:GLDReport228}} options */
 async function handleCityBookCut223({data,env,report}){
+ if(!hasCityBookActor(env))throw httpError('Publicación de ciudades no habilitada.',404);
  const cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));`);
 replace("  if(this.actions138)return this.actions138.fetch(request);","  if(this.actions138)return this.actions138.fetch(request);");
 replace(" async fetch(request){\n  if(this.actions138)return this.actions138.fetch(request);",` async fetch(request){
   const internalHost=new URL(request.url).hostname;
   if(internalHost==='hosting-coordinator.internal'){
-   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:String(error.message||error),code:error.code},{status:503});}
+   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):['manual-status','manual-run'].includes(input.action)?await hostingManual229(this,input):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error),metrics:error&&typeof error==='object'&&'metrics' in error?error.metrics:undefined},{status:503});}
   }
   if(internalHost==='private-daily.internal'){
    if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
    return this.privateDaily195.fetch(await request.json());
   }
   if(this.actions138)return this.actions138.fetch(request);`);
-replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;\n  const metrics={rows_read:0,rows_written:0},report={operations:{}};",`  let release=()=>{};
+replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;\n  const metrics={rows_read:0,rows_written:0};",`  let release=()=>{};
   if(!['read','read-dashboard'].includes(body.action)){const prior=this.tail;this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;}
-  const metrics={rows_read:0,rows_written:0},report={operations:{}};`);
-replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions138)","GldPublicCache119.prototype.alarm=async function(){\n if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR===\'cloudflare\')return hostingWake223(this);await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}\n if(this.actions138)");
-replace("var app_main_v35_default = {\n  async fetch","var app_main_v35_default = {\n  async scheduled(controller,env){return scheduledCut223(controller,env);},\n  async fetch");
+  const metrics={rows_read:0,rows_written:0};`);
+replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions138)","GldPublicCache119.prototype.alarm=async function(){\n if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR===\'cloudflare\')return hostingWake223(this,\'alarm\');await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}\n if(this.actions138)");
+replace("var app_main_v35_default = {","var app_main_v35_default = {\n  /** @param {unknown} controller @param {GLDHostingEnv231} env */\n  async scheduled(controller,env){return scheduledCut223(controller,env);},");
 replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));");
-const bundled=await build({entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,format:'iife',globalName:'GLD_PUBLICADOR223',platform:'browser',target:'es2022'});
+replace(" if(path==='/superadmin/publications/recent'){"," if(path==='/superadmin/publication/daily-recovery')return hostingRecoveryRoute229(request,env);\n if(path==='/superadmin/publications/recent'){");
+const runtimeOptions={entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,platform:'browser',target:'es2022',legalComments:'inline'};
+const browserPackage={name:'paquete-ciudad-worker',setup(plugin){
+ plugin.onLoad({filter:/[\\/]plataforma[\\/]paquete-ciudad\.js$/},async({path})=>{
+  const source=await readFile(path,'utf8');
+  const header=/^\/\*[^*]*\*\/\s*\(function \(root\) \{\s*'use strict';/;
+  const commonJs=/  if \(typeof module !== 'undefined' && module\.exports\) \{\s*module\.exports = (\{[^{}]+\});\s*return;\s*\}/;
+  const branch=commonJs.exec(source);
+  if(!header.test(source)||!branch||source.match(new RegExp(commonJs.source,'g')).length!==1)throw Error('Contrato de exportación del paquete de ciudad no reconocido');
+  return {loader:'js',contents:source.slice(0,branch.index).replace(header,'const root=globalThis;')+'\nexport default '+branch[1]+';\n'};
+ });
+}};
+const bundled=await build(target==='231'?{...runtimeOptions,format:'esm',plugins:[browserPackage]}:{...runtimeOptions,format:'iife',globalName:'GLD_PUBLICADOR223'});
 const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
-const runtime=bundled.outputFiles[0].text;
+let runtime=bundled.outputFiles[0].text;
+if(target==='231'){
+ const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223\s*\};\s*$/;
+ if(!exports.test(runtime))throw Error('Exportaciones inesperadas en el publicador del Worker');
+ runtime='var GLD_PUBLICADOR223=(()=>{\n'+runtime.replace(exports,'\nreturn {HostingCoordinator223,createWebPublisher,readPublicationResponse,runCloudflareCut223};\n')+'})();\n';
+}
 const revision=createHash('sha256').update(worker+'\n'+bridge+'\n'+runtime).digest('hex');
 replace("'Cache-Control':'no-store'}});\n  }\n  if (path === \"/catalogs/public/guide\"", "'Cache-Control':'no-store','X-GLD-Worker-Revision':'"+revision+"'}});\n  }\n  if (path === \"/catalogs/public/guide\"");
 await mkdir('entregas',{recursive:true});
-await writeFile('entregas/worker226.mjs',worker+'\n'+bridge+'\n'+runtime);
-console.log('Worker 226 compilado (entrega entregas/worker226.mjs): GH222 + P4-0007 + núcleo único + coordinación y scheduled desactivado por defecto.');
+await writeFile('entregas/worker'+target+'.mjs',worker+'\n'+bridge+'\n'+runtime);
+console.log(`Worker ${target} compilado en entregas/worker${target}.mjs. Revisión ${revision}`);
