@@ -1,3 +1,7 @@
+## 03/12/2026 — Paso 4: rotación ponderada de Publicidad
+
+Candidato `9e40916f` desde `fbeeef4b` y main `f3849d55`. P4-0033-T01: el distribuidor da una participación inicial por anunciante dentro de cada banda y descuenta las participaciones ya asignadas al ponderar los espacios restantes. Aprobados 9/3 en 12 espacios para posiciones 3:1, anunciantes distintos en la primera ronda de varias páginas y prioridad de relevancia sobre nivel. La expectativa histórica de exclusividad se ajustó al contrato de prioridad: las categorías relacionadas y el circuito general pueden aparecer después de la coincidencia directa. Sin solicitudes ni escrituras añadidas. Falta contrastar contratos vigentes y las definiciones todavía abiertas del alcance comercial. Sin publicación.
+
 ## 03/12/2026 — Paso 4: atribución privada de operaciones de Guía
 
 Candidato `c554df14`, P4-0031-T01. El diagnóstico local distingue las cuatro acciones confirmadas de `/commerce` por método y acción, aun si la respuesta trae una etiqueta genérica. En la prueba dirigida hubo seis solicitudes originales y seis registros, sin solicitudes añadidas ni identificador del anunciante en el registro. Se observa OPTIONS cuando se lo invoca explícitamente; el preflight automático no atraviesa el interceptor JavaScript y queda pendiente de trazas del proveedor. El Worker sigue intacto y no hubo publicación.
