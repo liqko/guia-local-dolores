@@ -1496,7 +1496,8 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       if(!id) return;
 
       if(!gldIsSubscriberLogged()){
-        try{window.parent.postMessage({tipo:'gldSolicitarLogin',origen:'anunciantes'},'*')}catch(e){}
+        if(window.parent===window)window.location.assign('/ingresar');
+        else window.parent.postMessage({tipo:'gldSolicitarLogin',origen:'anunciantes'},window.location.origin);
         return;
       }
 
@@ -3715,6 +3716,14 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
       return ref === normId(provincia.provincia_id) || ref === normId(provincia.nombre);
     }
 
+
+    if(window.parent!==window){
+      window.addEventListener('message',event=>{
+        if(event.source!==window.parent||event.origin!==window.location.origin||event.data?.tipo!=='gldFavoritosSesionIniciada')return;
+        const cuenta=gldGetSubscriberSession()?.suscriptor_id;
+        if(cuenta&&gldGetSubscriberToken()&&gldFavoritosCuentaEnCarga!==cuenta)gldCargarFavoritosAnunciantes();
+      });
+    }
 
 async function iniciarAnunciantes(){
   const qs=GLD_ANUNCIANTES_UI.parametros(window.location.href,document.referrer,window.parent!==window);

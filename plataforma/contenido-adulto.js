@@ -42,13 +42,16 @@
   if(!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value||''))return null;
   try{return JSON.parse(atob(value.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')));}catch{return null;}
  };
+ function validGrant(token,subscriber){
+  const grant=claims(token),person=claims(subscriber),now=Date.now();
+  return grant?.typ==='GLD_ADULT_ACCESS'&&grant.sid&&Number(grant.exp)>now&&
+    person?.typ==='GLD_SUBSCRIBER'&&person.sid===grant.sid&&
+    (person.persistent===true||Number(person.exp)>now);
+ }
  function currentGrant(){
   try{
    const token=sessionStorage.getItem(key),subscriber=localStorage.getItem('gld_suscriptor_token_v2');
-   const grant=claims(token),person=claims(subscriber);
-   if(grant?.typ==='GLD_ADULT_ACCESS'&&grant.sid&&Number(grant.exp)>Date.now()&&
-      person?.typ==='GLD_SUBSCRIBER'&&person.sid===grant.sid&&
-      (person.persistent===true||Number(person.exp)>Date.now()))return {token,subscriber};
+   if(validGrant(token,subscriber))return {token,subscriber};
    if(token)sessionStorage.removeItem(key);
   }catch{}
   return null;
@@ -59,11 +62,31 @@
  function show(){
   if(banner)return;banner=document.createElement('aside');banner.className='gld-adult-notice gld-adult-surface';
   banner.innerHTML='<div class="gld-adult-eyebrow"><span class="gld-adult-badge">+18</span><span>ACCESO RESTRINGIDO</span></div><h3>Confirmá el acceso al contenido +18</h3><p>Estas publicaciones requieren iniciar sesión, tener 18 años o más y confirmar que querés visualizarlas.</p><button class="gld-adult-button" type="button">Visualizar contenido +18</button><p role="status"></p>';
-  banner.querySelector('button').onclick=async()=>{
-   const token=localStorage.getItem('gld_suscriptor_token_v2'),status=banner.querySelector('[role=status]');
+  const button=banner.querySelector('button'),status=banner.querySelector('[role=status]');
+  button.onclick=async()=>{
+   if(button.disabled)return;
+   const token=localStorage.getItem('gld_suscriptor_token_v2');
    if(!token){status.textContent='Iniciá sesión en tu cuenta personal y volvé a esta página. ';status.append(accountLink(false));return;}
    if(!confirm('¿Querés visualizar contenido para mayores de 18 años?'))return;
-   try{const r=await nativeFetch(origin+'/adult/access',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({confirmar:true})}),j=await r.json();if(!j.success){status.textContent=(j.message||'No se pudo verificar el acceso.')+' ';if(j.code==='AGE_UNKNOWN')status.append(accountLink(true));else if(j.code==='LOGIN_REQUIRED')status.append(accountLink(false));return;}if(localStorage.getItem('gld_suscriptor_token_v2')!==token)return;sessionStorage.setItem(key,j.token);location.reload();}catch{status.textContent='No se pudo verificar el acceso. Reintentá.';}
+   button.disabled=true;
+   status.textContent='Verificando el acceso…';
+   try{
+    const response=await nativeFetch(origin+'/adult/access',{
+     method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
+     body:JSON.stringify({confirmar:true})
+    });
+    const result=await response.json();
+    if(localStorage.getItem('gld_suscriptor_token_v2')!==token){status.textContent='La sesión cambió. Volvé a confirmar el acceso.';return;}
+    if(!response.ok||result?.success!==true||!validGrant(result.token,token)){
+     status.textContent=(result?.message||'No se pudo verificar el acceso.')+' ';
+     if(result?.code==='AGE_UNKNOWN')status.append(accountLink(true));
+     else if(result?.code==='LOGIN_REQUIRED')status.append(accountLink(false));
+     return;
+    }
+    sessionStorage.setItem(key,result.token);
+    location.reload();
+   }catch{status.textContent='No se pudo verificar el acceso. Reintentá.';}
+   finally{button.disabled=false;}
   };document.body.append(banner);
  }
  window.fetch=async function(input,init){

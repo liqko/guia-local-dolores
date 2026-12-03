@@ -112,6 +112,38 @@ test('P4-0013: inline Favoritos preserva apóstrofos sin romper callback AUD',()
   }
 });
 
+test('P4-0013: Carcasa sólo abre Ingresar para un pedido del marco de Guía',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../plataforma/carcasa.html'),'utf8');
+ const start=html.indexOf("    if(d.tipo==='gldSolicitarLogin'");
+ const end=html.indexOf("    if(d && (d.type==='guialocal:scrollToSelector'",start);
+ assert(start>=0&&end>start,'El pedido de ingreso debe tener un receptor');
+ const currentFrame={};
+ const frame={contentWindow:currentFrame,dataset:{modulo:'guia'}};
+ let opens=0;
+ const receive=new Function('window','frame','gldShowSubscriberLogin',`
+  let gldModuloPendienteLogin='',gldModuloPendienteOpciones={};
+  return (e,gldModuloCargando,logged)=>{
+   const d=e.data;
+   const gldIsSubscriberLogged=()=>logged;
+   (()=>{
+    ${html.slice(start,end)}
+   })();
+   return gldModuloPendienteLogin;
+  };
+ `)({location:{origin:'https://fixture.invalid'}},frame,()=>{opens++;});
+ const request={origin:'https://fixture.invalid',source:currentFrame,data:{tipo:'gldSolicitarLogin',origen:'anunciantes'}};
+ assert.equal(receive({...request,source:{}}),'');
+ assert.equal(receive({...request,origin:'https://otro.invalid'}),'');
+ assert.equal(receive(request,true,false),'');
+ assert.equal(receive(request,false,true),'');
+ frame.dataset.modulo='promos';
+ assert.equal(receive(request),'');
+ frame.dataset.modulo='guia';
+ assert.equal(opens,0);
+ assert.equal(receive(request),'guia-favoritos');
+ assert.equal(opens,1);
+});
+
 test('P4-0012: GET anterior no puede restaurar favorito eliminado luego de POST exitoso',async()=>{
   const src=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
   const start=src.indexOf('let gldFavoritosAnunciantes=new Set();');

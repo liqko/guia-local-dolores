@@ -1247,7 +1247,12 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         gldModuloPendienteOpciones={};
         gldHideSubscriberLogin();
         gldSetModuloCargando('',false);
-        if(destino && typeof window.mostrarModuloCiudad==='function'){
+        if(destino==='guia-favoritos'){
+          const guia=document.getElementById('moduloCentralFrame');
+          if(guia?.dataset.modulo==='guia'){
+            guia.contentWindow?.postMessage({tipo:'gldFavoritosSesionIniciada'},window.location.origin);
+          }
+        }else if(destino && typeof window.mostrarModuloCiudad==='function'){
           setTimeout(()=>window.mostrarModuloCiudad(destino,opcionesDestino),80);
         }
       }catch(e){
@@ -2724,6 +2729,16 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
 
   window.addEventListener('message',(e)=>{
     const d=e.data||{};
+
+    if(d.tipo==='gldSolicitarLogin'&&d.origen==='anunciantes'){
+      if(e.origin===window.location.origin&&e.source===frame.contentWindow&&frame.dataset.modulo==='guia'&&
+        !gldModuloCargando&&!gldIsSubscriberLogged()){
+        gldModuloPendienteLogin='guia-favoritos';
+        gldModuloPendienteOpciones={};
+        gldShowSubscriberLogin();
+      }
+      return;
+    }
 
     if(d && (d.type==='guialocal:scrollToSelector' || d.tipo==='guialocal:scrollToSelector')){
       gldScrollCarcasaArriba_();
