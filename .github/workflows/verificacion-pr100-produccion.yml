@@ -1,0 +1,38 @@
+name: Verificación independiente PR100 producción
+on:
+  push:
+    branches: [verificacion/pr100-produccion-20261203]
+permissions:
+  contents: read
+jobs:
+  navegador:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - run: GLD_CHROME="$(command -v google-chrome)" node tests/browser/pr100-produccion.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr100-navegador
+          path: test-results/pr100-produccion.json
+  integridad:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          npm install --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
+          node tests/pr100-integridad.mjs
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pr100-integridad
+          path: test-results/pr100-integridad.json
