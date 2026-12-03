@@ -1,0 +1,58 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {spawnSync} from 'node:child_process';
+import {prepareSelective,authorizedPaths} from '../scripts/preparar-publicacion-selectiva.mjs';
+import {territoryPublicationParts} from '../scripts/publicacion-core.mjs';
+import {deployHosting} from '../scripts/publicacion-runtime-node.mjs';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const path='/plataforma/territorio-cache.js',root='/plataforma/paquetes-ciudad/';
+const data={ciudades:[{ciudad_id:'DOL'}],paises:[],provincias:[],success:true,version:1};
+const revision=hash(JSON.stringify(data));
+const manifest={DOL:{key:'RE9M',revision:4,deltas:[]}};
+const installed='// GLD_TERRITORY_REVISION '+revision+'\nconst published = '+JSON.stringify({revision,data})+';\nconst paquetes = /* GLD_CITY_BOOKS */ JSON.parse('+JSON.stringify(JSON.stringify(manifest))+');\nconst oldCode=1;\n';
+test('selectivo permite modificar código territorial y preserva exactamente los datos',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'selectivo-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const source=join(dir,'source'),stage=join(dir,'stage');await mkdir(join(source,'plataforma'),{recursive:true});
+ const raw='const published = /* GLD_TERRITORY_SNAPSHOT */ null;\nconst paquetes = /* GLD_CITY_BOOKS */ {};\nconst newCode=2;\n';
+ await writeFile(join(source,path),raw);
+ await prepareSelective({source,stage,paths:[path],read:async()=>new Response(installed)});
+ const candidate=await readFile(join(stage,path),'utf8');
+ assert.deepEqual(territoryPublicationParts(candidate),territoryPublicationParts(installed));
+ assert.match(candidate,/newCode=2/);assert.doesNotMatch(candidate,/oldCode/);
+ assert.throws(()=>authorizedPaths(root+'publicacion.json'));
+ assert.throws(()=>authorizedPaths('/plataforma/../a.js'));
+ assert.throws(()=>authorizedPaths(path+','+path));
+ const base='sites/anunciantes-guialocal/versions/base',next='sites/anunciantes-guialocal/versions/next';
+ const old={[path]:hash(gzipSync(installed)),[root+'publicacion.json']:'a'.repeat(64),[root+'RE9M/completo-4.json']:'b'.repeat(64),'/plataforma/carcasa.html':'c'.repeat(64)};
+ let active=base,mutations=0,published;
+ const read=async(url,options)=>{
+  if(url.hostname==='anunciantes-guialocal.web.app')return new Response(installed);
+  if(options.method==='GET'&&url.pathname.endsWith('/releases'))return Response.json({releases:[{version:{name:active}}]});
+  if(options.method==='GET'&&url.pathname.endsWith('/files'))return Response.json({files:Object.entries(old).map(([path,hash])=>({path,hash}))});
+  if(options.method==='GET'&&url.pathname.endsWith('/base'))return Response.json({config:{cleanUrls:true}});
+  mutations++;
+  if(url.pathname.endsWith('/versions'))return Response.json({name:next});
+  if(url.pathname.endsWith(':populateFiles')){published=JSON.parse(options.body).files;return Response.json({uploadRequiredHashes:[]});}
+  if(options.method==='PATCH')return Response.json({});
+  if(url.pathname.endsWith('/releases')){active=next;return Response.json({});}
+  assert.fail(url.href);
+ };
+ const args={stage,mode:'overlay',expected:base,overlayPaths:[path],read,token:'fixture'};
+ await writeFile(join(stage,path),candidate.replace('"DOL"','"OTRA"'));
+ await assert.rejects(deployHosting(args),/alteraría|inválidos/);assert.equal(mutations,0);
+ await writeFile(join(stage,path),candidate);
+ await assert.rejects(deployHosting({...args,read:async(u,o)=>u.hostname==='anunciantes-guialocal.web.app'?new Response(installed+'// diferente'):read(u,o)}),/Cambió el catálogo/);
+ assert.equal(mutations,0);
+ assert.equal((await deployHosting(args)).version,next);
+ assert.deepEqual(published,{...old,[path]:hash(gzipSync(candidate))});
+});
+test('selección de controles conserva comunes y vuelve a integral ante dependencia incierta',()=>{
+ const select=paths=>{const p=spawnSync(process.execPath,['scripts/control-integral.cjs','--groups',paths],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim().split(' ');};
+ assert.deepEqual(select('/plataforma/carcasa.html,/plataforma/popups.js,/plataforma/analytics-ga4.js'),['usuario','compartido','navegador']);
+ for(const paths of ['',path,'/plataforma/desconocido.js','/plataforma/popups.js,/plataforma/login.html'])assert.equal(select(paths).length,5);
+});
