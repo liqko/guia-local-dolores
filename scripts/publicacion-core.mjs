@@ -573,12 +573,12 @@ async function publicarPaquetes(settings) {
     return aplicarCorte({previous,source,readPublished,stage,reusePublished,ghSummaryPath});
   }
 
-  if(recoverCurrent&&(!privateSeparate||mode!=='cut'))throw Error('Recuperación excepcional fuera de alcance');
-  const source = await call({op:recoverCurrent?'read-public-recovery':privateSeparate?'read-public':'read',cutoff,publishedCutoff:previous?.cutoff??null,known:Object.keys(manifest),...(previous?.schema?{schema:previous.schema}:{})},!previous);
+  if(recoverCurrent)throw Error('La recuperación pública no puede utilizar datos posteriores al corte autorizado');
+  const source = await call({op:privateSeparate?'read-public':'read',cutoff,publishedCutoff:previous?.cutoff??null,known:Object.keys(manifest),...(previous?.schema?{schema:previous.schema}:{})},!previous);
   if (!source) return {changed:false};
   if (source.cutoff !== cutoff || !Number.isSafeInteger(source.after) ||
       (previous && source.after < previous.cutoff)) throw Error('El Worker devolvió otro corte');
-  if(source.recoveredAt!==undefined&&!recoverCurrent)throw Error('Recuperación no autorizada');
+  if(source.recoveredAt!==undefined)throw Error('Recuperación desde datos actuales no autorizada');
   const result=await aplicarCorte({previous:{cutoff:source.after,manifest,schema:previous?.schema,recoveredAt:previous?.recoveredAt},source,readPublished,stage,forceStage,reusePublished,ghSummaryPath});
   if(privateSeparate&&previous&&previous.cutoff<cutoff&&!result.changed&&!forceStage){
     await mkdir(join(stage,'plataforma/paquetes-ciudad'),{recursive:true});

@@ -14010,13 +14010,11 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
   throw httpError('Ventana del corte inválida.',400);
  }
  const before=await cityBookSharedState(env,{op:'city-book-shared-changes',from,to});
- if(before.later&&!recoverCurrent)throw httpError('Cambió una regla pública después del cierre del corte.',503);
- if(recoverCurrent&&!before.later)throw httpError('La recuperación excepcional requiere un corte bloqueado por reglas posteriores.',409);
+ if(recoverCurrent)throw httpError('La recuperación no puede publicar datos posteriores al corte autorizado.',409);
+ if(before.later)throw httpError('Cambió una regla pública después del cierre del corte.',503);
  // Reproyección única de Eventos (autorizada 29/11/2026): los cortes del Worker 224 vuelven a armar los paquetes públicos de Eventos hasta que se confirma una edición que la incluye; así se retiran los finalizados publicados antes y se registran sus fechas de retiro. Sólo cambia la publicación pública; Firestore, Anunciante y Gran Hermano conservan los eventos.
  const eventsRebuild=(await cityBookSharedState(env,{op:'city-book-once',name:'events-retire224',to})).pending===true;
- // The historical shared rules were not recorded by earlier Workers. Only an
- // explicitly requested authenticated recovery can use today's public state.
- const recoveredAt=recoverCurrent?Date.now():null;
+ // Recovery never substitutes today's state for the authorized historical edition.
  const features=await publicFeatures191(cache),schema=publicSchema191(features);
  const dirty=new Set(before.kinds),due=new Set(before.due.map((/** @type {{ kind: string; city: string; }} */ row)=>row.kind+'\0'+row.city)),future=new Map();
  const territorial=await cache.get(PUBLIC_KEY);
@@ -14028,7 +14026,7 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
   return reads.get(key);
  };
  const snapshots=new Map();
- const atCut=(/** @type {string} */ key,/** @type {unknown} */ ids)=>{const ref=JSON.stringify([key,ids||null]);if(!snapshots.has(ref))snapshots.set(ref,cityBookActor(env,key,recoverCurrent?'get':'city-book-read',recoverCurrent?{}:{to,...(ids?{ids}: {})},report).then(result=>result.value));return snapshots.get(ref).then((/** @type {unknown} */ value)=>structuredClone(value));};
+ const atCut=(/** @type {string} */ key,/** @type {unknown} */ ids)=>{const ref=JSON.stringify([key,ids||null]);if(!snapshots.has(ref))snapshots.set(ref,cityBookActor(env,key,'city-book-read',{to,...(ids?{ids}: {})},report).then(result=>result.value));return snapshots.get(ref).then((/** @type {unknown} */ value)=>structuredClone(value));};
  /** @param {string} key */
  const stored=key=>{
   if(!shared.has(key))shared.set(key,key===PUBLIC_KEY?Promise.resolve(territorial):cache.get(key));
@@ -14072,7 +14070,7 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
     return value;
    },
   };
-  return projectCityBookRows(spec,city,recoveredAt??cutoff,ids,internal);
+  return projectCityBookRows(spec,city,cutoff,ids,internal);
  }
  const cities=[],initial=[];
  for(const city of active){
@@ -14086,7 +14084,6 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
   /** @type {Record<string,{upsert:unknown[],remove:string[]}>} */ const changes=Object.create(null);
   /** @type {Record<string,Awaited<ReturnType<typeof projectCityBookRows>>>} */ const replacements=Object.create(null);
   for(const [name,spec] of Object.entries(features)){
-   if(recoverCurrent){replacements[name]=await projection(name,city,null);continue;}
    const delta=await journal(spec.store.prefix+city);
    const virtual=spec.virtual?await journal(spec.store.prefix+'VIRTUAL'):null;
    const ids=[...new Set([...delta.changes,...(virtual?.changes||[])].map(row=>row.id))];
@@ -14105,9 +14102,9 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
   if(Object.keys(changes).length||Object.keys(replacements).length)cities.push({city,changes,replacements});
  }
  const afterRead=await cityBookSharedState(env,{op:'city-book-shared-changes',from,to});
- if((!recoverCurrent&&afterRead.later)||afterRead.generation!==before.generation||!samePublicValueInternal(afterRead.kinds,before.kinds))throw httpError('Cambió una regla pública durante el corte.',503);
+ if(afterRead.later||afterRead.generation!==before.generation||!samePublicValueInternal(afterRead.kinds,before.kinds))throw httpError('Cambió una regla pública durante el corte.',503);
  if(future.size)await cityBookSharedState(env,{op:'city-book-add-due',due:[...future.values()]});
- return {complete:true,after,cutoff,schema,cities,initial,urgentGuards:before.urgentGuards??[],retired:known.filter(city=>!active.has(city)),...(recoveredAt===null?{}:{recoveredAt})};
+ return {complete:true,after,cutoff,schema,cities,initial,urgentGuards:before.urgentGuards??[],retired:known.filter(city=>!active.has(city))};
 }
 const CITY_BOOK_ISSUER='https://token.actions.githubusercontent.com';
 const CITY_BOOK_AUDIENCE='guialocal:publicacion-ciudades';
@@ -14195,7 +14192,8 @@ async function routeCityBookCut({request,env,report}){
   await cityBookSharedState(env,{op:'city-book-guard-urgent',day:cityBookDay(Date.now()),guards:urgentGuards});
   return json({...urgent,...(state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
  }
- if(!['read','read-public','read-public-recovery'].includes(data.op)||!Array.isArray(data.known))throw httpError('Solicitud de corte inválida.',400);
+ if(data.op==='read-public-recovery')throw httpError('Recuperación desde datos actuales no autorizada.',409);
+ if(!['read','read-public'].includes(data.op)||!Array.isArray(data.known))throw httpError('Solicitud de corte inválida.',400);
  const installed=data.publishedCutoff;
  if(installed!==null&&(!Number.isSafeInteger(installed)||installed>cutoff||
     installed!==cityBookBoundary(cityBookDay(installed))))throw httpError('Referencia publicada inválida.',400);
@@ -14204,7 +14202,7 @@ async function routeCityBookCut({request,env,report}){
  const after=Math.max(installed??(cutoff-CITY_BOOK_DAY_MS),state.cutoff??0);
  await recoverCityBookPublications(env,report,after<cutoff?cutoff:null);
  const output=after===cutoff?{complete:true,after,cutoff,cities:[],initial:[],retired:[]}:
-  await exportCityBookCut({env,cache:createCache(env),after,cutoff,known:data.known,knownSchema:data.schema,report,recoverCurrent:data.op==='read-public-recovery'});
+  await exportCityBookCut({env,cache:createCache(env),after,cutoff,known:data.known,knownSchema:data.schema,report});
  if(data.op==='read'){
   try{const prepared=await dailySubscribers195(env,'stage',cutoff);report.private_daily195={status:prepared?.preparado?'staged':'pending',cutoff};}
   catch{report.private_daily195={status:'pending',cutoff,reason:'PRIVATE_EDITION_PREPARE_FAILED'};}
