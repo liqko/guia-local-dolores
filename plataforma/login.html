@@ -4381,10 +4381,11 @@ function pubUiDestination_(){
  const type=document.getElementById('pub-cta-tipo')?.value||'';
  const field=document.getElementById('pub-cta-destino');if(!field)return;
  const needsUrl=type==='MICROSITIO'||type==='WEB_EMBEBIDA';
- document.getElementById('pub-contenido-wrap').hidden=!['EVENTO','ACTIVIDAD'].includes(type);
- if(['EVENTO','ACTIVIDAD'].includes(type))pubContenidoCargar147(type);
+ const needsContent=['EVENTO','ACTIVIDAD'].includes(type);
+ document.getElementById('pub-contenido-wrap').hidden=!needsContent;
  field.closest('.data-field-card').hidden=!needsUrl;
  field.required=needsUrl;field.setAttribute('aria-required',String(needsUrl));
+ if(needsContent)return pubContenidoCargar147(type);
 }
 function pubTags107(/** @type {any} */ value){
  if(value!=null&&typeof value!=='string'&&!Array.isArray(value))throw new Error('Los tags deben ser palabras o frases de texto.');
@@ -4814,6 +4815,8 @@ function pubUiLista_(){
 }
 
 async function loadPublicidadUI(force=false){
+  const cuenta=sesion,token=gldSubscriberToken;
+  const vigente=()=>sesion===cuenta&&gldSubscriberToken===token;
   const st=document.getElementById('publicidad-status');
   const list=document.getElementById('publicidad-list');
 
@@ -4824,7 +4827,7 @@ async function loadPublicidadUI(force=false){
     const url=
       WORKER_PUBLICIDAD_URL+
       '?action=getpaneldata&advertiserId='+
-      encodeURIComponent(sesion.id);
+      encodeURIComponent(cuenta.id);
 
     const r=await fetch(url,{mode:'cors',cache:'no-store',headers:gldAuthHeaders_()});
     const data=await r.json();
@@ -4836,7 +4839,9 @@ async function loadPublicidadUI(force=false){
       );
     }
 
+    if(!vigente())return false;
     const territorio=await gldTerritoryPublic_();
+    if(!vigente())return false;
     publicidadState={
       config:data.config||null,
       cupo:data.cupo||null,
@@ -4867,6 +4872,7 @@ async function loadPublicidadUI(force=false){
 
     return true;
   }catch(e){
+    if(!vigente())return false;
     console.error('Error cargando Publicidad:',e);
 
     if(st) st.textContent='Error cargando publicidad.';
@@ -9398,7 +9404,10 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
       window.__lastPromos = [];
       window.__lastEvents = [];
-      pubContenidoCargas147.clear();pubContenidoActual147=null;
+      pubContenidoCargas147.clear();
+      pubContenidoActual147=null;
+      pubAperturaEnCurso147=null;
+      publicidadState.loaded=false;
       window.__lastFreeEvents = [];
       Object.keys(gldEditSessions).forEach(gldEditEnd_);
       editingFreeEventId = null;

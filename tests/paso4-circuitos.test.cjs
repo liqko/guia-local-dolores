@@ -210,6 +210,85 @@ test('P4-0012: sin copia, un GET pendiente o fallido no invierte el favorito',as
   assert.equal(btn.textContent,'♡');
 });
 
+test('P4-0033: Promocioná sólo prepara contenido guardado tras una carga vigente con cupo',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../plataforma/publicidad-panel147.js'),'utf8');
+ const panel=fs.readFileSync(path.join(__dirname,'../plataforma/login.html'),'utf8');
+ const destination=panel.slice(panel.indexOf('function pubUiDestination_('),panel.indexOf('function pubTags107('));
+ const elements=new Map();
+ class Field{
+  constructor(){this.value='';this.options=[];this.style={};this.closet={};this.clicked=0;}
+  replaceChildren(...items){this.options=items;this.value='';}
+  add(item){this.options.push(item);}
+  closest(){return this.closet;}
+  getAttribute(){return null;}
+  setAttribute(){}
+  click(){this.clicked++;}
+  scrollIntoView(){}
+ }
+ const document={getElementById:id=>{
+  if(!elements.has(id))elements.set(id,new Field());
+  return elements.get(id);
+ }};
+ const reads=[],alerts=[],messages=[];
+ let complete;
+ let resets=0;
+ const window={
+  __lastEvents:[{evento_id:'E1',nombre_evento:'Evento de ensayo'}],
+  loadDashboardModule147:key=>{reads.push(key);return new Promise(resolve=>{complete=resolve;});}
+ };
+ const state={loaded:true,cupo:{activas_max:1,guardadas:0,guardadas_max:2}};
+ const api=new Function('document','window','alert','setMsg','publicidadState','actividadesState','Option','onReset',`
+  let sesion={id:'A1'},gldSubscriberToken='T1',pubDraftRequestKey='D';
+  function pubUiReset_(){onReset();pubDraftRequestKey+='N';document.getElementById('pub-contenido').value='';}
+  ${source}
+  ${destination}
+  return {open:pubDesdeContenido147,switchAccount:()=>{sesion={id:'A2'};gldSubscriberToken='T2';}};
+ `)(document,window,message=>alerts.push(message),(_,__,message)=>messages.push(message),state,
+  {loaded:true,actividades:[{actividad_id:'AC1',nombre:'Actividad de ensayo'}]},
+  class Option{constructor(text,value){Object.assign(this,{text,value});}},()=>{resets++;});
+ const tab=document.getElementById('tab-publicidad');
+ tab.hidden=true;
+ await api.open('EVENTO','E1');
+ assert.match(alerts.at(-1),/habilitad/);
+ assert.deepEqual(reads,[]);
+ tab.hidden=false;
+ const failed=api.open('EVENTO','E1');
+ complete(false);
+ await failed;
+ assert.equal(resets,0,'Un error de consulta no debe usar un formulario cargado antes');
+ const beforeMissing=reads.length;
+ await api.open('EVENTO','DESCARTADO');
+ assert.match(alerts.at(-1),/actividad guardados/);
+ assert.equal(reads.length,beforeMissing);
+
+ state.cupo.activas_max=0;
+ const noContract=api.open('EVENTO','E1');
+ complete(true);
+ await noContract;
+ assert.match(messages.at(-1),/No tenés cupo/);
+ assert.equal(resets,0);
+
+ state.cupo.activas_max=1;
+ for(const [type,id,title] of [['EVENTO','E1','Evento de ensayo'],['ACTIVIDAD','AC1','Actividad de ensayo']]){
+  const before=reads.length;
+  const opening=api.open(type,id);
+  await api.open(type,id);
+  complete(true);
+  await opening;
+  assert.deepEqual(reads.slice(before),['publicidad']);
+  assert.equal(document.getElementById('pub-contenido').value,id);
+  assert.equal(document.getElementById('pub-titulo').value,title);
+ }
+ assert.equal(resets,2);
+
+ const outdated=api.open('EVENTO','E1');
+ api.switchAccount();
+ complete(true);
+ await outdated;
+ assert.equal(resets,2);
+ assert.equal(document.getElementById('pub-contenido').value,'AC1');
+});
+
 test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí actualizan',async()=>{
  const source=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
  const begin=source.indexOf('async function syncActivityPreparedV2(');
