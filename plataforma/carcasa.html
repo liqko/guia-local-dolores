@@ -896,6 +896,15 @@ body.esperando-ubicacion>#titulo-principal{display:none!important}
 #gldNavegacionGlobal .gld-user-register{color:#175c60!important}
 @media(max-width:760px){#gldNavegacionGlobal{flex-wrap:wrap}#gldNavegacionGlobal>.gld-nav-drawer[open]{flex:1 1 100%;order:2}#gldNavegacionGlobal>.gld-user-strip{margin-left:auto!important}}
 #navegacionCiudad>#modulosMenu{grid-column:1/-1;border-top:1px solid var(--gld-theme-border,#a8d6d5)}
+#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}
+#navegacionCiudad>.gld-modulo-actual{grid-column:1/-1;min-height:48px!important;justify-content:center!important;border:0!important;border-radius:0!important;box-shadow:none!important;transform:none!important;cursor:default}
+#navegacionCiudad>.gld-modulo-actual::after{display:none!important}
+#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"])>#moduloGuia{grid-column:1;grid-row:2;min-width:0;white-space:normal}
+#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"])>#modulosMenu{grid-column:2;grid-row:2;min-width:0}
+#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"])>#modulosMenu[open]{grid-column:1/-1;grid-row:3}
+#navegacionCiudad a:focus-visible,#navegacionCiudad summary:focus-visible{outline:3px solid var(--gld-theme-link,#006699);outline-offset:-4px}
+#navegacionCiudad .gld-modulo-actual[hidden],#navegacionCiudad .modulos-menu-panel a[aria-current="page"]{display:none!important}
+@media(max-width:360px){#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"]){grid-template-columns:minmax(0,1fr)!important}#navegacionCiudad[data-modulo-activo]:not([data-modulo-activo="guia"])>#modulosMenu{grid-column:1;grid-row:3}}
 #modulosMenu:not([open])>.modulos-menu-panel{display:none!important}
 @media(max-width:420px){#gldNavegacionGlobal>.gld-user-strip button{padding:6px!important;font-size:.78rem!important}}
 </style><style>
@@ -934,8 +943,9 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
 
 
 
-  <div class="modulos-ciudad" id="navegacionCiudad">
-    <a id="moduloGuia" class="modulo-ciudad-btn activo" href="#"><i class="fa-solid fa-house" aria-hidden="true"></i> Guía</a>
+  <div class="modulos-ciudad" id="navegacionCiudad" data-modulo-activo="guia">
+    <div id="gldModuloActual" class="modulo-ciudad-btn activo gld-modulo-actual" role="heading" aria-level="2" tabindex="-1" hidden></div>
+    <a id="moduloGuia" class="modulo-ciudad-btn activo" href="#"><i class="fa-solid fa-house" aria-hidden="true"></i> <span>Guía</span></a>
 
     <details class="modulos-menu" id="modulosMenu">
       <summary class="modulo-ciudad-btn modulos-menu-trigger">
@@ -2495,8 +2505,26 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   let resolverInicialUsado=false;
 
   function setActivo(key){
-    Object.values(MODULOS).forEach(m=>m.nav?.classList.remove('activo'));
-    MODULOS[key]?.nav?.classList.add('activo');
+    const actual=MODULOS[key]||MODULOS.guia;
+    const esGuia=actual===MODULOS.guia;
+    const navegacion=document.getElementById('navegacionCiudad');
+    const titulo=document.getElementById('gldModuloActual');
+    const focoEnModulo=document.activeElement===actual.nav;
+    Object.values(MODULOS).forEach(m=>{
+      m.nav?.classList.toggle('activo',m===actual);
+      if(m===actual)m.nav?.setAttribute('aria-current','page');
+      else m.nav?.removeAttribute('aria-current');
+    });
+    navegacion.dataset.moduloActivo=esGuia?'guia':key;
+    navGuia.querySelector('span').textContent=esGuia?'Guía':'Volver a Guía';
+    titulo.hidden=esGuia;
+    titulo.replaceChildren();
+    if(!esGuia){
+      const icono=actual.nav.querySelector('i');
+      if(icono)titulo.append(icono.cloneNode(true));
+      titulo.append(document.createTextNode(actual.nav.textContent.trim()));
+      if(focoEnModulo)titulo.focus({preventScroll:true});
+    }
   }
 
   function contextoUrl(base){
