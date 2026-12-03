@@ -81,3 +81,20 @@ test('el derivado inmutable de una fuente autorizada se agrega sin incorporar re
  const paths=await prepareSelective({source,stage,paths:[raw],versioned:{[raw]:resource,'/plataforma/other.js':'/plataforma/assets/app/other.js'},read:async()=>{assert.fail('No requiere lectura remota');}});
  assert.deepEqual(paths,[raw,resource]);assert.equal(await readFile(join(stage,resource),'utf8'),bytes);
 });
+
+test('clausura general incorpora sólo derivados generados y referenciados que aún no existen',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'selectivo-closure-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const source=join(dir,'source');await mkdir(join(source,'plataforma/assets/app'),{recursive:true});
+ const nestedBytes='const nested=1;',nested='/plataforma/assets/app/'+hash(nestedBytes).slice(0,20)+'-nested.js';
+ const bytes='const url="'+nested+'";',resource='/plataforma/assets/app/'+hash(bytes).slice(0,20)+'-fixture.js';
+ const page='/plataforma/carcasa.html';
+ await writeFile(join(source,page),'<script src="'+resource+'"></script>');
+ await writeFile(join(source,resource),bytes);await writeFile(join(source,nested),nestedBytes);
+ const versioned={'/plataforma/fixture.js':resource,'/plataforma/nested.js':nested,'/plataforma/other.js':'/plataforma/assets/app/other.js'};
+ const read=async()=>new Response('',{status:404});
+ const stage=join(dir,'stage');
+ assert.deepEqual(await prepareSelective({source,stage,paths:[page],versioned,read}),[page,resource,nested]);
+ assert.equal(await readFile(join(stage,nested),'utf8'),nestedBytes);
+ await assert.rejects(prepareSelective({source,stage:join(dir,'denied'),paths:[page],versioned,read:async()=>new Response('',{status:403})}),/no instalada ni autorizada/);
+ await assert.rejects(prepareSelective({source,stage:join(dir,'mismatch'),paths:[page],versioned,read:async()=>new Response('diferente')}),/no coincide/);
+});

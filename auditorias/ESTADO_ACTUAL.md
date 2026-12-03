@@ -1,3 +1,7 @@
+## 03/12/2026 — Clausura de dependencias inmutables de publicación selectiva
+
+Ejecución [47158046462](https://github.com/liqko/guia-local-dolores/actions/runs/47158046462): control previo y 54 regresiones aprobados (incluido vencimiento de Eventos y lector de ciudad). Preparación bloqueada antes de escribir Hosting por derivado de paquete-ciudad no instalado. Se corrige el mecanismo general: sólo se incorporan derivados generados por el versionador, con huella válida, referencia efectiva y ausencia HTTP 404; los instalados se reutilizan exclusivamente con bytes idénticos. Se conserva la fuente mutable ajena al alcance, se recorre la clausura transitiva y se rechazan otros estados HTTP. No se modifica Worker, corte ni lector. Publicación efectiva pendiente de comprobación.
+
 ## 03/12/2026 — Reintento de publicación selectiva PR #100
 
 PR #100 fusionado en `3c0e20dd`; nueve controles del candidato aprobados. Hosting [47157086761](https://github.com/liqko/guia-local-dolores/actions/runs/47157086761): control previo aprobado; fallo único de extracción de `eventPublicEnd206` en ensayo de vencimiento por anotación de tipos incorporada al Worker 231. Corregido en `219bae38` conservando las aserciones funcionales y de conexión. Reintento selectivo sobre versión activa autenticada para Carcasa, Anunciantes (buscador/filtros), Analytics y popups, incluidos derivados autorizados. Sin reinstalación del Worker ni corte de datos. Publicación y comprobación real aún pendientes.
