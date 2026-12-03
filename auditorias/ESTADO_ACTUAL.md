@@ -1,8 +1,28 @@
+## 03/12/2026 — Paso 4: control autenticado de Hosting y alcance de cierre
+
+El candidato `c03d3cc1` concilia `2d3cbf17` con main `c2766d78`. El único cambio de main era el registro del incumplimiento estructural. Se conservó en P4-0006 y P4-0011 junto con la evidencia de la rama. Se reutilizó la selección preparada, sin reconstruir archivos ni repetir pruebas aprobadas.
+
+[Control autenticado de solo lectura 47199129887](https://github.com/liqko/guia-local-dolores/actions/runs/47199129887) aprobado. Edición inicial y final `f655c6fef2bc434d`, 317 rutas activas. El candidato propuso 15 reemplazos y 5 altas inmutables. Permanecen 302 rutas activas sin cambios, incluidas las 46 rutas protegidas de datos. Se contrastaron 46 dependencias inmutables y el encabezado de caché. Huella de la configuración activa `a2d6651815ebc3c50b00fd129bf13e92fb300d502848aa4b04b6efc5e998367f`. No se creó versión ni se activó Hosting. Se retiró el disparador temporal de la rama de verificación.
+
+La compuerta funcional sigue pendiente. La vista pública autónoma de Promociones del candidato consulta `/promos` como fuente principal y conserva el riesgo de exhibir contenido fuera de la edición autorizada. Se mantienen pendientes la atribución del caso productivo de Dolores y el control de consumidores relacionados. Resolver contra la edición de corte o última válida, preservando urgencias autorizadas y revocaciones. El cotejo de inventario no acredita esta condición. No corresponde solicitar todavía autorización de publicación del conjunto.
+
+La publicación por sí sola no cierra tareas. Una vez corregida la compuerta y autorizada la entrega, las siguientes tareas podrán cerrarse con las comprobaciones indicadas:
+
+- P4-0010-T01/T02 y P4-0014-T01: verificar rutas, contexto y filtros desde la ficha en la edición candidata, con la condición de sesión de cada recorrido. P4-0010-T03 sólo con una ficha que tenga un evento vigente publicado.
+- P4-0011-T04: alternancia del detalle en una promoción real publicada. P4-0028-T02: caso real de logo en Farmacias alternativa y contraste del derecho de logo en Guía.
+- P4-0012-T01/T02 y P4-0013-T01: sesión de ensayo, circuito de Favoritos y resultados persistidos frente a error o espera. No provocar fallos ni alterar datos productivos. P4-0033-T02: cuenta de ensayo con contenido guardado y los tres estados de contratación. P4-0038-T01: cuenta adulta de ensayo y tarjeta +18 aprobada.
+
+Conservan impedimentos más allá de esta entrega de Hosting:
+
+- P4-0006-T01 y P4-0011-T01/T02/T03: compuerta estructural, contraste de proyecciones y fuentes del caso, ruta de lectura efectiva y medición. Eventos y Actividades históricos (P4-0003-T02, P4-0004-T01) siguen pendientes del contraste autenticado por registro.
+- P4-0018-T01: guardado directo de catálogo en Worker. P4-0031-T01: preflight automático y trazas del proveedor. P4-0033-T01: definiciones comerciales abiertas y contraste con contratos vigentes. P4-0045-T01: sesiones GH/titular y simulación de regularización del bloque anterior.
+- P4-0039-T01 y P4-0040-T01 ya tenían cierre verificable; no se contabilizan otra vez. Las demás tareas no se cierran por este alcance.
+
 ## 03/12/2026 — Paso 4: comprobación conjunta del candidato de Hosting
 
 Armado local con el versionador y preparador selectivo vigentes sobre `cd7e3403`, sin activar una versión. Aprobado el subconjunto público (12 fuentes y 4 derivados) y el conjunto que suma Login, Administración y el panel de Publicidad (15 fuentes y 5 derivados). Se recuperaron de Git cuatro dependencias institucionales por huella que no genera el árbol vigente. Las cuatro coincidieron byte por byte con Hosting en lecturas públicas y el candidato las dejó fuera del reemplazo. El conjunto contrastó 46 rutas de dependencia contra la base local y excluyó el catálogo territorial y los paquetes.
 
-Falta el inventario autenticado de la edición activa, la autorización para publicar el conjunto y la comprobación funcional con sesiones y datos de ensayo. El armado local no acredita el contenido de la edición activa más allá de los cuatro recursos cotejados. Quedaron intactos el Worker y los publicadores.
+El inventario autenticado se cotejó después, en el control 47199129887. Siguen pendientes la compuerta funcional del corte, la autorización de publicación y la comprobación con sesiones y datos de ensayo. El armado local no acredita el contenido de la edición activa más allá de los cuatro recursos cotejados. Quedaron intactos el Worker y los publicadores.
 
 ## 03/12/2026 — Paso 4: rotación ponderada de Publicidad
 
