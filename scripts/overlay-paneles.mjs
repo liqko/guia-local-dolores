@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { deployHosting, githubIdentity } from './publicacion-runtime-node.mjs';
 
 const site = 'sites/anunciantes-guialocal';
-const paths = ["/plataforma/login.html"];
+const paths = ["/plataforma/suscriptores.html"];
 const publicOrigin = 'https://anunciantes-guialocal.web.app';
 const worker = 'https://login.liqkoargentina.workers.dev';
 const revision = '8b1fa0432fd655aa6673640762e224f0ae76ad41f5a6227a31489e5b0bb85b23';
@@ -110,39 +110,25 @@ try {
     intended.files[path]=hostingHash(candidate);
   }
   // Apply only the approved commercial diff to the actual installed page.
-  const path='/plataforma/login.html';
+  const path='/plataforma/suscriptores.html';
   const {bytes,etag}=await served(path,'before-'+process.env.GITHUB_RUN_ID);
   assert.ok(hostingHash(bytes)===before.files[path]||etag==='"'+before.files[path]+'"','Huella activa distinta: '+path);
   const source=bytes.toString('utf8');
-  const dir=await mkdtemp(join(process.env.RUNNER_TEMP,'gld-commercial-surgical-'));
-  await mkdir(join(dir,'plataforma'),{recursive:true});
-  await writeFile(join(dir,'plataforma/login.html'),bytes);
-  const patch=execFileSync('git',['diff','--no-ext-diff','--binary','1c620668d8f98bb0976443b6b2724c5d48b4898f','e0b621e9a59f41b1ab9700302a4ad36e289e4f40','--','plataforma/login.html'],{maxBuffer:10000000});
-  assert.ok(patch.length>0,'Diferencia comercial vacía');
-  const apply=(args)=>execFileSync('git',['apply',...args,'-'],{cwd:dir,input:patch,maxBuffer:10000000});
-  apply(['--check']);
-  apply([]);
-  const candidate=await readFile(join(dir,'plataforma/login.html'));
-  const html=candidate.toString('utf8');
-  // Exact preservation of every installed external script reference and its order.
-  const scriptTags=v=>[...v.matchAll(/<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>/gi)].map(m=>m[0]);
-  assert.deepEqual(scriptTags(html),scriptTags(source),'Cambió una referencia de script instalada');
-  const territorial=scriptTags(html).filter(x=>/\/(?:[a-f0-9]+-)?ciudad-etiqueta\.js(?:[?"'])/i.test(x));
-  assert.equal(territorial.length,1,'Referencia territorial inexistente o duplicada');
-  const helperUrl=territorial[0].match(/\bsrc\s*=\s*["']([^"']+)["']/i)[1];
-  const helperPath=new URL(helperUrl,publicOrigin+path).pathname;
-  assert.ok(before.files[helperPath],'Recurso territorial referenciado no instalado: '+helperPath);
-  const calls=v=>(v.match(/GLD_CIUDAD_ETIQUETA\./g)||[]).length;
-  assert.equal(calls(html),calls(source),'Se modificaron llamadas territoriales');
-  assert.ok(calls(html)>0,'No hay consumidores territoriales');
+  // Single reversible HTML change; do not alter existing scripts or authentication.
+  const oldTag='<div id="auth-view">';
+  const newTag='<div id="auth-view" class="hidden">';
+  assert.equal(source.split(oldTag).length,2,'Ancla de inicio no única');
+  const html=source.replace(oldTag,newTag);
+  assert.equal(html.replace(newTag,oldTag),source,'Cambio fuera de alcance');
+  const refs=v=>[...v.matchAll(/<script\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>/gi)].map(m=>m[0]);
+  assert.deepEqual(refs(html),refs(source));
+  assert.ok(html.includes('<div id="profile-view" class="hidden">'));
+  assert.ok(html.includes("el('auth-view').classList.toggle('hidden',logged);"));
+  assert.ok(html.includes("el('profile-view').classList.toggle('hidden',!logged);"));
+  assert.ok(html.includes('renderSession(false);'));
   for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type=["'](?:module|application\/json)/i.test(m[1]))new Function(m[2]);
-  for(const marker of ['gld-mis-anuncios','VOLVER / CAMBIAR DE ANUNCIANTE','IR A MI PANEL PERSONAL','btnCerrarSesionCuenta'])assert.ok(html.includes(marker),'Falta cambio comercial: '+marker);
-  // A reversible patch proves no unrelated bytes changed.
-  apply(['--reverse','--check']);
-  apply(['--reverse']);
-  assert.ok((await readFile(join(dir,'plataforma/login.html'))).equals(bytes),'El parche modificó bytes ajenos');
-  console.log(JSON.stringify({preflight:'parche comercial reversible aprobado',helperPath,territorialCalls:calls(html),externalScripts:scriptTags(html).length}));
-  await put(path,candidate);
+  console.log('Preflight: vista inicial oculta; referencias y sesión intactas');
+  await put(path,Buffer.from(html));
   const published = await deployHosting({
     stage, mode: 'overlay', token, expected: base, overlayPaths: [...candidates.keys()],
     release: async ({ expected, version }) => {
