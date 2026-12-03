@@ -1,3 +1,7 @@
+## 03/12/2026 — Paso 4: atribución privada de operaciones de Guía
+
+Candidato `c554df14`, P4-0031-T01. El diagnóstico local distingue las cuatro acciones confirmadas de `/commerce` por método y acción, aun si la respuesta trae una etiqueta genérica. En la prueba dirigida hubo seis solicitudes originales y seis registros, sin solicitudes añadidas ni identificador del anunciante en el registro. Se observa OPTIONS cuando se lo invoca explícitamente; el preflight automático no atraviesa el interceptor JavaScript y queda pendiente de trazas del proveedor. El Worker sigue intacto y no hubo publicación.
+
 ## 03/12/2026 — Paso 4: seis niveles en el editor de catálogo
 
 Candidato `44e3bc99`, P4-0018-T01. El selector comercial ya estaba limitado a seis niveles, pero el alta genérica del catálogo proponía 7 y su guardado carecía del límite superior. El editor de Gran Hermano ahora propone un nivel libre y valida el intervalo 1–6 para nuevas filas y ediciones. Entradas inválidas y guardados idénticos no emiten POST. Contraprueba sobre el valor 7 de la base y prueba del candidato aprobadas. Queda abierto el control equivalente de escrituras directas en el Worker y la verificación con sesión de ensayo. Sin publicación.
