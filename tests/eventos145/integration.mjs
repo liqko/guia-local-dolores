@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
-import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
+import worker,{GldPublicCache119,hasConfirmedDistribution} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {sqliteNamespace} from '../publicidad143/namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
@@ -28,8 +28,13 @@ values.set('guide:city:v1:D',JSON.stringify({anunciantes:[{id:'A',nombre:'Farmac
 values.set('admin:catalogs:v2',JSON.stringify({moderacion_18:[]}));
 const original=globalThis.fetch;
 const savedLog=console.log;const logRows=[];console.log=(...args)=>{if(String(args[0]).startsWith('{')){try{logRows.push(JSON.parse(args[0]))}catch{}}else savedLog(...args)};
+let confirmedCityBook;
 globalThis.fetch=async(url,options={})=>{
- const u=new URL(String(url));if(u.host==='oauth2.googleapis.com')return Response.json({access_token:'test',expires_in:3600});assert.equal(u.host,'firestore.googleapis.com');
+ const u=new URL(String(url));
+ if(u.host==='anunciantes-guialocal.web.app'){
+  assert.equal(u.pathname,'/plataforma/paquetes-ciudad/RA/completo-1.json');
+  return confirmedCityBook?Response.json(confirmedCityBook):new Response(null,{status:404});
+ }if(u.host==='oauth2.googleapis.com')return Response.json({access_token:'test',expires_in:3600});assert.equal(u.host,'firestore.googleapis.com');
  const body=options.body?JSON.parse(options.body):null;
  if(u.pathname.endsWith(':beginTransaction'))return Response.json({transaction:'fixture-transaction'});
  if(u.pathname.endsWith(':rollback'))return Response.json({});
@@ -52,7 +57,7 @@ globalThis.fetch=async(url,options={})=>{
 seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_ids:['D']});
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT',ubicacion_id:'U',nombre:'Deportes'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]}));
 let token='';
-async function call(path,body){calls.length=0;const r=await worker.fetch(new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})}),env);return {r,j:await r.json(),calls:[...calls]};}
+async function call(path,body,origin='https://projection-fixture.invalid'){calls.length=0;const r=await worker.fetch(new Request(origin+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})}),env);return {r,j:await r.json(),calls:[...calls]};}
 env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
 globalThis.__circuitCapture=r=>reports.push(structuredClone(r));
@@ -99,6 +104,27 @@ try{
  assert.equal(rows.get('eventos/'+id).alcance_publicacion.ciudad_id,'D');assert(await visible('D',id));assert(!await visible('B',id));
  let writes=sourceWrites();await create('FREE','Ciudad predeterminada',null,1);assert.equal(sourceWrites(),writes);console.log('PASS FREE default advertiser city and identified replay without source writes');
  const cityFreeId=id;
+ if(hasConfirmedDistribution){
+  const path='/events-new?ciudad_id=D',origin='https://distribution-fixture.invalid';
+  assert.equal((await call(path,undefined,origin)).r.status,503);
+  const cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000;
+  const summary={cutoff,revisions:{D:1},cities:{D:{revision:1,eventos_vip:[],eventos_free:[id],actividades:[],publicidad:[]}}};
+  const checkpoint=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+  const committed=await checkpoint.fetch(new Request('https://public-cache.internal/',{
+   method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:summary})
+  }));
+  assert.equal(committed.status,200,await committed.text());
+  confirmedCityBook={city:'D',revision:1,modules:{events:{success:true,events:[
+   {evento_id:id,nombre_evento:'Título de la edición confirmada'},
+   {evento_id:'retirado',nombre_evento:'Ya retirado'},
+  ]}}};
+  const distribution=await call(path,undefined,origin);
+  assert.equal(distribution.r.status,200,JSON.stringify(distribution.j));
+  assert.deepEqual(distribution.j.events,[{evento_id:id,nombre_evento:'Título de la edición confirmada'}]);
+  assert.equal(distribution.calls.length,0);
+  console.log('PASS Worker 232 sirve la edición confirmada y aplica el veto operativo');
+ }
+
  for(const [mode,scope,yes,no,key]of [
   ['manual',{modo:'CIUDADES',ciudades:['D','B']},['D','B'],['E','F'],2],
   ['province',{modo:'PROVINCIA',provincia_id:'BA',pais_id:'ARG'},['D','E'],['F','B'],3],
