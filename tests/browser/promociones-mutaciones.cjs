@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const {readFile}=require('node:fs/promises');
 const {resolve,extname}=require('node:path');
 const {chromium}=require('playwright');
+const {openAdvertiser}=require('./navigation.cjs');
 const {installMeasurement}=require('../../scripts/auditar-en-vivo.cjs');
 
 const root=resolve(__dirname,'../..');
@@ -74,13 +75,7 @@ async function run(){
     const notice=page.locator('#promos-msg');
     async function openPanel(){
       await page.goto(origin+'/anunciantes');
-      const chooser=page.locator('#anunciantes-autorizados-lista button').first();
-      const dashboard=page.locator('#panel-dashboard.active');
-      await chooser.filter({visible:true}).or(dashboard.filter({visible:true})).first().waitFor();
-      if(await chooser.isVisible())await chooser.click();
-      await dashboard.waitFor();
-      if(await page.locator('#dashboard-navigation').getAttribute('open')===null)await page.locator('#dashboard-navigation-label').click();
-      await page.locator('#tab-promos').click();
+      await openAdvertiser(page,{tab:'#tab-promos'});
       await page.locator('#promo-sede option[value="SEDE"]').waitFor({state:'attached'});
     }
     const find=title=>list.getByText(title,{exact:true});
