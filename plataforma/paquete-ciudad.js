@@ -233,7 +233,9 @@
         try { await storage.put(book); } catch (_) {}
         return stillCurrent(city, info) ? book : api.get(city);
       } catch (_) {
-        return stillCurrent(city, info) ? withoutStalePublications(previous) : api.get(city);
+        if(!stillCurrent(city,info))return api.get(city);
+        const safe=withoutStalePublications(previous);
+        return safe&&previous?{...safe,needsVerification:previous}:safe;
       }
     }
 
@@ -278,7 +280,7 @@
    * @param {string} [context]
    */
   function moduleFrom(book,family,context) {
-    if(!book)return null;
+    if(!book?.modules)return null;
     const schema=schemaOf(book);
     const name=Object.keys(schema).find(name=>context===undefined?name===family:
       (schema[name].family||name)===family&&schema[name].context===context);
@@ -336,6 +338,28 @@
 
   /**
    * @preserve
+   * @param {(GLDCityBook231 & {needsVerification?:GLDCityBook231})|null|undefined} book
+   * @param {string} family
+   * @param {string|undefined} context
+   * @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility]
+   */
+  async function readEdition(book,family,context,visibility){
+    const edition=moduleFrom(book,family,context);
+    if(edition)return edition;
+    const previous=moduleFrom(book?.needsVerification,family,context);
+    if(!book||!previous)return null;
+    const entry=Object.entries(lists).find(([name])=>name===family);
+    if(!entry)return null;
+    const [field]=entry[1];
+    const rows=previous[field];
+    if(Array.isArray(rows)&&rows.length===0)return previous;
+    if(!visibility)return null;
+    const verified=replaceWithVerifiedRows(book,family,await visibility(book),context);
+    return verified?{...previous,[field]:verified[field]}:null;
+  }
+
+  /**
+   * @preserve
    * @typedef {{result:Partial<GLDCityBook231>|undefined,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
    * @typedef {{get:(city:string)=>GLDCityDbRead231,put:(book:GLDCityBook231)=>unknown}} GLDCityObjectStore231
    * @typedef {{error:unknown,objectStore:(name:string)=>GLDCityObjectStore231,oncomplete:((event:Event)=>void)|null,onabort:((event:Event)=>void)|null}} GLDCityTransaction231
@@ -389,7 +413,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { applyDelta, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows };
+    module.exports = { applyDelta, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
@@ -526,7 +550,9 @@
     }
     const verifiedPrevious=validBook(previous,city)?previous:null;
     const independent=withoutStalePublications(verifiedPrevious)??{city,stale:true,modules:{}};
-    return {...independent,needsVerification:published&&!Object.hasOwn(published.manifest,city)?{}:verifiedPrevious??{}};
+    const active=published&&Object.hasOwn(published.manifest,city)?published.manifest[city]:null;
+    const permitted=!published||(active&&verifiedPrevious&&verifiedPrevious.revision<=active.revision);
+    return {...independent,needsVerification:permitted?verifiedPrevious??{}:{}};
   }
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     /**
@@ -553,6 +579,16 @@
      */
     async module(cityId,family,context){
       return moduleFrom(await this.get(cityId),family,context);
+    },
+    /**
+     * @preserve
+     * @param {unknown} cityId
+     * @param {string} family
+     * @param {string|undefined} context
+     * @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility]
+     */
+    async readEdition(cityId,family,context,visibility){
+      return readEdition(await this.get(cityId),family,context,offline()?undefined:visibility);
     },
     replaceWithVerifiedRows,
   }});

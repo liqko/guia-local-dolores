@@ -22,3 +22,12 @@ test('Empleo local filtra tipo, vencimiento, texto con acentos y área; pagina s
 test('Empleo conserva la consulta protegida si hay autorización +18',async()=>{
  const {c,requests}=setup();c.window.GLD_ADULT.hasGrant=()=>true;await c.publicList();assert.equal(requests(),1);
 });
+
+
+test('Empleo sin edición pública avisa sin consultar datos vivos',async()=>{
+ const {c,controls,requests}=setup();
+ c.publicEmployment=null;
+ await c.publicList();
+ assert.match(controls['public-list'].textContent,/edición de Empleo no está disponible/);
+ assert.equal(requests(),0);
+});

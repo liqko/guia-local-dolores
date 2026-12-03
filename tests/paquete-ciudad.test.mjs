@@ -324,21 +324,40 @@ test('P4-0006: una lista vacía no necesita verificación de bajas al reconectar
  assert.equal(book.modules.guide,undefined);
  assert.deepEqual(book.modules.promos,{success:true,promos:[]});
  assert.deepEqual(book.modules.activities,{success:true,actividades:[]});
- const source=await readFile(new URL('../plataforma/anunciantes.html',import.meta.url),'utf8');
- const flow=source.slice(source.indexOf('    async function obtenerEventosPromise('),source.indexOf('    async function obtenerBannersPromise('));
- assert(flow.length>0);
- async function requestsFor(edition){
-  const calls=[];
-  const run=Function('gldPaquetePublico','verificarPublicacion','obtenerModuloCiudad','visibilidadAgrupada',
-    'EVENTS_WEBAPP_URL','GLD_EVENTOS_CACHE_PREFIX','PROMOS_ENDPOINT','GLD_PROMOS_CACHE_PREFIX',
-    'ACTIVIDADES_ENDPOINT','GLD_ACTIVIDADES_CACHE_PREFIX',flow+
-    ';return Promise.all([obtenerEventosPromise("dolores"),obtenerPromosPromise("dolores"),obtenerActividadesPromise("dolores")]);');
-  await run(async()=>edition,(_book,_family,value)=>value,async endpoint=>{calls.push(endpoint);return {success:true};},
-   async()=>null,'/events-new','events','/promos','promos','/actividades','activities');
-  return calls;
- }
- assert.deepEqual(await requestsFor({...book,modules:{pharmacy:book.modules.pharmacy}}),['/events-new','/promos','/actividades']);
- assert.deepEqual(await requestsFor(book),['/events-new']);
+ const calls=[];
+ const mask=async family=>{
+  calls.push(family);
+  return {success:true,events:[{evento_id:'con-visibilidad-por-verificar'}]};
+ };
+ const verify=(source,family)=>bookTools.readEdition(source,family,undefined,()=>mask(family));
+ for(const family of ['events','promos','activities'])assert(await verify({...book,needsVerification:previous},family));
+ assert.deepEqual(calls,['events']);
+ for(const family of ['events','promos','activities'])assert.equal(await verify(null,family),null);
+ assert.deepEqual(calls,['events']);
+});
+test('P4-0006: Promociones no incorpora altas ni ediciones desde la comprobación en vivo',async()=>{
+ const local=initial('dolores');
+ local.modules.promos.promos=[
+  {promo_id:'estable',promo:'Edición diaria'},
+  {promo_id:'retirada',promo:'Baja urgente'},
+  {promo_id:'restringida',promo:'Antes visible'}
+ ];
+ const visible={
+  success:true,promos:[
+   {promo_id:'estable',promo:'Edición ordinaria posterior'},
+   {promo_id:'nueva',promo:'Alta ordinaria posterior'},
+   {promo_id:'restringida',bloqueado18:true}
+  ]
+ };
+ let calls=0;
+ const mask=async()=>{calls++;return visible;};
+ assert.equal(await bookTools.readEdition(null,'promos',undefined,mask),null);
+ assert.equal(await bookTools.readEdition({modules:{},needsVerification:{}},'promos',undefined,mask),null);
+ assert.equal(await bookTools.readEdition(local,'promos',undefined,mask),local.modules.promos);
+ assert.equal(calls,0);
+ const previous=await bookTools.readEdition({modules:{},stale:true,needsVerification:local},'promos',undefined,mask);
+ assert.deepEqual(previous.promos,[{promo_id:'estable',promo:'Edición diaria'}]);
+ assert.equal(calls,1);
 });
 test('P4-0006: reconexión descarta filas restringidas y preserva la edición de las visibles',()=>{
  const previous=initial('dolores');
@@ -379,4 +398,24 @@ test('reconexión y restauración registran la revalidación antes de recargar',
  listeners.get('online')();
  listeners.get('pageshow')({persisted:true});
  assert.deepEqual(calls,[['gld-publicaciones-revalidar-desde','1234'],'recarga',['gld-publicaciones-revalidar-desde','1234'],'recarga']);
+});
+
+
+test('Farmacias calcula el día de la edición local con turnos superpuestos y cambio a medianoche', async () => {
+  await import('../plataforma/farmacias-ciclo.js');
+  const sedes = ['A', 'B', 'C'].map(sede_id => ({ sede_id, nombre_sede: sede_id }));
+  const participantes = sedes.map(({ sede_id }, i) => ({ sede_id, orden: i + 1 }));
+  const cycle = { ciclo_id: 'C', fecha_inicio: '2026-12-02', hora_inicio: '12:00',
+    duracion_horas: 12, farmacias_por_turno: 2, sedes, participantes };
+  const now = Date.parse('2026-12-03T12:00:00-03:00');
+  const packet = { ciclos: [cycle] };
+  const { turnsOnDate } = globalThis.GLDFarmCycle;
+  const rows = turnsOnDate(packet, '2026-12-03', now);
+  assert.deepEqual(rows.map(row => [row.sede_id, row.hora_desde, row.en_turno_ahora]),
+    [['A', '00:00', false], ['C', '00:00', false], ['B', '12:00', true], ['C', '12:00', true]]);
+  const crossMidnight = turnsOnDate({ ciclos: [{ ...cycle, duracion_horas: 24 }] },
+    '2026-12-03', now);
+  assert.deepEqual(crossMidnight.map(row => row.fecha_desde),
+    ['2026-12-02', '2026-12-02', '2026-12-03', '2026-12-03']);
+  assert.deepEqual(turnsOnDate(packet, '2026-12-01', now), []);
 });

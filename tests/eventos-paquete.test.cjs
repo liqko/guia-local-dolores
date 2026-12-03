@@ -10,7 +10,7 @@ const expression=source.slice(start,end);
 for(const granted of [false,true])test('Eventos: '+(granted?'la autorización +18 mantiene lectura protegida':'la copia pública evita consultar Eventos'),async()=>{
  let bookReads=0,network=0;
  const publicResponse={success:true,events:[]},protectedResponse={success:true,events:[]};
- const c=vm.createContext({window:{GLD_ADULT:{hasGrant:()=>granted},GLD_PAQUETE_CIUDAD:{get:async()=>{bookReads++;return {modules:{events:publicResponse}};}}},ciudadContexto:{ciudad_id:'DOL (BUE - ARG)'},eventsEndpointCiudad:'https://login.liqkoargentina.workers.dev/events-new',fetchJsonConTimeout:async()=>{network++;return protectedResponse;}});
+ const c=vm.createContext({window:{GLD_ADULT:{hasGrant:()=>granted},GLD_PAQUETE_CIUDAD:{readEdition:async(city,family)=>{bookReads++;assert.equal(city,'DOL (BUE - ARG)');assert.equal(family,'events');return publicResponse;}}},ciudadContexto:{ciudad_id:'DOL (BUE - ARG)'},eventsEndpointCiudad:'https://login.liqkoargentina.workers.dev/events-new',fetchJsonConTimeout:async()=>{network++;return protectedResponse;}});
  assert.equal(await vm.runInContext(expression,c),granted?protectedResponse:publicResponse);
  assert.equal(network,Number(granted));assert.equal(bookReads,Number(!granted));
 });

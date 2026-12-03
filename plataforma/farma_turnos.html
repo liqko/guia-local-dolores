@@ -104,10 +104,12 @@
   <section id="list"></section>
 </main>
 
+<script src="/plataforma/territorio-cache.js"></script>
+<script src="/plataforma/paquete-ciudad.js"></script>
+<script src="/plataforma/farmacias-ciclo.js?v=147"></script>
 <script>
-const API_URL='https://login.liqkoargentina.workers.dev/farmacias';
 const CITY_CONTEXT_KEY='gld_ciudad_contexto';
-const PUBLICIDAD_URL='https://login.liqkoargentina.workers.dev/publicidad';
+let loadGeneration=0;
 let banners=[];
 
 function cityContext(){
@@ -372,34 +374,22 @@ async function load(){
   document.getElementById('dateTitle').textContent=human(fecha);
   document.getElementById('picker').value=fecha;
 
-  if(API_URL.includes('PEGAR_URL')){
-    error('Falta configurar la URL de la Web App de Farmacias.');
-    return;
-  }
-
+  const generation=++loadGeneration;
+  const requestedDate=fecha;
   loading();
 
   try{
-    const u=new URL(API_URL);
-    u.searchParams.set('action','turnos');
-    u.searchParams.set('ciudad_id',city.ciudad_id);
-    u.searchParams.set('fecha',fecha);
-
-    const [r,bannerRows]=await Promise.all([
-      fetch(u.toString()),
-      fetch((()=>{const p=new URL(PUBLICIDAD_URL);p.searchParams.set('action','publicas');p.searchParams.set('modulo','FARMACIAS');p.searchParams.set('ciudad_id',city.ciudad_id);return p.toString()})()).then(x=>x.ok?x.json():{publicidades:[]}).then(x=>Array.isArray(x)?x:(x.publicidades||[])).catch(()=>[])
+    const reader=window.GLD_PAQUETE_CIUDAD;
+    const [pharmacy,ads]=await Promise.all([
+      reader.readEdition(city.ciudad_id,'pharmacy'),
+      reader.readEdition(city.ciudad_id,'ads','FARMACIAS')
     ]);
-
-    const data=await r.json();
-
-    if(!r.ok || !data || data.success!==true){
-      throw new Error(data&&data.error?data.error:'Respuesta inválida');
-    }
-
-    banners=bannersCiudadActual(bannerRows);
-    render(Array.isArray(data.turnos)?data.turnos:[]);
+    if(generation!==loadGeneration)return;
+    if(!pharmacy)throw new Error('No hay una edición publicada de Farmacias disponible.');
+    banners=bannersCiudadActual(ads?.publicidades||[]);
+    render(GLDFarmCycle.turnsOnDate(pharmacy,requestedDate));
   }catch(e){
-    error(e.message||String(e));
+    if(generation===loadGeneration)error(e.message||String(e));
   }
 }
 

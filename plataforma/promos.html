@@ -3,6 +3,8 @@
 <head>
 <script src="/plataforma/apariencia.js"></script>
 
+<script src="/plataforma/territorio-cache.js"></script>
+<script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script defer src="/plataforma/analytics-ga4.js?v=1"></script>
@@ -977,14 +979,6 @@
       return fecha >= hoy;
     }
 
-    function reloadPromosAfterReconnect(){
-      if(!navigator.onLine)return;
-      try { if(window.parent!==window && window.parent.GLD_PAQUETE_CIUDAD)return; } catch (_) {}
-      window.location.reload();
-    }
-    window.addEventListener('online',reloadPromosAfterReconnect);
-    window.addEventListener('pageshow',event=>{if(event.persisted)reloadPromosAfterReconnect();});
-
     function loadData() {
       if (!DATA_URL) { document.getElementById('cards').innerHTML = '<p style="color:var(--gld-theme-danger,#b02a2a)">Falta DATA_URL</p>'; return; }
 
@@ -1000,7 +994,21 @@
 
       const dataUrl = new URL(DATA_URL);
       if(ciudadContexto.ciudad_id) dataUrl.searchParams.set('ciudad_id', ciudadContexto.ciudad_id);
-      fetch(dataUrl.toString(),{cache:'no-store'}).then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+      const protectedAccess=window.GLD_ADULT?.hasGrant?.();
+      const request=async()=>{
+        const res=await fetch(dataUrl.toString(),{cache:'no-store'});
+        if(!res.ok)throw Error('HTTP '+res.status);
+        return res.json();
+      };
+      const edition=protectedAccess?request():window.GLD_PAQUETE_CIUDAD.readEdition(
+        ciudadContexto.ciudad_id,'promos',undefined,()=>{
+          dataUrl.searchParams.set('vista','visibilidad');
+          return request();
+        });
+      return edition.then(raw=>{
+        if(!raw)throw Error('La edición de Promociones no está disponible.');
+        return raw;
+      })
       .then(raw => {
         let data = [];
         if (Array.isArray(raw)) {

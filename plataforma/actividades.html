@@ -1055,9 +1055,12 @@ return u.toString();
       const u = new URL(WEBAPP_URL);
       u.searchParams.set('action','publicas');
       u.searchParams.set('ciudad_id',ciudadContexto.ciudad_id);
-const cached=!window.GLD_ADULT?.hasGrant?.()&&await window.GLD_PAQUETE_CIUDAD?.module?.(ciudadContexto.ciudad_id,'activities');
-const paquete=window.GLD_ADULT?.hasGrant?.()?null:await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
-const response=cached||window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'activities',await fetchJsonConTimeout(u.toString(),8000));
+      const response=window.GLD_ADULT?.hasGrant?.()
+        ? await fetchJsonConTimeout(u.toString(),8000)
+        : await window.GLD_PAQUETE_CIUDAD.readEdition(ciudadContexto.ciudad_id,'activities',undefined,()=>{
+          u.searchParams.set('vista','visibilidad');
+          return fetchJsonConTimeout(u.toString(),8000);
+        });
       if(!response || response.success!==true){
         throw new Error((response && (response.error || response.message)) || 'Respuesta inválida.');
       }
@@ -1072,11 +1075,13 @@ const response=cached||window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete
       gldActividadAvisar('ready');
 
       (async()=>{
-        const cached=!window.GLD_ADULT?.hasGrant?.()&&await window.GLD_PAQUETE_CIUDAD?.module?.(ciudadContexto.ciudad_id,'ads','ACTIVIDADES');
-        if(cached)return cached;
-        const paquete=window.GLD_ADULT?.hasGrant?.()?null:await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
-        const data=await fetchJsonConTimeout(publicidadActividadesUrl(),4500);
-        return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'ads',data,'ACTIVIDADES');
+        const url=publicidadActividadesUrl();
+        if(window.GLD_ADULT?.hasGrant?.())return fetchJsonConTimeout(url,4500);
+        return window.GLD_PAQUETE_CIUDAD.readEdition(ciudadContexto.ciudad_id,'ads','ACTIVIDADES',()=>{
+          const visibility=new URL(url);
+          visibility.searchParams.set('vista','visibilidad');
+          return fetchJsonConTimeout(visibility.toString(),4500);
+        });
       })().then(payload=>{
         if(payload?.distribucion)publicidadDistribucion194=payload.distribucion;
         const raw=Array.isArray(payload) ? payload : (Array.isArray(payload && payload.publicidades) ? payload.publicidades : []);

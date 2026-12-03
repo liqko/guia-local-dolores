@@ -855,18 +855,34 @@ test('P4-0006: verificación compacta aplica la máscara y no guarda contenido p
  assert(Buffer.byteLength(result)<Buffer.byteLength(JSON.stringify(input)));
  t.diagnostic('Bytes de cuerpo simulados: '+Buffer.byteLength(JSON.stringify(input))+' → '+Buffer.byteLength(result));
 
- const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
- const from=source.indexOf('    function obtenerModuloCiudad('),to=source.indexOf('    async function obtenerEventosPromise(',from);
- const requests=[],saved=[];
- const loader=Function('moduloPromises','gldLeerModuloCache','gldFetchJson','gldGuardarModuloCache',
-  source.slice(from,to)+';return obtenerModuloCiudad;')(new Map(),()=>null,
-   async(url,options)=>{requests.push([new URL(url).searchParams.get('vista'),options.cache]);return {data:{success:true}};},
-   (...args)=>saved.push(args));
- await Promise.all([loader('https://local.invalid/promos','p','', 'DOL',true,true),loader('https://local.invalid/promos','p','', 'DOL',true,true)]);
- assert.deepEqual(requests,[['visibilidad','no-store']]);
- assert.deepEqual(saved,[]);
- await loader('https://local.invalid/promos','p','', 'DOL');
- assert.equal(saved.length,1);
+ const source=fs.readFileSync(path.join(__dirname,'../plataforma/promos.html'),'utf8');
+ const from=source.indexOf('    function loadData()'),to=source.indexOf("    document.getElementById('search')",from);
+ const cards={},requests=[],renders=[],states=[];
+ const published={promo_id:'P',promo:'Publicado',hasta:'2026-12-31'};
+ const book={modules:{promos:{success:true,promos:[published]}}};
+ const {readEdition}=require('../plataforma/paquete-ciudad.js');
+ let edition=book;
+ const window={GLD_PAQUETE_CIUDAD:{readEdition:(_city,...args)=>readEdition(edition,...args)}};
+ const load=Function('window','document','fetch','renderCards','gldPromoAvisar',`
+  const DATA_URL='https://local.invalid/promos',ciudadContexto={ciudad_id:'DOL'},currentPage=1;
+  const toBoolPausado=()=>false,isPromoVigenteHasta=()=>true,hasMeaningfulData=()=>true;
+  const readIncomingPromoFilter=()=>null,renderCategoriesBar=()=>{},escapeHtml=String;
+  const bannersPromise=Promise.resolve([]),console={error(){}};
+  let comerciosData,incomingPromoFilter,filtrados,categoriasSet,banners;
+  ${source.slice(from,to)}
+  return loadData;
+ `)(window,{getElementById:id=>id==='cards'?cards:null},async url=>{
+  requests.push(new URL(url).searchParams.get('vista'));
+  return Response.json({success:true,promos:[{promo_id:'P',promo:'Editado'},{promo_id:'N',promo:'Alta'}]});
+ },rows=>renders.push(rows.map(row=>row.promo)),state=>states.push(state));
+ await load();
+ edition={modules:{},needsVerification:book};
+ await load();
+ edition=null;
+ await load();
+ assert.deepEqual(renders,[['Publicado'],['Publicado']]);
+ assert.deepEqual(requests,['visibilidad']);
+ assert.deepEqual(states,['ready','ready','error']);
 });
 
 test('P4-0025: la base de relaciones omite la revisión sin perder bajas de deltas',async()=>{
@@ -1003,24 +1019,24 @@ test('P4-0006: un lote comparte la autorización y conserva la contingencia parc
 test('P4-0006: Guía y Publicidad piden visibilidad sólo cuando verifican copia local',async t=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
  const guide=source.slice(source.indexOf('    async function jsonpApi('),source.indexOf('    async function gldFetchJson('));
- const banners=source.slice(source.indexOf('    async function obtenerBannersPromise('),source.indexOf('    function obtenerBannersRemotos('));
+ const reader=source.slice(source.indexOf('    async function leerEdicionGuia('),source.indexOf('    let gldLiberarCargaSecundaria'));
+ const {readEdition}=require('../plataforma/paquete-ciudad.js');
  const calls=[];
- let edition={stale:true,needsVerification:{},modules:{}};
- const fetcher=async input=>{calls.push(new URL(input));return Response.json({success:true});};
- const lookup=async()=>edition;
- const verify=(_edition,_family,value)=>value;
- const load=Function('gldPaquetePublico','verificarPublicacion','fetch','GLD_WORKER_ORIGIN','visibilidadAgrupada',guide+';return jsonpApi;')(
-  lookup,verify,fetcher,'https://local.invalid',async()=>null);
- const ads=Function('gldPaquetePublico','verificarPublicacion','window','ciudadSeleccionada','gldFetchJson','publicidadPublicaUrl','obtenerBannersRemotos','visibilidadAgrupada',
-  banners+';return obtenerBannersPromise;')(lookup,verify,{GLD_PAQUETE_CIUDAD:{module:async()=>null}},'DOL',
-   async input=>({data:await (await fetcher(input)).json()}),()=> 'https://local.invalid/publicidad?action=publicas',async()=>null,async()=>null);
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
- edition={stale:true,modules:{}};
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
+ const previous={modules:{guide:{success:true,results:[{anunciante_id:'A',nombre:'Edición'}]},
+  ads:{success:true,publicidades:[{publicidad_id:'P',titulo:'Edición'}]}}};
+ let book={needsVerification:previous,modules:{}};
+ const api=Function('window','gldFetchJson','GLD_WORKER_ORIGIN','ciudadSeleccionada','publicidadPublicaUrl','visibilidadAgrupada',
+  guide+reader+';return {guide:jsonpApi,ads:obtenerBannersPromise};')(
+   {GLD_PAQUETE_CIUDAD:{readEdition:(_city,...args)=>readEdition(book,...args)}},
+   async input=>{const url=new URL(input);calls.push(url);return {data:{success:true,results:[{anunciante_id:'A',nombre:'Vivo'}],publicidades:[{publicidad_id:'P',titulo:'Vivo'}]}};},
+   'https://local.invalid','DOL',()=> 'https://local.invalid/publicidad?action=publicas',async()=>null);
+ assert.equal((await api.guide({action:'guia',ciudad_id:'DOL'})).results[0].nombre,'Edición');
+ assert.equal((await api.ads()).publicidades[0].titulo,'Edición');
+ book={stale:true,modules:{}};
+ await assert.rejects(api.guide({action:'guia',ciudad_id:'DOL'}),/edición de Guía/);
+ assert.equal(await api.ads(),null);
  assert.deepEqual(calls.map(url=>[url.pathname,url.searchParams.get('vista')]),
-  [['/guide','visibilidad'],['/publicidad','visibilidad'],['/guide',null],['/publicidad',null]]);
+  [['/guide','visibilidad'],['/publicidad','visibilidad']]);
  assert.equal(calls[0].searchParams.get('compact'),'1');
 
  const start=worker.indexOf('function compactPublicVisibility('),end=worker.indexOf('async function adultPublicResponse(',start);

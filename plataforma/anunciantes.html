@@ -1290,16 +1290,8 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
     const GLD_WORKER_ORIGIN = "https://login.liqkoargentina.workers.dev";
 
-    function gldPaquetePublico(city){
-      return window.GLD_ADULT?.hasGrant?.()?null:window.GLD_PAQUETE_CIUDAD?.get(city);
-    }
-
-    function verificarPublicacion(paquete,family,data,context){
-      return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,family,data,context);
-    }
-
     const verificacionesAgrupadas=new WeakMap();
-    async function visibilidadAgrupada(paquete,city,family,context){
+    async function visibilidadAgrupada(paquete,city,family){
       if(!paquete?.needsVerification||!city)return null;
       let lote=verificacionesAgrupadas.get(paquete);
       if(family==='guide'&&(!lote||Date.now()>=lote.hasta)){
@@ -1316,43 +1308,25 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         verificacionesAgrupadas.set(paquete,lote);
       }
       if(!lote||Date.now()>=lote.hasta)return null;
-      const data=(await lote.request)?.[family];
-      return data?verificarPublicacion(paquete,family,data,context):null;
+      return (await lote.request)?.[family]??null;
     }
 
     async function jsonpApi(params={}, timeoutMs=15000) {
       const action=String(params.action||'').trim().toLowerCase();
-      let u,paquete;
-
       if(action==='ubicaciones')return window.GLD_CATALOGO_TERRITORIAL.load(timeoutMs);
-
       if(action==='guia'){
-        paquete=await gldPaquetePublico(params.ciudad_id);
-        if(paquete?.modules.guide)return paquete.modules.guide;
-        const verificado=paquete?.needsVerification&&await visibilidadAgrupada(paquete,params.ciudad_id,'guide');
-        if(verificado)return verificado;
-        u=new URL(GLD_WORKER_ORIGIN+'/guide');
-        u.searchParams.set('compact','1');
-        if(paquete?.needsVerification)u.searchParams.set('vista','visibilidad');
-        if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
-      }else if(action==='ubicaciones'){
-        u=new URL(GLD_WORKER_ORIGIN+'/territory/public');
-      }else if(action==='bootstrap'){
-        u=new URL(GLD_WORKER_ORIGIN+'/catalogs/public/guide');
-      }else{
-        throw new Error('Acción pública no soportada: '+action);
+        const url=new URL(GLD_WORKER_ORIGIN+'/guide');
+        url.searchParams.set('compact','1');
+        if(params.ciudad_id)url.searchParams.set('ciudad_id',params.ciudad_id);
+        const guide=await leerEdicionGuia(params.ciudad_id,'guide',url.toString(),undefined,timeoutMs);
+        if(!guide)throw Error('La edición de Guía no está disponible.');
+        return guide;
       }
-
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try{
-        const r = await fetch(u.toString(), {signal:controller.signal,cache:paquete?.needsVerification?'reload':action==='guia'?'no-store':'default'});
-        if(!r.ok) throw new Error('HTTP '+r.status);
-        const data=await r.json();
-        return action==='guia' ? verificarPublicacion(paquete,'guide',data) : data;
-      }finally{
-        clearTimeout(timer);
+      if(action==='bootstrap'){
+        const {data}=await gldFetchJson(GLD_WORKER_ORIGIN+'/catalogs/public/guide',{}, {timeoutMs,retries:0});
+        return data;
       }
+      throw new Error('Acción pública no soportada: '+action);
     }
     async function gldFetchJson(url, options={}, config={}){
       const timeoutMs=Number(config.timeoutMs||6500);
@@ -1605,40 +1579,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
     let metaPorIdGlobal = {};
     let bootstrapCompletoPromise = null;
     const guiaPrefetchCache = new Map();
-    const GUIA_LOCAL_CACHE_PREFIX = 'gld_guia_cache_v3:';
-    const GUIA_LOCAL_CACHE_MS = 24 * 60 * 60 * 1000;
-
-    function guiaLocalCacheKey(paisId, provinciaId, ciudadId){
-      return GUIA_LOCAL_CACHE_PREFIX + guiaKey(paisId, provinciaId, ciudadId);
-    }
-
-    function leerGuiaLocalCache(paisId, provinciaId, ciudadId){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        const raw = localStorage.getItem(guiaLocalCacheKey(paisId, provinciaId, ciudadId));
-        if(!raw) return null;
-        const parsed = JSON.parse(raw);
-        if(!parsed || !parsed.data || (Date.now() - Number(parsed.ts || 0)) > GUIA_LOCAL_CACHE_MS) return null;
-        const cachedData = parsed.data;
-        if(Array.isArray(cachedData) && cachedData.length===0) return null;
-        if(cachedData && !Array.isArray(cachedData) && typeof cachedData === 'object'){
-          const nested = Array.isArray(cachedData.results) ? cachedData.results : (Array.isArray(cachedData.data) ? cachedData.data : null);
-          if(nested && nested.length===0) return null;
-        }
-        return cachedData;
-      }catch(e){ return null; }
-    }
-
-    function guardarGuiaLocalCache(paisId, provinciaId, ciudadId, data){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        localStorage.setItem(
-          guiaLocalCacheKey(paisId, provinciaId, ciudadId),
-          JSON.stringify({ts:Date.now(), data:data})
-        );
-      }catch(e){}
-    }
-
     function guiaKey(paisId, provinciaId, ciudadId){
       return [paisId, provinciaId, ciudadId].map(v => String(v || '').trim()).join('|');
     }
@@ -1660,9 +1600,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             pais_id:paisId,
             provincia_id:provinciaId,
             ciudad_id:ciudadId
-          }).then(data => {
-            guardarGuiaLocalCache(paisId, provinciaId, ciudadId, data);
-            return data;
           }).catch(err => {
             guiaPrefetchCache.delete(key);
             throw err;
@@ -1688,115 +1625,37 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
     const EVENTS_ENDPOINT = EVENTS_WEBAPP_URL;
     const EVENTS_PAGE_URL = '/plataforma/eventos.html';
 
-    /* Promociones se consulta exclusivamente mediante el Worker actual. */
+    /* Contingencia de Promociones y navegación al módulo autónomo. */
     const PROMOS_ENDPOINT = 'https://login.liqkoargentina.workers.dev/promos';
     const PROMOS_PAGE_URL = '/plataforma/promos.html';
     const ACTIVIDADES_PAGE_URL = '/plataforma/actividades.html';
     const ACTIVIDADES_ENDPOINT = "https://login.liqkoargentina.workers.dev/actividades";
 
-    let bannersPromise=null;
-    const GLD_PUBLICIDAD_CACHE_PREFIX='gld_publicidad_guia_cache_v2:';
-    // Cada ciudad conserva su propia carga, sin reutilizar datos de otra ciudad.
-    const moduloPromises=new Map();
-    const GLD_MODULO_CACHE_MS=24*60*60*1000;
-    const GLD_EVENTOS_CACHE_PREFIX='gld_eventos_modulo_cache_v2:';
-    const GLD_PROMOS_CACHE_PREFIX='gld_promos_modulo_cache_v2:';
-    const GLD_ACTIVIDADES_CACHE_PREFIX='gld_actividades_modulo_cache_v2:';
-
-    function gldLeerModuloCache(prefix,ciudadId){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        const raw=localStorage.getItem(prefix+String(ciudadId||'').trim());
-        if(!raw) return null;
-        const x=JSON.parse(raw);
-        if(!x || !x.data || x.data.success!==true || Date.now()-Number(x.ts||0)>GLD_MODULO_CACHE_MS) return null;
-        return x.data;
-      }catch(e){return null;}
+    async function leerEdicionGuia(ciudad,family,endpoint,context,timeoutMs=6500){
+      const url=new URL(endpoint);
+      url.searchParams.set('ciudad_id',ciudad);
+      const request=async options=>(await gldFetchJson(url.toString(),options,{timeoutMs,retries:0})).data;
+      if(window.GLD_ADULT?.hasGrant?.())return request({cache:'no-store'});
+      return window.GLD_PAQUETE_CIUDAD.readEdition(ciudad,family,context,async book=>{
+        const mask=await visibilidadAgrupada(book,ciudad,family);
+        if(mask)return mask;
+        url.searchParams.set('vista','visibilidad');
+        return request({cache:'reload'});
+      });
     }
 
-    function gldGuardarModuloCache(prefix,ciudadId,data){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        localStorage.setItem(prefix+String(ciudadId||'').trim(),JSON.stringify({ts:Date.now(),data}));
-      }catch(e){}
+    function obtenerEventosPromise(ciudadId=ciudadSeleccionada){
+      return leerEdicionGuia(ciudadId,'events',EVENTS_WEBAPP_URL);
     }
-
-    function obtenerModuloCiudad(endpoint,prefix,action='',ciudadId=ciudadSeleccionada,requireFresh=false,verifyOnly=false){
-      const city=String(ciudadId||'').trim();
-      if(!city)return Promise.reject(new Error('Seleccioná una ciudad'));
-      const key=prefix+city+(verifyOnly?':verify':requireFresh?':fresh':'');
-      if(!moduloPromises.has(key)){
-        const cached=(requireFresh||verifyOnly)?null:gldLeerModuloCache(prefix,city);
-        const u=new URL(endpoint);
-        u.searchParams.set('ciudad_id',city);
-        if(action)u.searchParams.set('action',action);
-        if(verifyOnly)u.searchParams.set('vista','visibilidad');
-        const pending=cached?Promise.resolve(cached):gldFetchJson(u.toString(),(requireFresh||verifyOnly)?{cache:'no-store'}:{}).then(({data})=>{
-          if(!data || data.success!==true)throw new Error((data && data.message) || 'Contenido no disponible');
-          if(!verifyOnly)gldGuardarModuloCache(prefix,city,data);
-          return data;
-        });
-        // Compartir únicamente solicitudes pendientes: una respuesta anterior no debe
-        // bloquear para siempre la comprobación de vigencia de la caché local.
-        const tracked=pending.finally(()=>{
-          if(moduloPromises.get(key)===tracked)moduloPromises.delete(key);
-        });
-        moduloPromises.set(key,tracked);
-      }
-      return moduloPromises.get(key);
+    function obtenerPromosPromise(ciudadId=ciudadSeleccionada){
+      return leerEdicionGuia(ciudadId,'promos',PROMOS_ENDPOINT);
     }
-
-    async function obtenerEventosPromise(ciudadId=ciudadSeleccionada){
-      const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.events ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'events'):null) ?? verificarPublicacion(paquete,'events',await obtenerModuloCiudad(EVENTS_WEBAPP_URL,GLD_EVENTOS_CACHE_PREFIX,'',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
+    function obtenerActividadesPromise(ciudadId=ciudadSeleccionada){
+      const url=new URL(ACTIVIDADES_ENDPOINT);url.searchParams.set('action','publicas');
+      return leerEdicionGuia(ciudadId,'activities',url.toString());
     }
-    async function obtenerPromosPromise(ciudadId=ciudadSeleccionada){
-      const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.promos ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'promos'):null) ?? verificarPublicacion(paquete,'promos',await obtenerModuloCiudad(PROMOS_ENDPOINT,GLD_PROMOS_CACHE_PREFIX,'',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
-    }
-    async function obtenerActividadesPromise(ciudadId=ciudadSeleccionada){
-      const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.activities ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'activities'):null) ?? verificarPublicacion(paquete,'activities',await obtenerModuloCiudad(ACTIVIDADES_ENDPOINT,GLD_ACTIVIDADES_CACHE_PREFIX,'publicas',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
-    }
-
-    async function obtenerBannersPromise(){
-      const paquete=await gldPaquetePublico(ciudadSeleccionada);
-      const ads=paquete?await window.GLD_PAQUETE_CIUDAD.module(ciudadSeleccionada,'ads','GUIA'):null;
-      if(ads)return ads;
-      if(paquete?.stale){
-        const verificado=paquete.needsVerification&&await visibilidadAgrupada(paquete,ciudadSeleccionada,'ads','GUIA');
-        if(verificado)return verificado;
-        const url=new URL(publicidadPublicaUrl('GUIA'));
-        if(paquete.needsVerification)url.searchParams.set('vista','visibilidad');
-        const {data}=await gldFetchJson(url.toString(),{cache:'no-store'});
-        return verificarPublicacion(paquete,'ads',data,'GUIA');
-      }
-      return obtenerBannersRemotos();
-    }
-    function obtenerBannersRemotos(){
-      if(!bannersPromise){
-        const ciudadId=String(ciudadSeleccionada||'').trim();
-        const cached=gldLeerModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId);
-        if(cached){
-          bannersPromise=Promise.resolve(cached);
-          // La publicidad visible no espera la red; se renueva silenciosamente.
-          gldFetchJson(publicidadPublicaUrl('GUIA'),{timeoutMs:6000,retries:1,retryDelay:400})
-            .then(({data})=>{ if(data) gldGuardarModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId,data); })
-            .catch(()=>{});
-        }else{
-          bannersPromise=gldFetchJson(publicidadPublicaUrl('GUIA'),{timeoutMs:6500,retries:1,retryDelay:400})
-            .then(({data})=>{
-              gldGuardarModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId,data);
-              return data;
-            })
-            .catch(err=>{
-              bannersPromise=null;
-              console.warn('Publicidad Guía:',err);
-              return {success:false,publicidades:[]};
-            });
-        }
-      }
-      return bannersPromise;
+    function obtenerBannersPromise(){
+      return leerEdicionGuia(ciudadSeleccionada,'ads',publicidadPublicaUrl('GUIA'),'GUIA');
     }
 
     let gldLiberarCargaSecundaria = null;
