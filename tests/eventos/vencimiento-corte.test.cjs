@@ -2,7 +2,11 @@
 // P4-0003: eventos finalizados salen del paquete público en el primer corte de las 01:00 posterior a su fin.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
 const w=fs.readFileSync(path.join(__dirname,'../../worker/worker206.txt'),'utf8');
-const src=w.slice(w.indexOf('function eventPublicEnd206(row){'),w.indexOf('function cityEvent(event, programacion, city) {'));
+const start=w.indexOf('function eventPublicEnd206('),stop=w.indexOf('function cityEvent(',start);
+assert.ok(start>=0&&stop>start,'No se encontraron las declaraciones reales de vencimiento');
+const src=w.slice(start,stop);
+assert.equal((src.match(/function eventPublicEnd206\(/g)||[]).length,1);
+assert.equal((src.match(/function eventActiveAt206\(/g)||[]).length,1);
 const {eventPublicEnd206:end,eventActiveAt206:active}=new Function('text7',src+';return {eventPublicEnd206,eventActiveAt206};')(v=>String(v??'').trim());
 const cut=iso=>Date.parse(iso);
 test('fin de la última función activa, con cruce de medianoche y varias fechas',()=>{
