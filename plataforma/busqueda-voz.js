@@ -13,7 +13,7 @@
     const status=document.createElement('span');
     status.className='gld-voz-estado';status.setAttribute('role','status');
     const host=options.host||input.parentElement;
-    host.append(button,status);
+    if(options.host)host.append(button,status);else input.after(button,status);
     input.dataset.gldVozMounted='1';
     function sync(){button.disabled=input.disabled||input.readOnly;}
     sync();new MutationObserver(sync).observe(input,{attributes:true,attributeFilter:['disabled','readonly']});
@@ -34,7 +34,7 @@
         if(!value){status.textContent='No se reconoció ninguna palabra.';return;}
         accepted=true;
         if(!input.isConnected||input.disabled||input.readOnly)return;
-        input.value=value;
+        input.value=input.maxLength>0?value.slice(0,input.maxLength):value;
         input.dispatchEvent(new Event('input',{bubbles:true}));
         if(options.confirm)options.confirm();
         status.textContent='Búsqueda dictada: '+value;
