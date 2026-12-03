@@ -2,7 +2,7 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 const target=process.argv[2]??'226';
-if(!['226','227','228','229','230','231'].includes(target))throw Error('Versión de compilación no admitida');
+if(!['226','227','228','229','230','231','232'].includes(target))throw Error('Versión de compilación no admitida');
 let worker=await readFile('worker/worker206.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
 replace("WORKER 222","WORKER "+target);
@@ -58,10 +58,10 @@ const browserPackage={name:'paquete-ciudad-worker',setup(plugin){
   return {loader:'js',contents:source.slice(0,branch.index).replace(header,'const root=globalThis;')+'\nexport default '+branch[1]+';\n'};
  });
 }};
-const bundled=await build(target==='231'?{...runtimeOptions,format:'esm',plugins:[browserPackage]}:{...runtimeOptions,format:'iife',globalName:'GLD_PUBLICADOR223'});
+const bundled=await build(['231','232'].includes(target)?{...runtimeOptions,format:'esm',plugins:[browserPackage]}:{...runtimeOptions,format:'iife',globalName:'GLD_PUBLICADOR223'});
 const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
 let runtime=bundled.outputFiles[0].text;
-if(target==='231'){
+if(['231','232'].includes(target)){
  const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223\s*\};\s*$/;
  if(!exports.test(runtime))throw Error('Exportaciones inesperadas en el publicador del Worker');
  runtime='var GLD_PUBLICADOR223=(()=>{\n'+runtime.replace(exports,'\nreturn {HostingCoordinator223,createWebPublisher,readPublicationResponse,runCloudflareCut223};\n')+'})();\n';
