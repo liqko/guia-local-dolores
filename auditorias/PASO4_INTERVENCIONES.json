@@ -1215,7 +1215,8 @@
         "PR #80: CI Comprobar copia por ciudad run 45255569390 SUCCESS; CI Control integral run 45255569479 IN_PROGRESS al corte. No prueba local específica ejecutada en esta rama.",
         "23/11: CI release específico 45256990322 SUCCESS, control integral 45255569479 SUCCESS, paquete ciudad 45255569390 SUCCESS.",
         "23/11 PR80 ampliado: CI 45257577103 SUCCESS (alta/baja/recuperación, HTTP negativo y caracteres especiales con API simulada), CI integral 45257592137 SUCCESS, paquete ciudad 45257592027 SUCCESS; sin prueba de favorito autenticado live.",
-        "24/11 PR #80: seis regresiones aisladas PASS; nueva CI 45420215295 pendiente, CI ciudad 45420215185 SUCCESS."
+        "24/11 PR #80: seis regresiones aisladas PASS; nueva CI 45420215295 pendiente, CI ciudad 45420215185 SUCCESS.",
+        "Chromium: Carcasa recibe sólo solicitudes de Guía en su marco y origen, abre el ingreso y refresca Favoritos una vez tras login simulado, sin volver a cargar Guía."
       ],
       "consumos": {
         "antes": null,
@@ -1231,7 +1232,8 @@
         "46984d2dbe203eec30f439e7d59624daefd2701d",
         "27be634f8613ac9342bd47c7775230d8f73bb357",
         "b61ac910e6e9c2a52d3316ff4a3db02aa71a5fb5",
-        "995ded492fc4ecab0ae3c73acbaba734feb36b7b"
+        "995ded492fc4ecab0ae3c73acbaba734feb36b7b",
+        "2e7d7782"
       ],
       "publicacion": "sin_cambio",
       "siguiente": "Verificar versión del HTML del release mediante vista previa de Hosting y sesión autenticada de ensayo antes de declarar aptitud; no publicar sin autorización.",
@@ -1249,13 +1251,17 @@
             "CI 45243380564 FAILURE: cambio de plantilla de Favoritos rompió correspondencia de entrada dinámica AUD-00195"
           ],
           "accion_necesaria": "Verificar versión del HTML del release mediante vista previa de Hosting y sesión autenticada de ensayo antes de declarar aptitud; no publicar sin autorización.",
-          "estado": "preparada",
-          "correccion_aplicada": "Escapar backslash, apóstrofo y saltos de línea en la interpolación existente conservando onclick/AUD",
-          "prueba": "23/11: CI release específico 45256990322 SUCCESS, control integral 45255569479 SUCCESS, paquete ciudad 45255569390 SUCCESS. | 23/11 PR80 ampliado: CI 45257577103 SUCCESS (alta/baja/recuperación, HTTP negativo y caracteres especiales con API simulada), CI integral 45257592137 SUCCESS, paquete ciudad 45257592027 SUCCESS; sin prueba de favorito autenticado live. | 24/11: 6 regresiones aisladas del PR #80 aprobadas con dependencias simuladas. Anónimo no emite POST; sin receptor de login según contrato histórico, no modificado.",
-          "resultado_prueba": "PASS aislado; no cierre integral, sin publicación.",
+          "estado": "probada_aislada",
+          "correccion_aplicada": "Escapar backslash, apóstrofo y saltos de línea en la interpolación existente conservando onclick/AUD Carcasa recibe el pedido de ingreso desde el marco de Guía del mismo origen. Tras ingresar, sólo vuelve a consultar Favoritos. Guía abierta directamente ofrece el ingreso ordinario.",
+          "prueba": "23/11: CI release específico 45256990322 SUCCESS, control integral 45255569479 SUCCESS, paquete ciudad 45255569390 SUCCESS. | 23/11 PR80 ampliado: CI 45257577103 SUCCESS (alta/baja/recuperación, HTTP negativo y caracteres especiales con API simulada), CI integral 45257592137 SUCCESS, paquete ciudad 45257592027 SUCCESS; sin prueba de favorito autenticado live. | 24/11: 6 regresiones aisladas del PR #80 aprobadas con dependencias simuladas. Anónimo no emite POST; sin receptor de login según contrato histórico, no modificado. | Receptor y exclusión de otros orígenes/marcos en prueba Node; ida y vuelta con Chromium y sesión simulada.",
+          "resultado_prueba": "PASS aislado; no cierre integral, sin publicación. | 03/12/2026: un GET de Favoritos después del ingreso, sin POST de favorito ni recarga de Guía. Pendiente sesión auténtica en vista previa.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "get_favoritos_por_ingreso_en_ensayo": 1,
+              "post_favorito_por_ingreso": 0,
+              "recargas_de_guia": 0
+            }
           },
           "hallazgos_ids": [
             "P1-FAVORITOS-APOSTROFO",
@@ -3028,12 +3034,16 @@
       "causa": "Caso condicionado sin reproducción real completada",
       "estado": "pendiente_diagnostico",
       "correccion": null,
-      "pruebas": [],
+      "pruebas": [
+        "Contraprueba: con una confirmación en curso, un segundo clic producía dos POST. Candidato: una sola petición; respuesta sin concesión o de sesión anterior no recarga."
+      ],
       "consumos": {
         "antes": null,
         "despues": null
       },
-      "commits": [],
+      "commits": [
+        "2e7d7782"
+      ],
       "publicacion": "no",
       "siguiente": "Probar tarjeta +18 aprobada y control de edad con cuenta adulta, sin mutar datos productivos; si no hay contenido de ensayo, mantener bloqueo",
       "objetivos": [
@@ -3048,13 +3058,15 @@
             "Paso 1 P1-E34"
           ],
           "accion_necesaria": "Probar tarjeta +18 aprobada y control de edad con cuenta adulta, sin mutar datos productivos; si no hay contenido de ensayo, mantener bloqueo",
-          "estado": "pendiente",
-          "correccion_aplicada": null,
-          "prueba": null,
-          "resultado_prueba": "Pendiente de condiciones de prueba",
+          "estado": "probada_aislada",
+          "correccion_aplicada": "La confirmación de edad ignora clics mientras hay una consulta activa y sólo guarda una concesión válida de la cuenta vigente.",
+          "prueba": "node --test tests/observabilidad/entrada-adulta.test.cjs",
+          "resultado_prueba": "2/2 pruebas dirigidas. Concesión vencida o ajena no se usa; doble clic emite un POST, concesión ausente no recarga, cambio de cuenta descarta respuesta tardía y concesión válida completa el circuito simulado. Continúa pendiente una tarjeta +18 aprobada y cuenta adulta real de ensayo.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": {
+              "post_por_confirmacion_con_doble_clic_en_ensayo": 1
+            }
           },
           "hallazgos_ids": [
             "P1-E34"
@@ -5044,7 +5056,7 @@
     "tareas": 68,
     "tareas_terminadas_verificadas": 3,
     "tareas_pendientes": 65,
-    "correcciones_preparadas": 7,
+    "correcciones_preparadas": 6,
     "publicadas_verificadas": 2
   },
   "orden_ejecuciones": [

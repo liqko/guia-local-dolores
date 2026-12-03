@@ -1,3 +1,9 @@
+## 03/12/2026 — Paso 4: ingreso solicitado desde Guía y confirmación de edad
+
+Candidato `2e7d7782`. P4-0013-T01: Carcasa abre el diálogo de ingreso para el pedido del marco de Guía de su mismo origen. Confirma el ingreso a ese marco y refresca Favoritos sin recargar la Guía. Chromium con sesión simulada aprobó el circuito, el rechazo de mensajes de otro marco u origen y una lectura de Favoritos sin escritura. Se conserva la corrección previa de apóstrofos; la sesión auténtica en vista previa sigue pendiente.
+
+P4-0038-T01: la confirmación +18 emite un solo POST mientras espera respuesta y descarta concesiones inválidas o de una cuenta que ya cambió. Contraprueba anterior: dos POST para doble clic. Pruebas dirigidas 2/2 aprobadas. Falta tarjeta +18 aprobada y cuenta adulta real de ensayo. Sin publicación ni cambios al Worker.
+
 ## 03/12/2026 — Paso 4: acceso a Publicidad desde un evento o actividad
 
 Candidato `cd9df8e2` desde `a9b428ec`, conciliado con main `60776e54`. P4-0033-T02: «Promocioná» comprueba que el contenido esté guardado, exige carga autorizada satisfactoria del panel y reutiliza la carga del módulo y conserva la sesión y los cupos vigentes. Se descartan respuestas tardías de otra sesión. La contraprueba reproducía la preparación del formulario tras una carga fallida si existía estado activo anterior. El ensayo dirigido aprobó módulo denegado, falta de cupo, Evento y Actividad con servicio, doble clic y cambio de sesión. Una carga de módulo por apertura válida, cero cargas de contenido ya disponible y cero escrituras en el ensayo.
