@@ -53,8 +53,14 @@ test('Worker reclama el anuncio completo sin consultar sedes',async()=>{
  assert(start>0&&end>start);
  let reads=0,queries=0;
  const writes=[];
+ const actionsStart=worker.indexOf('var GLD_ACTIONS138 = (() => {');
+ const actionsEnd=worker.indexOf('\n})();',actionsStart);
+ const bodyStart=worker.indexOf('function httpError(');
+ const bodyEnd=worker.indexOf('function errorMessage227(',bodyStart);
+ assert(actionsStart>=0&&actionsEnd>actionsStart&&bodyStart>=0&&bodyEnd>bodyStart);
+ const runtime=worker.slice(actionsStart,actionsEnd+'\n})();'.length)+'\n'+worker.slice(bodyStart,bodyEnd)+'\n';
  const run=new Function('verifySubscriberSession','publicationErrorV77','json','text','active3','PUBLICATION_TERMS_V77',
-  'return async ({path,request,db,env})=>{'+worker.slice(start,end)+'}')(
+  runtime+'return async ({path,request,db,env})=>{'+worker.slice(start,end)+'}')(
   async()=>({ok:true,sid:'S1'}),m=>{throw Error(m);},x=>x,x=>String(x??'').trim(),x=>x.activo!==false,'v1');
  const db={get:async()=>{reads++;return {nombre:'Anuncio',ciudad_id:'PRINCIPAL'};},
   queryEqual:async()=>{queries++;return [{ciudad_id:'DOL',activo:true},{ciudad_id:'INACTIVA',activo:false}];},

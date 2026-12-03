@@ -626,7 +626,10 @@ test('P4-0012: rutas de favoritos usan proyección serializada e identidad auten
  assert.equal((src.match(/sessionOrThrow\(env,request\)/g)||[]).length,3);
  assert.equal((src.match(/favoriteProjectionCommand\(env,text\(session.sid\)/g)||[]).length,3);
  assert.match(worker,/body\.op==='private-favorites'\)return await this\.privateFavoritesProjection\(body\)/);
- assert.match(worker,/private_favorites_store=report\.private_favorites_store/);
+ const reportStart=worker.indexOf('function consumption136(');
+ const reportEnd=worker.indexOf('\n}',reportStart);
+ assert(reportStart>=0&&reportEnd>reportStart);
+ assert.match(worker.slice(reportStart,reportEnd),/private_favorites_store\s*[:=]\s*report\.private_favorites_store/);
 });
 
 
