@@ -289,7 +289,7 @@ test('ruta, lápida y catálogos',()=>{
  assert.ok(!/deleteCity146\(|lease_hasta|territorio:baja146/.test(w),'sin bloqueo ni avance en KV');
  assert.match(w,/const transaction146=await cityFence146\(entries\);/);
  assert.match(w,/const prior146 = await db\.get\(C\.ciudades, id4\);\n  if \(prior146\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);assert.match(w,/prior146\?\.eliminacion_en_curso === true\) return json\(\{ success: false, code: "CITY_DELETION_IN_PROGRESS"/);
- assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?rows\)? ?=> ?rows\.filter\(\(?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
+ assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?\s*(?:\/\*\* @type \{[^}\r\n]+\} \*\/\s*)?rows\)? ?=> ?rows\.filter\(\(?\s*(?:\/\*\* @type \{[^}\r\n]+\} \*\/\s*)?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
  const v=w.match(/WORKER_VERSION = '(\d+)'/)[1];assert.match(w.slice(0,400),new RegExp('WORKER '+v));assert.match(w.slice(0,400),new RegExp('VERSIÓN '+v));
 });
 

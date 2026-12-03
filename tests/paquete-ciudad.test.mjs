@@ -354,3 +354,29 @@ test('P4-0006: reconexión descarta filas restringidas y preserva la edición de
  assert.deepEqual(result.results,[{anunciante_id:'estable',nombre:'Edición local'}]);
  assert.equal(previous.modules.guide.results.length,4);
 });
+
+test('reconexión y restauración registran la revalidación antes de recargar',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
+ const start=source.indexOf("  const verificationKey='gld-publicaciones-revalidar-desde'");
+ const end=source.indexOf('  const storage=localBooks();',start);
+ assert(start>=0&&end>start);
+ const listeners=new Map(),calls=[];
+ const root={
+  navigator:{onLine:false},
+  sessionStorage:{getItem:()=>null,setItem:(key,value)=>calls.push([key,value])},
+  location:{reload(){assert.equal(this,root.location);calls.push('recarga');}},
+  addEventListener:(type,fn)=>listeners.set(type,fn)
+ };
+ runInNewContext(source.slice(start,end),{
+  root,Date:{now:()=>1234}
+ });
+ listeners.get('online')();
+ assert.deepEqual(calls,[]);
+ root.navigator.onLine=true;
+ listeners.get('pageshow')({persisted:false});
+ assert.deepEqual(calls,[]);
+ listeners.get('online')();
+ listeners.get('pageshow')({persisted:true});
+ assert.deepEqual(calls,[['gld-publicaciones-revalidar-desde','1234'],'recarga',['gld-publicaciones-revalidar-desde','1234'],'recarga']);
+});

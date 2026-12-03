@@ -7,10 +7,12 @@ const activityPage=fs.readFileSync(require('node:path').join(__dirname,'../plata
 function extract(name){
  const start=worker.indexOf('function '+name+'(');
  assert(start>=0,'Falta '+name);
- const open=worker.indexOf('{',start);
+ // Los contratos de parámetros pueden contener llaves antes del cuerpo ejecutable.
+ const declaration=worker.slice(start).replace(/\/\*\*[\s\S]*?\*\//g,'');
+ const open=declaration.indexOf('{');
  let depth=0;
- for(let i=open;i<worker.length;i++){
-  if(worker[i]==='{')depth++;else if(worker[i]==='}'&&--depth===0)return worker.slice(start,i+1);
+ for(let i=open;i<declaration.length;i++){
+  if(declaration[i]==='{')depth++;else if(declaration[i]==='}'&&--depth===0)return declaration.slice(0,i+1);
  }
  throw Error('Función incompleta: '+name);
 }
@@ -56,7 +58,7 @@ test('promociones activas y pendientes/rechazadas',()=>{
 });
 test('publicidad pública V3 conserva autorización comercial y moderación',()=>{
  const publicV3=worker.slice(worker.indexOf('async function publicidadPublicaV3('),worker.indexOf('// reconstruccion/worker/routes/public-v9.js'));
- assert.match(publicV3,/\.filter\(p=>gldPublicacionAdmisible206\(p\)/);
+ assert.match(publicV3,/\.filter\((?:p|\(\/\*\* @type \{GLDRecord228\} \*\/ p\))=>gldPublicacionAdmisible206\(p\)/);
  assert.match(publicV3,/bool9\(p\.aprobado\)/);
  assert.equal(funcs.gldPublicacionAdmisible206({estado:'ACTIVA',aprobado:true,estado_moderacion:'PENDIENTE'}),false);
  assert.equal(funcs.gldPublicacionAdmisible206({estado:'ACTIVA',aprobado:true,estado_moderacion:'RECHAZADO'}),false);
@@ -184,7 +186,7 @@ test('alta completa valida catálogo, ciudades y persiste cada sede sin reemplaz
  assert.match(route,/Seleccioná una ciudad válida para la sede/);
  assert.match(route,/const sedeRows=validSedes\.map/);
  assert.match(route,/return \{advertiser:advertiserPayload,[^\n]*sedes:sedeRows\}/);
- assert.match(worker,/\.\.\.sedes\.map\(row=>entry\('anunciantes_sedes',row\.sede_id,row\)\)/);
+ assert.match(worker,/\.\.\.sedes\.map\((?:row|\(\/\*\* @type \{GLDRecord228\} \*\/ row\))=>entry\('anunciantes_sedes',row\.sede_id,row\)\)/);
  assert.match(route,/redes_web_comunes/);
  assert.match(worker,/alta_anunciante_completa:\s*true/);
  assert.match(worker,/if \(path === "\/catalogs\/public\/guide" && request2\.method === "GET"\)/);
