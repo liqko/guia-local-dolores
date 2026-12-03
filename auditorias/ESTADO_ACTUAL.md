@@ -1,3 +1,9 @@
+## 03/12/2026 — Paso 4: comprobación conjunta del candidato de Hosting
+
+Armado local con el versionador y preparador selectivo vigentes sobre `cd7e3403`, sin activar una versión. Aprobado el subconjunto público (12 fuentes y 4 derivados) y el conjunto que suma Login, Administración y el panel de Publicidad (15 fuentes y 5 derivados). Se recuperaron de Git cuatro dependencias institucionales por huella que no genera el árbol vigente. Las cuatro coincidieron byte por byte con Hosting en lecturas públicas y el candidato las dejó fuera del reemplazo. El conjunto contrastó 46 rutas de dependencia contra la base local y excluyó el catálogo territorial y los paquetes.
+
+Falta el inventario autenticado de la edición activa, la autorización para publicar el conjunto y la comprobación funcional con sesiones y datos de ensayo. El armado local no acredita el contenido de la edición activa más allá de los cuatro recursos cotejados. Quedaron intactos el Worker y los publicadores.
+
 ## 03/12/2026 — Paso 4: rotación ponderada de Publicidad
 
 Candidato `9e40916f` desde `fbeeef4b` y main `f3849d55`. P4-0033-T01: el distribuidor da una participación inicial por anunciante dentro de cada banda y descuenta las participaciones ya asignadas al ponderar los espacios restantes. Aprobados 9/3 en 12 espacios para posiciones 3:1, anunciantes distintos en la primera ronda de varias páginas y prioridad de relevancia sobre nivel. La expectativa histórica de exclusividad se ajustó al contrato de prioridad: las categorías relacionadas y el circuito general pueden aparecer después de la coincidencia directa. Sin solicitudes ni escrituras añadidas. Falta contrastar contratos vigentes y las definiciones todavía abiertas del alcance comercial. Sin publicación.
