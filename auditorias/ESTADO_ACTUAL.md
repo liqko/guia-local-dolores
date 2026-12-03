@@ -1,3 +1,13 @@
+## 03/12/2026 — Paso 4: lectores públicos del corte diario
+
+En `9bf248e2`, Promociones autónoma, Guía, Eventos, Actividades y Publicidad pasan a leer la edición autorizada. Si hay una edición anterior que admite revalidación, el lector solicita sólo IDs y restricciones, admite bajas y conserva los valores publicados. Sin edición ni copia admisible, el lector no consulta contenido alternativo. Empleo público, Farmacias y Efemérides dejan de sustituir los listados por respuestas vivas. Farmacias alternativa calcula los turnos de la fecha seleccionada desde el mismo ciclo publicado. Se incorporó el cambio concurrente de navegación de `main` (`7861ceb0`) en `fb6515e7`.
+
+Pruebas locales: 23 casos del lector, Eventos, Empleo y cálculo de Farmacias; 3 casos específicos de P4-0006, incluida la carga de Promociones ante altas, ediciones y ausencia de copia; controles de integridad de Carcasa, Anunciantes y Administración. No hay medición de consumo facturado en este bloque.
+
+Compuerta aún abierta. Los flujos con permiso +18 conservan consultas al Worker que devuelven el cuerpo actual sin identificar la revisión de corte; un mismo ID puede contener una edición posterior. Falta vincular esa proyección protegida con la edición autorizada en el circuito del Worker 231, manteniendo las revocaciones y la autorización vigentes. Pendientes también las comprobaciones de la edición diaria de GH, de rutas directas/SEO y de la ruta y el registro exactos del caso de Dolores. No se intervinieron el Worker ni los publicadores. El conjunto de Hosting de `c03d3cc1` y el control `47199129887` se preservaron. Los cambios de esta rama aún no están incluidos en un conjunto nuevo ni cubiertos por dicho control. La entrega de las 11 tareas sigue condicionada a superar la compuerta, obtener autorización conjunta y ejecutar las verificaciones por tarea del bloque siguiente.
+
+Acumulado verificable: 68 tareas, 3 terminadas (4,4 %), 37 probadas aisladamente, 6 preparadas y 22 pendientes.
+
 ## 03/12/2026 — Paso 4: control autenticado de Hosting y alcance de cierre
 
 El candidato `c03d3cc1` concilia `2d3cbf17` con main `c2766d78`. El único cambio de main era el registro del incumplimiento estructural. Se conservó en P4-0006 y P4-0011 junto con la evidencia de la rama. Se reutilizó la selección preparada, sin reconstruir archivos ni repetir pruebas aprobadas.
