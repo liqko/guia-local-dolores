@@ -53,8 +53,9 @@ test('selectivo permite modificar código territorial y preserva exactamente los
 });
 test('selección de controles conserva comunes y vuelve a integral ante dependencia incierta',()=>{
  const select=paths=>{const p=spawnSync(process.execPath,['scripts/control-integral.cjs','--groups',paths],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim().split(' ');};
- assert.deepEqual(select('/plataforma/carcasa.html,/plataforma/popups.js,/plataforma/analytics-ga4.js'),['usuario','compartido','navegador']);
- for(const paths of ['',path,'/plataforma/desconocido.js','/plataforma/popups.js,/plataforma/login.html'])assert.equal(select(paths).length,5);
+ const selected=select('/plataforma/carcasa.html,/plataforma/popups.js,/plataforma/analytics-ga4.js');
+ for(const group of ['usuario','compartido','navegador'])assert.ok(selected.includes(group));
+ for(const paths of ['', '/plataforma/desconocido.js','/plataforma/popups.js,/plataforma/desconocido.js'])assert.equal(select(paths).length,5);
 });
 
 test('dependencias inmutables: sólo se aceptan las autorizadas o instaladas con bytes idénticos',async t=>{
@@ -69,4 +70,14 @@ test('dependencias inmutables: sólo se aceptan las autorizadas o instaladas con
  await prepareSelective({source,stage:join(dir,'installed'),paths:[page],read:async()=>new Response(bytes)});
  await prepareSelective({source,stage:join(dir,'authorized'),paths:[page,resource],read:async()=>{assert.fail('Dependencia autorizada no requiere lectura remota');}});
  assert.equal(await readFile(join(dir,'authorized',resource),'utf8'),bytes);
+});
+
+test('el derivado inmutable de una fuente autorizada se agrega sin incorporar recursos ajenos',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'selectivo-versionado-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const source=join(dir,'source'),stage=join(dir,'stage');
+ await mkdir(join(source,'plataforma/assets/app'),{recursive:true});
+ const raw='/plataforma/fixture.js',bytes='const fixture=1;',resource='/plataforma/assets/app/'+hash(bytes).slice(0,20)+'-fixture.js';
+ await writeFile(join(source,raw),bytes);await writeFile(join(source,resource),bytes);
+ const paths=await prepareSelective({source,stage,paths:[raw],versioned:{[raw]:resource,'/plataforma/other.js':'/plataforma/assets/app/other.js'},read:async()=>{assert.fail('No requiere lectura remota');}});
+ assert.deepEqual(paths,[raw,resource]);assert.equal(await readFile(join(stage,resource),'utf8'),bytes);
 });

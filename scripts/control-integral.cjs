@@ -3,8 +3,8 @@
 // Control automático seguro: sólo archivos del repositorio y datos simulados.
 // No hay credenciales, despliegues ni llamadas a la plataforma real.
 const {spawnSync} = require('node:child_process');
-const {existsSync,mkdirSync,writeFileSync} = require('node:fs');
-const {join} = require('node:path');
+const {existsSync,mkdirSync,writeFileSync,readFileSync,readdirSync} = require('node:fs');
+const {join,basename,posix} = require('node:path');
 const groups = {
   usuario: [
     ['Integridad de pantallas','node',['tests/publication-integrity.mjs']],
@@ -43,17 +43,56 @@ const groups = {
     ['Cache de navegador pública','node',['tests/guia/public-cache.cjs']],
   ],
 };
-// El alcance reducido exige una clausura conocida. Las demás rutas activan
-// todos los controles, incluida cualquier modificación del catálogo territorial.
+// Resolve reverse dependencies from the actual repository and test consumers.
+// Unknown or dynamic reachability conservatively retains the integral gate.
 function selectGroups(paths){
  const all=Object.keys(groups);
  if(!Array.isArray(paths)||!paths.length)return all;
- const publicOnly=new Set(['/plataforma/carcasa.html','/plataforma/popups.js']);
- // Analytics se comparte con otras interfaces públicas: el grupo usuario
- // y los controles de navegador completos cubren sus consumidores.
- publicOnly.add('/plataforma/analytics-ga4.js');
- if(paths.every(p=>publicOnly.has(p)))return ['usuario','compartido','navegador'];
- return all;
+ const list=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?list(join(dir,e.name)):[join(dir,e.name).replaceAll('\\','/')]);
+ try{
+  const sources=list('plataforma').filter(p=>/\.(html|js|mjs|css|txt|png|jpg|webp|svg)$/.test(p));
+  const known=new Set(sources);
+  const byName=new Map();
+  for(const p of sources){const name=basename(p);if(!byName.has(name))byName.set(name,[]);byName.get(name).push(p);}
+  const logical=p=>{
+   if(!p.startsWith('/plataforma/'))return null;
+   const normalized=p.slice(1);
+   if(known.has(normalized))return normalized;
+   const match=normalized.match(/^plataforma\/assets\/app\/[a-f0-9]{20}-(.+)$/);
+   const options=match?byName.get(match[1]):null;
+   return options?.length===1?options[0]:null;
+  };
+  const changed=paths.map(logical);
+  if(changed.some(p=>!p))return all;
+  const reverse=new Map();
+  const readRefs=(file)=>{
+   const source=readFileSync(file,'utf8'),refs=new Set();
+   for(const m of source.matchAll(/(?:^|[^a-zA-Z0-9_.-])([a-zA-Z0-9_.-]+\.(?:html|js|mjs|css|txt|png|jpg|webp|svg))(?=$|[^a-zA-Z0-9_.-])/g)){
+    for(const p of byName.get(m[1])||[])refs.add(p);
+   }
+   return refs;
+  };
+  for(const file of sources.filter(p=>/\.(html|js|mjs|css|txt)$/.test(p))){
+   for(const dep of readRefs(file)){if(!reverse.has(dep))reverse.set(dep,new Set());reverse.get(dep).add(file);}
+  }
+  const affected=new Set(changed),queue=[...changed];
+  while(queue.length){for(const consumer of reverse.get(queue.shift())||[]){if(!affected.has(consumer)){affected.add(consumer);queue.push(consumer);}}}
+  const selected=new Set(['compartido','navegador']);
+  const covered=new Set();
+  for(const [group,checks] of Object.entries(groups)){
+   for(const [, ,args] of checks){
+    for(const file of args.filter(p=>p.startsWith('tests/')&&!p.endsWith('publicacion-selectiva.test.mjs'))){
+     if(!existsSync(file))return all;
+     for(const dep of readRefs(file))if(affected.has(dep)){selected.add(group);covered.add(dep);}
+    }
+   }
+  }
+  // A dependency not tied to any concrete test or consumer cannot narrow the gate.
+  if(changed.some(p=>!covered.has(p)&&![...(reverse.get(p)||[])].some(c=>covered.has(c))))return all;
+  // Security and shared state are mandatory across interfaces, even on a narrow run.
+  selected.add('usuario');
+  return all.filter(g=>selected.has(g));
+ }catch{return all;}
 }
 if(process.argv[2]==='--groups'){
  const raw=process.argv[3]||'';

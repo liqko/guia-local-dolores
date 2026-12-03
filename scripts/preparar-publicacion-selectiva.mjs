@@ -18,10 +18,19 @@ export function authorizedPaths(input){
 export function validateTerritory(source){
  assert(!/\/plataforma\/assets\/app\/[^"'\s]+-territorio-cache\.js/.test(source),'Referencia territorial inmovilizada');
 }
-export async function prepareSelective({source,stage,paths,read=fetch}){
+export async function prepareSelective({source,stage,paths,read=fetch,versioned={}}){
  const allowed=authorizedPaths(paths.join(','));
  const candidates=new Map();
  const authorized=new Set(allowed);
+ // Only immutable derivatives of explicitly authorized logical resources are
+ // eligible for automatic inclusion. The existing versioner supplies the mapping.
+ for(const p of allowed){
+  const target=versioned[p];
+  if(!target)continue;
+  assert(authorizedPaths(target).length===1&&target.startsWith('/plataforma/assets/app/'),'Derivado no publicable');
+  assert.equal(basename(target).slice(21),basename(p),'Derivado no corresponde a la fuente autorizada');
+  if(!authorized.has(target)){authorized.add(target);allowed.push(target);}
+ }
  for(const p of allowed){
   let bytes=await readFile(join(source,p));
   if(p==='/plataforma/territorio-cache.js'){
@@ -68,6 +77,7 @@ export async function prepareSelective({source,stage,paths,read=fetch}){
  return allowed;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- const [source,stage,input]=process.argv.slice(2);
- console.log(JSON.stringify(await prepareSelective({source,stage,paths:authorizedPaths(input||'')})));
+ const [source,stage,input,manifest]=process.argv.slice(2);
+ const versioned=manifest?JSON.parse(await readFile(manifest,'utf8')).files:{};
+ console.log(JSON.stringify(await prepareSelective({source,stage,paths:authorizedPaths(input||''),versioned})));
 }

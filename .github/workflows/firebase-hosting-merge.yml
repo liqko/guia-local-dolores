@@ -230,7 +230,7 @@ jobs:
           fi
       - name: Versionar recursos de Carcasa y sus módulos públicos
         if: github.event_name == 'push' && (steps.bloque.outputs.base != '' || steps.codigo.outputs.changed == 'true')
-        run: node scripts/versionar-recursos-publicos.mjs hosting-public
+        run: node scripts/versionar-recursos-publicos.mjs hosting-public > "$RUNNER_TEMP/gld-versioned.json"
       - name: Publicar la plataforma conservando el SEO instalado
         id: publicar
         if: github.event_name == 'push' && steps.bloque.outputs.base == '' && steps.codigo.outputs.changed == 'true'
@@ -264,7 +264,8 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
           stage="$RUNNER_TEMP/gld-hosting-overlay"
-          node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES"
+          expanded=$(node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES" "$RUNNER_TEMP/gld-versioned.json")
+          export GLD_HOSTING_FILES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).join(","))' "$expanded")
           node scripts/desplegar-hosting.mjs "$stage" overlay '' "$GLD_HOSTING_EXPECTED"
       - name: Publicar sólo el índice de vigencia si los paquetes siguen iguales
         if: steps.paquetes.outputs.watermark == 'true'
