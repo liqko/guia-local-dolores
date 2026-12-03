@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event_name == 'push' || github.head_ref == 'integracion/worker231'
+    if: github.event_name == 'push' || github.head_ref == 'integracion/worker231' || github.head_ref == 'validacion/pr99-worker231-20261203'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -28,12 +28,19 @@ jobs:
           node-version: '24'
       - name: Instalar herramientas fijadas
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3 miniflare@4.20260730.0 @cloudflare/workers-types@5.20261129.1
+      - name: Comprobar la huella de la base instalada sin reinstalar
+        if: github.head_ref == 'validacion/pr99-worker231-20261203'
+        run: |
+          git fetch --no-tags --depth=1 origin 0715ab62c0af6e5fa1e63bc271cc9a6a818df758
+          git worktree add --detach "$RUNNER_TEMP/gld-worker231-base" FETCH_HEAD
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/gld-worker231-base/node_modules"
+          (cd "$RUNNER_TEMP/gld-worker231-base" && node scripts/compilar-worker226.mjs 231 && cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256)
       - name: Compilar, comprobar la huella y ejecutar los tres perfiles
         shell: bash
         run: |
           node scripts/compilar-worker226.mjs 231
           node --check entregas/worker231.mjs
-          (cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256)
+          if [ "$GITHUB_HEAD_REF" != 'validacion/pr99-worker231-20261203' ]; then (cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256); else sha256sum entregas/worker231.mjs; fi
           node tests/worker/diagnosticos-editor.cjs worker/worker206.txt
           node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs
           node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs --cloudflare

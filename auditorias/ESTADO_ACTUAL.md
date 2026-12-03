@@ -1,3 +1,7 @@
+## 03/12/2026 — PR #100: integración conjunta en validación
+
+Base `e7a17d50`, conciliada con main `aeab9d7c`: se preservan íntegros los cambios concurrentes de Carcasa y Anunciantes. Selección de controles y cierre de recursos versionados implementados. Ejecución [47151346131](https://github.com/liqko/guia-local-dolores/actions/runs/47151346131): cuatro grupos aprobados, navegador pendiente al registrar. Se habilita la validación específica del Worker para la rama de integración; la huella de la entrega instalada se coteja en su base aprobada, y el candidato combinado se prueba por separado, sin reinstalar. Analytics/popups pendientes de publicación efectiva y comprobación de conservación. No declarar cierre hasta verificar Hosting.
+
 ## 03/12/2026 — Integración selectiva del Worker 231, candidata a aprobación
 
 Base de main `64e0b623cc494b2cec0903909c03be1c51808e71`, con el ajuste ulterior de sesión personal y su overlay. Se trasladaron las correcciones de la entrega `f45bf8b548fd745a89a0b40b8f3c9f44f015a76b` y sus dependencias al Worker único, al lector compartido, a los publicadores, al corte y a sus controles. Los HTML y recursos de interfaz del 2 de diciembre conservan los blobs de main. El publicador y su workflow usan el mismo contrato `GLD_TERRITORY_HASH`; los disparadores vigentes se preservan y el control nuevo sólo valida. La prueba transversal omite JSDoc al extraer las declaraciones para conservar las mismas aserciones al introducir JSDoc. Se mantienen las pruebas del lector y el pendiente P4-0006-T01 de medición física y distribución.
