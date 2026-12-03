@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {build} from 'esbuild';
 const target=process.argv[2]??'226';
 if(!['226','227','228','229','230','231','232'].includes(target))throw Error('Versión de compilación no admitida');
-let worker=await readFile('worker/worker206.txt','utf8');
+let worker=await readFile('worker/worker.txt','utf8');
 const replace=(from,to)=>{if(worker.split(from).length!==2)throw Error('Integración no unívoca: '+from.slice(0,150));worker=worker.replace(from,()=>to);};
 replace("WORKER 222","WORKER "+target);
 replace("VERSIÓN 222","VERSIÓN "+target);
@@ -16,13 +16,14 @@ replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundar
   if(!authorization)return json({success:false,message:'Identidad de publicación inválida.'},401,{'Cache-Control':'no-store'});
   const claims=JSON.parse(b64decode2(authorization.split('.')[1]));
   if(claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización urgente manual requerida.'},403);
+  if(Number(WORKER_VERSION)>=232&&env.GLD_HOSTING_COORDINATION!=='1')return json({success:false,message:'Coordinación urgente no habilitada.'},503);
   if(env.GLD_HOSTING_COORDINATION==='1'){
    const owner='gh:'+claims.run_id+':urgent',token=request.headers.get('X-GLD-Hosting-Lease');
    if(!token||!/^\\d+$/.test(String(claims.run_id)))return json({success:false,message:'Falta autorización de coordinación urgente.'},409);
    try{await hostingCoord223(env,{action:'check',owner,token});}catch{return json({success:false,message:'La coordinación urgente no es vigente.'},409);}
   }
  }
- if(env.GLD_CUT_EXECUTOR==='cloudflare'&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
+ if((Number(WORKER_VERSION)>=232||env.GLD_CUT_EXECUTOR==='cloudflare')&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  return handleCityBookCut223({data,env,report});
 }
 /** @param {{data:GLDCityBookCutCommand231,env:GLDActorEnvironment231,report:GLDReport228}} options */
@@ -45,7 +46,7 @@ replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolv
   const metrics={rows_read:0,rows_written:0};`);
 replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions138)","GldPublicCache119.prototype.alarm=async function(){\n if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR===\'cloudflare\')return hostingWake223(this,\'alarm\');await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}\n if(this.actions138)");
 replace("var app_main_v35_default = {","var app_main_v35_default = {\n  /** @param {unknown} controller @param {GLDHostingEnv231} env */\n  async scheduled(controller,env){return scheduledCut223(controller,env);},");
-replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));");
+replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));\n      if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path));");
 replace(" if(path==='/superadmin/publications/recent'){"," if(path==='/superadmin/publication/daily-recovery')return hostingRecoveryRoute229(request,env);\n if(path==='/superadmin/publications/recent'){");
 const runtimeOptions={entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,platform:'browser',target:'es2022',legalComments:'inline'};
 const browserPackage={name:'paquete-ciudad-worker',setup(plugin){
@@ -62,9 +63,9 @@ const bundled=await build(['231','232'].includes(target)?{...runtimeOptions,form
 const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
 let runtime=bundled.outputFiles[0].text;
 if(['231','232'].includes(target)){
- const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223\s*\};\s*$/;
+ const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223,\s*territoryPublicationParts\s*\};\s*$/;
  if(!exports.test(runtime))throw Error('Exportaciones inesperadas en el publicador del Worker');
- runtime='var GLD_PUBLICADOR223=(()=>{\n'+runtime.replace(exports,'\nreturn {HostingCoordinator223,createWebPublisher,readPublicationResponse,runCloudflareCut223};\n')+'})();\n';
+ runtime='var GLD_PUBLICADOR223=(()=>{\n'+runtime.replace(exports,'\nreturn {HostingCoordinator223,createWebPublisher,readPublicationResponse,runCloudflareCut223,territoryPublicationParts};\n')+'})();\n';
 }
 const revision=createHash('sha256').update(worker+'\n'+bridge+'\n'+runtime).digest('hex');
 replace("'Cache-Control':'no-store'}});\n  }\n  if (path === \"/catalogs/public/guide\"", "'Cache-Control':'no-store','X-GLD-Worker-Revision':'"+revision+"'}});\n  }\n  if (path === \"/catalogs/public/guide\"");

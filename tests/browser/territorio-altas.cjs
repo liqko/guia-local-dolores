@@ -9,7 +9,15 @@ async function run() {
   const controls = html.slice(html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">'),html.indexOf('<div class="cfgpane',html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">')+1));
   assert(start >= 0 && end > start && controls);
   const ref=process.env.GLD_TERRITORY_WORKER_REF;
-  const source=process.env.GLD_WORKER_SOURCE?readFileSync(process.env.GLD_WORKER_SOURCE,'utf8'):ref?require('node:child_process').execFileSync('git',['show',ref+':worker/worker206.txt'],{encoding:'utf8',maxBuffer:5_000_000}):readFileSync('worker/worker206.txt','utf8');
+  let source;
+  if(process.env.GLD_WORKER_SOURCE)source=readFileSync(process.env.GLD_WORKER_SOURCE,'utf8');
+  else if(ref){
+    const {execFileSync}=require('node:child_process');
+    const options={encoding:'utf8',maxBuffer:5_000_000};
+    const paths=execFileSync('git',['ls-tree','--name-only',ref,'worker/'],options).trim().split('\n');
+    const workerPath=paths.includes('worker/worker.txt')?'worker/worker.txt':'worker/worker206.txt';
+    source=execFileSync('git',['show',ref+':'+workerPath],options);
+  }else source=readFileSync('worker/worker.txt','utf8');
   const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const { fixture, session } = await import('../efemerides140/fixture.mjs');
   const backend = fixture(worker.GldPublicCache119);

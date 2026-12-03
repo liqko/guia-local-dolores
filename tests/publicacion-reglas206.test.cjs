@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const worker=fs.readFileSync(require('node:path').join(__dirname,'../worker/worker206.txt'),'utf8');
+const worker=fs.readFileSync(require('node:path').join(__dirname,'../worker/worker.txt'),'utf8');
 const activityPage=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/actividades.html'),'utf8');
 function extract(name){
  const start=worker.indexOf('function '+name+'(');
@@ -69,9 +69,27 @@ test('circuito actividades comparte versión de paquete entre guardar y leer',()
  assert.match(save,/activityCityKeyV2\(cityId\)/);
  assert.match(read,/activityCityKeyV2\(city\)/);
 });
-test('el sitio público consume edición consolidada antes de Worker',()=>{
- assert.match(activityPage,/GLD_PAQUETE_CIUDAD\?\.module\?\.\(ciudadContexto\.ciudad_id,'activities'\)/);
- assert.match(activityPage,/const response=cached\|\|window\.GLD_PAQUETE_CIUDAD\.replaceWithVerifiedRows\(paquete,'activities',await fetchJsonConTimeout/);
+test('Actividades lee la edición y usa el Worker únicamente para verificar visibilidad sin concesión +18',async()=>{
+ const start=activityPage.indexOf('async function iniciarModuloActividades()');
+ const end=activityPage.indexOf('      if(!response',start);
+ assert(start>=0&&end>start);
+ const calls=[];
+ const read=Function('window','ciudadContexto','updateHeading','WEBAPP_URL','fetchJsonConTimeout',
+  activityPage.slice(start,end)+'return response; } catch(error) { throw error; } } return iniciarModuloActividades;');
+ const published={success:true,actividades:[{actividad_id:'a',nombre:'Publicado'}]};
+ let recover=false;
+ const window={GLD_PAQUETE_CIUDAD:{readEdition:async(city,family,context,visibility)=>{
+  assert.equal(city,'DOL');assert.equal(family,'activities');assert.equal(context,undefined);
+  if(recover)await visibility();
+  return published;
+ }}};
+ const open=read(window,{ciudad_id:'DOL'},()=>{},'https://worker.invalid/actividades',async url=>{
+  calls.push(new URL(url));return {success:true,actividades:[{actividad_id:'a',nombre:'Actual'}]};
+ });
+ assert.deepEqual(await open(),published);assert.equal(calls.length,0);
+ recover=true;
+ assert.deepEqual(await open(),published);assert.equal(calls.length,1);
+ assert.equal(calls[0].searchParams.get('vista'),'visibilidad');
 });
 test('guardar, moderar y publicar actividades comparten la política automática',()=>{
  const policy=worker.slice(worker.indexOf('function publicationDbV77('),worker.indexOf('async function preparePublicationV77('));

@@ -103,7 +103,10 @@ test('el push conserva el catálogo instalado y el corte incorpora País y Provi
  const {ultimoCorte}=await import('../scripts/aplicar-corte-paquetes-ciudad.mjs');
  assert.equal(ultimoCorte(Date.parse('2026-11-27T04:21:00Z')),Date.parse('2026-11-27T04:00:00Z'));
  assert.equal(ultimoCorte(Date.parse('2026-11-27T03:59:59Z')),Date.parse('2026-11-26T04:00:00Z'));
- assert.match(workflow,/territorio-cache\.js --scheduled --stage-unchanged --data-only[\s\S]*?else\s+node scripts\/prepare-public-territory\.mjs hosting-public\/plataforma\/territorio-cache\.js --preserve/);
+ assert.match(workflow,/prepare-public-territory\.mjs hosting-public\/plataforma\/territorio-cache\.js --preserve/);
+ assert.doesNotMatch(workflow,/--scheduled|publicar-paquetes-ciudad\.mjs (?:cut|commit)\b/);
+ const runtime=await readFile(new URL('../scripts/publicacion-worker-runtime.mjs',import.meta.url),'utf8');
+ assert.match(runtime,/preparePublicTerritory\(\{[^\n]*scheduled:true[^\n]*dataOnly:true/);
  assert.equal((await preparePublicTerritory({file,read,preserve:true})).changed,false);
  assert.equal(await readFile(file,'utf8'),installed);
  assert.equal(calls.length,1);
@@ -129,4 +132,29 @@ test('corte de datos conserva el código del catálogo activo y cambia sólo las
  assert.equal(result.changed,true);assert.equal(result.territoryHash,createHash('sha256').update(gzipSync(active)).digest('hex'),'huella calculada del contenido, no del ETag');assert.equal(requests.length,2);
  const text=await readFile(file,'utf8');assert(text.includes('// código instalado distinto de main'));assert(text.includes('/* GLD_CITY_BOOKS */ {}'));
  assert.equal((await browser(text).load()).ciudades.length,2);
+});
+
+test('el endpoint territorial público se recupera desde el catálogo instalado',async()=>{
+ const {territoryPublicationParts}=await import('../scripts/publicacion-core.mjs');
+ const bridge=await readFile(new URL('../scripts/publicacion-worker-bridge.txt',import.meta.url),'utf8');
+ const start=bridge.indexOf('async function publishedTerritory232(');
+ assert(start>=0);
+ const route=Function('GLD_PUBLICADOR223','EMP_AREAS109','json',
+  bridge.slice(start)+';return publishedTerritory232;')({territoryPublicationParts},['Salud'],
+   (body,status,headers)=>Response.json(body,{status,headers}));
+ const revision='a'.repeat(64);
+ const data={success:true,ciudades:[{ciudad_id:'DOL'}],paises:[],provincias:[]};
+ const source=[
+  '// GLD_TERRITORY_REVISION '+revision,
+  'const published = '+JSON.stringify({revision,data})+';',
+  'const paquetes = /* GLD_CITY_BOOKS */ JSON.parse("{}");',
+ ].join('\n');
+ const read=async url=>{
+  assert.equal(new URL(url).pathname,'/plataforma/territorio-cache.js');
+  return new Response(source);
+ };
+ assert.deepEqual(await (await route('/territory/public',read)).json(),data);
+ assert.deepEqual((await (await route('/empleo/catalogo',read)).json()).ciudades,data.ciudades);
+ const missing=await route('/territory/public',async()=>new Response('',{status:503}));
+ assert.equal(missing.status,503);
 });

@@ -169,7 +169,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   requireCut(previous.cutoff);
   requireCut(source.cutoff);
   validateManifest(previous.manifest);
-  if(source.recoveredAt!==undefined&&(!Number.isSafeInteger(source.recoveredAt)||source.recoveredAt<source.cutoff||source.recoveredAt>=source.cutoff+dayMs||source.urgent||source.cutoff<=source.after))throw Error('Fecha de recuperación inválida');
+  if(source.recoveredAt!==undefined)throw Error('Recuperación desde datos actuales no autorizada');
   if (source.complete !== true || source.after !== previous.cutoff ||
       source.cutoff < source.after || !Array.isArray(source.cities)) throw Error('Corte incompleto o fuera de secuencia');
 
@@ -289,7 +289,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
       }
     }
     await mkdir(join(stage,publicPath),{recursive:true});
-    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...((source.recoveredAt??(source.cutoff===source.after?previous.recoveredAt:undefined))===undefined?{}:{recoveredAt:source.recoveredAt??previous.recoveredAt})}));
+    await writeFile(join(stage,publicPath,'publicacion.json'),JSON.stringify({cutoff:source.cutoff,manifest,...((source.schema??previous.schema)?{schema:source.schema??previous.schema}:{}),...(source.cutoff===source.after&&previous.recoveredAt!==undefined?{recoveredAt:previous.recoveredAt}:{})}));
   }
   if(ghSummaryPath){
     const cities=Object.create(null),revisions=Object.create(null),prior=source.gh_summary?.revisions??{};
@@ -583,7 +583,7 @@ async function publicarPaquetes(settings) {
   if(privateSeparate&&previous&&previous.cutoff<cutoff&&!result.changed&&!forceStage){
     await mkdir(join(stage,'plataforma/paquetes-ciudad'),{recursive:true});
     const {recoveredAt:oldRecovery,...prior}=previous;
-    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff,...(source.recoveredAt===undefined?{}:{recoveredAt:source.recoveredAt})}));
+    await writeFile(join(stage,indexPath),JSON.stringify({...prior,cutoff}));
     return {...result,watermark:true};
   }
   return result;

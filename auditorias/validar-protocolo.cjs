@@ -55,7 +55,7 @@ if(code.length){
  assert(changes.includes('auditorias/ESTADO_ACTUAL.md'),'Cambio de código sin actualizar el registro maestro.');
  assert(changes.includes('auditorias/PLAN_EJECUCION_TRANSVERSAL.json'),'Cambio de código sin actualizar la cola de acciones.');
  assert(code.every(p=>plan.source_scope.includes(p)),'Archivo fuera del mapa de la acción vigente: '+code.filter(p=>!plan.source_scope.includes(p)).join(', '));
- assert(code.filter(p=>/^worker\/worker\d+\.txt$/.test(p)).length<=1,'Se alteraron varios archivos Worker.');
+ assert(code.filter(p=>/^worker\/worker\.txt$/.test(p)).length<=1,'Se alteraron varios archivos Worker.');
  assert(plan.last_intervention?.source_paths?.some(p=>code.includes(p)),'La última intervención no registra los archivos intervenidos.');
 }
 console.log('PROTOCOLO PASS: pasos='+plan.steps.length+', incidencias='+plan.issues_known.length+

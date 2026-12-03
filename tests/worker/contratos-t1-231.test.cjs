@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
-const raw=fs.readFileSync('worker/worker206.txt','utf8');
+const raw=fs.readFileSync('worker/worker.txt','utf8');
 const sf=ts.createSourceFile('worker206.js',raw,ts.ScriptTarget.ESNext,true,ts.ScriptKind.JS);
 const functions=Object.fromEntries(sf.statements.filter(ts.isFunctionDeclaration).filter(n=>n.name).map(n=>[n.name.text,n]));
 const fields=functions.fieldsFromFs,from=functions.fromFs;

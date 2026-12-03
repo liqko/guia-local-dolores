@@ -1,7 +1,7 @@
 # Worker único — continuidad verificada, 15/11/2026
 
 - Consultar primero `auditorias/ESTADO_ACTUAL.md`.
-- ÚNICO archivo de Worker en el árbol vigente: `worker/worker206.txt`. Su nombre permanece fijo; la versión interna se actualiza DENTRO del mismo archivo.
+- ÚNICO archivo de Worker en el árbol vigente: `worker/worker.txt`. Su nombre permanece fijo; la versión interna se actualiza DENTRO del mismo archivo.
 - El antiguo `worker/worker200.txt` es una referencia histórica desactualizada. No trabajar sobre ese archivo ni generar copias numeradas. Confirmar por separado la versión realmente instalada en Cloudflare, porque el encabezado del archivo en GitHub no acredita despliegue.
 - No crear archivos de Worker alternativos, numerados, temporales ni de entrega. No utilizar rutas históricas mencionadas más abajo como base vigente.
 - Antes de editar, leer esta ruta en main y comprobar su SHA, contenido y versión. Integrar sobre esa revisión los cambios concurrentes; no reemplazarla por una copia completa de otra rama o chat.

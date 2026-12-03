@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -12,9 +11,7 @@ import bookTools from '../../plataforma/paquete-ciudad.js';
 import {accessBinding201} from './access-fixture201.mjs';
 
 const workerDirectory = new URL('../../worker/', import.meta.url);
-const workerFiles = (await readdir(workerDirectory)).filter(name => /^worker\d+\.txt$/.test(name));
-assert.equal(workerFiles.length,1,'Debe existir un único Worker versionado en worker/');
-const workerPath = new URL(workerFiles[0],workerDirectory);
+const workerPath = new URL('worker.txt',workerDirectory);
 const source = await readFile(process.env.GLD_WORKER ? new URL(process.env.GLD_WORKER,import.meta.url) : workerPath, 'utf8');
 const candidateWorker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const {GldPublicCache119}=candidateWorker;

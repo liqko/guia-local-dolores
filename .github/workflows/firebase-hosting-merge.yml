@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       urgent_scope:
-        description: 'Urgencia expresamente autorizada: JSON de ciudad, módulo e identificadores (vacío: corte ordinario)'
+        description: 'Urgencia expresamente autorizada: JSON de ciudad, módulo e identificadores (obligatorio para la publicación urgente)'
         type: string
         default: ''
 env:
@@ -207,29 +207,15 @@ jobs:
         if: steps.bloque.outputs.base == ''
         id: catalogo
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-            mkdir -p hosting-public/plataforma
-            node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --scheduled --stage-unchanged --data-only
-          else
-            node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --preserve
-          fi
-      - name: Preparar paquetes de ciudad
+          node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --preserve
+      - name: Conservar los paquetes de ciudad publicados
         if: steps.bloque.outputs.base == ''
-        id: paquetes
         env:
-          GLD_STAGE_UNCHANGED: ${{ steps.catalogo.outputs.changed == 'true' && '1' || '0' }}
           GLD_REUSE_PUBLISHED: '1'
           GLD_TERRITORY_HASH: ${{ steps.catalogo.outputs.territory_hash }}
-          GLD_PRIVATE_DAILY_SEPARATE: '1'
-          GLD_RECOVER_CURRENT: ${{ github.event_name == 'workflow_dispatch' && inputs.recover_current && '1' || '0' }}
         run: |
           export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
-          export GLD_GH_PUBLIC_SUMMARY="$RUNNER_TEMP/gld-gh-public-summary.json"
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            node scripts/publicar-paquetes-ciudad.mjs preserve hosting-public
-          else
-            node scripts/publicar-paquetes-ciudad.mjs cut hosting-public
-          fi
+          node scripts/publicar-paquetes-ciudad.mjs preserve hosting-public
       - name: Versionar recursos de Carcasa y sus módulos públicos
         if: github.event_name == 'push' && (steps.bloque.outputs.base != '' || steps.codigo.outputs.changed == 'true')
         run: node scripts/versionar-recursos-publicos.mjs hosting-public > "$RUNNER_TEMP/gld-versioned.json"
@@ -244,16 +230,6 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
           node scripts/desplegar-hosting.mjs hosting-public code
-      - name: Publicar exclusivamente datos del corte, preservando el software instalado
-        if: github.event_name != 'push' && (steps.catalogo.outputs.changed == 'true' || steps.paquetes.outputs.changed == 'true')
-        env:
-          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
-          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
-          export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
-          node scripts/desplegar-hosting.mjs hosting-public data
       - name: Publicar el bloque aislado conservando los hashes activos
         if: steps.bloque.outputs.base != ''
         env:
@@ -269,40 +245,8 @@ jobs:
           expanded=$(node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES" "$RUNNER_TEMP/gld-versioned.json")
           export GLD_HOSTING_FILES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).join(","))' "$expanded")
           node scripts/desplegar-hosting.mjs "$stage" overlay '' "$GLD_HOSTING_EXPECTED"
-      - name: Publicar sólo el índice de vigencia si los paquetes siguen iguales
-        if: steps.paquetes.outputs.watermark == 'true'
-        env:
-          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
-          export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
-          export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
-          stage="$RUNNER_TEMP/gld-hosting-watermark"
-          index=plataforma/paquetes-ciudad/publicacion.json
-          install -D "hosting-public/$index" "$stage/$index"
-          node scripts/desplegar-hosting.mjs "$stage" watermark
-      - name: Confirmar el corte publicado
-        id: confirmar
-        if: github.event_name != 'push' && steps.paquetes.outputs.cutoff != ''
-        env:
-          CORTE: ${{ steps.paquetes.outputs.cutoff }}
-          GLD_PRIVATE_DAILY_SEPARATE: '1'
-          GLD_VERIFY_PUBLISHED: ${{ (steps.paquetes.outputs.changed == 'true' || steps.paquetes.outputs.watermark == 'true' || steps.catalogo.outputs.changed == 'true') && '1' || '0' }}
-        run: |
-          set -euo pipefail
-          export GLD_GH_PUBLIC_SUMMARY="$RUNNER_TEMP/gld-gh-public-summary.json"
-          for delay in 0 10 30; do
-            sleep "$delay"
-            if node scripts/publicar-paquetes-ciudad.mjs commit hosting-public "$CORTE"; then exit 0; fi
-          done
-          exit 1
       - name: Preparar comprobación real del navegador
-        if: steps.paquetes.outputs.changed == 'true' || github.event_name == 'push'
         run: npm install --no-save --package-lock=false playwright@1.55.0
-      - name: Verificar paquetes y recarga en la Guía pública
-        if: steps.paquetes.outputs.changed == 'true'
-        run: GLD_CHROME="$(command -v google-chrome)" node tests/browser/paquete-ciudad-publico.cjs
       - name: Comprobar carcasa y Eventos publicados
         if: github.event_name == 'push'
         run: GLD_CHROME="$(command -v google-chrome)" node tests/browser/carcasa-eventos-consumo.cjs public
@@ -314,7 +258,7 @@ jobs:
           retention-days: 7
       - name: Regenerar y recuperar SEO desde la edición instalada
         id: seo
-        if: ${{ !cancelled() && steps.bloque.outputs.base == '' && (steps.confirmar.outcome == 'success' || steps.publicar.outcome == 'success' && github.event_name == 'push') }}
+        if: ${{ !cancelled() && steps.bloque.outputs.base == '' && steps.publicar.outcome == 'success' }}
         env:
           GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
         run: |

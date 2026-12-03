@@ -1,7 +1,7 @@
 'use strict';
 // P4-0003: eventos finalizados salen del paquete público en el primer corte de las 01:00 posterior a su fin.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
-const w=fs.readFileSync(path.join(__dirname,'../../worker/worker206.txt'),'utf8');
+const w=fs.readFileSync(path.join(__dirname,'../../worker/worker.txt'),'utf8');
 const start=w.indexOf('function eventPublicEnd206('),stop=w.indexOf('function cityEvent(',start);
 assert.ok(start>=0&&stop>start,'No se encontraron las declaraciones reales de vencimiento');
 const src=w.slice(start,stop);

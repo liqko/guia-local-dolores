@@ -43,6 +43,7 @@ async function hostingExternal223(request,env){
  const claims=JSON.parse(b64decode2((request.headers.get('Authorization')||'').split('.')[1]));
  const input=await request.json();
  if(!['acquire','renew','activate','release'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
+ if(Number(WORKER_VERSION)>=232&&['data','watermark'].includes(input.mode))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  const owner='gh:'+claims.run_id+':'+input.mode;
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
  return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary}:{})}));
@@ -55,8 +56,16 @@ function hostingConfig223(env){
 }
 /** @param {unknown} controller @param {GLDHostingEnv231} env */
 async function scheduledCut223(controller,env){
- if(!hostingConfig223(env))return;
- return hostingCoord223(env,{action:'wake'});
+ try{
+  if(!hostingConfig223(env)){
+   if(Number(WORKER_VERSION)>=232)throw Error('Falta habilitar el ejecutor autorizado del corte.');
+   return;
+  }
+  return await hostingCoord223(env,{action:'wake'});
+ }catch(error){
+  console.error(JSON.stringify({event:'gld_cut223_failure',worker_version:WORKER_VERSION,trigger:'scheduled',part:'coordinator',cutoff:cityBookBoundary(cityBookDay(Date.now())),message:errorMessage227(error)}));
+  throw error;
+ }
 }
 const HOSTING_WAKE_MARK223='hosting-cut-wake223';
 /** @typedef {{getAlarm:()=>Promise<number|null>,get:(key:string)=>Promise<unknown>,put:(key:string,value:unknown)=>Promise<void>,setAlarm:(at:number)=>Promise<void>,deleteAlarm:()=>Promise<void>,delete:(key:string)=>Promise<boolean>}} GLDHostingAlarmStorage231 */
@@ -200,4 +209,17 @@ async function hostingRecoveryRoute229(request,env){
  try{
   return json({success:true,...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
+}
+
+/** @param {string} path @param {typeof fetch} [read] */
+async function publishedTerritory232(path,read=fetch){
+ try{
+  const response=await read('https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js',{redirect:'error',signal:AbortSignal.timeout(6500)});
+  if(!response.ok)throw Error('Catálogo publicado inaccesible.');
+  const {snapshot}=GLD_PUBLICADOR223.territoryPublicationParts(await response.text());
+  const {data}=JSON.parse(snapshot.slice('const published = '.length,-1));
+  return json(path==='/empleo/catalogo'?{success:true,areas:EMP_AREAS109,ciudades:data.ciudades,version:110}:data,200,{'Cache-Control':'no-store'});
+ }catch{
+  return json({success:false,message:'El catálogo territorial publicado no está disponible.'},503,{'Cache-Control':'no-store'});
+ }
 }

@@ -419,3 +419,21 @@ test('Farmacias calcula el día de la edición local con turnos superpuestos y c
     ['2026-12-02', '2026-12-02', '2026-12-03', '2026-12-03']);
   assert.deepEqual(turnsOnDate(packet, '2026-12-01', now), []);
 });
+
+test('la verificación online de una edición vigente retira filas sin sustituir los valores publicados',async()=>{
+ const publication={success:true,promos:[
+  {promo_id:'visible',titulo:'Contenido publicado'},
+  {promo_id:'revocada',titulo:'Contenido retirado'},
+  {promo_id:'adulto',bloqueado18:true},
+  {promo_id:'restringida',titulo:'Antes público'},
+ ]};
+ const book={modules:{promos:publication}};
+ const mask=async()=>({success:true,promos:[
+  {promo_id:'visible',titulo:'Edición posterior'},
+  {promo_id:'nueva',titulo:'Incorporación posterior'},
+  {promo_id:'adulto',bloqueado18:true},
+  {promo_id:'restringida',bloqueado18:true},
+ ]});
+ const result=await bookTools.readEdition(book,'promos',undefined,mask,true);
+ assert.deepEqual(result.promos,[publication.promos[0],publication.promos[2]]);
+});

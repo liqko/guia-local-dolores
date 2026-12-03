@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('worker/worker206.txt','utf8');
+const source=fs.readFileSync('worker/worker.txt','utf8');
 const begin=source.indexOf('function withPanelCacheV48('),end=source.indexOf('\nreturn withPanelCacheV48;',begin);
 assert(begin>0&&end>begin,'Debe probarse el código real del Worker');
 const authority=source.indexOf('const PUBLICATION_COLLECTIONS =');

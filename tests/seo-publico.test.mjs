@@ -7,13 +7,13 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {generarSeoPublico,prepararSeoInstalado} from '../plataforma/seo-generador.mjs';
 
-test('la verificación SEO ocurre después de confirmar el corte y conserva un aviso recuperable',async()=>{
+test('la verificación SEO de Hosting sigue a la activación y conserva un aviso recuperable',async()=>{
   const workflow=await readFile(new URL('../.github/workflows/firebase-hosting-merge.yml',import.meta.url),'utf8');
   const verify=workflow.indexOf('node --test tests/seo-publico.test.mjs');
-  assert(verify>workflow.indexOf('name: Confirmar el corte publicado'));
+  assert(verify>workflow.indexOf('name: Publicar la plataforma conservando el SEO instalado'));
   assert(verify>workflow.indexOf('name: Comprobar carcasa y Eventos publicados'));
   const step=workflow.slice(workflow.indexOf('id: seo'));
-  assert(step.includes("steps.confirmar.outcome == 'success'"));
+  assert(step.includes("steps.publicar.outcome == 'success'"));
   assert.match(step,/for delay in 0 5 15/);
   assert.match(step,/GITHUB_STEP_SUMMARY/);
   assert.match(step,/::error title=SEO pendiente::/);

@@ -1,6 +1,6 @@
 /* Unidad 3: asignación automática del nivel 3. Ejecuta las funciones del Worker único. */
 const fs=require('fs'),assert=require('node:assert/strict'),test=require('node:test');
-const src=fs.readFileSync(__dirname+'/../../worker/worker206.txt','utf8');
+const src=fs.readFileSync(__dirname+'/../../worker/worker.txt','utf8');
 const api=import('data:text/javascript;base64,'+Buffer.from(src+'\nexport {newAdvertiserLevel155,moderatedCreation155,prepareAdvertiserCreation};\n//# sourceURL=nivel3-fixture.mjs').toString('base64'));
 test('nivel por defecto 3 y elección explícita de GH conservada',async()=>{
  const {newAdvertiserLevel155}=await api;

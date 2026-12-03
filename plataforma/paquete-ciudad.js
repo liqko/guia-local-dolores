@@ -295,21 +295,28 @@
     return {...payload,[spec.field]:entries.filter(row=>visibleAt(row,spec.window))};
   }
 
+  /** @preserve @param {string} family */
+  function visibilityContract(family){
+    if(family==='employment')return ['rows','empleo_id'];
+    if(family==='ephemerides')return ['efemerides','efemeride_id'];
+    return Object.entries(lists).find(([name])=>name===family)?.[1];
+  }
   /**
    * @preserve
    * @param {{needsVerification?:GLDCityBook231}|null|undefined} book
    * @param {string} family
    * @param {GLDCityModule231|null|undefined} current
    * @param {string} [context]
+   * @param {boolean} [keepRestricted]
    */
-  function replaceWithVerifiedRows(book,family,current,context) {
+  function replaceWithVerifiedRows(book,family,current,context,keepRestricted=false) {
     if(!book?.needsVerification)return current;
     // Una comprobación de autoridad permite retirar filas; el corte sigue
     // siendo el único que puede incorporar contenido nuevo a la edición.
     const previous=moduleFrom(book.needsVerification,family,context);
-    const entry=Object.entries(lists).find(([name])=>name===family);
+    const entry=visibilityContract(family);
     if(!entry)throw Error('Familia pública inválida');
-    const [field,id]=entry[1];
+    const [field,id]=entry;
     const currentRows=current?.[field];
     if(current?.success!==true||!Array.isArray(currentRows))throw Error('Publicaciones vigentes no disponibles');
     const candidateRows=previous?.[field]||[];
@@ -333,7 +340,7 @@
       if(restricted(row))hidden.add(key);
       else visible.add(key);
     }
-    return {...current,[field]:rows.filter(row=>{const key=idOf(row,id);return visible.has(key)&&!hidden.has(key);})};
+    return {...current,[field]:rows.filter(row=>{const key=idOf(row,id);return visible.has(key)&&!hidden.has(key)||keepRestricted&&hidden.has(key)&&restricted(row);})};
   }
 
   /**
@@ -342,19 +349,20 @@
    * @param {string} family
    * @param {string|undefined} context
    * @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility]
+   * @param {boolean} [verifyCurrent]
    */
-  async function readEdition(book,family,context,visibility){
+  async function readEdition(book,family,context,visibility,verifyCurrent=false){
     const edition=moduleFrom(book,family,context);
-    if(edition)return edition;
-    const previous=moduleFrom(book?.needsVerification,family,context);
+    if(edition&&(!verifyCurrent||!visibility))return edition;
+    const previous=edition??moduleFrom(book?.needsVerification,family,context);
     if(!book||!previous)return null;
-    const entry=Object.entries(lists).find(([name])=>name===family);
+    const entry=visibilityContract(family);
     if(!entry)return null;
-    const [field]=entry[1];
+    const [field]=entry;
     const rows=previous[field];
     if(Array.isArray(rows)&&rows.length===0)return previous;
     if(!visibility)return null;
-    const verified=replaceWithVerifiedRows(book,family,await visibility(book),context);
+    const verified=replaceWithVerifiedRows(edition?{needsVerification:book}:book,family,await visibility(book),context,Boolean(edition));
     return verified?{...previous,[field]:verified[field]}:null;
   }
 
@@ -554,6 +562,11 @@
     const permitted=!published||(active&&verifiedPrevious&&verifiedPrevious.revision<=active.revision);
     return {...independent,needsVerification:permitted?verifiedPrevious??{}:{}};
   }
+  const moduleVisibilityRoutes={
+    employment:'/empleo/publicas',
+    ephemerides:'/efemerides?action=calendario',
+    pharmacy:'/farmacias?action=ciclo',
+  };
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     /**
      * @preserve
@@ -578,7 +591,13 @@
      * @param {string} [context]
      */
     async module(cityId,family,context){
-      return moduleFrom(await this.get(cityId),family,context);
+      const book=await this.get(cityId);
+      const route=Object.entries(moduleVisibilityRoutes).find(([name])=>name===family)?.[1];
+      if(!route||offline())return moduleFrom(book,family,context);
+      const url=new URL(route,'https://login.liqkoargentina.workers.dev');
+      url.searchParams.set('ciudad_id',String(cityId??''));
+      url.searchParams.set('vista','visibilidad');
+      return readEdition(book,family,context,()=>fetchJson(url.toString(),{cache:'no-store'}),true).catch(()=>null);
     },
     /**
      * @preserve
@@ -588,7 +607,7 @@
      * @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility]
      */
     async readEdition(cityId,family,context,visibility){
-      return readEdition(await this.get(cityId),family,context,offline()?undefined:visibility);
+      return readEdition(await this.get(cityId),family,context,offline()?undefined:visibility,true);
     },
     replaceWithVerifiedRows,
   }});

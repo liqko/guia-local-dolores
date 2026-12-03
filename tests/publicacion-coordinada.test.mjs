@@ -51,3 +51,23 @@ for(const [active,phase] of [[version,'released'],[base,'superseded'],['sites/an
   }finally{f.close();}
  });
 }
+
+test('una preparación bloqueada comunica el fallo y conserva la activación hasta reintentar',async()=>{
+ const f=fixture();
+ try{
+  const original=f.opts.prepare,alerts=[];
+  f.opts.alert=(part,error)=>alerts.push({part,message:error.message});
+  f.opts.prepare=async()=>{throw Error('Cambió una regla pública después del cierre del corte.');};
+  assert.deepEqual(await f.run(),{cutoff,private:'done',public:'pending'});
+  assert.deepEqual(alerts,[{part:'public',message:'Cambió una regla pública después del cierre del corte.'}]);
+  assert.equal(f.counts().posts,0);
+  const pending=await f.status();
+  assert.equal(pending.public.attempts,1);
+  assert(pending.public.nextAt>cutoff);
+  f.advance(pending.public.nextAt-cutoff+1);
+  f.restart();
+  f.opts.prepare=original;
+  assert.deepEqual(await f.run(),{cutoff,private:'done',public:'done'});
+  assert.equal(f.counts().posts,1);
+ }finally{f.close();}
+});

@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const confirmedOnly=Number(/const WORKER_VERSION = '(\d+)'/.exec(source)?.[1])>=232;
 const day=Date.parse('2026-11-12T04:00:00Z');
 function setup(t,rows){
  let clock=day+60000;t.mock.method(Date,'now',()=>clock);
@@ -231,8 +232,8 @@ test('resumen de publicación confirmado se lee de la misma coordinación, sin v
  const h=setup(t,people);await h.publish();
  const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
  const absent=await (await w.dailyDashboard195(h.env,auth)).json();
- assert.deepEqual([absent.resumen.eventos_vip,absent.resumen.eventos_free,absent.resumen.actividades,absent.resumen.publicidad],[0,0,0,0]);
- assert.equal(absent.entrada.publicaciones_origen,'copia_diaria');assert.equal(absent.entrada.publicaciones_corte,null);
+ assert.deepEqual([absent.resumen.eventos_vip,absent.resumen.eventos_free,absent.resumen.actividades,absent.resumen.publicidad],confirmedOnly?Array(4).fill(undefined):[0,0,0,0]);
+ assert.equal(absent.entrada.publicaciones_origen,confirmedOnly?'incompleto':'copia_diaria');assert.equal(absent.entrada.publicaciones_corte,null);
  const summary={cutoff:day,cities:{DOL:{revision:2,eventos_vip:['V1'],eventos_free:['F1'],actividades:['A1'],publicidad:['P1']},OTRA:{revision:3,eventos_vip:['V1','V2'],eventos_free:['F1'],actividades:['A1'],publicidad:['P1','P2']}}};
  h.sql.prepare('INSERT INTO city_book_gh_summary219 VALUES(1,?,?,?)').run(JSON.stringify(summary),JSON.stringify({cutoff:day,revisions:{DOL:2,OTRA:3}}),JSON.stringify({cutoff:day,counts:{eventos_vip:2,eventos_free:1,actividades:1,publicidad:2}}));
  const n=h.calls.length;h.env.__gldRequestReport119={operations:{}};
@@ -261,6 +262,12 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  };
  const counts=j=>Object.fromEntries(keys.map(k=>[k,j.resumen[k]]));
  const checkCopy=(j,packet)=>{
+  if(confirmedOnly){
+   assert.deepEqual(Object.keys(j.resumen).sort(),['anunciantes','ciudades','suscriptores']);
+   assert.equal(j.entrada.publicaciones_origen,'incompleto');
+   assert.equal(j.entrada.publicaciones_corte,null);
+   return;
+  }
   assert.deepEqual(j.resumen,packet.admin.resumen);
   assert.equal(j.entrada.publicaciones_origen,'copia_diaria');
   assert.equal(j.entrada.publicaciones_corte,null);
@@ -274,7 +281,9 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  for(const bad of ['{',{}, {...confirmed,publicidad:-1},{...confirmed,publicidad:'2'},{...confirmed,publicidad:1.5}]){
   put(day,bad);checkCopy(await panel(),legacyPacket);
  }
- put(day-86400000,confirmed);checkCopy(await panel(),legacyPacket);
+ put(day-86400000,confirmed);
+ if(confirmedOnly){const j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day-86400000);}
+ else checkCopy(await panel(),legacyPacket);
  put(day+1,confirmed);checkCopy(await panel(),legacyPacket);
  put(next,confirmed);checkCopy(await panel(),legacyPacket);
  put(day,confirmed);
@@ -282,7 +291,10 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  h.setClock(next+1000);j=await panel();assert.equal(j.entrada.pendiente_corte,true);assert.deepEqual(counts(j),confirmed);
  put(day,'{');j=await panel();checkCopy(j,legacyPacket);assert.equal(j.entrada.pendiente_corte,true);
  await h.op('publish');const fresh=await h.op('read');n=h.calls.length;
- put(day,confirmed);j=await panel();checkCopy(j,fresh);assert.equal(j.entrada.pendiente_corte,false);
+ put(day,confirmed);j=await panel();
+ if(confirmedOnly){assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);}
+ else checkCopy(j,fresh);
+ assert.equal(j.entrada.pendiente_corte,false);
  put(next,confirmed);j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,next);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
  h.restart();assert.deepEqual(counts(await panel()),confirmed);
 });
@@ -299,7 +311,7 @@ test('GH 222: un indicador privado ausente o inválido impide confirmar la edici
    update.run(JSON.stringify(bad),0,next);await assert.rejects(h.op('commit'),/íntegra/);
    update.run(JSON.stringify(bad),1,next);
    const n=h.calls.length,panel=await w.dailyDashboard195(h.env,auth),data=await panel.json();
-   assert.equal(panel.status,200);assert.deepEqual(data.resumen,old.admin.resumen);assert.equal(data.entrada.pendiente_corte,true);assert.equal(h.calls.length,n);
+   assert.equal(panel.status,200);assert.deepEqual(data.resumen,confirmedOnly?Object.fromEntries(Object.entries(old.admin.resumen).filter(([key])=>['suscriptores','anunciantes','ciudades'].includes(key))):old.admin.resumen);assert.equal(data.entrada.pendiente_corte,true);assert.equal(h.calls.length,n);
   }
  }
  update.run(row.value,0,next);await h.op('commit');assert.equal((await h.op('read')).corte,next);

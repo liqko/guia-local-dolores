@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const login=fs.readFileSync(path.join(__dirname,'../plataforma/login.html'),'utf8');
-const worker=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+const worker=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
 
 test('P4-0002: respuesta incierta de baja de sede recarga por puente del mismo ámbito',async()=>{
   assert.match(login,/window\.gldLoadCommerceProfileForTags147\s*=\s*loadCommerceUI/);
@@ -73,7 +73,7 @@ test('P4-0010: ficha de Guía apunta al módulo real de Actividades publicado po
 
 test('P4-0011/P4-0014: el filtro de Promos usa el contexto explícito y excluye homónimos',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../plataforma/promos.html'),'utf8');
-  const worker=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+  const worker=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
   const start=src.indexOf('function normalizeFilterText(');
   const end=src.indexOf('function showPromoFilterNotice(',start);
   assert(start>0&&end>start,'Falta filtro actual de Promos');
@@ -393,7 +393,7 @@ test('P4-0033: Promocioná sólo prepara contenido guardado tras una carga vigen
 });
 
 test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí actualizan',async()=>{
- const source=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const source=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const begin=source.indexOf('async function syncActivityPreparedV2(');
  const end=source.indexOf('async function getActivitiesCityV2(',begin);
  assert(begin>0&&end>begin);
@@ -419,7 +419,7 @@ test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí
 });
 
 test('P4-0009: índice administrativo Promos evita reescribir igual y conserva bajas',async()=>{
- const src=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const src=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const from=src.indexOf('async function syncAdminPromoV91(');
  const to=src.indexOf('/** @param {Record<string, any>} row */',from);
  assert(from>0&&to>from);
@@ -446,7 +446,7 @@ test('P4-0009: índice administrativo Promos evita reescribir igual y conserva b
 
 
 test('P4-0035/P4-0011: alta idempotente recuperada completa la proyección KV pendiente',async()=>{
- const src=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const src=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const from=src.indexOf('async function promoCreateV2(');
  const to=src.indexOf('async function promoUpdateV2(',from);
  assert(from>0&&to>from);

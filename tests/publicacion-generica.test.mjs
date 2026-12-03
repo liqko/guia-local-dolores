@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
-import {readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -9,9 +8,7 @@ import {pathToFileURL} from 'node:url';
 import bookTools from '../plataforma/paquete-ciudad.js';
 import {aplicarCorte} from '../scripts/aplicar-corte-paquetes-ciudad.mjs';
 const workerDirectory = new URL('../worker/', import.meta.url);
-const workerFiles = (await readdir(workerDirectory)).filter(name => /^worker\d+\.txt$/.test(name));
-assert.equal(workerFiles.length,1,'Debe existir un único Worker versionado en worker/');
-const workerPath = new URL(workerFiles[0],workerDirectory);
+const workerPath = new URL('worker.txt',workerDirectory);
 const workerSource = await readFile(workerPath,'utf8');
 const worker=await import('data:text/javascript;base64,'+Buffer.from(workerSource).toString('base64'));
 const {applyDelta,validBook,legacySchema,client}=bookTools;
@@ -97,37 +94,71 @@ test('los anuncios vencen en la copia local respetando contrato, pieza y conteni
  assert.equal(bookTools.visibleAt({},undefined),true);
 });
 
-test('recuperación explícita: no inventa el corte histórico y reconstituye la edición pública desde las proyecciones vigentes',async t=>{
+test('un corte bloqueado conserva la edición válida y rechaza publicar el estado posterior',async t=>{
  const cutoff=Date.parse('2026-11-27T04:00:00Z');let now=cutoff-1000;t.mock.method(Date,'now',()=>now);
  const raw=new Map([['territorio:public:v1',{ciudades:[{ciudad_id:'DOL'}]}]]);
  const {env,set,cache}=actors(t,raw);
  const key='guide:city:v1:DOL';
- await set(key,'anunciantes',[{anunciante_id:'antes',nombre:'Antes'}]);
+ await set(key,'anunciantes',[{anunciante_id:'ficha',nombre:'Antes'}]);
+ const root=await stage(t),book=oldBook('DOL');
+ const previous={cutoff:cutoff-86400000,manifest:{DOL:{key:'RE9M',revision:1,deltas:[]}}};
+ await aplicarCorte({previous,source:{after:previous.cutoff,cutoff:previous.cutoff,complete:true,cities:[]},readPublished:async()=>book,stage:root,forceStage:true});
+ const index='plataforma/paquetes-ciudad/publicacion.json';
+ const installed=await readAt(root)(index);
  now=cutoff+60000;
- await set(key,'anunciantes',[{anunciante_id:'despues',nombre:'Después'}]);
+ await set(key,'anunciantes',[{anunciante_id:'ficha',nombre:'Después'}]);
  const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1');
  const mark=()=>shared.fetch(new Request('https://test.invalid',{method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind:'ads'})}));
  assert.equal((await mark()).status,200);
- const args={env,cache,after:cutoff-86400000,cutoff,known:['DOL'],report:{}};
+ const args={env,cache,after:previous.cutoff,cutoff,known:['DOL'],report:{}};
  await assert.rejects(worker.exportCityBookCut(args),/después del cierre/);
- const recovered=await worker.exportCityBookCut({...args,recoverCurrent:true});
- assert.equal(recovered.recoveredAt,now);
- assert.equal(recovered.cutoff,cutoff);
- assert.equal(recovered.cities.length,1);
- assert.equal(recovered.cities[0].replacements.guide.results[0].anunciante_id,'despues');
- assert(!JSON.stringify(recovered.cities[0].replacements.guide).includes('antes'));
- const root=await stage(t),book=oldBook('DOL');
- const result=await aplicarCorte({previous:{cutoff:args.after,manifest:{DOL:{key:'RE9M',revision:1,deltas:[]}}},source:recovered,readPublished:async()=>book,stage:root});
- const installed=await readAt(root)('plataforma/paquetes-ciudad/publicacion.json');
- assert.equal(installed.recoveredAt,now);assert.equal(installed.cutoff,cutoff);
- assert.equal(result.changed,true);
- // A second write to the same rule on the same day must be detected.
+ await assert.rejects(worker.exportCityBookCut({...args,recoverCurrent:true}),/posteriores al corte autorizado/);
+ await assert.rejects(aplicarCorte({previous,source:{after:previous.cutoff,cutoff,recoveredAt:now,complete:true,cities:[]},readPublished:async()=>book,stage:root}),/datos actuales no autorizada/);
+ assert.deepEqual(await readAt(root)(index),installed);
+
+ now=cutoff+86400000+1000;
  let triggered=false;
  const racingCache={get:async key=>{if(!triggered){triggered=true;await mark();}return cache.get(key);}};
- await assert.rejects(worker.exportCityBookCut({...args,cache:racingCache,recoverCurrent:true}),/durante el corte/);
- now=cutoff+86400000+1000;
- const next=await worker.exportCityBookCut({env,cache,after:cutoff,cutoff:cutoff+86400000,known:['DOL'],knownSchema:recovered.schema,report:{}});
- assert.equal(next.recoveredAt,undefined);
- assert(next.cities[0].changes.guide.remove.includes('antes'));
- assert(next.cities[0].changes.guide.upsert.some(row=>row.anunciante_id==='despues'));
+ await assert.rejects(worker.exportCityBookCut({...args,cutoff:cutoff+86400000,cache:racingCache}),/durante el corte/);
+});
+
+test('las rutas directas usan la última revisión confirmada y el estado presente sólo retira',async t=>{
+ const cutoff=Date.parse('2026-11-27T04:00:00Z');
+ t.mock.method(Date,'now',()=>cutoff+60000);
+ const raw=new Map([['territorio:public:v1',{ciudades:[{ciudad_id:'DOL'}]}]]);
+ const {env,cache}=actors(t,raw);
+ const job=(empleo_id,nombre)=>({empleo_id,nombre,estado_moderacion:'PUBLICADO',desde:'2026-11-25',hasta:'2026-12-20',ciudad_ids:['DOL']});
+ raw.set('employment:city:v1:DOL',{rows:[job('vigente','Edición posterior'),job('nuevo','Alta posterior')]});
+ const coordinator=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1');
+ const commit=await coordinator.fetch(new Request('https://test.invalid',{method:'POST',body:JSON.stringify({
+  op:'city-book-commit',cutoff,gh_summary:{cutoff,revisions:{DOL:7},cities:{DOL:{revision:7,eventos_vip:[],eventos_free:[],actividades:[],publicidad:[]}}}
+ })}));
+ assert.equal(commit.status,200,await commit.text());
+ const fetches=[];
+ const read=async url=>{
+  fetches.push(url);
+  return Response.json({city:'DOL',revision:7,modules:{employment:{success:true,rows:[job('vigente','Edición confirmada'),job('revocado','Revocado')]}}});
+ };
+ const open=(query,provider=read)=>{
+  const url=new URL('https://test.invalid/empleo/publicas?ciudad_id=DOL'+query);
+  return worker.routeCityDistribution232({path:url.pathname,url,request:new Request(url),env,cache,report:{operations:{}}},provider);
+ };
+ const result=await open('');
+ assert.deepEqual((await result.json()).rows.map(row=>[row.empleo_id,row.nombre]),[['vigente','Edición confirmada']]);
+ assert.match(fetches[0],/RE9M\/completo-7\.json$/);
+ assert.deepEqual(await (await open('&vista=visibilidad')).json(),{success:true,rows:[{empleo_id:'vigente'}]});
+ await assert.rejects(open('',async()=>Response.json({city:'DOL',revision:8})),/confirmada es inválida/);
+ await assert.rejects(open('',async()=>new Response('',{status:404})),/confirmada no está disponible/);
+});
+
+test('la compuerta antecede al despacho de Empleo y el corte ordinario tiene un solo ejecutor',async()=>{
+ const app=workerSource.slice(workerSource.indexOf('var app_main_v35_default ='));
+ const gate=app.indexOf('await routeCityDistribution232(ctx)');
+ assert(gate>=0&&gate<app.indexOf('await routeEmpleo109(ctx)')&&gate<app.indexOf('await routePublicV12('));
+ const compiler=await readFile(new URL('../scripts/compilar-worker.mjs',import.meta.url),'utf8');
+ assert.match(compiler,/Number\(WORKER_VERSION\)>=232\|\|env\.GLD_CUT_EXECUTOR==='cloudflare'/);
+ assert.match(compiler,/event_name!=='workflow_dispatch'/);
+ assert.match(compiler,/hostingCoord223\(env,\{action:'check',owner,token\}\)/);
+ const runtime=await readFile(new URL('../scripts/publicacion-worker-runtime.mjs',import.meta.url),'utf8');
+ assert.doesNotMatch(runtime,/recoverCurrent|read-public-recovery/);
 });
