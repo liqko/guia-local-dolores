@@ -591,9 +591,16 @@ async function publicarPaquetes(settings) {
 return {publicarPaquetes,readJson};
 }
 // Contrato del overlay de código: los tres fragmentos publicados son inmutables.
-/** @param {string} source */
+/**
+ * @preserve
+ * @param {string} source
+ */
 export function territoryPublicationParts(source){
- const unique=(/** @type {RegExp} */ pattern)=>{
+ /**
+  * @preserve
+  * @param {RegExp} pattern
+  */
+ const unique=(pattern)=>{
   const matches=[...source.matchAll(pattern)];
   if(matches.length!==1)throw Error('Marcador territorial ausente o duplicado.');
   return matches[0][0];
