@@ -1,3 +1,7 @@
+## 03/12/2026 — Paso 4: seis niveles en el editor de catálogo
+
+Candidato `44e3bc99`, P4-0018-T01. El selector comercial ya estaba limitado a seis niveles, pero el alta genérica del catálogo proponía 7 y su guardado carecía del límite superior. El editor de Gran Hermano ahora propone un nivel libre y valida el intervalo 1–6 para nuevas filas y ediciones. Entradas inválidas y guardados idénticos no emiten POST. Contraprueba sobre el valor 7 de la base y prueba del candidato aprobadas. Queda abierto el control equivalente de escrituras directas en el Worker y la verificación con sesión de ensayo. Sin publicación.
+
 ## 03/12/2026 — Paso 4: ingreso solicitado desde Guía y confirmación de edad
 
 Candidato `2e7d7782`. P4-0013-T01: Carcasa abre el diálogo de ingreso para el pedido del marco de Guía de su mismo origen. Confirma el ingreso a ese marco y refresca Favoritos sin recargar la Guía. Chromium con sesión simulada aprobó el circuito, el rechazo de mensajes de otro marco u origen y una lectura de Favoritos sin escritura. Se conserva la corrección previa de apóstrofos; la sesión auténtica en vista previa sigue pendiente.
