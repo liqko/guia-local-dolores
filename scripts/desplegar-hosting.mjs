@@ -27,6 +27,8 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     if(lease?.resume){await release({expected:lease.resume.expected,version:lease.resume.version});result={previous:lease.resume.expected,version:lease.resume.version,recovered:true};}
     else {
       const current=mode==='overlay'&&expected==='active'?(await deployHosting({stage,mode:'inspect',token})).version:expected;
+      // La edición activa autenticada se registra antes de preparar la activación.
+      if(mode==='overlay')console.log(JSON.stringify({authorizedOverlay:overlayPaths,expectedVersion:current}));
       result=await deployHosting({stage,mode,target,expected:current,baseIndex,overlayPaths,token,release,observe:step=>steps.push(step)});
     }
   }finally{if(lease?.token)await coord({action:'release',token:lease.token});}

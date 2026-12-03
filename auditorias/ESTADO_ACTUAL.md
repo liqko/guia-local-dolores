@@ -1,3 +1,7 @@
+## 03/12/2026 — Reintento de publicación selectiva PR #100
+
+PR #100 fusionado en `3c0e20dd`; nueve controles del candidato aprobados. Hosting [47157086761](https://github.com/liqko/guia-local-dolores/actions/runs/47157086761): control previo aprobado; fallo único de extracción de `eventPublicEnd206` en ensayo de vencimiento por anotación de tipos incorporada al Worker 231. Corregido en `219bae38` conservando las aserciones funcionales y de conexión. Reintento selectivo sobre versión activa autenticada para Carcasa, Anunciantes (buscador/filtros), Analytics y popups, incluidos derivados autorizados. Sin reinstalación del Worker ni corte de datos. Publicación y comprobación real aún pendientes.
+
 ## 03/12/2026 — PR #100: integración conjunta en validación
 
 Base `e7a17d50`, conciliada con main `aeab9d7c`: se preservan íntegros los cambios concurrentes de Carcasa y Anunciantes. Selección de controles y cierre de recursos versionados implementados. Ejecución [47151346131](https://github.com/liqko/guia-local-dolores/actions/runs/47151346131): cuatro grupos aprobados, navegador pendiente al registrar. Se habilita la validación específica del Worker para la rama de integración; la huella de la entrega instalada se coteja en su base aprobada, y el candidato combinado se prueba por separado, sin reinstalar. Analytics/popups pendientes de publicación efectiva y comprobación de conservación. No declarar cierre hasta verificar Hosting.
