@@ -1,3 +1,9 @@
+## 03/12/2026 — Paso 4: acceso a Publicidad desde un evento o actividad
+
+Candidato `cd9df8e2` desde `a9b428ec`, conciliado con main `60776e54`. P4-0033-T02: «Promocioná» comprueba que el contenido esté guardado, exige carga autorizada satisfactoria del panel y reutiliza la carga del módulo y conserva la sesión y los cupos vigentes. Se descartan respuestas tardías de otra sesión. La contraprueba reproducía la preparación del formulario tras una carga fallida si existía estado activo anterior. El ensayo dirigido aprobó módulo denegado, falta de cupo, Evento y Actividad con servicio, doble clic y cambio de sesión. Una carga de módulo por apertura válida, cero cargas de contenido ya disponible y cero escrituras en el ensayo.
+
+Continúan pendientes los contratos reales y las definiciones abiertas de distribución de P4-0033-T01. Sin publicación ni cambios al Worker.
+
 ## 03/12/2026 — Paso 4: Favoritos sin estado conocido y detalle de Promociones
 
 Candidato `1e20447c` desde `03206a1e`, conciliado con main `3c0e20dd` tras el PR #100. El Worker, el publicador y sus controles conservan los mismos archivos que main en la rama candidata.
