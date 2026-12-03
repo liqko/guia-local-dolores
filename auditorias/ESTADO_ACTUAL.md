@@ -8,6 +8,8 @@ P4-0011 conserva abierto el timeout de Promociones del run 46981594963. Dos cont
 
 Segundo lote sobre el mismo corte: 30/37 en Eventos, Farmacias y Territorio. Aprobaron los 11 casos de baja territorial, los tres de autorización de Farmacias y las comprobaciones de vencimiento de Eventos. Seis casos de pestañas GH fallaron y un arnés histórico de Farmacias referencia un Worker retirado. El lote de recuperación y consumo obtuvo 9/11, con cuatro casos de espera comercial aprobados. Restan un arnés histórico de observabilidad que referencia otro archivo retirado y una expectativa de Publicidad 149 de 9 elementos frente a 10. El ensayo aislado en Chromium de Prestaciones y Cupos pasó con backend simulado y cuatro POST interceptados. Diagnósticos vinculados a sus tareas existentes.
 
+Chromium aprobó el arnés alternativo de altas territoriales y su recuperación sobre servicios simulados, las tarjetas VIP y el escenario controlado de Promociones, Eventos y Actividades. La edición territorial de ensayo registró dos GET y un PATCH Firestore y dos PUT KV. La consulta Cloudflare de 5xx del servicio login para el intervalo histórico del inventario (17–23/11 UTC) devolvió series vacías; las 17 respuestas previas conservan su estado pendiente de atribución.
+
 No hubo fusión ni publicación. Continúan pendientes las comprobaciones con sesión, las trazas desglosadas de los 5xx y las mediciones físicas de los circuitos que las requieren. Se conservaron los 68 números de ejecución.
 
 ## 03/12/2026 — Control automático fallido: Promociones (fuera del alcance P4-0006)
