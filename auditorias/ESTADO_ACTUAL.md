@@ -1,3 +1,11 @@
+## 03/12/2026 — Paso 4: filtros de ficha y contingencia al compartir
+
+Candidato `93bc99ce` sobre `cdfb18aa`. P4-0010 y P4-0014: las fichas transmiten ciudad y contexto comercial por URL a Promociones, Eventos y Actividades. El circuito conserva la sesión requerida de Carcasa, la reanudación después del ingreso y el reintento. El menú general abre el listado sin filtro y la repetición del menú ya abierto no vuelve a navegar. Se verificaron cero escrituras de los tres filtros en localStorage. Casos de Chromium con servicios simulados, tres pruebas acotadas de Node, sintaxis de cinco páginas y control de integridad aprobados. Faltan vista previa autenticada, evento publicado equivalente y transferencia física comparable.
+
+P4-0039-T01: Chromium abre WhatsApp con `noopener` aunque `window.open` devuelva `null`; el código anterior confundía ese caso con un popup bloqueado. Se aísla la ventana en blanco antes de navegar. Chromium comprobó un único destino interceptado, sin `opener` ni `Referer`. Con popup bloqueado, el botón real muestra el diálogo de copia con la ficha y sede correctas. Comprobación solicitada completada en entorno controlado. Sin envío de mensajes.
+
+P4-0006 conserva la verificación ordinaria del índice: suprimirla sin señal equivalente afectaría la vigencia ante revocaciones y urgencias. La integridad estructural de Hosting y el Worker 231 siguen en sus ramas activas. Sin fusión ni publicación.
+
 ## 03/12/2026 — Paso 4: contingencia sin conexión y conciliación de pruebas
 
 Rama `ejecucion/paso-4-20261203` sobre `aeab9d7c`. P4-0006-T01: `offline.html` lee una sola copia local de Guía por ciudad en `gld-paquetes-ciudad`; si falta el contexto o el libro válido, presenta estado vacío. Omite contenido restringido, promociones, eventos y turnos. El Service Worker instala y reutiliza la página de contingencia en su caché dedicada y conserva las cachés existentes de recursos inmutables. Chromium, con el servidor local detenido: cuatro escenarios aprobados. Service Worker 9/9, lector 15/15 y reutilización de Hosting 9/9. En el simulador del publicador, corte 4→2 solicitudes y 727→401 B; preservación 4→1 y 727→122 B. El lector ordinario sigue consultando el índice; reducir esa consulta requiere una señal de vigencia compatible con revocaciones y urgencias. La integridad estructural de la publicación sigue en su rama concurrente. Sin medición facturable ni instalación de este candidato.
@@ -90,10 +98,10 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 17
+- Pendientes de diagnóstico: 16
 - Diagnosticadas: 6
-- En corrección: 13
-- Corregidas y probadas localmente: 7
+- En corrección: 12
+- Corregidas y probadas localmente: 9
 - Publicadas y verificadas: 2
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
