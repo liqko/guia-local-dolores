@@ -245,7 +245,13 @@ test('un solo lote por ciudad combina las seis familias y conserva la separació
 });
 
 test('el publicador procesa el corte ordinario y la diferencia urgente con el Worker aislado', async t => {
-  const { default:worker, exportCityBookCut, cityBookIdentity } = await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  const authority232=source.includes("WORKER_VERSION = '232'");
+  const publicRoute="if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));";
+  if(authority232)assert(source.includes(publicRoute));
+  // En el fixture, la llamada interna conserva los mismos contadores del Worker.
+  const fixture=authority232?source.replace(publicRoute,
+    "if(path==='/fixture/scheduled-cut')return await traced(await handleCityBookCut223({data:await request.json(),env,report}));"+publicRoute):source;
+  const { default:worker, exportCityBookCut, cityBookIdentity } = await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));
   const { publicarPaquetes } = await import('../../scripts/publicar-paquetes-ciudad.mjs');
   const { generateKeyPairSync, sign } = await import('node:crypto');
   const { publicKey, privateKey } = generateKeyPairSync('rsa',{modulusLength:2048});
@@ -342,6 +348,13 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   t.after(()=>rm(stage,{recursive:true,force:true}));
   await mkdir(join(stage,'plataforma'));
   await writeFile(join(stage,'plataforma','territorio-cache.js'),'const paquetes = /* GLD_CITY_BOOKS */ {};');
+  const ordinaryRequest=(url,options)=>new Request(authority232?new URL('/fixture/scheduled-cut',url):url,options);
+  if(authority232){
+    const denied=await worker.fetch(new Request('https://worker.invalid/internal/city-books',{
+      method:'POST',headers:{Authorization:'Bearer '+good},body:JSON.stringify({op:'read-public',cutoff,known:[]})
+    }),env);
+    assert.equal(denied.status,409);
+  }
   const count={worker:0};
   const summaryPath=join(stage,'gh-summary.json');
   const staged=await publicarPaquetes({mode:'cut',stage,cutoff,privateSeparate:true,ghSummaryPath:summaryPath,identity:async()=>good,read:async (input,options)=>{
@@ -349,7 +362,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     if(url.hostname.endsWith('workers.dev')){
       count.worker++;
       assert.equal(JSON.parse(options.body).op,'read-public');
-      return worker.fetch(new Request(url,options),env);
+      return worker.fetch(ordinaryRequest(url,options),env);
     }
     assert.match(url.pathname,/publicacion\.json$/);
     return new Response(null,{status:404});
@@ -359,12 +372,12 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.deepEqual(Object.keys(staged.manifest),['DOL','BAL']);
   const path=join(stage,'plataforma','paquetes-ciudad',staged.manifest.DOL.key,'completo-'+staged.manifest.DOL.revision+'.json');
   assert.equal(JSON.parse(await readFile(path)).modules.guide.results.find(x=>x.anunciante_id==='publico').nombre,'Visible');
-  const callWorker=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{
+  const callWorker=body=>worker.fetch(ordinaryRequest('https://login.liqkoargentina.workers.dev/internal/city-books',{
     method:'POST',headers:{Authorization:'Bearer '+good,'Content-Type':'application/json'},body:JSON.stringify(body),
   }),env);
   const stagedSummary=JSON.parse(await readFile(summaryPath,'utf8'));
   assert.deepEqual(stagedSummary.cities.BAL.eventos_vip,['virtual']);assert.deepEqual(stagedSummary.cities.DOL.actividades,['vence']);
-  const publishRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(new Request(url,options),env);return new Response(await readFile(join(stage,url.pathname.slice(1))));};
+  const publishRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(ordinaryRequest(url,options),env);return new Response(await readFile(join(stage,url.pathname.slice(1))));};
   let commitConsumption;
   await publicarPaquetes({mode:'commit',stage,cutoff,privateSeparate:true,ghSummaryPath:summaryPath,verifyPublished:true,identity:async()=>good,read:publishRead,observe:o=>{if(o.service==='worker')commitConsumption=o.consumption;}});
   assert(commitConsumption);assert.equal(commitConsumption.firestore.read_calls,0);assert.equal(commitConsumption.firestore.write_calls,0);assert(commitConsumption.cloudflare.public_store.components.some(c=>c.operation==='city-book-commit'));
@@ -399,6 +412,21 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.equal((await worker.fetch(new Request('https://worker.invalid/internal/city-books',{
     method:'POST',body:JSON.stringify({op:'urgent',cutoff,scope}),
   }),env)).status,401);
+  let initialLease;
+  const hostingCoordUrl='https://login.liqkoargentina.workers.dev/internal/hosting-coordination';
+  const coordinateInitial=body=>worker.fetch(new Request(hostingCoordUrl,{
+    method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify(body)
+  }),env);
+  if(authority232){
+    env.GLD_HOSTING_COORDINATION='1';
+    const acquired=await coordinateInitial({mode:'urgent',action:'acquire'});
+    assert.equal(acquired.status,200);initialLease=(await acquired.json()).token;assert(initialLease);
+  }
+  const urgentRequest=(url,options)=>{
+    const headers=new Headers(options.headers);
+    if(initialLease)headers.set('X-GLD-Hosting-Lease',initialLease);
+    return new Request(url,{...options,headers});
+  };
   calls.length=0;
   const hostingReads=[];
   let urgentConsumption;
@@ -407,7 +435,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     identity:async()=>urgentIdentity,read:async (input,options)=>{
       const url=new URL(input);
       if(url.hostname.endsWith('workers.dev')){
-        const response=await worker.fetch(new Request(url,options),env);
+        const response=await worker.fetch(urgentRequest(url,options),env);
         urgentConsumption=JSON.parse(decodeURIComponent(response.headers.get('x-gld-consumption')));
         return response;
       }
@@ -440,14 +468,15 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     publicStore:urgentConsumption.cloudflare.public_store,
   }));
   const installed={cutoff,manifest:urgent.manifest};
-  const response=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]})}),env);
+  const response=await worker.fetch(urgentRequest('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]})}),env);
   assert.equal(response.status,200);
   await assert.rejects(aplicarCorte({previous:installed,source:await response.json(),stage:urgentStage,
     readPublished:()=>assert.fail('Una revisión vieja no requiere descargas')}),/revisión publicada/);
 
 
-  const urgentRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(new Request(url,options),env);const p=url.pathname.slice(1);return new Response(await readFile(join(urgentStage,p)).catch(()=>readFile(join(stage,p))));};
+  const urgentRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(urgentRequest(url,options),env);const p=url.pathname.slice(1);return new Response(await readFile(join(urgentStage,p)).catch(()=>readFile(join(stage,p))));};
   await publicarPaquetes({mode:'commit-urgent',stage:urgentStage,cutoff,ghSummaryPath:urgentSummary,identity:async()=>urgentIdentity,read:urgentRead});
+  if(initialLease)assert.equal((await coordinateInitial({mode:'urgent',action:'release',token:initialLease})).status,200);
   // El día anterior se preparó una alta que nunca llegó a publicarse.
   clock=cutoff+86400000-1000;
   await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte'},adult,{anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'},{anunciante_id:'nunca-publicado',nombre:'No publicar'}]);
