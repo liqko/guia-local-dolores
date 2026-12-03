@@ -25,7 +25,10 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
     if(coordinated){lease=await coord({action:'acquire'});if(!lease.token)throw Error('Hosting ocupado: reintentar sin publicar una base antigua.');}
     const release=lease?async args=>{await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args});}:undefined;
     if(lease?.resume){await release({expected:lease.resume.expected,version:lease.resume.version});result={previous:lease.resume.expected,version:lease.resume.version,recovered:true};}
-    else result=await deployHosting({stage,mode,target,expected,baseIndex,overlayPaths,token,release,observe:step=>steps.push(step)});
+    else {
+      const current=mode==='overlay'&&expected==='active'?(await deployHosting({stage,mode:'inspect',token})).version:expected;
+      result=await deployHosting({stage,mode,target,expected:current,baseIndex,overlayPaths,token,release,observe:step=>steps.push(step)});
+    }
   }finally{if(lease?.token)await coord({action:'release',token:lease.token});}
   result.steps=steps;
   console.log(JSON.stringify(result));

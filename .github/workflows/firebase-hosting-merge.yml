@@ -169,9 +169,9 @@ jobs:
           base=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
           files=$(git log -1 --format='%(trailers:key=GLD-Hosting-Files,valueonly,unfold)' "$GITHUB_SHA")
           if [[ -z "$base" && -z "$files" ]]; then exit 0; fi
-          [[ "$base" =~ ^[a-f0-9]{16}$ ]]
+          [[ "$base" == active || "$base" =~ ^[a-f0-9]{16}$ ]]
           [[ "$files" =~ ^/plataforma/[a-zA-Z0-9._/-]+(,/plataforma/[a-zA-Z0-9._/-]+)*$ ]]
-          echo "base=sites/anunciantes-guialocal/versions/$base" >> "$GITHUB_OUTPUT"
+          if [[ "$base" == active ]]; then echo "base=active" >> "$GITHUB_OUTPUT"; else echo "base=sites/anunciantes-guialocal/versions/$base" >> "$GITHUB_OUTPUT"; fi
           echo "files=$files" >> "$GITHUB_OUTPUT"
       - name: Verificar integridad de las páginas antes de publicar
         if: github.event_name == 'push'
@@ -204,6 +204,7 @@ jobs:
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
       - name: Preparar el catálogo público
+        if: steps.bloque.outputs.base == ''
         id: catalogo
         run: |
           if [ "$GITHUB_EVENT_NAME" = schedule ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
@@ -213,6 +214,7 @@ jobs:
             node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --preserve
           fi
       - name: Preparar paquetes de ciudad
+        if: steps.bloque.outputs.base == ''
         id: paquetes
         env:
           GLD_STAGE_UNCHANGED: ${{ steps.catalogo.outputs.changed == 'true' && '1' || '0' }}
@@ -262,7 +264,7 @@ jobs:
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
-          export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
+          unset GLD_HOSTING_PLAN
           stage="$RUNNER_TEMP/gld-hosting-overlay"
           expanded=$(node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES" "$RUNNER_TEMP/gld-versioned.json")
           export GLD_HOSTING_FILES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).join(","))' "$expanded")
