@@ -346,6 +346,15 @@ test('P3-17 / P4-0029: exportación dinámica Promos GH tiene consumidor real y 
 });
 
 
+// Cargar el contrato territorial real, compartido por ambos ensayos aislados.
+function ghTerritoryFixture(window, cities){
+ const source=fs.readFileSync(path.join(__dirname,'../plataforma/ciudad-etiqueta.js'),'utf8');
+ Function('window',source)(window);
+ const catalog={ciudades:cities,provincias:[{provincia_id:'BUE',nombre:'Buenos Aires',pais_id:'ARG'}],paises:[{pais_id:'ARG',nombre:'Argentina'}]};
+ window.GLD_CIUDAD_ETIQUETA.set(catalog);
+ return row=>window.GLD_CIUDAD_ETIQUETA.label(row,catalog);
+}
+
 test('Gran Hermano usa un solo botón de actualización por listado y trae los cambios del servidor',async()=>{
  const admin=fs.readFileSync(path.join(__dirname,'../plataforma/administracion.html'),'utf8');
  const script=fs.readFileSync(path.join(__dirname,'../plataforma/gh-listados.js'),'utf8');
@@ -369,11 +378,13 @@ test('Gran Hermano usa un solo botón de actualización por listado y trae los c
    requests.push({route,params});
    return {preparado:true,total:1,results:[{id:'fixture',titulo:params.tipo+' '+revision,estado:'ACTIVA'}]};
  };
- const openView=Function('window','document','GH_ADMIN_ACCESS','GH_CITIES','ghAdminRequest_','informarAltura',`
+ const cities=[{ciudad_id:'DOLORES',nombre:'Dolores',provincia_id:'BUE'}];
+ const label=ghTerritoryFixture(window,cities);
+ const openView=Function('window','document','GH_ADMIN_ACCESS','GH_CITIES','ghAdminRequest_','informarAltura','ghCiudadEtiqueta',`
    let ghGoView=()=>{},ghRenderEventos=()=>{},ghPublicidadLoad101,ghPublicidadPrepare101,buscarAnu,buscarSus;
    ${script}
    return ghGoView;
- `)(window,document,{rol:'SUPERADMIN'},[{ciudad_id:'DOLORES'}],api,()=>{});
+ `)(window,document,{rol:'SUPERADMIN'},cities,api,()=>{},label);
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
  for(const [view,boxId] of [['promos','ghPromosList'],['publicidad','ghPublicidadList']]){
    const section=admin.match(new RegExp('<section id="view-'+view+'"[^>]*>[\\s\\S]*?</section>'))?.[0];
@@ -384,6 +395,8 @@ test('Gran Hermano usa un solo botón de actualización por listado y trae los c
    await settle();
    const box=elements.get(boxId);
    assert.equal(box.children[0].children[0].textContent,view+' 1 · ACTIVA');
+   assert.equal(elements.get('dir-'+view+'-city').children[1].textContent,'DOLORES - BUENOS AIRES - ARGENTINA');
+   assert.equal(elements.get('dir-'+view+'-city').children[1].value,'DOLORES');
    const buttons=elements.get('dir-'+view).children.filter(el=>el.textContent==='Actualizar listado');
    assert.equal(buttons.length,1);
    const before=requests.length;
@@ -468,8 +481,10 @@ test('P4-0011: Gran Hermano comparte la elegibilidad de la copia pública de Pro
  };
  const win={};
  const fetch=async()=>({ok:true,json:async()=>({success:true,preparado:true,results:suppliedRows})});
- Function('window','document','fetch','TERRITORY_API_ORIGIN','TOKEN','ghNorm','GH_CITIES','esc',source)(
-  win,{getElementById:element},fetch,'https://worker.test','fixture',String,[],String
+ const cities=[{ciudad_id:city,nombre:'Dolores',provincia_id:'BUE'}];
+ const label=ghTerritoryFixture(win,cities);
+ Function('window','document','fetch','TERRITORY_API_ORIGIN','TOKEN','ghNorm','GH_CITIES','esc','ghCiudadEtiqueta',source)(
+  win,{getElementById:element},fetch,'https://worker.test','fixture',String,cities,String,label
  );
  await win.ghPromosLoadV91();
  assert.match(element('ghPromosSummary').textContent,/1 activa\(s\).*4 no publicada\(s\)/);
@@ -641,8 +656,12 @@ test('P4-0001: el manifiesto PWA de raiz entra en el artefacto de Firebase Hosti
   assert.equal(firebase.hosting.public,'hosting-public');
   assert.match(yaml,/cp manifest\.webmanifest hosting-public\/manifest\.webmanifest/);
   assert.match(yaml,/git diff --name-only "[^"]+" "\$GITHUB_SHA" -- plataforma\/ firebase\.json manifest\.webmanifest/);
-  assert.match(yaml,/cron: ["']21 4 \* \* \*["']/,'Ejecución 01:21 Argentina fuera del minuto cero (autorizada 27/11, commit 99d41576)');
-  assert.match(yaml,/corte de las 01:00/,'El límite de datos sigue siendo el corte de las 01:00');
+  // Cloudflare ejecuta el corte; Hosting no puede reintroducir otro cron.
+  const triggers=yaml.slice(yaml.indexOf('\non:'),yaml.indexOf('\nenv:'));
+  assert.doesNotMatch(triggers,/^\s+(?:schedule|cron):/m,'No duplicar el programador de Cloudflare');
+  assert.match(triggers,/workflow_dispatch:/);
+  assert.match(yaml,/GLD_HOSTING_COORDINATION: ['"]1['"]/);
+  assert.match(yaml,/scripts\/publicar-paquetes-ciudad\.mjs preserve hosting-public/);
   assert.equal(manifest.start_url,'/elegi-tu-ciudad');
   assert(manifest.icons.some(x=>x.src&&fs.existsSync(path.join(__dirname,'..',x.src.replace(/^\//,'')))));
   for(const page of ['inicio.html','carcasa.html','suscriptores.html','app-prueba.html']){

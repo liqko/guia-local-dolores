@@ -128,7 +128,15 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: |
           set -euo pipefail
-          for area in usuario anunciante administrador compartido navegador; do
+          base=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
+          files=$(git log -1 --format='%(trailers:key=GLD-Hosting-Files,valueonly,unfold)' "$GITHUB_SHA")
+          if [[ -n "$base" && -n "$files" ]]; then
+            areas=$(node scripts/control-integral.cjs --groups "$files")
+          else
+            areas=$(node scripts/control-integral.cjs --groups)
+          fi
+          test -n "$areas"
+          for area in $areas; do
             node scripts/control-integral.cjs "$area"
           done
       - name: Conservar resultados si falla
@@ -256,11 +264,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
           stage="$RUNNER_TEMP/gld-hosting-overlay"
-          IFS=, read -ra paths <<< "$GLD_HOSTING_FILES"
-          for path in "${paths[@]}"; do
-            [[ "$path/" != *'/../'* && "$path/" != *'/./'* ]]
-            install -D "hosting-public$path" "$stage$path"
-          done
+          node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES"
           node scripts/desplegar-hosting.mjs "$stage" overlay '' "$GLD_HOSTING_EXPECTED"
       - name: Publicar sólo el índice de vigencia si los paquetes siguen iguales
         if: steps.paquetes.outputs.watermark == 'true'
