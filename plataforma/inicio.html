@@ -33,7 +33,9 @@
     .seleccion-bandera{position:absolute;left:12px;top:15px;margin:0;pointer-events:none}
     #buscarCiudad.con-bandera{padding-left:48px}
     .resultado{display:block;width:100%;min-height:44px;margin:0;padding:10px 12px;border:0;border-radius:8px;background:transparent;color:var(--gld-theme-text,#263238);text-align:left;font-weight:700;cursor:pointer}
-    .resultado:hover,.resultado:focus{background:var(--gld-theme-surface,#edf7fb);outline:none}
+    .resultado:hover{background:var(--gld-theme-soft,#edf7fb)}
+    :is(input,button,a):focus-visible{outline:3px solid var(--gld-theme-link,#006699);outline-offset:3px}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
     #entrar{border:0;background:#006699;color:#fff;font-weight:900;padding:11px 14px;margin-top:16px;cursor:pointer}
     #entrar:disabled{opacity:.45;cursor:not-allowed}
     .acceso-cuenta{display:block;margin-top:24px;padding:13px 14px;min-height:48px;border:2px solid #006699;border-radius:10px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-link,#006699);text-align:center;font-weight:800;text-decoration:none}
@@ -61,10 +63,12 @@
     <div id="selectorCiudad" hidden>
     <label for="buscarCiudad">¿Qué ciudad querés consultar?</label>
     <div class="buscador-wrap">
-      <input id="buscarCiudad" type="search" placeholder="Escribí ciudad o provincia" autocomplete="off" disabled>
+      <input id="buscarCiudad" type="search" placeholder="Escribí ciudad o provincia" autocomplete="off" aria-controls="resultados" aria-describedby="ayudaBusqueda" disabled>
       <img id="banderaSeleccionada" class="bandera seleccion-bandera" alt="" hidden>
-      <div id="resultados" class="resultados" hidden></div>
+      <div id="resultados" class="resultados" role="group" aria-label="Ciudades encontradas" hidden></div>
     </div>
+    <p id="ayudaBusqueda" class="sr-only">Usá Tab o las flechas para recorrer las ciudades y Enter para seleccionar. Escape cierra los resultados.</p>
+    <div id="estadoBusqueda" class="sr-only" role="status" aria-atomic="true"></div>
 
     <div id="noDisponible" class="no-disponible">
       <strong>La ciudad que buscás todavía no está disponible en Guía Local.</strong>
@@ -119,6 +123,7 @@ function textoBusqueda(c){
 const buscar=document.getElementById('buscarCiudad');
 const resultados=document.getElementById('resultados');
 const entrar=document.getElementById('entrar');
+const estadoBusqueda=document.getElementById('estadoBusqueda');
 const msg=document.getElementById('msg');
 const noDisponible=document.getElementById('noDisponible');
 const solicitarCiudad=document.getElementById('solicitarCiudad');
@@ -150,11 +155,13 @@ function mostrarResultados(){
   seleccionada=null;entrar.disabled=true;mostrarBanderaSeleccionada(null);
   const q=buscar.value.trim().toLocaleLowerCase('es');
   resultados.innerHTML='';resultados.hidden=true;noDisponible.style.display='none';
-  if(!q)return;
+  estadoBusqueda.textContent='';
+  if(!q){enviarAltura();return;}
 
   const matches=ciudades.filter(c=>textoBusqueda(c).includes(q)).slice(0,10);
   if(!matches.length){
     noDisponible.style.display='block';
+    estadoBusqueda.textContent='La ciudad que buscás todavía no está disponible en Guía Local.';
     const ciudadSolicitada=buscar.value.trim();
     const mensaje='Hola, quiero que Guía Local llegue a '+ciudadSolicitada+'.';
     solicitarCiudad.href='https://wa.me/'+WHATSAPP_SOLICITUD_CIUDAD+'?text='+encodeURIComponent(mensaje);
@@ -173,14 +180,27 @@ function mostrarResultados(){
     const nombre=document.createElement('span');nombre.textContent=etiqueta(c);b.appendChild(nombre);
     b.addEventListener('click',()=>{
       seleccionada=c;buscar.value=etiqueta(c);mostrarBanderaSeleccionada(c);resultados.hidden=true;
-      noDisponible.style.display='none';entrar.disabled=false;enviarAltura();
+      noDisponible.style.display='none';entrar.disabled=false;buscar.focus();estadoBusqueda.textContent=etiqueta(c)+' seleccionada. Ingresar a la guía disponible.';enviarAltura();
     });
     resultados.appendChild(b);
   });
-  resultados.hidden=false;enviarAltura();
+  resultados.hidden=false;estadoBusqueda.textContent=matches.length+' '+(matches.length===1?'ciudad encontrada':'ciudades encontradas');enviarAltura();
 }
 
 buscar.addEventListener('input',mostrarResultados);
+function navegarResultados(event){
+  if(resultados.hidden)return;
+  const items=Array.from(resultados.querySelectorAll('button'));
+  const index=items.indexOf(document.activeElement);
+  if(event.key==='Escape'){event.preventDefault();resultados.hidden=true;buscar.focus();resultados.hidden=true;estadoBusqueda.textContent='Resultados cerrados.';enviarAltura();}
+  else if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    event.preventDefault();
+    const next=event.key==='ArrowDown'?Math.min(index+1,items.length-1):index<=0?-1:index-1;
+    (items[next]||buscar).focus();
+  }
+}
+buscar.addEventListener('keydown',navegarResultados);
+resultados.addEventListener('keydown',navegarResultados);
 buscar.addEventListener('focus',()=>{if(buscar.value.trim()&&!seleccionada)mostrarResultados()});
 solicitarCiudad.addEventListener('click',()=>{
   graciasCiudad.style.display='block';
