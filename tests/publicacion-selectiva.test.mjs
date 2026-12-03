@@ -56,3 +56,17 @@ test('selección de controles conserva comunes y vuelve a integral ante dependen
  assert.deepEqual(select('/plataforma/carcasa.html,/plataforma/popups.js,/plataforma/analytics-ga4.js'),['usuario','compartido','navegador']);
  for(const paths of ['',path,'/plataforma/desconocido.js','/plataforma/popups.js,/plataforma/login.html'])assert.equal(select(paths).length,5);
 });
+
+test('dependencias inmutables: sólo se aceptan las autorizadas o instaladas con bytes idénticos',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'selectivo-deps-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const source=join(dir,'source');await mkdir(join(source,'plataforma/assets/app'),{recursive:true});
+ const bytes='const fixture=1;';const resource='/plataforma/assets/app/'+hash(bytes).slice(0,20)+'-fixture.js';
+ const page='/plataforma/carcasa.html';
+ await writeFile(join(source,resource),bytes);
+ await writeFile(join(source,page),'<script src="'+resource+'"></script>');
+ await assert.rejects(prepareSelective({source,stage:join(dir,'missing'),paths:[page],read:async()=>new Response('',{status:404})}),/no instalada ni autorizada/);
+ await assert.rejects(prepareSelective({source,stage:join(dir,'wrong'),paths:[page],read:async()=>new Response('incorrecto')}),/no coincide/);
+ await prepareSelective({source,stage:join(dir,'installed'),paths:[page],read:async()=>new Response(bytes)});
+ await prepareSelective({source,stage:join(dir,'authorized'),paths:[page,resource],read:async()=>{assert.fail('Dependencia autorizada no requiere lectura remota');}});
+ assert.equal(await readFile(join(dir,'authorized',resource),'utf8'),bytes);
+});
