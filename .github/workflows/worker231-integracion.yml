@@ -1,7 +1,7 @@
 name: Worker 231 — integración selectiva sin despliegue
 on:
   push:
-    branches: [integracion/worker231]
+    branches: [integracion/worker231, fix/worker232-publicacion-integral]
   pull_request:
     branches: [main]
     paths:
@@ -16,7 +16,9 @@ permissions:
   contents: read
 jobs:
   verify:
-    if: github.event_name == 'push' || github.head_ref == 'integracion/worker231' || github.head_ref == 'validacion/pr99-worker231-20261203'
+    if: github.event_name == 'push' || github.head_ref == 'fix/worker232-publicacion-integral' || github.head_ref == 'integracion/worker231' || github.head_ref == 'validacion/pr99-worker231-20261203'
+    env:
+      GLD_BUILD_VERSION: ${{ (github.ref_name == 'fix/worker232-publicacion-integral' || github.head_ref == 'fix/worker232-publicacion-integral') && '232' || '231' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -38,12 +40,12 @@ jobs:
       - name: Compilar, comprobar la huella y ejecutar los tres perfiles
         shell: bash
         run: |
-          node scripts/compilar-worker226.mjs 231
-          node --check entregas/worker231.mjs
-          if [ "$GITHUB_HEAD_REF" != 'validacion/pr99-worker231-20261203' ]; then (cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256); else sha256sum entregas/worker231.mjs; fi
+          node scripts/compilar-worker226.mjs "$GLD_BUILD_VERSION"
+          node --check entregas/worker${GLD_BUILD_VERSION}.mjs
+          if [ "$GLD_BUILD_VERSION" = 231 ] && [ "$GITHUB_HEAD_REF" != 'validacion/pr99-worker231-20261203' ]; then (cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256); else sha256sum entregas/worker${GLD_BUILD_VERSION}.mjs; fi
           node tests/worker/diagnosticos-editor.cjs worker/worker206.txt
-          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs
-          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs --cloudflare
+          node tests/worker/diagnosticos-editor.cjs entregas/worker${GLD_BUILD_VERSION}.mjs
+          node tests/worker/diagnosticos-editor.cjs entregas/worker${GLD_BUILD_VERSION}.mjs --cloudflare
           node <<'NODE'
           const ts = require('typescript');
           const options = {
@@ -51,7 +53,7 @@ jobs:
             target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
             lib: ['lib.es2022.d.ts', 'lib.webworker.d.ts'],
           };
-          const program = ts.createProgram(['entregas/worker231.mjs'], options);
+          const program = ts.createProgram(['entregas/worker'+process.env.GLD_BUILD_VERSION+'.mjs'], options);
           const diagnostics = ts.getPreEmitDiagnostics(program);
           for (const diagnostic of diagnostics) {
             console.error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
@@ -64,18 +66,18 @@ jobs:
         run: |
           trap 'cat "$RUNNER_TEMP/worker231-pruebas.log"' EXIT
           {
-            GLD_CUT_WORKER=entregas/worker231.mjs node --test --test-reporter=spec tests/publicacion-workerd230.test.mjs
-            GLD_CUT_WORKER=entregas/worker231.mjs node --test --test-reporter=spec tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
+            GLD_CUT_WORKER=entregas/worker${GLD_BUILD_VERSION}.mjs node --test --test-reporter=spec tests/publicacion-workerd230.test.mjs
+            GLD_CUT_WORKER=entregas/worker${GLD_BUILD_VERSION}.mjs node --test --test-reporter=spec tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
             node --test --test-reporter=spec tests/worker/contratos-t1-231.test.cjs
-            node auditorias/worker227-grupos.cjs entregas/worker231.mjs
-            GLD_WORKER=../../entregas/worker231.mjs node --test --test-reporter=spec tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
+            node auditorias/worker227-grupos.cjs entregas/worker${GLD_BUILD_VERSION}.mjs
+            GLD_WORKER=../../entregas/worker${GLD_BUILD_VERSION}.mjs node --test --test-reporter=spec tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
           } > "$RUNNER_TEMP/worker231-pruebas.log" 2>&1
           node auditorias/verificar-consumo-worker231.cjs "$RUNNER_TEMP/worker231-pruebas.log"
       - name: Ejecutar integraciones y compatibilidad del corte
         shell: bash
         run: |
-          GLD_WORKER=../../entregas/worker231.mjs node tests/roles159/integration.mjs
-          GLD_WORKER=../../entregas/worker231.mjs node tests/eventos145/integration.mjs
+          GLD_WORKER=../../entregas/worker${GLD_BUILD_VERSION}.mjs node tests/roles159/integration.mjs
+          GLD_WORKER=../../entregas/worker${GLD_BUILD_VERSION}.mjs node tests/eventos145/integration.mjs
           node tests/publication-integrity.mjs
           node tests/ciudades-gestion/run.mjs
           node --test tests/public-territory.test.mjs tests/publicacion-reglas206.test.cjs tests/publicacion-generica.test.mjs tests/eventos-paquete.test.cjs tests/observabilidad/gh-detalle-sin-ttl.test.cjs tests/observabilidad/anunciantes-ramas-integradas.test.cjs
