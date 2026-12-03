@@ -282,6 +282,37 @@ test('P4-0018: Gran Hermano valida el rango de niveles antes de guardar altas y 
  assert.deepEqual(calls,[{nivel_id:'NUEVO',nombre:'Nivel seis',activo:true,numero:6,prioridad:0,orden:0}]);
 });
 
+test('P4-0031: diagnóstico privado distingue operaciones de Guía sin añadir solicitudes',async()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../plataforma/consumo-v44.js'),'utf8');
+ const config=source.slice(source.indexOf('const origin='),source.indexOf('let memory='));
+ const capture=source.slice(source.indexOf('window.fetch=async function'),source.indexOf('function mount()'));
+ const rows=[],requests=[];
+ const originalFetch=async(input,options)=>{
+  requests.push({input,options});
+  return Response.json({success:true},{headers:{'X-GLD-Action':'commerce'}});
+ };
+ const window={};
+ new Function('window','originalFetch','save','location',`
+   ${config}
+   const diagnosticReady=Promise.resolve(),authorized=()=>true,measurement=()=>null;
+   const deviceId=()=>'',interfaz=()=>'',detailHeader=()=>null,cloudflareMetrics=()=>({}),
+     operationsText=()=>'',cacheText=()=>'',numberHeader=()=>null;
+   ${capture}
+ `)(window,originalFetch,row=>rows.push(row),{href:'https://fixture.invalid/',pathname:'/plataforma/login.html'});
+ const origin='https://login.liqkoargentina.workers.dev';
+ for(const action of ['save_ficha','delete_sede','set_relaciones_sede']){
+  await window.fetch(origin+'/commerce',{method:'POST',body:JSON.stringify({action,id:'NO_REGISTRAR'})});
+ }
+ await window.fetch(origin+'/commerce?action=permisos_panel&id=NO_REGISTRAR');
+ await window.fetch(origin+'/commerce',{method:'OPTIONS'});
+ await window.fetch(origin+'/otra-ruta',{method:'POST',body:'{"action":"delete_sede"}'});
+ assert.deepEqual(rows.map(row=>row.accion),['save_ficha','delete_sede','set_relaciones_sede','permisos_panel','commerce','commerce']);
+ assert.equal(rows[4].metodo,'OPTIONS');
+ assert.equal(requests.length,6);
+ assert.equal(rows.length,6);
+ assert(!JSON.stringify(rows).includes('NO_REGISTRAR'));
+});
+
 test('P4-0033: Promocioná sólo prepara contenido guardado tras una carga vigente con cupo',async()=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/publicidad-panel147.js'),'utf8');
  const panel=fs.readFileSync(path.join(__dirname,'../plataforma/login.html'),'utf8');

@@ -8,6 +8,7 @@
   const key='gld_consumo_admin_v87';
   const origin='https://login.liqkoargentina.workers.dev';
   const allowed=new Set(['login','session','favoritos','anunciantes_autorizados','publicas','turnos','efemerides','perfil','crear','actualizar_perfil','actualizar_ciudad','cambiar_clave','eliminar_cuenta','agregar_favorito','quitar_favorito']);
+  const commerceActions=new Map([['save_ficha','POST'],['delete_sede','POST'],['set_relaciones_sede','POST'],['permisos_panel','GET']]);
   let memory=[],view=null,container=null,adminExpires=0;
   const authorized=()=>adminExpires>Date.now();
   const originalFetch=window.fetch.bind(window);
@@ -95,15 +96,18 @@
     if(!authorized())return originalFetch(input,options);
     let action=url.searchParams.get('action')||'';
     try{if(options&&typeof options.body==='string'){const body=JSON.parse(options.body);action=body.action||body.accion||action}}catch(_){}
-    action=allowed.has(String(action).toLowerCase())?String(action).toLowerCase():'';
+    const method=String(options?.method||input?.method||'GET').toUpperCase();
+    action=String(action).toLowerCase();
+    const commerceAction=url.pathname==='/commerce'&&commerceActions.get(action)===method?action:'';
+    action=commerceAction||(allowed.has(action)?action:'');
     const m=measurement();
-    const row={dispositivo:deviceId(),interfaz:interfaz(),medicion_id:m?.active?m.id:null,inicio_medicion_utc:m?new Date(m.start).toISOString():null,fecha:new Date().toISOString(),hora:new Date().toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}),pagina:location.pathname,ruta:url.pathname.replace(/(\/advertisers\/)[^/]+/g,'$1:id').replace(/(\/subscribers\/)[^/]+/g,'$1:id'),accion:action,metodo:String(options&&options.method||input&&input.method||'GET').toUpperCase()};
+    const row={dispositivo:deviceId(),interfaz:interfaz(),medicion_id:m?.active?m.id:null,inicio_medicion_utc:m?new Date(m.start).toISOString():null,fecha:new Date().toISOString(),hora:new Date().toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}),pagina:location.pathname,ruta:url.pathname.replace(/(\/advertisers\/)[^/]+/g,'$1:id').replace(/(\/subscribers\/)[^/]+/g,'$1:id'),accion:action,metodo:method};
     try{
       const response=await originalFetch(input,options);
       let resultado=response.ok?'Sin comprobar':'Error HTTP';
       try{const data=await response.clone().json();if(response.ok&&data&&typeof data.success==='boolean')resultado=data.success?'Aceptada':'Rechazada';}catch(_){}
       const operaciones=detailHeader(response,'X-GLD-Operations'),cache=detailHeader(response,'X-GLD-Cache-Checks'),consumption=detailHeader(response,'X-GLD-Consumption');
-      try{save({...row,...cloudflareMetrics(consumption),consumo_cloudflare:consumption,accion:response.headers.get('X-GLD-Action')||row.accion,operaciones,cache,detalle:operationsText(operaciones),cache_estado:cacheText(cache),estado:response.status,resultado,version:response.headers.get('X-GLD-Worker-Version'),request_id:response.headers.get('X-GLD-Request-Id'),consultas:numberHeader(response,'X-GLD-Read-Calls'),documentos:numberHeader(response,'X-GLD-Documents-Returned'),escrituras:numberHeader(response,'X-GLD-Write-Calls'),eliminaciones:numberHeader(response,'X-GLD-Delete-Calls'),origen:response.headers.get('X-GLD-Source'),bloqueadas:numberHeader(response,'X-GLD-Public-Blocked')})}catch(_){}
+      try{save({...row,...cloudflareMetrics(consumption),consumo_cloudflare:consumption,accion:commerceAction||response.headers.get('X-GLD-Action')||row.accion,operaciones,cache,detalle:operationsText(operaciones),cache_estado:cacheText(cache),estado:response.status,resultado,version:response.headers.get('X-GLD-Worker-Version'),request_id:response.headers.get('X-GLD-Request-Id'),consultas:numberHeader(response,'X-GLD-Read-Calls'),documentos:numberHeader(response,'X-GLD-Documents-Returned'),escrituras:numberHeader(response,'X-GLD-Write-Calls'),eliminaciones:numberHeader(response,'X-GLD-Delete-Calls'),origen:response.headers.get('X-GLD-Source'),bloqueadas:numberHeader(response,'X-GLD-Public-Blocked')})}catch(_){}
       return response;
     }catch(error){try{save({...row,estado:'Error de red',version:null,consultas:null,documentos:null,escrituras:null,eliminaciones:null})}catch(_){}throw error}
   };
