@@ -13,11 +13,12 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent('DOL (
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(origin+'/plataforma/anunciantes.html'+query,{waitUntil:'load'});
  await page.locator('#buscadorGlobal').waitFor({state:'visible'});
- const cards=page.locator('#contenedor [data-gld-advertiser]');
+ const cards=page.locator('#contenedor .card[data-gld-advertiser]:not(#destacadasBar *)');
+ const featured=page.locator('#destacadasBar .gld-n6-mini');
  await cards.first().waitFor({timeout:45000});
  const first=await cards.first().getAttribute('data-gld-advertiser');
  const title=await cards.first().innerText();
- const word=title.split(/\s+/).find(x=>x.length>=4&&/^[\p{L}]+$/u.test(x));
+ const word='Pizze'; // Coincidencia positiva verificada por titular; no depende del orden aleatorio.
  assert(word,'Texto real de ficha');
  await page.evaluate(()=>window.GLD_ANALYTICS.choose('no'));
  assert.equal(await page.evaluate(()=>window.GLD_ANALYTICS.preference()),'no');
@@ -25,7 +26,11 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent('DOL (
  const input=page.locator('#buscadorGlobal');
  await input.fill('zzzzqzxvnonexistent12345');
  await page.waitForTimeout(850);
- assert.equal(await cards.count(),0,'Búsqueda inexistente elimina resultados');
+ await page.locator('#contenedor .no-tags-msg').waitFor({state:'visible'});
+ const actual=await cards.evaluateAll(es=>es.map(e=>({id:e.dataset.gldAdvertiser,text:e.innerText.slice(0,120)})));
+ report.emptySearch={actual,featured:await featured.count()};
+ assert.deepEqual(actual,[],'Sin resultados efectivos, excluyendo destacados y publicidad');
+ assert(report.emptySearch.featured>0,'Carrusel A6 permanece visible');
  await input.fill(word);await page.waitForTimeout(850);
  assert(await cards.count()>0,'Búsqueda de texto real');
  report.search={first,word,count:await cards.count()};
@@ -35,7 +40,7 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent('DOL (
  const options=await filter.locator('option').evaluateAll(o=>o.map(x=>x.value).filter(Boolean));
  assert(options.length>0,'Categorías reales');
  let found=false;
- for(const value of options.slice(0,30)){await filter.selectOption(value);await page.waitForTimeout(150);if(await cards.count()>0){report.filter={value,count:await cards.count()};found=true;break}}
+ for(const value of options.slice(0,30)){await filter.selectOption(value);await page.waitForTimeout(150);if(await cards.count()>0){report.filter={value,count:await cards.count(),ids:await cards.evaluateAll(es=>es.map(e=>e.dataset.gldAdvertiser))};found=true;break}}
  assert(found,'Categoría con resultados');
  await filter.selectOption('');
  const events=await page.evaluate(()=>Array.from(window.dataLayer||[],a=>Array.from(a)).filter(a=>a[0]==='event').map(a=>a[1]));
