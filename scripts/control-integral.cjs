@@ -22,6 +22,7 @@ const groups = {
     ['Controles de acceso y revocaciones','node',['--test','tests/observabilidad/acceso-unificado201.test.mjs']],
     ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs']],
     ['Reglas de publicación','node',['--test','tests/publicacion-reglas206.test.cjs']],
+    ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
   navegador: [
     ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs']],
@@ -38,9 +39,27 @@ const groups = {
   compartido: [
     ['Sesiones, accesos administrativos y reintentos en fetch', 'node',['--test','tests/observabilidad/interceptores-sesion-combinados.test.cjs']],
     ['Integridad de los paquetes','node',['--test','tests/publicacion-generica.test.mjs','tests/recursos-publicos.test.mjs']],
+    ['Integridad del publicador selectivo','node',['--test','tests/publicacion-selectiva.test.mjs']],
     ['Cache de navegador pública','node',['tests/guia/public-cache.cjs']],
   ],
 };
+// El alcance reducido exige una clausura conocida. Las demás rutas activan
+// todos los controles, incluida cualquier modificación del catálogo territorial.
+function selectGroups(paths){
+ const all=Object.keys(groups);
+ if(!Array.isArray(paths)||!paths.length)return all;
+ const publicOnly=new Set(['/plataforma/carcasa.html','/plataforma/popups.js']);
+ // Analytics se comparte con otras interfaces públicas: el grupo usuario
+ // y los controles de navegador completos cubren sus consumidores.
+ publicOnly.add('/plataforma/analytics-ga4.js');
+ if(paths.every(p=>publicOnly.has(p)))return ['usuario','compartido','navegador'];
+ return all;
+}
+if(process.argv[2]==='--groups'){
+ const raw=process.argv[3]||'';
+ console.log(selectGroups(raw?raw.split(','):[]).join(' '));
+ process.exit(0);
+}
 const group = process.argv[2];
 if (!groups[group]) {console.error('Grupo inválido. Usar: '+Object.keys(groups).join(', '));process.exit(2);}
 const results=[];
