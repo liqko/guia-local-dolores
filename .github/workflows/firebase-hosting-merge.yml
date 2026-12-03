@@ -128,7 +128,15 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
         run: |
           set -euo pipefail
-          for area in usuario anunciante administrador compartido navegador; do
+          base=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
+          files=$(git log -1 --format='%(trailers:key=GLD-Hosting-Files,valueonly,unfold)' "$GITHUB_SHA")
+          if [[ -n "$base" && -n "$files" ]]; then
+            areas=$(node scripts/control-integral.cjs --groups "$files")
+          else
+            areas=$(node scripts/control-integral.cjs --groups)
+          fi
+          test -n "$areas"
+          for area in $areas; do
             node scripts/control-integral.cjs "$area"
           done
       - name: Conservar resultados si falla
