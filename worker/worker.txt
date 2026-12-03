@@ -3485,17 +3485,18 @@ function turnosForCycle(cycle, dateStr, now = Date.now()) {
   }
   return rows;
 }
+/** @param {GLDRecord228} left @param {GLDRecord228} right */
+function compareFarmShifts(left,right){
+  const key=(/** @type {GLDRecord228} */ row)=>text25(row.fecha_desde)+" "+text25(row.hora_desde)+" "+text25(row.nombre_sede);
+  return key(left).localeCompare(key(right),"es",{sensitivity:"base"});
+}
 /** @param {GLDCityDateRead231} options */
 async function farmTurnosPublicV3({ cache, cityId, fecha = "" }) {
   const city = text25(cityId);
   const date = text25(fecha) || fmtDate(/* @__PURE__ */ new Date());
   const base2 = await getFarmCityV2({ cache, cityId: city });
   if (base2.status) return base2;
-  const turnos = (base2.ciclos || []).filter((/** @type {{ activo: boolean; }} */ c) => c.activo !== false).flatMap((/** @type {GLDFarmCycle231} */ c) => turnosForCycle(c, date)).sort((/** @type {GLDRecord228} */ a, /** @type {GLDRecord228} */ b) => {
-    const ka = text25(a.fecha_desde) + " " + text25(a.hora_desde) + " " + text25(a.nombre_sede);
-    const kb = text25(b.fecha_desde) + " " + text25(b.hora_desde) + " " + text25(b.nombre_sede);
-    return ka.localeCompare(kb, "es", { sensitivity: "base" });
-  });
+  const turnos = (base2.ciclos || []).filter((/** @type {{ activo: boolean; }} */ c) => c.activo !== false).flatMap((/** @type {GLDFarmCycle231} */ c) => turnosForCycle(c, date)).sort(compareFarmShifts);
   return { success: true, ciudad_id: city, fecha: date, turnos };
 }
 
@@ -12068,7 +12069,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
   const date=text25(query.get('fecha'))||fmtDate(new Date());
   const cycles=/** @type {GLDFarmCycle231[]} */ (/** @type {unknown} */ (safe));
   const turnos=cycles.flatMap(cycle=>turnosForCycle(cycle,date))
-   .sort((a,b)=>(text25(a.fecha_desde)+' '+text25(a.hora_desde)+' '+text25(a.nombre_sede)).localeCompare(text25(b.fecha_desde)+' '+text25(b.hora_desde)+' '+text25(b.nombre_sede),'es',{sensitivity:'base'}));
+   .sort(compareFarmShifts);
   return json({success:true,ciudad_id:city,fecha:date,turnos},200,headers);
  }
  if(name==='events')return json({...edition,events:safe,data:safe,ciudad_id:city},200,headers);
