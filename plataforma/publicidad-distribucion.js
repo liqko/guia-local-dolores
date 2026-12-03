@@ -67,21 +67,46 @@
    // pero no ocupan en bloque el comienzo de la página.
    const advertisers=new Set(band.map(b=>String(b.anunciante_id||id(b))));
    const count=Math.min(slots-result.length,advertisers.size);
-   const assigned=wheel147(band,count,{...context,slotsPerPage:Math.max(count,Number(context.slotsPerPage)||count)});
-   result.push(...assigned);
+   result.push(...wheel147(band,count,context,{onePerAdvertiser:true}));
   }
-  if(result.length<slots)result.push(...wheel147(pool,slots-result.length,{...context,slotsPerPage:Math.max(slots,Number(context.slotsPerPage)||slots)}));
+  if(result.length<slots){
+   result.push(...wheel147(pool,slots-result.length,{...context,slotsPerPage:Math.max(slots,Number(context.slotsPerPage)||slots)},{assigned:result}));
+  }
   return result;
  }
- function wheel147(pool,slots,context){
+ function wheel147(pool,slots,context,{onePerAdvertiser=false,assigned=[]}={}){
   if(!slots)return [];
-  // One advertiser owns its positions, regardless of the number of active pieces.
+  // Las posiciones pertenecen al anunciante, aunque tenga varias piezas.
+  const advertiserKey=row=>String(row.anunciante_id||id(row));
   const groups=new Map();
-  for(const row of pool){const key=String(row.anunciante_id||id(row));if(!groups.has(key))groups.set(key,{key,weight:Math.max(1,Math.floor(Number(row.posiciones)||1)),level:level(row),pieces:[],credit:0,turns:0});groups.get(key).pieces.push(row);}
+  for(const row of pool){
+   const key=advertiserKey(row);
+   if(!groups.has(key))groups.set(key,{key,weight:onePerAdvertiser?1:Math.max(1,Math.floor(Number(row.posiciones)||1)),level:level(row),pieces:[],credit:0,turns:0});
+   groups.get(key).pieces.push(row);
+  }
   const advertisersPool=[...groups.values()].sort((a,b)=>b.level-a.level||hash(a.key)-hash(b.key));
   for(const g of advertisersPool)g.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
   const total=advertisersPool.reduce((n,g)=>n+g.weight,0),page=Math.max(1,Math.floor(Number(context.page)||1)),perPage=Math.max(slots,Math.floor(Number(context.slotsPerPage)||4));
   const offset=(page-1)*perPage,result=[];
+  if(onePerAdvertiser){
+   // Rotar primero dentro de cada nivel, sin repetir un anunciante en esta banda.
+   for(const nivel of [6,5,4]){
+    const band=advertisersPool.filter(g=>g.level===nivel);
+    for(let i=0;i<band.length&&result.length<slots;i++){
+     const turn=page-1+i;
+     const group=band[turn%band.length];
+     result.push(group.pieces[Math.floor(turn/band.length)%group.pieces.length]);
+    }
+   }
+   return result;
+  }
+  // Continuar desde las participaciones que ya recibió cada anunciante.
+  for(const group of advertisersPool)group.credit=assigned.length*group.weight;
+  for(const row of assigned){
+   const group=groups.get(advertiserKey(row));
+   group.credit-=total;
+   group.turns++;
+  }
   for(let turn=0;turn<offset+slots;turn++){
    if(turn&&turn%total===0){for(const lvl of [6,5,4]){const indices=advertisersPool.map((g,i)=>g.level===lvl?i:-1).filter(i=>i>=0);if(indices.length<2)continue;const ordered=indices.map(i=>advertisersPool[i]);ordered.push(ordered.shift());indices.forEach((index,i)=>advertisersPool[index]=ordered[i]);}}
    let winner=advertisersPool[0];
