@@ -429,6 +429,25 @@ async function publicarPaquetes(settings) {
 }
 return {publicarPaquetes,readJson};
 }
+// Contrato del overlay de código: los tres fragmentos publicados son inmutables.
+/** @param {string} source */
+export function territoryPublicationParts(source){
+ const unique=(/** @type {RegExp} */ pattern)=>{
+  const matches=[...source.matchAll(pattern)];
+  if(matches.length!==1)throw Error('Marcador territorial ausente o duplicado.');
+  return matches[0][0];
+ };
+ const revision=unique(/^\/\/ GLD_TERRITORY_REVISION [a-f0-9]{64}$/gm);
+ const snapshot=unique(/^const published = \{.+\};$/gm);
+ const books=unique(/^const paquetes = \/\* GLD_CITY_BOOKS \*\/ JSON\.parse\(.+\);$/gm);
+ const packet=JSON.parse(snapshot.slice('const published = '.length,-1));
+ const manifest=JSON.parse(JSON.parse(books.slice('const paquetes = /* GLD_CITY_BOOKS */ JSON.parse('.length,-2)));
+ if(packet.revision!==revision.slice('// GLD_TERRITORY_REVISION '.length)||packet.data?.success!==true||
+ ![packet.data.ciudades,packet.data.provincias,packet.data.paises].every(Array.isArray)||
+ !manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('Datos territoriales publicados inválidos.');
+ return {revision,snapshot,books};
+}
+
 export function createHostingCore({io,join,isDeepStrictEqual,sha256,gzip,byteLength}){
 const {readFile,readdir}=io;
 const site='sites/anunciantes-guialocal';
@@ -574,8 +593,22 @@ async function deployHosting(settings){
   if(watermark&&(!baseIndex?.etag||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
   if(overlay){
     const allowed=new Set(overlayPaths);
-    if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js')){
+    if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path.endsWith('-territorio-cache.js')){
       throw Error('El bloque incluye archivos fuera del alcance autorizado.');
+    }
+    const territoryPath='/plataforma/territorio-cache.js';
+    if(files.includes(territoryPath)){
+      const response=await read(new URL(territoryPath,'https://anunciantes-guialocal.web.app'),{
+        method:'GET',redirect:'error',signal:AbortSignal.timeout(30000),
+        headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'}
+      });
+      if(!response.ok)throw Error('No se pudo comprobar el catálogo territorial instalado.');
+      const installed=await response.text();
+      if(await sha256(await gzip(installed))!==previous.get(territoryPath))
+        throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
+      const candidate=await readFile(join(stage,territoryPath),'utf8');
+      if(!isDeepStrictEqual(territoryPublicationParts(installed),territoryPublicationParts(candidate)))
+        throw Error('La publicación de código alteraría los datos territoriales o los paquetes.');
     }
     for(const [path,hash] of previous)result.set(path,hash);
   }
