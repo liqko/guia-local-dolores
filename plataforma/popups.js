@@ -8,9 +8,10 @@ const write=(k,v)=>{try{localStorage.setItem(k,String(v))}catch(_){}};
 const installed=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const queue=[];let active=null,dialog=null,installPrompt=null,ready=false,offered=false,scheduled=false, entryReady=false, lastInteraction=0, retry=null;
 function enqueue(item){if(active?.id===item.id||queue.some(x=>x.id===item.id))return;queue.push(item);queue.sort((a,b)=>a.priority-b.priority);next();}
+function searchFocused(){try{const outer=document.activeElement;const el=outer?.tagName==='IFRAME'?outer.contentDocument?.activeElement:outer;return !!el?.matches('input:not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable=true]')}catch(_){return false}}
 function next(){
  if(!ready||active||!queue.length)return;
- if(queue[0].id==='install'&&(Date.now()-lastInteraction<15000||document.hidden)){if(!retry)retry=setTimeout(()=>{retry=null;next()},15000);return;}
+ if(queue[0].id==='install'&&(Date.now()-lastInteraction<15000||document.hidden||searchFocused())){if(!retry)retry=setTimeout(()=>{retry=null;next()},15000);return;}
  if(document.body.classList.contains('gld-bloqueado-total')||document.querySelector('#gldSubscriberOverlay.activo,#gldCityPrefOverlay.activo')){setTimeout(next,500);return;}
  while(queue.length){const item=queue.shift();if(!item.eligible||item.eligible()){active=item;break}}
  if(!active)return;
@@ -45,7 +46,9 @@ window.GLD_POPUPS={enqueue,consent,begin};
 function init(){if(!document.body||!window.GLD_ANALYTICS)return;
  function interaction(){lastInteraction=Date.now()}
  for(const type of ['input','keydown','pointerdown'])document.addEventListener(type,interaction,true);
- window.addEventListener('message',e=>{if(e.origin===location.origin&&e.data?.tipo==='gld_popup_interaction')interaction()});
+ const frame=document.getElementById('moduloCentralFrame'), observed=new WeakSet();
+ function watchFrame(){try{const doc=frame?.contentDocument;if(!doc||observed.has(doc))return;observed.add(doc);for(const type of ['input','keydown','pointerdown'])doc.addEventListener(type,interaction,true)}catch(_){}}
+ frame?.addEventListener('load',watchFrame);watchFrame();
 const button=document.createElement('button');button.type='button';button.textContent='Preferencias de estadísticas';button.style.cssText='display:block;margin:12px auto;padding:8px 12px;border:1px solid var(--gld-theme-border,#ccc);border-radius:8px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-text,#203844);font:14px system-ui;';button.onclick=()=>{ready=true;consent(true)};document.body.append(button);}
 document.addEventListener('DOMContentLoaded',init,{once:true});
 if(document.readyState==='complete')init();
