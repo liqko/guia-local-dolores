@@ -1,3 +1,15 @@
+## 03/12/2026 — Paso 4: contingencia sin conexión y conciliación de pruebas
+
+Rama `ejecucion/paso-4-20261203` sobre `aeab9d7c`. P4-0006-T01: `offline.html` lee una sola copia local de Guía por ciudad en `gld-paquetes-ciudad`; si falta el contexto o el libro válido, presenta estado vacío. Omite contenido restringido, promociones, eventos y turnos. El Service Worker instala y reutiliza la página de contingencia en su caché dedicada y conserva las cachés existentes de recursos inmutables. Chromium, con el servidor local detenido: cuatro escenarios aprobados. Service Worker 9/9, lector 15/15 y reutilización de Hosting 9/9. En el simulador del publicador, corte 4→2 solicitudes y 727→401 B; preservación 4→1 y 727→122 B. El lector ordinario sigue consultando el índice; reducir esa consulta requiere una señal de vigencia compatible con revocaciones y urgencias. La integridad estructural de la publicación sigue en su rama concurrente. Sin medición facturable ni instalación de este candidato.
+
+Se restituyó el cierre acotado del manifiesto raíz P4-0001-T01, acreditado el 27/11 en ambos dominios y CI 45459889869. P4-0040-T01 completó su verificación equivalente con Chromium: tres HTTP 404, una solicitud por imagen, texto visible en ambas tarjetas. Se preservó la evidencia institucional de P4-0006 y P4-0036 procedente de la rama `fix/p4-recursos-institucionales-20261201` (CI 46651962248 y preflight 46652666439).
+
+P4-0011 conserva abierto el timeout de Promociones del run 46981594963. Dos controles de listados GH en la suite de circuitos fallaron por `ghCiudadEtiqueta` ausente del arnés; la prueba histórica del manifiesto falla al exigir un cron que ya no figura en ese workflow. Se conserva el cierre histórico del manifiesto, circunscrito a su empaquetado y disponibilidad. Los responsables de los frentes activos pueden confirmar el impacto de esos fallos. El reclamo aprobó 18 escenarios de Chromium y 20 verificaciones DOM con servicios simulados; falta comprobación autenticada del circuito y persistencia. P4-0045 conserva el cotejo del overlay histórico y la comprobación autenticada pendiente.
+
+Segundo lote sobre el mismo corte: 30/37 en Eventos, Farmacias y Territorio. Aprobaron los 11 casos de baja territorial, los tres de autorización de Farmacias y las comprobaciones de vencimiento de Eventos. Seis casos de pestañas GH fallaron y un arnés histórico de Farmacias referencia un Worker retirado. El lote de recuperación y consumo obtuvo 9/11, con cuatro casos de espera comercial aprobados. Restan un arnés histórico de observabilidad que referencia otro archivo retirado y una expectativa de Publicidad 149 de 9 elementos frente a 10. El ensayo aislado en Chromium de Prestaciones y Cupos pasó con backend simulado y cuatro POST interceptados. Diagnósticos vinculados a sus tareas existentes.
+
+No hubo fusión ni publicación. Continúan pendientes las comprobaciones con sesión, las trazas desglosadas de los 5xx y las mediciones físicas de los circuitos que las requieren. Se conservaron los 68 números de ejecución.
+
 ## 03/12/2026 — Control automático fallido: Promociones (fuera del alcance P4-0006)
 
 Ejecución [46981594963](https://github.com/liqko/guia-local-dolores/actions/runs/46981594963), del 02/12 a las 19:08 ART, disparada por la actualización documental `5d4bd0500df059173d725317676afd9ea57062b8`. Navegador: 9/10 controles aprobados. Falló creación, edición, baja y recuperación de Promociones en `tests/browser/promociones-mutaciones.cjs:79` (`openPanel`): espera de 30 segundos; el botón de anunciante autorizado permaneció oculto. No se alcanzó la comprobación de las mutaciones. Causa pendiente: distinguir defecto de interfaz/ingreso de selector o expectativa de prueba desactualizados. Publicación omitida; no se acredita fallo funcional de Promociones en producción. Registrar para tratamiento separado por el ejecutor correspondiente, sin abrir otra auditoría, modificar pruebas ni desviar P4-0006 (Carcasa/Eventos, paquetes, distribución y consumos). Los dos cambios documentales anteriores permanecen en main.
@@ -76,11 +88,11 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 18
+- Pendientes de diagnóstico: 17
 - Diagnosticadas: 6
-- En corrección: 14
-- Corregidas y probadas localmente: 6
-- Publicadas y verificadas: 1
+- En corrección: 13
+- Corregidas y probadas localmente: 7
+- Publicadas y verificadas: 2
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
 

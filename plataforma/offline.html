@@ -23,44 +23,52 @@ input{border:1px solid var(--gld-theme-border,#b8c9d2);border-radius:9px;width:1
 'use strict';
 document.getElementById('reload').onclick=()=>location.assign('/plataforma/inicio.html');
 const status=document.getElementById('status'), list=document.getElementById('list'), search=document.getElementById('search');
-const all=[];
-function append(data,source){
- const items=Array.isArray(data)?data:(Array.isArray(data?.results)?data.results:(Array.isArray(data?.data)?data.data:[]));
- for(const item of items){
-  if(!item||typeof item!=='object'||item.bloqueado18)continue;
+function readBook(city){
+ return new Promise((resolve,reject)=>{
+  const open=indexedDB.open('gld-paquetes-ciudad');
+  // La pantalla de contingencia sólo lee una base creada por el lector público.
+  open.onupgradeneeded=()=>open.transaction.abort();
+  open.onerror=()=>reject(open.error);
+  open.onsuccess=()=>{
+   const db=open.result;
+   if(!db.objectStoreNames.contains('ciudades')){
+    db.close();resolve(null);return;
+   }
+   try{
+    const tx=db.transaction('ciudades','readonly');
+    const read=tx.objectStore('ciudades').get(city);
+    read.onsuccess=()=>resolve(read.result);
+    tx.oncomplete=()=>db.close();
+    tx.onabort=()=>{db.close();reject(tx.error);};
+   }catch(error){db.close();reject(error);}
+  };
+ });
+}
+function restricted(value){
+ return !!value&&typeof value==='object'&&
+  (value.bloqueado18===true||Object.values(value).some(restricted));
+}
+(async()=>{
+ let rows=[];
+ try{
+  const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null');
+  const city=String(context?.ciudad_id??'').trim();
+  if(city){
+   const book=await readBook(city);
+   const guide=book?.modules?.guide;
+   if(book?.city===city&&Number.isSafeInteger(book.revision)&&book.revision>0&&
+      guide?.success===true&&Array.isArray(guide.results))rows=guide.results;
+  }
+ }catch{}
+ const all=[];
+ for(const item of rows){
+  if(!item||typeof item!=='object'||item.bloqueado18||restricted(item))continue;
   const name=String(item.nombre||item.nombre_sede||item.nombre_fantasia||'').trim();
   if(!name)continue;
   const sede=Array.isArray(item.sedes)?item.sedes[0]:null;
   const dir=String(sede?.direccion||item.direccion||'').trim();
-  all.push({name,dir,source});
+  all.push({name,dir});
  }
-}
-try{
- const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null');
- const city=String(context?.ciudad_id||'');
- // Los datos públicos de la Guía ya se guardaban localmente antes de habilitar el modo offline.
- if(city){
-  for(let i=0;i<localStorage.length;i++){
-   const key=localStorage.key(i);
-   if(!key||!key.startsWith('gld_guia_cache_v3:')||!key.endsWith('|'+city))continue;
-   try{const value=JSON.parse(localStorage.getItem(key)||'null');append(value?.data,'local');}catch{}
-  }
- }
-}catch{}
-(async()=>{
- try{
-  const cache=await caches.open('gld-guide-public-v2');
-  const keys=await cache.keys();
-  let desiredCity='';
-  try{desiredCity=String(JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null')?.ciudad_id||'');}catch{}
-  for(const key of keys){
-   const url=new URL(key.url),city=url.searchParams.get('ciudad_id');
-   if(desiredCity&&city!==desiredCity)continue;
-   const response=await cache.match(key);
-   if(!response)continue;
-   try{append(await response.json(),'cache');}catch{}
-  }
- }catch{}
  const byName=new Map();
  for(const item of all){const key=item.name.toLocaleLowerCase('es')+'|'+item.dir.toLocaleLowerCase('es');if(!byName.has(key))byName.set(key,item);}
  const entries=[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));

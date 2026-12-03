@@ -1,13 +1,14 @@
 /* Guía Local: versión pública consultada, disponible sin conexión.
    Nunca guardar tokens, favoritos, cuentas, turnos vigentes ni respuestas privadas. */
 const SHELL_CACHE='gld-shell-v2';
+const OFFLINE_CACHE='gld-offline-v3';
 const PUBLIC_CACHE='gld-guide-public-v2';
 const OFFLINE_PAGE='/plataforma/offline.html';
-const SHELL=['/plataforma/offline.html','/plataforma/inicio.html','/plataforma/carcasa.html','/plataforma/anunciantes.html','/plataforma/eventos.html','/plataforma/promos.html','/plataforma/actividades.html','/plataforma/pwa-web.js'];
+const SHELL=['/plataforma/inicio.html','/plataforma/carcasa.html','/plataforma/anunciantes.html','/plataforma/eventos.html','/plataforma/promos.html','/plataforma/actividades.html','/plataforma/pwa-web.js'];
 const API_ORIGIN='https://login.liqkoargentina.workers.dev';
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
-   const cache=await caches.open(SHELL_CACHE);
+   const cache=await caches.open(OFFLINE_CACHE);
    await cache.add(OFFLINE_PAGE);
    // Otras pantallas se guardan al visitarlas, sin precarga de archivos no solicitados.
    await self.skipWaiting();
@@ -18,7 +19,7 @@ self.addEventListener('activate',event=>{
    for(const name of await caches.keys()){
      if((name.startsWith('gld-shell-')&&name!==SHELL_CACHE)||
         (name.startsWith('gld-guide-public-')&&name!==PUBLIC_CACHE)||
-        name.startsWith('gld-offline-'))await caches.delete(name);
+        (name.startsWith('gld-offline-')&&name!==OFFLINE_CACHE))await caches.delete(name);
    }
    await self.clients.claim();
  })());
@@ -68,10 +69,18 @@ self.addEventListener('fetch',event=>{
      try{
        const response=await fetch(request);
        const pathname=url.pathname;
-       if(response.ok&&SHELL.includes(pathname))event.waitUntil(cache.put(pathname,response.clone()).catch(()=>{}));
+       if(response.ok&&pathname===OFFLINE_PAGE){
+         const fallback=await caches.open(OFFLINE_CACHE);
+         event.waitUntil(fallback.put(OFFLINE_PAGE,response.clone()).catch(()=>{}));
+       }else if(response.ok&&SHELL.includes(pathname))event.waitUntil(cache.put(pathname,response.clone()).catch(()=>{}));
        return response;
      }catch(err){
-       return await cache.match(url.pathname)||await cache.match(OFFLINE_PAGE)||Response.error();
+       if(url.pathname!==OFFLINE_PAGE){
+         const saved=await cache.match(url.pathname);
+         if(saved)return saved;
+       }
+       const fallback=await caches.open(OFFLINE_CACHE);
+       return await fallback.match(OFFLINE_PAGE)||Response.error();
      }
    })());
    return;
