@@ -539,7 +539,7 @@ test('autoridad de publicación: Firestore condiciona escrituras y conserva la b
   const original={promo_id:id,anunciante_id:'fixture',ciudad_id:city,estado:'ACTIVA',estado_moderacion:'PUBLICADO',pausado:false};
   const time=seq=>'2026-11-25T12:00:00.'+String(seq).padStart(3,'0')+'Z';
   let row=original,revision=1,reads=0,writes=0;
-  const document=()=>({fields:Object.fromEntries(Object.entries(row).map(([key,value])=>[key,toFs(value)])),updateTime:time(revision)});
+  const document=()=>({name:'projects/fixture/databases/(default)/documents/'+collection+'/'+id,fields:Object.fromEntries(Object.entries(row).map(([key,value])=>[key,toFs(value)])),updateTime:time(revision)});
   t.mock.method(globalThis,'fetch',async (input,init={})=>{
     const url=new URL(input);
     assert.equal(url.hostname,'firestore.googleapis.com');

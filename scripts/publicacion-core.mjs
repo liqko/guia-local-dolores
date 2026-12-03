@@ -1,5 +1,24 @@
 // Núcleo único de publicación. Los adaptadores Node y Web aportan E/S, compresión y hash.
 // No depende de disco, credenciales, GitHub, Buffer ni APIs específicas de un runtime.
+// La edición se identifica por la versión autenticada de Firebase y la huella de cada archivo: SHA-256 del gzip
+// del contenido leído, igual al hash del inventario de Firebase. Los encabezados ETag no intervienen.
+const HOSTING_FILE_HASH229=/^[0-9a-f]{64}$/;
+
+/**
+ * @preserve
+ * @typedef {Record<string,unknown>} GLDCutRow231
+ * @typedef {Record<string,GLDCutRow231 & {field:string,id:string,metadata:string[],family?:string}>} GLDCutSchema231
+ * @typedef {{city:string,revision:number,modules:Record<string,GLDCutRow231>,schema?:GLDCutSchema231}} GLDCutBook231
+ * @typedef {{upsert:GLDCutRow231[],remove:string[],metadata:GLDCutRow231}} GLDCutChange231
+ * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCutChange231>,schema?:GLDCutSchema231}} GLDCutDelta231
+ * @typedef {Record<string,{key:string,revision:number,deltas:number[]}>} GLDCutManifest231
+ * @typedef {{cutoff:number,manifest:GLDCutManifest231,schema?:GLDCutSchema231,recoveredAt?:number}} GLDCutIndex231
+ * @typedef {{city:string,from?:number,changes?:Record<string,GLDCutChange231>,replacements?:Record<string,GLDCutRow231>}} GLDCutCityChange231
+ * @typedef {{after:number,cutoff:number,complete:boolean,cities:GLDCutCityChange231[],initial?:GLDCutBook231[],retired?:string[],urgent?:boolean,urgentDay?:number,urgentGuards?:{city:string,module:string,id:string}[],schema?:GLDCutSchema231,recoveredAt?:number,gh_summary?:{revisions?:Record<string,number>}}} GLDCutSource231
+ * @typedef {{readFile:(path:string,encoding:'utf8')=>Promise<string>,writeFile:(path:string,contents:string,options?:{mode:number})=>Promise<void>,mkdir:(path:string,options:{recursive:boolean})=>Promise<unknown>}} GLDCutIo231
+ * @typedef {{applyDelta:(book:GLDCutBook231,delta:GLDCutDelta231)=>GLDCutBook231,idOf:(row:GLDCutRow231,key:string)=>string,schemaOf:(book:{schema?:GLDCutSchema231})=>GLDCutSchema231,validBook:(book:unknown,city:string)=>book is GLDCutBook231}} GLDCutBookTools231
+ * @param {{io:GLDCutIo231,join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,encodeCity:(city:string)=>string,bookTools:GLDCutBookTools231}} ports
+ */
 export function createCutCore({io,join,isDeepStrictEqual,encodeCity,bookTools}){
 const {readFile,writeFile,mkdir}=io;
 const { applyDelta, idOf, schemaOf, validBook } = bookTools;
@@ -13,10 +32,18 @@ function ultimoCorte(now = Date.now()) {
   return Math.floor((now - offsetMs) / dayMs) * dayMs + offsetMs;
 }
 
+/**
+ * @preserve
+ * @param {number} cut
+ */
 function requireCut(cut) {
   if (!Number.isSafeInteger(cut) || ultimoCorte(cut) !== cut) throw Error('Corte de publicación inválido');
 }
 
+/**
+ * @preserve
+ * @param {GLDCutManifest231} manifest
+ */
 function validateManifest(manifest) {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) throw Error('Manifiesto inválido');
   for (const [city, entry] of Object.entries(manifest)) {
@@ -27,10 +54,28 @@ function validateManifest(manifest) {
   }
 }
 
+/**
+ * @preserve
+ * @param {unknown} payload
+ * @returns {GLDCutRow231[]}
+ */
+function publicationRows(payload){
+  if(!Array.isArray(payload))throw Error('Módulo público inválido');
+  return payload;
+}
+
+/**
+ * @preserve
+ * @param {GLDCutBook231} before
+ * @param {GLDCutBook231} after
+ * @param {string} name
+ * @returns {GLDCutChange231|undefined}
+ */
 function moduleChange(before, after, name) {
   const {field,id:idField}=schemaOf(after)[name];
-  const { [field]: oldRows, ...oldMetadata } = (before.modules[name]??{success:true,[field]:[]});
-  const { [field]: newRows, ...metadata } = after.modules[name];
+  const { [field]: previousPayload, ...oldMetadata } = (before.modules[name]??{success:true,[field]:[]});
+  const { [field]: nextPayload, ...metadata } = after.modules[name];
+  const oldRows=publicationRows(previousPayload),newRows=publicationRows(nextPayload);
   const oldIds = new Map(oldRows.map(row => [idOf(row, idField), row]));
   const newIds = new Set(newRows.map(row => idOf(row, idField)));
   if (oldIds.has('') || oldIds.size !== oldRows.length || newIds.has('') || newIds.size !== newRows.length) {
@@ -43,6 +88,11 @@ function moduleChange(before, after, name) {
   }
 }
 
+/**
+ * @preserve
+ * @param {GLDCutBook231} before
+ * @param {GLDCutDelta231} batch
+ */
 function publicChanges(before, batch) {
   for (const [name, change] of Object.entries(batch.changes ?? {})) {
     if (!Object.hasOwn(schemaOf(batch.schema?{schema:batch.schema}:before),name)) throw Error('Módulo de publicación inválido');
@@ -55,14 +105,20 @@ function publicChanges(before, batch) {
     }
   }
   const next = applyDelta(before,batch);
-  const changes = {};
-  for (const name of Object.keys(batch.changes)) {
-    const change = moduleChange(before,next,name);
-    if (change) changes[name] = change;
-  }
+  /** @preserve @type {Record<string,GLDCutChange231>} */
+  const changes=Object.fromEntries(Object.keys(batch.changes).flatMap(name=>{
+    const change=moduleChange(before,next,name);
+    return change?[[name,change]]:[];
+  }));
   return {next,changes};
 }
 
+/**
+ * @preserve
+ * @param {Record<string,GLDCutChange231>} earlier
+ * @param {Record<string,GLDCutChange231>} latest
+ * @param {GLDCutSchema231} schema
+ */
 function combineChanges(earlier, latest, schema) {
   const result = {...earlier};
   for (const [name, change] of Object.entries(latest)) {
@@ -90,19 +146,25 @@ function combineChanges(earlier, latest, schema) {
 
 // source is produced by the public projection export. A missing or partial cut
 // must fail instead of treating an unavailable city as a day with no changes.
+/**
+ * @preserve
+ * @param {GLDCutBook231} book
+ */
 function ghCityMembership219(book){
- const groups={revision:book.revision,eventos_vip:[],eventos_free:[],actividades:[],publicidad:[]};
- const sets=Object.fromEntries(Object.keys(groups).filter(k=>k!=='revision').map(k=>[k,new Set()]));
+ const sets={eventos_vip:new Set(),eventos_free:new Set(),actividades:new Set(),publicidad:new Set()};
  for(const [name,spec] of Object.entries(schemaOf(book))){
   if(name!=='events'&&name!=='activities'&&name!=='ads'&&spec.family!=='ads'&&!name.startsWith('ads_'))continue;
-  for(const row of book.modules[name]?.[spec.field]||[]){
+  for(const row of publicationRows(book.modules[name]?.[spec.field]||[])){
    const id=idOf(row,spec.id);if(!id)throw Error('Identidad de publicación inválida');
    sets[name==='events'?(String(row.nivel||'').toUpperCase()==='FREE'?'eventos_free':'eventos_vip'):name==='activities'?'actividades':'publicidad'].add(id);
   }
  }
- for(const [key,ids] of Object.entries(sets))groups[key]=[...ids].sort();
- return groups;
+ return {revision:book.revision,eventos_vip:[...sets.eventos_vip].sort(),eventos_free:[...sets.eventos_free].sort(),actividades:[...sets.actividades].sort(),publicidad:[...sets.publicidad].sort()};
 }
+/**
+ * @preserve
+ * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string}} options
+ */
 async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath }) {
   requireCut(previous.cutoff);
   requireCut(source.cutoff);
@@ -124,6 +186,11 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   const protection=new Map(),guards=source.urgentGuards??[];
   if(!Array.isArray(guards)||guards.length>10000)throw Error('Protección urgente inválida');
   for(const e of guards){if(typeof e?.city!=='string'||typeof e.module!=='string'||typeof e.id!=='string'||!e.id)throw Error('Protección urgente inválida');const key=JSON.stringify([e.city,e.module]),ids=protection.get(key)??new Set();ids.add(e.id);protection.set(key,ids);}
+  /**
+   * @preserve
+   * @param {string} city
+   * @param {string} name
+   */
   const protectedIds=(city,name)=>protection.get(JSON.stringify([city,name]))??new Set();
   if (urgent && (source.cutoff !== source.after || initial.length || retired.length || source.schema)) {
     throw Error('Una publicación urgente sólo aplica diferencias de registros a la edición vigente');
@@ -166,7 +233,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
     const changesInput={...input.changes};
     for (let [name,replacement] of Object.entries(input.replacements??{})) {
       if (!Object.hasOwn(descriptors,name)||Object.hasOwn(changesInput,name)) throw Error('Módulo público duplicado o inválido');
-      if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=book.modules[name]?.[field]??[];replacement={...replacement,[field]:[...replacement[field].filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
+      if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=publicationRows(book.modules[name]?.[field]??[]);replacement={...replacement,[field]:[...publicationRows(replacement[field]).filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
       const modules={...book.modules};
       for(const [key,{field}] of Object.entries(descriptors))if(!modules[key])modules[key]={success:true,[field]:[]};
       const replaced={...book,...(targetSchema?{schema:targetSchema}:{}),modules:{...modules,[name]:replacement}};
@@ -241,19 +308,57 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
 }
 return {aplicarCorte,ultimoCorte,ghCityMembership219};
 }
-export function createTerritoryCore({io,sha256}){
+/**
+ * @preserve
+ * @typedef {(url:string|URL,options:RequestInit)=>Promise<Response>} GLDPublicationRead231
+ * @typedef {(step:Record<string,unknown>)=>void} GLDPublicationObserver231
+ */
+// Consume only a response from the explicitly selected origin and record failed attempts too.
+/**
+ * @preserve
+ * @param {GLDPublicationRead231} read
+ * @param {string|URL} url
+ * @param {RequestInit} options
+ * @param {(response: Response|undefined, raw: string|undefined, complete: boolean) => void} observe
+ */
+export async function readPublicationResponse(read,url,options,observe){
+ let response,raw,complete=false;
+ try{
+  response=await read(url,{...options,redirect:'manual'});
+  if(response.status===0||response.status>=300&&response.status<400)throw Error('Redirección HTTP rechazada ('+response.status+').');
+  raw=await response.text();
+  complete=true;
+  return {response,raw};
+ }finally{observe(response,raw,complete);}
+}
+/**
+ * @preserve
+ * @typedef {string|Uint8Array<ArrayBuffer>} GLDPublicationBytes231
+ * @param {{io:Pick<GLDCutIo231,'readFile'|'writeFile'>,sha256:(input:GLDPublicationBytes231)=>Promise<string>,gzip:(input:string)=>Promise<GLDPublicationBytes231>}} ports
+ */
+export function createTerritoryCore({io,sha256,...deps}){
+const {gzip}=deps;
 const {readFile,writeFile}=io;
 const WORKER='https://login.liqkoargentina.workers.dev/territory/public';
 const LIVE='https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js';
 const MARKER='/* GLD_TERRITORY_SNAPSHOT */ null;';
 const revisionLine=/^\/\/ GLD_TERRITORY_REVISION ([a-f0-9]{64})$/m;
 
+/**
+ * @preserve
+ * @param {unknown} value
+ * @returns {unknown}
+ */
 function canonical(value){
  if(Array.isArray(value))return value.map(canonical);
  if(value===null||typeof value!=='object')return value;
- return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])]));
+ return Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(Reflect.get(value,key))]));
 }
 
+/**
+ * @preserve
+ * @param {{success?:unknown,version?:unknown,paises?:unknown,provincias?:unknown,ciudades?:unknown}|null|undefined} received
+ */
 async function snapshot(received){
  const {paises,provincias,ciudades}=received??{};
  if(received?.success!==true||![paises,provincias,ciudades].every(Array.isArray)){
@@ -264,23 +369,44 @@ async function snapshot(received){
  return {data,revision:await sha256(JSON.stringify(data))};
 }
 
-async function readPublished(read){
- const response=await read(LIVE,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+/**
+ * @preserve
+ * @param {GLDPublicationRead231} read
+ * @param {string} url
+ * @param {(step: Record<string, unknown>) => void} observe
+ */
+const readTerritory=(read,url,observe)=>readPublicationResponse(read,url,{cache:'no-store',signal:AbortSignal.timeout(20000)},(response,raw,complete)=>observe({service:'territorio',method:'GET',path:new URL(url).pathname,status:response?.status??null,requestBodyBytes:0,responseBodyBytes:raw===undefined?null:new TextEncoder().encode(raw).byteLength,complete}));
+/**
+ * @preserve
+ * @param {GLDPublicationRead231} read
+ * @param {(step: Record<string, unknown>) => void} observe
+ */
+async function readPublished(read,observe){
+ const {response,raw:source}=await readTerritory(read,LIVE,observe);
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
- return {source:await response.text(),etag:response.headers.get('etag')};
+ return {source,hash:await sha256(await gzip(source))};
 }
+/**
+ * @preserve
+ * @param {string|undefined} source
+ */
 async function publishedSnapshot(source){
- const stored=source?.match(/^const published = (\{.+\});$/m)?.[1];
+ if(typeof source!=='string')throw Error('Falta el catálogo territorial instalado.');
+ const stored=source.match(/^const published = (\{.+\});$/m)?.[1];
  if(!stored)throw Error('Falta el catálogo territorial instalado.');
  const prepared=await snapshot(JSON.parse(stored).data);
  if(prepared.revision!==revisionLine.exec(source)?.[1])throw Error('Catálogo territorial instalado inválido.');
  return prepared;
 }
 
-async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false}){
- let installedPacket=dataOnly?await readPublished(read):null;
- if(dataOnly&&(!scheduled||preserve||!installedPacket?.etag||!/^"[^"\r\n]+"$/.test(installedPacket.etag)))throw Error('Falta huella del catálogo instalado para el corte.');
- let source=dataOnly?installedPacket.source:await readFile(file,'utf8');
+/**
+ * @preserve
+ * @param {{file:string,read?:GLDPublicationRead231,scheduled?:boolean,stageUnchanged?:boolean,preserve?:boolean,dataOnly?:boolean,observe?:GLDPublicationObserver231}} options
+ */
+async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnchanged=false,preserve=false,dataOnly=false,observe=()=>{}}){
+ let installedPacket=dataOnly?await readPublished(read,observe):null;
+ if(dataOnly&&(!scheduled||preserve||!installedPacket?.hash))throw Error('Falta huella del catálogo instalado para el corte.');
+ let source=installedPacket?installedPacket.source:await readFile(file,'utf8');
  if(dataOnly){
   await publishedSnapshot(source);
   const publishedLine=/^const published = \{.+\};$/m,booksLine=/^const paquetes = \/\* GLD_CITY_BOOKS \*\/ JSON\.parse\(.+\);$/m;
@@ -290,17 +416,17 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  if(source.split(MARKER).length!==2)throw Error('Marcador de catálogo público ausente o duplicado.');
  let prepared,existing;
  if(preserve){
-  existing=(await readPublished(read)).source;
+  existing=(await readPublished(read,observe)).source;
   prepared=await publishedSnapshot(existing);
  }else{
   try{
-   const response=await read(WORKER,{cache:'no-store',signal:AbortSignal.timeout(20000)});
+   const {response,raw}=await readTerritory(read,WORKER,observe);
    if(!response.ok)throw Error('Catálogo público no disponible (HTTP '+response.status+').');
-   prepared=await snapshot(await response.json());
+   prepared=await snapshot(JSON.parse(raw));
   }catch(error){
    if(scheduled)throw error;
    // En un push se puede conservar el catálogo instalado si falla el origen.
-   existing=(await readPublished(read).catch(()=>null))?.source;
+   existing=(await readPublished(read,observe).catch(()=>null))?.source;
    try{prepared=await publishedSnapshot(existing);}catch{throw error;}
    console.warn('Catálogo de origen temporalmente inaccesible. Se conserva el publicado.');
   }
@@ -308,34 +434,51 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  const {data,revision}=prepared;
  // En push se prepara la copia aunque no cambie; el indicador debe reflejar el cambio real.
  // Si no se puede leer Hosting durante un push, conservar el comportamiento de arranque.
- const installed=installedPacket?.source??existing??(await readPublished(read).catch(error=>{if(scheduled)throw error;return null;}))?.source;
+ const installed=installedPacket?.source??existing??(await readPublished(read,observe).catch(error=>{if(scheduled)throw error;return null;}))?.source;
  const changed=revisionLine.exec(installed??'')?.[1]!==revision;
- if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(dataOnly?{territoryEtag:installedPacket.etag}:{})};
+ if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
- return {changed,revision,...(dataOnly?{territoryEtag:installedPacket.etag}:{})};
+ return {changed,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
 }
 return {preparePublicTerritory};
 }
-export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity}){
+/**
+ * @preserve
+ * @typedef {{join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,sha256:(value:GLDPublicationBytes231)=>Promise<string>,byteLength:(value:GLDPublicationBytes231)=>number}} GLDPublicationUtilities231
+ * @param {GLDPublicationUtilities231 & {io:GLDCutIo231,aplicarCorte:ReturnType<typeof createCutCore>['aplicarCorte'],ultimoCorte:ReturnType<typeof createCutCore>['ultimoCorte'],defaultIdentity:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,gzip:(value:string)=>Promise<GLDPublicationBytes231>}} ports
+ */
+export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity,...deps}){
+const {gzip}=deps;
 const {readFile,writeFile,mkdir}=io;
 const worker = 'https://login.liqkoargentina.workers.dev/internal/city-books';
 const hosting = 'https://anunciantes-guialocal.web.app/';
 
 
+/**
+ * @preserve
+ * @param {GLDPublicationRead231} read
+ * @param {string|URL} url
+ * @param {Omit<RequestInit,'body'> & {body?:string,allowMissing?:boolean,observe?:GLDPublicationObserver231,capture?:(value:{response:Response,raw:string})=>void}} [settings]
+ */
 async function readJson(read, url, settings) {
-  const {allowMissing=false,observe=(_step)=>{},capture=(_response)=>{},...options}=settings??{};
-  const response = await read(url, {...options,redirect:'error',signal:AbortSignal.timeout(90000)});
-  const raw=await response.text(),target=new URL(url);
-  let consumption=null;
-  if(target.href===worker){
-    const header=response.headers.get('X-GLD-Consumption');
-    if(header)try{consumption=JSON.parse(decodeURIComponent(header));}catch{}
-  }
-  observe({service:target.origin===new URL(hosting).origin?'hosting':target.href===worker?'worker':'identidad',
-    method:options.method??'GET',status:response.status,requestBodyBytes:byteLength(options.body??''),
-    responseBodyBytes:byteLength(raw),...(target.href===worker?{consumption}:{})});
-  capture(response);
+  /** @preserve @type {GLDPublicationObserver231} */
+  const ignoreObservation=()=>{};
+  /** @preserve @type {(value:{response:Response,raw:string})=>void} */
+  const ignoreCapture=()=>{};
+  const {allowMissing=false,observe=ignoreObservation,capture=ignoreCapture,...options}=settings??{};
+  const target=new URL(url);
+  const {response,raw}=await readPublicationResponse(read,url,{...options,signal:AbortSignal.timeout(90000)},(response,raw,complete)=>{
+    let consumption=null;
+    if(target.href===worker){
+      const header=response?.headers.get('X-GLD-Consumption');
+      if(header)try{consumption=JSON.parse(decodeURIComponent(header));}catch{}
+    }
+    observe({service:target.origin===new URL(hosting).origin?'hosting':target.href===worker?'worker':'identidad',
+      method:options.method??'GET',status:response?.status??null,requestBodyBytes:byteLength(options.body??''),
+      responseBodyBytes:raw===undefined?null:byteLength(raw),complete,...(target.href===worker?{consumption}:{})});
+  });
+  capture({response,raw});
   if (response.status === 404 && allowMissing) return null;
   if (!response.ok) {
     let detail='';
@@ -345,9 +488,18 @@ async function readJson(read, url, settings) {
   return JSON.parse(raw);
 }
 
+/**
+ * @preserve
+ * @returns {Promise<{cutoff?:number,changed?:boolean,watermark?:boolean,manifest?:GLDCutManifest231}>}
+ * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,baseVersion?:string,coordinationToken?:string}} settings
+ */
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryEtag,coordinationToken}=settings;
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryHash,baseVersion,coordinationToken}=settings;
+  /**
+   * @preserve
+   * @param {Record<string,unknown>} body
+   */
   const call = async (body,allowMissing=false) => readJson(read,worker,{
     method:'POST',allowMissing,observe,
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
@@ -365,12 +517,15 @@ async function publicarPaquetes(settings) {
     if(verifyPublished||ghSummaryPath){
       installed=await readJson(read,new URL(indexPath,hosting),{cache:'no-store',observe});
       if(installed.cutoff!==cutoff)throw Error('Hosting todavía no confirma el índice del corte');
-      if(verifyPublished){const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
+      if(verifyPublished){if(stage===undefined)throw Error('Falta la etapa para comprobar el índice del corte');const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
     }
+    /** @preserve @type {{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}|undefined} */
     let gh_summary;
     if(ghSummaryPath){
-      gh_summary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
-      if(gh_summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(gh_summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==gh_summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
+      /** @preserve @type {{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}} */
+      const summary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
+      if(summary.cutoff!==cutoff||!isDeepStrictEqual(Object.keys(summary.revisions).sort(),Object.keys(installed.manifest).sort())||Object.entries(installed.manifest).some(([city,entry])=>entry.revision!==summary.revisions[city]))throw Error('Resumen no corresponde a la edición instalada');
+      gh_summary=summary;
     }
     if(gh_summary&&installed?.recoveredAt!==undefined)gh_summary.recoveredAt=installed.recoveredAt;
     const result = await call({op:mode==='commit-urgent'?'commit-urgent':privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
@@ -380,19 +535,25 @@ async function publicarPaquetes(settings) {
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');
-  let base={status:0,etag:null};
+  /** @preserve @type {{status:number,hash:string|null}} */
+  let base={status:0,hash:null};
+  let indexSource='';
   const previous = await readJson(read,new URL(indexPath,hosting),{
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
-    capture:response=>{base={status:response.status,etag:response.headers.get('etag')};},
+    capture:captured=>{base={status:captured.response.status,hash:null};indexSource=captured.raw;},
   });
   if(planPath){
     if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
-    if(base.status!==404&&(!base.etag||!/^"[^"\r\n]+"$/.test(base.etag)))throw Error('Falta huella verificable del índice instalado.');
+    if(base.status===200)base.hash=await sha256(await gzip(indexSource));
     const contentHash=previous&&await sha256(JSON.stringify({manifest:previous.manifest,schema:previous.schema}));
-    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryEtag?{territoryEtag}:{})}),{mode:0o600});
+    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryHash?{territoryHash}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
+  /**
+   * @preserve
+   * @param {string} path
+   */
   const readPublished = path => readJson(read,new URL(path,hosting),{observe});
   if (mode === 'preserve') {
     return aplicarCorte({previous,
@@ -429,15 +590,33 @@ async function publicarPaquetes(settings) {
 }
 return {publicarPaquetes,readJson};
 }
+/**
+ * @preserve
+ * @typedef {{name:string,isFile:()=>boolean,isDirectory:()=>boolean}} GLDHostingDirectoryEntry231
+ * @typedef {{(path:string,encoding:'utf8'):Promise<string>,(path:string):Promise<GLDPublicationBytes231>}} GLDHostingReadFile231
+ * @param {GLDPublicationUtilities231 & {io:{readFile:GLDHostingReadFile231,readdir:(path:string,options:{withFileTypes:true})=>Promise<GLDHostingDirectoryEntry231[]>},gzip:(value:GLDPublicationBytes231)=>Promise<GLDPublicationBytes231>}} ports
+ */
 export function createHostingCore({io,join,isDeepStrictEqual,sha256,gzip,byteLength}){
 const {readFile,readdir}=io;
 const site='sites/anunciantes-guialocal';
 const api='https://firebasehosting.googleapis.com/v1beta1/';
 const packageRoot='/plataforma/paquetes-ciudad/';
 const manifestPath=packageRoot+'publicacion.json';
+/**
+ * @preserve
+ * @param {string} path
+ */
 const isPublishedData=path=>path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js';
+/**
+ * @preserve
+ * @param {string} path
+ */
 const isSeo=path=>path.startsWith('/seo/')||path==='/sitemap.xml'||path==='/robots.txt';
 
+/**
+ * @preserve
+ * @param {{cleanUrls?:boolean,headers?:{source:string,headers:{key:string,value:string}[]}[],redirects?:{source:string,destination:string,type:number}[],rewrites?:{source:string,destination:string}[],public?:string,ignore?:string[]}} options
+ */
 function servingConfig({cleanUrls,headers=[],redirects=[],rewrites=[],...other}){
   if(Object.keys(other).some(key=>!['public','ignore'].includes(key)))throw Error('Configuración Hosting fuera del contrato del publicador.');
   return {
@@ -448,6 +627,11 @@ function servingConfig({cleanUrls,headers=[],redirects=[],rewrites=[],...other})
   };
 }
 
+/**
+ * @preserve
+ * @param {string} stage
+ * @returns {Promise<string[]>}
+ */
 async function stagePaths(stage,dir=''){
   const files=[];
   for(const entry of await readdir(join(stage,dir),{withFileTypes:true})){
@@ -460,31 +644,46 @@ async function stagePaths(stage,dir=''){
   return files;
 }
 
+/**
+ * @preserve
+ * @param {string} token
+ * @param {GLDPublicationRead231} read
+ * @param {GLDPublicationObserver231} observe
+ */
 function hostingApi(token,read,observe){
   if(!token)throw Error('Falta autorización de Hosting.');
   const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
+  /**
+   * @preserve
+   * @param {string} path
+   * @param {[options?:{method?:string,body?:object,bytes?:Uint8Array<ArrayBuffer> }|null]} args
+   */
   const call=async(path,...args)=>{
     const {method='GET',body,bytes}=args[0]??{};
     const url=new URL(path,api);
-    if(!['firebasehosting.googleapis.com','upload-firebasehosting.googleapis.com'].includes(url.hostname)||url.protocol!=='https:')throw Error('Destino Hosting inválido.');
+    if(!['https://firebasehosting.googleapis.com','https://upload-firebasehosting.googleapis.com'].includes(url.origin)||url.username||url.password)throw Error('Destino Hosting inválido.');
     const payload=bytes??(body?JSON.stringify(body):undefined);
     const sent=payload?byteLength(payload):0;
-    const response=await read(url,{method,redirect:'error',signal:AbortSignal.timeout(90000),
+    const {response,raw}=await readPublicationResponse(read,url,{method,signal:AbortSignal.timeout(90000),
       headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:bytes?{'Content-Type':'application/octet-stream'}:{})},
-      ...(payload?{body:payload}:{})});
-    const raw=await response.text();
-    const received=byteLength(raw);
-    metrics.requests++;
-    metrics.requestBodyBytes+=sent;
-    metrics.responseBodyBytes+=received;
-    if(bytes)metrics.uploadBytes+=sent;
-    observe({method,path:url.pathname,status:response.status,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes)});
+      ...(payload?{body:payload}:{})},(response,raw,complete)=>{
+      const received=raw===undefined?null:byteLength(raw);
+      metrics.requests++;
+      metrics.requestBodyBytes+=sent;
+      metrics.responseBodyBytes+=received??0;
+      if(bytes)metrics.uploadBytes+=sent;
+      observe({service:'firebase-hosting',method,path:url.pathname,status:response?.status??null,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes),complete});
+    });
     if(!response.ok)throw Object.assign(Error('Hosting: '+method+' '+url.pathname+' respondió '+response.status),{status:response.status});
     return raw&&!bytes?JSON.parse(raw):null;
   };
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
   return {call,latest,metrics};
 }
+/**
+ * @preserve
+ * @param {{expected:string,version:string,token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,beforeSubmit?:()=>Promise<void>}} settings
+ */
 async function releaseHostingVersion(settings){
   const {expected,version,token,read=fetch,observe=(_step)=>{},beforeSubmit=async()=>{}}=settings;
   const {call,latest,metrics}=hostingApi(token,read,observe);
@@ -493,13 +692,19 @@ async function releaseHostingVersion(settings){
   if(active===version)return {previous:expected,version,metrics};
   if(active!==expected)throw Object.assign(Error('Cambió Hosting antes de activar.'),{code:'HOSTING_STALE_BASE'});
   await beforeSubmit();
-  try{await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});}catch(error){if(Number.isInteger(error?.status)&&error.status>=400&&error.status<500)error.releaseRejected=true;throw error;}
+  try{await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});}catch(error){if(error&&typeof error==='object'&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500)Object.assign(error,{releaseRejected:true});throw error;}
   if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
   return {previous:expected,version,metrics};
 }
+/**
+ * @preserve
+ * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
+ * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ */
 async function deployHosting(settings){
   const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
-  if(!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
+  if(typeof mode!=='string'||!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
   const rollback=mode==='rollback'||mode==='rollback-check';
   const overlay=mode==='overlay';
   const seo=mode==='seo',data=mode==='data';
@@ -508,7 +713,12 @@ async function deployHosting(settings){
   if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
   if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
+  /**
+   * @preserve
+   * @param {string} version
+   */
   const listFiles=async version=>{
+    /** @preserve @type {Map<string,string>} */
     const files=new Map();
     let page='';
     do{
@@ -525,25 +735,23 @@ async function deployHosting(settings){
   if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
   if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
     !/^[A-Za-z0-9_-]+$/.test(target.slice((site+'/versions/').length))))throw Error('Indicá las dos versiones y verificá cuál está activa.');
-  if(baseIndex){
-    const url=new URL(manifestPath,'https://anunciantes-guialocal.web.app');
-    const response=await read(url,{method:'HEAD',redirect:'error',signal:AbortSignal.timeout(30000),
-      headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'}});
-    observe({service:'hosting-index',method:'HEAD',path:url.pathname,status:response.status,requestBodyBytes:0,responseBodyBytes:0,upload:false});
-    if(response.status!==baseIndex.status||(response.status!==404&&
-      (!baseIndex.etag||response.headers.get('etag')!==baseIndex.etag))){
-      throw Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.');
-    }
-  }
-  if(seo||data){
-    const response=await read(new URL('https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js'),{
-      method:'HEAD',redirect:'error',signal:AbortSignal.timeout(30000),headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'},
-    });
-    if(!baseIndex?.territoryEtag||!response.ok||response.headers.get('etag')!==baseIndex.territoryEtag)
-      throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
-  }
+  // La versión autenticada de Firebase identifica la edición; los archivos leídos al preparar deben tener su huella en ese inventario.
+  const staleIndex=()=>Object.assign(Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.'),{code:'HOSTING_STALE_BASE'});
+  const staleTerritory=()=>Object.assign(Error('Cambió el catálogo territorial durante la preparación de la edición.'),{code:'HOSTING_STALE_BASE'});
+  if(baseIndex?.version&&baseIndex.version!==active)throw staleIndex();
   const previous=await listFiles(active);
+  if(baseIndex){
+    const indexHash=HOSTING_FILE_HASH229.test(String(baseIndex.hash))?baseIndex.hash:null,territoryHash=HOSTING_FILE_HASH229.test(String(baseIndex.territoryHash))?baseIndex.territoryHash:null;
+    if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||previous.get(manifestPath)!==indexHash))
+      throw staleIndex();
+    if((seo||data)&&(!territoryHash||previous.get('/plataforma/territorio-cache.js')!==territoryHash))
+      throw staleTerritory();
+  }else if(seo||data)throw Error('Falta el plan de la edición vigente.');
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
+  /**
+   * @preserve
+   * @param {string} version
+   */
   const activate=async version=>{
     if(release){await release({expected:active,version});return {previous:active,version,metrics};}
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
@@ -551,9 +759,13 @@ async function deployHosting(settings){
     if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
     return {previous:active,version,metrics};
   };
-  if(rollback){
+  if(rollback&&target){
     const old=await listFiles(target);
-    const packageEntries=files=>new Map([...files].filter(([path])=>isPublishedData(path)));
+    /**
+     * @preserve
+     * @param {Map<string,string>} fileInventory
+     */
+    const packageEntries=fileInventory=>new Map([...fileInventory].filter(([path])=>isPublishedData(path)));
     const livePackages=packageEntries(previous),oldPackages=packageEntries(old);
     if(livePackages.size!==oldPackages.size||[...livePackages].some(([path,hash])=>oldPackages.get(path)!==hash)){
       throw Error('La reversión restauraría un índice o paquete distinto. Revertí código conservando la edición pública vigente.');
@@ -566,12 +778,12 @@ async function deployHosting(settings){
   const watermark=mode==='watermark',urgent=mode==='urgent'||watermark;
   const files=staged;
   if(mode==='code'&&files.some(isSeo))throw Error('La publicación de plataforma no incluye archivos SEO.');
-  if(seo&&(!baseIndex?.etag||!files.includes('/sitemap.xml')||!files.includes('/robots.txt')||files.some(path=>!isSeo(path))))
+  if(seo&&(!baseIndex?.hash||!files.includes('/sitemap.xml')||!files.includes('/robots.txt')||files.some(path=>!isSeo(path))))
     throw Error('El bloque SEO no corresponde al índice publicado o incluye archivos ajenos.');
   if(seo)for(const [path,hash] of previous)if(!isSeo(path))result.set(path,hash);
   if(mode==='code')for(const [path,hash] of previous)
     if(isSeo(path)||path.startsWith('/__/firebase/')||path.startsWith('/plataforma/assets/app/'))result.set(path,hash);
-  if(watermark&&(!baseIndex?.etag||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
+  if(watermark&&(!baseIndex?.hash||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
   if(overlay){
     const allowed=new Set(overlayPaths);
     if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js')){
@@ -582,17 +794,18 @@ async function deployHosting(settings){
   if(urgent&&files.some(path=>!path.startsWith(packageRoot)))throw Error('La publicación urgente incluye archivos ajenos a los paquetes.');
   if (urgent) for(const [path,hash] of previous) if(watermark||!path.startsWith(packageRoot))result.set(path,hash);
   if(data){
-    if(!baseIndex?.etag||!baseIndex?.territoryEtag||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
+    if(!baseIndex?.hash||!baseIndex?.territoryHash||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
     for(const [path,hash] of previous)if(!isPublishedData(path))result.set(path,hash);
   }
   if(!overlay&&!seo&&!files.includes(manifestPath)){
     if(urgent)throw Error('Falta la edición urgente preparada.');
     if(previous.has(manifestPath))throw Error('El despliegue perdería el índice de paquetes vigente.');
   }else if(!overlay&&!seo){
+    /** @preserve @type {GLDCutIndex231} */
     const book=JSON.parse(await readFile(join(stage,manifestPath),'utf8'));
     if(watermark){
       const contentHash=await sha256(JSON.stringify({manifest:book.manifest,schema:book.schema}));
-      if(contentHash!==baseIndex.contentHash||!Number.isSafeInteger(baseIndex.cutoff)||!Number.isSafeInteger(book.cutoff)||book.cutoff<=baseIndex.cutoff)
+      if(!baseIndex||contentHash!==baseIndex.contentHash||typeof baseIndex.cutoff!=='number'||!Number.isSafeInteger(baseIndex.cutoff)||!Number.isSafeInteger(book.cutoff)||book.cutoff<=baseIndex.cutoff)
         throw Error('El índice de vigencia cambió el contenido o no avanzó el corte.');
     }
     const expected=new Set([manifestPath]);
@@ -637,6 +850,10 @@ async function deployHosting(settings){
   await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
   await checkpoint({base:active,version:name,phase:'finalized'});
   return activate(name);}
+/**
+ * @preserve
+ * @param {{token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ */
 async function inspectHostingVersion({token,read=fetch,observe=(_step)=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
 return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion};
 }

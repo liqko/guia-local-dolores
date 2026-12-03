@@ -1,104 +1,203 @@
 // Integración en el Worker existente. Incluida en el candidato 223 por el compilador.
+/** @typedef {{toString:()=>string}} GLDHostingActorId231 */
+/** @typedef {GLDActorEnvironment231 & {GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown}} GLDHostingEnv231 */
+/** @type {{email:string,token:string,expires:number}|undefined} */
 let hostingTokenCache223;
-async function hostingToken223(env){
+/** @param {{GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown}} env @param {(step:Record<string,unknown>)=>void} observe */
+async function hostingToken223(env,observe=()=>{}){
  const email=text(env.GLD_HOSTING_CLIENT_EMAIL),privateKey=text(env.GLD_HOSTING_PRIVATE_KEY);
  if(!email||!privateKey)throw Error('Falta identidad exclusiva de Firebase Hosting.');
  if(hostingTokenCache223?.email===email&&hostingTokenCache223.expires>Date.now())return hostingTokenCache223.token;
  const now=Math.floor(Date.now()/1000),header=b64url(JSON.stringify({alg:'RS256',typ:'JWT'})),payload=b64url(JSON.stringify({iss:email,scope:'https://www.googleapis.com/auth/firebase.hosting',aud:'https://oauth2.googleapis.com/token',iat:now,exp:now+3600}));
  const unsigned=header+'.'+payload,key=await crypto.subtle.importKey('pkcs8',pemBuffer(privateKey),{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['sign']);
  const sig=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key,new TextEncoder().encode(unsigned));
- const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:unsigned+'.'+b64url(new Uint8Array(sig))}),signal:AbortSignal.timeout(20000)});
- const result=await response.json();if(!response.ok||typeof result.access_token!=='string')throw Error('No se obtuvo autorización Hosting.');
+ const body=new URLSearchParams({grant_type:'urn:ietf:params:oauth:grant-type:jwt-bearer',assertion:unsigned+'.'+b64url(new Uint8Array(sig))});
+ const {response,raw}=await GLD_PUBLICADOR223.readPublicationResponse(fetch,'https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body,signal:AbortSignal.timeout(20000)},(/** @type {Response|undefined} */ response,/** @type {string|undefined} */ raw,/** @type {boolean} */ complete)=>observe({service:'hosting-oauth',method:'POST',path:'/token',status:response?.status??null,requestBodyBytes:body.toString().length,responseBodyBytes:raw===undefined?null:new TextEncoder().encode(raw).byteLength,complete}));
+ const result=JSON.parse(raw);if(!response.ok||typeof result.access_token!=='string')throw Error('No se obtuvo autorización Hosting.');
  hostingTokenCache223={email,token:result.access_token,expires:Date.now()+Math.max(0,Math.min(3600,Number(result.expires_in)||0)-120)*1000};return result.access_token;
 }
+/** @param {GLDHostingEnv231} env @param {GLDRecord228} input */
 async function hostingCoord223(env,input){
- const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
- const response=await stub.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));
- const result=await response.json();if(!response.ok)throw Object.assign(Error(result.error||'No se pudo coordinar Hosting'),{code:result.code});
+ const binding=env.GLD_PUBLIC_CACHE;
+ if(!binding)throw Error('Falta el coordinador de Hosting.');
+ const stub=binding.get(binding.idFromName(CITY_BOOK_SHARED));
  const report=env.__gldRequestReport119;
- if(report){const s=report.hosting_coord223??={calls:0,rows_read:0,rows_written:0};s.calls++;s.rows_read+=Number(result.metrics?.rows_read||0);s.rows_written+=Number(result.metrics?.rows_written||0);}
- return result;
+ const counters=report?(report.hosting_coord223??={calls:0,rows_read:0,rows_written:0,failures:0,unreported:0}):null;
+ if(counters)counters.calls++;
+ let reported=false;
+ try{
+  const response=await stub.fetch(new Request('https://hosting-coordinator.internal/',{method:'POST',body:JSON.stringify(input)}));
+  const result=await response.json();
+  reported=Number.isFinite(result.metrics?.rows_read)&&Number.isFinite(result.metrics?.rows_written);
+  if(counters&&reported){counters.rows_read+=result.metrics.rows_read;counters.rows_written+=result.metrics.rows_written;}
+  if(!response.ok)throw Object.assign(Error(result.error||'No se pudo coordinar Hosting'),{code:result.code});
+  return result;
+ }catch(error){if(counters)counters.failures++;throw error;}
+ finally{if(counters&&!reported)counters.unreported++;}
+
 }
+/** @param {Request} request @param {GLDHostingEnv231} env */
 async function hostingExternal223(request,env){
  if(env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'Coordinación no habilitada.'},503);
  if(request.method!=='POST'||!await cityBookIdentity(request,fetch,Date.now(),true))return json({success:false,message:'Identidad de publicación inválida.'},401);
- const claims=JSON.parse(b64decode2(request.headers.get('Authorization').split('.')[1]));
+ const claims=JSON.parse(b64decode2((request.headers.get('Authorization')||'').split('.')[1]));
  const input=await request.json();
  if(!['acquire','renew','activate','release'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
  const owner='gh:'+claims.run_id+':'+input.mode;
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
  return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary}:{})}));
 }
+/** @param {GLDHostingEnv231} env */
 function hostingConfig223(env){
  if(env.GLD_CUT_EXECUTOR!=='cloudflare')return false;
  if(env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE||!cityBookCaptureEnabled(env)||!env.GLD_HOSTING_CLIENT_EMAIL||!env.GLD_HOSTING_PRIVATE_KEY)throw Error('Activación incompleta del corte: se conserva la edición anterior.');
  return true;
 }
+/** @param {unknown} controller @param {GLDHostingEnv231} env */
 async function scheduledCut223(controller,env){
  if(!hostingConfig223(env))return;
  return hostingCoord223(env,{action:'wake'});
 }
 const HOSTING_WAKE_MARK223='hosting-cut-wake223';
+/** @typedef {{getAlarm:()=>Promise<number|null>,get:(key:string)=>Promise<unknown>,put:(key:string,value:unknown)=>Promise<void>,setAlarm:(at:number)=>Promise<void>,deleteAlarm:()=>Promise<void>,delete:(key:string)=>Promise<boolean>}} GLDHostingAlarmStorage231 */
+/** @typedef {{env:GLDHostingEnv231,state:{storage:GLDHostingAlarmStorage231},hostingAlarmTail223?:Promise<void>}} GLDHostingAlarmActor231 */
+/** @template T @param {GLDHostingAlarmActor231} actor @param {()=>Promise<T>} fn */
 async function hostingAlarmQueue223(actor,fn){const prior=actor.hostingAlarmTail223??Promise.resolve();let release=()=>{};actor.hostingAlarmTail223=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;try{return await fn();}finally{release();}}
+/** @param {GLDHostingAlarmActor231} actor @param {number} at */
 async function armHostingWake223(actor,at){
  if(actor.env.GLD_CUT_EXECUTOR!=='cloudflare')return;
  if(!Number.isFinite(at))return;
  await hostingAlarmQueue223(actor,async()=>{const storage=actor.state.storage,prior=await storage.getAlarm();if(prior===null||prior<=Date.now()||at<prior){await storage.put(HOSTING_WAKE_MARK223,true);await storage.setAlarm(at);}});
 }
+/**
+ * @template T
+ * @param {string} action
+ * @param {(observe: (step: Record<string, unknown>) => void) => Promise<T>} run
+ */
+async function observeHosting223(action,run){
+ /** @type {Record<string, unknown>[]} */
+ const hosting=[];let ok=false;
+ try{const result=await run(step=>hosting.push(step));ok=true;return result;}
+ finally{console.log(JSON.stringify({event:'gld_hosting223',worker_version:WORKER_VERSION,action,ok,hosting}));}
+}
+/** @param {{action:string,cutoff?:number}} input @param {{rows_read:number,rows_written:number}} metrics @param {boolean} ok */
+function observeHostingCoordinator230(input,metrics,ok){
+ console.log(JSON.stringify({event:'gld_hosting_coordinator',worker_version:WORKER_VERSION,action:input.action,cutoff:input.cutoff??null,ok,...metrics}));
+}
+/**
+ * @typedef {GLDHostingAlarmActor231 & {fetch:(request:Request)=>Promise<Response>,hostingCoordinator223?:InstanceType<typeof GLD_PUBLICADOR223.HostingCoordinator223>,hostingWakePromise223?:Promise<unknown>|null}} GLDHostingActor231
+ * @param {GLDHostingActor231} actor
+ */
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
-  releaseVersion:async options=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env)}),
-  inspectVersion:async()=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env)}),
-  confirmIntent:async intent=>confirmUrgentIntent223(actor,intent),
-  arm:at=>armHostingWake223(actor,at),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:String(error.message||error)}))
+  releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
+  inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
+  confirmIntent:async (/** @type {{urgentSummary:{cutoff:number}}} */ intent)=>confirmUrgentIntent223(actor,intent),
+  observe:observeHostingCoordinator230,arm:(/** @type {number} */ at)=>armHostingWake223(actor,at),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
  });return actor.hostingCoordinator223;
 }
 // Reuse the same object without a nested request to its own binding during an alarm.
+/** @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor */
 function localHostingEnv223(actor){
- const binding=actor.env.GLD_PUBLIC_CACHE,id=binding.idFromName(CITY_BOOK_SHARED).toString();
- const local=new Proxy(binding,{get(target,key){if(key==='get')return actorId=>actorId.toString()===id?{fetch:request=>actor.fetch(request)}:target.get(actorId);const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
+ const binding=actor.env.GLD_PUBLIC_CACHE;
+ if(!binding)throw Error('Falta el coordinador de Hosting.');
+ const id=binding.idFromName(CITY_BOOK_SHARED).toString();
+ const local=new Proxy(binding,{get(target,key){if(key==='get')return (/** @type {GLDHostingActorId231} */ actorId)=>actorId.toString()===id?{fetch:(/** @type {Request} */ request)=>actor.fetch(request)}:target.get(actorId);const value=Reflect.get(target,key,target);return typeof value==='function'?value.bind(target):value;}});
  return new Proxy(actor.env,{get(target,key){return key==='GLD_PUBLIC_CACHE'?local:Reflect.get(target,key,target);}});
 }
+/** @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor @param {{urgentSummary:{cutoff:number}}} intent */
 async function confirmUrgentIntent223(actor,intent){
  const summary=intent.urgentSummary,env=localHostingEnv223(actor),report={operations:{}};
  const w=GLD_PUBLICADOR223.createWebPublisher({initial:[['/summary.json',JSON.stringify(summary)]],identity:async()=> 'internal-urgent'});
+ /** @param {string|URL} url @param {RequestInit} options */
  const read=async(url,options)=>{
-  if(new URL(url).href==='https://login.liqkoargentina.workers.dev/internal/city-books')return handleCityBookCut223({data:JSON.parse(options.body),env,report});
+  if(new URL(url).href==='https://login.liqkoargentina.workers.dev/internal/city-books'){
+   if(typeof options.body!=='string')throw Error('Cuerpo interno de urgencia inválido.');
+   return handleCityBookCut223({data:JSON.parse(options.body),env,report});
+  }
   return fetch(url,options);
  };
- await w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json'});
+ await observeHosting223('confirm-urgent',observe=>w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json',observe}));
 }
-async function hostingWake223(actor){
+/** @param {GLDHostingActor231} actor */
+async function hostingWake223(actor,trigger='scheduled'){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
  if(!hostingConfig223(actor.env))return {disabled:true};
  const work=(async()=>{
   const coordinator=hostingActor223(actor),env=localHostingEnv223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
-  // Arm BEFORE doing I/O so an interrupted invocation is not the last opportunity to recover.
+  /** @param {number} stamp */
+  async function wakePlan(stamp){
+   const plan=await coordinator.dispatch({action:'wake-plan',cutoff:stamp});
+   return plan;
+  }
+  let plan=await wakePlan(cutoff);
+  if(plan.nextAt===null){
+   await hostingAlarmQueue223(actor,async()=>{
+    const storage=actor.state.storage;
+    if(!(await storage.get(HOSTING_WAKE_MARK223)))return;
+    const latest=await wakePlan(cutoff);
+    if(latest.nextAt===null){await storage.deleteAlarm();await storage.delete(HOSTING_WAKE_MARK223);}
+   });
+   return {cutoff,private:plan.state.private.phase,public:plan.state.public.phase};
+  }
+  // Arm before external I/O so an interrupted invocation can recover.
   await armHostingWake223(actor,Date.now()+20*60000);
   try{
-   await coordinator.dispatch({action:'reconcile'});
-   const plan=await coordinator.dispatch({action:'wake-plan',cutoff});
-   for(const previous of plan.pending)await runCut223(env,previous,true);
-   return await runCut223(env,cutoff,false);
+   if(plan.hasIntent){await coordinator.dispatch({action:'reconcile'});plan=await wakePlan(cutoff);}
+   for(const previous of plan.pending)await runCut223(env,previous,true,trigger);
+   return await runCut223(env,cutoff,false,trigger);
   }finally{
-   await hostingAlarmQueue223(actor,async()=>{const plan=await coordinator.dispatch({action:'wake-plan',cutoff:cityBookBoundary(cityBookDay(Date.now()))});if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
+   await hostingAlarmQueue223(actor,async()=>{const plan=await wakePlan(cityBookBoundary(cityBookDay(Date.now())));if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
-async function runCut223(env,cutoff,historical=false){
+/** @param {GLDHostingEnv231} env @param {number} cutoff */
+async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
  if(!hostingConfig223(env))return;
- const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:'CRON',path:'/internal/city-books',operations:{},hosting:[]};
+ /** @type {{event:string,worker_version:string,started_at:string,status:number,method:string,path:string,cutoff:number,trigger:string,operations:Record<string,GLDOperationCounter228>,hosting:Record<string,unknown>[],result?:Awaited<ReturnType<typeof GLD_PUBLICADOR223.runCloudflareCut223>>}} */
+ const report={event:'gld_cut223',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,method:trigger==='manual'?'POST':'CRON',path:'/internal/city-books',cutoff,trigger,operations:{},hosting:[]};
  const scoped=coordinatedCities119(requestCache121(observeKv117(env,report),report),report);
+ /** @param {string|URL} url @param {RequestInit} [options] */
  const read=async(url,options={})=>{
   const target=new URL(url);
   if(target.href==='https://login.liqkoargentina.workers.dev/internal/city-books'){
-   try{return await handleCityBookCut223({data:JSON.parse(options.body),env:scoped,report});}catch(error){return json({success:false,message:String(error.message||error)},error.status||503);}
+   try{if(typeof options.body!=='string')throw Error('Cuerpo interno de corte inválido.');return await handleCityBookCut223({data:JSON.parse(options.body),env:scoped,report});}catch(error){return json({success:false,message:errorMessage227(error)},httpFailureStatus228(error));}
   }
   if(target.origin==='https://login.liqkoargentina.workers.dev'&&target.pathname==='/territory/public')return territoryPublic({cache:createCache(scoped)});
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:input=>hostingCoord223(scoped,input),privateCut:async cutoff=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:()=>hostingToken223(env),observe:step=>report.hosting.push(step),alert:(part,error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:String(error.message||error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
+}
+// Recuperación manual desde Gran Hermano: reabre el corte vigente en el mismo coordinador y ejecuta sólo las etapas pendientes.
+/** @param {any} actor @param {{action:string,by?:string}} input */
+async function hostingManual229(actor,input){
+ if(!hostingConfig223(actor.env))throw Error('El corte automático de Cloudflare no está habilitado.');
+ const coordinator=hostingActor223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
+ if(input.action==='manual-status')return coordinator.dispatch({action:'manual-status',cutoff});
+ if(actor.hostingWakePromise223)return {...await coordinator.dispatch({action:'manual-status',cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso. Volvé a consultar en unos minutos.'}};
+ const opened=await coordinator.dispatch({action:'manual-open',cutoff,by:input.by});
+ if(opened.done)return {...await coordinator.dispatch({action:'manual-status',cutoff}),result:{ok:true,message:'No hay actualizaciones pendientes.'}};
+ let failure='';
+ try{await hostingWake223(actor,'manual');}catch(error){failure=errorMessage227(error);}
+ const after=await coordinator.dispatch({action:'manual-status',cutoff}),s=after.state;
+ const ok=s.public.phase==='done'&&s.private.phase==='done';
+ const message=ok?'Actualización recuperada y confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||s.private.error||'La actualización sigue pendiente.'));
+ const saved=await coordinator.dispatch({action:'manual-result',cutoff,ok,message});
+ return {...after,state:saved.state,result:{ok,message}};
+}
+
+// Recuperación manual del corte diario desde Gran Hermano (sólo administrador principal).
+/** @param {Request} request @param {any} env */
+async function hostingRecoveryRoute229(request,env){
+ const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
+ if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal'},403);
+ if(!['GET','POST'].includes(request.method))return json({success:false,message:'Método no permitido'},405);
+ if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
+ if(request.method==='POST'){const body=await request.json().catch(()=>null);if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);}
+ try{
+  return json({success:true,...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
+ }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }

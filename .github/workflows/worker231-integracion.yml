@@ -1,0 +1,73 @@
+name: Worker 231 — integración selectiva sin despliegue
+on:
+  push:
+    branches: [integracion/worker231]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'worker/worker206.txt'
+      - 'plataforma/paquete-ciudad.js'
+      - 'plataforma/seo-generador.mjs'
+      - 'scripts/publicacion-*.mjs'
+      - 'scripts/publicacion-worker-bridge.txt'
+      - 'scripts/compilar-worker226.mjs'
+      - '.github/workflows/worker231-integracion.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Instalar herramientas fijadas
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3 miniflare@4.20260730.0 @cloudflare/workers-types@5.20261129.1
+      - name: Compilar, comprobar la huella y ejecutar los tres perfiles
+        shell: bash
+        run: |
+          node scripts/compilar-worker226.mjs 231
+          node --check entregas/worker231.mjs
+          (cd entregas && sha256sum -c ../auditorias/worker231-integracion.sha256)
+          node tests/worker/diagnosticos-editor.cjs worker/worker206.txt
+          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs
+          node tests/worker/diagnosticos-editor.cjs entregas/worker231.mjs --cloudflare
+          node <<'NODE'
+          const ts = require('typescript');
+          const options = {
+            allowJs: true, checkJs: true, noEmit: true, strict: true, skipLibCheck: true,
+            target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
+            lib: ['lib.es2022.d.ts', 'lib.webworker.d.ts'],
+          };
+          const program = ts.createProgram(['entregas/worker231.mjs'], options);
+          const diagnostics = ts.getPreEmitDiagnostics(program);
+          for (const diagnostic of diagnostics) {
+            console.error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+          }
+          console.log('Diagnósticos estrictos: ' + diagnostics.length);
+          process.exitCode = diagnostics.length ? 1 : 0;
+          NODE
+      - name: Ejecutar las 175 pruebas obligatorias y cotejar el consumo
+        shell: bash
+        run: |
+          trap 'cat "$RUNNER_TEMP/worker231-pruebas.log"' EXIT
+          {
+            GLD_CUT_WORKER=entregas/worker231.mjs node --test --test-reporter=spec tests/publicacion-workerd230.test.mjs
+            GLD_CUT_WORKER=entregas/worker231.mjs node --test --test-reporter=spec tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
+            node --test --test-reporter=spec tests/worker/contratos-t1-231.test.cjs
+            node auditorias/worker227-grupos.cjs entregas/worker231.mjs
+            GLD_WORKER=../../entregas/worker231.mjs node --test --test-reporter=spec tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs tests/anunciante-formularios/contratos-compartidos.test.mjs tests/observabilidad/actividades-panel-consumo.test.cjs tests/roles159/titularidad.test.cjs tests/anunciantes/*.test.cjs tests/observabilidad/suscriptores-diario195.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/ciudades-gestion/delete146.test.mjs
+          } > "$RUNNER_TEMP/worker231-pruebas.log" 2>&1
+          node auditorias/verificar-consumo-worker231.cjs "$RUNNER_TEMP/worker231-pruebas.log"
+      - name: Ejecutar integraciones y compatibilidad del corte
+        shell: bash
+        run: |
+          GLD_WORKER=../../entregas/worker231.mjs node tests/roles159/integration.mjs
+          GLD_WORKER=../../entregas/worker231.mjs node tests/eventos145/integration.mjs
+          node tests/publication-integrity.mjs
+          node tests/ciudades-gestion/run.mjs
+          node --test tests/public-territory.test.mjs tests/publicacion-reglas206.test.cjs tests/publicacion-generica.test.mjs tests/eventos-paquete.test.cjs
