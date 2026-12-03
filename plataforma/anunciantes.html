@@ -1164,6 +1164,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
  <p>Algunos sitios no permiten mostrarse dentro de otras páginas. <a id="gldWebExterno" href="#" rel="noopener noreferrer">Abrir directamente</a></p>
 </section>
 <div id="fichaCompartidaAviso" class="gld-ficha-compartida" hidden>Estás viendo una ficha compartida. <button id="verTodaGuia" type="button">Ver toda la guía</button></div>
+<div id="gldFavoritosEstado" role="status"></div>
 <div class="destacadas-bar" id="destacadasBar"></div>
 <div class="grid" id="contenedor"></div>
 <div class="paginacion-zocalo" id="paginador-abajo">
@@ -1403,6 +1404,8 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     let gldFavoritosAnunciantes=new Set();
     let gldFavoritosMutationRevision=0;
     let gldFavoritosLoadRevision=0;
+    let gldFavoritosCuentaConocida=null;
+    let gldFavoritosCuentaEnCarga=null;
     const gldFavoritosPending=new Set();
     const GLD_FAVORITOS_CACHE_PREFIX='gld_favoritos_anunciantes_v2:';
 
@@ -1419,8 +1422,8 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     function gldLeerFavoritosCache(suscriptorId){
       try{
         const x=JSON.parse(localStorage.getItem(GLD_FAVORITOS_CACHE_PREFIX+String(suscriptorId||''))||'null');
-        return x&&Array.isArray(x.ids)?x.ids:[];
-      }catch(e){return []}
+        return x&&Array.isArray(x.ids)?x.ids:null;
+      }catch(e){return null}
     }
 
     function gldGuardarFavoritosCache(suscriptorId){
@@ -1432,17 +1435,25 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     async function gldCargarFavoritosAnunciantes(){
       const revisionAlIniciar=gldFavoritosMutationRevision;
       const loadRevision=++gldFavoritosLoadRevision;
-      gldFavoritosAnunciantes=new Set();
       const s=gldGetSubscriberSession();
-      if(!s || !s.suscriptor_id || !gldGetSubscriberToken()){gldPintarFavoritosAnunciantes();return;}
+      const token=gldGetSubscriberToken();
+      if(!s?.suscriptor_id||!token){
+        gldFavoritosCuentaConocida=null;
+        gldFavoritosCuentaEnCarga=null;
+        gldFavoritosAnunciantes=new Set();
+        gldPintarFavoritosAnunciantes();
+        return;
+      }
 
-      // Primero se recupera lo último conocido: el corazón aparece sin esperar la red.
-      gldLeerFavoritosCache(s.suscriptor_id).forEach(id=>gldFavoritosAnunciantes.add(String(id||'').trim()));
-      gldPintarFavoritosAnunciantes();
+      if(gldFavoritosCuentaConocida!==s.suscriptor_id){
+        const guardados=gldLeerFavoritosCache(s.suscriptor_id);
+        gldFavoritosCuentaConocida=guardados?s.suscriptor_id:null;
+        gldFavoritosAnunciantes=new Set((guardados||[]).map(id=>String(id||'').trim()).filter(Boolean));
+        gldPintarFavoritosAnunciantes();
+      }
 
+      gldFavoritosCuentaEnCarga=s.suscriptor_id;
       try{
-        const token=gldGetSubscriberToken();
-        if(!token)return;
         const u=new URL(GLD_SUSCRIPTORES_API);
         u.searchParams.set('action','favoritos');
         u.searchParams.set('tipo','ANUNCIANTE');
@@ -1452,20 +1463,31 @@ body.gld-modo-web #paginador-abajo{display:none!important}
           headers:{Authorization:'Bearer '+token}
         });
         const data=await r.json().catch(()=>null);
-        if(!r.ok||!data||data.success!==true){
+        if(!r.ok||data?.success!==true||!Array.isArray(data.favoritos)){
           throw new Error((data&&(data.message||data.error))||'No se pudieron cargar los favoritos.');
         }
         const frescos=new Set();
-        (data.favoritos||[]).forEach(f=>{
+        data.favoritos.forEach(f=>{
           const id=String(f&&f.referencia_id||'').trim();
           if(id) frescos.add(id);
         });
         if(loadRevision!==gldFavoritosLoadRevision||revisionAlIniciar!==gldFavoritosMutationRevision||gldGetSubscriberSession()?.suscriptor_id!==s.suscriptor_id||gldGetSubscriberToken()!==token)return; // No pisar una mutación posterior con GET anterior.
+        gldFavoritosCuentaConocida=s.suscriptor_id;
         gldFavoritosAnunciantes=frescos;
         gldGuardarFavoritosCache(s.suscriptor_id);
         gldPintarFavoritosAnunciantes();
       }catch(e){
         console.warn('Favoritos anunciantes:',e);
+      }finally{
+        if(loadRevision===gldFavoritosLoadRevision){
+          gldFavoritosCuentaEnCarga=null;
+          const estado=document.getElementById('gldFavoritosEstado');
+          if(estado?.textContent && gldGetSubscriberSession()?.suscriptor_id===s.suscriptor_id && gldGetSubscriberToken()===token){
+            estado.textContent=gldFavoritosCuentaConocida===s.suscriptor_id
+              ? 'Favoritos actualizados. Volvé a tocar el corazón para cambiarlo.'
+              : 'No se pudieron consultar tus favoritos. Tocá el corazón para reintentar.';
+          }
+        }
       }
     }
 
@@ -1481,6 +1503,14 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       const session=gldGetSubscriberSession();
       const token=gldGetSubscriberToken();
       if(!session?.suscriptor_id||!token)return;
+      const estado=document.getElementById('gldFavoritosEstado');
+      // Sin copia previa, el corazón vacío no confirma que el favorito esté ausente.
+      if(gldFavoritosCuentaConocida!==session.suscriptor_id){
+        if(estado)estado.textContent='Consultando tus favoritos…';
+        if(gldFavoritosCuentaEnCarga!==session.suscriptor_id)await gldCargarFavoritosAnunciantes();
+        return;
+      }
+      if(estado)estado.textContent='';
       const pendingKey=JSON.stringify([session.suscriptor_id,id]);
       if(gldFavoritosPending.has(pendingKey))return;
       gldFavoritosPending.add(pendingKey);
@@ -1488,7 +1518,6 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       btn.disabled=true;
 
       try{
-        if(!token)throw new Error('La sesión venció. Ingresá nuevamente.');
         const r=await fetch(GLD_SUSCRIPTORES_API,{
           method:'POST',
           headers:{
@@ -1523,6 +1552,9 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         });
       }catch(e){
         console.error('Favorito anunciante:',e);
+        if(estado && gldGetSubscriberSession()?.suscriptor_id===session.suscriptor_id && gldGetSubscriberToken()===token){
+          estado.textContent='No se pudo confirmar el cambio. Tocá el corazón para reintentar.';
+        }
       }finally{
         gldFavoritosPending.delete(pendingKey);
         btn.disabled=false;

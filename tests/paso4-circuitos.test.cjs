@@ -127,7 +127,7 @@ test('P4-0012: GET anterior no puede restaurar favorito eliminado luego de POST 
   const store=new Map([['gld_favoritos_anunciantes_v2:S1',JSON.stringify({ids:['A1']})]]);
   const localStorage={getItem:k=>store.get(k)||null,setItem:(k,v)=>store.set(k,v)};
   const btn={dataset:{anuncianteId:'A1'},classList:{toggle(){}},textContent:'♥',title:'Quitar de favoritos',disabled:false};
-  const document={querySelectorAll:()=>[btn]};
+  const document={querySelectorAll:()=>[btn],getElementById:()=>null};
   const api=new Function('localStorage','document','fetch','gldGetSubscriberSession','gldGetSubscriberToken','GLD_SUSCRIPTORES_API','ciudadSeleccionada','gldIsSubscriberLogged',src.slice(start,end)+
     ';return {load:gldCargarFavoritosAnunciantes,toggle:gldToggleFavoritoAnunciante,has:id=>gldFavoritosAnunciantes.has(id)}')(
       localStorage,document,fetchStub,()=>({suscriptor_id:'S1'}),()=>('TOKEN'),'https://example.test/suscriptores','DOL',()=>true);
@@ -138,6 +138,76 @@ test('P4-0012: GET anterior no puede restaurar favorito eliminado luego de POST 
   assert.equal(api.has('A1'),false,'GET obsoleto no debe pisar POST');
   assert.equal(btn.textContent,'♡');
   assert.deepEqual(JSON.parse(store.get('gld_favoritos_anunciantes_v2:S1')).ids,[]);
+});
+
+test('P4-0012: sin copia, un GET pendiente o fallido no invierte el favorito',async()=>{
+  const src=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
+  const start=src.indexOf('let gldFavoritosAnunciantes=new Set();');
+  const end=src.indexOf('const CITY_CONTEXT_KEY=',start);
+  const requests=[];
+  let complete;
+  let session='S1';
+  let failPost=false;
+  const fetchStub=async(url,opts)=>{
+    requests.push(opts);
+    return opts.method==='POST'
+      ? {ok:!failPost,json:async()=>({success:!failPost})}
+      : new Promise(resolve=>{complete=resolve;});
+  };
+  const values=new Map();
+  const localStorage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};
+  const btn={dataset:{anuncianteId:'A1'},classList:{toggle(){}},disabled:false};
+  const status={textContent:''};
+  const doc={querySelectorAll:()=>[btn],getElementById:()=>status};
+  const api=new Function('localStorage','document','fetch','gldGetSubscriberSession','gldGetSubscriberToken','GLD_SUSCRIPTORES_API','ciudadSeleccionada','gldIsSubscriberLogged','console',
+    src.slice(start,end)+';return {load:gldCargarFavoritosAnunciantes,toggle:gldToggleFavoritoAnunciante}')(
+      localStorage,doc,fetchStub,()=>({suscriptor_id:session}),()=>session,'https://fixture.invalid/suscriptores','DOL',()=>true,{warn(){},error(){}});
+  const initial=api.load();
+  await api.toggle(btn,'A1','Comercio');
+  assert.deepEqual(requests.map(r=>r.method),['GET']);
+  complete({ok:false,json:async()=>({success:false})});
+  await initial;
+  assert.match(status.textContent,/reintentar/);
+  assert.equal(values.size,0);
+
+  const recovery=api.toggle(btn,'A1','Comercio');
+  await api.toggle(btn,'A1','Comercio');
+  assert.deepEqual(requests.map(r=>r.method),['GET','GET']);
+  complete({ok:true,json:async()=>({success:true,favoritos:[{referencia_id:'A1'}]})});
+  await recovery;
+  assert.equal(btn.textContent,'♥');
+  assert.match(status.textContent,/Volvé a tocar/);
+  await api.toggle(btn,'A1','Comercio');
+  assert.equal(JSON.parse(requests.at(-1).body).action,'quitar_favorito');
+  assert.deepEqual(JSON.parse(values.get('gld_favoritos_anunciantes_v2:S1')).ids,[]);
+  assert.equal(btn.textContent,'♡');
+
+  const reload=api.load();
+  complete({ok:false,json:async()=>({success:false})});
+  await reload;
+  assert.equal(btn.textContent,'♡');
+  failPost=true;
+  await api.toggle(btn,'A1','Comercio');
+  assert.equal(JSON.parse(requests.at(-1).body).action,'agregar_favorito');
+  assert.deepEqual(JSON.parse(values.get('gld_favoritos_anunciantes_v2:S1')).ids,[]);
+  assert.match(status.textContent,/No se pudo confirmar/);
+  failPost=false;
+  await api.toggle(btn,'A1','Comercio');
+  assert.equal(JSON.parse(requests.at(-1).body).action,'agregar_favorito');
+  assert.deepEqual(JSON.parse(values.get('gld_favoritos_anunciantes_v2:S1')).ids,['A1']);
+
+  const previousAccount=api.load();
+  const completePrevious=complete;
+  session='S2';
+  const switchAccount=api.toggle(btn,'A1','Comercio');
+  assert.equal(requests.at(-1).method,'GET');
+  assert.equal(requests.at(-1).headers.Authorization,'Bearer S2');
+  complete({ok:true,json:async()=>({success:true})});
+  await switchAccount;
+  completePrevious({ok:true,json:async()=>({success:true,favoritos:[{referencia_id:'A1'}]})});
+  await previousAccount;
+  assert(!values.has('gld_favoritos_anunciantes_v2:S2'));
+  assert.equal(btn.textContent,'♡');
 });
 
 test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí actualizan',async()=>{

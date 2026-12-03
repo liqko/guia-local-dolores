@@ -757,6 +757,13 @@
       return out.slice(0,slots);
     }
 
+    const promosExtrasAbiertos = new WeakSet();
+    function promoDetailsLabel(expanded) {
+      return expanded
+        ? '<i class="ri-subtract-line" aria-hidden="true"></i> VER MENOS'
+        : '<i class="ri-add-line" aria-hidden="true"></i> VER MÁS';
+    }
+
     function renderCards(data, page = 1) {
       const cardsDiv = document.getElementById('cards');
       cardsDiv.innerHTML = '';
@@ -823,14 +830,16 @@
           if (badges.length) extrasBadges = `<div class="details-grid" style="margin-top:6px">${badges.join('')}</div>`;
         }
 
-        let allExtrasHtml = '';
         const extrasObj = com.extras || {};
-        const extrasKeys = Object.keys(extrasObj).filter(k => extrasObj[k] !== '' && extrasObj[k] !== null && extrasObj[k] !== undefined);
-        if (extrasKeys.length) {
-          let rows = '';
-          extrasKeys.forEach(k => { rows += `<tr><td style="width:30%;font-weight:800">${escapeHtml(k)}</td><td>${escapeHtml(String(extrasObj[k]))}</td></tr>`; });
-          allExtrasHtml = `<div class="extras-container" style="display:none" data-visible="false"><table class="extras-table">${rows}</table></div>`;
-        }
+        const extrasKeys = Object.keys(extrasObj).filter(k => extrasObj[k] !== null && extrasObj[k] !== undefined && String(extrasObj[k]).trim() !== '');
+        const hasDetails = !!otrosHtml || extrasKeys.length > 0;
+        const expanded = hasDetails && promosExtrasAbiertos.has(com);
+        const detailsId = 'promo-detalle-' + pageIndex;
+        const rows = extrasKeys.map(k => `<tr><td style="width:30%;font-weight:800">${escapeHtml(k)}</td><td>${escapeHtml(String(extrasObj[k]))}</td></tr>`).join('');
+        const table = rows ? `<table class="extras-table">${rows}</table>` : '';
+        const allExtrasHtml = hasDetails
+          ? `<div id="${detailsId}" class="extras-container"${expanded ? '' : ' hidden'}>${otrosHtml}${table}</div>`
+          : '';
 
         const mapLink = makeMapLink(com.maps || com.llegar, com.direccion);
         const mapHtml = mapLink ? `<div style="margin-top:10px"><a class="btn-maps" href="${mapLink}" target="_blank" rel="noopener"><i class="ri-donut-chart-line" style="margin-right:8px"></i> Ubicación y cómo llegar</a></div>` : '';
@@ -844,7 +853,6 @@
           ${leftHtml}
           ${promoHtml}
           ${promoImgHtml}
-          ${otrosHtml}
           ${desdeHtml}
           ${hastaHtml}
           ${extrasBadges}
@@ -853,9 +861,14 @@
           ${mapHtml}
           ${socialsHtml}
           ${allExtrasHtml}
-          ${extrasKeys.length ? `<button class="vermas" onclick="toggleExtras(this)"><i class="ri-add-line"></i> VER MÁS</button>` : ''}
+          ${hasDetails ? `<button class="vermas" type="button" aria-controls="${detailsId}" aria-expanded="${expanded}">${promoDetailsLabel(expanded)}</button>` : ''}
         `;
 
+        if(hasDetails){
+          const btn=card.querySelector('.vermas');
+          const details=card.querySelector('.extras-container');
+          btn.addEventListener('click',()=>toggleExtras(btn,details,com));
+        }
         cardsDiv.appendChild(card);
         count++;
 
@@ -877,13 +890,13 @@
       renderPaginator(data.length, page);
     }
 
-    function toggleExtras(btn) {
-      const container = btn.parentElement.querySelector('.extras-container');
-      if (!container) return;
-      const visible = container.getAttribute('data-visible') === 'true';
-      container.style.display = visible ? 'none' : 'block';
-      container.setAttribute('data-visible', (!visible).toString());
-      btn.innerHTML = visible ? `<i class="ri-add-line"></i> VER MÁS` : `<i class="ri-subtract-line"></i> VER MENOS`;
+    function toggleExtras(btn, details, promo) {
+      const expand = details.hidden;
+      if(expand) promosExtrasAbiertos.add(promo);
+      else promosExtrasAbiertos.delete(promo);
+      details.hidden = !expand;
+      btn.setAttribute('aria-expanded', String(expand));
+      btn.innerHTML = promoDetailsLabel(expand);
     }
 
     function renderPaginator(total,page){
