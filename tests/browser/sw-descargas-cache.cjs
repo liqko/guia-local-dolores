@@ -91,3 +91,95 @@ test('SW: no precarga otras pantallas; conserva navegación y modo sin conexión
     await new Promise(resolve=>server.close(resolve));
   }
 });
+
+// Identidad real publicada, usando exactamente los tags que genera el empaquetador.
+// No ejecutar módulos funcionales ni tráfico externo: medir únicamente el componente.
+test('Identidad permanente: un componente, pie local y caché entre interfaces y reinicio',async()=>{
+  const {mkdtemp,cp,readFile,rm,readdir}=require('node:fs/promises');
+  const {tmpdir}=require('node:os');
+  const {join}=require('node:path');
+  const {versionarRecursos}=await import('../../scripts/versionar-recursos-publicos.mjs');
+  const dir=await mkdtemp(join(tmpdir(),'gld-identidad-'));
+  let server,context;
+  try{
+    const stage=join(dir,'stage'),profile=join(dir,'profile');
+    await cp('plataforma',join(stage,'plataforma'),{recursive:true});
+    const result=await versionarRecursos(stage);
+    const component=result.files['/plataforma/marca-global.js'];
+    const logo=result.files['/plataforma/assets/marca/logo-nuevo-ar.webp'];
+    const fondo=result.files['/plataforma/assets/marca/fondo-ciudad.webp'];
+    const pages=['inicio','carcasa','login','administracion','suscriptores','nosotros','planes-servicios','app-prueba','privacidad'];
+    const fixtures=new Map();
+    for(const name of pages){
+      const html=await readFile(join(stage,'plataforma',name+'.html'),'utf8');
+      const tags=[...html.matchAll(/<script\b[^>]*\bsrc=["'][^"']*-marca-global\.js["'][^>]*>\s*<\/script>/gi)];
+      assert.equal(tags.length,1,name);
+      assert(tags[0][0].includes(component),name);
+      fixtures.set('/plataforma/'+name+'.html','<!doctype html><html lang="es"><head><meta charset="utf-8">'+tags[0][0]+'</head><body><main style="min-height:900px">'+(name==='carcasa'?'<a id="gldCuentaSuperior" href="/mi-guia">Cuenta</a>':'')+'</main></body></html>');
+    }
+    const assets=new Map();
+    for(const name of await readdir(join(stage,'plataforma/assets/app'))){
+      const path='/plataforma/assets/app/'+name;
+      assets.set(path,await readFile(join(stage,path)));
+    }
+    const accesses=[];
+    server=createServer((req,res)=>{
+      const path=new URL(req.url,'http://localhost').pathname;
+      const asset=assets.get(path);
+      if(asset){
+        const type=path.endsWith('.js')?'text/javascript':path.endsWith('.webp')?'image/webp':path.endsWith('.png')?'image/png':path.endsWith('.svg')?'image/svg+xml':'application/octet-stream';
+        accesses.push({path,bytes:asset.length});
+        res.writeHead(200,{'Content-Type':type,'Cache-Control':'public, max-age=31536000, immutable'});
+        res.end(asset);return;
+      }
+      if(fixtures.has(path)){
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});
+        res.end(fixtures.get(path));return;
+      }
+      if(/\/pie(?:\.html|\.css)?$|pie-componente|marca-global\.css$/.test(path))accesses.push({path,bytes:0,legacy:true});
+      res.writeHead(404).end();
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+server.address().port;
+    const launch=()=>chromium.launchPersistentContext(profile,{executablePath:process.env.GLD_CHROME||undefined,headless:true,serviceWorkers:'block',args:['--no-sandbox','--no-proxy-server','--host-resolver-rules=MAP www.afip.gob.ar ~NOTFOUND, MAP qr.afip.gob.ar ~NOTFOUND']});
+    context=await launch();
+    let page=context.pages()[0]||await context.newPage();
+    const check=async(name,reload=false)=>{
+      if(reload)await page.reload({waitUntil:'load'});
+      else await page.goto(origin+'/plataforma/'+name+'.html',{waitUntil:'load'});
+      await page.locator('#gldMarcaGlobal').waitFor();
+      assert.equal(await page.locator('#gldNavegacionGlobal').count(),1);
+      assert.equal(await page.locator('#gldPieGlobal footer.gld-footer').count(),1);
+      const logos=await page.evaluate(()=>({upper:document.querySelector('#gldMarcaGlobal img').getAttribute('src'),lower:document.querySelector('#gldPieGlobal').shadowRoot.querySelector('.gld-footer-brand img').getAttribute('src')}));
+      assert.deepEqual(logos,{upper:logo,lower:logo},name);
+      assert.equal(await page.locator('#gldPieGlobal a.gld-fiscal').getAttribute('href'),'https://qr.afip.gob.ar/?qr=QTyAs8_WRdZQ-dCG6_xlQA');
+      if(name==='carcasa'){
+        assert.equal(await page.locator('#gldNavegacionGlobal #gldCuentaSuperior').count(),1);
+        assert.equal(await page.locator('#gldCuentaSuperior').count(),1);
+      }
+      await page.locator('#gldPieGlobal footer').scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>{const imgs=[...document.querySelector('#gldPieGlobal').shadowRoot.querySelectorAll('img')].filter(i=>i.getAttribute('src').startsWith('/'));return imgs.length===7&&imgs.every(i=>i.complete&&i.naturalWidth>0);});
+      await page.waitForFunction(p=>performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname===p),fondo);
+    };
+    await check('inicio');
+    const cold=accesses.slice();
+    assert.equal(cold.filter(x=>x.path===component).length,1);
+    assert.equal(cold.filter(x=>x.path===logo).length,1);
+    assert.equal(cold.filter(x=>x.path===fondo).length,1);
+    assert.equal(cold.length,9,'JS institucional y ocho imágenes únicas');
+    assert(!cold.some(x=>x.legacy));
+    for(const name of pages.slice(1))await check(name);
+    await check(pages.at(-1),true);
+    assert.equal(accesses.length,cold.length,'La navegación y recarga no descargan recursos permanentes');
+    await context.close();context=null;
+    context=await launch();
+    page=context.pages()[0]||await context.newPage();
+    await check('inicio');
+    assert.equal(accesses.length,cold.length,'Reapertura con el mismo perfil: sin transferencia institucional');
+    console.log('INSTITUCIONAL_CONSUMO '+JSON.stringify({firstRequests:cold.length,firstBodyBytes:cold.reduce((sum,r)=>sum+r.bytes,0),subsequentRequests:accesses.length-cold.length,subsequentBodyBytes:accesses.slice(cold.length).reduce((sum,r)=>sum+r.bytes,0),pages:pages.length,profileRestart:true,legacyRequests:accesses.filter(x=>x.legacy).length}));
+  }finally{
+    if(context)await context.close();
+    if(server)await new Promise(resolve=>server.close(resolve));
+    await rm(dir,{recursive:true,force:true});
+  }
+});
