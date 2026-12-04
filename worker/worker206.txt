@@ -2633,6 +2633,7 @@ async function rebuildCatalogs({ db, cache }) {
     funcionalidades,
     niveles,
     prestaciones,
+    terminosBusqueda,
     promosCategorias,
     eventosCategorias,
     lugares,
@@ -2650,6 +2651,7 @@ async function rebuildCatalogs({ db, cache }) {
     db.listCollection("funcionalidades"),
     db.listCollection("niveles_anunciante"),
     db.listCollection("prestaciones"),
+    db.listCollection("terminos_busqueda"),
     db.listCollection("promos_categorias"),
     db.listCollection("eventos_categorias"),
     db.listCollection("lugares"),
@@ -2662,7 +2664,7 @@ async function rebuildCatalogs({ db, cache }) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const panelFunctionRules210=await gldFuncPacket166(cache,db,true);
   await Promise.all([
-    cache.put(KEYS.commerce, { updated_at: now, panel_function_rules210:panelFunctionRules210, segmentos: onlyActive(segmentos), categorias: onlyActive(categorias), actividades_clave: onlyActive(actividades), acciones: onlyActive(acciones), nodos: onlyActive(nodos), funcionalidades: onlyActive(funcionalidades), niveles_anunciante: onlyActive(niveles), prestaciones:gldPrestacionesCatalogo200(prestaciones) }),
+    cache.put(KEYS.commerce, { updated_at: now, panel_function_rules210:panelFunctionRules210, segmentos: onlyActive(segmentos), categorias: onlyActive(categorias), actividades_clave: onlyActive(actividades), acciones: onlyActive(acciones), nodos: onlyActive(nodos), funcionalidades: onlyActive(funcionalidades), niveles_anunciante: onlyActive(niveles), prestaciones:gldPrestacionesCatalogo200(prestaciones), terminos_busqueda:onlyActive(terminosBusqueda) }),
     cache.put(KEYS.promos, { updated_at: now, categorias: onlyActive(promosCategorias) }),
     cache.put(KEYS.eventos, { updated_at: now, categorias: onlyActive(eventosCategorias), lugares: onlyActive(lugares), partners: [] }),
     cache.put(KEYS.actividades, { updated_at: now, categorias: onlyActive(actividadesCategorias), lugares: onlyActive(lugares) }),
@@ -2673,6 +2675,7 @@ async function rebuildCatalogs({ db, cache }) {
       segmentos,
       niveles_anunciante: niveles,
       prestaciones:gldPrestacionesCatalogo200(prestaciones),
+      terminos_busqueda:terminosBusqueda,
       funcionalidades,
       categorias,
       actividades_clave: actividades,
@@ -2702,6 +2705,7 @@ async function publicGuideCatalogsV2({ cache }) {
     niveles_anunciante: Array.isArray(c.niveles_anunciante) ? c.niveles_anunciante : [],
     alta_anunciante_completa: true,
     prestaciones: gldPrestacionesCatalogo200(c.prestaciones).filter(active3),
+    terminos_busqueda: Array.isArray(c.terminos_busqueda)?c.terminos_busqueda.filter(active3):[],
     source: "kv"
   };
 }
@@ -9359,6 +9363,7 @@ var defs = {
   publicidad_categorias:{collection:"publicidad_categorias",idField:"categoria_key",moduleKey:KEYS.publicidad,moduleField:"categorias"},
   segmentos: { collection: "segmentos", idField: "segmento_id", moduleKey: KEYS.commerce, moduleField: "segmentos" },
   niveles_anunciante: { collection: "niveles_anunciante", idField: "nivel_id", moduleKey: KEYS.commerce, moduleField: "niveles_anunciante" },
+  terminos_busqueda: { collection: "terminos_busqueda", idField: "termino_id", moduleKey: KEYS.commerce, moduleField: "terminos_busqueda" },
   prestaciones: { collection: "prestaciones", idField: "prestacion_id", moduleKey: KEYS.commerce, moduleField: "prestaciones" },
   funcionalidades: { collection: "funcionalidades", idField: "funcionalidad_id", moduleKey: KEYS.commerce, moduleField: "funcionalidades" },
   categorias: { collection: "categorias", idField: "categoria_id", moduleKey: KEYS.commerce, moduleField: "categorias" },
@@ -9426,6 +9431,11 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
    if(typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>90)throw Error('Nombre de prestación inválido.');
    if(payload.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(payload.icono))throw Error('Ícono inválido.');
  }
+  if(t==='terminos_busqueda'){
+    if(!/^[a-z0-9_-]{1,80}$/.test(id4)||typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>100)throw Error('Término inválido.');
+    for(const key of ['sinonimos','relacionados'])if(payload[key]!==undefined&&(typeof payload[key]!=='string'||String(payload[key]).length>500))throw Error('Lista de términos inválida.');
+    if(payload.tipo!==undefined&&!['producto','servicio','categoria','actividad','prestacion'].includes(String(payload.tipo)))throw Error('Tipo de término inválido.');
+  }
   if(t==='niveles_anunciante')for(const key of ['numero','descripcion_max','adicionales_max','tags_max','imagenes_max']){
     if(!Object.hasOwn(item,key)||JSON.stringify(item[key])===JSON.stringify(current?.[key]))continue;
     const value=item[key];
@@ -9828,7 +9838,7 @@ async function gldFuncEndpoint166(ctx){
 
 // Paquete FIJO de Gran Hermano, sin datos dinamicos ni personales.
 const GH_FIXED_PACKET_KEY169='admin:gh:fixed:v169';
-const GH_FIXED_CATALOGS169=['prestaciones','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','moderacion_18'];
+const GH_FIXED_CATALOGS169=['prestaciones','terminos_busqueda','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','moderacion_18'];
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:GLDSourceDb228}} options */
 async function ghFixedPacket169({cache,db}){
  const hot=await cache.get(GH_FIXED_PACKET_KEY169);
