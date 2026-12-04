@@ -140,9 +140,9 @@ try{
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['NO_EXISTE'],revision:rel.revision},400);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['MODIFICAR_DATOS'],revision:rel.revision},403);
  const fixtureClock=Date.now;
- const confirmDelegate=async()=>{
+ const confirmDelegate=async(sid='M')=>{
   if(!hasConfirmedDistribution)return;
-  const cutoff=rows.get('suscriptor_anunciante/M__A').delegacion_corte232.cutoff;
+  const cutoff=rows.get('suscriptor_anunciante/'+sid+'__A').delegacion_corte232.cutoff;
   assert.equal(new Date(cutoff).getUTCHours(),4);
   Date.now=()=>cutoff+1000;
   const coordinator=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
@@ -190,7 +190,6 @@ try{
  const lastManager=ownerToken;ownerToken=initialOwner;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
- Date.now=fixtureClock;
  await assertStatus('admin','/superadmin/subscribers/S/reset-access',{nueva_clave:'NO_CAMBIAR',revision:'old'},404);
  assert.equal(rows.get('suscriptores/S').clave,'test-password');
  let login=await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'});
@@ -224,6 +223,11 @@ try{
  await assertStatus('admin','/superadmin/advertisers/A/responsables',staleTransfer,409);
  ownershipDetail=(await ok('admin','/superadmin/advertisers/A')).j;assert.deepEqual(ownershipDetail.propietarios.map(x=>x.suscriptor_id),['M']);
  assert.equal((await ok('admin','/superadmin/advertisers/A')).calls.length,0,'La ficha GH preparada se reutiliza sin lecturas Firestore');
+ if(hasConfirmedDistribution){
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  await assertStatus('owner','/commerce/team?advertiserId=A',undefined,403);
+  await confirmDelegate();
+ }
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  const newOwnerToken=ownerToken;assert.equal((await ok('owner','/commerce/team?advertiserId=A')).j.results.filter(x=>x.activo&&x.rol==='PROPIETARIO').length,1);
  const suspended=(await ok('owner','/commerce/team?advertiserId=A')).j.results.find(x=>x.suscriptor_id==='N');assert.equal(suspended.activo,false);
@@ -234,6 +238,7 @@ try{
  ownershipDetail=(await ok('admin','/superadmin/advertisers/A')).j;assert.equal(ownershipDetail.propietarios.length,0);assert.equal(rows.get('suscriptor_anunciante/N__A').activo,false);assert.equal(rows.get('suscriptor_anunciante/N__A').permisos,preservedDelegate.permisos);
  ownerToken=newOwnerToken;await assertStatus('owner','/commerce/team?advertiserId=A',undefined,401);
  assert.equal((await ok('admin','/superadmin/advertisers/A/panel-access',{})).j.relacion.rol,'ADMINISTRADOR');
+ Date.now=fixtureClock;
  const activeOwners=()=>[...rows.values()].filter(r=>r.anunciante_id==='A'&&r.rol==='PROPIETARIO'&&r.activo===true);
  assert.equal(activeOwners().length,0);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
