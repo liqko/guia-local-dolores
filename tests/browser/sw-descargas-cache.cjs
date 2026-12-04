@@ -162,6 +162,27 @@ test('Identidad permanente: un componente, pie local y caché entre interfaces y
       await page.waitForFunction(p=>performance.getEntriesByType('resource').some(e=>new URL(e.name).pathname===p),fondo);
     };
     await check('inicio');
+    const dimensions=async(width)=>{
+      await page.setViewportSize({width,height:900});
+      return page.evaluate(()=>{
+        const root=document.getElementById('gldPieGlobal').shadowRoot;
+        const box=selector=>{
+          const element=root.querySelector(selector),r=element.getBoundingClientRect();
+          return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,cx:(r.left+r.right)/2,cy:(r.top+r.bottom)/2};
+        };
+        return {section:box('.gld-footer-production'),brand:box('.gld-footer-production-brand'),meta:box('.gld-footer-meta'),fiscal:box('.gld-fiscal'),align:getComputedStyle(root.querySelector('.gld-footer-meta')).textAlign};
+      });
+    };
+    const desktop=await dimensions(1200);
+    assert(desktop.brand.right<=desktop.meta.left&&desktop.meta.right<=desktop.fiscal.left,'Tres columnas sin superposición');
+    assert(Math.abs(desktop.brand.cy-desktop.meta.cy)<2&&Math.abs(desktop.meta.cy-desktop.fiscal.cy)<2,'Los tres bloques comparten eje horizontal');
+    assert.equal(desktop.align,'left');
+    assert(desktop.fiscal.right<=desktop.section.right&&desktop.brand.left>=desktop.section.left);
+    const mobile=await dimensions(390);
+    assert(mobile.brand.right<=mobile.fiscal.left&&mobile.meta.right<=mobile.fiscal.left,'Data Fiscal no invade el contenido móvil');
+    assert(mobile.fiscal.right<=mobile.section.right&&mobile.brand.left>=mobile.section.left);
+    assert(mobile.brand.bottom<=mobile.meta.top);
+    console.log('PIE_ALINEACION '+JSON.stringify({desktop,mobile}));
     const cold=accesses.slice();
     assert.equal(cold.filter(x=>x.path===component).length,1);
     assert.equal(cold.filter(x=>x.path===logo).length,1);
