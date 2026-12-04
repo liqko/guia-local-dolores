@@ -43,6 +43,23 @@ jobs:
           GLD_CHROME: /usr/bin/google-chrome
           CHROME_PATH: /usr/bin/google-chrome
         run: node scripts/control-integral.cjs --visual "$BASE" HEAD
+  arquitectura:
+    name: Contrato arquitectónico obligatorio
+    needs: [alcance]
+    if: needs.alcance.outputs.presentation != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Preparar compilación y pruebas de contrato
+        run: npm install --no-save --package-lock=false --ignore-scripts esbuild@0.25.12 miniflare@4.20260730.0
+      - name: Ejecutar arquitectura sobre la entrega real
+        run: node scripts/control-integral.cjs --architecture
   verificar:
     needs: [alcance]
     if: needs.alcance.outputs.presentation != 'true'
@@ -75,7 +92,7 @@ jobs:
   resultado:
     name: Resultado integral obligatorio
     runs-on: ubuntu-latest
-    needs: [alcance, verificar]
+    needs: [alcance, arquitectura, verificar]
     if: always()
     steps:
       - name: Bloquear aprobación si alguna parte falla
@@ -83,7 +100,12 @@ jobs:
           RESULTADO: ${{ needs.verificar.result }}
           ALCANCE: ${{ needs.alcance.result }}
           VISUAL: ${{ needs.alcance.outputs.presentation }}
+          ARQUITECTURA: ${{ needs.arquitectura.result }}
         run: |
           echo "Resultado de todas las interfaces: $RESULTADO"
           test "$ALCANCE" = success
-          if [ "$VISUAL" = true ]; then test "$RESULTADO" = skipped; else test "$RESULTADO" = success; fi
+          if [ "$VISUAL" = true ]; then
+            test "$RESULTADO" = skipped && test "$ARQUITECTURA" = skipped
+          else
+            test "$RESULTADO" = success && test "$ARQUITECTURA" = success
+          fi
