@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { Script } from 'node:vm';
 
 // Keep the existing Hosting workflow's pre-publication check executable.
-for (const file of ['plataforma/carcasa.html', 'plataforma/anunciantes.html', 'plataforma/administracion.html']) {
+const defaults=['plataforma/carcasa.html', 'plataforma/anunciantes.html', 'plataforma/administracion.html'];
+const requested=process.argv.slice(2);
+for (const file of requested.length?requested:defaults) {
+  assert(/^plataforma\/[\w./-]+\.html$/.test(file)&&!file.includes('..'),'Página no autorizada en control');
   const html = readFileSync(file, 'utf8');
   const ids = [...html.matchAll(/\bid\s*=\s*"([^"]+)"/g)].map(m => m[1]);
   // Templates within scripts contain repeated dynamic IDs; inspect markup only.
@@ -29,7 +32,7 @@ for (const file of ['plataforma/carcasa.html', 'plataforma/anunciantes.html', 'p
   }
   const required = file.endsWith('/administracion.html') ? ['login','app','ghBirthdayContent','ghSesionConexionEstado'] : file.includes('carcasa')
     ? ['moduloGuia', 'modulosMenu', 'moduloCentralFrame', 'moduloEventos', 'moduloPromos', 'moduloActividades']
-    : ['buscadorGlobal', 'selectClasificacion', 'accionesMulti', 'accionesResumen', 'accionesOpciones', 'contenedor', 'btnAnterior', 'btnSiguiente'];
+    : file.endsWith('/anunciantes.html')?['buscadorGlobal', 'selectClasificacion', 'accionesMulti', 'accionesResumen', 'accionesOpciones', 'contenedor', 'btnAnterior', 'btnSiguiente']:[];
   for (const id of required) assert(ids.includes(id), `${file}: missing ${id}`);
   console.log(`PASS ${file}: scripts and navigation controls`);
 }
