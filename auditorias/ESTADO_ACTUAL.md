@@ -1,3 +1,7 @@
+## 04/12/2026 — Descubrí ciudad: primera etapa
+
+Por autorización del titular, acceso público con brújula y nombre territorial debajo de Farmacias y Efemérides, dentro del mismo segmento. Segundo acceso dinámico en Más opciones, con el mismo módulo, estado activo y cierre del menú. Destino HTML informativo integrado al módulo central y retorno existente a Guía; sin nuevas consultas de datos ni cambios Worker. Las fichas dinámicas por ciudad, formulario Gran Hermano y delegación futura quedan pendientes de definición e implementación posterior. Candidato pendiente de controles y publicación; no acredita funcionamiento productivo.
+
 ## 04/12/2026 — Dictado público y prestaciones de accesibilidad
 
 Candidato conciliado desde main `3ca2f6b3a79953aa8d80fa8b2a11815af8037432`. Micrófono en Inicio, Guía, Eventos, Actividades, Promociones y Empleo; conserva buscadores existentes. Gran Hermano incorpora acción explícita de alta de ocho prestaciones por el guardado vigente, sin duplicar identificador o nombre normalizado ni asignar a comercios. Cuatro casos de simulación ejecutados y aprobados en entorno JS con DOM y guardado simulados; añadidos al control integral. No acredita tráfico real ni funcionamiento de voz física. Pendientes de CI, publicación selectiva autorizada y alta efectiva con sesión administrativa. No modificar Worker ni Firestore directamente.

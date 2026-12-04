@@ -854,6 +854,8 @@ html,body{
 .farma-turno-fixed button{width:100%!important;min-width:0!important;min-height:42px!important;padding:8px!important;font-size:.82rem!important;white-space:normal!important}
 #farmaTurnoGo{background:#53a6a9!important;color:#102b2c!important}
 #efemeridesHoyGo{background:#ed9e77!important;color:#3b2018!important}
+#descubriCiudadGo{grid-column:1/-1;background:#267d80;color:#fff;border:1px solid #175c60;border-radius:10px;box-shadow:none}
+#descubriCiudadGo:focus-visible{outline:3px solid #006699;outline-offset:2px}
 .gld-user-strip{margin:5px auto!important;padding:0 12px!important;gap:8px!important}
 .gld-user-strip button{min-height:38px!important;padding:7px 12px!important}
 .gld-user-main{background:#267d80!important;border-color:#267d80!important;color:#fff!important}
@@ -925,6 +927,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   <div id="farmaTurnoFixed" class="farma-turno-fixed">
     <button id="farmaTurnoGo" type="button"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i> FARMACIA DE TURNO</button>
     <button id="efemeridesHoyGo" type="button"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> EFEMÉRIDES DE HOY</button>
+    <button id="descubriCiudadGo" type="button"><i class="fa-solid fa-compass" aria-hidden="true"></i> <span>Descubrí la ciudad</span></button>
   </div>
   </header>
 
@@ -946,6 +949,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         <a id="moduloPromos" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-tags" aria-hidden="true"></i> Promociones</a>
         <a id="moduloEventos" class="modulo-ciudad-btn" href="#"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Eventos</a>
         <a id="moduloActividades" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-person-running" aria-hidden="true"></i> Actividades</a>
+<a id="moduloDescubri" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-compass" aria-hidden="true"></i> <span>Descubrí la ciudad</span></a>
 <a id="moduloEmpleo" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-briefcase" aria-hidden="true"></i> Empleo y oportunidades</a>
       </div>
     </details>
@@ -2274,6 +2278,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       const titulo = document.getElementById('tituloGuia');
       const sub = document.getElementById('ubicacionSubtitulo');
       if(titulo) titulo.textContent = ciudadNombre ? ciudadNombre.toUpperCase() : 'CIUDAD';
+      for(const id of ['descubriCiudadGo','moduloDescubri'])document.querySelector('#'+id+' span').textContent=ciudadNombre?'Descubrí '+ciudadNombre:'Descubrí la ciudad';
       if(sub) sub.textContent = [provinciaNombre, paisNombre]
         .filter(Boolean)
         .map(v=>String(v).toUpperCase())
@@ -2563,6 +2568,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   const navEventos=document.getElementById('moduloEventos');
   const navEmpleo=document.getElementById('moduloEmpleo');
   const navActividades=document.getElementById('moduloActividades');
+  const navDescubri=document.getElementById('moduloDescubri');
+  const accesoDescubri=document.getElementById('descubriCiudadGo');
   const frame=document.getElementById('moduloCentralFrame');
 
   // Archivos centrales. Si cambian de carpeta, sólo se modifican estas cuatro rutas.
@@ -2571,7 +2578,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     promos:{nav:navPromos,url:'./promos.html',label:'Promos',protegido:true},
     eventos:{nav:navEventos,url:'./eventos.html',label:'Eventos',protegido:true},
     actividades:{nav:navActividades,url:'./actividades.html',label:'Actividades',protegido:true},
-    empleo:{nav:navEmpleo,url:'./empleo.html',label:'Empleo',protegido:false}
+    empleo:{nav:navEmpleo,url:'./empleo.html',label:'Empleo',protegido:false},
+    descubri:{nav:navDescubri,url:'./descubri-ciudad.html',label:'Descubrí la ciudad',protegido:false}
   };
 
   let moduloActual='';
@@ -2583,7 +2591,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     const esGuia=actual===MODULOS.guia;
     const navegacion=document.getElementById('navegacionCiudad');
     const titulo=document.getElementById('gldModuloActual');
-    const focoEnModulo=document.activeElement===actual.nav;
+    const focoEnModulo=document.activeElement===actual.nav||(key==='descubri'&&document.activeElement===accesoDescubri);
+    if(key==='descubri')accesoDescubri.setAttribute('aria-current','page');else accesoDescubri.removeAttribute('aria-current');
     Object.values(MODULOS).forEach(m=>{
       m.nav?.classList.toggle('activo',m===actual);
       if(m===actual)m.nav?.setAttribute('aria-current','page');
@@ -2896,7 +2905,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   });
 
   navEmpleo?.addEventListener('click',e=>{e.preventDefault();cargarCentro('empleo',{disparador:e.currentTarget});});
-  [navGuia,navPromos,navEventos,navActividades,navEmpleo].forEach(nav=>{
+  [navDescubri,accesoDescubri].forEach(nav=>nav?.addEventListener('click',e=>{e.preventDefault();cargarCentro('descubri',{disparador:e.currentTarget});}));
+  [navGuia,navPromos,navEventos,navActividades,navEmpleo,navDescubri,accesoDescubri].forEach(nav=>{
     nav?.addEventListener('click',()=>{
       const menu=document.getElementById('modulosMenu');
       if(menu) menu.open=false;
