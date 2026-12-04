@@ -13090,11 +13090,12 @@ class PrivateDaily195 {
    if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(Date.now())))throw Error('El corte privado no corresponde a la publicación diaria vigente.');
    const row=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
    const valid=decode(row);
+   const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET 2))',cutoff);
    const publish=()=>{
     if(!valid)throw Error('Falta una edición privada íntegra para confirmar este corte.');
     query('UPDATE private_subscribers_daily195 SET published=1 WHERE cutoff=? AND published=0',cutoff);
-    // Retain two previous editions for recovery; neither is public.
-    query('DELETE FROM private_subscribers_daily195 WHERE cutoff<?',cutoff-2*CITY_BOOK_DAY_MS);
+    // Preserve two confirmed predecessors, even when the intervening cuts failed.
+    prune();
    };
    if(body.action==='commit'){
     publish();
@@ -13143,7 +13144,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    if(!validPrivateEdition195(value,cutoff))throw Error('La edición privada incompleta no puede reemplazar a la última válida.');
    const encoded=JSON.stringify(value);if(new TextEncoder().encode(encoded).length>1800000)throw Error('El listado general supera el tamaño seguro. No se publicó una copia incompleta.');
    query('INSERT INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value,published=excluded.published',cutoff,encoded,publishing?1:0);
-   if(publishing)query('DELETE FROM private_subscribers_daily195 WHERE cutoff<?',cutoff-2*CITY_BOOK_DAY_MS);
+   if(publishing)prune();
    return Response.json({value:publishing?{success:true,cutoff}:prepared,metrics,kv:report.kv,operations:report.operations});
   }catch(error){return Response.json({error:errorMessage227(error),metrics,kv:report.kv,operations:report.operations},{status:503});}
   finally{release();}

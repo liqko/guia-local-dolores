@@ -337,3 +337,17 @@ test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consult
  c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:day},true);
  assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],false);
 });
+
+test('el respaldo privado confirmado sobrevive varios cortes omitidos y una copia dañada',async t=>{
+ const h=setup(t,people);
+ await h.publish();
+ const next=day+7*86400000;
+ h.setClock(next+1000);
+ await h.publish();
+ h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?').run('{}',next);
+ const before=h.calls.length;
+ const recovered=await h.op('read');
+ assert.equal(recovered.ultimo.corte,day);
+ assert.equal(recovered.ultimo.results.length,people.length);
+ assert.equal(h.calls.length,before);
+});
