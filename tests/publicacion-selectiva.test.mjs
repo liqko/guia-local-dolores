@@ -98,3 +98,21 @@ test('clausura general incorpora sólo derivados generados y referenciados que a
  await assert.rejects(prepareSelective({source,stage:join(dir,'denied'),paths:[page],versioned,read:async()=>new Response('',{status:403})}),/no instalada ni autorizada/);
  await assert.rejects(prepareSelective({source,stage:join(dir,'mismatch'),paths:[page],versioned,read:async()=>new Response('diferente')}),/no coincide/);
 });
+
+test('aplicabilidad de caché: cambios visuales no intervienen el fixture; fuentes, scripts y base desconocida sí',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'cache-impact-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ await mkdir(join(dir,'plataforma'),{recursive:true});
+ const script=join(process.cwd(),'scripts/control-integral.cjs');
+ const git=(...args)=>{const p=spawnSync('git',args,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q');git('config','user.email','control@example.invalid');git('config','user.name','Control');
+ const commit=async (name,content)=>{await writeFile(join(dir,'plataforma',name),content);git('add','.');git('commit','-qm','ensayo');};
+ await commit('pagina.html','<style>button{color:red}</style><button>Guardar</button>');
+ const base=git('rev-parse','HEAD');
+ const required=(ref=base)=>{const p=spawnSync(process.execPath,[script,'--cache-required',ref],{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ await commit('pagina.html','<style>button{color:blue}</style><button>Guardar</button>');
+ assert.equal(required(),'false');assert.equal(required(''),'true');
+ await commit('pagina.html','<style>button{color:blue}</style><button onclick="fetch(\'/datos\')">Guardar</button>');
+ assert.equal(required(),'true');
+ await commit('pagina.html','<style>button{color:blue}</style><button>Guardar</button>');
+ await commit('descubrir-sw.js','// cambio de caché');assert.equal(required(),'true');
+});

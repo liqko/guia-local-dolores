@@ -94,6 +94,42 @@ function selectGroups(paths){
   return all.filter(g=>selected.has(g));
  }catch{return all;}
 }
+
+// This isolated fixture serves its own synthetic HTML and reads exactly these
+// three production scripts. It does not load any of the platform's UI pages.
+// Changes to a dependency, fixture, or unknown functional code require the test.
+const cacheTest='tests/browser/descubrir-sin-descarga-repetida.cjs';
+function cacheRequired(base,head='HEAD'){
+ if(!base)return true;
+ const diff=spawnSync('git',['diff','--name-only','--no-renames','-z',base,head,'--'],{encoding:'utf8'});
+ if(diff.status!==0||diff.error)return true;
+ const paths=diff.stdout.split('\0').filter(Boolean);
+ const deps=[cacheTest,'plataforma/descubrir-sw.js','plataforma/sw.js','plataforma/pwa-web.js','firebase.json'];
+ if(paths.some(p=>deps.includes(p)))return true;
+ const read=(ref,path)=>{
+  const r=spawnSync('git',['show',ref+':'+path],{encoding:'utf8',maxBuffer:20*1024*1024});
+  if(r.status!==0||r.error)throw Error('Dependencia no comprobable');
+  return r.stdout;
+ };
+ const nonCode=new Set(['AGENTS.md','auditorias/ESTADO_ACTUAL.md','auditorias/validar-protocolo.cjs','scripts/control-integral.cjs','tests/publicacion-selectiva.test.mjs','.github/workflows/control-integral.yml','.github/workflows/firebase-hosting-merge.yml','.github/workflows/auditoria-cache.yml']);
+ // For HTML, compare all bytes outside actual style blocks. A changed script,
+ // markup, URL or unknown source makes the test applicable again.
+ const stripStyle=s=>s.replace(/<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>/gi,m=>/^<style\b/i.test(m)?'':m);
+ let visual=false;
+ try{
+  for(const p of paths){
+   if(nonCode.has(p))continue;
+   if(!/^plataforma\/[\w./-]+\.(?:html|css)$/.test(p)||p.startsWith('plataforma/assets/app/'))return true;
+   const old=read(base,p),next=read(head,p);
+   if(p.endsWith('.html')&&stripStyle(old)!==stripStyle(next))return true;
+   visual=true;
+  }
+ }catch{return true;}
+ return !visual;
+}
+if(process.argv[2]==='--cache-required'){
+ console.log(cacheRequired(process.argv[3],process.argv[4]||'HEAD')?'true':'false');process.exit(0);
+}
 if(process.argv[2]==='--groups'){
  const raw=process.argv[3]||'';
  console.log(selectGroups(raw?raw.split(','):[]).join(' '));
@@ -103,6 +139,10 @@ const group = process.argv[2];
 if (!groups[group]) {console.error('Grupo inválido. Usar: '+Object.keys(groups).join(', '));process.exit(2);}
 const results=[];
 for(const [title,executable,args] of groups[group]){
+  if(args.includes(cacheTest)&&!cacheRequired(process.env.GLD_CONTROL_BASE)){
+    results.push({title,status:'NO_AFECTADA',reason:'Fixture y dependencias idénticos; cambio exclusivamente de estilos'});
+    console.log('NO AFECTADA: '+title);continue;
+  }
   if(args.some(s=>s.startsWith('tests/')&&!existsSync(s))) {
     results.push({title,status:'ERROR',error:'Archivo de prueba ausente'});continue;
   }
@@ -113,10 +153,10 @@ for(const [title,executable,args] of groups[group]){
   console.log((ok?'OK: ':'FALLÓ: ')+title);
 }
 mkdirSync('test-results',{recursive:true});
-const report={group,passed:results.filter(r=>r.status==='OK').length,total:results.length,results};
+const report={group,passed:results.filter(r=>r.status==='OK').length,total:results.filter(r=>r.status!=='NO_AFECTADA').length,not_affected:results.filter(r=>r.status==='NO_AFECTADA').length,results};
 writeFileSync('test-results/control-'+group+'.json',JSON.stringify(report,null,2)+'\n');
 console.log('RESULTADO '+group+': '+report.passed+'/'+report.total);
 if(report.passed!==report.total) {
-  for (const r of results.filter(r=>r.status!=='OK')) console.error(r.title+'\n'+(r.error||'')+'\n'+r.output+'\n'+r.stderr);
+  for (const r of results.filter(r=>r.status==='ERROR')) console.error(r.title+'\n'+(r.error||'')+'\n'+r.output+'\n'+r.stderr);
   process.exitCode=1;
 }
