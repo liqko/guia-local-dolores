@@ -7,6 +7,7 @@ const {existsSync,mkdirSync,writeFileSync,readFileSync,readdirSync} = require('n
 const {join,basename,posix} = require('node:path');
 const groups = {
   usuario: [
+    ['Dictado y catálogo de prestaciones accesibles','node',['--test','tests/voz-prestaciones.test.cjs']],
     ['Integridad de pantallas','node',['tests/publication-integrity.mjs']],
     ['Guía pública y catálogo','node',['--test','tests/public-territory.test.mjs','tests/paquete-ciudad.test.mjs','tests/eventos-paquete.test.cjs']],
   ],

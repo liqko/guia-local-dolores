@@ -1,3 +1,7 @@
+## 04/12/2026 — Dictado público y prestaciones de accesibilidad
+
+Candidato conciliado desde main `3ca2f6b3a79953aa8d80fa8b2a11815af8037432`. Micrófono en Inicio, Guía, Eventos, Actividades, Promociones y Empleo; conserva buscadores existentes. Gran Hermano incorpora acción explícita de alta de ocho prestaciones por el guardado vigente, sin duplicar identificador o nombre normalizado ni asignar a comercios. Cuatro casos de simulación ejecutados y aprobados en entorno JS con DOM y guardado simulados; añadidos al control integral. No acredita tráfico real ni funcionamiento de voz física. Pendientes de CI, publicación selectiva autorizada y alta efectiva con sesión administrativa. No modificar Worker ni Firestore directamente.
+
 ## 04/12/2026 — Equilibrio horizontal de ACP Media
 
 Sobre candidato 69983719, el titular solicita una distribución visual proporcionada. Se ajustan tres columnas, separación uniforme y eje vertical común en escritorio; logo y rótulo como unidad, texto central alineado a izquierda, fiscal a derecha; en móvil dos filas sin superposición. Se extiende el ensayo de navegador existente con geometría real a 1200 y 390 px. El control 47352323801 rechazó la comprobación de guardado de HTML público en el ensayo independiente de caché (145107694645), no la del pie; se conserva el control sin cambios. No se modifica Eventos, datos, permisos, Worker ni recursos gráficos. Pendiente verificación de este candidato y publicación.
