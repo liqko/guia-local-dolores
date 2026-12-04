@@ -16,25 +16,19 @@ export async function versionarRecursos(stage){
   files.set(source,target);
   return target;
  }
- // Estos archivos forman la identidad de la carcasa. El contenido no se altera.
- for(const asset of ['/plataforma/assets/marca/logo-guia-local.png','/plataforma/assets/marca/fondo-ciudad.jpg'])await publish(asset);
+ // Identidad institucional permanente: un solo componente; imágenes inmutables independientes.
  const brand='/plataforma/assets/marca/';
- const footerPath='/plataforma/pie.html', brandCss='/plataforma/marca-global.css', footerCss='/plataforma/pie.css';
- const footerHtml=await readFile(join(stage,footerPath),'utf8');
- const footer=footerHtml.match(/<footer\b[\s\S]*?<\/footer>/i)?.[0];
- if(!footer)throw Error('Falta el pie institucional.');
- let component=footer;
- for(const name of await readdir(join(stage,brand))){
-  if(name.startsWith('pie-'))component=component.replaceAll(brand+name,await publish(brand+name));
- }
- const institutional={
-  'marca-css':await publish(brandCss),
-  'pie-css':await publish(footerCss),
-  pie:await publish('/plataforma/pie-componente.txt',component),
-  logo:files.get(brand+'logo-guia-local.png'),
-  fondo:files.get(brand+'fondo-ciudad.jpg')
- };
- const attrs=Object.entries(institutional).map(([key,url])=>` data-gld-${key}="${url}"`).join('');
+ const logo=await publish(brand+'logo-nuevo-ar.webp');
+ files.set(brand+'logo-guia-local.png',logo);
+ files.set(brand+'pie-guia-local.png',logo);
+ const fondo=await publish(brand+'fondo-ciudad.webp');
+ files.set(brand+'fondo-ciudad.jpg',fondo);
+ for(const name of ['pie-acp-media.png','pie-whatsapp.svg','pie-maildotru.svg','pie-facebook.svg','pie-instagram.svg','pie-telegram.svg'])await publish(brand+name);
+ const brandScript='/plataforma/marca-global.js';
+ let brandSource=await readFile(join(stage,brandScript),'utf8');
+ for(const [original,replacement] of files)brandSource=brandSource.replaceAll(original,replacement);
+ const brandUrl=await publish(brandScript,brandSource);
+ const brandTag=/<script\b[^>]*\bsrc=["']\/plataforma\/(?:assets\/app\/[a-f0-9]+-)?marca-global\.js(?:\?[^"']*)?["'][^>]*>/gi;
  const pages=[];
  for(const name of await readdir(join(stage,'plataforma'))){
   if(!name.endsWith('.html'))continue;
@@ -44,7 +38,6 @@ export async function versionarRecursos(stage){
  for(const page of pages){
   const file=join(stage,'plataforma',page);
   let html=await readFile(file,'utf8');
-  if(page==='pie.html')html=html.replace(footer,component).replace(footerCss,institutional['pie-css']);
   if(page==='carcasa.html')html=html.replace("url:'./empleo.html'","url:'./empleo'");
   const scripts=[...html.matchAll(/<script\b[^>]*\bsrc=["'](\/plataforma\/[^"'?]+\.js)(?:\?[^"']*)?["'][^>]*>/gi)];
   for(const [tag,source] of scripts){
@@ -56,10 +49,16 @@ export async function versionarRecursos(stage){
     }
     await publish(source,script);
    }
-   const brandAttrs=source==='/plataforma/marca-global.js'&&!tag.includes('data-gld-marca-css')?attrs:'';
-   html=html.replace(tag,tag.replace(/\bsrc=(["'])[^"']+\1/,'src="'+files.get(source)+'"'+brandAttrs));
+   html=html.replace(tag,tag.replace(/\bsrc=(["'])[^"']+\1/,'src="'+files.get(source)+'"'));
   }
   await writeFile(file,html);
+ }
+ // Todas las páginas institucionales apuntan al mismo componente, también las que no leen paquetes.
+ for(const page of await readdir(join(stage,'plataforma'))){
+  if(!page.endsWith('.html'))continue;
+  const file=join(stage,'plataforma',page),html=await readFile(file,'utf8');
+  const next=html.replace(brandTag,tag=>tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,'').replace(/\bsrc=(["'])[^"']+\1/,'src="'+brandUrl+'"'));
+  if(next!==html)await writeFile(file,next);
  }
  // El mismo motor visual debe tener una única URL inmutable, también en
  // interfaces privadas y páginas que no usan el paquete público de ciudad.
