@@ -121,7 +121,7 @@ test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de res
   const event=await request.json();
   assert.equal(request.headers.get('Idempotency-Key'),event.id);
   calls.push(event);
-  return calls.length===1?new Response(null,{status:503}):Response.json({delivered:true});
+  return calls.length===1?new Response(null,{status:503}):Response.json({delivered:true,id:calls.length===2?'otro-aviso':event.id,receipt:'recepcion-'+calls.length});
  }});
  assert.equal((await f.run()).public,'pending');
  assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed']]);
@@ -129,10 +129,13 @@ test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de res
  f.restart();
  await f.fire();
  assert.equal((await f.stateOf(cutoff)).public.phase,'done');
- assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed'],['public','failed'],['public','resolved']]);
+ assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed'],['public','failed']]);
+ await f.fire();
+ assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed'],['public','failed'],['public','failed'],['public','resolved']]);
  assert.equal(calls[0].id,calls[1].id);
+ assert.equal(calls[0].id,calls[2].id);
  await f.run();
- assert.equal(calls.length,3);
+ assert.equal(calls.length,4);
 });
 test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin reactivar',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;

@@ -144,7 +144,10 @@ async function deliverPublicationNotices232(actor){
     method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':id},
     body:JSON.stringify({id,cutoff,part,kind,at}),signal:AbortSignal.timeout(10000)
    }));
-   if(response.ok)delivered=(await response.json())?.delivered===true;
+   if(response.ok){
+    const receipt=await response.json();
+    delivered=receipt?.delivered===true&&receipt.id===id&&typeof receipt.receipt==='string'&&receipt.receipt.trim().length>0;
+   }
   }catch{ /* El aviso queda pendiente si el receptor no acredita su entrega. */ }
   const result=/** @type {{nextAt:number|null}} */ (await coord.dispatch({action:delivered?'notice-ack':'notice-retry',noticeId:id}));
   if(!delivered)return result.nextAt;
