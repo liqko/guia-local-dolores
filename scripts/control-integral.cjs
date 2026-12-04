@@ -196,14 +196,15 @@ function scopeBetween(base,head='HEAD'){
  const paths=changesBetween(base,head);
  const kinds=paths.map(path=>{
   if(!/^plataforma\/.+\.(?:css|html)$/.test(path)||path.startsWith('plataforma/assets/app/'))return null;
-  return presentationKind(readRevision(base,path),readRevision(head,path),path);
+  let before,after;try{before=readRevision(base,path);after=readRevision(head,path);}catch{return null;}
+  return presentationKind(before,after,path);
  });
  let presentation=paths.length>0&&kinds.every(Boolean);
  const kind=presentation?(kinds.includes('layout')?'layout':'appearance'):null;
  const {pages,checks}=presentation?visualConsumers(paths):{pages:[],checks:[]};
  // Layout can change focus order or DOM traversal, so run existing affected
  // browser circuits. If none covers the modified page, do not call it visual.
- if(kind==='layout'&&!checks.length)presentation=false;
+ if(!pages.length||kind==='layout'&&!checks.length)presentation=false;
  return {paths,presentation,kind:presentation?kind:null,pages,checks:presentation&&kind==='layout'?checks:[],groups:presentation?[]:selectGroups(paths.map(p=>'/'+p))};
 }
 if(process.argv[2]==='--scope'){
