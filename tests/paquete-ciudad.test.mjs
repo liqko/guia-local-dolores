@@ -225,13 +225,13 @@ test('reconexión: un fallo de índice se reintenta bajo demanda sin contaminar 
  assert(start>=0&&end>start);
  let time=1000,respond=false;
  const calls=[];
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
+ const old={city:'DOL',revision:1,confirmedCutoff:1,modules:{}};
+ const fresh={city:'DOL',revision:2,confirmedCutoff:1000,modules:{}};
  const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
   fetch:async(path,options)=>{
    calls.push([path,options.cache]);
    if(!respond)throw Error('transitorio');
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
+   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2}}});
   }};
  runInNewContext(source.slice(start,end),{
   root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
@@ -241,14 +241,14 @@ test('reconexión: un fallo de índice se reintenta bajo demanda sin contaminar 
   replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
  });
  const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
+ assert.equal((await loader.get('DOL')).confirmedCutoff,old.confirmedCutoff);
+ assert.equal((await loader.get('DOL')).confirmedCutoff,old.confirmedCutoff);
  assert.equal(calls.length,1);
  time+=15000;respond=true;
  const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
  assert.equal(a,fresh);assert.equal(b,fresh);
  assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,Array.from({length:2},()=>['/plataforma/paquetes-ciudad/publicacion.json','no-store']));
+ assert.deepEqual(calls,Array.from({length:2},()=>['https://login.liqkoargentina.workers.dev/publication/confirmed','no-store']));
 });
 test('reconexión: un fallo del paquete se recupera sin volver a leer el índice',async()=>{
  const {runInNewContext}=await import('node:vm');
@@ -259,12 +259,12 @@ test('reconexión: un fallo del paquete se recupera sin volver a leer el índice
  let time=1000,respond=false;
  const calls=[];
  let packageReads=0;
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
+ const old={city:'DOL',revision:1,confirmedCutoff:1,modules:{}};
+ const fresh={city:'DOL',revision:2,confirmedCutoff:1000,modules:{}};
  const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
   fetch:async(path,options)=>{
    calls.push([path,options.cache]);
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
+   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2}}});
   }};
  runInNewContext(source.slice(start,end),{
   root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
@@ -278,15 +278,15 @@ test('reconexión: un fallo del paquete se recupera sin volver a leer el índice
   replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
  });
  const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
+ assert.equal((await loader.get('DOL')).confirmedCutoff,old.confirmedCutoff);
+ assert.equal((await loader.get('DOL')).confirmedCutoff,old.confirmedCutoff);
  assert.equal(calls.length,1);
  assert.equal(packageReads,1);
  time+=15000;respond=true;
  const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
  assert.equal(a,fresh);assert.equal(b,fresh);
  assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,[['/plataforma/paquetes-ciudad/publicacion.json','no-store']]);
+ assert.deepEqual(calls,[['https://login.liqkoargentina.workers.dev/publication/confirmed','no-store']]);
  assert.equal(packageReads,2);
 });
 test('P4-0006: fallo de transporte de delta evita descargar el paquete completo',async()=>{

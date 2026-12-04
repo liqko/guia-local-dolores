@@ -9,10 +9,10 @@
    * @typedef {{field:string,id:string,metadata:string[],family?:string,context?:string,window?:GLDCityWindow231}} GLDCityModuleSpec231
    * @typedef {Record<string,GLDCityModuleSpec231>} GLDCitySchema231
    * @typedef {GLDCityRow231 & {success?:boolean}} GLDCityModule231
-   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,stale?:boolean,needsVerification?:GLDCityBook231}} GLDCityBook231
+   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,confirmedCutoff?:number,stale?:boolean,needsVerification?:GLDCityBook231}} GLDCityBook231
    * @typedef {{upsert:GLDCityRow231[],remove:(string|number)[],metadata?:GLDCityModule231}} GLDCityChange231
    * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCityChange231>,schema?:GLDCitySchema231}} GLDCityDelta231
-   * @typedef {{key:string,revision:number,deltas?:number[]}} GLDCityManifestEntry231
+   * @typedef {{key:string,revision:number,deltas?:number[],cutoff?:number}} GLDCityManifestEntry231
    * @typedef {{manifest:(city:string)=>GLDCityManifestEntry231|null|undefined,storage:{get:(city:string)=>unknown,put:(book:GLDCityBook231)=>unknown},fetchJson:(path:string)=>Promise<unknown>}} GLDCityClientOptions231
    */
 
@@ -204,10 +204,15 @@
     async function load(city, info) {
       let cached;
       try { cached = await storage.get(city); } catch (_) {}
-      const previous=validBook(cached,city)?cached:null;
+      const previous=validBook(cached,city)&&(info.cutoff===undefined||Number.isSafeInteger(cached.confirmedCutoff))?cached:null;
       if (!stillCurrent(city, info)) return api.get(city);
-      if (previous?.revision===info.revision) return previous;
-      if (previous && previous.revision>info.revision) return withoutStalePublications(previous);
+      if (previous?.revision===info.revision) {
+        if(info.cutoff===undefined||previous.confirmedCutoff===info.cutoff)return previous;
+        const confirmed={...previous,confirmedCutoff:info.cutoff};
+        try { await storage.put(confirmed); } catch (_) {}
+        return stillCurrent(city,info)?confirmed:api.get(city);
+      }
+      if (previous && previous.revision>info.revision) return info.cutoff===undefined?withoutStalePublications(previous):null;
 
       try {
         const isDelta = previous && info.deltas?.includes(previous.revision);
@@ -230,10 +235,12 @@
         // Una respuesta antigua no debe volver a mostrarse si el índice público
         // cambió mientras se descargaba. Reutilizar la solicitud más reciente.
         if (!stillCurrent(city, info)) return api.get(city);
+        if(info.cutoff!==undefined)book={...book,confirmedCutoff:info.cutoff};
         try { await storage.put(book); } catch (_) {}
         return stillCurrent(city, info) ? book : api.get(city);
       } catch (_) {
         if(!stillCurrent(city,info))return api.get(city);
+        if(info.cutoff!==undefined&&previous)return {...previous,stale:true};
         const safe=withoutStalePublications(previous);
         return safe&&previous?{...safe,needsVerification:previous}:safe;
       }
@@ -411,7 +418,9 @@
           const store = transaction.objectStore('ciudades');
           const read = store.get(book.city);
           read.onsuccess = () => {
-            if ((read.result?.revision ?? 0) < book.revision) store.put(book);
+            if ((read.result?.revision ?? 0)<book.revision||
+                book.confirmedCutoff!==undefined&&(read.result?.confirmedCutoff===undefined||
+                 read.result.revision===book.revision&&(read.result.confirmedCutoff??0)<book.confirmedCutoff))store.put(book);
           };
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
@@ -485,82 +494,63 @@
     let response;
     try{response=await root.fetch(path,{...options,signal:AbortSignal.timeout(6500)});}
     catch(cause){throw Object.assign(Error('No se pudo conectar con Hosting',{cause}),{transportUnavailable:true});}
-    if(!response.ok)throw Error('HTTP '+response.status);
+    if(!response.ok)throw Object.assign(Error('HTTP '+response.status),{status:response.status});
     return response.json();
   }
   /** @preserve @typedef {{cutoff:number,manifest:Record<string,GLDCityManifestEntry231>}} GLDCityPublishedIndex231 */
   /** @preserve @type {GLDCityPublishedIndex231|undefined} */
   let published;
-  /** @preserve @type {GLDCityPublishedIndex231|undefined} */
-  let observed;
-  /**
-   * @preserve
-   * @param {string} city
-   */
-  function newerEdition(city) {
-    if (!observed || !Object.hasOwn(observed.manifest,city)) return null;
-    const current=observed.manifest[city],previous=embedded(city);
-    return validRevision(current?.revision)&&current.revision>(previous?.revision??0)?current:null;
-  }
   const checks=new Map();
+  const authority='https://login.liqkoargentina.workers.dev/publication/confirmed';
   const books=client({
-    manifest:city=>published
-      ? (Object.hasOwn(published.manifest,city)?published.manifest[city]:null)
-      : newerEdition(city)??embedded(city),
-    storage,
-    fetchJson,
+    manifest:city=>published&&Object.hasOwn(published.manifest,city)?{...published.manifest[city],cutoff:published.cutoff}:null,
+    storage,fetchJson,
   });
-  const retryDelay=15000;
   /** @preserve @type {Promise<void>|null|undefined} */
   let verification;
-  let verified=false, retryAfter=0;
+  let retryAfter=0;
   function verify(){
-    if(verified||verification)return verification;
+    if(published||verification)return verification;
     if(offline()||Date.now()<retryAfter)return;
-    verification=fetchJson('/plataforma/paquetes-ciudad/publicacion.json',{cache:verifySince?'no-store':'no-cache'}).then(data=>{
-      if(!Number.isSafeInteger(data?.cutoff)||!data.manifest||typeof data.manifest!=='object'||Array.isArray(data.manifest)){
-        throw Error('Índice de publicaciones inválido');
+    verification=fetchJson(authority,{cache:verifySince?'no-store':'no-cache'}).then(data=>{
+      if(!Number.isSafeInteger(data?.cutoff)||data.cutoff<=0||!data.manifest||typeof data.manifest!=='object'||Array.isArray(data.manifest))throw Error('Índice confirmado inválido');
+      for(const entry of Object.values(data.manifest)){
+        if(!entry||typeof entry!=='object'||!('key' in entry)||typeof entry.key!=='string'||!/^[-\w]+$/.test(entry.key)||
+          !('revision' in entry)||!validRevision(entry.revision))throw Error('Revisión confirmada inválida');
       }
-      observed=data;
-      if(data.cutoff>=verifySince)published=data;
-      verified=true;
+      published=data;
       checks.clear();
-    }).catch(()=>{retryAfter=Date.now()+retryDelay;}).finally(()=>{verification=null;});
+    }).catch(()=>{retryAfter=Date.now()+15000;}).finally(()=>{verification=null;});
     return verification;
   }
-  /**
-   * @preserve
-   * @param {string} city
-   * @param {{retryAfter:number}} entry
-   */
-  async function getVerified(city,entry){
-    await verify();
-    const advanced=newerEdition(city);
-    let previous;
-    if(published||advanced){
-      const book=await books.get(city);
-      if((!book||book.stale)&&(advanced||Object.hasOwn(published?.manifest??{},city))){
-        entry.retryAfter=Date.now()+retryDelay;
+  /** @preserve @param {GLDCityBook231|null} book */
+  function announceEdition(book){
+    const document=Reflect.get(root,'document');
+    if(!document?.body||!book?.confirmedCutoff)return;
+    const latest=Math.floor((Date.now()-14400000)/86400000)*86400000+14400000;
+    let notice=document.getElementById('gld-edicion-disponible');
+    if(!book.stale&&book.confirmedCutoff>=latest){if(notice)notice.hidden=true;return;}
+    if(!notice){
+      notice=document.createElement('p');
+      notice.id='gld-edicion-disponible';
+      notice.setAttribute('role','status');
+      document.body.prepend(notice);
+    }
+    notice.hidden=false;
+    const date=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'});
+    notice.textContent='Edición disponible del '+date.format(book.confirmedCutoff)+' (hora argentina).';
+  }
+  /** @preserve @param {GLDCityBook231|null} book @param {string} family @param {string|undefined} context @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility] */
+  async function readAvailable(book,family,context,visibility){
+    try{return await readEdition(book,family,context,offline()?undefined:visibility,true);}
+    catch(error){
+      if(book?.confirmedCutoff&&error&&typeof error==='object'&&
+        (('transportUnavailable' in error&&error.transportUnavailable===true)||('status' in error&&error.status===503)||('name' in error&&error.name==='TypeError'))){
+        announceEdition({...book,stale:true});
+        return moduleFrom(book,family,context);
       }
-      if(book&&!book.stale){
-        if(published)return book;
-        // A newer revision within the same cutoff carries edits and additions,
-        // but the live authority check still governs visibility on reconnect.
-        previous=book;
-      }
+      throw error;
     }
-    if(!previous){
-      try { previous=await storage.get(city); } catch (_) {}
-    }
-    if(!previous&&!published&&!advanced){
-      if(!embedded(city))return null;
-      previous=await books.get(city);
-    }
-    const verifiedPrevious=validBook(previous,city)?previous:null;
-    const independent=withoutStalePublications(verifiedPrevious)??{city,stale:true,modules:{}};
-    const active=published&&Object.hasOwn(published.manifest,city)?published.manifest[city]:null;
-    const permitted=!published||(active&&verifiedPrevious&&verifiedPrevious.revision<=active.revision);
-    return {...independent,needsVerification:permitted?verifiedPrevious??{}:{}};
   }
   const moduleVisibilityRoutes={
     employment:'/empleo/publicas',
@@ -574,15 +564,26 @@
      */
     async get(cityId){
       await verify();
-      if(!verifySince)return books.get(cityId);
       const city=String(cityId??'').trim();
-      let entry=checks.get(city);
-      if(!entry||(entry.retryAfter&&Date.now()>=entry.retryAfter&&!offline())){
-        entry={retryAfter:0};
-        entry.request=getVerified(city,entry);
-        checks.set(city,entry);
+      let book;
+      if(published){
+        let check=checks.get(city);
+        if(!check||Date.now()>=check.retryAt){
+          check={retryAt:Infinity,request:books.get(city)};
+          checks.set(city,check);
+          const result=check;
+          check.request.then(value=>{if(!value||value.stale)result.retryAt=Date.now()+15000;});
+        }
+        book=await check.request;
       }
-      return entry.request;
+      else{
+        try{
+          const cached=await storage.get(city);
+          if(validBook(cached,city)&&Number.isSafeInteger(cached.confirmedCutoff))book={...cached,stale:true};
+        }catch(_){}
+      }
+      announceEdition(book??null);
+      return book??null;
     },
     /**
      * @preserve
@@ -597,7 +598,7 @@
       const url=new URL(route,'https://login.liqkoargentina.workers.dev');
       url.searchParams.set('ciudad_id',String(cityId??''));
       url.searchParams.set('vista','visibilidad');
-      return readEdition(book,family,context,()=>fetchJson(url.toString(),{cache:'no-store'}),true).catch(()=>null);
+      return readAvailable(book,family,context,()=>fetchJson(url.toString(),{cache:'no-store'}));
     },
     /**
      * @preserve
@@ -607,7 +608,7 @@
      * @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility]
      */
     async readEdition(cityId,family,context,visibility){
-      return readEdition(await this.get(cityId),family,context,offline()?undefined:visibility,true);
+      return readAvailable(await this.get(cityId),family,context,visibility);
     },
     replaceWithVerifiedRows,
   }});

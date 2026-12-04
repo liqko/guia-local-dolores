@@ -22,9 +22,12 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   const root=await mkdtemp(join(tmpdir(),'gld-seo-recovery-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
   const stage=join(root,'stage'),planPath=join(root,'seo.plan.json'),calls=[];
+ let unconfirmed=false;
   let sitemap='',missing=true,cutoff=1;
   const read=async input=>{
     const path=new URL(input).pathname;calls.push(path);
+    if(path==='/publication/confirmed')return Response.json({cutoff:unconfirmed?cutoff-1:cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}});
+
     if(path==='/sitemap.xml')return new Response(sitemap,{status:sitemap?200:404});
     if(path.endsWith('/territorio-cache.js'))return new Response('const published = '+JSON.stringify({data:{ciudades:cities}})+';',{headers:{etag:'W/"'+'1'.repeat(64)+'-br"'}});
     if(path.endsWith('/publicacion.json'))return Response.json({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}},{headers:{etag:'"'+'2'.repeat(64)+'"'}});
@@ -34,6 +37,9 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   await assert.rejects(prepararSeoInstalado(stage,{planPath,read}),/HTTP 404/);
   await assert.rejects(readFile(planPath),{code:'ENOENT'});
   missing=false;
+  unconfirmed=true;
+  await assert.rejects(prepararSeoInstalado(stage,{planPath,read}),/sin confirmar/);
+  unconfirmed=false;
   assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
   assert.deepEqual(JSON.parse(await readFile(planPath,'utf8')),{status:200,hash:createHash('sha256').update(gzipSync(JSON.stringify({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}}))).digest('hex'),territoryHash:createHash('sha256').update(gzipSync('const published = '+JSON.stringify({data:{ciudades:cities}})+';')).digest('hex')});
   const events=await readFile(join(stage,'seo/dolores-bue-arg/eventos/index.html'),'utf8');
@@ -43,7 +49,7 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   cutoff++;
   calls.length=0;
   assert.deepEqual(await prepararSeoInstalado(join(root,'none'),{planPath,read}),{changed:false});
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
   assert(!calls.some(path=>path.includes('/completo-')));
 });
 

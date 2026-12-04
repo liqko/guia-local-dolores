@@ -11980,6 +11980,14 @@ function retainAuthorizedRows232(published,current,id){
   return live&&(!hasPublicRestriction232(live)||hasPublicRestriction232(row));
  });
 }
+/** @param {GLDRequestEnvironment231} env */
+async function confirmedCityIndex232(env){
+ if(!hasCityBookActor(env))throw httpError('Índice confirmado no disponible.',503);
+ const {cutoff,gh_summary}=await cityBookSharedState(env,{op:'city-book-checkpoint'});
+ if(!Number.isSafeInteger(cutoff)||gh_summary?.cutoff!==cutoff||!gh_summary.revisions)throw httpError('Índice confirmado no disponible.',503);
+ const manifest=gh_summary.manifest??Object.fromEntries(Object.entries(gh_summary.revisions).map(([city,revision])=>[city,{key:b64url(city),revision,deltas:[]}]));
+ return json({cutoff,manifest},200,{'Cache-Control':'public, max-age=0, must-revalidate'});
+}
 /** @param {GLDRequestEnvironment231} env @param {string} city @param {GLDReport228} report @param {typeof fetch} read */
 async function loadConfirmedCityBook232(env,city,report,read){
  if(!hasCityBookActor(env))throw httpError('No hay una edición pública confirmada.',503);
@@ -12882,7 +12890,7 @@ async function dailyPublicCounts218(env,report,territory){
 const GH_PUBLISHED_GROUPS219=['eventos_vip','eventos_free','actividades','publicidad'];
 /** @typedef {Record<(typeof GH_PUBLISHED_GROUPS219)[number],string[]> & {revision:number}} GLDGhCitySummary231 */
 /** @typedef {{cutoff:number,cities:Record<string,GLDGhCitySummary231>,recoveredAt?:number}} GLDGhPublishedSummary231 */
-/** @typedef {GLDGhPublishedSummary231 & {revisions:Record<string,number>}} GLDGhSummaryDelta231 */
+/** @typedef {GLDGhPublishedSummary231 & {revisions:Record<string,number>,manifest?:Record<string,{key:string,revision:number,deltas:number[]}>}} GLDGhSummaryDelta231 */
 /** @param {GLDGhPublishedSummary231|null|undefined} value @param {string[]|null} [scope] */
 function ghPublishedSummary219(value,scope=null){
  if(!value||!value.cities||typeof value.cities!=='object'||Array.isArray(value.cities))return null;
@@ -13777,7 +13785,14 @@ class GldPublicCache119 {
    if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
    this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND to_day<=?',cityBookDay(cutoff));
-   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,input.gh_summary,cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
+   const confirmedManifest=input.gh_summary?.manifest;
+   if(confirmedManifest){
+    const revisions=input.gh_summary?.revisions;
+    if(!revisions||Object.keys(confirmedManifest).length!==Object.keys(revisions).length||
+      Object.entries(confirmedManifest).some(([city,entry])=>!Object.hasOwn(revisions,city)||entry.key!==b64url(city)||entry.revision!==revisions[city]||
+       !Array.isArray(entry.deltas)||entry.deltas.some(revision=>!Number.isSafeInteger(revision)||revision<1||revision>=entry.revision)))throw Error('Manifiesto confirmado inválido.');
+   }
+   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,input.gh_summary,cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(confirmedManifest?{manifest:confirmedManifest}:{}),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
    this.query('DELETE FROM city_book_shared WHERE day<?',cityBookDay(cutoff)-CITY_BOOK_HORIZON);
    this.query('DELETE FROM city_book_due WHERE day<?',cityBookDay(cutoff));
    this.query('DELETE FROM city_book_urgent_guard223 WHERE day<?',cityBookDay(cutoff));
@@ -15726,6 +15741,7 @@ var app_main_v35_default = {
       if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors()});
       const url=new URL(request.url),path=clean(url.pathname);
       if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));
+      if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await confirmedCityIndex232(env));
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);

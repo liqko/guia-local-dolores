@@ -491,6 +491,12 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     workerRequests:urgentConsumption.cloudflare.worker_requests,kv:urgentConsumption.cloudflare.kv,
     publicStore:urgentConsumption.cloudflare.public_store,
   }));
+  const confirmedIndex=()=>worker.fetch(new Request('https://worker.invalid/publication/confirmed'),env);
+  if(authority232){
+    const prior=await confirmedIndex();
+    assert.equal(prior.status,200);
+    assert.deepEqual(await prior.json(),{cutoff,manifest:staged.manifest});
+  }
   const installed={cutoff,manifest:urgent.manifest};
   const response=await worker.fetch(urgentRequest('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]})}),env);
   assert.equal(response.status,200);
@@ -520,6 +526,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(released,1);
     const checkpoint=await (await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})}))).json();
     assert.equal(checkpoint.gh_summary.revisions.DOL,revision);
+    assert.deepEqual(await (await confirmedIndex()).json(),installed);
+
     const afterActivation=await (await adminCall()).json();
     assert.equal(afterActivation.current,null);
     assert.equal(afterActivation.history[0].kind,'activated');

@@ -227,7 +227,15 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
   const [index,territory,sitemap]=await Promise.all([
     get('/plataforma/paquetes-ciudad/publicacion.json'),get('/plataforma/territorio-cache.js'),get('/sitemap.xml',true),
   ]);
-  const {manifest,schema}=JSON.parse(index.text);
+  const {cutoff,manifest,schema}=JSON.parse(index.text);
+  const authority=await read('https://login.liqkoargentina.workers.dev/publication/confirmed',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000)});
+  if(!authority.ok)throw Error('SEO no pudo verificar la edición confirmada (HTTP '+authority.status+')');
+  const confirmed=await authority.json();
+  if(!manifest||!confirmed?.manifest||cutoff!==confirmed.cutoff||
+    Object.keys(manifest).length!==Object.keys(confirmed.manifest).length||
+    Object.entries(manifest).some(([city,entry])=>!Object.hasOwn(confirmed.manifest,city)||entry?.key!==confirmed.manifest[city]?.key||entry?.revision!==confirmed.manifest[city]?.revision)){
+    throw Error('SEO conserva la edición vigente porque Hosting sirve un índice todavía sin confirmar.');
+  }
   if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('Índice SEO inválido');
   const cities=parseCities(territory.text);
   const fingerprint=createHash('sha256').update(await readFile(new URL(import.meta.url))).update(JSON.stringify({cities,manifest,schema})).digest('hex');
