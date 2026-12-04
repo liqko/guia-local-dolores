@@ -377,7 +377,7 @@
   /**
    * @preserve
    * @typedef {{result:Partial<GLDCityBook231>|undefined,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
-   * @typedef {{get:(city:string)=>GLDCityDbRead231,put:(book:GLDCityBook231)=>unknown}} GLDCityObjectStore231
+   * @typedef {{get:(city:string)=>GLDCityDbRead231,put:(book:GLDCityBook231)=>unknown,delete:(city:string)=>unknown}} GLDCityObjectStore231
    * @typedef {{error:unknown,objectStore:(name:string)=>GLDCityObjectStore231,oncomplete:((event:Event)=>void)|null,onabort:((event:Event)=>void)|null}} GLDCityTransaction231
    * @typedef {{transaction:(store:string,mode?:'readwrite')=>GLDCityTransaction231}} GLDCityDatabase231
    */
@@ -444,6 +444,19 @@
             const previous=current.vetoes?.[module]??[];
             const merged=[...new Set([...previous,...ids])];
             if(merged.length!==previous.length)store.put({...current,vetoes:{...current.vetoes,[module]:merged}});
+          };
+          transaction.oncomplete=resolve;
+          transaction.onabort=()=>reject(transaction.error);
+        });
+      },
+      /** @preserve @param {string} city @param {number} cutoff */
+      async retire(city,cutoff){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const transaction=db.transaction('ciudades','readwrite'),store=transaction.objectStore('ciudades');
+          const read=store.get(city);
+          read.onsuccess=()=>{
+            if(read.result&&(read.result.confirmedCutoff??0)<=cutoff)store.delete(city);
           };
           transaction.oncomplete=resolve;
           transaction.onabort=()=>reject(transaction.error);
@@ -613,10 +626,12 @@
       if(published){
         let check=checks.get(city);
         if(!check||Date.now()>=check.retryAt){
-          check={retryAt:Infinity,request:books.get(city)};
+          const retired=!Object.hasOwn(published.manifest,city);
+          const request=retired?storage.retire(city,published.cutoff).then(()=>null,()=>null):books.get(city);
+          check={retryAt:Infinity,request};
           checks.set(city,check);
           const result=check;
-          check.request.then(value=>{if(!value||value.stale)result.retryAt=Date.now()+15000;});
+          check.request.then(value=>{if(!retired&&(!value||value.stale))result.retryAt=Date.now()+15000;});
         }
         book=await check.request;
       }

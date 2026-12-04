@@ -500,3 +500,27 @@ test('una baja ya comprobada no reaparece al quedarse sin conexión ni al volver
  assert.deepEqual(Array.from(restored.promos,row=>row.promo_id),['vigente']);
  assert.equal(stored.modules.promos.promos.length,2,'El paquete íntegro sigue disponible para aplicar un delta');
 });
+
+test('una ciudad retirada del índice confirmado permanece retirada fuera de línea',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const source=(await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8'))
+   .replace('const storage=localBooks();','const storage=fixtureStorage;');
+ const cutoff=Date.UTC(2026,11,4,4);
+ let cached={...initial('DOL'),confirmedCutoff:cutoff-86400000};
+ let retirements=0;
+ const fixtureStorage={
+  get:async()=>cached,
+  retire:async(city,stamp)=>{assert.equal(city,'DOL');assert.equal(stamp,cutoff);retirements++;cached=undefined;},
+ };
+ const open=online=>{
+  const context={fixtureStorage,navigator:{onLine:online},sessionStorage:{getItem:()=>null},addEventListener(){},
+   AbortSignal,fetch:async()=>Response.json({cutoff,manifest:{}})};
+  runInNewContext(source,context);
+  return context.GLD_PAQUETE_CIUDAD;
+ };
+ const online=open(true);
+ assert.equal(await online.get('DOL'),null);
+ assert.equal(await online.get('DOL'),null);
+ assert.equal(retirements,1);
+ assert.equal(await open(false).get('DOL'),null);
+});
