@@ -261,10 +261,12 @@ export class HostingCoordinator223 {
   /** @preserve @param {'public'|'private'} part @param {boolean} resolved */
   const notice=(part,resolved)=>{
    if(!this.notices||!validCut(cutoff))return;
-   const failure=cutoff+':'+part+':failed';
-   const kind=resolved?'resolved':'failed';
-   if(resolved&&!q('SELECT id FROM hosting_notice232 WHERE id=?',failure).length)return;
-   q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)',cutoff+':'+part+':'+kind,cutoff,part,kind,now,now);
+   if(resolved){
+    // A successful later edition also resolves failures of superseded cuts.
+    q("INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) SELECT CAST(cutoff AS TEXT)||':'||part||':resolved',cutoff,part,'resolved',?,? FROM hosting_notice232 WHERE kind='failed' AND part=? AND cutoff<=? ORDER BY seq",now,now,part,cutoff);
+    return;
+   }
+   q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)',cutoff+':'+part+':failed',cutoff,part,'failed',now,now);
   };
   if(input.action==='notice-pending'){
    const pending=pendingNotice();
