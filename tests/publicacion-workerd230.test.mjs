@@ -224,7 +224,9 @@ test('E3/E6: distribución real, edición autorizada, recuperación y cero opera
     const separator=path.endsWith('?')?'':path.includes('?')?'&':'?';
     const response=await worker.fetch(new Request('https://fixture.invalid'+path+separator+'ciudad_id='+city),env);
     const payload=await response.json();
-    assert.equal(response.headers.get('X-GLD-Worker-Version'),'232','Debe ensayarse el artefacto candidato real');
+    const version=artifact.match(/\bWORKER_VERSION\s*=\s*['"](\d+)['"]/)?.[1];
+    assert(version,'El artefacto identifica su versión');
+    assert.equal(response.headers.get('X-GLD-Worker-Version'),version,'Debe ensayarse el artefacto candidato real');
     for(const header of ['X-GLD-Read-Calls','X-GLD-Write-Calls','X-GLD-Delete-Calls'])assert.equal(response.headers.get(header),'0',header+' '+path);
     assert(!operations.some(([op,key])=>op==='fetch'&&key!=='anunciantes-guialocal.web.app'||['kv.put','kv.delete','kv.list'].includes(op)),'La consulta no puede recomponer datos ni recurrir a bases de origen: '+JSON.stringify(operations));
     assert(!JSON.stringify(payload).includes(ordinary),'Alta posterior al corte: '+path);
