@@ -5,6 +5,13 @@
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   let active=null;
   const MAX_LISTEN_MS=15000;
+  function normalizeQuery(raw){
+    const original=String(raw||'').trim();
+    let q=original.replace(/^[¿¡\s]+/,'').replace(/^(?:hola|buen[oa]s? (?:d[ií]as|tardes|noches))[,!.\s]+/i,'');
+    q=q.replace(/^(?:por favor[,\s]+)?(?:quiero|quisiera|necesito|estoy buscando|busco|me gustar[ií]a|d[oó]nde puedo|d[oó]nde hay)(?:\s+(?:buscar|encontrar|comprar|conseguir))?\s+/i,'');
+    if(q!==original)q=q.replace(/^(?:un|una|unos|unas)\s+/i,'').replace(/[,\s]+por favor[.!?]*$/i,'').replace(/[?!]+$/,'').trim();
+    return q||original;
+  }
   function mount(input,options={}){
     if(!Recognition||!input||input.dataset.gldVozMounted)return null;
     const button=document.createElement('button');
@@ -32,7 +39,7 @@
         if(active!==rec||accepted||!transcript.trim())return;
         accepted=true;
         if(!input.isConnected||input.disabled||input.readOnly)return;
-        const value=transcript.trim();
+        const value=normalizeQuery(transcript);
         input.value=input.maxLength>0?value.slice(0,input.maxLength):value;
         input.dispatchEvent(new Event('input',{bubbles:true}));
         if(options.confirm)options.confirm();
@@ -53,5 +60,5 @@
   const css=document.createElement('style');
   css.textContent='.gld-voz-wrap{display:flex!important;align-items:center;gap:6px;min-width:0;width:100%}.gld-voz-wrap>input{flex:1;min-width:0;width:100%!important}.gld-voz-wrap>.gld-voz-busqueda{flex:0 0 44px}.buscador-global:has(.gld-voz-wrap){display:flex!important;flex-wrap:wrap;align-items:center}.buscador-global:has(.gld-voz-wrap) .gld-voz-wrap{flex:1;width:auto}.buscador-global:has(.gld-voz-wrap) #gldBuscarConfirmar{position:static;transform:none;flex:0 0 auto}.buscador-global:has(.gld-voz-wrap) #buscadorGlobal{padding-right:12px!important}'+'.gld-voz-busqueda{display:inline-flex!important;align-items:center;justify-content:center;vertical-align:middle;width:44px!important;min-width:44px;min-height:44px;padding:6px!important;margin:4px 0;border:1px solid currentColor;border-radius:8px;background:var(--gld-theme-surface,#fff);color:var(--gld-theme-link,#006699);cursor:pointer}.gld-voz-busqueda:focus-visible{outline:3px solid currentColor;outline-offset:2px}.gld-voz-busqueda[aria-pressed="true"]{background:#175c60;color:white}.gld-voz-estado{display:block;font-size:.85rem;color:var(--gld-theme-text,#263238)}.gld-voz-estado:empty{display:none}';
   if(Recognition)(document.head||document.documentElement).appendChild(css);
-  window.GLDVozBusqueda=Object.freeze({mount});
+  window.GLDVozBusqueda=Object.freeze({mount,normalizeQuery});
 })();
