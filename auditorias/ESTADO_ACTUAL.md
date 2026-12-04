@@ -1,6 +1,6 @@
 ## 04/12/2026 — Descubrí ciudad: primera etapa
 
-Por autorización del titular, acceso público con brújula y nombre territorial debajo de Farmacias y Efemérides, dentro del mismo segmento. Destino HTML informativo integrado al módulo central y retorno existente a Guía; sin nuevas consultas de datos ni cambios Worker. Las fichas dinámicas por ciudad, formulario Gran Hermano y delegación futura quedan pendientes de definición e implementación posterior. Candidato pendiente de controles y publicación; no acredita funcionamiento productivo.
+Por autorización del titular, acceso público con brújula y nombre territorial debajo de Farmacias y Efemérides, dentro del mismo segmento. Segundo acceso dinámico en Más opciones, con el mismo módulo, estado activo y cierre del menú. Destino HTML informativo integrado al módulo central y retorno existente a Guía; sin nuevas consultas de datos ni cambios Worker. Las fichas dinámicas por ciudad, formulario Gran Hermano y delegación futura quedan pendientes de definición e implementación posterior. Candidato pendiente de controles y publicación; no acredita funcionamiento productivo.
 
 ## 04/12/2026 — Dictado público y prestaciones de accesibilidad
 
