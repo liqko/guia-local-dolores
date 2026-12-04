@@ -118,7 +118,6 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
    db.prepare('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?)').run(cutoff,JSON.stringify({cutoff,public:phase,private:phase}));
    const hosted=versions.get(live).files;
    hosted.set(index,stored(JSON.stringify({cutoff,manifest})));
-   hosted.set(territoryPath,stored(terr.replace('JSON.parse("{}")','JSON.parse('+JSON.stringify(JSON.stringify(manifest))+')')));
    for(const book of books)hosted.set('/plataforma/paquetes-ciudad/'+manifest[book.city].key+'/completo-'+book.revision+'.json',stored(JSON.stringify(book)));
    return {manifest,
     replace(path,body){const previous=hosted.get(path);hosted.set(path,stored(body));return ()=>hosted.set(path,previous);},
@@ -198,6 +197,7 @@ test('Worker 232 incorpora las copias instaladas de forma reanudable y conserva 
  assert.equal(restored,JSON.stringify(a));
  assert.equal(result.filter(row=>row.path.startsWith('/confirmed/city/')&&row.part===-1).length,2);
  assert.equal(result.find(row=>row.path==='/confirmed/previous.json').body,'null');
+ // El índice embebido puede seguir en una revisión previa tras una urgencia.
  const territory=await worker.default.fetch(new Request('https://worker.invalid/territory/public'),f.env);
  assert.equal(territory.status,200);
  assert.equal(territory.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
