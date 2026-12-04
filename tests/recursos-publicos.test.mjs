@@ -33,6 +33,13 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   assert(brand.includes('src=\\"'+first.files[logo]+'\\"'));
   assert(brand.includes('https://qr.afip.gob.ar/?qr=QTyAs8_WRdZQ-dCG6_xlQA'));
   assert(brand.includes('https://www.afip.gob.ar/images/f960/DATAWEB.jpg'));
+  const markup=JSON.parse(brand.match(/const PIE=("(?:[^"\\]|\\.)*");/)[1]);
+  const info=markup.match(/<section class="gld-footer-info"[\s\S]*?<\/section>/)[0];
+  const acp=markup.match(/<section class="gld-footer-production"[\s\S]*?<\/section>/)[0];
+  assert(!info.includes('gld-fiscal'));
+  assert.equal((acp.match(/class="gld-fiscal"/g)||[]).length,1);
+  assert(acp.indexOf('gld-footer-production-brand')<acp.indexOf('gld-footer-meta'));
+  assert(acp.indexOf('gld-footer-meta')<acp.indexOf('gld-fiscal'));
   assert(brand.includes('href=\\"mailto:hola@guialocal.ar\\"'));
   assert(brand.includes('shadow.append(estilo(CSS_PIE),template.content.cloneNode(true))'));
   assert.equal(first.files['/plataforma/pie-componente.txt'],undefined);
