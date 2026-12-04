@@ -496,6 +496,13 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const prior=await confirmedIndex();
     assert.equal(prior.status,200);
     assert.deepEqual(await prior.json(),{cutoff,manifest:staged.manifest});
+    const spend=JSON.parse(decodeURIComponent(prior.headers.get('x-gld-consumption')));
+    assert.equal(spend.firestore.read_calls,0);
+    assert.equal(spend.firestore.write_calls,0);
+    assert.equal(spend.cloudflare.kv.get_calls,0);
+    assert.equal(spend.cloudflare.public_store.calls,1);
+    assert.equal(spend.cloudflare.public_store.rows_written,0);
+
   }
   const installed={cutoff,manifest:urgent.manifest};
   const response=await worker.fetch(urgentRequest('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify({op:'urgent',cutoff,scope:[{...scope[0],from:revision-1}]})}),env);
