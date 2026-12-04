@@ -14,15 +14,16 @@ on:
       - 'tests/publicacion-generica.test.mjs'
       - 'tests/publicacion-reglas206.test.cjs'
       - 'tests/worker-unico.test.mjs'
+      - 'tests/publicacion-workerd230.test.mjs'
+      - 'tests/publicacion-selectiva.test.mjs'
+      - 'scripts/control-integral.cjs'
+      - 'AGENTS.md'
       - '.github/workflows/firebase-hosting-merge.yml'
       - '.github/workflows/worker231-integracion.yml'
 permissions:
   contents: read
 jobs:
   verify:
-    if: github.event_name == 'push' || github.head_ref == 'fix/worker232-publicacion-integral' || github.head_ref == 'integracion/worker231' || github.head_ref == 'validacion/pr99-worker231-20261203'
-    env:
-      GLD_BUILD_VERSION: ${{ (github.ref_name == 'fix/worker232-publicacion-integral' || github.head_ref == 'fix/worker232-publicacion-integral' || github.ref_name == 'fix/control-publicacion-estructural-20261203' || github.head_ref == 'fix/control-publicacion-estructural-20261203') && '232' || '231' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,6 +33,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Determinar versión desde el candidato
+        run: echo "GLD_BUILD_VERSION=$(node scripts/control-integral.cjs --candidate-version)" >> "$GITHUB_ENV"
       - name: Instalar herramientas fijadas
         run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund esbuild@0.25.12 typescript@5.9.3 miniflare@4.20260730.0 @cloudflare/workers-types@5.20261129.1 parse5@7.2.1 postcss@8.5.6
       - name: Comprobar la huella de la base instalada sin reinstalar
