@@ -23,11 +23,11 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  */
 function exceptionScope232(input){
  if(!Array.isArray(input)||!input.length||input.length>20)throw Error('Alcance de excepción inválido.');
- /** @param {unknown} v @param {number} max */
+ /** @preserve @param {unknown} v @param {number} max */
  const valid=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v===v.trim();
  const seen=new Set();
  const scopes=input.map((/** @type {GLDExceptionScope232} */ item)=>{
-  if(!valid(item?.city,160)||!valid(item?.module,64)||!Array.isArray(item.ids)||!item.ids.length||item.ids.length>25||!item.ids.every(id=>valid(id,180)))throw Error('Alcance de excepción inválido.');
+  if(!valid(item?.city,160)||!valid(item?.module,64)||!Array.isArray(item.ids)||!item.ids.length||item.ids.length>25||!item.ids.every((/** @type {unknown} */ id)=>valid(id,180)))throw Error('Alcance de excepción inválido.');
   const key=JSON.stringify([item.city,item.module]);
   if(seen.has(key)||new Set(item.ids).size!==item.ids.length)throw Error('Alcance de excepción duplicado.');
   seen.add(key);
@@ -336,7 +336,9 @@ export class HostingCoordinator223 {
   if(input.action==='exception-scope'){
    const value=requireLease(),permission=currentException();
    if(!value.owner.endsWith(':urgent')||!validCut(input.cutoff)||!permission||permission.until<=now||(value.exception&&value.exception!==permission.id)||permission.scope!==exceptionScope232(input.scope))throw Error('El alcance solicitado no tiene autorización vigente de Gran Hermano.');
-   const exceptionCities=Array.from(new Set(JSON.parse(permission.scope).map((/** @type {string} */ scope)=>String(JSON.parse(scope)[0]))));
+   /** @preserve @type {string[]} */
+   const approvedScope=JSON.parse(permission.scope);
+   const exceptionCities=Array.from(new Set(approvedScope.map(scope=>String(JSON.parse(scope)[0]))));
    putLease({...value,exception:permission.id,cutoff:input.cutoff,exceptionCities});
    return done({ok:true});
   }
