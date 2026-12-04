@@ -16090,19 +16090,26 @@ async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,ex
  const vigencia=publicValidity155(adminAfter)!==publicValidity155(fence.doc)||adminAfter.vigencia_hasta!==fence.doc?.vigencia_hasta?{vigente_hasta:publicValidity155(adminAfter),vigencia_hasta:adminAfter.vigencia_hasta||''}:undefined;
  const row=saved[affected.length];return {success:true,updated:true,relacion:publicRelation155(row),revision:await wholeRevisionInternal(row),vigencia};
 }
+/** @param {GLDDelegationCut232} pending */
+function validDelegationCut232(pending){
+ return Number.isSafeInteger(pending?.cutoff)&&pending.cutoff>0&&pending.cutoff===cityBookBoundary(cityBookDay(pending.cutoff))&&
+  (pending.role===null||pending.role==='ADMINISTRADOR'||pending.role==='MANAGER')&&Array.isArray(pending.perms)&&pending.perms.every(permission=>typeof permission==='string');
+}
 /**
  * @param {GLDActorEnvironment231} env
  * @param {GLDSubscriberAuthorization231[]} relations
  */
 async function confirmedDelegations232(env,relations){
  let cutoff=0;
- if(hasCityBookActor(env)&&relations.some(relation=>relation.delegationCut&&Date.now()>=relation.delegationCut.cutoff)){
+ if(hasCityBookActor(env)&&relations.some(relation=>relation.delegationCut&&validDelegationCut232(relation.delegationCut)&&Date.now()>=relation.delegationCut.cutoff)){
   const checkpoint=await cityBookSharedState(env,{op:'city-book-checkpoint'}).catch(()=>null);
   if(checkpoint?.gh_summary?.cutoff===checkpoint?.cutoff)cutoff=Number(checkpoint?.cutoff)||0;
  }
  return relations.flatMap(relation=>{
   const pending=relation.delegationCut;
-  if(!pending||pending.cutoff<=cutoff)return [relation];
+  if(!pending)return [relation];
+  if(!validDelegationCut232(pending))return [];
+  if(pending.cutoff<=cutoff)return [relation];
   return pending.role?[{...relation,rol:pending.role,permisos:pending.perms.join(', '),permisos_definidos:true}]:[];
  });
 }
@@ -16115,11 +16122,14 @@ async function confirmedDelegations232(env,relations){
  * @param {GLDRecord228|null|undefined} admin
  */
 async function delegationBoundary232(env,prior,role,requested,normalize,admin){
- let previousRole=prior&&truthy(prior.activo)?roleName159(prior.rol):null;
+ const oldRole=roleName159(prior?.rol);
+ /** @type {string|null} */
+ let previousRole=prior&&truthy(prior.activo)&&(oldRole==='ADMINISTRADOR'||oldRole==='MANAGER')?oldRole:null;
  let previousPerms=previousRole?normalize(prior?.permisos_definidos===true?prior.permisos:prior?.permisos||admin?.funcionalidades):[];
  if(previousRole==='ADMINISTRADOR'&&prior?.permisos_definidos!==true)previousPerms=[...new Set([...previousPerms,'EMPLEO','PUBLICIDAD','MODIFICAR_DATOS'])];
  const pending=/** @type {GLDDelegationCut232|undefined} */ (prior?.delegacion_corte232);
- if(pending){
+ if(pending&&!validDelegationCut232(pending)){previousRole=null;previousPerms=[];}
+ if(pending&&validDelegationCut232(pending)){
   const ready=Date.now()>=pending.cutoff&&hasCityBookActor(env)?
    await cityBookSharedState(env,{op:'city-book-checkpoint'}).catch(()=>null):null;
   if(!ready||ready.gh_summary?.cutoff!==ready.cutoff||ready.cutoff<pending.cutoff){
