@@ -1,3 +1,11 @@
+## 04/12/2026 — Worker 232: continuidad de las copias confirmadas
+
+El lector compartido y SEO verifican la revisión contra el índice del coordinador. El lector conserva la última copia confirmada ante una descarga incompleta o una desconexión, muestra el corte real y recuerda vetos conocidos y retiros de ciudad. La copia íntegra sigue disponible para aplicar diferencias. Las consultas directas usan el mismo validador de paquetes y exponen la fecha de corte.
+
+[GitHub Actions 47340435085](https://github.com/liqko/guia-local-dolores/actions/runs/47340435085) verificó `76ee69ed`: 186 pruebas obligatorias, 55 de compatibilidad, cero diagnósticos y los 10 registros de consumo de referencia coincidentes. El índice confirmado registró en el fixture una llamada al coordinador, cero escrituras SQL y cero operaciones Firestore/KV. Es una medida simulada del endpoint, pendiente de validación económica transversal en un entorno autorizado.
+
+La aplicación transversal de nuevas asignaciones y ampliaciones al corte, las copias privadas y el resto de recorridos, la medida real de extremo a extremo y la recepción efectiva de avisos por el titular siguen abiertos. La consulta de detalles del Worker instalado no expone una configuración de bindings que acredite el canal de avisos. Sin cierre, fusión ni instalación.
+
 ## 04/12/2026 — Worker 232: compuerta de urgencia, copias y recuperación
 
 La ejecución [47337504441](https://github.com/liqko/guia-local-dolores/actions/runs/47337504441) verificó `ac3f0b91`: cero diagnósticos, 182 pruebas obligatorias, 55 de compatibilidad y 10 registros de consumo idénticos. El control de urgencias cubre rechazo sin autorización, rol insuficiente y alcance distinto, seguido de activación y confirmación coordinadas. El corte ordinario comprueba los archivos preparados que Hosting sirve. Las pruebas reproducen una copia truncada, reintento sin nueva activación y un cron omitido recuperado por alarma.
