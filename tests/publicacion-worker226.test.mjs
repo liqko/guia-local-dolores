@@ -20,7 +20,7 @@ import {generateKeyPairSync,createHash} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
-async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false,corruptDistributed=false}={}){
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false,corruptDistributed=false,noticeDelivery}={}){
  let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
  let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
  t.mock.method(Date,'now',()=>clock);
@@ -36,6 +36,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  for(const [c,f,v]of pairs){const k='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(k,{version:48,data:[],revision:''});}
  const env={GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_CITY_BOOK_CAPTURE:'1',GLD_HOSTING_CLIENT_EMAIL:'fixture@example.test',GLD_HOSTING_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),SERVER_SECRET:'fixture',
  GLD_CACHE_KV:{async get(k){m.kvGet++;if(k==='admin:index:subscribers:v2'){privateReads++;if(failPrivate)throw Error('private unavailable');}if(k==='territorio:public:v1'&&failTerritory)throw Error('territory unavailable');return raw.has(k)?JSON.stringify(raw.get(k)):null;},async put(k,v){m.kvPut++;raw.set(k,JSON.parse(v));},async delete(k){m.kvDelete++;raw.delete(k);},async list({prefix}){m.kvList++;return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
+ if(noticeDelivery)env.GLD_PUBLICATION_NOTICES={fetch:noticeDelivery};
  let actor=new worker.GldPublicCache119(state,env);
  env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>{m.doStub++;return actor.fetch(r);}};}};
  const template=(await readFile('plataforma/territorio-cache.js','utf8'));
@@ -112,6 +113,26 @@ test('Worker compilado con Cron activo: corte real simulado y alarma retirada; l
   assert.equal(after[key],before[key],key+' debe quedar intacto al repetir el corte confirmado');
  }
  f.assertSoftware();
+});
+test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de resolución',async t=>{
+ if(!artifact.endsWith('worker232.mjs'))return;
+ const calls=[];
+ const f=await fixture(t,{territoryChanged:true,corruptDistributed:true,noticeDelivery:async request=>{
+  const event=await request.json();
+  assert.equal(request.headers.get('Idempotency-Key'),event.id);
+  calls.push(event);
+  return calls.length===1?new Response(null,{status:503}):Response.json({delivered:true});
+ }});
+ assert.equal((await f.run()).public,'pending');
+ assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed']]);
+ f.setCorruptDistributed(false);
+ f.restart();
+ await f.fire();
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');
+ assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed'],['public','failed'],['public','resolved']]);
+ assert.equal(calls[0].id,calls[1].id);
+ await f.run();
+ assert.equal(calls.length,3);
 });
 test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin reactivar',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;

@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -112,7 +112,7 @@ function isReleaseRejected(error){return error!==null&&(typeof error==='object'|
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 /**
  * @preserve
- * @typedef {{now?:()=>number,uuid?:()=>string,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
+ * @typedef {{now?:()=>number,uuid?:()=>string,notices?:boolean,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
  */
 export class HostingCoordinator223 {
  /**
@@ -120,11 +120,12 @@ export class HostingCoordinator223 {
   * @param {any} storage
   * @param {GLDHostingCoordinatorOptions230} options
   */
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
-  this.storage=storage;this.sql=storage.sql;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;this.observe=observe;
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),notices=false,releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
+  this.storage=storage;this.sql=storage.sql;this.notices=notices;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;this.observe=observe;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
+  if(notices)this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0)');
  }
  /**
   * @preserve
@@ -256,6 +257,27 @@ export class HostingCoordinator223 {
     return false;
    }finally{this.reconciling=false;}
   };
+  const pendingNotice=()=>this.notices?q('SELECT id,cutoff,part,kind,at,next,attempts FROM hosting_notice232 WHERE delivered=0 ORDER BY seq LIMIT 1')[0]??null:null;
+  /** @preserve @param {'public'|'private'} part @param {boolean} resolved */
+  const notice=(part,resolved)=>{
+   if(!this.notices||!validCut(cutoff))return;
+   const failure=cutoff+':'+part+':failed';
+   const kind=resolved?'resolved':'failed';
+   if(resolved&&!q('SELECT id FROM hosting_notice232 WHERE id=?',failure).length)return;
+   q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)',cutoff+':'+part+':'+kind,cutoff,part,kind,now,now);
+  };
+  if(input.action==='notice-pending'){
+   const pending=pendingNotice();
+   return done({notice:pending&&pending.next<=now?pending:null,nextAt:pending?.next??null});
+  }
+  if(['notice-ack','notice-retry'].includes(input.action)){
+   const pending=pendingNotice();
+   if(!pending||pending.id!==input.noticeId)throw Error('Aviso pendiente distinto.');
+   if(input.action==='notice-ack'){q('UPDATE hosting_notice232 SET delivered=1 WHERE id=?',pending.id);return done({ok:true,nextAt:null});}
+   const nextAt=now+Math.min(3600000,60000*2**Math.min(6,Number(pending.attempts)));
+   q('UPDATE hosting_notice232 SET attempts=attempts+1,next=? WHERE id=?',nextAt,pending.id);
+   return done({ok:true,nextAt});
+  }
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
   if(input.action==='wake-plan'){
    const current=state(),held=lease();
@@ -396,7 +418,7 @@ export class HostingCoordinator223 {
   if(['private-done','private-fail'].includes(input.action)){
    const s=state();if(s.private.claim?.token!==input.token)throw Error('Conflicto: preparación privada ajena');
    s.private=input.action==='private-done'?{phase:'done',attempts:s.private.attempts,nextAt:0,confirmedAt:now}:{...retry(s.private,now,input.error),claim:null};
-   save(s);return done({ok:true,state:s});
+   this.storage.transactionSync(()=>{save(s);notice('private',input.action==='private-done');});return done({ok:true,state:s});
   }
   const current=requireLease();
   if(current.owner!=='daily:'+cutoff)throw Error('Coordinación de corte ajena');
@@ -439,17 +461,20 @@ export class HostingCoordinator223 {
   if(input.action==='public-done'){
    if(s.public.phase!=='released')throw Error('Falta publicar los datos');
    this.storage.transactionSync(()=>{
-    s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);
+    s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);notice('public',true);
     q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
     q('DELETE FROM hosting_cut223 WHERE cutoff<?',cutoff-14*DAY);
    });return done({state:s});
   }
   if(input.action==='public-fail'){
+   this.storage.transactionSync(()=>{
    if(input.rebase===true&&!current.intent&&s.public.phase!=='released'){
-    this.storage.transactionSync(()=>{q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);s.public=retry({phase:'pending',attempts:s.public.attempts,nextAt:0},now,input.error);save(s);});
+    q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);s.public=retry({phase:'pending',attempts:s.public.attempts,nextAt:0},now,input.error);save(s);
    }else{s.public=retry(s.public,now,input.error);save(s);}
    // Defecto persistente: sin reintentos automáticos inútiles; queda para la recuperación manual.
    if(input.permanent===true){s.public={...s.public,attempts:MAX_ATTEMPTS,stopped:true};save(s);}
+   notice('public',false);
+   });
    return done({state:s,held:!!current.intent});
   }
   throw Error('Operación de coordinación inválida');

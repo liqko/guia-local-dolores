@@ -1,6 +1,6 @@
 // Integración en el Worker existente. Incluida en el candidato 223 por el compilador.
 /** @typedef {{toString:()=>string}} GLDHostingActorId231 */
-/** @typedef {GLDActorEnvironment231 & {GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown}} GLDHostingEnv231 */
+/** @typedef {GLDActorEnvironment231 & {GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown,GLD_PUBLICATION_NOTICES?:{fetch:(request:Request)=>Promise<Response>}}} GLDHostingEnv231 */
 /** @type {{email:string,token:string,expires:number}|undefined} */
 let hostingTokenCache223;
 /** @param {{GLD_HOSTING_CLIENT_EMAIL?:unknown,GLD_HOSTING_PRIVATE_KEY?:unknown}} env @param {(step:Record<string,unknown>)=>void} observe */
@@ -99,6 +99,7 @@ function observeHostingCoordinator230(input,metrics,ok){
  */
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
+  notices:Number(WORKER_VERSION)>=232&&Boolean(actor.env.GLD_PUBLICATION_NOTICES),
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
   inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
   confirmIntent:async (/** @type {{urgentSummary:{cutoff:number}}} */ intent)=>confirmUrgentIntent223(actor,intent),
@@ -129,6 +130,28 @@ async function confirmUrgentIntent223(actor,intent){
  await observeHosting223('confirm-urgent',observe=>w.publicarPaquetes({mode:'commit-urgent',stage:'/stage',cutoff:summary.cutoff,read,privateSeparate:true,ghSummaryPath:'/summary.json',observe}));
 }
 /** @param {GLDHostingActor231} actor */
+async function deliverPublicationNotices232(actor){
+ const delivery=actor.env.GLD_PUBLICATION_NOTICES;
+ if(!delivery||Number(WORKER_VERSION)<232)return null;
+ const coord=hostingActor223(actor);
+ for(let attempt=0;attempt<4;attempt++){
+  const {notice,nextAt}=/** @type {{notice:{id:string,cutoff:number,part:string,kind:string,at:number}|null,nextAt:number|null}} */ (await coord.dispatch({action:'notice-pending'}));
+  if(!notice)return nextAt;
+  const {id,cutoff,part,kind,at}=notice;
+  let delivered=false;
+  try{
+   const response=await delivery.fetch(new Request('https://publication-notices.internal/',{
+    method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':id},
+    body:JSON.stringify({id,cutoff,part,kind,at}),signal:AbortSignal.timeout(10000)
+   }));
+   if(response.ok)delivered=(await response.json())?.delivered===true;
+  }catch{ /* El aviso queda pendiente si el receptor no acredita su entrega. */ }
+  const result=/** @type {{nextAt:number|null}} */ (await coord.dispatch({action:delivered?'notice-ack':'notice-retry',noticeId:id}));
+  if(!delivered)return result.nextAt;
+ }
+ return Date.now()+1000;
+}
+/** @param {GLDHostingActor231} actor */
 async function hostingWake223(actor,trigger='scheduled'){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
  if(!hostingConfig223(actor.env))return {disabled:true};
@@ -156,9 +179,10 @@ async function hostingWake223(actor,trigger='scheduled'){
   }
   let plan=await wakePlan(cutoff);
   if(plan.nextAt===null){
+   const noticeAt=await deliverPublicationNotices232(actor);
    await hostingAlarmQueue223(actor,async()=>{
     const latest=await wakePlan(cutoff);
-    await keepWake(latest.nextAt,cutoff);
+    await keepWake(noticeAt===null?latest.nextAt:Math.min(noticeAt,latest.nextAt??Infinity),cutoff);
    });
    return {cutoff,private:plan.state.private.phase,public:plan.state.public.phase};
   }
@@ -169,10 +193,11 @@ async function hostingWake223(actor,trigger='scheduled'){
    for(const previous of plan.pending)await runCut223(env,previous,true,trigger);
    return await runCut223(env,cutoff,false,trigger);
   }finally{
+   const noticeAt=await deliverPublicationNotices232(actor);
    await hostingAlarmQueue223(actor,async()=>{
     const stamp=cityBookBoundary(cityBookDay(Date.now()));
     const plan=await wakePlan(stamp);
-    await keepWake(plan.nextAt,stamp);
+    await keepWake(noticeAt===null?plan.nextAt:Math.min(noticeAt,plan.nextAt??Infinity),stamp);
    });
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
