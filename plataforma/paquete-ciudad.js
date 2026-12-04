@@ -9,7 +9,7 @@
    * @typedef {{field:string,id:string,metadata:string[],family?:string,context?:string,window?:GLDCityWindow231}} GLDCityModuleSpec231
    * @typedef {Record<string,GLDCityModuleSpec231>} GLDCitySchema231
    * @typedef {GLDCityRow231 & {success?:boolean}} GLDCityModule231
-   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,confirmedCutoff?:number,stale?:boolean,needsVerification?:GLDCityBook231}} GLDCityBook231
+   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,confirmedCutoff?:number,vetoes?:Record<string,string[]>,stale?:boolean,needsVerification?:GLDCityBook231}} GLDCityBook231
    * @typedef {{upsert:GLDCityRow231[],remove:(string|number)[],metadata?:GLDCityModule231}} GLDCityChange231
    * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCityChange231>,schema?:GLDCitySchema231}} GLDCityDelta231
    * @typedef {{key:string,revision:number,deltas?:number[],cutoff?:number}} GLDCityManifestEntry231
@@ -207,7 +207,7 @@
       const previous=validBook(cached,city)&&(info.cutoff===undefined||Number.isSafeInteger(cached.confirmedCutoff))?cached:null;
       if (!stillCurrent(city, info)) return api.get(city);
       if (previous?.revision===info.revision) {
-        if(info.cutoff===undefined||previous.confirmedCutoff===info.cutoff)return previous;
+        if(info.cutoff===undefined||(previous.confirmedCutoff??0)>=info.cutoff)return previous;
         const confirmed={...previous,confirmedCutoff:info.cutoff};
         try { await storage.put(confirmed); } catch (_) {}
         return stillCurrent(city,info)?confirmed:api.get(city);
@@ -294,12 +294,13 @@
     if(name===undefined)return null;
     const spec=schema[name],payload=book.modules[name];
     if(!payload)return null;
-    if(!spec.window)return payload;
+    const hidden=new Set(book.vetoes?.[name]??[]);
+    if(!spec.window&&!hidden.size)return payload;
     const rows=payload[spec.field];
     if(!Array.isArray(rows))throw Error('Módulo público inválido');
     /** @preserve @type {GLDCityRow231[]} */
     const entries=rows;
-    return {...payload,[spec.field]:entries.filter(row=>visibleAt(row,spec.window))};
+    return {...payload,[spec.field]:entries.filter(row=>!hidden.has(idOf(row,spec.id))&&visibleAt(row,spec.window))};
   }
 
   /** @preserve @param {string} family */
@@ -426,6 +427,28 @@
           transaction.onabort = () => reject(transaction.error);
         });
       },
+      /**
+       * @preserve
+       * @param {GLDCityBook231} book
+       * @param {string} module
+       * @param {string[]} ids
+       */
+      async rememberVetoes(book,module,ids){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const transaction=db.transaction('ciudades','readwrite'),store=transaction.objectStore('ciudades');
+          const read=store.get(book.city);
+          read.onsuccess=()=>{
+            const current=read.result;
+            if(!current||current.revision!==book.revision||current.confirmedCutoff!==book.confirmedCutoff)return;
+            const previous=current.vetoes?.[module]??[];
+            const merged=[...new Set([...previous,...ids])];
+            if(merged.length!==previous.length)store.put({...current,vetoes:{...current.vetoes,[module]:merged}});
+          };
+          transaction.oncomplete=resolve;
+          transaction.onabort=()=>reject(transaction.error);
+        });
+      },
     };
   }
 
@@ -542,10 +565,31 @@
   }
   /** @preserve @param {GLDCityBook231|null} book @param {string} family @param {string|undefined} context @param {(book:GLDCityBook231)=>Promise<GLDCityModule231>} [visibility] */
   async function readAvailable(book,family,context,visibility){
-    try{return await readEdition(book,family,context,offline()?undefined:visibility,true);}
+    try{
+      const available=await readEdition(book,family,context,offline()?undefined:visibility,true);
+      if(book?.confirmedCutoff&&available&&visibility&&!offline()){
+        const schema=schemaOf(book);
+        const name=Object.keys(schema).find(name=>context===undefined?name===family:
+          (schema[name].family||name)===family&&schema[name].context===context);
+        if(name!==undefined){
+          const {field,id}=schema[name],previous=moduleFrom(book,family,context)?.[field],current=available[field];
+          if(Array.isArray(previous)&&Array.isArray(current)){
+            const visible=new Set(current.map(row=>idOf(row,id)));
+            const prior=new Set(book.vetoes?.[name]??[]);
+            const vetoed=previous.map(row=>idOf(row,id)).filter(key=>key&&!visible.has(key)&&!prior.has(key));
+            if(vetoed.length){
+              book.vetoes={...book.vetoes,[name]:[...prior,...vetoed]};
+              try{await storage.rememberVetoes(book,name,vetoed);}catch(_){}
+            }
+            return moduleFrom(book,family,context);
+          }
+        }
+      }
+      return available;
+    }
     catch(error){
       if(book?.confirmedCutoff&&error&&typeof error==='object'&&
-        (('transportUnavailable' in error&&error.transportUnavailable===true)||('status' in error&&error.status===503)||('name' in error&&error.name==='TypeError'))){
+        (('transportUnavailable' in error&&error.transportUnavailable===true)||('status' in error&&error.status===503)||('name' in error&&['TypeError','AbortError','TimeoutError'].includes(String(error.name))))){
         announceEdition({...book,stale:true});
         return moduleFrom(book,family,context);
       }

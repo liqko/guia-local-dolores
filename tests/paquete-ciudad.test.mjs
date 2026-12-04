@@ -467,3 +467,36 @@ test('un paquete local heredado de igual revisión se vuelve a verificar antes d
  assert.equal(stored.confirmedCutoff,cutoff);
  assert.equal(path.length,1);
 });
+
+test('una baja ya comprobada no reaparece al quedarse sin conexión ni al volver a abrir',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const source=(await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8'))
+   .replace('const storage=localBooks();','const storage=fixtureStorage;');
+ const cutoff=Date.UTC(2026,11,4,4);
+ const published=initial('DOL');
+ published.modules.promos.promos=[{promo_id:'vigente'},{promo_id:'retirada'}];
+ let stored={...published,confirmedCutoff:cutoff};
+ const fixtureStorage={
+  get:async()=>structuredClone(stored),
+  put:async book=>{stored=structuredClone(book);},
+  rememberVetoes:async book=>{stored=structuredClone(book);},
+ };
+ const start=online=>{
+  const context={fixtureStorage,navigator:{onLine:online},sessionStorage:{getItem:()=>null},addEventListener(){},
+    AbortSignal,fetch:async url=>{
+     assert.equal(url,'https://login.liqkoargentina.workers.dev/publication/confirmed');
+     return Response.json({cutoff,manifest:{DOL:{key:'RE9M',revision:1,deltas:[]}}});
+    }};
+  runInNewContext(source,context);
+  return context;
+ };
+ const page=start(true);
+ const visible=await page.GLD_PAQUETE_CIUDAD.readEdition('DOL','promos',undefined,async()=>({success:true,promos:[{promo_id:'vigente'}]}));
+ assert.deepEqual(Array.from(visible.promos,row=>row.promo_id),['vigente']);
+ page.navigator.onLine=false;
+ const offline=await page.GLD_PAQUETE_CIUDAD.readEdition('DOL','promos',undefined,async()=>assert.fail('Sin conexión'));
+ assert.deepEqual(Array.from(offline.promos,row=>row.promo_id),['vigente']);
+ const restored=await start(false).GLD_PAQUETE_CIUDAD.readEdition('DOL','promos',undefined);
+ assert.deepEqual(Array.from(restored.promos,row=>row.promo_id),['vigente']);
+ assert.equal(stored.modules.promos.promos.length,2,'El paquete íntegro sigue disponible para aplicar un delta');
+});
