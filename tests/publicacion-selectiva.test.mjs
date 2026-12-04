@@ -98,3 +98,24 @@ test('clausura general incorpora sólo derivados generados y referenciados que a
  await assert.rejects(prepareSelective({source,stage:join(dir,'denied'),paths:[page],versioned,read:async()=>new Response('',{status:403})}),/no instalada ni autorizada/);
  await assert.rejects(prepareSelective({source,stage:join(dir,'mismatch'),paths:[page],versioned,read:async()=>new Response('diferente')}),/no coincide/);
 });
+
+test('el control distingue el diff cromático de un cambio funcional sin confiar en la descripción del commit',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'scope-real-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ await mkdir(join(dir,'plataforma'));
+ const script=join(process.cwd(),'scripts/control-integral.cjs');
+ const git=(...args)=>{const p=spawnSync('git',args,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q');git('config','user.email','control@example.invalid');git('config','user.name','Control');
+ const file=join(dir,'plataforma/pagina.html');
+ const commit=async html=>{await writeFile(file,html);git('add','.');git('commit','-qm','solo color');};
+ await commit('<style>button {color: #fff;}</style><button id="accion">Guardar</button>');
+ const base=git('rev-parse','HEAD');
+ const scope=()=>{const p=spawnSync(process.execPath,[script,'--scope',base],{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return JSON.parse(p.stdout);};
+ await commit('<style>button {color: #000;}</style><button id="accion">Guardar</button>');
+ assert.equal(scope().presentation,true);
+ await commit('<style>button {color: #000;}</style><button id="accion" onclick="fetch(\'/datos\')">Guardar</button>');
+ assert.equal(scope().presentation,false);
+ await commit('<style>button {color: #fff;display:none;}</style><button id="accion">Guardar</button>');
+ assert.equal(scope().presentation,false);
+ await commit('<style>button {color: #fff;}</style><script>const html="<style>button {color: #000;}</style>";</script><button id="accion">Guardar</button>');
+ assert.equal(scope().presentation,false);
+});
