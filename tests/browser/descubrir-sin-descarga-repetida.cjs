@@ -52,19 +52,27 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
   const registrations=await page.evaluate(async()=>(await navigator.serviceWorker.getRegistrations()).map(r=>new URL(r.scope).pathname));
   assert(registrations.includes('/'), 'Falta caché pública');
   assert(registrations.includes('/plataforma/'), 'No debe perderse el Service Worker privado');
-  // En la primera activación Chrome puede no controlar aún la navegación.
-  // Medimos recargas sólo después de que el SW haya guardado el HTML real.
-  let primed=false;
-  for(let attempt=0;attempt<5;attempt++){
-    await page.goto(base+'/descubrir?ciudad=Dolores',{waitUntil:'load'});
-    primed=await page.evaluate(async()=>{
-      const cache=await caches.open('gld-public-document-v1');
-      return !!await cache.match('/descubrir',{ignoreVary:true});
-    });
-    if(primed)break;
-  }
+  // Esperar ambas activaciones y la escritura real antes de medir. No usar
+  // una sucesión de navegaciones rápidas que pueda competir con el arranque.
+  await page.waitForFunction(async()=>{
+    const registrations=await navigator.serviceWorker.getRegistrations();
+    return registrations.some(r=>new URL(r.scope).pathname==='/'&&r.active?.state==='activated')&&
+      registrations.some(r=>new URL(r.scope).pathname==='/plataforma/'&&r.active?.state==='activated');
+  },null,{timeout:18000});
+  await page.goto(base+'/descubrir?ciudad=Dolores&ensayo=preparacion',{waitUntil:'load'});
+  await page.waitForFunction(async()=>{
+    const registration=await navigator.serviceWorker.getRegistration('/descubrir');
+    if(!registration?.active||navigator.serviceWorker.controller?.scriptURL!==registration.active.scriptURL)return false;
+    const cache=await caches.open('gld-public-document-v1');
+    const stored=await cache.match('/descubrir',{ignoreVary:true});
+    return !!stored&&stored.headers.get('ETag')==='"version-1"';
+  },null,{timeout:18000}).catch(async error=>{
+    const details=await page.evaluate(async()=>({controller:navigator.serviceWorker.controller?.scriptURL,
+      registrations:(await navigator.serviceWorker.getRegistrations()).map(r=>({scope:r.scope,active:r.active?.state})),
+      cached:(await (await caches.open('gld-public-document-v1')).keys()).map(r=>r.url)}));
+    throw Error('El navegador no confirmó la copia pública: '+JSON.stringify({details,counter}),{cause:error});
+  });
   assert.equal(new URL(page.url()).searchParams.get('ciudad'),'Dolores');
-  assert(primed,'El navegador debe haber guardado HTML público después de entrar');
   const requestsBeforeCache=counter.documentGET;
   await page.reload({waitUntil:'load'});
   assert.equal(counter.documentGET,requestsBeforeCache,'El mismo HTML no debe descargarse de nuevo');
