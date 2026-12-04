@@ -1,3 +1,5 @@
+import cityBooks from '../plataforma/paquete-ciudad.js';
+export const validCityBook=cityBooks.validBook;
 import {readPublicationResponse} from './publicacion-core.mjs';
 export {readPublicationResponse};
 export {territoryPublicationParts} from './publicacion-core.mjs';

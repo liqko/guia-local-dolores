@@ -114,7 +114,7 @@ try{
    method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:summary})
   }));
   assert.equal(committed.status,200,await committed.text());
-  confirmedCityBook={city:'D',revision:1,modules:{events:{success:true,events:[
+  confirmedCityBook={city:'D',revision:1,schema:{events:{field:'events',id:'evento_id',metadata:[]}},modules:{events:{success:true,events:[
    {evento_id:id,nombre_evento:'Título de la edición confirmada'},
    {evento_id:'retirado',nombre_evento:'Ya retirado'},
   ]}}};
