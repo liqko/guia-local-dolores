@@ -179,3 +179,83 @@ test('el transporte rechaza una respuesta opaca antes de leer su cuerpo', async 
   );
   assert.deepEqual(observations, [{ status: 0, raw: undefined, complete: false }]);
 });
+
+test('E3/E6: distribución real, edición autorizada, recuperación y cero operaciones de origen', async t => {
+  // Importar la entrega sin modificar ni sustituir el despacho del Worker.
+  const artifact=await readFile(process.env.GLD_CUT_WORKER,'utf8');
+  const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(artifact).toString('base64'));
+  const city='DOL', cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000;
+  const modules=[
+    ['guide','/guide?compact=1','results','anunciante_id','guide:city:v1:','anunciantes'],
+    ['events','/events-new?','events','evento_id','events:city:v2:','events'],
+    ['promos','/promos?','promos','promo_id','promos:city:v1:','promos'],
+    ['activities','/actividades?action=publicas','actividades','actividad_id','activities:city:v2:','actividades'],
+    ['ads','/publicidad?action=publicas&modulo=GUIA','publicidades','publicidad_id','publicity:city:v2:','publicidades'],
+    ['pharmacy','/farmacias?action=ciclo','ciclos','ciclo_id','farmacias:city:v2:','ciclos'],
+    ['ephemerides','/efemerides?action=calendario','efemerides','efemeride_id','efemerides:city:v2:','efemerides'],
+    ['employment','/empleo/publicas?','rows','empleo_id','employment:city:v1:','rows']
+  ];
+  const ordinary='ALTA_NO_AUTORIZADA', after='EDICION_NO_AUTORIZADA', before='EDICION_CONFIRMADA';
+  let checkpoint={},book=null,transport='ok';
+  const operations=[],live=new Map(),zero={rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
+  const kv={async get(key){operations.push(['kv.get',key]);const value=live.get(key);return value?JSON.stringify(value):null;},
+    async put(key){operations.push(['kv.put',key]);throw Error('Una consulta pública no escribe KV');},
+    async delete(key){operations.push(['kv.delete',key]);throw Error('Una consulta pública no elimina KV');},
+    async list(){operations.push(['kv.list']);throw Error('Una consulta pública no lista KV');}};
+  const env={SERVER_SECRET:'fixture-control',FIREBASE_PROJECT_ID:'fixture',FIREBASE_CLIENT_EMAIL:'fixture@example.invalid',FIREBASE_PRIVATE_KEY:'fixture',
+    GLD_CACHE_KV:kv,GLD_PUBLIC_CACHE:{idFromName:key=>key,get:key=>({async fetch(req){
+      const input=await req.json();operations.push(['actor',input.op,input.key||key]);
+      if(input.op==='city-book-checkpoint')return Response.json({...checkpoint,metrics:zero});
+      if(input.op==='get')return Response.json({value:live.get(input.key)||null,metrics:zero});
+      return Response.json({error:'Operación no permitida durante la distribución',metrics:zero},{status:503});
+    }})}};
+  t.mock.method(globalThis,'fetch',async input=>{
+    const url=new URL(typeof input==='string'||input instanceof URL?input:input.url);
+    operations.push(['fetch',url.hostname,url.pathname]);
+    if(url.hostname==='anunciantes-guialocal.web.app'){
+      if(transport==='unavailable')return new Response('',{status:503});
+      if(url.pathname.endsWith('/completo-1.json')&&book)return Response.json(book);
+      return new Response('',{status:404});
+    }
+    throw Error('Destino de red no autorizado para distribución: '+url.hostname);
+  });
+  async function request(path){
+    operations.length=0;
+    const separator=path.endsWith('?')?'':path.includes('?')?'&':'?';
+    const response=await worker.fetch(new Request('https://fixture.invalid'+path+separator+'ciudad_id='+city),env);
+    const payload=await response.json();
+    assert.equal(response.headers.get('X-GLD-Worker-Version'),'232','Debe ensayarse el artefacto candidato real');
+    for(const header of ['X-GLD-Read-Calls','X-GLD-Write-Calls','X-GLD-Delete-Calls'])assert.equal(response.headers.get(header),'0',header+' '+path);
+    assert(!operations.some(([op,key])=>op==='fetch'&&key!=='anunciantes-guialocal.web.app'||['kv.put','kv.delete','kv.list'].includes(op)),'La consulta no puede recomponer datos ni recurrir a bases de origen: '+JSON.stringify(operations));
+    assert(!JSON.stringify(payload).includes(ordinary),'Alta posterior al corte: '+path);
+    assert(!JSON.stringify(payload).includes(after),'Edición posterior al corte: '+path);
+    return {status:response.status,payload,operations:[...operations]};
+  }
+  for(const [name,path,field,id,prefix,sourceField] of modules)live.set(prefix+city,{[sourceField]:[{[id]:'nuevo',titulo:ordinary,nombre:ordinary,estado:'ACTIVA',estado_moderacion:'PUBLICADO',hasta:'2099-01-01T00:00:00Z'}]});
+  const paths=[...modules.map(x=>x[1]),'/guide?','/publicidad?action=publicas&modulo=EVENTOS','/publicidad?action=publicas&modulo=ACTIVIDADES','/farmacias?action=turnos&fecha=2026-12-04','/efemerides?action=publicas&fecha=2026-12-04'];
+  for(const path of paths){
+    const r=await request(path);
+    assert.equal(r.status,503,'Sin edición autorizada no puede responder un listado: '+path);
+    assert(!r.operations.some(([op,kind])=>op==='actor'&&kind==='get'),'No consultar proyecciones operativas sin edición: '+path);
+  }
+  checkpoint={cutoff,gh_summary:{cutoff,revisions:{[city]:1},cities:{[city]:{revision:1}}}};
+  book={city,revision:1,modules:Object.fromEntries(modules.map(([name,,field])=>[name,{success:true,[field]:[]}]))};
+  book.modules.ads_eventos={success:true,publicidades:[]};
+  book.modules.ads_actividades={success:true,publicidades:[]};
+  live.clear();
+  live.set('promos:city:v1:'+city,{promos:[{promo_id:'existente',titulo:after},{promo_id:'nuevo',titulo:ordinary}]});
+  book.modules.promos.promos=[{promo_id:'existente',titulo:before},{promo_id:'retirado',titulo:'RETIRADO'}];
+  for(const [name,path,field] of modules){
+    const r=await request(path);
+    assert.equal(r.status,200,'Edición confirmada accesible: '+path);
+    assert.deepEqual(r.payload[field],name==='promos'?[{promo_id:'existente',titulo:before}]:[],'Edición y vetos autorizados: '+path);
+  }
+  checkpoint={cutoff:cutoff-86400000,gh_summary:{cutoff:cutoff-86400000,revisions:{[city]:1},cities:{[city]:{revision:1}}}};
+  const recovered=await request('/promos?');
+  assert.equal(recovered.status,200);
+  assert.deepEqual(recovered.payload.promos,[{promo_id:'existente',titulo:before}]);
+  transport='unavailable';
+  const unavailable=await request('/promos?');
+  assert.equal(unavailable.status,503);
+  assert(!unavailable.payload.success);
+});

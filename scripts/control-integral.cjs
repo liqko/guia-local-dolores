@@ -94,6 +94,14 @@ function selectGroups(paths){
   return all.filter(g=>selected.has(g));
  }catch{return all;}
 }
+// Las pruebas arquitectónicas son obligatorias para el artefacto candidato.
+// La selección de interfaces no altera este control.
+if(process.argv[2]==='--architecture'){
+ const artifact=process.env.GLD_CUT_WORKER;
+ if(!artifact||!existsSync(artifact)){console.error('Falta el Worker compilado para controlar la arquitectura');process.exit(2);}
+ const p=spawnSync(process.execPath,['--test','--test-reporter=spec','tests/publicacion-workerd230.test.mjs'],{stdio:'inherit',env:process.env,timeout:180000});
+ process.exit(p.status===0&&!p.error?0:1);
+}
 if(process.argv[2]==='--groups'){
  const raw=process.argv[3]||'';
  console.log(selectGroups(raw?raw.split(','):[]).join(' '));

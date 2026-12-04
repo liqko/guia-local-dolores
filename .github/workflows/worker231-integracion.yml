@@ -1,7 +1,7 @@
 name: Worker 231 — integración selectiva sin despliegue
 on:
   push:
-    branches: [integracion/worker231, fix/worker232-publicacion-integral]
+    branches: [integracion/worker231, fix/worker232-publicacion-integral, fix/control-publicacion-estructural-20261203]
   pull_request:
     branches: [main]
     paths:
@@ -22,7 +22,7 @@ jobs:
   verify:
     if: github.event_name == 'push' || github.head_ref == 'fix/worker232-publicacion-integral' || github.head_ref == 'integracion/worker231' || github.head_ref == 'validacion/pr99-worker231-20261203'
     env:
-      GLD_BUILD_VERSION: ${{ (github.ref_name == 'fix/worker232-publicacion-integral' || github.head_ref == 'fix/worker232-publicacion-integral') && '232' || '231' }}
+      GLD_BUILD_VERSION: ${{ (github.ref_name == 'fix/worker232-publicacion-integral' || github.head_ref == 'fix/worker232-publicacion-integral' || github.ref_name == 'fix/control-publicacion-estructural-20261203' || github.head_ref == 'fix/control-publicacion-estructural-20261203') && '232' || '231' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -71,7 +71,7 @@ jobs:
           exec 3>&1
           trap 'cat "$RUNNER_TEMP/worker231-pruebas.log" >&3' EXIT
           {
-            GLD_CUT_WORKER=entregas/worker${GLD_BUILD_VERSION}.mjs node --test --test-reporter=spec tests/publicacion-workerd230.test.mjs
+            GLD_CUT_WORKER=entregas/worker${GLD_BUILD_VERSION}.mjs node scripts/control-integral.cjs --architecture
             GLD_CUT_WORKER=entregas/worker${GLD_BUILD_VERSION}.mjs node --test --test-reporter=spec tests/publicacion-coordinada.test.mjs tests/publicacion-worker226.test.mjs tests/paquete-ciudad.test.mjs tests/hosting-reutilizacion.test.mjs tests/seo-publico.test.mjs
             node --test --test-reporter=spec tests/worker/contratos-t1-231.test.cjs
             node auditorias/worker227-grupos.cjs entregas/worker${GLD_BUILD_VERSION}.mjs
