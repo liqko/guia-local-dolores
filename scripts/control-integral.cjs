@@ -108,25 +108,103 @@ function readRevision(ref,path){
  if(p.status!==0||p.error)throw Error('No se pudo contrastar '+path);
  return p.stdout;
 }
-function normalizeColors(css){
- // Sólo colores literales; no eliminar selectores ni operaciones.
- return css.replace(/(^|[;{])(\s*(?:color|background-color|border(?:-(?:top|right|bottom|left))?-color|outline-color|text-decoration-color)\s*:\s*)(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([\d.,%+\-\s]+\)|(?:transparent|black|white|red|green|blue|gray|grey|yellow|orange|purple))(?=\s*(?:!important\s*)?[;}])/gi,'$1$2<color>');
+
+// CSS and HTML are parsed; do not classify source code with textual substitutions.
+// Only literal, presentation-only declarations may vary. Visibility, state,
+// network URLs, selector changes and dynamic expressions remain functional.
+const appearance=/^(?:color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?-color|outline-color|text-decoration-color|font-family|font-weight)$/;
+const layout=/^(?:font-size|line-height|letter-spacing|margin(?:-(?:top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?|padding(?:-(?:top|right|bottom|left|inline|block|inline-start|inline-end|block-start|block-end))?|gap|row-gap|column-gap|border-radius|order|text-align|justify-content|align-items|align-self)$/;
+function literalPresentation(prop,value,includeLayout){
+ const v=value.trim().toLowerCase();
+ if(appearance.test(prop)){
+  if(prop==='font-family')return /^[a-z0-9 ,'"-]+$/i.test(v);
+  if(prop==='font-weight')return /^(?:normal|bold|bolder|lighter|[1-9]00)$/.test(v);
+  return /^(?:#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([\d.,%+\-\s]+\)|transparent|black|white|red|green|blue|gray|grey|yellow|orange|purple)$/.test(v);
+ }
+ if(!includeLayout||!layout.test(prop))return false;
+ if(prop==='order')return /^-?\d{1,3}$/.test(v);
+ if(prop==='text-align')return /^(?:left|right|center|start|end|justify)$/.test(v);
+ if(/^(?:justify-content|align-items|align-self)$/.test(prop))return /^(?:start|end|flex-start|flex-end|center|stretch|space-between|space-around|space-evenly|baseline|auto|normal)$/.test(v);
+ if(prop==='font-size')return /^(?:[1-9]\d?(?:\.\d+)?(?:px|pt)|[1-9](?:\.\d+)?(?:rem|em))$/.test(v);
+ if(prop==='line-height')return /^(?:normal|[1-9](?:\.\d+)?|[1-9]\d?(?:\.\d+)?(?:px|pt)|[1-9](?:\.\d+)?(?:em|rem))$/.test(v);
+ if(prop==='letter-spacing')return /^(?:normal|0|-?[0-9](?:\.\d+)?(?:px|em|rem))$/.test(v);
+ return /^(?:(?:0|auto|\d{1,2}(?:\.\d+)?(?:px|pt|rem|em|%))(?:\s+|$)){1,4}$/.test(v);
 }
-function visualOnly(before,after,path){
- if(before===after)return true;
- if(path.endsWith('.css'))return normalizeColors(before)===normalizeColors(after);
- if(!path.endsWith('.html'))return false;
- // No aceptar bloques estilo dentro de scripts o contenido ambiguo.
- const normalize=html=>html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|(<style(?:\s[^>]*)?>)([\s\S]*?)(<\/style>)/gi,(full,open,css,close)=>open?open+normalizeColors(css)+close:full);
- return normalize(before)===normalize(after);
+function cssShape(source,includeLayout){
+ const {parse}=require('postcss');
+ function shape(node,insideRule=false){
+  switch(node.type){
+   case 'root':return ['root',node.nodes.map(n=>shape(n)).filter(Boolean)];
+   case 'comment':return ['comment',node.text];
+   case 'rule':return ['rule',node.selector,node.nodes.map(n=>shape(n,true)).filter(Boolean)];
+   case 'atrule':return ['atrule',node.name,node.params,node.nodes?.map(n=>shape(n,false)).filter(Boolean)??null];
+   case 'decl':return insideRule&&literalPresentation(node.prop.toLowerCase(),node.value,includeLayout)?null:['decl',node.prop,node.value,!!node.important];
+   default:throw Error('CSS no reconocido');
+  }
+ }
+ return JSON.stringify(shape(parse(source)));
+}
+function htmlShape(source,includeLayout){
+ const {parse}=require('parse5'),doc=parse(source),seen=new Set();
+ const allowedParents=new Set(['div','section','main','form','fieldset','article','nav','aside']);
+ const movable=new Set(['div','section','article','button','label','input','select','textarea','fieldset','span']);
+ const idOf=node=>node.attrs?.find(a=>a.name==='id')?.value;
+ function shape(node){
+  if(node.nodeName==='#text')return ['text',node.value];
+  if(node.nodeName==='#comment')return ['comment',node.data];
+  const id=idOf(node);if(id){if(seen.has(id))throw Error('ID duplicado');seen.add(id);}
+  const attrs=(node.attrs||[]).map(a=>[a.namespace||'',a.prefix||'',a.name,a.value]);
+  const children=node.childNodes||[];
+  if(node.tagName==='style')return ['style',attrs,cssShape(children.map(c=>c.value||'').join(''),includeLayout)];
+  let normalized=children.map(child=>({child,shape:shape(child)}));
+  // Only reorder consecutive identified siblings under the same parent.
+  // The subtree, attributes, handlers, form association and text stay intact.
+  if(includeLayout&&allowedParents.has(node.tagName)){
+   normalized=normalized.filter(x=>!(x.child.nodeName==='#text'&&/^\s*$/.test(x.child.value)));
+   for(let i=0;i<normalized.length;){
+    const eligible=x=>movable.has(x.child.tagName)&&idOf(x.child)&&!x.child.attrs?.some(a=>a.name==='hidden'||a.name==='inert'||a.name==='autofocus');
+    if(!eligible(normalized[i])){i++;continue;}
+    let j=i+1;while(j<normalized.length&&eligible(normalized[j]))j++;
+    normalized.splice(i,j-i,...normalized.slice(i,j).sort((a,b)=>idOf(a.child).localeCompare(idOf(b.child))));
+    i=j;
+   }
+  }
+  return [node.nodeName,node.namespaceURI||'',node.name||'',node.publicId||'',node.systemId||'',attrs,normalized.map(x=>x.shape),node.content?shape(node.content):null];
+ }
+ return JSON.stringify(shape(doc));
+}
+function presentationKind(before,after,path){
+ if(before===after)return 'appearance';
+ const shape=path.endsWith('.css')?cssShape:path.endsWith('.html')?htmlShape:null;
+ if(!shape)return null;
+ try{
+  if(shape(before,false)===shape(after,false))return 'appearance';
+  if(shape(before,true)===shape(after,true))return 'layout';
+ }catch(error){if(error.code==='MODULE_NOT_FOUND')throw error;return null;}
+ return null;
+}
+function visualConsumers(paths){
+ const affected=new Set(paths);
+ const list=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?list(join(dir,e.name)):[join(dir,e.name).replaceAll('\\','/')]);
+ const sources=list('plataforma').filter(p=>/\.(html|js|mjs|css)$/.test(p));
+ let changed=true;while(changed){changed=false;for(const p of sources){if(affected.has(p))continue;const source=readFileSync(p,'utf8');if([...affected].some(q=>source.includes(basename(q)))){affected.add(p);changed=true;}}}
+ const pages=[...affected].filter(p=>p.endsWith('.html'));
+ const checks=groups.navegador.filter(([, ,args])=>args.some(p=>p.startsWith('tests/')&&existsSync(p)&&[...affected].some(q=>readFileSync(p,'utf8').includes(basename(q)))));
+ return {pages,checks:checks.map(([title])=>title)};
 }
 function scopeBetween(base,head='HEAD'){
  const paths=changesBetween(base,head);
- const presentation=paths.length>0&&paths.every(path=>{
-  if(!/^plataforma\/.+\.(?:css|html)$/.test(path))return false;
-  try{return visualOnly(readRevision(base,path),readRevision(head,path),path);}catch{return false;}
+ const kinds=paths.map(path=>{
+  if(!/^plataforma\/.+\.(?:css|html)$/.test(path)||path.startsWith('plataforma/assets/app/'))return null;
+  return presentationKind(readRevision(base,path),readRevision(head,path),path);
  });
- return {paths,presentation,groups:presentation?[]:selectGroups(paths.map(p=>'/'+p))};
+ let presentation=paths.length>0&&kinds.every(Boolean);
+ const kind=presentation?(kinds.includes('layout')?'layout':'appearance'):null;
+ const {pages,checks}=presentation?visualConsumers(paths):{pages:[],checks:[]};
+ // Layout can change focus order or DOM traversal, so run existing affected
+ // browser circuits. If none covers the modified page, do not call it visual.
+ if(kind==='layout'&&!checks.length)presentation=false;
+ return {paths,presentation,kind:presentation?kind:null,pages,checks:presentation&&kind==='layout'?checks:[],groups:presentation?[]:selectGroups(paths.map(p=>'/'+p))};
 }
 if(process.argv[2]==='--scope'){
  try{console.log(JSON.stringify(scopeBetween(process.argv[3],process.argv[4]||'HEAD')));}
@@ -135,9 +213,14 @@ if(process.argv[2]==='--scope'){
 }
 if(process.argv[2]==='--visual'){
  const scope=scopeBetween(process.argv[3],process.argv[4]||'HEAD');
- if(!scope.presentation){console.error('Cambio no exclusivamente cromático');process.exit(1);}
- const p=spawnSync(process.execPath,['tests/publication-integrity.mjs'],{stdio:'inherit',env:process.env});
- process.exit(p.status===0&&!p.error?0:1);
+ if(!scope.presentation){console.error('Cambio no exclusivamente de presentación');process.exit(1);}
+ const p=spawnSync(process.execPath,['tests/publication-integrity.mjs',...scope.pages],{stdio:'inherit',env:process.env});
+ if(p.status!==0||p.error)process.exit(1);
+ for(const [title,executable,args] of groups.navegador.filter(([title])=>scope.checks.includes(title))){
+  const result=spawnSync(executable,args,{stdio:'inherit',env:process.env,timeout:180000});
+  if(result.status!==0||result.error)process.exit(1);
+ }
+ process.exit(0);
 }
 if(process.argv[2]==='--architecture'){
  const artifact=process.env.GLD_CUT_WORKER;
