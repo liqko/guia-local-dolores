@@ -3618,14 +3618,14 @@ class AccessRecord201 {
       if(body.action==='read'&&pending&&!value.state.deleted&&value.policy?.revision===pending.revision&&
         Date.now()>=pending.cutoff&&hasCityBookActor(this.env)){
         const coordinator=this.env.GLD_PUBLIC_CACHE.get(this.env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
+        metrics.cutoff_calls=1;
         const response=await coordinator.fetch(new Request('https://public-cache.internal/',{
           method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})
-        }));
-        if(response.ok){
-          const checkpoint=await response.json();
-          metrics.cutoff_calls=1;
-          metrics.cutoff_rows_read=Number(checkpoint.metrics?.rows_read||0);
-          if(Number.isSafeInteger(checkpoint.cutoff)&&checkpoint.cutoff>=pending.cutoff&&checkpoint.gh_summary?.cutoff===checkpoint.cutoff){
+        })).catch(()=>null);
+        if(response?.ok){
+          const checkpoint=await response.json().catch(()=>null);
+          metrics.cutoff_rows_read=Number(checkpoint?.metrics?.rows_read||0);
+          if(Number.isSafeInteger(checkpoint?.cutoff)&&checkpoint.cutoff>=pending.cutoff&&checkpoint.gh_summary?.cutoff===checkpoint.cutoff){
             value.policy={activo:true,revision:pending.revision};
             delete value.pendingPolicy;
             value.generation++;
@@ -6672,6 +6672,10 @@ async function routePanelV7(ctx) {
 }
 
 // reconstruccion/worker/modules/suscriptor-login-v2.js
+/**
+ * @typedef {{cutoff:number,role:string|null,perms:string[]}} GLDDelegationCut232
+ * @typedef {GLDRecord228 & {suscriptor_id:string,anunciante_id:string,anunciante_nombre:string,rol:string,permisos:string,permisos_definidos:boolean,activo:boolean,delegationCut?:GLDDelegationCut232}} GLDSubscriberAuthorization231
+ */
 var subscriberLoginV2 = (() => {
 /**
  * SUSCRIPTOR LOGIN V2
@@ -6723,8 +6727,6 @@ function perms(/** @type {GLDRecord228|null|undefined} */ rel,/** @type {GLDReco
 }
 
 /**
- * @typedef {{cutoff:number,role:string|null,perms:string[]}} GLDDelegationCut232
- * @typedef {GLDRecord228 & {suscriptor_id:string,anunciante_id:string,anunciante_nombre:string,rol:string,permisos:string,permisos_definidos:boolean,activo:boolean,delegationCut?:GLDDelegationCut232}} GLDSubscriberAuthorization231
  * @param {{env:GLDActorEnvironment231,db:Pick<GLDSourceDb228,'get'|'queryEqual'> & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {loginRelations?:(sid:string,version:number)=>Promise<GLDRecord228[]>,loginAdvertiser?:(collection:string,id:string)=>Promise<GLDRecord228|null>,loginAuthorizationBundle161?:(sid:string,version:number,build:()=>Promise<GLDSubscriberAuthorization231[]>)=>Promise<GLDSubscriberAuthorization231[]>},body:GLDRecord228}} options
  */
 async function subscriberLoginV2({env,db,body}){
