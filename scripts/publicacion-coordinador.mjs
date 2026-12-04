@@ -27,7 +27,10 @@ function exceptionScope232(input){
  const valid=(v,max)=>typeof v==='string'&&v.length>0&&v.length<=max&&v===v.trim();
  const seen=new Set();
  const scopes=input.map((/** @type {GLDExceptionScope232} */ item)=>{
-  if(!valid(item?.city,160)||!valid(item?.module,64)||!Array.isArray(item.ids)||!item.ids.length||item.ids.length>25||!item.ids.every((/** @type {unknown} */ id)=>valid(id,180)))throw Error('Alcance de excepción inválido.');
+  if(!valid(item?.city,160)||!valid(item?.module,64)||!Array.isArray(item.ids)||!item.ids.length||item.ids.length>25)throw Error('Alcance de excepción inválido.');
+  /** @preserve @type {unknown[]} */
+  const ids=item.ids;
+  if(!ids.every(id=>valid(id,180)))throw Error('Identificadores de excepción inválidos.');
   const key=JSON.stringify([item.city,item.module]);
   if(seen.has(key)||new Set(item.ids).size!==item.ids.length)throw Error('Alcance de excepción duplicado.');
   seen.add(key);
