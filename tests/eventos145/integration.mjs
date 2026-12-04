@@ -210,6 +210,22 @@ try{
  const freshGuide=async()=> (await ok('public','/guide?compact=1&ciudad_id=D')).j.results.find(row=>row.id===guideId);
  assert.equal((await freshGuide()).nombre,'Ficha de alta');
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+ if(hasConfirmedDistribution){
+  const before=await as('owner','/commerce?action=anunciante&advertiserId='+guideId);
+  assert.equal(before.r.status,403);
+  const relation=[...rows.entries()].find(([key,row])=>key.startsWith('suscriptor_anunciante/')&&row.anunciante_id===guideId)?.[1];
+  const cutoff=relation.delegacion_corte232.cutoff;
+  const restoreClock=Date.now;
+  Date.now=()=>cutoff+1000;
+  try{
+   const coordinator=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+   const response=await coordinator.fetch(new Request('https://public-cache.internal/',{
+    method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:{cutoff,revisions:{},cities:{}}})
+   }));
+   assert.equal(response.status,200,await response.text());
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+  }finally{Date.now=restoreClock;}
+ }
  const guidePanel=()=>ok('owner','/commerce?action=anunciante&advertiserId='+guideId);
  const editGuide=async description=>as('owner','/commerce',{action:'set_datos',advertiserId:guideId,descripcion:description,revision_datos:(await guidePanel()).j.advertiser.revision_datos});
  const editedGuide=await editGuide('Ficha editada por su titular');
