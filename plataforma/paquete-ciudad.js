@@ -388,7 +388,7 @@
         const request = root.indexedDB.open('gld-paquetes-ciudad', 1);
         request.onupgradeneeded = () => request.result.createObjectStore('ciudades', { keyPath: 'city' });
         request.onsuccess = () => resolve(request.result);
-        request.onerror = request.onblocked = () => reject(request.error);
+        request.onerror = request.onblocked = () => {opened=undefined;reject(request.error);};
       });
       return opened;
     }
@@ -492,7 +492,7 @@
   async function fetchJson(path, options={}){
     if(offline())throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
     let response;
-    try{response=await root.fetch(path,{...options,signal:AbortSignal.timeout(6500)});}
+    try{response=await root.fetch(path,{...options,redirect:'error',signal:AbortSignal.timeout(6500)});}
     catch(cause){throw Object.assign(Error('No se pudo conectar con Hosting',{cause}),{transportUnavailable:true});}
     if(!response.ok)throw Object.assign(Error('HTTP '+response.status),{status:response.status});
     return response.json();

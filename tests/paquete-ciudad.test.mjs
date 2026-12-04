@@ -437,3 +437,33 @@ test('la verificación online de una edición vigente retira filas sin sustituir
  const result=await bookTools.readEdition(book,'promos',undefined,mask,true);
  assert.deepEqual(result.promos,[publication.promos[0],publication.promos[2]]);
 });
+
+test('una copia nueva incompleta conserva la última confirmada y su fecha real',async()=>{
+ const oldCut=Date.UTC(2026,11,1,4),newCut=Date.UTC(2026,11,4,4);
+ const prior={...initial('dolores'),confirmedCutoff:oldCut};
+ let stored=prior,writes=0;
+ const api=client({manifest:()=>({key:'dolores',revision:2,deltas:[1],cutoff:newCut}),
+  storage:{get:()=>stored,put:book=>{writes++;stored=book;}},
+  fetchJson:async()=>({city:'dolores',revision:2,modules:{invalid:{success:true}}})
+ });
+ const available=await api.get('dolores');
+ assert.equal(available.confirmedCutoff,oldCut);
+ assert.equal(available.stale,true);
+ assert.deepEqual(available.modules,prior.modules);
+ assert.equal(writes,0);
+ assert.equal(stored,prior);
+});
+
+test('un paquete local heredado de igual revisión se vuelve a verificar antes de usarlo',async()=>{
+ const legacy=initial('dolores');
+ const cutoff=Date.UTC(2026,11,4,4);
+ const path=[];
+ let stored=legacy;
+ const api=client({manifest:()=>({key:'dolores',revision:1,deltas:[],cutoff}),
+  storage:{get:()=>stored,put:book=>{stored=book;}},
+  fetchJson:async file=>{path.push(file);return structuredClone(legacy);}
+ });
+ assert.equal((await api.get('dolores')).confirmedCutoff,cutoff);
+ assert.equal(stored.confirmedCutoff,cutoff);
+ assert.equal(path.length,1);
+});
