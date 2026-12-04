@@ -33,6 +33,10 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
  const territory={success:true,version:1,paises:[],provincias:[],ciudades:[]};
  const raw=new Map(Object.entries({'admin:index:subscribers:v2':{version:2,results:[{id:'secret',suscriptor_id:'secret',nombre:'PRIVADO',fecha_nacimiento:'1990-01-01',activo:true}]},'admin:index:advertisers:v2':{version:2,results:[]},'territorio:admin:v1':territory,'territorio:public:v1':territory,'admin:gh:fixed:v169':{version:169,catalogos:{},reglas:{revision:0,reglas:{}},precios:{revision:0,precios:{}}}}));
+ raw.set('catalogs:commerce:v1',{segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[]});
+ raw.set('admin:catalogs:v2',{niveles_anunciante:[]});
+ raw.set('catalogs:planes-prices:v1',{precios:{niveles:{},funcionalidades:{}}});
+ raw.set('admin:functional-settings:v1',{reglas:{}});
  const pairs=[['eventos','estado_moderacion','PENDIENTE'],['eventos','estado_moderacion','REVISION'],['actividades','aprobado',false],['solicitudes_anunciante','estado','PENDIENTE'],...['anunciantes','publicidades','promos','empleos'].map(c=>[c,'estado_moderacion','PENDIENTE']),...['empleos','promos','anunciantes','eventos','actividades','publicidades'].map(c=>[c,'revision_adulto','PENDIENTE']),...['PENDIENTE','EN_ATENCION'].map(v=>['solicitudes_soporte','estado',v])];
  for(const [c,f,v]of pairs){const k='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(k,{version:48,data:[],revision:''});}
  const env={GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_CITY_BOOK_CAPTURE:'1',GLD_HOSTING_CLIENT_EMAIL:'fixture@example.test',GLD_HOSTING_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),SERVER_SECRET:'fixture',
@@ -103,8 +107,108 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
  return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm!==null&&alarm>=Math.floor((clock-4*3600000)/DAY)*DAY+4*3600000+DAY?null:alarm,watchdog:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,setCorruptDistributed:v=>corruptDistributed=v,
   makeUrgentCandidate(){const expected=live,version=prefix+'/versions/urgent'+(++seq);versions.set(version,{status:'FINALIZED',files:new Map(versions.get(live).files),config:{cleanUrls:true}});return {expected,version};},setReleaseFailure:v=>failRelease=v,
+  async seedInstalledBooks(books){
+   const manifest=Object.fromEntries(books.map(book=>[book.city,{key:Buffer.from(book.city).toString('base64url'),revision:book.revision,deltas:[]}]));
+   const revisions=Object.fromEntries(books.map(book=>[book.city,book.revision]));
+   const cities=Object.fromEntries(books.map(book=>[book.city,{revision:book.revision,eventos_vip:[],eventos_free:[],actividades:[],publicidad:[]}]));
+   const commit=await actor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:{cutoff,manifest,revisions,cities}})}));
+   assert.equal(commit.status,200,await commit.text());
+   await coord({action:'status',cutoff});
+   const phase={phase:'done',nextAt:0,attempts:1};
+   db.prepare('INSERT INTO hosting_cut223(cutoff,value) VALUES(?,?)').run(cutoff,JSON.stringify({cutoff,public:phase,private:phase}));
+   const hosted=versions.get(live).files;
+   hosted.set(index,stored(JSON.stringify({cutoff,manifest})));
+   hosted.set(territoryPath,stored(terr.replace('JSON.parse("{}")','JSON.parse('+JSON.stringify(JSON.stringify(manifest))+')')));
+   for(const book of books)hosted.set('/plataforma/paquetes-ciudad/'+manifest[book.city].key+'/completo-'+book.revision+'.json',stored(JSON.stringify(book)));
+   return {manifest,
+    replace(path,body){const previous=hosted.get(path);hosted.set(path,stored(body));return ()=>hosted.set(path,previous);},
+    rows:()=>db.prepare('SELECT path,part,body FROM hosting_cut_files223 WHERE cutoff=0 ORDER BY path,part').all(),
+   };
+  },
+  setCommercial:async label=>{
+   raw.set('catalogs:commerce:v1',{...raw.get('catalogs:commerce:v1'),segmentos:[{segmento_id:label}],categorias:[{categoria_id:label}]});
+   raw.set('catalogs:planes-prices:v1',{precios:{niveles:{1:{importe:label==='A'?100:200,publico:true}}}});
+   raw.set('admin:functional-settings:v1',{reglas:{EVENTOS:{activas_max:label==='A'?2:3}}});
+   const marked=await actor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind:'commercial'})}));
+   assert.equal(marked.status,200);
+  },
+  loseCommercial:()=>db.prepare("DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path='/confirmed/catalog/'||(SELECT json_extract(metadata,'$.catalogRevision') FROM city_book_gh_summary219 WHERE slot=1)").run(),
+  sql:db,
   metrics:()=>({...m,posts,actual,created}),counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
 }
+test('Worker 232 sirve el catálogo comercial íntegro por corte y vuelve al respaldo si falla el vigente',async t=>{
+ if(!confirmedOnly)return;
+ const f=await fixture(t);
+ const url='https://worker.invalid/catalogs/public/guide';
+ const request=()=>worker.default.fetch(new Request(url),f.env);
+ const commercial=async stamp=>{
+  const before=f.metrics();
+  const response=await request();
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(response.headers.get('X-GLD-Publication-Cutoff'),String(stamp));
+  const after=f.metrics();
+  for(const field of ['kvGet','kvPut','firestoreCalls','hostingGet','hostingApi'])assert.equal(after[field],before[field],field);
+  return response.json();
+ };
+ assert.equal((await request()).status,503);
+ // El primer corte sólo puede incluir la configuración preparada antes del cierre.
+ await f.run();
+ assert.equal((await commercial(cutoff)).segmentos.length,0);
+ await f.setCommercial('A');
+ assert.equal((await commercial(cutoff)).segmentos.length,0);
+ await f.run(cutoff+DAY+1000);
+ const a=await commercial(cutoff+DAY);
+ assert.equal(a.segmentos[0].segmento_id,'A');
+ assert.equal(a.categorias[0].categoria_id,'A');
+ assert.equal(a.precios.niveles['1'],100);
+ assert.equal(a.funcionalidades_parametros.EVENTOS.activas_max,2);
+ await f.setCommercial('B');
+ assert.deepEqual(await commercial(cutoff+DAY),a);
+ await f.run(cutoff+2*DAY+1000);
+ assert.equal((await commercial(cutoff+2*DAY)).precios.niveles['1'],200);
+ f.restart();
+ f.loseCommercial();
+ assert.deepEqual(await commercial(cutoff+DAY),a);
+});
+test('Worker 232 incorpora las copias instaladas de forma reanudable y conserva exactamente sus datos',async t=>{
+ if(!confirmedOnly)return;
+ const f=await fixture(t);
+ const moduleFields={guide:'results',events:'events',promos:'promos',activities:'actividades',ads:'publicidades',pharmacy:'ciclos'};
+ const city=city=>({city,revision:1,modules:Object.fromEntries(Object.entries(moduleFields).map(([name,field])=>[name,{success:true,[field]:[]}]))});
+ const a=city('DOL'),b=city('BAL');
+ const row={anunciante_id:'seguro',nombre:''};
+ a.modules.guide.results.push(row);
+ const lead=JSON.stringify(a).indexOf('"nombre":"')+'"nombre":"'.length;
+ row.nombre='a'.repeat(65535-lead)+'🌊 después del límite SQLite';
+ const source=await f.seedInstalledBooks([a,b]);
+ const run=()=>f.coord({action:'manual-run',by:'principal'});
+ const restoreIndex=source.replace(index,JSON.stringify({cutoff:cutoff+DAY,manifest:source.manifest}));
+ await assert.rejects(run(),/Hosting no coincide/);
+ assert.equal(source.rows().length,0);
+ restoreIndex();
+ const bPath='/plataforma/paquetes-ciudad/'+source.manifest.BAL.key+'/completo-1.json';
+ const restoreBook=source.replace(bPath,'{"city":"BAL","revision":1}');
+ await assert.rejects(run(),/Archivo de edición inválido/);
+ assert(!source.rows().some(row=>row.path==='/confirmed/previous.json'));
+ restoreBook();
+ f.restart();
+ assert.equal((await run()).result.ok,true);
+ const result=source.rows();
+ const restored=result.filter(row=>row.path==='/confirmed/city/'+source.manifest.DOL.key+'/1'&&row.part>=0).map(row=>row.body).join('');
+ assert.equal(restored,JSON.stringify(a));
+ assert.equal(result.filter(row=>row.path.startsWith('/confirmed/city/')&&row.part===-1).length,2);
+ assert.equal(result.find(row=>row.path==='/confirmed/previous.json').body,'null');
+ const territory=await worker.default.fetch(new Request('https://worker.invalid/territory/public'),f.env);
+ assert.equal(territory.status,200);
+ assert.equal(territory.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
+ const before=f.metrics();
+ assert.equal((await run()).result.ok,true);
+ assert.deepEqual(source.rows(),result);
+ const after=f.metrics();
+ assert.equal(after.posts,0);
+ assert.equal(after.hostingGet,before.hostingGet);
+ assert.equal(after.hostingApi,before.hostingApi);
+});
 test('Worker compilado con Cron activo: corte real simulado y alarma retirada; llamadas concurrentes no duplican',async t=>{
  const f=await fixture(t);
  const reports=await Promise.all([f.run(),f.run()]);assert(reports.every(x=>x.public==='done'&&x.private==='done'));

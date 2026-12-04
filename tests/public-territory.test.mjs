@@ -10,20 +10,21 @@ import {preparePublicTerritory} from '../scripts/prepare-public-territory.mjs';
 
 const template=await readFile(new URL('../plataforma/territorio-cache.js',import.meta.url),'utf8');
 const packet={success:true,version:1,paises:[{pais_id:'ARG'}],provincias:[{provincia_id:'BUE'}],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores'}]};
-function browser(script,box){
+const cut=Date.UTC(2026,11,4,4);
+function browser(script,box,served=packet,cutoff=cut){
  let requests=0,writes=0;
  const window={};
  runInNewContext(script,{window,AbortController,setTimeout,clearTimeout,
-  fetch:async()=>{requests++;return Response.json(packet);},
+  fetch:async()=>{requests++;if(!served)throw Error('corte inaccesible');return Response.json(served,{headers:{'X-GLD-Publication-Cutoff':String(cutoff)}});},
   localStorage:{getItem:()=>box,setItem:(_,value)=>{writes++;box=value;}}
  });
  return {load:window.GLD_CATALOGO_TERRITORIAL.load,stats:()=>({box,writes,requests})};
 }
 
 test('usa una lista anterior válida aunque lleve años guardada',async()=>{
- const b=browser(template,JSON.stringify({ts:1,data:packet}));
+ const b=browser(template,JSON.stringify({cutoff:1,data:packet}),null);
  assert.equal((await b.load()).ciudades[0].ciudad_visible,'Dolores');
- assert.equal(b.stats().requests,0);
+ assert.equal(b.stats().requests,1);
 });
 
 test('el catálogo publicado actualiza solo cuando cambia la revisión',async()=>{
@@ -36,10 +37,10 @@ test('el catálogo publicado actualiza solo cuando cambia la revisión',async()=
   const a=browser(initial);
   await a.load();
   await a.load();
-  assert.deepEqual({requests:a.stats().requests,writes:a.stats().writes},{requests:0,writes:1});
+  assert.deepEqual({requests:a.stats().requests,writes:a.stats().writes},{requests:1,writes:1});
   const warm=browser(initial,a.stats().box);
   await warm.load();
-  assert.deepEqual({requests:warm.stats().requests,writes:warm.stats().writes},{requests:0,writes:0});
+  assert.deepEqual({requests:warm.stats().requests,writes:warm.stats().writes},{requests:1,writes:0});
 
   await writeFile(file,template);
   const same=await preparePublicTerritory({file,scheduled:true,read:async url=>
@@ -50,9 +51,12 @@ test('el catálogo publicado actualiza solo cuando cambia la revisión',async()=
   const changed={...packet,ciudades:[...packet.ciudades,{ciudad_id:'TAN',ciudad_visible:'Tandil'}]};
   await preparePublicTerritory({file,scheduled:true,read:async url=>
    url.endsWith('.js')?new Response(initial):Response.json(changed)});
-  const next=browser(await readFile(file,'utf8'),a.stats().box);
+  const candidate=await readFile(file,'utf8');
+  assert.equal((await browser(candidate,undefined,packet).load()).ciudades.length,1,'Hosting anticipó un archivo, el navegador usa el corte antiguo');
+  await assert.rejects(browser(candidate,undefined,null).load(),/corte inaccesible/);
+  const next=browser(candidate,a.stats().box,changed,cut+86400000);
   assert.equal((await next.load()).ciudades[1].ciudad_visible,'Tandil');
-  assert.deepEqual({requests:next.stats().requests,writes:next.stats().writes},{requests:0,writes:1});
+  assert.deepEqual({requests:next.stats().requests,writes:next.stats().writes},{requests:1,writes:1});
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
@@ -114,11 +118,11 @@ test('el push conserva el catálogo instalado y el corte incorpora País y Provi
  calls.length=0;
  assert.equal((await preparePublicTerritory({file,read,scheduled:true})).changed,true);
  assert.equal(calls.length,2);
- const user=browser(await readFile(file,'utf8'));
+ const user=browser(await readFile(file,'utf8'),undefined,changed);
  const data=await user.load();
  assert.equal(data.paises.at(-1).pais_id,'UY');
  assert.equal(data.provincias.at(-1).pais_id,'UY');
- assert.equal(user.stats().requests,0);
+ assert.equal(user.stats().requests,1);
 });
 
 test('corte de datos conserva el código del catálogo activo y cambia sólo las instantáneas',async t=>{
@@ -131,7 +135,7 @@ test('corte de datos conserva el código del catálogo activo y cambia sólo las
  const result=await preparePublicTerritory({file,scheduled:true,stageUnchanged:true,dataOnly:true,read:async url=>{requests.push(url);return url.endsWith('.js')?new Response(active,{headers:{etag:'W/"'+'c'.repeat(64)+'-br"'}}):Response.json(changed);}});
  assert.equal(result.changed,true);assert.equal(result.territoryHash,createHash('sha256').update(gzipSync(active)).digest('hex'),'huella calculada del contenido, no del ETag');assert.equal(requests.length,2);
  const text=await readFile(file,'utf8');assert(text.includes('// código instalado distinto de main'));assert(text.includes('/* GLD_CITY_BOOKS */ {}'));
- assert.equal((await browser(text).load()).ciudades.length,2);
+ assert.equal((await browser(text,undefined,changed).load()).ciudades.length,2);
 });
 
 test('el endpoint territorial público sólo lee el último catálogo confirmado por el coordinador',async()=>{

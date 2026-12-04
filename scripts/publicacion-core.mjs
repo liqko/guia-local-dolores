@@ -441,7 +441,7 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
  return {changed,revision,...(dataOnly?{snapshot:prepared}:{}),...(installedPacket?{territoryHash:installedPacket.hash}:{})};
 }
-return {preparePublicTerritory};
+return {preparePublicTerritory,publishedSnapshot};
 }
 /**
  * @preserve

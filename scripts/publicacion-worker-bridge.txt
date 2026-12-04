@@ -128,7 +128,7 @@ function localHostingEnv223(actor){
 async function archivePublicBooks232(env,revisions,read,observe,verified){
  const {missing}=/** @type {{missing:[string,number][]}} */ (await cityBookSharedState(env,{op:'city-book-archive-missing232',revisions}));
  for(let offset=0;offset<missing.length;offset+=4){
-  await Promise.all(missing.slice(offset,offset+4).map(async ([city,revision])=>{
+  const batch=await Promise.allSettled(missing.slice(offset,offset+4).map(async ([city,revision])=>{
    const url=PUBLIC_CITY_HOSTING232+b64url(city)+'/completo-'+revision+'.json';
    let body=verified?.get(new URL(url).pathname);
    if(body===undefined){
@@ -136,22 +136,66 @@ async function archivePublicBooks232(env,revisions,read,observe,verified){
     if(!result.response.ok)throw Error('No se pudo conservar la revisión confirmada de '+city+'.');
     body=result.raw;
    }
+   let book;
+   try{book=JSON.parse(body);}catch{throw Error('Archivo de edición inválido: '+city);}
+   if(!validArchivedCity232(book,city,revision))throw Error('Archivo de edición inválido: '+city);
    await cityBookSharedState(env,{op:'city-book-archive-save232',city,revision,body});
   }));
+  const failed=batch.find(result=>result.status==='rejected');
+  if(failed)throw failed.reason;
  }
 }
-/** @param {GLDActorEnvironment231} env @param {(url:string|URL,options?:RequestInit)=>Promise<Response>} read @param {(step:Record<string,unknown>)=>void} observe */
+/** @param {GLDHostingEnv231} env @param {(url:string|URL,options?:RequestInit)=>Promise<Response>} read @param {(step:Record<string,unknown>)=>void} observe */
 async function preservePublicEdition232(env,read,observe){
+ const token=()=>hostingToken223(env,observe);
  if(Number(WORKER_VERSION)<232||!hasCityBookActor(env))return;
- const {archived,revisions}=await cityBookSharedState(env,{op:'city-book-archive-missing232'});
+ const {archived,revisions,checkpoint}=await cityBookSharedState(env,{op:'city-book-archive-missing232'});
  if(archived||!revisions)return;
+ const url=PUBLIC_CITY_HOSTING232+'publicacion.json';
+ /** @type {RequestInit} */
+ const transport={cache:'no-store',signal:AbortSignal.timeout(12000)};
+ /** @param {string} raw */
+ const assertManifest=raw=>{
+  const index=JSON.parse(raw);
+  if(index.cutoff!==checkpoint.cutoff||checkpoint.gh_summary?.cutoff!==checkpoint.cutoff||!index.manifest||
+     Object.keys(index.manifest).length!==Object.keys(revisions).length||
+     Object.entries(revisions).some(([city,revision])=>index.manifest[city]?.key!==b64url(city)||index.manifest[city]?.revision!==revision))
+   throw Error('Hosting no coincide con la edición que SQLite tiene confirmada.');
+ };
+ const index=async()=>{
+  const {response,raw}=await GLD_PUBLICADOR223.readPublicationResponse(read,url,transport,
+   (response,body,complete)=>observe({service:'hosting',path:new URL(url).pathname,method:'GET',status:response?.status??null,complete,responseBodyBytes:body===undefined?null:new TextEncoder().encode(body).byteLength,archive:true}));
+  if(!response.ok)throw Error('No se pudo verificar el manifiesto de origen.');
+  assertManifest(raw);
+  return raw;
+ };
+ const web=GLD_PUBLICADOR223.createWebPublisher();
+ const active=async()=>web.inspectHostingVersion({token:await token(),read,observe});
+ const version=await active(),before=await index();
+ const target='https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js';
+ const {response,raw:territorySource}=await GLD_PUBLICADOR223.readPublicationResponse(read,target,transport,
+  (response,body,complete)=>observe({service:'hosting',path:new URL(target).pathname,method:'GET',status:response?.status??null,complete,responseBodyBytes:body===undefined?null:new TextEncoder().encode(body).byteLength,archive:true}));
+ if(!response.ok)throw Error('No se pudo conservar el catálogo territorial confirmado.');
+ const territory=await web.publishedSnapshot(territorySource);
+ const {books}=GLD_PUBLICADOR223.territoryPublicationParts(territorySource);
+ const readManifest=JSON.parse(JSON.parse(books.slice('const paquetes = /* GLD_CITY_BOOKS */ JSON.parse('.length,-2)));
+ assertManifest(JSON.stringify({cutoff:checkpoint.cutoff,manifest:readManifest}));
  await archivePublicBooks232(env,revisions,read,observe);
- await cityBookSharedState(env,{op:'city-book-archive-ready232'});
+ if(await index()!==before||await active()!==version)throw Error('Cambió el manifiesto durante la incorporación inicial.');
+ await cityBookSharedState(env,{op:'city-book-archive-ready232',expectedCutoff:checkpoint.cutoff,revisions,territory});
+}
+/** @param {GLDRecord228} data */
+async function commercialCatalogRevision232(data){
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(data)));
+ return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
 /** @param {GLDActorEnvironment231} env @param {GLDCityBookCutCommand231} data @param {(url:string|URL,options?:RequestInit)=>Promise<Response>} read @param {(step:Record<string,unknown>)=>void} observe @param {Map<string,string>} [verified] */
 async function archivePublicCommit232(env,data,read,observe,verified){
  if(Number(WORKER_VERSION)<232||!['commit-public','commit-urgent'].includes(data.op))return;
+ if(data.op==='commit-public'&&data.gh_summary?.catalog===undefined)throw Error('Falta el catálogo comercial preparado en el corte.');
  if(!hasCityBookActor(env)||!data.gh_summary?.manifest)throw Error('No hay manifiesto válido para confirmar la edición.');
+ const catalog=data.gh_summary.catalog;
+ if(catalog&&await commercialCatalogRevision232(catalog.data)!==catalog.revision)throw Error('La huella del catálogo comercial no coincide con la preparación.');
  await archivePublicBooks232(env,data.gh_summary.revisions,read,observe,verified);
  data.archive=true;
 }
@@ -253,6 +297,31 @@ async function hostingWake223(actor,trigger='scheduled'){
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
+/** @param {GLDRequestEnvironment231} env @param {number} cutoff */
+async function prepareCommercialCatalog232(env,cutoff){
+ if(!hasCityBookActor(env))throw Error('Falta el coordinador del catálogo comercial.');
+ if(Date.now()>cutoff+60000){
+  const {gh_summary}=await cityBookSharedState(env,{op:'city-book-checkpoint'});
+  // Una instalación anterior no tiene una fuente comercial histórica completa.
+  if(!gh_summary?.catalogRevision)return null;
+ }
+ const day=cityBookDay(cutoff);
+ const state=()=>cityBookSharedState(env,{op:'city-book-shared-changes',from:day,to:day});
+ const before=await state();
+ if(before.later)throw Error('Cambió una regla pública después del cierre del corte.');
+ const path='/catalogs/public/guide',url=new URL(path,'https://public-cache.internal');
+ const cache=createCache(env),keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
+ const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
+ if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
+    !prices?.precios||!settings?.reglas||!admin)throw Error('Falta una fuente comercial preparada para el corte.');
+ const sources=new Map(keys.map((key,index)=>[key,[commerce,prices,settings,admin][index]]));
+ const response=await routePublicV5({path,url,request:new Request(url),cache:{...cache,get:async key=>sources.get(key)??null}});
+ const data=await response?.json();
+ const after=await state();
+ if(after.later||after.generation!==before.generation)throw Error('Cambió una regla pública durante la preparación comercial.');
+ if(!response?.ok||!validCommercialCatalog232(data))throw Error('No se pudo preparar el catálogo comercial completo.');
+ return {revision:await commercialCatalogRevision232(data),data};
+}
 /** @param {GLDHostingEnv231} env @param {number} cutoff */
 async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
  if(!hostingConfig223(env))return;
@@ -272,7 +341,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),verified,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff),verified,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
@@ -284,7 +353,10 @@ async function hostingManual229(actor,input){
  if(input.action==='manual-status')return coordinator.dispatch({action:'manual-status',cutoff});
  if(actor.hostingWakePromise223)return {...await coordinator.dispatch({action:'manual-status',cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso. Volvé a consultar en unos minutos.'}};
  const opened=await coordinator.dispatch({action:'manual-open',cutoff,by:input.by});
- if(opened.done)return {...await coordinator.dispatch({action:'manual-status',cutoff}),result:{ok:true,message:'No hay actualizaciones pendientes.'}};
+ if(opened.done){
+  await observeHosting223('archive-initial',observe=>preservePublicEdition232(localHostingEnv223(actor),fetch,observe));
+  return {...await coordinator.dispatch({action:'manual-status',cutoff}),result:{ok:true,message:'No hay actualizaciones pendientes.'}};
+ }
  let failure='';
  try{await hostingWake223(actor,'manual');}catch(error){failure=errorMessage227(error);}
  const after=await coordinator.dispatch({action:'manual-status',cutoff}),s=after.state;

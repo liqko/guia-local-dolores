@@ -12051,6 +12051,18 @@ async function confirmedCityCopy232(env,city,report){
  return json({...book,modules,confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true},200,
   {'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(checkpoint.cutoff)});
 }
+/** @param {GLDRecord228|null|undefined} data */
+function validCommercialCatalog232(data){
+ return data?.success===true&&['segmentos','segmentos_publicos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(data[key]))&&
+  Array.isArray(data.cobertura_publicidad_destinos)&&['precios','precios_detalle','funcionalidades_parametros'].every(key=>data[key]&&typeof data[key]==='object'&&!Array.isArray(data[key]));
+}
+/** @param {GLDRequestEnvironment231} env */
+async function confirmedCommercialCatalog232(env){
+ if(!hasCityBookActor(env))throw httpError('El catálogo comercial confirmado no está disponible.',503);
+ const {data,cutoff}=await cityBookSharedState(env,{op:'city-book-archive-catalog232'});
+ if(!Number.isSafeInteger(cutoff)||!validCommercialCatalog232(data))throw httpError('El catálogo comercial confirmado no está disponible.',503);
+ return json(data,200,{'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(cutoff)});
+}
 /** @param {GLDRequestEnvironment231} env */
 async function confirmedCityIndex232(env){
  if(!hasCityBookActor(env))throw httpError('Índice confirmado no disponible.',503);
@@ -12059,7 +12071,7 @@ async function confirmedCityIndex232(env){
  const manifest=gh_summary.manifest??Object.fromEntries(Object.entries(gh_summary.revisions).map(([city,revision])=>[city,{key:b64url(city),revision,deltas:[]}]));
  return json({cutoff,manifest},200,{'Cache-Control':'public, max-age=0, must-revalidate'});
 }
-/** @typedef {{cutoff:number,gh_summary:{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}}} GLDPublicCheckpoint232 */
+/** @typedef {{cutoff:number,gh_summary:{cutoff:number,revisions:Record<string,number>,recoveredAt?:number,catalogRevision?:string}}} GLDPublicCheckpoint232 */
 /** @param {string} city @param {number} revision */
 function archiveCityPath232(city,revision){
  return '/confirmed/city/'+b64url(city)+'/'+revision;
@@ -13032,7 +13044,7 @@ async function dailyPublicCounts218(env,report,territory){
 /** @type {readonly ['eventos_vip','eventos_free','actividades','publicidad']} */
 const GH_PUBLISHED_GROUPS219=['eventos_vip','eventos_free','actividades','publicidad'];
 /** @typedef {Record<(typeof GH_PUBLISHED_GROUPS219)[number],string[]> & {revision:number}} GLDGhCitySummary231 */
-/** @typedef {{cutoff:number,cities:Record<string,GLDGhCitySummary231>,recoveredAt?:number,territory?:{revision:string,data:GLDRecord228}}} GLDGhPublishedSummary231 */
+/** @typedef {{cutoff:number,cities:Record<string,GLDGhCitySummary231>,recoveredAt?:number,territory?:{revision:string,data:GLDRecord228},catalogRevision?:string,catalog?:{revision:string,data:GLDRecord228}|null}} GLDGhPublishedSummary231 */
 /** @typedef {GLDGhPublishedSummary231 & {revisions:Record<string,number>,manifest?:Record<string,{key:string,revision:number,deltas:number[]}>}} GLDGhSummaryDelta231 */
 /** @param {GLDGhPublishedSummary231|null|undefined} value @param {string[]|null} [scope] */
 function ghPublishedSummary219(value,scope=null){
@@ -13075,7 +13087,7 @@ function mergeGhPublished219(previous,delta,cutoff){
  const territory=delta.territory??previous?.territory;
  if(territory&&(!/^[a-f0-9]{64}$/.test(territory.revision)||territory.data?.success!==true||
   ![territory.data.paises,territory.data.provincias,territory.data.ciudades].every(Array.isArray)))throw Error('Catálogo territorial confirmado inválido.');
- return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt}),...(territory?{territory}:{})},cutoff);
+ return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt}),...(territory?{territory}:{}),...(delta.catalogRevision||previous?.catalogRevision?{catalogRevision:delta.catalogRevision??previous?.catalogRevision}:{})},cutoff);
 }
 /** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {GLDRecord228[]} subscribers */
 async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {GLDSourceDb228|null} */ (null)){
@@ -13912,7 +13924,7 @@ class GldPublicCache119 {
   * Los cuerpos inmutables usan el corte reservado 0 de la misma tabla de preparación.
   * El checkpoint público les concede visibilidad; la segunda referencia se cambia
   * en la misma transacción. Un archivo sin referencia jamás se sirve.
-  * @param {{op:string,city?:string,revision?:number,body?:string,revisions?:Record<string,number>}} input
+  * @param {{op:string,city?:string,revision?:number,body?:string,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,territory?:GLDGhPublishedSummary231['territory']}} input
   * @param {GLDPublicCheckpoint232} checkpoint
   */
  cityBookArchive232(input,checkpoint){
@@ -13931,14 +13943,23 @@ class GldPublicCache119 {
    const rows=this.query('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',archiveCityPath232(city,revision));
    if(rows.length<2||rows[0].part!==-1||rows.slice(1).some((row,index)=>row.part!==index))return null;
    const body=rows.slice(1).map(row=>row.body).join('');
-   if((body.length+':'+Math.ceil(body.length/chunkSize))!==rows[0].body)return null;
+   if((body.length+':'+(rows.length-1))!==rows[0].body)return null;
    try{const book=JSON.parse(body);return validArchivedCity232(book,city,revision)?book:null;}catch{return null;}
   };
+  if(input.op==='city-book-archive-catalog232'){
+   for(const edition of [checkpoint,previous]){
+    const revision=edition?.gh_summary?.catalogRevision;
+    if(!revision||!edition||edition.cutoff!==edition.gh_summary.cutoff)continue;
+    const row=this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1','/confirmed/catalog/'+revision)[0];
+    try{const data=row&&JSON.parse(row.body);if(validCommercialCatalog232(data))return {data,cutoff:edition.cutoff,...(edition===previous&&checkpoint.gh_summary?.catalogRevision?{failedCutoff:checkpoint.cutoff}:{})};}catch{/* Probar el respaldo confirmado. */}
+   }
+   return checkpoint.gh_summary?.catalogRevision?{failedCutoff:checkpoint.cutoff}:{};
+  }
   if(input.op==='city-book-archive-read232'){
    const city=input.city;
    if(!city||!revisions||!Object.hasOwn(revisions,city))return {archived,checkpoint};
    const revision=revisions[city],book=read(city,revision);
-   if(book)return {archived:true,checkpoint,revision,book};
+   if(book&&archived)return {archived:true,checkpoint,revision,book};
    if(previous?.gh_summary?.revisions&&Object.hasOwn(previous.gh_summary.revisions,city)){
     const priorRevision=previous.gh_summary.revisions[city],priorBook=read(city,priorRevision);
     if(priorBook)return {archived:true,checkpoint:previous,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
@@ -13957,7 +13978,7 @@ class GldPublicCache119 {
    return Object.entries(entries).filter(([city,revision])=>!stored.has(archiveCityPath232(city,revision)));
   };
   if(input.op==='city-book-archive-missing232'){
-   if(input.revisions===undefined)return {archived,revisions};
+   if(input.revisions===undefined)return {archived,revisions,checkpoint};
    const retained=new Set([...paths(revisions??{}),...paths(previous?.gh_summary?.revisions??{})]);
    const entries=input.revisions??{};
    const absent=new Set(missing(entries).map(([city,revision])=>archiveCityPath232(city,revision)));
@@ -13968,8 +13989,22 @@ class GldPublicCache119 {
   }
   if(input.op==='city-book-archive-ready232'){
    if(archived)return {ok:true};
-   if(!revisions||missing(revisions).length)throw Error('La edición vigente todavía no está persistida.');
-   this.query('INSERT OR IGNORE INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,0,?)',previousPath,'null');
+   if(checkpoint.cutoff!==input.expectedCutoff||checkpoint.cutoff!==checkpoint.gh_summary?.cutoff||!revisions||
+      Object.entries(revisions).some(([city,revision])=>input.revisions?.[city]!==revision)||
+      Object.keys(revisions).length!==Object.keys(input.revisions??{}).length||
+      Object.entries(revisions).some(([city,revision])=>!read(city,revision)))throw Error('La edición vigente cambió o todavía no está verificada en SQLite.');
+   const territory=input.territory;
+   if(!territory||!/^[0-9a-f]{64}$/.test(territory.revision)||territory.data?.success!==true||
+      ![territory.data.paises,territory.data.provincias,territory.data.ciudades].every(Array.isArray))throw Error('Falta el catálogo territorial verificado.');
+   this.state.storage.transactionSync(()=>{
+    const row=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];
+    const existing=JSON.parse(row.value);
+    if(!existing.territory){
+     const verified=validateGhPublished219({...existing,territory},checkpoint.cutoff);
+     this.query('UPDATE city_book_gh_summary219 SET value=? WHERE slot=1',JSON.stringify(verified));
+    }
+    this.query('INSERT OR IGNORE INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,0,?)',previousPath,'null');
+   });
    return {ok:true};
   }
   if(input.op==='city-book-archive-save232'){
@@ -13985,19 +14020,37 @@ class GldPublicCache119 {
      }
     }
     this.query('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=?',path);
-    for(let offset=0,part=0;offset<body.length;offset+=chunkSize,part++)this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',path,part,body.slice(offset,offset+chunkSize));
-    this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body.length+':'+Math.ceil(body.length/chunkSize));
-    if(!read(city,revision))throw Error('El archivo persistido no pudo verificarse.');
+    let part=0;
+    for(let offset=0;offset<body.length;part++){
+     let end=Math.min(offset+chunkSize,body.length);
+     const last=body.charCodeAt(end-1);
+     if(end<body.length&&last>=0xd800&&last<=0xdbff)end--;
+     this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',path,part,body.slice(offset,end));
+     offset=end;
+    }
+    this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body.length+':'+part);
+    if(JSON.stringify(read(city,revision))!==JSON.stringify(JSON.parse(body)))throw Error('El archivo persistido no coincide con el original.');
    });
    return {ok:true};
   }
   // Se invoca dentro de la confirmación del checkpoint, después de verificar Hosting.
   const next=input.revisions??{};
+  const catalog=input.catalog;
+  const catalogRevision=catalog?.revision??checkpoint.gh_summary?.catalogRevision;
+  if(catalog){
+   const body=JSON.stringify(catalog.data),path='/confirmed/catalog/'+catalog.revision;
+   if(!/^[0-9a-f]{64}$/.test(catalog.revision)||!validCommercialCatalog232(catalog.data)||
+      new TextEncoder().encode(body).length>1800000)throw Error('Catálogo comercial preparado inválido.');
+   this.query('INSERT OR IGNORE INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body);
+   if(this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',path)[0]?.body!==body)
+    throw Error('Cambió el cuerpo del catálogo comercial preparado.');
+  }
   if(missing(next).length)throw Error('La edición pública persistida está incompleta.');
-  const changed=checkpoint.cutoff!==input.revision||Object.keys(revisions??{}).length!==Object.keys(next).length||Object.entries(next).some(([city,revision])=>revisions?.[city]!==revision);
+  const changed=checkpoint.cutoff!==input.revision||catalogRevision!==checkpoint.gh_summary?.catalogRevision||Object.keys(revisions??{}).length!==Object.keys(next).length||Object.entries(next).some(([city,revision])=>revisions?.[city]!==revision);
   const backup=changed&&revisions&&!missing(revisions).length?checkpoint:previous;
   this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,0,?) ON CONFLICT(cutoff,path,part) DO UPDATE SET body=excluded.body WHERE body<>excluded.body',previousPath,JSON.stringify(backup??null));
   const keep=new Set([...paths(next),...paths(backup?.gh_summary?.revisions??{})]);
+  for(const revision of [catalogRevision,backup?.gh_summary?.catalogRevision])if(revision)keep.add('/confirmed/catalog/'+revision);
   for(const {path} of this.query('SELECT path FROM hosting_cut_files223 WHERE cutoff=0 AND part=-1')){
    if(!keep.has(path))this.query('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=?',path);
   }
@@ -14013,7 +14066,7 @@ class GldPublicCache119 {
   * | {op:'city-book-recovery-list'}
   * | {op:'city-book-checkpoint'}
   * | {op:'city-book-territory232'}
-  * | {op:'city-book-archive-read232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,revision?:number,body?:string,revisions?:Record<string,number>}
+  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,revision?:number,body?:string,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,territory?:GLDGhPublishedSummary231['territory']}
   * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} input
   */
  cityBookShared(input){
@@ -14069,7 +14122,7 @@ class GldPublicCache119 {
   /** @returns {GLDPublicCheckpoint232} */
   const checkpoint=()=>{const row=this.query('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0];return {cutoff:this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff??null,gh_summary:row?JSON.parse(row.metadata):null};};
   if(input.op==='city-book-checkpoint')return checkpoint();
-  if('city' in input||['city-book-archive-read232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(input.op))return this.cityBookArchive232(input,checkpoint());
+  if('city' in input||['city-book-archive-read232','city-book-archive-catalog232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(input.op))return this.cityBookArchive232(input,checkpoint());
   if(input.op!=='city-book-commit')throw Error('Operación de edición inválida');
   const {cutoff}=input;
   if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>Date.now())throw Error('Invalid checkpoint');
@@ -14078,7 +14131,7 @@ class GldPublicCache119 {
    if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
    if(input.archive){
     if(!input.gh_summary?.manifest)throw Error('Falta el manifiesto de la edición persistida.');
-    this.cityBookArchive232({op:'commit',revision:cutoff,revisions:input.gh_summary.revisions},checkpoint());
+    this.cityBookArchive232({op:'commit',revision:cutoff,revisions:input.gh_summary.revisions,catalog:input.gh_summary.catalog??undefined},checkpoint());
    }
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
    this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND to_day<=?',cityBookDay(cutoff));
@@ -14089,7 +14142,7 @@ class GldPublicCache119 {
       Object.entries(confirmedManifest).some(([city,entry])=>!Object.hasOwn(revisions,city)||entry.key!==b64url(city)||entry.revision!==revisions[city]||
        !Array.isArray(entry.deltas)||entry.deltas.some(revision=>!Number.isSafeInteger(revision)||revision<1||revision>=entry.revision)))throw Error('Manifiesto confirmado inválido.');
    }
-   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,input.gh_summary,cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(confirmedManifest?{manifest:confirmedManifest}:{}),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
+   if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,{...input.gh_summary,catalogRevision:input.archive?input.gh_summary.catalog?.revision:undefined},cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(confirmedManifest?{manifest:confirmedManifest}:{}),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt}),...(next.catalogRevision?{catalogRevision:next.catalogRevision}:{})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
    this.query('DELETE FROM city_book_shared WHERE day<?',cityBookDay(cutoff)-CITY_BOOK_HORIZON);
    this.query('DELETE FROM city_book_due WHERE day<?',cityBookDay(cutoff));
    this.query('DELETE FROM city_book_urgent_guard223 WHERE day<?',cityBookDay(cutoff));
@@ -14263,7 +14316,7 @@ class GldPublicCache119 {
  async process127(/** @type {Request} */ request){
   return (async()=>{
    this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
-   try{const body=await request.json();if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-archive-read232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
+   try{const body=await request.json();if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-archive-read232','city-book-archive-catalog232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
    catch(error){this.cached=null;return Response.json({error:errorMessage227(error),metrics:this.metrics},{status:/conflict/i.test(String(error))?409:503});}
   })();
  }
@@ -14323,6 +14376,7 @@ const CITY_BOOK_SHARED='city-book-shared-v1';
 /** @param {string} key */
 function cityBookSharedKind(key){
  if(key===PUBLIC_KEY)return 'territory';
+ if(Number(WORKER_VERSION)>=232&&[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'].includes(key))return 'commercial';
  for(const [name,spec] of Object.entries(PUBLIC_FEATURES191))if((spec.sharedKeys||[]).some((/** @type {{ key: string; prefix: string; }} */ rule)=>rule.key===key||rule.prefix&&key.startsWith(rule.prefix)))return name;
  return null;
 }
@@ -14630,7 +14684,7 @@ async function routeCityBookCut({request,env,report}){
   return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
  }
  if(data.op==='commit'||data.op==='commit-public'||data.op==='commit-urgent'){
-  if(data.op==='commit-urgent'){const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});if(state.cutoff!==cutoff||!data.gh_summary||data.gh_summary.territory!==undefined)throw httpError('La edición urgente ya no corresponde a la última confirmada.',409);}
+  if(data.op==='commit-urgent'){const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});if(state.cutoff!==cutoff||!data.gh_summary||(data.gh_summary.territory!==undefined||data.gh_summary.catalog!==undefined||data.gh_summary.catalogRevision!==undefined))throw httpError('La edición urgente ya no corresponde a la última confirmada.',409);}
   await cityBookSharedState(env,{op:'city-book-commit',cutoff,archive:data.archive===true,...(data.gh_summary?{gh_summary:data.gh_summary}:{})});
   if(data.op==='commit-public'||data.op==='commit-urgent')return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
   // A private edition failure must not interrupt or undo the public publication.
@@ -14652,6 +14706,7 @@ async function routeCityBookCut({request,env,report}){
     installed!==cityBookBoundary(cityBookDay(installed))))throw httpError('Referencia publicada inválida.',400);
  const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});
  if(state.cutoff!==null&&(installed===null||installed<state.cutoff))throw httpError('Falta recuperar la última publicación de Hosting.',503);
+ if(Number(WORKER_VERSION)>=232&&data.op==='read-public'&&state.cutoff===null&&data.known.length)throw httpError('Hosting contiene paquetes sin un checkpoint confirmado para incorporarlos.',503);
  const after=Math.max(installed??(cutoff-CITY_BOOK_DAY_MS),state.cutoff??0);
  await recoverCityBookPublications(env,report,after<cutoff?cutoff:null);
  const output=after===cutoff?{complete:true,after,cutoff,cities:[],initial:[],retired:[]}:
@@ -16045,7 +16100,7 @@ var app_main_v35_default = {
     const endpoint=new URL(request.url);
     const visibilityBatch=request.method==='GET'&&report.path==='/guide'&&endpoint.searchParams.get('vista')==='visibilidad-lote';
     const distributionRead=Number(WORKER_VERSION)>=232&&request.method==='GET'&&
-      (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||['/publication/confirmed','/superadmin/ephemerides/upcoming'].includes(clean(endpoint.pathname)));
+      (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||['/publication/confirmed','/catalogs/public/guide','/superadmin/ephemerides/upcoming'].includes(clean(endpoint.pathname)));
     if(!distributionRead&&execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
     env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch,distributionRead);
     /** @type {{flushLoginCache?:()=>Promise<void>}|undefined} */
@@ -16079,6 +16134,7 @@ var app_main_v35_default = {
       if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors()});
       const url=new URL(request.url),path=clean(url.pathname);
       if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));
+      if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report):confirmedCityIndex232(env)));
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report),env),env),env,report);
       observedDb=panelDb;
