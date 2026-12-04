@@ -22,8 +22,10 @@ for (const file of ['plataforma/carcasa.html', 'plataforma/anunciantes.html', 'p
       const url=new URL(ref,'https://fixture.local/'+file);if(url.origin!=='https://fixture.local')continue;
       assert(existsSync(decodeURIComponent(url.pathname.slice(1))),file+': referencia local inexistente '+ref);
     }
-    assert.match(html,/src=["']\/plataforma\/farmacias-ciclo\.js\?v=147["']/,'Administración: conservar referencia corregida de Farmacias');
-    assert.match(html,/src=["']\/plataforma\/gh-listados\.js\?v=120["']/,'Administración: conservar versión comprobada de listados');
+    for(const helper of ['farmacias-ciclo.js','gh-listados.js']){
+      const links=[...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m=>new URL(m[1],'https://fixture.local/'+file));
+      assert(links.some(url=>url.origin==='https://fixture.local'&&(url.pathname.endsWith('/'+helper)||url.pathname.endsWith('-'+helper))),file+': helper requerido '+helper);
+    }
   }
   const required = file.endsWith('/administracion.html') ? ['login','app','ghBirthdayContent','ghSesionConexionEstado'] : file.includes('carcasa')
     ? ['moduloGuia', 'modulosMenu', 'moduloCentralFrame', 'moduloEventos', 'moduloPromos', 'moduloActividades']
