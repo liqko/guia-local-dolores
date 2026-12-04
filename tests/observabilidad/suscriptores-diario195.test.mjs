@@ -197,7 +197,11 @@ test('ninguna preparación desde pantalla puede crear, publicar ni refrescar una
  await assert.rejects(w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid')),/publicación diaria/);assert.equal(h.calls.length,count);
  await h.op('stage');await assert.rejects(h.op('initial'));assert.equal((await h.op('read')).preparado,false);
  await h.op('commit');const n=h.calls.length;const read=await w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));assert.equal(read.preparado,true);assert.equal(h.calls.length,n);
- h.setClock(day+86400000+1000);await assert.rejects(w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid')),/publicación diaria/);assert.equal(h.calls.length,n);
+ h.setClock(day+86400000+1000);
+ const retry=w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));
+ if(confirmedOnly)assert.equal((await retry).corte,day);
+ else await assert.rejects(retry,/publicación diaria/);
+ assert.equal(h.calls.length,n);
 });
 
 test('recuperación privada reemplaza la edición del día sin esperar el siguiente corte',async t=>{

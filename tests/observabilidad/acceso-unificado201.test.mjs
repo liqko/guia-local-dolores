@@ -2,16 +2,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {source} from './worker-source.mjs';
 import {accessBinding201} from './access-fixture201.mjs';
+const confirmsGrants=source.includes("WORKER_VERSION = '232'");
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2};\n//# sourceURL=worker-access-test.js').toString('base64'));
 function setup(t){
- const raw=new Map(),gets=[],report={operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}};
+ const raw=new Map(),gets=[];let checkpoint=null;
+ const report={operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}};
  const env={SERVER_SECRET:'local-only-access-test',__gldRequestReport119:report,GLD_CACHE_KV:{get:async key=>{gets.push(key);return raw.get(key)||null;},put:async(key,v)=>raw.set(key,v),delete:async key=>raw.delete(key)}};
- env.GLD_PUBLIC_CACHE=accessBinding201(w,env,{get(){throw Error('Unexpected actor');}},t);
+ env.GLD_PUBLIC_CACHE=accessBinding201(w,env,{get(name){assert.equal(name,'city-book-shared-v1');return {fetch:async()=>Response.json(checkpoint===null?{cutoff:null}:{cutoff:checkpoint,gh_summary:{cutoff:checkpoint},metrics:{rows_read:2}})};}},t);
  const seed=(key,value)=>raw.set(key,JSON.stringify(value));
  const access=(sid,command)=>w.accessRecord201(env,sid,command);
  const token=(sid='P',rol='SUPERADMIN_PRINCIPAL',extra={})=>w.issue2(env,{sid,rol,persistent:true,sv:0,...extra});
  const request=token=>new Request('https://fixture.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+token}});
- return {env,raw,gets,report,seed,access,token,request};
+ return {env,raw,gets,report,seed,access,token,request,confirm:value=>{checkpoint=value;}};
 }
 test('importe único de las tres claves antiguas; lectura única SQL después de reiniciar',async t=>{
  const h=setup(t);h.seed('subscriber:session-state:v1:P',{version:7,deleted:false});h.seed('admin:access:v72:P',{activo:true,revision:'r7'});h.seed('auth:admin:v100:P',{version:58,data:{id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true,access_revision:'r7'}});
@@ -30,7 +32,17 @@ test('firma falsa se rechaza sin leer el registro de acceso',async t=>{
 test('permisos revocados, revisados y cuenta borrada se conservan al reiniciar',async t=>{
  const h=setup(t),old=await h.token();await h.access('P',{action:'policy',policy:{activo:false,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
  await h.access('P',{action:'policy',policy:{activo:true,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
- const fresh=await h.token('P','SUPERADMIN_PRINCIPAL',{access_revision:'r1'});assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,true);
+ const fresh=await h.token('P','SUPERADMIN_PRINCIPAL',{access_revision:'r1'});
+ if(confirmsGrants){
+  const pending=(await h.access('P')).pendingPolicy.cutoff;
+  assert.equal(new Date(pending).getUTCHours(),4);
+  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
+  t.mock.method(Date,'now',()=>pending+1000);
+  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
+  h.confirm(pending);
+  h.env.GLD_PUBLIC_CACHE.restart();
+ }
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,true);
  await w.revokeSubscriberSessions(h.env,'P',{deleted:true});h.env.GLD_PUBLIC_CACHE.restart();assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);assert.equal((await w.subscriberSessionState(h.env,'P')).deleted,true);
 });
 test('50 revocaciones simultáneas no pierden cambios ni restauran permisos',async t=>{
@@ -71,4 +83,17 @@ test('mismo estado de revocación para Usuario y acceso delegado de Anunciante',
 });
 test('caída del almacén unificado no permite acceso por el mecanismo antiguo',async t=>{
  const h=setup(t),token=await h.token();h.env.GLD_PUBLIC_CACHE.get=()=>({fetch:async()=>Response.json({error:'down'},{status:503})});await assert.rejects(w.verifyAdminUncached138(h.env,h.request(token)));assert.equal(h.gets.length,0);assert.equal(h.report.auth_store201.failures,1);
+});
+
+test('una revocación posterior cancela un alta administrativa aunque se confirme el corte',async t=>{
+ if(!confirmsGrants)return;
+ const h=setup(t);
+ await h.access('P',{action:'policy',policy:{activo:true,revision:'alta'}});
+ const {cutoff}= (await h.access('P')).pendingPolicy;
+ await h.access('P',{action:'policy',policy:{activo:false,revision:'revocada'}});
+ h.confirm(cutoff);
+ t.mock.method(Date,'now',()=>cutoff+1000);
+ const result=await h.access('P');
+ assert.equal(result.policy.activo,false);
+ assert.equal(result.pendingPolicy,undefined);
 });

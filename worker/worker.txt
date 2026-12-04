@@ -3545,6 +3545,10 @@ async function accessRecord201(env, sid, command = { action: 'read' }) {
     const result=await response.json();
     if(report&&metrics){
       for(const field of /** @type {const} */ (['rows_read','rows_written']))metrics[field]=(metrics[field]??0)+(result.metrics?.[field]||0);
+      if(result.metrics?.cutoff_calls){
+        const publicStore=report.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
+        publicStore.calls+=result.metrics.cutoff_calls;publicStore.rows_read+=result.metrics.cutoff_rows_read;
+      }
       if(result.metrics?.legacy_gets){const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0};kv.get_calls+=result.metrics.legacy_gets;kv.failures+=result.metrics.legacy_failures||0;}
     }
     if(!response.ok)throw httpError('No se pudo comprobar el acceso.',503);
@@ -3556,7 +3560,7 @@ class AccessRecord201 {
   constructor(state,env){this.sql=state.storage.sql;this.env=env;this.sql.exec('CREATE TABLE IF NOT EXISTS private_access201 (slot INTEGER PRIMARY KEY, value TEXT NOT NULL)');}
   /** @param {GLDAccessCommand231 & {sid:string}} body */
   async fetch(body){
-    const metrics={rows_read:0,rows_written:0,legacy_gets:0,legacy_failures:0};
+    const metrics={rows_read:0,rows_written:0,legacy_gets:0,legacy_failures:0,cutoff_calls:0,cutoff_rows_read:0};
     const query=(/** @type {string} */ sql,/** @type {(string | undefined)[]} */ ...args)=>{const cursor=this.sql.exec(sql,...args),rows=[...cursor];metrics.rows_read+=cursor.rowsRead||0;metrics.rows_written+=cursor.rowsWritten||0;return rows;};
     const legacy=async (/** @type {string} */ key)=>{metrics.legacy_gets++;try{const raw=await this.env.GLD_CACHE_KV.get(String(key));return raw?JSON.parse(raw):null;}catch(error){metrics.legacy_failures++;throw error;}};
     try{
@@ -3584,11 +3588,21 @@ class AccessRecord201 {
         if(body.policy.activo&&value.policy&&body.policy.revision!==value.policy.revision){
           // Another permission update overtook this source write. Keep access
           // disabled instead of reactivating either unconfirmed revision.
-          value.policy={...value.policy,activo:false};value.admin=null;value.admin_loaded=false;value.generation++;
+          delete value.pendingPolicy;value.policy={...value.policy,activo:false};value.admin=null;value.admin_loaded=false;value.generation++;
           query('INSERT INTO private_access201(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
           return Response.json({error:'ACCESS_UPDATE_CONFLICT',metrics},{status:503});
         }
-        value.policy=body.policy;value.admin=null;value.admin_loaded=false;value.generation++;changed=true;
+        if(Number(WORKER_VERSION)>=232&&body.policy.activo){
+          const current=value.policy, pending=value.pendingPolicy;
+          if(current?.activo===true&&current.revision===body.policy.revision)return Response.json({value,metrics});
+          if(pending?.revision===body.policy.revision)return Response.json({value,metrics});
+          value.pendingPolicy={revision:body.policy.revision,cutoff:cityBookBoundary(cityBookDay(Date.now())+1)};
+          value.policy={...body.policy,activo:false};
+        }else{
+          delete value.pendingPolicy;
+          value.policy=body.policy;
+        }
+        value.admin=null;value.admin_loaded=false;value.generation++;changed=true;
       }else if(body.action==='invalidate-admin'){
         value.admin=null;value.admin_loaded=false;value.generation++;changed=true;
       }else if(body.action==='admin'&&body.generation===value.generation){
@@ -3598,6 +3612,25 @@ class AccessRecord201 {
         if(admin&&String(admin.suscriptor_id||admin.id)!==body.sid)throw Error('Admin identity mismatch');
         if(!value.state.deleted&&(!value.policy||value.policy.activo&&admin?.access_revision===value.policy.revision)){
           value.admin=admin||null;value.admin_loaded=true;changed=true;
+        }
+      }
+      const pending=value.pendingPolicy;
+      if(body.action==='read'&&pending&&!value.state.deleted&&value.policy?.revision===pending.revision&&
+        Date.now()>=pending.cutoff&&hasCityBookActor(this.env)){
+        const coordinator=this.env.GLD_PUBLIC_CACHE.get(this.env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
+        const response=await coordinator.fetch(new Request('https://public-cache.internal/',{
+          method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})
+        }));
+        if(response.ok){
+          const checkpoint=await response.json();
+          metrics.cutoff_calls=1;
+          metrics.cutoff_rows_read=Number(checkpoint.metrics?.rows_read||0);
+          if(Number.isSafeInteger(checkpoint.cutoff)&&checkpoint.cutoff>=pending.cutoff&&checkpoint.gh_summary?.cutoff===checkpoint.cutoff){
+            value.policy={activo:true,revision:pending.revision};
+            delete value.pendingPolicy;
+            value.generation++;
+            changed=true;
+          }
         }
       }
       if(changed)query('INSERT INTO private_access201(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(value));
@@ -9241,9 +9274,9 @@ async function adminSearchAdvertisersV2({ cache, url }) {
 }
 /** @param {{cache:GLDCachePort228,url:URL,env:GLDRecord228}} options */
 async function adminSearchSubscribersV2({ cache, url, env }) {
-  const packet=await dailySubscribers195(env,'read');
+  const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
   if(!packet?.preparado)throw httpError('El listado diario de suscriptores todavía no está preparado.',503);
-  return searchSubscribersV2({
+  const result=await searchSubscribersV2({
     cache:{...cache,get:(/** @type {string} */ key)=>key===ADMIN_SUBSCRIBERS_KEY?Promise.resolve(packet):cache.get(key)},
     q: text78(url.searchParams.get("q")),
     tipo: text78(url.searchParams.get("tipo")),
@@ -9251,6 +9284,7 @@ async function adminSearchSubscribersV2({ cache, url, env }) {
     limit: Number(url.searchParams.get("limit") || 100),
     offset:url.searchParams.has("offset")?Number(url.searchParams.get("offset")):null
   });
+  return {...result,corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:packet.pendiente_corte===true};
 }
 // La ficha de GH vive en el mismo almacén duradero del anunciante.
  // La lectura y la invalidación comparten cola por anunciante (sin TTL ni KV de 120s).
@@ -11034,14 +11068,16 @@ async function routeAdminV11(ctx) {
     const auth=await verifyAdmin(env,request2);
     if(!auth.ok)return json({success:false,message:auth.message},401);
     if(!canModerate2(auth))return json({success:false,message:'Permiso insuficiente'},403);
-    const packet=await dailySubscribers195(env,'read');
+    const read=await dailySubscribers195(env,'read');
+    const packet=isTopAdmin2(auth)?availablePrivateEdition232(read):read;
     return json(await dailyInboxForAuth195(packet,auth));
   }
   if (path === "/superadmin/moderation/pending" && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if (!canModerate2(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
-    return json((await dailyInboxForAuth195(await dailySubscribers195(env,'read'),auth)).moderation);
+    const read=await dailySubscribers195(env,'read');
+    return json((await dailyInboxForAuth195(isTopAdmin2(auth)?availablePrivateEdition232(read):read,auth)).moderation);
   }
   if (path === "/superadmin/moderation/resolve" && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
@@ -12976,10 +13012,15 @@ async function dailyInboxForAuth195(packet,auth){
  }
  inbox.blocked=visible;inbox.adult=[];inbox.support={success:true,results:[],cantidades:{recuperacion:0,soporte:0,total:0}};return inbox;
 }
+/** @param {GLDRecord228} read @returns {any} */
+function availablePrivateEdition232(read){
+ return read?.preparado?read:Number(WORKER_VERSION)>=232&&read?.ultimo
+  ?{...(/** @type {GLDRecord228} */ (read.ultimo)),pendiente_corte:true}:read;
+}
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);
  const top=isTopAdmin2(auth),read=await dailySubscribers195(env,top?'read-dashboard':'read');
- const packet=read.preparado?read:top?read.ultimo:null;
+ const packet=top&&Number(WORKER_VERSION)>=232?availablePrivateEdition232(read):read.preparado?read:top?read.ultimo:null;
  if(!packet?.preparado||!packet.admin)return json({success:false,entry_version:195,code:'GH_DAILY_NOT_PREPARED',message:'La copia diaria de Inicio todavía no está preparada.'},503);
  const inbox=await dailyInboxForAuth195(packet,auth);
  if(!top&&!packet.admin.territory_public)throw httpError('La copia territorial pública todavía no está preparada.',503);
@@ -13145,7 +13186,7 @@ async function syncSubscriberDirectory195(env,previous,next){
 /** @param {GLDRecord228} env @param {unknown} db @param {unknown} cache @param {Request} request */
 async function prepareBirthdaysV91(env,db,cache,request){
  // Compatibility endpoint: reads only. It cannot prepare or activate an edition.
- const packet=await dailySubscribers195(env,'read');
+ const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
  if(!packet?.preparado)throw httpError('El listado se incorpora con la publicación diaria de la 01:00. Todavía no hay una edición vigente.',503);
  return {success:true,...birthdayList195(packet),ya_preparado:true};
 }
@@ -13169,7 +13210,7 @@ function birthdayList195(/** @type {GLDRecord228 & {results?:GLDRecord228[]}|nul
 }
 /** @param {GLDCachePort228} cache */
 async function birthdaySummaryV83(/** @type {GLDRecord228} */ env,cache,now=new Date()){
- return birthdayList195(await dailySubscribers195(env,'read'),now);
+ return birthdayList195(availablePrivateEdition232(await dailySubscribers195(env,'read')),now);
 }
 /** @param {GLDAdminRoute231} ctx */
 async function routeCalendarV83(ctx){
