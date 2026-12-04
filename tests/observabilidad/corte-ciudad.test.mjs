@@ -253,7 +253,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     "if(path==='/fixture/scheduled-cut')return await traced(await handleCityBookCut223({data:await request.json(),env,report}));"+publicRoute):source;
   const { default:worker, exportCityBookCut, cityBookIdentity } = await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));
   const { publicarPaquetes } = await import('../../scripts/publicar-paquetes-ciudad.mjs');
-  const { generateKeyPairSync, sign } = await import('node:crypto');
+  const { generateKeyPairSync, sign, createHmac } = await import('node:crypto');
   const { publicKey, privateKey } = generateKeyPairSync('rsa',{modulusLength:2048});
   const jwk={...publicKey.export({format:'jwk'}),kid:'test-cut',alg:'RS256'};
   const cutoff=Date.parse('2026-11-11T04:00:00Z'),after=cutoff-86400000;
@@ -413,6 +413,19 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     method:'POST',body:JSON.stringify({op:'urgent',cutoff,scope}),
   }),env)).status,401);
   let initialLease;
+  const secret='fixture-publicacion-expresa';
+  const adminCall=(body,role='SUPERADMIN_PRINCIPAL')=>{
+    const payload=enc({sid:'principal-fixture',rol:role,persistent:true});
+    const sig=createHmac('sha256',secret).update(payload).digest('base64url');
+    return worker.fetch(new Request('https://worker.invalid/superadmin/publication/exceptions',{
+      method:body?'POST':'GET',headers:{Authorization:'Bearer '+payload+'.'+sig,'Content-Type':'application/json'},
+      ...(body?{body:JSON.stringify(body)}:{}),
+    }),env);
+  };
+  const authorize=async scope=>{
+    const response=await adminCall({action:'autorizar',confirmar:true,scope,reason:'Urgencia comprobada en fixture',until:clock+300000});
+    assert.equal(response.status,200,await response.text());
+  };
   const hostingCoordUrl='https://login.liqkoargentina.workers.dev/internal/hosting-coordination';
   const coordinateInitial=body=>worker.fetch(new Request(hostingCoordUrl,{
     method:'POST',headers:{Authorization:'Bearer '+urgentIdentity,'Content-Type':'application/json'},body:JSON.stringify(body)
@@ -422,11 +435,22 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const acquired=await coordinateInitial({mode:'urgent',action:'acquire'});
     assert.equal(acquired.status,200);initialLease=(await acquired.json()).token;assert(initialLease);
   }
+  if(authority232)env.SERVER_SECRET=secret;
   const urgentRequest=(url,options)=>{
     const headers=new Headers(options.headers);
     if(initialLease)headers.set('X-GLD-Hosting-Lease',initialLease);
     return new Request(url,{...options,headers});
   };
+  if(authority232){
+    const requestScope=scope.map(entry=>({...entry,from:staged.manifest[entry.city].revision}));
+    const attempt=scope=>worker.fetch(urgentRequest('https://worker.invalid/internal/city-books',{
+      method:'POST',headers:{Authorization:'Bearer '+urgentIdentity},body:JSON.stringify({op:'urgent',cutoff,scope})
+    }),env);
+    assert.equal((await attempt(requestScope)).status,403);
+    assert.equal((await adminCall({action:'autorizar',confirmar:true,scope,reason:'Validación',until:clock+300000},'SUPERADMIN')).status,403);
+    await authorize(scope);
+    assert.equal((await attempt(requestScope.map(entry=>({...entry,ids:[...entry.ids,'fuera-de-alcance']})))).status,403);
+  }
   calls.length=0;
   const hostingReads=[];
   let urgentConsumption;
@@ -475,7 +499,35 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
 
 
   const urgentRead=async(input,options)=>{const url=new URL(input);if(url.hostname.endsWith('workers.dev'))return worker.fetch(urgentRequest(url,options),env);const p=url.pathname.slice(1);return new Response(await readFile(join(urgentStage,p)).catch(()=>readFile(join(stage,p))));};
+  if(authority232){
+    const summary=JSON.parse(await readFile(urgentSummary,'utf8'));
+    const direct=await worker.fetch(urgentRequest('https://worker.invalid/internal/city-books',{
+      method:'POST',headers:{Authorization:'Bearer '+urgentIdentity},body:JSON.stringify({op:'commit-urgent',cutoff,gh_summary:summary})
+    }),env);
+    assert.equal(direct.status,409);
+    const coordinator=actors.get('city-book-shared-v1').hostingCoordinator223;
+    const live=await readFile(join(urgentStage,'plataforma/paquetes-ciudad/publicacion.json'),'utf8');
+    let released=0;
+    t.mock.method(globalThis,'fetch',async url=>{
+      assert.equal(new URL(url).pathname,'/plataforma/paquetes-ciudad/publicacion.json');
+      assert.equal(released,1);
+      return new Response(live);
+    });
+    coordinator.releaseVersion=async ({beforeSubmit})=>{await beforeSubmit();released++;return {success:true};};
+    const activation=await coordinateInitial({mode:'urgent',action:'activate',token:initialLease,
+      expected:'sites/anunciantes-guialocal/versions/old',version:'sites/anunciantes-guialocal/versions/new',urgentSummary:summary});
+    assert.equal(activation.status,200,await activation.text());
+    assert.equal(released,1);
+    const checkpoint=await (await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})}))).json();
+    assert.equal(checkpoint.gh_summary.revisions.DOL,revision);
+    const afterActivation=await (await adminCall()).json();
+    assert.equal(afterActivation.current,null);
+    assert.equal(afterActivation.history[0].kind,'activated');
+    t.mock.restoreAll();
+    t.mock.method(Date,'now',()=>clock);
+  }else{
   await publicarPaquetes({mode:'commit-urgent',stage:urgentStage,cutoff,ghSummaryPath:urgentSummary,identity:async()=>urgentIdentity,read:urgentRead});
+  }
   if(initialLease)assert.equal((await coordinateInitial({mode:'urgent',action:'release',token:initialLease})).status,200);
   // El día anterior se preparó una alta que nunca llegó a publicarse.
   clock=cutoff+86400000-1000;
@@ -494,11 +546,13 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
    assert.equal(denied.status,409,'La urgencia requiere la exclusión vigente');
   }
   const laterCall=body=>worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/city-books',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json',...(leaseToken?{'X-GLD-Hosting-Lease':leaseToken}:{})},body:JSON.stringify(body)}),env);
-  const late=await laterCall({op:'urgent',cutoff,scope:[{city:'DOL',module:'guide',ids:['publico','nunca-publicado'],from:revision}]});
+  const lateScope=[{city:'DOL',module:'guide',ids:['publico','nunca-publicado'],from:revision}];
+  if(authority232)await authorize(lateScope);
+  const late=await laterCall({op:'urgent',cutoff,scope:lateScope});
   assert.equal(late.status,200);const latePacket=await late.json();assert.equal(latePacket.cutoff,cutoff);assert.equal(latePacket.urgentDay,cutoff+86400000);
   assert.equal(latePacket.cities[0].changes.guide.upsert[0].nombre,'Urgencia del día siguiente');
   assert(latePacket.cities[0].changes.guide.remove.includes('nunca-publicado'));
-  assert.equal((await laterCall({op:'urgent',cutoff:cutoff+86400000,scope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]})).status,409);
+  assert.equal((await laterCall({op:'urgent',cutoff:cutoff+86400000,scope:authority232?lateScope:[{city:'DOL',module:'guide',ids:['publico'],from:revision}]})).status,409);
   if(compiled)assert.equal((await laterCall({op:'read-public',cutoff:cutoff+86400000,publishedCutoff:cutoff,known:['DOL','BAL']})).status,409);
   const lateStage=await mkdtemp(join(tmpdir(),'urgente-atrasado-'));t.after(()=>rm(lateStage,{recursive:true,force:true}));
   await mkdir(join(lateStage,'plataforma'));await writeFile(join(lateStage,'plataforma','territorio-cache.js'),'const paquetes = /* GLD_CITY_BOOKS */ {};');
