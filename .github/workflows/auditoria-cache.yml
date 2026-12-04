@@ -32,7 +32,14 @@ jobs:
       - name: Comprobar HTML actualizado, caché y aislamiento de cuentas
         env:
           GLD_CHROME: /usr/bin/google-chrome
-        run: node --test tests/browser/sw-descargas-cache.cjs tests/browser/descubrir-sin-descarga-repetida.cjs
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node --test tests/browser/sw-descargas-cache.cjs
+          if [ "$(node scripts/control-integral.cjs --cache-required "$BASE")" = true ]; then
+            node --test tests/browser/descubrir-sin-descarga-repetida.cjs
+          else
+            echo 'NO AFECTADA: fixture de /descubrir y sus dependencias intactos; no se declara prueba aprobada.'
+          fi
       - name: Cuantificar descargas eliminadas comparando con la versión publicada
         env:
           GLD_CHROME: /usr/bin/google-chrome

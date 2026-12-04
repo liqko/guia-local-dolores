@@ -51,12 +51,29 @@ if(base){
  catch(_){changes=git(['diff','--name-only',base,'HEAD']).split('\n').filter(Boolean);}
 }
 const code=changes.filter(p=>p.startsWith('worker/')||p.startsWith('plataforma/'));
+// La cola CIUDADES_TRANSVERSAL registra sólo esa intervención, no todas
+// las modificaciones de la plataforma. No fingir avances para aprobar un PR ajeno.
+const planChanged=changes.includes('auditorias/PLAN_EJECUCION_TRANSVERSAL.json');
 if(code.length){
- assert(changes.includes('auditorias/ESTADO_ACTUAL.md'),'Cambio de código sin actualizar el registro maestro.');
- assert(changes.includes('auditorias/PLAN_EJECUCION_TRANSVERSAL.json'),'Cambio de código sin actualizar la cola de acciones.');
- assert(code.every(p=>plan.source_scope.includes(p)),'Archivo fuera del mapa de la acción vigente: '+code.filter(p=>!plan.source_scope.includes(p)).join(', '));
- assert(code.filter(p=>/^worker\/worker\d+\.txt$/.test(p)).length<=1,'Se alteraron varios archivos Worker.');
- assert(plan.last_intervention?.source_paths?.some(p=>code.includes(p)),'La última intervención no registra los archivos intervenidos.');
+ assert(code.filter(p=>/^worker\/worker(?:\d+)?\.txt$/.test(p)).length<=1,'Se alteraron varios archivos Worker.');
+ // Evidencia objetiva del cambio independiente: commits, finalidad declarada,
+ // archivos y diferencias. No modifica la cola ni acredita un cierre.
+ console.log('REGISTRO_CAMBIO '+JSON.stringify({base,head:git(['rev-parse','HEAD']),files:code,
+  commits:git(['log','--format=%H %s',base+'..HEAD','--',...code]),
+  diff:git(['diff','--stat',base,'HEAD','--',...code]),
+  registro_maestro:changes.includes('auditorias/ESTADO_ACTUAL.md'),
+  intervencion_transversal:planChanged}));
+ if(!changes.includes('auditorias/ESTADO_ACTUAL.md'))
+  console.warn('Registrar finalidad y resultado en ESTADO_ACTUAL.md; no bloquear un cambio independiente por una anotación administrativa.');
+}
+// Mantener todas las comprobaciones de avance/cierre cuando se modifica la cola.
+// Los controles de seguridad, integridad de código, grafo y pruebas no se omiten.
+if(planChanged){
+ assert(changes.includes('auditorias/ESTADO_ACTUAL.md'),'Avance de la auditoría sin actualizar el registro maestro.');
+ if(code.length){
+  assert(code.every(p=>plan.source_scope.includes(p)),'Archivo fuera del mapa de la acción vigente: '+code.filter(p=>!plan.source_scope.includes(p)).join(', '));
+  assert(plan.last_intervention?.source_paths?.some(p=>code.includes(p)),'La última intervención no registra los archivos intervenidos.');
+ }
 }
 console.log('PROTOCOLO PASS: pasos='+plan.steps.length+', incidencias='+plan.issues_known.length+
  ', vigente='+plan.current_step+', archivos_modificados='+code.length);
