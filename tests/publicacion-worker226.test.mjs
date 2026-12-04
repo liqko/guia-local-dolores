@@ -20,7 +20,7 @@ import {generateKeyPairSync,createHash} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
-async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false}={}){
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false,corruptDistributed=false}={}){
  let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
  let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
  t.mock.method(Date,'now',()=>clock);
@@ -53,6 +53,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   reads++;
   if(u.hostname==='oauth2.googleapis.com'){assert.equal(method,'POST');return reply({access_token:'fixture-token',expires_in:3600});}
   if(u.hostname==='anunciantes-guialocal.web.app'){
+   if(corruptDistributed&&actual>0&&u.pathname===territoryPath)return new Response('copia truncada');
    const h=versions.get(live).files.get(u.pathname);if(!h)return new Response(null,{status:404});
    // Otra publicación activa una versión distinta justo después de que el corte leyó el índice.
    if(foreignSwap&&u.pathname===index){foreignSwap=false;const foreign=prefix+'/versions/ajena';versions.set(foreign,{status:'FINALIZED',files:new Map([...versions.get(live).files,[index,stored(JSON.stringify({cutoff:cutoff-DAY,manifest:{},ajena:true}))]]),config:{cleanUrls:true}});live=foreign;}
@@ -98,7 +99,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  const fire=async at=>{assert(alarm!==null,'Debe quedar alarma persistida');clock=at??Math.max(clock,alarm);alarm=null;m.alarmFire++;return actor.alarm();};
  const stateOf=async stamp=>(await coord({action:'status',cutoff:stamp})).state;
  const indexOf=()=>JSON.parse(gunzipSync(bodies.get(versions.get(live).files.get(index))).toString());
- return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm!==null&&alarm>=Math.floor((clock-4*3600000)/DAY)*DAY+4*3600000+DAY?null:alarm,watchdog:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,
+ return {run,fire,coord,stateOf,indexOf,alarm:()=>alarm!==null&&alarm>=Math.floor((clock-4*3600000)/DAY)*DAY+4*3600000+DAY?null:alarm,watchdog:()=>alarm,clock:()=>clock,restart:()=>{actor=new worker.GldPublicCache119(state,env);},setPrivateFail:v=>failPrivate=v,setTerritoryFail:v=>failTerritory=v,setCorruptDistributed:v=>corruptDistributed=v,
   makeUrgentCandidate(){const expected=live,version=prefix+'/versions/urgent'+(++seq);versions.set(version,{status:'FINALIZED',files:new Map(versions.get(live).files),config:{cleanUrls:true}});return {expected,version};},setReleaseFailure:v=>failRelease=v,
   metrics:()=>({...m,posts,actual,created}),counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
 }
@@ -111,6 +112,21 @@ test('Worker compilado con Cron activo: corte real simulado y alarma retirada; l
   assert.equal(after[key],before[key],key+' debe quedar intacto al repetir el corte confirmado');
  }
  f.assertSoftware();
+});
+test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin reactivar',async t=>{
+ if(!artifact.endsWith('worker232.mjs'))return;
+ const f=await fixture(t,{territoryChanged:true,corruptDistributed:true});
+ const first=await f.run();
+ assert.equal(first.public,'pending');
+ assert.equal((await f.stateOf(cutoff)).public.phase,'released');
+ assert.equal(f.counts().posts,1);
+ assert(f.alarm());
+ f.setCorruptDistributed(false);
+ f.restart();
+ await f.fire();
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');
+ assert.equal(f.counts().posts,1);
+ assert.equal(f.metrics().firestoreCalls,0);
 });
 test('Worker 232 recupera un cron omitido con la alarma persistida del corte siguiente',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;
