@@ -1,3 +1,11 @@
+## 04/12/2026 — Worker 232: vigencia de accesos y respaldo privado
+
+El registro de acceso administrativo espera la confirmación del corte de las 01:00 para habilitar la revisión solicitada. La delegación de Anunciante conserva los permisos anteriores que siguen autorizados mientras espera el corte y retira de inmediato los que se quitaron. Las nuevas titularidades se incorporan a la sesión tras la confirmación del corte. El listado general, el calendario y las vistas de Gran Hermano que admiten la copia anterior reutilizan el selector de edición íntegra. El respaldo conserva ediciones confirmadas por número de versiones y sobrevive a varios cortes omitidos.
+
+El coordinador exige identificador coincidente y comprobante del receptor para dar por entregado un aviso. La prueba simula indisponibilidad, comprobante ajeno, reintento y resolución. El canal real del titular sigue sin acreditarse. También continúa pendiente certificar todos los consumidores de permisos y copias privadas y medir el consumo de los recorridos completos en el entorno autorizado.
+
+La ejecución [47343027717](https://github.com/liqko/guia-local-dolores/actions/runs/47343027717) verificó `cbde33a9`: 189 pruebas obligatorias, 55 de compatibilidad, cero diagnósticos estrictos y 10 registros de consumo coincidentes en simulación. Sin cierre integral, fusión ni instalación.
+
 ## 04/12/2026 — Worker 232: continuidad de las copias confirmadas
 
 El lector compartido y SEO verifican la revisión contra el índice del coordinador. El lector conserva la última copia confirmada ante una descarga incompleta o una desconexión, muestra el corte real y recuerda vetos conocidos y retiros de ciudad. La copia íntegra sigue disponible para aplicar diferencias. Las consultas directas usan el mismo validador de paquetes y exponen la fecha de corte.
