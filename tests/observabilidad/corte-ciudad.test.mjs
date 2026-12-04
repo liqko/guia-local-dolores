@@ -612,10 +612,14 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const has=p=>sharedSql('SELECT part FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',p).length;
     const newCut=cutoff+86400000,manifest=delayedResult.manifest;
     const summary={cutoff:newCut,manifest,revisions:Object.fromEntries(Object.entries(manifest).map(([city,entry])=>[city,entry.revision])),
+      territory:{revision:'a'.repeat(64),data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'DOL'}]}},
       cities:{DOL:{...stagedSummary.cities.DOL,revision:finalCity.revision}}};
     const candidate={op:'city-book-commit',cutoff:newCut,archive:true,gh_summary:summary};
     assert.equal((await archive(candidate)).status,503);
     assert.equal(has(oldPath),1);assert.equal(has(confirmedPath),1);
+    const date=new Date(clock-3*3600000);
+    const event={efemeride_id:'calendario',nombre:'Título del corte',tipo_fecha:'FIJA',mes:date.getUTCMonth()+1,dia:date.getUTCDate(),activo:true};
+    finalBook.modules.ephemerides.efemerides=[event,{...event,efemeride_id:'revocada'}];
     assert.equal((await archive({op:'city-book-archive-save232',city:'DOL',revision:finalCity.revision,body:JSON.stringify(finalBook)})).status,200);
     assert.equal(has(newPath),1);
     assert.deepEqual(await (await confirmedIndex()).json(),installed);
@@ -624,6 +628,15 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(has(oldPath),0);assert.equal(has(confirmedPath),1);assert.equal(has(newPath),1);
     assert.equal(sharedSql("SELECT path FROM hosting_cut_files223 WHERE cutoff=0 AND part=-1 ORDER BY path").length,3,
       'dos revisiones de Dolores y un cuerpo compartido de Balcarce');
+    await set('efemerides:city:v2:DOL','efemerides',[{...event,nombre:'Edición posterior'},{...event,efemeride_id:'posterior'}]);
+    const principal=enc({sid:'principal-fixture',rol:'SUPERADMIN_PRINCIPAL',persistent:true});
+    const signature=createHmac('sha256',secret).update(principal).digest('base64url');
+    const calendar=await worker.fetch(new Request('https://worker.invalid/superadmin/ephemerides/upcoming?ciudad_id=DOL',
+      {headers:{Authorization:'Bearer '+principal+'.'+signature}}),env);
+    assert.equal(calendar.status,200,await calendar.clone().text());
+    const edition=await calendar.json();
+    assert.equal(edition.corte,newCut);
+    assert.deepEqual(edition.results.map(row=>[row.efemeride_id,row.nombre]),[['calendario','Título del corte']]);
   }
   if(compiled){const res=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/hosting-coordination',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({mode:'urgent',action:'release',token:leaseToken})}),env);assert.equal(res.status,200);}
 
