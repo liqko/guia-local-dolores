@@ -25,8 +25,6 @@ try{
  if(result.changed){
   await coord({action:'renew',token:lease.token});
   await deployHosting({stage,mode:'urgent',token:await auth.getAccessToken(),baseIndex:JSON.parse(await readFile(planPath,'utf8')),observe:o=>operations.push(o),release:async args=>{await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args,urgentSummary});}});
- }else{
-  await publicarPaquetes({mode:'commit-urgent',stage,cutoff:result.cutoff,ghSummaryPath,coordinationToken:lease.token,observe:o=>operations.push(o)});
  }
  console.log(JSON.stringify({cutoff:result.cutoff,changed:result.changed,operations}));
 }finally{try{await coord({action:'release',token:lease.token});}finally{await rm(dir,{recursive:true,force:true});}}

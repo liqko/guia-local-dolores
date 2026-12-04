@@ -46,7 +46,7 @@ async function hostingExternal223(request,env){
  if(Number(WORKER_VERSION)>=232&&['data','watermark'].includes(input.mode))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  const owner='gh:'+claims.run_id+':'+input.mode;
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
- return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary}:{})}));
+ return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary,requireException:Number(WORKER_VERSION)>=232}:{})}));
 }
 /** @param {GLDHostingEnv231} env */
 function hostingConfig223(env){
@@ -222,4 +222,21 @@ async function publishedTerritory232(path,read=fetch){
  }catch{
   return json({success:false,message:'El catálogo territorial publicado no está disponible.'},503,{'Cache-Control':'no-store'});
  }
+}
+
+/** @param {Request} request @param {GLDHostingEnv231 & GLDRecord228} env */
+async function publicationExceptionRoute232(request,env){
+ const auth=await requireAdmin(env,request);
+ const headers={'Cache-Control':'no-store'};
+ if(!auth)return json({success:false,message:'Sesión administrativa requerida.'},401,headers);
+ if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal.'},403,headers);
+ if(request.method==='GET')return json({success:true,...await hostingCoord223(env,{action:'exception-status'})},200,headers);
+ if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405,headers);
+ const data=await request.json().catch(()=>null);
+ if(!data||data.confirmar!==true||!['autorizar','revocar'].includes(data.action))return json({success:false,message:'Confirmación expresa requerida.'},400,headers);
+ try{
+  const result=await hostingCoord223(env,{action:data.action==='autorizar'?'exception-issue':'exception-revoke',
+   by:String(auth.sid||''),scope:data.scope,reason:data.reason,until:data.until});
+  return json({success:true,...result},200,headers);
+ }catch(error){return json({success:false,message:errorMessage227(error)},409,headers);}
 }

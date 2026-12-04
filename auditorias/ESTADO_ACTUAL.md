@@ -1,3 +1,9 @@
+## 04/12/2026 — Worker 232: autorización de publicación anticipada
+
+Intervención en curso sobre `81444026`. Gran Hermano → Configuración de plataforma registra el alcance exacto, motivo, vigencia, titular y revocación. El coordinador existente controla la autorización en la preparación y antes de activar Hosting. La publicación anticipada empieza deshabilitada. La ejecución no modifica la suite independiente que aún simula una urgencia sin autorización de Gran Hermano.
+
+Verificación local: 25 pruebas existentes de coordinación y publicación, integridad de Carcasa, Anunciantes y Administración, y simulación SQLite de denegación inicial, alcance exacto, revocación y consumo de la autorización al activar. Pendientes: compuerta integral de la suite independiente, activación de nuevos permisos al corte, verificación transversal de copias y consumo, recuperación automática y entrega de avisos. Sin cierre, fusión ni instalación.
+
 ## 03/12/2026 — Worker 232 en rama de publicación integral
 
 Candidato local sobre `070ea798` en `fix/worker232-publicacion-integral`. La distribución directa toma la revisión confirmada y aplica los vetos vigentes. El corte ordinario queda a cargo del coordinador y la urgencia exige identidad manual y coordinación vigente. El candidato retira la recuperación desde estado posterior al corte y conserva la edición confirmada cuando falla la preparación. Fuentes normalizadas a `worker/worker.txt` y `scripts/compilar-worker.mjs`.

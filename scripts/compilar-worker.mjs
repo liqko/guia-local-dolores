@@ -11,6 +11,7 @@ replace("WORKER_VERSION = '222'","WORKER_VERSION = '"+target+"'");
 replace("async function cityBookIdentity(request,read=fetch,now=Date.now())","async function cityBookIdentity(request,read=fetch,now=Date.now(),allowPush=false)");
 replace("!['schedule','workflow_dispatch'].includes(payload.event_name)","!(allowPush?['schedule','workflow_dispatch','push']:['schedule','workflow_dispatch']).includes(payload.event_name)");
 replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));",`const data=await request.json();
+ if(Number(WORKER_VERSION)>=232&&data.op==='commit-urgent')return json({success:false,message:'La confirmación urgente corresponde al coordinador.'},409);
  if(['urgent','commit-urgent'].includes(data.op)){
   const authorization=request.headers.get('Authorization');
   if(!authorization)return json({success:false,message:'Identidad de publicación inválida.'},401,{'Cache-Control':'no-store'});
@@ -21,6 +22,10 @@ replace("const data=await request.json(),cutoff=data?.cutoff,now=cityBookBoundar
    const owner='gh:'+claims.run_id+':urgent',token=request.headers.get('X-GLD-Hosting-Lease');
    if(!token||!/^\\d+$/.test(String(claims.run_id)))return json({success:false,message:'Falta autorización de coordinación urgente.'},409);
    try{await hostingCoord223(env,{action:'check',owner,token});}catch{return json({success:false,message:'La coordinación urgente no es vigente.'},409);}
+   if(Number(WORKER_VERSION)>=232){
+    try{await hostingCoord223(env,{action:'exception-scope',owner,token,cutoff:data.cutoff,scope:data.scope});}
+    catch{return json({success:false,message:'El alcance urgente no tiene autorización vigente de Gran Hermano.'},403);}
+   }
   }
  }
  if((Number(WORKER_VERSION)>=232||env.GLD_CUT_EXECUTOR==='cloudflare')&&!['urgent','commit-urgent'].includes(data.op))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
@@ -46,7 +51,7 @@ replace("  const prior=this.tail;let release=()=>{};this.tail=new Promise(resolv
   const metrics={rows_read:0,rows_written:0};`);
 replace("GldPublicCache119.prototype.alarm=async function(){\n if(this.actions138)","GldPublicCache119.prototype.alarm=async function(){\n if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR===\'cloudflare\')return hostingWake223(this,\'alarm\');await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}\n if(this.actions138)");
 replace("var app_main_v35_default = {","var app_main_v35_default = {\n  /** @param {unknown} controller @param {GLDHostingEnv231} env */\n  async scheduled(controller,env){return scheduledCut223(controller,env);},");
-replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));\n      if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path));");
+replace("if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));","if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));\n      if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));\n      if(Number(WORKER_VERSION)>=232&&path==='/superadmin/publication/exceptions')return await traced(await publicationExceptionRoute232(request,env));\n      if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path));");
 replace(" if(path==='/superadmin/publications/recent'){"," if(path==='/superadmin/publication/daily-recovery')return hostingRecoveryRoute229(request,env);\n if(path==='/superadmin/publications/recent'){");
 const runtimeOptions={entryPoints:['scripts/publicacion-worker-runtime.mjs'],bundle:true,write:false,platform:'browser',target:'es2022',legalComments:'inline'};
 const browserPackage={name:'paquete-ciudad-worker',setup(plugin){

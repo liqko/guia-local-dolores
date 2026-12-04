@@ -423,6 +423,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
           <button class="tab" data-cfg="cat_eventos">Categorías eventos</button>
           <button class="tab" data-cfg="cat_actividades">Categorías actividades</button>
           <button class="tab" data-cfg="roles_internos">Definición de roles</button>
+          <button class="tab" data-cfg="excepciones_publicacion" id="ghPublicationExceptionsTab" hidden>Excepciones de publicación</button>
           <button class="tab" data-cfg="adultos">Moderación y contenido +18</button><button class="tab" data-cfg="terminos">Términos para anunciantes</button>
         </div>
       </div>
@@ -431,6 +432,23 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
         <div class="item"><label for="ghTerrProv">Provincia / Estado</label><div class="toolbar"><select id="ghTerrProv" onchange="ghTerrSeleccion('provincia')"><option value="">Seleccioná una provincia / estado</option></select><button type="button" id="ghTerrNewProv" onclick="ghNuevoTerritorio('provincia')" disabled>+ Crear</button><button type="button" id="ghTerrEditProv" onclick="ghElegirTerritorio('provincia')" disabled>Editar</button></div></div>
         <div class="item"><label for="ciuQ">Buscar ciudad / partido</label><input id="ciuQ" type="search" aria-controls="ciuResultados"><div id="ciuResultados" aria-live="polite" hidden></div><label for="ciuSelect">Ciudad / Partido</label><div class="toolbar"><select id="ciuSelect"><option value="">Seleccioná una ciudad</option></select><button type="button" id="ghTerrNewCity" onclick="ghNuevoTerritorio('ciudad')" disabled>+ Crear</button><button type="button" id="ghTerrEditCity" onclick="ghElegirTerritorio('ciudad')" disabled>Editar</button></div><div id="ciudadDetalle" class="muted">Seleccioná una ciudad para ver sus datos.</div></div>
         <div id="territorioAlta"></div><div id="ghTerrRecovery" role="status" aria-live="polite" hidden><p class="muted">No se pudo confirmar la operación. Actualizá el catálogo antes de repetirla.</p></div><button type="button" id="btnCiudadesRefresh">Actualizar catálogo</button></div></div>
+      <div class="cfgpane hidden" data-cfgpane="excepciones_publicacion">
+        <div class="card">
+          <h2>Excepciones de publicación</h2>
+          <form id="ghPublicationExceptions">
+            <label for="ghPublicationScope">Alcance exacto en JSON</label>
+            <textarea id="ghPublicationScope" rows="4" required placeholder='[{"city":"CIUDAD","module":"events","ids":["ID"]}]'></textarea>
+            <label for="ghPublicationReason">Motivo</label>
+            <textarea id="ghPublicationReason" rows="2" maxlength="500" required></textarea>
+            <label for="ghPublicationMinutes">Vigencia en minutos</label>
+            <input id="ghPublicationMinutes" type="number" min="1" max="1440" required>
+            <button type="submit">Autorizar alcance</button>
+            <button type="button" id="ghPublicationRevoke">Revocar autorización</button>
+          </form>
+          <p id="ghPublicationStatus" role="status"></p>
+          <pre id="ghPublicationHistory" style="white-space:pre-wrap"></pre>
+        </div>
+      </div>
       <div class="cfgpane hidden" data-cfgpane="roles_internos">
  <div class="card"><h2>Definición de roles · Funciones, alcances y límites</h2>
  <div class="card" style="border:1px solid var(--gld-theme-border,#d5e2e8);box-shadow:none;background:var(--gld-theme-surface,#f9fbfc)">
@@ -4264,13 +4282,41 @@ async function ghRolesGuardar183(){
  finally{btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';}
 }
 
+async function ghPublicationExceptions(action){
+ const status=document.getElementById('ghPublicationStatus');
+ try{
+  let body;
+  if(action==='autorizar'){
+   body={action,confirmar:true,scope:JSON.parse(document.getElementById('ghPublicationScope').value),
+    reason:document.getElementById('ghPublicationReason').value,until:Date.now()+Number(document.getElementById('ghPublicationMinutes').value)*60000};
+  }else if(action==='revocar')body={action,confirmar:true};
+  if(body&&!confirm(action==='autorizar'?'¿Autorizás publicar este alcance antes del corte?':'¿Revocás la autorización vigente?'))return;
+  const endpoint=TERRITORY_API_ORIGIN+'/superadmin/publication/exceptions';
+  const headers={Authorization:'Bearer '+TOKEN,...(body?{'Content-Type':'application/json'}:{})};
+  status.textContent='Consultando…';
+  const response=await fetch(endpoint,{headers,cache:'no-store',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
+  const result=await response.json();
+  if(!response.ok||result.success!==true)throw Error(result.message||'No se pudo comprobar la autorización.');
+  if(body)return ghPublicationExceptions();
+  const current=result.current;
+  status.textContent=current?'Autorización vigente hasta '+new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'short'}).format(current.until)+' (ART).':'Sin autorización vigente.';
+  document.getElementById('ghPublicationHistory').textContent=JSON.stringify(result.history,null,2);
+  document.getElementById('ghPublicationRevoke').disabled=!current;
+ }catch(error){status.textContent=error.message;}
+}
+document.getElementById('ghPublicationExceptions').addEventListener('submit',event=>{event.preventDefault();ghPublicationExceptions('autorizar');});
+document.getElementById('ghPublicationRevoke').addEventListener('click',()=>ghPublicationExceptions('revocar'));
 function ghSelectConfig(name){
+  const exceptions=document.getElementById('ghPublicationExceptionsTab');
+  exceptions.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL';
+  if(name==='excepciones_publicacion'&&exceptions.hidden)name='territorio';
   if(name==='resumen_planes')name='funcionalidades';
   if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
   ghNavWrite({cfg:name});
   document.querySelectorAll('#cfgTabs [data-cfg]').forEach(x=>x.classList.toggle('active',x.dataset.cfg===name));
   document.querySelectorAll('[data-cfgpane]').forEach(x=>x.classList.toggle('hidden',x.getAttribute('data-cfgpane')!==name));
-  if(name==='terminos')ghCargarTerminos();
+  if(name==='excepciones_publicacion')ghPublicationExceptions();
+  else if(name==='terminos')ghCargarTerminos();
   else if(name==='roles_internos')ghRolesCargar183();
   else if(name==='nodos')ghCargarNodos();
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
