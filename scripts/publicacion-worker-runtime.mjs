@@ -1,4 +1,6 @@
-export {readPublicationResponse,territoryPublicationParts} from './publicacion-core.mjs';
+import {readPublicationResponse} from './publicacion-core.mjs';
+export {readPublicationResponse};
+export {territoryPublicationParts} from './publicacion-core.mjs';
 // Adaptador de producción de Worker. No hay disco ni lógica de proyección duplicada.
 import {createWebPublisher} from './publicacion-runtime-web.mjs';
 import {executeDaily223} from './publicacion-programada.mjs';
@@ -9,13 +11,13 @@ const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
 /**
  * @preserve
  * @typedef {(step:Record<string,unknown>)=>void} GLDHostingObserver231
- * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231}} GLDCloudflareCutOptions231
+ * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean}} GLDCloudflareCutOptions231
  */
 /**
  * @preserve
  * @param {GLDCloudflareCutOptions231} options
  */
-export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false}){
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false,verifyFiles=false}){
  const identity=async()=> 'internal-scheduled';
  /**
   * @preserve
@@ -38,6 +40,17 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   return w.deployHosting({stage:'/stage',mode,token:await hostingToken(observe),read,baseIndex,observe,checkpoint,resume,release});
  },confirm:async({files,verify})=>{
   const w=createWebPublisher({initial:files,identity});
+  if(verify&&verifyFiles){
+   const changed=files.filter(([path])=>path.startsWith('/stage/')&&path!==index);
+   for(let start=0;start<changed.length;start+=4){
+    await Promise.all(changed.slice(start,start+4).map(async ([path,expected])=>{
+     const target=new URL(path.slice('/stage'.length),'https://anunciantes-guialocal.web.app');
+     const {response,raw}=await readPublicationResponse(read,target,{cache:'no-store',signal:AbortSignal.timeout(12000)},
+      (response,body,complete)=>observe({service:'hosting',method:'GET',path:target.pathname,status:response?.status??null,responseBodyBytes:body===undefined?null:new TextEncoder().encode(body).byteLength,complete,verification:true}));
+     if(!response.ok||raw!==expected)throw Error('Hosting todavía no sirve el archivo preparado: '+target.pathname);
+    }));
+   }
+  }
   return w.publicarPaquetes({mode:'commit',stage:'/stage',cutoff,read,privateSeparate:true,verifyPublished:verify,ghSummaryPath:'/summary.json',observe});
  }});
 }

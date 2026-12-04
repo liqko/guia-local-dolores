@@ -139,13 +139,26 @@ async function hostingWake223(actor,trigger='scheduled'){
    const plan=await coordinator.dispatch({action:'wake-plan',cutoff:stamp});
    return plan;
   }
+  /** @param {number|null} retryAt @param {number} stamp */
+  async function keepWake(retryAt,stamp){
+   const storage=actor.state.storage;
+   const watchdog=Number(WORKER_VERSION)>=232?stamp+CITY_BOOK_DAY_MS+60000:null;
+   const at=retryAt??watchdog;
+   const armed=await storage.getAlarm();
+   if(at!==null){
+    if(armed===at)return;
+    if(!await storage.get(HOSTING_WAKE_MARK223))await storage.put(HOSTING_WAKE_MARK223,true);
+    await storage.setAlarm(at);
+   }else if(await storage.get(HOSTING_WAKE_MARK223)){
+    if(armed!==null)await storage.deleteAlarm();
+    await storage.delete(HOSTING_WAKE_MARK223);
+   }
+  }
   let plan=await wakePlan(cutoff);
   if(plan.nextAt===null){
    await hostingAlarmQueue223(actor,async()=>{
-    const storage=actor.state.storage;
-    if(!(await storage.get(HOSTING_WAKE_MARK223)))return;
     const latest=await wakePlan(cutoff);
-    if(latest.nextAt===null){await storage.deleteAlarm();await storage.delete(HOSTING_WAKE_MARK223);}
+    await keepWake(latest.nextAt,cutoff);
    });
    return {cutoff,private:plan.state.private.phase,public:plan.state.public.phase};
   }
@@ -156,7 +169,11 @@ async function hostingWake223(actor,trigger='scheduled'){
    for(const previous of plan.pending)await runCut223(env,previous,true,trigger);
    return await runCut223(env,cutoff,false,trigger);
   }finally{
-   await hostingAlarmQueue223(actor,async()=>{const plan=await wakePlan(cityBookBoundary(cityBookDay(Date.now())));if(plan.nextAt!==null){await actor.state.storage.put(HOSTING_WAKE_MARK223,true);await actor.state.storage.setAlarm(plan.nextAt);}else{await actor.state.storage.deleteAlarm();await actor.state.storage.delete(HOSTING_WAKE_MARK223);}});
+   await hostingAlarmQueue223(actor,async()=>{
+    const stamp=cityBookBoundary(cityBookDay(Date.now()));
+    const plan=await wakePlan(stamp);
+    await keepWake(plan.nextAt,stamp);
+   });
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
@@ -176,7 +193,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
