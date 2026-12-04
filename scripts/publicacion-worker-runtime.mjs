@@ -13,19 +13,20 @@ const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
 /**
  * @preserve
  * @typedef {(step:Record<string,unknown>)=>void} GLDHostingObserver231
- * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean}} GLDCloudflareCutOptions231
+ * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean,beforePrepare?:()=>Promise<void>,verified?:Map<string,string>}} GLDCloudflareCutOptions231
  */
 /**
  * @preserve
  * @param {GLDCloudflareCutOptions231} options
  */
-export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false,verifyFiles=false}){
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false,verifyFiles=false,beforePrepare=async()=>{},verified}){
  const identity=async()=> 'internal-scheduled';
  /**
   * @preserve
   * @returns {Promise<GLDDailyStage231>}
   */
  const prepare=async()=>{
+  await beforePrepare();
   const w=createWebPublisher({identity});
   // Versión autenticada antes de leer: cualquier activación posterior invalida esta preparación.
   const baseVersion=await w.inspectHostingVersion({token:await hostingToken(observe),read,observe});
@@ -55,6 +56,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
      const {response,raw}=await readPublicationResponse(read,target,{cache:'no-store',signal:AbortSignal.timeout(12000)},
       (response,body,complete)=>observe({service:'hosting',method:'GET',path:target.pathname,status:response?.status??null,responseBodyBytes:body===undefined?null:new TextEncoder().encode(body).byteLength,complete,verification:true}));
      if(!response.ok||raw!==expected)throw Error('Hosting todavía no sirve el archivo preparado: '+target.pathname);
+     verified?.set(target.pathname,raw);
     }));
    }
   }

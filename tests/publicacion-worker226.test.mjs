@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const artifact=process.env.GLD_CUT_WORKER??'entregas/worker226.mjs';
 const worker=await import('../'+artifact);
+const confirmedOnly=artifact.endsWith('worker232.mjs');
 test('Worker integrado: versión y Cron inactivo por defecto, sin bindings ni publicaciones',async()=>{
  const env=new Proxy({}, {get(_,key){if(key==='GLD_CUT_EXECUTOR')return undefined;throw Error('No debe acceder a '+String(key));}});
  assert.equal(await worker.default.scheduled({scheduledTime:Date.now()},env),undefined);
@@ -270,14 +271,15 @@ test('Worker 229: reintentos agotados; recuperación manual independiente, sin r
  assert.equal(f.alarm(),null);assert.equal((await f.stateOf(cutoff)).public.attempts,3);
  const status=await f.coord({action:'manual-status'});assert.equal(status.state.public.phase,'pending');assert.equal(status.lastConfirmed,null);assert.match(status.state.public.error,/territory unavailable/);
  f.setTerritoryFail(false);f.setPrivateFail(false);f.restart();
- const before=f.metrics();
+ const before=f.metrics(),privateReads=f.counts().privateReads;
  const done=await f.coord({action:'manual-run',by:'principal@guia.test'});
  const after=f.metrics(),delta=Object.fromEntries(Object.keys(after).map(k=>[k,after[k]-before[k]]));console.log('ECONOMIA manual '+JSON.stringify(delta));
- assert.equal(done.result.ok,true,done.result.message);assert.equal(done.state.public.phase,'done');assert.equal(done.state.private.phase,'done');
- assert.equal(done.lastConfirmed.cutoff,cutoff);assert.equal(done.state.manual.by,'principal@guia.test');assert.equal(done.state.manual.result.ok,true);
+ assert.equal(done.result.ok,!confirmedOnly,done.result.message);assert.equal(done.state.public.phase,'done');assert.equal(done.state.private.phase,confirmedOnly?'pending':'done');
+ if(confirmedOnly)assert.equal(f.counts().privateReads,privateReads,'No reconstruye una copia privada fuera del corte');
+ assert.equal(done.lastConfirmed.cutoff,cutoff);assert.equal(done.state.manual.by,'principal@guia.test');assert.equal(done.state.manual.result.ok,!confirmedOnly);
  assert.equal(f.indexOf().cutoff,cutoff);assert.equal(f.counts().posts,1);assert.equal(delta.firestoreCalls,0);
  const again=await f.coord({action:'manual-run',by:'principal@guia.test'});
- assert.equal(again.result.message,'No hay actualizaciones pendientes.');assert.equal(f.counts().posts,1);f.assertSoftware();
+ if(confirmedOnly)assert.match(again.result.message,/Falta una edición privada íntegra/);else assert.equal(again.result.message,'No hay actualizaciones pendientes.');assert.equal(f.counts().posts,1);f.assertSoftware();
 });
 test('Worker 229: recuperaciones manuales simultáneas y con el programador usan el mismo coordinador sin duplicar',async t=>{
  const f=await fixture(t,{territoryFail:true});await f.run();
@@ -285,7 +287,9 @@ test('Worker 229: recuperaciones manuales simultáneas y con el programador usan
  f.setTerritoryFail(false);
  const results=await Promise.all([f.coord({action:'manual-run',by:'a'}),f.coord({action:'manual-run',by:'b'}),f.run()]);
  assert.equal((await f.stateOf(cutoff)).public.phase,'done');assert.equal(f.counts().posts,1);assert.equal(f.counts().created,1);
- assert(results.slice(0,2).some(r=>r.result.ok||r.busy));f.assertSoftware();
+ if(confirmedOnly)assert.equal((await f.stateOf(cutoff)).private.phase,'pending');
+ else assert(results.slice(0,2).some(r=>r.result.ok||r.busy));
+ f.assertSoftware();
 });
 test('Worker 229: interrupción tras activar durante la recuperación manual; el reintento confirma sin otra activación',async t=>{
  const f=await fixture(t,{territoryFail:true});await f.run();
@@ -295,7 +299,9 @@ test('Worker 229: interrupción tras activar durante la recuperación manual; el
  assert.equal(first.result.ok,false);assert.equal(f.counts().posts,1);assert.equal(f.counts().actual,1);
  f.restart();
  const second=await f.coord({action:'manual-run',by:'principal'});
- assert.equal(second.result.ok,true,second.result.message);assert.equal(f.counts().posts,1,'no repite la activación');assert.equal(f.indexOf().cutoff,cutoff);f.assertSoftware();
+ assert.equal(second.result.ok,!confirmedOnly,second.result.message);
+ assert.equal(second.state.public.phase,'done');
+ assert.equal(f.counts().posts,1,'no repite la activación');assert.equal(f.indexOf().cutoff,cutoff);f.assertSoftware();
 });
 test('Worker 229: activaciones agotadas sin efecto; la recuperación manual respeta la ventana de la petición previa y luego desbloquea',async t=>{
  const f=await fixture(t,{territoryChanged:true,releaseFailure:'always-before'});await f.run();

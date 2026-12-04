@@ -241,7 +241,7 @@ export class HostingCoordinator223 {
      if(intent.manualAt&&this.now()<protectUntil){const current=lease();if(current?.token===old.token){putLease({...current,expires:protectUntil});await this.arm(protectUntil);}return false;}
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
-     await this.releaseVersion({expected:intent.expected,version:intent.version,beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');if(current.exception)requireException(current);intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
+     await this.releaseVersion({expected:intent.expected,version:intent.version,urgent:Boolean(intent.urgentSummary),beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');if(current.exception)requireException(current);intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
      active=intent.version;
     }
     if(intent.urgentSummary)await this.confirmIntent(intent);
@@ -264,7 +264,7 @@ export class HostingCoordinator223 {
    }finally{this.reconciling=false;}
   };
   const pendingNotice=()=>this.notices?q('SELECT id,cutoff,part,kind,at,next,attempts FROM hosting_notice232 WHERE delivered=0 ORDER BY seq LIMIT 1')[0]??null:null;
-  /** @preserve @param {'public'|'private'} part @param {boolean} resolved */
+  /** @preserve @param {'public'|'private'|'distribution'} part @param {boolean} resolved */
   const notice=(part,resolved)=>{
    if(!this.notices||!validCut(cutoff))return;
    if(resolved){
@@ -274,6 +274,7 @@ export class HostingCoordinator223 {
    }
    q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)',cutoff+':'+part+':failed',cutoff,part,'failed',now,now);
   };
+  if(input.action==='distribution-fail232'){notice('distribution',false);return done({ok:true});}
   if(input.action==='notice-pending'){
    const pending=pendingNotice();
    return done({notice:pending&&pending.next<=now?pending:null,nextAt:pending?.next??null});
@@ -331,7 +332,7 @@ export class HostingCoordinator223 {
    };
    const held=lease();
    const notices=this.notices?{
-    incidents:['public','private'].flatMap(part=>q(
+    incidents:['public','private','distribution'].flatMap(part=>q(
      "SELECT f.cutoff,f.part,f.at,r.at AS resolved_at FROM hosting_notice232 f LEFT JOIN hosting_notice232 r ON r.id=CAST(f.cutoff AS TEXT)||':'||f.part||':resolved' WHERE f.kind='failed' AND f.part=? ORDER BY f.seq DESC LIMIT 1",part)),
     pending:pendingNotice(),
     lastConfirmed:q('SELECT id,cutoff,part,kind,receipt,confirmed_at FROM hosting_notice232 WHERE delivered=1 AND confirmed_at IS NOT NULL ORDER BY seq DESC LIMIT 1')[0]??null
@@ -424,7 +425,7 @@ export class HostingCoordinator223 {
    if(this.activating||value.intent&&(value.intent.expected!==expected||value.intent.version!==version))throw Error('Conflicto: activación pendiente');
    this.activating=true;
    try{
-    const result=await this.releaseVersion({expected,version,beforeSubmit:async()=>{
+    const result=await this.releaseVersion({expected,version,urgent:Boolean(urgentSummary),beforeSubmit:async()=>{
      value=requireLease();
      // Si se perdió una respuesta no reenviar un POST potencialmente aplicado.
      if(input.requireException===true)requireException(value);
@@ -490,7 +491,7 @@ export class HostingCoordinator223 {
   if(input.action==='public-done'){
    if(s.public.phase!=='released')throw Error('Falta publicar los datos');
    this.storage.transactionSync(()=>{
-    s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);notice('public',true);
+    s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);notice('public',true);notice('distribution',true);
     q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
     if(s.private.phase==='done')q('DELETE FROM hosting_cut223 WHERE cutoff<?',cutoff-14*DAY);
     else q("DELETE FROM hosting_cut223 WHERE cutoff<? AND cutoff<>COALESCE((SELECT cutoff FROM hosting_cut223 WHERE cutoff<? AND json_extract(value,'$.private.phase')='done' ORDER BY cutoff DESC LIMIT 1),0)",cutoff-14*DAY,cutoff);

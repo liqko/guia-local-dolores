@@ -12023,6 +12023,34 @@ function retainAuthorizedRows232(published,current,id){
   return live&&(!hasPublicRestriction232(live)||hasPublicRestriction232(row));
  });
 }
+/**
+ * @param {GLDRequestEnvironment231} env
+ * @param {string} city
+ * @param {GLDReport228} report
+ */
+async function confirmedCityCopy232(env,city,report){
+ if(!city||city.length>160||!hasCityBookActor(env))throw httpError('Ciudad inválida o sin edición confirmada.',400);
+ const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city});
+ if(!stored.book)throw httpError('La copia confirmada no está disponible.',503);
+ const {book,checkpoint}=stored;
+ const cache=createCache(env);
+ // El cuerpo del respaldo es público y se vuelve a someter a los vetos vigentes.
+ /** @type {[string,GLDPublicProjection228][]} */
+ const entries=Object.entries(book.modules);
+ const modules=Object.fromEntries(await Promise.all(entries.map(async ([name,payload])=>{
+  const spec=PUBLIC_FEATURES191[name]??(name.startsWith('ads_')?PUBLIC_FEATURES191.ads:null);
+  if(!spec)throw httpError('Módulo publicado desconocido.',503);
+  const projection=name.startsWith('ads_')?{...spec,query:{...spec.query,modulo:book.schema?.[name]?.context||''}}:spec;
+  const current=await projectCityBookRows(projection,city,Date.now(),null,cache);
+  const rows=projectionRows228(current,spec.field).filter(row=>name!=='pharmacy'||row.activo!==false);
+  return [name,{...payload,[spec.field]:retainAuthorizedRows232(projectionRows228(payload,spec.field),rows,spec.id)}];
+ })));
+ report.source='confirmed-publication';
+ report.publication_cutoff232=checkpoint.cutoff;
+ report.publication_revision232=book.revision;
+ return json({...book,modules,confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true},200,
+  {'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(checkpoint.cutoff)});
+}
 /** @param {GLDRequestEnvironment231} env */
 async function confirmedCityIndex232(env){
  if(!hasCityBookActor(env))throw httpError('Índice confirmado no disponible.',503);
@@ -12031,10 +12059,23 @@ async function confirmedCityIndex232(env){
  const manifest=gh_summary.manifest??Object.fromEntries(Object.entries(gh_summary.revisions).map(([city,revision])=>[city,{key:b64url(city),revision,deltas:[]}]));
  return json({cutoff,manifest},200,{'Cache-Control':'public, max-age=0, must-revalidate'});
 }
+/** @typedef {{cutoff:number,gh_summary:{cutoff:number,revisions:Record<string,number>,recoveredAt?:number}}} GLDPublicCheckpoint232 */
+/** @param {string} city @param {number} revision */
+function archiveCityPath232(city,revision){
+ return '/confirmed/city/'+b64url(city)+'/'+revision;
+}
+/** @param {any} book @param {string} city @param {number} revision */
+function validArchivedCity232(book,city,revision){
+ return book?.city===city&&book.revision===revision&&book.modules&&typeof book.modules==='object';
+}
 /** @param {GLDRequestEnvironment231} env @param {string} city @param {GLDReport228} report @param {typeof fetch} read */
 async function loadConfirmedCityBook232(env,city,report,read){
  if(!hasCityBookActor(env))throw httpError('No hay una edición pública confirmada.',503);
- const checkpoint=await cityBookSharedState(env,{op:'city-book-checkpoint'});
+ const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city});
+ if(stored.book)return /** @type {{checkpoint:GLDPublicCheckpoint232,revision:number,book:GLDRecord228,stale?:boolean}} */ (stored);
+ if(stored.archived)throw httpError('No hay una edición pública confirmada disponible para esta ciudad.',503);
+ // Compatibilidad durante la primera preparación del almacenamiento persistente.
+ const checkpoint=stored.checkpoint;
  const revisions=checkpoint.gh_summary?.revisions;
  if(!Number.isSafeInteger(checkpoint.cutoff)||checkpoint.gh_summary?.cutoff!==checkpoint.cutoff||!revisions||!Object.hasOwn(revisions,city))throw httpError('No hay una edición pública confirmada para esta ciudad.',503);
  const revision=revisions[city];
@@ -12043,7 +12084,7 @@ async function loadConfirmedCityBook232(env,city,report,read){
  report.publication_hosting_status232=response?.status??null;
  if(!response?.ok)throw httpError('La edición pública confirmada no está disponible.',503);
  const book=await response.json().catch(()=>null);
- if(book?.city!==city||book.revision!==revision||!book.modules||typeof book.modules!=='object')throw httpError('La edición pública confirmada es inválida.',503);
+ if(!validArchivedCity232(book,city,revision))throw httpError('La edición pública confirmada es inválida.',503);
  return {checkpoint,revision,book};
 }
 /**
@@ -12084,7 +12125,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
     if(targets.size){
      const historical=await projectCityBookRows(projection,city,cutoff,null,{get:key=>
       cityBookTracked191(cityDefinition119(key))
-       ?cityBookActor(env,key,'city-book-read',{to},report).then(result=>result.value)
+       ?cityBookActor(env,key,'city-book-read',{to,distributionRead:true},report).then(result=>result.value)
        :ctx.cache.get(key)
      },true);
      const after=await cityBookSharedState(env,{op:'city-book-shared-changes',from:to,to});
@@ -12144,6 +12185,10 @@ async function routeAdult(ctx){
  if(!isTopAdmin2(auth))return json({success:false,message:'Revisión global reservada a superadministración'},403);
  const defs={EMPLEO:['empleos','empleo_id'],PROMO:['promos','promo_id'],ANUNCIO:['anunciantes','anunciante_id'],EVENTO:['eventos','evento_id'],ACTIVIDAD:['actividades','actividad_id'],PUBLICIDAD:['publicidades','publicidad_id']};
  if(request.method==='GET'){
+  if(Number(WORKER_VERSION)>=232){
+   const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
+   return json({success:true,corte:packet?.corte,results:(await dailyInboxForAuth195(packet,auth)).adult});
+  }
   const reader=db.panelReadDb?db.panelReadDb():db;
   const groups=await Promise.all(Object.entries(defs).map(async([tipo,[collection,idField]])=>(await reader.queryEqual(collection,'revision_adulto','PENDIENTE',500)).filter((/** @type {unknown} */ x)=>!rejectedActivity(x)).map((/** @type {GLDRecord228} */ x)=>({...x,tipo,id:String(x[idField]||x.id)}))));
   return json({success:true,results:groups.flat()});
@@ -12594,6 +12639,45 @@ async function gldReviewList189(auth,db){
  }));
  return items.flat();
 }
+/**
+ * @param {GLDActorEnvironment231 & {GLD_CACHE_KV?:GLDKvNamespace231}} env
+ * @param {Pick<GLDCachePort228,'get'>} cache
+ * @param {number} cutoff
+ * @param {number} offset
+ * @param {boolean} all
+ */
+async function recentPublicationsAtCut232(env,cache,cutoff,offset,all){
+ const kv=env.GLD_CACHE_KV;
+ if(!kv?.list)throw httpError('Listado KV no disponible',503);
+ const prefix='publication:recent:v77:',since=cutoff-10*86400000;
+ const firstDay=new Date(since).toISOString().slice(0,10),lastDay=new Date(cutoff).toISOString().slice(0,10);
+ const keys=[];
+ /** @type {string|undefined} */
+ let cursor;
+ do{
+  const page=await kv.list({prefix,...(cursor?{cursor}:{})});
+  for(const item of page.keys){
+   const day=item.name.slice(prefix.length,prefix.length+10);
+   if(day>=firstDay&&day<=lastDay)keys.push(item.name);
+  }
+  cursor=page.list_complete?undefined:page.cursor;
+ }while(cursor);
+ const seen=new Set(),items=[];
+ const kinds={eventos:'EVENTO',actividades:'ACTIVIDAD',anunciantes:'ANUNCIANTE',publicidades:'PUBLICIDAD',promos:'PROMO'};
+ for(const key of keys.sort().reverse().slice(offset,all?undefined:offset+100)){
+  const initial=await cache.get(key);if(!initial)continue;
+  const ref=initial.collection+':'+initial.id;
+  if(seen.has(ref)||!Object.hasOwn(kinds,initial.collection))continue;
+  seen.add(ref);
+  const latest=await cache.get('publication:recent:latest:v77:'+ref)||initial;
+  const at=Date.parse(latest.fecha);
+  const item=all&&at>cutoff?initial:latest;
+  const date=Date.parse(item.fecha);
+  if(latest.retirado||item.retirado||!Number.isFinite(date)||date<since||date>cutoff)continue;
+  items.push({...item,tipo:kinds[/** @type {keyof typeof kinds} */ (initial.collection)]});
+ }
+ return {items:items.sort((a,b)=>b.fecha.localeCompare(a.fecha)),next:!all&&offset+100<keys.length?offset+100:null};
+}
 /** @param {GLDPublicationRoute231} ctx */
 async function routePublicationsV77(ctx){
  const {path,request,env,cache,db}=ctx;
@@ -12601,7 +12685,11 @@ async function routePublicationsV77(ctx){
   const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
   if(!canModerate2(auth))return json({success:false,message:'Sin permiso'},403);
   const read=db.panelReadDb?db.panelReadDb():db;
-  if(request.method==='GET')return json({success:true,results:await gldReviewList189(auth,read)});
+  if(request.method==='GET'){
+   if(Number(WORKER_VERSION)<232)return json({success:true,results:await gldReviewList189(auth,read)});
+   const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
+   return json({success:true,corte:packet?.corte,results:(await dailyInboxForAuth195(packet,auth)).blocked});
+  }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
   const defs={ANUNCIANTE:'anunciantes',PUBLICIDAD:'publicidades',PROMO:'promos',EMPLEO:'empleos'};
@@ -12640,14 +12728,25 @@ async function routePublicationsV77(ctx){
    }
    return json(await setPublicationAuthority({db,cache,collection:c,id,version,auth,state:states[/** @type {keyof typeof states} */ (body.action)],residual}));
   }
-  const kv=env.GLD_CACHE_KV;if(!kv?.list)return json({success:false,message:'Listado KV no disponible'},503);
-  const keys=[],recentPrefix='publication:recent:v77:',firstDay=new Date(Date.now()-10*86400000).toISOString().slice(0,10),lastDay=new Date().toISOString().slice(0,10);
- /** @type {string|null|undefined} */
- let recentCursor;
-  do{const page=await kv.list({prefix:recentPrefix,...(recentCursor?{cursor:recentCursor}:{})});for(const item of page.keys){const day=item.name.slice(recentPrefix.length,recentPrefix.length+10);if(day>=firstDay&&day<=lastDay)keys.push(item.name);}recentCursor=page.list_complete?null:page.cursor;}while(recentCursor);
-  const cutoff=Date.now()-10*86400000,items=[],seen=new Set(),offset=Math.max(0,Math.floor(Number(ctx.url.searchParams.get('offset'))||0));keys.sort().reverse();
-  for(const key of keys.slice(offset,offset+100)){let item=await cache.get(key);if(!item)continue;item=await cache.get('publication:recent:latest:v77:'+item.collection+':'+item.id)||item;const itemId=item.collection+':'+item.id;if(seen.has(itemId)||item.retirado||new Date(item.fecha).getTime()<cutoff)continue;seen.add(itemId);const kinds={eventos:'EVENTO',actividades:'ACTIVIDAD',anunciantes:'ANUNCIANTE',publicidades:'PUBLICIDAD'};const kind=Object.hasOwn(kinds,item.collection)?kinds[/** @type {keyof typeof kinds} */ (item.collection)]:undefined;if(auth.rol==='ADMIN_LOCAL'&&(!moderatorAllowsV72(auth,kind)||!item.ciudades.length||!item.ciudades.every((/** @type {string} */ c)=>adminCityIdsV71(auth.ciudades).includes(c))))continue;items.push({...item,tipo:kind});}
-  return json({success:true,results:items.sort((a,b)=>b.fecha.localeCompare(a.fecha)),next_offset:offset+100<keys.length?offset+100:null,source:'kv'});
+  const offset=Math.max(0,Math.floor(Number(ctx.url.searchParams.get('offset'))||0));
+  const scope=new Set(adminCityIdsV71(auth.ciudades));
+  /** @param {GLDRecord228} row */
+  const allowed=row=>auth.rol!=='ADMIN_LOCAL'||moderatorAllowsV72(auth,String(row.tipo||''))&&Array.isArray(row.ciudades)&&
+   row.ciudades.length>0&&row.ciudades.every((/** @type {string} */ city)=>scope.has(city));
+  if(Number(WORKER_VERSION)>=232){
+   const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
+   const saved=packet?.admin?.recent??(packet?.version===232?[]:null);
+   if(!Array.isArray(saved))throw httpError('Las publicaciones recientes todavía no tienen edición confirmada.',503);
+   const page=saved.slice(offset,offset+100);
+   const results=(await Promise.all(page.map(async (/** @type {GLDRecord228} */ row)=>{
+    if(!allowed(row))return null;
+    const current=await cache.get('publication:recent:latest:v77:'+row.collection+':'+row.id);
+    return current?.retirado||current&&!allowed({...current,tipo:row.tipo})?null:row;
+   }))).filter(Boolean);
+   return json({success:true,results,next_offset:offset+100<saved.length?offset+100:null,source:'daily',corte:packet.corte});
+  }
+  const {items,next}=await recentPublicationsAtCut232(env,cache,Date.now(),offset,false);
+  return json({success:true,results:items.filter(allowed),next_offset:next,source:'kv'});
  }
  if(path!=='/suscriptores'||request.method!=='POST')return null;
  const body=await GLD_ACTIONS138.readJson(request);if(body.action!=='solicitar_anunciante')return null;
@@ -12993,7 +13092,10 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
  }
  if(!Array.isArray(advertiserIndex?.results)){await rebuildAdminIndexesV2({db,cache});advertiserIndex=await cache.get(ADMIN_ADVERTISERS_KEY);}
  if(!await cache.get(GH_FIXED_PACKET_KEY169)&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
- const [inbox,fixed,territory,territory_public,advertisers]=await Promise.all([prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY)]);
+ const [inbox,fixed,territory,territory_public,advertisers,recent]=await Promise.all([
+  prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY),
+  Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cityBookBoundary(cityBookDay(Date.now())),0,true):null,
+ ]);
  if(!territory||!Array.isArray(territory.ciudades)||!Array.isArray(advertisers?.results))throw httpError('Los índices privados del ingreso no están preparados.',503);
  // Scope proofs are computed during publication. Missing proof never grants access.
  for(const row of inbox.blocked){
@@ -13005,7 +13107,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   if(row.tipo==='ANUNCIANTE'&&row.scope195&&row.scope195.length===0&&row.ciudad_id)row.scope195=[String(row.ciudad_id)];
  }
  const publicCounts=await dailyPublicCounts218(env,report,territory_public);
- return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed,territory,territory_public};
+ return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed,territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
 }
 /** @param {{preparado?:boolean,pendiente_corte?:boolean,admin?:{inbox?:Awaited<ReturnType<typeof prepareInbox195>>}}|null|undefined} packet @param {GLDAdministrativeActions231} auth */
 async function dailyInboxForAuth195(packet,auth){
@@ -13103,21 +13205,23 @@ class PrivateDaily195 {
    if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(Date.now())))throw Error('El corte privado no corresponde a la publicación diaria vigente.');
    const row=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
    const valid=decode(row);
-   const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET 2))',cutoff);
+   const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET '+(Number(WORKER_VERSION)>=232?1:2)+'))',cutoff);
    const publish=()=>{
     if(!valid)throw Error('Falta una edición privada íntegra para confirmar este corte.');
     query('UPDATE private_subscribers_daily195 SET published=1 WHERE cutoff=? AND published=0',cutoff);
-    // Preserve two confirmed predecessors, even when the intervening cuts failed.
+    // Conservar las confirmadas por orden de edición, aunque se hayan omitido cortes.
     prune();
    };
-   if(body.action==='commit'){
+   const delayedCut=body.action==='publish-cut232'&&Date.now()>cutoff+60000;
+   if(body.action==='commit'||delayedCut){
     publish();
-    return Response.json({value:{success:true},metrics});
+    return Response.json({value:delayedCut?{success:true,cutoff}:{success:true},metrics});
    }
-   if(body.action==='publish'&&valid&&row.published===1)
+   if(['publish','publish-cut232'].includes(body.action)&&valid&&row.published===1)
     return Response.json({value:{success:true,cutoff},metrics});
-   if(!['stage','publish','recover'].includes(body.action))throw Error('La edición se prepara únicamente mediante el publicador diario.');
-   const recovering=body.action==='recover',publishing=body.action==='publish'||recovering;
+   if(Number(WORKER_VERSION)>=232&&body.action==='recover')throw Error('La recuperación usa la edición confirmada o la preparación del mismo corte.');
+   if(!['stage','publish','publish-cut232','recover'].includes(body.action))throw Error('La edición se prepara únicamente mediante el publicador diario.');
+   const recovering=body.action==='recover',publishing=['publish','publish-cut232'].includes(body.action)||recovering;
    const prepared={preparado:true,corte:cutoff};
    if(valid&&!recovering){
     if(publishing)publish();
@@ -13153,7 +13257,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    }
    const results=index.results.map((/** @type {GLDRecord228} */ row)=>{const sid=String(row.suscriptor_id||row.id);return {...row,fecha_nacimiento:Object.hasOwn(row,'fecha_nacimiento')?birthDateOnly_(row.fecha_nacimiento)||'':previous.get(sid)?.fecha_nacimiento??legacy.get(sid)??''};});
    const admin=await prepareEntry195(this.env,report,results,source);
-   const value={preparado:true,version:195,corte:cutoff,preparado_en:new Date().toISOString(),results,admin};
+   const value={preparado:true,version:Number(WORKER_VERSION)>=232?232:195,corte:cutoff,preparado_en:new Date().toISOString(),results,admin};
    if(!validPrivateEdition195(value,cutoff))throw Error('La edición privada incompleta no puede reemplazar a la última válida.');
    const encoded=JSON.stringify(value);if(new TextEncoder().encode(encoded).length>1800000)throw Error('El listado general supera el tamaño seguro. No se publicó una copia incompleta.');
    query('INSERT INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,?) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value,published=excluded.published',cutoff,encoded,publishing?1:0);
@@ -13678,7 +13782,7 @@ function cityBookHistory(previous, day, value, before) {
 /** @typedef {{pending:GLDGuideJob231|null,receipts:GLDGuideReceipt231[],action_kind138?:boolean}} GLDGuideJournal231 */
 /**
  * Columns used by the public cache's SQLite queries.
- * @typedef {{id:string|number,value:string,stamp:string,position:number,slot:number,name:string,deleted:number,published:number,counts:string,book_day:number,book_history:string,day:number,kind:string,city:string,module:string,aid:string,cutoff:number,revision:number,done:number,at:number,source_count:number,fingerprint:string,hash:string,meta:string,metadata:string}} GLDPublicSqlRow231
+ * @typedef {{id:string|number,value:string,stamp:string,position:number,slot:number,name:string,deleted:number,published:number,counts:string,book_day:number,book_history:string,day:number,kind:string,city:string,module:string,aid:string,cutoff:number,revision:number,done:number,at:number,source_count:number,fingerprint:string,hash:string,meta:string,metadata:string,body:string,part:number,path:string}} GLDPublicSqlRow231
  * @typedef {{'commerce-preparation209':GLDCommercePreparation231,'commerce-migration209':{ids:string[]|null,cursor:number,done:boolean,attempts:number,last_error?:string},'guide-intent-v132':GLDGuideJournal231,'business-intent-v143':GLDBusinessJournal231}} GLDPublicStoredRecords231
  * @typedef {{<K extends keyof GLDPublicStoredRecords231>(key:K):Promise<GLDPublicStoredRecords231[K]|undefined>,(key:string):Promise<unknown>}} GLDPublicStorageGet231
  * @typedef {{sql:{exec:(statement:string,...args:(string|number|null|undefined)[])=>Iterable<GLDPublicSqlRow231> & {rowsRead?:number,rowsWritten?:number}},transactionSync:(work:()=>void)=>void,get:GLDPublicStorageGet231,getAlarm:()=>Promise<number|null>,put:(key:string,value:unknown)=>Promise<void>,delete:(key:string)=>Promise<boolean>,deleteAlarm:()=>Promise<void>,setAlarm:(at:number)=>Promise<void>}} GLDPublicStorage231
@@ -13776,6 +13880,105 @@ class GldPublicCache119 {
   }
   return {value:{...current,[def.field]:sortPublicCity119(key,[...rows.values()])}};
  }
+ /** @param {Parameters<GldPublicCache119['cityBookShared']>[0]} body */
+ async respondCityBookShared232(body){
+  const sharedResult=this.cityBookShared(body);return Response.json({...sharedResult,metrics:this.metrics});
+ }
+ /**
+  * Los cuerpos inmutables usan el corte reservado 0 de la misma tabla de preparación.
+  * El checkpoint público les concede visibilidad; la segunda referencia se cambia
+  * en la misma transacción. Un archivo sin referencia jamás se sirve.
+  * @param {{op:string,city?:string,revision?:number,body?:string,revisions?:Record<string,number>}} input
+  * @param {GLDPublicCheckpoint232} checkpoint
+  */
+ cityBookArchive232(input,checkpoint){
+  this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
+  const previousPath='/confirmed/previous.json';
+  const previousRow=this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=0',previousPath)[0];
+  const archived=Boolean(previousRow);
+  /** @type {GLDPublicCheckpoint232|null} */
+  let previous=null;
+  try{if(previousRow)previous=JSON.parse(previousRow.body);}catch{/* La vigencia no depende de que se pueda leer el respaldo. */}
+  const revisions=checkpoint.gh_summary?.revisions;
+  const chunkSize=65536;
+  /** @param {string} city @param {number} revision */
+  const read=(city,revision)=>{
+   if(!Number.isSafeInteger(revision)||revision<1)return null;
+   const rows=this.query('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',archiveCityPath232(city,revision));
+   if(rows.length<2||rows[0].part!==-1||rows.slice(1).some((row,index)=>row.part!==index))return null;
+   const body=rows.slice(1).map(row=>row.body).join('');
+   if((body.length+':'+Math.ceil(body.length/chunkSize))!==rows[0].body)return null;
+   try{const book=JSON.parse(body);return validArchivedCity232(book,city,revision)?book:null;}catch{return null;}
+  };
+  if(input.op==='city-book-archive-read232'){
+   const city=input.city;
+   if(!city||!revisions||!Object.hasOwn(revisions,city))return {archived,checkpoint};
+   const revision=revisions[city],book=read(city,revision);
+   if(book)return {archived:true,checkpoint,revision,book};
+   if(previous?.gh_summary?.revisions&&Object.hasOwn(previous.gh_summary.revisions,city)){
+    const priorRevision=previous.gh_summary.revisions[city],priorBook=read(city,priorRevision);
+    if(priorBook)return {archived:true,checkpoint:previous,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
+   }
+   return {archived,checkpoint,...(archived?{failedCutoff:checkpoint.cutoff}:{})};
+  }
+  /** @param {Record<string,number>} entries */
+  const paths=entries=>Object.entries(entries).map(([city,revision])=>archiveCityPath232(city,revision));
+  /** @param {Record<string,number>} entries */
+  const missing=entries=>{
+   const stored=new Set(this.query(`SELECT path FROM hosting_cut_files223
+    WHERE cutoff=0 AND path GLOB '/confirmed/city/*'
+    GROUP BY path HAVING MIN(part)=-1 AND MAX(part)=COUNT(*)-2
+    AND CAST(substr(MAX(CASE WHEN part=-1 THEN body END),
+                    instr(MAX(CASE WHEN part=-1 THEN body END),':')+1) AS INTEGER)=COUNT(*)-1`).map(row=>row.path));
+   return Object.entries(entries).filter(([city,revision])=>!stored.has(archiveCityPath232(city,revision)));
+  };
+  if(input.op==='city-book-archive-missing232'){
+   if(input.revisions===undefined)return {archived,revisions};
+   const retained=new Set([...paths(revisions??{}),...paths(previous?.gh_summary?.revisions??{})]);
+   const entries=input.revisions??{};
+   const absent=new Set(missing(entries).map(([city,revision])=>archiveCityPath232(city,revision)));
+   return {missing:Object.entries(entries).filter(([city,revision])=>{
+    const path=archiveCityPath232(city,revision);
+    return !retained.has(path)||!archived&&absent.has(path);
+   })};
+  }
+  if(input.op==='city-book-archive-ready232'){
+   if(archived)return {ok:true};
+   if(!revisions||missing(revisions).length)throw Error('La edición vigente todavía no está persistida.');
+   this.query('INSERT OR IGNORE INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,0,?)',previousPath,'null');
+   return {ok:true};
+  }
+  if(input.op==='city-book-archive-save232'){
+   const {city,revision,body}=input;
+   if(!city||city.length>160||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||typeof body!=='string'||!validArchivedCity232(JSON.parse(body),city,revision))throw Error('Archivo de edición inválido.');
+   const path=archiveCityPath232(city,revision);
+   this.state.storage.transactionSync(()=>{
+    if(revisions?.[city]===revision||previous?.gh_summary?.revisions?.[city]===revision){
+     if(archived||this.query('SELECT 1 FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',path).length){
+      const confirmed=read(city,revision);
+      if(!confirmed||JSON.stringify(confirmed)!==JSON.stringify(JSON.parse(body)))throw Error('Cambió un archivo de la edición confirmada.');
+      return;
+     }
+    }
+    this.query('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=?',path);
+    for(let offset=0,part=0;offset<body.length;offset+=chunkSize,part++)this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',path,part,body.slice(offset,offset+chunkSize));
+    this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body.length+':'+Math.ceil(body.length/chunkSize));
+    if(!read(city,revision))throw Error('El archivo persistido no pudo verificarse.');
+   });
+   return {ok:true};
+  }
+  // Se invoca dentro de la confirmación del checkpoint, después de verificar Hosting.
+  const next=input.revisions??{};
+  if(missing(next).length)throw Error('La edición pública persistida está incompleta.');
+  const changed=checkpoint.cutoff!==input.revision||Object.keys(revisions??{}).length!==Object.keys(next).length||Object.entries(next).some(([city,revision])=>revisions?.[city]!==revision);
+  const backup=changed&&revisions&&!missing(revisions).length?checkpoint:previous;
+  this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,0,?) ON CONFLICT(cutoff,path,part) DO UPDATE SET body=excluded.body WHERE body<>excluded.body',previousPath,JSON.stringify(backup??null));
+  const keep=new Set([...paths(next),...paths(backup?.gh_summary?.revisions??{})]);
+  for(const {path} of this.query('SELECT path FROM hosting_cut_files223 WHERE cutoff=0 AND part=-1')){
+   if(!keep.has(path))this.query('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=?',path);
+  }
+  return {ok:true};
+ }
  /**
   * @param {{op:'city-book-guard-urgent',day:number,guards:{city:string,module:string,id:string}[]}
   * | {op:'city-book-mark-shared',kind:string}
@@ -13786,7 +13989,8 @@ class GldPublicCache119 {
   * | {op:'city-book-recovery-list'}
   * | {op:'city-book-checkpoint'}
   * | {op:'city-book-territory232'}
-  * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231}} input
+  * | {op:'city-book-archive-read232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,revision?:number,body?:string,revisions?:Record<string,number>}
+  * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} input
   */
  cityBookShared(input){
   if(!cityBookCaptureEnabled(this.env))throw Error('Publication capture disabled');
@@ -13838,12 +14042,20 @@ class GldPublicCache119 {
    const row=this.query("SELECT json_extract(value,'$.territory.data') AS value,json_extract(value,'$.cutoff') AS cutoff FROM city_book_gh_summary219 WHERE slot=1")[0];
    return row?.value?{cutoff:row.cutoff,data:JSON.parse(row.value)}:{};
   }
-  if(input.op==='city-book-checkpoint'){const row=this.query('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0];return {cutoff:this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff??null,...(row?{gh_summary:JSON.parse(row.metadata)}:{})};}
+  /** @returns {GLDPublicCheckpoint232} */
+  const checkpoint=()=>{const row=this.query('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0];return {cutoff:this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff??null,gh_summary:row?JSON.parse(row.metadata):null};};
+  if(input.op==='city-book-checkpoint')return checkpoint();
+  if('city' in input||['city-book-archive-read232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(input.op))return this.cityBookArchive232(input,checkpoint());
+  if(input.op!=='city-book-commit')throw Error('Operación de edición inválida');
   const {cutoff}=input;
   if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>Date.now())throw Error('Invalid checkpoint');
   this.state.storage.transactionSync(()=>{
    const previous=this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff;
    if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
+   if(input.archive){
+    if(!input.gh_summary?.manifest)throw Error('Falta el manifiesto de la edición persistida.');
+    this.cityBookArchive232({op:'commit',revision:cutoff,revisions:input.gh_summary.revisions},checkpoint());
+   }
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
    this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND to_day<=?',cityBookDay(cutoff));
    const confirmedManifest=input.gh_summary?.manifest;
@@ -14027,7 +14239,7 @@ class GldPublicCache119 {
  async process127(/** @type {Request} */ request){
   return (async()=>{
    this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
-   try{const body=await request.json();if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232'].includes(body.op))return Response.json({...this.cityBookShared(body),metrics:this.metrics});if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
+   try{const body=await request.json();if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-archive-read232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
    catch(error){this.cached=null;return Response.json({error:errorMessage227(error),metrics:this.metrics},{status:/conflict/i.test(String(error))?409:503});}
   })();
  }
@@ -14377,7 +14589,7 @@ async function recoverCityBookPublications(env,/** @type {GLDReport228} */ repor
   }
  }
 }
-/** @typedef {{op:string,cutoff:number,publishedCutoff:number|null,known:string[],schema?:GLDRecord228|null,scope?:GLDUrgentCityScope231[],gh_summary?:GLDGhSummaryDelta231}} GLDCityBookCutCommand231 */
+/** @typedef {{op:string,cutoff:number,publishedCutoff:number|null,known:string[],schema?:GLDRecord228|null,scope?:GLDUrgentCityScope231[],gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} GLDCityBookCutCommand231 */
 /** @param {GLDActorEnvironment231} env @returns {env is GLDActiveCutEnvironment231} */
 function hasCityBookActor(env){return Boolean(env.GLD_PUBLIC_CACHE);}
 /** @param {{request:Request,env:GLDActorEnvironment231,report:GLDReport228}} options */
@@ -14395,7 +14607,7 @@ async function routeCityBookCut({request,env,report}){
  }
  if(data.op==='commit'||data.op==='commit-public'||data.op==='commit-urgent'){
   if(data.op==='commit-urgent'){const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});if(state.cutoff!==cutoff||!data.gh_summary||data.gh_summary.territory!==undefined)throw httpError('La edición urgente ya no corresponde a la última confirmada.',409);}
-  await cityBookSharedState(env,{op:'city-book-commit',cutoff,...(data.gh_summary?{gh_summary:data.gh_summary}:{})});
+  await cityBookSharedState(env,{op:'city-book-commit',cutoff,archive:data.archive===true,...(data.gh_summary?{gh_summary:data.gh_summary}:{})});
   if(data.op==='commit-public'||data.op==='commit-urgent')return json({success:true,cutoff},200,{'Cache-Control':'no-store'});
   // A private edition failure must not interrupt or undo the public publication.
   try{await dailySubscribers195(env,'commit',cutoff);report.private_daily195={status:'committed',cutoff};}
@@ -14427,7 +14639,7 @@ async function routeCityBookCut({request,env,report}){
  return json({...output,...(data.op!=='read'&&state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
 }
 /** @template {GLDRequestEnvironment231} E @param {E} env */
-function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=false){
+function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=false,distributionRead=false){
  const bindingActor=env.GLD_PUBLIC_CACHE;
  if(!bindingActor){report.public_cache_backend='legacy-kv';return env;}
  report.public_cache_backend='coordinated-sqlite';
@@ -14463,7 +14675,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
-  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs})}));
+  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,distributionRead})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
@@ -15803,13 +16015,15 @@ var GLD_EVENTS145=(()=>{
 var app_main_v35_default = {
   /** @param {Request} request @param {GLDRequestEnvironment231} env @param {GLDExecutionContext231} [execution] */
   async fetch(request,env,execution){
-    if(execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
     /** @type {GLDHttpReport228} */
     const report={event:'gld_firestore_observation',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,request_id:crypto.randomUUID(),method:request.method,path:observationPathV41(clean(new URL(request.url).pathname)),operations:{}};
     observationLink214(request,report,env.__gldBusinessActor143?.businessCommand143);
     const endpoint=new URL(request.url);
     const visibilityBatch=request.method==='GET'&&report.path==='/guide'&&endpoint.searchParams.get('vista')==='visibilidad-lote';
-    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch);
+    const distributionRead=Number(WORKER_VERSION)>=232&&request.method==='GET'&&
+      (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||clean(endpoint.pathname)==='/publication/confirmed');
+    if(!distributionRead&&execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
+    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch,distributionRead);
     /** @type {{flushLoginCache?:()=>Promise<void>}|undefined} */
     let observedDb;
     let cacheFlushed=false;
@@ -15841,7 +16055,7 @@ var app_main_v35_default = {
       if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors()});
       const url=new URL(request.url),path=clean(url.pathname);
       if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));
-      if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await confirmedCityIndex232(env));
+      if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report):confirmedCityIndex232(env)));
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);

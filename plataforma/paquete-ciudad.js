@@ -13,7 +13,7 @@
    * @typedef {{upsert:GLDCityRow231[],remove:(string|number)[],metadata?:GLDCityModule231}} GLDCityChange231
    * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCityChange231>,schema?:GLDCitySchema231}} GLDCityDelta231
    * @typedef {{key:string,revision:number,deltas?:number[],cutoff?:number}} GLDCityManifestEntry231
-   * @typedef {{manifest:(city:string)=>GLDCityManifestEntry231|null|undefined,storage:{get:(city:string)=>unknown,put:(book:GLDCityBook231)=>unknown},fetchJson:(path:string)=>Promise<unknown>}} GLDCityClientOptions231
+   * @typedef {{manifest:(city:string)=>GLDCityManifestEntry231|null|undefined,storage:{get:(city:string)=>unknown,put:(book:GLDCityBook231)=>unknown},fetchJson:(path:string)=>Promise<unknown>,recover?:(city:string,info:GLDCityManifestEntry231)=>Promise<GLDCityBook231|null>}} GLDCityClientOptions231
    */
 
   // Compatibilidad de lectura con libros anteriores al contrato extensible.
@@ -183,7 +183,7 @@
    * @preserve
    * @param {GLDCityClientOptions231} options
    */
-  function client({ manifest, storage, fetchJson }) {
+  function client({ manifest, storage, fetchJson, recover }) {
     /** @preserve @type {Map<string,{revision:number,key:string,request:Promise<GLDCityBook231|null>}>} */
     const pending = new Map();
     /**
@@ -240,6 +240,14 @@
         return stillCurrent(city, info) ? book : api.get(city);
       } catch (_) {
         if(!stillCurrent(city,info))return api.get(city);
+        if(recover&&info.cutoff!==undefined){
+          const persisted=await recover(city,info).catch(()=>null);
+          if(!stillCurrent(city,info))return api.get(city);
+          if(persisted&&(!previous||previous.revision<=persisted.revision)){
+            // La copia con vetos aplicados no se guarda como base de diferenciales.
+            return persisted;
+          }
+        }
         if(info.cutoff!==undefined&&previous)return {...previous,stale:true};
         const safe=withoutStalePublications(previous);
         return safe&&previous?{...safe,needsVerification:previous}:safe;
@@ -541,6 +549,13 @@
   const books=client({
     manifest:city=>published&&Object.hasOwn(published.manifest,city)?{...published.manifest[city],cutoff:published.cutoff}:null,
     storage,fetchJson,
+    async recover(city,info){
+      if(offline())return null;
+      const book=await fetchJson(authority+'?ciudad_id='+encodeURIComponent(city),{cache:'no-store'});
+      if(!validBook(book,city)||!Number.isSafeInteger(book.confirmedCutoff)||book.confirmedCutoff>info.cutoff||
+        book.revision>info.revision||book.revision!==info.revision&&book.stale!==true)return null;
+      return book;
+    },
   });
   /** @preserve @type {Promise<void>|null|undefined} */
   let verification;

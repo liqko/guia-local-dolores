@@ -151,7 +151,13 @@ try{
  let before={...env.GLD_PUBLIC_CACHE.counts};const startCalls=allOperations.length;const kvBefore={...physical};
  const cold=await ok('public','/events-new?ciudad_id=D');
  const after=env.GLD_PUBLIC_CACHE.counts;const measure={test:'persistent public event read after actor eviction',sql_fixture:{rows_read:after.sqlRead-before.sqlRead,rows_written:after.sqlWritten-before.sqlWritten},kv:Object.fromEntries(Object.keys(physical).map(k=>[k,physical[k]-kvBefore[k]])),firestore:allOperations.slice(startCalls)};
- assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);assert.equal(measure.sql_fixture.rows_read,4);assert.equal(measure.kv.get,3);assert(cold.j.events.length);console.log('PASS saved-packet cold read: 4 SQL fixture rows, no writes/Firestore; 1 territory KV get + 2 existing migration probes in fixture');
+ const expected=hasConfirmedDistribution?{sql:1,kv:2}:{sql:4,kv:3};
+ assert.equal(measure.firestore.length,0);
+ assert.equal(measure.sql_fixture.rows_written,0);
+ assert.equal(measure.sql_fixture.rows_read,expected.sql);
+ assert.equal(measure.kv.get,expected.kv);
+ assert(cold.j.events.length);
+ console.log('PASS persistent event read: '+expected.sql+' fixture SQL rows, '+expected.kv+' KV reads, zero Firestore or SQL writes');
  fs.writeFileSync('docs/evidencias/eventos145-local-consumption.json',JSON.stringify(measure,null,2));
  token='';result=await call('/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId},operation_id:makeKey(13)});assert.equal(result.r.status,401);console.log('PASS anonymous mutation rejected');
  const vip=await create('VIP','Concurrent',{modo:'CIUDAD',ciudad_id:'D'},14),vipId=vip.j.evento_id,stale=vip.j.evento.revision_evento145;

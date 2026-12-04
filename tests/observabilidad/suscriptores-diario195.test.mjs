@@ -65,8 +65,8 @@ test('alta o corrección durante el día se incorpora una sola vez en el corte s
 });
 test('primera migración usa índice privado preparado; las siguientes ediciones reutilizan fechas sin enumerarlo otra vez',async t=>{
  const h=setup(t,[{id:'A',nombre:'Ana'}]);h.raw.set('private:birthdays:ready:v91','{}');h.raw.set('private:birthdays:v91:11-12:A',JSON.stringify({fecha_nacimiento:'1990-11-12'}));
- const first=await h.publish();assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list').length,1);
- h.setClock(day+86400000+1000);await h.op('stage',day+86400000);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list').length,1);
+ const first=await h.publish();assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
+ h.setClock(day+86400000+1000);await h.op('stage',day+86400000);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
 });
 test('cambio real alimenta el listado general; repetir sin cambios no vuelve a escribir índices ni toca el índice de cumpleaños',async t=>{
  const h=setup(t,[]);const row={id:'A',suscriptor_id:'A',nombre:'Ana',mail:'ana@example.invalid',fecha_nacimiento:'1990-11-12',activo:true};
@@ -204,13 +204,19 @@ test('ninguna preparación desde pantalla puede crear, publicar ni refrescar una
  assert.equal(h.calls.length,n);
 });
 
-test('recuperación privada reemplaza la edición del día sin esperar el siguiente corte',async t=>{
+test('la recuperación privada respeta la edición del día en Worker 232',async t=>{
  const h=setup(t,people);await h.publish();
  h.raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:[...people,{id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15'}]}));
  await h.op('publish');assert.equal((await h.op('read')).results.length,4);
- await h.op('recover');const fresh=await h.op('read');assert.equal(fresh.results.length,5);
+ if(confirmedOnly){
+  const before=h.calls.length;
+  await assert.rejects(h.op('recover'),/recuperación usa la edición confirmada/);
+  assert.equal(h.calls.length,before);
+ }else await h.op('recover');
+ const fresh=await h.op('read');const expected=confirmedOnly?4:5;
+ assert.equal(fresh.results.length,expected);
  const {suscriptores,anunciantes,ciudades}=fresh.admin.resumen;
- assert.deepEqual({suscriptores,anunciantes,ciudades},{suscriptores:5,anunciantes:0,ciudades:0});
+ assert.deepEqual({suscriptores,anunciantes,ciudades},{suscriptores:expected,anunciantes:0,ciudades:0});
  const n=h.calls.length;await h.op('read');assert.equal(h.calls.length,n);
 });
 

@@ -524,3 +524,25 @@ test('una ciudad retirada del índice confirmado permanece retirada fuera de lí
  assert.equal(retirements,1);
  assert.equal(await open(false).get('DOL'),null);
 });
+
+test('un navegador sin copia obtiene la última edición válida si Hosting no la sirve',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
+  const cutoff=Date.UTC(2026,11,4,4),previous=cutoff-7*86400000;
+  const book={...initial('DOL'),confirmedCutoff:previous,stale:true};
+  book.modules.guide.results=[{anunciante_id:'VIGENTE',nombre:'Edición anterior'}];
+  const requests=[];
+  const env={navigator:{onLine:true},sessionStorage:{getItem:()=>null},addEventListener(){},AbortSignal,
+    async fetch(url){
+      requests.push(url);
+      if(url.endsWith('/publication/confirmed'))return Response.json({cutoff,manifest:{DOL:{key:'RE9M',revision:2,deltas:[]}}});
+      if(url.endsWith('/completo-2.json'))return new Response(null,{status:503});
+      assert.match(url,/\/publication\/confirmed\?ciudad_id=DOL$/);
+      return Response.json(book);
+    }};
+  runInNewContext(source,env);
+  const restored=await env.GLD_PAQUETE_CIUDAD.get('DOL');
+  assert.equal(restored.confirmedCutoff,previous);
+  assert.equal(restored.modules.guide.results[0].anunciante_id,'VIGENTE');
+  assert.equal(requests.length,3);
+});
