@@ -223,10 +223,32 @@ if(process.argv[2]==='--visual'){
  }
  process.exit(0);
 }
+// Transitional compiler still replaces the historical source marker 222.
+// Resolve the current supported candidate from its single compiler, not a branch name.
+function candidateVersion(){
+ const source=readFileSync('worker/worker.txt','utf8'),m=source.match(/\bWORKER_VERSION\s*=\s*['"](\d+)['"]/);
+ if(!m)throw Error('Worker sin versión verificable');
+ if(m[1]!=='222')return m[1];
+ const compiler=readFileSync('scripts/compilar-worker.mjs','utf8');
+ const targets=compiler.match(/if\(!\[((?:'\d+'[,]?)+)\]\.includes\(target\)\)/)?.[1];
+ if(!targets)throw Error('El compilador no declara sus versiones admitidas');
+ return String(Math.max(...Array.from(targets.matchAll(/'(\d+)'/g),x=>Number(x[1]))));
+}
+if(process.argv[2]==='--candidate-version'){
+ console.log(candidateVersion());process.exit(0);
+}
 if(process.argv[2]==='--architecture'){
- const artifact=process.env.GLD_CUT_WORKER;
- if(!artifact||!existsSync(artifact)){console.error('Falta el Worker compilado para controlar la arquitectura');process.exit(2);}
- const p=spawnSync(process.execPath,['--test','--test-reporter=spec','tests/publicacion-workerd230.test.mjs'],{stdio:'inherit',env:process.env,timeout:180000});
+ const target=candidateVersion();
+ let artifact=process.env.GLD_CUT_WORKER;
+ if(!artifact){
+  const build=spawnSync(process.execPath,['scripts/compilar-worker.mjs',target],{stdio:'inherit',env:process.env,timeout:180000});
+  if(build.status!==0||build.error)process.exit(1);
+  artifact=join('entregas','worker'+target+'.mjs');
+ }
+ if(!existsSync(artifact)){console.error('Falta el Worker compilado para controlar la arquitectura');process.exit(2);}
+ const actual=readFileSync(artifact,'utf8').match(/\bWORKER_VERSION\s*=\s*['"](\d+)['"]/)?.[1];
+ if(actual!==target){console.error('La versión de la entrega no corresponde al candidato: '+actual+' / '+target);process.exit(1);}
+ const p=spawnSync(process.execPath,['--test','--test-reporter=spec','tests/publicacion-workerd230.test.mjs'],{stdio:'inherit',env:{...process.env,GLD_CUT_WORKER:artifact},timeout:180000});
  process.exit(p.status===0&&!p.error?0:1);
 }
 if(process.argv[2]==='--groups'){
