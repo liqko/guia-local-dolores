@@ -99,7 +99,7 @@ function observeHostingCoordinator230(input,metrics,ok){
  */
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
-  notices:Number(WORKER_VERSION)>=232&&Boolean(actor.env.GLD_PUBLICATION_NOTICES),
+  notices:Number(WORKER_VERSION)>=232,
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>}} */ options)=>observeHosting223('activate',async observe=>GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe})),
   inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
   confirmIntent:async (/** @type {{urgentSummary:{cutoff:number}}} */ intent)=>confirmUrgentIntent223(actor,intent),
@@ -138,19 +138,23 @@ async function deliverPublicationNotices232(actor){
   const {notice,nextAt}=/** @type {{notice:{id:string,cutoff:number,part:string,kind:string,at:number}|null,nextAt:number|null}} */ (await coord.dispatch({action:'notice-pending'}));
   if(!notice)return nextAt;
   const {id,cutoff,part,kind,at}=notice;
-  let delivered=false;
+  let receiptId='',status=null;
+  const body=JSON.stringify({id,cutoff,part,kind,at});
   try{
    const response=await delivery.fetch(new Request('https://publication-notices.internal/',{
     method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':id},
-    body:JSON.stringify({id,cutoff,part,kind,at}),signal:AbortSignal.timeout(10000)
+    body,signal:AbortSignal.timeout(10000)
    }));
+   status=response.status;
    if(response.ok){
     const receipt=await response.json();
-    delivered=receipt?.delivered===true&&receipt.id===id&&typeof receipt.receipt==='string'&&receipt.receipt.trim().length>0;
+    if(receipt?.delivered===true&&receipt.id===id&&typeof receipt.receipt==='string'&&receipt.receipt.length<=512)receiptId=receipt.receipt.trim();
    }
   }catch{ /* El aviso queda pendiente si el receptor no acredita su entrega. */ }
-  const result=/** @type {{nextAt:number|null}} */ (await coord.dispatch({action:delivered?'notice-ack':'notice-retry',noticeId:id}));
-  if(!delivered)return result.nextAt;
+  const result=/** @type {{nextAt:number|null}} */ (await coord.dispatch(receiptId?{action:'notice-ack',noticeId:id,noticeReceipt:receiptId}:{action:'notice-retry',noticeId:id}));
+  console.log(JSON.stringify({event:'gld_publication_notice232',id,cutoff,part,kind,status,
+   delivery_calls:1,request_bytes:new TextEncoder().encode(body).length,confirmed:Boolean(receiptId),next_at:result.nextAt}));
+  if(!receiptId)return result.nextAt;
  }
  return Date.now()+1000;
 }
@@ -252,7 +256,7 @@ async function hostingRecoveryRoute229(request,env){
  if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
  if(request.method==='POST'){const body=await request.json().catch(()=>null);if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);}
  try{
-  return json({success:true,...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
+  return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }
 

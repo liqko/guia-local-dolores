@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
-import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
+import worker,{GldPublicCache119,hasConfirmedDistribution} from './worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -151,6 +151,17 @@ try{
  assert.equal(failed.r.status,503);assert.equal(injected,true);
  assert.equal(rows.get('anunciantes/A').descripcion,'Guardado recuperable');
  assert.ok(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'));
+ if(hasConfirmedDistribution){
+  const beforePendingRead=allOperations.length;
+  const actor=env.GLD_PUBLIC_CACHE.get('guide-save-v132:A');
+  const response=await actor.fetch(new Request('https://test.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+  assert.equal(response.status,200);
+  const retained=await response.json();
+  assert.equal(retained.response.advertiser.datos.descripcion,'Ficha completa');
+  assert.equal(retained.metrics.rows_read,1);
+  assert.equal(retained.metrics.rows_written,0);
+  assert.equal(allOperations.length,beforePendingRead);
+ }
  env.GLD_PUBLIC_CACHE.failSql=null;
  const recoveryStart=allOperations.length;
  await env.GLD_PUBLIC_CACHE.runAlarms();

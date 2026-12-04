@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -125,7 +125,13 @@ export class HostingCoordinator223 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
-  if(notices)this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0)');
+  if(notices){
+   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0,receipt TEXT,confirmed_at INTEGER)');
+   const columns=[...this.sql.exec('PRAGMA table_info(hosting_notice232)')];
+   if(!columns.some(row=>row.name==='receipt'))this.sql.exec('ALTER TABLE hosting_notice232 ADD COLUMN receipt TEXT');
+   if(!columns.some(row=>row.name==='confirmed_at'))this.sql.exec('ALTER TABLE hosting_notice232 ADD COLUMN confirmed_at INTEGER');
+   this.sql.exec('CREATE INDEX IF NOT EXISTS hosting_notice_pending232 ON hosting_notice232(delivered,seq)');
+  }
  }
  /**
   * @preserve
@@ -143,7 +149,7 @@ export class HostingCoordinator223 {
   * @preserve
   * @overload
   * @param {{action:'manual-status',cutoff:number}} input
-  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
+  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,notices:{pending:any,lastConfirmed:any}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
   */
  /**
   * @preserve
@@ -275,7 +281,11 @@ export class HostingCoordinator223 {
   if(['notice-ack','notice-retry'].includes(input.action)){
    const pending=pendingNotice();
    if(!pending||pending.id!==input.noticeId)throw Error('Aviso pendiente distinto.');
-   if(input.action==='notice-ack'){q('UPDATE hosting_notice232 SET delivered=1 WHERE id=?',pending.id);return done({ok:true,nextAt:null});}
+   if(input.action==='notice-ack'){
+    if(typeof input.noticeReceipt!=='string'||!input.noticeReceipt.trim()||input.noticeReceipt.length>512)throw Error('Constancia de entrega inválida.');
+    q('UPDATE hosting_notice232 SET delivered=1,receipt=?,confirmed_at=? WHERE id=?',input.noticeReceipt,now,pending.id);
+    return done({ok:true,nextAt:null});
+   }
    const nextAt=now+Math.min(3600000,60000*2**Math.min(6,Number(pending.attempts)));
    q('UPDATE hosting_notice232 SET attempts=attempts+1,next=? WHERE id=?',nextAt,pending.id);
    return done({ok:true,nextAt});
@@ -309,7 +319,11 @@ export class HostingCoordinator223 {
    const row=q("SELECT value FROM hosting_cut223 WHERE cutoff<=? AND json_extract(value,'$.public.phase')='done' ORDER BY cutoff DESC LIMIT 1",cutoff)[0];
    const confirmed=row?JSON.parse(row.value):null;
    const held=lease();
-   return done({state:state(),lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
+   const notices=this.notices?{
+    pending:pendingNotice(),
+    lastConfirmed:q('SELECT id,cutoff,part,kind,receipt,confirmed_at FROM hosting_notice232 WHERE delivered=1 AND confirmed_at IS NOT NULL ORDER BY seq DESC LIMIT 1')[0]??null
+   }:null;
+   return done({state:state(),notices,lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
   }
   if(input.action==='manual-open'){
    const s=state();

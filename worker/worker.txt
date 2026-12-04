@@ -5238,7 +5238,7 @@ function efemPermisos(admin){
 async function routePanelV3({ path, request: request2, url, env, db, cache }) {
   if (path === "/suscriptores" && request2.method === "POST") {
     const body = await bodyOf(request2), action = actionOf(url, body);
-    if (action === "login") return json(await subscriberLogin({ env, db, body }));
+    if (action === "login" && Number(WORKER_VERSION)<232) return json(await subscriberLogin({ env, db, body }));
     if (action === "session") {
       const out2 = await subscriberSession({ env, request: request2 });
       return json(out2, out2.status || 200);
@@ -15036,7 +15036,7 @@ GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDComm
  const report={operations:{}};
  try{
   if(body.op!=='commerce-master-read209')await this.repairGuide132();
-  else if(await this.guideJob132())throw Object.assign(Error('Se está recuperando el último guardado del anuncio.'),{code:'COMMERCE_COPY_PREPARING'});
+  else if(Number(WORKER_VERSION)<232&&await this.guideJob132())throw Object.assign(Error('Se está recuperando el último guardado del anuncio.'),{code:'COMMERCE_COPY_PREPARING'});
   const response=await this.commerceMaster209({...body,report});
   return Response.json({response,metrics:this.metrics,operations:report.operations,kv:report.kv});
  }catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error)||'COMMERCE_COPY_UNAVAILABLE',metrics:this.metrics,operations:report.operations,kv:report.kv},{status:503});}
@@ -15912,12 +15912,12 @@ function publicRelation155(row){return {id:String(row.id||row.relacion_id||row.s
 */
 function subscriberEligible155(row){return !!row&&(row.activo===undefined||row.activo===null||row.activo===''||truthy(row.activo));}
 /**
- * @param {{id:string,sid:string,aid:string,actor:unknown,active:boolean,advertiserName?:unknown,now:string,before:GLDRecord228|null|undefined}} options
+ * @param {{id:string,sid:string,aid:string,actor:unknown,active:boolean,advertiserName?:unknown,now:string,before:GLDRecord228|null|undefined,boundary?:GLDDelegationCut232|null}} options
  */
-function ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before}){
+function ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before,boundary}){
  const schedule=Number(WORKER_VERSION)>=232?{delegacion_corte232:active
   ?roleName159(before?.rol)==='PROPIETARIO'&&truthy(before?.activo)?before?.delegacion_corte232??null
-   :{cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:null,perms:[]}
+   :boundary??{cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:null,perms:[]}
   :null}:{};
  return {...schedule,relacion_id:id,suscriptor_id:sid,anunciante_id:aid,rol:'PROPIETARIO',activo:active,...(advertiserName?{anunciante_nombre:advertiserName}:{}),permisos:'',permisos_definidos:false,actualizado:now,actualizado_por:actor,...(!before?{fecha_alta:now}:{})};
 }
@@ -16080,7 +16080,9 @@ async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,ex
  if(v.doc&&(String(v.doc.suscriptor_id)!==sid||String(v.doc.anunciante_id)!==aid))throw httpError('Vínculo inconsistente.',409);
  if((previous&&!v.doc)||(v.doc&&!v.updateTime))throw httpError('Cambió el vínculo. Reintentá.',409);
  if(expectedRevision!==undefined&&expectedRevision!==await wholeRevisionInternal(v.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
- const patch=ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before:v.doc});
+ const boundary=Number(WORKER_VERSION)>=232&&active&&v.doc&&roleName159(v.doc.rol)!=='PROPIETARIO'
+  ?await delegationBoundary232(env,v.doc,'PROPIETARIO',[],normalizeDelegatedPermissions155,fence.doc):undefined;
+ const patch=ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before:v.doc,boundary});
  if(v.doc&&v.doc.activo===active&&roleName159(v.doc.rol)==='PROPIETARIO'&&!affected.length&&!extra.length)return {success:true,updated:false,relacion:publicRelation155(v.doc),revision:await wholeRevisionInternal(v.doc)};
  entries.push({collection:'suscriptor_anunciante',id,before:v.doc,patch,options:v.doc?{updateTime:v.updateTime}:{mustNotExist:true}});
  const ownedAdmin={...(fence.doc||{}),con_titular:!!active},adminPatch={revision_titularidad:crypto.randomUUID(),con_titular:!!active,...(rules?validityOnOwner155(ownedAdmin,rules,now):{})},adminAfter={...ownedAdmin,...adminPatch};
@@ -16138,7 +16140,12 @@ async function delegationBoundary232(env,prior,role,requested,normalize,admin){
   }
  }
  if(previousRole&&(previousRole===role||role==='MANAGER')&&requested.every(permission=>previousPerms.includes(permission)))return null;
- return {cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:previousRole==='MANAGER'?'MANAGER':previousRole?role:null,perms:requested.filter(permission=>previousPerms.includes(permission))};
+ const promotingOwner=role==='PROPIETARIO';
+ return {cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:promotingOwner?previousRole:previousRole==='MANAGER'?'MANAGER':previousRole?role:null,perms:promotingOwner?previousPerms:requested.filter(permission=>previousPerms.includes(permission))};
+}
+/** @param {unknown} value */
+function normalizeDelegatedPermissions155(value){
+ return [...new Set((Array.isArray(value)?value:String(value||'').split(/[;,|\n]/)).map(x=>String(x).trim().toUpperCase()).filter(Boolean))].sort();
 }
 /**
  * @param {{db:GLDOwnershipDb231,env:GLDRecord228,auth:GLDRecord228,aid:string,body:GLDRecord228,cache?:GLDCachePort228}} options
@@ -16161,7 +16168,7 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  if(current.doc&&(String(current.doc.suscriptor_id)!==sid||String(current.doc.anunciante_id)!==aid))throw httpError('El vínculo no corresponde a esta persona y anunciante.',409);
  if(auth.owner&&roleName159(current.doc?.rol)==='PROPIETARIO'&&truthy(current.doc?.activo))throw httpError('No se puede modificar la titularidad desde la delegación.',403);
  if(body.revision!==await wholeRevisionInternal(current.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
- const normalize=(/** @type {unknown} */ v)=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[;,|\n]/)).map(x=>String(x).trim().toUpperCase()).filter(Boolean))].sort();
+ const normalize=normalizeDelegatedPermissions155;
  const allowed=normalize(admin?.funcionalidades).concat(['PUBLICIDAD','EMPLEO']),perms=role==='PROPIETARIO'?[]:normalize(body.permisos);
  if(role==='MANAGER'&&perms.includes('MODIFICAR_DATOS'))throw httpError('El manager no puede modificar la información del anuncio.',403);
  if(role==='ADMINISTRADOR')allowed.push('MODIFICAR_DATOS');

@@ -107,10 +107,14 @@ test('una delegación conserva sólo los derechos anteriores que siguen solicita
  const normalize=values=>String(values??'').split(',').map(value=>value.trim()).filter(Boolean);
  const staged=await w.delegationBoundary232(h.env,old,'ADMINISTRADOR',wanted,normalize,{});
  assert.deepEqual(staged,{cutoff:Date.UTC(2026,11,5,4),role:'MANAGER',perms:['PROMOS']});
+ const promotion=await w.delegationBoundary232(h.env,old,'PROPIETARIO',[],normalize,{});
+ assert.deepEqual(promotion,{cutoff:staged.cutoff,role:'MANAGER',perms:['PROMOS','EVENTOS']});
+ const owner={rol:'PROPIETARIO',permisos:'',delegationCut:promotion};
+ assert.deepEqual((await w.confirmedDelegations232(h.env,[owner])).map(row=>[row.rol,row.permisos]),[['MANAGER','PROMOS, EVENTOS']]);
  const configured={rol:'ADMINISTRADOR',permisos:wanted.join(', '),delegationCut:staged};
  assert.deepEqual((await w.confirmedDelegations232(h.env,[configured])).map(row=>[row.rol,row.permisos]),[['MANAGER','PROMOS']]);
  time=staged.cutoff+1000;
  assert.deepEqual((await w.confirmedDelegations232(h.env,[configured])).map(row=>row.permisos),['PROMOS']);
  h.confirm(staged.cutoff);
- assert.deepEqual(await w.confirmedDelegations232(h.env,[configured]),[configured]);
+ assert.deepEqual(await w.confirmedDelegations232(h.env,[configured,owner]),[configured,owner]);
 });

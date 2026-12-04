@@ -125,6 +125,9 @@ test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de res
  }});
  assert.equal((await f.run()).public,'pending');
  assert.deepEqual(calls.map(x=>[x.part,x.kind]),[['public','failed']]);
+ const queued=(await f.coord({action:'manual-status'})).notices;
+ assert.equal(queued.pending.id,calls[0].id);
+ assert.equal(queued.lastConfirmed,null);
  f.setCorruptDistributed(false);
  f.restart();
  await f.fire();
@@ -136,6 +139,10 @@ test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de res
  assert.equal(calls[0].id,calls[2].id);
  await f.run();
  assert.equal(calls.length,4);
+ f.restart();
+ const confirmed=(await f.coord({action:'manual-status'})).notices;
+ assert.equal(confirmed.pending,null);
+ assert.deepEqual(confirmed.lastConfirmed,{id:calls[3].id,cutoff,part:'public',kind:'resolved',receipt:'recepcion-4',confirmed_at:f.clock()});
 });
 test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin reactivar',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;
@@ -145,6 +152,10 @@ test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin re
  assert.equal((await f.stateOf(cutoff)).public.phase,'released');
  assert.equal(f.counts().posts,1);
  assert(f.alarm());
+ const unbound=(await f.coord({action:'manual-status'})).notices;
+ assert.equal(unbound.pending.kind,'failed');
+ assert.equal(unbound.pending.attempts,0);
+ assert.equal(unbound.lastConfirmed,null);
  f.setCorruptDistributed(false);
  f.restart();
  await f.fire();
