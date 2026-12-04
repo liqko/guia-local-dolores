@@ -15,23 +15,53 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   const html=await readFile(join(stage,'plataforma/carcasa.html'),'utf8');
   assert(!/<script\b[^>]*src=["']\/plataforma\/(?!assets\/app\/|territorio-cache\.js)/.test(html));
   assert(html.includes('src="/plataforma/territorio-cache.js"'));
-  const footer=await readFile(join(stage,'plataforma/pie.html'),'utf8');
   const telemetry=first.files['/plataforma/telemetria.js'];
   assert(html.includes('src="'+telemetry+'"'));
-  assert(footer.includes('src="'+telemetry+'"'));
-  for(const image of ['logo-guia-local.png','fondo-ciudad.jpg']){
-   const original='/plataforma/assets/marca/'+image;
-   assert.deepEqual(await readFile(join(stage,first.files[original])),await readFile(join(stage,original)));
+  const logo='/plataforma/assets/marca/logo-nuevo-ar.webp',fondo='/plataforma/assets/marca/fondo-ciudad.webp';
+  assert.equal(first.files[logo],first.files['/plataforma/assets/marca/logo-guia-local.png']);
+  assert.equal(first.files[logo],first.files['/plataforma/assets/marca/pie-guia-local.png']);
+  for(const path of [logo,fondo]){
+   assert.match(first.files[path],/\.webp$/);
+   assert.deepEqual(await readFile(join(stage,first.files[path])),await readFile(join(stage,path)));
   }
-  const brand=await readFile(join(stage,first.files['/plataforma/marca-global.js']),'utf8');
-  assert.equal(brand,await readFile(join(stage,'plataforma/marca-global.js'),'utf8'));
-  assert(brand.includes("resources.gldPie||'/plataforma/pie'"));
-  assert(html.includes('data-gld-pie="'+first.files['/plataforma/pie-componente.txt']+'"'));
+  assert((await readFile(join(stage,first.files[logo]))).length===28958);
+  assert((await readFile(join(stage,first.files[fondo]))).length<(await readFile(join(stage,'plataforma/assets/marca/fondo-ciudad.jpg'))).length);
+  const component=first.files['/plataforma/marca-global.js'];
+  const brand=await readFile(join(stage,component),'utf8');
+  assert(!/\bfetch\s*\(|DOMParser|gldPieCss|pie-componente\.txt/.test(brand),'No debe descargar otro documento');
+  assert(brand.includes("const LOGO='"+first.files[logo]+"'"));
+  assert(brand.includes('src=\\"'+first.files[logo]+'\\"'));
+  assert(brand.includes('https://qr.afip.gob.ar/?qr=QTyAs8_WRdZQ-dCG6_xlQA'));
+  assert(brand.includes('https://www.afip.gob.ar/images/f960/DATAWEB.jpg'));
+  assert(brand.includes('href=\\"mailto:hola@guialocal.ar\\"'));
+  assert(brand.includes('shadow.append(estilo(CSS_PIE),template.content.cloneNode(true))'));
+  assert.equal(first.files['/plataforma/pie-componente.txt'],undefined);
+  for(const [name,source] of Object.entries(originals)){
+   if(!/marca-global\.js/.test(source))continue;
+   const page=await readFile(join(stage,'plataforma',name),'utf8');
+   assert.equal((page.match(/<script\b[^>]*\bsrc=["'][^"']*-marca-global\.js["'][^>]*>/gi)||[]).length,1,name);
+   assert(page.includes('src="'+component+'"'),name);
+   assert(!/data-gld-(?:pie-css|pie|marca-css|logo|fondo)=/.test(page),name);
+  }
+  const legacy=await readFile(join(stage,'plataforma/pie.html'),'utf8');
+  assert(legacy.includes('src="'+component+'"'));
+  assert(legacy.includes('data-gld-pie-solo="1"'));
+  assert(!/<footer\b|telemetria\.js|pie\.css/.test(legacy));
   assert(html.includes("url:'./empleo'"));
   assert(JSON.parse(await readFile('firebase.json','utf8')).hosting.cleanUrls);
   await reset();
   const again=await versionarRecursos(stage);
   assert.deepEqual(again.files,first.files);
+  await reset();
+  const sourceLogo=join(stage,logo);
+  const saved=await readFile(sourceLogo);
+  await writeFile(sourceLogo,Buffer.concat([saved,Buffer.from([0])]));
+  const changedLogo=await versionarRecursos(stage);
+  assert.notEqual(changedLogo.files[logo],first.files[logo]);
+  assert.equal(changedLogo.files[fondo],first.files[fondo]);
+  assert.equal(changedLogo.files['/plataforma/assets/marca/pie-acp-media.png'],first.files['/plataforma/assets/marca/pie-acp-media.png']);
+  assert.notEqual(changedLogo.files['/plataforma/marca-global.js'],component);
+  await writeFile(sourceLogo,saved);
   await reset();
   await writeFile(join(stage,'plataforma/territorio-cache.js'),'window.GLD_CATALOGO_TERRITORIAL={revision:2};');
   const changed=await versionarRecursos(stage);
