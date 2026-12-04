@@ -9,14 +9,46 @@ concurrency:
   group: control-integral-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  alcance:
+    name: Verificar alcance real
+    runs-on: ubuntu-latest
+    outputs:
+      presentation: ${{ steps.diff.outputs.presentation }}
+      areas: ${{ steps.diff.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Identificar dependencias modificadas
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            scope=$(node scripts/control-integral.cjs --scope "$BASE" HEAD)
+          else
+            scope='{"presentation":false,"groups":["usuario","anunciante","administrador","compartido","navegador"]}'
+          fi
+          echo "presentation=$(node -e 'console.log(JSON.parse(process.argv[1]).presentation)' "$scope")" >> "$GITHUB_OUTPUT"
+          echo "areas=$(node -e 'console.log(JSON.stringify(JSON.parse(process.argv[1]).groups))' "$scope")" >> "$GITHUB_OUTPUT"
+      - name: Validar cambio exclusivamente cromático
+        if: steps.diff.outputs.presentation == 'true'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/control-integral.cjs --visual "$BASE" HEAD
   verificar:
+    needs: [alcance]
+    if: needs.alcance.outputs.presentation != 'true'
     name: ${{ matrix.area }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        area: [usuario, anunciante, administrador, compartido, navegador]
+        area: ${{ fromJSON(needs.alcance.outputs.areas) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,12 +72,15 @@ jobs:
   resultado:
     name: Resultado integral obligatorio
     runs-on: ubuntu-latest
-    needs: [verificar]
+    needs: [alcance, verificar]
     if: always()
     steps:
       - name: Bloquear aprobación si alguna parte falla
         env:
           RESULTADO: ${{ needs.verificar.result }}
+          ALCANCE: ${{ needs.alcance.result }}
+          VISUAL: ${{ needs.alcance.outputs.presentation }}
         run: |
           echo "Resultado de todas las interfaces: $RESULTADO"
-          test "$RESULTADO" = success
+          test "$ALCANCE" = success
+          if [ "$VISUAL" = true ]; then test "$RESULTADO" = skipped; else test "$RESULTADO" = success; fi
