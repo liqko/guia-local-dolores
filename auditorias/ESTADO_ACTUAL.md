@@ -1,3 +1,9 @@
+## 04/12/2026 — Worker 232: compuerta de urgencia, copias y recuperación
+
+La ejecución [47337504441](https://github.com/liqko/guia-local-dolores/actions/runs/47337504441) verificó `ac3f0b91`: cero diagnósticos, 182 pruebas obligatorias, 55 de compatibilidad y 10 registros de consumo idénticos. El control de urgencias cubre rechazo sin autorización, rol insuficiente y alcance distinto, seguido de activación y confirmación coordinadas. El corte ordinario comprueba los archivos preparados que Hosting sirve. Las pruebas reproducen una copia truncada, reintento sin nueva activación y un cron omitido recuperado por alarma.
+
+El coordinador persiste avisos de fallo y resolución, conserva su orden y reintenta hasta que el receptor confirma la entrega. Esto se comprobó con un receptor simulado que devolvió 503 en el primer intento. Queda pendiente enlazar `GLD_PUBLICATION_NOTICES` con un receptor autorizado y comprobar recepción efectiva por el titular, así como completar la aplicación transversal de nuevas asignaciones y ampliaciones de permisos al corte y el control de copias y consumo de todos los recorridos. No se fusionó ni instaló.
+
 ## 04/12/2026 — Worker 232: autorización de publicación anticipada
 
 Intervención en curso sobre `81444026`. Gran Hermano → Configuración de plataforma registra el alcance exacto, motivo, vigencia, titular y revocación. El coordinador existente controla la autorización en la preparación y antes de activar Hosting. La publicación anticipada empieza deshabilitada. La ejecución no modifica la suite independiente que aún simula una urgencia sin autorización de Gran Hermano.
