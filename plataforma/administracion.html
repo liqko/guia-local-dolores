@@ -2282,6 +2282,7 @@ function ghSedeEditor_(s,activities,actions,nodes,common,soloConsulta=false){
 }
 
 let ANUNCIANTE_ACTUAL='';
+let GH_FICHA_SOLICITUD=0;
 let ANUNCIANTE_CIUDADES=[];
 
 const GH_ESTADO_ANU155={BLOQUEO_ADMINISTRATIVO:'Bloqueado por Gran Hermano',DESACTIVACION_VOLUNTARIA:'Desactivado por el anunciante',VENCIDO:'Vencido',FICHA_INCOMPLETA:'Ficha incompleta: no se publica'};
@@ -2319,12 +2320,23 @@ async function ghActividadAnu155(id,accion,extra={}){
   }catch(e){const msg=document.getElementById('anuEstadoMsg155');if(msg)msg.textContent=e?.message||'No se pudo cambiar el estado.';botones.forEach(b=>b.disabled=false);}
 }
 async function detalleAnu(id){
+  const solicitud=++GH_FICHA_SOLICITUD,session=TOKEN;
   document.getElementById('anuListado').classList.add('hidden');document.getElementById('anuFicha').classList.remove('hidden');
   const box=document.getElementById('detalle'),same=ANUNCIANTE_ACTUAL===id&&box.querySelector('#anuSeccionClasificacion');
   if(!same)box.textContent='Cargando...';
   try{
     await ghCargarCiudades();
-    const j=await api('detalle_anunciante',{anunciante_id:id});
+    const leer=()=>api('detalle_anunciante',{anunciante_id:id});
+    let j;
+    try{j=await leer();}
+    catch(error){if(error.code!=='COMMERCE_COPY_PREPARING')throw error;}
+    if(!j||j.pendiente_actualizacion){
+      await new Promise(resolve=>setTimeout(resolve,1200));
+      if(solicitud!==GH_FICHA_SOLICITUD||session!==TOKEN)return;
+      try{j=await leer();}
+      catch(error){if(!j||error.status===401||error.status===403)throw error;}
+    }
+    if(solicitud!==GH_FICHA_SOLICITUD||session!==TOKEN)return;
     GH_AD_SUPPORTED147=j.publicidad_reglas_version===147;
     const catalogTypes=['niveles_anunciante','segmentos','categorias','funcionalidades','actividades_clave','acciones','nodos','publicidad_ubicaciones','publicidad_categorias'];
     const catalogResults=await Promise.allSettled(catalogTypes.map(tipo=>api('listar_catalogo',{tipo})));
@@ -2332,6 +2344,7 @@ async function detalleAnu(id){
     catalogResults.forEach((r,i)=>{if(r.status==='fulfilled')GH_CATALOG_CACHE[catalogTypes[i]]=r.value.results||[];});
     if(catalogResults[0].status==='fulfilled'&&catalogResults[0].value.vigencia_reglas)GH_VIGENCIAS155=catalogResults[0].value.vigencia_reglas;
     const catalogFailures=catalogResults.some(r=>r.status==='rejected');
+    if(solicitud!==GH_FICHA_SOLICITUD||session!==TOKEN)return;
     ANUNCIANTE_ACTUAL=id; ANUNCIANTE_CIUDADES=[...new Set((j.sedes||[]).map(s=>String(s.ciudad_id||'').trim()).filter(Boolean))]; const a=j.anunciante||{},adm=j.administracion||{},nombre=a.nombre||adm.nombre||id,nivel=String(adm.nivel??'').trim();
     const nivelOpts=(nivJ.results||[]).filter(x=>x.activo!==false).sort((x,y)=>Number(x.orden??x.numero)-Number(y.orden??y.numero)).map(x=>{const v=GLD_CLASSIFICATION.ids(x).includes(nivel)?nivel:String(x.numero??x.nivel_id??x.id??'');return '<option value="'+esc(v)+'" '+(nivel===v?'selected':'')+'>'+esc(GLD_CLASSIFICATION.levelLabel(x))+'</option>';}).join('');
     const segActual=String(a.segmento_id||''); const segOpts='<option value="">Sin segmento</option>'+(segJ.results||[]).filter(x=>x.activo!==false).map(x=>{const v=String(x.segmento_id||x.id||'');return '<option value="'+esc(v)+'" '+(segActual===v?'selected':'')+'>'+esc(x.nombre||v)+'</option>';}).join('');
@@ -2366,6 +2379,7 @@ async function detalleAnu(id){
     ].filter(Boolean).join('');
     const categoriasConsulta=(catJ.results||[]).filter(x=>catsActual.has(String(x.categoria_id||x.id||''))).map(x=>'<div class="kv"><span>'+esc(x.nombre||x.categoria_id||x.id)+'</span></div>').join('');
     const categoriasSinCatalogo=[...catsActual].filter(cid=>!(catJ.results||[]).some(x=>String(x.categoria_id||x.id||'')===cid)).map(cid=>'<div class="kv"><span>'+esc(cid)+'</span></div>').join('');
+    if(solicitud!==GH_FICHA_SOLICITUD||session!==TOKEN)return;
     box.innerHTML=
       '<h3>'+esc(nombre)+'</h3><div class="muted" style="margin-bottom:12px">ID: '+esc(id)+'</div>'+
       '<details class="card" open id="anuSeccionClasificacion">'+
@@ -2433,12 +2447,13 @@ async function detalleAnu(id){
     GH_EDIT_BASE={...ghAdvertiserFormPayload_(),revision_comercial:j.revision_comercial,revision_perfil:j.revision_perfil,revision_sedes:j.revision_sedes};
     informarAltura();
   }catch(e){
+    if(solicitud!==GH_FICHA_SOLICITUD||session!==TOKEN)return;
     const message=document.createElement('p');message.className='error';message.setAttribute('role','status');message.textContent=e.message;
-    if(same&&e.status===503)box.prepend(message);else box.replaceChildren(message);
+    if(same&&(!e.status||e.status>=500))box.prepend(message);else box.replaceChildren(message);
   }
 }
 
-function volverAnunciantes(){document.getElementById('anuFicha').classList.add('hidden');document.getElementById('anuListado').classList.remove('hidden');ANUNCIANTE_ACTUAL='';informarAltura();}
+function volverAnunciantes(){GH_FICHA_SOLICITUD++;document.getElementById('anuFicha').classList.add('hidden');document.getElementById('anuListado').classList.remove('hidden');ANUNCIANTE_ACTUAL='';informarAltura();}
 
 function ghAdvertiserFormPayload_(){
   const funcionalidades=[...new Set([...document.querySelectorAll('[data-anu-fun]:checked')].map(x=>x.getAttribute('data-anu-fun')).concat(GH_INFO_ANUNCIANTE_HIDDEN_IDS))];

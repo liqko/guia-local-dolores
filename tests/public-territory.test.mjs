@@ -134,27 +134,25 @@ test('corte de datos conserva el código del catálogo activo y cambia sólo las
  assert.equal((await browser(text).load()).ciudades.length,2);
 });
 
-test('el endpoint territorial público se recupera desde el catálogo instalado',async()=>{
- const {territoryPublicationParts}=await import('../scripts/publicacion-core.mjs');
+test('el endpoint territorial público sólo lee el último catálogo confirmado por el coordinador',async()=>{
  const bridge=await readFile(new URL('../scripts/publicacion-worker-bridge.txt',import.meta.url),'utf8');
  const start=bridge.indexOf('async function publishedTerritory232(');
  assert(start>=0);
- const route=Function('GLD_PUBLICADOR223','EMP_AREAS109','json',
-  bridge.slice(start)+';return publishedTerritory232;')({territoryPublicationParts},['Salud'],
-   (body,status,headers)=>Response.json(body,{status,headers}));
- const revision='a'.repeat(64);
  const data={success:true,ciudades:[{ciudad_id:'DOL'}],paises:[],provincias:[]};
- const source=[
-  '// GLD_TERRITORY_REVISION '+revision,
-  'const published = '+JSON.stringify({revision,data})+';',
-  'const paquetes = /* GLD_CITY_BOOKS */ JSON.parse("{}");',
- ].join('\n');
- const read=async url=>{
-  assert.equal(new URL(url).pathname,'/plataforma/territorio-cache.js');
-  return new Response(source);
- };
- assert.deepEqual(await (await route('/territory/public',read)).json(),data);
- assert.deepEqual((await (await route('/empleo/catalogo',read)).json()).ciudades,data.ciudades);
- const missing=await route('/territory/public',async()=>new Response('',{status:503}));
- assert.equal(missing.status,503);
+ const cutoff=Date.UTC(2026,11,1,4);
+ let edition={cutoff,data};const calls=[];
+ const route=Function('hasCityBookActor','cityBookSharedState','EMP_AREAS109','json',
+  bridge.slice(start)+';return publishedTerritory232;')(
+   env=>env.enabled,async (env,request)=>{calls.push(request);return edition;},['Salud'],
+   (body,status,headers)=>Response.json(body,{status,headers}));
+ const env={enabled:true};
+ const territory=await route('/territory/public',env);
+ assert.equal(territory.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
+ assert.deepEqual(await territory.json(),data);
+ const employment=await route('/empleo/catalogo',env);
+ assert.deepEqual((await employment.json()).ciudades,data.ciudades);
+ assert.deepEqual(calls,[{op:'city-book-territory232'},{op:'city-book-territory232'}]);
+ edition={};
+ assert.equal((await route('/territory/public',env)).status,503);
+ assert.equal((await route('/territory/public',{})).status,503);
 });
