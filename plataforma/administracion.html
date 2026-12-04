@@ -3235,7 +3235,7 @@ function ghRenderCatalogo(def,rows){
  }
  if(def.tipo==='prestaciones'){
   const items=listado.map(row=>{const id=String(row.prestacion_id||row.id||''),nombre=String(row.nombre||''),activo=row.activo!==false,icono=String(row.icono||'');return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activa':'Inactiva')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'"></label><label>Ícono (Font Awesome)<input data-cat-icono="'+esc(id)+'" value="'+esc(icono)+'" placeholder="Ej.: wifi"></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+'> Activa</label><button onclick="ghGuardarCatalogo(\'prestaciones\',\''+esc(id)+'\')">Guardar</button></details>';}).join('');
-  box.innerHTML='<div class="toolbar"><button onclick="ghNuevaPrestacion_()">+ Agregar prestación</button></div>'+items;return;
+  box.innerHTML='<div class="toolbar"><button onclick="ghNuevaPrestacion_()">+ Agregar prestación</button><button type="button" onclick="ghAgregarAccesibilidad_()">Incorporar prestaciones de accesibilidad</button></div>'+items;return;
  }
  if(def.tipo!=='niveles_anunciante'){
   const items=listado.map(x=>{const id=String(x[def.idField]||x.id||''),nombre=GLD_CLASSIFICATION.name(x),activo=GLD_CLASSIFICATION.active(x);
@@ -3440,6 +3440,37 @@ async function ghGuardarCategoriasActividades(){
  }finally{btn.disabled=false;}
 }
 let GH_PRESTACION_CREANDO=false;
+const GH_PRESTACIONES_ACCESIBILIDAD=Object.freeze([
+ ['acceso_silla_ruedas','Acceso para sillas de ruedas','wheelchair'],
+ ['rampa_acceso','Rampa de acceso','wheelchair'],
+ ['bano_adaptado','Baño adaptado','restroom'],
+ ['estacionamiento_reservado','Estacionamiento reservado para personas con discapacidad','parking'],
+ ['ascensor_accesible','Ascensor accesible','wheelchair'],
+ ['perros_asistencia','Admisión de perros de asistencia','dog'],
+ ['carta_braille','Carta en braille','braille'],
+ ['lengua_senas','Atención en lengua de señas','hands']
+]);
+async function ghAgregarAccesibilidad_(){
+ if(GH_PRESTACION_CREANDO)return;
+ const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+ const existing=GH_CATALOG_CACHE.prestaciones;
+ if(!Array.isArray(existing)){alert('Cargá primero el catálogo de prestaciones.');return;}
+ const missing=GH_PRESTACIONES_ACCESIBILIDAD.filter(([id,nombre])=>!existing.some(row=>String(row.prestacion_id||row.id)===id||normalize(row.nombre)===normalize(nombre)));
+ if(!missing.length){alert('Las prestaciones de accesibilidad ya están incorporadas.');return;}
+ if(!confirm('Agregar '+missing.length+' prestaciones de accesibilidad al catálogo existente? No se asignarán a ningún comercio.'))return;
+ GH_PRESTACION_CREANDO=true;
+ let saved=0;
+ try{
+  for(const [id,nombre,icono] of missing){
+   await ghGuardarCatalogo('prestaciones',id,{prestacion_id:id,nombre,icono,activo:true});
+   if(!(GH_CATALOG_CACHE.prestaciones||[]).some(row=>String(row.prestacion_id||row.id)===id))throw Error('No se confirmó '+nombre);
+   saved++;
+  }
+  alert('Prestaciones incorporadas: '+saved+'.');
+ }catch(e){alert('Confirmadas: '+saved+' de '+missing.length+'. '+String(e.message||e));}
+ finally{GH_PRESTACION_CREANDO=false;}
+}
+
 async function ghNuevaPrestacion_(){
  if(GH_PRESTACION_CREANDO)return;
  const nombre=prompt('Nombre de la nueva prestación:');if(!nombre?.trim())return;
