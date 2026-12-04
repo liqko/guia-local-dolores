@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
-import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
+import worker,{GldPublicCache119,hasConfirmedDistribution} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {sqliteNamespace} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
@@ -139,6 +139,23 @@ try{
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['PROMOS']},409);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['NO_EXISTE'],revision:rel.revision},400);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['MODIFICAR_DATOS'],revision:rel.revision},403);
+ const fixtureClock=Date.now;
+ const confirmDelegate=async()=>{
+  if(!hasConfirmedDistribution)return;
+  const cutoff=rows.get('suscriptor_anunciante/M__A').delegacion_corte232.cutoff;
+  assert.equal(new Date(cutoff).getUTCHours(),4);
+  Date.now=()=>cutoff+1000;
+  const coordinator=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+  const response=await coordinator.fetch(new Request('https://public-cache.internal/',{
+   method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:{cutoff,revisions:{},cities:{}}})
+  }));
+  assert.equal(response.status,200,await response.text());
+ };
+ if(hasConfirmedDistribution){
+  const before=await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'});
+  assert.deepEqual(before.j.anunciantes,[]);
+  await confirmDelegate();
+ }
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  const managerToken=ownerToken;await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
  await assertStatus('owner','/commerce/team?advertiserId=A',undefined,403);
@@ -152,15 +169,28 @@ try{
  }
  ownerToken=initialOwner;
  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'ADMINISTRADOR',permisos:['MODIFICAR_DATOS'],revision:rel.revision})).j;
+ if(hasConfirmedDistribution){
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
+  await confirmDelegate();
+ }
+
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/commerce?action=anunciante&advertiserId=A');await assertStatus('owner','/empleo/panel?anunciante_id=A',undefined,403);
  const delegatedToken=ownerToken;ownerToken=initialOwner;
  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],revision:rel.revision})).j;
+ if(hasConfirmedDistribution){
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  await assertStatus('owner','/empleo/panel?anunciante_id=A',undefined,403);
+  await confirmDelegate();
+ }
+
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/empleo/panel?anunciante_id=A');await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
  const lastManager=ownerToken;ownerToken=initialOwner;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
+ Date.now=fixtureClock;
  await assertStatus('admin','/superadmin/subscribers/S/reset-access',{nueva_clave:'NO_CAMBIAR',revision:'old'},404);
  assert.equal(rows.get('suscriptores/S').clave,'test-password');
  let login=await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'});

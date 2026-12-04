@@ -6723,7 +6723,8 @@ function perms(/** @type {GLDRecord228|null|undefined} */ rel,/** @type {GLDReco
 }
 
 /**
- * @typedef {GLDRecord228 & {suscriptor_id:string,anunciante_id:string,anunciante_nombre:string,rol:string,permisos:string,permisos_definidos:boolean,activo:boolean}} GLDSubscriberAuthorization231
+ * @typedef {{cutoff:number,role:string|null,perms:string[]}} GLDDelegationCut232
+ * @typedef {GLDRecord228 & {suscriptor_id:string,anunciante_id:string,anunciante_nombre:string,rol:string,permisos:string,permisos_definidos:boolean,activo:boolean,delegationCut?:GLDDelegationCut232}} GLDSubscriberAuthorization231
  * @param {{env:GLDActorEnvironment231,db:Pick<GLDSourceDb228,'get'|'queryEqual'> & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {loginRelations?:(sid:string,version:number)=>Promise<GLDRecord228[]>,loginAdvertiser?:(collection:string,id:string)=>Promise<GLDRecord228|null>,loginAuthorizationBundle161?:(sid:string,version:number,build:()=>Promise<GLDSubscriberAuthorization231[]>)=>Promise<GLDSubscriberAuthorization231[]>},body:GLDRecord228}} options
  */
 async function subscriberLoginV2({env,db,body}){
@@ -6760,13 +6761,16 @@ async function subscriberLoginV2({env,db,body}){
         rol:text(rel.rol).toUpperCase(),
         permisos:perms(rel,admin),
         permisos_definidos:rel.permisos_definidos===true,
+        ...(rel.delegacion_corte232?{delegationCut:/** @type {GLDDelegationCut232} */ (rel.delegacion_corte232)}:{}),
         activo:true
       };
     }));
   
       return enriched;
   };
-  const enriched=await (db.loginAuthorizationBundle161?db.loginAuthorizationBundle161(sid,Number(state.version||0),buildRelations161):buildRelations161());
+  const configured=await (db.loginAuthorizationBundle161?db.loginAuthorizationBundle161(sid,Number(state.version||0),buildRelations161):buildRelations161());
+  const eligible=Number(WORKER_VERSION)>=232?await confirmedDelegations232(env,configured):configured;
+  const enriched=eligible.map(({delegationCut:_pending,...relation})=>relation);
 
   const token=await issue(env,{
     sid,
@@ -16081,6 +16085,46 @@ async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,ex
  const row=saved[affected.length];return {success:true,updated:true,relacion:publicRelation155(row),revision:await wholeRevisionInternal(row),vigencia};
 }
 /**
+ * @param {GLDActorEnvironment231} env
+ * @param {GLDSubscriberAuthorization231[]} relations
+ */
+async function confirmedDelegations232(env,relations){
+ let cutoff=0;
+ if(hasCityBookActor(env)&&relations.some(relation=>relation.delegationCut&&Date.now()>=relation.delegationCut.cutoff)){
+  const checkpoint=await cityBookSharedState(env,{op:'city-book-checkpoint'}).catch(()=>null);
+  if(checkpoint?.gh_summary?.cutoff===checkpoint?.cutoff)cutoff=Number(checkpoint?.cutoff)||0;
+ }
+ return relations.flatMap(relation=>{
+  const pending=relation.delegationCut;
+  if(!pending||pending.cutoff<=cutoff)return [relation];
+  return pending.role?[{...relation,rol:pending.role,permisos:pending.perms.join(', '),permisos_definidos:true}]:[];
+ });
+}
+/**
+ * @param {GLDActorEnvironment231} env
+ * @param {GLDRecord228|null|undefined} prior
+ * @param {string} role
+ * @param {string[]} requested
+ * @param {(value:unknown)=>string[]} normalize
+ * @param {GLDRecord228|null|undefined} admin
+ */
+async function delegationBoundary232(env,prior,role,requested,normalize,admin){
+ let previousRole=prior&&truthy(prior.activo)?roleName159(prior.rol):null;
+ let previousPerms=previousRole?normalize(prior?.permisos_definidos===true?prior.permisos:prior?.permisos||admin?.funcionalidades):[];
+ if(previousRole==='ADMINISTRADOR'&&prior?.permisos_definidos!==true)previousPerms=[...new Set([...previousPerms,'EMPLEO','PUBLICIDAD','MODIFICAR_DATOS'])];
+ const pending=/** @type {GLDDelegationCut232|undefined} */ (prior?.delegacion_corte232);
+ if(pending){
+  const ready=Date.now()>=pending.cutoff&&hasCityBookActor(env)?
+   await cityBookSharedState(env,{op:'city-book-checkpoint'}).catch(()=>null):null;
+  if(!ready||ready.gh_summary?.cutoff!==ready.cutoff||ready.cutoff<pending.cutoff){
+   previousRole=pending.role;
+   previousPerms=pending.perms;
+  }
+ }
+ if(previousRole&&(previousRole===role||role==='MANAGER')&&requested.every(permission=>previousPerms.includes(permission)))return null;
+ return {cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:previousRole==='MANAGER'?'MANAGER':previousRole?role:null,perms:requested.filter(permission=>previousPerms.includes(permission))};
+}
+/**
  * @param {{db:GLDOwnershipDb231,env:GLDRecord228,auth:GLDRecord228,aid:string,body:GLDRecord228,cache?:GLDCachePort228}} options
  */
 async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined}){
@@ -16111,8 +16155,9 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  if(role==='PROPIETARIO'){if(!isTopAdmin(auth))throw httpError('Sin autorización de titularidad.',403);if(typeof body.revision_titularidad!=='string'||!body.revision_titularidad)throw httpError('Volvé a abrir la ficha para confirmar la titularidad actual.',409);return commitOwnership155({cache,extra:[],creation:undefined,db,env,aid,sid,actor:auth.sid,active:body.activo,advertiserName:advertiser.nombre,expectedRevision:body.revision,expectedOwnershipRevision:body.revision_titularidad,snapshot});}
  const currentDoc=current.doc;
  if(currentDoc&&Object.entries(next).every(([k,v])=>currentDoc[k]===v))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
+ const scheduled=Number(WORKER_VERSION)>=232?{delegacion_corte232:body.activo?await delegationBoundary232(env,currentDoc,role,perms,normalize,admin):null}:{};
  // The centralized relation mutation now revokes before and after its write.
- const [saved]=await db.commitPatches([{collection:'suscriptor_anunciante',id,before:current.doc,patch:{...next,relacion_id:id,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid},options:current.doc?{updateTime:current.updateTime,subscriberId:sid}:{newDocument:true,mustNotExist:true,subscriberId:sid}},...(delegationFence?[{collection:'anunciantes_administracion',id:aid,before:delegationFence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:delegationFence.updateTime}}]:[])]);
+ const [saved]=await db.commitPatches([{collection:'suscriptor_anunciante',id,before:current.doc,patch:{...next,...scheduled,relacion_id:id,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid},options:current.doc?{updateTime:current.updateTime,subscriberId:sid}:{newDocument:true,mustNotExist:true,subscriberId:sid}},...(delegationFence?[{collection:'anunciantes_administracion',id:aid,before:delegationFence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:delegationFence.updateTime}}]:[])]);
  return {success:true,updated:true,relacion:publicRelation155({...saved,id}),revision:await wholeRevisionInternal(saved),message:'Permisos guardados. El usuario debe volver a iniciar sesión.'};
 }
 /** @param {Pick<GLDCachePort228,'get'>} cache @param {string|null} query */
