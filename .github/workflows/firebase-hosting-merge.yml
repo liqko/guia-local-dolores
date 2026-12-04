@@ -25,6 +25,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   overlay_paneles:
+    needs: [control_integral_previo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -47,6 +48,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/overlay-paneles.mjs
   overlay_contraste_transversal:
+    needs: [control_integral_previo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -67,6 +69,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/overlay-contraste-transversal.mjs
   overlay_contraste_anunciantes:
+    needs: [control_integral_previo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -87,6 +90,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/overlay-contraste-anunciantes.mjs
   urgent_publication:
+    needs: [control_integral_previo]
     if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.urgent_scope != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -110,35 +114,37 @@ jobs:
           node scripts/publicar-urgencia.mjs
   control_integral_previo:
     name: Control de seguridad antes de publicar
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Preparar navegador de pruebas
-        run: npm install --no-save --package-lock=false playwright@1.55.0
       - name: Comprobar Usuario, Anunciante, Gran Hermano, recursos y navegador
         env:
           GLD_CHROME: /usr/bin/google-chrome
           CHROME_PATH: /usr/bin/google-chrome
+          BASE: ${{ github.event.before }}
         run: |
           set -euo pipefail
-          base=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
-          files=$(git log -1 --format='%(trailers:key=GLD-Hosting-Files,valueonly,unfold)' "$GITHUB_SHA")
-          if [[ -n "$base" && -n "$files" ]]; then
-            areas=$(node scripts/control-integral.cjs --groups "$files")
+          if [ -n "$BASE" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            scope=$(node scripts/control-integral.cjs --scope "$BASE" HEAD)
+            if [ "$(node -e 'console.log(JSON.parse(process.argv[1]).presentation)' "$scope")" = true ]; then
+              node scripts/control-integral.cjs --visual "$BASE" HEAD
+              exit 0
+            fi
+            areas=$(node -e 'console.log(JSON.parse(process.argv[1]).groups.join(" "))' "$scope")
           else
             areas=$(node scripts/control-integral.cjs --groups)
           fi
           test -n "$areas"
-          for area in $areas; do
-            node scripts/control-integral.cjs "$area"
-          done
+          if [[ " $areas " == *" navegador "* ]]; then npm install --no-save --package-lock=false playwright@1.55.0; fi
+          for area in $areas; do node scripts/control-integral.cjs "$area"; done
       - name: Conservar resultados si falla
         if: always()
         uses: actions/upload-artifact@v4
