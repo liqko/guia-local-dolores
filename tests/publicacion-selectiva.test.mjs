@@ -105,6 +105,8 @@ test('el control distingue el diff cromático de un cambio funcional sin confiar
  const script=join(process.cwd(),'scripts/control-integral.cjs');
  const git=(...args)=>{const p=spawnSync('git',args,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
  git('init','-q');git('config','user.email','control@example.invalid');git('config','user.name','Control');
+ await mkdir(join(dir,'tests/browser'),{recursive:true});
+ await writeFile(join(dir,'tests/browser/territorio-altas.cjs'),'// fixture: plataforma/pagina.html');
  const file=join(dir,'plataforma/pagina.html');
  const commit=async html=>{await writeFile(file,html);git('add','.');git('commit','-qm','solo color');};
  await commit('<style>button {color: #fff;}</style><button id="accion">Guardar</button>');
@@ -118,4 +120,23 @@ test('el control distingue el diff cromático de un cambio funcional sin confiar
  assert.equal(scope().presentation,false);
  await commit('<style>button {color: #fff;}</style><script>const html="<style>button {color: #000;}</style>";</script><button id="accion">Guardar</button>');
  assert.equal(scope().presentation,false);
+});
+
+test('presentación: reordenar controles y tipografía mantiene el alcance; cambiar acciones, permisos o visibilidad no',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'scope-layout-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ await mkdir(join(dir,'plataforma'));await mkdir(join(dir,'tests/browser'),{recursive:true});
+ await writeFile(join(dir,'tests/browser/territorio-altas.cjs'),'// fixture: plataforma/pagina.html');
+ const script=join(process.cwd(),'scripts/control-integral.cjs');
+ const git=(...args)=>{const p=spawnSync('git',args,{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim();};
+ git('init','-q');git('config','user.email','control@example.invalid');git('config','user.name','Control');
+ const file=join(dir,'plataforma/pagina.html');
+ const a='<button id="guardar" type="submit">Guardar</button>',b='<input id="nombre" name="nombre" required>';
+ const html=(style,fields,form='')=>'<style>button{'+style+'}</style><form '+form+'>'+fields+'</form>';
+ await writeFile(file,html('color:#fff;font-size:14px',a+b));git('add','.');git('commit','-qm','base');const base=git('rev-parse','HEAD');
+ const scope=async candidate=>{await writeFile(file,candidate);git('add','.');git('commit','-qm','presentación');const p=spawnSync(process.execPath,[script,'--scope',base],{cwd:dir,encoding:'utf8'});assert.equal(p.status,0,p.stderr);return JSON.parse(p.stdout);};
+ const layout=await scope(html('color:#000;font-size:16px;gap:8px',b+a));
+ assert.equal(layout.presentation,true);assert.equal(layout.kind,'layout');assert.deepEqual(layout.pages,['plataforma/pagina.html']);assert.deepEqual(layout.checks,['Controles territoriales de Gran Hermano']);
+ for(const candidate of [html('color:#000;display:none',a+b),html('color:#000;pointer-events:none',a+b),html('color:#000',a+b.replace(' required','')),html('color:#000',a+b,'action="/otra"'),html('color:#000',a.replace('type="submit"','type="button"')+b),html('color:#000',a.replace('>Guardar',' onclick="fetch(\'/datos\')">Guardar')+b)]){
+  const s=await scope(candidate);assert.equal(s.presentation,false,candidate);
+ }
 });
