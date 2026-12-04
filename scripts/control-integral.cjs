@@ -96,6 +96,49 @@ function selectGroups(paths){
 }
 // Las pruebas arquitectónicas son obligatorias para el artefacto candidato.
 // La selección de interfaces no altera este control.
+
+// Selección basada en diferencias reales; los cambios desconocidos amplían el control.
+function changesBetween(base,head='HEAD'){
+ const p=spawnSync('git',['diff','--name-only','-z',base,head,'--'],{encoding:'utf8'});
+ if(p.status!==0||p.error)throw Error('No se pudo comprobar el alcance');
+ return p.stdout.split('\0').filter(Boolean);
+}
+function readRevision(ref,path){
+ const p=spawnSync('git',['show',ref+':'+path],{encoding:'utf8',maxBuffer:20*1024*1024});
+ if(p.status!==0||p.error)throw Error('No se pudo contrastar '+path);
+ return p.stdout;
+}
+function normalizeColors(css){
+ // Sólo colores literales; no eliminar selectores ni operaciones.
+ return css.replace(/(^|[;{])(\s*(?:color|background-color|border(?:-(?:top|right|bottom|left))?-color|outline-color|text-decoration-color)\s*:\s*)(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([\d.,%+\-\s]+\)|(?:transparent|black|white|red|green|blue|gray|grey|yellow|orange|purple))(?=\s*(?:!important\s*)?[;}])/gi,'$1$2<color>');
+}
+function visualOnly(before,after,path){
+ if(before===after)return true;
+ if(path.endsWith('.css'))return normalizeColors(before)===normalizeColors(after);
+ if(!path.endsWith('.html'))return false;
+ // No aceptar bloques estilo dentro de scripts o contenido ambiguo.
+ const normalize=html=>html.replace(/<script\b[^>]*>[\s\S]*?<\/script>|(<style(?:\s[^>]*)?>)([\s\S]*?)(<\/style>)/gi,(full,open,css,close)=>open?open+normalizeColors(css)+close:full);
+ return normalize(before)===normalize(after);
+}
+function scopeBetween(base,head='HEAD'){
+ const paths=changesBetween(base,head);
+ const presentation=paths.length>0&&paths.every(path=>{
+  if(!/^plataforma\/.+\.(?:css|html)$/.test(path))return false;
+  try{return visualOnly(readRevision(base,path),readRevision(head,path),path);}catch{return false;}
+ });
+ return {paths,presentation,groups:presentation?[]:selectGroups(paths.map(p=>'/'+p))};
+}
+if(process.argv[2]==='--scope'){
+ try{console.log(JSON.stringify(scopeBetween(process.argv[3],process.argv[4]||'HEAD')));}
+ catch(error){console.error(error.message);process.exitCode=1;}
+ process.exit(process.exitCode||0);
+}
+if(process.argv[2]==='--visual'){
+ const scope=scopeBetween(process.argv[3],process.argv[4]||'HEAD');
+ if(!scope.presentation){console.error('Cambio no exclusivamente cromático');process.exit(1);}
+ const p=spawnSync(process.execPath,['tests/publication-integrity.mjs'],{stdio:'inherit',env:process.env});
+ process.exit(p.status===0&&!p.error?0:1);
+}
 if(process.argv[2]==='--architecture'){
  const artifact=process.env.GLD_CUT_WORKER;
  if(!artifact||!existsSync(artifact)){console.error('Falta el Worker compilado para controlar la arquitectura');process.exit(2);}
