@@ -140,16 +140,19 @@ try{
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['NO_EXISTE'],revision:rel.revision},400);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,permisos:['MODIFICAR_DATOS'],revision:rel.revision},403);
  const fixtureClock=Date.now;
- const confirmDelegate=async(sid='M')=>{
+ let lastConfirmedGrantCutoff=0;
+ const confirmDelegate=async(sid='M',advertiserId='A')=>{
   if(!hasConfirmedDistribution)return;
-  const cutoff=rows.get('suscriptor_anunciante/'+sid+'__A').delegacion_corte232.cutoff;
+  const cutoff=rows.get('suscriptor_anunciante/'+sid+'__'+advertiserId).delegacion_corte232.cutoff;
   assert.equal(new Date(cutoff).getUTCHours(),4);
-  Date.now=()=>cutoff+1000;
+  Date.now=()=>Math.max(cutoff,lastConfirmedGrantCutoff)+1000;
+  if(cutoff<=lastConfirmedGrantCutoff)return;
   const coordinator=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
   const response=await coordinator.fetch(new Request('https://public-cache.internal/',{
    method:'POST',body:JSON.stringify({op:'city-book-commit',cutoff,gh_summary:{cutoff,revisions:{},cities:{}}})
   }));
   assert.equal(response.status,200,await response.text());
+  lastConfirmedGrantCutoff=cutoff;
  };
  if(hasConfirmedDistribution){
   const before=await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'});
@@ -275,7 +278,13 @@ try{
   assert.equal((await ok('admin','/superadmin/advertisers/'+bareId)).j.propietarios?.length||0,0);
   await ok('admin','/superadmin/advertisers/'+bareId+'/panel-access',{});
   {const adm=()=>rows.get('anunciantes_administracion/'+aid),act=(role,accion,status=200)=>role==='admin'?assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:accion},status):assertStatus('owner','/commerce',{action:'set_actividad',advertiserId:aid,accion_actividad:accion},status);
+   if(hasConfirmedDistribution){
+    ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
+    await assertStatus('owner','/commerce?action=anunciante&advertiserId='+aid,undefined,403);
+    await confirmDelegate('X',aid);
+   }
    ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
+   Date.now=fixtureClock;
    const v0=adm().vigencia_hasta;assert.match(v0,/^\d{4}-\d{2}-\d{2}$/,'nivel 3 nace con vigencia');
    const off=await act('owner','desactivar');assert.equal(adm().inactivo_motivo,'VOLUNTARIA');
    assert.equal(off.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'sin relectura de sedes');assert.equal(off.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes').length,0,'sin relectura del anunciante');
