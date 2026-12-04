@@ -149,7 +149,7 @@ export class HostingCoordinator223 {
   * @preserve
   * @overload
   * @param {{action:'manual-status',cutoff:number}} input
-  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,notices:{pending:any,lastConfirmed:any}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
+  * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,lastPrivate:{cutoff:number,confirmedAt:number|null}|null,notices:{pending:any,lastConfirmed:any,incidents:any[]}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
   */
  /**
   * @preserve
@@ -293,10 +293,14 @@ export class HostingCoordinator223 {
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
   if(input.action==='wake-plan'){
    const current=state(),held=lease();
+   if(this.notices&&now>=current.cutoff+60000&&!held){
+    if(current.public.phase==='pending'&&current.public.attempts===0)notice('public',false);
+    if(current.private.phase==='pending'&&current.private.attempts===0)notice('private',false);
+   }
    /** @preserve @type {number[]} */
    const pending=[];
    const oldRows=q('SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? ORDER BY cutoff DESC LIMIT 14',cutoff);
-   for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
+   for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};if(old.private?.phase!=='done')old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
    /** @preserve @type {number[]} */
    const times=[];
    /**
@@ -316,14 +320,23 @@ export class HostingCoordinator223 {
   if(input.action==='status')return done({state:state()});
   // Recuperación manual (Gran Hermano): independiente de horarios y reintentos agotados; mismo lease y mismas etapas.
   if(input.action==='manual-status'){
-   const row=q("SELECT value FROM hosting_cut223 WHERE cutoff<=? AND json_extract(value,'$.public.phase')='done' ORDER BY cutoff DESC LIMIT 1",cutoff)[0];
-   const confirmed=row?JSON.parse(row.value):null;
+   const current=state();
+   /** @preserve @param {'public'|'private'} part */
+   const last=part=>{
+    if(current[part]?.phase==='done')return {cutoff,confirmedAt:current[part].confirmedAt??null};
+    const row=q("SELECT value FROM hosting_cut223 WHERE cutoff<? AND json_extract(value,?)='done' ORDER BY cutoff DESC LIMIT 1",cutoff,'$.'+part+'.phase')[0];
+    if(!row)return null;
+    const cut=JSON.parse(row.value);
+    return {cutoff:cut.cutoff,confirmedAt:cut[part].confirmedAt??null};
+   };
    const held=lease();
    const notices=this.notices?{
+    incidents:['public','private'].flatMap(part=>q(
+     "SELECT f.cutoff,f.part,f.at,r.at AS resolved_at FROM hosting_notice232 f LEFT JOIN hosting_notice232 r ON r.id=CAST(f.cutoff AS TEXT)||':'||f.part||':resolved' WHERE f.kind='failed' AND f.part=? ORDER BY f.seq DESC LIMIT 1",part)),
     pending:pendingNotice(),
     lastConfirmed:q('SELECT id,cutoff,part,kind,receipt,confirmed_at FROM hosting_notice232 WHERE delivered=1 AND confirmed_at IS NOT NULL ORDER BY seq DESC LIMIT 1')[0]??null
    }:null;
-   return done({state:state(),notices,lastConfirmed:confirmed?{cutoff:confirmed.cutoff,confirmedAt:confirmed.public.confirmedAt??null}:null,busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
+   return done({state:current,notices,lastConfirmed:last('public'),lastPrivate:last('private'),busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
   }
   if(input.action==='manual-open'){
    const s=state();
@@ -479,7 +492,8 @@ export class HostingCoordinator223 {
    this.storage.transactionSync(()=>{
     s.public={...s.public,phase:'done',confirmedAt:now,nextAt:0,error:null};save(s);notice('public',true);
     q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',cutoff);
-    q('DELETE FROM hosting_cut223 WHERE cutoff<?',cutoff-14*DAY);
+    if(s.private.phase==='done')q('DELETE FROM hosting_cut223 WHERE cutoff<?',cutoff-14*DAY);
+    else q("DELETE FROM hosting_cut223 WHERE cutoff<? AND cutoff<>COALESCE((SELECT cutoff FROM hosting_cut223 WHERE cutoff<? AND json_extract(value,'$.private.phase')='done' ORDER BY cutoff DESC LIMIT 1),0)",cutoff-14*DAY,cutoff);
    });return done({state:s});
   }
   if(input.action==='public-fail'){

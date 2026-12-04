@@ -214,13 +214,23 @@ test('recuperación privada reemplaza la edición del día sin esperar el siguie
  const n=h.calls.length;await h.op('read');assert.equal(h.calls.length,n);
 });
 
-test('edición anterior se conserva tras fallar la preparación del nuevo corte, sólo el principal puede usarla en Inicio',async t=>{
+test('edición anterior conserva el ámbito autorizado de Inicio tras fallar el nuevo corte',async t=>{
  const h=setup(t,people);await h.publish();h.setClock(day+86400000+1000);h.raw.clear();
  t.mock.method(globalThis,'fetch',async()=>{throw Error('Fuente no disponible');});
  await assert.rejects(h.op('publish'));const r=await h.op('read');assert.equal(r.preparado,false);assert.equal(r.results,null);assert.equal(r.ultimo.results.length,4);
  const top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
  const panel=await w.dailyDashboard195(h.env,top);assert.equal(panel.status,200);const j=await panel.json();assert.equal(j.entrada.pendiente_corte,true);assert.equal(j.entrada.corte,day);
- const local=await w.dailyDashboard195(h.env,{ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}});assert.equal(local.status,503);
+ const local=await w.dailyDashboard195(h.env,{ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}});
+ if(!confirmedOnly){assert.equal(local.status,503);return;}
+ assert.equal(local.status,200);
+ const scoped=await local.json();
+ assert.equal(scoped.entrada.corte,day);
+ assert.equal(scoped.entrada.pendiente_corte,true);
+ assert.deepEqual(scoped.entrada.inbox.support.results,[]);
+ assert.deepEqual(scoped.entrada.inbox.adult,[]);
+ assert.equal(scoped.resumen.suscriptores,'—');
+ assert(!Object.hasOwn(scoped.entrada,'fixed'));
+ assert(scoped.entrada.territory.ciudades.every(c=>String(c.ciudad_id||c.id)==='DOL'));
 });
 test('una edición incompleta no se confirma y una fila publicada dañada conserva la anterior sin leer fuentes',async t=>{
  const h=setup(t,people);await h.publish();

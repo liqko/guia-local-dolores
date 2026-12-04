@@ -260,14 +260,15 @@ async function hostingRecoveryRoute229(request,env){
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }
 
-/** @param {string} path @param {typeof fetch} [read] */
-async function publishedTerritory232(path,read=fetch){
+/** @param {string} path @param {GLDActorEnvironment231} env */
+async function publishedTerritory232(path,env){
  try{
-  const response=await read('https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js',{redirect:'error',signal:AbortSignal.timeout(6500)});
-  if(!response.ok)throw Error('Catálogo publicado inaccesible.');
-  const {snapshot}=GLD_PUBLICADOR223.territoryPublicationParts(await response.text());
-  const {data}=JSON.parse(snapshot.slice('const published = '.length,-1));
-  return json(path==='/empleo/catalogo'?{success:true,areas:EMP_AREAS109,ciudades:data.ciudades,version:110}:data,200,{'Cache-Control':'no-store'});
+  if(!hasCityBookActor(env))throw Error('El coordinador no está disponible.');
+  const {cutoff,data}=await cityBookSharedState(env,{op:'city-book-territory232'});
+  if(!Number.isSafeInteger(cutoff)||data?.success!==true||![data.ciudades,data.paises,data.provincias].every(Array.isArray))
+   throw Error('El catálogo todavía no está confirmado.');
+  return json(path==='/empleo/catalogo'?{success:true,areas:EMP_AREAS109,ciudades:data.ciudades,version:110}:data,200,
+   {'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(cutoff)});
  }catch{
   return json({success:false,message:'El catálogo territorial publicado no está disponible.'},503,{'Cache-Control':'no-store'});
  }

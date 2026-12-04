@@ -1,3 +1,9 @@
+## 04/12/2026 — Worker 232: continuidad de Gran Hermano y avisos en Inicio
+
+La ficha administrativa conserva su copia confirmada mientras la alarma existente prepara la siguiente. La consulta fría y la contingencia se prueban sin lecturas de Firestore. El administrador local puede usar la última edición diaria íntegra con su ámbito vigente, sin acceso al contenido exclusivo de superadministración. Territorio y el catálogo de Empleo leen el catálogo de la última confirmación del coordinador. Inicio muestra automáticamente cortes omitidos o fallidos, fechas y resoluciones de Gran Hermano. El receptor externo queda como envío opcional.
+
+La preparación y las pruebas se publican en la rama `fix/worker232-publicacion-integral`. Los contadores de las pruebas son simulados. La validación de la instalación y sus consumos reales requiere autorización. La instalación vigente permanece sin cambios.
+
 ## 04/12/2026 — Worker 232: vigencia de accesos y respaldo privado
 
 El registro de acceso administrativo espera la confirmación del corte de las 01:00 para habilitar la revisión solicitada. La delegación de Anunciante conserva los permisos anteriores que siguen autorizados mientras espera el corte y retira de inmediato los que se quitaron. Las nuevas titularidades se incorporan a la sesión tras la confirmación del corte. El listado general, el calendario y las vistas de Gran Hermano que admiten la copia anterior reutilizan el selector de edición íntegra. El respaldo conserva ediciones confirmadas por número de versiones y sobrevive a varios cortes omitidos.

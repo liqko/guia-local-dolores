@@ -653,7 +653,7 @@ async function ghAdminRequestRaw143(path,data={},method='GET'){
 
   const r=await fetch(url,opts);
   const j=await r.json();
-  if(!r.ok||!j.success) throw new Error(j.message||j.error||'Error');
+  if(!r.ok||!j.success) throw Object.assign(new Error(j.message||j.error||'Error'),{status:r.status,code:j.code});
   return j;
 }
 
@@ -1205,12 +1205,18 @@ function ghRecuperacion229Mostrar(data){
     'Corte programado: '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
     'Último corte confirmado: '+(data?.lastConfirmed?fecha(data.lastConfirmed.cutoff)+' · Confirmación: '+fecha(data.lastConfirmed.confirmedAt):'sin confirmación registrada')+'.',
   ];
+  if(data?.lastPrivate)lineas.push('Última copia de Gran Hermano confirmada: '+fecha(data.lastPrivate.cutoff)+' · Confirmación: '+fecha(data.lastPrivate.confirmedAt)+'.');
   const motivo=pub.phase!=='done'&&pub.error||priv.phase!=='done'&&priv.error;
   if(motivo)lineas.push('Motivo del último fallo: '+motivo+(pub.attempts>=3?' (reintentos automáticos agotados)':''));
-  if(data?.noticesConfigured===false)lineas.push('El canal de avisos del corte no está configurado.');
-  const pendiente=data?.notices?.pending, confirmado=data?.notices?.lastConfirmed;
-  if(pendiente)lineas.push('Aviso pendiente desde '+fecha(pendiente.at)+'.');
-  if(confirmado)lineas.push('Última entrega acreditada: aviso de '+(confirmado.kind==='resolved'?'resolución':'fallo')+' del corte '+fecha(confirmado.cutoff)+', confirmada el '+fecha(confirmado.confirmed_at)+'.');
+  for(const aviso of data?.notices?.incidents||[]){
+    const parte=aviso.part==='private'?'copia de Gran Hermano':'publicación';
+    lineas.push('Fallo de '+parte+' detectado el '+fecha(aviso.at)+' en el corte del '+fecha(aviso.cutoff)+'. '+(aviso.resolved_at?'Resuelto el '+fecha(aviso.resolved_at)+'.':'Recuperación pendiente.'));
+  }
+  if(data?.noticesConfigured===true){
+    const pendiente=data.notices?.pending, confirmado=data.notices?.lastConfirmed;
+    if(pendiente)lineas.push('Envío opcional pendiente desde '+fecha(pendiente.at)+'.');
+    if(confirmado)lineas.push('Último envío opcional confirmado el '+fecha(confirmado.confirmed_at)+'.');
+  }
   if(data?.busy)lineas.push('Hay una actualización en curso.');
   const r=data?.result||manual.result;
   if(r)lineas.push('Resultado de la recuperación'+(manual.at?' del '+fecha(r.at??manual.at):'')+': '+(r.message||(r.ok?'confirmada':'pendiente')));
@@ -1221,6 +1227,7 @@ function ghRecuperacion229Mostrar(data){
 async function ghRecuperacion229(ejecutar){
   const node=document.getElementById('ghRecuperacion229Estado'),btn=document.getElementById('ghRecuperacion229Btn'),ver=document.getElementById('ghRecuperacion229Ver');
   if(ejecutar&&!confirm('Se completarán sólo las etapas pendientes de la actualización diaria, conservando la edición publicada hasta confirmar la nueva. ¿Continuar?'))return;
+  if(ver.disabled)return;
   btn.disabled=true;ver.disabled=true;node.textContent=ejecutar?'Recuperando la actualización. Puede demorar unos minutos…':'Consultando…';
   try{
     const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publication/daily-recovery',{method:ejecutar?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN,...(ejecutar?{'Content-Type':'application/json'}:{})},...(ejecutar?{body:JSON.stringify({confirmar:true})}:{})});
@@ -1234,11 +1241,13 @@ async function ghRecuperacion229(ejecutar){
 function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   const box=document.getElementById('ghRecuperacion229');
   const visible=(sinResumen&&!workerInfo||Number(workerInfo?.version)>=229)&&GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL';
-  box.hidden=!visible;if(!visible||box.dataset.listo)return;box.dataset.listo='1';
-  document.getElementById('ghRecuperacion229Btn').addEventListener('click',()=>ghRecuperacion229(true));
-  document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
-  // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
-  if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
+  box.hidden=!visible;if(!visible)return;
+  if(!box.dataset.listo){
+    box.dataset.listo='1';
+    document.getElementById('ghRecuperacion229Btn').addEventListener('click',()=>ghRecuperacion229(true));
+    document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
+  }
+  if(Number(workerInfo?.version)>=232||sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
 }
 
 function ghMostrarIndicadoresInicio195(resumen){
@@ -2311,7 +2320,8 @@ async function ghActividadAnu155(id,accion,extra={}){
 }
 async function detalleAnu(id){
   document.getElementById('anuListado').classList.add('hidden');document.getElementById('anuFicha').classList.remove('hidden');
-  const box=document.getElementById('detalle');box.textContent='Cargando...';
+  const box=document.getElementById('detalle'),same=ANUNCIANTE_ACTUAL===id&&box.querySelector('#anuSeccionClasificacion');
+  if(!same)box.textContent='Cargando...';
   try{
     await ghCargarCiudades();
     const j=await api('detalle_anunciante',{anunciante_id:id});
@@ -2390,6 +2400,14 @@ async function detalleAnu(id){
       '<p class="muted">Los cupos y condiciones generales de carga se configuran en Configuración de plataforma → Niveles → Reglas de publicación.</p>'+
       '<div class="save-bar"><button id="btnGuardarAnu" onclick="guardarAnuncianteComercial()">Guardar cambios administrativos</button>'+
        '<span id="anuGuardarMsg" role="status" aria-live="polite"></span></div>';
+    if(j.copia_confirmada_en||j.pendiente_actualizacion){
+      const note=document.createElement('p');
+      note.className='muted';note.setAttribute('role','status');
+      const time=Date.parse(j.copia_confirmada_en);
+      const confirmed=Number.isFinite(time)?new Intl.DateTimeFormat('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'}).format(time):'fecha sin registrar';
+      note.textContent='Copia confirmada: '+confirmed+(j.pendiente_actualizacion?' · Actualización pendiente.':'');
+      box.prepend(note);
+    }
     const guideAuthority=a.administracion_publicacion?.estado||'LIBRE';
     const guideControls=document.createElement('div');
     guideControls.className='actions';
@@ -2414,7 +2432,10 @@ async function detalleAnu(id){
     advertisingCard?.addEventListener('input',()=>{GH_AD_EDITED147=true;});advertisingCard?.addEventListener('change',()=>{GH_AD_EDITED147=true;});
     GH_EDIT_BASE={...ghAdvertiserFormPayload_(),revision_comercial:j.revision_comercial,revision_perfil:j.revision_perfil,revision_sedes:j.revision_sedes};
     informarAltura();
-  }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+  }catch(e){
+    const message=document.createElement('p');message.className='error';message.setAttribute('role','status');message.textContent=e.message;
+    if(same&&e.status===503)box.prepend(message);else box.replaceChildren(message);
+  }
 }
 
 function volverAnunciantes(){document.getElementById('anuFicha').classList.add('hidden');document.getElementById('anuListado').classList.remove('hidden');ANUNCIANTE_ACTUAL='';informarAltura();}

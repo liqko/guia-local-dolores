@@ -156,12 +156,25 @@ test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin re
  assert.equal(unbound.pending.kind,'failed');
  assert.equal(unbound.pending.attempts,0);
  assert.equal(unbound.lastConfirmed,null);
+ assert.deepEqual(unbound.incidents,[{cutoff,part:'public',at:f.clock(),resolved_at:null}]);
+ assert.equal((await worker.default.fetch(new Request('https://test.invalid/territory/public'),f.env)).status,503);
  f.setCorruptDistributed(false);
  f.restart();
  await f.fire();
  assert.equal((await f.stateOf(cutoff)).public.phase,'done');
  assert.equal(f.counts().posts,1);
  assert.equal(f.metrics().firestoreCalls,0);
+ const status=await f.coord({action:'manual-status'});
+ assert.equal(status.notices.incidents[0].resolved_at,f.clock());
+ const confirmed=await worker.default.fetch(new Request('https://test.invalid/territory/public'),f.env);
+ assert.equal(confirmed.status,200);
+ assert.equal(confirmed.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
+ const initial=await confirmed.json();
+ f.setTerritoryFail(true);
+ await f.run(cutoff+DAY+1000);
+ const retained=await worker.default.fetch(new Request('https://test.invalid/territory/public'),f.env);
+ assert.equal(retained.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
+ assert.deepEqual(await retained.json(),initial);
 });
 test('Worker 232 recupera un cron omitido con la alarma persistida del corte siguiente',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;
@@ -174,6 +187,10 @@ test('Worker 232 recupera un cron omitido con la alarma persistida del corte sig
  assert.equal((await f.stateOf(cutoff+DAY)).private.phase,'done');
  assert.equal(f.watchdog(),cutoff+2*DAY+60000);
  assert.equal(f.metrics().workerCron,1);
+ const missed=(await f.coord({action:'manual-status'})).notices.incidents;
+ assert.deepEqual(missed.map(({cutoff:stamp,resolved_at})=>[stamp,resolved_at]),[
+  [cutoff+DAY,f.clock()],[cutoff+DAY,f.clock()]
+ ]);
 });
 test('Worker compilado: falla privada y pérdida de respuesta pública, reinicio y cambio de día recuperan sin repetir versión',async t=>{
  const f=await fixture(t,{privateFail:true,releaseFailure:'after'});await f.run();

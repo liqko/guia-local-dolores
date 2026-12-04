@@ -439,7 +439,7 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
- return {changed,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
+ return {changed,revision,...(dataOnly?{snapshot:prepared}:{}),...(installedPacket?{territoryHash:installedPacket.hash}:{})};
 }
 return {preparePublicTerritory};
 }

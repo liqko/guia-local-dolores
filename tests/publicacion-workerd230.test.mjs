@@ -157,12 +157,28 @@ test('Gran Hermano distingue la hora argentina del corte y su confirmación', as
     document, data: {
       state: { cutoff, public: { phase: 'done' }, private: { phase: 'done' } },
       lastConfirmed: { cutoff, confirmedAt: cutoff + 600000 },
+      noticesConfigured: false,
+      notices: { incidents: [{ cutoff, part: 'public', at: cutoff+300000, resolved_at: cutoff+600000 }] },
     },
   };
   runInNewContext(html.slice(from, to) + 'ghRecuperacion229Mostrar(data)', context);
   assert.match(lines[0], /01:00:00 \(ART\)/);
   assert.match(lines[1], /01:00:00 \(ART\).*01:10:00 \(ART\)/);
+  assert.match(lines[2],/Fallo de publicación.*01:05:00.*Resuelto el.*01:10:00/);
   assert.equal(button.disabled, true);
+  const start=html.indexOf('function ghRecuperacion229Preparar(');
+  const end=html.indexOf('function ghMostrarIndicadoresInicio195(',start);
+  let checks=0,listeners=0;
+  const panel={hidden:true,dataset:{}};
+  runInNewContext(html.slice(start,end)+'ghRecuperacion229Preparar({version:232});ghRecuperacion229Preparar({version:232});',{
+    GH_ADMIN_ACCESS:{rol:'SUPERADMIN_PRINCIPAL'},
+    document:{getElementById:id=>id==='ghRecuperacion229'?panel:{addEventListener:()=>{listeners++;}}},
+    ghRecuperacion229:manual=>{assert.equal(manual,false);checks++;}
+  });
+  assert.equal(panel.hidden,false);
+  assert.equal(checks,2,'Cada ingreso consulta avisos, aun con el resumen al día');
+  assert.equal(listeners,2,'Los controles se conectan sólo una vez');
+
 });
 
 test('el transporte rechaza una respuesta opaca antes de leer su cuerpo', async () => {

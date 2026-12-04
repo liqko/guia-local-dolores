@@ -53,7 +53,9 @@ seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_ids:['D']});
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT',ubicacion_id:'U',nombre:'Deportes'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]}));
 values.set('catalogs:commerce:v1',JSON.stringify({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]}));
 let token='';
-async function call(path,body){calls.length=0;const make=()=>new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})});let r=await worker.fetch(make(),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0);await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(make(),env);}return {r,j:await r.json(),calls:[...calls]};}
+async function call(path,body){
+ if(hasConfirmedDistribution&&!body&&/^\/superadmin\/advertisers\/[^/?]+$/.test(path))await env.GLD_PUBLIC_CACHE.runAlarms();
+ calls.length=0;const make=()=>new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})});let r=await worker.fetch(make(),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0);await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(make(),env);}return {r,j:await r.json(),calls:[...calls]};}
 env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
 globalThis.__circuitCapture=r=>reports.push(structuredClone(r));
@@ -115,6 +117,13 @@ try{
  ownerToken=sign({...decoded,exp:Date.now()-1});await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,401);
  const accessActor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('private-access-v201:ADMIN'));const revoked=await accessActor.fetch(new Request('https://access.internal/',{method:'POST',body:JSON.stringify({op:'private-access201',sid:'ADMIN',action:'revoke'})}));assert.equal(revoked.status,200);const revocation=(await revoked.json()).value;ownerToken=capability;await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,401);adminToken=sign({sid:'ADMIN',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:revocation.state.version});
  // The proprietor delegates; GH only identifies the proprietor and opens the panel.
+ if(hasConfirmedDistribution){
+  calls.length=0;
+  const cold=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
+  assert.equal(cold.status,503);
+  assert.equal((await cold.json()).code,'COMMERCE_COPY_PREPARING');
+  assert.equal(calls.length,0,'La consulta de una ficha ausente no reconstruye desde Firestore');
+ }
  let detail=(await ok('admin','/superadmin/advertisers/A')).j;
  assert.equal(detail.propietarios[0].nombre,'Propietario de prueba');assert.equal(detail.propietarios[0].mail,'persona@test.invalid');assert(!JSON.stringify(detail.propietarios).includes('test-password'));
  const relationBody={advertiserId:'A',suscriptor_id:'M',rol:'MANAGER',permisos:['EVENTOS'],activo:true,revision:detail.revision_vinculo_nuevo};
@@ -224,6 +233,20 @@ try{
  ownerToken=oldOwnerToken;await assertStatus('owner','/commerce/team?advertiserId=A',undefined,401);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;await assertStatus('owner','/commerce/team?advertiserId=A',undefined,403);
  await assertStatus('admin','/superadmin/advertisers/A/responsables',staleTransfer,409);
+ if(hasConfirmedDistribution){
+  env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_advertiser_detail204');
+  await env.GLD_PUBLIC_CACHE.runAlarms();
+  calls.length=0;
+  const old=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
+  assert.equal(old.status,200);
+  const retained=await old.json();
+  assert.equal(retained.copia_confirmada_en,ownershipDetail.copia_confirmada_en);
+  assert.equal(retained.pendiente_actualizacion,true);
+  assert.equal(retained.revision_titularidad,ownershipDetail.revision_titularidad);
+  assert.equal(calls.length,0,'La contingencia de la ficha no relee Firestore');
+  env.GLD_PUBLIC_CACHE.failSql=null;
+ }
+
  ownershipDetail=(await ok('admin','/superadmin/advertisers/A')).j;assert.deepEqual(ownershipDetail.propietarios.map(x=>x.suscriptor_id),['M']);
  assert.equal((await ok('admin','/superadmin/advertisers/A')).calls.length,0,'La ficha GH preparada se reutiliza sin lecturas Firestore');
  if(hasConfirmedDistribution){
@@ -320,6 +343,9 @@ try{
    assert.equal(rows.get('niveles_anunciante/3').vigencia_con_titular_dias,45);
    const hoy=new Date(Date.now()-3*3600e3).toISOString().slice(0,10),commercial=async(nivel,status=200)=>{const d=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);return assertStatus('admin','/superadmin/advertisers/'+aid+'/commercial',{revision_comercial:d.j.revision_comercial,nivel},status);};
    cat([{nivel_id:'3',numero:3},{nivel_id:'5',numero:5}]);adm().vigencia_hasta='2027-01-15';
+   if(hasConfirmedDistribution)await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://gh-detail.internal/',{
+    method:'POST',body:JSON.stringify({op:'gh-detail-invalidate204',aid})
+   }));
    await commercial('5');assert.equal(adm().nivel,'5');assert.equal(adm().vigencia_hasta,'2027-01-15','nivel por contratación: conserva la vigencia otorgada');assert.equal(adm().contratacion_actual,undefined,'cambiar de nivel no crea contrataciones');
    await commercial('3');assert.equal(adm().vigencia_desde,hoy);assert.equal(adm().vigencia_regla.origen,'CAMBIO_NIVEL');const vLevel=adm().vigencia_hasta;
    const same=await commercial('3');assert.equal(same.calls.filter(c=>['PATCH','DELETE'].includes(c.op)&&c.c==='anunciantes_administracion').length,0,'guardar sin cambiar el nivel no escribe');assert.equal(adm().vigencia_hasta,vLevel);

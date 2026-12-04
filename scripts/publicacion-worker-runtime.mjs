@@ -33,6 +33,11 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryHash:territory.territoryHash,baseVersion,observe};
   const result=await w.publicarPaquetes(settings);
   const mode=result.changed||territory.changed?'data':result.watermark?'watermark':'none';
+  if(verifyFiles){
+   const summary=JSON.parse(await w.io.readFile('/summary.json','utf8'));
+   summary.territory=territory.snapshot;
+   await w.io.writeFile('/summary.json',JSON.stringify(summary));
+  }
   const files=w.files().filter(([path])=>path==='/plan.json'||path==='/summary.json'||mode==='data'&&path.startsWith('/stage/')||mode==='watermark'&&path===index);
   return {files,mode,verify:mode!=='none'};
  };
