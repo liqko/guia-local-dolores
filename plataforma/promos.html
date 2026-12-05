@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <script src="/plataforma/apariencia.js"></script>
+<script src="/plataforma/paquete-ciudad.js?v=3"></script>
 
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
@@ -43,7 +44,7 @@
     .header-flex{
       max-width:1100px;margin:24px auto 12px;padding:12px 14px;
       display:flex;gap:16px;align-items:center;flex-wrap:wrap;
-      background:var(--gld-theme-surface,#fff);border:1px solid var(--gld-theme-border,#e6eefc);border-radius:12px;
+      background:#f5c9b7;border:1px solid #c68b76;border-radius:12px;
       
       width:calc(100% - 36px);box-sizing:border-box;
     }
@@ -53,13 +54,13 @@
     }
     .header-copy{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1 1 auto;}
     .header-title{
-      margin:0;color:var(--gld-theme-link,#0f2e58);font-size:clamp(1.35rem,2.5vw,1.8rem);font-weight:800;
+      margin:0;color:#713b2d;font-size:clamp(1.35rem,2.5vw,1.8rem);font-weight:800;
       line-height:1.06;letter-spacing:-.02em;text-align:left;
       max-width:none;min-width:0;padding:0;word-break:break-word;
       font-family:"Inter","Segoe UI",Arial,sans-serif;
     }
     .header-subtitle{
-      margin:0;color:var(--gld-theme-link,#6b7a90);font-weight:650;font-size:1.02rem;line-height:1.35;
+      margin:0;color:#51382f;font-weight:500;font-size:1.02rem;line-height:1.35;
       word-break:break-word;font-family:"Inter","Segoe UI",Arial,sans-serif;
     }
 
@@ -338,7 +339,7 @@
     <img class="main-logo" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23006699'/><stop offset='1' stop-color='%23ff7f50'/></linearGradient></defs><rect x='8' y='8' width='80' height='80' rx='22' fill='url(%23g)'/><path d='M28 32h30l12 12-28 28-20-20z' fill='white'/><circle cx='55' cy='42' r='4' fill='%23006699'/></svg>" alt="Promociones y descuentos">
     <div class="header-copy">
       <h1 class="header-title" id="promosTitle">PROMOS Y DESCUENTOS</h1>
-      <p class="header-subtitle" id="promosSubtitle">Conocé todas las promos y descuentos que ofrece la ciudad, en un solo lugar.</p>
+      <p class="header-subtitle" id="promosSubtitle">Ahorrá y aprovechá las oportunidades de los comercios locales.</p>
     </div>
   </div>
 <div class="search-container">
@@ -410,7 +411,7 @@
       const title=document.getElementById('promosTitle');
       const subtitle=document.getElementById('promosSubtitle');
       if(title) title.textContent=ciudad ? `PROMOCIONES Y DESCUENTOS EN ${ciudad.toUpperCase()}` : 'PROMOCIONES Y DESCUENTOS';
-      if(subtitle) subtitle.textContent='Conocé todas las promos y descuentos que ofrece la ciudad, en un solo lugar.';
+      if(subtitle) subtitle.textContent='Ahorrá y aprovechá las oportunidades de los comercios locales.';
       document.title=ciudad ? `Guía Local | Promociones y descuentos en ${ciudad}` : 'Guía Local | Promociones y descuentos';
     }
     gldPromoActualizarCabecera_();
@@ -993,6 +994,18 @@
     window.addEventListener('online',reloadPromosAfterReconnect);
     window.addEventListener('pageshow',event=>{if(event.persisted)reloadPromosAfterReconnect();});
 
+    function completarIdentidadPromo(row, anunciantes) {
+      const obj={...row};
+      if(obj.bloqueado18)return obj;
+      const id=String(obj.anunciante_id||obj.id_comercio||'').trim();
+      const anunciante=anunciantes.get(id);
+      if(anunciante && !anunciante.bloqueado18 && !anunciante.contenido_adulto){
+        obj.anunciante=String(anunciante.nombre||obj.anunciante||obj.nombre||'').trim();
+        obj.logo=anunciante.logo||obj.logo||'';
+      }else if(!obj.anunciante && obj.nombre){obj.anunciante=obj.nombre;}
+      return obj;
+    }
+
     function loadData() {
       if (!DATA_URL) { document.getElementById('cards').innerHTML = '<p style="color:var(--gld-theme-danger,#b02a2a)">Falta DATA_URL</p>'; return; }
 
@@ -1008,8 +1021,19 @@
 
       const dataUrl = new URL(DATA_URL);
       if(ciudadContexto.ciudad_id) dataUrl.searchParams.set('ciudad_id', ciudadContexto.ciudad_id);
-      fetch(dataUrl.toString(),{cache:'no-store'}).then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-      .then(raw => {
+      const leerPromos=async()=>{
+        const api=window.GLD_PAQUETE_CIUDAD;
+        const book=await api.get(ciudadContexto.ciudad_id);
+        const guide=book?.modules?.guide?.results;
+        const anunciantes=new Map((Array.isArray(guide)?guide:[]).filter(a=>a && (a.anunciante_id||a.id)).map(a=>[String(a.anunciante_id||a.id).trim(),a]));
+        const cached=book?.modules?.promos;
+        if(!window.GLD_ADULT?.hasGrant?.() && cached?.success===true && Array.isArray(cached.promos))return {raw:cached,anunciantes};
+        const res=await fetch(dataUrl.toString(),{cache:'no-store'});
+        if(!res.ok)throw new Error('HTTP '+res.status);
+        const raw=await res.json();
+        return {raw:window.GLD_ADULT?.hasGrant?.()?raw:api.replaceWithVerifiedRows(book,'promos',raw),anunciantes};
+      };
+      leerPromos().then(({raw,anunciantes}) => {
         let data = [];
         if (Array.isArray(raw)) {
           data = raw;
@@ -1032,8 +1056,7 @@
         }
 
         comerciosData = (Array.isArray(data) ? data : []).map(row => {
-          const obj = Object.assign({}, row);
-          if (!obj.anunciante && obj.anunciante !== '' && (obj.nombre)) obj.anunciante = obj.nombre;
+          const obj = completarIdentidadPromo(row, anunciantes);
           if (!obj.direccion && obj.domicilio) obj.direccion = obj.domicilio;
           if (!obj.whatsapp && obj.whats) obj.whatsapp = obj.whats;
           if (!obj.extras) obj.extras = obj.extras || {};
