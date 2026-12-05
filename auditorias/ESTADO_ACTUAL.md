@@ -1,3 +1,7 @@
+## 05/12/2026 — Orden de publicación selectiva de Usuario y Descubrí
+
+PR #109 integrado en e8cf0bf6. Los cuatro controles previos GitHub aprobaron (47527486168, 47527486103, 47527486087, 47527486130). Se corrige la sintaxis del alcance de Hosting (lista de rutas sin espacios), causa comprobada del rechazo previo de Descubrí en 47413759633, y se incluye su HTML junto a las siete rutas de Usuario autorizadas. No se modifica software adicional ni se debilitan controles. Pendiente instalación y verificación productiva.
+
 ## 05/12/2026 — Usuario: integración visual y retorno
 
 Correcciones solicitadas por el titular: contenedor común del buscador, jerarquía tipográfica y categorías de Eventos/Actividades/Promociones, enlaces distinguibles y blancos táctiles, eliminación de sombras y restricciones de altura de publicidad, retorno por origen permitido desde panel a Carcasa mediante seo_destino existente. Se preservan niveles comerciales y módulos; no se modifican Worker, permisos, datos ni rutas de consulta. Pendiente control integral, publicación y comprobación visual/retorno con sesión real. Fichas permanentes de Descubrí quedan fuera del alcance hasta definición de permisos y Worker 232.
