@@ -1,3 +1,11 @@
+## 05/12/2026 — Paso 4: Favoritos integrado para validación autenticada
+
+P4-0012-T01/T02 quedan técnicamente preparados en `70836ba7`, con cambios en `plataforma/anunciantes.html`, `plataforma/suscriptores.html` y `tests/suscriptores-favoritos.test.cjs`. La baja confirmada en Mi Guía actualiza el corazón de Guía sin iniciar otra lectura; una GET anterior no puede revertirla. Dos consultas simultáneas de la misma sesión comparten la GET. La integración de tres vías contra `f2d1de24` no encontró conflictos y los dos bloques de Favoritos coinciden con el resultado integrado. Pasaron 38 casos de circuitos y Favoritos, 27 de Suscriptores e integridad de HTML. Quedan para el ejecutor operativo la validación autenticada en entorno de ensayo y la entrega autorizada.
+
+P4-0017-T01 conserva el impedimento transversal. La única escritura de `ambito_campos` es administrativa. Aplicarlo requiere decidir precedencia y migración entre ficha y sede, y coordinar la proyección del Worker 232 y los lectores de interfaces que siguen en su frente. No se modificaron esos contratos en paralelo.
+
+Acumulado: 9 de 68 tareas cerradas, 35 probadas aisladamente, 4 preparadas y 20 pendientes. Sin publicación ni cambios del Worker.
+
 ## 05/12/2026 — Paso 4: consistencia de Favoritos en Mi Guía
 
 P4-0012-T01/T02. El cliente podía reutilizar una lectura iniciada antes de confirmar una baja, reapareciendo el favorito en Mi Guía. Una respuesta fallida o un control de la sesión anterior también podía afectar la vista vigente. `c96aa666` corrige esos caminos en `plataforma/suscriptores.html`: conserva la deduplicación dentro de sesión, separa lecturas por revisión y cuenta, fuerza lectura posterior a la baja y descarta respuestas obsoletas. Los nombres e identificadores interpolados se codifican con el escape existente. El test dirigido `tests/suscriptores-favoritos.test.cjs` aprobó los tres escenarios de concurrencia.
@@ -259,8 +267,8 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 - Total de intervenciones identificadas: 45
 - Pendientes de diagnóstico: 14
 - Diagnosticadas: 6
-- En corrección: 10
-- Corregidas y probadas localmente: 10
+- En corrección: 9
+- Corregidas y probadas localmente: 11
 - Publicadas y verificadas: 5
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
