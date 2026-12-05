@@ -9,7 +9,7 @@ assert(start >= 0 && end > start);
 const escapeStart = html.indexOf('function escapeHtml_(');
 const escapeEnd = html.indexOf('\n', escapeStart);
 
-function fixture() {
+function fixture(localStorage) {
   const nodes = new Map();
   const calls = [];
   const button = { dataset: { removeFav: 'ANUNCIANTE', ref: 'A' } };
@@ -20,7 +20,7 @@ function fixture() {
   const fetch = (url, options) => new Promise(resolve => calls.push({
     cache: options.cache, method: options.method || 'GET', authorization: options.headers.Authorization, resolve,
   }));
-  const client = Function('fetch', 'el', 'document', `
+  const client = Function('fetch', 'el', 'document', 'localStorage', `
     let sesionSuscriptor={suscriptor_id:'primera'}, token='uno';
     const SUSCRIPTORES_URL='https://fixture.invalid/suscriptores';
     const subscriberToken=()=>token;
@@ -32,7 +32,7 @@ function fixture() {
       render:renderMiGuia,
       setSession(id,newToken){sesionSuscriptor={suscriptor_id:id};token=newToken;}
     };
-  `)(fetch, el, { querySelectorAll: selector => selector === '[data-remove-fav]' ? [button] : [] });
+  `)(fetch, el, { querySelectorAll: selector => selector === '[data-remove-fav]' ? [button] : [] }, localStorage);
   return { client, calls, button, places: () => el('mi-guia-lugares-favoritos').innerHTML };
 }
 
@@ -92,4 +92,46 @@ test('la confirmación tardía de una baja no inicia una consulta para otra sesi
   await removal;
   assert.deepEqual(calls.map(call => call.method), ['GET', 'POST', 'GET']);
   assert.match(places(), /Lugar B/);
+});
+
+test('Guía reutiliza una lectura en curso y la baja de Mi Guía actualiza el corazón sin GET adicional', async () => {
+  const key = 'gld_favoritos_anunciantes_v2:primera';
+  const values = new Map([[key, JSON.stringify({ ids: ['A'] })]]);
+  const storage = { getItem: k => values.get(k), setItem: (k, v) => values.set(k, v) };
+  const account = fixture(storage);
+  const guide = readFileSync(require('node:path').join(__dirname, '../plataforma/anunciantes.html'), 'utf8');
+  const start = guide.indexOf('let gldFavoritosAnunciantes=new Set();');
+  const end = guide.indexOf('const CITY_CONTEXT_KEY=', start);
+  assert(start >= 0 && end > start);
+  const heart = { dataset: { anuncianteId: 'A' }, classList: { toggle() {} } };
+  const calls = [];
+  const client = Function('localStorage', 'fetch', 'document', `
+    const gldGetSubscriberSession=()=>({suscriptor_id:'primera'});
+    const gldGetSubscriberToken=()=>'uno';
+    const GLD_SUSCRIPTORES_API='https://fixture.invalid/suscriptores';
+    ${guide.slice(start, end)}
+    return {load:gldCargarFavoritosAnunciantes,storageEvent:gldAplicarBajaCompartida};
+  `)(storage, (_url, options) => new Promise(resolve => calls.push({ options, resolve })), {
+    querySelectorAll: () => [heart],
+    getElementById: () => null,
+  });
+  const first = account.client.render();
+  account.calls[0].resolve(response([favorite]));
+  await first;
+  const pending = client.load();
+  const sameRead = client.load();
+  assert.equal(heart.textContent, '♥');
+
+  const removal = account.button.onclick();
+  account.calls[1].resolve(response([]));
+  await new Promise(setImmediate);
+  client.storageEvent({ key });
+  assert.equal(heart.textContent, '♡');
+  calls[0].resolve(response([favorite]));
+  account.calls[2].resolve(response([]));
+  await Promise.all([pending, sameRead, removal]);
+  assert.equal(heart.textContent, '♡');
+  assert.deepEqual(JSON.parse(storage.getItem(key)).ids, []);
+  assert.deepEqual(calls.map(call => call.options.method), ['GET']);
+  assert.deepEqual(account.calls.map(call => call.method), ['GET', 'POST', 'GET']);
 });
