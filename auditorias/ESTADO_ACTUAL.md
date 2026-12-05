@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: consistencia de Favoritos en Mi Guía
+
+P4-0012-T01/T02. El cliente podía reutilizar una lectura iniciada antes de confirmar una baja, reapareciendo el favorito en Mi Guía. Una respuesta fallida o un control de la sesión anterior también podía afectar la vista vigente. `c96aa666` corrige esos caminos en `plataforma/suscriptores.html`: conserva la deduplicación dentro de sesión, separa lecturas por revisión y cuenta, fuerza lectura posterior a la baja y descarta respuestas obsoletas. Los nombres e identificadores interpolados se codifican con el escape existente. El test dirigido `tests/suscriptores-favoritos.test.cjs` aprobó los tres escenarios de concurrencia.
+
+Parte de Mi Guía técnicamente preparada. Para el cierre conjunto, integrar con el lector de Guía del frente activo, cotejar los HTML de Hosting y verificar con cuenta de ensayo la baja, la recarga de ficha y la conciliación ante 5xx o respuesta atrasada en un entorno no productivo. Sin cambios en Guía, Worker 232 ni producción. Ningún cierre definitivo adicional.
+
 ## 05/12/2026 — Paso 4: validación conjunta de Farmacias y regla de logo de Guía
 
 P4-0028-T02 completó el contraste pendiente de Guía. Chromium abrió dos fichas reales de Dolores que tienen logo en el paquete. El DOM mostró el logo del nivel 2 y omitió el del nivel 3, tal como dispone el catálogo público vigente. Farmacias alternativa instalada todavía omite el reemplazo; el candidato del frente 232 ya lo incorpora y la prueba anterior lo mostró con el turno real identificado. El requisito pendiente de T02 es verificar ese turno después de la publicación autorizada del HTML. No hace falta recrear el dato.
