@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: aislamiento de reintentos y aceptación manual
+
+P4-0030-T01. `e692bdbe` preserva la sesión que inició una lectura en espera de copia. Si se cierra o cambia la sesión local, o se retira la concesión administrativa, el cliente no vuelve a enviar la GET con la credencial anterior ni cambia a la personal. Se conserva la espera acotada y el comportamiento de las mutaciones. Aprobaron 14 controles de espera y combinación de interceptores. Archivos: `plataforma/sesion-persistente.js` y `tests/observabilidad/interceptores-sesion-combinados.test.cjs`. Pendientes entrega autorizada y ensayo autenticado.
+
+Los criterios manuales quedaron en las tareas existentes de Favoritos, enlaces desde ficha, Territorio, Farmacias, acceso a panel, Publicidad, +18 y regularización. Favoritos se verifica primero sobre el candidato conciliado y se restaura el estado original. No se interrumpió la ingeniería por esa validación. No se modificó Worker ni producción.
+
 ## 05/12/2026 — Paso 4: validación manual de Favoritos y cargas diferidas
 
 P4-0012-T01/T02. El titular autorizó una prueba reversible con su cuenta personal en Opera. La conexión disponible carece de controles de clic para esa sesión. Pendiente comprobar manualmente el candidato `740f4d77` antes de cerrar y restaurar el favorito a su estado original. No se usó la cuenta ni se publicó.
