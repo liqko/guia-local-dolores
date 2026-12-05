@@ -134,7 +134,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
    };
   },
   setCommercial:async label=>{
-   raw.set('catalogs:commerce:v1',{...raw.get('catalogs:commerce:v1'),segmentos:[{segmento_id:label}],categorias:[{categoria_id:label}]});
+   raw.set('catalogs:commerce:v1',{...raw.get('catalogs:commerce:v1'),segmentos:[{segmento_id:label}],categorias:[{categoria_id:label}],terminos_busqueda:[{termino_id:label,nombre:label==='A'?'facturas':'panadería',tipo:'producto',sinonimos:'medialunas',relacionados:'panadería',activo:true},{termino_id:'oculto',nombre:'No publicar',tipo:'servicio',activo:false}]});
    raw.set('catalogs:planes-prices:v1',{precios:{niveles:{1:{importe:label==='A'?100:200,publico:true}}}});
    raw.set('admin:functional-settings:v1',{reglas:{EVENTOS:{activas_max:label==='A'?2:3}}});
    const marked=await actor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind:'commercial'})}));
@@ -225,11 +225,14 @@ test('Worker 232 sirve el catálogo comercial íntegro por corte y vuelve al res
  assert.equal(a.segmentos[0].segmento_id,'A');
  assert.equal(a.categorias[0].categoria_id,'A');
  assert.equal(a.precios.niveles['1'],100);
+ assert.deepEqual(a.terminos_busqueda,[{termino_id:'A',nombre:'facturas',tipo:'producto',sinonimos:'medialunas',relacionados:'panadería',referencia_id:''}]);
  assert.equal(a.funcionalidades_parametros.EVENTOS.activas_max,2);
  await f.setCommercial('B');
  assert.deepEqual(await commercial(cutoff+DAY),a);
  await f.run(cutoff+2*DAY+1000);
- assert.equal((await commercial(cutoff+2*DAY)).precios.niveles['1'],200);
+ const b=await commercial(cutoff+2*DAY);
+ assert.equal(b.precios.niveles['1'],200);
+ assert.equal(b.terminos_busqueda[0].termino_id,'B');
  f.restart();
  f.loseCommercial();
  assert.deepEqual(await commercial(cutoff+DAY),a);
