@@ -513,3 +513,10 @@ test('Worker 232 conserva identificadores reales de Guía y aplica vetos sin pub
  assert.deepEqual(worker.retainAuthorizedRows232(published,current,'anunciante_id'),[published[0],published[4]]);
  assert.deepEqual(worker.retainAuthorizedRows232([{id:'a'}],[{id:'a'}],'promo_id'),[]);
 });
+
+ test('232 rechaza fichas administrativas vacías y exige ambos registros y sus relaciones',()=>{
+ if(!confirmedOnly)return;
+ const full={success:true,anunciante:{nombre:'ACP'},administracion:{nivel:3},sedes:[],relaciones:[],revision_titularidad:null};
+ assert.equal(worker.validGhDetail232(full),true);
+ for(const invalid of [{...full,anunciante:{}},{...full,administracion:{}},{...full,sedes:undefined},{...full,success:false}])assert.equal(worker.validGhDetail232(invalid),false);
+ });
