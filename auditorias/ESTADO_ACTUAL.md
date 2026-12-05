@@ -1,3 +1,7 @@
+## 05/12/2026 — Usuario: integración visual y retorno
+
+Correcciones solicitadas por el titular: contenedor común del buscador, jerarquía tipográfica y categorías de Eventos/Actividades/Promociones, enlaces distinguibles y blancos táctiles, eliminación de sombras y restricciones de altura de publicidad, retorno por origen permitido desde panel a Carcasa mediante seo_destino existente. Se preservan niveles comerciales y módulos; no se modifican Worker, permisos, datos ni rutas de consulta. Pendiente control integral, publicación y comprobación visual/retorno con sesión real. Fichas permanentes de Descubrí quedan fuera del alcance hasta definición de permisos y Worker 232.
+
 ## 04/12/2026 — Descubrí ciudad: primera etapa
 
 Por autorización del titular, acceso público con brújula y nombre territorial debajo de Farmacias y Efemérides, dentro del mismo segmento. Segundo acceso dinámico en Más opciones, con el mismo módulo, estado activo y cierre del menú. Destino HTML informativo integrado al módulo central y retorno existente a Guía; sin nuevas consultas de datos ni cambios Worker. Las fichas dinámicas por ciudad, formulario Gran Hermano y delegación futura quedan pendientes de definición e implementación posterior. Candidato pendiente de controles y publicación; no acredita funcionamiento productivo.
