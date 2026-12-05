@@ -90,8 +90,16 @@
     const regreso=document.createElement('a');
     regreso.className='gld-volver-guia';
     regreso.href=urlGuiaActual();
-    regreso.textContent='← Volver a Guía';
-    if(['/mi-guia','/anunciantes','/administracion','/plataforma/suscriptores','/plataforma/suscriptores.html','/plataforma/login','/plataforma/login.html','/plataforma/administracion','/plataforma/administracion.html'].includes(location.pathname)){
+    const origenRegreso=new URLSearchParams(location.search).get('gld_regreso');
+    const destinosRegreso={eventos:'Eventos',actividades:'Actividades',promos:'Promociones'};
+    const destinoRegreso=Object.hasOwn(destinosRegreso,origenRegreso)?destinosRegreso[origenRegreso]:null;
+    if(destinoRegreso){
+      const u=new URL(regreso.href,location.origin);
+      if(u.pathname==='/descubrir')u.searchParams.set('seo_destino',origenRegreso);
+      regreso.href=u.href;
+    }
+    regreso.textContent=destinoRegreso?'← Volver a '+destinoRegreso:'← Volver a Guía';
+    if(['/cargar-evento-free','/mi-guia','/anunciantes','/administracion','/plataforma/suscriptores','/plataforma/suscriptores.html','/plataforma/login','/plataforma/login.html','/plataforma/administracion','/plataforma/administracion.html'].includes(location.pathname)){
       navigation.appendChild(regreso);
     }
 
