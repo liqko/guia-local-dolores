@@ -1,3 +1,7 @@
+## 05/12/2026 — Cierre visual de Usuario
+
+El titular da conformidad al resto de la interfaz y solicita denominar el módulo «Promociones y descuentos» en la navegación y encabezado activo de Carcasa. Se ajustan exclusivamente los textos del módulo, sin cambios de rutas, datos o permisos. La publicación anterior 47545660049 instaló las tres rutas solicitadas; el control posterior de Carcasa/Eventos falló y se mantiene intacto. Cierre visual condicionado a la publicación de esta última denominación; no equivale al cierre de incidencias técnicas ni de accesibilidad pendientes.
+
 ## 05/12/2026 — Identidad de anunciante en Promociones y cabeceras
 
 Comprobación pública de Dolores: edición 20779, promo PRO-01aca410-c15e-4e40-8d3b-31ae34143bca, anunciante qjvmsyue. El módulo promos omite nombre y logo; guide de la misma edición contiene ACP CONTENIDOS y logo. Se completa la identidad por ID utilizando la copia territorial existente y el lector común; no se consulta individualmente ni se modifica Worker. Se preservan compuertas de contenido restringido y no se introduce asignación de nivel comercial (revisión Black diferida por titular). Comprobaciones unitarias de la función en JS: nombre/logo correctos, nivel intacto y filas restringidas sin enriquecimiento. Cabeceras coral con contraste oscuro y bajadas no redundantes en tres módulos. Pendientes controles integrales, instalación selectiva y comprobación productiva.
