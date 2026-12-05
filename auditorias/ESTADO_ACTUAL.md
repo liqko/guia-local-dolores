@@ -6,7 +6,9 @@ P4-0022-T01 terminada. El HTML instalado de Administración pasó el tramo de na
 
 P4-0010-T01: comprobados los destinos de Eventos, Promociones y Actividades en el HTML instalado de Guía. Los tres devolvieron HTTP 200 y el código del módulo correspondiente. El clic contextual con ficha y sesión de ensayo sigue pendiente. Worker 232 y producción sin escrituras.
 
-Acumulado de 68 tareas: 5 terminadas (7,4 %), 37 probadas aisladamente, 6 preparadas y 20 pendientes.
+Chromium verificó el clic público desde la ficha real ACP CONTENIDOS (Dolores) a los tres módulos y el render de sus registros vigentes de la revisión 20779. En Eventos se siguió la redirección canónica y se mostró CURSO VIRTUAL DE COMPOSTAJE. En Promociones se conservaron ciudad, anunciante y sede y se mostró PROMO PRUEBA sin sesión. Cierran P4-0010-T02/T03 y P4-0014-T01. El requisito de sesión de P4-0010-T01 y el control autenticado de Carcasa permanecen abiertos. P4-0011-T03 requiere el cotejo en KV/Firestore y P4-0011-T04 una tarjeta publicada cuyo objeto extras permita alternar el detalle; la fila encontrada tiene otros, que ya se muestra directamente.
+
+Acumulado de 68 tareas: 8 terminadas (11,8 %), 34 probadas aisladamente, 6 preparadas y 20 pendientes.
 
 ## 03/12/2026 — Control independiente: Worker 232 no autorizado para instalación
 
