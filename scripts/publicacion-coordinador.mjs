@@ -7,14 +7,14 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{reconcileFailures?:number,exhaustedAt?:number,lastInspectionDay?:number,lastSubmittedAt?:number}} GLDHostingIntentTiming231
  * @typedef {{expires:number,intent?:GLDHostingIntentTiming231}} GLDHostingLeaseTiming231
  * @typedef {{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}} GLDHostingUrgentSummary231
- * @typedef {GLDHostingIntentTiming231 & {expected:string,version:string,at:number,reconcileAttempts?:number,manualAt?:number,urgentSummary?:GLDHostingUrgentSummary231}} GLDHostingIntent231
+ * @typedef {GLDHostingIntentTiming231 & {expected:string,version:string,at:number,reconcileAttempts?:number,manualAt?:number,urgentSummary?:GLDHostingUrgentSummary231,authorized?:boolean,pendingConfirmation?:boolean}} GLDHostingIntent231
  * @typedef {{city:string,module:string,ids:string[]}} GLDExceptionScope232
  * @typedef {{id:string,scope:string,reason:string,by:string,until:number,at:number}} GLDException232
  * @typedef {{owner:string,token:string,expires:number,exception?:string,cutoff?:number,exceptionCities?:string[],intent?:GLDHostingIntent231}} GLDHostingLease231
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -112,7 +112,7 @@ function isReleaseRejected(error){return error!==null&&(typeof error==='object'|
 const retry=(part,now,error)=>({...part,attempts:Math.max(1,part.attempts),nextAt:now+backoff(part.attempts),error:errorText(error)});
 /**
  * @preserve
- * @typedef {{now?:()=>number,uuid?:()=>string,notices?:boolean,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
+ * @typedef {{now?:()=>number,uuid?:()=>string,notices?:boolean,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,authorizeRelease?:(input:GLDHostingCommand231,authorize:()=>void)=>Promise<void>,releaseConfirmed?:(version:string)=>Promise<boolean>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
  */
 export class HostingCoordinator223 {
  /**
@@ -120,8 +120,8 @@ export class HostingCoordinator223 {
   * @param {any} storage
   * @param {GLDHostingCoordinatorOptions230} options
   */
- constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),notices=false,releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
-  this.storage=storage;this.sql=storage.sql;this.notices=notices;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.arm=arm;this.alert=alert;this.observe=observe;
+ constructor(storage,{now=Date.now,uuid=()=>crypto.randomUUID(),notices=false,releaseVersion,inspectVersion,confirmIntent=async(_intent)=>{},authorizeRelease,releaseConfirmed,arm=async(_at)=>{},alert=(_part,_error)=>{},observe=()=>{}}){
+  this.storage=storage;this.sql=storage.sql;this.notices=notices;this.now=now;this.uuid=uuid;this.releaseVersion=releaseVersion;this.inspectVersion=inspectVersion;this.confirmIntent=confirmIntent;this.authorizeRelease=authorizeRelease;this.releaseConfirmed=releaseConfirmed;this.arm=arm;this.alert=alert;this.observe=observe;
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut223 (cutoff INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
@@ -218,7 +218,16 @@ export class HostingCoordinator223 {
     // Sólo la intención persistida puede recuperar su propia activación; no se publica una edición distinta.
     let active=this.inspectVersion?await this.inspectVersion():null;
     if(readOnly&&!validVersion(active))throw Error('Hosting no confirmó una versión activa válida.');
-    if(readOnly&&active!==intent.version){
+    if(intent.pendingConfirmation&&!intent.authorized){
+     intent.authorized=await this.releaseConfirmed?.(intent.version)===true;
+     if(!intent.authorized){
+      if(active!==intent.expected)throw Error('Hosting cambió mientras la confirmación estaba pendiente.');
+      q('DELETE FROM hosting_lease223 WHERE slot=1');
+      return true;
+     }
+     putLease({...old,intent});
+    }
+    if(readOnly&&active!==intent.version&&!intent.authorized){
      const stamp=ownerCut(old.owner);
      this.storage.transactionSync(()=>{
       if(validCut(stamp)){
@@ -233,18 +242,19 @@ export class HostingCoordinator223 {
      });
      return true;
     }
+    if(this.authorizeRelease&&!intent.authorized)throw Error('La intención anterior no tiene confirmación previa de distribución.');
     if(active!==intent.version){
      if(active&&active!==intent.expected)throw Object.assign(Error('Una versión ajena sustituyó la base de una activación incierta; no se revierte.'),{code:'HOSTING_FOREIGN_RELEASE'});
-     if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS)throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
+     if((intent.reconcileAttempts??0)>=MAX_ATTEMPTS&&!(readOnly&&intent.authorized))throw Error('Reconciliación agotada; se necesita evidencia del proveedor.');
      // Tras una inspección adelantada por la recuperación manual, no se reenvía antes de que venza la ventana de la petición previa.
      const protectUntil=(intent.lastSubmittedAt??intent.at??0)+LEASE_MS;
      if(intent.manualAt&&this.now()<protectUntil){const current=lease();if(current?.token===old.token){putLease({...current,expires:protectUntil});await this.arm(protectUntil);}return false;}
      // Después de expirar la exclusión de la petición original, sólo se puede reafirmar la MISMA versión.
      // Si ya quedó activa, releaseVersion no envía otro POST. No se inventa una garantía exactly-once del proveedor.
-     await this.releaseVersion({expected:intent.expected,version:intent.version,urgent:Boolean(intent.urgentSummary),beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');if(current.exception)requireException(current);intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
+     await this.releaseVersion({expected:intent.expected,version:intent.version,urgent:Boolean(intent.urgentSummary),beforeSubmit:async()=>{const current=lease();if(current?.token!==old.token)throw Error('Intención sustituida');if(current.exception&&!intent.authorized)requireException(current);intent.reconcileAttempts=(intent.reconcileAttempts??0)+1;intent.lastSubmittedAt=this.now();putLease({...current,intent,expires:intent.lastSubmittedAt+LEASE_MS});await this.arm(intent.lastSubmittedAt+LEASE_MS);}});
      active=intent.version;
     }
-    if(intent.urgentSummary)await this.confirmIntent(intent);
+    if(intent.urgentSummary&&!intent.authorized)await this.confirmIntent(intent);
     const stamp=ownerCut(old.owner);
     this.storage.transactionSync(()=>{
      if(validCut(stamp)){const prior=loadCut(stamp);if(prior.public.checkpoint?.version===intent.version&&prior.public.phase!=='done'){prior.public={...prior.public,phase:'released',attempts:readOnly?Math.min(prior.public.attempts,MAX_ATTEMPTS-1):prior.public.attempts,version:intent.version,releasedAt:this.now(),nextAt:0,error:null};storeCut(prior);}}
@@ -430,10 +440,24 @@ export class HostingCoordinator223 {
      // Si se perdió una respuesta no reenviar un POST potencialmente aplicado.
      if(input.requireException===true)requireException(value);
      if(value.intent)throw Error('Activación sin confirmación; se conserva la intención y se comprueba la versión activa.');
-     putLease({...value,intent:{expected,version,at:this.now(),...(urgentSummary?{urgentSummary}:{})},expires:this.now()+LEASE_MS});
+     if(this.authorizeRelease){
+      await this.arm(this.now()+LEASE_MS);
+      const stamp=ownerCut(value.owner);
+      const files=new Map();
+      if(validCut(stamp))for(const row of q('SELECT path,body FROM hosting_cut_files223 WHERE cutoff=? ORDER BY path,part',stamp))
+       files.set(row.path,(files.get(row.path)??'')+row.body);
+      await this.authorizeRelease({...input,owner:value.owner,cutoff:stamp??input.cutoff,files:validCut(stamp)?[...files]:input.files},()=>{
+       value=requireLease();
+       if(input.requireException===true)requireException(value);
+       const until=this.now()+LEASE_MS;
+       putLease({...value,intent:{expected,version,at:this.now(),pendingConfirmation:true},expires:until});
+      });
+      value=requireLease();
+     }
+     putLease({...value,intent:{expected,version,at:this.now(),...(this.authorizeRelease?{authorized:true}:urgentSummary?{urgentSummary}:{})},expires:this.now()+LEASE_MS});
      await this.arm(this.now()+LEASE_MS);
     }});
-    value=requireLease();if(urgentSummary)await this.confirmIntent({urgentSummary});value=requireLease();if(input.requireException===true&&value.exception&&currentException()?.id===value.exception)auditException(value.exception,'activated',{owner:value.owner,version});delete value.intent;putLease(value);return done({result});
+    value=requireLease();if(urgentSummary&&!this.authorizeRelease)await this.confirmIntent({urgentSummary});value=requireLease();if(input.requireException===true&&value.exception&&currentException()?.id===value.exception)auditException(value.exception,'activated',{owner:value.owner,version});delete value.intent;putLease(value);return done({result});
    }catch(error){
     // Una respuesta HTTP 4xx explícita prueba rechazo de esa petición.
     if(isReleaseRejected(error)){value=requireLease();delete value.intent;putLease(value);}

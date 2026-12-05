@@ -708,6 +708,62 @@ function hostingApi(token,read,observe){
   const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
   return {call,latest,metrics};
 }
+  /**
+   * @preserve
+   * @param {ReturnType<typeof hostingApi>['call']} call
+   * @param {string} version
+   */
+ async function hostingFileInventory(call,version){
+    /** @preserve @type {Map<string,string>} */
+    const files=new Map();
+    let page='';
+    do{
+      const listed=await call(version+'/files?pageSize=1000&status=ACTIVE'+(page?'&pageToken='+encodeURIComponent(page):''));
+      for(const {path,hash} of listed.files??[]){
+        if(typeof path!=='string'||!path.startsWith('/')||!/^[0-9a-f]{64}$/i.test(hash)||files.has(path))throw Error('Metadatos de archivos inválidos.');
+        files.set(path,hash);
+      }
+      page=listed.nextPageToken;
+    }while(page);
+    if(!files.size)throw Error('Falta el inventario de hashes de la versión.');
+    return files;
+ }
+/**
+ * @preserve
+ * @param {{expected:string,version:string,token:string,files:[string,string][],allowRemovals:boolean,urgent?:boolean,territoryCode?:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ */
+async function verifyReleaseData({expected,version,token,files,allowRemovals,urgent=false,territoryCode,read=fetch,observe=()=>{}}){
+ const {call}=hostingApi(token,read,observe);
+ if(![expected,version].every(value=>/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value)))throw Error('Versión Hosting inválida.');
+ const [meta,base,next]=await Promise.all([call(version),hostingFileInventory(call,expected),hostingFileInventory(call,version)]);
+ if(meta.status!=='FINALIZED')throw Error('La versión de Hosting todavía no está finalizada.');
+ if(urgent&&base.get('/plataforma/territorio-cache.js')!==next.get('/plataforma/territorio-cache.js'))
+  throw Error('Una urgencia no puede modificar el catálogo territorial.');
+ const verified=new Map();
+ for(const [path,body] of files){
+  if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||next.get(path)!==await sha256(await gzip(body)))
+   throw Error('La huella del archivo preparado no coincide: '+path);
+  if(path.startsWith(packageRoot)&&path!==manifestPath&&base.has(path)&&base.get(path)!==next.get(path))
+   throw Error('Un paquete inmutable no puede cambiar conservando la misma revisión: '+path);
+  verified.set(path,body);
+ }
+ const territoryPath='/plataforma/territorio-cache.js';
+ if(territoryCode!==undefined){
+  if(allowRemovals||urgent||await sha256(await gzip(territoryCode))!==next.get(territoryPath))
+   throw Error('El código territorial no coincide con la versión finalizada.');
+  const {response,raw}=await readPublicationResponse(read,new URL(territoryPath,'https://anunciantes-guialocal.web.app'),
+   {cache:'no-store',signal:AbortSignal.timeout(12000)},
+   (response,raw,complete)=>observe({service:'hosting',method:'GET',path:territoryPath,status:response?.status??null,responseBodyBytes:raw===undefined?null:byteLength(raw),complete}));
+  if(!response.ok||await sha256(await gzip(raw))!==base.get(territoryPath)||
+     !isDeepStrictEqual(territoryPublicationParts(raw),territoryPublicationParts(territoryCode)))
+   throw Error('El cambio de código alteraría la edición territorial confirmada.');
+  verified.set(territoryPath,territoryCode);
+ }
+ for(const [path,hash] of next)if(isPublishedData(path)&&base.get(path)!==hash&&!verified.has(path))
+  throw Error('Hosting intentó cambiar datos sin aprobación del coordinador: '+path);
+ if(!allowRemovals)for(const path of base.keys())if(isPublishedData(path)&&!next.has(path))throw Error('Hosting intentó retirar un archivo confirmado: '+path);
+ return verified;
+}
 /**
  * @preserve
  * @param {{expected:string,version:string,token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,beforeSubmit?:()=>Promise<void>}} settings
@@ -728,7 +784,7 @@ async function releaseHostingVersion(settings){
  * @preserve
  * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
  * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
- * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
  */
 async function deployHosting(settings){
   const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
@@ -741,25 +797,7 @@ async function deployHosting(settings){
   if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
   if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
-  /**
-   * @preserve
-   * @param {string} version
-   */
-  const listFiles=async version=>{
-    /** @preserve @type {Map<string,string>} */
-    const files=new Map();
-    let page='';
-    do{
-      const listed=await call(version+'/files?pageSize=1000&status=ACTIVE'+(page?'&pageToken='+encodeURIComponent(page):''));
-      for(const {path,hash} of listed.files??[]){
-        if(typeof path!=='string'||!path.startsWith('/')||!/^[0-9a-f]{64}$/i.test(hash)||files.has(path))throw Error('Metadatos de archivos inválidos.');
-        files.set(path,hash);
-      }
-      page=listed.nextPageToken;
-    }while(page);
-    if(!files.size)throw Error('Falta el inventario de hashes de la versión.');
-    return files;
-  };
+  const listFiles=version=>hostingFileInventory(call,version);
   if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
   if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
     !/^[A-Za-z0-9_-]+$/.test(target.slice((site+'/versions/').length))))throw Error('Indicá las dos versiones y verificá cuál está activa.');
@@ -781,7 +819,13 @@ async function deployHosting(settings){
    * @param {string} version
    */
   const activate=async version=>{
-    if(release){await release({expected:active,version});return {previous:active,version,metrics};}
+    if(release){
+     const territoryPath='/plataforma/territorio-cache.js';
+     const territoryCode=(mode==='overlay'||mode==='code')&&staged.includes(territoryPath)
+      ?await readFile(join(stage,territoryPath),'utf8'):undefined;
+     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode})});
+     return {previous:active,version,metrics};
+    }
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
     await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});
     if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
@@ -897,5 +941,5 @@ async function deployHosting(settings){
  * @param {{token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
  */
 async function inspectHostingVersion({token,read=fetch,observe=(_step)=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
-return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion};
+return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion,verifyReleaseData};
 }

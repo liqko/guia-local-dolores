@@ -4,6 +4,8 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 import {deployHosting,servingConfig} from '../scripts/desplegar-hosting.mjs';
 import {publicarPaquetes} from '../scripts/publicar-paquetes-ciudad.mjs';
 import {lists} from '../plataforma/paquete-ciudad.js';
@@ -354,4 +356,24 @@ test('corte data preserva todos los hashes de software/SEO, elimina sólo paquet
  await write('/plataforma/administracion.html','ajeno');await assert.rejects(deployHosting(args),/sólo admite/);assert.equal(created,0);await rm(join(stage,'plataforma/administracion.html'));
  assert.equal((await deployHosting(args)).version,next);assert.equal(created,1);
  assert.equal((await deployHosting({...args,resume:{base,version:next}})).version,next);assert.equal(created,1);
+});
+
+test('la autorización de código verifica el inventario finalizado y conserva los datos territoriales',async()=>{
+ const path='/plataforma/territorio-cache.js',base='sites/anunciantes-guialocal/versions/base',next='sites/anunciantes-guialocal/versions/next';
+ const revision='a'.repeat(64);
+ const old='// GLD_TERRITORY_REVISION '+revision+'\nconst published = '+JSON.stringify({revision,data:{success:true,ciudades:[],paises:[],provincias:[]}})+';\nconst paquetes = /* GLD_CITY_BOOKS */ JSON.parse("{}");\n';
+ const code=old+'/* lector confirmado */';
+ const hash=body=>createHash('sha256').update(gzipSync(body)).digest('hex');
+ const readFor=body=>async input=>{
+  const url=new URL(input);
+  if(url.hostname.endsWith('.web.app'))return new Response(old);
+  if(!url.pathname.endsWith('/files'))return Response.json({status:'FINALIZED'});
+  return Response.json({files:[{path,hash:hash(url.pathname.includes('/base/')?old:body)}]});
+ };
+ const verify=createWebPublisher().verifyReleaseData;
+ const settings={expected:base,version:next,token:'fixture',files:[],allowRemovals:false};
+ await verify({...settings,territoryCode:code,read:readFor(code)});
+ await assert.rejects(verify({...settings,read:readFor(code)}),/sin aprobación/);
+ const altered=code.replace('"ciudades":[]','"ciudades":[{"ciudad_id":"NUEVA"}]');
+ await assert.rejects(verify({...settings,territoryCode:altered,read:readFor(altered)}),/alteraría/);
 });

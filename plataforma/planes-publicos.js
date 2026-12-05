@@ -130,7 +130,7 @@ function render(payload){
  const notice=document.getElementById('catalogStatus');
  if(notice){notice.hidden=true;notice.textContent='';}
 }
-function fromStorage(){try{const c=JSON.parse(sessionStorage.getItem(KEY)||'null');if(Number.isSafeInteger(c?.cutoff)&&c.cutoff>0&&c.payload)return c;}catch(_){}return null;}
+function fromStorage(){try{const c=JSON.parse(sessionStorage.getItem(KEY)||'null');if((Number.isSafeInteger(c?.cutoff)&&c.cutoff>0||Number.isSafeInteger(c?.approvedAt)&&c.approvedAt>0)&&c.payload)return c;}catch(_){}return null;}
 async function load(){
  const cached=fromStorage();if(cached&&Date.now()-cached.at<MAX_AGE){render(cached.payload);return;}
  const notice=document.getElementById('catalogStatus');
@@ -138,9 +138,10 @@ async function load(){
   const response=await fetch(API,{mode:'cors',credentials:'omit',redirect:'error',cache:'no-store'});
   if(!response.ok)throw Error('Respuesta '+response.status);
   const data=await response.json(),cutoff=Number(response.headers.get('X-GLD-Publication-Cutoff'));
-  if(!Number.isSafeInteger(cutoff)||cutoff<=0||data.success!==true||!Array.isArray(data.niveles_anunciante))throw Error('Catálogo no disponible');
+  const approvedAt=Number(response.headers.get('X-GLD-Commercial-Approved-At'));
+  if(!(Number.isSafeInteger(cutoff)&&cutoff>0||Number.isSafeInteger(approvedAt)&&approvedAt>0)||data.success!==true||!Array.isArray(data.niveles_anunciante))throw Error('Catálogo no disponible');
   if(cached&&cached.cutoff>cutoff){render(cached.payload);return;}
-  try{sessionStorage.setItem(KEY,JSON.stringify({at:Date.now(),cutoff,payload:data}));}catch(_){}
+  try{sessionStorage.setItem(KEY,JSON.stringify({at:Date.now(),cutoff,approvedAt,payload:data}));}catch(_){}
   render(data);
  }catch(error){
   if(cached){render(cached.payload);return;}

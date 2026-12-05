@@ -140,11 +140,11 @@ try {
   }
   const published = await deployHosting({
     stage, mode: 'overlay', token, expected: base, overlayPaths: [...candidates.keys()],
-    release: async ({ expected, version }) => {
+    release: async ({ expected, version, territoryCode }) => {
       assert.equal(expected, base);
       assert.deepEqual(await manifest(version), intended, 'El borrador contiene diferencias fuera de alcance');
       await coordinate('renew', { token: lease.token });
-      await coordinate('activate', { token: lease.token, expected, version });
+      await coordinate('activate', { token: lease.token, expected, version, territoryCode });
     },
   });
 

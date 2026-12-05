@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -519,22 +519,43 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     }),env);
     assert.equal(direct.status,409);
     const coordinator=actors.get('city-book-shared-v1').hostingCoordinator223;
-    const live=await readFile(join(urgentStage,'plataforma/paquetes-ciudad/publicacion.json'),'utf8');
+    const {createHash}=await import('node:crypto');
+    const {gzipSync}=await import('node:zlib');
+    const resource='/plataforma/paquetes-ciudad';
+    const walk=async root=>{
+     const base=join(root,resource);
+     const paths=(await readdir(base,{recursive:true,withFileTypes:true})).filter(entry=>entry.isFile());
+     return Promise.all(paths.map(async entry=>{
+      const filename=join(entry.parentPath,entry.name);
+      return [filename.slice(root.length),await readFile(filename,'utf8')];
+     }));
+    };
+    const urgentFiles=await walk(urgentStage);
+    const hashes=files=>files.map(([path,body])=>({path,hash:createHash('sha256').update(gzipSync(body)).digest('hex')}));
+    const baseFiles=await walk(stage);
+    const finalFiles=[...new Map([...baseFiles,...urgentFiles])];
+    env.GLD_HOSTING_CLIENT_EMAIL='fixture-hosting@example.test';
+    env.GLD_HOSTING_PRIVATE_KEY=privateKey.export({type:'pkcs8',format:'pem'});
     let released=0;
     t.mock.method(globalThis,'fetch',async url=>{
-      const path=new URL(url).pathname;
-      assert.match(path,/^\/plataforma\/paquetes-ciudad\//);
-      if(path.endsWith('/publicacion.json')){assert.equal(released,1);return new Response(live);}
-      return new Response(await readFile(join(urgentStage,path)).catch(()=>readFile(join(stage,path))));
+      const target=new URL(url);
+      if(target.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture'});
+      if(target.hostname==='firebasehosting.googleapis.com'){
+       if(target.pathname.endsWith('/files'))return Response.json({files:hashes(target.pathname.includes('/versions/old/')?baseFiles:finalFiles)});
+       return Response.json({status:'FINALIZED'});
+      }
+      assert.match(target.pathname,/^\/plataforma\/paquetes-ciudad\//);
+      assert.equal(released,0);
+      return new Response(await readFile(join(stage,target.pathname)));
     });
     for(const [city,{key,revision}] of Object.entries(staged.manifest)){
       const body=await readFile(join(stage,'plataforma/paquetes-ciudad',key,'completo-'+revision+'.json'),'utf8');
       const saved=await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-archive-save232',city,revision,body})}));
       assert.equal(saved.status,200,await saved.text());
     }
-    coordinator.releaseVersion=async ({beforeSubmit})=>{await beforeSubmit();released++;return {success:true};};
+    coordinator.releaseVersion=async ({beforeSubmit})=>{await beforeSubmit();assert.deepEqual(await (await confirmedIndex()).json(),installed);released++;return {success:true};};
     const activation=await coordinateInitial({mode:'urgent',action:'activate',token:initialLease,
-      expected:'sites/anunciantes-guialocal/versions/old',version:'sites/anunciantes-guialocal/versions/new',urgentSummary:summary});
+      expected:'sites/anunciantes-guialocal/versions/old',version:'sites/anunciantes-guialocal/versions/new',urgentSummary:summary,files:urgentFiles.map(([path,body])=>['/stage'+path,body])});
     assert.equal(activation.status,200,await activation.text());
     assert.equal(released,1);
     const checkpoint=await (await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})}))).json();

@@ -46,7 +46,7 @@ async function hostingExternal223(request,env){
  if(Number(WORKER_VERSION)>=232&&['data','watermark'].includes(input.mode))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  const owner='gh:'+claims.run_id+':'+input.mode;
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
- return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary,requireException:Number(WORKER_VERSION)>=232}:{})}));
+ return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,territoryCode:['code','overlay'].includes(input.mode)?input.territoryCode:undefined,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary,files:input.files,requireException:Number(WORKER_VERSION)>=232}:{})}));
 }
 /** @param {GLDHostingEnv231} env */
 function hostingConfig223(env){
@@ -105,6 +105,7 @@ function hostingActor223(actor){
    return GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe});
   }),
   inspectVersion:()=>observeHosting223('inspect',async observe=>GLD_PUBLICADOR223.createWebPublisher().inspectHostingVersion({token:await hostingToken223(actor.env,observe),observe})),
+  ...(Number(WORKER_VERSION)>=232?{authorizeRelease:(input,authorize)=>confirmBeforeHosting232(actor,input,authorize),releaseConfirmed:async version=>{const env=localHostingEnv223(actor);return hasCityBookActor(env)&&(await cityBookSharedState(env,{op:'city-book-checkpoint'})).gh_summary?.hostingVersion===version;}}:{}),
   confirmIntent:async (/** @type {{urgentSummary:{cutoff:number}}} */ intent)=>confirmUrgentIntent223(actor,intent),
   observe:observeHostingCoordinator230,arm:(/** @type {number} */ at)=>armHostingWake223(actor,at),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',part,message:errorMessage227(error)}))
  });return actor.hostingCoordinator223;
@@ -196,6 +197,39 @@ async function archivePublicCommit232(env,data,read,observe,verified){
  if(catalog&&await commercialCatalogRevision232(catalog.data)!==catalog.revision)throw Error('La huella del catálogo comercial no coincide con la preparación.');
  await archivePublicBooks232(env,data.gh_summary.revisions,read,observe,verified);
  data.archive=true;
+}
+/**
+ * @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor
+ * @param {{owner?:string,expected?:string,version?:string|null,cutoff?:number,files?:[string,string][],territoryCode?:string,urgentSummary?:{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}}} input
+ * @param {()=>void} authorize
+ */
+async function confirmBeforeHosting232(actor,input,authorize){
+ const env=localHostingEnv223(actor);
+ const daily=input.owner?.startsWith('daily:')===true,urgent=input.owner?.endsWith(':urgent')===true;
+ const expected=input.expected,version=input.version;
+ if(!expected||!version)throw Error('Falta la versión de Hosting que se debe verificar.');
+ await observeHosting223('preconfirm',async observe=>{
+  const supplied=input.files??[];
+  const paths=new Map(supplied);
+  /** @type {[string,string][]} */
+  const files=supplied.filter(([path])=>path.startsWith('/stage/')).map(([path,body])=>[path.slice('/stage'.length),body]);
+  const verified=await GLD_PUBLICADOR223.createWebPublisher().verifyReleaseData({expected,version,
+   token:await hostingToken223(actor.env,observe),files,allowRemovals:daily||urgent&&files.length>0,urgent,territoryCode:input.territoryCode,observe});
+  if(!daily&&(!urgent||!files.length))return;
+  const body=verified.get('/plataforma/paquetes-ciudad/publicacion.json');
+  if(!body)throw Error('Falta el índice que se debe confirmar antes de activar Hosting.');
+  const index=JSON.parse(body);
+  const summary=urgent?input.urgentSummary:JSON.parse(paths.get('/summary.json')??'null');
+  if(index.cutoff!==summary?.cutoff||daily&&index.cutoff!==input.cutoff||!index.manifest||
+     Object.keys(index.manifest).length!==Object.keys(summary.revisions).length||
+     Object.entries(summary.revisions).some(([city,revision])=>index.manifest[city]?.revision!==revision))
+   throw Error('El índice finalizado no corresponde a la preparación autorizada.');
+  const data={op:urgent?'commit-urgent':'commit-public',cutoff:index.cutoff,publishedCutoff:null,known:[],
+   gh_summary:{...summary,hostingVersion:version,manifest:index.manifest,...(index.recoveredAt===undefined?{}:{recoveredAt:index.recoveredAt})}};
+  await archivePublicCommit232(env,data,fetch,observe,verified);
+  authorize();
+  await handleCityBookCut223({data,env,report:{operations:{}}});
+ });
 }
 /** @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor @param {{urgentSummary:{cutoff:number}}} intent */
 async function confirmUrgentIntent223(actor,intent){
@@ -371,7 +405,25 @@ async function hostingRecoveryRoute229(request,env){
  if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal'},403);
  if(!['GET','POST'].includes(request.method))return json({success:false,message:'Método no permitido'},405);
  if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
- if(request.method==='POST'){const body=await request.json().catch(()=>null);if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);}
+ if(request.method==='POST'){
+  const body=await request.json().catch(()=>null);
+  if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);
+  if(Number(WORKER_VERSION)>=232&&body.accion==='incorporar_catalogo'){
+   if(!/^[a-f0-9]{64}$/.test(String(body.huella??'')))return json({success:false,message:'Indicá la huella aprobada del catálogo publicado.'},400);
+   try{
+    const url='https://login.liqkoargentina.workers.dev/catalogs/public/guide';
+    const response=await fetch(url,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+    const installed=response.headers.get('X-GLD-Worker-Version');
+    if(!response.ok||!installed||!/^[0-9]+$/.test(installed)||Number(installed)>=232)
+     throw Error('La incorporación debe verificarse contra el Worker anterior todavía activo.');
+    const data=await response.json();
+    const revision=await commercialCatalogRevision232(data);
+    if(!validCommercialCatalog232(data)||revision!==body.huella)throw Error('El catálogo público vigente cambió desde que se aprobó la huella.');
+    const result=await cityBookSharedState(env,{op:'city-book-archive-catalog-transition232',catalog:{revision,data},approvedBy:String(auth.sid||auth.email||'')});
+    return json({success:true,...result},200,{'Cache-Control':'no-store'});
+   }catch(error){return json({success:false,message:errorMessage227(error)},409,{'Cache-Control':'no-store'});}
+  }
+ }
  try{
   return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}

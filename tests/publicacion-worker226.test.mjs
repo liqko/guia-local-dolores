@@ -17,18 +17,22 @@ test('Cron no arranca con configuración incompleta',async()=>{
 });
 
 import {DatabaseSync} from 'node:sqlite';
-import {generateKeyPairSync,createHash} from 'node:crypto';
+import {generateKeyPairSync,createHash,createHmac} from 'node:crypto';
 import {gzipSync,gunzipSync} from 'node:zlib';
 import {createWebPublisher} from '../scripts/publicacion-runtime-web.mjs';
 const DAY=86400000,cutoff=Date.UTC(2026,10,28,4),prefix='sites/anunciantes-guialocal',index='/plataforma/paquetes-ciudad/publicacion.json',territoryPath='/plataforma/territorio-cache.js';
-async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false,corruptDistributed=false,noticeDelivery}={}){
+async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=false,territoryChanged=false,sameCut=false,foreignSwap=false,corruptDistributed=false,tamperFinalized=false,interruptAfterConfirmation=false,noticeDelivery}={}){
  let clock=cutoff+1000,alarm=null,seq=0,live=prefix+'/versions/base',posts=0,actual=0,reads=0,privateReads=0,created=0;
  let failPrivate=privateFail,failRelease=releaseFailure,failTerritory=territoryFail;
  t.mock.method(Date,'now',()=>clock);
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
  const map=new Map(),versions=new Map(),bodies=new Map(),actorStates=new Map();
  const m={sqlRead:0,sqlWrite:0,kvGet:0,kvPut:0,kvDelete:0,kvList:0,storageRead:0,storageWrite:0,alarmSet:0,alarmDelete:0,workerCron:0,doStub:0,alarmFire:0,hostingGet:0,hostingHead:0,hostingBytes:0,hostingApi:0,hostingApiResponseBytes:0,hostingUploadBytes:0,oauth:0,firestoreCalls:0};
- const storage={sql:{exec(s,...args){const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);m.sqlRead+=rows.length;return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);m.sqlWrite+=r.changes;return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}},get:async k=>{m.storageRead++;return map.get(k);},put:async(k,v)=>{m.storageWrite++;map.set(k,v);},delete:async k=>{m.storageWrite++;map.delete(k);},getAlarm:async()=>alarm,setAlarm:async at=>{m.alarmSet++;alarm=at;},deleteAlarm:async()=>{m.alarmDelete++;alarm=null;}};
+ const storage={sql:{exec(s,...args){
+ if(interruptAfterConfirmation&&s.startsWith('INSERT INTO hosting_lease223')&&JSON.parse(args[0]).intent?.authorized){
+  interruptAfterConfirmation=false;throw Error('Interrupción después de confirmar SQLite');
+ }
+ const p=db.prepare(s);if(p.columns().length){const rows=p.all(...args);m.sqlRead+=rows.length;return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);m.sqlWrite+=r.changes;return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r;}catch(e){db.exec('ROLLBACK');throw e;}},get:async k=>{m.storageRead++;return map.get(k);},put:async(k,v)=>{m.storageWrite++;map.set(k,v);},delete:async k=>{m.storageWrite++;map.delete(k);},getAlarm:async()=>alarm,setAlarm:async at=>{m.alarmSet++;alarm=at;},deleteAlarm:async()=>{m.alarmDelete++;alarm=null;}};
  const state={storage};
  const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
  const territory={success:true,version:1,paises:[],provincias:[],ciudades:[]};
@@ -43,7 +47,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
  GLD_CACHE_KV:{async get(k){m.kvGet++;if(k==='admin:index:subscribers:v2'){privateReads++;if(failPrivate)throw Error('private unavailable');}if(k==='territorio:public:v1'&&failTerritory)throw Error('territory unavailable');return raw.has(k)?JSON.stringify(raw.get(k)):null;},async put(k,v){m.kvPut++;raw.set(k,JSON.parse(v));},async delete(k){m.kvDelete++;raw.delete(k);},async list({prefix}){m.kvList++;return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
  if(noticeDelivery)env.GLD_PUBLICATION_NOTICES={fetch:noticeDelivery};
  let actor=new worker.GldPublicCache119(state,env);
- env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,'city-book-shared-v1');return {fetch:r=>{m.doStub++;return actor.fetch(r);}};}};
+ env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{if(n==='private-access-v201:principal')return {fetch:async()=>Response.json({value:{policy:null,state:{version:0}}})};assert.equal(n,'city-book-shared-v1');return {fetch:r=>{m.doStub++;return actor.fetch(r);}};}};
  const template=(await readFile('plataforma/territorio-cache.js','utf8'));
  const web=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js',template]]});
  await web.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read:async()=>Response.json(territoryChanged?{...territory,version:2}:territory)});
@@ -73,6 +77,11 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(p===prefix+'/channels/live/releases'){
    if(method==='GET')return reply({releases:[{version:{name:live}}]});
    if(method==='POST'){posts++;const v=u.searchParams.get('versionName');assert.equal(versions.get(v)?.status,'FINALIZED');
+    if(confirmedOnly&&versions.get(v).files.get(index)!==versions.get(live).files.get(index)){
+     const staged=JSON.parse(gunzipSync(bodies.get(versions.get(v).files.get(index))).toString());
+     const confirmed=db.prepare('SELECT cutoff FROM city_book_state WHERE slot=1').get();
+     assert.equal(confirmed.cutoff,staged.cutoff,'El Worker confirma antes de que Firebase exponga el archivo');
+    }
     if(failRelease==='before'||failRelease==='always-before'){if(failRelease==='before')failRelease='';throw Error('transport before activation');}
     if(live!==v){live=v;actual++;}
     if(failRelease==='after'){failRelease='';throw Error('transport after activation');}
@@ -83,7 +92,7 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   if(p.endsWith('/files')){const v=versions.get(p.slice(0,-6));assert(v);return reply({files:[...v.files].map(([path,hash])=>({path,hash}))});}
   if(p.endsWith(':populateFiles')){const v=versions.get(p.slice(0,-14));assert(v);for(const [path,h]of Object.entries(JSON.parse(opt.body).files))v.files.set(path,h);return reply({uploadRequiredHashes:[...new Set([...v.files.values()].filter(h=>!bodies.has(h)))],uploadUrl:'https://upload-firebasehosting.googleapis.com/upload'});}
   const v=versions.get(p);assert(v,'Unknown Hosting operation '+method+' '+p);
-  if(method==='PATCH'){v.status=JSON.parse(opt.body).status;return reply({status:v.status});}
+  if(method==='PATCH'){v.status=JSON.parse(opt.body).status;if(tamperFinalized)v.files.set(index,stored('{}'));return reply({status:v.status});}
   if(method==='GET')return reply({status:v.status,config:v.config});
   assert.fail(method+' '+p);
  };
@@ -135,6 +144,56 @@ async function fixture(t,{privateFail=false,releaseFailure='',territoryFail=fals
   sql:db,
   metrics:()=>({...m,posts,actual,created}),counts:()=>({posts,actual,created,reads,privateReads}),assertSoftware(){for(const key of ['/plataforma/administracion.html','/sitemap.xml'])assert.equal(versions.get(live).files.get(key),files.get(key));for(const [path,hash]of versions.get(live).files)assert(!gunzipSync(bodies.get(hash)).toString().includes('PRIVADO'));},env};
 }
+test('Worker 232 bloquea la URL directa si el archivo finalizado difiere de la preparación',async t=>{
+ if(!confirmedOnly)return;
+ const f=await fixture(t,{tamperFinalized:true});
+ const state=await f.run();
+ assert.equal(state.public,'pending');
+ assert.equal(f.counts().posts,0);
+ assert.equal(f.indexOf().cutoff,cutoff-DAY);
+ assert.match((await f.stateOf(cutoff)).public.error,/huella/);
+});
+test('Worker 232 retoma una confirmación persistida antes del POST de Hosting',async t=>{
+ if(!confirmedOnly)return;
+ const f=await fixture(t,{interruptAfterConfirmation:true});
+ assert.equal((await f.run()).public,'pending');
+ assert.equal(f.counts().posts,0);
+ const confirmed=await worker.default.fetch(new Request('https://test.invalid/publication/confirmed'),f.env);
+ assert.equal((await confirmed.json()).cutoff,cutoff);
+ f.restart();
+ await f.fire(cutoff+21*60000);
+ assert.equal(f.counts().posts,1);
+ assert.equal((await f.stateOf(cutoff)).public.phase,'done');
+});
+test('Worker 232 incorpora un catálogo públicamente servido con aprobación de huella y fecha real',async t=>{
+ if(!confirmedOnly)return;
+ const f=await fixture(t);
+ const payload={success:true,segmentos:[],segmentos_publicos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[],precios:{niveles:{1:10}},precios_detalle:{},funcionalidades_parametros:{},cobertura_publicidad_destinos:[]};
+ const version=new Headers({'X-GLD-Worker-Version':'231'});
+ const normal=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(String(url)==='https://login.liqkoargentina.workers.dev/catalogs/public/guide')return Response.json(payload,{headers:version});
+  return normal(url,options);
+ });
+ const who=Buffer.from(JSON.stringify({sid:'principal',rol:'SUPERADMIN_PRINCIPAL',persistent:true})).toString('base64url');
+ const signature=createHmac('sha256',f.env.SERVER_SECRET).update(who).digest('base64url');
+ const approve=huella=>worker.default.fetch(new Request('https://preview.invalid/superadmin/publication/daily-recovery',{
+  method:'POST',headers:{Authorization:'Bearer '+who+'.'+signature},body:JSON.stringify({confirmar:true,accion:'incorporar_catalogo',huella})
+ }),f.env);
+ const exact=createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+ assert.equal((await approve('0'.repeat(64))).status,409);
+ const approved=await approve(exact);assert.equal(approved.status,200,await approved.clone().text());
+ assert.equal((await approve(exact)).status,200);
+ f.restart();
+ const read=await worker.default.fetch(new Request('https://preview.invalid/catalogs/public/guide'),f.env);
+ assert.equal(read.status,200);
+ assert.equal(read.headers.get('X-GLD-Publication-Cutoff'),null);
+ assert.equal(read.headers.get('X-GLD-Commercial-Approved-At'),String(f.clock()));
+ assert.deepEqual(await read.json(),payload);
+ await f.run();
+ const ordinary=await worker.default.fetch(new Request('https://preview.invalid/catalogs/public/guide'),f.env);
+ assert.equal(ordinary.headers.get('X-GLD-Publication-Cutoff'),String(cutoff));
+});
 test('Worker 232 sirve el catálogo comercial íntegro por corte y vuelve al respaldo si falla el vigente',async t=>{
  if(!confirmedOnly)return;
  const f=await fixture(t);
@@ -249,7 +308,7 @@ test('Worker 232 reintenta el aviso de fallo y acredita después el aviso de res
  assert.equal(confirmed.pending,null);
  assert.deepEqual(confirmed.lastConfirmed,{id:calls[3].id,cutoff,part:'public',kind:'resolved',receipt:'recepcion-4',confirmed_at:f.clock()});
 });
-test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin reactivar',async t=>{
+test('Worker 232 conserva SQLite confirmado si Hosting responde truncado y reintenta sin reactivar',async t=>{
  if(!artifact.endsWith('worker232.mjs'))return;
  const f=await fixture(t,{territoryChanged:true,corruptDistributed:true});
  const first=await f.run();
@@ -262,7 +321,7 @@ test('Worker 232 no confirma una copia incompleta y la vuelve a comprobar sin re
  assert.equal(unbound.pending.attempts,0);
  assert.equal(unbound.lastConfirmed,null);
  assert.deepEqual(unbound.incidents,[{cutoff,part:'public',at:f.clock(),resolved_at:null}]);
- assert.equal((await worker.default.fetch(new Request('https://test.invalid/territory/public'),f.env)).status,503);
+ assert.equal((await worker.default.fetch(new Request('https://test.invalid/territory/public'),f.env)).status,200);
  f.setCorruptDistributed(false);
  f.restart();
  await f.fire();
@@ -350,11 +409,11 @@ test('economia fallo-tardio',async t=>{
  const m=f.metrics();console.log('ECONOMIA fallo-tardio '+JSON.stringify(m));
  assert.equal(m.actual,0);assert.equal(m.created,1);assert.equal(f.indexOf().cutoff,cutoff-DAY);
  f.restart();f.setReleaseFailure('');await f.run(cutoff+DAY+1000);
- assert.equal((await f.stateOf(cutoff)).public.phase,'superseded');
+ assert.equal((await f.stateOf(cutoff)).public.phase,confirmedOnly?'done':'superseded');
  assert.equal((await f.stateOf(cutoff+DAY)).public.phase,'done');
  assert.equal((await f.stateOf(cutoff+DAY)).private.phase,'done');
  assert.equal(f.indexOf().cutoff,cutoff+DAY);
- assert.equal(f.counts().posts,m.posts+1,'Sólo se activa la edición del nuevo corte');
+ assert.equal(f.counts().posts,m.posts+(confirmedOnly?2:1),'Se recupera primero la edición ya confirmada');
  assert.equal(f.alarm(),null);f.assertSoftware();
 });
 
