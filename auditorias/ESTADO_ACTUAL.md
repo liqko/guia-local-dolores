@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: validación manual de Favoritos y cargas diferidas
+
+P4-0012-T01/T02. El titular autorizó una prueba reversible con su cuenta personal en Opera. La conexión disponible carece de controles de clic para esa sesión. Pendiente comprobar manualmente el candidato `740f4d77` antes de cerrar y restaurar el favorito a su estado original. No se usó la cuenta ni se publicó.
+
+P4-0036-T01. El cargador compartido podía procesar una intersección tardía después de retirar una tarjeta y tampoco volvía a observar imágenes conservadas al reiniciar. `367246e1` corrige ambas transiciones en `plataforma/tarjetas-imagenes.js`; el arnés `tests/tarjetas-imagenes142/logic.cjs` aprobó ocho controles. Pendientes la entrega autorizada y la comparación operativa de transferencias. No se modificó Worker.
+
 ## 05/12/2026 — Paso 4: candidato conciliado de Favoritos
 
 P4-0012-T01/T02. Candidato `740f4d77` en `fix/p4-cierre-favoritos-20261205` sobre main `e88b1383`. El conflicto se limitó al bloque de Favoritos de Guía. Se incorporó la implementación ya aprobada y se conservó el resto del HTML de main; la integración no necesita cambios en Carcasa ni Worker. El arnés de una regresión existente recibió el método de DOM que consulta la implementación. Aprobaron 115 pruebas del bloque obligatorio y del test específico, más integridad de HTML.
