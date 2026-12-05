@@ -1,3 +1,7 @@
+## 05/12/2026 — Identidad visual de publicaciones y acceso Descubrí
+
+Sobre la edición de Usuario integrada en 0cf381b1 (publicación selectiva 47528841530 completada, comprobación posterior de Eventos rechazada), se corrigen cuatro HTML: amarillo institucional y texto oscuro para Descubrí, identificación en Más opciones y conservación visible aun cuando sea módulo activo, encabezado diferenciado del organizador, título/contenido principal coral con contraste oscuro, categorías y pictogramas informativos comunes, pie de evento gratuito suave. Se preservan las variantes comerciales y Black. No se interviene en el 503 de Promociones, Worker, datos, reglas de acceso ni infraestructura. Pendientes controles y comprobación de la publicación; no se afirma causa del reporte de ausencia del botón cuando Guía está activa sin prueba del navegador.
+
 ## 05/12/2026 — Orden de publicación selectiva de Usuario y Descubrí
 
 PR #109 integrado en e8cf0bf6. Los cuatro controles previos GitHub aprobaron (47527486168, 47527486103, 47527486087, 47527486130). Se corrige la sintaxis del alcance de Hosting (lista de rutas sin espacios), causa comprobada del rechazo previo de Descubrí en 47413759633, y se incluye su HTML junto a las siete rutas de Usuario autorizadas. No se modifica software adicional ni se debilitan controles. Pendiente instalación y verificación productiva.
