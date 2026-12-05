@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: consumo territorial y alcance de la clasificación
+
+P4-0023-T01. Chromium sobre Guía instalada observó un GET HTTP 200 del catálogo territorial tanto en primer ingreso como en recarga con `If-None-Match`: 1747 B de cuerpo comprimido y 2047 B de Resource Timing en cada caso. En navegador controlado, dos llamadas al lector por apertura hicieron 1/0/1 escrituras locales en frío, caliente y cambio simulado, con cero consultas al Worker en las tres fases. El cambio se inyectó exclusivamente en el navegador. Se mantiene abierta la comparación de GH y de facturación por proveedor; no se atribuye la respuesta HTTP 200 al origen o al intermediario sin esa traza.
+
+P4-0017-T01. En el HTML vigente de Gran Hermano (`957c64f3`), la función de guardado no hizo solicitudes ante ausencia de cambios o valor inválido. Ante un rechazo no alteró la copia y, al aceptar, guardó la clasificación una vez. Repetir la configuración confirmada no hizo otro POST. La pantalla anuncia que la clasificación todavía no se aplica en Login ni Guía y no se encontró consumidor del campo allí. El cierre requiere la definición coordinada de aplicación y migración, preservando datos y compatibilidad. Ensayo con API simulada. El total se mantiene en 9 de 68 tareas verificadas.
+
 ## 05/12/2026 — Paso 4: baja incierta de sede verificada
 
 P4-0002-T01 terminada. Chromium ejecutó el clic, la solicitud de baja y el cargador real del Login instalado con sesión y API simuladas. Ante respuesta 503 incierta se verificaron tres resultados: baja confirmada por lectura, sede que permanece y fallo de lectura. En cada escenario hubo un GET inicial, un POST y un GET de conciliación, sin automatizar un segundo POST. Producción intacta.
