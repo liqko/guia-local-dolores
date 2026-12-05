@@ -5,6 +5,7 @@ import vm from 'node:vm';
 // Execute the actual functions of the HTML currently published by this repo.
 // No network, credentials, or production data are used by this client test.
 const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+const labelSource=await readFile(new URL('../../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
 const block=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a);assert(a>=0&&b>a,start);return html.slice(a,b);};
 const source=[block('function ghTerritoryApply195(j){','\nfunction ghDetalleEvento'),block('const GH_CITY_EDIT_PENDING=','async function ghEliminarCiudad146'),block('const GH_VIEW_GRUPOS=','function ghTerrId_'),block('function ghSelectConfig(name){',"document.getElementById('ghCotizarNombre')"),block('function ghTerrId_','async function buscarSus(')].join('\n');
 function fixture(territory={paises:[{pais_id:'AR',nombre:'Argentina'}],provincias:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'}],ciudades:[{ciudad_id:'DOL',nombre:'Dolores',ciudad_visible:'Dolores',pais_id:'AR',provincia_id:'BA',activa:true},{ciudad_id:'CHA',nombre:'Chascomús',pais_id:'AR',provincia_id:'BA',activa:false}]}){
@@ -14,11 +15,11 @@ function fixture(territory={paises:[{pais_id:'AR',nombre:'Argentina'}],provincia
   document:{getElementById:get,querySelector:s=>s==='#ghTabs [data-gh-submenu="administracion"]'?{querySelector:()=>null,querySelectorAll:()=>[{dataset:{view:'configuracion'},hidden:false,style:{}}]}:s.startsWith('#cfgTabs [data-cfg=')?{dataset:{cfg:'territorio'}}:s==='#cfgTabs .active'?{dataset:{cfg:'territorio'}}:null,querySelectorAll:()=>[]},
   fetch:async(...args)=>{requests.push(args);throw Error('Unexpected network request');}
  };
- const ctx=vm.createContext(context);vm.runInContext(source,ctx);return {ctx,nodes,requests,alerts,get,async settle(){await Promise.resolve();await Promise.resolve();await Promise.resolve();}};
+ const ctx=vm.createContext(context);vm.runInContext(labelSource,ctx);vm.runInContext(source,ctx);return {ctx,nodes,requests,alerts,get,async settle(){await Promise.resolve();await Promise.resolve();await Promise.resolve();}};
 }
 test('abrir Administración y Configuración/Territorio usa la edición del ingreso sin nuevas llamadas',async()=>{
  const h=fixture();h.ctx.ghElegirGrupo('administracion');await h.settle();h.ctx.ghGoView('configuracion');await h.settle();
- assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES.length,2);assert.match(h.get('ciuSelect').innerHTML,/Dolores/);assert.match(h.get('ciuSelect').innerHTML,/Chascomús/);
+ assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES.length,2);assert.match(h.get('ciuSelect').innerHTML,/Dolores/i);assert.match(h.get('ciuSelect').innerHTML,/Chascomús/i);
 });
 test('volver veinte veces reutiliza los datos; Actualizar fuerza una sola lectura',async()=>{
  const h=fixture();
@@ -33,8 +34,8 @@ test('volver veinte veces reutiliza los datos; Actualizar fuerza una sola lectur
  assert.equal(h.get('ghTerrRecovery').hidden,true);assert.equal(h.requests.length,1);assert.match(h.requests[0][0],/superadmin\/territory$/);assert.equal(h.ctx.GH_CITIES.length,2);
 });
 test('buscar con acentos y seleccionar ciudad sólo opera sobre la lista cargada',async()=>{
- const h=fixture();await h.ctx.ghCargarCiudades();h.get('ciuQ').value='chascomus';h.ctx.ghRenderCiudades();assert.match(h.get('ciuSelect').innerHTML,/Chascomús/);assert.doesNotMatch(h.get('ciuSelect').innerHTML,/Dolores/);
- h.get('ciuQ').value='';h.get('ciuSelect').value='DOL';h.ctx.ghRenderCiudades();assert.match(h.get('ciudadDetalle').innerHTML,/Argentina/);assert.match(h.get('ciudadDetalle').innerHTML,/Buenos Aires/);assert.match(h.get('ciudadDetalle').innerHTML,/Dolores/);assert.equal(h.requests.length,0);
+ const h=fixture();await h.ctx.ghCargarCiudades();h.get('ciuQ').value='chascomus';h.ctx.ghRenderCiudades();assert.match(h.get('ciuSelect').innerHTML,/Chascomús/i);assert.doesNotMatch(h.get('ciuSelect').innerHTML,/Dolores/i);
+ h.get('ciuQ').value='';h.get('ciuSelect').value='DOL';h.ctx.ghRenderCiudades();assert.match(h.get('ciudadDetalle').innerHTML,/Argentina/i);assert.match(h.get('ciudadDetalle').innerHTML,/Buenos Aires/i);assert.match(h.get('ciudadDetalle').innerHTML,/Dolores/i);assert.equal(h.requests.length,0);
 });
 test('edición diaria válida vacía no se interpreta como falta de datos que exige recargar',async()=>{
  const h=fixture({paises:[],provincias:[],ciudades:[]});await h.ctx.ghCargarCiudades();h.ctx.ghGoView('configuracion');await h.settle();assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES.length,0);

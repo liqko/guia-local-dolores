@@ -505,6 +505,36 @@ test('P4-0020: GH reutiliza carga territorial por sesión pero Actualizar fuerza
 });
 
 
+test('P4-0020: un cambio de sesión no reutiliza ni aplica la lectura territorial anterior', async () => {
+  const html=fs.readFileSync(path.join(__dirname,'../plataforma/administracion.html'),'utf8');
+  const start=html.indexOf('let GH_TERRITORY_PENDING195=null;');
+  const end=html.indexOf('function ghDetalleEvento(',start);
+  const reads=[];
+  const client=Function('fetch',`
+    let TOKEN='primera',GH_DAILY_ENTRY195=null;
+    const applied=[],TERRITORY_API_ORIGIN='https://worker.test';
+    function ghTerritoryApply195(data){applied.push(data.ciudades[0].ciudad_id);}
+    ${html.slice(start,end)}
+    return {load:ghCargarCiudades,applied,switchTo:token=>{TOKEN=token;}};
+  `)((_url,{headers})=>new Promise(resolve=>reads.push({token:headers.Authorization,resolve})));
+  const old=client.load();
+  client.switchTo('segunda');
+  const fresh=client.load();
+  assert.deepEqual(reads.map(read=>read.token),['Bearer primera','Bearer segunda']);
+
+  const response=id=>({ok:true,json:async()=>({success:true,ciudades:[{ciudad_id:id}]})});
+  reads[0].resolve(response('anterior'));
+  await old;
+  const sameSession=client.load();
+  assert.equal(reads.length,2);
+  reads[1].resolve(response('vigente'));
+  await Promise.all([fresh,sameSession]);
+  await client.load();
+  assert.deepEqual(client.applied,['vigente']);
+  assert.equal(reads.length,2);
+});
+
+
 test('P4-0039: compartir usa alternativas y nunca informa éxito con popup bloqueado',async()=>{
   const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes-utilidades.js'),'utf8');
   const gui=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');

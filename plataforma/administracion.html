@@ -1143,6 +1143,12 @@ async function login(){
     });
     const j=await r.json();
     if(!r.ok||!j.success||!j.token) throw new Error(j.message||'No se recibió una sesión válida.');
+    if(TOKEN!==j.token){
+      GH_DAILY_ENTRY195=null;
+      GH_TERRITORY_PENDING195=null;
+      GH_TERRITORY_LOADED_FOR195=null;
+      ghTerritoryApply195({ciudades:[],paises:[],provincias:[]});
+    }
     TOKEN=j.token;
     localStorage.setItem('gld_superadmin_token',TOKEN);
     await abrirApp(j.entry_version===195?(j.entrada?j:{success:false,code:j.entrada_pendiente?.code||'GH_DAILY_NOT_PREPARED',message:j.entrada_pendiente?.message||'La copia diaria de Inicio todavía no está preparada.'}):null);
@@ -1367,6 +1373,8 @@ function ghTerritoryApply195(j){
 let GH_TERRITORY_PENDING195=null;
 let GH_TERRITORY_LOADED_FOR195=null;
 async function ghCargarCiudades(force=false){
+ const token=TOKEN;
+ if(!token)return;
  // Primero respetar la copia más reciente de esta sesión. Una lectura forzada
  // no debe ser reemplazada después por la copia diaria anterior.
  if(!force&&GH_TERRITORY_LOADED_FOR195===TOKEN)return;
@@ -1377,13 +1385,17 @@ async function ghCargarCiudades(force=false){
  }
  // Evitar una segunda GET administrativa idéntica durante la misma sesión.
  // Una sesión nueva o el botón Actualizar deben volver a consultar el servidor.
- if(GH_TERRITORY_PENDING195)return GH_TERRITORY_PENDING195;
- GH_TERRITORY_PENDING195=(async()=>{
-  const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/territory',{headers:{Authorization:'Bearer '+TOKEN}}),j=await r.json();
+ if(GH_TERRITORY_PENDING195?.token===token)return GH_TERRITORY_PENDING195.request;
+ const pending={token,request:(async()=>{
+  const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/territory',{headers:{Authorization:'Bearer '+token}}),j=await r.json();
+  if(TOKEN!==token)return;
   if(!r.ok||!j.success)throw new Error(j.message||'No se pudo cargar Territorio.');
   ghTerritoryApply195(j);
-  GH_TERRITORY_LOADED_FOR195=TOKEN;
- })().finally(()=>{GH_TERRITORY_PENDING195=null;});return GH_TERRITORY_PENDING195;
+  GH_TERRITORY_LOADED_FOR195=token;
+ })()};
+ GH_TERRITORY_PENDING195=pending;
+ try{return await pending.request;}
+ finally{if(GH_TERRITORY_PENDING195===pending)GH_TERRITORY_PENDING195=null;}
 }
 
 function ghDetalleEvento(x){

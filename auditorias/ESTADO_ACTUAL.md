@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: aislamiento territorial de Gran Hermano por sesión
+
+P4-0020-T01/T02 quedaron corregidas y probadas como grupo. Se comprobó que una GET territorial en curso podía compartirse tras cambiar de token y que su respuesta se marcaba como cargada bajo el token nuevo. Ahora el ingreso con otra sesión limpia los datos anteriores, las GET pendientes se comparten por token y una respuesta tardía se descarta si su sesión cambió. El cambio se limita a dos bloques de Administración cotejados contra main y el frente 232, sin modificar Worker.
+
+Nueve pruebas dirigidas aprobaron, incluida la concurrencia entre tokens y las seis pruebas de navegación territorial con el formateador real. Chromium con dos perfiles, servicios y cuentas simulados reprodujo un cambio externo de territorio: una GET privada por primera carga o refresco en cada perfil, cero al reabrir y ninguna mezcla con el catálogo público. Pendientes autorización de instalación y comprobación posterior con sesiones de ensayo de Gran Hermano. Acumulado: 9 de 68 tareas verificadas, 34 probadas aisladamente, 5 preparadas y 20 pendientes.
+
 ## 05/12/2026 — Paso 4: consumo territorial y alcance de la clasificación
 
 P4-0023-T01. Chromium sobre Guía instalada observó un GET HTTP 200 del catálogo territorial tanto en primer ingreso como en recarga con `If-None-Match`: 1747 B de cuerpo comprimido y 2047 B de Resource Timing en cada caso. En navegador controlado, dos llamadas al lector por apertura hicieron 1/0/1 escrituras locales en frío, caliente y cambio simulado, con cero consultas al Worker en las tres fases. El cambio se inyectó exclusivamente en el navegador. Se mantiene abierta la comparación de GH y de facturación por proveedor; no se atribuye la respuesta HTTP 200 al origen o al intermediario sin esa traza.
@@ -241,8 +247,8 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 - Total de intervenciones identificadas: 45
 - Pendientes de diagnóstico: 14
 - Diagnosticadas: 6
-- En corrección: 11
-- Corregidas y probadas localmente: 9
+- En corrección: 10
+- Corregidas y probadas localmente: 10
 - Publicadas y verificadas: 5
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
