@@ -1,3 +1,13 @@
+## 05/12/2026 — Paso 4: baja incierta de sede verificada
+
+P4-0002-T01 terminada. Chromium ejecutó el clic, la solicitud de baja y el cargador real del Login instalado con sesión y API simuladas. Ante respuesta 503 incierta se verificaron tres resultados: baja confirmada por lectura, sede que permanece y fallo de lectura. En cada escenario hubo un GET inicial, un POST y un GET de conciliación, sin automatizar un segundo POST. Producción intacta.
+
+P4-0028-T02: en Farmacias alternativa instalada se comprobó la ausencia de logo y reemplazo en SED-c2x5iquy-01. La edición Dolores 20779 liga esa sede a una ficha de Guía nivel 3 sin logo. El candidato mostró el reemplazo con la misma fila real en Chromium. Falta verificar el derecho de logo configurado de Guía con un registro elegible y la activación autorizada del candidato.
+
+P4-0011-T04 sigue abierta por discrepancia de contrato. El proyector público emite `otros`, pero omite `extras`, tanto en la base como en el candidato activo 232. El HTML de main sólo muestra el botón de alternancia si hay `extras`; `otros` se muestra directamente. Se mantiene el circuito activo a cargo de su ejecutor.
+
+Acumulado de 68 tareas: 9 terminadas (13,2 %), 33 probadas aisladamente, 6 preparadas y 20 pendientes.
+
 ## 05/12/2026 — Paso 4: cierres comprobados en Eventos VIP y Territorio
 
 P4-0029-T01 terminada. El HTML servido de Login no declara `renderEventsTable`. Chromium ejecutó las acciones de tarjetas VIP tomando las funciones de esa entrega con respuestas simuladas y comprobó exactamente tres POST. Se corrigió la comprobación del nombre exacto en el test existente. El cierre se limita a la tabla retirada y su reemplazo; las identidades pendientes de Paso 3 conservan su estado.
@@ -225,9 +235,9 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 - Total de intervenciones identificadas: 45
 - Pendientes de diagnóstico: 14
 - Diagnosticadas: 6
-- En corrección: 12
+- En corrección: 11
 - Corregidas y probadas localmente: 9
-- Publicadas y verificadas: 4
+- Publicadas y verificadas: 5
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
 
