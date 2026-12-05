@@ -6215,7 +6215,7 @@ async function commercialRevisionInternal(row){
 /** @param {{db:GLDCommerceDb231 & Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'>,advertiserId:unknown}} options */
 async function advertiserDetailV2({ db, advertiserId }) {
   const aid = text42(advertiserId);
-  const read=Number(WORKER_VERSION)>=232?db:db.panelReadDb?db.panelReadDb({advertiserId:aid}):db;
+  const read=db.panelReadDb?db.panelReadDb({advertiserId:aid}):db;
   const [advertiser, ownership, sedes] = await Promise.all([
     read.get("anunciantes", aid),
     ownershipSnapshot155(db,aid,{write:false}),
@@ -13849,7 +13849,7 @@ function cityBookHistory(previous, day, value, before) {
 /**
  * Columns used by the public cache's SQLite queries.
  * @typedef {{id:string|number,value:string,stamp:string,position:number,slot:number,name:string,deleted:number,published:number,counts:string,book_day:number,book_history:string,day:number,kind:string,city:string,module:string,aid:string,cutoff:number,revision:number,done:number,at:number,source_count:number,fingerprint:string,hash:string,meta:string,metadata:string,body:string,part:number,path:string}} GLDPublicSqlRow231
- * @typedef {{'commerce-preparation209':GLDCommercePreparation231,'commerce-migration209':{ids:string[]|null,cursor:number,done:boolean,attempts:number,last_error?:string,adminDetails232?:boolean|number},'guide-intent-v132':GLDGuideJournal231,'business-intent-v143':GLDBusinessJournal231}} GLDPublicStoredRecords231
+ * @typedef {{'commerce-preparation209':GLDCommercePreparation231,'commerce-migration209':{ids:string[]|null,cursor:number,done:boolean,attempts:number,last_error?:string,adminDetails232?:boolean},'guide-intent-v132':GLDGuideJournal231,'business-intent-v143':GLDBusinessJournal231}} GLDPublicStoredRecords231
  * @typedef {{<K extends keyof GLDPublicStoredRecords231>(key:K):Promise<GLDPublicStoredRecords231[K]|undefined>,(key:string):Promise<unknown>}} GLDPublicStorageGet231
  * @typedef {{sql:{exec:(statement:string,...args:(string|number|null|undefined)[])=>Iterable<GLDPublicSqlRow231> & {rowsRead?:number,rowsWritten?:number}},transactionSync:(work:()=>void)=>void,get:GLDPublicStorageGet231,getAlarm:()=>Promise<number|null>,put:(key:string,value:unknown)=>Promise<void>,delete:(key:string)=>Promise<boolean>,deleteAlarm:()=>Promise<void>,setAlarm:(at:number)=>Promise<void>}} GLDPublicStorage231
  * @typedef {GLDRequestEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231,GLD_CACHE_KV:GLDKvNamespace231 & Required<Pick<GLDKvNamespace231,'list'>>}} GLDPublicActorEnv231
@@ -15342,7 +15342,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
     const detail=JSON.parse(stored.value);
     const valid=detail&&Object.hasOwn(detail,'revision_titularidad')&&(!governed||
      validGhDetail232(detail));
-    if(valid&&(!governed||detail.copia_confirmada_en&&detail.preparacion_origen232===true)){
+    if(valid){
      if(governed){
       if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
       detail.pendiente_actualizacion=this.commercePreparation209?.adminDetail===true;
@@ -15365,7 +15365,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  await db.flushLoginCache();
  if(governed&&!validGhDetail232(detail))return Response.json({error:'No se obtuvo una ficha administrativa íntegra.',code:'COMMERCE_COPY_PREPARING',metrics:this.metrics},{status:503});
  if(detail?.success===true){
-  if(governed)Object.assign(detail,{copia_confirmada_en:new Date().toISOString(),preparacion_origen232:true});
+  if(governed)Object.assign(detail,{copia_confirmada_en:new Date().toISOString()});
   this.query('INSERT INTO gh_advertiser_detail204(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(detail));
  }
  report.status=200;report.consumption=consumption136(report);
@@ -15482,7 +15482,7 @@ function commerceMigrationKick209(/** @type {Request} */ request,env,execution){
 }
 GldPublicCache119.prototype.commerceMigrationStart209=async function(){
  let job=await this.state.storage.get('commerce-migration209');
- if(!job||Number(WORKER_VERSION)>=232&&job.adminDetails232!==2){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232?2:0};await this.state.storage.put('commerce-migration209',job);}
+ if(!job||Number(WORKER_VERSION)>=232&&!job.adminDetails232){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232};await this.state.storage.put('commerce-migration209',job);}
  if(!job.done&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
  return Response.json({success:true,done:job.done,prepared:job.cursor,total:job.ids?.length??null});
 };
