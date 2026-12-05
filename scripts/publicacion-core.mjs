@@ -797,6 +797,7 @@ async function deployHosting(settings){
   if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
   if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
   if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
+  /** @preserve @param {string} version */
   const listFiles=version=>hostingFileInventory(call,version);
   if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
   if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
