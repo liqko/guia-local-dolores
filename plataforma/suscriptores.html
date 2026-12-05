@@ -964,6 +964,15 @@ async function renderMiGuia(){
         try{
           await apiFavorito('quitar_favorito',btn.dataset.removeFav,btn.dataset.ref);
           if(owner!==favoritesSessionKey())return;
+          if(btn.dataset.removeFav==='ANUNCIANTE'){
+            try{
+              const cacheKey='gld_favoritos_anunciantes_v2:'+sesionSuscriptor.suscriptor_id;
+              const anterior=JSON.parse(localStorage.getItem(cacheKey)||'null');
+              const removed=btn.dataset.ref;
+              const ids=Array.isArray(anterior?.ids)?anterior.ids.filter(id=>id!==removed):null;
+              localStorage.setItem(cacheKey,JSON.stringify({ts:Date.now(),ids,removed,revision:crypto.randomUUID()}));
+            }catch(e){}
+          }
           // Una lectura iniciada antes de la baja puede contener el favorito removido.
           favoritesPending=null;
           await renderMiGuia();

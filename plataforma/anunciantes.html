@@ -1390,6 +1390,9 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     let gldFavoritosLoadRevision=0;
     let gldFavoritosCuentaConocida=null;
     let gldFavoritosCuentaEnCarga=null;
+    let gldFavoritosLecturaPendiente=null;
+    let gldFavoritosSesionConsultada='';
+    let gldFavoritosRevisionCompartida='';
     const gldFavoritosPending=new Set();
     const GLD_FAVORITOS_CACHE_PREFIX='gld_favoritos_anunciantes_v2:';
 
@@ -1405,22 +1408,46 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
     function gldLeerFavoritosCache(suscriptorId){
       try{
-        const x=JSON.parse(localStorage.getItem(GLD_FAVORITOS_CACHE_PREFIX+String(suscriptorId||''))||'null');
-        return x&&Array.isArray(x.ids)?x.ids:null;
+        return JSON.parse(localStorage.getItem(GLD_FAVORITOS_CACHE_PREFIX+suscriptorId)||'null');
       }catch(e){return null}
     }
 
     function gldGuardarFavoritosCache(suscriptorId){
       try{
-        localStorage.setItem(GLD_FAVORITOS_CACHE_PREFIX+String(suscriptorId||''),JSON.stringify({ts:Date.now(),ids:[...gldFavoritosAnunciantes]}));
+        const key=GLD_FAVORITOS_CACHE_PREFIX+suscriptorId;
+        localStorage.setItem(key,JSON.stringify({ts:Date.now(),ids:[...gldFavoritosAnunciantes],revision:gldFavoritosRevisionCompartida}));
       }catch(e){}
     }
 
+    function gldAplicarBajaCompartida(event){
+      const cuenta=gldGetSubscriberSession()?.suscriptor_id;
+      if(!cuenta||!gldGetSubscriberToken()||event.key!==GLD_FAVORITOS_CACHE_PREFIX+cuenta)return;
+      const cache=gldLeerFavoritosCache(cuenta);
+      if(!cache?.revision||cache.revision===gldFavoritosRevisionCompartida)return;
+      gldFavoritosRevisionCompartida=cache.revision;
+      gldFavoritosMutationRevision++;
+      if(Array.isArray(cache.ids)){
+        gldFavoritosAnunciantes=new Set(cache.ids);
+        gldFavoritosCuentaConocida=cuenta;
+      }else if(gldFavoritosCuentaConocida===cuenta){
+        gldFavoritosAnunciantes.delete(cache.removed);
+      }
+      gldPintarFavoritosAnunciantes();
+    }
+
     async function gldCargarFavoritosAnunciantes(){
-      const revisionAlIniciar=gldFavoritosMutationRevision;
+      const session=gldGetSubscriberSession(),token=gldGetSubscriberToken();
+      const clave=JSON.stringify([session?.suscriptor_id,token]);
+      if(gldFavoritosLecturaPendiente?.clave===clave)return gldFavoritosLecturaPendiente.request;
+      gldFavoritosSesionConsultada=clave;
+      const lectura={clave,request:gldConsultarFavoritosAnunciantes(session,token)};
+      gldFavoritosLecturaPendiente=lectura;
+      try{return await lectura.request;}
+      finally{if(gldFavoritosLecturaPendiente===lectura)gldFavoritosLecturaPendiente=null;}
+    }
+
+    async function gldConsultarFavoritosAnunciantes(s,token){
       const loadRevision=++gldFavoritosLoadRevision;
-      const s=gldGetSubscriberSession();
-      const token=gldGetSubscriberToken();
       if(!s?.suscriptor_id||!token){
         gldFavoritosCuentaConocida=null;
         gldFavoritosCuentaEnCarga=null;
@@ -1429,13 +1456,19 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         return;
       }
 
-      if(gldFavoritosCuentaConocida!==s.suscriptor_id){
-        const guardados=gldLeerFavoritosCache(s.suscriptor_id);
+      const cache=gldLeerFavoritosCache(s.suscriptor_id);
+      const revisionCompartida=cache?.revision||'';
+      if(gldFavoritosCuentaConocida===s.suscriptor_id){
+        gldAplicarBajaCompartida({key:GLD_FAVORITOS_CACHE_PREFIX+s.suscriptor_id});
+      }else{
+        gldFavoritosRevisionCompartida=revisionCompartida;
+        const guardados=Array.isArray(cache?.ids)?cache.ids:null;
         gldFavoritosCuentaConocida=guardados?s.suscriptor_id:null;
         gldFavoritosAnunciantes=new Set((guardados||[]).map(id=>String(id||'').trim()).filter(Boolean));
         gldPintarFavoritosAnunciantes();
       }
 
+      const revisionAlIniciar=gldFavoritosMutationRevision;
       gldFavoritosCuentaEnCarga=s.suscriptor_id;
       try{
         const u=new URL(GLD_SUSCRIPTORES_API);
@@ -1456,6 +1489,10 @@ body.gld-modo-web #paginador-abajo{display:none!important}
           if(id) frescos.add(id);
         });
         if(loadRevision!==gldFavoritosLoadRevision||revisionAlIniciar!==gldFavoritosMutationRevision||gldGetSubscriberSession()?.suscriptor_id!==s.suscriptor_id||gldGetSubscriberToken()!==token)return; // No pisar una mutación posterior con GET anterior.
+        if((gldLeerFavoritosCache(s.suscriptor_id)?.revision||'')!==revisionCompartida){
+          gldAplicarBajaCompartida({key:GLD_FAVORITOS_CACHE_PREFIX+s.suscriptor_id});
+          return;
+        }
         gldFavoritosCuentaConocida=s.suscriptor_id;
         gldFavoritosAnunciantes=frescos;
         gldGuardarFavoritosCache(s.suscriptor_id);
@@ -1488,6 +1525,9 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       const session=gldGetSubscriberSession();
       const token=gldGetSubscriberToken();
       if(!session?.suscriptor_id||!token)return;
+      const revisionAntes=gldFavoritosRevisionCompartida;
+      gldAplicarBajaCompartida({key:GLD_FAVORITOS_CACHE_PREFIX+session.suscriptor_id});
+      if(revisionAntes!==gldFavoritosRevisionCompartida)return;
       const estado=document.getElementById('gldFavoritosEstado');
       // Sin copia previa, el corazón vacío no confirma que el favorito esté ausente.
       if(gldFavoritosCuentaConocida!==session.suscriptor_id){
@@ -1523,6 +1563,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         }
 
         if(gldGetSubscriberSession()?.suscriptor_id!==session.suscriptor_id||gldGetSubscriberToken()!==token)return;
+        gldAplicarBajaCompartida({key:GLD_FAVORITOS_CACHE_PREFIX+session.suscriptor_id});
         gldFavoritosMutationRevision++;
         if(activo) gldFavoritosAnunciantes.delete(id);
         else gldFavoritosAnunciantes.add(id);
@@ -3603,11 +3644,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
     }
 
 
+    window.addEventListener('storage',gldAplicarBajaCompartida);
     if(window.parent!==window){
       window.addEventListener('message',event=>{
         if(event.source!==window.parent||event.origin!==window.location.origin||event.data?.tipo!=='gldFavoritosSesionIniciada')return;
         const cuenta=gldGetSubscriberSession()?.suscriptor_id;
-        if(cuenta&&gldGetSubscriberToken()&&gldFavoritosCuentaEnCarga!==cuenta)gldCargarFavoritosAnunciantes();
+        const token=gldGetSubscriberToken();
+        if(cuenta&&token&&gldFavoritosSesionConsultada!==JSON.stringify([cuenta,token]))gldCargarFavoritosAnunciantes();
       });
     }
 
