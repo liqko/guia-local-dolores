@@ -1,3 +1,7 @@
+## 05/12/2026 — Identidad de anunciante en Promociones y cabeceras
+
+Comprobación pública de Dolores: edición 20779, promo PRO-01aca410-c15e-4e40-8d3b-31ae34143bca, anunciante qjvmsyue. El módulo promos omite nombre y logo; guide de la misma edición contiene ACP CONTENIDOS y logo. Se completa la identidad por ID utilizando la copia territorial existente y el lector común; no se consulta individualmente ni se modifica Worker. Se preservan compuertas de contenido restringido y no se introduce asignación de nivel comercial (revisión Black diferida por titular). Comprobaciones unitarias de la función en JS: nombre/logo correctos, nivel intacto y filas restringidas sin enriquecimiento. Cabeceras coral con contraste oscuro y bajadas no redundantes en tres módulos. Pendientes controles integrales, instalación selectiva y comprobación productiva.
+
 ## 05/12/2026 — Alineación compacta del buscador de Guía
 
 Solicitud del titular: el botón Buscar quedaba debajo de la entrada y el foco se pegaba al micrófono. Causa en CSS: contenedor de voz con ancho completo, reglas flex y botón originalmente absoluto. Se sustituye la composición local por dos columnas (entrada y micrófono agrupados, Buscar independiente), separación de 8–10 px, altura uniforme de 44 px, estado de dictado en segunda fila y foco separado. Conserva dictado, búsqueda, accesibilidad y filtros; sin cambios de Worker, datos o JS funcional. Publicación selectiva de anunciantes.html autorizada; pendiente controles y comprobación productiva.
