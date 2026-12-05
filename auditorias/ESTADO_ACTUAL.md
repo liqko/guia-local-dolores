@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: validación conjunta de Farmacias y regla de logo de Guía
+
+P4-0028-T02 completó el contraste pendiente de Guía. Chromium abrió dos fichas reales de Dolores que tienen logo en el paquete. El DOM mostró el logo del nivel 2 y omitió el del nivel 3, tal como dispone el catálogo público vigente. Farmacias alternativa instalada todavía omite el reemplazo; el candidato del frente 232 ya lo incorpora y la prueba anterior lo mostró con el turno real identificado. El requisito pendiente de T02 es verificar ese turno después de la publicación autorizada del HTML. No hace falta recrear el dato.
+
+P4-0028-T01 conserva pendientes la huella instalada, la comprobación con operadores de ensayo y la sincronización. `/__version` identifica Worker 232, sin huella de artefacto; el candidato `05e0a510` aprobó compilación, perfiles, regresiones, integraciones y control de consumo en [47548840071](https://github.com/liqko/guia-local-dolores/actions/runs/47548840071). P4-0018-T01 corroboró en el catálogo vigente los niveles 1 a 6 y la fila de configuración sin nivel, manteniendo abierta la prueba de guardado autenticado. P4-0003-T01 constató tres retiros en el delta publicado de Eventos de Dolores 20769→20779, sin acreditar el motivo ni el estado administrativo. No hubo ejecución paralela del Worker ni cambios de producción. El acumulado se mantiene en 9 de 68 tareas cerradas.
+
 ## 05/12/2026 — Paso 4: aislamiento territorial de Gran Hermano por sesión
 
 P4-0020-T01/T02 quedaron corregidas y probadas como grupo. Se comprobó que una GET territorial en curso podía compartirse tras cambiar de token y que su respuesta se marcaba como cargada bajo el token nuevo. Ahora el ingreso con otra sesión limpia los datos anteriores, las GET pendientes se comparten por token y una respuesta tardía se descarta si su sesión cambió. El cambio se limita a dos bloques de Administración cotejados contra main y el frente 232, sin modificar Worker.
