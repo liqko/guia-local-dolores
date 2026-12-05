@@ -51,5 +51,19 @@ test('compatibilidad con las configuraciones existentes: sólo cambia el caso si
   for(const admin of vacios)assert.deepEqual(await prev({db:{get:async()=>admin},cache,aid:'A'}),['DOL','MAI'],'antes, sin ciudades equivalía a todas');
  }
  const gh=fs.readFileSync(path.join(__dirname,'../../plataforma/administracion.html'),'utf8');
- assert.match(gh,/d\.id==='TURNOS_FARMA'&&document\.querySelector\('\[data-anu-fun="TURNOS_FARMA"\]'\)\?\.checked&&!cfg\.todas_ciudades&&!cfg\.ciudades\.length\)throw Error/,'GH no guarda Farmacias habilitado sin ciudades');
+ const start=gh.indexOf('function ghFunctionPayload_('),end=gh.indexOf('function ghRelationChoices_',start);
+ const note={hidden:true,textContent:''};
+ const card={querySelector:q=>q==='[data-anu-fun]'?{dataset:{anuFun:'TURNOS_FARMA'}}:note};
+ const document={
+  querySelectorAll:q=>q==='#detalle .function-card'?[card]:[],
+  querySelector:q=>q==='[data-anu-fun="TURNOS_FARMA"]'?{checked:true}:null,
+  getElementById:()=>null
+ };
+ const payload=new Function('document','GH_FUNCTION_CONFIG','GH_FUNCTION_DEFS','ghAnuParamPayload202','CSS',gh.slice(start,end)+';return ghFunctionPayload_;')(document,{},[{id:'TURNOS_FARMA',territory:'ciudades',all:'todas_ciudades'}],()=>{}, {escape:x=>x});
+ assert.doesNotThrow(()=>payload(false),'abrir ficha no falla por falta de ciudades');
+ assert.equal(note.hidden,false,'aviso en la funcionalidad');
+ assert.match(note.textContent,/ciudad/);
+ assert.throws(()=>payload(true),/Revisá los avisos/,'guardar sigue prohibido sin ciudades');
+ assert.match(gh,/GH_EDIT_BASE=\{\.\.\.ghAdvertiserFormPayload_\(false\)/,'apertura usa captura sin bloqueo');
+ assert.match(gh,/const datos=ghAdvertiserFormPayload_\(\)/,'guardar mantiene validación');
 });
