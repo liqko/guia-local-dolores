@@ -27,12 +27,17 @@
   if(requestKind){const current=read(keys[requestKind]),live=payload(current);if(current&&live?.sid===p.sid){known.add(old);sent=current;}else if(known.has(old)){sent='';}}
   if(sent!==old){if(sent)headers.set('Authorization','Bearer '+sent);else headers.delete('Authorization');}
   const method=String(options?.method||(input instanceof Request?input.method:'GET')).toUpperCase();
+  const grant=window.GLD_ADMIN_PANEL155?.grant?.token||'';
+  const sessionKey=!grant&&requestKind&&sent&&read(keys[requestKind])===sent?keys[requestKind]:null;
+  // A retry belongs to the session that started the read.
+  const sameSession=()=>grant===(window.GLD_ADMIN_PANEL155?.grant?.token||'')&&(!sessionKey||read(sessionKey)===sent);
   let r;
   for(let attempt=0;;attempt++){
+   if(attempt&&!sameSession())return r;
    r=await nativeFetch(input,{...options,headers});
    if(method!=='GET'||r.status!==503||attempt>=5)break;
    const pending=await r.clone().json().catch(()=>null);
-   if(pending?.code!=='COMMERCE_COPY_PREPARING')break;
+   if(pending?.code!=='COMMERCE_COPY_PREPARING'||!sameSession())break;
    await new Promise((resolve,reject)=>{
     const signal=options?.signal||(input instanceof Request?input.signal:null);
     if(signal?.aborted)return reject(signal.reason||new DOMException('Aborted','AbortError'));

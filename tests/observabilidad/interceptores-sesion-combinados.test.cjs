@@ -87,3 +87,28 @@ test('renovación personal auténtica actualiza sólo su sesión',async()=>{
  await h.win.fetch(WORKER+'/commerce',auth(old));
  assert.equal(h.storage.getItem('gld_suscriptor_token_v2'),next);
 });
+
+test('la preparación no reintenta si se cierra o se sustituye la sesión local durante la espera',async()=>{
+ const pending={status:503,body:{code:'COMMERCE_COPY_PREPARING'}};
+ const key='gld_suscriptor_token_v2',old=token('GLD_SUBSCRIBER','anterior');
+ for(const next of ['',token('GLD_SUBSCRIBER','otra')]){
+  const h=harness({replies:[pending]});
+  h.storage.setItem(key,old);
+  h.context.setTimeout=callback=>{h.storage.setItem(key,next);queueMicrotask(callback);return 1;};
+  const response=await h.win.fetch(WORKER+'/commerce',auth(old));
+  assert.equal(response.status,503);
+  assert.deepEqual(h.calls.map(call=>call.auth),['Bearer '+old]);
+  assert.equal(h.storage.getItem(key),next||null);
+ }
+});
+
+test('si desaparece la concesión durante la espera no cae a la credencial personal',async()=>{
+ const h=harness({adminPanel:true,replies:[{status:503,body:{code:'COMMERCE_COPY_PREPARING'}}]});
+ const personal=token('GLD_SUBSCRIBER','personal'),grant=token('GLD_SUBSCRIBER','panel');
+ h.storage.setItem('gld_suscriptor_token_v2',personal);
+ h.fireGrant({success:true,token:grant,relacion:{anunciante_id:'a1'}});
+ h.context.setTimeout=callback=>{h.win.GLD_ADMIN_PANEL155.grant=null;queueMicrotask(callback);return 1;};
+ const response=await h.win.fetch(WORKER+'/commerce',auth(personal));
+ assert.equal(response.status,503);
+ assert.deepEqual(h.calls.map(call=>call.auth),['Bearer '+grant]);
+});
