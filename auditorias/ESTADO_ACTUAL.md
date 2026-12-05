@@ -1,3 +1,9 @@
+## 05/12/2026 — Paso 4: candidato conciliado de Favoritos
+
+P4-0012-T01/T02. Candidato `740f4d77` en `fix/p4-cierre-favoritos-20261205` sobre main `e88b1383`. El conflicto se limitó al bloque de Favoritos de Guía. Se incorporó la implementación ya aprobada y se conservó el resto del HTML de main; la integración no necesita cambios en Carcasa ni Worker. El arnés de una regresión existente recibió el método de DOM que consulta la implementación. Aprobaron 115 pruebas del bloque obligatorio y del test específico, más integridad de HTML.
+
+Ambas tareas siguen abiertas. Falta acceso a una cuenta de ensayo y un circuito autorizado para probar mutaciones con esa cuenta. La vista previa del repositorio conserva el endpoint productivo de Suscriptores; no se usó para modificar favoritos. Se conserva la entrega selectiva pendiente de la validación autenticada, con alcance exclusivo Guía y Mi Guía y verificaciones posteriores. Sin fusión ni despliegue.
+
 ## 05/12/2026 — Paso 4: Favoritos integrado para validación autenticada
 
 P4-0012-T01/T02 quedan técnicamente preparados en `70836ba7`, con cambios en `plataforma/anunciantes.html`, `plataforma/suscriptores.html` y `tests/suscriptores-favoritos.test.cjs`. La baja confirmada en Mi Guía actualiza el corazón de Guía sin iniciar otra lectura; una GET anterior no puede revertirla. Dos consultas simultáneas de la misma sesión comparten la GET. La integración de tres vías contra `f2d1de24` no encontró conflictos y los dos bloques de Favoritos coinciden con el resultado integrado. Pasaron 38 casos de circuitos y Favoritos, 27 de Suscriptores e integridad de HTML. Quedan para el ejecutor operativo la validación autenticada en entorno de ensayo y la entrega autorizada.
