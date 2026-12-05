@@ -76,7 +76,7 @@ async function run() {
   const browser = await chromium.launch({ executablePath: process.env.GLD_CHROME, args: ['--no-sandbox'] });
   try {
     const source = readFileSync(path, 'utf8');
-    assert.doesNotMatch(source, /\\brenderEventsTable\\b/);
+    assert.doesNotMatch(source, /\brenderEventsTable\b/);
     const after = await exercise(browser, source);
     console.log('Eventos VIP, candidato:', after);
     if (process.env.GLD_COMPARAR_REF) {

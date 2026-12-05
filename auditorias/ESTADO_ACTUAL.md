@@ -1,3 +1,13 @@
+## 05/12/2026 — Paso 4: cierres comprobados en Eventos VIP y Territorio
+
+P4-0029-T01 terminada. El HTML servido de Login no declara `renderEventsTable`. Chromium ejecutó las acciones de tarjetas VIP tomando las funciones de esa entrega con respuestas simuladas y comprobó exactamente tres POST. Se corrigió la comprobación del nombre exacto en el test existente. El cierre se limita a la tabla retirada y su reemplazo; las identidades pendientes de Paso 3 conservan su estado.
+
+P4-0022-T01 terminada. El HTML instalado de Administración pasó el tramo de navegador de Territorio con datos y rol simulados a 390 y 1024 px. País, Provincia y Ciudad filtraron por jerarquía, el buscador resolvió coincidencias y estado vacío, Actualizar catálogo quedó al final y en verde y Eliminar ciudad se mostró en rojo al rol habilitado. Cero solicitudes de operación. Se agregó a la prueba vigente la comprobación de posición del botón.
+
+P4-0010-T01: comprobados los destinos de Eventos, Promociones y Actividades en el HTML instalado de Guía. Los tres devolvieron HTTP 200 y el código del módulo correspondiente. El clic contextual con ficha y sesión de ensayo sigue pendiente. Worker 232 y producción sin escrituras.
+
+Acumulado de 68 tareas: 5 terminadas (7,4 %), 37 probadas aisladamente, 6 preparadas y 20 pendientes.
+
 ## 03/12/2026 — Control independiente: Worker 232 no autorizado para instalación
 
 Candidato `81444026` compilado, 234 pruebas aprobadas (179+55), cero diagnósticos y diez registros de consumo de referencia, ejecución [47228587315](https://github.com/liqko/guia-local-dolores/actions/runs/47228587315). Corrección de Farmacias registrada en P4-0028-T01. El dictamen de cierre estructural es negativo: falta compuerta arquitectónica transversal obligatoria no omitible y acreditación integral de recorridos, permisos, contingencia y avisos. El control común intercepta las principales rutas públicas; no está demostrada una elusión efectiva en el candidato. No confundir pruebas aprobadas con cierre de la arquitectura. Evidencia y condiciones de cierre en P4-0006-T01, [registro e2b83b3f](https://github.com/liqko/guia-local-dolores/commit/e2b83b3f1119cab97a3e727c69a03162ab8b70b9). Una sola autoridad de publicación ordinaria (01:00 ART), autorización excepcional expresa exclusivamente Gran Hermano, revocación de seguridad sin incorporaciones ordinarias, recuperación de última edición válida y alerta verificable al titular. Conservar el candidato y las pruebas aprobadas; Codex único ejecutor, cuota comunicada 8 %, Paso 4 y frentes incompatibles suspendidos. No fusionar ni instalar; no abrir otra auditoría. Sin cambios de código ni producción por el control independiente.
@@ -211,11 +221,11 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 16
+- Pendientes de diagnóstico: 14
 - Diagnosticadas: 6
 - En corrección: 12
 - Corregidas y probadas localmente: 9
-- Publicadas y verificadas: 2
+- Publicadas y verificadas: 4
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
 

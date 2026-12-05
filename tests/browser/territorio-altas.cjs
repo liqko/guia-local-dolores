@@ -62,6 +62,7 @@ async function run() {
     await page.locator('#ciuSelect').selectOption('DOL');
     await page.evaluate(()=>ghRenderCiudadEdicion());
     assert.equal(posts.length,0);
+    assert(await page.locator('#btnCiudadesRefresh').evaluate(el=>el.parentElement.lastElementChild===el));
     for(const width of [390,1024]){
       await page.setViewportSize({width,height:844});
       const refresh=page.locator('#btnCiudadesRefresh');
