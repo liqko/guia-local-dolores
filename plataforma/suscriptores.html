@@ -813,7 +813,7 @@ function cityNameById(id){
 }
 
 async function apiFavorito(action,tipo,referenciaId){
-  if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id){
+  if(!favoritesSessionKey()){
     throw new Error('No hay una sesión activa.');
   }
 
@@ -827,24 +827,29 @@ async function apiFavorito(action,tipo,referenciaId){
     })
   });
   const j=await r.json();
-  if(!j || j.success!==true){
+  if(!r.ok || j?.success!==true){
     throw new Error((j && (j.message||j.error)) || 'No se pudo actualizar el favorito.');
   }
   return j;
 }
 
 let favoritesPending=null,favoritesRequestedFor='';
-function favoritesSessionKey(){return String(sesionSuscriptor?.suscriptor_id||'')+':'+subscriberToken();}
+let favoritesRenderRevision=0;
+const favoriteRemovals=new Set();
+function favoritesSessionKey(){
+  const id=sesionSuscriptor?.suscriptor_id,token=subscriberToken();
+  return id&&token?JSON.stringify([id,token]):'';
+}
 async function loadFavorites(){
-  if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id) return [];
   const owner=favoritesSessionKey();
+  if(!owner)return [];
   favoritesRequestedFor=owner;
   if(favoritesPending?.owner===owner)return favoritesPending.promise;
   const pending={owner,promise:null};
   pending.promise=(async()=>{
     const u=new URL(SUSCRIPTORES_URL);u.searchParams.set('action','favoritos');
-    const r=await fetch(u.toString(),{headers:authHeaders()});const j=await r.json();
-    if(!j || j.success!==true)throw new Error((j&&(j.message||j.error))||'No se pudieron cargar los favoritos.');
+    const r=await fetch(u.toString(),{headers:authHeaders(),cache:'no-store'});const j=await r.json();
+    if(!r.ok||j?.success!==true)throw new Error((j&&(j.message||j.error))||'No se pudieron cargar los favoritos.');
     return Array.isArray(j.favoritos)?j.favoritos:[];
   })();
   favoritesPending=pending;
@@ -875,8 +880,10 @@ function goToCityId(ciudadId){
 }
 
 async function renderMiGuia(){
-  if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id) return;
   const owner=favoritesSessionKey();
+  if(!owner)return;
+  const revision=++favoritesRenderRevision;
+  const current=()=>revision===favoritesRenderRevision&&owner===favoritesSessionKey();
 
   const habitualBox=el('mi-guia-ciudad-habitual');
   const ciudadesBox=el('mi-guia-ciudades-favoritas');
@@ -890,9 +897,9 @@ async function renderMiGuia(){
     const nombre=cityNameById(habitualId);
     habitualBox.innerHTML=`
       <div class="mi-guia-item">
-        <span class="mi-guia-item-name">${nombre}</span>
+        <span class="mi-guia-item-name">${escapeHtml_(nombre)}</span>
         <div class="mi-guia-item-actions">
-          <button class="mi-guia-secondary" type="button" data-go-city="${habitualId}">Ir</button>
+          <button class="mi-guia-secondary" type="button" data-go-city="${escapeHtml_(habitualId)}">Ir</button>
         </div>
       </div>`;
   }else{
@@ -904,7 +911,7 @@ async function renderMiGuia(){
 
   try{
     const favoritos=await loadFavorites();
-    if(owner!==favoritesSessionKey())return;
+    if(!current())return;
     const favCiudades=favoritos.filter(f=>String(f.tipo||'').toUpperCase()==='CIUDAD');
     const favLugares=favoritos.filter(f=>String(f.tipo||'').toUpperCase()==='ANUNCIANTE');
 
@@ -916,10 +923,10 @@ async function renderMiGuia(){
         const nombre=String(f.nombre_ref||'').trim() || cityNameById(id);
         return `
           <div class="mi-guia-item">
-            <span class="mi-guia-item-name">${nombre}</span>
+            <span class="mi-guia-item-name">${escapeHtml_(nombre)}</span>
             <div class="mi-guia-item-actions">
-              <button class="mi-guia-secondary" type="button" data-go-city="${id}">Ir</button>
-              <button class="mi-guia-danger" type="button" data-remove-fav="CIUDAD" data-ref="${id}">Quitar</button>
+              <button class="mi-guia-secondary" type="button" data-go-city="${escapeHtml_(id)}">Ir</button>
+              <button class="mi-guia-danger" type="button" data-remove-fav="CIUDAD" data-ref="${escapeHtml_(id)}">Quitar</button>
             </div>
           </div>`;
       }).join('');
@@ -934,10 +941,10 @@ async function renderMiGuia(){
         const nombre=String(f.nombre_ref||'').trim() || 'Lugar guardado';
         return `
           <div class="mi-guia-item">
-            <span class="mi-guia-item-name">${nombre}</span>
+            <span class="mi-guia-item-name">${escapeHtml_(nombre)}</span>
             <div class="mi-guia-item-actions">
-              ${ciudadId?`<button class="mi-guia-secondary" type="button" data-go-city="${ciudadId}">Ir</button>`:''}
-              <button class="mi-guia-danger" type="button" data-remove-fav="ANUNCIANTE" data-ref="${id}">Quitar</button>
+              ${ciudadId?`<button class="mi-guia-secondary" type="button" data-go-city="${escapeHtml_(ciudadId)}">Ir</button>`:''}
+              <button class="mi-guia-danger" type="button" data-remove-fav="ANUNCIANTE" data-ref="${escapeHtml_(id)}">Quitar</button>
             </div>
           </div>`;
       }).join('');
@@ -949,16 +956,26 @@ async function renderMiGuia(){
 
     document.querySelectorAll('[data-remove-fav]').forEach(btn=>{
       btn.onclick=async()=>{
+        if(!current())return;
+        const key=JSON.stringify([owner,btn.dataset.removeFav,btn.dataset.ref]);
+        if(favoriteRemovals.has(key))return;
+        favoriteRemovals.add(key);
         btn.disabled=true;
         try{
           await apiFavorito('quitar_favorito',btn.dataset.removeFav,btn.dataset.ref);
+          if(owner!==favoritesSessionKey())return;
+          // Una lectura iniciada antes de la baja puede contener el favorito removido.
+          favoritesPending=null;
           await renderMiGuia();
         }catch(e){
-          btn.disabled=false;
+          if(current())btn.disabled=false;
+        }finally{
+          favoriteRemovals.delete(key);
         }
       };
     });
   }catch(e){
+    if(!current())return;
     ciudadesBox.innerHTML='<div class="mi-guia-empty">No se pudieron cargar los favoritos.</div>';
     lugaresBox.innerHTML='<div class="mi-guia-empty">No se pudieron cargar los favoritos.</div>';
   }
