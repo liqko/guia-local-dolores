@@ -12015,11 +12015,20 @@ function cityDistributionModule232(path,query){
 function hasPublicRestriction232(value){
  return Boolean(value&&typeof value==='object'&&('bloqueado18' in value&&value.bloqueado18===true||Object.values(value).some(hasPublicRestriction232)));
 }
+/** @param {GLDRecord228|null|undefined} row @param {string} field */
+function publicRowIdentity232(row,field){
+ const canonical=String(row?.[field]??'').trim();
+ if(field!=='anunciante_id')return canonical;
+ const legacy=String(row?.id??'').trim();
+ return canonical&&legacy&&canonical!==legacy?'':canonical||legacy;
+}
 /** @param {GLDRecord228[]} published @param {GLDRecord228[]} current @param {string} id */
 function retainAuthorizedRows232(published,current,id){
- const eligible=new Map(current.filter(row=>row?.[id]).map(row=>[String(row[id]),row]));
+ /** @type {Map<string,GLDRecord228>} */
+ const eligible=new Map();
+ for(const row of current){const key=publicRowIdentity232(row,id);if(key)eligible.set(key,row);}
  return published.filter(row=>{
-  const live=eligible.get(String(row?.[id]||''));
+  const key=publicRowIdentity232(row,id),live=key?eligible.get(key):null;
   return live&&(!hasPublicRestriction232(live)||hasPublicRestriction232(row));
  });
 }
@@ -12139,8 +12148,8 @@ async function routeCityDistribution232(ctx,read=fetch,load){
    const before=await cityBookSharedState(env,{op:'city-book-shared-changes',from:to,to});
    if(!before.later&&!checkpoint.gh_summary.recoveredAt){
     const urgent=new Set(before.urgentGuards.map((/** @type {{city:string,module:string,id:string}} */ guard)=>guard.city===city&&guard.module===name?guard.id:null));
-    const currentAdult=new Set(rows.filter(hasPublicRestriction232).map(row=>String(row[spec.id])));
-    const targets=new Set(safe.filter(row=>hasPublicRestriction232(row)&&currentAdult.has(String(row[spec.id]))&&!urgent.has(String(row[spec.id]))).map(row=>String(row[spec.id])));
+    const currentAdult=new Set(rows.filter(hasPublicRestriction232).map(row=>publicRowIdentity232(row,spec.id)));
+    const targets=new Set(safe.filter(row=>hasPublicRestriction232(row)&&currentAdult.has(publicRowIdentity232(row,spec.id))&&!urgent.has(publicRowIdentity232(row,spec.id))).map(row=>publicRowIdentity232(row,spec.id)));
     if(targets.size){
      const historical=await projectCityBookRows(projection,city,cutoff,null,{get:key=>
       cityBookTracked191(cityDefinition119(key))
@@ -12149,8 +12158,8 @@ async function routeCityDistribution232(ctx,read=fetch,load){
      },true);
      const after=await cityBookSharedState(env,{op:'city-book-shared-changes',from:to,to});
      if(!after.later&&after.generation===before.generation&&await adultGrant(env,ctx.request)){
-      const protectedRows=new Map(projectionRows228(historical,spec.field).filter(row=>targets.has(String(row[spec.id]))&&adultFlag(row.contenido_adulto)).map(row=>[String(row[spec.id]),row]));
-      safe=safe.map(row=>protectedRows.get(String(row[spec.id]))??row);
+      const protectedRows=new Map(projectionRows228(historical,spec.field).filter(row=>targets.has(publicRowIdentity232(row,spec.id))&&adultFlag(row.contenido_adulto)).map(row=>[publicRowIdentity232(row,spec.id),row]));
+      safe=safe.map(row=>protectedRows.get(publicRowIdentity232(row,spec.id))??row);
      }
     }
    }
@@ -12162,7 +12171,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
  report.source='confirmed-publication';
  report.publication_cutoff232=checkpoint.cutoff;
  report.publication_revision232=revision;
- if(visibility==='visibilidad')return json({success:true,[spec.field]:safe.map(row=>({[spec.id]:row[spec.id],...(hasPublicRestriction232(row)?{bloqueado18:true}:{})}))},200,headers);
+ if(visibility==='visibilidad')return json({success:true,[spec.field]:safe.map(row=>({[spec.id]:publicRowIdentity232(row,spec.id),...(hasPublicRestriction232(row)?{bloqueado18:true}:{})}))},200,headers);
  if(name==='employment'){
   const q=empNormalize109(query.get('q')),type=query.get('tipo')||'',area=query.get('area')||'';
   const matching=safe.filter(row=>{
@@ -16239,7 +16248,7 @@ var app_main_v35_default = {
     }
   }
 };
-export {app_main_v35_default as default,GldPublicCache119,exportCityBookCut,cityBookIdentity,routeCityDistribution232};
+export {app_main_v35_default as default,GldPublicCache119,exportCityBookCut,cityBookIdentity,routeCityDistribution232,retainAuthorizedRows232};
 
 // Administrative access uses a short-lived capability for exactly one advertiser.
 const ADMIN_PANEL_PERMISSIONS155='PROMOS,EVENTOS,EVENTOS_FREE,ACTIVIDADES,PUBLICIDAD,TURNOS_FARMA,EFEMERIDES,EFEMERIDES_LOCAL,EFEMERIDES_PROVINCIAL,EFEMERIDES_GRL';

@@ -505,3 +505,11 @@ test('Worker 229: la recuperación manual exige sesión y es exclusiva del admin
  const s=await readFile(artifact,'utf8');assert.match(s,/daily-recovery'\)return hostingRecoveryRoute229\(request,env\);/);assert.match(s,/async function hostingRecoveryRoute229\(request,env\)\{\n const auth=await requireAdmin\(env,request\);[^\n]*\n if\(auth\.rol!=='SUPERADMIN_PRINCIPAL'\)/);
  assert.equal(f.counts().posts,0);
 });
+
+test('Worker 232 conserva identificadores reales de Guía y aplica vetos sin publicar altas nuevas',()=>{
+ if(!confirmedOnly)return;
+ const published=[{id:'vigente',nombre:'Publicado'},{id:'revocado'},{id:'restringido'},{id:'conflicto',anunciante_id:'otro'},{id:'adulto',bloqueado18:true}];
+ const current=[{id:'vigente',nombre:'No publicar cambio vivo'},{anunciante_id:'restringido',bloqueado18:true},{id:'conflicto'},{id:'nuevo'},{anunciante_id:'adulto',bloqueado18:true}];
+ assert.deepEqual(worker.retainAuthorizedRows232(published,current,'anunciante_id'),[published[0],published[4]]);
+ assert.deepEqual(worker.retainAuthorizedRows232([{id:'a'}],[{id:'a'}],'promo_id'),[]);
+});
