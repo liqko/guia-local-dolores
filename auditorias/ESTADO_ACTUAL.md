@@ -1,3 +1,7 @@
+## 05/12/2026 — Alineación compacta del buscador de Guía
+
+Solicitud del titular: el botón Buscar quedaba debajo de la entrada y el foco se pegaba al micrófono. Causa en CSS: contenedor de voz con ancho completo, reglas flex y botón originalmente absoluto. Se sustituye la composición local por dos columnas (entrada y micrófono agrupados, Buscar independiente), separación de 8–10 px, altura uniforme de 44 px, estado de dictado en segunda fila y foco separado. Conserva dictado, búsqueda, accesibilidad y filtros; sin cambios de Worker, datos o JS funcional. Publicación selectiva de anunciantes.html autorizada; pendiente controles y comprobación productiva.
+
 ## 05/12/2026 — Identidad visual de publicaciones y acceso Descubrí
 
 Sobre la edición de Usuario integrada en 0cf381b1 (publicación selectiva 47528841530 completada, comprobación posterior de Eventos rechazada), se corrigen cuatro HTML: amarillo institucional y texto oscuro para Descubrí, identificación en Más opciones y conservación visible aun cuando sea módulo activo, encabezado diferenciado del organizador, título/contenido principal coral con contraste oscuro, categorías y pictogramas informativos comunes, pie de evento gratuito suave. Se preservan las variantes comerciales y Black. No se interviene en el 503 de Promociones, Worker, datos, reglas de acceso ni infraestructura. Pendientes controles y comprobación de la publicación; no se afirma causa del reporte de ausencia del botón cuando Guía está activa sin prueba del navegador.
