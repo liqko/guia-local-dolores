@@ -74,7 +74,14 @@ const browserPackage={name:'paquete-ciudad-worker',setup(plugin){
  });
 }};
 const bundled=await build(['231','232'].includes(target)?{...runtimeOptions,format:'esm',plugins:[browserPackage]}:{...runtimeOptions,format:'iife',globalName:'GLD_PUBLICADOR223'});
-const bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
+let bridge=await readFile('scripts/publicacion-worker-bridge.txt','utf8');
+if(target==='232'){
+ const snapshot=JSON.stringify(JSON.parse(await readFile('scripts/catalogo-comercial-232-confirmado.json','utf8')));
+ const digest=createHash('sha256').update(snapshot).digest('hex');
+ if(!bridge.includes("const APPROVED_COMMERCIAL_DIGEST232='"+digest+"'"))throw Error('La copia comercial no coincide con la huella aprobada.');
+ bridge=bridge.replace('/* GLD_APPROVED_COMMERCIAL_232 */ null',()=>snapshot);
+ replace('await confirmedCommercialCatalog232(env));','await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));');
+}
 let runtime=bundled.outputFiles[0].text;
 if(['231','232'].includes(target)){
  const exports=/\nexport \{\s*HostingCoordinator223,\s*createWebPublisher,\s*readPublicationResponse,\s*runCloudflareCut223,\s*territoryPublicationParts,\s*validCityBook\s*\};\s*$/;

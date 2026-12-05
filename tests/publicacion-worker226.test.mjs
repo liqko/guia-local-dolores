@@ -165,16 +165,20 @@ test('Worker 232 retoma una confirmación persistida antes del POST de Hosting',
  assert.equal(f.counts().posts,1);
  assert.equal((await f.stateOf(cutoff)).public.phase,'done');
 });
-test('Worker 232 incorpora un catálogo públicamente servido con aprobación de huella y fecha real',async t=>{
+test('Worker 232 rescata automáticamente la última copia aprobada si KV difiere',async t=>{
  if(!confirmedOnly)return;
  const f=await fixture(t);
- const payload={success:true,segmentos:[],segmentos_publicos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[],precios:{niveles:{1:10}},precios_detalle:{},funcionalidades_parametros:{},cobertura_publicidad_destinos:[]};
- const version=new Headers({'X-GLD-Worker-Version':'231'});
- const normal=globalThis.fetch;
- t.mock.method(globalThis,'fetch',async(url,options)=>{
-  if(String(url)==='https://login.liqkoargentina.workers.dev/catalogs/public/guide')return Response.json(payload,{headers:version});
-  return normal(url,options);
- });
+ const payload=JSON.parse(await readFile('scripts/catalogo-comercial-232-confirmado.json','utf8'));
+ const reads=[];
+ const kv=f.env.GLD_CACHE_KV,get=kv.get.bind(kv);
+ kv.get=async key=>{reads.push(key);return get(key);};
+ const url='https://preview.invalid/catalogs/public/guide';
+ const cold=await worker.default.fetch(new Request(url),f.env);
+ assert.equal(cold.status,200);
+ assert.deepEqual(await cold.json(),payload);
+ assert.deepEqual(reads.sort(),['admin:catalogs:v2','admin:functional-settings:v1','catalogs:commerce:v1','catalogs:planes-prices:v1'].sort());
+ assert.equal(f.metrics().firestoreCalls,0);
+ assert.equal(f.metrics().hostingGet,0);
  const who=Buffer.from(JSON.stringify({sid:'principal',rol:'SUPERADMIN_PRINCIPAL',persistent:true})).toString('base64url');
  const signature=createHmac('sha256',f.env.SERVER_SECRET).update(who).digest('base64url');
  const approve=huella=>worker.default.fetch(new Request('https://preview.invalid/superadmin/publication/daily-recovery',{
@@ -185,7 +189,9 @@ test('Worker 232 incorpora un catálogo públicamente servido con aprobación de
  const approved=await approve(exact);assert.equal(approved.status,200,await approved.clone().text());
  assert.equal((await approve(exact)).status,200);
  f.restart();
- const read=await worker.default.fetch(new Request('https://preview.invalid/catalogs/public/guide'),f.env);
+ const count=reads.length;
+ const read=await worker.default.fetch(new Request(url),f.env);
+ assert.equal(reads.length,count);
  assert.equal(read.status,200);
  assert.equal(read.headers.get('X-GLD-Publication-Cutoff'),null);
  assert.equal(read.headers.get('X-GLD-Commercial-Approved-At'),String(f.clock()));
@@ -208,7 +214,7 @@ test('Worker 232 sirve el catálogo comercial íntegro por corte y vuelve al res
   for(const field of ['kvGet','kvPut','firestoreCalls','hostingGet','hostingApi'])assert.equal(after[field],before[field],field);
   return response.json();
  };
- assert.equal((await request()).status,503);
+ assert.equal((await request()).status,200);
  // El primer corte sólo puede incluir la configuración preparada antes del cierre.
  await f.run();
  assert.equal((await commercial(cutoff)).segmentos.length,0);

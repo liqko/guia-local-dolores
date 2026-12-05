@@ -329,6 +329,33 @@ async function hostingWake223(actor,trigger='scheduled'){
   }
  })();actor.hostingWakePromise223=work;try{return await work;}finally{actor.hostingWakePromise223=null;}
 }
+const APPROVED_COMMERCIAL_DIGEST232='3e916d6b34ec9468b162559a8bd2c337a435a142f528f5d1c3701117113ce162';
+/** @type {GLDRecord228|null} */
+const APPROVED_COMMERCIAL_COPY232=/* GLD_APPROVED_COMMERCIAL_232 */ null;
+/** @param {GLDRequestEnvironment231} env */
+async function projectCommercialCatalog232(env){
+ const path='/catalogs/public/guide',url=new URL(path,'https://public-cache.internal');
+ const cache=createCache(env),keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
+ const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
+ if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
+    !prices?.precios||!settings?.reglas||!admin)throw Error('Falta una fuente comercial preparada para el corte.');
+ const sources=new Map(keys.map((key,index)=>[key,[commerce,prices,settings,admin][index]]));
+ const response=await routePublicV5({path,url,request:new Request(url),cache:{...cache,get:async key=>sources.get(key)??null}});
+ const data=await response?.json();
+ if(!response?.ok||!validCommercialCatalog232(data))throw Error('No se pudo preparar el catálogo comercial completo.');
+ return data;
+}
+/** @param {GLDRequestEnvironment231} env */
+async function restoreApprovedCommercial232(env){
+ if(!hasCityBookActor(env))throw Error('Falta el coordinador comercial.');
+ const candidate=await projectCommercialCatalog232(env).catch(()=>null);
+ const matches=candidate&&await commercialCatalogRevision232(candidate)===APPROVED_COMMERCIAL_DIGEST232;
+ const data=matches?candidate:APPROVED_COMMERCIAL_COPY232;
+ if(!validCommercialCatalog232(data)||await commercialCatalogRevision232(/** @type {GLDRecord228} */ (data))!==APPROVED_COMMERCIAL_DIGEST232)
+  throw Error('No existe una copia comercial con la huella aprobada.');
+ return cityBookSharedState(env,{op:'city-book-archive-catalog-transition232',
+  catalog:{revision:APPROVED_COMMERCIAL_DIGEST232,data},approvedBy:'huella-publica-aprobada-232'});
+}
 /** @param {GLDRequestEnvironment231} env @param {number} cutoff */
 async function prepareCommercialCatalog232(env,cutoff){
  if(!hasCityBookActor(env))throw Error('Falta el coordinador del catálogo comercial.');
@@ -341,17 +368,9 @@ async function prepareCommercialCatalog232(env,cutoff){
  const state=()=>cityBookSharedState(env,{op:'city-book-shared-changes',from:day,to:day});
  const before=await state();
  if(before.later)throw Error('Cambió una regla pública después del cierre del corte.');
- const path='/catalogs/public/guide',url=new URL(path,'https://public-cache.internal');
- const cache=createCache(env),keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
- const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
- if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
-    !prices?.precios||!settings?.reglas||!admin)throw Error('Falta una fuente comercial preparada para el corte.');
- const sources=new Map(keys.map((key,index)=>[key,[commerce,prices,settings,admin][index]]));
- const response=await routePublicV5({path,url,request:new Request(url),cache:{...cache,get:async key=>sources.get(key)??null}});
- const data=await response?.json();
+ const data=await projectCommercialCatalog232(env);
  const after=await state();
  if(after.later||after.generation!==before.generation)throw Error('Cambió una regla pública durante la preparación comercial.');
- if(!response?.ok||!validCommercialCatalog232(data))throw Error('No se pudo preparar el catálogo comercial completo.');
  return {revision:await commercialCatalogRevision232(data),data};
 }
 /** @param {GLDHostingEnv231} env @param {number} cutoff */
@@ -411,15 +430,8 @@ async function hostingRecoveryRoute229(request,env){
   if(Number(WORKER_VERSION)>=232&&body.accion==='incorporar_catalogo'){
    if(!/^[a-f0-9]{64}$/.test(String(body.huella??'')))return json({success:false,message:'Indicá la huella aprobada del catálogo publicado.'},400);
    try{
-    const url='https://login.liqkoargentina.workers.dev/catalogs/public/guide';
-    const response=await fetch(url,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
-    const installed=response.headers.get('X-GLD-Worker-Version');
-    if(!response.ok||!installed||!/^[0-9]+$/.test(installed)||Number(installed)>=232)
-     throw Error('La incorporación debe verificarse contra el Worker anterior todavía activo.');
-    const data=await response.json();
-    const revision=await commercialCatalogRevision232(data);
-    if(!validCommercialCatalog232(data)||revision!==body.huella)throw Error('El catálogo público vigente cambió desde que se aprobó la huella.');
-    const result=await cityBookSharedState(env,{op:'city-book-archive-catalog-transition232',catalog:{revision,data},approvedBy:String(auth.sid||auth.email||'')});
+    if(body.huella!==APPROVED_COMMERCIAL_DIGEST232)throw Error('La huella no corresponde a la copia comercial aprobada.');
+    const result=await restoreApprovedCommercial232(env);
     return json({success:true,...result},200,{'Cache-Control':'no-store'});
    }catch(error){return json({success:false,message:errorMessage227(error)},409,{'Cache-Control':'no-store'});}
   }

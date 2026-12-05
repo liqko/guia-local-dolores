@@ -12056,10 +12056,17 @@ function validCommercialCatalog232(data){
  return data?.success===true&&['segmentos','segmentos_publicos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(data[key]))&&
   Array.isArray(data.cobertura_publicidad_destinos)&&['precios','precios_detalle','funcionalidades_parametros'].every(key=>data[key]&&typeof data[key]==='object'&&!Array.isArray(data[key]));
 }
-/** @param {GLDRequestEnvironment231} env */
-async function confirmedCommercialCatalog232(env){
+/** @param {GLDRequestEnvironment231} env @param {(env:GLDRequestEnvironment231)=>Promise<unknown>} [restore] */
+async function confirmedCommercialCatalog232(env,restore){
  if(!hasCityBookActor(env))throw httpError('El catálogo comercial confirmado no está disponible.',503);
- const {data,cutoff,approvedAt}=await cityBookSharedState(env,{op:'city-book-archive-catalog232'});
+ let edition=await cityBookSharedState(env,{op:'city-book-archive-catalog232'});
+ if(edition.mayRestore&&restore){
+  try{await restore(env);}catch(error){
+   console.warn(JSON.stringify({event:'gld_commercial_restore232',ok:false,message:errorMessage227(error)}));
+  }
+  edition=await cityBookSharedState(env,{op:'city-book-archive-catalog232'});
+ }
+ const {data,cutoff,approvedAt}=edition;
  if(!(Number.isSafeInteger(cutoff)||Number.isSafeInteger(approvedAt))||!validCommercialCatalog232(data))throw httpError('El catálogo comercial confirmado no está disponible.',503);
  return json(data,200,{'Cache-Control':'no-store',...(Number.isSafeInteger(cutoff)?{'X-GLD-Publication-Cutoff':String(cutoff)}:{'X-GLD-Commercial-Approved-At':String(approvedAt)})});
 }
@@ -13974,7 +13981,7 @@ class GldPublicCache119 {
     const saved=row&&JSON.parse(row.body);
     if(Number.isSafeInteger(saved?.approvedAt)&&validCommercialCatalog232(saved.data))return {data:saved.data,approvedAt:saved.approvedAt,...failure};
    }catch{/* No distribuir una transición que no se pueda verificar. */}
-   return failure;
+   return {...failure,mayRestore:!row&&!checkpoint.gh_summary?.catalogRevision&&!previous?.gh_summary?.catalogRevision};
   }
   if(input.op==='city-book-archive-read232'){
    const city=input.city;
