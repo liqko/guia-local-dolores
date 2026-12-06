@@ -1,3 +1,9 @@
+## 06/12/2026 — Paso 4: verificación de identidad por petición y traspaso operativo
+
+P4-0024-T01. La regresión `fee8c08c` usa las funciones de preparación, validación y aislamiento del Worker oficial en `81ada8da` con credenciales firmadas de ensayo. Promociones, Eventos y Gran Hermano consultaron una vez el estado de su sesión por petición; un token revocado se rechazó en la petición siguiente, antes de leer términos o catálogos. Los ámbitos administrativo y personal quedaron separados. La prueba está en `tests/observabilidad/publicacion-sesion-paso4.test.cjs`. Se traspasa a `operativo` el cotejo de sesión real autorizada y medición de proveedor.
+
+Se conservan los traspasos aprobados de P4-0021-T01 y P4-0023-T01. P4-0035 permanece pendiente de evidencia suficiente, sin repetir la búsqueda agotada de trazas. Sin cambio del Worker ni despliegue.
+
 ## 06/12/2026 — Paso 4: consumo territorial por fase y traspaso operativo
 
 P4-0021-T01 y P4-0023-T01 se transfieren a `operativo` con el arnés `tests/observabilidad/territorio-fases-paso4.test.cjs` (`a84cae22`). Combina el lector de Gran Hermano de la rama con la ruta territorial del Worker oficial y servicios simulados. Frío y refresco ante cambio: una GET, una autorización y una lectura de caché privada; caliente: cero. La edición pública excluye el registro inactivo presente en GH y la denegación administrativa no consulta caché. Los 142 y 164 B son tamaños de los cuerpos de ensayo. Queda pendiente el cotejo con sesión y métricas autorizadas, sin repetir el recorrido público aprobado.
