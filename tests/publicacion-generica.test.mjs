@@ -138,6 +138,7 @@ test('las rutas directas usan la última revisión confirmada y el estado presen
   // El lector vigente valida la edición completa, no sólo el módulo solicitado.
   const book=oldBook('DOL');
   book.revision=7;
+  book.schema={...legacySchema(),employment:{field:'rows',id:'empleo_id',metadata:[]}};
   book.modules.employment={success:true,rows:[job('vigente','Edición confirmada'),job('revocado','Revocado')]};
   assert(validBook(book,'DOL'));
   return Response.json(book);
