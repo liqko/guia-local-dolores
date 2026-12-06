@@ -15,6 +15,7 @@ function label(row,source){
  row=row||{};
  const base=source||current(),fallback=current();
  const key=id(row,'ciudad');
+ if(key==='VIRTUAL')return 'VIRTUAL · SIN CIUDAD FÍSICA';
  const find=(list,other,k,value)=>value?((list||[]).find(x=>id(x,k)===value)||(other||[]).find(x=>id(x,k)===value)):undefined;
  const found=find(base.ciudades,fallback.ciudades,'ciudad',key);
  const c=found||row;
