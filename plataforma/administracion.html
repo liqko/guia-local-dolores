@@ -1880,7 +1880,7 @@ async function buscarSus(){
       <div class="result" data-sid="${esc(s.suscriptor_id)}">
         <b>${esc(s.nombre||'(sin nombre)')}</b>
         
-        <div class="muted">${esc(s.mail)} · ${esc(s.suscriptor_id)}</div><div class="muted">Residencia: ${esc(s.residencia_declarada?[s.residencia_declarada.ciudad,s.residencia_declarada.provincia,s.residencia_declarada.pais].filter(Boolean).join(', '):'Sin confirmar')}</div>
+        <div class="muted">${esc(s.mail)} · ${esc(s.suscriptor_id)}</div><div class="muted">Residencia: ${esc(s.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(s.residencia_declarada):'Sin confirmar')}</div>
       </div>
     `).join('') || '<div class="muted">Sin resultados</div>';
 
@@ -1926,7 +1926,7 @@ async function buscarAnu(){
 async function detalleSus(id){
   document.getElementById('susListado').classList.add('hidden');document.getElementById('susFicha').classList.remove('hidden');
   const box=document.getElementById('detalleSuscriptor');box.textContent='Cargando...';
-  try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?[x.residencia_declarada.ciudad,x.residencia_declarada.provincia,x.residencia_declarada.pais].filter(Boolean).join(', '):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',x.ciudad_predeterminada_id||x.ciudad_id],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>city+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+  try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(x.residencia_declarada):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',(x.ciudad_predeterminada_id||x.ciudad_id)?ghCiudadEtiqueta({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):''],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>ghCiudadEtiqueta({ciudad_id:city})+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
 }
 function volverSuscriptores(){document.getElementById('susFicha').classList.add('hidden');document.getElementById('susListado').classList.remove('hidden');informarAltura();}
 
@@ -4396,7 +4396,7 @@ async function ghPublicacionesV77(){
    for(const x of j.results||[])items.set(x.collection+':'+x.id,x);offset=j.next_offset;
   }while(offset!==null&&offset!==undefined);
   const rows=[...items.values()];count.textContent='('+rows.length+')';
-  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+esc((x.ciudades||[]).join(', '))+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details><button onclick="ghRetirarPublicacionV77(\''+esc(x.collection)+'\',\''+esc(x.id)+'\')">Retirar publicación</button></div>').join('')||'<p>No hay publicaciones recientes.</p>';
+  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+esc((x.ciudades||[]).map(id=>ghCiudadEtiqueta({ciudad_id:id})).join(' / '))+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details><button onclick="ghRetirarPublicacionV77(\''+esc(x.collection)+'\',\''+esc(x.id)+'\')">Retirar publicación</button></div>').join('')||'<p>No hay publicaciones recientes.</p>';
  }catch(e){count.textContent='(sin comprobar)';box.textContent=e.message;}informarAltura();
 }
 async function ghRetirarPublicacionV77(collection,id){if(!confirm('¿Retirar esta publicación de la vista pública?'))return;try{const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publications/recent',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({collection,id,action:'retirar'})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);alert('Publicación retirada.');}catch(e){alert(e.message);}}
