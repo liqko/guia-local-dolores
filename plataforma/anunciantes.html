@@ -11,6 +11,7 @@
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/consumo-v44.js?v=142"></script>
 
@@ -1303,8 +1304,6 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         u.searchParams.set('compact','1');
         if(paquete?.needsVerification)u.searchParams.set('vista','visibilidad');
         if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
-      }else if(action==='ubicaciones'){
-        u=new URL(GLD_WORKER_ORIGIN+'/territory/public');
       }else if(action==='bootstrap'){
         u=new URL(GLD_WORKER_ORIGIN+'/catalogs/public/guide');
       }else{
@@ -2687,13 +2686,15 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const url=enlaceWebGuiaInternal(webComunSedes_(item,nivelVisual));
           return url?'<div class="web-mail-bloque"><div><i class="fas fa-globe"></i> <a class="gld-web-embed-link" href="'+url+'">Visitá nuestra web</a></div></div>':'';
         }
+        const escapeUbicacion_=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        function etiquetaSede_(s){return window.GLD_CIUDAD_ETIQUETA.label({ciudad_id:s.ciudad_id,ciudad:s.ciudad,provincia_id:s.provincia_id,provincia:s.provincia,pais_id:s.pais_id,pais:s.pais});}
         function renderContactoNuevo(item, nivelVisual) {
           const unico=contactoNivel3Seleccionado_(item,nivelVisual);
           const esUnico=contactoUnicoNivel_(nivelVisual);
           if(esUnico){
             if(!unico)return '';
             let contenido='';
-            if(unico.tipo==='direccion')contenido='<div><i class="fas fa-map-marker-alt"></i> '+unico.valor+'</div>';
+            if(unico.tipo==='direccion')contenido='<div><i class="fas fa-map-marker-alt"></i> '+escapeUbicacion_(unico.valor)+' · '+escapeUbicacion_(etiquetaSede_(unico.sede||item))+'</div>';
             if(unico.tipo==='telefono')contenido='<div><i class="fas fa-phone"></i> '+unico.valor+'</div>';
             if(unico.tipo==='whatsapp'){
               const wa=unico.valor.replace(/[^0-9]/g,'');
@@ -2723,9 +2724,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const nombre=String(sede.nombre_sede||'').trim();
             const dir=String(sede.direccion||item.direccion||'').trim();
             if(dir&&permisoNivel_(nivelVisual,'direccion_habilitada',true)){
-              push('<div><i class="fas fa-map-marker-alt"></i> '+dir+(sede.ciudad?' · '+sede.ciudad:'')+'</div>');
+              push('<div><i class="fas fa-map-marker-alt"></i> '+escapeUbicacion_(dir)+' · '+escapeUbicacion_(etiquetaSede_(sede))+'</div>');
               if(sede.maps&&clic&&permisoNivel_(nivelVisual,'mapa_habilitado',true)){
-                const destino=[dir,sede.ciudad||'Dolores','Buenos Aires','Argentina'].join(', ');
+                const destino=[dir,sede.ciudad,sede.provincia,sede.pais].filter(Boolean).join(', ');
                 push('<div class="gld-ruta-ubicacion"><button type="button" class="gld-ruta-open" data-map="'+encodeURIComponent(String(sede.maps))+'" data-dir="'+encodeURIComponent(destino)+'"><i class="fas fa-route" aria-hidden="true"></i> Ubicación y cómo llegar</button></div>');
               }
             }
