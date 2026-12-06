@@ -11490,19 +11490,23 @@ function withPrivateCacheV46(db,env){
     async queryEqual(...args){return remember(args[0],await db.queryEqual(...args));},
     async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){
       const affected=new Set();
+      // One advertiser invalidation per phase, even when its profile and
+      // administration are changed together. Revocation takes precedence.
+      /** @type {Map<string,boolean>} */
+      const affectedAdvertisers=new Map();
       for(const e of entries){
         if(e.collection==='suscriptor_anunciante')for(const sid of await relationOwners(e.id,e.patch||{},e.options||{}))affected.add(sid);
         if(advertiserCollections.has(e.collection)&&(e.remove||loginFieldsChanged132(e.patch,e.before))){
           await invalidate(recordKey(e.collection,e.id));
-          await invalidateAffectedAdvertiser161(e.id,{revoke:e.collection==='anunciantes_administracion'||!!e.remove});
+          affectedAdvertisers.set(e.id,Boolean(affectedAdvertisers.get(e.id)||e.collection==='anunciantes_administracion'||e.remove));
         }
         if(e.collection==='anunciantes_administracion')await invalidate(panelAdminKey(e.id));
       }
+      for(const [aid,revoke] of affectedAdvertisers)await invalidateAffectedAdvertiser161(aid,{revoke});
       for(const sid of affected){await revokeAndInvalidateAccount161(sid);await invalidate(relationKey(sid));}
       const saved=await db.commitPatches(entries);
       for(const sid of affected)await revokeAndInvalidateAccount161(sid);
-      for(const e of entries)if(advertiserCollections.has(e.collection)&&(e.remove||loginFieldsChanged132(e.patch,e.before)))
-        await invalidateAffectedAdvertiser161(e.id,{revoke:e.collection==='anunciantes_administracion'||!!e.remove});
+      for(const [aid,revoke] of affectedAdvertisers)await invalidateAffectedAdvertiser161(aid,{revoke});
       for(let i=0;i<entries.length;i++){const e=entries[i],row=saved[i];if(e.collection==='anunciantes_administracion'){if(row)administrationAfter104.set(panelAdminKey(e.id),row);else administrationAfter104.delete(panelAdminKey(e.id));}if(e.collection==='suscriptor_anunciante'){const oldAid=text(e.before?.anunciante_id||advertiserOwners104.get(e.collection+'/'+text(e.id))),nextAid=text(row?.anunciante_id);if(oldAid&&oldAid!==nextAid)await advertiserRelationDelta104(oldAid,text(e.id),null);if(nextAid)await advertiserRelationDelta104(nextAid,text(e.id),{...row,id:text(e.id)});}if(row)remember(e.collection,[row]);}
       return saved;
     },
