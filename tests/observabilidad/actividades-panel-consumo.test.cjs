@@ -45,7 +45,7 @@ async function readPanel(source, status) {
 }
 
 test('Actividades sólo lee fichas y horarios si la copia maestra habilita el módulo', async t => {
-  const file = 'worker/worker206.txt';
+  const file = 'worker/worker.txt';
   const after = readFileSync(file, 'utf8');
   const disabled = await readPanel(after, 'disabled'), missing = await readPanel(after, 'missing');
   const allowed = await readPanel(after, 'enabled');

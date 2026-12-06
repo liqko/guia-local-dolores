@@ -50,7 +50,7 @@ async function exercise(build) {
 }
 
 test('La copia fría conserva la revisión aplicada y la lectura siguiente recibe la baja', async t => {
-  const path = 'worker/worker206.txt';
+  const path = 'worker/worker.txt';
   const result = await exercise(wrapper(readFileSync(path, 'utf8')));
   assert.equal(result.revision, 'r1');
   assert.equal(result.remainsVisible, false);

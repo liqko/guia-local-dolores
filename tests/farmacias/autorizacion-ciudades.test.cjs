@@ -1,7 +1,7 @@
 'use strict';
 // P4-0028-T01: ciudades de Farmacias de turno con denegación por defecto y un único resolvedor.
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path');
-const w=fs.readFileSync(path.join(__dirname,'../../worker/worker206.txt'),'utf8');
+const w=fs.readFileSync(path.join(__dirname,'../../worker/worker.txt'),'utf8');
 const slice=(a,b)=>w.slice(w.indexOf(a),w.indexOf(b));
 const src=slice('async function allowedFarmCities({ db, cache, aid }) {','async function routePanelV4(ctx) {');
 const f=new Function('text40','truthy3',src+';return {allowedFarmCities,farmCitiesFromAdmin};')(v=>String(v??'').trim(),v=>v===true||['true','1','si','sí'].includes(String(v??'').trim().toLowerCase()));
@@ -31,7 +31,7 @@ test('todas las rutas usan el mismo resolvedor y ningún destino trata la lista 
 test('compatibilidad con las configuraciones existentes: sólo cambia el caso sin ciudades',async()=>{
  // Resolvedor de main antes de P4-0028 (lista vacía = todas), comparado con el vigente sobre cada formato que GH o versiones anteriores guardaron.
  const {execFileSync}=require('child_process');
- let old;try{old=execFileSync('git',['show','f528dbe3:worker/worker206.txt'],{cwd:path.join(__dirname,'../..'),encoding:'utf8',maxBuffer:64e6});}catch{old=null;}
+ let old;try{old=execFileSync('git',['show','f528dbe3:worker/worker.txt'],{cwd:path.join(__dirname,'../..'),encoding:'utf8',maxBuffer:64e6});}catch{old=null;}
  const formatos=[
   [{funcionalidades_config:{TURNOS_FARMA:{ciudades:['DOL']}},turnos_farma:'DOL',farmacias_ciudades:['DOL']},['DOL']],
   [{funcionalidades_config:{FARMACIAS:{ciudades:['MAI']}}},['MAI']],

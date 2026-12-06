@@ -5,7 +5,7 @@
 const ts=require('typescript'),fs=require('fs'),os=require('os'),path=require('path');
 const args=process.argv.slice(2),i=args.indexOf('--comparar');
 const cloudflare=args.includes('--cloudflare');
-const anterior=i>=0?args[i+1]:null,actual=args.find((a,k)=>!a.startsWith('--')&&(i<0||k!==i+1))||'worker/worker206.txt';
+const anterior=i>=0?args[i+1]:null,actual=args.find((a,k)=>!a.startsWith('--')&&(i<0||k!==i+1))||'worker/worker.txt';
 const workersTypes=cloudflare?path.join(path.dirname(require.resolve('@cloudflare/workers-types/package.json')),'index.d.ts'):null;
 function diagnosticos(src){
  const file=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'gld-worker-')),'worker.mjs');fs.copyFileSync(src,file);
