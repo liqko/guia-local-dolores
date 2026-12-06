@@ -1,3 +1,9 @@
+## 06/12/2026 — Paso 4: aislamiento de Perfil y Territorio de Suscriptores
+
+`5b958fee` corrige la aplicación de lecturas y escrituras tardías de Perfil y Territorio en `plataforma/suscriptores.html`. Antes, una GET de perfil podía mezclar el nombre o la fecha de nacimiento de la sesión anterior con la actual y una confirmación de perfil podía encadenar el POST territorial con otra credencial. Las lecturas se comparten sólo por sesión, las respuestas viejas no actualizan estado ni controles y un cambio de sesión interrumpe la secuencia antes del segundo POST. Aprobaron tres casos dirigidos y cuatro de Favoritos. Cotejo de aplicación limpio sobre main `d926ca8e`.
+
+P4-0038-T01 y P4-0032-T01 conservan pendientes sus recorridos autenticados respectivos. Traspaso: integrar el parche delimitado y su prueba; comprobar perfil y ciudad con una cuenta de ensayo, más los permisos de acceso +18 y el reclamo autorizado que ya exige cada tarea. No se repitió la validación manual de Favoritos. Worker y producción intactos. Acumulado: 10 de 68 tareas cerradas.
+
 ## 06/12/2026 — Favoritos: validación manual aprobada y concluida
 
 P4-0012-T01: el titular confirmó en Guía Local la eliminación de ACP CONTENIDOS (corazón vacío), la permanencia de la baja tras F5 y la restauración del corazón rojo original. Prueba manual aprobada y concluida; retirar este recorrido de la cola manual, no repetirlo. No se acreditó la huella instalada de 740f4d77, el recorrido cruzado desde Mi Guía, persistencia de la restauración tras una nueva recarga ni consumos. Se conserva el estado técnico integral y T02 para Dirección Técnica. Sin cambios de código ni despliegue.
