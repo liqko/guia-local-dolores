@@ -1,6 +1,6 @@
 // P4-0007 (definición 28/11): eliminación territorial integral sobre el Worker único vigente.
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import vm from 'node:vm';import {DatabaseSync} from 'node:sqlite';
-const w=fs.readFileSync(new URL('../../worker/worker206.txt',import.meta.url),'utf8');
+const w=fs.readFileSync(new URL('../../worker/worker.txt',import.meta.url),'utf8');
 const src=w.slice(w.indexOf('const CITY_PURGE146='),w.indexOf('async function rebuildTerritoryRaw138('));
 const J=v=>JSON.parse(JSON.stringify(v));
 const CITY='C-X',OTHER='C-Y';

@@ -2,29 +2,35 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
-const source=fs.readFileSync('worker/worker206.txt','utf8');
-const start=source.indexOf('GldPublicCache119.prototype.ghDetail204=async function(');
+const source=fs.readFileSync('worker/worker.txt','utf8');
+const start=source.indexOf('function validGhDetail232(');
 const end=source.indexOf('\nGldPublicCache119.prototype.commerceMaster209=',start);
-assert(start>0&&end>start,'La copia GH debe existir en el actor duradero real');
+const preparation=source.indexOf('GldPublicCache119.prototype.requestCommercePreparation209=');
+const preparationEnd=source.indexOf('\nconst commerceMigrationBindings209=',preparation);
+assert(start>0&&end>start&&preparation>0&&preparationEnd>preparation,'La copia y su preparación deben existir en el actor real');
 function setup(existingStore=null){
  const store=existingStore||new Map(),calls={build:0,select:0,insert:0,delete:0,sql:0};
+ let incomplete=false;
  class GldPublicCache119{}
- const ctx={GldPublicCache119,Response,JSON,String,Date,Error,
-  crypto:{randomUUID:()=> 'test-uuid'},
+ const ctx={GldPublicCache119,Response,JSON,String,Date,Error,Object,Array,Number,Math,
+  crypto:{randomUUID:()=> 'test-uuid'},console:{log(){}},
   requestCache121:env=>env,observeKv117:env=>env,
   roleSourceDb192:db=>db,requestDb119:db=>db,observeDbV41:db=>db,createDb:()=>({}),
   withPrivateCacheV46:db=>db,withAuthCacheV58:db=>db,
   withPanelCacheV48:db=>({...db,flushLoginCache:async()=>{}}),
-  consumption136:()=>({}),
-  advertiserDetailV2:async({advertiserId})=>{calls.build++;return {success:true,id:advertiserId,revision:calls.build,revision_titularidad:''};}
+  consumption136:()=>({}),finishObservationV42:r=>r,
+  GLD_BUSINESS143:{quotaError:()=>false},errorMessage227:e=>e.message,
+  advertiserDetailV2:async({advertiserId})=>{calls.build++;return {success:true,id:advertiserId,revision:calls.build,revision_titularidad:'',anunciante:{id:advertiserId},administracion:incomplete?{}:{nivel:2},sedes:[],relaciones:[]};}
  };
  vm.createContext(ctx);
  const version=source.match(/^const WORKER_VERSION = .*;$/m)?.[0];
  assert(version);
- vm.runInContext(version+'\n'+source.slice(start,end),ctx);
+ vm.runInContext(version+'\n'+source.slice(start,end)+'\n'+source.slice(preparation,preparationEnd),ctx);
  const actor=new GldPublicCache119();
  actor.env={GLD_CACHE_KV:{}};
  actor.metrics={rows_read:0,rows_written:0};
+ actor.repairGuide132=async()=>{};
+ actor.state={storage:{get:async k=>store.get(k),put:async(k,v)=>store.set(k,structuredClone(v)),delete:async k=>store.delete(k),getAlarm:async()=>store.get('alarm')??null,setAlarm:async v=>store.set('alarm',v)}};
  actor.query=(sql,...params)=>{
   calls.sql++;
   if(sql.startsWith('SELECT ')){calls.select++;return store.has('detail')?[{value:store.get('detail')}]:[];}
@@ -33,47 +39,53 @@ function setup(existingStore=null){
   if(sql.startsWith('CREATE '))return [];
   throw Error('SQL no esperado: '+sql);
  };
- return {actor,calls,store};
+ return {actor,calls,store,incomplete:v=>{incomplete=v;}};
 }
-async function operation(actor,op='gh-detail-read204'){const response=await actor.ghDetail204({op,aid:'A1'});assert.equal(response.status,200);return response.json();}
-test('GH relee durante 24h sin reconstruir ni escribir',async()=>{
- const {actor,calls}=setup();
+async function operation(actor,op='gh-detail-read204',status=200){const response=await actor.ghDetail204({op,aid:'A1'});assert.equal(response.status,status);return response.json();}
+async function prepare(actor){const absent=await operation(actor,'gh-detail-read204',503);assert.equal(absent.code,'COMMERCE_COPY_PREPARING');await actor.runCommercePreparation209();}
+test('GH no prepara en la lectura; su alarma confirma una copia y la lectura de 24h no la reconstruye',async()=>{
+ const {actor,calls,store}=setup();
+ const absent=await operation(actor,'gh-detail-read204',503);
+ assert.equal(absent.code,'COMMERCE_COPY_PREPARING');assert.equal(calls.build,0);assert.equal(calls.insert,0);
+ assert.equal(store.get('commerce-preparation209').adminDetail,true);
+ await actor.runCommercePreparation209();
  const first=await operation(actor);
  const clock=Date.now;
- try{
-  Date.now=()=>clock()+86400000;
-  const next=await operation(actor);
-  assert.equal(next.detail.revision,first.detail.revision);
- }finally{Date.now=clock;}
- assert.equal(calls.build,1);
- assert.equal(calls.insert,1);
- assert.equal(calls.select,2);
+ try{Date.now=()=>clock()+86400000;const next=await operation(actor);assert.equal(next.detail.revision,first.detail.revision);}
+ finally{Date.now=clock;}
+ assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.select,3);
 });
 test('GH vuelve a abrir tras reiniciarse el actor sin reconstruir ni escribir datos',async()=>{
- const first=setup();await operation(first.actor);
- const again=setup(first.store);
- const value=await operation(again.actor);
+ const first=setup();await prepare(first.actor);
+ const again=setup(first.store);const value=await operation(again.actor);
  assert.equal(value.detail.revision,1);
- assert.equal(again.calls.build,0);
- assert.equal(again.calls.insert,0);
- assert.equal(again.calls.select,1);
+ assert.equal(again.calls.build,0);assert.equal(again.calls.insert,0);assert.equal(again.calls.select,1);
 });
-test('un cambio confirmado invalida la copia del mismo anunciante y reconstruye una sola vez',async()=>{
- const {actor,calls}=setup();
- await operation(actor);
+test('un cambio confirmado conserva la última copia hasta que la preparación durable la reemplaza una vez',async()=>{
+ const {actor,calls}=setup();await prepare(actor);
  await operation(actor,'gh-detail-invalidate204');
- const refreshed=await operation(actor);
- assert.equal(refreshed.detail.revision,2);
- assert.equal(calls.build,2);
- assert.equal(calls.insert,2);
- assert.equal(calls.delete,1);
+ const pending=await operation(actor);
+ assert.equal(pending.detail.revision,1);assert.equal(pending.detail.pendiente_actualizacion,true);
+ assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.delete,0);
+ await actor.runCommercePreparation209();
+ const refreshed=await operation(actor);assert.equal(refreshed.detail.revision,2);
+ assert.equal(refreshed.detail.pendiente_actualizacion,false);
+ assert.equal(calls.build,2);assert.equal(calls.insert,2);assert.equal(calls.delete,0);
+});
+test('GH no confirma una ficha incompleta ni pierde la edición válida; reintenta la preparación',async()=>{
+ const h=setup();await prepare(h.actor);await operation(h.actor,'gh-detail-invalidate204');h.incomplete(true);
+ await h.actor.runCommercePreparation209();
+ assert.equal((await operation(h.actor)).detail.revision,1);assert.equal(h.calls.insert,1);
+ assert.equal(h.store.get('commerce-preparation209').attempts,1);
+ h.incomplete(false);await h.actor.runCommercePreparation209();
+ assert.equal((await operation(h.actor)).detail.revision,3);assert.equal(h.calls.insert,2);
 });
 test('la copia de GH no usa TTL120 ni la clave KV heredada',()=>{
  assert(!source.includes('GH_ADMIN_DETAIL_TTL203'));
  assert(!source.includes('admin:advertiser:detail:v203:'));
  assert(!source.includes('admin:advertiser:detail:v204:'));
  assert(source.includes('gh_advertiser_detail204'));
- assert(source.includes("['gh-detail-read204','gh-detail-invalidate204']"));
+ for(const op of ['gh-detail-read204','gh-detail-invalidate204','gh-detail-prepare204'])assert(source.includes("'"+op+"'"));
  assert(source.includes('await ghAdminDetailInvalidate203(directoryCache102,aid,env)'));
  assert(source.includes('this.requestTail127=new Promise'),'el actor debe serializar lecturas y escrituras');
 });

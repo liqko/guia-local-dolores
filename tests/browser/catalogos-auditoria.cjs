@@ -11,7 +11,7 @@ function section(from, until, text = source) {
 }
 
 function catalogFixture() {
-  const worker = readFileSync('worker/worker206.txt', 'utf8');
+  const worker = readFileSync('worker/worker.txt', 'utf8');
   const origin = { nivel_id: 'CONFIG_GENERAL_ANUNCIANTES', carga_comercial_sedes_max: 2 };
   const catalogs = { prestaciones: [], niveles_anunciante: [origin] };
   const documents = new Map([['niveles_anunciante/' + origin.nivel_id, origin]]);

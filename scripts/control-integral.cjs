@@ -38,6 +38,7 @@ const groups = {
     ['Descargas iniciales, navegación y modo sin conexión','node',['--test','tests/browser/sw-descargas-cache.cjs']],
   ],
   compartido: [
+    ['Fuente oficial y vigencia de los instrumentos','node',['--test','tests/worker-unico.test.mjs']],
     ['Sesiones, accesos administrativos y reintentos en fetch', 'node',['--test','tests/observabilidad/interceptores-sesion-combinados.test.cjs']],
     ['Integridad de los paquetes','node',['--test','tests/publicacion-generica.test.mjs','tests/recursos-publicos.test.mjs']],
     ['Integridad del publicador selectivo','node',['--test','tests/publicacion-selectiva.test.mjs']],
@@ -148,7 +149,7 @@ for(const [title,executable,args] of groups[group]){
     results.push({title,status:'ERROR',error:'Archivo de prueba ausente'});continue;
   }
   const began=Date.now();
-  const p=spawnSync(executable,args,{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,env:{...process.env,GLD_WORKER_SOURCE:join(process.cwd(),'worker/worker206.txt')}});
+  const p=spawnSync(executable,args,{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,env:{...process.env,GLD_WORKER_SOURCE:join(process.cwd(),'worker/worker.txt')}});
   const ok=p.status===0&&!p.error;
   results.push({title,status:ok?'OK':'ERROR',duration_ms:Date.now()-began,exit_code:p.status,error:p.error?.message||null,output:(p.stdout||'').slice(-3500),stderr:(p.stderr||'').slice(-2500)});
   console.log((ok?'OK: ':'FALLÓ: ')+title);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace} from '../publicidad143/namespace.mjs';
+import {sqliteNamespace,confirmedEditionFixture} from '../publicidad143/namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -85,30 +85,41 @@ async function cross(def,id,{visible=true,present=true,title}={}){
 const makeKey=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let broken='';const put=env.GLD_CACHE_KV.put.bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV.put=async(key,...args)=>{if(broken&&key.startsWith(broken))throw Error('KV put() limit exceeded for the day.');return put(key,...args)};
 const sourceWrites=()=>allOperations.filter(x=>['PATCH','DELETE'].includes(x.op)).length;
+const realNow=Date.now,edition=confirmedEditionFixture(env);
+async function confirmCut(){
+ const writes=sourceWrites();
+ await edition.advance();
+ assert.equal(sourceWrites(),writes,'El corte no modifica los datos de origen');
+}
 try{
+ Date.now=edition.now;
  seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_id:'D',ciudad_ids:['D']});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,EVENTOS_FREE,ACTIVIDADES,MODIFICAR',actividades_cant:3,eventos_cant:20,eventos_free_cant:2,funcionalidades_config:{EVENTOS:{cantidad:20},EVENTOS_FREE:{cantidad:2,sin_limites:false}}});
  values.set('territorio:public:v1',JSON.stringify({ciudades:[{ciudad_id:'D',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'E',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'F',provincia_id:'COR',pais_id:'ARG'},{ciudad_id:'B',provincia_id:'SP',pais_id:'BRA'}]}));
  values.set('catalogs:eventos:v1',JSON.stringify({categorias:['Cultura'],lugares:[],partners:[]}));
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{altas_mensuales_max:2},EVENTOS:{altas_mensuales_max:20}}}));
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+ await confirmCut();
  const event=(name,scope)=>({nombre_evento:name,categoria:'Cultura',ciudad_id:'VIRTUAL',modalidad:'VIRTUAL',tipo_lugar:'VIRTUAL',lugar:'Virtual',fecha_desde:'2027-02-23',fecha_hasta:'',url_virtual:'https://example.invalid/join',descripcion:'Evento de prueba local',acepta_responsabilidad:true,programacion:[],...(scope?{alcance_publicacion:scope}:{})});
  const visible=async(city,id)=>!!(await ok('public','/events-new?ciudad_id='+city)).j.events.find(e=>e.evento_id===id);
  const create=async(level,name,scope,key)=>ok('owner','/events-new',{action:level==='FREE'?'createFreeEvent':'createVipEvent',advertiserId:'A',payload:event(name,scope),operation_id:makeKey(key)});
  let created=await create('FREE','Ciudad predeterminada',null,1),id=created.j.evento_id;
- assert.equal(rows.get('eventos/'+id).alcance_publicacion.ciudad_id,'D');assert(await visible('D',id));assert(!await visible('B',id));
+ assert.equal(rows.get('eventos/'+id).alcance_publicacion.ciudad_id,'D');assert(!await visible('D',id));assert(!await visible('B',id));
  let writes=sourceWrites();await create('FREE','Ciudad predeterminada',null,1);assert.equal(sourceWrites(),writes);console.log('PASS FREE default advertiser city and identified replay without source writes');
- const cityFreeId=id;
+ const cityFreeId=id,scopes=[];
  for(const [mode,scope,yes,no,key]of [
   ['manual',{modo:'CIUDADES',ciudades:['D','B']},['D','B'],['E','F'],2],
   ['province',{modo:'PROVINCIA',provincia_id:'BA',pais_id:'ARG'},['D','E'],['F','B'],3],
   ['country',{modo:'PAIS',pais_id:'ARG'},['D','E','F'],['B'],4],
   ['global',{modo:'TODAS'},['D','E','F','B'],[],5]
  ]){
-  const made=await create('VIP',mode,scope,key);for(const city of yes)assert(await visible(city,made.j.evento_id),mode+' '+city);for(const city of no)assert(!await visible(city,made.j.evento_id),mode+' '+city);console.log('PASS VIP '+mode+' scope');
+  const made=await create('VIP',mode,scope,key);for(const city of [...yes,...no])assert(!await visible(city,made.j.evento_id),mode+' antes del corte '+city);scopes.push({mode,yes,no,id:made.j.evento_id});
  }
+ await confirmCut();
+ assert(await visible('D',cityFreeId));assert(!await visible('B',cityFreeId));
+ for(const {mode,yes,no,id} of scopes){for(const city of yes)assert(await visible(city,id),mode+' '+city);for(const city of no)assert(!await visible(city,id),mode+' '+city);console.log('PASS VIP '+mode+' scope');}
  writes=sourceWrites();const invalid=await as('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Invalid',{modo:'PROVINCIA',provincia_id:'BA',pais_id:'BRA'}),operation_id:makeKey(6)});assert.equal(invalid.r.status,400);assert.equal(sourceWrites(),writes);console.log('PASS invalid geographic combination rejected before writing');
- let result=await ok('owner','/events-new',{action:'updateFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,alcance_publicacion:{modo:'TODAS'}},operation_id:makeKey(7)});assert(await visible('B',cityFreeId));
+ let result=await ok('owner','/events-new',{action:'updateFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,alcance_publicacion:{modo:'TODAS'}},operation_id:makeKey(7)});assert(!await visible('B',cityFreeId));await confirmCut();assert(await visible('B',cityFreeId));
  writes=sourceWrites();result=await ok('owner','/events-new',{action:'updateFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,alcance_publicacion:{modo:'TODAS',version:1}},operation_id:makeKey(8)});assert.equal(result.j.updated,false);assert.equal(sourceWrites(),writes);console.log('PASS scope change and canonical equivalent save with no source mutation');
  await ok('owner','/events-new',{action:'pauseFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,pausado:true},operation_id:makeKey(9)});assert(!await visible('D',cityFreeId));
  await ok('owner','/events-new',{action:'pauseFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,pausado:false},operation_id:makeKey(10)});assert(await visible('D',cityFreeId));console.log('PASS pause and resume preserve scope');
@@ -116,8 +127,8 @@ try{
  broken='publication:recent:v77:';
  result=await as('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Recover',{modo:'CIUDAD',ciudad_id:'E'}),operation_id:makeKey(11)});assert.equal(result.r.status,503,JSON.stringify(result.j));
  const recovered=[...rows.values()].find(r=>r.nombre_evento==='Recover');assert(recovered);writes=sourceWrites();
- env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));
- result=await ok('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Recover',{modo:'CIUDAD',ciudad_id:'E'}),operation_id:makeKey(11)});assert(result.j.operation_recovered);assert.equal(sourceWrites(),writes);console.log('PASS source-to-public recovery after eviction and replay without repeated source writes');
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));
+ result=await ok('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Recover',{modo:'CIUDAD',ciudad_id:'E'}),operation_id:makeKey(11)});assert(result.j.operation_recovered);assert.equal(sourceWrites(),writes);await confirmCut();assert(await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));console.log('PASS source-to-public recovery after eviction and replay without repeated source writes');
  await ok('owner','/events-new',{action:'deleteVipEvent',advertiserId:'A',payload:{evento_id:recovered.evento_id},operation_id:makeKey(12)});assert(!await visible('E',recovered.evento_id));console.log('PASS delete removes scoped publication');
  // Full public packets survive actor restarts; this is a fixture counter, not billing.
  await visible('D',cityFreeId);
@@ -125,7 +136,20 @@ try{
  let before={...env.GLD_PUBLIC_CACHE.counts};const startCalls=allOperations.length;const kvBefore={...physical};
  const cold=await ok('public','/events-new?ciudad_id=D');
  const after=env.GLD_PUBLIC_CACHE.counts;const measure={test:'persistent public event read after actor eviction',sql_fixture:{rows_read:after.sqlRead-before.sqlRead,rows_written:after.sqlWritten-before.sqlWritten},kv:Object.fromEntries(Object.keys(physical).map(k=>[k,physical[k]-kvBefore[k]])),firestore:allOperations.slice(startCalls)};
- assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);assert.equal(measure.sql_fixture.rows_read,4);assert.equal(measure.kv.get,3);assert(cold.j.events.length);console.log('PASS saved-packet cold read: 4 SQL fixture rows, no writes/Firestore; 1 territory KV get + 2 existing migration probes in fixture');
+ const meter=JSON.parse(decodeURIComponent(cold.r.headers.get('X-GLD-Consumption')));
+ const archive=meter.cloudflare.public_store.components.find(component=>component.operation==='city-book-archive-read232');
+ measure.confirmed_edition=archive??null;
+ console.log('CONFIRMED_EVENT_READ',JSON.stringify(measure));
+ assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);
+ // Una edición de un bloque: checkpoint (2), respaldo (1), cabecera y cuerpo (2).
+ // El paquete operativo que aplica vetos conserva una sola fila de lectura.
+ assert(archive,'Debe verificarse la edición confirmada');
+ assert.equal(archive.rows_read,5);
+ assert.equal(measure.sql_fixture.rows_read-archive.rows_read,1);
+ assert.equal(measure.sql_fixture.rows_read,6);
+ assert(measure.kv.get<=3,'No aumentar las lecturas KV del presupuesto histórico');
+ assert.equal(measure.kv.put,0);assert.equal(measure.kv.delete,0);assert.equal(measure.kv.list,0);
+ assert(cold.j.events.length);console.log('PASS lectura confirmada: archivo 5 filas, veto 1 fila, cero escrituras y Firestore');
  fs.writeFileSync('docs/evidencias/eventos145-local-consumption.json',JSON.stringify(measure,null,2));
  token='';result=await call('/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId},operation_id:makeKey(13)});assert.equal(result.r.status,401);console.log('PASS anonymous mutation rejected');
  const vip=await create('VIP','Concurrent',{modo:'CIUDAD',ciudad_id:'D'},14),vipId=vip.j.evento_id,stale=vip.j.evento.revision_evento145;
@@ -133,12 +157,12 @@ try{
  writes=sourceWrites();const conflict=await as('owner','/events-new',{action:'updateVipEvent',advertiserId:'A',payload:{evento_id:vipId,nombre_evento:'Stale title',revision_evento145:stale},operation_id:makeKey(16)});assert.equal(conflict.r.status,409);assert.equal(sourceWrites(),writes);console.log('PASS stale editor cannot overwrite a newer VIP event');
  // Existing Gran Hermano moderation keeps the selected distribution.
  await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'RECHAZAR',operation_id:makeKey(17)});assert(!await visible('D',vipId));
- await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'APROBAR',operation_id:makeKey(18)});assert(await visible('D',vipId));assert(!await visible('B',vipId));
+ await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'APROBAR',operation_id:makeKey(18)});assert(!await visible('D',vipId));await confirmCut();assert(await visible('D',vipId));assert(!await visible('B',vipId));
  writes=sourceWrites();await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'APROBAR',operation_id:makeKey(19)});assert.equal(sourceWrites(),writes);console.log('PASS GH approve/reject preserve scope; repeated decision has no source write');
  // A second owner is not authorized for this advertiser's event or receipt.
  seed('suscriptores','T',{mail:'other@test.invalid',activo:true});const deniedToken=sign({sid:'T',tipo:'SUSCRIPTOR',persistent:true,sv:0});token=deniedToken;writes=sourceWrites();const denied=await call('/events-new',{action:'updateVipEvent',advertiserId:'A',payload:{evento_id:vipId,nombre_evento:'Not allowed'},operation_id:makeKey(15)});assert([401,403].includes(denied.r.status));assert.equal(sourceWrites(),writes);console.log('PASS unrelated subscriber cannot access mutation or replay');
  broken='publication:recent:v77:';
- result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Free recover',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(20)});assert.equal(result.r.status,503);const freeRecovery=[...rows.values()].find(r=>r.nombre_evento==='Free recover');assert(freeRecovery);writes=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(await visible('D',freeRecovery.evento_id));
+ result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Free recover',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(20)});assert.equal(result.r.status,503);const freeRecovery=[...rows.values()].find(r=>r.nombre_evento==='Free recover');assert(freeRecovery);writes=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('D',freeRecovery.evento_id));await confirmCut();assert(await visible('D',freeRecovery.evento_id));
  await ok('owner','/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:freeRecovery.evento_id},operation_id:makeKey(21)});assert.equal(rows.get('eventos/'+freeRecovery.evento_id).eliminado,true);assert(!await visible('D',freeRecovery.evento_id));writes=sourceWrites();
  result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Over monthly quota',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(22)});assert.notEqual(result.j.success,true);assert.equal(sourceWrites(),writes);console.log('PASS limited FREE recovery and deletion preserve monthly slot; delete does not restore quota');
  const authority=action=>ok('admin','/superadmin/publications/recent',{collection:'eventos',id:vipId,action});
@@ -155,6 +179,8 @@ try{
  const activityId=createActivity.j.actividad_id;
  await ok('owner','/actividades',{action:'guardar',advertiserId:'A',payload:{...activityPayload,actividad_id:activityId,nombre:'Actividad editada'},operation_id:makeKey(26)});
  const getActivity=async()=> (await ok('public','/actividades?action=publicas&ciudad_id=D')).j.actividades.find(row=>row.actividad_id===activityId);
+ assert(!await getActivity(),'Actividad no publicada antes del corte');
+ await confirmCut();
  const initialActivity=await getActivity();
  assert(initialActivity);
  const activityPublic=async()=>!!await getActivity();
@@ -168,7 +194,7 @@ try{
 
  await ok('admin','/superadmin/guide/rebuild-cache',{});
  const guideVisible=async()=> (await ok('public','/guide?compact=1&ciudad_id=D')).j.results.some(row=>row.id==='A');
- assert(await guideVisible());
+ await confirmCut();assert(await guideVisible());
  const changeGuide=action=>ok('admin','/superadmin/publications/recent',{collection:'anunciantes',id:'A',action});
  await changeGuide('bloquear');assert(!await guideVisible());
  const cannotEditGuide=await as('owner','/commerce',{action:'set_datos',advertiserId:'A',nombre:'Ficha no autorizada'});
@@ -182,13 +208,15 @@ try{
  const guideId=createdGuide.j.anunciante_id;
  assert(guideId&&rows.has('anunciantes/'+guideId));
  const freshGuide=async()=> (await ok('public','/guide?compact=1&ciudad_id=D')).j.results.find(row=>row.id===guideId);
- assert.equal((await freshGuide()).nombre,'Ficha de alta');
+ assert(!await freshGuide(),'Alta de Guía no publicada antes del corte');
+ await confirmCut();assert.equal((await freshGuide()).nombre,'Ficha de alta');
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const guidePanel=()=>ok('owner','/commerce?action=anunciante&advertiserId='+guideId);
  const editGuide=async description=>as('owner','/commerce',{action:'set_datos',advertiserId:guideId,descripcion:description,revision_datos:(await guidePanel()).j.advertiser.revision_datos});
  const editedGuide=await editGuide('Ficha editada por su titular');
  assert.equal(editedGuide.r.status,200,JSON.stringify(editedGuide.j));
- assert.equal((await freshGuide()).descripcion,'Ficha editada por su titular');
+ assert.notEqual((await freshGuide()).descripcion,'Ficha editada por su titular','Conservar descripción de edición confirmada');
+ await confirmCut();assert.equal((await freshGuide()).descripcion,'Ficha editada por su titular');
  const setAuthority=(collection,id,action)=>ok('admin','/superadmin/publications/recent',{collection,id,action});
  await setAuthority('anunciantes',guideId,'bloquear');
  assert(!await freshGuide());
@@ -219,7 +247,8 @@ try{
   const history=collection==='anunciantes'?{anunciante_id:residualId,ciudades:['D'],cards:[row]}:{publicacion:row};
   values.set(reference(residualId),JSON.stringify(history));
   assert(!rows.has(collection+'/'+residualId));
-  assert(await read(residualId),collection+' tiene una copia pública residual');
+  assert(!await read(residualId),collection+' no publicado antes del corte');
+  await confirmCut();assert(await read(residualId),collection+' tiene una copia pública residual');
   await setAuthority(collection,residualId,'eliminar');
   assert.equal(rows.get(collection+'/'+residualId).administracion_publicacion.estado,'ELIMINADA');
   assert(!await read(residualId));
@@ -230,4 +259,4 @@ try{
  }
  console.log('PASS bajas residuales por referencia histórica y ausencia total en Eventos, Actividades y Guías');
  console.log('PASS all Eventos145 integration checks');
-}finally{globalThis.fetch=original;console.log=savedLog;fs.writeFileSync('docs/evidencias/eventos145-local-reports.json',JSON.stringify(logRows,null,2));}
+}finally{Date.now=realNow;globalThis.fetch=original;console.log=savedLog;fs.writeFileSync('docs/evidencias/eventos145-local-reports.json',JSON.stringify(logRows,null,2));}
