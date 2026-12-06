@@ -1,3 +1,9 @@
+## 06/12/2026 — Paso 4: preparación anticipada y bajo demanda de copias privadas
+
+P4-0026-T01. `6923ef89` comparó las funciones existentes de main `c0162c64` en un alta simulada sin copias y una primera apertura de Actividades. Preparación bajo demanda: 2 GET KV, 1 PUT y 1 consulta Firestore. Preparar las seis copias al alta y abrir el primer módulo: 8 GET KV, 6 PUT y cero consultas Firestore. Segunda apertura: 2 GET KV y cero escrituras en ambos casos. Se conserva la prueba anterior de invalidación; la comparación nueva no repitió ese escenario. Traspaso a `operativo` para medir costo y frecuencia real de uso; una decisión de estrategia exige esos datos y el control de invalidación.
+
+P4-0024-T01 conserva su traspaso operativo aprobado. P4-0035 permanece pendiente de evidencia suficiente. Sin cambios al Worker ni a producción.
+
 ## 06/12/2026 — Paso 4: verificación de identidad por petición y traspaso operativo
 
 P4-0024-T01. La regresión `fee8c08c` usa las funciones de preparación, validación y aislamiento del Worker oficial en `81ada8da` con credenciales firmadas de ensayo. Promociones, Eventos y Gran Hermano consultaron una vez el estado de su sesión por petición; un token revocado se rechazó en la petición siguiente, antes de leer términos o catálogos. Los ámbitos administrativo y personal quedaron separados. La prueba está en `tests/observabilidad/publicacion-sesion-paso4.test.cjs`. Se traspasa a `operativo` el cotejo de sesión real autorizada y medición de proveedor.
