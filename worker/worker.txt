@@ -3298,12 +3298,12 @@ async function prepareFarmSedes(cache,/** @type {unknown} */ city,sedes,guide=nu
 /** @param {GLDPublicProjection228} payload @param {string} city @param {Pick<GLDCachePort228,'get'>} cache */
 async function prepareFarmCut234(payload,city,cache){
   const cycles=projectionRows228(payload,'ciclos');
-  if(!cycles.some(c=>Array.isArray(c.sedes)&&c.sedes.length&&!hasPublicRestriction232(c)))return payload;
+  if(!cycles.some(c=>Array.isArray(c.sedes)&&c.sedes.length&&!hasPublicRestriction232(c)))return {...payload,sede_contact_revision:234};
   // El puerto del corte obtiene la versión histórica de Guía, nunca la edición viva.
   const guide=adultPublic(await cache.get('guide:city:v1:'+city),false)||{};
   const ciclos=await Promise.all(cycles.map(async c=>hasPublicRestriction232(c)||!Array.isArray(c.sedes)||!c.sedes.length?c:
     {...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide,true)).sedes}));
-  return {...payload,ciclos};
+  return {...payload,ciclos,sede_contact_revision:234};
 }
 
 /** @param {GLDRecord228[]} rows */
@@ -14427,7 +14427,7 @@ const PUBLIC_FEATURES191 = {
  promos:{rebuild:rebuildPromosAll,store:{prefix:'promos:city:v1:',module:'promos',field:'promos',id:'promo_id',collection:'promos'},path:'/promos',field:'promos',id:'promo_id',metadata:[]},
  activities:{rebuild:rebuildActivitiesAllV2,store:{prefix:'activities:city:v2:',module:'activities',field:'actividades',id:'actividad_id',collection:'actividades'},path:'/actividades',query:{action:'publicas'},field:'actividades',id:'actividad_id',metadata:[],virtual:true,watchShared:['activities'],window:{from:'vigente_desde',until:'vigente_hasta'},sharedKeys:[{prefix:'guide:advertiser:v2:'},{prefix:'panel:record:v53:anunciantes:'}],validity:true},
  ads:{rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
- pharmacy:{rebuild:rebuildFarmAllV2,store:{prefix:'farmacias:city:v2:',module:'farmacias',field:'ciclos',id:'ciclo_id',collection:'farmacias_ciclos'},path:'/farmacias',query:{action:'ciclo'},field:'ciclos',id:'ciclo_id',metadata:['version','updated_at','ciudad_id'],emptyStatus:503,watch:['guide'],prepareCut:prepareFarmCut234},
+ pharmacy:{rebuild:rebuildFarmAllV2,store:{prefix:'farmacias:city:v2:',module:'farmacias',field:'ciclos',id:'ciclo_id',collection:'farmacias_ciclos'},path:'/farmacias',query:{action:'ciclo'},field:'ciclos',id:'ciclo_id',metadata:['version','updated_at','ciudad_id','sede_contact_revision'],emptyStatus:503,watch:['guide'],prepareCut:prepareFarmCut234},
  ephemerides:{rebuild:rebuildEfemeridesAllV3,store:{prefix:'efemerides:city:v2:',module:'efemerides',field:'efemerides',id:'efemeride_id',collection:'efemerides_bis'},field:'efemerides',id:'efemeride_id',metadata:[],project:async(/** @type {{cache:GLDCachePort228,city:string}} */ {cache,city})=>({success:true,efemerides:(await getEfemCityV2({cache,cityId:city})).efemerides||[]})},
  employment:{rebuild:rebuildEmployment191,store:{prefix:'employment:city:v1:',module:'employment',field:'rows',id:'empleo_id',collection:'empleos',sourceId:empRecord109,legacyMigration:true,bootstrapOnce:true},field:'rows',id:'empleo_id',metadata:['areas','ciudad_id'],window:{until:'hasta'},validity:true,project:async(/** @type {{cache:Pick<GLDCachePort228,'get'>,city:string,cutoff:number}} */ {cache,city,cutoff})=>({success:true,ciudad_id:city,areas:EMP_AREAS109,rows:((await cache.get('employment:city:v1:'+city))?.rows||[]).filter((/** @type {unknown} */ row)=>empLive109(row,cutoff)).map(empPublic109)})}
 };
@@ -14603,8 +14603,6 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
  if(before.later)throw httpError('Cambió una regla pública después del cierre del corte.',503);
  // Reproyección única de Eventos (autorizada 29/11/2026): los cortes del Worker 224 vuelven a armar los paquetes públicos de Eventos hasta que se confirma una edición que la incluye; así se retiran los finalizados publicados antes y se registran sus fechas de retiro. Sólo cambia la publicación pública; Firestore, Anunciante y Gran Hermano conservan los eventos.
  const eventsRebuild=(await cityBookSharedState(env,{op:'city-book-once',name:'events-retire224',to})).pending===true;
- // Actualizar también los ciclos históricos una vez, sólo al confirmar el siguiente corte.
- const pharmacyRebuild=(await cityBookSharedState(env,{op:'city-book-once',name:'pharmacy-sede234',to})).pending===true;
  // Recovery never substitutes today's state for the authorized historical edition.
  const features=await publicFeatures191(cache),schema=publicSchema191(features);
  const dirty=new Set(before.kinds),due=new Set(before.due.map((/** @type {{ kind: string; city: string; }} */ row)=>row.kind+'\0'+row.city)),future=new Map();
@@ -14680,7 +14678,7 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
    const virtual=spec.virtual?await journal(spec.store.prefix+'VIRTUAL'):null;
    const ids=[...new Set([...delta.changes,...(virtual?.changes||[])].map(row=>row.id))];
    const enrolled=knownSchema?Object.hasOwn(knownSchema,name):['guide','events','promos','activities','ads','pharmacy'].includes(name);
-   const derived=!enrolled||knownSchema&&knownSchema[name]&&!samePublicValueInternal(knownSchema[name],schema[name])||(spec.watchShared||[]).some((/** @type {unknown} */ kind)=>dirty.has(kind))||due.has(name+'\0'+city)||name==='events'&&eventsRebuild||name==='pharmacy'&&pharmacyRebuild||
+   const derived=!enrolled||knownSchema&&knownSchema[name]&&!samePublicValueInternal(knownSchema[name],schema[name])||(spec.watchShared||[]).some((/** @type {unknown} */ kind)=>dirty.has(kind))||due.has(name+'\0'+city)||name==='events'&&eventsRebuild||name==='pharmacy'&&!knownSchema||
     (spec.watch||[]).some((/** @type {string} */ dependency)=>Object.hasOwn(changes,dependency)||Object.hasOwn(replacements,dependency));
    if(!ids.length&&!derived)continue;
    if(spec.family==='ads'||derived){
