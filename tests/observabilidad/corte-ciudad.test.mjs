@@ -302,16 +302,18 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const r=await send({op:'put',base,value:{[field]:rows}});
     assert.equal(r.status,200,await r.text());
   }
-  const publicRow={anunciante_id:'publico',nombre:'Visible',redes_web_comunes:{habilitado:true,instagram:'perfil'},sedes:[{sede_id:'sede'}]};
+  const publicRow={anunciante_id:'publico',nombre:'Visible',redes_web_comunes:{habilitado:true,instagram:'perfil'},sedes:[{sede_id:'sede',ciudad_id:'DOL',nombre_sede:'Centro',direccion:'Calle vigente al corte',telefono:'2222',telefono2:''}]};
+  const farmCycle={ciclo_id:'farm-cycle',ciudad_id:'DOL',fecha_inicio:'2026-11-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,observaciones:'Conservar',participantes:[{sede_id:'sede',orden:1,activo:true}],sedes:[{sede_id:'sede',ciudad_id:'DOL',nombre_sede:'Centro',nombre_ref:'Visible',direccion:'Calle anterior',telefono:'1111',telefono2:'4444'}]};
   const adult={anunciante_id:'adulto',nombre:'Texto reservado',contenido_adulto:true,revision_adulto:'APROBADO'};
   const retired={anunciante_id:'retirar',nombre:'Retiro urgente'};
   const normal={anunciante_id:'normal',nombre:'Edición ordinaria anterior'};
+  await set('farmacias:city:v2:DOL','ciclos',[farmCycle]);
   await set('guide:city:v1:DOL','anunciantes',[publicRow,adult,retired,normal]);
   await set('events:city:v2:VIRTUAL','events',[{evento_id:'virtual',nombre_evento:'Virtual',ciudad_id:'VIRTUAL',alcance_publicacion:{modo:'CIUDAD',ciudad_id:'BAL'}}]);
   await set('activities:city:v2:DOL','actividades',[{actividad_id:'vence',nombre:'Actividad temporal',activo:true,aprobado:true,vigente_hasta:'2026-11-11'}]);
   await set('promos:city:v1:BAL','promos',[{promo_id:'promo',promo:'Descuento',estado_moderacion:'PENDIENTE'}]);
   clock=cutoff+30000;
-  await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte'},adult,
+  await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Después del corte',sedes:[{...publicRow.sedes[0],direccion:'Dirección posterior',telefono:'3333'}]},adult,
     {anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición ordinaria posterior'}]);
   // La reproyección única de Eventos del Worker 224 ya se confirmó en un corte anterior: este corte cubre el camino diferencial.
   const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1'),sharedSql=(q,...args)=>actors.get('city-book-shared-v1').sql.exec(q,...args);
@@ -325,6 +327,15 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.ok(cut.cities.find(x=>x.city==='DOL').changes.guide.upsert.some(x=>x.nombre==='Visible'));
   assert.equal(JSON.stringify(cut).includes('Texto reservado'),false);
   assert.equal(JSON.stringify(cut).includes('Después del corte'),false);
+  const projected=cut.cities.find(x=>x.city==='DOL').replacements.pharmacy;
+  assert.equal(projected.sede_contact_revision,234);
+  const {sedes:projectedSedes,...projectedCycle}=projected.ciclos[0];
+  const {sedes:oldSedes,ciudad_id:unusedCity,...expectedCycle}=farmCycle;
+  assert.deepEqual(projectedCycle,expectedCycle);
+  assert.equal(projectedSedes[0].direccion,'Calle vigente al corte');assert.equal(projectedSedes[0].telefono,'2222');assert.equal(projectedSedes[0].telefono2,'');
+  assert.equal(JSON.stringify(projected).includes('3333'),false);
+  assert.equal(calls.filter(x=>x.key==='farmacias:city:v2:DOL'&&x.op==='city-book-read').length,1);
+  assert.equal(calls.filter(x=>x.key==='guide:city:v1:DOL'&&x.op==='city-book-read'&&!x.ids).length,1);
   assert.deepEqual(cut.cities.find(x=>x.city==='DOL').changes.events.upsert,[]);
   assert.equal(cut.cities.find(x=>x.city==='BAL').changes.events.upsert[0].evento_id,'virtual');
   assert.deepEqual(cut.cities.find(x=>x.city==='BAL').changes.promos.upsert,[]);
@@ -369,7 +380,11 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.equal(staged.changed,true);
   assert.deepEqual(Object.keys(staged.manifest),['DOL','BAL']);
   const path=join(stage,'plataforma','paquetes-ciudad',staged.manifest.DOL.key,'completo-'+staged.manifest.DOL.revision+'.json');
-  assert.equal(JSON.parse(await readFile(path)).modules.guide.results.find(x=>x.anunciante_id==='publico').nombre,'Visible');
+  const stagedBook=JSON.parse(await readFile(path));
+  assert.equal(stagedBook.modules.guide.results.find(x=>x.anunciante_id==='publico').nombre,'Visible');
+  assert.equal(stagedBook.modules.pharmacy.ciclos[0].sedes[0].telefono,'2222');
+  assert.equal(stagedBook.modules.pharmacy.ciclos[0].sedes[0].direccion,'Calle vigente al corte');
+  assert.equal(stagedBook.modules.pharmacy.sede_contact_revision,234);
   const callWorker=body=>worker.fetch(ordinaryRequest('https://login.liqkoargentina.workers.dev/internal/city-books',{
     method:'POST',headers:{Authorization:'Bearer '+good,'Content-Type':'application/json'},body:JSON.stringify(body),
   }),env);
@@ -564,6 +579,19 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const cold=await queryCity();assert.equal(cold.status,200,await cold.clone().text());
     const responseBody=await cold.json();assert.equal(responseBody.revision,revision);assert.equal(responseBody.confirmedCutoff,cutoff);
     assert.equal(responseBody.modules.guide.results.find(row=>row.anunciante_id==='alta').nombre,'Alta urgente');
+    // Leer la edición archivada con una urgencia ajena a Farmacias no puede cambiar sus contactos ni provocar escrituras.
+    for(const action of ['ciclo','turnos']){
+      calls.length=0;
+      const result=await worker.fetch(new Request('https://worker.invalid/farmacias?action='+action+'&ciudad_id=DOL&fecha=2026-11-11'),env);
+      assert.equal(result.status,200,await result.clone().text());
+      const payload=await result.json();
+      const rows=action==='ciclo'?payload.ciclos.flatMap(c=>c.sedes):payload.turnos;
+      assert(rows.length>0);assert(rows.every(row=>row.telefono==='2222'&&row.direccion==='Calle vigente al corte'));
+      assert(!calls.some(x=>x.key==='guide:city:v1:DOL'),'lectura pública de Farmacias no consulta Guía');
+      const cost=JSON.parse(decodeURIComponent(result.headers.get('x-gld-consumption')));
+      assert.equal(cost.firestore.read_calls,0);assert.equal(cost.firestore.write_calls,0);assert.equal(cost.cloudflare.kv.get_calls,0);assert.equal(cost.cloudflare.kv.put_calls,0);assert.equal(cost.cloudflare.public_store.rows_written,0);
+      t.diagnostic(JSON.stringify({farmaciaLectura:action,firestore:cost.firestore,kv:cost.cloudflare.kv,publicStore:cost.cloudflare.public_store}));
+    }
     const activePath='/confirmed/city/'+key+'/'+revision;
     const chunks=sharedSql('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part>=0',activePath);
     sharedSql('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=0',activePath);
