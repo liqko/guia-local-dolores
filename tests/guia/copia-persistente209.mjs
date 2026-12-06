@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
+const hasConfirmedDistribution=true; // Contrato vigente, independiente del número de versión.
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -52,7 +53,9 @@ seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_ids:['D']});
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT',ubicacion_id:'U',nombre:'Deportes'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]}));
 values.set('catalogs:commerce:v1',JSON.stringify({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]}));
 let token='';
-async function call(path,body){calls.length=0;let r=await worker.fetch(new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})}),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0,'La consulta ausente no puede leer Firestore');await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(new Request('https://test.invalid'+path,{headers:token?{Authorization:'Bearer '+token}:{}}),env);}
+async function call(path,body){
+ if(hasConfirmedDistribution&&!body&&/^\/superadmin\/advertisers\/[^/?]+$/.test(path))await env.GLD_PUBLIC_CACHE.runAlarms();
+ calls.length=0;let r=await worker.fetch(new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})}),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0,'La consulta ausente no puede leer Firestore');await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(new Request('https://test.invalid'+path,{headers:token?{Authorization:'Bearer '+token}:{}}),env);}
 return {r,j:await r.json(),calls:[...calls]};}
 env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
@@ -151,6 +154,17 @@ try{
  assert.equal(failed.r.status,503);assert.equal(injected,true);
  assert.equal(rows.get('anunciantes/A').descripcion,'Guardado recuperable');
  assert.ok(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'));
+ if(hasConfirmedDistribution){
+  const beforePendingRead=allOperations.length;
+  const actor=env.GLD_PUBLIC_CACHE.get('guide-save-v132:A');
+  const response=await actor.fetch(new Request('https://test.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+  assert.equal(response.status,200);
+  const retained=await response.json();
+  assert.equal(retained.response.advertiser.datos.descripcion,'Ficha completa');
+  assert.equal(retained.metrics.rows_read,1);
+  assert.equal(retained.metrics.rows_written,0);
+  assert.equal(allOperations.length,beforePendingRead);
+ }
  env.GLD_PUBLIC_CACHE.failSql=null;
  const recoveryStart=allOperations.length;
  await env.GLD_PUBLIC_CACHE.runAlarms();
