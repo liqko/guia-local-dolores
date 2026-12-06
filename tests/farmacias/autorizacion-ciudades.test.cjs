@@ -4,7 +4,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const w=fs.readFileSync(path.join(__dirname,'../../worker/worker.txt'),'utf8');
 const slice=(a,b)=>w.slice(w.indexOf(a),w.indexOf(b));
 const src=slice('async function allowedFarmCities(','async function routePanelV4(ctx) {');
-const f=new Function('text40','truthy3','WORKER_VERSION','readConfirmedTerritory232',src+';return {allowedFarmCities,farmCitiesFromAdmin};')(v=>String(v??'').trim(),v=>v===true||['true','1','si','sí'].includes(String(v??'').trim().toLowerCase()),'232',async env=>{env.reads++;if(env.fail)throw Error('El catálogo territorial publicado no está disponible.');return {data:env.territory};});
+const version=w.match(/(?:const|let|var)\s+WORKER_VERSION\s*=\s*['"](\d+)['"]/);assert(version,'Versión interna del Worker');
+const f=new Function('text40','truthy3','WORKER_VERSION','readConfirmedTerritory232',src+';return {allowedFarmCities,farmCitiesFromAdmin};')(v=>String(v??'').trim(),v=>v===true||['true','1','si','sí'].includes(String(v??'').trim().toLowerCase()),version[1],async env=>{env.reads++;if(env.fail)throw Error('El catálogo territorial publicado no está disponible.');return {data:env.territory};});
 const territory={ciudades:[{ciudad_id:'DOL'},{ciudad_id:'MAI'}]};
 const cache={reads:0,get:async()=>{cache.reads++;return territory;}};
 // Los formatos históricos se comparan por separado de la intersección con la edición vigente.
