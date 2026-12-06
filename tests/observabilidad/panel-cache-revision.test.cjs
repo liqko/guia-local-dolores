@@ -68,3 +68,36 @@ test('La copia fría conserva la revisión aplicada y la lectura siguiente recib
     t.diagnostic('Base controlada: ' + JSON.stringify(before));
   }
 });
+
+test('P4-0026: comparar inicialización anticipada y bajo demanda para el primer módulo', async t => {
+  const source = execFileSync('git', ['show', (process.env.GLD_WORKER_REF || 'origin/main') + ':worker/worker.txt'],
+    { encoding: 'utf8', maxBuffer: 4_000_000 });
+  const build = wrapper(source);
+  const results = [];
+
+  for (const anticipada of [false, true]) {
+    const entries = new Map();
+    const counts = { get: 0, list: 0, put: 0, firestore: 0 };
+    const kv = {
+      async get(key) { counts.get++; return entries.get(key) || null; },
+      async list() { counts.list++; return { keys: [], list_complete: true }; },
+      async put(key, value) { counts.put++; entries.set(key, value); },
+    };
+    const db = { async queryEqual() { counts.firestore++; return []; } };
+    const env = { GLD_CACHE_KV: kv };
+    const read = () => build(db, env).panelReadDb().queryEqual('actividades', 'anunciante_id', 'A');
+    if (anticipada) await build(db, env).prepareNewAdvertiserPanels116('A');
+    const alta = { ...counts };
+    assert.deepEqual(Array.from(await read()), []);
+    const primeraConsulta = Object.fromEntries(Object.keys(counts).map(k => [k, counts[k] - alta[k]]));
+    const acumulado = { ...counts };
+    assert.deepEqual(Array.from(await read()), []);
+    const consultaCaliente = Object.fromEntries(Object.keys(counts).map(k => [k, counts[k] - acumulado[k]]));
+    assert.deepEqual(consultaCaliente, { get: 2, list: 0, put: 0, firestore: 0 });
+    assert.deepEqual(primeraConsulta, { get: 2, list: 0, put: anticipada ? 0 : 1, firestore: anticipada ? 0 : 1 });
+    results.push({ anticipada, alta, primeraConsulta, acumulado, consultaCaliente });
+  }
+
+  assert(results[1].alta.put > results[0].acumulado.put);
+  for (const result of results) t.diagnostic(JSON.stringify(result));
+});
