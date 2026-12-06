@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const src=fs.readFileSync(path.join(__dirname,'../../worker/worker206.txt'),'utf8');
+const src=fs.readFileSync(path.join(__dirname,'../../worker/worker.txt'),'utf8');
 const block=src.slice(src.indexOf('// Unidades 2 y 7: estado público del anunciante.'),src.indexOf('// Todo anunciante nuevo recibe el nivel 3'));
 const f=new Function(block+';return {advertiserValidityRules155,validityRule155,publicValidity155,validityOnOwner155,validityOnLevelChange155,validityOnContract155,validityRenew155,validityBeforeException155,advertiserPublicState155,guideCardVisible155};')();
 const at=Date.parse('2026-11-27T15:00:00Z'),today='2026-11-27',R=f.advertiserValidityRules155([]);

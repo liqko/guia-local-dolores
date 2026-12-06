@@ -2,7 +2,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm');
 const fs=require('node:fs');
-const source=fs.readFileSync('worker/worker206.txt','utf8');
+const source=fs.readFileSync('worker/worker.txt','utf8');
 const start=source.indexOf('GldPublicCache119.prototype.ghDetail204=async function(');
 const end=source.indexOf('\nGldPublicCache119.prototype.commerceMaster209=',start);
 assert(start>0&&end>start,'La copia GH debe existir en el actor duradero real');
