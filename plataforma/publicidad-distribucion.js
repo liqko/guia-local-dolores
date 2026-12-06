@@ -148,6 +148,11 @@ function pubInternalDestination106(raw){
   const href=linked?b.cta:ficha?new URL('anunciantes.html?ciudad_id='+encodeURIComponent(b.ciudad_id||'')+'&anunciante_id='+encodeURIComponent(b.anunciante_id),location.href).href:pubInternalDestination106(b.cta||b.cta_destino||'');
   return '<aside class="banner-tarjeta" data-gld-ad="'+esc(b.publicidad_id||b.id||'')+'" data-gld-advertiser="'+esc(b.anunciante_id||'')+'" data-contenido-adulto="'+(b.contenido_adulto===true)+'" aria-label="Publicidad"><small>Publicidad</small>'+content+(href?'<a class="cta-btn" href="'+esc(href)+'" target="'+(ficha?'_self':'_top')+'">'+esc(b.cta_texto||'Ver anunciante')+'</a>':'')+'</aside>';
  }
+ // CONTRATO DE EXPOSICIÓN PÚBLICA NIVEL 6 (titular, 06/12/2026; documento comercial A.1).
+ // No es contratación ni el formato compartido de hasta 3 anunciantes/una imagen por anunciante.
+ // Agrupa publicidad Nivel 6 elegible sin aplicar ese límite comercial, incluso con pocos o cero resultados.
+ // La publicidad pertinente de cualquier nivel va primero. No otorga nuevos formatos, cupos ni derechos.
+ // No confundir con el carrusel resumido de fichas Nivel 6 desde la segunda página de Guía.
  function exceptional(rows,ordinary=[],context={}){
   if(!context.constrained)return [];
   const unique=new Map();
