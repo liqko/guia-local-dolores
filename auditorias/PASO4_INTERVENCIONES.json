@@ -1886,18 +1886,21 @@
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Vigencia y revocación se apoyan en deltas; optimización sujeta a seguridad",
-      "estado": "pendiente_diagnostico",
-      "correccion": null,
+      "causa": "cachedAdvertiserRelations104 lista y lee deltas en cada consulta; commitPatches duplicaba invalidaciones por anunciante en guardado conjunto. No se ha resuelto la multiplicación entre solicitudes distintas.",
+      "estado": "en_correccion",
+      "correccion": "Parcial, sólo en rama fix/p4-0025-relaciones-worker234: agrupar invalidaciones por anunciante y fase; conserva revocación antes y después. PR #125 borrador.",
       "pruebas": [],
       "consumos": {
         "antes": null,
         "despues": null,
         "motivo": "Sin métricas reales antes/después bajo condiciones equivalentes"
       },
-      "commits": [],
+      "commits": [
+        "dfca40137c49d1f6d9ba7890bc8239fc2e4707c2",
+        "305b3a652290a0c8f984479789b9c1d4286f2ca2"
+      ],
       "publicacion": "sin_cambio",
-      "siguiente": "Verificar revocación real y lecturas frías/calientes antes de tocar",
+      "siguiente": "Resolver el listado de deltas entre solicitudes distintas con autoridad de revocación comprobable, completar pruebas y controles económicos antes de integrar.",
       "objetivos": [
         3,
         4
@@ -1911,12 +1914,30 @@
           ],
           "accion_necesaria": "Verificar revocación real y lecturas frías/calientes antes de tocar",
           "estado": "pendiente",
-          "correccion_aplicada": null,
-          "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente",
+          "correccion_aplicada": "Parcial, sólo en rama fix/p4-0025-relaciones-worker234: agrupar invalidaciones por anunciante y fase; conserva revocación antes y después. PR #125 borrador.",
+          "prueba": "Comparación dinámica aislada de función real del Worker 234 y candidato; cuatro escenarios: paquete frío/caliente, 0/3 vínculos, guardado conjunto y administración sola. Test adicional de tokens reales en tests/observabilidad/acceso-unificado201.test.mjs, pendiente CI.",
+          "resultado_prueba": "Comparación aislada 4/4 sin regresión en revocaciones simuladas. Con tres vínculos y guardado conjunto: 4→2 listados KV, 19→11 lecturas KV, 15→9 eliminaciones KV; 6→6 revocaciones; 1→1 commit. Fuente caliente 0→0, fría 1→1. No acredita cierre, consumo productivo ni revocación real en producción.",
           "consumos": {
-            "antes": null,
-            "despues": null
+            "antes": {
+              "tipo": "simulacion_aislada_guardado_conjunto_3_vinculos",
+              "kv_list": 4,
+              "kv_get": 19,
+              "kv_delete": 15,
+              "revocaciones": 6,
+              "consultas_fuente_caliente": 0,
+              "consultas_fuente_fria": 1,
+              "commit": 1
+            },
+            "despues": {
+              "tipo": "simulacion_aislada_guardado_conjunto_3_vinculos",
+              "kv_list": 2,
+              "kv_get": 11,
+              "kv_delete": 9,
+              "revocaciones": 6,
+              "consultas_fuente_caliente": 0,
+              "consultas_fuente_fria": 1,
+              "commit": 1
+            }
           },
           "hallazgos_ids": [
             "C-03"
