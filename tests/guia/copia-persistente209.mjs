@@ -137,7 +137,7 @@ try{
  assert.equal(warmReport.commerce_store209.rows_written,0,'Reading must not write the projection');
  // A global rule change must be visible without rebuilding advertiser sources.
  // Use the actual shared key from the source, avoiding a duplicated test contract.
- const source=fs.readFileSync(process.env.GLD_WORKER_SOURCE||new URL('../../worker/worker206.txt',import.meta.url),'utf8');
+ const source=fs.readFileSync(process.env.GLD_WORKER_SOURCE||new URL('../../worker/worker.txt',import.meta.url),'utf8');
  const globalKey=source.match(/const GLD_FUNC_KEY166=['"]([^'"]+)/)[1];
  values.set(globalKey,JSON.stringify({revision:900,reglas:{EVENTOS:{activo:false}}}));
  const changedRules=(await owner()).j.advertiser;

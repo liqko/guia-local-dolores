@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const login=fs.readFileSync('plataforma/login.html','utf8');
-const worker=fs.readFileSync('worker/worker206.txt','utf8');
+const worker=fs.readFileSync('worker/worker.txt','utf8');
 const external=fs.readFileSync('plataforma/publicidad-panel147.js','utf8');
 const cut=(from,to)=>{const x=login.indexOf(from),y=login.indexOf(to,x);assert(x>=0&&y>x,from);return login.slice(x,y)};
 test('reclamar: formulario propio transmite un solo POST con el ID y sin ciudad',async()=>{
