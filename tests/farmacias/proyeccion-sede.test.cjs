@@ -69,29 +69,30 @@ test('la edición autorizada toma domicilio y teléfono por sede, incluido borra
 test('sin ciclos no se lee Guía; no se confunden sedes de otra ciudad ni se incorporan contactos restringidos',async()=>{
  let reads=0;const cache={get:async()=>{reads++;return{anunciantes:[{nombre:'Otro',ciudad_id:'OTRA',sedes:[{sede_id:'S1',ciudad_id:'OTRA',telefono:'999'}]},{nombre:'Restringida',ciudad_id:'DOL',bloqueado18:true,sedes:[{sede_id:'S1',ciudad_id:'DOL',telefono:'999'}]}]}}};
  await prepareFarmCut234({...OLD,ciclos:[]},'DOL',cache);assert.equal(reads,0);
- const result=await prepareFarmCut234(OLD,'DOL',cache);assert.equal(reads,1);assert.deepEqual(result,OLD);
+ const result=await prepareFarmCut234(OLD,'DOL',cache);assert.equal(reads,1);assert.deepEqual(result,{...OLD,sede_contact_revision:234});
 });
 test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo corte y no reproyecta una ciudad sin cambios',async()=>{
  const names={guide:registryGuide,pharmacy:spec};
- const calls=[];let changed=true,once=false;
+ const calls=[];let changed=true;
  const boundary=day=>day*86400000+14400000,day=stamp=>Math.floor((stamp-14400000)/86400000);
  const to=day(Date.now()),cutoff=boundary(to),after=boundary(to-1);
  const sourceKey='farmacias:city:v2:DOL',guideKey='guide:city:v1:DOL';
  const actor=async(env,key,op,args)=>{calls.push([key,op,args]);if(op==='city-book-changes')return{changes:changed&&key===guideKey?[{id:'A'}]:[]};return{value:key===sourceKey?OLD:guideAtCut};};
- const shared=async(env,input)=>input.op==='city-book-once'?{pending:input.name==='pharmacy-sede234'&&once}:{kinds:[],due:[],generation:1,later:false,urgentGuards:[]};
+ const shared=async(env,input)=>input.op==='city-book-once'?(assert.equal(input.name,'events-retire224'),{pending:false}):{kinds:[],due:[],generation:1,later:false,urgentGuards:[]};
  const cut=new Function('cityBookDay','cityBookBoundary','CITY_BOOK_HORIZON','cityBookSharedState','publicFeatures191','publicSchema191','PUBLIC_KEY','packet','cityBookActor','cityDefinition119','samePublicValueInternal','projectCityBookRows','projectionRows228','httpError',
  block('async function exportCityBookCut(','const CITY_BOOK_ISSUER=')+';return exportCityBookCut;')(
- day,boundary,7,shared,async()=>names,()=>({guide:{field:'anunciantes'},pharmacy:{field:'ciclos'}}),'territory',v=>v,actor,
+ day,boundary,7,shared,async()=>names,()=>({guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}}),'territory',v=>v,actor,
  k=>k.startsWith('guide:city:')?registryGuide.store:k.startsWith('farmacias:city:')?spec.store:null,
  (a,b)=>JSON.stringify(a)===JSON.stringify(b),
  async(s,city,stamp,ids,cache)=>{assert.equal(stamp,cutoff);return s===spec?cache.get(sourceKey):{success:true,anunciantes:(await cache.get(guideKey)).anunciantes};},
  (p,k)=>p[k],m=>Error(m));
- const opts={env:{},cache:{get:async k=>{assert.equal(k,'territory');return{ciudades:[{ciudad_id:'DOL',activa:true}]};}},after,cutoff,known:['DOL'],knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos'}},report:{}};
+ const opts={env:{},cache:{get:async k=>{assert.equal(k,'territory');return{ciudades:[{ciudad_id:'DOL',activa:true}]};}},after,cutoff,known:['DOL'],knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}},report:{}};
  const next=await cut(opts);assert.equal(next.cities[0].replacements.pharmacy.ciclos[0].sedes[0].telefono,'3333');
  assert(calls.filter(c=>c[1]==='city-book-read').every(c=>c[2].to===to&&!c[2].current));
  assert.equal(calls.filter(c=>c[0]===sourceKey&&c[1]==='city-book-read').length,1);
  changed=false;calls.length=0;assert.deepEqual((await cut(opts)).cities,[]);assert.equal(calls.filter(c=>c[1]==='city-book-read').length,0);
- once=true;assert.equal((await cut(opts)).cities[0].replacements.pharmacy.ciclos[0].sedes[0].direccion,'Calle nueva');
+ const previous={...opts,knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata.filter(k=>k!=='sede_contact_revision')}}};
+ const migrated=await cut(previous);assert.equal(migrated.cities[0].replacements.pharmacy.ciclos[0].sedes[0].direccion,'Calle nueva');assert.equal(migrated.cities[0].replacements.pharmacy.sede_contact_revision,234);
 });
 test('el lector público confirmado usa el ciclo autorizado, sólo veta IDs y no llama al preparador de corte',async()=>{
  const current={...OLD,ciclos:OLD.ciclos.map(c=>({...c,sedes:[{...c.sedes[0],telefono:'9999'}]}))};
