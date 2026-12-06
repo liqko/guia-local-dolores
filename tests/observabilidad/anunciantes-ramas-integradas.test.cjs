@@ -122,9 +122,13 @@ test('alta y edición aplican el mismo límite vigente de redes compartidas',asy
 test('buscar por nombre devuelve sedes y distingue anuncios homónimos desde el índice',async()=>{
  const start=worker.indexOf(" if(path==='/advertisers/claim-options'){");
  const end=worker.indexOf('\n let match=',start);
- const run=new Function('verifySubscriberSession','json','norm6','ADMIN_ADVERTISERS_KEY',
+ const confirmedReads=[];
+ const territory={success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'D',nombre:'Dolores'},{ciudad_id:'M',nombre:'Maipú'}]};
+ const version=worker.match(/(?:const|let|var)\s+WORKER_VERSION\s*=\s*['"](\d+)['"]/);
+ assert(version,'Versión interna del Worker');
+ const run=new Function('verifySubscriberSession','json','norm6','ADMIN_ADVERTISERS_KEY','WORKER_VERSION','readConfirmedTerritory232',
   'return async ({path,request,env,cache,url:ctxUrl})=>{const ctx={url:ctxUrl};'+worker.slice(start,end)+'}')(
-  async()=>({ok:true}),x=>x,x=>x.toLowerCase().normalize('NFD').replace(/\p{M}/gu,''),'index');
+  async()=>({ok:true}),x=>x,x=>x.toLowerCase().normalize('NFD').replace(/\p{M}/gu,''),'index',version[1],async env=>{confirmedReads.push(env);return {data:territory};});
  const gets=[];
  const cache={async get(key){
   gets.push(key);
@@ -134,13 +138,14 @@ test('buscar por nombre devuelve sedes y distingue anuncios homónimos desde el 
    {id:'CAFE',nombre:'Otro anuncio',ciudad_ids:['D']},
    {id:'A3',nombre:'Café',aprobado:false}
   ]};
-  return {ciudades:[{ciudad_id:'D',nombre:'Dolores'},{ciudad_id:'M',nombre:'Maipú'}]};
+  return territory;
  }};
  const url=new URL('https://fixture.invalid/advertisers/claim-options?q=cafe');
  const result=await run({path:url.pathname,url,request:new Request(url),cache});
  assert.deepEqual(result.results,[
-  {id:'A1',nombre:'Café',sedes:[{nombre:'Centro',ciudad:'Dolores'},{nombre:'Norte',ciudad:'Maipú'}]},
-  {id:'A2',nombre:'Café',sedes:[{nombre:'',ciudad:'Maipú'}]}
+  {id:'A1',nombre:'Café',sedes:[{nombre:'Centro',ciudad_id:'D',ciudad:'Dolores'},{nombre:'Norte',ciudad_id:'M',ciudad:'Maipú'}]},
+  {id:'A2',nombre:'Café',sedes:[{nombre:'',ciudad_id:'M',ciudad:'Maipú'}]}
  ]);
- assert.deepEqual(gets,['index','territorio:public:v1']);
+ assert.deepEqual(gets,Number(version[1])>=232?['index']:['index','territorio:public:v1']);
+ assert.equal(confirmedReads.length,Number(version[1])>=232?1:0);
 });
