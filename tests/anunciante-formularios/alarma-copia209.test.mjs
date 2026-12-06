@@ -2,7 +2,7 @@
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 
-const source=readFileSync(new URL('../../worker/worker206.txt',import.meta.url),'utf8');
+const source=readFileSync(new URL('../../worker/worker.txt',import.meta.url),'utf8');
 const start=source.indexOf('GldPublicCache119.prototype.requestCommercePreparation209=');
 const end=source.indexOf('GldPublicCache119.prototype.runCommercePreparation209=',start);
 assert(start>=0&&end>start);
