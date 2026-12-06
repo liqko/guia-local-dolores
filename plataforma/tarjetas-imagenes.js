@@ -1,7 +1,7 @@
 (function(global){
   'use strict';
   const watched=new WeakSet(), pending=new Map(), resolved=new Map();
-  let deferred=new WeakMap();
+  let deferred=new WeakMap(), queuedImages=new WeakSet();
   const stats={requested:0,loaded:0,failed:0,deferred:0};
   const failures=new Map();
   const escape=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,7 +27,10 @@
       const target=entry.target, job=deferred.get(target);
       observer.unobserve(target);
       if(job){deferred.delete(target);if(target.isConnected)job();}
-      else load(target);
+      else if(queuedImages.delete(target)){
+        if(target.isConnected)load(target);
+        else stats.deferred=Math.max(0,stats.deferred-1);
+      }
     }
   },{rootMargin:'160px',threshold:0}):null;
   function defer(target,job){
@@ -38,11 +41,15 @@
   }
   function refresh(root=document){
     for(const img of root.querySelectorAll('img[data-gld-image-src]')){
-      if(watched.has(img))continue;
-      watched.add(img);stats.deferred++;
-      img.addEventListener('load',()=>stats.loaded++,{once:true});
-      img.addEventListener('error',()=>noteFailure(img),{once:true});
-      if(observer)observer.observe(img);else load(img);
+      if(!img.isConnected||queuedImages.has(img))continue;
+      if(!watched.has(img)){
+        watched.add(img);
+        img.addEventListener('load',()=>stats.loaded++,{once:true});
+        img.addEventListener('error',()=>noteFailure(img),{once:true});
+      }
+      stats.deferred++;
+      if(observer){queuedImages.add(img);observer.observe(img);}
+      else load(img);
     }
   }
   async function resolve(url,loader){
@@ -60,6 +67,12 @@
     refresh,resolve,defer,
     snapshot:()=>({...stats,errors:[...failures.values()]}),
     // A re-render must not retain detached images through the observer.
-    reset:()=>{observer?.disconnect();deferred=new WeakMap();stats.deferred=0;}
+    reset:()=>{
+      observer?.disconnect();
+      observer?.takeRecords();
+      deferred=new WeakMap();
+      queuedImages=new WeakSet();
+      stats.deferred=0;
+    }
   };
 })(window);
