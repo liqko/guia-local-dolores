@@ -1,8 +1,8 @@
-# Worker único — continuidad verificada, 15/11/2026
+# Worker único — instrucción vigente del usuario, 06/12/2026
 
 - Consultar primero `auditorias/ESTADO_ACTUAL.md`.
-- ÚNICO archivo de Worker en el árbol vigente: `worker/worker206.txt`. Su nombre permanece fijo; la versión interna se actualiza DENTRO del mismo archivo.
-- El antiguo `worker/worker200.txt` es una referencia histórica desactualizada. No trabajar sobre ese archivo ni generar copias numeradas. Confirmar por separado la versión realmente instalada en Cloudflare, porque el encabezado del archivo en GitHub no acredita despliegue.
+- ÚNICO archivo oficial de trabajo y entrega del Worker: `worker/worker.txt` en `main`. Su nombre permanece fijo; la versión interna se actualiza DENTRO del mismo archivo. Las ramas de prueba sólo podrán modificar esa misma ruta y deberán integrar el resultado aprobado en `main/worker/worker.txt`. No entregar archivos externos ni exigir al usuario reconstruir el Worker.
+- Las rutas anteriores, incluidas `worker/worker200.txt` y `worker/worker206.txt`, son referencias históricas desactualizadas. No trabajar sobre ese archivo ni generar copias numeradas. Confirmar por separado la versión realmente instalada en Cloudflare, porque el encabezado del archivo en GitHub no acredita despliegue.
 - No crear archivos de Worker alternativos, numerados, temporales ni de entrega. No utilizar rutas históricas mencionadas más abajo como base vigente.
 - Antes de editar, leer esta ruta en main y comprobar su SHA, contenido y versión. Integrar sobre esa revisión los cambios concurrentes; no reemplazarla por una copia completa de otra rama o chat.
 - Para HTML y otros archivos compartidos se aplica el mismo control: partir de su contenido fresco en main y aplicar SÓLO los cambios de esta intervención. No interpretar como cambios propios la diferencia completa entre main y una copia local atrasada. Conservar referencias, versiones de recursos y arreglos ajenos. La integridad previa a publicar incluye Administración; mantener su comprobación.
@@ -86,7 +86,7 @@ E1: cobertura de recorridos; E2: operaciones comunes; E3: publicación pública;
 - **El objeto de trabajo es la funcionalidad seleccionada** y su circuito completo en las interfaces que correspondan. **Carcasa es un contenedor visual**, no una cuarta interfaz ni una funcionalidad universal. **Guía (anuncios), Eventos, Actividades, Farmacias de turno y Efemérides son funcionalidades distintas.** Registrar dónde aparece cada una sin inferir dependencias entre ellas por compartir contenedor.
 - Firestore/Firebase es fuente de datos operativos en los circuitos que corresponda. El Worker valida autorizaciones y mutaciones, prepara y publica paquetes derivados en el almacenamiento/cache de Cloudflare. El público consume paquetes preparados, sin recomponerlos ni consultar Firestore en cada visita.
 - Preparación o invalidación del paquete: ante altas, modificaciones, bajas, cambios relevantes, vencimientos programados o cambios administrativos; considerar atomicidad, errores parciales, reintentos, idempotencia y concurrencia. Documentar explícitamente cualquier excepción.
-- No copiar ni heredar código anterior sin justificarlo y verificar su contrato; usarlo como referencia de comportamientos existentes. Preferir módulos de fuente independientes con interfaces claras, aun si la entrega final requiere un único Worker.
+- No copiar ni heredar código anterior sin justificarlo y verificar su contrato; usarlo como referencia de comportamientos existentes. Mantener el código del Worker exclusivamente en `worker/worker.txt`, con organización interna clara y sin fuentes paralelas.
 - Optimizar operaciones y costos reales (Firestore, KV, SQL, Worker, CPU), SIN sacrificar permisos, consistencia, trazabilidad, seguridad ni exactitud de datos.
 
 ## 3. Unidad mínima de trabajo: circuito completo
