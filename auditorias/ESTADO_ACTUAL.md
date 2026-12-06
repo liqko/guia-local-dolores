@@ -1,3 +1,9 @@
+## 06/12/2026 — Paso 4: dependencia del índice en Carcasa y Eventos
+
+En main `1a642f06`, el catálogo incorporado a la página no acredita por sí solo la edición vigente. El overlay urgente conserva el catálogo anterior y el corte sin cambios publica sólo `publicacion.json`. La consulta actual distingue esos casos. P4-0006-T01 requiere resolver esa divergencia con el lector y el publicador vigentes, conservar la revocación y acreditar la contingencia sobre la última edición válida. Se mantiene el control físico original de PR121 y la evidencia anterior de PR119. Sin cambio del lector, las aserciones ni el Worker.
+
+P4-0003-T02 requiere cotejo autenticado por ID de las bajas ya observadas en el delta. P4-0004-T01 conserva la correspondencia visible y el acceso contextual aprobados, con ID y moderación explícita pendientes en GH. P4-0008-T01 requiere la muestra original de Logging y el cotejo con consumo facturado. P4-0035 sigue pendiente de evidencia suficiente. El inventario registra 10 de 68 tareas cerradas y verificadas.
+
 ## 06/12/2026 — P4-0033-T01: aclaración vinculante de exposición publicitaria Nivel 6
 
 El titular distingue expresamente contratación publicitaria (formato compartido: hasta tres anunciantes, una imagen por anunciante sin excepción de nivel; propio: un anunciante, 3–5 imágenes según habilitación), exposición pública de campañas Nivel 6 elegibles (presencia aun con cero o pocos resultados, publicidad directamente pertinente primero cualquiera sea su nivel; no trasladar límite del formato compartido al agrupador de exposición), y carrusel resumido de fichas Nivel 6 desde segunda página. Se corrige A.1 del documento comercial y se añade comentario junto a exceptional/exceptionalHtml; sin cambios funcionales, Worker, fusión ni despliegue. Se conserva corrección de densidad y traspaso; pendiente verificar circuito real y restricciones de formato por nivel, sin inventar permisos. Referencias: 41dbd24a y c7cc833c.
