@@ -1,3 +1,9 @@
+## 06/12/2026 — Paso 4: consumo territorial por fase y traspaso operativo
+
+P4-0021-T01 y P4-0023-T01 se transfieren a `operativo` con el arnés `tests/observabilidad/territorio-fases-paso4.test.cjs` (`a84cae22`). Combina el lector de Gran Hermano de la rama con la ruta territorial del Worker oficial y servicios simulados. Frío y refresco ante cambio: una GET, una autorización y una lectura de caché privada; caliente: cero. La edición pública excluye el registro inactivo presente en GH y la denegación administrativa no consulta caché. Los 142 y 164 B son tamaños de los cuerpos de ensayo. Queda pendiente el cotejo con sesión y métricas autorizadas, sin repetir el recorrido público aprobado.
+
+El bloque histórico P4-0035 conserva el impedimento consignado en el inventario: la consulta de la ventana original no devuelve trazas individuales. La atribución de los incidentes requiere sus trazas preservadas o evidencia nueva correlacionable; no se reproducen con escrituras productivas. Los traspasos ya aceptados del Worker siguen con su responsable. Sin cambios de código productivo ni despliegue.
+
 ## 06/12/2026 — Paso 4: traspasos técnicos al responsable del Worker 232
 
 - P4-0034-T01, `8ecfcef9`. La prueba de nombres y ciclo aprueba. La regresión de contacto falla en main `426f2e78` y el frente `f2d1de24`: un teléfono cambiado no se refleja en el turno. Se entrega al responsable del Worker la regresión marcada TODO y el contrato de dependencia de sede.
