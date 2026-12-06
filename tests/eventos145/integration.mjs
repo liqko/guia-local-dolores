@@ -136,7 +136,20 @@ try{
  let before={...env.GLD_PUBLIC_CACHE.counts};const startCalls=allOperations.length;const kvBefore={...physical};
  const cold=await ok('public','/events-new?ciudad_id=D');
  const after=env.GLD_PUBLIC_CACHE.counts;const measure={test:'persistent public event read after actor eviction',sql_fixture:{rows_read:after.sqlRead-before.sqlRead,rows_written:after.sqlWritten-before.sqlWritten},kv:Object.fromEntries(Object.keys(physical).map(k=>[k,physical[k]-kvBefore[k]])),firestore:allOperations.slice(startCalls)};
- assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);assert.equal(measure.sql_fixture.rows_read,4);assert.equal(measure.kv.get,3);assert(cold.j.events.length);console.log('PASS saved-packet cold read: 4 SQL fixture rows, no writes/Firestore; 1 territory KV get + 2 existing migration probes in fixture');
+ const meter=JSON.parse(decodeURIComponent(cold.r.headers.get('X-GLD-Consumption')));
+ const archive=meter.cloudflare.public_store.components.find(component=>component.operation==='city-book-archive-read232');
+ measure.confirmed_edition=archive??null;
+ console.log('CONFIRMED_EVENT_READ',JSON.stringify(measure));
+ assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);
+ // Una edición de un bloque: checkpoint (2), respaldo (1), cabecera y cuerpo (2).
+ // El paquete operativo que aplica vetos conserva una sola fila de lectura.
+ assert(archive,'Debe verificarse la edición confirmada');
+ assert.equal(archive.rows_read,5);
+ assert.equal(measure.sql_fixture.rows_read-archive.rows_read,1);
+ assert.equal(measure.sql_fixture.rows_read,6);
+ assert(measure.kv.get<=3,'No aumentar las lecturas KV del presupuesto histórico');
+ assert.equal(measure.kv.put,0);assert.equal(measure.kv.delete,0);assert.equal(measure.kv.list,0);
+ assert(cold.j.events.length);console.log('PASS lectura confirmada: archivo 5 filas, veto 1 fila, cero escrituras y Firestore');
  fs.writeFileSync('docs/evidencias/eventos145-local-consumption.json',JSON.stringify(measure,null,2));
  token='';result=await call('/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId},operation_id:makeKey(13)});assert.equal(result.r.status,401);console.log('PASS anonymous mutation rejected');
  const vip=await create('VIP','Concurrent',{modo:'CIUDAD',ciudad_id:'D'},14),vipId=vip.j.evento_id,stale=vip.j.evento.revision_evento145;
