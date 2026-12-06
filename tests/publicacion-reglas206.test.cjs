@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const worker=fs.readFileSync(require('node:path').join(__dirname,'../worker/worker206.txt'),'utf8');
+const worker=fs.readFileSync(require('node:path').join(__dirname,'../worker/worker.txt'),'utf8');
 const activityPage=fs.readFileSync(require('node:path').join(__dirname,'../plataforma/actividades.html'),'utf8');
 function extract(name){
  const start=worker.indexOf('function '+name+'(');

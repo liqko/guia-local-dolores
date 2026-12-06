@@ -62,7 +62,7 @@ try{
  fs.appendFileSync(path.join(root,'plataforma/index.html'), '\n<button onclick="ghPromosLoadV91(true)">Actualizar promos</button><button onclick="ghPromosPrepareV91()">Preparar promos</button><script src="/plataforma/gh-promos.js?v=91"></script><script src="/plataforma/gh-listados.js?v=119"></script>\n');
  fs.writeFileSync(path.join(root,'plataforma/gh-promos.js'), 'window.ghPromosLoadV91=function(force=false){return fetch("/superadmin/cities/create")};window.ghPromosPrepareV91=async function(){return window.ghPromosLoadV91(true)};\n');
  fs.writeFileSync(path.join(root,'plataforma/gh-listados.js'), '(function(){window.ghPromosLoadV91=function(force=false){return fetch("/superadmin/subscribers/search")};window.ghPromosPrepareV91=function(){return window.ghPromosLoadV91(true)}})();\n');
- fs.writeFileSync(path.join(root,'worker/worker206.txt'),[
+ fs.writeFileSync(path.join(root,'worker/worker.txt'),[
  "async function alta(db){await db.patch('ciudades','dolores',{});return 'ok';}",
  "async function externo(){return fetch('https://oauth.test/token')}",
  "if(path==='/superadmin/cities/create' && request.method==='GET') return alta(db);",
@@ -130,7 +130,7 @@ try{
  assert(dynTree?.nodes.some(n=>n.type==='http'&&n.worker?.some(w=>w.pattern?.includes('panel-access'))),'No enlazó la ruta dinámica con el patrón del Worker');
  assert(dynTree.nodes.some(n=>n.type==='backend_candidate'&&n.handler==='alta'),'No siguió rama regex hasta la función ejecutada por el Worker');
  assert(dynTree.nodes.some(n=>n.type==='builtin_call'&&n.handler==='decodeURIComponent'),'Función nativa del lenguaje confundida con una conexión sin resolver');
- assert(dynTree.nodes.some(n=>n.type==='http'&&n.worker?.some(w=>w.pattern?.includes('panel-access')&&w.file==='worker/worker206.txt')),'No reconoció un patrón de ruta si hay dos expresiones regulares en la misma línea');
+ assert(dynTree.nodes.some(n=>n.type==='http'&&n.worker?.some(w=>w.pattern?.includes('panel-access')&&w.file==='worker/worker.txt')),'No reconoció un patrón de ruta si hay dos expresiones regulares en la misma línea');
  const iifeExportTree=json.trees.find(x=>x.action.handler==='accionIifeExport()');
  assert(iifeExportTree?.nodes.some(n=>n.type==='function'&&n.name==='extra'),'No enlazó función exportada por IIFE desestructurada');
  const dynamicMarkup=json.trees.find(x=>x.action.handler?.includes('gldToggleFavoritoAnunciante'));

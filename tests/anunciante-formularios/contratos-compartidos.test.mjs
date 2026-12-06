@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {resolve,dirname} from 'node:path';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const html=readFileSync(resolve(root,'plataforma/login.html'),'utf8');
-const worker=readFileSync(resolve(root,'worker/worker206.txt'),'utf8');
+const worker=readFileSync(resolve(root,'worker/worker.txt'),'utf8');
 test('los seis formularios del panel conservan rutas de carga',()=>{
  for(const [name,path,action] of [
   ['Información','/commerce','action=anunciante'],
