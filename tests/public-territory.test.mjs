@@ -130,3 +130,29 @@ test('corte de datos conserva el código del catálogo activo y cambia sólo las
  const text=await readFile(file,'utf8');assert(text.includes('// código instalado distinto de main'));assert(text.includes('/* GLD_CITY_BOOKS */ {}'));
  assert.equal((await browser(text).load()).ciudades.length,2);
 });
+
+test('etiqueta única: edición compartida, homónimos, datos antiguos y origen administrativo sin red',async()=>{
+ const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const catalog={success:true,ciudades:[
+  {ciudad_id:'DOL',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'},
+  {ciudad_id:'DOL-U',ciudad_visible:'Dolores',provincia_id:'MON',pais_id:'URY'}
+ ],provincias:[
+  {provincia_id:'BUE',nombre:'Buenos Aires',pais_id:'ARG'},
+  {provincia_id:'MON',nombre:'Montevideo',pais_id:'URY'}
+ ],paises:[{pais_id:'ARG',nombre:'Argentina'},{pais_id:'URY',nombre:'Uruguay'}]};
+ let reads=0,requests=0,writes=0;
+ const window={};
+ runInNewContext(template,{window,localStorage:{getItem(){reads++;return JSON.stringify({data:catalog});},setItem(){writes++;}},fetch(){requests++;throw Error('No corresponde consultar la red');}});
+ runInNewContext(formatter,{window});
+ const label=window.GLD_CIUDAD_ETIQUETA.label;
+ assert.equal(label('DOL'),'DOLORES - BUENOS AIRES - ARGENTINA');
+ assert.equal(label({ciudad_id:'DOL',ciudad:'Otra',provincia:'Incorrecta',pais:'Otro'}),'DOLORES - BUENOS AIRES - ARGENTINA');
+ assert.equal(label('DOL-U'),'DOLORES - MONTEVIDEO - URUGUAY');
+ assert.equal(label({ciudad:'Fuera',provincia:'Salta',pais:'Argentina'}),'FUERA - SALTA - ARGENTINA');
+ assert.equal(label('DESCONOCIDA'),'DESCONOCIDA - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(label('VIRTUAL'),'VIRTUAL · SIN CIUDAD FÍSICA');
+ assert.equal(label('DOL',{...catalog,ciudades:[{...catalog.ciudades[0],ciudad_visible:'Nombre administrativo'}]}),'NOMBRE ADMINISTRATIVO - BUENOS AIRES - ARGENTINA');
+ assert.equal(requests,0);
+ assert.equal(writes,0);
+ assert.equal(reads,1);
+});
