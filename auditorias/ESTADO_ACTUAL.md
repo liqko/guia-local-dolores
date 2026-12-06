@@ -1,8 +1,12 @@
+## 06/12/2026 — Paso 4: correlación de consumo de Guía
+
+P4-0027-T01. `9c25fab4` amplía el auditor HAR existente: cruza ID de Worker y CF-Ray con registros locales del proveedor y distingue cinco coordinadores Durable Objects de los contadores de KV y Firestore. Aprobaron 3 regresiones sintéticas. El análisis se ejecuta localmente, sin llamadas de red, cambios del Worker ni despliegue. Traspaso al chat convencional para cruzar capturas y registros de la misma revisión, atribuir consumos físicos y facturados por circuito y comprobar el costo de observación. Los importes y ahorros reales siguen pendientes.
+
 ## 06/12/2026 — Paso 4: densidad publicitaria de Guía y alcance del carrusel secundario
 
 P4-0033-T01. `eab96eb7` corrige el cálculo que omitía la última pareja de fichas: diez fichas producen cinco espacios ordinarios cuando hay anuncios elegibles. Aprobaron las dos regresiones en `tests/publicidad149/densidad-guia.test.cjs` y el control de integridad de HTML. El parche de `plataforma/anunciantes.html` aplica a main `eb7378ea`. Se traspasa el cambio acotado a `operativo` para verificación y entrega autorizada.
 
-El ensayo de selección del carrusel secundario devolvió cuatro anunciantes Nivel 6. El acuerdo A.5/A.1 fija un máximo de tres por carrusel compartido, mientras el commit `47d9641d` identifica un carrusel excepcional sin límite. Queda pendiente el dictamen de Dirección Técnica para ese circuito y el contraste de contratos. Se conserva la rotación ponderada aprobada y las variantes del carrusel propio. P4-0026-T01 conserva el traspaso aprobado; P4-0035 sigue pendiente de evidencia suficiente. Sin cambios del Worker ni despliegue.
+El ensayo de selección del carrusel secundario devolvió cuatro anunciantes Nivel 6. El acuerdo A.5/A.1 fija un máximo de tres por carrusel compartido, mientras el commit `47d9641d` identifica un carrusel excepcional sin límite. Traspaso aprobado. La decisión del titular del 12/11 fija que el carrusel excepcional de Nivel 6 no tiene límite de participantes. Queda pendiente el contraste de contratos. Se conserva la rotación ponderada aprobada y las variantes del carrusel propio. P4-0026-T01 conserva el traspaso aprobado; P4-0035 sigue pendiente de evidencia suficiente. Sin cambios del Worker ni despliegue.
 
 ## 06/12/2026 — Paso 4: preparación anticipada y bajo demanda de copias privadas
 
