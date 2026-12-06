@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript');
-const file='worker/worker206.txt',source=fs.readFileSync(file,'utf8');
+const file='worker/worker.txt',source=fs.readFileSync(file,'utf8');
 const gps=JSON.parse(fs.readFileSync('auditorias/transversal/MAPA_GPS_GENERADO.json','utf8'));
 const sf=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
 assert.equal(sf.parseDiagnostics.length,0,'El Worker no se pudo analizar.');

@@ -6,7 +6,7 @@ const script=path.join(__dirname,'generar-mapa-gps.cjs');
 function run(args,ok=true){const r=cp.spawnSync(process.execPath,[script,...args],{cwd:root,env:{...process.env,GLD_GPS_ROOT:root},encoding:'utf8'});if(ok)assert.equal(r.status,0,r.stderr);else assert.notEqual(r.status,0,'El control debió rechazar el archivo alterado');return r;}
 try{
  fs.mkdirSync(path.join(root,'worker'));fs.mkdirSync(path.join(root,'plataforma'));
- const worker=path.join(root,'worker/worker206.txt'),ui=path.join(root,'plataforma/app.js');
+ const worker=path.join(root,'worker/worker.txt'),ui=path.join(root,'plataforma/app.js');
  fs.writeFileSync(worker,"function route(req){return fetch('/superadmin/territory/cities');}\nroute({});\n");
  fs.writeFileSync(ui,"function onClick(){fetch('/superadmin/territory/cities');fetch('/'+window.name);}\ndocument.addEventListener('click',onClick);\n");
  cp.execFileSync('git',['init','-q'],{cwd:root});cp.execFileSync('git',['add','worker','plataforma'],{cwd:root});
