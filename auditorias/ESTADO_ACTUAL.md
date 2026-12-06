@@ -1,3 +1,7 @@
+## 06/12/2026 — Favoritos: validación manual aprobada y concluida
+
+P4-0012-T01: el titular confirmó en Guía Local la eliminación de ACP CONTENIDOS (corazón vacío), la permanencia de la baja tras F5 y la restauración del corazón rojo original. Prueba manual aprobada y concluida; retirar este recorrido de la cola manual, no repetirlo. No se acreditó la huella instalada de 740f4d77, el recorrido cruzado desde Mi Guía, persistencia de la restauración tras una nueva recarga ni consumos. Se conserva el estado técnico integral y T02 para Dirección Técnica. Sin cambios de código ni despliegue.
+
 ## 05/12/2026 — Paso 4: aislamiento de reintentos y aceptación manual
 
 P4-0030-T01. `e692bdbe` preserva la sesión que inició una lectura en espera de copia. Si se cierra o cambia la sesión local, o se retira la concesión administrativa, el cliente no vuelve a enviar la GET con la credencial anterior ni cambia a la personal. Se conserva la espera acotada y el comportamiento de las mutaciones. Aprobaron 14 controles de espera y combinación de interceptores. Archivos: `plataforma/sesion-persistente.js` y `tests/observabilidad/interceptores-sesion-combinados.test.cjs`. Pendientes entrega autorizada y ensayo autenticado.
