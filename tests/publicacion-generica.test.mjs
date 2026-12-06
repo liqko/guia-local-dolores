@@ -135,7 +135,12 @@ test('las rutas directas usan la última revisión confirmada y el estado presen
  const fetches=[];
  const read=async url=>{
   fetches.push(url);
-  return Response.json({city:'DOL',revision:7,modules:{employment:{success:true,rows:[job('vigente','Edición confirmada'),job('revocado','Revocado')]}}});
+  // El lector vigente valida la edición completa, no sólo el módulo solicitado.
+  const book=oldBook('DOL');
+  book.revision=7;
+  book.modules.employment={success:true,rows:[job('vigente','Edición confirmada'),job('revocado','Revocado')]};
+  assert(validBook(book,'DOL'));
+  return Response.json(book);
  };
  const open=(query,provider=read)=>{
   const url=new URL('https://test.invalid/empleo/publicas?ciudad_id=DOL'+query);
@@ -145,6 +150,7 @@ test('las rutas directas usan la última revisión confirmada y el estado presen
  assert.deepEqual((await result.json()).rows.map(row=>[row.empleo_id,row.nombre]),[['vigente','Edición confirmada']]);
  assert.match(fetches[0],/RE9M\/completo-7\.json$/);
  assert.deepEqual(await (await open('&vista=visibilidad')).json(),{success:true,rows:[{empleo_id:'vigente'}]});
+ await assert.rejects(open('',async()=>Response.json({city:'DOL',revision:7,modules:{employment:{success:true,rows:[]}}})),/confirmada es inválida/);
  await assert.rejects(open('',async()=>Response.json({city:'DOL',revision:8})),/confirmada es inválida/);
  await assert.rejects(open('',async()=>new Response('',{status:404})),/confirmada no está disponible/);
 });
