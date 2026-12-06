@@ -5354,7 +5354,7 @@ async function routePanelV3({ path, request: request2, url, env, db, cache }) {
       return json(await farmaciasPanelData({ db, advertiserId: aid, featureAllowed: (a) => featureEnabled(a, "TURNOS_FARMA") || truthy2(a && a.turnos_farma) }));
     }
     if (action === "guardar_ciclo") {
-      const allowed = await allowedFarmCities({ db, cache, aid });
+      const allowed = await allowedFarmCities({ db, cache, aid, env });
       return json(await farmSaveCycleV2({ db, cache, advertiserId: aid, body, allowedCityIds: allowed }));
     }
     return null;
@@ -5503,15 +5503,15 @@ async function pharmacyCatalog(cache,cityIds,cycles){
   return [...result.values()].sort((a,b)=>text(a.nombre_ref||a.nombre_sede).localeCompare(text(b.nombre_ref||b.nombre_sede),"es"));
 }
 
-/** @param {GLDFarmPanel231 & {cache:GLDCachePort228,allowedCityIds?:string[]}} options */
-async function farmaciasPanelDataV3({db,cache,advertiserId,featureAllowed,allowedCityIds=[]}){
+/** @param {GLDFarmPanel231 & {cache:GLDCachePort228,env:GLDActorEnvironment231}} options */
+async function farmaciasPanelDataV3({db,cache,env,advertiserId,featureAllowed}){
   if(db.panelReadDb)db=db.panelReadDb();
   const admin=await db.get("anunciantes_administracion",advertiserId);
   if(!admin||!featureAllowed(admin))return{success:false,message:"Farmacias de turno no habilitado."};
 
-  const [ciclos,territorio]=await Promise.all([
+  const [ciclos,ciudades]=await Promise.all([
     db.queryEqual("farmacias_ciclos","anunciante_id",advertiserId,500),
-    cache.get("territorio:public:v1")
+    farmCityScope232(admin,cache,env)
   ]);
 
   const cicloData=await Promise.all(ciclos.map(async (/** @type {GLDRecord228} */ c)=>{
@@ -5520,9 +5520,7 @@ async function farmaciasPanelDataV3({db,cache,advertiserId,featureAllowed,allowe
     return{...c,participantes};
   }));
 
-  const ciudades=((territorio&&territorio.ciudades)||[]).filter((/** @type {GLDRecord228} */ c)=>allowedCityIds.includes(text(c.ciudad_id||c.id)));
-
-  const farmacias=await pharmacyCatalog(cache,ciudades.map((/** @type {GLDRecord228} */ c)=>text(c.ciudad_id||c.id)).filter(Boolean),cicloData);
+  const farmacias=ciudades.length?await pharmacyCatalog(cache,ciudades.map((/** @type {GLDRecord228} */ c)=>text(c.ciudad_id||c.id)).filter(Boolean),cicloData):[];
   return{
     success:true,
     farmacias,
@@ -5583,14 +5581,23 @@ async function requirePanel2(/** @type {GLDRecord228} */ env, request2, aid, mod
   }
   return { session: s };
 }
-/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */
-async function allowedFarmCities({ db, cache, aid }) {
+/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string,env:GLDActorEnvironment231}} options */
+async function allowedFarmCities({ db, cache, aid, env }) {
   if(db.panelReadDb)db=db.panelReadDb();
-  return farmCitiesFromAdmin(await db.get("anunciantes_administracion", aid), cache);
+  return (await farmCityScope232(await db.get("anunciantes_administracion", aid),cache,env)).map(c=>text40(c.ciudad_id||c.id));
+}
+/** @param {GLDAdvertiserFeatures231|null|undefined} admin @param {GLDCachePort228} cache @param {GLDActorEnvironment231} env */
+async function farmCityScope232(admin,cache,env){
+  /** @type {GLDRecord228|undefined} */ let territory;
+  const load=async()=>territory??=(Number(WORKER_VERSION)>=232?(await readConfirmedTerritory232(env)).data:await cache.get("territorio:public:v1")||{});
+  const ids=await farmCitiesFromAdmin(admin,{get:load});
+  if(!ids.length)return [];
+  const allowed=new Set(ids);
+  return ((await load()).ciudades||[]).filter((/** @type {GLDRecord228} */ c)=>allowed.has(text40(c.ciudad_id||c.id)));
 }
 // Ciudades de Farmacias de turno: «todas» sólo con configuración explícita; sin ciudades asignadas se niega.
 /** @param {GLDAdvertiserFeatures231|null|undefined} admin */
-async function farmCitiesFromAdmin(admin, /** @type {GLDCachePort228} */ cache) {
+async function farmCitiesFromAdmin(admin, /** @type {Pick<GLDCachePort228,'get'>} */ cache) {
   if (!admin) return [];
   const cfgRoot = admin.funcionalidades_config && typeof admin.funcionalidades_config === "object" ? admin.funcionalidades_config : {};
   const cfg = cfgRoot.TURNOS_FARMA || cfgRoot.FARMACIAS || cfgRoot.turnos_farma || {};
@@ -5667,17 +5674,11 @@ async function routePanelV4(ctx) {
     const body = await bodyOf2(request2), action = actionOf2(url, body), aid = aidOf2(url, body);
     const auth = await requirePanel2(env, request2, aid, "turnos_farma", action !== "getpaneldata");
     if (auth.response) return auth.response;
-    const allowed = await allowedFarmCities({ db, cache, aid });
     if (action === "getpaneldata") {
-      return json(await farmaciasPanelDataV3({
-        db,
-        cache,
-        advertiserId: aid,
-        featureAllowed: farmFeatureEnabled,
-        allowedCityIds: allowed
-      }));
+      return json(await farmaciasPanelDataV3({db,cache,env,advertiserId:aid,featureAllowed:farmFeatureEnabled}));
     }
     if (action === "guardar_ciclo") {
+      const allowed=await allowedFarmCities({db,cache,aid,env});
       return json(await farmSaveCycleV2({ db, cache, advertiserId: aid, body, allowedCityIds: allowed }));
     }
     return null;
@@ -8382,9 +8383,9 @@ function actionOf9(url, b = {}) {
 function aidOf9(url, b = {}) {
   return text68(b.advertiserId || b.advertiser_id || b.id || b.__id || b.comercio_id || url.searchParams.get("advertiserId") || url.searchParams.get("advertiser_id") || url.searchParams.get("id"));
 }
-/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string}} options */
-async function allowedFarmCities2({ db, cache, aid }) {
-  return allowedFarmCities({ db, cache, aid });
+/** @param {{db:GLDFarmPanelDb231,cache:GLDCachePort228,aid:string,env:GLDActorEnvironment231}} options */
+async function allowedFarmCities2({ db, cache, aid, env }) {
+  return allowedFarmCities({ db, cache, aid, env });
 }
 /** @param {GLDPrivateRoute231} ctx */
 async function routePanelV15(ctx) {
@@ -8406,7 +8407,7 @@ async function routePanelV15(ctx) {
         cache,
         advertiserId: aid,
         body,
-        allowedCityIds: await allowedFarmCities2({ db, cache, aid })
+        allowedCityIds: await allowedFarmCities2({ db, cache, aid, env })
       }));
     }
   }
@@ -16657,11 +16658,11 @@ async function routeAdvertiserAccess155(ctx){
   const rows=index.results.filter((/** @type {GLDRecord228} */ r)=>r.aprobado!==false&&needle&&norm6(r.nombre||'').includes(needle));
   /** @type {(GLDRecord228 & {sedes_reclamo?:GLDRecord228[],ciudad_ids?:string[]})[]} */
   const matches=rows.slice(0,100);
-  const territory=matches.length?await cache.get('territorio:public:v1'):null;
+  const territory=matches.length?(Number(WORKER_VERSION)>=232?(await readConfirmedTerritory232(env)).data:await cache.get('territorio:public:v1')):null;
   const cities=new Map((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ c)=>[String(c.ciudad_id||c.id),String(c.ciudad_visible||c.nombre||c.ciudad||'')]));
   return json({success:true,results:matches.map(r=>({
    id:String(r.id),nombre:String(r.nombre||r.id),
-   sedes:(r.sedes_reclamo||(r.ciudad_ids||[]).map((/** @type {unknown} */ ciudad_id)=>({ciudad_id,nombre:''}))).map((/** @type {GLDRecord228} */ s)=>({nombre:s.nombre,ciudad:cities.get(String(s.ciudad_id))||''}))
+   sedes:(r.sedes_reclamo||(r.ciudad_ids||[]).map((/** @type {unknown} */ ciudad_id)=>({ciudad_id,nombre:''}))).map((/** @type {GLDRecord228} */ s)=>({nombre:s.nombre,ciudad_id:String(s.ciudad_id||''),ciudad:cities.get(String(s.ciudad_id))||''}))
   })),hay_mas:rows.length>100});
  }
 
@@ -17172,13 +17173,18 @@ async function hostingRecoveryRoute229(request,env){
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }
 
+/** @param {GLDActorEnvironment231} env */
+async function readConfirmedTerritory232(env){
+ if(!hasCityBookActor(env))throw httpError("El catálogo territorial publicado no está disponible.",503);
+ const {cutoff,data}=await cityBookSharedState(env,{op:"city-book-territory232"});
+ if(!Number.isSafeInteger(cutoff)||data?.success!==true||![data.ciudades,data.paises,data.provincias].every(Array.isArray))
+  throw httpError("El catálogo territorial publicado no está disponible.",503);
+ return {cutoff,data};
+}
 /** @param {string} path @param {GLDActorEnvironment231} env */
 async function publishedTerritory232(path,env){
  try{
-  if(!hasCityBookActor(env))throw Error('El coordinador no está disponible.');
-  const {cutoff,data}=await cityBookSharedState(env,{op:'city-book-territory232'});
-  if(!Number.isSafeInteger(cutoff)||data?.success!==true||![data.ciudades,data.paises,data.provincias].every(Array.isArray))
-   throw Error('El catálogo todavía no está confirmado.');
+  const {cutoff,data}=await readConfirmedTerritory232(env);
   return json(path==='/empleo/catalogo'?{success:true,areas:EMP_AREAS109,ciudades:data.ciudades,version:110}:data,200,
    {'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(cutoff)});
  }catch{
