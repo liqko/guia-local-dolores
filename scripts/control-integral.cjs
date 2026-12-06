@@ -41,6 +41,7 @@ const groups = {
     ['Fuente oficial y vigencia de los instrumentos','node',['--test','tests/worker-unico.test.mjs']],
     ['Sesiones, accesos administrativos y reintentos en fetch', 'node',['--test','tests/observabilidad/interceptores-sesion-combinados.test.cjs']],
     ['Integridad de los paquetes','node',['--test','tests/publicacion-generica.test.mjs','tests/recursos-publicos.test.mjs']],
+    ['Farmacias: sincronización de sedes en el corte y consumo de lectura','node',['--test','tests/farmacias/proyeccion-sede.test.cjs']],
     ['Integridad del publicador selectivo','node',['--test','tests/publicacion-selectiva.test.mjs']],
     ['Cache de navegador pública','node',['tests/guia/public-cache.cjs']],
   ],
