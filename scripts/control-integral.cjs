@@ -148,7 +148,7 @@ for(const [title,executable,args] of groups[group]){
     results.push({title,status:'ERROR',error:'Archivo de prueba ausente'});continue;
   }
   const began=Date.now();
-  const p=spawnSync(executable,args,{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,env:{...process.env,GLD_WORKER_SOURCE:join(process.cwd(),'worker/worker206.txt')}});
+  const p=spawnSync(executable,args,{encoding:'utf8',timeout:180000,maxBuffer:8*1024*1024,env:{...process.env,GLD_WORKER_SOURCE:join(process.cwd(),'worker/worker.txt')}});
   const ok=p.status===0&&!p.error;
   results.push({title,status:ok?'OK':'ERROR',duration_ms:Date.now()-began,exit_code:p.status,error:p.error?.message||null,output:(p.stdout||'').slice(-3500),stderr:(p.stderr||'').slice(-2500)});
   console.log((ok?'OK: ':'FALLÓ: ')+title);

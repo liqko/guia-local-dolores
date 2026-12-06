@@ -1,10 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readdir,readFile} from 'node:fs/promises';
-test('existe una única entrega Worker y las pruebas activas apuntan a esa ruta',async()=>{
- const name='worker191_consolidado_sobre_190_d8446f0.txt';
- const files=await readdir(new URL('../worker/',import.meta.url));assert.deepEqual(files,[name]);
- for(const path of ['worker-editor191.cjs','publicacion-generica.test.mjs','observabilidad/roles-cache192.test.mjs','observabilidad/configuracion-compartida192.test.mjs','observabilidad/corte-ciudad.test.mjs']){
-  const source=await readFile(new URL(path,import.meta.url),'utf8');assert(source.includes(name),path+' usa una entrega diferente');
- }
+import {officialWorkerURL} from './observabilidad/worker-source.mjs';
+test('la fuente oficial permanece única y su versión se obtiene del propio archivo',async()=>{
+ const files=await readdir(new URL('../worker/',import.meta.url));
+ assert.deepEqual(files,['worker.txt']);
+ const text=await readFile(officialWorkerURL,'utf8');
+ const header=text.match(/WORKER (\d+)/);
+ const internal=text.match(/WORKER_VERSION\s*=\s*['"](\d+)['"]/);
+ assert.ok(header&&internal,'Versión interna declarada');
+ assert.equal(header[1],internal[1],'La cabecera y versión interna coinciden');
 });
