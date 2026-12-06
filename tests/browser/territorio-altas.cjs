@@ -9,7 +9,13 @@ async function run() {
   const controls = html.slice(html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">'),html.indexOf('<div class="cfgpane',html.indexOf('<div class="cfgpane active" data-cfgpane="territorio">')+1));
   assert(start >= 0 && end > start && controls);
   const ref=process.env.GLD_TERRITORY_WORKER_REF;
-  const source=process.env.GLD_WORKER_SOURCE?readFileSync(process.env.GLD_WORKER_SOURCE,'utf8'):ref?require('node:child_process').execFileSync('git',['show',ref+':worker/worker.txt'],{encoding:'utf8',maxBuffer:5_000_000}):readFileSync('worker/worker.txt','utf8');
+  let source;
+  if(ref){
+    const {execFileSync}=require('node:child_process');
+    const candidates=execFileSync('git',['ls-tree','-r','--name-only',ref,'--','worker/'],{encoding:'utf8'}).split('\n').filter(p=>/^worker\/worker[^/]*\.txt$/.test(p));
+    assert.equal(candidates.length,1,'La revisión histórica debe identificar un único Worker');
+    source=execFileSync('git',['show',ref+':'+candidates[0]],{encoding:'utf8',maxBuffer:5_000_000});
+  }else ({source}=await import('../observabilidad/worker-source.mjs'));
   const worker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const { fixture, session } = await import('../efemerides140/fixture.mjs');
   const backend = fixture(worker.GldPublicCache119);

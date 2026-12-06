@@ -7,7 +7,8 @@
 - Antes de editar, leer esta ruta en main y comprobar su SHA, contenido y versión. Integrar sobre esa revisión los cambios concurrentes; no reemplazarla por una copia completa de otra rama o chat.
 - Para HTML y otros archivos compartidos se aplica el mismo control: partir de su contenido fresco en main y aplicar SÓLO los cambios de esta intervención. No interpretar como cambios propios la diferencia completa entre main y una copia local atrasada. Conservar referencias, versiones de recursos y arreglos ajenos. La integridad previa a publicar incluye Administración; mantener su comprobación.
 - Publicar con comprobación del SHA esperado; si main cambió, volver a leer e integrar antes de escribir. Documentar versión preparada, instalada y cambios pendientes en el registro maestro.
-- Las versiones anteriores se consultan en el historial Git, sin restituir copias al árbol de trabajo. Preparar y probar un cambio no autoriza instalarlo en Cloudflare.
+- Las versiones anteriores se consultan en el historial Git, sin restituir copias al árbol de trabajo.
+- Las pruebas y controles ordinarios se ejecutan sobre el archivo oficial fijo y las interfaces vigentes. La versión se obtiene del código; no fijar nombres numerados, líneas antiguas ni resultados dependientes de una implementación retirada. Al cambiar un contrato aprobado, actualizar en la misma entrega sus pruebas y fixtures, manteniendo comprobaciones independientes de permisos, datos, consumo y regresiones. Las comparaciones históricas deben identificar el commit de referencia, no tratarlo como versión vigente. No cambiar una expectativa funcional sólo para hacer aprobar un defecto. Preparar y probar un cambio no autoriza instalarlo en Cloudflare.
 
 
 

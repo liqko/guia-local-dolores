@@ -38,6 +38,7 @@ const groups = {
     ['Descargas iniciales, navegación y modo sin conexión','node',['--test','tests/browser/sw-descargas-cache.cjs']],
   ],
   compartido: [
+    ['Fuente oficial y vigencia de los instrumentos','node',['--test','tests/worker-unico.test.mjs']],
     ['Sesiones, accesos administrativos y reintentos en fetch', 'node',['--test','tests/observabilidad/interceptores-sesion-combinados.test.cjs']],
     ['Integridad de los paquetes','node',['--test','tests/publicacion-generica.test.mjs','tests/recursos-publicos.test.mjs']],
     ['Integridad del publicador selectivo','node',['--test','tests/publicacion-selectiva.test.mjs']],

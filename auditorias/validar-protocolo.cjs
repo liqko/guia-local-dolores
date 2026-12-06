@@ -55,7 +55,7 @@ const code=changes.filter(p=>p.startsWith('worker/')||p.startsWith('plataforma/'
 // las modificaciones de la plataforma. No fingir avances para aprobar un PR ajeno.
 const planChanged=changes.includes('auditorias/PLAN_EJECUCION_TRANSVERSAL.json');
 if(code.length){
- assert(code.filter(p=>/^worker\/worker(?:\d+)?\.txt$/.test(p)).length<=1,'Se alteraron varios archivos Worker.');
+ assert(code.filter(p=>p.startsWith('worker/')).every(p=>p==='worker/worker.txt'),'Sólo puede modificarse el Worker oficial worker/worker.txt.');
  // Evidencia objetiva del cambio independiente: commits, finalidad declarada,
  // archivos y diferencias. No modifica la cola ni acredita un cierre.
  console.log('REGISTRO_CAMBIO '+JSON.stringify({base,head:git(['rev-parse','HEAD']),files:code,
