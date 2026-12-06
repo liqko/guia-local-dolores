@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace} from './namespace.mjs';
+import {sqliteNamespace,confirmedEditionFixture} from './namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -85,7 +85,14 @@ async function cross(def,id,{visible=true,present=true,title}={}){
 const makeKey=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let broken='';const put=env.GLD_CACHE_KV.put.bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV.put=async(key,...args)=>{if(broken&&key.startsWith(broken))throw Error('KV put() limit exceeded for the day.');return put(key,...args)};
 const sourceWrites=()=>allOperations.filter(x=>['PATCH','DELETE'].includes(x.op)).length;
+const realNow=Date.now,edition=confirmedEditionFixture(env);
+async function confirmCut(){
+ const writes=sourceWrites();
+ await edition.advance();
+ assert.equal(sourceWrites(),writes,'El corte de publicación no modifica los datos de origen');
+}
 try{
+ Date.now=edition.now;
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,gold:true,funcionalidades:'PUBLICIDAD,PROMOS,MODIFICAR',promos_cant:3,funcionalidades_config:{PUBLICIDAD:{activas_max:3},PROMOS:{activas_max:3}}});
  values.set('catalogs:promos:v1',JSON.stringify({categorias:[{categoria_id:'PC',nombre:'Ofertas'}]}));
  await ok('admin','/superadmin/guide/rebuild-cache',{});
@@ -104,6 +111,9 @@ try{
  assert(Object.keys(before.anunciante).length>0&&Object.keys(before.administracion).length>0);
  assert(Array.isArray(before.sedes)&&Array.isArray(before.relaciones));
  assert(Object.hasOwn(before,'revision_titularidad'));
+ const unavailable=await as('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA');
+ assert.equal(unavailable.r.status,503);assert.match(unavailable.j.message,/edición pública confirmada/);
+ await confirmCut();
  let result=await ok('admin','/superadmin/advertisers/A/commercial',{revision_comercial:before.revision_comercial,gold:true});
  assert.equal(result.j.updated,false);assert.equal(result.j.firestore_writes,0);assert.equal(result.calls.filter(x=>x.op==='PATCH').length,0);console.log('PASS commercial equivalent save causes no source write');
  broken='publicity:contract:v101:';
@@ -115,6 +125,8 @@ try{
  const publication={action:'guardar',advertiserId:'A',request_key:pubKey,payload:{titulo:'Publicidad nueva',nombre_interno:'Biblioteca',formato:'IMAGEN',ciudades:['D'],categorias:['U:CAT'],media:[{url:'https://example.invalid/ad.jpg'}]}};
  broken='publicity:private:v101:';result=await as('owner','/publicidad',publication);assert.equal(result.r.status,503,JSON.stringify(result.j));assert.equal(result.j.code,'PUBLICATION_SYNC_PENDING');assert(rows.has('publicidades/'+pubId));
  const pubWrites=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),pubWrites);result=await ok('owner','/publicidad',publication);assert(result.j.operation_recovered);assert.equal(sourceWrites(),pubWrites);assert.equal(result.j.publicidad_id,pubId);
+ assert(!(await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades.some(p=>p.publicidad_id===pubId),'Alta no publicada antes del corte');
+ await confirmCut();
  const shown=(await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades;assert(shown.some(p=>p.publicidad_id===pubId));console.log('PASS Publicidad source/state commit survives publication failure, restart and replay without duplicate save');
  const publicAds=async()=> (await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades;
  const applyAd=async action=>ok('admin','/superadmin/publicidad',{publicidad_id:pubId,action});
@@ -148,9 +160,14 @@ try{
  broken='admin:promos:item:v91:';result=await as('owner','/promos',promoBody);assert.equal(result.r.status,503,JSON.stringify(result.j));const promo=[...rows.values()].find(p=>p.promo==='Promo nueva');assert(promo);
  const promoWrites=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),promoWrites);result=await ok('owner','/promos',promoBody);assert(result.j.operation_recovered);assert.equal(sourceWrites(),promoWrites);assert.equal(result.j.promo_id,promo.promo_id);console.log('PASS Promos create publishes committed source after restart and retry does not create another promo');
  const promotionVisible=async()=> (await ok('public','/promos?ciudad_id=D')).j.promos.find(p=>p.promo_id===promo.promo_id);
+ assert(!await promotionVisible(),'Alta recuperada no publicada antes del corte');
+ await confirmCut();
+ assert.equal((await promotionVisible()).promo,'Promo nueva');
  const editPromo={action:'updatepromo',advertiserId:'A',operation_id:makeKey(10),payload:{promo_id:promo.promo_id,promo:'Promo editada'}};
  const administerPromo=action=>ok('admin','/superadmin/publications/recent',{collection:'promos',id:promo.promo_id,action});
  await ok('owner','/promos',editPromo);
+ assert.equal((await promotionVisible()).promo,'Promo nueva','Se conserva el contenido confirmado hasta el corte');
+ await confirmCut();
  assert.equal((await promotionVisible()).promo,'Promo editada');
  await administerPromo('bloquear');
  assert(!await promotionVisible());
@@ -222,4 +239,4 @@ try{
  assert.equal(rows.get('publicidades/'+residualId).administracion_publicacion.estado,'ELIMINADA');
  assert(JSON.parse(values.get('publicity:private:v101:'+residualId)).eliminada);
  console.log('PASS baja administrativa y baja residual de Publicidad preservan tombstone y liberan selección/biblioteca');
-}finally{globalThis.fetch=original;delete globalThis.__circuitCapture;console.log=savedLog;fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/publicidad143-local-recovery.json',JSON.stringify({environment:'LOCAL_NOT_PRODUCTION_BILLING',reports:logRows},null,2));}
+}finally{Date.now=realNow;globalThis.fetch=original;delete globalThis.__circuitCapture;console.log=savedLog;fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/publicidad143-local-recovery.json',JSON.stringify({environment:'LOCAL_NOT_PRODUCTION_BILLING',reports:logRows},null,2));}
