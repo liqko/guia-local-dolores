@@ -150,12 +150,19 @@ async function fromLive(p){
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
   await context.close();
-  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();let eventReads=0,books=0;
-  direct.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/events-new')eventReads++;if(u.pathname.includes('/paquetes-ciudad/'))books++;});
+  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();let eventReads=0;const directRows=[];
+  direct.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/events-new')eventReads++;if(u.pathname.startsWith('/plataforma/paquetes-ciudad/'))directRows.push({url:r.url()});});
   await dp.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await dp.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
-  if(mode!=='baseline'){assert.equal(eventReads,0);assert.equal(books,1);}
-  report.direct={eventReads,books,events:await dp.evaluate(()=>eventosData.length)};
+  const directCounts=classifyBooks(directRows);
+  report.direct={eventReads,books:directRows.length,cityBookRequests:directCounts,paths:directRows.map(r=>new URL(r.url).pathname),events:await dp.evaluate(()=>eventosData.length)};
+  console.log('EVENTOS_DIRECTO '+JSON.stringify(report.direct));
+  if(mode!=='baseline'){
+   assert.equal(eventReads,0,'Sin consultas de Eventos al Worker');
+   assert.equal(directCounts.packages,1,'Un único paquete de datos en frío');
+   assert(directCounts.index<=1,'Como máximo una consulta al índice');
+   assert(report.direct.paths.some(p=>/\/completo-\d+\.json$/.test(p)),'El paquete en frío es completo');
+  }
   const historical=book.modules.events.events.find(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.fecha_desde||''));
   if(historical){
    await dp.clock.setFixedTime(new Date(historical.fecha_desde+'T15:00:00Z'));
