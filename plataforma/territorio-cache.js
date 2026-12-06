@@ -39,5 +39,5 @@ async function load(timeoutMs=20000){
  })();
  try{return await pending;}finally{pending=null;}
 }
-window.GLD_CATALOGO_TERRITORIAL={load,paqueteCiudad:city=>Object.hasOwn(paquetes,city)?paquetes[city]:null};
+window.GLD_CATALOGO_TERRITORIAL={load,snapshot:()=>published?.data||cached()?.data||null,paqueteCiudad:city=>Object.hasOwn(paquetes,city)?paquetes[city]:null};
 })();
