@@ -89,7 +89,21 @@ try{
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,gold:true,funcionalidades:'PUBLICIDAD,PROMOS,MODIFICAR',promos_cant:3,funcionalidades_config:{PUBLICIDAD:{activas_max:3},PROMOS:{activas_max:3}}});
  values.set('catalogs:promos:v1',JSON.stringify({categorias:[{categoria_id:'PC',nombre:'Ofertas'}]}));
  await ok('admin','/superadmin/guide/rebuild-cache',{});
+ // El Worker vigente no entrega una ficha parcial mientras prepara la copia durable.
+ const initialDetail=await as('admin','/superadmin/advertisers/A');
+ if(initialDetail.r.status===503){
+  assert.equal(initialDetail.j.code,'COMMERCE_COPY_PREPARING');
+  assert.equal(initialDetail.j.success,false);
+  assert(!initialDetail.j.anunciante&&!initialDetail.j.administracion);
+  const initialWrites=sourceWrites();
+  await env.GLD_PUBLIC_CACHE.runAlarms();
+  assert.equal(sourceWrites(),initialWrites,'La preparación de la copia no modifica datos de origen');
+ }else assert.equal(initialDetail.r.status,200);
  let before=(await ok('admin','/superadmin/advertisers/A')).j;
+ assert.equal(before.success,true);
+ assert(Object.keys(before.anunciante).length>0&&Object.keys(before.administracion).length>0);
+ assert(Array.isArray(before.sedes)&&Array.isArray(before.relaciones));
+ assert(Object.hasOwn(before,'revision_titularidad'));
  let result=await ok('admin','/superadmin/advertisers/A/commercial',{revision_comercial:before.revision_comercial,gold:true});
  assert.equal(result.j.updated,false);assert.equal(result.j.firestore_writes,0);assert.equal(result.calls.filter(x=>x.op==='PATCH').length,0);console.log('PASS commercial equivalent save causes no source write');
  broken='publicity:contract:v101:';
