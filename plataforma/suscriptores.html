@@ -992,7 +992,7 @@ async function renderMiGuia(){
 
 
 function saveSession(suscriptor,token,anunciantesLogin){
-  if((sesionSuscriptor?.suscriptor_id||'')!==(suscriptor?.suscriptor_id||''))datosPromise=null;
+  const previous=profileSessionKey();
   sesionSuscriptor=suscriptor||null;
   if(sesionSuscriptor){
     localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));
@@ -1000,6 +1000,15 @@ function saveSession(suscriptor,token,anunciantesLogin){
   }else{
     localStorage.removeItem(SESSION_KEY);
     localStorage.removeItem(TOKEN_KEY);
+  }
+  if(previous!==profileSessionKey()){
+    datosRead=null;
+    territorioRead=null;
+    territorioLoadedFor='';
+    for(const id of ['datos-guardar','datos-territorio-guardar']){
+      const button=el(id);
+      if(button.disabled)setBusy(button,false);
+    }
   }
   renderSession(true,anunciantesLogin);
 }
@@ -1306,7 +1315,13 @@ function modoDatos(edit){
  for(const id of ['datos-nombre','datos-whatsapp','datos-fecha','datos-residencia','datos-pais','datos-provincia','datos-ciudad','datos-natal','datos-natal-select'])el(id).disabled=!edit||(id==='datos-fecha'&&!!sesionSuscriptor?.fecha_nacimiento);
  el('datos-editar').hidden=edit;el('datos-cancelar').hidden=!edit;el('datos-guardar').hidden=!edit;
 }
-el('datos-editar').onclick=async()=>{if(datosPromise)await datosPromise;if(territorioPromise)await territorioPromise;modoDatos(true);};
+el('datos-editar').onclick=async()=>{
+  const owner=profileSessionKey();
+  if(!owner)return;
+  if(datosRead?.owner===owner)await datosRead.request;
+  if(territorioRead?.owner===owner)await territorioRead.request;
+  if(owner===profileSessionKey())modoDatos(true);
+};
 el('datos-cancelar').onclick=()=>{mostrarDatos();mostrarTerritorio();modoDatos(false);};
 function mostrarDatos(){
   const s=sesionSuscriptor||{};
@@ -1316,19 +1331,35 @@ function mostrarDatos(){
   modoDatos(false);
   el('datos-fecha-info').textContent=s.fecha_nacimiento?'Fecha registrada: '+(fecha?fecha.split('-').reverse().join('/'):s.fecha_nacimiento)+'. Para corregirla, contactá a Soporte en Ayuda.':'Podés completarla una vez. Sin una fecha válida no podrás acceder a contenido +18. Revisala antes de guardar; las correcciones se solicitan a Soporte.';
 }
-let datosPromise=null;
+function profileSessionKey(){
+  const id=sesionSuscriptor?.suscriptor_id,token=subscriberToken();
+  return id&&token?JSON.stringify([id,token]):'';
+}
+let datosRead=null;
 el('mis-datos').addEventListener('toggle',()=>{
-  if(!el('mis-datos').open||!sesionSuscriptor||datosPromise)return;
-  datosPromise=(async()=>{
+  const owner=profileSessionKey();
+  if(!el('mis-datos').open||!owner||datosRead?.owner===owner)return;
+  const read={owner};
+  datosRead=read;
+  read.request=(async()=>{
     try{
-      const r=await fetch(SUSCRIPTORES_URL+'?action=perfil',{headers:authHeaders()});const j=await r.json();
+      const r=await fetch(SUSCRIPTORES_URL+'?action=perfil',{headers:authHeaders(),cache:'no-store'});
+      const j=await r.json();
+      if(owner!==profileSessionKey())return;
       if(!r.ok||!j.success||!j.suscriptor)throw new Error(j.message||'No se pudieron consultar tus datos.');
-      sesionSuscriptor={...sesionSuscriptor,...j.suscriptor};localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));mostrarDatos();
-    }catch(e){msg('datos-msg',e.message,false);datosPromise=null;}
+      sesionSuscriptor={...sesionSuscriptor,...j.suscriptor};
+      localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));mostrarDatos();
+    }catch(e){
+      if(datosRead===read)datosRead=null;
+      if(owner===profileSessionKey())msg('datos-msg',e.message,false);
+    }
   })();
 });
 el('datos-guardar').addEventListener('click',async()=>{
-  if(datosPromise)await datosPromise;
+  const owner=profileSessionKey();
+  if(!owner)return;
+  if(datosRead?.owner===owner)await datosRead.request;
+  if(owner!==profileSessionKey())return;
   const body={action:'actualizar_perfil',nombre:el('datos-nombre').value.trim(),whatsapp:el('datos-whatsapp').value.trim()};
   if(!body.nombre){msg('datos-msg','Completá tu nombre.',false);return;}
   const birth=el('datos-fecha').value;
@@ -1351,15 +1382,18 @@ el('datos-guardar').addEventListener('click',async()=>{
   const btn=el('datos-guardar');setBusy(btn,true,'Guardando...');
   try{
     const r=await fetch(SUSCRIPTORES_URL,{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const j=await r.json();
+    if(owner!==profileSessionKey())return;
     if(!r.ok||!j.success||!j.suscriptor)throw new Error(j.message||'No se pudieron guardar tus datos.');
     sesionSuscriptor={...sesionSuscriptor,...j.suscriptor};localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));
     if(cambiaTerritorio){
       const tr=await fetch(SUSCRIPTORES_URL+'/territory',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify({residencia_declarada:res,ciudad_natal:natal,ciudad_id,condicion_ciudad})});
-      const tj=await tr.json();if(!tr.ok||!tj.success)throw Error('Datos personales guardados. Residencia pendiente: '+(tj.message||'No se pudo guardar.'));
+      const tj=await tr.json();
+      if(owner!==profileSessionKey())return;
+      if(!tr.ok||!tj.success)throw Error('Datos personales guardados. Residencia pendiente: '+(tj.message||'No se pudo guardar.'));
       sesionSuscriptor={...sesionSuscriptor,...tj.suscriptor};
     }
     saveSession(sesionSuscriptor);msg('datos-msg','Tus datos quedaron guardados.',true);
-  }catch(e){msg('datos-msg',e.message,false);}finally{setBusy(btn,false);}
+  }catch(e){if(owner===profileSessionKey())msg('datos-msg',e.message,false);}finally{if(owner===profileSessionKey())setBusy(btn,false);}
 });
 
 function leerResidencia(mode){
@@ -1401,25 +1435,40 @@ function mostrarTerritorio(){
  fillCities(el('datos-guia'),s.ciudad_predeterminada_id||'');ajustarCondicion('perfil',true);
  el('residencia-info').textContent=res?'La residencia indica dónde vivís actualmente. Tu vínculo se guarda por cada ciudad que consultás.':('Falta confirmar tu residencia y tu vínculo con la ciudad. Datos anteriores, sin interpretar: '+[s.ciudad_origen_otro||s.ciudad_origen_id,s.provincia_origen,s.tipo_usuario].filter(Boolean).join(' · '));
 }
-let territorioLoadedFor='',territorioPromise=null;
+let territorioLoadedFor='',territorioRead=null;
 function cargarTerritorio(){
- if(!sesionSuscriptor||territorioLoadedFor===sesionSuscriptor.suscriptor_id)return;
- const sid=sesionSuscriptor.suscriptor_id;
- if(territorioPromise)return;
+ const owner=profileSessionKey();
+ if(!owner||territorioLoadedFor===owner||territorioRead?.owner===owner)return;
  const btn=el('datos-territorio-guardar');btn.disabled=true;
- territorioPromise=(async()=>{try{const r=await fetch(SUSCRIPTORES_URL+'/territory',{headers:authHeaders()});const j=await r.json();if(!r.ok||!j.success)throw new Error(j.message||'Requiere desplegar el Worker B84.');if(sesionSuscriptor?.suscriptor_id!==sid)return;
- sesionSuscriptor={...sesionSuscriptor,...j.suscriptor};localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));territorioLoadedFor=sid;mostrarTerritorio();
- }catch(e){msg('datos-territorio-msg',e.message,false);}finally{btn.disabled=false;territorioPromise=null;}})();
+ const read={owner};
+ territorioRead=read;
+ read.request=(async()=>{
+  try{
+   const r=await fetch(SUSCRIPTORES_URL+'/territory',{headers:authHeaders(),cache:'no-store'});
+   const j=await r.json();
+   if(owner!==profileSessionKey())return;
+   if(!r.ok||!j.success)throw new Error(j.message||'Requiere desplegar el Worker B84.');
+   sesionSuscriptor={...sesionSuscriptor,...j.suscriptor};
+   localStorage.setItem(SESSION_KEY,JSON.stringify(sesionSuscriptor));territorioLoadedFor=owner;mostrarTerritorio();
+  }catch(e){if(owner===profileSessionKey())msg('datos-territorio-msg',e.message,false);}
+  finally{
+   if(territorioRead===read)territorioRead=null;
+   if(owner===profileSessionKey())btn.disabled=false;
+  }
+ })();
 }
 el('mis-ciudades').addEventListener('toggle',()=>{if(el('mis-ciudades').open)cargarTerritorio();});
 el('mis-datos').addEventListener('toggle',()=>{if(el('mis-datos').open)cargarTerritorio();});
 el('datos-territorio-guardar').addEventListener('click',async()=>{
- if(territorioPromise)await territorioPromise;
+ const owner=profileSessionKey();
+ if(!owner)return;
+ if(territorioRead?.owner===owner)await territorioRead.request;
+ if(owner!==profileSessionKey())return;
  const btn=el('datos-territorio-guardar'),body={residencia_declarada:sesionSuscriptor.residencia_declarada||leerResidencia('perfil'),ciudad_natal:sesionSuscriptor.ciudad_natal||'',ciudad_id:el('datos-guia').value,condicion_ciudad:el('datos-condicion').value};
  if(!el('datos-residencia').value||!body.ciudad_id||!body.condicion_ciudad){msg('datos-territorio-msg','Completá tu residencia, ciudad a consultar y vínculo.',false);return;}
  setBusy(btn,true,'Guardando...');
- try{const r=await fetch(SUSCRIPTORES_URL+'/territory',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const j=await r.json();if(!r.ok||!j.success)throw new Error(j.message||'No se pudo guardar.');saveSession({...sesionSuscriptor,...j.suscriptor});msg('datos-territorio-msg',j.updated?'Residencia y vínculo guardados.':'Estos datos ya estaban guardados.',true);
- }catch(e){msg('datos-territorio-msg',e.message,false);}finally{setBusy(btn,false);}
+ try{const r=await fetch(SUSCRIPTORES_URL+'/territory',{method:'POST',headers:authHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const j=await r.json();if(owner!==profileSessionKey())return;if(!r.ok||!j.success)throw new Error(j.message||'No se pudo guardar.');saveSession({...sesionSuscriptor,...j.suscriptor});msg('datos-territorio-msg',j.updated?'Residencia y vínculo guardados.':'Estos datos ya estaban guardados.',true);
+ }catch(e){if(owner===profileSessionKey())msg('datos-territorio-msg',e.message,false);}finally{if(owner===profileSessionKey())setBusy(btn,false);}
 });
 el('reg-origen').addEventListener('change',()=>ajustarCondicion('registro'));
 el('reg-guia').addEventListener('change',()=>ajustarCondicion('registro'));
