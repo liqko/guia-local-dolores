@@ -762,3 +762,44 @@ test('P4-0006: Guía y Publicidad piden visibilidad sólo cuando verifican copia
  assert.deepEqual(adsRow,{success:true,distribucion:{habilitado:true},publicidades:[{publicidad_id:'P'}]});
  for(const [spec,value] of fixtures)t.diagnostic(spec.field+': '+Buffer.byteLength(JSON.stringify(value))+' → '+Buffer.byteLength(JSON.stringify(compact(value,spec)))+' B');
 });
+
+test('P4-0018: Gran Hermano valida el rango de niveles antes de guardar altas y ediciones',async()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../plataforma/administracion.html'),'utf8');
+ const start=html.indexOf('function ghNuevoCatalogo('),end=html.indexOf('function ghNodoTipoOptions(',start);
+ const inputs=new Map();
+ let rendered='';
+ const document={
+  getElementById:()=>({insertAdjacentHTML:(_,value)=>{rendered=value;}}),
+  querySelector:selector=>inputs.get(selector)
+ };
+ const rows=[{nivel_id:'N1',numero:1,nombre:'Nivel inicial',orden:0,activo:true}];
+ const cache={niveles_anunciante:rows},calls=[],alerts=[];
+ const api=new Function('document','GH_CATALOG_CACHE','api','alert',`
+  const GH_CATALOGOS=[{tipo:'niveles_anunciante',box:'niveles',idField:'nivel_id'}],
+    CSS={escape:String},GLD_CLASSIFICATION={active:row=>row.activo,levelNumber:row=>row.numero},
+    GH_FIXED_PACKET169=null,esc=String,ghCatalogoIdNuevo=()=> 'NUEVO',
+    ghRenderCatalogo=()=>{},ghCargaGeneralRender=()=>{},ghRenderResumenNiveles108=()=>{};
+  ${html.slice(start,end)}
+  return {create:ghNuevoCatalogo,save:ghGuardarCatalogo};
+ `)(document,cache,async(_,request)=>{calls.push(request.item);return {success:true};},value=>alerts.push(value));
+ api.create('niveles_anunciante');
+ assert.match(rendered,/min="1" max="6" step="1" data-cat-numero="NUEVO" value="2"/);
+ for(const id of ['N1','NUEVO']){
+  inputs.set('[data-cat-nombre="'+id+'"]',{value:id==='N1'?'Nivel inicial':'Nivel seis'});
+  inputs.set('[data-cat-orden="'+id+'"]',{value:'0'});
+  inputs.set('[data-cat-activo="'+id+'"]',{checked:true});
+  for(const value of ['', '0', '7', '2.5']){
+   inputs.set('[data-cat-numero="'+id+'"]',{value});
+   await api.save('niveles_anunciante',id);
+   assert.match(alerts.at(-1),/entero del 1 al 6/);
+  }
+ }
+ assert.deepEqual(calls,[]);
+ inputs.set('[data-cat-numero="N1"]',{value:'1'});
+ await api.save('niveles_anunciante','N1');
+ assert.deepEqual(calls,[],'El guardado idéntico no debe escribir');
+ inputs.set('[data-cat-numero="NUEVO"]',{value:'6'});
+ await api.save('niveles_anunciante','NUEVO');
+ assert.deepEqual(calls,[{nivel_id:'NUEVO',nombre:'Nivel seis',activo:true,numero:6,prioridad:0,orden:0}]);
+});
+
