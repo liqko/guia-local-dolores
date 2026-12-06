@@ -10,6 +10,13 @@
 - Las versiones anteriores se consultan en el historial Git, sin restituir copias al árbol de trabajo. Preparar y probar un cambio no autoriza instalarlo en Cloudflare.
 
 
+
+## Traspasos del Paso 4 — 06/12/2026
+
+- La fuente operativa única del Paso 4 es `auditorias/PASO4_INTERVENCIONES.json` en la rama `ejecucion/paso-4-20261203`, no la copia histórica de main.
+- Al iniciar y terminar cada intervención, consultar las tareas abiertas cuyo `traspaso.responsable` corresponda al ejecutor: codex, worker232, operativo, validaciones o direccion. Actualizar responsable, siguiente_accion, dependencia y referencia al entregar o bloquear una tarea. Conservar estados, evidencias y avances concurrentes; releer con SHA esperado antes de escribir.
+- No esperar una orden individual del usuario para recoger un traspaso registrado dentro del alcance autorizado. Si falta autorización, acceso o criterio, registrar el impedimento y continuar con tareas independientes. No se autoriza publicación ni cambios de producción por esta regla. Dirección Técnica resuelve asignaciones dudosas. El Worker oficial sigue siendo exclusivamente `main/worker/worker.txt`.
+
 ## Referencia de incorporación y ejecución — 27/11/2026
 
 **Leer esta sección al iniciar una sesión de desarrollo.** Es la entrada única a las fuentes existentes, no una nueva auditoría ni un estado paralelo. Aplicable a cualquier agente (Devin, Codex, ChatGPT). No releer todo el repositorio ni regenerar inventarios para adquirir contexto.
