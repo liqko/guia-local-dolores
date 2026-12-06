@@ -1,3 +1,7 @@
+## 06/12/2026 — P4-0033-T01: aclaración vinculante de exposición publicitaria Nivel 6
+
+El titular distingue expresamente contratación publicitaria (formato compartido: hasta tres anunciantes, una imagen por anunciante sin excepción de nivel; propio: un anunciante, 3–5 imágenes según habilitación), exposición pública de campañas Nivel 6 elegibles (presencia aun con cero o pocos resultados, publicidad directamente pertinente primero cualquiera sea su nivel; no trasladar límite del formato compartido al agrupador de exposición), y carrusel resumido de fichas Nivel 6 desde segunda página. Se corrige A.1 del documento comercial y se añade comentario junto a exceptional/exceptionalHtml; sin cambios funcionales, Worker, fusión ni despliegue. Se conserva corrección de densidad y traspaso; pendiente verificar circuito real y restricciones de formato por nivel, sin inventar permisos. Referencias: 41dbd24a y c7cc833c.
+
 ## 06/12/2026 — Paso 4: correlación de consumo de Guía
 
 P4-0027-T01. `9c25fab4` amplía el auditor HAR existente: cruza ID de Worker y CF-Ray con registros locales del proveedor y distingue cinco coordinadores Durable Objects de los contadores de KV y Firestore. Aprobaron 3 regresiones sintéticas. El análisis se ejecuta localmente, sin llamadas de red, cambios del Worker ni despliegue. Traspaso al chat convencional para cruzar capturas y registros de la misma revisión, atribuir consumos físicos y facturados por circuito y comprobar el costo de observación. Los importes y ahorros reales siguen pendientes.
