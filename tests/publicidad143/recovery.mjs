@@ -125,6 +125,8 @@ try{
  const publication={action:'guardar',advertiserId:'A',request_key:pubKey,payload:{titulo:'Publicidad nueva',nombre_interno:'Biblioteca',formato:'IMAGEN',ciudades:['D'],categorias:['U:CAT'],media:[{url:'https://example.invalid/ad.jpg'}]}};
  broken='publicity:private:v101:';result=await as('owner','/publicidad',publication);assert.equal(result.r.status,503,JSON.stringify(result.j));assert.equal(result.j.code,'PUBLICATION_SYNC_PENDING');assert(rows.has('publicidades/'+pubId));
  const pubWrites=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),pubWrites);result=await ok('owner','/publicidad',publication);assert(result.j.operation_recovered);assert.equal(sourceWrites(),pubWrites);assert.equal(result.j.publicidad_id,pubId);
+ const collision=await as('owner','/publicidad',{...publication,payload:{...publication.payload,titulo:'Otro cambio'}});assert.equal(collision.r.status,409);console.log('PASS reused operation key with different content is rejected');
+ const countBeforeUnauthorized=sourceWrites();token='';let denied=await call('/publicidad',publication);assert.equal(denied.r.status,401);assert.equal(sourceWrites(),countBeforeUnauthorized);console.log('PASS unauthenticated replay cannot read receipt or mutate source');
  assert(!(await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades.some(p=>p.publicidad_id===pubId),'Alta no publicada antes del corte');
  await confirmCut();
  const shown=(await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades;assert(shown.some(p=>p.publicidad_id===pubId));console.log('PASS Publicidad source/state commit survives publication failure, restart and replay without duplicate save');
@@ -155,7 +157,6 @@ try{
  assert((await publicAds()).some(row=>row.publicidad_id===pubId));
  console.log('PASS Publicidad authenticated: libre, pausa, bloqueo, suspensión y levantamiento no mezclan selección ni autoridad');
 
- const collision=await as('owner','/publicidad',{...publication,payload:{...publication.payload,titulo:'Otro cambio'}});assert.equal(collision.r.status,409);console.log('PASS reused operation key with different content is rejected');
  const promoBody={action:'createpromo',advertiserId:'A',operation_id:makeKey(2),payload:{promo:'Promo nueva',ciudad_id:'D',categoria_id:'PC',desde:'2026-10-01',hasta:'2030-10-31'}};
  broken='admin:promos:item:v91:';result=await as('owner','/promos',promoBody);assert.equal(result.r.status,503,JSON.stringify(result.j));const promo=[...rows.values()].find(p=>p.promo==='Promo nueva');assert(promo);
  const promoWrites=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),promoWrites);result=await ok('owner','/promos',promoBody);assert(result.j.operation_recovered);assert.equal(sourceWrites(),promoWrites);assert.equal(result.j.promo_id,promo.promo_id);console.log('PASS Promos create publishes committed source after restart and retry does not create another promo');
@@ -179,7 +180,6 @@ try{
  broken='publicity:private:v101:';const removeOld={action:'eliminar',advertiserId:'A',operation_id:makeKey(4),publicidad_id:'P'};result=await as('owner','/publicidad',removeOld);assert.equal(result.r.status,503,JSON.stringify(result.j));assert(!rows.has('publicidades/P'));broken='';env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');await env.GLD_PUBLIC_CACHE.runAlarms();result=await ok('owner','/publicidad',removeOld);assert(result.j.operation_recovered);assert(!(await ok('public','/publicidad?action=publicas&ciudad_id=D&modulo=GUIA')).j.publicidades.some(p=>p.publicidad_id==='P'));console.log('PASS legacy Publicidad deletion preserves old segmentation for recovery');
 
  // Permission checks remain outside replay, including a formerly valid receipt.
- const countBeforeUnauthorized=sourceWrites();token='';let denied=await call('/publicidad',publication);assert.equal(denied.r.status,401);assert.equal(sourceWrites(),countBeforeUnauthorized);console.log('PASS unauthenticated replay cannot read receipt or mutate source');
  // Automatic recovery is bounded and retains its durable job; a later request resumes it.
  seed('promos','BUDGET',{promo_id:'BUDGET',anunciante_id:'A',promo:'Budget',ciudad_id:'D',categoria_id:'PC',pausado:false});
  const budget={action:'updatepromo',advertiserId:'A',operation_id:makeKey(5),payload:{promo_id:'BUDGET',promo:'Budget cambiado'}};
