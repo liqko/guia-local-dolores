@@ -35,7 +35,7 @@ export function confirmedEditionFixture(env,start=Date.now()){
  return {now:()=>clock,async advance(){
   const cutoff=previous.cutoff+DAY;clock=cutoff+1000;
   const source=await exportCityBookCut({env,cache:{get:async key=>{const raw=await env.GLD_CACHE_KV.get(key);return raw==null?null:JSON.parse(raw);}},after:previous.cutoff,cutoff,known:Object.keys(previous.manifest),knownSchema:previous.schema,report:{operations:{}}});
-  const publisher=createWebPublisher();
+  const publisher=createWebPublisher({initial:[['/stage/plataforma/territorio-cache.js','const paquetes=/* GLD_CITY_BOOKS */ {};']]});
   const result=await publisher.aplicarCorte({previous,source,stage:'/stage',forceStage:true,ghSummaryPath:'/summary.json',
    readPublished:async path=>{if(!installed.has(path))throw Error('Paquete anterior inexistente: '+path);return JSON.parse(installed.get(path));}});
   for(const [path,body]of publisher.files())if(path.startsWith('/stage/'+root))installed.set(path.slice('/stage/'.length),body);
