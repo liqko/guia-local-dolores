@@ -5,3 +5,4 @@ const instrumented=source.replace(marker,marker+'globalThis.__circuitCapture?.(s
 const module=await import('data:text/javascript;base64,'+Buffer.from(instrumented).toString('base64'));
 export default module.default;
 export const GldPublicCache119=module.GldPublicCache119;
+export const exportCityBookCut=module.exportCityBookCut;
