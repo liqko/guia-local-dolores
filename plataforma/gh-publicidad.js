@@ -2,7 +2,7 @@ let GH_PUBLICIDAD_ROWS=[];
 const GH_PUBLICIDAD_NAMES=new Map();
 async function ghPublicidadReferences101(rows){
  if(!rows.length)return rows;
- if(!GH_CITIES.length){const territory=await ghFetchJson(TERRITORY_API_ORIGIN+'/territory/public');GH_CITIES=territory.ciudades||[];}
+ await ghCargarCiudades();
  const ids=[...new Set(rows.filter(p=>!p.anunciante_nombre).map(p=>String(p.anunciante_id||'')).filter(Boolean))];
  for(const id of ids){
   if(GH_PUBLICIDAD_NAMES.has(id))continue;
@@ -14,7 +14,7 @@ async function ghPublicidadReferences101(rows){
 }
 function ghPublicidadCities101(p){
  const ids=[...new Set([p.ciudad_id,...(p.segmentacion||[]).map(s=>s.ciudad_id)].filter(Boolean).map(String))];
- return ids.map(id=>{const city=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return {id,nombre:city?.ciudad_visible||city?.nombre||city?.ciudad||id};});
+ return ids.map(id=>{const city=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return {id,nombre:ghCiudadEtiqueta(city||{ciudad_id:id})};});
 }
 
 async function ghPublicidadLoad101(){
