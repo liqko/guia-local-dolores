@@ -5800,7 +5800,11 @@ async function loadFarmaciasUI(){
     const data=res.json;
     const territorio=await gldTerritoryPublic_();
 
-    farmaState.ciudades=Array.isArray(data.ciudades) ? data.ciudades : territorio.ciudades;
+    if(!Array.isArray(data.ciudades))throw Error('El servidor no informó las ciudades autorizadas para Farmacias.');
+    const cityId=c=>String(typeof c==='string'?c:(c?.ciudad_id||c?.id||'')).trim();
+    const authorized=new Set(data.ciudades.map(cityId).filter(Boolean));
+    farmaState.ciudades=territorio.ciudades.filter(c=>authorized.has(cityId(c))).map(c=>({...c,ciudad_id:cityId(c)}));
+    if(authorized.size!==farmaState.ciudades.length)throw Error('Las ciudades autorizadas no coinciden con el catálogo territorial vigente. Consultá a Administración.');
     farmaState.farmaciasTodas=Array.isArray(data.farmacias) ? data.farmacias : [];
     farmaState.ciclos=Array.isArray(data.ciclos) ? data.ciclos : [];
     farmaState.participantesTodos=Array.isArray(data.participantes) ? data.participantes : [];
@@ -5824,7 +5828,7 @@ async function loadFarmaciasUI(){
       if(st){
         st.textContent=farmaState.ciudades.length
           ? 'Elegí una ciudad para cargar las farmacias.'
-          : 'No hay ciudades habilitadas.';
+          : 'El servidor no devolvió ciudades autorizadas. Administración debe comprobar la asignación y disponibilidad del catálogo territorial.';
       }
       renderFarmaList();
       setMsg('farma-msg','','');
@@ -5833,8 +5837,13 @@ async function loadFarmaciasUI(){
     return true;
   }catch(e){
     console.error('Error cargando panel Farmacias:',e);
+    farmaState={ciudades:[],farmacias:[],farmaciasTodas:[],ciclos:[],participantesTodos:[],ciclo:null,participantes:[]};
+    const sel=document.getElementById('farma-ciudad');
+    if(sel)sel.innerHTML='<option value="">No se pudieron recuperar las ciudades autorizadas</option>';
+    renderFarmaList();
+    gldEditEnd_('farmacias');
     if(st) st.textContent='Error al cargar Farmacias de turno.';
-    setMsg('farma-msg','err',(e.message||String(e))+' — Usá “Actualizar farmacias” para reintentar.');
+    setMsg('farma-msg','err',(e.message||String(e))+' — Usá “Actualizar lista” para reintentar.');
     return false;
   }
 }
@@ -8640,7 +8649,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     normalizeFarmaOrders();
     const full=buildFarmaciasPayloadFromForm_();
 
-    if(!full.ciudad_id){ setMsg('farma-msg','err','Elegí una ciudad.'); return; }
+    if(!full.ciudad_id||!farmaState.ciudades.some(c=>c.ciudad_id===full.ciudad_id)){ setMsg('farma-msg','err','Elegí una ciudad autorizada.'); return; }
     if(!full.fecha_inicio){ setMsg('farma-msg','err','Indicá la fecha de inicio.'); return; }
     if(!full.hora_inicio){ setMsg('farma-msg','err','Indicá la hora de inicio.'); return; }
     if(!full.participantes.length){ setMsg('farma-msg','err','Seleccioná al menos una farmacia.'); return; }
