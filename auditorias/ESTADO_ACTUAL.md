@@ -1,3 +1,11 @@
+## 06/12/2026 — Paso 4: traspasos técnicos al responsable del Worker 232
+
+- P4-0034-T01, `8ecfcef9`. La prueba de nombres y ciclo aprueba. La regresión de contacto falla en main `426f2e78` y el frente `f2d1de24`: un teléfono cambiado no se refleja en el turno. Se entrega al responsable del Worker la regresión marcada TODO y el contrato de dependencia de sede.
+- P4-0025-T01, `3fa03a87`. El caso instrumentado confirma un LIST y un GET de delta en cada lectura caliente, con cero Firestore y con revocación efectiva. Se traspasa la eliminación de esa enumeración repetida, condicionada a conservar la revocación.
+- P4-0031-T01. El preflight retorna 204 y queda fuera del observador estructurado en ambas revisiones. Se traspasa la instrumentación de servidor, preservando CORS y el alcance de los datos registrados.
+
+Los tres traspasos quedan asignados a `worker232` en el inventario vigente. Sin cambios al Worker ni a producción. Se conservan los estados de cierre de las tareas.
+
 ## 06/12/2026 — Paso 4: aislamiento de Perfil y Territorio de Suscriptores
 
 `5b958fee` corrige la aplicación de lecturas y escrituras tardías de Perfil y Territorio en `plataforma/suscriptores.html`. Antes, una GET de perfil podía mezclar el nombre o la fecha de nacimiento de la sesión anterior con la actual y una confirmación de perfil podía encadenar el POST territorial con otra credencial. Las lecturas se comparten sólo por sesión, las respuestas viejas no actualizan estado ni controles y un cambio de sesión interrumpe la secuencia antes del segundo POST. Aprobaron tres casos dirigidos y cuatro de Favoritos. Cotejo de aplicación limpio sobre main `d926ca8e`.
