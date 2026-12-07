@@ -156,13 +156,25 @@ async function run(source,crypto,Encoder,assert){
   const db=cacheDb(f.db,env),fresh=await db.loginRelations('OLD',2);assert.equal(fresh[0].activo,false);const reads=f.trace.filter(x=>x[0]==='query').length;assert.equal((await db.loginRelations('OLD',2))[0].activo,false);assert.equal(f.trace.filter(x=>x[0]==='query').length,reads);
   store.set('auth:account-bundle:v161:OLD',JSON.stringify({version:161,sv:2,relations:[{rol:'PROPIETARIO'}]}));let builds=0;const build=async()=>{builds++;return [];};assert.deepEqual(await db.loginAuthorizationBundle161('OLD',2,build),[]);assert.deepEqual(await db.loginAuthorizationBundle161('OLD',2,build),[]);assert.equal(builds,1);
  });
- await check('Commit real de la capa de caché: deltas y revocación de sesiones para titular anterior, nuevo y delegados suspendidos',async()=>{
-  const f=basic();f.rel('OLD');f.rel('M','MANAGER');const store=new Map(),env={states:f.states,GLD_CACHE_KV:{async get(k){return store.get(k)??null;},async put(k,v){store.set(k,v);},async delete(k){store.delete(k);},async list({prefix}){return {keys:[...store.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}}};
+ await check('Commit real de caché: revisión única, titular anterior y delegados revocados, sin deltas KV',async()=>{
+  const f=basic();f.rel('OLD');f.rel('M','MANAGER');
+  const admin=f.read(ADM,A).doc;f.seed(ADM,A,{...admin,revision_titularidad:'V1'});
+  const store=new Map(),trace=[],env={states:f.states,GLD_CACHE_KV:{
+   async get(k){trace.push(['get',k]);return store.get(k)??null;},
+   async put(k,v){trace.push(['put',k]);store.set(k,v);},
+   async delete(k){trace.push(['delete',k]);store.delete(k);},
+   async list({prefix}){assert.fail('No debe recorrer deltas: '+prefix);}
+  }};
   const db=cacheDb(f.db,env);await change({db,aid:A,sid:'NEW',actor:'GH'});await db.flushLoginCache();
-  assert.equal(JSON.parse(store.get('gh:advertiser-relations:v104:A:delta:OLD__A')).data.activo,false);
-  assert.equal(JSON.parse(store.get('gh:advertiser-relations:v104:A:delta:NEW__A')).data.activo,true);
-  assert.equal(f.states.get('OLD'),2);assert.equal(f.states.get('NEW'),2);assert.equal(f.states.get('M'),2);assert.equal(JSON.parse(store.get('gh:advertiser-relations:v104:A:delta:M__A')).data.activo,false);
-  assert.ok(store.get('login:relations:v45:OLD:revision'));assert.ok(store.get('login:relations:v45:NEW:revision'));
+  assert.equal(f.states.get('OLD'),2);assert.equal(f.states.get('NEW'),2);assert.equal(f.states.get('M'),2);
+  assert.equal(f.read(C,'OLD__A').doc.activo,false);assert.equal(f.read(C,'M__A').doc.activo,false);assert.equal(f.read(C,'NEW__A').doc.activo,true);
+  const fresh=cacheDb(f.db,env),rows=await fresh.cachedAdvertiserRelations104(A);
+  assert.deepEqual(owners(rows).map(row=>row.suscriptor_id),['NEW']);
+  assert.equal(JSON.parse(store.get('gh:advertiser-relations:v104:A:initial')).relation_revision,f.read(ADM,A).doc.revision_titularidad);
+  assert(!trace.some(([op,k])=>k.includes(':delta:')||k.startsWith('login:relations:v45:')||k.startsWith('auth:account-bundle:v161:')));
+  assert.equal((await fresh.loginRelations('OLD',2))[0].activo,false);
+  const reads=f.trace.filter(x=>x[0]==='query').length;
+  assert.equal((await fresh.loginRelations('OLD',2))[0].activo,false);assert.equal(f.trace.filter(x=>x[0]==='query').length,reads);
  });
  return passed;
 }
