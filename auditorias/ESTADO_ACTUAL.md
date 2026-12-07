@@ -1,3 +1,7 @@
+## 07/12/2026 — Asignación formal P4-0018-T01 al PR #129
+
+Titular ratifica que los catálogos son ampliables y que el nivel 7 no debe figurar como existente antes de su creación. El PR #116 permanece cerrado sin fusión. La incompatibilidad real de escalabilidad de niveles se integra al alcance del PR #129, sin PR adicional. [Asignación en el PR](https://github.com/liqko/guia-local-dolores/pull/129#issuecomment-7499466589); [inventario operativo](https://github.com/liqko/guia-local-dolores/commit/a66c273431cd91321d9131f85354d0faf61a7d72). Secuencia exclusiva #130 → #125 → #129 → #131. No se autoriza iniciar ahora cambios del Worker; utilizar la última versión oficial en el turno correspondiente. Conservar permisos y configuración, validar niveles existentes/habilitados y comprobar nivel ficticio sin altas productivas. P4-0018-T01 continúa pendiente; no suma cierres. Sin cambio de código ni despliegue.
+
 ## 07/12/2026 — P4-0018-T01: rectificación definitiva del criterio comercial
 
 Incompatibilidad de escalabilidad de niveles comerciales existentes y habilitados: configuraciones de funcionalidades, precios, adicionales, coeficientes, cotización, contratación, simulación pública y orden de Guía conservan topes fijos 1–6. Proponer 7 para alta local no es un defecto.
