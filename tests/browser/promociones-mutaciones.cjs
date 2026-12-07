@@ -47,10 +47,12 @@ async function run(){
       if(url.pathname==='/promos'){
         const payload=body.payload||{};
         if(method==='GET')data={success:true,promos:published?[published]:[]};
-        if(action==='getpaneldata')data={success:true,advertiser:{id:'A',nombre:'Comercio de ensayo'},promos_cant:3,categorias:['General'],sedes:[sede],promos:row?[row]:[]};
+        if(action==='getpaneldata')data={success:true,advertiser:{id:'A',nombre:'Comercio de ensayo'},promos_cant:3,categorias:[{categoria_id:'CAT-GENERAL',nombre:'General',activo:true},{categoria_id:'CAT-PAUSADA',nombre:'Pausada',activo:false},{categoria_id:'CAT-BAJA',nombre:'Eliminada',activo:false,eliminado:true}],sedes:[sede],promos:row?[row]:[]};
         if(action==='getpromos')data=errorMode==='reload-error'?{success:false,message:'Proyección no disponible'}:{success:true,promos:row?[row]:[]};
         if(action==='createpromo'){
           assert.equal(row,null,'Un alta duplicada no debe crear dos fichas');
+          assert.equal(payload.categoria_id,'CAT-GENERAL','El alta conserva la identidad del catálogo');
+          assert.equal(payload.categoria,'General');
           row={...payload,promo_id:'ID-ENSAYO',pausado:false};written++;
           data={success:true,promo:row};
         }
@@ -90,6 +92,9 @@ async function run(){
     await page.locator('#promo-text').fill('Promoción de ensayo');
     await page.locator('#promo-sede').selectOption('SEDE');
     await page.locator('#promo-categoria').selectOption({label:'General'});
+    assert.equal(await page.locator('#promo-categoria').inputValue(),'CAT-GENERAL');
+    assert.equal(await page.locator('#promo-categoria option[value="CAT-PAUSADA"]').count(),0);
+    assert.equal(await page.locator('#promo-categoria option[value="CAT-BAJA"]').count(),0);
     await page.locator('#promo-desde').fill('2026-11-26');
     await page.locator('#promo-hasta').fill('2026-12-10');
     await page.locator('#aceptacion-promos').check();
