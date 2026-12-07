@@ -575,7 +575,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(checkpoint.gh_summary.revisions.DOL,revision);
     assert.deepEqual(await (await confirmedIndex()).json(),installed);
     t.mock.method(globalThis,'fetch',async()=>assert.fail('Una consulta archivada no accede a Hosting ni a Firestore.'));
-    const queryCity=()=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'),env);
+    const queryCity=(known)=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'+(known===undefined?'':'&known='+encodeURIComponent(known))),env);
     calls.length=0;
     const cold=await queryCity();assert.equal(cold.status,200,await cold.clone().text());
     const firstKeys=calls.filter(call=>call.op==='get').map(call=>call.key);
@@ -601,6 +601,24 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const repeatedKeys=calls.filter(call=>call.op==='get').map(call=>call.key);
     assert.equal(new Set(repeatedKeys).size,repeatedKeys.length,'No repetir claves en una nueva entrega.');
     t.diagnostic(JSON.stringify({distributionMeasured:{cold:coldCost,repeated:repeatedCost,firstKeys,repeatedKeys}}));
+    // Una sola consulta pública, sin cuerpo completo cuando la edición y los vetos coinciden.
+    const protocolCold=await queryCity('');
+    const protocolColdCost=await costOf(protocolCold.clone()),protocolBook=await protocolCold.json();
+    assert.deepEqual(protocolBook.modules,responseBody.modules);assert.match(protocolBook.validator,/^[a-f0-9]{64}$/);
+    const protocolHot=await queryCity(protocolBook.validator),protocolHotCost=await costOf(protocolHot.clone());
+    const acknowledgement=await protocolHot.json();assert.equal(acknowledgement.unchanged,true);assert.equal(acknowledgement.validator,protocolBook.validator);
+    assert.equal(acknowledgement.city,'DOL');assert.equal(acknowledgement.revision,revision);assert(!Object.hasOwn(acknowledgement,'modules'));
+    assert(protocolHotCost.bodyBytes<protocolColdCost.bodyBytes);assert(protocolHotCost.cloudflare.public_store.calls<=protocolColdCost.cloudflare.public_store.calls);
+    assert(protocolHotCost.cloudflare.kv.get_calls<=protocolColdCost.cloudflare.kv.get_calls);
+    const originalClock=clock;
+    try{
+      assert(protocolBook.modules.activities.actividades.some(row=>row.actividad_id==='vence'));
+      clock=cutoff+86400000+1000;
+      const expired=await queryCity(protocolBook.validator);assert.equal(expired.status,200);
+      await costOf(expired.clone());const safe=await expired.json();assert.equal(safe.revision,revision);assert.notEqual(safe.validator,protocolBook.validator);
+      assert(!safe.unchanged);assert(!safe.modules.activities.actividades.some(row=>row.actividad_id==='vence'));
+    }finally{clock=originalClock;}
+    t.diagnostic(JSON.stringify({conditionalDistribution:{cold:protocolColdCost,hot:protocolHotCost}}));
     // Leer la edición archivada con una urgencia ajena a Farmacias no puede cambiar sus contactos ni provocar escrituras.
     for(const action of ['ciclo','turnos']){
       calls.length=0;
@@ -617,8 +635,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const activePath='/confirmed/city/'+key+'/'+revision;
     const chunks=sharedSql('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part>=0',activePath);
     sharedSql('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=0',activePath);
-    const older=await queryCity();assert.equal(older.status,200,await older.clone().text());
-    const fallback=await older.json();assert.equal(fallback.stale,true);
+    const older=await queryCity(protocolBook.validator);assert.equal(older.status,200,await older.clone().text());
+    const fallback=await older.json();assert.equal(fallback.stale,true);assert(!fallback.unchanged);assert.notEqual(fallback.validator,protocolBook.validator);
     assert.equal(fallback.revision,staged.manifest.DOL.revision);
     assert(!fallback.modules.guide.results.some(row=>row.anunciante_id==='retirar'||row.anunciante_id==='alta'));
     assert.equal(sharedSql("SELECT kind FROM hosting_notice232 WHERE part='distribution'").at(0)?.kind,'failed');
