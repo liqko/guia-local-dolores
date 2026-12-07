@@ -35,12 +35,24 @@
     if(typeof navegador?.clipboard?.writeText==='function'){
       try{await navegador.clipboard.writeText(mensaje);return 'copiado';}catch(_){}
     }
-    // Un popup bloqueado no equivale a haber compartido la ficha.
+    // Con noopener, window.open puede devolver null aunque abra la página.
+    let ventana;
     try{
-      const ventana=abrir('https://wa.me/?text='+encodeURIComponent(mensaje),'_blank','noopener,noreferrer');
-      return ventana===null?'bloqueado':'whatsapp';
-    }catch(_){return 'bloqueado';}
+      ventana=abrir('about:blank','_blank');
+      if(!ventana || ventana.closed)return 'bloqueado';
+      ventana.opener=null;
+      const enlace=ventana.document.createElement('a');
+      enlace.href='https://wa.me/?text='+encodeURIComponent(mensaje);
+      enlace.rel='noreferrer';
+      ventana.document.body.appendChild(enlace);
+      enlace.click();
+      return 'whatsapp';
+    }catch(_){
+      try{ventana?.close();}catch(_){}
+      return 'bloqueado';
+    }
   }
+
   function filtroFicha(filas,params){
     const id=texto(params.get('anunciante_id')),sede=texto(params.get('sede_id'));
     if(!id)return filas;
@@ -51,23 +63,12 @@
         return sedes.length?[{...item,sedes}]:[];
       });
   }
-  function filtroActividades(params,storage,ahora=Date.now()){
-    const id=texto(params.get('anunciante_id'));
-    if(id)return {anunciante_id:id,actividad_ids:[]};
-    try{
-      const d=JSON.parse(storage.getItem('gld_actividades_filter')||'null'),edad=ahora-Number(d?.ts||0);
-      const ciudad=texto(params.get('ciudad_id'));
-      if(d&&edad>=0&&edad<=10*60*1000&&(!d.ciudad_id||!ciudad||texto(d.ciudad_id)===ciudad))return {
-        anunciante_id:texto(d.anunciante_id),
-        actividad_ids:Array.isArray(d.actividad_ids)?d.actividad_ids.map(texto).filter(Boolean):[]
-      };
-    }catch(_){}
-    return null;
+  function filtroActividades(params){
+    const ids=params.getAll('anunciante_id').map(texto).filter(Boolean);
+    return ids.length?new Set(ids):null;
   }
   function actividadCoincide(a,filtro){
-    if(!filtro)return true;
-    if(filtro.anunciante_id&&texto(a.anunciante_id)!==filtro.anunciante_id)return false;
-    return !filtro.actividad_ids.length||filtro.actividad_ids.includes(texto(a.actividad_id||a.id));
+    return !filtro||filtro.has(texto(a.anunciante_id));
   }
   function ordenarAutorizados(filas,nombre=item=>item.anunciante_nombre||item.nombre||item.anunciante_id||''){
     return (Array.isArray(filas)?filas:[]).slice().sort((a,b)=>
