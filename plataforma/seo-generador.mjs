@@ -4,10 +4,13 @@ import {gzipSync} from 'node:zlib';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
+import './clasificacion.js';
+const classification=globalThis.GLD_CLASSIFICATION;
 
-// Solo utiliza copias públicas preparadas para Hosting. No consulta servicios privados.
+// Contenido: exclusivamente edición pública de Hosting. Reglas: mismo catálogo público cacheado que Guía, una vez por generación.
 const ORIGIN='https://guialocal.ar';
 const HOSTING='https://anunciantes-guialocal.web.app';
+const PUBLIC_CATALOG='https://login.liqkoargentina.workers.dev/catalogs/public/guide';
 const escapeHtml = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slug = v => String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
   .replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,85);
@@ -41,17 +44,43 @@ const html = ({title,description,canonical,body,structured,destination}) => '<!d
 const advertiserName=row=>String(row.nombre||row.titulo||row.nombre_sede||row.nombre_ref||'').trim();
 // Las clasificaciones territoriales están resueltas por nombre en la copia pública.
 const labels=values=>unique(values.flatMap(v=>Array.isArray(v)?v:typeof v==='string'?v.split(';'):v?[v]:[]).map(v=>typeof v==='object'?String(v?.nombre||'').trim():String(v??'').trim()));
-const sedeLabels=(row,key,city)=>labels((Array.isArray(row.sedes)?row.sedes:[]).filter(s=>String(s.ciudad_id||'')===String(city.ciudad_id)).map(s=>s[key]));
+const citySedes=(row,city)=>(Array.isArray(row.sedes)?row.sedes:[]).filter(s=>String(s.ciudad_id||'')===String(city.ciudad_id));
+const sedeLabels=(row,key,city)=>labels(citySedes(row,city).map(s=>s[key]));
+// Solo las reglas del catálogo público; jamás copiar sus otros datos a páginas SEO.
+const seoCatalog=data=>{
+  if(data?.success!==true||!Array.isArray(data.niveles_anunciante)||!Array.isArray(data.prestaciones)||!data.niveles_anunciante.some(r=>classification.active(r)&&classification.levelNumber(r)!==null))throw Error('Catálogo público SEO inválido');
+  return {niveles:data.niveles_anunciante.filter(r=>classification.active(r)&&classification.levelNumber(r)!==null),prestaciones:data.prestaciones.filter(classification.active)};
+};
+const commercialProjection=(row,city,catalog)=>{
+  const rule=classification.findLevel(catalog?.niveles,row.nivel);
+  if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[]};
+  const allowed=k=>classification.flag(rule[k])===true;
+  const limits=classification.rules(rule,row.nivel);
+  const description=allowed('descripcion_habilitada')?String(row.descripcion||'').slice(0,limits.descripcion_max).trim():'';
+  const tags=allowed('tags_habilitados')?unique(String(row.tags||'').slice(0,limits.tags_max).split(/[;,|#]+/).map(v=>v.trim())):[];
+  const max=Number(rule.sedes_publicadas_max);
+  const all=citySedes(row,city);
+  const sedes=Number.isSafeInteger(max)&&max>0?all.slice(0,max):all;
+  const names=new Map((catalog.prestaciones||[]).map(p=>[String(p.prestacion_id||p.id||''),String(p.nombre||'').trim()]));
+  const prestaciones=allowed('servicios_iconos_habilitados')?unique(sedes.flatMap(s=>{
+    const ids=String(s.servicios_iconos||'').split(',').map(v=>v.trim()).filter(v=>v!=='accesibilidad');
+    const result=ids.map(id=>names.get(id));
+    if((Array.isArray(s.acciones)?s.acciones:[]).some(a=>/accesib|accesible|movilidad reducida|silla de ruedas/i.test(String(a.nombre||a.descripcion||a.accion_id||''))))result.push(names.get('accesibilidad')||'Accesibilidad');
+    return result;
+  })):[];
+  return {description,tags,prestaciones};
+};
 const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 // Ruta estable incluso cuando cambia el nombre. Solo se utiliza el identificador de la copia pública.
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
-const safeRows = (items,caption,base) => {
+const safeRows = (items,caption,base,projection) => {
   if(!items.length)return '';
   return '<ul>'+items.map(x=>{
     const name=advertiserName(x)||String(x.actividad||caption);
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
-    return '<li>'+title+(x.descripcion?': '+escapeHtml(String(x.descripcion).slice(0,180)):'')+'</li>';
+    const desc=projection(x).description.slice(0,180);
+    return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
   }).join('')+'</ul>';
 };
 // Indexar los mismos nombres, categorías y etiquetas que llegan del paquete público.
@@ -110,6 +139,8 @@ export async function generarSeoPublico(hostingDir,options={}){
     used.add(citySlug);
     const base='seo/'+citySlug;
     const guide=list(book,'guide').filter(readable);
+    const projections=new Map(guide.map(row=>[row,commercialProjection(row,city,options.catalog)]));
+    const projection=row=>projections.get(row);
     const sections=[];
     const back='<nav aria-label="Navegación territorial"><a href="'+ORIGIN+'/seo/">Todas las ciudades</a> · <a href="'+ORIGIN+'/'+base+'/">Guía Local en '+escapeHtml(town)+'</a></nav>';
     const link=(path,title)=>'<li><a href="'+ORIGIN+'/'+path+'/">'+escapeHtml(title)+'</a></li>';
@@ -131,13 +162,16 @@ export async function generarSeoPublico(hostingDir,options={}){
         const path=advertiserPath(base,row),canonical=ORIGIN+'/'+path+'/';
         const title=name+' en '+town+' | Guía Local';
         const description=name+' en '+place+' · Consultá su anuncio en Guía Local.';
-        // No ampliar los campos comerciales expuestos: se conservan nombre, clasificación y descripción ya indexables.
+        // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
         const categories=labels([row.categorias,row.segmento,...sedeLabels(row,'actividades',city),...sedeLabels(row,'acciones',city),...sedeLabels(row,'nodos',city)]);
-        const details=unique([...textoPublicacion(row,['actividad']),String(row.descripcion||'').slice(0,180).trim()]);
+        const visible=projection(row);
+        const details=unique([...textoPublicacion(row,['actividad']),visible.description]);
         const destination=appLink(city,{anunciante_id:id});
         const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+
           (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
           details.map(v=>'<p>'+escapeHtml(v)+'</p>').join('')+
+          (visible.tags.length?'<p>Etiquetas: '+escapeHtml(visible.tags.join(' · '))+'</p>':'')+
+          (visible.prestaciones.length?'<p>Prestaciones: '+escapeHtml(visible.prestaciones.join(' · '))+'</p>':'')+
           '<p><a href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
         await write(path+'/index.html',html({title,description,canonical,body,
           structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description},destination}));
@@ -145,7 +179,7 @@ export async function generarSeoPublico(hostingDir,options={}){
       const title='Comercios y servicios en '+town+' | Guía Local';
       const description='Explorá comercios, profesionales y servicios disponibles en '+place+' desde Guía Local.';
       await add('comercios-y-servicios',title,description,'<h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p>'+
-        safeRows(guide,'Anunciante',base)+'<p><a href="'+appLink(city)+'">Ver buscador completo de Guía Local</a></p>');
+        safeRows(guide,'Anunciante',base,projection)+'<p><a href="'+appLink(city)+'">Ver buscador completo de Guía Local</a></p>');
       const groups=new Map();
       for(const row of guide){
         for(const category of unique([...(Array.isArray(row.categorias)?row.categorias:[]),...(typeof row.categorias==='string'?row.categorias.split(';'):[])])){
@@ -163,14 +197,15 @@ export async function generarSeoPublico(hostingDir,options={}){
         const t=category+' en '+town+' | Guía Local';
         const d='Encontrá '+category.toLowerCase()+' en '+place+'. Consultá los establecimientos publicados en Guía Local.';
         await add('categorias/'+catSlug,t,d,'<h1>'+escapeHtml(category+' en '+town)+'</h1><p>'+escapeHtml(d)+'</p>'+
-          safeRows(rows,category,base)+'<p><a href="'+appLink(city)+'">Abrir Guía Local</a></p>');
+          safeRows(rows,category,base,projection)+'<p><a href="'+appLink(city)+'">Abrir Guía Local</a></p>');
       }
       // Reutilizar las mismas clasificaciones públicas que usa el buscador.
       const dimensions=[
         ['segmentos', 'Segmento', row=>row.segmento?[row.segmento]:[]],
         ['actividades-clave', 'Actividad', row=>labels([row.actividad,row.actividades_clave,...sedeLabels(row,'actividades',city)])],
         ['acciones', 'Acción', row=>labels([row.acciones,...sedeLabels(row,'acciones',city)])],
-        ['nodos', 'Nodo', row=>labels([row.nodos,...sedeLabels(row,'nodos',city)])]
+        ['nodos', 'Nodo', row=>labels([row.nodos,...sedeLabels(row,'nodos',city)])],
+        ['prestaciones','Prestación',row=>projection(row).prestaciones]
       ];
       for(const [folder,label,getValues] of dimensions){
         const groups=new Map();
@@ -188,7 +223,7 @@ export async function generarSeoPublico(hostingDir,options={}){
           const title=name+' en '+town+' | Guía Local';
           const description='Descubrí opciones relacionadas con '+name.toLowerCase()+' en '+place+'.';
           await add(folder+'/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
-            '</p>'+safeRows(rows,label,base)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
+            '</p>'+safeRows(rows,label,base,projection)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
         }
       }
       const temas=[
@@ -197,12 +232,12 @@ export async function generarSeoPublico(hostingDir,options={}){
         ['accesibilidad','Accesibilidad',/\b(accesibilidad|accesible|rampa)\b/i]
       ];
       for(const [key,name,pattern] of temas){
-        const rows=guide.filter(row=>pattern.test([row.tags,row.adicionales,...sedeLabels(row,'acciones',city)].join(' ')));
+        const rows=guide.filter(row=>pattern.test([...projection(row).tags,...projection(row).prestaciones,...sedeLabels(row,'acciones',city)].join(' ')));
         if(rows.length<1)continue;
         const title=name+' en '+town+' | Guía Local';
         const description='Explorá establecimientos relacionados con '+name.toLowerCase()+' en '+place+'.';
         await add('temas/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
-          '</p>'+safeRows(rows,name,base)+'<p><a href="'+appLink(city)+'">Ver más en Guía Local</a></p>');
+          '</p>'+safeRows(rows,name,base,projection)+'<p><a href="'+appLink(city)+'">Ver más en Guía Local</a></p>');
       }
     }
     // Farmacias: crear únicamente para ciudades con programación pública.
@@ -257,19 +292,20 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
     if(!response.ok)throw Error('SEO no pudo leer '+path+' (HTTP '+response.status+')');
     return {response,text:await response.text()};
   };
-  const [index,territory,sitemap]=await Promise.all([
+  const [index,territory,sitemap,catalog]=await Promise.all([
     get('/plataforma/paquetes-ciudad/publicacion.json'),get('/plataforma/territorio-cache.js'),get('/sitemap.xml',true),
+    read(PUBLIC_CATALOG,{redirect:'error',signal:AbortSignal.timeout(20000)}).then(async r=>{if(!r.ok)throw Error('Catálogo público SEO HTTP '+r.status);return seoCatalog(await r.json());}),
   ]);
   const {manifest,schema}=JSON.parse(index.text);
   if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('Índice SEO inválido');
   const cities=parseCities(territory.text);
-  const fingerprint=createHash('sha256').update(await readFile(new URL(import.meta.url))).update(JSON.stringify({cities,manifest,schema})).digest('hex');
+  const fingerprint=createHash('sha256').update(await readFile(new URL(import.meta.url))).update(await readFile(new URL('./clasificacion.js',import.meta.url))).update(JSON.stringify({cities,manifest,schema,catalog})).digest('hex');
   if(sitemap.text.includes('<!-- gld-seo-sha256 '+fingerprint+' -->'))return {changed:false};
   // Huella de Firebase (SHA-256 del gzip del contenido leído); se contrasta con el inventario autenticado al publicar.
   const fileHash=text=>createHash('sha256').update(gzipSync(text)).digest('hex');
   if(!planPath)throw Error('Falta la huella de la edición vigente para publicar SEO');
   await mkdir(stage,{recursive:true});
-  const result=await generarSeoPublico(stage,{edition:{cities,manifest},fingerprint,readBook:async path=>(await get('/'+path)).text});
+  const result=await generarSeoPublico(stage,{edition:{cities,manifest},catalog,fingerprint,readBook:async path=>(await get('/'+path)).text});
   await writeFile(planPath,JSON.stringify({status:index.response.status,hash:fileHash(index.text),territoryHash:fileHash(territory.text)}));
   return {changed:true,...result};
 }
