@@ -292,11 +292,22 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
     if(!response.ok)throw Error('SEO no pudo leer '+path+' (HTTP '+response.status+')');
     return {response,text:await response.text()};
   };
-  const [index,territory,sitemap,catalog]=await Promise.all([
+  const [index,territory,sitemap,commercial]=await Promise.all([
     get('/plataforma/paquetes-ciudad/publicacion.json'),get('/plataforma/territorio-cache.js'),get('/sitemap.xml',true),
-    read(PUBLIC_CATALOG,{redirect:'error',signal:AbortSignal.timeout(20000)}).then(async r=>{if(!r.ok)throw Error('Catálogo público SEO HTTP '+r.status);return seoCatalog(await r.json());}),
+    read(PUBLIC_CATALOG,{redirect:'error',signal:AbortSignal.timeout(20000)}).then(async r=>{
+      if(!r.ok)throw Error('Catálogo público SEO HTTP '+r.status);
+      return {catalog:seoCatalog(await r.json()),cutoff:r.headers.get('X-GLD-Publication-Cutoff'),approvedAt:r.headers.get('X-GLD-Commercial-Approved-At')};
+    }),
   ]);
-  const {manifest,schema}=JSON.parse(index.text);
+  const {manifest,schema,cutoff}=JSON.parse(index.text);
+  const {catalog}=commercial;
+  // El Worker 234 identifica el corte confirmado o la transición comercial aprobada.
+  // No mezclar dos cortes ni aceptar un catálogo sin procedencia acreditada.
+  const validStamp=value=>typeof value==='string'&&/^\d+$/.test(value)&&Number.isSafeInteger(Number(value))&&Number(value)>0;
+  if(!Number.isSafeInteger(cutoff)||cutoff<=0)throw Error('Corte de Hosting SEO inválido');
+  if(commercial.cutoff!==null){
+    if(!validStamp(commercial.cutoff)||Number(commercial.cutoff)!==cutoff)throw Error('El catálogo comercial SEO no corresponde al corte de Hosting');
+  }else if(!validStamp(commercial.approvedAt))throw Error('Catálogo comercial SEO sin edición aprobada');
   if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('Índice SEO inválido');
   const cities=parseCities(territory.text);
   const fingerprint=createHash('sha256').update(await readFile(new URL(import.meta.url))).update(await readFile(new URL('./clasificacion.js',import.meta.url))).update(JSON.stringify({cities,manifest,schema,catalog})).digest('hex');

@@ -22,10 +22,10 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   const root=await mkdtemp(join(tmpdir(),'gld-seo-recovery-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
   const stage=join(root,'stage'),planPath=join(root,'seo.plan.json'),calls=[];
-  let sitemap='',missing=true,cutoff=1,catalogMissing=false,tagsEnabled=true;
+  let sitemap='',missing=true,cutoff=1,catalogMissing=false,tagsEnabled=true,catalogCutoff=null,approvedAt=null;
   const read=async input=>{
     const path=new URL(input).pathname;calls.push(path);
-    if(path==='/catalogs/public/guide')return catalogMissing?new Response(null,{status:503}):Response.json({success:true,niveles_anunciante:[{nivel_id:'5',tags_habilitados:tagsEnabled}],prestaciones:[]});
+    if(path==='/catalogs/public/guide')return catalogMissing?new Response(null,{status:503}):Response.json({success:true,niveles_anunciante:[{nivel_id:'5',tags_habilitados:tagsEnabled}],prestaciones:[]},{headers:approvedAt===false?{}:approvedAt===null?{'X-GLD-Publication-Cutoff':String(catalogCutoff??cutoff)}:{'X-GLD-Commercial-Approved-At':String(approvedAt)}});
     if(path==='/sitemap.xml')return new Response(sitemap,{status:sitemap?200:404});
     if(path.endsWith('/territorio-cache.js'))return new Response('const published = '+JSON.stringify({data:{ciudades:cities}})+';',{headers:{etag:'W/"'+'1'.repeat(64)+'-br"'}});
     if(path.endsWith('/publicacion.json'))return Response.json({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}},{headers:{etag:'"'+'2'.repeat(64)+'"'}});
@@ -50,6 +50,15 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   tagsEnabled=false;calls.length=0;
   assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
   assert.equal(calls.filter(p=>p==='/catalogs/public/guide').length,1);
+  catalogCutoff=cutoff+1;calls.length=0;
+  await assert.rejects(prepararSeoInstalado(join(root,'mismatch'),{planPath:join(root,'mismatch.plan'),read}),/no corresponde al corte/);
+  assert(!calls.some(path=>path.includes('/completo-')));
+  await assert.rejects(readFile(join(root,'mismatch.plan')),{code:'ENOENT'});
+  catalogCutoff=null;approvedAt=false;calls.length=0;
+  await assert.rejects(prepararSeoInstalado(join(root,'unapproved'),{planPath:join(root,'unapproved.plan'),read}),/sin edición aprobada/);
+  assert(!calls.some(path=>path.includes('/completo-')));
+  approvedAt=10;
+  assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
   catalogMissing=true;
   await assert.rejects(prepararSeoInstalado(join(root,'invalid'),{planPath:join(root,'invalid.plan'),read}),/Catálogo público SEO HTTP 503/);
   await assert.rejects(readFile(join(root,'invalid.plan')),{code:'ENOENT'});
