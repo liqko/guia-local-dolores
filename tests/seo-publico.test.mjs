@@ -101,3 +101,49 @@ test('genera SEO y sitemap por ciudad desde copia pública sin consultar APIs', 
     assert.match(robots,/Sitemap: https:\/\/guialocal\.ar\/sitemap\.xml/);
   } finally {await rm(root,{recursive:true,force:true});}
 });
+
+test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exponer restringidos ni consultar otra fuente',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'gld-seo-discovery-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',provincia_visible:'Buenos Aires',pais_id:'ARG'}];
+  const manifest={A:{key:'QQ',revision:7}};
+  const rows=Array.from({length:65},(_,i)=>({anunciante_id:'id-'+i,nombre:'Local '+i,categorias:['Comercios']}));
+  rows.push({anunciante_id:'carniceria',nombre:'Carnicería Especial',actividad:'Carnicería',categorias:['Alimentos'],descripcion:'Carne fresca'});
+  rows.push({anunciante_id:'adult',nombre:'Reservado Adulto',contenido_adulto:true,categorias:['Alimentos']},{anunciante_id:'blocked',nombre:'Reservado Bloqueado',bloqueado18:true},{anunciante_id:'rejected',nombre:'Reservado Rechazado',estado_moderacion:'RECHAZADO'});
+  const book={city:'A',revision:7,modules:{guide:{success:true,results:rows}}};
+  const calls=[];
+  const generate=()=>generarSeoPublico(root,{edition:{cities,manifest},readBook:async path=>{calls.push(path);return JSON.stringify(book);}});
+  await generate();
+  assert.deepEqual(calls,['plataforma/paquetes-ciudad/QQ/completo-7.json']);
+  const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+  const base='seo/dolores-bue-arg';
+  const file=path=>readFile(join(root,path,'index.html'),'utf8');
+  const directory=await file('seo'),city=await file(base),guide=await file(base+'/comercios-y-servicios');
+  assert.match(directory,/href="https:\/\/guialocal\.ar\/seo\/dolores-bue-arg\//);
+  assert.match(city,/comercios-y-servicios\//);
+  assert.match(guide,/Local 64/);
+  assert(!guide.includes('<details'));
+  assert(guide.indexOf('Local 64')<guide.indexOf('<iframe'));
+  assert.match(xml,/actividades-clave\/carniceria\//);
+  const category=await file(base+'/actividades-clave/carniceria');
+  const hash=createHash('sha256').update('carniceria').digest('hex');
+  const path=base+'/anunciantes/'+hash;
+  assert(category.includes('href="https://guialocal.ar/'+path+'/'));
+  assert(xml.includes('https://guialocal.ar/'+path+'/'));
+  const individual=await file(path);
+  assert.match(individual,/<title>Carnicería Especial en Dolores/);
+  assert.match(individual,/anunciante_id=carniceria/);
+  assert.match(individual,/Carne fresca/);
+  assert.match(individual,/comercios-y-servicios\//);
+  assert.equal((xml.match(/\/anunciantes\//g)||[]).length,66);
+  for(const id of ['adult','blocked','rejected']){
+    assert(!xml.includes(createHash('sha256').update(id).digest('hex')));
+  }
+  assert.doesNotMatch(guide,/Reservado/);
+  assert.doesNotMatch(category,/Reservado/);
+  const home=await readFile('plataforma/inicio.html','utf8');
+  assert.match(home,/href="\/seo\//);
+  // Cambio de nombre: se mantiene la ruta publicada, sin crear un duplicado.
+  rows[65].nombre='Carnicería Renombrada';
+  await generate();
+  assert.match(await file(path),/<title>Carnicería Renombrada en Dolores/);
+});
