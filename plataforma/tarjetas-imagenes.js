@@ -1,6 +1,17 @@
 (function(global){
   'use strict';
-  const watched=new WeakSet(), pending=new Map(), resolved=new Map(), unavailablePreviews=new Set();
+  const watched=new WeakSet(), pending=new Map(), resolved=new Map(), unavailablePreviews=new Map();
+  // Retener hasta 2.048 resultados pequeños en memoria de la página: cubre 2.000
+  // imágenes sin reconsultas al recorrerlas de nuevo; no guarda cuerpos ni persiste datos.
+  const MAX_URL_CACHE=2048;
+  function remember(cache,key,value){
+    cache.delete(key);cache.set(key,value);
+    if(cache.size>MAX_URL_CACHE)cache.delete(cache.keys().next().value);
+  }
+  function recall(cache,key){
+    if(!cache.has(key))return undefined;
+    const value=cache.get(key);remember(cache,key,value);return value;
+  }
   let deferred=new WeakMap(), queuedImages=new WeakSet();
   const stats={requested:0,loaded:0,failed:0,deferred:0};
   const failures=new Map();
@@ -18,7 +29,7 @@
     let url=img.dataset.gldImageSrc;
     if(!url)return;
     const original=img.dataset.gldImageOriginal;
-    if(original&&unavailablePreviews.has(url)){
+    if(original&&recall(unavailablePreviews,url)){
       url=original;delete img.dataset.gldImageOriginal;
     }
     delete img.dataset.gldImageSrc;
@@ -58,8 +69,7 @@
           const original=img.dataset.gldImageOriginal;
           delete img.dataset.gldImageOriginal;
           if(original&&img.isConnected&&original!==img.src){
-            if(unavailablePreviews.size>=200)unavailablePreviews.delete(unavailablePreviews.values().next().value);
-            unavailablePreviews.add(img.src);
+            remember(unavailablePreviews,img.src,true);
             stats.requested++;img.src=original;return;
           }
           finished=true;noteFailure(img);
@@ -71,10 +81,11 @@
     }
   }
   async function resolve(url,loader){
-    if(resolved.has(url))return resolved.get(url);
+    const hit=recall(resolved,url);
+    if(hit!==undefined)return hit;
     if(pending.has(url))return pending.get(url);
     const promise=Promise.resolve().then(loader).then(value=>{
-      if(value){if(resolved.size>=200)resolved.delete(resolved.keys().next().value);resolved.set(url,value);}
+      if(value)remember(resolved,url,value);
       return value;
     });
     pending.set(url,promise);
