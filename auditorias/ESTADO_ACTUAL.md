@@ -1,3 +1,11 @@
+## 07/12/2026 — P4-0035: controles sobre Worker 234 y traspasos de servidor
+
+Referencia oficial `main/worker/worker.txt` en `5afbe3dd`, objeto Git `cdcec93de4b94067fdcfe470fd1d8107d2232c77`. 19.650 saltos de línea, sin salto final (19.651 posiciones al separar el texto). En checkout aislado de main: 74/74 pruebas de circuitos, Eventos, Actividades, edición de suscriptores y coordinación; 17/17 de recuperación comercial, contratos e invalidación GH. Ensayo focalizado de búsqueda de suscriptores aprobado con copia confirmada y bloqueo explícito sin copia. Evidencias individuales y suites en P4-0035-T01–T10. Este bloque no cambia el Worker ni interviene en #130.
+
+Transferidos al responsable único: T05, dos escrituras para un cambio de ciudad aplicado cuyo acuse se pierde y se repite; T06, candidato en memoria que evalúa la habilitación antes de leer piezas y catálogos (0+0 frente a 1+1 en el caso deshabilitado); T08, GET Favoritos sin copia válida consulta Firestore una vez y guarda la proyección una vez, frente a cero y cero con copia válida. Preservar dependencias de #125, #129, #130 y #131 en sus circuitos; estas comprobaciones no acreditan sus candidatos ni determinan la causa de los incidentes originales.
+
+La consulta nueva de Cloudflare Observability del 06/12 00:00 UTC al 07/12 12:00 UTC, servicio login, filtro de estado ≥500, devolvió serie sin agregados. Las 17 respuestas históricas siguen sin trazas individuales. Los contadores de ensayo no son facturación, medición de escalabilidad ni ahorro neto. Sin mutaciones de producción, despliegue ni nuevos cierres.
+
 ## 07/12/2026 — P4-0025-T01: cambio de nombre aislado
 
 PR #125, candidato `787dc1c4` (Worker modificado `9aeff9e6`): se separa cambio de nombre de modificación de permisos; se retira la invalidación de las cuentas anterior al guardado cuando sólo cambia el nombre. Cuatro casos de prueba aprobados en [47841017091](https://github.com/liqko/guia-local-dolores/actions/runs/47841017091); diagnóstico del editor [47841017156](https://github.com/liqko/guia-local-dolores/actions/runs/47841017156) aprobado. Tres vínculos: cero revocaciones/llamadas DO del circuito de guardado, tres bajas de bundle (una por cuenta), un GET de relaciones, 7 KV en ficha y 8 en administración. Queda una lectura fuente de revisión para ficha/commit admin y dos para patch admin. No acredita mínimo total, recuperación de guardado de nombre incierto ni actualización visual de nombres heredados. El titular exige autorización operativa en Cloudflare sin comprobaciones Firestore adicionales, revocación inmediata sin ventanas, misma arquitectura y sin traslado de costos. El candidato continúa no aprobado; falta resolver el circuito de autoridad y recuperación, comprobar consumos totales y reversión. Inventario `73da8f3a`. Sin fusión ni instalación; Worker 234 intacto.
@@ -419,11 +427,11 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 13
-- Diagnosticadas: 6
+- Pendientes de diagnóstico: 12
+- Diagnosticadas: 7
 - En corrección: 10
-- Corregidas y probadas localmente: 11
-- Publicadas y verificadas: 5
+- Corregidas y probadas localmente: 10
+- Publicadas y verificadas: 6
 - Bloqueadas: 0
 - Mediciones comparativas completas: 0
 
