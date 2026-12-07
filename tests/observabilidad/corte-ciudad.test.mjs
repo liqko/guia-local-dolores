@@ -618,6 +618,15 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(difference.delta.from,oldRevision);assert.equal(difference.delta.revision,revision);
     assert.equal(difference.validator,protocolBook.validator);
     assert.deepEqual(bookTools.applyDelta(oldBook,difference.delta).modules,protocolBook.modules);
+    const oldConfirmed={...oldBook,confirmedCutoff:cutoff,validator:'a'.repeat(64),hasVetoes:false,stale:false};
+    const accepted=bookTools.acceptConfirmed('DOL',protocolBook);
+    assert.deepEqual(bookTools.acceptConfirmed('DOL',difference,oldConfirmed),accepted);
+    assert.equal(bookTools.acceptConfirmed('DOL',acknowledgement,accepted),accepted);
+    assert.throws(()=>bookTools.acceptConfirmed('BAL',protocolBook));
+    assert.throws(()=>bookTools.acceptConfirmed('DOL',difference,{...oldConfirmed,hasVetoes:true}));
+    assert.throws(()=>bookTools.acceptConfirmed('DOL',acknowledgement,{...accepted,validator:'b'.repeat(64)}));
+    assert.throws(()=>bookTools.acceptConfirmed('DOL',{...protocolBook,stale:true},accepted));
+    assert.throws(()=>bookTools.acceptConfirmed('DOL',oldConfirmed,accepted));
     assert(differenceCost.bodyBytes<protocolColdCost.bodyBytes);
     assert(!JSON.stringify(difference.delta).includes('Retiro urgente'));
     const wrongBase=await queryCity('',oldRevision-1);assert.equal(wrongBase.status,200);assert.deepEqual((await wrongBase.json()).modules,protocolBook.modules);

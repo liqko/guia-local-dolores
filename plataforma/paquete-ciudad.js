@@ -177,6 +177,39 @@
   }
 
   /**
+   * Consume una respuesta autorizada del distribuidor sin reconstruir datos.
+   * El delta sólo es aplicable sobre una copia completa sin vetos de origen.
+   * @preserve
+   * @param {string} city
+   * @param {any} payload
+   * @param {any} [previous]
+   */
+  function acceptConfirmed(city,payload,previous=null){
+    const token=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+    const validMeta=value=>value?.city===city&&validRevision(value.revision)&&
+      Number.isSafeInteger(value.confirmedCutoff)&&value.confirmedCutoff>=0&&token(value.validator)&&
+      typeof value.hasVetoes==='boolean'&&value.stale===false;
+    const base=validMeta(previous)&&validBook(previous,city)?previous:null;
+    if(!validMeta(payload))throw Error('Edición confirmada inválida o no vigente');
+    if(base&&(payload.revision<base.revision||payload.confirmedCutoff<base.confirmedCutoff))throw Error('Retroceso de edición');
+    if(payload.unchanged===true){
+      if(payload.delta||payload.modules||!base||payload.validator!==base.validator||
+        payload.revision!==base.revision||payload.confirmedCutoff!==base.confirmedCutoff||
+        payload.hasVetoes!==base.hasVetoes)throw Error('Confirmación no corresponde a la copia local');
+      return base;
+    }
+    let book;
+    if(payload.delta!==undefined){
+      if(payload.modules||!base||base.hasVetoes||payload.delta.revision!==payload.revision)throw Error('Base diferencial no autorizada');
+      book=applyDelta(base,payload.delta);
+    }else{
+      book={city,revision:payload.revision,modules:payload.modules,...(payload.schema?{schema:payload.schema}:{})};
+    }
+    if(!validBook(book,city)||book.revision!==payload.revision)throw Error('Edición confirmada inválida');
+    return {...book,confirmedCutoff:payload.confirmedCutoff,validator:payload.validator,hasVetoes:payload.hasVetoes,stale:false};
+  }
+
+  /**
    * @preserve
    * @param {GLDCityBook231|null|undefined} book
    * @returns {GLDCityBook231|null}
@@ -437,7 +470,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { validPublicationIndex, applyDelta, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
+    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
