@@ -2298,9 +2298,10 @@
       "prioridad": "alta",
       "causa": "Enumeración repetida de deltas y lecturas de revisiones/copias de autorización que duplican la autoridad existente; se conserva la revisión durable de sesión y la revisión de titularidad.",
       "estado": "en_correccion",
-      "correccion": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura.",
+      "correccion": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura. Candidato posterior: separación del cambio de nombre y modificación de permisos, invalidación de nombres una vez después del guardado, sin revocar sesiones. Aún no conforme al contrato de lectura operativa sin Firestore.",
       "pruebas": [
-        "CI 4/4 en 32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524: contrato transversal, editor, control integral y puerta de auditoría; casos frío/caliente, KV atrasado, respuesta de commit perdida, revocación antes/después y guardado de ficha idéntica."
+        "CI 4/4 en 32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524: contrato transversal, editor, control integral y puerta de auditoría; casos frío/caliente, KV atrasado, respuesta de commit perdida, revocación antes/después y guardado de ficha idéntica.",
+        "787dc1c4: cuatro casos de nombre aislado (patch/commit, ficha/administración), aprobados en CI 47841017091; diagnóstico 47841017156 aprobado."
       ],
       "consumos": {
         "antes": null,
@@ -2308,10 +2309,11 @@
         "motivo": "Sin métricas reales antes/después bajo condiciones equivalentes"
       },
       "commits": [
-        "32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524"
+        "32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524",
+        "787dc1c40e3ad7a9ad6c701804199591f0d33288"
       ],
       "publicacion": "sin_cambio",
-      "siguiente": "Completar mínimo económico de invalidación por nombre, medición HTTP integral y coste DO/Firestore; acreditar seguridad ante fallo de revocación posterior, concurrencia durante guardado y retirada/reversión de deltas heredados. No fusionar ni instalar.",
+      "siguiente": "Completar en el mismo PR #125, sobre autoridad operativa existente de Cloudflare, sin consultas Firestore para verificar acceso habitual ni mecanismos paralelos. Revocación inmediata sin ventana intermedia, recuperación de guardado incierto, proyección mínima del nombre, mínimo económico total y reversión segura. No fusionar ni instalar.",
       "objetivos": [
         3,
         4
@@ -2330,9 +2332,9 @@
           ],
           "accion_necesaria": "Verificar revocación real y lecturas frías/calientes antes de tocar",
           "estado": "pendiente",
-          "correccion_aplicada": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura.",
+          "correccion_aplicada": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura. Candidato posterior: separación del cambio de nombre y modificación de permisos, invalidación de nombres una vez después del guardado, sin revocar sesiones. Aún no conforme al contrato de lectura operativa sin Firestore.",
           "prueba": "tests/observabilidad/acceso-unificado201.test.mjs; tests/paso4-circuitos.test.cjs; tests/roles159/titularidad.test.cjs; comparación dinámica de funciones reales con DB/KV simulados.",
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente | 06/12/2026: En main 426f2e78 y frente f2d1de24, frío simulado: una lectura base, una consulta de Firestore, una escritura de caché, un LIST y un GET delta. Dos lecturas calientes: dos lecturas base, dos LIST y dos GET delta, cero Firestore/escrituras; la baja se respeta. | 07/12/2026: PR #125, candidato sobre Worker 234, sin fusionar/instalar. Cuatro puertas CI aprobadas (47818623107, 47818622977, 47818623009, 47818622981). La comparación aislada usa tres vínculos; no es medición facturada ni recorrido HTTP completo. Revocación de sesiones antiguas previa y de sesiones emitidas durante el guardado al finalizar; el token intermedio puede existir durante el guardado. No acreditado bloqueo de toda esa ventana ni recuperación ante fallo del segundo revocado.",
+          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente | 06/12/2026: En main 426f2e78 y frente f2d1de24, frío simulado: una lectura base, una consulta de Firestore, una escritura de caché, un LIST y un GET delta. Dos lecturas calientes: dos lecturas base, dos LIST y dos GET delta, cero Firestore/escrituras; la baja se respeta. | 07/12/2026: PR #125, candidato sobre Worker 234, sin fusionar/instalar. Cuatro puertas CI aprobadas (47818623107, 47818622977, 47818623009, 47818622981). La comparación aislada usa tres vínculos; no es medición facturada ni recorrido HTTP completo. Revocación de sesiones antiguas previa y de sesiones emitidas durante el guardado al finalizar; el token intermedio puede existir durante el guardado. No acreditado bloqueo de toda esa ventana ni recuperación ante fallo del segundo revocado. | 07/12/2026: 787dc1c4, cuatro pruebas de nombre aislado aprobadas: 3 vínculos, 0 invocaciones DO de revocación, 3 DELETE de bundle únicos, 1 GET paquete inverso, total 7 KV en ficha y 8 KV en administración, sin reconstrucción de relaciones; todavía 1 lectura Firestore de revisión en commit/patch ficha y commit admin, 2 en patch admin. Sesión anterior válida. No es prueba de actualización visual de todos los nombres ni de mínimo integral. El titular rechaza consultas adicionales a Firestore para vigencia de relaciones/autorizaciones y exige revocación inmediata.",
           "consumos": {
             "antes": null,
             "despues": null,
@@ -2410,7 +2412,18 @@
                 2,
                 2
               ],
-              "advertencias": "Lectura inversa independiente comprueba versión administrativa; en frío añade consulta relaciones, relectura de revisión y PUT. Consulta GH por SID añade lectura durable; login ya conoce generación. Reconstrucción inicial de autorización heredada consulta administración. No acredita mínimo global."
+              "advertencias": "Lectura inversa independiente comprueba versión administrativa; en frío añade consulta relaciones, relectura de revisión y PUT. Consulta GH por SID añade lectura durable; login ya conoce generación. Reconstrucción inicial de autorización heredada consulta administración. No acredita mínimo global.",
+              "nombre_aislado": {
+                "vinculos": 3,
+                "kv_ficha": 7,
+                "kv_administracion": 8,
+                "bundle_delete": 3,
+                "revocaciones": 0,
+                "lecturas_fuente_commit_y_patch_ficha": 1,
+                "lecturas_fuente_patch_admin": 2,
+                "escrituras_fuente": 1,
+                "prueba": "47841017091"
+              }
             }
           },
           "hallazgos_ids": [
@@ -2419,9 +2432,9 @@
           "numero_ejecucion": 34,
           "traspaso": {
             "responsable": "worker233",
-            "siguiente_accion": "Completar mínimo económico de invalidación por nombre, medición HTTP integral y coste DO/Firestore; acreditar seguridad ante fallo de revocación posterior, concurrencia durante guardado y retirada/reversión de deltas heredados. No fusionar ni instalar.",
+            "siguiente_accion": "Completar en el mismo PR #125, sobre autoridad operativa existente de Cloudflare, sin consultas Firestore para verificar acceso habitual ni mecanismos paralelos. Revocación inmediata sin ventana intermedia, recuperación de guardado incierto, proyección mínima del nombre, mínimo económico total y reversión segura. No fusionar ni instalar.",
             "dependencia": "PR #125 permanece borrador; no tocar producción ni otras intervenciones.",
-            "referencia": "32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524"
+            "referencia": "787dc1c40e3ad7a9ad6c701804199591f0d33288"
           }
         }
       ]
