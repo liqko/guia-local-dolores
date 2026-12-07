@@ -1,3 +1,7 @@
+## 07/12/2026 — P4-0036-T01: entrega selectiva acreditada
+
+PR #122 (`4fc41aee`) con tres controles aprobados; integrado `9f045da0`. Firebase Hosting [47702027611](https://github.com/liqko/guia-local-dolores/actions/runs/47702027611) activó `068a41ef15ec5a66` desde `4a6c4d5f8987a59e`, incluyendo Guía, cargador y recurso inmutable `64f520b43b7ad8ab3bc8-tarjetas-imagenes.js`. El fallo posterior de Carcasa/Eventos no invalida la activación y permanece fuera de alcance. Navegación visual comprobó imágenes y disponibilidad del recurso, no métricas de red. Medición comparativa de versiones sobre datos actuales, sólo lectura: [47819324357](https://github.com/liqko/guia-local-dolores/actions/runs/47819324357) (`5c7f8470`). La captura histórica antes de publicación no se realizó. Tarea permanece abierta hasta evidencia comparable, sin republicar ni alterar Worker. P4-0033-T01 sigue en espera.
+
 ## 07/12/2026 — P4-0006-T01: solicitudes territoriales y control físico de Carcasa/Eventos
 
 `c224270f`. Guía embebida comparte el catálogo de Carcasa y Guía autónoma obtiene una sola copia bajo demanda. Eventos, Actividades y Promociones ya no solicitan un catálogo que no consumen. Aprobaron Chromium local, integridad de tres páginas y recursos públicos. La prueba de navegador comprueba expresamente que Guía autónoma no duplica solicitudes concurrentes.
