@@ -9,6 +9,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
 
 (async () => {
   const { prepareCityBooks } = await import('../../scripts/preparar-paquete-ciudad.mjs');
+  const { ultimoCorte } = await import('../../scripts/publicacion-runtime-node.mjs');
   const root = await mkdtemp(join(tmpdir(), 'gld-hosting-'));
   await cp(join(__dirname, '../../plataforma'), join(root, 'plataforma'), { recursive: true });
   const catalog = join(root, 'plataforma/territorio-cache.js');
@@ -25,7 +26,9 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
   async function publish(batches) {
     const territory = {revision:1,data:{success:true,ciudades:[{ciudad_id:city,nombre:'Dolores',pais_id:'ar',provincia_id:'ba'}],paises:[{pais_id:'ar',nombre:'Argentina'}],provincias:[{provincia_id:'ba',nombre:'Buenos Aires',pais_id:'ar'}]}};
     await writeFile(catalog, source.replace('/* GLD_TERRITORY_SNAPSHOT */ null', JSON.stringify(territory)));
-    await prepareCityBooks({ initial:[book], batches }, root);
+    const manifest=await prepareCityBooks({ initial:[book], batches }, root);
+    const cutoff=ultimoCorte();
+    await writeFile(join(root,'plataforma/paquetes-ciudad/publicacion.json'),JSON.stringify({cutoff,manifest}));
   }
   await publish([]);
   let published;
@@ -173,11 +176,26 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await rendered(edited.nombre);
     await rendered(added.nombre);
     assert(!await staleRow.isVisible());
+    published={...published,manifest:{[city]:{key:'ruta/inválida',revision:4,deltas:[3]}}};
+    packages.length=0;
+    await page.reload();
+    await rendered(edited.nombre);
+    assert(!await staleRow.isVisible());
+    assert.deepEqual(packages,['/plataforma/paquetes-ciudad/publicacion.json'],
+      'Un índice inválido no autoriza descargar el paquete del catálogo territorial');
     const evidence=await measurement();
     assert(evidence.hosting.requests>0&&evidence.hosting.bodyBytes>0);
     assert(evidence.requests.some(row=>row.path==='/guide'&&row.status===200&&row.bodyBytes>0&&row.consumption?.firestore?.read_calls===0));
     assert(evidence.requests.every(row=>row.path===null?!['hosting','worker'].includes(row.service):!row.path.includes('?')));
     console.log('Revisión urgente del mismo corte: alta, edición, baja y reversión del índice comprobadas.');
+    packages.length=0;
+    const guideFrame=page.frames().find(current=>current.parentFrame()===page.mainFrame()&&current.url().includes('anunciantes'));
+    assert(guideFrame,'Carcasa abrió el marco principal');
+    assert(await guideFrame.evaluate(()=>window.GLD_PAQUETE_CIUDAD===parent.GLD_PAQUETE_CIUDAD));
+    const eventEdition=await guideFrame.evaluate(city=>window.GLD_PAQUETE_CIUDAD.module(city,'events'),city);
+    assert.deepEqual(eventEdition,{success:true,events:[]});
+    assert.deepEqual(packages,[],'La consulta de Eventos en el marco reutiliza el lector de Carcasa');
+
   } finally {
     await browser.close();
     server.close();

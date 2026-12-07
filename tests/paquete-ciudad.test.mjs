@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { prepareCityBooks } from '../scripts/preparar-paquete-ciudad.mjs';
 import bookTools from '../plataforma/paquete-ciudad.js';
 
-const { client, lists } = bookTools;
+const { client, lists, validPublicationIndex } = bookTools;
 
 function initial(city) {
   return { city, revision: 1, modules: Object.fromEntries(
@@ -231,13 +231,13 @@ test('reconexión: un fallo de índice se reintenta bajo demanda sin contaminar 
   fetch:async(path,options)=>{
    calls.push([path,options.cache]);
    if(!respond)throw Error('transitorio');
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
+   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2,deltas:[]}}});
   }};
  runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
+  root,Date:{now:()=>time},AbortSignal,Map,validPublicationIndex,
   localBooks:()=>({get:async()=>old}),
   client:({manifest})=>({get:async city=>manifest(city)?.revision===2?fresh:old}),
-  validBook:()=>true,withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
+  validBook:book=>Boolean(book),withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
   replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
  });
  const loader=root.GLD_PAQUETE_CIUDAD;
@@ -264,17 +264,17 @@ test('reconexión: un fallo del paquete se recupera sin volver a leer el índice
  const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
   fetch:async(path,options)=>{
    calls.push([path,options.cache]);
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
+   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2,deltas:[]}}});
   }};
  runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
+  root,Date:{now:()=>time},AbortSignal,Map,validPublicationIndex,
   localBooks:()=>({get:async()=>old}),
   client:({manifest})=>({get:async city=>{
    packageReads++;
    assert.equal(manifest(city).revision,2);
-   return respond?fresh:{...old,stale:true};
+   return respond?fresh:{...old,stale:true,needsVerification:old};
   }}),
-  validBook:()=>true,withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
+  validBook:book=>Boolean(book),withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
   replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
  });
  const loader=root.GLD_PAQUETE_CIUDAD;

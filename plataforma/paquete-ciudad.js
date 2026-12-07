@@ -70,6 +70,25 @@
   const validRevision = value => typeof value==='number' && Number.isSafeInteger(value) && value > 0;
   /**
    * @preserve
+   * @typedef {{cutoff:number,manifest:Record<string,GLDCityManifestEntry231>}} GLDCityPublishedIndex231
+   * @param {unknown} value
+   * @returns {value is GLDCityPublishedIndex231}
+   */
+  function validPublicationIndex(value) {
+    if (!value || typeof value !== 'object') return false;
+    /** @preserve @type {Partial<GLDCityPublishedIndex231>} */
+    const index = value;
+    return typeof index.cutoff === 'number' && Number.isSafeInteger(index.cutoff) && index.cutoff >= 0 &&
+      Boolean(index.manifest && typeof index.manifest === 'object' && !Array.isArray(index.manifest) &&
+        Object.entries(index.manifest).every(([city, entry]) =>
+          city.trim() === city && city.length > 0 && typeof entry?.key === 'string' &&
+          /^[\w-]+$/.test(entry.key) && validRevision(entry.revision) &&
+          Array.isArray(entry.deltas) && entry.deltas.every(from => validRevision(from) && from < entry.revision) &&
+          new Set(entry.deltas).size === entry.deltas.length));
+  }
+
+  /**
+   * @preserve
    * @param {unknown} input
    * @param {string} city
    * @returns {input is GLDCityBook231}
@@ -179,6 +198,12 @@
     return {...book,stale:true,modules:Object.fromEntries(independent)};
   }
 
+  /** @preserve @param {GLDCityBook231|null} previous */
+  function staleEdition(previous) {
+    const safe=withoutStalePublications(previous);
+    return safe&&previous?{...safe,needsVerification:previous}:safe;
+  }
+
   /**
    * @preserve
    * @param {GLDCityClientOptions231} options
@@ -207,7 +232,7 @@
       const previous=validBook(cached,city)?cached:null;
       if (!stillCurrent(city, info)) return api.get(city);
       if (previous?.revision===info.revision) return previous;
-      if (previous && previous.revision>info.revision) return withoutStalePublications(previous);
+      if (previous && previous.revision>info.revision) return staleEdition(previous);
 
       try {
         const isDelta = previous && info.deltas?.includes(previous.revision);
@@ -234,8 +259,7 @@
         return stillCurrent(city, info) ? book : api.get(city);
       } catch (_) {
         if(!stillCurrent(city,info))return api.get(city);
-        const safe=withoutStalePublications(previous);
-        return safe&&previous?{...safe,needsVerification:previous}:safe;
+        return staleEdition(previous);
       }
     }
 
@@ -413,7 +437,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { applyDelta, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
+    module.exports = { validPublicationIndex, applyDelta, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
@@ -458,17 +482,6 @@
   const storage=localBooks();
   /**
    * @preserve
-   * @param {string} city
-   * @returns {GLDCityManifestEntry231|undefined}
-   */
-  const embedded=city=>{
-    const catalog='GLD_CATALOGO_TERRITORIAL' in root?root.GLD_CATALOGO_TERRITORIAL:undefined;
-    if(!catalog||typeof catalog!=='object'||!('paqueteCiudad' in catalog)||catalog.paqueteCiudad==null)return undefined;
-    if(typeof catalog.paqueteCiudad!=='function')throw Error('Catálogo territorial inválido');
-    return catalog.paqueteCiudad(city);
-  };
-  /**
-   * @preserve
    * @param {string} path
    * @param {RequestInit} [options]
    */
@@ -480,28 +493,15 @@
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.json();
   }
-  /** @preserve @typedef {{cutoff:number,manifest:Record<string,GLDCityManifestEntry231>}} GLDCityPublishedIndex231 */
   /** @preserve @type {GLDCityPublishedIndex231|undefined} */
   let published;
-  /** @preserve @type {GLDCityPublishedIndex231|undefined} */
-  let observed;
-  /**
-   * @preserve
-   * @param {string} city
-   */
-  function newerEdition(city) {
-    if (!observed || !Object.hasOwn(observed.manifest,city)) return null;
-    const current=observed.manifest[city],previous=embedded(city);
-    return validRevision(current?.revision)&&current.revision>(previous?.revision??0)?current:null;
-  }
   const checks=new Map();
-  const books=client({
-    manifest:city=>published
-      ? (Object.hasOwn(published.manifest,city)?published.manifest[city]:null)
-      : newerEdition(city)??embedded(city),
-    storage,
-    fetchJson,
-  });
+  /** @preserve @param {string} city */
+  function publishedCity(city){
+    const manifest=published?.manifest;
+    return manifest&&Object.hasOwn(manifest,city)?manifest[city]:null;
+  }
+  const books=client({manifest:publishedCity,storage,fetchJson});
   const retryDelay=15000;
   /** @preserve @type {Promise<void>|null|undefined} */
   let verification;
@@ -510,11 +510,10 @@
     if(verified||verification)return verification;
     if(offline()||Date.now()<retryAfter)return;
     verification=fetchJson('/plataforma/paquetes-ciudad/publicacion.json',{cache:verifySince?'no-store':'no-cache'}).then(data=>{
-      if(!Number.isSafeInteger(data?.cutoff)||!data.manifest||typeof data.manifest!=='object'||Array.isArray(data.manifest)){
-        throw Error('Índice de publicaciones inválido');
-      }
-      observed=data;
-      if(data.cutoff>=verifySince)published=data;
+      if(!validPublicationIndex(data))throw Error('Índice de publicaciones inválido');
+      // The cut, urgent amendments and cut markers share this single index.
+      // The territorial catalog is never sufficient to authorize a download.
+      published=data;
       verified=true;
       checks.clear();
     }).catch(()=>{retryAfter=Date.now()+retryDelay;}).finally(()=>{verification=null;});
@@ -526,34 +525,31 @@
    * @param {{retryAfter:number}} entry
    */
   async function getVerified(city,entry){
-    await verify();
-    const advanced=newerEdition(city);
-    let previous;
-    if(published||advanced){
+    const active=publishedCity(city);
+    // An installed index can explicitly retire a city. Never recover it locally.
+    if(published&&!active)return {city,stale:true,modules:{},needsVerification:{}};
+
+    /** @preserve @type {GLDCityBook231|null} */
+    let previous=null;
+    if(active){
       const book=await books.get(city);
-      if((!book||book.stale)&&(advanced||Object.hasOwn(published?.manifest??{},city))){
-        entry.retryAfter=Date.now()+retryDelay;
-      }
-      if(book&&!book.stale){
-        if(published)return book;
-        // A newer revision within the same cutoff carries edits and additions,
-        // but the live authority check still governs visibility on reconnect.
-        previous=book;
-      }
+      if(book&&!book.stale&&(published?.cutoff??0)>=verifySince)return book;
+      const candidate=book?.stale&&'needsVerification' in book?book.needsVerification:book;
+      if(validBook(candidate,city))previous=candidate;
+      if(!book||book.stale)entry.retryAfter=Date.now()+retryDelay;
     }
     if(!previous){
-      try { previous=await storage.get(city); } catch (_) {}
+      try {
+        const cached=await storage.get(city);
+        if(validBook(cached,city))previous=cached;
+      }catch(_){}
     }
-    if(!previous&&!published&&!advanced){
-      if(!embedded(city))return null;
-      previous=await books.get(city);
-    }
-    const verifiedPrevious=validBook(previous,city)?previous:null;
-    const independent=withoutStalePublications(verifiedPrevious)??{city,stale:true,modules:{}};
-    const active=published&&Object.hasOwn(published.manifest,city)?published.manifest[city]:null;
-    const permitted=!published||(active&&verifiedPrevious&&verifiedPrevious.revision<=active.revision);
-    return {...independent,needsVerification:permitted?verifiedPrevious??{}:{}};
+    // On reconnect or failure, retain only independently usable modules and
+    // expose the local edition as candidates for the existing removal mask.
+    const independent=withoutStalePublications(previous)??{city,stale:true,modules:{}};
+    return {...independent,needsVerification:previous??{}};
   }
+
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     /**
      * @preserve
@@ -561,7 +557,6 @@
      */
     async get(cityId){
       await verify();
-      if(!verifySince)return books.get(cityId);
       const city=String(cityId??'').trim();
       let entry=checks.get(city);
       if(!entry||(entry.retryAfter&&Date.now()>=entry.retryAfter&&!offline())){

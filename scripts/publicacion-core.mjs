@@ -16,12 +16,12 @@ const HOSTING_FILE_HASH229=/^[0-9a-f]{64}$/;
  * @typedef {{city:string,from?:number,changes?:Record<string,GLDCutChange231>,replacements?:Record<string,GLDCutRow231>}} GLDCutCityChange231
  * @typedef {{after:number,cutoff:number,complete:boolean,cities:GLDCutCityChange231[],initial?:GLDCutBook231[],retired?:string[],urgent?:boolean,urgentDay?:number,urgentGuards?:{city:string,module:string,id:string}[],schema?:GLDCutSchema231,recoveredAt?:number,gh_summary?:{revisions?:Record<string,number>}}} GLDCutSource231
  * @typedef {{readFile:(path:string,encoding:'utf8')=>Promise<string>,writeFile:(path:string,contents:string,options?:{mode:number})=>Promise<void>,mkdir:(path:string,options:{recursive:boolean})=>Promise<unknown>}} GLDCutIo231
- * @typedef {{applyDelta:(book:GLDCutBook231,delta:GLDCutDelta231)=>GLDCutBook231,idOf:(row:GLDCutRow231,key:string)=>string,schemaOf:(book:{schema?:GLDCutSchema231})=>GLDCutSchema231,validBook:(book:unknown,city:string)=>book is GLDCutBook231}} GLDCutBookTools231
+ * @typedef {{validPublicationIndex:(index:unknown)=>boolean,applyDelta:(book:GLDCutBook231,delta:GLDCutDelta231)=>GLDCutBook231,idOf:(row:GLDCutRow231,key:string)=>string,schemaOf:(book:{schema?:GLDCutSchema231})=>GLDCutSchema231,validBook:(book:unknown,city:string)=>book is GLDCutBook231}} GLDCutBookTools231
  * @param {{io:GLDCutIo231,join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,encodeCity:(city:string)=>string,bookTools:GLDCutBookTools231}} ports
  */
 export function createCutCore({io,join,isDeepStrictEqual,encodeCity,bookTools}){
 const {readFile,writeFile,mkdir}=io;
-const { applyDelta, idOf, schemaOf, validBook } = bookTools;
+const { applyDelta, idOf, schemaOf, validBook, validPublicationIndex } = bookTools;
 const marker = '/* GLD_CITY_BOOKS */ {}';
 const publicPath = 'plataforma/paquetes-ciudad';
 const dayMs = 86400000;
@@ -52,6 +52,17 @@ function validateManifest(manifest) {
         entry.deltas.some(revision => !Number.isSafeInteger(revision) || revision < 1 || revision >= entry.revision) ||
         new Set(entry.deltas).size !== entry.deltas.length) throw Error('Versión publicada inválida');
   }
+}
+
+/**
+ * @preserve
+ * @param {GLDCutIndex231} index
+ */
+function requirePublicationIndex(index) {
+  if (!validPublicationIndex(index)) throw Error('Índice de publicaciones inválido');
+  requireCut(index.cutoff);
+  validateManifest(index.manifest);
+  return index;
 }
 
 /**
@@ -306,7 +317,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   }
   return {changed,cutoff:source.cutoff,manifest};
 }
-return {aplicarCorte,ultimoCorte,ghCityMembership219};
+return {aplicarCorte,ultimoCorte,ghCityMembership219,requirePublicationIndex};
 }
 /**
  * @preserve
@@ -446,9 +457,9 @@ return {preparePublicTerritory};
 /**
  * @preserve
  * @typedef {{join:(...parts:string[])=>string,isDeepStrictEqual:(a:unknown,b:unknown)=>boolean,sha256:(value:GLDPublicationBytes231)=>Promise<string>,byteLength:(value:GLDPublicationBytes231)=>number}} GLDPublicationUtilities231
- * @param {GLDPublicationUtilities231 & {io:GLDCutIo231,aplicarCorte:ReturnType<typeof createCutCore>['aplicarCorte'],ultimoCorte:ReturnType<typeof createCutCore>['ultimoCorte'],defaultIdentity:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,gzip:(value:string)=>Promise<GLDPublicationBytes231>}} ports
+ * @param {GLDPublicationUtilities231 & {io:GLDCutIo231,aplicarCorte:ReturnType<typeof createCutCore>['aplicarCorte'],ultimoCorte:ReturnType<typeof createCutCore>['ultimoCorte'],requirePublicationIndex:ReturnType<typeof createCutCore>['requirePublicationIndex'],defaultIdentity:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,gzip:(value:string)=>Promise<GLDPublicationBytes231>}} ports
  */
-export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,defaultIdentity,...deps}){
+export function createPublisherCore({io,join,isDeepStrictEqual,sha256,byteLength,aplicarCorte,ultimoCorte,requirePublicationIndex,defaultIdentity,...deps}){
 const {gzip}=deps;
 const {readFile,writeFile,mkdir}=io;
 const worker = 'https://login.liqkoargentina.workers.dev/internal/city-books';
@@ -515,7 +526,7 @@ async function publicarPaquetes(settings) {
     let installed;
     if(mode==='commit-urgent'&&!ghSummaryPath)throw Error('Falta resumen de publicación urgente');
     if(verifyPublished||ghSummaryPath){
-      installed=await readJson(read,new URL(indexPath,hosting),{cache:'no-store',observe});
+      installed=requirePublicationIndex(await readJson(read,new URL(indexPath,hosting),{cache:'no-store',observe}));
       if(installed.cutoff!==cutoff)throw Error('Hosting todavía no confirma el índice del corte');
       if(verifyPublished){if(stage===undefined)throw Error('Falta la etapa para comprobar el índice del corte');const expected=JSON.parse(await readFile(join(stage,indexPath),'utf8'));if(!isDeepStrictEqual(expected,installed))throw Error('Hosting todavía no confirma el índice del corte');}
     }
@@ -542,6 +553,7 @@ async function publicarPaquetes(settings) {
     allowMissing:true,observe,headers:{'Accept-Encoding':'identity'},
     capture:captured=>{base={status:captured.response.status,hash:null};indexSource=captured.raw;},
   });
+  if(previous!==null)requirePublicationIndex(previous);
   if(planPath){
     if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
     if(base.status===200)base.hash=await sha256(await gzip(indexSource));
