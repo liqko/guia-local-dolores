@@ -6295,7 +6295,7 @@ function promoContactPayload(){
 
 function buildPromoPayloadFromForm_(){
   const sede=promoSelectedSede();
-  return {contenido_adulto:document.getElementById('promo-adulto')?.value==='true',promo:promoGet('promo-text'),categoria:promoGet('promo-categoria'),sede_id:sede?String(sede.sede_id||'').trim():'',ciudad_id:sede?String(sede.ciudad_id||'').trim():'',img:promoGet('promo-img'),...promoContactPayload(),desde:promoGet('promo-desde'),hasta:promoGet('promo-hasta'),otros:promoGet('promo-otros')};
+  return {contenido_adulto:document.getElementById('promo-adulto')?.value==='true',promo:promoGet('promo-text'),...promoCategoryPayload(),sede_id:sede?String(sede.sede_id||'').trim():'',ciudad_id:sede?String(sede.ciudad_id||'').trim():'',img:promoGet('promo-img'),...promoContactPayload(),desde:promoGet('promo-desde'),hasta:promoGet('promo-hasta'),otros:promoGet('promo-otros')};
 }
 
 function promoSetCreateMode(){
@@ -6311,8 +6311,7 @@ function promoUpdateCount(){const field=document.getElementById('promo-otros'),c
 function promoClearForm(){
   document.getElementById('promo-adulto').value='false';
   document.getElementById('promo-text').value = '';
-  document.getElementById('promo-categoria').value = '';
-  gldRefreshSearchableSelect_(document.getElementById('promo-categoria'));
+  promoFillCategorySelect();
   cargarSedesPromo('');
   document.getElementById('promo-desde').value = '';
   document.getElementById('promo-hasta').value = '';
@@ -6444,8 +6443,7 @@ function promoAbrirFormulario_(found, duplicar=false){
   btn.removeAttribute('disabled');
   document.getElementById('promo-adulto').value=found.contenido_adulto===true?'true':'false';
   document.getElementById('promo-text').value=found.promo||'';
-  document.getElementById('promo-categoria').value=found.categoria||'';
-  gldRefreshSearchableSelect_(document.getElementById('promo-categoria'));
+  promoFillCategorySelect(found,duplicar);
   cargarSedesPromo(found.sede_id||'');
   promoActualizarSede(found);
   document.getElementById('promo-desde').value=toDateInputValue(found.desde);
@@ -6583,15 +6581,33 @@ function cargarCiudadesPromo(){
   cargarSedesPromo(promoGet('promo-sede'));
 }
 
-function promoCategoryNames(items){
-  return (Array.isArray(items) ? items : [])
-    .map(c=>{
-      if(c && typeof c==='object'){
-        return String(c.titulo || c.nombre || c.name || '').trim();
-      }
-      return String(c || '').trim();
-    })
-    .filter(Boolean);
+function promoCategoryRows(items){
+  const rows=new Map();
+  for(const c of Array.isArray(items)?items:[]){
+    if(!c||typeof c!=='object'||c.eliminado===true)continue;
+    const state=c.activo??c.activa;
+    if(state!==undefined&&![true,1,'true','1','si','sí','x','activo','activa'].includes(typeof state==='string'?state.trim().toLowerCase():state))continue;
+    const id=String(c.categoria_id||c.id||'').trim(),label=String(c.nombre||c.titulo||c.categoria||c.name||'').trim();
+    if(id&&label)rows.set(id,{id,label});
+  }
+  return [...rows.values()];
+}
+function promoFillCategorySelect(found=null,duplicar=false){
+  const sel=document.getElementById('promo-categoria');if(!sel)return;
+  const rows=promoCategoryRows(promoState.categorias),previousId=String(found?.categoria_id||'').trim(),previousName=String(found?.categoria||'').trim();
+  sel.replaceChildren(new Option('Elegí la categoría',''));
+  for(const row of rows){const option=new Option(row.label,row.id);option.dataset.categoryName=row.label;option.dataset.categoryId=row.id;sel.appendChild(option);}
+  const match=previousId?rows.find(r=>r.id===previousId):rows.find(r=>r.label===previousName);
+  if(match)sel.value=match.id;
+  else if(found&&!duplicar&&previousName){
+    const option=new Option(previousName+' (histórica)',previousId||'__historica__');
+    option.dataset.categoryName=previousName;option.dataset.categoryId=previousId;option.dataset.historical='1';sel.appendChild(option);sel.value=option.value;
+  }
+  gldRefreshSearchableSelect_(sel);
+}
+function promoCategoryPayload(){
+  const option=document.getElementById('promo-categoria')?.selectedOptions?.[0];
+  return {categoria:String(option?.dataset.categoryName||''),...(option?.dataset.categoryId?{categoria_id:option.dataset.categoryId}:{})};
 }
 
 async function loadPromosPanelData(){
@@ -6626,7 +6642,7 @@ async function loadPromosPanelData(){
       promos:Array.isArray(data.promos) ? data.promos : []
     };
 
-    fillSelectOptions('promo-categoria',promoCategoryNames(promoState.categorias),'Categoría de la promo');
+    promoFillCategorySelect();
     cargarSedesPromo('');
 
     window.__lastPromos=promoState.promos;
@@ -8558,6 +8574,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       if(Object.hasOwn(promoPatch,'promo')&&promo.length>300){promoShowError_('El texto de la promo admite hasta 300 caracteres.');return;}
       if(Object.hasOwn(promoPatch,'otros')&&String(promoPayload.otros||'').length>120){promoShowError_('La aclaración adicional admite hasta 120 caracteres.');return;}
       if(!promo){ promoShowError_('Ingresá el texto de la promo.'); return; }
+      if(!categoria){promoShowError_('Elegí una categoría de la promo.');return;}
       if(!sede_id){ promoShowError_('Elegí la sede de la promo.'); return; }
       if(!ciudad_id){ promoShowError_('La sede elegida no tiene ciudad asignada.'); return; }
       if(!desde){ promoShowError_('Elegí la fecha desde.'); return; }

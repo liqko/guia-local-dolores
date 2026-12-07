@@ -4079,9 +4079,8 @@ var paused = (/** @type {GLDRecord228} */ p) => bool11(p && p.pausado);
 function categoryFrom(catalogs, /** @type {unknown} */ value) {
   const needle = text29(value);
   const norm14 = (/** @type {unknown} */ s) => text29(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  return (catalogs.categorias || []).find(
-    (/** @type {GLDRecord228} */ c) => text29(c.categoria_id || c.id) === needle || norm14(c.nombre || c.titulo || c.categoria || c.id) === norm14(needle)
-  ) || null;
+  const rows=(catalogs.categorias||[]).filter(c=>active3(c)&&c.eliminado!==true);
+  return rows.find(c=>text29(c.categoria_id||c.id)===needle)||rows.find(c=>norm14(c.nombre||c.titulo||c.categoria||c.id)===norm14(needle))||null;
 }
 /** @param {GLDTerritoryCatalog231} territory */
 function cityExists(territory, /** @type {string} */ cityId) {
@@ -4110,8 +4109,8 @@ async function promosPanelDataV2({ db, cache, advertiserId, cupoFromAdmin }) {
     promos_guardadas_max: cupoGuardado(cupoFromAdmin(admin))
   };
 }
-/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,cache:Pick<GLDCachePort228,'get'>,advertiserId:string,data:GLDRecord228}} options */
-async function validateContext({ db, cache, advertiserId, data }) {
+/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,cache:Pick<GLDCachePort228,'get'>,advertiserId:string,data:GLDRecord228,historicalCategory?:GLDRecord228|null}} options */
+async function validateContext({ db, cache, advertiserId, data, historicalCategory = /** @type {GLDRecord228|null} */ (null) }) {
   const [territory, catalogs] = await Promise.all([
     cache.get("territorio:public:v1"),
     cache.get("catalogs:promos:v1")
@@ -4119,7 +4118,8 @@ async function validateContext({ db, cache, advertiserId, data }) {
   const cityId = text29(data.ciudad_id);
   if (!cityId || !territory || !cityExists(territory, cityId)) throw new Error("La ciudad indicada no existe o no está activa.");
   const cat = categoryFrom(catalogs || {}, data.categoria_id || data.categoria);
-  if (!cat) throw new Error("La categoría indicada no existe.");
+  const retained=historicalCategory&&text29(data.categoria_id)===text29(historicalCategory.categoria_id)&&text29(data.categoria)===text29(historicalCategory.categoria)?historicalCategory:null;
+  if (!cat&&!retained) throw new Error("La categoría indicada no existe.");
   const sedeId = text29(data.sede_id);
   if (sedeId) {
     const sedes = await db.queryEqual("anunciantes_sedes", "anunciante_id", advertiserId, 500);
@@ -4129,9 +4129,9 @@ async function validateContext({ db, cache, advertiserId, data }) {
   }
   return {
     cityId,
-    categoria_id: text29(cat.categoria_id || cat.id),
-    categoria: text29(cat.nombre || cat.titulo || cat.categoria),
-    logo_categoria: text29(cat.logo)
+    categoria_id: cat?text29(cat.categoria_id || cat.id):text29(retained?.categoria_id),
+    categoria: cat?text29(cat.nombre || cat.titulo || cat.categoria):text29(retained?.categoria),
+    logo_categoria: cat?text29(cat.logo):text29(retained?.logo_categoria)
   };
 }
 /** @param {GLDPromoQuota231 & {excludeId?:string}} options */
@@ -4235,7 +4235,7 @@ async function promoUpdateV2({ db, cache, advertiserId, body, cupoFromAdmin }) {
   if (contextChanged) {
     const contextData = { ...next };
     if (Object.prototype.hasOwnProperty.call(data, "categoria") && !Object.prototype.hasOwnProperty.call(data, "categoria_id")) delete contextData.categoria_id;
-    const ctx = await validateContext({ db, cache, advertiserId, data: contextData });
+    const ctx = await validateContext({ db, cache, advertiserId, data: contextData, historicalCategory:current });
     next.ciudad_id = ctx.cityId;
     next.categoria_id = ctx.categoria_id;
     next.categoria = ctx.categoria;
@@ -9492,7 +9492,10 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   const current = (admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
   if(t==='promos_categorias'){
     if(!Array.isArray(admin[t]))throw httpError('El catálogo administrativo de Promociones todavía no está preparado.',503);
-    if(current?.eliminado===true)throw httpError('La categoría eliminada conserva sus referencias históricas.',409);
+    if(current?.eliminado===true){
+      if(item.eliminado===true&&Object.keys(item).every(k=>['categoria_id','activo','eliminado'].includes(k))&&item.activo!==true)return {success:true,updated:false,tipo:t,item:current,firestore_writes:0,firestore_reads:0};
+      throw httpError('La categoría eliminada conserva sus referencias históricas.',409);
+    }
     const merged={...current,...payload};
     const nombre=text79(merged.nombre||merged.titulo||merged.categoria);
     if(!nombre||nombre.length>160)throw httpError('Nombre de categoría inválido.',400);
@@ -9918,7 +9921,7 @@ async function gldFuncEndpoint166(ctx){
 }
 
 // Recuperación del catálogo omitido, exclusivamente en el productor autorizado.
-/** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDReadWriteCache231,admin:GLDRecord228}} options */
+/** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:Pick<GLDCachePort228,'get'|'put'|'del'>,admin:GLDRecord228}} options */
 async function recoverPromoCategories129({db,cache,admin}){
  if(Array.isArray(admin.promos_categorias))return false;
  const rows=await db.listCollection('promos_categorias');

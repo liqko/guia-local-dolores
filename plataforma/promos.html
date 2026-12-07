@@ -425,7 +425,7 @@
     let filtrados = [];
     let currentPage = 1;
     const itemsPerPage = window.GLD_PAGINACION.pageSize();
-    let categoriasSet = new Set();
+    let categoriasSet = new Map();
     let categoriaFiltro = "";
 
     let incomingPromoFilter = null;
@@ -574,19 +574,27 @@
       } catch (e) { return ''; }
     }
 
+    function promoCategoryKey(row){
+      const id=String(row?.categoria_id||'').trim(),name=String(row?.categoria||'').trim().toLowerCase();
+      return id?'id:'+id:name?'nombre:'+name:'';
+    }
+    function promoCategoryGroups(rows){
+      const groups=new Map();
+      for(const row of rows){
+        const key=promoCategoryKey(row),label=String(row.categoria||'').trim();if(!key||!label)continue;
+        if(!groups.has(key))groups.set(key,{label,logo:row.logo_categoria||'',aliases:new Set()});
+        groups.get(key).aliases.add(label.toLowerCase());
+      }
+      return groups;
+    }
     // Render categories bar with logo at start
     function renderCategoriesBar() {
       const bar = document.getElementById('categoriesBar');
       bar.innerHTML = '';
       if (categoriasSet.size <= 1) return;
-      Array.from(categoriasSet).forEach(cat => {
-        // Find a logo_categoria for this category
-        let logoCat = "";
-        for (let c of comerciosData) {
-          if (c.categoria && c.categoria === cat && c.logo_categoria) { logoCat = c.logo_categoria; break; }
-        }
+      categoriasSet.forEach(({label:cat,logo:logoCat},key) => {
         const btn = document.createElement('button');
-        btn.className = 'category-chip' + (categoriaFiltro === cat ? ' selected' : '');
+        btn.className = 'category-chip' + (categoriaFiltro === key ? ' selected' : '');
 
         // Logo al inicio
         let imgHtml = '';
@@ -594,7 +602,7 @@
 
         btn.innerHTML = imgHtml + escapeHtml(cat);
         btn.onclick = () => {
-          categoriaFiltro = (categoriaFiltro === cat ? '' : cat);
+          categoriaFiltro = (categoriaFiltro === key ? '' : key);
           document.getElementById('search').value = '';
           aplicarFiltro('');
         };
@@ -896,10 +904,11 @@
     function aplicarFiltro(search) {
       const q = (search||'').trim().toLowerCase();
       if (categoriaFiltro) {
-        filtrados = comerciosData.filter(c => c.categoria && c.categoria.toLowerCase() === categoriaFiltro.toLowerCase());
+        filtrados = comerciosData.filter(c => promoCategoryKey(c) === categoriaFiltro);
       } else if (q) {
-        let matchCat = Array.from(categoriasSet).find(cat => cat.toLowerCase() === q);
-        if (matchCat) { categoriaFiltro = matchCat; filtrados = comerciosData.filter(c => c.categoria && c.categoria.toLowerCase() === matchCat.toLowerCase()); }
+        const matches=[...categoriasSet].filter(([,group])=>group.aliases.has(q)).map(([key])=>key);
+        if(matches.length===1){categoriaFiltro=matches[0];filtrados=comerciosData.filter(c=>promoCategoryKey(c)===categoriaFiltro);}
+        else if(matches.length>1){filtrados=comerciosData.filter(c=>matches.includes(promoCategoryKey(c)));}
         else {
           filtrados = comerciosData.filter(c => {
             const main = (c.anunciante && c.anunciante.toLowerCase().includes(q)) || (c.categoria && c.categoria.toLowerCase().includes(q)) || (c.promo && c.promo.toLowerCase().includes(q));
@@ -1048,7 +1057,7 @@
         }
 
         filtrados = comerciosData;
-        categoriasSet = new Set(comerciosData.map(c => c.categoria).filter(Boolean));
+        categoriasSet = promoCategoryGroups(comerciosData);
         renderCards(filtrados,currentPage);
         renderCategoriesBar();
         gldPromoAvisar('ready','');

@@ -94,3 +94,15 @@ test('Promociones: recuperación conserva IDs y estados; alta, edición, pausa, 
  assert.equal(ads.categorias.find(x=>x.categoria_key==='P:OLD').categoria_heredada,true);
  assert.equal(ads.categorias.find(x=>x.categoria_key==='P:NEW').categoria_heredada,undefined);
 });
+
+test('Anunciante y Usuario conservan identidad de categoría sin agrupar por nombre; pausa y baja no son opciones de alta',async()=>{
+ const [login,promos]=await Promise.all(['login.html','promos.html'].map(file=>readFile(new URL('../../plataforma/'+file,import.meta.url),'utf8')));
+ const extract=(html,start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i+1);assert(i>=0&&j>i);return html.slice(i,j);};
+ const context=vm.createContext({});
+ vm.runInContext(extract(login,'function promoCategoryRows(items){','function promoFillCategorySelect')+extract(promos,'function promoCategoryKey(row){','// Render categories bar with logo at start'),context);
+ const rows=[{categoria_id:'CAT1',nombre:'Nuevo nombre',activo:true},{categoria_id:'CAT2',nombre:'Nuevo nombre',activo:true},{categoria_id:'CAT3',nombre:'Pausada',activo:false},{categoria_id:'CAT4',nombre:'Eliminada',eliminado:true}];
+ assert.deepEqual(JSON.parse(JSON.stringify(context.promoCategoryRows(rows))),[{id:'CAT1',label:'Nuevo nombre'},{id:'CAT2',label:'Nuevo nombre'}]);
+ const historical=[{categoria_id:'CAT1',categoria:'Anterior'},{categoria_id:'CAT1',categoria:'Nuevo nombre'},{categoria_id:'CAT2',categoria:'Nuevo nombre'}];
+ const groups=context.promoCategoryGroups(historical);
+ assert.equal(groups.size,2);assert.equal(groups.get('id:CAT1').aliases.size,2);assert.equal(context.promoCategoryKey(historical[0]),context.promoCategoryKey(historical[1]));assert.notEqual(context.promoCategoryKey(historical[1]),context.promoCategoryKey(historical[2]));
+});
