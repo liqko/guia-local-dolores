@@ -107,7 +107,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',provincia_visible:'Buenos Aires',pais_id:'ARG'}];
   const manifest={A:{key:'QQ',revision:7}};
   const rows=Array.from({length:65},(_,i)=>({anunciante_id:'id-'+i,nombre:'Local '+i,categorias:['Comercios']}));
-  rows.push({anunciante_id:'carniceria',nombre:'Carnicería Especial',actividad:'Carnicería',categorias:['Alimentos'],descripcion:'Carne fresca'});
+  rows.push({anunciante_id:'carniceria',nombre:'Carnicería Especial',actividad:'Carnicería',categorias:['Alimentos'],descripcion:'Carne fresca',sedes:[{ciudad_id:'A',actividades:[{nombre:'Producción local'}],acciones:[{nombre:'Pet friendly'},{nombre:'Accesible'}],nodos:[{nombre:'Parque termal'}]},{ciudad_id:'B',acciones:[{nombre:'Otra ciudad'}]}]});
   rows.push({anunciante_id:'adult',nombre:'Reservado Adulto',contenido_adulto:true,categorias:['Alimentos']},{anunciante_id:'blocked',nombre:'Reservado Bloqueado',bloqueado18:true},{anunciante_id:'rejected',nombre:'Reservado Rechazado',estado_moderacion:'RECHAZADO'});
   const book={city:'A',revision:7,modules:{guide:{success:true,results:rows}}};
   const calls=[];
@@ -133,6 +133,13 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.match(individual,/<title>Carnicería Especial en Dolores/);
   assert.match(individual,/anunciante_id=carniceria/);
   assert.match(individual,/Carne fresca/);
+  for(const [slug,label] of [['actividades-clave/produccion-local','Producción local'],['acciones/pet-friendly','Pet friendly'],['acciones/accesible','Accesible'],['nodos/parque-termal','Parque termal'],['temas/pet-friendly','Pet friendly']]){
+    assert(xml.includes('/'+slug+'/'));
+    assert((await file(base+'/'+slug)).includes('Carnicería Especial'));
+    assert(individual.includes(label));
+  }
+  assert(!xml.includes('/acciones/otra-ciudad/'));
+  assert.doesNotMatch(individual,/Otra ciudad/);
   assert.match(individual,/comercios-y-servicios\//);
   assert.equal((xml.match(/\/anunciantes\//g)||[]).length,66);
   for(const id of ['adult','blocked','rejected']){
