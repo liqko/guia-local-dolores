@@ -3255,10 +3255,7 @@ function ghRenderCatalogo(def,rows){
   return;
  }
  if(def.tipo==='terminos_busqueda'){ghRenderTerminosBusqueda_(box,listado);return;}
- if(def.tipo==='prestaciones'){
-  const items=listado.map(row=>{const id=String(row.prestacion_id||row.id||''),nombre=String(row.nombre||''),activo=row.activo!==false,icono=String(row.icono||'');return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activa':'Inactiva')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'"></label><label>Ícono (Font Awesome)<input data-cat-icono="'+esc(id)+'" value="'+esc(icono)+'" placeholder="Ej.: wifi"></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+'> Activa</label><button onclick="ghGuardarCatalogo(\'prestaciones\',\''+esc(id)+'\')">Guardar</button></details>';}).join('');
-  box.innerHTML='<div class="toolbar"><button onclick="ghNuevaPrestacion_()">+ Agregar prestación</button><button type="button" onclick="ghAgregarAccesibilidad_()">Incorporar prestaciones de accesibilidad</button></div>'+items;return;
- }
+ if(def.tipo==='prestaciones'){ghRenderPrestaciones_(box,listado);return;}
  if(def.tipo!=='niveles_anunciante'){
   const items=listado.map(x=>{const id=String(x[def.idField]||x.id||''),nombre=GLD_CLASSIFICATION.name(x),activo=GLD_CLASSIFICATION.active(x);
    return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'"></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label><button onclick="ghGuardarCatalogo(\''+def.tipo+'\',\''+esc(id)+'\')">Guardar</button></details>';
@@ -3462,49 +3459,55 @@ async function ghGuardarCategoriasActividades(){
   msg.textContent='Se guardaron '+saved+' de '+updates.length+'. '+String(e.message||e)+'. Revisá y volvé a guardar.';
  }finally{btn.disabled=false;}
 }
-let GH_PRESTACION_CREANDO=false;
-const GH_PRESTACIONES_ACCESIBILIDAD=Object.freeze([
- ['acceso_silla_ruedas','Acceso para sillas de ruedas','wheelchair'],
- ['rampa_acceso','Rampa de acceso','wheelchair'],
- ['bano_adaptado','Baño adaptado','restroom'],
- ['estacionamiento_reservado','Estacionamiento reservado para personas con discapacidad','parking'],
- ['ascensor_accesible','Ascensor accesible','wheelchair'],
- ['perros_asistencia','Admisión de perros de asistencia','dog'],
- ['carta_braille','Carta en braille','braille'],
- ['lengua_senas','Atención en lengua de señas','hands']
-]);
-async function ghAgregarAccesibilidad_(){
- if(GH_PRESTACION_CREANDO)return;
- const normalize=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
- const existing=GH_CATALOG_CACHE.prestaciones;
- if(!Array.isArray(existing)){alert('Cargá primero el catálogo de prestaciones.');return;}
- const missing=GH_PRESTACIONES_ACCESIBILIDAD.filter(([id,nombre])=>!existing.some(row=>String(row.prestacion_id||row.id)===id||normalize(row.nombre)===normalize(nombre)));
- if(!missing.length){alert('Las prestaciones de accesibilidad ya están incorporadas.');return;}
- if(!confirm('Agregar '+missing.length+' prestaciones de accesibilidad al catálogo existente? No se asignarán a ningún comercio.'))return;
- GH_PRESTACION_CREANDO=true;
- let saved=0;
- try{
-  for(const [id,nombre,icono] of missing){
-   await ghGuardarCatalogo('prestaciones',id,{prestacion_id:id,nombre,icono,activo:true});
-   if(!(GH_CATALOG_CACHE.prestaciones||[]).some(row=>String(row.prestacion_id||row.id)===id))throw Error('No se confirmó '+nombre);
-   saved++;
-  }
-  alert('Prestaciones incorporadas: '+saved+'.');
- }catch(e){alert('Confirmadas: '+saved+' de '+missing.length+'. '+String(e.message||e));}
- finally{GH_PRESTACION_CREANDO=false;}
+function ghPrestacionObligatoria_(row){
+ const id=String(row.prestacion_id||row.id||''),name=String(row.nombre||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+ return id==='perros_asistencia'||/\bperros? (?:de (?:asistencia|guia)|guia)\b/.test(name);
 }
-
-async function ghNuevaPrestacion_(){
- if(GH_PRESTACION_CREANDO)return;
- const nombre=prompt('Nombre de la nueva prestación:');if(!nombre?.trim())return;
- const id=prompt('Identificador corto (sin espacios ni acentos):',nombre.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,''))?.trim();
- if(!id||!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id)){alert('Identificador inválido.');return;}
- if((GH_CATALOG_CACHE.prestaciones||[]).some(x=>String(x.prestacion_id||x.id)===id)){alert('Ya existe una prestación con ese identificador.');return;}
- const icono=prompt('Ícono Font Awesome (opcional):','')?.trim()||'';
- if(icono&&!/^[a-z0-9-]{1,60}$/.test(icono)){alert('Ícono inválido.');return;}
- const row={prestacion_id:id,nombre:nombre.trim(),icono,activo:true};
- GH_PRESTACION_CREANDO=true;
- try{await ghGuardarCatalogo('prestaciones',id,row);}finally{GH_PRESTACION_CREANDO=false;}
+function ghFilaPrestacion_(row,nueva=false){
+ const id=String(row.prestacion_id||row.id||''),activa=GLD_CLASSIFICATION.active(row);
+ return '<div class="item" data-prestacion-row="'+esc(id)+'"><div class="formgrid"><label>Nombre<input data-pr-nombre maxlength="90" value="'+esc(row.nombre||'')+'"></label><label>Ícono (Font Awesome)<input data-pr-icono maxlength="60" value="'+esc(row.icono||'')+'"></label></div><label><input type="checkbox" data-pr-activa '+(activa?'checked':'')+'> Activa</label><button type="button" class="secondary" onclick="ghQuitarPrestacion_(this)">Eliminar</button><span data-pr-aviso></span></div>';
+}
+function ghRenderPrestaciones_(box,rows){
+ const obligatorias=rows.filter(x=>ghPrestacionObligatoria_(x)&&!x.eliminado);
+ box.innerHTML='<div class="toolbar"><button type="button" onclick="ghNuevaPrestacion_()">+ Agregar prestación</button></div>'+
+ (obligatorias.length?'<p class="muted">La admisión de perros de asistencia se retirará del catálogo al guardar los cambios. No es una prestación opcional.</p>':'')+
+ '<div id="ghPrestacionesItems">'+rows.filter(x=>!x.eliminado&&!ghPrestacionObligatoria_(x)).map(x=>ghFilaPrestacion_(x)).join('')+'</div>'+
+ '<div class="toolbar"><button id="ghPrestacionesGuardar" type="button" onclick="ghGuardarPrestaciones_()">Guardar cambios</button><span id="ghPrestacionesEstado" role="status"></span></div>';
+}
+function ghNuevaPrestacion_(){
+ const host=document.getElementById('ghPrestacionesItems');if(!host)return;
+ host.insertAdjacentHTML('afterbegin',ghFilaPrestacion_({prestacion_id:'pr_'+crypto.randomUUID(),activo:true},true));
+ host.firstElementChild.querySelector('[data-pr-nombre]').focus();
+}
+function ghQuitarPrestacion_(button){
+ const row=button.closest('[data-prestacion-row]'),remove=!row.hasAttribute('data-pr-eliminar');
+ row.toggleAttribute('data-pr-eliminar',remove);
+ row.querySelectorAll('input').forEach(x=>x.disabled=remove);
+ row.querySelector('[data-pr-aviso]').textContent=remove?'Se eliminará al guardar.':'';
+ button.textContent=remove?'Deshacer':'Eliminar';
+}
+async function ghGuardarPrestaciones_(){
+ const box=document.getElementById('cfgPrestaciones'),button=document.getElementById('ghPrestacionesGuardar'),status=document.getElementById('ghPrestacionesEstado');
+ if(!box||!button||button.disabled)return;
+ const previous=GH_CATALOG_CACHE.prestaciones||[],byId=new Map(previous.map(x=>[String(x.prestacion_id||x.id),x])),items=[];
+ for(const row of previous)if(ghPrestacionObligatoria_(row)&&!row.eliminado)items.push({prestacion_id:String(row.prestacion_id||row.id),activo:false,eliminado:true});
+ for(const el of box.querySelectorAll('[data-prestacion-row]')){
+  const id=el.dataset.prestacionRow,old=byId.get(id);
+  if(el.hasAttribute('data-pr-eliminar')){if(old)items.push({prestacion_id:id,activo:false,eliminado:true});continue;}
+  const nombre=el.querySelector('[data-pr-nombre]').value.trim(),icono=el.querySelector('[data-pr-icono]').value.trim(),activo=el.querySelector('[data-pr-activa]').checked;
+  if(!nombre||nombre.length>90||!/^[a-z0-9-]{0,60}$/.test(icono)||ghPrestacionObligatoria_({prestacion_id:id,nombre})){status.textContent='Revisá el nombre y el ícono de las prestaciones. La admisión de perros de asistencia no corresponde al catálogo.';return;}
+  if(!old||nombre!==String(old.nombre||'')||icono!==String(old.icono||'')||activo!==GLD_CLASSIFICATION.active(old))items.push({prestacion_id:id,nombre,icono,activo});
+ }
+ if(!items.length){status.textContent='No hay cambios.';return;}
+ button.disabled=true;
+ try{
+  const result=await ghAdminRequest_('/catalogs/prestaciones',{items},'POST');
+  if(!result?.success||!Array.isArray(result.results))throw Error(result?.message||'No se confirmó el guardado agrupado.');
+  GH_CATALOG_CACHE.prestaciones=result.results;
+  if(GH_FIXED_PACKET169?.catalogos)GH_FIXED_PACKET169.catalogos.prestaciones=result.results;
+  ghRenderPrestaciones_(box,result.results);
+  document.getElementById('ghPrestacionesEstado').textContent='Cambios guardados.';
+ }catch(e){status.textContent=String(e.message||e);}finally{button.disabled=false;}
 }
 function ghNuevoCatalogo(tipo){
   const def=GH_CATALOGOS.find(x=>x.tipo===tipo);if(!def)return;
