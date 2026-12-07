@@ -577,8 +577,22 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     t.mock.method(globalThis,'fetch',async()=>assert.fail('Una consulta archivada no accede a Hosting ni a Firestore.'));
     const queryCity=()=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'),env);
     const cold=await queryCity();assert.equal(cold.status,200,await cold.clone().text());
-    const responseBody=await cold.json();assert.equal(responseBody.revision,revision);assert.equal(responseBody.confirmedCutoff,cutoff);
+    const responseBody=await cold.clone().json();assert.equal(responseBody.revision,revision);assert.equal(responseBody.confirmedCutoff,cutoff);
     assert.equal(responseBody.modules.guide.results.find(row=>row.anunciante_id==='alta').nombre,'Alta urgente');
+    // P4-0006: medir el costo íntegro de la ruta completa instalada.
+    const costOf=async response=>{
+      assert.equal(response.status,200);
+      const cost=JSON.parse(decodeURIComponent(response.headers.get('x-gld-consumption')));
+      const body=await response.clone().text();
+      assert.equal(cost.firestore.read_calls,0);
+      assert.equal(cost.firestore.write_calls,0);
+      assert.equal(cost.cloudflare.kv.put_calls,0);
+      assert.equal(cost.cloudflare.public_store.rows_written,0);
+      return {bodyBytes:Buffer.byteLength(body),firestore:cost.firestore,cloudflare:cost.cloudflare};
+    };
+    const coldCost=await costOf(cold.clone());
+    const repeatedCost=await costOf(await queryCity());
+    t.diagnostic(JSON.stringify({distributionBaseline:{cold:coldCost,repeated:repeatedCost}}));
     // Leer la edición archivada con una urgencia ajena a Farmacias no puede cambiar sus contactos ni provocar escrituras.
     for(const action of ['ciclo','turnos']){
       calls.length=0;
