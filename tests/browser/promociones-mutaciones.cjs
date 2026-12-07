@@ -4,6 +4,7 @@ const {resolve,extname}=require('node:path');
 const {chromium}=require('playwright');
 const {openAdvertiser}=require('./navigation.cjs');
 const {installMeasurement}=require('../../scripts/auditar-en-vivo.cjs');
+const {lists,validBook}=require('../../plataforma/paquete-ciudad.js');
 
 const root=resolve(__dirname,'../..');
 const origin='https://fixture.invalid',api='login.liqkoargentina.workers.dev';
@@ -17,7 +18,12 @@ async function run(){
   const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
   try{
     const context=await browser.newContext({serviceWorkers:'block'});
-    let phase='inicio',errorMode='',row=null,published=null,writes=0;
+    let phase='inicio',errorMode='',row=null,published=null,writes=0,revision=1;
+    const {ultimoCorte}=await import('../../scripts/publicacion-runtime-node.mjs');
+    const cutoff=ultimoCorte();
+    const publicRoot='/plataforma/paquetes-ciudad/';
+    const city='DOL', key=Buffer.from(city).toString('base64url');
+    const edition=()=>({city,revision,modules:Object.fromEntries(Object.entries(lists).map(([name,[field]])=>[name,{success:true,[field]:name==='promos'&&published?[published]:[]}]))});
     const calls=[];
     const measure=installMeasurement(context,new Map([[api,'worker'],['fixture.invalid','hosting']]),()=>phase);
     await context.addInitScript(p=>{
@@ -28,6 +34,10 @@ async function run(){
     await context.route('**/*',async route=>{
       const url=new URL(route.request().url());
       if(url.origin===origin){
+        if(url.pathname===publicRoot+'publicacion.json')return route.fulfill({json:{cutoff,manifest:{[city]:{key,revision,deltas:[]}}}});
+        if(url.pathname===publicRoot+key+'/completo-'+revision+'.json'){
+          const book=edition();assert(validBook(book,city));return route.fulfill({json:book});
+        }
         const path=url.pathname==='/anunciantes'?'/plataforma/login.html':url.pathname;
         try {return await route.fulfill({body:await readFile(resolve(root,'.'+path)),contentType:mime[extname(path)]});}
         catch {return route.fulfill({status:404,body:''});}
@@ -46,7 +56,8 @@ async function run(){
       if(url.pathname==='/commerce')data={success:true,advertiser:{id:'A',nombre:'Comercio de ensayo'},anunciante:{id:'A',nombre:'Comercio de ensayo'},sedes:[sede],administracion:relation.administracion,configuracion_funcionalidades:relation.configuracion_funcionalidades};
       if(url.pathname==='/promos'){
         const payload=body.payload||{};
-        if(method==='GET')data={success:true,promos:published?[published]:[]};
+        // Fuente operativa deliberadamente distinta: no autoriza la publicación.
+        if(method==='GET')data={success:true,promos:row?[{...row,hasta:'2099-12-10'}]:[]};
         if(action==='getpaneldata')data={success:true,advertiser:{id:'A',nombre:'Comercio de ensayo'},promos_cant:3,categorias:['General'],sedes:[sede],promos:row?[row]:[]};
         if(action==='getpromos')data=errorMode==='reload-error'?{success:false,message:'Proyección no disponible'}:{success:true,promos:row?[row]:[]};
         if(action==='createpromo'){
@@ -126,9 +137,13 @@ async function run(){
     await find('Recuperada después del fallo').waitFor();
 
     phase='comprobar-proyección-pública';
-    published={...row,nombre:'Comercio de ensayo',anunciante:'Comercio de ensayo',hasta:'2099-12-10'};
     const publicPage=await context.newPage();
     await publicPage.goto(origin+'/plataforma/promos.html?ciudad_id=DOL');
+    await publicPage.locator('#cards').getByText('No hay promos para mostrar.',{exact:true}).waitFor();
+    assert.equal(await publicPage.locator('#cards').getByText('Recuperada después del fallo',{exact:true}).count(),0,'Una escritura privada no publica la promoción');
+    published={...row,nombre:'Comercio de ensayo',anunciante:'Comercio de ensayo',hasta:'2099-12-10'};
+    revision++;
+    await publicPage.reload();
     await publicPage.locator('#cards').getByText('Recuperada después del fallo',{exact:true}).waitFor();
 
     await find('Recuperada después del fallo').click();
@@ -152,9 +167,11 @@ async function run(){
     await list.getByText('No hay promos registradas.').waitFor();
     phase='comprobar-baja-pública';
     published=null;
+    revision++;
     await publicPage.reload();
     await publicPage.locator('#cards').getByText('No hay promos para mostrar.',{exact:true}).waitFor();
 
+    assert.equal(calls.filter(call=>call.path==='/promos'&&!call.action&&['comprobar-proyección-pública','comprobar-baja-pública'].includes(call.phase)).length,0,'Una edición válida no consulta la fuente operativa de promociones');
     assert.equal(writes,4);
     assert.equal(row,null);
     const forPhase=(name,action)=>calls.filter(x=>x.phase===name&&x.path==='/promos'&&x.action===action).length;
