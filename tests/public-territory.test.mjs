@@ -150,6 +150,8 @@ test('etiqueta única: edición compartida, homónimos, datos antiguos y origen 
  assert.equal(label('DOL-U'),'DOLORES - MONTEVIDEO - URUGUAY');
  assert.equal(label({ciudad:'Fuera',provincia:'Salta',pais:'Argentina'}),'FUERA - SALTA - ARGENTINA');
  assert.equal(label('DESCONOCIDA'),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(label({ciudad_id:'X',ciudad:'X'}),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.provinceLabel({ciudad_id:'X',nombre:'Ciudad'}),'PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
  assert.equal(window.GLD_CIUDAD_ETIQUETA.provinceLabel('BUE'),'BUENOS AIRES - ARGENTINA');
  assert.equal(window.GLD_CIUDAD_ETIQUETA.provinceLabel({provincia_id:'INTERNA',nombre:'INTERNA'}),'PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
  assert.equal(window.GLD_CIUDAD_ETIQUETA.initialLabel('DOL'),'DOLORES - BUENOS AIRES');

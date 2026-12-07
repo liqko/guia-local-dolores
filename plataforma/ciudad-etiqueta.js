@@ -35,11 +35,11 @@ function parts(row,source){
  if(key==='VIRTUAL')return ['VIRTUAL · SIN CIUDAD FÍSICA'];
  const found=find(base.ciudades,'ciudad',key);
  const c=found||row;
- const city=name(c,'ciudad')||str(row.ciudad_visible||row.ciudad);
+ const city=name(c,'ciudad')||name({ciudad_id:key,ciudad_visible:row.ciudad_visible,ciudad:row.ciudad},'ciudad');
  return [city||'CIUDAD SIN INFORMAR',...provinceParts({...row,...c,ciudad_id:key},base,true)].map(upper);
 }
 function label(row,source){return parts(row,source).join(' - ');}
-function provinceLabel(row,source){return provinceParts(typeof row==='string'?{provincia_id:row}:row||{},source||current()).map(upper).join(' - ');}
+function provinceLabel(row,source){row=typeof row==='string'?{provincia_id:row}:row||{};return provinceParts(row,source||current(),!!(row.ciudad_id||row.ciudad_visible||row.ciudad)).map(upper).join(' - ');}
 // Únicamente inicio.html: la bandera se presenta allí, fuera del texto.
 function initialLabel(row,source){return parts(row,source).slice(0,2).join(' - ');}
 root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set};

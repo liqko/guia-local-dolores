@@ -62,7 +62,7 @@ async function run() {
     await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});ghRenderCiudades();});
     assert.equal(await page.locator('#ghTerrPais option[value=AR]').textContent(),'Argentina');
     await page.locator('#ghTerrPais').selectOption('AR');
-    assert.equal(await page.locator('#ghTerrProv option[value=BA]').textContent(),'Buenos Aires');
+    assert.equal(await page.locator('#ghTerrProv option[value=BA]').textContent(),'BUENOS AIRES - ARGENTINA');
     assert.equal(await page.locator('#ghTerrProv option[value=MO]').count(),0);
     await page.locator('#ghTerrProv').selectOption('BA');
     await page.locator('#ciuSelect').selectOption('DOL');
