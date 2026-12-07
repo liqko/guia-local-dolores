@@ -1,3 +1,7 @@
+## 07/12/2026 — P4-0025-T01: candidato probado, mínimo global pendiente
+
+PR #125, `32b60d7a`: cuatro controles CI aprobados. Worker 234 oficial e instalado sin cambios. El candidato reutiliza revisión de titularidad y generación durable de sesión, elimina enumeración de deltas y borrados KV redundantes. Comparativa aislada con tres vínculos: dos consultas inversas 10→2 KV; dos consultas por SID 4→2; permisos 23→5; nombre y permisos 42→8; vínculo 10→5. Permisos: quedan GET de relaciones, GET+PUT de revisión administrativa, DELETE de copia anterior y PUT de nueva copia. Se mantienen revocaciones previas y posteriores (6 para tres SID; 2 para un SID). Guardado idéntico: una lectura fuente, cero KV/escrituras; ficha pet: cero operaciones KV de relaciones/revocaciones, una escritura fuente. No se acredita consumo HTTP total ni facturado. En frío hay consultas fuente y reconstrucción; la autoridad adicional debe computarse en DO/Firestore. Pendientes: optimización de nombre aislado, seguridad durante guardado y ante fallo del revocado final, compatibilidad de reversión/retirada de deltas históricos y mínimo económico integral. No fusionar ni instalar. Inventario operativo actualizado en `990bca94`; se restituyó la copia histórica de main, modificada por error en el turno anterior, en `1561f266`. Sin cierre de P4-0025 ni cambios en otras tareas.
+
 ## 07/12/2026 — P4-0036-T01: entrega selectiva acreditada
 
 PR #122 (`4fc41aee`) con tres controles aprobados; integrado `9f045da0`. Firebase Hosting [47702027611](https://github.com/liqko/guia-local-dolores/actions/runs/47702027611) activó `068a41ef15ec5a66` desde `4a6c4d5f8987a59e`, incluyendo Guía, cargador y recurso inmutable `64f520b43b7ad8ab3bc8-tarjetas-imagenes.js`. El fallo posterior de Carcasa/Eventos no invalida la activación y permanece fuera de alcance. Navegación visual comprobó imágenes y disponibilidad del recurso, no métricas de red. Medición comparativa de versiones sobre datos actuales, sólo lectura: [47819324357](https://github.com/liqko/guia-local-dolores/actions/runs/47819324357) (`5c7f8470`). La captura histórica antes de publicación no se realizó. Tarea permanece abierta hasta evidencia comparable, sin republicar ni alterar Worker. P4-0033-T01 sigue en espera.
@@ -357,9 +361,9 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 14
+- Pendientes de diagnóstico: 13
 - Diagnosticadas: 6
-- En corrección: 9
+- En corrección: 10
 - Corregidas y probadas localmente: 11
 - Publicadas y verificadas: 5
 - Bloqueadas: 0
