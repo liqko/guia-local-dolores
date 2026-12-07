@@ -56,12 +56,14 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     ]));
     const attempts = [];
     const packages = [];
+    let territoryReads=0;
     const batches = [];
     let guideOnline, allowBatch = true;
     await ctx.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === origin) {
         if (url.pathname.startsWith('/plataforma/paquetes-ciudad/')) packages.push(url.pathname);
+        if (url.pathname==='/plataforma/territorio-cache.js') territoryReads++;
         return route.continue();
       }
       if (url.hostname.endsWith('workers.dev')) {
@@ -90,6 +92,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     assert.equal(packages.length, 2);
     assert.match(packages.pop(), /completo-1\.json$/);
     assert.deepEqual(packages.splice(0),['/plataforma/paquetes-ciudad/publicacion.json']);
+    assert.equal(territoryReads,1,'Carcasa y Guía comparten el catálogo territorial');
     const watched = new Set(['/guide','/events-new','/promos','/actividades','/publicidad','/farmacias']);
     assert.deepEqual(attempts.filter(path => watched.has(path)), []);
     console.log('Primera apertura real de la pantalla: un paquete, cero consultas a las seis rutas sustituidas.');
@@ -195,6 +198,16 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     const eventEdition=await guideFrame.evaluate(city=>window.GLD_PAQUETE_CIUDAD.module(city,'events'),city);
     assert.deepEqual(eventEdition,{success:true,events:[]});
     assert.deepEqual(packages,[],'La consulta de Eventos en el marco reutiliza el lector de Carcasa');
+
+    const firstNavigation=await ctx.newPage();
+    territoryReads=0;
+    await firstNavigation.goto(origin+'/plataforma/anunciantes.html?pais_id=ar&provincia_id=ba&ciudad_id=dolores');
+    const locations=await firstNavigation.evaluate(()=>Promise.all([
+      jsonpApi({action:'ubicaciones'}),jsonpApi({action:'ubicaciones'})
+    ]));
+    assert(locations.every(data=>data.ciudades.some(item=>item.ciudad_id==='dolores')));
+    assert.equal(territoryReads,1,'Guía autónoma obtiene el catálogo una sola vez');
+    await firstNavigation.close();
 
   } finally {
     await browser.close();

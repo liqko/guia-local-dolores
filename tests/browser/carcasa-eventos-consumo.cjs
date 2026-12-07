@@ -41,6 +41,7 @@ async function fromLive(p){
    try{
     let p=new URL(req.url,'http://localhost').pathname;
     if(p==='/descubrir')p='/plataforma/carcasa.html';
+    if(p==='/descubrir-sw.js')p='/plataforma/descubrir-sw.js';
     let body,type;
     if(!generic&&(p==='/plataforma/territorio-cache.js'||p.startsWith('/plataforma/paquetes-ciudad/'))){
      ({body,type}=await fromLive(p));
@@ -150,12 +151,18 @@ async function fromLive(p){
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
   await context.close();
-  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();let eventReads=0,books=0;
-  direct.on('request',r=>{const u=new URL(r.url());if(u.pathname==='/events-new')eventReads++;if(u.pathname.includes('/paquetes-ciudad/'))books++;});
+  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
+  let eventReads=0,books=0;
+  const directBookPaths=[];
+  direct.on('request',r=>{
+   const u=new URL(r.url());
+   if(u.pathname==='/events-new')eventReads++;
+   if(u.pathname.includes('/paquetes-ciudad/')){books++;directBookPaths.push(u.pathname);}
+  });
   await dp.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await dp.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
+  report.direct={eventReads,books,bookPaths:[...directBookPaths],events:await dp.evaluate(()=>eventosData.length)};
   if(mode!=='baseline'){assert.equal(eventReads,0);assert.equal(books,1);}
-  report.direct={eventReads,books,events:await dp.evaluate(()=>eventosData.length)};
   const historical=book.modules.events.events.find(e=>/^\d{4}-\d{2}-\d{2}$/.test(e.fecha_desde||''));
   if(historical){
    await dp.clock.setFixedTime(new Date(historical.fecha_desde+'T15:00:00Z'));
