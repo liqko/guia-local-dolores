@@ -24,6 +24,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
   book.modules.guide.results.push(retained);
   book.modules.pharmacy.version = 139;
   book.modules.pharmacy.ciudad_id = city;
+  book.modules.pharmacy.ciclos=[{ciclo_id:'C',fecha_inicio:'2020-01-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'F',orden:1,activo:true}],sedes:[{sede_id:'F',nombre_sede:'Farmacia de prueba',direccion:'Calle de prueba'}]}];
   async function publish(batches) {
     const territory = {revision:1,data:{success:true,ciudades:[{ciudad_id:city,nombre:'Dolores',pais_id:'ar',provincia_id:'ba'}],paises:[{pais_id:'ar',nombre:'Argentina'}],provincias:[{provincia_id:'ba',nombre:'Buenos Aires',pais_id:'ar'}]}};
     await writeFile(catalog, source.replace('/* GLD_TERRITORY_SNAPSHOT */ null', JSON.stringify(territory)));
@@ -210,6 +211,13 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     assert(locations.every(data=>data.ciudades.some(item=>item.ciudad_id==='dolores')));
     assert.equal(territoryReads,1,'Guía autónoma obtiene el catálogo una sola vez');
     await firstNavigation.close();
+    const pharmacy=await ctx.newPage();deliveries.length=0;attempts.length=0;
+    await pharmacy.goto(origin+'/plataforma/farma_turnos.html?ciudad_id='+city);
+    await pharmacy.locator('#list').getByText('Farmacia de prueba',{exact:true}).first().waitFor();
+    assert.equal(deliveries.length,1,'Apertura directa de Farmacias usa el lector único');
+    const beforeDates=attempts.length;
+    for(const button of ['#next','#prev','#today']){await pharmacy.locator(button).click();await pharmacy.locator('#list').getByText('Farmacia de prueba',{exact:true}).first().waitFor();}
+    assert.equal(attempts.length,beforeDates,'Cambiar fecha no consulta Worker');assert.deepEqual(packages,[]);await pharmacy.close();
 
   } finally {
     await browser.close();
