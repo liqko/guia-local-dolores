@@ -1,6 +1,6 @@
 (function(global){
   'use strict';
-  const watched=new WeakSet(), pending=new Map(), resolved=new Map();
+  const watched=new WeakSet(), pending=new Map(), resolved=new Map(), unavailablePreviews=new Set();
   let deferred=new WeakMap(), queuedImages=new WeakSet();
   const stats={requested:0,loaded:0,failed:0,deferred:0};
   const failures=new Map();
@@ -15,8 +15,12 @@
     try{localStorage.setItem('gld_card_image_errors_v142',JSON.stringify([...failures.values()]));}catch(_){}
   }
   function load(img){
-    const url=img.dataset.gldImageSrc;
+    let url=img.dataset.gldImageSrc;
     if(!url)return;
+    const original=img.dataset.gldImageOriginal;
+    if(original&&unavailablePreviews.has(url)){
+      url=original;delete img.dataset.gldImageOriginal;
+    }
     delete img.dataset.gldImageSrc;
     stats.requested++;stats.deferred=Math.max(0,stats.deferred-1);
     // IntersectionObserver decides when to start; do not apply a second lazy gate.
@@ -44,8 +48,22 @@
       if(!img.isConnected||queuedImages.has(img))continue;
       if(!watched.has(img)){
         watched.add(img);
-        img.addEventListener('load',()=>stats.loaded++,{once:true});
-        img.addEventListener('error',()=>noteFailure(img),{once:true});
+        let finished=false;
+        img.addEventListener('load',()=>{
+          if(finished)return;finished=true;
+          delete img.dataset.gldImageOriginal;stats.loaded++;
+        },{once:true});
+        img.addEventListener('error',()=>{
+          if(finished)return;
+          const original=img.dataset.gldImageOriginal;
+          delete img.dataset.gldImageOriginal;
+          if(original&&img.isConnected&&original!==img.src){
+            if(unavailablePreviews.size>=200)unavailablePreviews.delete(unavailablePreviews.values().next().value);
+            unavailablePreviews.add(img.src);
+            stats.requested++;img.src=original;return;
+          }
+          finished=true;noteFailure(img);
+        });
       }
       stats.deferred++;
       if(observer){queuedImages.add(img);observer.observe(img);}
@@ -63,7 +81,7 @@
     try{return await promise;}finally{if(pending.get(url)===promise)pending.delete(url);}
   }
   global.GLD_CARD_IMAGES={
-    attributes:url=>'decoding="async" data-gld-image-src="'+escape(url)+'"',
+    attributes:(url,original)=>'decoding="async" data-gld-image-src="'+escape(url)+'"'+(original&&original!==url?' data-gld-image-original="'+escape(original)+'"':''),
     refresh,resolve,defer,
     snapshot:()=>({...stats,errors:[...failures.values()]}),
     // A re-render must not retain detached images through the observer.
