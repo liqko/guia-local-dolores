@@ -12091,7 +12091,7 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
   // No consultar su fuente operativa cuando no hay filas autorizadas que preservar.
   if(!publishedRows.length)return [name,payload];
   const projection=name.startsWith('ads_')?{...spec,query:{...spec.query,modulo:book.schema?.[name]?.context||''}}:spec;
-  const current=await projectCityBookRows(projection,city,at,null,cache,false,true);
+  const current=await projectCityBookRows(projection,city,at,null,{get:cache.get},false,true);
   const rows=projectionRows228(current,spec.field).filter(row=>name!=='pharmacy'||row.activo!==false);
   const safe=retainAuthorizedRows232(publishedRows,rows,spec.id);
   if(known!==null&&safe.length!==publishedRows.length){const allowed=new Set(safe);masks[name]=publishedRows.flatMap((row,index)=>allowed.has(row)?[]:[index]);}
@@ -13975,11 +13975,17 @@ class GldPublicCache119 {
   this.cityBookColumnsReady=true;
  }
  /** @param {string} key @param {GLDTrackedCityStore231|null|undefined} def @param {number} from @param {number} to */
- cityBookChanges(key,def,from,to){
+ async cityBookChanges(key,def,from,to){
   const currentDay=cityBookDay(Date.now());
   if(!cityBookCaptureEnabled(this.env)||!cityBookTracked191(def)||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||
      from<currentDay-CITY_BOOK_HORIZON||to>currentDay||from>=to)throw Error('Invalid publication window');
   this.ensureCityBookColumns();
+  // La ausencia de actividades virtuales se comprueba durante el corte, no por visitante.
+  // Sólo materializar una ausencia real; nunca sustituir datos KV existentes por un vacío.
+  if(key==='activities:city:v2:VIRTUAL'&&!this.query('SELECT slot FROM packet WHERE slot=1').length){
+   const legacy=await this.legacy(key);
+   if(legacy===null)this.state.storage.transactionSync(()=>this.initialize({[def.field]:[]},def));
+  }
   const rows=this.query('SELECT id,book_history FROM entities WHERE book_day>=? ORDER BY book_day,id',from);
   const changes=[];
   for(const {id,book_history:history} of rows){

@@ -911,3 +911,31 @@ test('una baja administrativa recuperada después de la 01:00 entra en el corte 
  await call({op:'put',base:{promos:[]},value:{promos:[{promo_id:'antes'}]},stamps:{antes:'2026-11-25T03:58:00Z'}});
  assert.deepEqual((await call({op:'get'})).value.promos,[]);
 });
+
+test('P4-0006: ausencia virtual se materializa una sola vez en el corte, nunca al leer',async t=>{
+ const {sqliteNamespace}=await import('../publicidad143/namespace.mjs');
+ const day=Math.floor((Date.now()-4*3600000)/86400000),key='activities:city:v2:VIRTUAL';
+ let reads=0,legacy=null;
+ const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{get:async k=>{assert.equal(k,key);reads++;return legacy;}}};
+ const ns=sqliteNamespace(env,GldPublicCache119),name='public-city-v119:'+key;
+ const call=async command=>{
+  const r=await ns.get(name).fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({key,...command})}));
+  assert.equal(r.status,200,await r.clone().text());return r.json();
+ };
+ await call({op:'get',distributionRead:true});assert.equal(reads,1);
+ await call({op:'city-book-changes',from:day-1,to:day});assert.equal(reads,2);
+ for(let i=0;i<3;i++){ns.evict(name);const r=await call({op:'get',distributionRead:true});assert.deepEqual(r.value.actividades,[]);assert.equal(r.metrics.legacy_gets,0);assert.equal(r.metrics.rows_written,0);}
+ assert.equal(reads,2);
+ await call({op:'city-book-changes',from:day-1,to:day});assert.equal(reads,2);
+ const base=(await call({op:'get',distributionRead:true})).value;
+ const row={actividad_id:'V',nombre:'Virtual',estado:'ACTIVA'};
+ await call({op:'put',base,value:{actividades:[row]}});
+ assert.deepEqual((await call({op:'get',distributionRead:true})).value.actividades,[row]);
+ assert.equal(reads,2);
+ // Una copia heredada no vacía no es descartada ni reconstruida en la lectura.
+ legacy=JSON.stringify({actividades:[row]});
+ const other=sqliteNamespace(env,GldPublicCache119);
+ const read=async op=>(await other.get(name).fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({key,...op})}))).json();
+ await read({op:'city-book-changes',from:day-1,to:day});
+ assert.deepEqual((await read({op:'get',distributionRead:true})).value.actividades,[row]);
+});
