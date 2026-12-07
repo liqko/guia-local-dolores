@@ -61,4 +61,33 @@ function env(withObserver=true){
  assert.equal(media.GLD_MEDIA.imageUrl('https://drive.google.com/file/d/ABC-123/view'),drive);
  assert(html.includes("gldCardImageAttrs(u,'insignia')"));assert(html.includes(",'badge')}"));
  console.log('PASS variantes acotadas, original preservado, recuperación única y ausencia de nuevos reintentos tras retirada');
+ // Escala de URLs de Instagram: recorrido completo y repetición secuencial.
+ const scale=env();let scaleCalls=0;
+ const resolvePost=i=>scale.api.resolve('scale-post-'+i,async()=>{scaleCalls++;return 'image-'+i});
+ for(let i=0;i<2000;i++)assert.equal(await resolvePost(i),'image-'+i);
+ assert.equal(scaleCalls,2000);
+ scale.api.reset();
+ for(let i=0;i<2000;i++)assert.equal(await resolvePost(i),'image-'+i);
+ assert.equal(scaleCalls,2000);
+ for(let i=2000;i<2048;i++)await resolvePost(i);
+ await resolvePost(0);await resolvePost(2048);
+ assert.equal(scaleCalls,2049);
+ await resolvePost(0);assert.equal(scaleCalls,2049);
+ await resolvePost(1);assert.equal(scaleCalls,2050);
+ let burst=0;await Promise.all(Array.from({length:2000},()=>scale.api.resolve('burst',async()=>{burst++;return 'ok'})));assert.equal(burst,1);
+ // Una variante rechazada no se vuelve a pedir al volver a montar una de 2.000 fichas.
+ const rejected=env();
+ for(let i=0;i<2000;i++){
+  const img=rejected.image('https://example/p/'+i);img.dataset.gldImageOriginal='https://example/o/'+i;
+  rejected.api.refresh({querySelectorAll:()=>[img]});rejected.observer.callback([{target:img,isIntersecting:true}]);
+  rejected.listeners.get(img).error();rejected.listeners.get(img).load();
+ }
+ assert.equal(rejected.network.length,4000);rejected.api.reset();
+ for(let i=0;i<2000;i++){
+  const img=rejected.image('https://example/p/'+i);img.dataset.gldImageOriginal='https://example/o/'+i;
+  rejected.api.refresh({querySelectorAll:()=>[img]});rejected.observer.callback([{target:img,isIntersecting:true}]);
+  assert.equal(img.src,'https://example/o/'+i);rejected.listeners.get(img).load();
+ }
+ assert.equal(rejected.network.length,6000);assert.equal(rejected.api.snapshot().failed,0);
+ console.log('PASS 2000 resoluciones y variantes rechazadas reutilizadas; LRU limitada a 2048; ráfaga de 2000 duplicados = 1 consulta');
 })().catch(e=>{console.error(e);process.exitCode=1});
