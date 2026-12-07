@@ -1,8 +1,10 @@
+import vm from 'node:vm';
+import {accessBinding201} from './access-fixture201.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {source} from './worker-source.mjs';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ghFixedPacket169,gldFuncPacket166,gldLeerPrecios162,gldCoefRead173};').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ghFixedPacket169,gldFuncPacket166,gldLeerPrecios162,gldCoefRead173,ghConfirmedFixed195,ghFixedForRole195,gldRutaPreciosAdmin162,gldFuncEndpoint166,gldCoefAdmin173,ghFixedEndpoint169,issue2};').toString('base64'));
 test('configuración, resumen y valores reutilizan los mismos paquetes; configuración comercial mantiene su propio documento',async()=>{
  const values=new Map([['admin:catalogs:v2',{}]]),reads=[];
  const cache={get:async key=>structuredClone(values.get(key)||null),put:async(key,value)=>values.set(key,structuredClone(value))};
@@ -16,4 +18,44 @@ test('configuración, resumen y valores reutilizan los mismos paquetes; configur
  // Simula la publicación que hace el guardado: modifica la copia común e invalida el paquete derivado.
  values.set('admin:functional-settings:v1',{revision:5,reglas:{PUBLICIDAD:{posiciones_max:6}}});values.delete('admin:gh:fixed:v169');
  packet=await w.ghFixedPacket169({cache,db});assert.equal(packet.reglas.reglas.PUBLICIDAD.posiciones_max,6);assert.equal(reads.length,3);
+});
+
+test('GET comercial usa únicamente la edición privada confirmada, incluida la anterior; coeficientes reservados al principal',async t=>{
+ const fixed={version:169,catalogos:{niveles_anunciante:[{nivel_id:'NIVEL_6'}]},reglas:{revision:4,reglas:{PUBLICIDAD:{posiciones_max:3}}},precios:{revision:2,precios:{niveles:{'6':{importe:1234}},funcionalidades:{},adicionales:{}}},coeficientes:{revision:7,levels:{'6':{'1':10}},configured:true}};
+ let edition={preparado:false,ultimo:{preparado:true,admin:{fixed}}},reads=0;
+ const env={SERVER_SECRET:'fixture-comercial',GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){assert.equal(n,'city-book-shared-v1');return {async fetch(req){const body=await req.json();assert.equal(body.action,'read');reads++;return Response.json({value:edition,metrics:{rows_read:1,rows_written:0}});}};}}};
+ env.GLD_PUBLIC_CACHE=accessBinding201(w,env,env.GLD_PUBLIC_CACHE,t);
+ const forbidden=new Proxy({},{get(){throw Error('Una consulta publicada no puede usar KV ni Firestore');}});
+ const invoke=async(path,fn,rol='SUPERADMIN_PRINCIPAL')=>{
+  const token=await w.issue2(env,{sid:'fixture-'+rol,rol});
+  const request=new Request('https://test.invalid'+path,{headers:{Authorization:'Bearer '+token}});
+  return fn({path,request,env,cache:forbidden,db:forbidden});
+ };
+ const prices=await (await invoke('/superadmin/catalogs/prices',w.gldRutaPreciosAdmin162)).json();
+ assert.equal(prices.precios.niveles['6'].importe,1234);
+ assert.equal(prices.source,'private-daily');
+ const rules=await (await invoke('/superadmin/catalogs/functional-settings',w.gldFuncEndpoint166)).json();
+ assert.equal(rules.reglas.PUBLICIDAD.posiciones_max,3);
+ const coeff=await (await invoke('/superadmin/sales/coefficients',w.gldCoefAdmin173)).json();
+ assert.equal(coeff.levels['6']['1'],10);
+ const secondary=await (await invoke('/superadmin/gh/fixed',w.ghFixedEndpoint169,'SUPERADMIN')).json();
+ assert.equal(secondary.coeficientes,undefined);assert.equal(secondary.precios.revision,2);
+ assert.equal((await invoke('/superadmin/sales/coefficients',w.gldCoefAdmin173,'SUPERADMIN')).status,403);
+ assert.equal(reads,4);
+ edition={preparado:false};await assert.rejects(invoke('/superadmin/catalogs/prices',w.gldRutaPreciosAdmin162),/edición privada confirmada/);
+});
+test('cliente comercial no solicita valores al abrir; un fallo no se marca como carga terminada',async()=>{
+ const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ const extract=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i+1);assert(i>=0&&j>i);return html.slice(i,j);};
+ const nodes=new Map();const get=id=>{if(!nodes.has(id))nodes.set(id,{dataset:{},textContent:'',disabled:false});return nodes.get(id);};
+ let rendered=0;
+ const context={GH_FIXED_PACKET169:{},GH_CATALOG_CACHE:{niveles_anunciante:[]},GH_FUNC_GLOBAL166:{reglas:{}},GH_PRECIOS_ESTADO162:{revision:3,precios:{niveles:{},funcionalidades:{},adicionales:{}}},document:{getElementById:get},ghRenderResumenNiveles108(){rendered++},ghRenderResumenFuncionesVentas(){rendered++},ghAdRender176(){},ghCotizarAdicionalesArmar181(){},ghAdminRequest_(){throw Error('No consultar otra fuente')}};
+ vm.createContext(context);
+ vm.runInContext(extract('async function ghCargarPrecios162(){','\nlet GH_COTIZACION171')+'\n'+extract('async function ghCargarResumenNiveles(){','\n\n\n/* Definición de roles')+'\n'+extract('function ghVentasCargar172(){','\nconst GH_COTIZAR_FUNC_ID189'),context);
+ context.ghVentasCargar172();await new Promise(setImmediate);
+ assert.equal(get('view-ventas').dataset.loaded,'1');assert.equal(get('ghGuardarTodosPrecios162').disabled,false);assert.equal(rendered,2);
+ context.ghVentasCargar172();await new Promise(setImmediate);assert.equal(rendered,2);
+ get('view-ventas').dataset.loaded='0';context.GH_PRECIOS_ESTADO162=null;
+ context.ghVentasCargar172();await new Promise(setImmediate);
+ assert.equal(get('view-ventas').dataset.loaded,'0');assert.equal(get('ghGuardarTodosPrecios162').disabled,true);assert.equal(rendered,4);
 });
