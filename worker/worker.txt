@@ -9521,26 +9521,29 @@ async function savePrestacionesBatch234({db,cache,items}){
 function termKey234(value){return String(value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 /** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
 async function seedSearchTerms234({db,cache,items}){
- if(!Array.isArray(items)||!items.length||items.length>500)throw httpError('Carga inicial inválida.',400);
+ if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
  const admin=await cache.get(ADMIN_KEY2)||{version:2},commerce=await cache.get(KEYS.commerce)||{};
  const existing=Array.isArray(admin.terminos_busqueda)?admin.terminos_busqueda:[];
  const source=await db.listCollection('terminos_busqueda');
  const byId=new Map([...existing,...source].map(x=>[String(x.termino_id||x.id),x]));
  const semantic=x=>[x.tipo,termKey234(x.nombre),String(x.referencia_id||'')].join('|');
- const seen=new Set([...byId.values()].map(semantic)),pending=[];
+ const seen=new Set([...byId.values()].map(semantic)),pending=[],ids=new Set(byId.keys());
  for(const row of items){
   const id=String(row?.termino_id||''),kind=String(row?.tipo||''),name=row?.nombre,ref=String(row?.referencia_id||'');
   if(!/^seed_[a-z0-9_-]{1,70}$/.test(id)||!['producto','servicio','categoria','actividad','prestacion'].includes(kind)||typeof name!=='string'||!name.trim()||name.length>100||typeof row.sinonimos!=='string'||row.sinonimos.length>500||typeof row.relacionados!=='string'||row.relacionados.length>500||ref.length>160)throw httpError('Término inicial inválido.',400);
   if(kind==='prestacion'&&(!ref||!gldPrestacionesCatalogo200(admin.prestaciones||commerce.prestaciones).some(x=>x.prestacion_id===ref&&active3(x))))continue;
   if(kind==='categoria'&&(!ref||!(commerce.categorias||[]).some(x=>String(x.categoria_id||x.id)===ref&&active3(x))))continue;
   if(kind==='actividad'&&(!ref||!(commerce.actividades_clave||[]).some(x=>String(x.actividad_id||x.id)===ref&&active3(x))))continue;
-  if(byId.has(id)||seen.has(semantic(row)))continue;
-  seen.add(semantic(row));
+  if(ids.has(id)||seen.has(semantic(row)))continue;
+  ids.add(id);seen.add(semantic(row));
   const patch={termino_id:id,nombre:name,tipo:kind,sinonimos:row.sinonimos,relacionados:row.relacionados,referencia_id:ref,activo:true,actualizado_en:new Date().toISOString()};
   pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
  }
- const saved=pending.length?await db.commitPatches(pending):[];
- for(const row of saved)byId.set(String(row.termino_id),row);
+ const saved=[];
+ for(let i=0;i<pending.length;i+=400){
+  const batch=await db.commitPatches(pending.slice(i,i+400));
+  for(const row of batch){saved.push(row);byId.set(String(row.termino_id),row);}
+ }
  const rows=sortRows([...byId.values()]);
  const same=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
  const active=rows.filter(active3);
@@ -9549,7 +9552,7 @@ async function seedSearchTerms234({db,cache,items}){
   await cache.put(KEYS.commerce,{...commerce,terminos_busqueda:active});
   await cache.del(GH_FIXED_PACKET_KEY169);
  }
- return {success:true,results:rows,added:saved.length,seeded:rows.some(x=>String(x.termino_id).startsWith('seed_'))};
+ return {success:true,results:rows,added:saved.length,seeded:true,seed_processed:items.length};
 }
 
 /** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */
