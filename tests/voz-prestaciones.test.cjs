@@ -46,3 +46,51 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
  assert.equal(search('facturas',item,sede),false);
  assert.equal(search('pan'),false);
 });
+
+
+test('catálogo: carga inicial completa, recuperación, no duplicación ni sobrescritura y retiro del botón',async()=>{
+ const worker=fs.readFileSync('worker/worker.txt','utf8'),admin=fs.readFileSync('plataforma/administracion.html','utf8');
+ const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j);};
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function termKey234(','async function saveAdminCatalogV2');
+ const {seed,key}=vm.runInNewContext(src+'\n({seed:seedSearchTerms234,key:termKey234})',{
+  ADMIN_KEY2:'admin',KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',
+  httpError:(m,status)=>Object.assign(Error(m),{status}),gldPrestacionesCatalogo200:rows=>rows||[]
+ });
+ const items=JSON.parse(admin.match(/const GH_TERMINOS_INICIALES_\s*=\s*(\[[^\n]*\])\s*;/)[1]);
+ assert.ok(items.length>2000&&items.length<=5000);
+ assert.equal(new Set(items.map(x=>x.termino_id)).size,items.length);
+ assert.equal(new Set(items.map(x=>[x.tipo,key(x.nombre),x.referencia_id].join('|'))).size,items.length);
+ const complete=vm.runInNewContext(section(admin,'function ghTerminosCargaCompleta_(','function ghRenderTerminosBusqueda_')+'\nghTerminosCargaCompleta_',{ghTerminosIniciales_:()=>items});
+ const clone=x=>JSON.parse(JSON.stringify(x)),docs=new Map(),packets=new Map();
+ const counts={writes:0,batches:0,puts:0,dels:0,reads:0};let failAt=2;
+ const cache={async get(k){return packets.get(k)},async put(k,v){counts.puts++;packets.set(k,clone(v))},async del(k){counts.dels++;packets.delete(k)}};
+ const db={async listCollection(collection){assert.equal(collection,'terminos_busqueda');counts.reads+=docs.size;return [...docs.values()].map(clone)},
+  async commitPatches(entries){counts.batches++;if(counts.batches===failAt)throw Error('interrupted');
+   assert.ok(entries.length<=400);
+   for(const e of entries){assert.equal(e.collection,'terminos_busqueda');assert.equal(e.options.mustNotExist,true);assert.equal(docs.has(e.id),false);}
+   return entries.map(e=>{counts.writes++;const x={...e.patch,id:e.id};docs.set(e.id,x);return clone(x);});
+  }};
+ const changed={...items[0],nombre:'Nombre editado por administrador',activo:false,sinonimos:'personalizado',id:items[0].termino_id};
+ const manual={...items[1],termino_id:'tb_manual',id:'tb_manual',nombre:items[1].nombre.toUpperCase(),activo:true,sinonimos:'manual'};
+ docs.set(changed.id,changed);docs.set(manual.id,manual);
+ assert.equal(complete([changed,manual]),false);
+ await assert.rejects(seed({db,cache,items}),/interrupted/);
+ assert.equal(counts.writes,400);assert.equal(complete([...docs.values()]),false);
+ failAt=0;
+ const recovered=await seed({db,cache,items});
+ assert.equal(recovered.added,items.length-402);assert.equal(docs.size,items.length);
+ assert.deepEqual(docs.get(changed.id),changed);assert.deepEqual(docs.get(manual.id),manual);
+ assert.equal(packets.get('commerce').terminos_busqueda.length,items.length-1);assert.equal(complete(recovered.results),true);
+ const before={...counts};
+ const repeat=await seed({db,cache,items});
+ assert.equal(repeat.added,0);assert.equal(counts.writes,before.writes);assert.equal(counts.batches,before.batches);
+ assert.equal(counts.puts,before.puts);assert.equal(counts.dels,before.dels);assert.equal(counts.reads-before.reads,items.length);
+ // Una edición posterior en la fuente prevalece incluso si la proyección está desactualizada.
+ const later={...docs.get(items[2].termino_id),nombre:'Edición posterior',activo:false,sinonimos:'nuevo alias'};
+ docs.set(later.id,later);
+ const afterEdit=await seed({db,cache,items});
+ assert.equal(afterEdit.added,0);assert.deepEqual(docs.get(later.id),later);
+ assert.equal(counts.writes,before.writes);assert.equal(packets.get('admin').terminos_busqueda.find(x=>x.termino_id===later.id).nombre,later.nombre);
+ assert.equal(packets.get('commerce').terminos_busqueda.some(x=>x.termino_id===later.id),false);
+ assert.equal(complete(afterEdit.results),true);
+});
