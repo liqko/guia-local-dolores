@@ -65,15 +65,17 @@ async function fromLive(p){
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
    rows.push(row);
-   pending.push((async()=>{
-    try{
-     const r=await request.response();row.status=r.status();row.fromServiceWorker=r.fromServiceWorker();
-     const sizes=await request.sizes();row.bodyBytes=sizes.responseBodySize>=0?sizes.responseBodySize:null;row.headerBytes=sizes.responseHeadersSize>=0?sizes.responseHeadersSize:null;
-     const h=await r.allHeaders();row.workerVersion=h['x-gld-worker-version']||null;
-     row.requestId=h['x-gld-request-id']||null;
-     row.consumption=h['x-gld-consumption']?JSON.parse(decodeURIComponent(h['x-gld-consumption'])):null;
-    }catch(e){row.measurementError=String(e);}
-   })());
+   const measure=async()=>{
+    const r=await request.response();
+    const [sizes,h]=await Promise.all([request.sizes(),r.allHeaders()]);
+    return {status:r.status(),fromServiceWorker:r.fromServiceWorker(),bodyBytes:sizes.responseBodySize>=0?sizes.responseBodySize:null,
+      headerBytes:sizes.responseHeadersSize>=0?sizes.responseHeadersSize:null,workerVersion:h['x-gld-worker-version']||null,
+      requestId:h['x-gld-request-id']||null,consumption:h['x-gld-consumption']?JSON.parse(decodeURIComponent(h['x-gld-consumption'])):null};
+   };
+   let timer;
+   const expiry=new Promise(resolve=>{timer=setTimeout(()=>resolve({measurementError:'Chromium no entregó los tamaños o cabeceras'}),5000);});
+   pending.push(Promise.race([measure(),expiry]).then(result=>Object.assign(row,result))
+     .catch(error=>{row.measurementError=String(error);}).finally(()=>clearTimeout(timer)));
   });
   context.on('requestfailed',r=>rows.push({url:r.url(),method:r.method(),failed:r.failure()?.errorText}));
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
