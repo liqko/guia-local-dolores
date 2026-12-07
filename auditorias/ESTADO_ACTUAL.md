@@ -1,3 +1,7 @@
+## 07/12/2026 — Integración SEO de permisos comerciales
+
+Catálogo real /catalogs/public/guide: source=kv, seis niveles activos, servicios_iconos_habilitados=false en todos al verificar. SEO reutiliza clasificacion.js y obtiene ese catálogo público una vez por preparación (una solicitud adicional al catálogo cacheado, no consulta directa a Firestore/SQL ni por usuario); las fichas se nutren exclusivamente de los paquetes de la edición confirmada. Tags, descripción y prestaciones se proyectan según reglas; las prestaciones se resuelven por identificador activo y sede de la ciudad; no se altera la configuración de niveles. Huella SEO incluye las reglas para regenerar ante cambios; ante fallo del catálogo no se publica la generación. Pruebas de habilitación/revocación y cambio de huella agregadas. Pendiente CI de esta revisión y publicación autorizada; la retirada de resultados de Google depende de su recrawl. Se deberá comprobar que la fuente de permisos y la edición se mantienen coherentes; la consulta pública de catálogo es una excepción explícita a la generación anterior exclusivamente Hosting, no una vía de publicación de datos vivos de anunciantes.
+
 ## 07/12/2026 — Continuidad SEO PR #126
 
 Controles de la primera revisión 702128d1: [SEO](https://github.com/liqko/guia-local-dolores/actions/runs/47816262043) y control integral aprobados; puerta documental 47816261528 rechazó contadores previos del Paso 4 (inventario 17 pendientes/15 en corrección frente a 18/14 en maestro). Se concilian sólo los números derivados, sin cambiar estados (711e6d20). Se confirma en copia pública Dolores rev. 20780 que existen 266 asignaciones de actividades de sede, 24 acciones y 19 nodos; el generador anterior sólo examinaba atributos de primer nivel. 514e54e2 incorpora las clasificaciones resueltas de sedes de la ciudad, sin leer fuentes nuevas; bd68f3e8 comprueba rubros, temas, nodos y exclusión de otra ciudad. El buscador público ya utiliza los tags para coincidencias aunque la ficha limita su visualización por nivel; el catálogo territorial no contiene las reglas vigentes. No exponer contactos, horarios, tags brutos ni prestaciones adicionales fuera del alcance autorizado sin proyección de permisos comprobada. No fusionado ni publicado.
@@ -196,9 +200,9 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 17
+- Pendientes de diagnóstico: 18
 - Diagnosticadas: 6
-- En corrección: 15
+- En corrección: 14
 - Corregidas y probadas localmente: 6
 - Publicadas y verificadas: 1
 - Bloqueadas: 0
