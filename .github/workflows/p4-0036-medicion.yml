@@ -11,13 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 88bb013b88dea73bcd350fa9c22355252b59774a
+          ref: 45e2e0f937a9edd8e7480bf2365f1bda2c5ec5f5
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: npm install --no-save --package-lock=false sharp@0.34.5 playwright@1.55.0
-      - name: Medir escala local y variantes Google sin publicar
+      - name: Control afectado y escala local sin publicar
+        run: node tests/tarjetas-imagenes142/logic.cjs
+      - name: Medir escala local sin nuevas solicitudes a proveedores
         run: |
           node <<'NODE'
           const {chromium}=require('playwright'),sharp=require('sharp'),http=require('node:http'),fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
@@ -64,7 +66,7 @@ jobs:
             const variants=await page.evaluate(({N,roles})=>{let out=[];for(let i=0;i<N;i++){let r=roles[i%4];let u=i%2?'https://lh3.googleusercontent.com/d/ID_'+i:'https://res.cloudinary.com/dw3oovvb1/image/upload/v1234/photo_'+i+'.png';out.push({u,v:GLD_MEDIA.previewUrl(u,r.role),role:r.role})}return out},{N,roles});
             const by={Cloudinary:{originals:0,variants:0,unique:0},Google:{originals:0,variants:0,unique:0}};for(const v of variants){let p=v.u.includes('cloudinary')?'Cloudinary':'Google';by[p].originals++;if(v.u!==v.v){by[p].variants++;unique.add(v.v);assert.equal(new URL(v.u).hostname,new URL(v.v).hostname)}}by.Cloudinary.unique=[...unique].filter(u=>u.includes('cloudinary')).length;by.Google.unique=unique.size-by.Cloudinary.unique;
             // Test 2,000 simultaneous lookups without external requests. Cache limit currently 200.
-            let proxy=await page.evaluate(async()=>{let calls=0;const loader=async()=>{calls++;return 'image'};await Promise.all(Array.from({length:2000},(_,i)=>GLD_CARD_IMAGES.resolve('post'+i,loader)));let first=calls;await Promise.all(Array.from({length:2000},(_,i)=>GLD_CARD_IMAGES.resolve('post'+i,loader)));let second=calls-first;let start=calls;await Promise.all(Array.from({length:2000},()=>GLD_CARD_IMAGES.resolve('same-post',loader)));return {unique:2000,first,repeat:second,duplicate:calls-start}});assert.equal(proxy.duplicate,1);
+            let proxy=await page.evaluate(async()=>{let calls=0;const loader=async()=>{calls++;return 'image'};await Promise.all(Array.from({length:2000},(_,i)=>GLD_CARD_IMAGES.resolve('post'+i,loader)));let first=calls;await Promise.all(Array.from({length:2000},(_,i)=>GLD_CARD_IMAGES.resolve('post'+i,loader)));let second=calls-first;let start=calls;await Promise.all(Array.from({length:2000},()=>GLD_CARD_IMAGES.resolve('same-post',loader)));return {unique:2000,first,repeat:second,duplicate:calls-start}});assert.equal(proxy.duplicate,1);assert.equal(proxy.repeat,0);
             console.log('SCALE '+JSON.stringify({scope:'N=2000 synthetic local HTTP assets, actual browser and cache, no external requests; no inference of provider costs from fixture PNG bytes',fixtureBytes:fixture.length,results,variants:by,proxy,cdp:{rows:events.size,cache:[...events.values()].filter(x=>x.cache).length},serverUnique:served.size,serverRequests:total()}));
            }finally{await browser.close();await new Promise(r=>server.close(r))}
           }
@@ -76,6 +78,6 @@ jobs:
           async function get(url){let r=await fetch(url,{headers:{Accept:'image/webp,image/png,image/jpeg,*/*'},signal:AbortSignal.timeout(25000)});return {status:r.status,headers:Object.fromEntries(r.headers),b:Buffer.from(await r.arrayBuffer())}}
           async function fidelity(a,b,w,h){let fn=x=>sharp(x).rotate().resize(w,h,{fit:'contain',background:'#fff'}).flatten({background:'#fff'}).removeAlpha().raw().toBuffer();let x=await fn(a),y=await fn(b);let sq=0,ab=0;for(let i=0;i<x.length;i++){let d=x[i]-y[i];sq+=d*d;ab+=Math.abs(d)}return {psnr:sq?+(10*Math.log10(255*255/(sq/x.length))).toFixed(2):99,mae:+(ab/x.length).toFixed(2)}}
           async function verifyGoogle(){for(const t of targets){const url='https://lh3.googleusercontent.com/d/'+t.id;let a=await get(url);assert.equal(a.status,200);let m=await sharp(a.b).metadata();let variants=[];for(const n of t.sizes){let v=await get(url+'=s'+n);if(v.status!==200||!v.headers['content-type']?.startsWith('image/')){variants.push({n,status:v.status,contentType:v.headers['content-type']});continue}let z=await sharp(v.b).metadata();variants.push({n,status:v.status,bytes:v.b.length,w:z.width,h:z.height,format:z.format,alpha:z.hasAlpha,saved:a.b.length-v.b.length,dpr2:await fidelity(a.b,v.b,t.display[0]*2,t.display[1]*2),dpr3:await fidelity(a.b,v.b,t.display[0]*3,t.display[1]*3),cache:v.headers['cache-control']})}console.log('GOOGLE_REMAINING '+JSON.stringify({...t,original:{bytes:a.b.length,w:m.width,h:m.height,format:m.format,alpha:m.hasAlpha,cache:a.headers['cache-control']},variants}))}}
-          (async()=>{await verifyGoogle();await stress()})().catch(e=>{console.error(e);process.exitCode=1});
+          (async()=>{await stress()})().catch(e=>{console.error(e);process.exitCode=1});
           
           NODE
