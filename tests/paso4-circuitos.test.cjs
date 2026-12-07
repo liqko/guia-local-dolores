@@ -712,7 +712,7 @@ test('E2: autenticación compartida por petición, entorno y rol sin contaminar 
 });
 test('P4-0006: un lote comparte la autorización y conserva la contingencia parcial',async ()=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
- const client=source.slice(source.indexOf('    const verificacionesAgrupadas='),source.indexOf('    async function jsonpApi('));
+ assert.doesNotMatch(source,/visibilidadAgrupada|verificacionesAgrupadas/,'La verificación es parte de la edición común');
  const batch=worker.slice(worker.indexOf('function compactPublicVisibility('),worker.indexOf('async function routeAdult('));
  const fields={guide:'results',events:'events',promos:'promos',activities:'actividades',ads:'publicidades'};
  const specs=Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,{path:'/'+name,field,id:'id',query:{action:'publicas'}}]));
@@ -729,46 +729,47 @@ test('P4-0006: un lote comparte la autorización y conserva la contingencia parc
    if(name==='promos')throw Error('fallo parcial');
    return Response.json({success:true,[fields[name]]:[{id:'42',detalle:{bloqueado18:true},texto:'omitido'}]});
   },(body,status,headers)=>Response.json(body,{status,headers}));
- const verify=Function('gldFetchJson','GLD_WORKER_ORIGIN','verificarPublicacion',client+';return visibilidadAgrupada;')(
-  async input=>{
-   requests++;
-   const url=new URL(input);
-   const response=await run({url,request:new Request(url),cache:'compartida'});
-   assert.equal(response.headers.get('Cache-Control'),'private, no-store');
-   return {data:await response.json()};
-  },'https://local.invalid',(_book,_family,data)=>data);
- const book={needsVerification:{},modules:{activities:{success:true,actividades:[]}}};
- const [guide,events,promos,ads]=await Promise.all(['guide','events','promos','ads'].map(name=>verify(book,'DOL',name)));
+ const url=new URL('https://local.invalid/guide?vista=visibilidad-lote&ciudad_id=DOL');
+ for(const name of ['guide','events','promos','ads'])url.searchParams.append('modulo',name);
+ requests++;
+ const response=await run({url,request:new Request(url),cache:'compartida'});
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ const {modules}=await response.json(),{guide,events,promos,ads}=modules;
  assert.deepEqual(guide.results,[{id:'42',bloqueado18:true}]);
  assert.deepEqual(events.events,guide.results);
  assert.deepEqual(ads.publicidades,guide.results);
- assert.equal(promos,null);
+ assert.equal(promos??null,null);
  assert.deepEqual(reads,['guide','events','promos','ads']);
  assert.equal(grants,1);
  assert.equal(requests,1);
 });
 
-test('P4-0006: Guía y Publicidad piden visibilidad sólo cuando verifican copia local',async t=>{
+test('P4-0006: Guía y Publicidad no abren otro circuito público ante fallo de la edición',async t=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
  const guide=source.slice(source.indexOf('    async function jsonpApi('),source.indexOf('    async function gldFetchJson('));
- const banners=source.slice(source.indexOf('    async function obtenerBannersPromise('),source.indexOf('    function obtenerBannersRemotos('));
+ const banners=source.slice(source.indexOf('    async function obtenerBannersPromise('),source.indexOf('    let gldLiberarCargaSecundaria'));
  const calls=[];
  let edition={stale:true,needsVerification:{},modules:{}};
  const fetcher=async input=>{calls.push(new URL(input));return Response.json({success:true});};
  const lookup=async()=>edition;
- const verify=(_edition,_family,value)=>value;
- const load=Function('gldPaquetePublico','verificarPublicacion','fetch','GLD_WORKER_ORIGIN','visibilidadAgrupada',guide+';return jsonpApi;')(
-  lookup,verify,fetcher,'https://local.invalid',async()=>null);
- const ads=Function('gldPaquetePublico','verificarPublicacion','window','ciudadSeleccionada','gldFetchJson','publicidadPublicaUrl','obtenerBannersRemotos','visibilidadAgrupada',
-  banners+';return obtenerBannersPromise;')(lookup,verify,{GLD_PAQUETE_CIUDAD:{module:async()=>null}},'DOL',
-   async input=>({data:await (await fetcher(input)).json()}),()=> 'https://local.invalid/publicidad?action=publicas',async()=>null,async()=>null);
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
+ const requireModule=(book,family)=>{const module=book?.modules?.[family];if(module?.success!==true)throw Error('No vigente');return module;};
+ const load=Function('gldPaquetePublico','requirePublicModule','fetch','GLD_WORKER_ORIGIN',guide+';return jsonpApi;')(
+  lookup,requireModule,fetcher,'https://local.invalid');
+ const ads=Function('gldPaquetePublico','window','ciudadSeleccionada','gldFetchJson','publicidadPublicaUrl',
+  banners+';return obtenerBannersPromise;')(lookup,{GLD_PAQUETE_CIUDAD:{module:async()=>null}},'DOL',
+   async input=>({data:await (await fetcher(input)).json()}),()=> 'https://local.invalid/publicidad?action=publicas');
+ await assert.rejects(load({action:'guia',ciudad_id:'DOL'}),/No vigente/);
+ assert.deepEqual(await ads(),{success:true,publicidades:[]});
  edition={stale:true,modules:{}};
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
- assert.deepEqual(calls.map(url=>[url.pathname,url.searchParams.get('vista')]),
-  [['/guide','visibilidad'],['/publicidad','visibilidad'],['/guide',null],['/publicidad',null]]);
+ await assert.rejects(load({action:'guia',ciudad_id:'DOL'}),/No vigente/);
+ await ads();assert.equal(calls.length,0);
+ edition={modules:{guide:{success:true,results:[{id:'A'}]}}};
+ assert.deepEqual(await load({action:'guia',ciudad_id:'DOL'}),edition.modules.guide);
+ assert.equal(calls.length,0);
+ // El camino protegido conserva las dos consultas autorizadas, sin fallback público.
+ edition=null;
+ await load({action:'guia',ciudad_id:'DOL'});await ads();
+ assert.deepEqual(calls.map(url=>[url.pathname,url.searchParams.get('vista')]),[['/guide',null],['/publicidad',null]]);
  assert.equal(calls[0].searchParams.get('compact'),'1');
 
  const start=worker.indexOf('function compactPublicVisibility('),end=worker.indexOf('async function adultPublicResponse(',start);
