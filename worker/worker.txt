@@ -11288,6 +11288,8 @@ const advertiserCollections=new Set(['anunciantes','anunciantes_administracion']
 // Login caches expose only nombre and funcionalidades; unrelated ficha edits do not invalidate them.
 /** @type {(patch:GLDRecord228|null|undefined,before:GLDRecord228|null|undefined)=>boolean} */
 const loginFieldsChanged132=(patch,before)=>['nombre','funcionalidades'].some(key=>Object.hasOwn(patch||{},key)&&(!before||!sameCacheData129(before[key],patch?.[key])));
+/** @param {string} collection @param {GLDRecord228|null|undefined} patch @param {GLDRecord228|null|undefined} before */
+const loginPermissionChanged104=(collection,patch,before)=>collection==='anunciantes_administracion'&&Object.hasOwn(patch||{},'funcionalidades')&&(!before||!sameCacheData129(before.funcionalidades,patch?.funcionalidades));
 
 const LOGIN_RECORD_POOL158=new WeakMap();
 const ACCOUNT_BUNDLE_PREFIX_V161='auth:account-bundle:v161:';
@@ -11560,34 +11562,35 @@ function withPrivateCacheV46(db,env){
         }
         if(advertiserCollections.has(e.collection)&&(e.remove||loginFieldsChanged132(e.patch,e.before))){
           if(e.collection==='anunciantes')await invalidate(recordKey(e.collection,e.id));
-          affectedAdvertisers.set(e.id,Boolean(affectedAdvertisers.get(e.id)||e.collection==='anunciantes_administracion'||e.remove));
+          affectedAdvertisers.set(e.id,Boolean(affectedAdvertisers.get(e.id)||loginPermissionChanged104(e.collection,e.patch,e.before)||e.remove));
         }
         if(e.collection==='anunciantes_administracion')await invalidate(panelAdminKey(e.id));
       }
       /** @type {Set<string>} */
-      const revokedBefore=new Set(affected),labelsBefore=new Set();
+      const revokedBefore=new Set(affected),labelsAfter=new Set();
       const guardedAdvertisers=new Map();
       for(const [aid,revoke] of affectedAdvertisers){
+        if(!revoke)continue; // Name changes do not participate in the security fence.
         const guard=entries.find(e=>e.collection==='anunciantes_administracion'&&e.id===aid);
         const fence=await db.getVersioned('anunciantes_administracion',aid);
         if(guard?.options?.updateTime&&fence.updateTime!==guard.options.updateTime)throw httpError('La configuración cambió. Reintentá.',409);
         const ids=await affectedSubscriberIds104(aid,fence);
-        for(const sid of ids)(revoke?revokedBefore:labelsBefore).add(sid);
+        for(const sid of ids)revokedBefore.add(sid);
         // An atomic source commit with the same administrative precondition
         // proves that membership did not change before the write. Mutations
         // after it revoke their own affected subscribers on the same fence.
         if(guard?.options?.updateTime)guardedAdvertisers.set(aid,ids);
       }
-      await invalidateAccounts104(revokedBefore,labelsBefore);
+      await invalidateAccounts104(revokedBefore,new Set());
       let saved;
       try{saved=await db.commitPatches(entries);}
       catch(error){
         // A lost source response is not proof that the commit failed.
         // Close generations emitted in the write window even on error.
-        await invalidateAccounts104(revokedBefore,labelsBefore);
+        await invalidateAccounts104(revokedBefore,new Set());
         throw error;
       }
-      const revokedAfter=new Set(affected),labelsAfter=new Set();
+      const revokedAfter=new Set(affected);
       for(const [aid,revoke] of affectedAdvertisers){
         const ids=guardedAdvertisers.get(aid)??await affectedSubscriberIds104(aid);
         for(const sid of ids)(revoke?revokedAfter:labelsAfter).add(sid);
@@ -11619,17 +11622,22 @@ function withPrivateCacheV46(db,env){
     async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={}){
       const loginChanged=advertiserCollections.has(collection)&&loginFieldsChanged132(patch,null);
       let guardedIds;
+      let permissionChanged=false, labelChanged=false;
       if(loginChanged){
         const fence=collection==='anunciantes_administracion'?await db.getVersioned(collection,id):undefined;
         if(fence&&options.updateTime&&fence.updateTime!==options.updateTime)throw httpError('La configuración cambió. Reintentá.',409);
         const changed=loginFieldsChanged132(patch,fence?.doc??null);
         if(changed){
           if(collection==='anunciantes')await invalidate(recordKey(collection,id));
-          if(fence&&options.updateTime){
-            guardedIds=await affectedSubscriberIds104(id,fence);
-            await invalidateAccounts104(new Set(guardedIds),new Set());
-          }else await invalidateAffectedAdvertiser161(id,{revoke:collection==='anunciantes_administracion'});
-        }else guardedIds=[];
+          permissionChanged=loginPermissionChanged104(collection,patch,fence?.doc??null);
+          labelChanged=!permissionChanged;
+          if(permissionChanged){
+            if(fence&&options.updateTime){
+              guardedIds=await affectedSubscriberIds104(id,fence);
+              await invalidateAccounts104(new Set(guardedIds),new Set());
+            }else await invalidateAffectedAdvertiser161(id,{revoke:true});
+          }
+        }
       }
       if(collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
       if(collection==='suscriptor_anunciante')throw httpError('El vínculo requiere el guardado atómico con su revisión.',409);
@@ -11638,16 +11646,16 @@ function withPrivateCacheV46(db,env){
       let row;
       try{row=await db.patch(collection,id,patch,options);}
       catch(error){
-        if(loginChanged){
+        if(permissionChanged){
           if(guardedIds)await invalidateAccounts104(new Set(guardedIds),new Set());
-          else await invalidateAffectedAdvertiser161(id,{revoke:collection==='anunciantes_administracion'});
+          else await invalidateAffectedAdvertiser161(id,{revoke:true});
         }
         throw error;
       }
-      if(loginChanged){
+      if(permissionChanged){
         if(guardedIds)await invalidateAccounts104(new Set(guardedIds),new Set());
-        else await invalidateAffectedAdvertiser161(id,{revoke:collection==='anunciantes_administracion'});
-      }
+        else await invalidateAffectedAdvertiser161(id,{revoke:true});
+      }else if(labelChanged)await invalidateAffectedAdvertiser161(id);
       if(collection==='anunciantes_administracion')administrationAfter104.set(panelAdminKey(id),row);
       if(favKey)favoriteChanges.set(favKey,{sid:text(patch.suscriptor_id)||owners.get(collection+'/'+text(id)),id:text(id),deleted:false,data:{...patch,...row,id:text(id)}});
       if(row)remember(collection,[row]);
