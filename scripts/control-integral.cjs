@@ -21,6 +21,7 @@ const groups = {
     ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs']],
     ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs']],
     ['Controles de acceso y revocaciones','node',['--test','tests/observabilidad/acceso-unificado201.test.mjs']],
+    ['Configuración comercial desde edición confirmada, permisos y recuperación','node',['--test','tests/observabilidad/configuracion-compartida192.test.mjs']],
     ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs']],
     ['Reglas de publicación','node',['--test','tests/publicacion-reglas206.test.cjs']],
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
