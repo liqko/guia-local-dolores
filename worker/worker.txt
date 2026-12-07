@@ -12070,7 +12070,12 @@ function retainAuthorizedRows232(published,current,id){
  */
 async function confirmedCityCopy232(env,city,report,known=null,from=0){
  if(!city||city.length>160||!hasCityBookActor(env))throw httpError('Ciudad inválida o sin edición confirmada.',400);
- const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(known!==null&&Number.isSafeInteger(from)&&from>0?{from}:{})});
+ let stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(known!==null&&Number.isSafeInteger(from)&&from>0?{from}:{})});
+ if(!stored.book||stored.stale){
+  // Recuperar sólo la revisión exacta que sigue autorizada por el coordinador.
+  const active=stored.activeCheckpoint??stored.checkpoint;
+  try{stored=await loadHostingEdition232(active,city,report,fetch);}catch(error){if(!stored.book)throw error;}
+ }
  if(!stored.book)throw httpError('La copia confirmada no está disponible.',503);
  const {book,checkpoint}=stored;
  const cache=createCache(env);
@@ -12193,9 +12198,10 @@ async function loadConfirmedCityBook232(env,city,report,read){
  if(!hasCityBookActor(env))throw httpError('No hay una edición pública confirmada.',503);
  const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city});
  if(stored.book)return /** @type {{checkpoint:GLDPublicCheckpoint232,revision:number,book:GLDRecord228,stale?:boolean}} */ (stored);
- if(stored.archived)throw httpError('No hay una edición pública confirmada disponible para esta ciudad.',503);
- // Compatibilidad durante la primera preparación del almacenamiento persistente.
- const checkpoint=stored.checkpoint;
+ return loadHostingEdition232(stored.checkpoint,city,report,read);
+}
+/** Respaldo exacto, nunca decidir vigencia a partir del índice de Hosting. @param {GLDPublicCheckpoint232} checkpoint @param {string} city @param {GLDReport228} report @param {typeof fetch} read */
+async function loadHostingEdition232(checkpoint,city,report,read){
  const revisions=checkpoint.gh_summary?.revisions;
  if(!Number.isSafeInteger(checkpoint.cutoff)||checkpoint.gh_summary?.cutoff!==checkpoint.cutoff||!revisions||!Object.hasOwn(revisions,city))throw httpError('No hay una edición pública confirmada para esta ciudad.',503);
  const revision=revisions[city];
@@ -12205,7 +12211,7 @@ async function loadConfirmedCityBook232(env,city,report,read){
  if(!response?.ok)throw httpError('La edición pública confirmada no está disponible.',503);
  const book=await response.json().catch(()=>null);
  if(!validArchivedCity232(book,city,revision))throw httpError('La edición pública confirmada es inválida.',503);
- return {checkpoint,revision,book};
+ return {checkpoint,revision,book,stale:false};
 }
 /**
  * @param {GLDPublicRoute231 & {env:GLDRequestEnvironment231,report:GLDReport228}} ctx
@@ -14122,7 +14128,7 @@ class GldPublicCache119 {
    }
    if(previous?.gh_summary?.revisions&&Object.hasOwn(previous.gh_summary.revisions,city)){
     const priorRevision=previous.gh_summary.revisions[city],priorBook=read(city,priorRevision);
-    if(priorBook)return {archived:true,checkpoint:previous,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
+    if(priorBook)return {archived:true,checkpoint:previous,activeCheckpoint:checkpoint,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
    }
    return {archived,checkpoint,...(archived?{failedCutoff:checkpoint.cutoff}:{})};
   }

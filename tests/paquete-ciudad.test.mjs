@@ -217,77 +217,43 @@ test('E3: revisión cambia durante persistencia y el consumidor recibe la vigent
  assert.equal((await api.get('dolores')).revision,2);finish();
  assert.equal((await first).revision,2);assert.equal(downloads,2);
 });
-test('reconexión: un fallo de índice se reintenta bajo demanda sin contaminar la copia verificada',async()=>{
- const {runInNewContext}=await import('node:vm');
- const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
- const start=source.indexOf("  const verificationKey='gld-publicaciones-revalidar-desde'");
- const end=source.lastIndexOf('})(globalThis);');
- assert(start>=0&&end>start);
- let time=1000,respond=false;
- const calls=[];
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
- const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
-  fetch:async(path,options)=>{
-   calls.push([path,options.cache]);
+test('distribuidor común: reintento, concurrencia, aislamiento, delta y confirmación sin Hosting',async()=>{
+ const {confirmedClient}=bookTools;
+ let time=1000,respond=false,connected=true,revision=1,withdrawn=false;
+ const calls=[],persisted=new Map();
+ const token=(revision,withdrawn)=>String(revision+(withdrawn?4:0)).repeat(64);
+ const edition=city=>({...initial(city),revision,confirmedCutoff:1000,validator:token(revision,withdrawn),hasVetoes:withdrawn,stale:false});
+ const api=()=>confirmedClient({clock:()=>time,offline:()=>!connected,storage:{get:city=>persisted.get(city),put:book=>persisted.set(book.city,book)},fetchJson:async(path,options)=>{
+   const url=new URL(path),city=url.searchParams.get('ciudad_id');calls.push(url);
+   assert.equal(url.origin,'https://login.liqkoargentina.workers.dev');assert.equal(url.pathname,'/publication/confirmed');assert.equal(options.cache,'no-store');
    if(!respond)throw Error('transitorio');
-   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2,deltas:[]}}});
-  }};
- runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validPublicationIndex,
-  localBooks:()=>({get:async()=>old}),
-  client:({manifest})=>({get:async city=>manifest(city)?.revision===2?fresh:old}),
-  validBook:book=>Boolean(book),withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
-  replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
- });
- const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal(calls.length,1);
+   const {modules,...metadata}=edition(city);
+   if(url.searchParams.get('known')===metadata.validator)return {...metadata,unchanged:true};
+   if(revision===2&&url.searchParams.get('from')==='1')return {...metadata,delta:{city,from:1,revision:2,changes:{guide:{upsert:[{anunciante_id:'new'}],remove:[]}}}};
+   return {...metadata,modules};
+ }});
+ let loader=api();
+ assert.equal((await loader.get('DOL')).stale,true);
+ assert.equal((await loader.get('DOL')).stale,true);assert.equal(calls.length,1);
  time+=15000;respond=true;
- const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
- assert.equal(a,fresh);assert.equal(b,fresh);
- assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,Array.from({length:2},()=>['/plataforma/paquetes-ciudad/publicacion.json','no-store']));
+ const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);assert.equal(a,b);assert.equal(a.city,'DOL');assert.equal(calls.length,2);
+ assert.equal((await loader.get('BAL')).city,'BAL');assert.equal(calls.length,3);
+ loader=api();assert.equal((await loader.get('DOL')).revision,1);assert.equal(calls.at(-1).searchParams.get('known'),token(1,false));
+ revision=2;loader=api();assert.deepEqual((await loader.get('DOL')).modules.guide.results,[{anunciante_id:'new'}]);assert.equal(calls.at(-1).searchParams.get('from'),'1');
+ withdrawn=true;loader=api();assert.deepEqual((await loader.get('DOL')).modules.guide.results,[]);assert.equal(persisted.get('DOL').hasVetoes,true);
+ loader=api();await loader.get('DOL');assert.equal(calls.at(-1).searchParams.has('from'),false);
+ connected=false;loader=api();const count=calls.length;assert.deepEqual((await loader.get('DOL')).modules,{});assert.equal(calls.length,count);
+ connected=true;time+=15000;assert.equal((await loader.get('DOL')).stale,false);
 });
-test('reconexión: un fallo del paquete se recupera sin volver a leer el índice',async()=>{
- const {runInNewContext}=await import('node:vm');
- const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
- const start=source.indexOf("  const verificationKey='gld-publicaciones-revalidar-desde'");
- const end=source.lastIndexOf('})(globalThis);');
- assert(start>=0&&end>start);
- let time=1000,respond=false;
- const calls=[];
- let packageReads=0;
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
- const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
-  fetch:async(path,options)=>{
-   calls.push([path,options.cache]);
-   return Response.json({cutoff:1000,manifest:{DOL:{key:'RE9M',revision:2,deltas:[]}}});
-  }};
- runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validPublicationIndex,
-  localBooks:()=>({get:async()=>old}),
-  client:({manifest})=>({get:async city=>{
-   packageReads++;
-   assert.equal(manifest(city).revision,2);
-   return respond?fresh:{...old,stale:true,needsVerification:old};
-  }}),
-  validBook:book=>Boolean(book),withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
-  replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
- });
- const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal(calls.length,1);
- assert.equal(packageReads,1);
- time+=15000;respond=true;
- const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
- assert.equal(a,fresh);assert.equal(b,fresh);
- assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,[['/plataforma/paquetes-ciudad/publicacion.json','no-store']]);
- assert.equal(packageReads,2);
+test('distribuidor común: un delta inválido sólo recupera el completo confirmado, nunca otra ciudad',async()=>{
+ const old={...initial('DOL'),confirmedCutoff:1000,validator:'a'.repeat(64),hasVetoes:false,stale:false};
+ let stored=old;const calls=[];
+ const api=bookTools.confirmedClient({offline:()=>false,storage:{get:()=>stored,put:book=>{stored=book;}},fetchJson:async path=>{
+  calls.push(path);
+  if(calls.length===1)return {city:'DOL',revision:2,confirmedCutoff:1000,validator:'b'.repeat(64),hasVetoes:false,stale:false,delta:{city:'BAL',from:1,revision:2,changes:{}}};
+  return {...initial('BAL'),revision:2,confirmedCutoff:1000,validator:'b'.repeat(64),hasVetoes:false,stale:false};
+ }});
+ assert.equal((await api.get('DOL')).stale,true);assert.equal(calls.length,2);assert.equal(stored,old);
 });
 test('P4-0006: fallo de transporte de delta evita descargar el paquete completo',async()=>{
  const previous=initial('dolores'),next={...initial('dolores'),revision:2};

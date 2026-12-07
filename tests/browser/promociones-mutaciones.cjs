@@ -49,6 +49,7 @@ async function run(){
       if(method==='OPTIONS')return route.fulfill({status:204,headers});
       const body=route.request().postDataJSON()||{},action=String(body.action||url.searchParams.get('action')||'').toLowerCase();
       calls.push({path:url.pathname,action,phase});
+      if(url.pathname==='/publication/confirmed')return route.fulfill({headers,json:{...edition(),confirmedCutoff:cutoff,validator:String(revision).repeat(64),hasVetoes:false,stale:false}});
       let data={success:true,rows:[],results:[],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores'}],paises:[],provincias:[]},status=200,written=0;
       if(url.pathname==='/')data={version:212,event_scope_version:1};
       if(url.pathname==='/suscriptores')data={success:true,suscriptor:person,token:'FIXTURE-TOKEN',anunciantes:[relation],autorizaciones:[relation]};

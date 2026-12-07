@@ -9,7 +9,7 @@
    * @typedef {{field:string,id:string,metadata:string[],family?:string,context?:string,window?:GLDCityWindow231}} GLDCityModuleSpec231
    * @typedef {Record<string,GLDCityModuleSpec231>} GLDCitySchema231
    * @typedef {GLDCityRow231 & {success?:boolean}} GLDCityModule231
-   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,stale?:boolean}} GLDCityBook231
+   * @typedef {{city:string,revision:number,modules:Record<string,GLDCityModule231>,schema?:GLDCitySchema231,stale?:boolean,confirmedCutoff?:number,validator?:string,hasVetoes?:boolean}} GLDCityBook231
    * @typedef {{upsert:GLDCityRow231[],remove:(string|number)[],metadata?:GLDCityModule231}} GLDCityChange231
    * @typedef {{city:string,from:number,revision:number,changes:Record<string,GLDCityChange231>,schema?:GLDCitySchema231}} GLDCityDelta231
    * @typedef {{key:string,revision:number,deltas?:number[]}} GLDCityManifestEntry231
@@ -185,9 +185,8 @@
    * @param {any} [previous]
    */
   function acceptConfirmed(city,payload,previous=null){
-    const token=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
     const validMeta=value=>value?.city===city&&validRevision(value.revision)&&
-      Number.isSafeInteger(value.confirmedCutoff)&&value.confirmedCutoff>=0&&token(value.validator)&&
+      Number.isSafeInteger(value.confirmedCutoff)&&value.confirmedCutoff>=0&&typeof value.validator==='string'&&/^[a-f0-9]{64}$/.test(value.validator)&&
       typeof value.hasVetoes==='boolean'&&value.stale===false;
     const base=validMeta(previous)&&validBook(previous,city)?previous:null;
     if(!validMeta(payload))throw Error('Edición confirmada inválida o no vigente');
@@ -207,6 +206,53 @@
     }
     if(!validBook(book,city)||book.revision!==payload.revision)throw Error('Edición confirmada inválida');
     return {...book,confirmedCutoff:payload.confirmedCutoff,validator:payload.validator,hasVetoes:payload.hasVetoes,stale:false};
+  }
+
+  /**
+   * Único transporte público de navegador. Hosting sólo se recupera en el servidor,
+   * después de identificar la revisión autorizada y aplicar los vetos vigentes.
+   * @preserve
+   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
+   */
+  function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
+    /** @type {Map<string,{retryAfter:number,request?:Promise<any>}>} */
+    const checks=new Map();
+    const unavailable=city=>({city,stale:true,modules:{},needsVerification:{}});
+    /** @param {string} city @param {{retryAfter:number}} entry */
+    async function load(city,entry){
+      if(offline()){entry.retryAfter=clock()+15000;return unavailable(city);}
+      let previous=null;
+      try{
+        const candidate=await storage.get(city);
+        if(validBook(candidate,city)&&candidate.stale===false&&typeof candidate.validator==='string'&&/^[a-f0-9]{64}$/.test(candidate.validator)&&Number.isSafeInteger(candidate.confirmedCutoff)&&typeof candidate.hasVetoes==='boolean')previous=candidate;
+      }catch(_){}
+      const base='https://login.liqkoargentina.workers.dev/publication/confirmed?ciudad_id='+encodeURIComponent(city)+'&known=';
+      const path=base+encodeURIComponent(previous?.validator??'')+(previous&&!previous.hasVetoes?'&from='+previous.revision:'');
+      try{
+        const payload=await fetchJson(path,{cache:'no-store',credentials:'omit'});
+        let next;
+        try{next=acceptConfirmed(city,payload,previous);}
+        catch(error){
+          // Sólo un delta inválido requiere recuperar un completo; no repetir una consulta fallida.
+          if(!payload?.delta)throw error;
+          next=acceptConfirmed(city,await fetchJson(base,{cache:'no-store',credentials:'omit'}),previous);
+        }
+        if(next!==previous){try{await storage.put(next);}catch(_){}}
+        return next;
+      }catch(_){entry.retryAfter=clock()+15000;return unavailable(city);}
+    }
+    return {
+      /** @param {unknown} cityId */
+      get(cityId){
+        const city=String(cityId??'').trim();
+        if(!city)return Promise.resolve(unavailable(city));
+        let entry=checks.get(city);
+        if(!entry||(entry.retryAfter&&clock()>=entry.retryAfter&&!offline())){
+          entry={retryAfter:0};entry.request=load(city,entry);checks.set(city,entry);
+        }
+        return entry.request;
+      }
+    };
   }
 
   /**
@@ -460,7 +506,8 @@
           const store = transaction.objectStore('ciudades');
           const read = store.get(book.city);
           read.onsuccess = () => {
-            if ((read.result?.revision ?? 0) < book.revision) store.put(book);
+            const old=read.result;
+            if ((old?.revision??0)<book.revision || old?.revision===book.revision && book.validator && (old.confirmedCutoff??0)<=(book.confirmedCutoff??0) && old.validator!==book.validator) store.put(book);
           };
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
@@ -470,7 +517,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
+    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, confirmedClient, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
@@ -522,66 +569,11 @@
     if(offline())throw Object.assign(Error('Sin conexión'),{transportUnavailable:true});
     let response;
     try{response=await root.fetch(path,{...options,signal:AbortSignal.timeout(6500)});}
-    catch(cause){throw Object.assign(Error('No se pudo conectar con Hosting',{cause}),{transportUnavailable:true});}
+    catch(cause){throw Object.assign(Error('No se pudo conectar con el distribuidor',{cause}),{transportUnavailable:true});}
     if(!response.ok)throw Error('HTTP '+response.status);
     return response.json();
   }
-  /** @preserve @type {GLDCityPublishedIndex231|undefined} */
-  let published;
-  const checks=new Map();
-  /** @preserve @param {string} city */
-  function publishedCity(city){
-    const manifest=published?.manifest;
-    return manifest&&Object.hasOwn(manifest,city)?manifest[city]:null;
-  }
-  const books=client({manifest:publishedCity,storage,fetchJson});
-  const retryDelay=15000;
-  /** @preserve @type {Promise<void>|null|undefined} */
-  let verification;
-  let verified=false, retryAfter=0;
-  function verify(){
-    if(verified||verification)return verification;
-    if(offline()||Date.now()<retryAfter)return;
-    verification=fetchJson('/plataforma/paquetes-ciudad/publicacion.json',{cache:verifySince?'no-store':'no-cache'}).then(data=>{
-      if(!validPublicationIndex(data))throw Error('Índice de publicaciones inválido');
-      // The cut, urgent amendments and cut markers share this single index.
-      // The territorial catalog is never sufficient to authorize a download.
-      published=data;
-      verified=true;
-      checks.clear();
-    }).catch(()=>{retryAfter=Date.now()+retryDelay;}).finally(()=>{verification=null;});
-    return verification;
-  }
-  /**
-   * @preserve
-   * @param {string} city
-   * @param {{retryAfter:number}} entry
-   */
-  async function getVerified(city,entry){
-    const active=publishedCity(city);
-    // An installed index can explicitly retire a city. Never recover it locally.
-    if(published&&!active)return {city,stale:true,modules:{},needsVerification:{}};
-
-    /** @preserve @type {GLDCityBook231|null} */
-    let previous=null;
-    if(active){
-      const book=await books.get(city);
-      if(book&&!book.stale&&(published?.cutoff??0)>=verifySince)return book;
-      const candidate=book?.stale&&'needsVerification' in book?book.needsVerification:book;
-      if(validBook(candidate,city))previous=candidate;
-      if(!book||book.stale)entry.retryAfter=Date.now()+retryDelay;
-    }
-    if(!previous){
-      try {
-        const cached=await storage.get(city);
-        if(validBook(cached,city))previous=cached;
-      }catch(_){}
-    }
-    // On reconnect or failure, retain only independently usable modules and
-    // expose the local edition as candidates for the existing removal mask.
-    const independent=withoutStalePublications(previous)??{city,stale:true,modules:{}};
-    return {...independent,needsVerification:previous??{}};
-  }
+  const books=confirmedClient({storage,fetchJson,offline});
 
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     /**
@@ -589,15 +581,7 @@
      * @param {unknown} cityId
      */
     async get(cityId){
-      await verify();
-      const city=String(cityId??'').trim();
-      let entry=checks.get(city);
-      if(!entry||(entry.retryAfter&&Date.now()>=entry.retryAfter&&!offline())){
-        entry={retryAfter:0};
-        entry.request=getVerified(city,entry);
-        checks.set(city,entry);
-      }
-      return entry.request;
+      return books.get(cityId);
     },
     /**
      * @preserve
