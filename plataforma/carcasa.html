@@ -1209,6 +1209,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       gldModuloPendienteLogin = id==='moduloPromos' ? 'promos' : id==='moduloEventos' ? 'eventos' : id==='moduloActividades' ? 'actividades' : '';
       gldModuloPendienteOpciones = {
         filtered:!!opciones.filtered,
+        fichaHref:opciones.fichaHref,
         forzar:true
       };
       gldShowSubscriberLogin(disparador);
@@ -2570,9 +2571,9 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   // Archivos centrales. Si cambian de carpeta, sólo se modifican estas cuatro rutas.
   const MODULOS={
     guia:{nav:navGuia,url:'./anunciantes.html',label:'Guía',protegido:false},
-    promos:{nav:navPromos,url:'./promos.html',label:'Promociones y descuentos',protegido:true},
-    eventos:{nav:navEventos,url:'./eventos.html',label:'Eventos',protegido:true},
-    actividades:{nav:navActividades,url:'./actividades.html',label:'Actividades',protegido:true},
+    promos:{nav:navPromos,url:'./promos.html',label:'Promociones y descuentos',protegido:true,fichaParams:['anunciante','id_comercio','sede_id']},
+    eventos:{nav:navEventos,url:'./eventos.html',label:'Eventos',protegido:true,fichaParams:['organizador','anunciante_id']},
+    actividades:{nav:navActividades,url:'./actividades.html',label:'Actividades',protegido:true,fichaParams:['anunciante_id']},
     empleo:{nav:navEmpleo,url:'./empleo.html',label:'Empleo',protegido:false},
     descubri:{nav:navDescubri,url:'./descubri-ciudad.html',label:'Descubrí la ciudad',protegido:false}
   };
@@ -2619,26 +2620,6 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       for(const k of ['anunciante_id','sede_id'])if(recibidos.get(k))u.searchParams.set(k,recibidos.get(k));
     }
     return u.toString();
-  }
-
-  function guardarFiltroTarjeta_(link,key){
-    try{
-      if(key==='promos'){
-        const raw=decodeURIComponent(String(link.dataset.promoFilter||''));
-        const d=raw?JSON.parse(raw):null;
-        if(d){d.ts=Date.now();localStorage.setItem('gld_promos_filter',JSON.stringify(d));}
-      }else if(key==='eventos'){
-        const raw=decodeURIComponent(String(link.dataset.eventFilter||''));
-        const d=raw?JSON.parse(raw):null;
-        if(d){d.ts=Date.now();localStorage.setItem('gld_eventos_filter',JSON.stringify(d));}
-      }else if(key==='actividades'){
-        const raw=decodeURIComponent(String(link.dataset.actividadFilter||''));
-        const d=raw?JSON.parse(raw):null;
-        if(d){d.ts=Date.now();localStorage.setItem('gld_actividades_filter',JSON.stringify(d));}
-      }
-    }catch(err){
-      console.warn('No se pudo conservar el filtro de la tarjeta:',err);
-    }
   }
 
   function gldScrollCarcasaArriba_(){
@@ -2695,24 +2676,21 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         const promo=e.target.closest?.('a.promos-activas-btn');
         if(promo){
           e.preventDefault();
-          guardarFiltroTarjeta_(promo,'promos');
-          cargarCentro('promos',{filtered:true,forzar:true,disparador:navPromos});
+          cargarCentro('promos',{filtered:true,forzar:true,disparador:navPromos,fichaHref:promo.href});
           return;
         }
 
         const evento=e.target.closest?.('a.eventos-activos-btn');
         if(evento){
           e.preventDefault();
-          guardarFiltroTarjeta_(evento,'eventos');
-          cargarCentro('eventos',{filtered:true,forzar:true,disparador:navEventos});
+          cargarCentro('eventos',{filtered:true,forzar:true,disparador:navEventos,fichaHref:evento.href});
           return;
         }
 
         const actividad=e.target.closest?.('a.actividades-activas-btn');
         if(actividad){
           e.preventDefault();
-          guardarFiltroTarjeta_(actividad,'actividades');
-          cargarCentro('actividades',{filtered:true,forzar:true,disparador:navActividades});
+          cargarCentro('actividades',{filtered:true,forzar:true,disparador:navActividades,fichaHref:actividad.href});
         }
       });
     }catch(err){
@@ -2835,11 +2813,22 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     const esInicial=!!options.inicial;
     const forzar=!!options.forzar;
     const filtered=!!options.filtered;
+    const destino=new URL(contextoUrl(mod.url));
+    if(mod.fichaParams && options.fichaHref){
+      const link=new URL(options.fichaHref,destino);
+      const ciudadFicha=link.searchParams.get('ciudad_id');
+      if(link.origin===destino.origin && link.pathname===destino.pathname &&
+        (!ciudadFicha || ciudadFicha===destino.searchParams.get('ciudad_id'))){
+        for(const name of mod.fichaParams){
+          for(const value of link.searchParams.getAll(name)) destino.searchParams.append(name,value);
+        }
+      }
+    }
 
     setActivo(key);
     moduloActual=key;
 
-    if(!forzar && frame.dataset.modulo===key && !filtered){
+    if(!forzar && frame.dataset.modulo===key && !filtered && (!mod.fichaParams || frame.src===destino.href)){
       if(esInicial && !resolverInicialUsado){
         if(ciudadSeleccionada) window.GLD_POPUPS?.begin();
         resolverInicialUsado=true;
@@ -2873,8 +2862,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     },30000);
 
     // Hosting revalida el HTML con ETag. Conservar la URL permite reutilizar su cuerpo.
-    const destino=contextoUrl(mod.url);
-    frame.src=destino;
+    frame.src=destino.href;
     return true;
   }
 
@@ -2885,17 +2873,14 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   navGuia?.addEventListener('click',e=>{e.preventDefault();cargarCentro('guia',{disparador:e.currentTarget});});
   navPromos?.addEventListener('click',e=>{
     e.preventDefault();
-    try{localStorage.removeItem('gld_promos_filter');}catch(err){}
     cargarCentro('promos',{disparador:e.currentTarget});
   });
   navEventos?.addEventListener('click',e=>{
     e.preventDefault();
-    try{localStorage.removeItem('gld_eventos_filter');}catch(err){}
     cargarCentro('eventos',{disparador:e.currentTarget});
   });
   navActividades?.addEventListener('click',e=>{
     e.preventDefault();
-    try{localStorage.removeItem('gld_actividades_filter');}catch(err){}
     cargarCentro('actividades',{disparador:e.currentTarget});
   });
 
@@ -2911,17 +2896,22 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   // Los botones dentro de la carcasa que llegan desde otras funciones mantienen el filtro.
   document.addEventListener('click',e=>{
     const p=e.target.closest?.('a.promos-activas-btn');
-    if(p){e.preventDefault();cargarCentro('promos',{filtered:true,forzar:true,disparador:p});return;}
+    if(p){e.preventDefault();cargarCentro('promos',{filtered:true,forzar:true,disparador:navPromos,fichaHref:p.href});return;}
     const ev=e.target.closest?.('a.eventos-activos-btn');
-    if(ev){e.preventDefault();cargarCentro('eventos',{filtered:true,forzar:true,disparador:ev});return;}
+    if(ev){e.preventDefault();cargarCentro('eventos',{filtered:true,forzar:true,disparador:navEventos,fichaHref:ev.href});return;}
     const ac=e.target.closest?.('a.actividades-activas-btn');
-    if(ac){e.preventDefault();cargarCentro('actividades',{filtered:true,forzar:true,disparador:ac});}
+    if(ac){e.preventDefault();cargarCentro('actividades',{filtered:true,forzar:true,disparador:navActividades,fichaHref:ac.href});}
   });
 
   document.getElementById('gldBloqueoReintentar')?.addEventListener('click',()=>{
     document.getElementById('gldBloqueoTotal')?.classList.remove('error');
     gldModuloCargando='';
-    cargarCentro(moduloActual||'guia',{inicial:moduloActual===''||moduloActual==='guia',forzar:true});
+    cargarCentro(moduloActual||'guia',{
+      inicial:moduloActual===''||moduloActual==='guia',
+      forzar:true,
+      disparador:MODULOS[moduloActual]?.nav,
+      fichaHref:MODULOS[moduloActual]?.fichaParams?frame.src:undefined
+    });
   });
 
   document.getElementById('gldBloqueoVolver')?.addEventListener('click',()=>{

@@ -1622,12 +1622,12 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
     /* Integración con agenda de eventos: usa el MISMO origen de datos de la página Eventos. */
     const EVENTS_WEBAPP_URL = "https://login.liqkoargentina.workers.dev/events-new";
     const EVENTS_ENDPOINT = EVENTS_WEBAPP_URL;
-    const EVENTS_PAGE_URL = 'https://guialocal.ar/plataforma/eventos.html';
+    const EVENTS_PAGE_URL = '/plataforma/eventos.html';
 
     /* Promociones se consulta exclusivamente mediante el Worker actual. */
     const PROMOS_ENDPOINT = 'https://login.liqkoargentina.workers.dev/promos';
-    const PROMOS_PAGE_URL = 'https://guialocal.ar/plataforma/promos.html';
-    const ACTIVIDADES_PAGE_URL = 'https://guialocal.ar/plataforma/actividades.html';
+    const PROMOS_PAGE_URL = '/plataforma/promos.html';
+    const ACTIVIDADES_PAGE_URL = '/plataforma/actividades.html';
     const ACTIVIDADES_ENDPOINT = "https://login.liqkoargentina.workers.dev/actividades";
 
     let bannersPromise=null;
@@ -1917,17 +1917,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function activeEventsForAdvertiser(item){
           return activeEvents.filter(ev => eventMatchesAdvertiser(ev, item));
         }
-        /* Puente entre los dos embeds (GitHub -> Jimdo -> GitHub).
-           Además de nombre/ID guardamos las claves EXACTAS de los eventos que ya fueron
-           detectados en esta ficha. Así Eventos no necesita volver a adivinar la relación. */
-        const EVENTS_FILTER_STORAGE_KEY = 'gld_eventos_filter';
-        function eventBridgeKey(ev){
-          const nombre = normalizar(ev && (ev.nombre_evento || ev.nombre));
-          const desde = String(ev && (ev.fecha_desde || ev.fechaDesde || ev.fecha_desde_iso || ev.fecha || '') || '').trim();
-          const hasta = String(ev && (ev.fecha_hasta || ev.fechaHasta || ev.fecha_hasta_iso || '') || '').trim();
-          const org = normalizar(ev && (ev.organizador || ev.organizador_principal));
-          return [nombre, desde, hasta, org].join('|');
-        }
         function renderEventosActivosButton(item){
           const matches = activeEventsForAdvertiser(item);
           if(!matches.length) return '';
@@ -1936,12 +1925,8 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if(ciudadSeleccionada)params.set('ciudad_id',ciudadSeleccionada);
           const label = matches.length === 1 ? 'Ver evento activo' : `Ver ${matches.length} eventos activos`;
           const safeName = String(item.nombre || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          const bridgePayload = {
-            organizador: String(item.nombre || '').trim(),
-            event_keys: matches.map(eventBridgeKey).filter(Boolean)
-          };
-          const payload = encodeURIComponent(JSON.stringify(bridgePayload));
-          return `<a class="eventos-activos-btn" href="${EVENTS_PAGE_URL}?${params.toString()}" target="_top" data-event-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.eventFilter||''));d.ts=Date.now();localStorage.setItem('gld_eventos_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-calendar-days"></i> ${label}</a>`;
+          const query=params.toString().replace(/&/g,'&amp;');
+          return `<a class="eventos-activos-btn" href="${EVENTS_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-calendar-days"></i> ${label}</a>`;
         }
 
         /* Índice local de promos activas. */
@@ -1981,13 +1966,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         }
 
         function promoMatchesAdvertiser(p, item){
-          const promoSedeId = String(p && p.sede_id || '').trim();
-          const sedesItem = cardSedeIds(item);
-          if(promoSedeId && sedesItem.includes(promoSedeId)) return true;
-
           const itemIds = advertiserIds(item);
           const promoId = String(p && (p.anunciante_id || p.id_comercio || p.comercio_id || p.id_anunciante || '') || '').trim();
-          if(promoId && itemIds.includes(promoId)) return true;
+          const promoSedeId = String(p && p.sede_id || '').trim();
+          const sedesItem = cardSedeIds(item);
+          if(promoId && itemIds.length && !itemIds.includes(promoId)) return false;
+          if(promoSedeId && sedesItem.length) return sedesItem.includes(promoSedeId);
+          if(promoId && itemIds.length) return true;
 
           const itemName = normalizar(item && item.nombre);
           const promoName = normalizar(p && (p.anunciante || p.nombre || p.comercio));
@@ -2006,15 +1991,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return activePromos.filter(p => promoMatchesCurrentCity(p) && promoMatchesAdvertiser(p, item));
         }
 
-        function promoBridgeKey(p){
-          const pid = String(p && p.promo_id || '').trim();
-          if(pid) return 'id:' + pid;
-          const nombre = normalizar(p && (p.anunciante || p.nombre));
-          const promo = normalizar(p && p.promo);
-          const desde = String(p && p.desde || '').trim();
-          const hasta = String(p && p.hasta || '').trim();
-          return ['fallback', nombre, promo, desde, hasta].join('|');
-        }
         function renderPromosActivasButton(item){
           const matches = activePromosForAdvertiser(item);
           if(!matches.length) return '';
@@ -2024,23 +2000,15 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const params = new URLSearchParams();
 
           params.set('anunciante', String(item.nombre || '').trim());
-          if(ids.length) params.set('id_comercio', ids[0]);
+          for(const id of new Set(ids)) params.append('id_comercio', id);
           if(ciudadSeleccionada) params.set('ciudad_id', ciudadSeleccionada);
-          if(sedeIds.length === 1) params.set('sede_id', sedeIds[0]);
+          for(const id of sedeIds) params.append('sede_id', id);
 
           const label = matches.length === 1 ? 'Ver promo activa' : `Ver ${matches.length} promos activas`;
           const safeName = String(item.nombre || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
-          const bridgePayload = {
-            anunciante: String(item.nombre || '').trim(),
-            id_comercio: ids.length ? ids[0] : '',
-            ciudad_id: String(ciudadSeleccionada || '').trim(),
-            sede_id: sedeIds.length === 1 ? sedeIds[0] : '',
-            promo_keys: matches.map(promoBridgeKey).filter(Boolean)
-          };
-
-          const payload = encodeURIComponent(JSON.stringify(bridgePayload));
-          return `<a class="promos-activas-btn" href="${PROMOS_PAGE_URL}?${params.toString()}" target="_top" data-promo-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.promoFilter||''));d.ts=Date.now();localStorage.setItem('gld_promos_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-tags"></i> ${label}</a>`;
+          const query = params.toString().replace(/&/g,'&amp;');
+          return `<a class="promos-activas-btn" href="${PROMOS_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-tags"></i> ${label}</a>`;
         }
 
         let activeActivities = [];
@@ -2055,19 +2023,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const matches=activeActivitiesForAdvertiser(item);
           if(!matches.length) return '';
 
-          const ids=advertiserIds(item);
           const label=matches.length===1 ? 'Ver actividad activa' : `Ver ${matches.length} actividades activas`;
           const safeName=String(item.nombre||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          const bridgePayload={
-            anunciante:String(item.nombre||'').trim(),
-            anunciante_id:ids.length?ids[0]:'',
-            ciudad_id:String(ciudadSeleccionada||'').trim(),
-            actividad_ids:matches.map(a=>String(a&&a.actividad_id||'').trim()).filter(Boolean)
-          };
-          const payload=encodeURIComponent(JSON.stringify(bridgePayload));
-
-          const destino=new URL(ACTIVIDADES_PAGE_URL);destino.searchParams.set('anunciante_id',ids[0]);if(ciudadSeleccionada)destino.searchParams.set('ciudad_id',ciudadSeleccionada);
-          return `<a class="actividades-activas-btn" href="${destino.toString()}" target="_top" data-actividad-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.actividadFilter||''));d.ts=Date.now();localStorage.setItem('gld_actividades_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-bullseye"></i> ${label}</a>`;
+          const params=new URLSearchParams();
+          if(ciudadSeleccionada) params.set('ciudad_id',ciudadSeleccionada);
+          for(const id of new Set(advertiserIds(item))) params.append('anunciante_id',id);
+          const query=params.toString().replace(/&/g,'&amp;');
+          return `<a class="actividades-activas-btn" href="${ACTIVIDADES_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-bullseye"></i> ${label}</a>`;
         }
 
         function capitalizarFrase(str){

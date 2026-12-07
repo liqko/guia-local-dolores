@@ -878,11 +878,16 @@
 
     /* Contexto territorial global: Inicio -> Guía / Promos / Eventos */
     const CITY_CONTEXT_KEY = 'gld_ciudad_contexto';
-    let initialParams = new URLSearchParams(window.location.search || '');
+    const initialParams = new URLSearchParams(window.location.search || '');
     try{
       const ref = new URL(document.referrer || '');
       const refParams = new URLSearchParams(ref.search || '');
-      if(!initialParams.get('ciudad_id') && refParams.get('ciudad_id')) initialParams = refParams;
+      if(ref.origin===location.origin && !initialParams.get('ciudad_id') && refParams.get('ciudad_id')){
+        for(const key of ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad']){
+          const value=refParams.get(key);
+          if(value && !initialParams.has(key)) initialParams.set(key,value);
+        }
+      }
     }catch(e){}
 
     let ciudadContexto = {
@@ -923,36 +928,14 @@
     }
 
 
-    /* Integración desde fichas de anunciantes.
-       El filtro comercial es temporal, pero siempre se aplica dentro de la ciudad activa. */
-    const EVENTS_FILTER_STORAGE_KEY = 'gld_eventos_filter';
-    let bridgedEventFilter = null;
-    try {
-      const rawBridge = localStorage.getItem(EVENTS_FILTER_STORAGE_KEY);
-      if(rawBridge){
-        const parsedBridge = JSON.parse(rawBridge);
-        const age = Date.now() - Number(parsedBridge && parsedBridge.ts || 0);
-        if(parsedBridge && age >= 0 && age < 5 * 60 * 1000) bridgedEventFilter = parsedBridge;
-        localStorage.removeItem(EVENTS_FILTER_STORAGE_KEY);
-      }
-    } catch(e) {}
-    const initialOrganizerFilter = String(initialParams.get('organizador') || (bridgedEventFilter && bridgedEventFilter.organizador) || '').trim();
-    const initialAdvertiserIdFilter = String(initialParams.get('anunciante_id') || (bridgedEventFilter && bridgedEventFilter.anunciante_id) || '').trim();
-    const initialEventKeys = Array.isArray(bridgedEventFilter && bridgedEventFilter.event_keys)
-      ? bridgedEventFilter.event_keys.map(v=>String(v || '')).filter(Boolean) : [];
+    const initialOrganizerFilter = String(initialParams.get('organizador') || '').trim();
+    const initialAdvertiserIdFilter = String(initialParams.get('anunciante_id') || '').trim();
     function normalizeMatchText(value){
-      return String(value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+      return String(value || '').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').trim();
     }
     function objectAdvertiserIds(obj){
       return [obj && obj.id, obj && obj.comercio_id, obj && obj.advertiserId, obj && obj.advertiser_id]
         .map(v=>String(v || '').trim()).filter(Boolean);
-    }
-    function eventBridgeKey(ev){
-      const nombre = normalizeMatchText(ev && (ev.nombre_evento || ev.nombre));
-      const desde = String(ev && (ev.fecha_desde || ev.fechaDesde || ev.fecha_desde_iso || ev.fecha || '') || '').trim();
-      const hasta = String(ev && (ev.fecha_hasta || ev.fechaHasta || ev.fecha_hasta_iso || '') || '').trim();
-      const org = normalizeMatchText(ev && (ev.organizador || ev.organizador_principal));
-      return [nombre, desde, hasta, org].join('|');
     }
     function eventRelatedAdvertiserNames(ev){
       const raw = [
@@ -969,14 +952,10 @@
         .filter(Boolean);
     }
     function matchesInitialAdvertiser(ev){
-      /* Primero usamos las claves exactas que COM ya determinó como eventos vinculados a este anunciante. */
-      if(initialEventKeys.length && initialEventKeys.includes(eventBridgeKey(ev))) return true;
-      /* Respaldo 1: ID compartido entre anunciante y evento. */
       if(initialAdvertiserIdFilter){
         const ids = objectAdvertiserIds(ev);
         if(ids.includes(initialAdvertiserIdFilter)) return true;
       }
-      /* Respaldo 2: nombre exacto normalizado como organizador, partner, coorganizador o auspiciante. */
       if(initialOrganizerFilter){
         const wanted = normalizeMatchText(initialOrganizerFilter);
         return eventRelatedAdvertiserNames(ev).includes(wanted);
@@ -1932,7 +1911,7 @@
 
       hydrateCategoryFilterFromEvents(eventosCiudad);
 
-      if(!initialParams.get('evento_id')&&(initialEventKeys.length || initialOrganizerFilter || initialAdvertiserIdFilter)){
+      if(!initialParams.get('evento_id')&&(initialOrganizerFilter || initialAdvertiserIdFilter)){
         eventosFiltrados = eventosCiudad.filter(matchesInitialAdvertiser);
         const searchEl = document.getElementById('search');
         if(searchEl && initialOrganizerFilter) searchEl.value = initialOrganizerFilter;
