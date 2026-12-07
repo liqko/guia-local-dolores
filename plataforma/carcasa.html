@@ -1976,70 +1976,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)cargarEfemeridesHoyGuia();else clearTimeout(efemTimer);});
 
     /* Integración con agenda de eventos: usa el MISMO origen de datos de la página Eventos. */
-    const EVENTS_WEBAPP_URL = "https://login.liqkoargentina.workers.dev/events-new";
-    const EVENTS_ENDPOINT = EVENTS_WEBAPP_URL + "?action=getevents";
     const EVENTS_PAGE_URL = new URL('/plataforma/eventos.html',window.location.origin).href;
-
-    /* Promociones se consulta exclusivamente mediante el Worker actual. */
-    const PROMOS_ENDPOINT = 'https://login.liqkoargentina.workers.dev/promos';
-    const PROMOS_PAGE_URL = new URL('/plataforma/promos.html',window.location.origin).href;
-    const ACTIVIDADES_ENDPOINT = "https://login.liqkoargentina.workers.dev/actividades";
-
-
-    // Cada ciudad conserva su propia carga, sin reutilizar datos de otra ciudad.
-    const moduloPromises=new Map();
-    const GLD_MODULO_CACHE_MS=24*60*60*1000;
-    const GLD_EVENTOS_CACHE_PREFIX='gld_eventos_modulo_cache_v2:';
-    const GLD_PROMOS_CACHE_PREFIX='gld_promos_modulo_cache_v2:';
-    const GLD_ACTIVIDADES_CACHE_PREFIX='gld_actividades_modulo_cache_v2:';
-
-    function gldLeerModuloCache(prefix,ciudadId){
-      try{
-        const raw=localStorage.getItem(prefix+String(ciudadId||'').trim());
-        if(!raw) return null;
-        const x=JSON.parse(raw);
-        if(!x || !x.data || x.data.success!==true || Date.now()-Number(x.ts||0)>GLD_MODULO_CACHE_MS) return null;
-        return x.data;
-      }catch(e){return null;}
-    }
-
-    function gldGuardarModuloCache(prefix,ciudadId,data){
-      try{
-        localStorage.setItem(prefix+String(ciudadId||'').trim(),JSON.stringify({ts:Date.now(),data}));
-      }catch(e){}
-    }
-
-    function obtenerModuloCiudad(endpoint,prefix,action='',ciudadId=ciudadSeleccionada){
-      const city=String(ciudadId||'').trim();
-      if(!city)return Promise.reject(new Error('Seleccioná una ciudad'));
-      const key=prefix+city;
-      if(!moduloPromises.has(key)){
-        const cached=gldLeerModuloCache(prefix,city);
-        const u=new URL(endpoint);
-        u.searchParams.set('ciudad_id',city);
-        if(action)u.searchParams.set('action',action);
-        const pending=cached?Promise.resolve(cached):gldFetchJson(u.toString()).then(({data})=>{
-          if(!data || data.success!==true)throw new Error((data && data.message) || 'Contenido no disponible');
-          gldGuardarModuloCache(prefix,city,data);
-          return data;
-        });
-        moduloPromises.set(key,pending.catch(err=>{
-          moduloPromises.delete(key);
-          throw err;
-        }));
-      }
-      return moduloPromises.get(key);
-    }
-
-    function obtenerEventosPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(EVENTS_WEBAPP_URL,GLD_EVENTOS_CACHE_PREFIX,'',ciudadId);
-    }
-    function obtenerPromosPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(PROMOS_ENDPOINT,GLD_PROMOS_CACHE_PREFIX,'',ciudadId);
-    }
-    function obtenerActividadesPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(ACTIVIDADES_ENDPOINT,GLD_ACTIVIDADES_CACHE_PREFIX,'publicas',ciudadId);
-    }
 
     let gldLiberarCargaSecundaria = null;
     let gldCargaSecundariaGate = Promise.resolve();
