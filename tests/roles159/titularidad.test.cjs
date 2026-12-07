@@ -169,5 +169,5 @@ async function run(source,crypto,Encoder,assert){
 module.exports={run};
 if(require.main===module){
  const {readFileSync}=require('node:fs'),{webcrypto}=require('node:crypto'),assert=require('node:assert/strict');
- run(readFileSync('worker/worker206.txt','utf8'),webcrypto,TextEncoder,assert).then(passed=>{for(const name of passed)console.log('PASS '+name);console.log('TOTAL '+passed.length);},error=>{console.error(error);process.exitCode=1;});
+ run(readFileSync('worker/worker.txt','utf8'),webcrypto,TextEncoder,assert).then(passed=>{for(const name of passed)console.log('PASS '+name);console.log('TOTAL '+passed.length);},error=>{console.error(error);process.exitCode=1;});
 }

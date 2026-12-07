@@ -242,7 +242,7 @@ function scan(){
     }
     // Worker entry boundaries are not buttons. Keep a separate source-backed
     // entrypoint inventory, including DO fetch/alarm and prototype alarms.
-    if(file==='worker/worker206.txt'&&ts.isMethodDeclaration(n)&&
+    if(file==='worker/worker.txt'&&ts.isMethodDeclaration(n)&&
        ['fetch','alarm'].includes(n.name.getText(sf))){
       const owner=ts.isClassDeclaration(n.parent)?n.parent.name?.text:
         ts.isObjectLiteralExpression(n.parent)?'object':null;
@@ -250,7 +250,7 @@ function scan(){
       const expression=n.name.getText(sf);
       extraRootActions.push({id:sha([file,line(n),'worker_entry',expression].join('|')).slice(0,16),file,line:line(n),kind:'worker_entry',handler:expression,entryId:functionId(n),method:expression,owner});
     }
-    if(file==='worker/worker206.txt'&&ts.isBinaryExpression(n)&&
+    if(file==='worker/worker.txt'&&ts.isBinaryExpression(n)&&
        n.operatorToken.kind===ts.SyntaxKind.EqualsToken&&
        ts.isPropertyAccessExpression(n.left)&&['fetch','alarm'].includes(n.left.name.text)&&
        /\.prototype$/.test(n.left.expression.getText(sf))&&isFn(n.right)){
@@ -671,7 +671,7 @@ function scan(){
     // PrivateRoles192 receives sourceFactory as a constructor parameter.
     // The caller supplies its behavior; an absent class method is not a missing handler.
     if(c.receiver==='this'&&c.method==='sourceFactory'&&
-       owner?.classOwner==='PrivateRoles192'&&c.file==='worker/worker206.txt'){
+       owner?.classOwner==='PrivateRoles192'&&c.file==='worker/worker.txt'){
       c.resolution='constructor_injected_callback';
       c.sourceEvidence='PrivateRoles192.constructor(state,env,sourceFactory=null); this.sourceFactory=sourceFactory';
       continue;

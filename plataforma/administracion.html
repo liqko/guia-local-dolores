@@ -416,6 +416,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
           <button class="tab" data-cfg="segmentos">Segmentos</button>
           <button class="tab" data-cfg="niveles">Niveles</button>
           <button class="tab" data-cfg="prestaciones">Prestaciones disponibles</button>
+          <button class="tab" data-cfg="terminos_busqueda">Términos de búsqueda</button>
           <button class="tab" data-cfg="funcionalidades">Funcionalidades</button>
           <button class="tab" data-cfg="categorias">Categorías anunciantes</button>
           <button class="tab" data-cfg="actividades">Actividades clave</button>
@@ -459,6 +460,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <div class="toolbar" style="margin-top:22px;gap:12px"><button type="button" id="ghGuardarPublicacionNiveles" onclick="ghGuardarPublicacionNiveles_()">Guardar reglas y parámetros</button><span id="ghPublicacionNivelesMsg" role="status" aria-live="polite"></span></div>
 </details>
 </div>
+<div class="cfgpane hidden" data-cfgpane="terminos_busqueda"><div class="card"><h3>Términos de búsqueda</h3><p class="muted">Catálogo ampliable de productos, servicios, categorías, actividades y prestaciones. Los sinónimos equivalen al término principal; los relacionados son sugerencias, no prestaciones ni productos confirmados. Los cambios públicos se incorporan al corte diario.</p><div id="cfgTerminosBusqueda"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas"><summary><strong>Funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details></div>
       <div class="cfgpane hidden" data-cfgpane="categorias"><div class="card"><h3>Categorías de anunciantes</h3><div id="cfgCategoriasAnunciantes"></div></div></div>
@@ -2108,7 +2110,7 @@ function ghAnuParamHtml202(id,cfg){
  }).join('');
  return '<div class="gh-param-form202" data-gh-param-feature202="'+esc(id)+'">'+rows+'</div>';
 }
-function ghAnuParamPayload202(root){
+function ghAnuParamPayload202(root,issue){
  for(const section of document.querySelectorAll('.gh-param-form202')){
   const id=section.dataset.ghParamFeature202,global=GH_FUNC_GLOBAL166?.reglas?.[id];
   if(!global||global.admite_excepciones!==true)continue;
@@ -2120,8 +2122,9 @@ function ghAnuParamPayload202(root){
     delete cfg[key];continue;
    }
    const min=ghAnuParamMinimum202(key);
-   if(!raw||!Number.isSafeInteger(Number(raw))||Number(raw)<min)
-    throw Error('Valor inválido: '+id+' / '+key);
+   if(!raw||!Number.isSafeInteger(Number(raw))||Number(raw)<min){
+    issue(id,'Valor inválido: '+key);continue;
+   }
    const number=Number(raw);
    if(general!==null&&general!==undefined&&general!==''&&number===Number(general))
     delete cfg[key];
@@ -2166,7 +2169,7 @@ function ghFunctionEditor_(adm,catalog,usage){
    }
   if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+'>'+esc(d.territory==='ciudades'?ghCiudadEtiqueta(r):r.nombre||r.provincia_visible||id)+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}
   if(d.territory)inputs='<details><summary>Territorio habilitado</summary>'+inputs+'</details>';
-  return '<article class="function-card"><div class="function-heading"><h4>'+esc(d.name)+'</h4></div><label class="module-enable '+(on?'is-enabled':'is-disabled')+'"><input type="checkbox" data-anu-fun="'+esc(d.id)+'" '+(on?'checked':'')+' onchange="ghFunctionToggle_(this)"><strong data-gh-enabled-state>'+(on?'HABILITADO':'DESHABILITADO')+'</strong></label>'+contract+'<p class="module-enable-help">Un cupo por sí solo no habilita una funcionalidad.</p><details class="function-fields" open><summary><strong>Parámetros</strong></summary>'+inputs+'</details></article>';
+  return '<article class="function-card"><div class="function-heading"><h4>'+esc(d.name)+'</h4></div><label class="module-enable '+(on?'is-enabled':'is-disabled')+'"><input type="checkbox" data-anu-fun="'+esc(d.id)+'" '+(on?'checked':'')+' onchange="ghFunctionToggle_(this)"><strong data-gh-enabled-state>'+(on?'HABILITADO':'DESHABILITADO')+'</strong></label>'+contract+'<p class="module-enable-help">Un cupo por sí solo no habilita una funcionalidad.</p><details class="function-fields" open><summary><strong>Parámetros</strong></summary>'+inputs+'</details><p class="error" data-gh-function-error role="status" hidden></p></article>';
  }).join('');
 }
 
@@ -2201,12 +2204,15 @@ async function ghSaveFreeException_(){
  catch(e){message.textContent=e.message;}finally{save.disabled=false;}
 }
 
-function ghFunctionPayload_(){
+function ghFunctionPayload_(validate=true){
+ const issues=[];
+ const issue=(id,message)=>issues.push({id,message});
+ 
  const root=structuredClone(GH_FUNCTION_CONFIG);
  for(const d of GH_FUNCTION_DEFS)if(d.quota||d.id==='PUBLICIDAD')for(const key of [d.id,...d.aliases||[]])if(root[key]){delete root[key].guardadas;}
  for(const d of GH_FUNCTION_DEFS){let cfg={...(root[d.id]||(d.id==='TURNOS_FARMA'?root.FARMACIAS:undefined)||{})},changed=false;
-  for(const input of document.querySelectorAll('[data-gh-limit="'+d.id+'"]')){const n=Number(input.value);if(input.value.trim()===''||!Number.isSafeInteger(n)||n<0)throw Error('Indicá un número entero mayor o igual a cero en '+d.name+'.');cfg[input.dataset.ghField]=n;changed=true;}
-  if(d.territory){const all=document.querySelector('[data-gh-all="'+d.id+'"]'),sel=document.querySelector('[data-gh-territory="'+d.id+'"]');cfg[d.all]=!!all?.checked;cfg[d.territory]=sel?[...sel.selectedOptions].map(o=>o.value):[];changed=true;if(d.id==='TURNOS_FARMA'&&document.querySelector('[data-anu-fun="TURNOS_FARMA"]')?.checked&&!cfg.todas_ciudades&&!cfg.ciudades.length)throw Error('Farmacias de turno: seleccioná al menos una ciudad o «Todas las ciudades». Sin ciudades la cuenta no puede cargar turnos.');}
+  for(const input of document.querySelectorAll('[data-gh-limit="'+d.id+'"]')){const n=Number(input.value);if(input.value.trim()===''||!Number.isSafeInteger(n)||n<0){issue(d.id,'Indicá un número entero mayor o igual a cero en '+d.name+'.');continue;}cfg[input.dataset.ghField]=n;changed=true;}
+  if(d.territory){const all=document.querySelector('[data-gh-all="'+d.id+'"]'),sel=document.querySelector('[data-gh-territory="'+d.id+'"]');cfg[d.all]=!!all?.checked;cfg[d.territory]=sel?[...sel.selectedOptions].map(o=>o.value):[];changed=true;if(d.id==='TURNOS_FARMA'&&document.querySelector('[data-anu-fun="TURNOS_FARMA"]')?.checked&&!cfg.todas_ciudades&&!cfg.ciudades.length)issue(d.id,'Seleccioná al menos una ciudad o «Todas las ciudades». Sin ciudades la cuenta no puede cargar turnos.');}
   if(d.id==='PUBLICIDAD'){if((!GH_AD_EDITED147||!document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked)&&GH_FUNCTION_CONFIG.PUBLICIDAD?.reglas_version!==147){if(GH_FUNCTION_CONFIG.PUBLICIDAD)root.PUBLICIDAD=structuredClone(GH_FUNCTION_CONFIG.PUBLICIDAD);else delete root.PUBLICIDAD;continue;}for(const box of document.querySelectorAll('[data-gh-picker]'))cfg[box.dataset.ghPicker]=ghContractValues_(box);for(const el of document.querySelectorAll('[data-gh-ad-flag]'))cfg[el.dataset.ghAdFlag]=el.checked;for(const el of document.querySelectorAll('[data-gh-ad-date]'))cfg[el.dataset.ghAdDate]=el.value;for(const el of document.querySelectorAll('[data-gh-ad-value]'))cfg[el.dataset.ghAdValue]=el.value;
    cfg.reglas_version=147;cfg.cobertura_tipo=document.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';
    cfg.ciudades_sin_limite=true;cfg.categorias_sin_limite=true;cfg.categorias_keys=[];
@@ -2217,7 +2223,20 @@ function ghFunctionPayload_(){
    delete cfg.cruces_max;delete cfg.cambios_activos_por_dia_max;changed=true;}
   if(changed)root[d.id]=cfg;
  }
- return ghAnuParamPayload202(root);
+ ghAnuParamPayload202(root,issue);
+ for(const card of document.querySelectorAll('#detalle .function-card')){
+  const id=card.querySelector('[data-anu-fun]')?.dataset.anuFun;
+  const messages=issues.filter(x=>x.id===id).map(x=>x.message);
+  const note=card.querySelector('[data-gh-function-error]');
+  if(note){note.textContent=messages.join(' · ');note.hidden=!messages.length;}
+ }
+ if(validate&&issues.length){
+  const first=document.querySelector('#detalle [data-anu-fun="'+CSS.escape(issues[0].id)+'"]')?.closest('.function-card');
+  const section=document.getElementById('anuSeccionFunciones');if(section)section.open=true;
+  if(first){first.querySelector('.function-fields')?.setAttribute('open','');first.scrollIntoView({block:'nearest'});}
+  throw Error('Revisá los avisos en las funcionalidades indicadas.');
+ }
+ return root;
 }
 
 
@@ -2390,14 +2409,15 @@ async function detalleAnu(id){
     }
     const advertisingCard=box.querySelector('[data-anu-fun="PUBLICIDAD"]')?.closest('.function-card');
     advertisingCard?.addEventListener('input',()=>{GH_AD_EDITED147=true;});advertisingCard?.addEventListener('change',()=>{GH_AD_EDITED147=true;});
-    GH_EDIT_BASE={...ghAdvertiserFormPayload_(),revision_comercial:j.revision_comercial,revision_perfil:j.revision_perfil,revision_sedes:j.revision_sedes};
+    // Capturar la base sin bloquear la apertura por una configuración particular.
+    GH_EDIT_BASE={...ghAdvertiserFormPayload_(false),revision_comercial:j.revision_comercial,revision_perfil:j.revision_perfil,revision_sedes:j.revision_sedes};
     informarAltura();
   }catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
 }
 
 function volverAnunciantes(){document.getElementById('anuFicha').classList.add('hidden');document.getElementById('anuListado').classList.remove('hidden');ANUNCIANTE_ACTUAL='';informarAltura();}
 
-function ghAdvertiserFormPayload_(){
+function ghAdvertiserFormPayload_(validate=true){
   const funcionalidades=[...new Set([...document.querySelectorAll('[data-anu-fun]:checked')].map(x=>x.getAttribute('data-anu-fun')).concat(GH_INFO_ANUNCIANTE_HIDDEN_IDS))];
   return {anunciante_id:ANUNCIANTE_ACTUAL,nivel:document.getElementById('anuNivel').value,
    subnivel:document.getElementById('anuSubnivel').value.trim(),
@@ -2405,7 +2425,7 @@ function ghAdvertiserFormPayload_(){
    aprobado:document.getElementById('anuAprobado').checked,
    verificado:document.getElementById('anuVerificado').checked,
    gold:document.getElementById('anuGold').checked,
-   funcionalidades,funcionalidades_config:ghFunctionPayload_()};
+   funcionalidades,funcionalidades_config:ghFunctionPayload_(validate)};
 }
 
 async function guardarAnuncianteComercial(){
@@ -2422,6 +2442,7 @@ const GH_CATALOGOS=[
   {tipo:'segmentos',box:'cfgSegmentos',idField:'segmento_id'},
   {tipo:'niveles_anunciante',box:'cfgNivelesAnunciante',idField:'nivel_id'},
   {tipo:'prestaciones',box:'cfgPrestaciones',idField:'prestacion_id'},
+  {tipo:'terminos_busqueda',box:'cfgTerminosBusqueda',idField:'termino_id'},
   {tipo:'funcionalidades',box:'cfgFuncionalidades',idField:'funcionalidad_id'},
   {tipo:'categorias',box:'cfgCategoriasAnunciantes',idField:'categoria_id'},
   {tipo:'actividades_clave',box:'cfgActividadesClave',idField:'actividad_id'},
@@ -3233,6 +3254,7 @@ function ghRenderCatalogo(def,rows){
     '<div class="toolbar"><button type="button" id="ghActividadesCategoriasGuardar" onclick="ghGuardarCategoriasActividades()">Guardar cambios</button><span id="ghActividadesCategoriasEstado" role="status"></span></div>';
   return;
  }
+ if(def.tipo==='terminos_busqueda'){ghRenderTerminosBusqueda_(box,listado);return;}
  if(def.tipo==='prestaciones'){
   const items=listado.map(row=>{const id=String(row.prestacion_id||row.id||''),nombre=String(row.nombre||''),activo=row.activo!==false,icono=String(row.icono||'');return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activa':'Inactiva')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'"></label><label>Ícono (Font Awesome)<input data-cat-icono="'+esc(id)+'" value="'+esc(icono)+'" placeholder="Ej.: wifi"></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+'> Activa</label><button onclick="ghGuardarCatalogo(\'prestaciones\',\''+esc(id)+'\')">Guardar</button></details>';}).join('');
   box.innerHTML='<div class="toolbar"><button onclick="ghNuevaPrestacion_()">+ Agregar prestación</button><button type="button" onclick="ghAgregarAccesibilidad_()">Incorporar prestaciones de accesibilidad</button></div>'+items;return;
@@ -3364,6 +3386,7 @@ async function ghCargarCatalogo(def){
   if(GH_FIXED_SUPPORTED169)await ghFixedLoad169();
   if(!Array.isArray(GH_CATALOG_CACHE[def.tipo])){
    const j=await api('listar_catalogo',{tipo:def.tipo});
+   if(def.tipo==='terminos_busqueda'&&(!j?.success||!Array.isArray(j.results)))throw Error(j?.message||'El catálogo de términos no está disponible en el Worker instalado.');
    GH_CATALOG_CACHE[def.tipo]=j.results||[];
    if(j.vigencia_reglas)GH_VIGENCIAS155=j.vigencia_reglas;
   }
@@ -3488,6 +3511,60 @@ function ghNuevoCatalogo(tipo){
   const box=document.getElementById(def.box);const id=ghCatalogoIdNuevo(tipo);
   const nivelExtra=tipo==='niveles_anunciante'?'<label>Número<input type="number" min="1" data-cat-numero="'+esc(id)+'" value="7"></label><label>Orden / prioridad<input type="number" min="0" data-cat-orden="'+esc(id)+'" value="0"></label>':'';
   box.insertAdjacentHTML('afterbegin','<div class="item"><div class="formgrid"><div><label>Nombre</label><input data-cat-nombre="'+esc(id)+'" placeholder="Nombre"></div><div><label>ID</label><input value="'+esc(id)+'" disabled></div></div>'+nivelExtra+'<div class="checks"><label><input type="checkbox" data-cat-activo="'+esc(id)+'" checked> Activo</label></div><button onclick="ghGuardarCatalogo(\''+tipo+'\',\''+esc(id)+'\')">Guardar</button></div>');
+}
+const GH_TIPOS_BUSQUEDA_=Object.freeze({producto:'Producto',servicio:'Servicio',categoria:'Categoría',actividad:'Actividad',prestacion:'Prestación'});
+function ghReferenciaBusqueda_(tipo,valor){
+ const defs={categoria:['categorias','categoria_id'],actividad:['actividades_clave','actividad_id'],prestacion:['prestaciones','prestacion_id']};
+ const def=defs[tipo];
+ const rows=def?(GH_CATALOG_CACHE[def[0]]||[]):[];
+ const options=rows.map(x=>({id:String(x[def[1]]||x.id||''),nombre:String(x.nombre||x.titulo||'')})).filter(x=>x.id);
+ if(valor&&!options.some(x=>x.id===valor))options.push({id:valor,nombre:valor+' (referencia existente)'});
+ return '<option value="">Sin referencia</option>'+options.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===valor?'selected':'')+'>'+esc(x.nombre||x.id)+'</option>').join('');
+}
+function ghFilaTerminoBusqueda_(row,nuevo=false){
+ const id=String(row.termino_id||''),tipo=Object.hasOwn(GH_TIPOS_BUSQUEDA_,row.tipo)?row.tipo:'producto';
+ return '<details class="item" data-termino-busqueda="'+esc(id)+'" '+(nuevo?'open':'')+'><summary><b>'+esc(row.nombre||'Nuevo término')+'</b> · '+(row.activo===false?'Inactivo':'Activo')+'</summary>'+
+ '<div class="formgrid"><label>Término principal<input data-tb="nombre" maxlength="100" required value="'+esc(row.nombre||'')+'"></label>'+
+ '<label>Tipo<select data-tb="tipo" onchange="ghCambiarReferenciaBusqueda_(this)">'+Object.entries(GH_TIPOS_BUSQUEDA_).map(([k,v])=>'<option value="'+k+'" '+(k===tipo?'selected':'')+'>'+v+'</option>').join('')+'</select></label>'+
+ '<label>Referencia al catálogo<select data-tb="referencia_id">'+ghReferenciaBusqueda_(tipo,String(row.referencia_id||''))+'</select></label>'+
+ '<label>Sinónimos (separados por comas)<textarea data-tb="sinonimos" rows="4" maxlength="500">'+esc(row.sinonimos||'')+'</textarea></label>'+
+ '<label>Términos relacionados (separados por comas)<textarea data-tb="relacionados" rows="4" maxlength="500">'+esc(row.relacionados||'')+'</textarea></label></div>'+
+ '<label><input type="checkbox" data-tb="activo" '+(row.activo===false?'':'checked')+'> Activo</label>'+
+ '<div class="actions"><button type="button" onclick="ghGuardarTerminoBusqueda_(this)">Guardar</button>'+(nuevo?'<button type="button" class="secondary" onclick="this.closest(\'details\').remove()">Cancelar</button>':'')+'</div><div role="status" data-tb-estado></div></details>';
+}
+function ghRenderTerminosBusqueda_(box,rows){
+ box.innerHTML='<div class="toolbar"><button type="button" onclick="ghNuevoTerminoBusqueda_()">+ Agregar término</button></div><div id="ghTerminosBusquedaItems">'+rows.map(x=>ghFilaTerminoBusqueda_(x)).join('')+'</div>';
+}
+function ghNuevoTerminoBusqueda_(){
+ const host=document.getElementById('ghTerminosBusquedaItems');if(!host)return;
+ const draft=host.querySelector('[data-termino-busqueda=""]');if(draft){draft.open=true;draft.querySelector('[data-tb="nombre"]').focus();return;}
+ host.insertAdjacentHTML('afterbegin',ghFilaTerminoBusqueda_({activo:true},true));
+ host.querySelector('[data-termino-busqueda=""] [data-tb="nombre"]').focus();
+}
+function ghCambiarReferenciaBusqueda_(select){
+ select.closest('details').querySelector('[data-tb="referencia_id"]').innerHTML=ghReferenciaBusqueda_(select.value,'');
+}
+async function ghGuardarTerminoBusqueda_(button){
+ const row=button.closest('details'),status=row.querySelector('[data-tb-estado]');
+ if(button.disabled)return;
+ const field=k=>row.querySelector('[data-tb="'+k+'"]');
+ const draft={nombre:field('nombre').value.trim(),tipo:field('tipo').value,sinonimos:field('sinonimos').value.trim(),relacionados:field('relacionados').value.trim(),referencia_id:field('referencia_id').value,activo:field('activo').checked};
+ if(!draft.nombre){status.textContent='Ingresá el término principal.';return;}
+ const id=row.dataset.terminoBusqueda||row.dataset.terminoPendiente||('tb_'+crypto.randomUUID());
+ row.dataset.terminoPendiente=id;
+ const previous=(GH_CATALOG_CACHE.terminos_busqueda||[]).find(x=>x.termino_id===id);
+ if(previous&&Object.keys(draft).every(k=>draft[k]===(k==='activo'?previous[k]!==false:previous[k]??''))){status.textContent='No hay cambios.';return;}
+ button.disabled=true;
+ try{
+ const result=await api('guardar_catalogo',{tipo:'terminos_busqueda',item:{termino_id:id,...draft}},'POST');
+ if(!result?.success||result.item?.termino_id!==id)throw Error(result?.message||'No se confirmó el guardado.');
+ const saved=result.item;
+ GH_CATALOG_CACHE.terminos_busqueda=[...(GH_CATALOG_CACHE.terminos_busqueda||[]).filter(x=>x.termino_id!==id),saved];
+ if(GH_FIXED_PACKET169?.catalogos)GH_FIXED_PACKET169.catalogos.terminos_busqueda=GH_CATALOG_CACHE.terminos_busqueda;
+ row.outerHTML=ghFilaTerminoBusqueda_(saved).replace('<details class="item"','<details open class="item"');
+ const rendered=document.querySelector('[data-termino-busqueda="'+CSS.escape(id)+'"] [data-tb-estado]');
+ if(rendered)rendered.textContent='Guardado. Publicación en el próximo corte.';
+ }catch(e){status.textContent=e.message;}finally{button.disabled=false;}
 }
 async function ghGuardarCatalogo(tipo,id,draft){
   const def=GH_CATALOGOS.find(x=>x.tipo===tipo);if(!def)return;
@@ -4289,7 +4366,7 @@ function ghSelectConfig(name){
   else if(name==='roles_internos')ghRolesCargar183();
   else if(name==='nodos')ghCargarNodos();
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
-  else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
+  else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',terminos_busqueda:'cfgTerminosBusqueda',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
   informarAltura();
 }
 document.getElementById('ghCotizarNombre').addEventListener('input',ghCotizarRecalcular171);

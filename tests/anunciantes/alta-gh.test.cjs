@@ -1,6 +1,6 @@
 /* Unidad 4: formulario GH conectado a la ruta única de alta; el circuito servidor se prueba en tests/roles159/integration.mjs. */
 const fs=require('fs'),assert=require('node:assert/strict'),test=require('node:test');
-const gh=fs.readFileSync(__dirname+'/../../plataforma/administracion.html','utf8'),w=fs.readFileSync(__dirname+'/../../worker/worker206.txt','utf8');
+const gh=fs.readFileSync(__dirname+'/../../plataforma/administracion.html','utf8'),w=fs.readFileSync(__dirname+'/../../worker/worker.txt','utf8');
 test('GH crea con operación idempotente, titular por correo exacto y nivel 3 preseleccionado',()=>{
  for(const id of ['ghAltaNombre','ghAltaForm','ghAltaTitular','ghAltaNivel','ghAltaCrear'])assert.ok(gh.includes('id="'+id+'"'),id);
  assert.ok(gh.includes("ghAdminRequest_('/advertisers/create',{operacion_id:GH_ALTA_OPERACION155"));

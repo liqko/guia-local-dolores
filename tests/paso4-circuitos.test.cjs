@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const login=fs.readFileSync(path.join(__dirname,'../plataforma/login.html'),'utf8');
-const worker=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+const worker=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
 
 test('P4-0002: respuesta incierta de baja de sede recarga por puente del mismo ámbito',async()=>{
   assert.match(login,/window\.gldLoadCommerceProfileForTags147\s*=\s*loadCommerceUI/);
@@ -49,36 +49,49 @@ test('P4-0009: no se reescribe KV público si Promociones no cambia; sí ante ca
 test('P4-0010: ficha de Guía apunta al módulo real de Actividades publicado por Hosting',()=>{
   const guide=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
   const hosting=JSON.parse(fs.readFileSync(path.join(__dirname,'../firebase.json'),'utf8'));
-  assert.match(guide,/const ACTIVIDADES_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/actividades\.html';/);
-  assert.match(guide,/const EVENTS_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/eventos\.html';/);
-  assert.match(guide,/const PROMOS_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/promos\.html';/);
+  assert.match(guide,/const ACTIVIDADES_PAGE_URL = '\/plataforma\/actividades\.html';/);
+  assert.match(guide,/const EVENTS_PAGE_URL = '\/plataforma\/eventos\.html';/);
+  assert.match(guide,/const PROMOS_PAGE_URL = '\/plataforma\/promos\.html';/);
   assert(fs.existsSync(path.join(__dirname,'../plataforma/eventos.html')));
   assert(fs.existsSync(path.join(__dirname,'../plataforma/promos.html')));
   assert(!hosting.hosting.rewrites.some(x=>['/eventos/','/promos/'].includes(x.source)));
   assert.match(guide,/renderActividadesActivasButton\(item\)/);
-  assert.match(guide,/destino\.searchParams\.set\('anunciante_id',ids\[0\]\)/);
+  const util=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes-utilidades.js'),'utf8');
+  const root={};
+  new Function('globalThis','URL',util)(root,URL);
+  const {filtroActividades,actividadCoincide}=root.GLD_ANUNCIANTES_UI;
+  const filtro=filtroActividades(new URLSearchParams('anunciante_id=A&anunciante_id=B'));
+  assert(actividadCoincide({anunciante_id:'A'},filtro));
+  assert(actividadCoincide({anunciante_id:'B'},filtro));
+  assert(!actividadCoincide({anunciante_id:'C'},filtro));
+  assert(actividadCoincide({anunciante_id:'C'},filtroActividades(new URLSearchParams('ciudad_id=DOLORES'))));
   assert(fs.existsSync(path.join(__dirname,'../plataforma/actividades.html')));
   assert.equal(hosting.hosting.public,'hosting-public');
   assert(!hosting.hosting.rewrites.some(x=>x.source==='/actividades/'),'No existe rewrite para el enlace antiguo');
 });
 
 
-test('P4-0011: el filtro público acepta el ID real del paquete promocional Worker',()=>{
+test('P4-0011/P4-0014: el filtro de Promos usa el contexto explícito y excluye homónimos',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../plataforma/promos.html'),'utf8');
-  const worker=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
-  const start=src.indexOf('function promoMatchesIncomingFilter(');
+  const worker=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
+  const start=src.indexOf('function normalizeFilterText(');
   const end=src.indexOf('function showPromoFilterNotice(',start);
   assert(start>0&&end>start,'Falta filtro actual de Promos');
   assert.match(worker.slice(worker.indexOf('function publicPromo('),worker.indexOf('function sort(rows)')),/anunciante_id:\s*text5\(p\.anunciante_id/);
-  const filter=new Function('normalizeFilterText','promoFilterKey',src.slice(start,end)+';return promoMatchesIncomingFilter')(
-    x=>String(x||'').toLowerCase().trim(),
-    x=>'id:'+x.promo_id
-  );
-  const item={promo_id:'P_1',anunciante_id:'ANU_ACP',sede_id:'SEDE_A',promo:'Oferta 1'};
-  assert.equal(filter(item,{id_comercio:'ANU_ACP'}),true,'Debe incluir la promoción del anunciante');
-  assert.equal(filter(item,{id_comercio:'ANU_OTRO'}),false,'No puede incluir otro anunciante');
-  assert.equal(filter(item,{id_comercio:'ANU_OTRO',anunciante:'Otro'}),false);
-  assert.equal(filter(item,{id_comercio:'ANU_ACP',sede_id:'SEDE_A'}),true);
+  const read=new Function('pageParams',src.slice(start,end)+';return {readIncomingPromoFilter,promoMatchesIncomingFilter}');
+  const item={promo_id:'P_1',anunciante_id:'ANU_ACP',sede_id:'SEDE_A',anunciante:'Comercio',promo:'Oferta 1'};
+  const matches=(row,query)=>{
+    const {readIncomingPromoFilter,promoMatchesIncomingFilter}=read(new URLSearchParams(query));
+    return promoMatchesIncomingFilter(row,readIncomingPromoFilter());
+  };
+  assert(matches(item,'id_comercio=ANU_OTRO&id_comercio=ANU_ACP&sede_id=SEDE_A&sede_id=SEDE_B'));
+  assert(!matches(item,'id_comercio=ANU_OTRO&anunciante=Comercio&sede_id=SEDE_A'));
+  assert(!matches(item,'id_comercio=ANU_ACP&sede_id=SEDE_B&anunciante=Comercio'));
+  assert(matches(item,'id_comercio=ANU_ACP'));
+  assert(matches(item,'sede_id=SEDE_A'));
+  assert(matches({anunciante:'Comércio'},'id_comercio=ANU_ACP&anunciante=Comercio'));
+  assert(matches(item,'anunciante=Comercio'));
+  assert(matches(item,'ciudad_id=DOLORES'));
 });
 
 test('P4-0013: inline Favoritos preserva apóstrofos sin romper callback AUD',()=>{
@@ -128,7 +141,7 @@ test('P4-0012: GET anterior no puede restaurar favorito eliminado luego de POST 
 });
 
 test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí actualizan',async()=>{
- const source=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const source=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const begin=source.indexOf('async function syncActivityPreparedV2(');
  const end=source.indexOf('async function getActivitiesCityV2(',begin);
  assert(begin>0&&end>begin);
@@ -154,7 +167,7 @@ test('P4-0037: Actividades publica una vez y evita KV put idéntico; cambios sí
 });
 
 test('P4-0009: índice administrativo Promos evita reescribir igual y conserva bajas',async()=>{
- const src=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const src=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const from=src.indexOf('async function syncAdminPromoV91(');
  const to=src.indexOf('/** @param {Record<string, any>} row */',from);
  assert(from>0&&to>from);
@@ -181,7 +194,7 @@ test('P4-0009: índice administrativo Promos evita reescribir igual y conserva b
 
 
 test('P4-0035/P4-0011: alta idempotente recuperada completa la proyección KV pendiente',async()=>{
- const src=fs.readFileSync(path.join(__dirname,'../worker/worker206.txt'),'utf8');
+ const src=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
  const from=src.indexOf('async function promoCreateV2(');
  const to=src.indexOf('async function promoUpdateV2(',from);
  assert(from>0&&to>from);
@@ -250,7 +263,14 @@ test('P4-0039: compartir usa alternativas y nunca informa éxito con popup bloqu
   assert.equal(new URL(expected).searchParams.get('anunciante_id'),datos.id);
   assert.equal(new URL(expected).searchParams.get('sede_id'),datos.sede_id);
   let opened='';
-  const open=(url)=>{opened=url;return {}};
+  const blank={
+    opener:root,
+    document:{
+      createElement:()=>({click(){opened=this.href;assert.equal(this.rel,'noreferrer');assert.equal(blank.opener,null);}}),
+      body:{appendChild(){}}
+    }
+  };
+  const open=(url)=>{assert.equal(url,'about:blank');return blank;};
   const fallback=await root.GLD_ANUNCIANTES_UI.compartir(datos,{},open);
   assert.equal(fallback,'whatsapp');
   assert.equal(new URL(opened).searchParams.get('text').includes(expected),true);

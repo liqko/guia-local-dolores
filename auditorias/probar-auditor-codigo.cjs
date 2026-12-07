@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=r
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gld-auditor-'));
 try{
  fs.mkdirSync(path.join(dir,'worker'));fs.mkdirSync(path.join(dir,'plataforma'));
- fs.writeFileSync(path.join(dir,'worker/worker206.txt'),[
+ fs.writeFileSync(path.join(dir,'worker/worker.txt'),[
  "const ADMIN_KEY='territorio:admin:v1', PUBLIC_KEY='territorio:public:v1';",
  "async function actualizar(cache){",
  " const x=await cache.get(PUBLIC_KEY);",

@@ -116,13 +116,18 @@ function pubInternalDestination106(raw){
   }else{
    const images=(media.length?media:[{url:first}]).map(m=>safeUrl(m.url)).filter(Boolean);
    if(!images.length)return '';
-   content='<div class="banner-media" style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" style="flex:0 0 100%;width:100%;height:auto;max-height:640px;object-fit:contain;scroll-snap-align:start">').join('')+'</div>';
+   content='<div class="banner-media" style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" style="flex:0 0 100%;width:100%;height:auto;object-fit:contain;scroll-snap-align:start">').join('')+'</div>';
   }
   const ficha=b.cta_tipo==='FICHA_ANUNCIANTE'&&String(b.anunciante_id||'').trim();
   const linked=['EVENTO','ACTIVIDAD'].includes(b.cta_tipo)&&/^https:\/\/anunciantes-guialocal\.web\.app\/plataforma\/(?:eventos|actividades)\.html\?/.test(b.cta||'');
   const href=linked?b.cta:ficha?new URL('anunciantes.html?ciudad_id='+encodeURIComponent(b.ciudad_id||'')+'&anunciante_id='+encodeURIComponent(b.anunciante_id),location.href).href:pubInternalDestination106(b.cta||b.cta_destino||'');
   return '<aside class="banner-tarjeta" data-gld-ad="'+esc(b.publicidad_id||b.id||'')+'" data-gld-advertiser="'+esc(b.anunciante_id||'')+'" data-contenido-adulto="'+(b.contenido_adulto===true)+'" aria-label="Publicidad"><small>Publicidad</small>'+content+(href?'<a class="cta-btn" href="'+esc(href)+'" target="'+(ficha?'_self':'_top')+'">'+esc(b.cta_texto||'Ver anunciante')+'</a>':'')+'</aside>';
  }
+ // CONTRATO DE EXPOSICIÓN PÚBLICA NIVEL 6 (titular, 06/12/2026; documento comercial A.1).
+ // No es contratación ni el formato compartido de hasta 3 anunciantes/una imagen por anunciante.
+ // Agrupa publicidad Nivel 6 elegible sin aplicar ese límite comercial, incluso con pocos o cero resultados.
+ // La publicidad pertinente de cualquier nivel va primero. No otorga nuevos formatos, cupos ni derechos.
+ // No confundir con el carrusel resumido de fichas Nivel 6 desde la segunda página de Guía.
  function exceptional(rows,ordinary=[],context={}){
   if(!context.constrained)return [];
   const unique=new Map();
