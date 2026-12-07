@@ -576,7 +576,10 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.deepEqual(await (await confirmedIndex()).json(),installed);
     t.mock.method(globalThis,'fetch',async()=>assert.fail('Una consulta archivada no accede a Hosting ni a Firestore.'));
     const queryCity=()=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'),env);
+    calls.length=0;
     const cold=await queryCity();assert.equal(cold.status,200,await cold.clone().text());
+    const firstKeys=calls.filter(call=>call.op==='get').map(call=>call.key);
+    assert.equal(new Set(firstKeys).size,firstKeys.length,'Una entrega completa no puede repetir lecturas de la misma clave operativa.');
     const responseBody=await cold.clone().json();assert.equal(responseBody.revision,revision);assert.equal(responseBody.confirmedCutoff,cutoff);
     assert.equal(responseBody.modules.guide.results.find(row=>row.anunciante_id==='alta').nombre,'Alta urgente');
     // P4-0006: medir el costo íntegro de la ruta completa instalada.
@@ -591,8 +594,13 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
       return {bodyBytes:Buffer.byteLength(body),firestore:cost.firestore,cloudflare:cost.cloudflare};
     };
     const coldCost=await costOf(cold.clone());
-    const repeatedCost=await costOf(await queryCity());
-    t.diagnostic(JSON.stringify({distributionBaseline:{cold:coldCost,repeated:repeatedCost}}));
+    calls.length=0;
+    const repeated=await queryCity();
+    const repeatedCost=await costOf(repeated.clone());
+    assert.deepEqual(await repeated.json(),responseBody,'Una consulta repetida no altera la edición ni sus vetos.');
+    const repeatedKeys=calls.filter(call=>call.op==='get').map(call=>call.key);
+    assert.equal(new Set(repeatedKeys).size,repeatedKeys.length,'No repetir claves en una nueva entrega.');
+    t.diagnostic(JSON.stringify({distributionMeasured:{cold:coldCost,repeated:repeatedCost,firstKeys,repeatedKeys}}));
     // Leer la edición archivada con una urgencia ajena a Farmacias no puede cambiar sus contactos ni provocar escrituras.
     for(const action of ['ciclo','turnos']){
       calls.length=0;
