@@ -1,3 +1,11 @@
+## 07/12/2026 — P4-0006-T01: solicitudes territoriales y control físico de Carcasa/Eventos
+
+`c224270f`. Guía embebida comparte el catálogo de Carcasa y Guía autónoma obtiene una sola copia bajo demanda. Eventos, Actividades y Promociones ya no solicitan un catálogo que no consumen. Aprobaron Chromium local, integridad de tres páginas y recursos públicos. La prueba de navegador comprueba expresamente que Guía autónoma no duplica solicitudes concurrentes.
+
+Control original del candidato con datos publicados de Dolores, revisión 20780. Apertura de Carcasa: un índice, un paquete y cero solicitudes al Worker. Recarga: una revalidación del índice sin cuerpo nuevo y cero paquetes o solicitudes al Worker. Abrir, reabrir y filtrar Eventos dentro de Carcasa: cero solicitudes de índice, paquete o Worker. La solicitud territorial de Eventos por apertura/reapertura pasó de una a cero. El ensayo reproduce el alias del Service Worker público de Firebase. Registra la apertura directa antes de aplicar las aserciones, que permanecen intactas.
+
+La apertura directa de Eventos con almacenamiento vacío mostró una ficha y cero llamadas a /events-new. La aserción de una solicitud falló al registrar dos rutas: `publicacion.json` y `completo-20780.json`. El primero comprueba la vigencia y las urgencias, y el segundo entrega la edición a un navegador sin copia. Reducir el tramo frío a una sola solicitud exige que una respuesta autorizada entregue ambos datos. La tarea sigue abierta, sin cambios del Worker ni despliegue, con 10 de 68 tareas cerradas en el Paso 4.
+
 ## 07/12/2026 — P4-0006-T01: autoridad de edición compartida por lector y publicador
 
 `94766688`. El lector toma el corte y la revisión exclusivamente de `publicacion.json`, a partir del contrato de publicación del Worker 234. El catálogo territorial conserva su función y queda fuera de la selección de edición. Si falla el índice o el paquete, el lector conserva la última copia local válida y usa la comprobación de visibilidad existente para retirar filas; la comprobación no incorpora contenido. El publicador valida el índice antes de preparar o confirmar sin sumar solicitudes. La marca sin cambios y la urgencia siguen publicándose por el circuito vigente. Sin modificar el Worker ni las aserciones del control económico.
