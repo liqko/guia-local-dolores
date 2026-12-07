@@ -12,11 +12,15 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent(CITY)+
 const mode=process.argv[2]||'public';
 const candidate=mode==='candidate';
 const generic=process.argv.includes('--generic');
+const distributionPath='/publication/confirmed';
+const isBookPath=p=>p===distributionPath||p.startsWith('/plataforma/paquetes-ciudad/');
 const classifyBooks=rows=>{
  const paths=rows.map(r=>new URL(r.url).pathname).filter(p=>p.startsWith('/plataforma/paquetes-ciudad/'));
- return {index:paths.filter(p=>p==='/plataforma/paquetes-ciudad/publicacion.json').length,packages:paths.filter(p=>p!=='/plataforma/paquetes-ciudad/publicacion.json').length};
+ const confirmations=rows.filter(r=>new URL(r.url).pathname===distributionPath);
+ return {index:paths.filter(p=>p==='/plataforma/paquetes-ciudad/publicacion.json').length,packages:paths.filter(p=>p!=='/plataforma/paquetes-ciudad/publicacion.json').length+confirmations.filter(r=>r.edition!=='unchanged').length,confirmed:confirmations.length,unchanged:confirmations.filter(r=>r.edition==='unchanged').length};
 };
-let fixture;
+let fixture,protocol=false,protocolBook,protocolDelta;
+const {validBook}=require('../../plataforma/paquete-ciudad.js');
 const report={mode,started:new Date().toISOString(),scope:'Carcasa y Eventos públicos sin sesión, Chrome aislado, service worker habilitado. No mide autenticación ni facturación.',steps:[]};
 const remote=new Map();
 async function fromLive(p){
@@ -34,6 +38,22 @@ async function fromLive(p){
   await cp('plataforma',path.join(stage,'plataforma'),{recursive:true});
   await writeFile(path.join(stage,'plataforma/territorio-cache.js'),(await fromLive('/plataforma/territorio-cache.js')).body);
   if(generic){fixture=await require('./preparar-publicacion-generica.cjs')(stage,fromLive,CITY);report.fixture={...fixture,old:undefined};}
+  protocol=(await readFile(path.join(stage,'plataforma/paquete-ciudad.js'),'utf8')).includes('const books=confirmedClient(');
+  if(protocol){
+   if(generic){
+    const idx=JSON.parse(await readFile(path.join(stage,'plataforma/paquetes-ciudad/publicacion.json'),'utf8')),entry=idx.manifest[CITY];
+    protocolBook={...JSON.parse(await readFile(path.join(stage,'plataforma/paquetes-ciudad',entry.key,'completo-'+entry.revision+'.json'),'utf8')),confirmedCutoff:idx.cutoff,stale:false};
+    protocolDelta=JSON.parse(await readFile(path.join(stage,'plataforma/paquetes-ciudad',entry.key,'cambios-'+fixture.old.revision+'-'+entry.revision+'.json'),'utf8'));
+   }else{
+    // Datos reales ya autorizados por Worker 234; una sola captura, sin fabricar fichas.
+    const response=await fetch('https://login.liqkoargentina.workers.dev'+distributionPath+'?ciudad_id='+encodeURIComponent(CITY),{signal:AbortSignal.timeout(30000)});
+    assert(response.ok,'Edición real autorizada: HTTP '+response.status);
+    protocolBook=await response.json();
+   }
+   assert(validBook(protocolBook,CITY)&&protocolBook.stale===false&&Number.isSafeInteger(protocolBook.confirmedCutoff),'Edición real no vigente o inválida');
+   protocolBook={...protocolBook,validator:createHash('sha256').update(JSON.stringify(protocolBook)).digest('hex'),hasVetoes:!generic};
+   report.transport='Chromium candidato con adaptación aislada del protocolo sobre edición autorizada capturada; no es Worker candidato instalado, no acredita CPU ni factura';
+  }
   const {versionarRecursos}=await import('../../scripts/versionar-recursos-publicos.mjs');
   report.assets=await versionarRecursos(stage);
   // El servidor usa archivos candidatos y la publicación real, sin fichas ficticias.
@@ -59,8 +79,21 @@ async function fromLive(p){
   origin='http://127.0.0.1:'+server.address().port;
  }
  const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
+ async function transport(context){
+  if(!protocol)return;
+  await context.route('https://login.liqkoargentina.workers.dev/publication/confirmed?*',async route=>{
+   const url=new URL(route.request().url());
+   const headers={'access-control-allow-origin':'*','cache-control':'no-store'};
+   if(url.searchParams.get('ciudad_id')!==CITY)return route.fulfill({status:404,headers,json:{success:false}});
+   const {city,revision,confirmedCutoff,stale,validator,hasVetoes}=protocolBook,meta={city,revision,confirmedCutoff,stale,validator,hasVetoes};
+   if(url.searchParams.get('known')===validator)return route.fulfill({headers,json:{...meta,unchanged:true}});
+   if(protocolDelta&&Number(url.searchParams.get('from'))===protocolDelta.from)return route.fulfill({headers,json:{...meta,delta:protocolDelta}});
+   return route.fulfill({headers,json:protocolBook});
+  });
+ }
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+  await transport(context);
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
@@ -68,7 +101,8 @@ async function fromLive(p){
    const measure=async()=>{
     const r=await request.response();
     const [sizes,h]=await Promise.all([request.sizes(),r.allHeaders()]);
-    return {status:r.status(),fromServiceWorker:r.fromServiceWorker(),bodyBytes:sizes.responseBodySize>=0?sizes.responseBodySize:null,
+    const edition=new URL(row.url).pathname===distributionPath?await r.json().then(body=>body.unchanged===true?'unchanged':body.delta?'delta':body.modules?'full':'invalid').catch(()=> 'invalid'):null;
+    return {edition,status:r.status(),fromServiceWorker:r.fromServiceWorker(),bodyBytes:sizes.responseBodySize>=0?sizes.responseBodySize:null,
       headerBytes:sizes.responseHeadersSize>=0?sizes.responseHeadersSize:null,workerVersion:h['x-gld-worker-version']||null,
       requestId:h['x-gld-request-id']||null,consumption:h['x-gld-consumption']?JSON.parse(decodeURIComponent(h['x-gld-consumption'])):null};
    };
@@ -99,13 +133,15 @@ async function fromLive(p){
   await page.goto(origin+'/descubrir'+query,{waitUntil:'load',timeout:60000});
   const book=await guideReady();report.revision=book.revision;
   const first=await finish('carcasa: primera apertura sin copia');
-  if(generic)assert.equal(first.workerRequests,0,'Carcasa obtiene Efemérides del libro');
+  if(protocol){assert.equal(first.cityBookRequests.confirmed,1);assert.equal(first.cityBookRequests.packages,1);assert.equal(first.cityBookRequests.index,0);}
+  if(generic)assert.equal(first.workerRequests,protocol?1:0,'Carcasa obtiene Efemérides del libro');
   await page.reload({waitUntil:'load'});await guideReady();
   const reload=await finish('carcasa: recarga con copia vigente');
   if(mode!=='baseline'){
    assert(!reload.workerPaths.includes('/'),'Sin consulta de versión al Worker');
    assert.equal(reload.cityBookRequests.packages,0,'Sin nuevo paquete');
    assert(reload.cityBookRequests.index<=1,'Máximo una consulta de índice por recarga; P4-0006-T01: objetivo económico pendiente, cero consultas redundantes');
+   if(protocol){assert.equal(reload.cityBookRequests.confirmed,1,'Una confirmación por recarga');assert.equal(reload.cityBookRequests.unchanged,1);assert.equal(reload.cityBookRequests.index,0);}
    report.pendingEconomic={id:'P4-0006-T01',targetIndexRequests:0,observed:reload.cityBookRequests.index,closed:reload.cityBookRequests.index===0};
    assert(!reload.rows.some(r=>new URL(r.url).searchParams.has('_v')),'Sin URL aleatoria');
    assert(reload.timings.some(r=>r.url.includes('/plataforma/assets/app/')),'Recursos con revisión en URL');
@@ -127,7 +163,7 @@ async function fromLive(p){
   if(generic)assert.equal(events.workerRequests,0,'Publicidad de Eventos en el libro');
   if(mode!=='baseline'){
    assert(!events.workerPaths.includes('/events-new'),'Eventos usa el libro');
-   assert(!events.rows.some(r=>r.url.includes('/paquetes-ciudad/')),'Comparte el libro de Carcasa');
+   assert(!events.rows.some(r=>isBookPath(new URL(r.url).pathname)),'Comparte el libro de Carcasa');
    const ids=new Set(book.modules.events.events.map(e=>String(e.evento_id||e.id)));
    assert((await frame.evaluate(()=>eventosData.map(e=>String(e.evento_id||e.id)))).every(id=>ids.has(id)),'Fichas de la publicación real');
   }
@@ -153,13 +189,13 @@ async function fromLive(p){
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
   await context.close();
-  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
+  const direct=await browser.newContext({serviceWorkers:'block'});await transport(direct);const dp=await direct.newPage();
   let eventReads=0,books=0;
   const directBookPaths=[];
   direct.on('request',r=>{
    const u=new URL(r.url());
    if(u.pathname==='/events-new')eventReads++;
-   if(u.pathname.includes('/paquetes-ciudad/')){books++;directBookPaths.push(u.pathname);}
+   if(isBookPath(u.pathname)){books++;directBookPaths.push(u.pathname);}
   });
   await dp.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await dp.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
@@ -187,15 +223,37 @@ async function fromLive(p){
    report.historical.filtersWithoutEventRequests=true;
   }
   await direct.close();
+  if(protocol){
+   // Misma garantía de la apertura directa de Eventos, extendida a cada documento.
+   const pages=[['Guía','anunciantes.html','#contenedor'],['Promociones','promos.html','#search'],['Actividades','actividades.html','#search'],['Empleo','empleo.html','#public-list'],['Farmacias','farma_turnos.html','#list']];
+   report.directModules=[];
+   for(const [name,file,selector] of pages){
+    const ctx=await browser.newContext({serviceWorkers:'block'});await transport(ctx);
+    const observed=[];ctx.on('request',r=>observed.push(new URL(r.url()).pathname));
+    const pg=await ctx.newPage();await pg.goto(origin+'/plataforma/'+file+query,{waitUntil:'load',timeout:60000});
+    await pg.locator(selector).waitFor({state:'attached'});
+    await pg.waitForFunction(()=>!!window.GLD_PAQUETE_CIUDAD);
+    const data=await pg.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY);assert(validBook(data,CITY),name+' libro autorizado');
+    await pg.waitForTimeout(1200);
+    const forbidden=['/guide','/events-new','/promos','/actividades','/empleo/publicas','/farmacias','/publicidad','/efemerides'];
+    assert.deepEqual(observed.filter(p=>forbidden.includes(p)),[],name+' sin rutas ordinarias alternativas');
+    assert.equal(observed.filter(isBookPath).length,1,name+' apertura directa');
+    report.directModules.push({name,bookRequests:1,alternativeRequests:0});
+    await ctx.close();
+   }
+   // Efemérides y Publicidad son proyecciones del mismo libro, no documentos autónomos.
+   assert(book.modules.ephemerides?.success===true,'Efemérides publicada');
+   assert(Object.values(book.schema||{}).some(spec=>spec.family==='ads'),'Publicidad publicada');
+  }
   if(generic){
-   const upgrade=await browser.newContext({serviceWorkers:'block'}),up=await upgrade.newPage();let fetched=[];
-   upgrade.on('request',r=>{if(r.url().includes('/paquetes-ciudad/'))fetched.push(r.url());});
+   const upgrade=await browser.newContext({serviceWorkers:'block'});await transport(upgrade);const up=await upgrade.newPage();let fetched=[];
+   upgrade.on('request',r=>{if(isBookPath(new URL(r.url()).pathname))fetched.push(r.url());});
    await up.goto(origin+'/plataforma/offline.html');
-   await up.evaluate(book=>new Promise((resolve,reject)=>{const req=indexedDB.open('gld-paquetes-ciudad',1);req.onupgradeneeded=()=>req.result.createObjectStore('ciudades',{keyPath:'city'});req.onsuccess=()=>{const db=req.result,tx=db.transaction('ciudades','readwrite');tx.objectStore('ciudades').put(book);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};req.onerror=reject;}),fixture.old);
+   await up.evaluate(book=>new Promise((resolve,reject)=>{const req=indexedDB.open('gld-paquetes-ciudad',1);req.onupgradeneeded=()=>req.result.createObjectStore('ciudades',{keyPath:'city'});req.onsuccess=()=>{const db=req.result,tx=db.transaction('ciudades','readwrite');tx.objectStore('ciudades').put(book);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};req.onerror=reject;}),protocol?{...fixture.old,confirmedCutoff:protocolBook.confirmedCutoff,stale:false,hasVetoes:false,validator:'a'.repeat(64)}:fixture.old);
    await up.goto(origin+'/descubrir'+query,{waitUntil:'load'});
    await up.waitForFunction(()=>!!window.GLD_PAQUETE_CIUDAD);
    const updated=await up.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY);
-   assert(updated.modules.employment);assert(updated.modules.ephemerides);assert.equal(fetched.length,1);assert(fetched[0].includes('/cambios-'));
+   assert(updated.modules.employment);assert(updated.modules.ephemerides);assert.equal(fetched.length,1);assert(protocol?new URL(fetched[0]).searchParams.get('from')===String(fixture.old.revision):fetched[0].includes('/cambios-'));
    report.legacyUpgrade={requests:1,delta:true,modules:Object.keys(updated.modules).length};
    await upgrade.close();
   }
