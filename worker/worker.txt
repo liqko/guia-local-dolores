@@ -8959,6 +8959,7 @@ async function updateAdvertiserProfileV2({ db, cache, auth, advertiserId, payloa
   if(!/^[a-f0-9]{64}$/.test(String(payload.revision_perfil||'')))throw httpError('Volvé a abrir la ficha antes de guardar sus datos.',409);
   const version=await db.getVersioned('anunciantes',aid);
   if(!version.doc||!version.updateTime||payload.revision_perfil!==await fieldRevisionInternal(version.doc,PROFILE_REVISION_FIELDS_INTERNAL))throw httpError('Los datos cambiaron mientras los editabas. Volvé a abrir la ficha para conservar ambos cambios.',409);
+  if(Object.hasOwn(patch,'contenido_adulto')&&adultFlag(version.doc.contenido_adulto)===adultFlag(patch.contenido_adulto)){delete patch.contenido_adulto;delete patch.revision_adulto;}
   const delta=changedFieldsV1(version.doc,patch);
   if(!Object.keys(delta).length)return {success:true,updated:false,anunciante_id:aid,revision_perfil:payload.revision_perfil,firestore_writes:0};
   await requireAdvertiserCity({db,cache,advertiserId:aid,advertiser:version.doc});
@@ -11386,11 +11387,21 @@ function withPrivateCacheV46(db,env){
   }
   /** @param {string} sid @param {number} limit @param {unknown} [authorizationVersion] */
   async function relationRows(sid,limit,authorizationVersion){
-    const key=relationKey(sid),{packet:hit,rev}=await read(key),storedLimit=Number(hit?.relation_limit||100);
-    if(hit&&Array.isArray(hit.data)&&!dirty.has(key)&&(authorizationVersion===undefined||hit.authorization_version===authorizationVersion)&&(storedLimit>=limit||hit.data.length<storedLimit))return remember('suscriptor_anunciante',hit.data.slice(0,limit));
+    const state=authorizationVersion===undefined?await subscriberSessionState(env,sid):null;
+    if(state?.deleted)return [];
+    const sv=Number(state?.version??authorizationVersion);
+    if(!Number.isSafeInteger(sv)||sv<0)throw httpError('Falta la revisión de acceso.',503);
+    const key=relationKey(sid),{packet:hit}=await read(key,'initial'),storedLimit=Number(hit?.relation_limit||100);
+    if(hit?.relation_schema===235&&Array.isArray(hit.data)&&hit.authorization_version===sv&&(storedLimit>=limit||hit.data.length<storedLimit))return remember('suscriptor_anunciante',hit.data.slice(0,limit));
     const rows=remember('suscriptor_anunciante',await db.queryEqual('suscriptor_anunciante','suscriptor_id',sid,limit));
     const safe=rows.map(r=>({id:text(r.id||r.suscriptor_anunciante_id),suscriptor_id:text(r.suscriptor_id),anunciante_id:text(r.anunciante_id),anunciante_nombre:text(r.anunciante_nombre),rol:text(r.rol),permisos:text(r.permisos),permisos_definidos:r.permisos_definidos===true,activo:r.activo,...(r.delegacion_corte232?{delegacion_corte232:r.delegacion_corte232}:{})}));
-    await save(key,safe,rev,{relation_limit:limit,...(authorizationVersion===undefined?{}:{authorization_version:authorizationVersion})});return safe;
+    // The authorization bundle rechecks its generation after the build.
+    // A standalone administrative read must check its own cold build.
+    if(state){
+      const current=await subscriberSessionState(env,sid);
+      if(current.deleted||Number(current.version)!==sv)throw httpError('Los vínculos cambiaron. Reintentá.',409);
+    }
+    await save(key,safe,'initial',{relation_schema:235,relation_limit:limit,authorization_version:sv});return safe;
   }
   /** @param {string} key */
   async function invalidate(key){
@@ -11519,7 +11530,7 @@ function withPrivateCacheV46(db,env){
 * @param {unknown} row
 */
     async repairPrivateGuide132(/** @type {string} */ collection,/** @type {string} */ id,row){
-      if(advertiserCollections.has(collection))await invalidate(recordKey(collection,id));
+      if(collection==='anunciantes')await invalidate(recordKey(collection,id));
       if(collection==='anunciantes_administracion'){await invalidate(panelAdminKey(id));if(row)administrationAfter104.set(panelAdminKey(id),row);}
     },
     async get(/** @type {string} */ collection,/** @type {string} */ id){const row=await db.get(collection,id);if(row)remember(collection,[row]);return row;},
@@ -11534,6 +11545,7 @@ function withPrivateCacheV46(db,env){
       const affectedAdvertisers=new Map();
       for(const e of entries){
         if(e.collection==='suscriptor_anunciante'){
+          if(!e.options?.mustNotExist&&(!e.options?.updateTime||!e.before))throw httpError('Falta la revisión del vínculo.',409);
           if(e.before)remember(e.collection,[e.before]);
           for(const sid of await relationOwners(e.id,e.patch||{},e.options||{}))affected.add(sid);
           const previousAid=text(e.before?.anunciante_id||advertiserOwners104.get(e.collection+'/'+text(e.id)));
@@ -11547,7 +11559,7 @@ function withPrivateCacheV46(db,env){
           }
         }
         if(advertiserCollections.has(e.collection)&&(e.remove||loginFieldsChanged132(e.patch,e.before))){
-          await invalidate(recordKey(e.collection,e.id));
+          if(e.collection==='anunciantes')await invalidate(recordKey(e.collection,e.id));
           affectedAdvertisers.set(e.id,Boolean(affectedAdvertisers.get(e.id)||e.collection==='anunciantes_administracion'||e.remove));
         }
         if(e.collection==='anunciantes_administracion')await invalidate(panelAdminKey(e.id));
@@ -11567,8 +11579,14 @@ function withPrivateCacheV46(db,env){
         if(guard?.options?.updateTime)guardedAdvertisers.set(aid,ids);
       }
       await invalidateAccounts104(revokedBefore,labelsBefore);
-      for(const sid of affected)await invalidate(relationKey(sid));
-      const saved=await db.commitPatches(entries);
+      let saved;
+      try{saved=await db.commitPatches(entries);}
+      catch(error){
+        // A lost source response is not proof that the commit failed.
+        // Close generations emitted in the write window even on error.
+        await invalidateAccounts104(revokedBefore,labelsBefore);
+        throw error;
+      }
       const revokedAfter=new Set(affected),labelsAfter=new Set();
       for(const [aid,revoke] of affectedAdvertisers){
         const ids=guardedAdvertisers.get(aid)??await affectedSubscriberIds104(aid);
@@ -11606,7 +11624,7 @@ function withPrivateCacheV46(db,env){
         if(fence&&options.updateTime&&fence.updateTime!==options.updateTime)throw httpError('La configuración cambió. Reintentá.',409);
         const changed=loginFieldsChanged132(patch,fence?.doc??null);
         if(changed){
-          await invalidate(recordKey(collection,id));
+          if(collection==='anunciantes')await invalidate(recordKey(collection,id));
           if(fence&&options.updateTime){
             guardedIds=await affectedSubscriberIds104(id,fence);
             await invalidateAccounts104(new Set(guardedIds),new Set());
@@ -11617,7 +11635,15 @@ function withPrivateCacheV46(db,env){
       if(collection==='suscriptor_anunciante')throw httpError('El vínculo requiere el guardado atómico con su revisión.',409);
       let favKey;
       if(collection==='suscriptor_favoritos'){const sid=text(patch.suscriptor_id)||owners.get(collection+'/'+text(id));if(!sid)throw Error('Falta suscriptor del favorito.');favKey=await prepareFavorite(sid,id);}
-      const row=await db.patch(collection,id,patch,options);
+      let row;
+      try{row=await db.patch(collection,id,patch,options);}
+      catch(error){
+        if(loginChanged){
+          if(guardedIds)await invalidateAccounts104(new Set(guardedIds),new Set());
+          else await invalidateAffectedAdvertiser161(id,{revoke:collection==='anunciantes_administracion'});
+        }
+        throw error;
+      }
       if(loginChanged){
         if(guardedIds)await invalidateAccounts104(new Set(guardedIds),new Set());
         else await invalidateAffectedAdvertiser161(id,{revoke:collection==='anunciantes_administracion'});
@@ -11629,7 +11655,7 @@ function withPrivateCacheV46(db,env){
     },
     /** @param {GLDWriteOptions228} [options] */
     async delete(/** @type {string} */ collection,/** @type {string} */ id,options={}){
-      if(advertiserCollections.has(collection)){await invalidate(recordKey(collection,id));await invalidateAffectedAdvertiser161(id,{revoke:true});}
+      if(advertiserCollections.has(collection)){if(collection==='anunciantes')await invalidate(recordKey(collection,id));await invalidateAffectedAdvertiser161(id,{revoke:true});}
       if(collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
       if(collection==='suscriptor_anunciante'){
         // Account deletion also changes membership. Advance the same existing
@@ -11645,17 +11671,17 @@ function withPrivateCacheV46(db,env){
           await this.commitPatches([...entries,{collection:'anunciantes_administracion',id:aid,before:fence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:fence.updateTime}}]);
         }else{
           // Historical orphan: there is no confirmed advertiser packet to use.
-          await revokeAndInvalidateAccount161(sid);await invalidate(relationKey(sid));
-          await db.commitPatches(entries);
           await revokeAndInvalidateAccount161(sid);
+          try{await db.commitPatches(entries);}finally{await revokeAndInvalidateAccount161(sid);}
         }
         return true;
       }
       let favKey;
       if(collection==='suscriptor_favoritos'){let sid=owners.get(collection+'/'+text(id))||text(options.subscriberId);if(!sid){const previous=await db.get(collection,id);if(previous){remember(collection,[previous]);sid=text(previous.suscriptor_id);}}if(sid)favKey=await prepareFavorite(sid,id);}
-      if(collection==='suscriptores'){await revokeAndInvalidateAccount161(text(id));await deleteRequired(ACCOUNT_BUNDLE_PREFIX_V161+encodeURIComponent(text(id)));await favoriteProjectionCommand(env,text(id),{action:'invalidate'});deletedSubscribers.add(text(id));await invalidate(relationKey(id));await invalidate(favoriteKey(id));for(const [key,change]of favoriteChanges)if(change.sid===text(id))favoriteChanges.delete(key);}
-      const result=await db.delete(collection,id,options);
-      if(advertiserCollections.has(collection))await invalidateAffectedAdvertiser161(id,{revoke:true});
+      if(collection==='suscriptores'){await revokeAndInvalidateAccount161(text(id));await deleteRequired(ACCOUNT_BUNDLE_PREFIX_V161+encodeURIComponent(text(id)));await favoriteProjectionCommand(env,text(id),{action:'invalidate'});deletedSubscribers.add(text(id));await deleteRequired(relationKey(id)+':initial');await invalidate(favoriteKey(id));for(const [key,change]of favoriteChanges)if(change.sid===text(id))favoriteChanges.delete(key);}
+      let result;
+      try{result=await db.delete(collection,id,options);}
+      finally{if(advertiserCollections.has(collection))await invalidateAffectedAdvertiser161(id,{revoke:true});}
       if(collection==='anunciantes_administracion')administrationAfter104.delete(panelAdminKey(id));
       if(favKey)favoriteChanges.set(favKey,{sid:owners.get(collection+'/'+text(id))||text(options.subscriberId),id:text(id),deleted:true});
       return result;
@@ -11682,7 +11708,7 @@ function withPrivateCacheV46(db,env){
       await save(key,row,rev);return row;
     },
     async loginAdvertiser(/** @type {string} */ collection,/** @type {string} */ id){
-      if(!advertiserCollections.has(collection))throw Error('Colección no admitida para caché del login.');
+      if(collection!=='anunciantes')throw Error('Colección no admitida para caché del login.');
       const key=recordKey(collection,id),rev=await revision(key),slot=key+':'+rev;
       const local=loginRecords158?.get(slot);
       if(local&&Date.now()<local.until&&!dirty.has(key)){
@@ -16852,7 +16878,7 @@ async function ownerTeamRoute159(ctx){
  const {fence,rows:relations}=await ownershipSnapshot155(db,aid);
  const owners=activeOwners155(relations);
  if(owners.length!==1||String(owners[0].suscriptor_id)!==String(session.sid))throw httpError('La titularidad no está vigente o requiere revisión.',409);
- const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(row.suscriptor_id),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
+ const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(String(row.suscriptor_id)),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
  const admin=fence.doc;
  return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
 }
