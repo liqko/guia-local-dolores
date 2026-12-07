@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {source} from './worker-source.mjs';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ghFixedPacket169,gldFuncPacket166,gldLeerPrecios162,gldCoefRead173,ghConfirmedFixed195,ghFixedForRole195,gldRutaPreciosAdmin162,gldFuncEndpoint166,gldCoefAdmin173,ghFixedEndpoint169,issue2};').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ghFixedPacket169,gldFuncPacket166,gldLeerPrecios162,gldCoefRead173,ghConfirmedFixed195,ghFixedForRole195,gldRutaPreciosAdmin162,gldFuncEndpoint166,gldCoefAdmin173,ghFixedEndpoint169,issue2,saveAdminCatalogV2,listAdminCatalogV2,recoverPromoCategories129,categoryFrom,getPublicidadCatalogs};').toString('base64'));
 test('configuración, resumen y valores reutilizan los mismos paquetes; configuración comercial mantiene su propio documento',async()=>{
  const values=new Map([['admin:catalogs:v2',{}]]),reads=[];
  const cache={get:async key=>structuredClone(values.get(key)||null),put:async(key,value)=>values.set(key,structuredClone(value))};
@@ -58,4 +58,39 @@ test('cliente comercial no solicita valores al abrir; un fallo no se marca como 
  get('view-ventas').dataset.loaded='0';context.GH_PRECIOS_ESTADO162=null;
  context.ghVentasCargar172();await new Promise(setImmediate);
  assert.equal(get('view-ventas').dataset.loaded,'0');assert.equal(get('ghGuardarTodosPrecios162').disabled,true);assert.equal(rendered,4);
+});
+
+test('Promociones: recuperación conserva IDs y estados; alta, edición, pausa, reactivación y baja lógica usan el catálogo común',async()=>{
+ const initial=[{categoria_id:'OLD',nombre:'Existente',activo:true},{categoria_id:'PAUSED',nombre:'Pausada',activo:false}];
+ const values=new Map([['admin:catalogs:v2',{version:2}],['catalogs:promos:v1',{categorias:[initial[0]]}]]);
+ const persisted=new Map(initial.map(x=>[x.categoria_id,structuredClone(x)]));
+ const counts={source:0,writes:0,puts:0,del:0};
+ const cache={get:async k=>structuredClone(values.get(k)??null),put:async(k,v)=>{counts.puts++;values.set(k,structuredClone(v));},del:async k=>{counts.del++;values.delete(k);}};
+ const db={listCollection:async c=>{assert.equal(c,'promos_categorias');counts.source++;return [...persisted.values()].map(x=>structuredClone(x));},patch:async(c,id,patch,options)=>{assert.equal(c,'promos_categorias');assert.equal(options.mustExist,persisted.has(id));if(!persisted.has(id))assert.equal(options.mustNotExist,true);counts.writes++;const saved={...persisted.get(id),...patch};persisted.set(id,saved);return saved;}};
+ const list=()=>w.listAdminCatalogV2({cache,tipo:'promos_categorias'});
+ const save=item=>w.saveAdminCatalogV2({db,cache,tipo:'promos_categorias',item});
+ const active=()=>cache.get('catalogs:promos:v1');
+ assert.equal((await list()).success,false);
+ await assert.rejects(save({categoria_id:'NEW',nombre:'Nueva',activo:true}),/todavía no está preparado/);
+ assert.equal(counts.writes,0);
+ assert.equal(await w.recoverPromoCategories129({db,cache,admin:await cache.get('admin:catalogs:v2')}),true);
+ assert.equal(await w.recoverPromoCategories129({db,cache,admin:await cache.get('admin:catalogs:v2')}),false);
+ assert.equal(counts.source,1);assert.equal(counts.writes,0);
+ assert.deepEqual((await list()).results.map(x=>x.categoria_id).sort(),['OLD','PAUSED']);
+ assert.equal(w.categoryFrom(await active(),'PAUSED'),null);
+ await save({categoria_id:'NEW',nombre:'Nueva',activo:true});
+ await save({categoria_id:'OLD',nombre:'Renombrada'});
+ assert.equal(w.categoryFrom(await active(),'OLD').nombre,'Renombrada');
+ const before={...counts};await save({categoria_id:'OLD',nombre:'Renombrada'});assert.deepEqual(counts,before);
+ await save({categoria_id:'OLD',activo:false});assert.equal(w.categoryFrom(await active(),'OLD'),null);
+ assert.equal((await list()).results.find(x=>x.categoria_id==='OLD').activo,false);
+ await save({categoria_id:'OLD',activo:true});assert.equal(w.categoryFrom(await active(),'OLD').nombre,'Renombrada');
+ await save({categoria_id:'OLD',eliminado:true});
+ assert.equal(w.categoryFrom(await active(),'OLD'),null);assert.equal(persisted.get('OLD').eliminado,true);assert.equal(persisted.get('OLD').activo,false);
+ assert.equal(persisted.get('OLD').categoria_id,'OLD');assert.equal(counts.source,1);assert.equal(counts.writes,5);
+ await assert.rejects(save({categoria_id:'OLD',activo:true}),/referencias históricas/);
+ values.set('catalogs:publicidad:v1',{ubicaciones:[{ubicacion_id:'P',modulo:'PROMOCIONES',activo:true}],categorias:[{ubicacion_id:'P',categoria_id:'OLD',categoria_key:'P:OLD',activo:true}]});
+ const ads=await w.getPublicidadCatalogs(cache);
+ assert.equal(ads.categorias.find(x=>x.categoria_key==='P:OLD').categoria_heredada,true);
+ assert.equal(ads.categorias.find(x=>x.categoria_key==='P:NEW').categoria_heredada,undefined);
 });

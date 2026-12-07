@@ -2665,7 +2665,7 @@ async function rebuildCatalogs({ db, cache }) {
   const panelFunctionRules210=await gldFuncPacket166(cache,db,true);
   await Promise.all([
     cache.put(KEYS.commerce, { updated_at: now, panel_function_rules210:panelFunctionRules210, segmentos: onlyActive(segmentos), categorias: onlyActive(categorias), actividades_clave: onlyActive(actividades), acciones: onlyActive(acciones), nodos: onlyActive(nodos), funcionalidades: onlyActive(funcionalidades), niveles_anunciante: onlyActive(niveles), prestaciones:gldPrestacionesCatalogo200(prestaciones), terminos_busqueda:onlyActive(terminosBusqueda) }),
-    cache.put(KEYS.promos, { updated_at: now, categorias: onlyActive(promosCategorias) }),
+    cache.put(KEYS.promos, { updated_at: now, categorias: onlyActive(promosCategorias).filter(row=>row.eliminado!==true) }),
     cache.put(KEYS.eventos, { updated_at: now, categorias: onlyActive(eventosCategorias), lugares: onlyActive(lugares), partners: [] }),
     cache.put(KEYS.actividades, { updated_at: now, categorias: onlyActive(actividadesCategorias), lugares: onlyActive(lugares) }),
     cache.put(KEYS.publicidad, { updated_at: now, categorias: onlyActive(publicidadCategorias), ubicaciones: onlyActive(publicidadUbicaciones), prioridades: onlyActive(publicidadPrioridades) }),
@@ -2683,6 +2683,7 @@ async function rebuildCatalogs({ db, cache }) {
       nodos,
       eventos_categorias: eventosCategorias,
       actividades_categorias: actividadesCategorias,
+      promos_categorias: promosCategorias,
       moderacion_18: moderacion18
     })
   ]);
@@ -9430,6 +9431,7 @@ var defs = {
   nodos: { collection: "nodos", idField: "nodo_id", moduleKey: KEYS.commerce, moduleField: "nodos" },
   eventos_categorias: { collection: "eventos_categorias", idField: "categoria_id", moduleKey: KEYS.eventos, moduleField: "categorias" },
   actividades_categorias: { collection: "actividades_categorias", idField: "categoria_id", moduleKey: KEYS.actividades, moduleField: "categorias" },
+  promos_categorias: { collection: "promos_categorias", idField: "categoria_id", moduleKey: KEYS.promos, moduleField: "categorias" },
   moderacion_18: { collection: "eventos_moderacion_palabras", idField: "regla_id", moduleKey: "", moduleField: "" }
 };
 /** @param {GLDActiveRecord228} x */
@@ -9461,6 +9463,10 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   if(t==='publicidad_ubicaciones'||t==='publicidad_categorias'){const p=await getPublicidadCatalogs(cache);return {success:true,tipo:t,results:t==='publicidad_ubicaciones'?p.ubicaciones:p.categorias,source:'kv'};}
   if (!def) return { success: false, message: "Catálogo no reconocido." };
   const packet2 = await cache.get(ADMIN_KEY2) || {};
+  if(t==='promos_categorias'){
+    if(!Array.isArray(packet2[t]))return {success:false,tipo:t,message:'El catálogo administrativo de Promociones todavía no está preparado.'};
+    return {success:true,tipo:t,results:sortRows(packet2[t]),source:'kv'};
+  }
   const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
   const moduleRows=Array.isArray(modulePacket?.[def.moduleField])?modulePacket[def.moduleField]:[];
   const adminRows=Array.isArray(packet2[t])?packet2[t]:[];
@@ -9484,6 +9490,16 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   if (t === "nodos" && cityId && !text79(payload.ciudad_id)) payload.ciudad_id = text79(cityId);
   const admin = await cache.get(ADMIN_KEY2) || { version: 2 };
   const current = (admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  if(t==='promos_categorias'){
+    if(!Array.isArray(admin[t]))throw httpError('El catálogo administrativo de Promociones todavía no está preparado.',503);
+    if(current?.eliminado===true)throw httpError('La categoría eliminada conserva sus referencias históricas.',409);
+    const merged={...current,...payload};
+    const nombre=text79(merged.nombre||merged.titulo||merged.categoria);
+    if(!nombre||nombre.length>160)throw httpError('Nombre de categoría inválido.',400);
+    if(item.activo!==undefined&&typeof item.activo!=='boolean')throw httpError('Estado de categoría inválido.',400);
+    if(item.eliminado!==undefined&&typeof item.eliminado!=='boolean')throw httpError('Baja de categoría inválida.',400);
+    if(item.eliminado===true)payload.activo=false;
+  }
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
    if(typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>90)throw Error('Nombre de prestación inválido.');
@@ -9515,7 +9531,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   }
   const patch = changedFieldsV1(current, payload);
   if (!Object.keys(patch).length) return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: 0 };
-  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, newDocument: !current });
+  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, newDocument: !current, ...(t==='promos_categorias'&&!current?{mustNotExist:true}:{}) });
   const adminRows = upsert4(t==='prestaciones'?gldPrestacionesCatalogo200(admin[t]):(Array.isArray(admin[t]) ? admin[t] : []), def.idField, saved);
   await cache.put(ADMIN_KEY2, {
     ...admin,
@@ -9901,15 +9917,28 @@ async function gldFuncEndpoint166(ctx){
  return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
 }
 
+// Recuperación del catálogo omitido, exclusivamente en el productor autorizado.
+/** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDReadWriteCache231,admin:GLDRecord228}} options */
+async function recoverPromoCategories129({db,cache,admin}){
+ if(Array.isArray(admin.promos_categorias))return false;
+ const rows=await db.listCollection('promos_categorias');
+ if(!Array.isArray(rows))throw Error('No se pudo recuperar el catálogo de Promociones.');
+ const module=await cache.get(KEYS.promos)||{},active=onlyActive(rows).filter(row=>row.eliminado!==true);
+ if(!sameValueV1(module.categorias,active))await cache.put(KEYS.promos,{...module,updated_at:new Date().toISOString(),categorias:active});
+ await cache.del(GH_FIXED_PACKET_KEY169);
+ await cache.put(ADMIN_KEY2,{...admin,promos_categorias:rows,updated_at:new Date().toISOString()});
+ return true;
+}
+
 // Paquete FIJO de Gran Hermano, sin datos dinamicos ni personales.
 const GH_FIXED_PACKET_KEY169='admin:gh:fixed:v169';
-const GH_FIXED_CATALOGS169=['prestaciones','terminos_busqueda','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','moderacion_18'];
+const GH_FIXED_CATALOGS169=['prestaciones','terminos_busqueda','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','promos_categorias','moderacion_18'];
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:GLDSourceDb228}} options */
 async function ghFixedPacket169({cache,db}){
  const hot=await cache.get(GH_FIXED_PACKET_KEY169);
  if(hot?.version===169&&hot.catalogos&&hot.reglas&&hot.precios)return {...hot,vigencias:advertiserValidityRules155(hot.catalogos.niveles_anunciante)};
  const [entries,func,prices]=await Promise.all([
-  Promise.all(GH_FIXED_CATALOGS169.map(async tipo=>[tipo,(await listAdminCatalogV2({cache,tipo})).results||[]])),
+  Promise.all(GH_FIXED_CATALOGS169.map(async tipo=>{const r=await listAdminCatalogV2({cache,tipo});return [tipo,tipo==='promos_categorias'&&!r.success?null:r.results||[]];})),
   gldFuncPacket166(cache,db,true),
   gldLeerPrecios162({cache,db,reconstruir:true})
  ]);
@@ -10604,6 +10633,7 @@ async function routeAdminV9(ctx) {
   if (m && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
+    if(decodeURIComponent(m[1])==='promos_categorias'&&!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente.'},403);
     return json(await listAdminCatalogV2({
       cache,
       tipo: decodeURIComponent(m[1]),
@@ -13159,7 +13189,9 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   await Promise.all([cache.put('territorio:admin:v1',adminTerritory),cache.put('territorio:public:v1',publicTerritory)]);
  }
  if(!Array.isArray(advertiserIndex?.results)){await rebuildAdminIndexesV2({db,cache});advertiserIndex=await cache.get(ADMIN_ADVERTISERS_KEY);}
- if(!await cache.get(GH_FIXED_PACKET_KEY169)&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
+ const fixedBefore=await cache.get(GH_FIXED_PACKET_KEY169), adminBefore=await cache.get(ADMIN_KEY2);
+ if(!fixedBefore&&!adminBefore)await rebuildCatalogs({db,cache});
+ else if(adminBefore&&!Array.isArray(adminBefore.promos_categorias))await recoverPromoCategories129({db,cache,admin:adminBefore});
  const [inbox,fixed,territory,territory_public,advertisers,recent,coeficientes]=await Promise.all([
   prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY),
   Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cityBookBoundary(cityBookDay(Date.now())),0,true):null,
