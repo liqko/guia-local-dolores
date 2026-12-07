@@ -130,7 +130,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         const description=name+' en '+place+' · Consultá su anuncio en Guía Local.';
         // No ampliar los campos comerciales expuestos: se conservan nombre, clasificación y descripción ya indexables.
         const categories=textoPublicacion(row,['categorias']);
-        const details=textoPublicacion(row,['actividad','descripcion']);
+        const details=unique([...textoPublicacion(row,['actividad']),String(row.descripcion||'').slice(0,180).trim()]);
         const destination=appLink(city,{anunciante_id:id});
         const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+
           (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
