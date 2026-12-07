@@ -253,3 +253,33 @@ test('P4-0025: revocación directa y cambio administrativo en el mismo commit no
  assert.equal(JSON.parse(h.raw.get(key)).relation_revision,'R2');
  assert.equal(JSON.parse(h.raw.get(key)).data[0].activo,false);
 });
+
+for(const route of ['commit','patch'])for(const collection of ['anunciantes','anunciantes_administracion'])test('P4-0025: nombre aislado '+route+' '+collection+' invalida una vez sin revocar',async t=>{
+ const h=setup(t),trace=[],source=[],key='gh:advertiser-relations:v104:A:initial';
+ const rows=['S0','S1','S2'].map(sid=>({id:'R'+sid,suscriptor_id:sid,anunciante_id:'A',activo:true,rol:'MANAGER',permisos:'EVENTOS'}));
+ const before={id:'A',nombre:'Antes',revision_titularidad:'R1',funcionalidades:'EVENTOS'};
+ for(const row of rows){await h.access(row.suscriptor_id);h.seed('auth:account-bundle:v161:'+row.suscriptor_id,{version:235,sv:0,relations:[row]});}
+ h.seed(key,{version:46,relation_revision:'R1',complete:true,data:rows});
+ for(const method of ['get','put','delete']){
+  const original=h.env.GLD_CACHE_KV[method].bind(h.env.GLD_CACHE_KV);
+  h.env.GLD_CACHE_KV[method]=async(k,...args)=>{trace.push([method,k]);return original(k,...args);};
+ }
+ const token=await w.issueSession(h.env,{sid:'S0',sv:0,auth:[]});
+ const raw={
+  async getVersioned(c,id){source.push(['fence',c,id]);return {doc:structuredClone(before),updateTime:'T1'};},
+  async queryEqual(){assert.fail('No debe reconstruir relaciones calientes');},
+  async commitPatches(entries){source.push(['commit',entries.length]);assert.equal(trace.filter(([op,k])=>op==='delete'&&k.startsWith('auth:account-bundle:')).length,0);return entries.map(e=>({...e.before,...e.patch,id:e.id}));},
+  async patch(c,id,patch){source.push(['patch',c,id]);assert.equal(trace.filter(([op,k])=>op==='delete'&&k.startsWith('auth:account-bundle:')).length,0);return {...before,...patch};}
+ };
+ const db=w.withPrivateCacheV46(w.requestDb119(raw,h.report),h.env);
+ h.report.auth_store201=null;
+ if(route==='commit')await db.commitPatches([{collection,id:'A',before,patch:{nombre:'Después'},options:{updateTime:'T1'}}]);
+ else await db.patch(collection,'A',{nombre:'Después'},{updateTime:'T1'});
+ await db.flushLoginCache();
+ assert.equal(h.report.auth_store201,null);
+ assert.equal(trace.filter(([op,k])=>op==='get'&&k===key).length,1);
+ assert.deepEqual(trace.filter(([op,k])=>op==='delete'&&k.startsWith('auth:account-bundle:')).map(([,k])=>k).sort(),rows.map(row=>'auth:account-bundle:v161:'+row.suscriptor_id));
+ for(const row of rows)assert.equal((await h.access(row.suscriptor_id)).state.version,0);
+ assert.equal((await w.verifySubscriberSessionRaw143(h.env,h.request(token))).ok,true);
+ t.diagnostic(JSON.stringify({route,collection,source,kv:trace}));
+});
