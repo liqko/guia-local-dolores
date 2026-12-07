@@ -656,6 +656,11 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const activePath='/confirmed/city/'+key+'/'+revision;
     const chunks=sharedSql('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part>=0',activePath);
     sharedSql('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=0',activePath);
+    const backupBody=await readFile(join(urgentStage,'plataforma/paquetes-ciudad',key,'completo-'+revision+'.json'),'utf8');
+    let backupReads=0;
+    t.mock.method(globalThis,'fetch',async input=>{backupReads++;assert.equal(String(input),'https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/'+key+'/completo-'+revision+'.json');return new Response(backupBody);});
+    const recovered=await queryCity('');assert.equal(recovered.status,200);assert.deepEqual(await recovered.json(),protocolBook);assert.equal(backupReads,1);
+    t.mock.method(globalThis,'fetch',async()=>new Response(backupBody.replace('Alta urgente','Contenido no autorizado')));
     const older=await queryCity(protocolBook.validator);assert.equal(older.status,200,await older.clone().text());
     const fallback=await older.json();assert.equal(fallback.stale,true);assert(!fallback.unchanged);assert.notEqual(fallback.validator,protocolBook.validator);
     assert.equal(fallback.revision,staged.manifest.DOL.revision);
@@ -663,6 +668,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(sharedSql("SELECT kind FROM hosting_notice232 WHERE part='distribution'").at(0)?.kind,'failed');
     sharedSql('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',activePath,chunks[0].part,chunks[0].body);
 
+    t.mock.method(globalThis,'fetch',async()=>assert.fail('No se admite consulta externa ordinaria.'));
     const afterActivation=await (await adminCall()).json();
     assert.equal(afterActivation.current,null);
     assert.equal(afterActivation.history[0].kind,'activated');

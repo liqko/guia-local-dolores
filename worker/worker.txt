@@ -12074,7 +12074,7 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
  if(!stored.book||stored.stale){
   // Recuperar sólo la revisión exacta que sigue autorizada por el coordinador.
   const active=stored.activeCheckpoint??stored.checkpoint;
-  try{stored=await loadHostingEdition232(active,city,report,fetch);}catch(error){if(!stored.book)throw error;}
+  try{if(!stored.activeDigest)throw httpError('El respaldo no tiene huella confirmada.',503);stored=await loadHostingEdition232(active,city,report,fetch,stored.activeDigest);}catch(error){if(!stored.book)throw error;}
  }
  if(!stored.book)throw httpError('La copia confirmada no está disponible.',503);
  const {book,checkpoint}=stored;
@@ -12189,6 +12189,8 @@ function validArchivedDelta232(delta,book,from){
   return true;
  }catch{return false;}
 }
+/** @param {string} body */
+async function publicationBodyDigest232(body){return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(body)))].map(byte=>byte.toString(16).padStart(2,'0')).join('');}
 /** @param {any} book @param {string} city @param {number} revision */
 function validArchivedCity232(book,city,revision){
  return book?.city===city&&book.revision===revision&&book.modules&&typeof book.modules==='object'&&(Number(WORKER_VERSION)<232||GLD_PUBLICADOR223.validCityBook(book,city));
@@ -12198,10 +12200,11 @@ async function loadConfirmedCityBook232(env,city,report,read){
  if(!hasCityBookActor(env))throw httpError('No hay una edición pública confirmada.',503);
  const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city});
  if(stored.book)return /** @type {{checkpoint:GLDPublicCheckpoint232,revision:number,book:GLDRecord228,stale?:boolean}} */ (stored);
- return loadHostingEdition232(stored.checkpoint,city,report,read);
+ if(stored.archived&&!stored.activeDigest)throw httpError('El respaldo no tiene huella confirmada.',503);
+ return loadHostingEdition232(stored.checkpoint,city,report,read,stored.activeDigest??undefined);
 }
-/** Respaldo exacto, nunca decidir vigencia a partir del índice de Hosting. @param {GLDPublicCheckpoint232} checkpoint @param {string} city @param {GLDReport228} report @param {typeof fetch} read */
-async function loadHostingEdition232(checkpoint,city,report,read){
+/** Respaldo exacto, nunca decidir vigencia a partir del índice de Hosting. @param {GLDPublicCheckpoint232} checkpoint @param {string} city @param {GLDReport228} report @param {typeof fetch} read @param {string} [digest] */
+async function loadHostingEdition232(checkpoint,city,report,read,digest){
  const revisions=checkpoint.gh_summary?.revisions;
  if(!Number.isSafeInteger(checkpoint.cutoff)||checkpoint.gh_summary?.cutoff!==checkpoint.cutoff||!revisions||!Object.hasOwn(revisions,city))throw httpError('No hay una edición pública confirmada para esta ciudad.',503);
  const revision=revisions[city];
@@ -12209,7 +12212,9 @@ async function loadHostingEdition232(checkpoint,city,report,read){
  const response=await read(PUBLIC_CITY_HOSTING232+b64url(city)+'/completo-'+revision+'.json',{redirect:'error',signal:AbortSignal.timeout(6500)}).catch(()=>null);
  report.publication_hosting_status232=response?.status??null;
  if(!response?.ok)throw httpError('La edición pública confirmada no está disponible.',503);
- const book=await response.json().catch(()=>null);
+ const raw=await response.text();
+ if(digest&&await publicationBodyDigest232(raw)!==digest)throw httpError('El respaldo no coincide con la huella autorizada.',503);
+ let book;try{book=JSON.parse(raw);}catch{throw httpError('La edición pública confirmada es inválida.',503);}
  if(!validArchivedCity232(book,city,revision))throw httpError('La edición pública confirmada es inválida.',503);
  return {checkpoint,revision,book,stale:false};
 }
@@ -14045,7 +14050,7 @@ class GldPublicCache119 {
   * Los cuerpos inmutables usan el corte reservado 0 de la misma tabla de preparación.
   * El checkpoint público les concede visibilidad; la segunda referencia se cambia
   * en la misma transacción. Un archivo sin referencia jamás se sirve.
-  * @param {{op:string,city?:string,revision?:number,from?:number,body?:string,deltas?:{from:number,body:string}[],manifest?:Record<string,GLDArchiveManifestEntry232>,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}} input
+  * @param {{op:string,city?:string,revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],manifest?:Record<string,GLDArchiveManifestEntry232>,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}} input
   * @param {GLDPublicCheckpoint232} checkpoint
   */
  cityBookArchive232(input,checkpoint){
@@ -14063,7 +14068,7 @@ class GldPublicCache119 {
    const rows=this.query('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',path);
    if(rows.length<2||rows[0].part!==-1||rows.slice(1).some((row,index)=>row.part!==index))return null;
    const body=rows.slice(1).map(row=>row.body).join('');
-   return (body.length+':'+(rows.length-1))===rows[0].body?body:null;
+   return (body.length+':'+(rows.length-1))===String(rows[0].body).split(':').slice(0,2).join(':')?body:null;
   };
   /** @param {string} city @param {number} revision */
   const read=(city,revision)=>{
@@ -14071,8 +14076,8 @@ class GldPublicCache119 {
    const body=readBody(archiveCityPath232(city,revision));
    try{const book=body&&JSON.parse(body);return validArchivedCity232(book,city,revision)?book:null;}catch{return null;}
   };
-  /** @param {string} path @param {string} body */
-  const saveBody=(path,body)=>{
+  /** @param {string} path @param {string} body @param {string} [digest] */
+  const saveBody=(path,body,digest)=>{
    this.query('DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=?',path);
    let part=0;
    for(let offset=0;offset<body.length;part++){
@@ -14082,7 +14087,7 @@ class GldPublicCache119 {
     this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',path,part,body.slice(offset,end));
     offset=end;
    }
-   this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body.length+':'+part);
+   this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?)',path,body.length+':'+part+(digest?':'+digest:''));
   };
   const transitionPath='/confirmed/catalog/transition';
   if(input.op==='city-book-archive-catalog-transition232'){
@@ -14126,11 +14131,14 @@ class GldPublicCache119 {
     }
     return {archived:true,checkpoint,revision,book,...(delta?{delta}:{})};
    }
+   const marker=this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',archiveCityPath232(city,revision))[0];
+   const digest=String(marker?.body??'').split(':')[2];
+   const activeDigest=/^[a-f0-9]{64}$/.test(digest)?digest:null;
    if(previous?.gh_summary?.revisions&&Object.hasOwn(previous.gh_summary.revisions,city)){
     const priorRevision=previous.gh_summary.revisions[city],priorBook=read(city,priorRevision);
-    if(priorBook)return {archived:true,checkpoint:previous,activeCheckpoint:checkpoint,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
+    if(priorBook)return {archived:true,checkpoint:previous,activeCheckpoint:checkpoint,activeDigest,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
    }
-   return {archived,checkpoint,...(archived?{failedCutoff:checkpoint.cutoff}:{})};
+   return {archived,checkpoint,activeDigest,...(archived?{failedCutoff:checkpoint.cutoff}:{})};
   }
   /** @param {Record<string,number>} entries */
   const paths=entries=>Object.entries(entries).map(([city,revision])=>archiveCityPath232(city,revision));
@@ -14174,7 +14182,8 @@ class GldPublicCache119 {
    return {ok:true};
   }
   if(input.op==='city-book-archive-save232'){
-   const {city,revision,body}=input;
+   const {city,revision,body,digest}=input;
+   if(digest!==undefined&&!/^[a-f0-9]{64}$/.test(digest))throw Error('Huella de respaldo inválida.');
    if(!city||city.length>160||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||typeof body!=='string'||!validArchivedCity232(JSON.parse(body),city,revision))throw Error('Archivo de edición inválido.');
    const path=archiveCityPath232(city,revision),target=JSON.parse(body),deltas=input.deltas??[];
    if(!Array.isArray(deltas)||deltas.length>14||new Set(deltas.map(delta=>delta.from)).size!==deltas.length)throw Error('Historial diferencial inválido.');
@@ -14189,7 +14198,7 @@ class GldPublicCache119 {
       return;
      }
     }
-    saveBody(path,body);
+    saveBody(path,body,digest);
     if(readBody(path)!==body)throw Error('El archivo persistido no coincide con el original.');
     for(const entry of deltas){
      const deltaPath=archiveDeltaPath232(city,entry.from,revision),saved=readBody(deltaPath);
@@ -14235,7 +14244,7 @@ class GldPublicCache119 {
   * | {op:'city-book-recovery-list'}
   * | {op:'city-book-checkpoint'}
   * | {op:'city-book-territory232'}
-  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,revision?:number,from?:number,body?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
+  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
   * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} input
   */
  cityBookShared(input){
@@ -16991,7 +17000,7 @@ async function archivePublicBooks232(env,revisions,read,observe,verified,manifes
     return prepared===undefined?[]:[{from,body:prepared}];
    });
    // Los cuerpos ya comprobados durante la publicación se conservan junto con el completo, sin nuevos GET de Hosting.
-   await cityBookSharedState(env,{op:'city-book-archive-save232',city,revision,body,deltas});
+   await cityBookSharedState(env,{op:'city-book-archive-save232',city,revision,body,digest:await publicationBodyDigest232(body),deltas});
   }));
   const failed=batch.find(result=>result.status==='rejected');
   if(failed)throw failed.reason;

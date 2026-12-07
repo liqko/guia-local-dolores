@@ -4,7 +4,8 @@ const { readFile, writeFile, cp, mkdtemp, rm } = require('node:fs/promises');
 const { join } = require('node:path');
 const assert = require('node:assert/strict');
 const { tmpdir } = require('node:os');
-const { lists } = require('../../plataforma/paquete-ciudad.js');
+const { lists,validPublicationIndex } = require('../../plataforma/paquete-ciudad.js');
+const {createHash}=require('node:crypto');
 const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
 
 (async () => {
@@ -59,6 +60,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     let territoryReads=0;
     const batches = [];
     let guideOnline, allowBatch = true;
+    const deliveries=[];let authorityDown=false;
     await ctx.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin === origin) {
@@ -68,6 +70,26 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
       }
       if (url.hostname.endsWith('workers.dev')) {
         attempts.push(url.pathname);
+        if(url.pathname==='/publication/confirmed'){
+          const headers={'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'X-GLD-Consumption','X-GLD-Consumption':encodeURIComponent(JSON.stringify({firestore:{read_calls:0},cloudflare:{worker_requests:1}}))};
+          const idx=published??JSON.parse(await readFile(join(root,'plataforma/paquetes-ciudad/publicacion.json'),'utf8'));
+          const entry=idx.manifest[city];
+          if(authorityDown||!validPublicationIndex(idx)||!entry){deliveries.push('unavailable');return route.fulfill({status:503,json:{success:false},headers});}
+          let edition;
+          try{edition=JSON.parse(await readFile(join(root,'plataforma/paquetes-ciudad',entry.key,'completo-'+entry.revision+'.json'),'utf8'));}
+          catch{deliveries.push('unavailable');return route.fulfill({status:503,json:{success:false},headers});}
+          const before=edition.modules.guide.results.length;
+          if(guideOnline){const allowed=new Set(guideOnline.results.map(x=>x.anunciante_id));edition.modules.guide.results=edition.modules.guide.results.filter(x=>allowed.has(x.anunciante_id));}
+          const hasVetoes=before!==edition.modules.guide.results.length;
+          const metadata={city,revision:edition.revision,confirmedCutoff:idx.cutoff,stale:false,hasVetoes,validator:createHash('sha256').update(JSON.stringify([idx.cutoff,edition])).digest('hex')};
+          if(url.searchParams.get('known')===metadata.validator){deliveries.push('unchanged');return route.fulfill({headers,json:{...metadata,unchanged:true}});}
+          const from=Number(url.searchParams.get('from'));
+          if(!hasVetoes&&entry.deltas.includes(from)){
+           const delta=JSON.parse(await readFile(join(root,'plataforma/paquetes-ciudad',entry.key,'cambios-'+from+'-'+entry.revision+'.json'),'utf8'));
+           deliveries.push('delta');return route.fulfill({headers,json:{...metadata,delta}});
+          }
+          deliveries.push('full');return route.fulfill({headers,json:{...edition,...metadata}});
+        }
         if(url.pathname==='/guide'&&url.searchParams.get('vista')==='visibilidad-lote'&&allowBatch&&guideOnline){
           batches.push(url.searchParams.getAll('modulo'));
           return route.fulfill({json:{success:true,ciudad_id:city,modules:{
@@ -89,9 +111,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     const rendered = name => frame.locator('#contenedor').getByText(name).first().waitFor({timeout:7000});
     await rendered('Comercio de prueba');
     await page.waitForTimeout(1200);
-    assert.equal(packages.length, 2);
-    assert.match(packages.pop(), /completo-1\.json$/);
-    assert.deepEqual(packages.splice(0),['/plataforma/paquetes-ciudad/publicacion.json']);
+    assert.deepEqual(deliveries.splice(0),['full']);assert.deepEqual(packages,[],'Cloudflare distribuye; Hosting no entrega datos ordinarios');
     assert.equal(territoryReads,1,'Carcasa y Guía comparten el catálogo territorial');
     const watched = new Set(['/guide','/events-new','/promos','/actividades','/publicidad','/farmacias']);
     assert.deepEqual(attempts.filter(path => watched.has(path)), []);
@@ -99,15 +119,14 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await page.reload();
     await rendered('Comercio de prueba');
     await page.waitForTimeout(1200);
-    assert.deepEqual(packages.splice(0),['/plataforma/paquetes-ciudad/publicacion.json']);
+    assert.deepEqual(deliveries.splice(0),['unchanged']);assert.deepEqual(packages,[]);
     assert.deepEqual(attempts.filter(path => watched.has(path)), []);
     console.log('Recarga en Chromium con IndexedDB: cero pedidos de paquete.');
     await publish([{city,from:1,revision:2,changes:{guide:{upsert:[{id:'test',anunciante_id:'test',nombre:'Comercio actualizado',activo:true}],remove:[]}}}]);
     await page.reload();
     await rendered('Comercio actualizado');
     await page.waitForTimeout(1200);
-    assert.equal(packages.length, 2);
-    assert.match(packages[1], /cambios-1-2\.json$/);
+    assert.deepEqual(deliveries.splice(0),['delta']);assert.deepEqual(packages,[]);
     assert.deepEqual(attempts.filter(path => watched.has(path)), []);
     console.log('Recarga tras publicar un cambio: un pedido de diferencias, ficha actualizada.');
 
@@ -117,7 +136,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     const since=Date.now();
     const next={id:'new',anunciante_id:'new',nombre:'Comercio del siguiente corte'};
     guideOnline={success:true,results:[retained,next]};
-    published={cutoff:since-1000,manifest:{[city]:{key:Buffer.from(city).toString('base64url'),revision:2,deltas:[1]}}};
+    published={cutoff:ultimoCorte(),manifest:{[city]:{key:Buffer.from(city).toString('base64url'),revision:2,deltas:[1]}}};
     await page.waitForTimeout(1100);
     assert(await staleRow.isVisible());
     console.log('Sin conexión, la ficha anterior siguió visible durante '+(Date.now()-since)+' ms observados.');
@@ -127,33 +146,21 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await ctx.setOffline(false);
     await reload;
     await rendered('Comercio que sigue activo');
-    assert.deepEqual(batches,[['guide','ads']]);
+    assert.deepEqual(batches,[],'Los vetos son parte de la misma respuesta confirmada');
     assert(!await staleRow.isVisible());
     assert.equal(await frame.getByText(next.nombre).count(),0);
-    assert.deepEqual(packages,['/plataforma/paquetes-ciudad/publicacion.json']);
-    console.log('Ficha retirada al reconectar con el índice anterior. Pantalla verificada en '+(Date.now()-reconnected)+' ms.');
-
-    published={cutoff:Date.now(),manifest:{[city]:{...published.manifest[city],revision:3,deltas:[2]}}};
-    allowBatch=false;
-    packageUnavailable=true;
-    packages.length=0;
+    assert.deepEqual(deliveries.splice(0),['full']);assert.deepEqual(packages,[]);
+    console.log('Ficha retirada al reconectar en '+(Date.now()-reconnected)+' ms.');
+    // Con autoridad indisponible, el navegador no puede aceptar Hosting ni datos vivos.
+    authorityDown=true;
     await page.reload();
-    await rendered('Comercio que sigue activo');
-    assert(!await staleRow.isVisible());
-    assert.equal(await frame.getByText(next.nombre).count(),0);
-    assert(packages.some(path=>path.endsWith('/cambios-2-3.json')));
-    assert(packages.some(path=>path.endsWith('/completo-3.json')));
-    console.log('Vigencia comprobada con Worker tras fallar el delta y el paquete completo.');
-
-    published={...published,cutoff:since-1000,manifest:{[city]:{...published.manifest[city],revision:2,deltas:[1]}}};
-    packageUnavailable=false;
-    packages.length=0;
-    await page.reload();
-    await rendered('Comercio que sigue activo');
-    assert(!await staleRow.isVisible());
-    assert.deepEqual(packages,['/plataforma/paquetes-ciudad/publicacion.json']);
-    console.log('Restaurar el manifiesto anterior con el lector vigente conserva la exclusión.');
-
+    const unavailable=await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),city);
+    assert.equal(unavailable.stale,true);assert.deepEqual(unavailable.modules,{});
+    assert(!await staleRow.isVisible());assert.equal(await frame.getByText(next.nombre).count(),0);
+    assert.deepEqual(deliveries.splice(0),['unavailable']);assert.deepEqual(packages,[]);
+    authorityDown=false;
+    await page.reload();await rendered(retained.nombre);
+    assert.deepEqual(deliveries.splice(0),['unchanged']);assert(!await staleRow.isVisible());
     const oldCatalog=await readFile(catalog,'utf8');
     const edited={...retained,nombre:'Edición urgente'};
     const added={...next,nombre:'Alta urgente'};
@@ -170,34 +177,29 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await rendered(edited.nombre);
     await rendered(added.nombre);
     assert(!await staleRow.isVisible());
-    assert.deepEqual(packages,[
-      '/plataforma/paquetes-ciudad/publicacion.json',
-      '/plataforma/paquetes-ciudad/'+published.manifest[city].key+'/cambios-2-3.json',
-    ]);
+    assert.deepEqual(deliveries.splice(0),['full'],'La base vetada no permite aplicar delta');assert.deepEqual(packages,[]);
+    const currentIndex=published;
     published=previousIndex;
     await page.reload();
-    await rendered(edited.nombre);
-    await rendered(added.nombre);
-    assert(!await staleRow.isVisible());
+    assert.equal((await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),city)).stale,true);
+    assert(!await staleRow.isVisible());assert.deepEqual(packages,[]);
     published={...published,manifest:{[city]:{key:'ruta/inválida',revision:4,deltas:[3]}}};
-    packages.length=0;
     await page.reload();
-    await rendered(edited.nombre);
-    assert(!await staleRow.isVisible());
-    assert.deepEqual(packages,['/plataforma/paquetes-ciudad/publicacion.json'],
-      'Un índice inválido no autoriza descargar el paquete del catálogo territorial');
+    assert.equal((await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),city)).stale,true);
+    assert(!await staleRow.isVisible());assert.deepEqual(packages,[]);
+    published=currentIndex;await page.reload();await rendered(edited.nombre);await rendered(added.nombre);
     const evidence=await measurement();
     assert(evidence.hosting.requests>0&&evidence.hosting.bodyBytes>0);
-    assert(evidence.requests.some(row=>row.path==='/guide'&&row.status===200&&row.bodyBytes>0&&row.consumption?.firestore?.read_calls===0));
+    assert(evidence.requests.some(row=>row.path==='/publication/confirmed'&&row.status===200&&row.bodyBytes>0&&row.consumption?.firestore?.read_calls===0));
     assert(evidence.requests.every(row=>row.path===null?!['hosting','worker'].includes(row.service):!row.path.includes('?')));
     console.log('Revisión urgente del mismo corte: alta, edición, baja y reversión del índice comprobadas.');
-    packages.length=0;
+    packages.length=0;deliveries.length=0;
     const guideFrame=page.frames().find(current=>current.parentFrame()===page.mainFrame()&&current.url().includes('anunciantes'));
     assert(guideFrame,'Carcasa abrió el marco principal');
     assert(await guideFrame.evaluate(()=>window.GLD_PAQUETE_CIUDAD===parent.GLD_PAQUETE_CIUDAD));
     const eventEdition=await guideFrame.evaluate(city=>window.GLD_PAQUETE_CIUDAD.module(city,'events'),city);
     assert.deepEqual(eventEdition,{success:true,events:[]});
-    assert.deepEqual(packages,[],'La consulta de Eventos en el marco reutiliza el lector de Carcasa');
+    assert.deepEqual(packages,[],'La consulta de Eventos en el marco reutiliza el lector de Carcasa');assert.deepEqual(deliveries,[]);
 
     const firstNavigation=await ctx.newPage();
     territoryReads=0;
