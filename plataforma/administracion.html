@@ -561,7 +561,12 @@ async function ghRegularizarVigencias155(ejecutar){
 function ghFixedApply195(j){
  GH_FIXED_PACKET169=j;
  for(const [tipo,rows]of Object.entries(j.catalogos||{}))if(Array.isArray(rows))GH_CATALOG_CACHE[tipo]=rows;
- GH_FUNC_GLOBAL166=j.reglas;if(j.precios?.precios)GH_PRECIOS_ESTADO162=j.precios;
+ GH_FUNC_GLOBAL166=j.reglas?.reglas&&Number.isSafeInteger(j.reglas.revision)?j.reglas:null;
+ GH_PRECIOS_ESTADO162=j.precios?.precios&&Number.isSafeInteger(j.precios.revision)?j.precios:null;
+ GH_COBERTURA_DESTINOS183=Array.isArray(j.cobertura_publicidad_destinos)?j.cobertura_publicidad_destinos:[];
+ GH_COEF_PACK173=j.coeficientes?.levels&&Number.isSafeInteger(j.coeficientes.revision)?j.coeficientes:null;
+ const ventas=document.getElementById('view-ventas');if(ventas)ventas.dataset.loaded='0';
+ const coef=document.getElementById('ghCoefMatriz173');if(coef)delete coef.dataset.rendered;
  if(j.vigencias)GH_VIGENCIAS155=j.vigencias;
 }
 function ghDailyApply195(j){
@@ -3870,13 +3875,10 @@ async function ghGuardarTodosPrecios162(){
  finally{boton.disabled=false;}
 }
 async function ghCargarPrecios162(){
- // Valores es editable: el paquete fijo puede quedar desactualizado. Leer la fuente
- // autorizada antes de permitir guardar; nunca sustituir una falla por importes vacíos.
- const j=await ghAdminRequest_('/catalogs/prices');
- if(!j.success||!j.precios||!Number.isSafeInteger(j.revision))
-  throw Error('No se pudieron confirmar los precios guardados. No se habilita el guardado.');
- GH_PRECIOS_ESTADO162={precios:j.precios,revision:j.revision};
- GH_COBERTURA_DESTINOS183=Array.isArray(j.cobertura_publicidad_destinos)?j.cobertura_publicidad_destinos:[];
+ const j=GH_PRECIOS_ESTADO162;
+ if(!j?.precios?.niveles||!j.precios.funcionalidades||!j.precios.adicionales||!Number.isSafeInteger(j.revision))
+  throw Error('La edición privada no contiene los valores confirmados. No se habilita el guardado.');
+ return j;
 }
 let GH_COTIZACION171='';
 let GH_COTIZA_CIERRE185=null,GH_COTIZA_OPERACION185=null;
@@ -3918,6 +3920,7 @@ let GH_COTIZACION_BUSQUEDA171=0;
 function ghVentasSelect172(tab){
  const valid=['calculadora','niveles','funcionalidades','valores','configuracion_comercial'];
  if(tab==='configuracion_comercial'&&GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')tab='calculadora';
+ ghVentasCargar172();
  if(tab==='configuracion_comercial')ghCoefCargar173();
  if(!valid.includes(tab))tab='calculadora';
  document.querySelectorAll('#ghVentasTabs [data-venta-tab]').forEach(el=>{const active=el.dataset.ventaTab===tab;el.classList.toggle('active',active);el.setAttribute('aria-current',active?'page':'false')});
@@ -3994,11 +3997,11 @@ async function ghCoefCargar173(force=false){
  if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
  const host=document.getElementById('ghCoefMatriz173'),status=document.getElementById('ghCoefEstado173'),save=document.getElementById('ghCoefGuardar173');
  if(!host||!status)return;
- if(GH_COEF_PACK173&&!force)return;
- status.textContent='Consultando coeficientes…';
+ if(host.dataset.rendered==='1'&&!force)return;
+ status.textContent='Mostrando coeficientes de la edición privada…';
  try{
-  const data=await ghAdminRequest_('/sales/coefficients');
-  GH_COEF_PACK173={revision:data.revision,levels:data.levels};
+  const data=GH_COEF_PACK173;
+  if(!data?.levels||!Number.isSafeInteger(data.revision))throw Error('La edición privada no contiene los coeficientes confirmados.');
   const rows=Array.from({length:6},(_,i)=>{
    const n=String(i+1);
    const cells=Array.from({length:4},(_,j)=>{
@@ -4008,11 +4011,11 @@ async function ghCoefCargar173(force=false){
    return '<tr><th scope="row">Nivel '+n+'</th>'+cells+'</tr>';
   }).join('');
   host.innerHTML='<table><thead><tr><th>Nivel</th><th>1 adicional (%)</th><th>2 adicionales (%)</th><th>3 adicionales (%)</th><th>4 adicionales (%)</th></tr></thead><tbody>'+rows+'</tbody></table>';
-  status.textContent='Tabla consultada. Los cambios se aplicarán al guardarlos.';
-  save.disabled=false;
+  status.textContent='Tabla de la edición privada. Los cambios se aplicarán al guardarlos.';
+  host.dataset.rendered='1';save.disabled=false;
  }catch(e){
-  GH_COEF_PACK173=null;host.textContent='No se pudo consultar la configuración.';
-  status.textContent=String(e.message||e)+' · Se requiere el Worker 173.';
+  delete host.dataset.rendered;host.textContent='Configuración comercial no disponible en la edición privada.';
+  status.textContent=String(e.message||e);
   save.disabled=true;
  }
  informarAltura();
@@ -4039,6 +4042,7 @@ async function ghCoefGuardar173(){
  try{
   const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,levels},'POST');
   GH_COEF_PACK173={revision:r.revision,levels};
+  if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.coeficientes=GH_COEF_PACK173;
   status.textContent=r.updated?'Coeficientes guardados.':'Sin modificaciones.';
   ghCotizarRecalcular171();
  }catch(e){status.textContent='No se guardó: '+String(e.message||e);}
@@ -4048,6 +4052,7 @@ function ghCotizarRecalcular171(){
  clearTimeout(GH_COTIZA_TIMER173);
  const host=document.getElementById('ghCotizarResultado'),level=document.getElementById('ghCotizarNivel')?.value||'';
  if(!host)return;
+ if(!GH_PRECIOS_ESTADO162?.precios||!GH_FUNC_GLOBAL166?.reglas){GH_COTIZACION171='';GH_COTIZA_CIERRE185=null;GH_COTIZA_OPERACION185=null;ghCotizarModo185();host.textContent='No se puede cotizar sin configuración comercial confirmada.';return;}
  ghCotizarActualizarPermisos189();
  const values={};
  let count=0;
@@ -4146,8 +4151,12 @@ function ghRenderResumenNiveles108(){
  const box=document.getElementById('ghResumenNiveles'),prices=document.getElementById('ghVentasPreciosNiveles');if(!box||!prices)return;
  const fmt=window.GLD_PLANES_RESUMEN;
  if(!fmt){box.textContent='No se pudo cargar el resumen de niveles.';return;}
- const rows=(GH_CATALOG_CACHE.niveles_anunciante||[]).filter(x=>String(x.nivel_id||x.id||'')!==GH_CARGA_GENERAL_ID&&x.eliminado!==true);
- const general=GH_CARGA_GENERAL_BASE||{};
+ const gloss=document.getElementById('ghGlosarioNiveles');
+ if(gloss)gloss.innerHTML=fmt.glossary.map(g=>'<p><strong>'+esc(g.term)+':</strong> '+esc(g.meaning)+'</p>').join('');
+ const niveles=GH_CATALOG_CACHE.niveles_anunciante;
+ if(!Array.isArray(niveles)){box.textContent='La edición privada no contiene los niveles confirmados.';return;}
+ const rows=niveles.filter(x=>String(x.nivel_id||x.id||'')!==GH_CARGA_GENERAL_ID&&x.eliminado!==true);
+ const general=niveles.find(x=>String(x.nivel_id||x.id||'')===GH_CARGA_GENERAL_ID)||{};
  box.innerHTML='<details class="item"><summary><strong>Parámetros generales de carga</strong></summary><ul>'+
  GH_CARGA_GENERAL_FIELDS.map(([key,label])=>'<li>'+esc(label)+': institucional '+esc(general['carga_institucional_'+key]??general['carga_'+key]??'Sin definir')+' · comercial '+esc(general['carga_comercial_'+key]??general['carga_'+key]??'Sin definir')+'</li>').join('')+'</ul></details>'+
  Array.from({length:6},(_,i)=>{
@@ -4157,6 +4166,7 @@ function ghRenderResumenNiveles108(){
    '<p class="muted">'+(n<=2?'Institucional':'Comercial')+' · '+(row&&fmt.active(row)?'Activo':'Inactivo')+'</p>'+
    (groups.length?groups.map(group=>'<section class="plan-group"><h4>'+esc(group.title)+'</h4><dl>'+group.items.map(item=>'<div><dt><strong>'+esc(item.label)+(item.value?': '+esc(item.value):'')+'</strong></dt>'+(item.description?'<dd>'+esc(item.description)+'</dd>':'')+'</div>').join('')+'</dl></section>').join(''):'<p class="muted">Sin prestaciones configuradas.</p>')+'</details>';
  }).join('');
+ if(!GH_PRECIOS_ESTADO162?.precios?.niveles||!GH_PRECIOS_ESTADO162.precios.funcionalidades||!GH_PRECIOS_ESTADO162.precios.adicionales){prices.textContent='Valores no disponibles en la edición privada.';return;}
  prices.innerHTML=Array.from({length:6},(_,i)=>{
   const n=i+1,info=ghValorMonetario162(n,'niveles');
   const row=rows.find(x=>fmt.number(x)===n);
@@ -4168,10 +4178,8 @@ function ghRenderResumenNiveles108(){
    '<label>Texto del descuento<input type="text" maxlength="120" data-precio-descuento-texto-num="'+n+'" value="'+esc(info.descuento_texto)+'" placeholder="Ej.: Lanzamiento"></label>'+
    '<label style="display:inline-flex!important;align-items:center!important;gap:8px"><input type="checkbox" style="width:18px!important;margin:0!important" data-precio-visible-num="'+n+'" '+(info.publico?'checked':'')+'> Mostrar importe públicamente</label></details>';
  }).join('');
- const gloss=document.getElementById('ghGlosarioNiveles');
- if(gloss)gloss.innerHTML=fmt.glossary.map(g=>'<p><strong>'+esc(g.term)+':</strong> '+esc(g.meaning)+'</p>').join('');
  ghRenderValoresFuncionalidades_();
- ghCotizarArmar171();
+ if(GH_FUNC_GLOBAL166?.reglas)ghCotizarArmar171();
  informarAltura();
 }
 async function ghCargarResumenNiveles(){
@@ -4179,24 +4187,23 @@ async function ghCargarResumenNiveles(){
  const status=document.getElementById('ghTodosPreciosStatus162');
  const button=document.getElementById('ghGuardarTodosPrecios162');
  if(button)button.disabled=true;
- if(status)status.textContent='Cargando importes vigentes…';
+ ghRenderResumenNiveles108();
+ ghRenderResumenFuncionesVentas();
  try{
-  if(!Array.isArray(GH_CATALOG_CACHE.niveles_anunciante)){
-   await ghCargarCatalogo(GH_CATALOGOS.find(def=>def.tipo==='niveles_anunciante'));
-   if(!Array.isArray(GH_CATALOG_CACHE.niveles_anunciante))throw Error('No se pudo cargar el catálogo de niveles.');
-  }
+  if(!GH_FIXED_PACKET169||!Array.isArray(GH_CATALOG_CACHE.niveles_anunciante)||!GH_FUNC_GLOBAL166?.reglas)
+   throw Error('La edición privada de configuración no está completa.');
   await ghCargarPrecios162();
-  try{await ghCargarFuncionesGlobal166();}catch(e){console.warn('No se pudieron consultar parámetros generales:',e)}
-  ghRenderResumenNiveles108();
   ghAdRender176();
   ghCotizarAdicionalesArmar181();
-  ghRenderResumenFuncionesVentas();
   if(button)button.disabled=false;
-  if(status)status.textContent='Editá los importes y guardalos juntos.';
+  if(status)status.textContent='Valores de la edición privada. Editá los importes y guardalos juntos.';
  }catch(error){
-  if(status)status.textContent='No se pudieron cargar los importes: '+String(error.message||error);
+  if(status)status.textContent=String(error.message||error);
   if(button)button.disabled=true;
-  GH_PRECIOS_ESTADO162=null;
+  for(const id of ['ghVentasPreciosNiveles','ghPreciosFuncionalidadesCampos','ghPreciosAdicionales176','ghCotizarResultado']){
+   const host=document.getElementById(id);if(host)host.textContent='Información comercial incompleta en la edición privada.';
+  }
+  throw error;
  }
 }
 
