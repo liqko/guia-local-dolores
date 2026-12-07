@@ -13,6 +13,16 @@ Registro documental para Dirección Técnica, sin iniciar implementación ni alt
 
 Mantener la configuración de Gran Hermano como única autoridad comercial; reutilizar edición autorizada, publicación y autorización vigentes. Sin lecturas adicionales innecesarias, sin nuevos servicios. Los puntos comerciales se remiten al alcance ya asignado a #129; los puntos de sedes y roles quedan asentados para cotejo con intervenciones existentes por Dirección Técnica, sin declarar una nueva asignación ni ampliar unilateralmente PR. No se han comprobado las denominaciones finales, los permisos exactos de Managers, la capacidad/período reales de los paquetes ni el significado de Asociación.
 
+### Ampliación del titular — Resumen comercial y valores / Funcionalidades / Publicidad
+
+Vinculada al mismo alcance comercial #129 / P4-0018-T01, con referencia a P4-0033-T01 para Publicidad. El titular observa confusión en «Contenido y formatos» y formatos faltantes. Separar visualmente **Contenido** de **Formatos**.
+
+- Contenido: conservar Título de la pieza (habilitación vigente y máximo de 100 caracteres), Descripción de la pieza (habilitación vigente y máximo de 200 caracteres) y Texto del botón (control actual considerado correcto por el titular). Identificar explícitamente a qué campo pertenece cada límite de caracteres; evitar rótulos genéricos «Caracteres» que generen ambigüedad. Los valores 100/200 corresponden a lo informado por el titular; contrastar con el catálogo autorizado y conservar su configuración editable, no fijarlos en código.
+- Formatos: conservar Carrusel de anunciante y sus mínimos/máximos de imágenes; incorporar en la presentación/configuración comercial los formatos faltantes Carrusel compartido y Short. Recuperar prestaciones, habilitaciones, parámetros y límites efectivos ya definidos para cada formato; no inventar cantidades ni duraciones, ni restaurar Imagen como prestación independiente.
+- Cotejar correspondencia entre resumen comercial, funcionalidades, valores, calculadora, contratación, panel de Anunciante y proyección pública. No duplicar controles ni introducir una fuente comercial paralela.
+
+Estado: observación registrada, sin implementación, sin modificación de permisos, Worker ni producción. Se conserva la secuencia de integración vigente.
+
 ## 07/12/2026 — Asignación formal P4-0018-T01 al PR #129
 
 Titular ratifica que los catálogos son ampliables y que el nivel 7 no debe figurar como existente antes de su creación. El PR #116 permanece cerrado sin fusión. La incompatibilidad real de escalabilidad de niveles se integra al alcance del PR #129, sin PR adicional. [Asignación en el PR](https://github.com/liqko/guia-local-dolores/pull/129#issuecomment-7499466589); [inventario operativo](https://github.com/liqko/guia-local-dolores/commit/a66c273431cd91321d9131f85354d0faf61a7d72). Secuencia exclusiva #130 → #125 → #129 → #131. No se autoriza iniciar ahora cambios del Worker; utilizar la última versión oficial en el turno correspondiente. Conservar permisos y configuración, validar niveles existentes/habilitados y comprobar nivel ficticio sin altas productivas. P4-0018-T01 continúa pendiente; no suma cierres. Sin cambio de código ni despliegue.
