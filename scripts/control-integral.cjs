@@ -26,6 +26,7 @@ const groups = {
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
   navegador: [
+    ['Dictado: seis montajes reales, DOM, recuperación y solicitudes en navegador aislado','node',['tests/browser/voz-busqueda.cjs']],
     ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs']],
     ['Imágenes fallidas en tarjetas de Usuario','node',['tests/browser/tarjetas-imagenes-fallidas.cjs']],
     ['Tarjetas y acciones de Eventos VIP','node',['tests/browser/eventos-vip-tarjetas.cjs']],
