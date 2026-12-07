@@ -1,3 +1,13 @@
+## 07/12/2026 — P4-0018-T01: rectificación definitiva del criterio comercial
+
+Incompatibilidad de escalabilidad de niveles comerciales existentes y habilitados: configuraciones de funcionalidades, precios, adicionales, coeficientes, cotización, contratación, simulación pública y orden de Guía conservan topes fijos 1–6. Proponer 7 para alta local no es un defecto.
+
+07/12/2026: decisión definitiva del titular: catálogo ampliable; no mostrar ni asignar ni contratar niveles inexistentes. Consulta GET de solo lectura a /catalogs/public/guide: success=true, niveles 1–6 activos y CONFIG_GENERAL_ANUNCIANTES sin número, inactivo; sin nivel 7 en copia pública. Ensayo aislado del código main: ghNuevoCatalogo propone 7 sin POST y sin max=6; ghGuardarCatalogo genera un único POST simulado numero=7; Worker 234 saveAdminCatalogV2 (9500–9505) admite el entero 7; las validaciones reales extraídas de 9990 y 10095 rechazan cotización y contratación de 7 con HTTP 400; 6 pasa esas validaciones. Sin escrituras reales. No se acredita ausencia de 7 en edición privada no consultada ni en cada interfaz autenticada; verificar solo lectura con sesión autorizada. El candidato 44e3bc99/PR116 que limitaba el catálogo queda retirado por criterio inválido; sus pruebas son históricas y no acreditan el contrato vigente.
+
+main Worker 234 cdcec93de4b94067fdcfe470fd1d8107d2232c77: 9575, 9606, 9816–9818, 9938, 9990, 10095; administracion.html 3068, 3180, 3717–3721, 3831, 3940, 4025; panel-comercial.html 60; planes-publicos.js 54, 85–87; planes-simulador.js 20, 121–126; anunciantes.html 3087–3093.
+
+Tras cierre de #130 y autorización de Dirección Técnica, corregir secuencialmente topes fijos y derivar opciones/validación de existencia y habilitación del catálogo autorizado; conservar permisos, niveles 1–6 y configuración especial, no autoasignar nuevas prestaciones ni precios, no consultar Firestore desde lectura pública. Coordinar ajustes de consumidores; pruebas aisladas con nivel 7 ficticio presente/ausente/inactivo, sin alta productiva. No intervenir Worker ahora. El hallazgo original se desestima en cuanto al alta; la intervención sigue pendiente solo por la incompatibilidad demostrada. Los resultados históricos de 44e3bc99 se conservan como trazabilidad, sin vigencia técnica.
+
 ## 07/12/2026 — P4-0035: controles sobre Worker 234 y traspasos de servidor
 
 Referencia oficial `main/worker/worker.txt` en `5afbe3dd`, objeto Git `cdcec93de4b94067fdcfe470fd1d8107d2232c77`. 19.650 saltos de línea, sin salto final (19.651 posiciones al separar el texto). En checkout aislado de main: 74/74 pruebas de circuitos, Eventos, Actividades, edición de suscriptores y coordinación; 17/17 de recuperación comercial, contratos e invalidación GH. Ensayo focalizado de búsqueda de suscriptores aprobado con copia confirmada y bloqueo explícito sin copia. Evidencias individuales y suites en P4-0035-T01–T10. Este bloque no cambia el Worker ni interviene en #130.
@@ -178,7 +188,7 @@ Parte de Mi Guía técnicamente preparada. Para el cierre conjunto, integrar con
 
 P4-0028-T02 completó el contraste pendiente de Guía. Chromium abrió dos fichas reales de Dolores que tienen logo en el paquete. El DOM mostró el logo del nivel 2 y omitió el del nivel 3, tal como dispone el catálogo público vigente. Farmacias alternativa instalada todavía omite el reemplazo; el candidato del frente 232 ya lo incorpora y la prueba anterior lo mostró con el turno real identificado. El requisito pendiente de T02 es verificar ese turno después de la publicación autorizada del HTML. No hace falta recrear el dato.
 
-P4-0028-T01 conserva pendientes la huella instalada, la comprobación con operadores de ensayo y la sincronización. `/__version` identifica Worker 232, sin huella de artefacto; el candidato `05e0a510` aprobó compilación, perfiles, regresiones, integraciones y control de consumo en [47548840071](https://github.com/liqko/guia-local-dolores/actions/runs/47548840071). P4-0018-T01 corroboró en el catálogo vigente los niveles 1 a 6 y la fila de configuración sin nivel, manteniendo abierta la prueba de guardado autenticado. P4-0003-T01 constató tres retiros en el delta publicado de Eventos de Dolores 20769→20779, sin acreditar el motivo ni el estado administrativo. No hubo ejecución paralela del Worker ni cambios de producción. El acumulado se mantiene en 9 de 68 tareas cerradas.
+P4-0028-T01 conserva pendientes la huella instalada, la comprobación con operadores de ensayo y la sincronización. `/__version` identifica Worker 232, sin huella de artefacto; el candidato `05e0a510` aprobó compilación, perfiles, regresiones, integraciones y control de consumo en [47548840071](https://github.com/liqko/guia-local-dolores/actions/runs/47548840071). P4-0018-T01 corroboró en el catálogo vigente los niveles 1 a 6 y la fila de configuración sin nivel, (criterio histórico: ya no corresponde comprobar rechazo del 7; rectificado el 07/12). P4-0003-T01 constató tres retiros en el delta publicado de Eventos de Dolores 20769→20779, sin acreditar el motivo ni el estado administrativo. No hubo ejecución paralela del Worker ni cambios de producción. El acumulado se mantiene en 9 de 68 tareas cerradas.
 
 ## 05/12/2026 — Paso 4: aislamiento territorial de Gran Hermano por sesión
 
@@ -257,7 +267,7 @@ La publicación por sí sola no cierra tareas. Una vez corregida la compuerta y 
 Conservan impedimentos más allá de esta entrega de Hosting:
 
 - P4-0006-T01 y P4-0011-T01/T02/T03: compuerta estructural, contraste de proyecciones y fuentes del caso, ruta de lectura efectiva y medición. Eventos y Actividades históricos (P4-0003-T02, P4-0004-T01) siguen pendientes del contraste autenticado por registro.
-- P4-0018-T01: guardado directo de catálogo en Worker. P4-0031-T01: preflight automático y trazas del proveedor. P4-0033-T01: definiciones comerciales abiertas y contraste con contratos vigentes. P4-0045-T01: sesiones GH/titular y simulación de regularización del bloque anterior.
+- P4-0018-T01: topes fijos de consumidores y contratación (criterio anterior de límite de alta revocado el 07/12). P4-0031-T01: preflight automático y trazas del proveedor. P4-0033-T01: definiciones comerciales abiertas y contraste con contratos vigentes. P4-0045-T01: sesiones GH/titular y simulación de regularización del bloque anterior.
 - P4-0039-T01 y P4-0040-T01 ya tenían cierre verificable; no se contabilizan otra vez. Las demás tareas no se cierran por este alcance.
 
 ## 03/12/2026 — Paso 4: comprobación conjunta del candidato de Hosting
@@ -276,7 +286,7 @@ Candidato `c554df14`, P4-0031-T01. El diagnóstico local distingue las cuatro ac
 
 ## 03/12/2026 — Paso 4: seis niveles en el editor de catálogo
 
-Candidato `44e3bc99`, P4-0018-T01. El selector comercial ya estaba limitado a seis niveles, pero el alta genérica del catálogo proponía 7 y su guardado carecía del límite superior. El editor de Gran Hermano ahora propone un nivel libre y valida el intervalo 1–6 para nuevas filas y ediciones. Entradas inválidas y guardados idénticos no emiten POST. Contraprueba sobre el valor 7 de la base y prueba del candidato aprobadas. Queda abierto el control equivalente de escrituras directas en el Worker y la verificación con sesión de ensayo. Sin publicación.
+**Histórico — criterio revocado el 07/12/2026:** Candidato `44e3bc99`, P4-0018-T01. El selector comercial ya estaba limitado a seis niveles, pero el alta genérica del catálogo proponía 7 y su guardado carecía del límite superior. El editor de Gran Hermano ahora propone un nivel libre y valida el intervalo 1–6 para nuevas filas y ediciones. Entradas inválidas y guardados idénticos no emiten POST. Contraprueba sobre el valor 7 de la base y prueba del candidato aprobadas. Queda abierto el control equivalente de escrituras directas en el Worker y la verificación con sesión de ensayo. Sin publicación.
 
 ## 03/12/2026 — Paso 4: ingreso solicitado desde Guía y confirmación de edad
 
@@ -524,7 +534,7 @@ GH observado: última copia 28/11 10:09:33 ART, 10 ciudades, 303 anunciantes, 5 
 > - 28/11 (instrucción del usuario): **P4-0007 corregida y probada en local** (`ac353955`): baja segura de ciudad restituida — sólo administrador principal, ciudad suspendida, rechazo ante referencias complejas sin borrado parcial, conserva sedes de otras ciudades, reintento idempotente; `delete146.test.mjs` 4/4. **P4-0003 corregida y probada en local** (`f1165280`): el corte de 01:00 retira los eventos cuya última función terminó antes del corte (varias fechas, cruce de medianoche); paneles y Firestore sin cambio; `vencimiento-corte` 3/3, `eventos-paquete` 2/2, `eventos145` PASS, `corte-ciudad` 7/7, `publicacion-generica` 6/6. **Anunciantes** (`c6db71ad`): la prueba exige la tarjeta de Guía; la regularización interrumpida tras el commit Firestore se recupera al reintentar sin reescribir (`proyecciones_recuperadas`); `roles159/integration` PASS. Diagnósticos del Worker completo = 0. Nada instalado ni publicado.
 > - P4-0030 diagnosticada: el 503 de preparación inicial tiene reintento automático acotado en lecturas; falta prueba con sesión real.
 > - P4-0015 y P4-0016: el código vigente ya no presenta los defectos históricos (alta de prestación y cupo -1); falta prueba con sesión.
-> - P4-0018: el código vigente limita niveles a 1–6 en GH y Worker; falta prueba con sesión.
+> - P4-0018: histórico rectificado el 07/12/2026; proponer 7 no es error; los topes fijos de consumidores y contratación son la incompatibilidad pendiente.
 > - P4-0019: altas independientes de país, provincia y ciudad presentes en GH y Worker vigentes; falta prueba con sesión. 
 > - Pendientes: instalación del Worker y publicación de `administracion.html` sólo con autorización; simulación productiva y comprobación con sesión omitidas por el usuario; regularización real NO autorizada. **Siguiente acción:** restantes intervenciones del Paso 4 por prioridad (seguridad, integridad, funcionamiento, costo).
 

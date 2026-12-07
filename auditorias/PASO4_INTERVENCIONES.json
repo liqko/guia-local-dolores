@@ -1766,9 +1766,9 @@
     {
       "id": "P4-0018",
       "funcionalidad": "Gran Hermano / niveles comerciales",
-      "problema": "Editor permite nivel 7 y módulos comerciales aún restringirían 1–6",
+      "problema": "Incompatibilidad de escalabilidad de niveles comerciales existentes y habilitados: configuraciones de funcionalidades, precios, adicionales, coeficientes, cotización, contratación, simulación pública y orden de Guía conservan topes fijos 1–6. Proponer 7 para alta local no es un defecto.",
       "sintomas": [
-        "Editor permite nivel 7 y módulos comerciales aún restringirían 1–6"
+        "Incompatibilidad de escalabilidad de niveles comerciales existentes y habilitados: configuraciones de funcionalidades, precios, adicionales, coeficientes, cotización, contratación, simulación pública y orden de Guía conservan topes fijos 1–6. Proponer 7 para alta local no es un defecto."
       ],
       "evidencia": [
         "auditorias/transversal/MAPA_DINAMICO_PUNTO_1.md: hallazgo 23"
@@ -1777,11 +1777,12 @@
         "AUD-00123"
       ],
       "prioridad": "alta",
-      "causa": "Cotejo 28/11 con código vigente: todos los selectores y filtros de nivel en administracion.html generan/aceptan sólo 1–6 (precios, funcionalidades habilitadas, segmentación, contratación) y el Worker rechaza contrataciones con nivel <1 o >6. No hay referencias a nivel 7 en plataforma/. | 03/12: el editor genérico de catálogo era una excepción al cotejo: proponía 7 al agregar y omitía el tope 6 al guardar. El guardado directo del catálogo en Worker todavía no aplica ese tope; la contratación sigue limitada a los seis niveles.",
+      "causa": "main Worker 234 cdcec93de4b94067fdcfe470fd1d8107d2232c77: 9575, 9606, 9816–9818, 9938, 9990, 10095; administracion.html 3068, 3180, 3717–3721, 3831, 3940, 4025; panel-comercial.html 60; planes-publicos.js 54, 85–87; planes-simulador.js 20, 121–126; anunciantes.html 3087–3093.",
       "estado": "diagnosticada",
-      "correccion": "Validar enteros 1–6 en alta y modificación del catálogo y sugerir un nivel libre en lugar de 7. El guardado idéntico termina sin solicitud.",
+      "correccion": "Retirar el candidato restrictivo; conservar exclusivamente la incompatibilidad de escalabilidad, sin implementación ni publicación.",
       "pruebas": [
-        "Contraprueba confirma que la base ofrece 7. Candidato: rechaza vacío, cero, siete y fracciones tanto al crear como al editar; acepta seis y no envía solicitudes por guardado idéntico."
+        "Histórico, criterio revocado: Contraprueba confirma que la base ofrece 7. Candidato: rechaza vacío, cero, siete y fracciones tanto al crear como al editar; acepta seis y no envía solicitudes por guardado idéntico.",
+        "07/12/2026: decisión definitiva del titular: catálogo ampliable; no mostrar ni asignar ni contratar niveles inexistentes. Consulta GET de solo lectura a /catalogs/public/guide: success=true, niveles 1–6 activos y CONFIG_GENERAL_ANUNCIANTES sin número, inactivo; sin nivel 7 en copia pública. Ensayo aislado del código main: ghNuevoCatalogo propone 7 sin POST y sin max=6; ghGuardarCatalogo genera un único POST simulado numero=7; Worker 234 saveAdminCatalogV2 (9500–9505) admite el entero 7; las validaciones reales extraídas de 9990 y 10095 rechazan cotización y contratación de 7 con HTTP 400; 6 pasa esas validaciones. Sin escrituras reales. No se acredita ausencia de 7 en edición privada no consultada ni en cada interfaz autenticada; verificar solo lectura con sesión autorizada. El candidato 44e3bc99/PR116 que limitaba el catálogo queda retirado por criterio inválido; sus pruebas son históricas y no acreditan el contrato vigente."
       ],
       "consumos": {
         "antes": null,
@@ -1792,7 +1793,7 @@
         "44e3bc99"
       ],
       "publicacion": "sin_cambio",
-      "siguiente": "Verificar el editor con sesión de ensayo y coordinar con el ejecutor del Worker el tope para escrituras directas a guardar_catalogo, preservando registros existentes.",
+      "siguiente": "Tras cierre de #130 y autorización de Dirección Técnica, corregir secuencialmente topes fijos y derivar opciones/validación de existencia y habilitación del catálogo autorizado; conservar permisos, niveles 1–6 y configuración especial, no autoasignar nuevas prestaciones ni precios, no consultar Firestore desde lectura pública. Coordinar ajustes de consumidores; pruebas aisladas con nivel 7 ficticio presente/ausente/inactivo, sin alta productiva. No intervenir Worker ahora.",
       "objetivos": [
         3
       ],
@@ -1804,31 +1805,29 @@
             "controles_manuales",
             "direccion_tecnica"
           ],
-          "problema": "Editor permite nivel 7 y módulos comerciales aún restringirían 1–6",
+          "problema": "Incompatibilidad de escalabilidad de niveles comerciales existentes y habilitados: configuraciones de funcionalidades, precios, adicionales, coeficientes, cotización, contratación, simulación pública y orden de Guía conservan topes fijos 1–6. Proponer 7 para alta local no es un defecto.",
           "evidencia_historica": [
             "auditorias/transversal/MAPA_DINAMICO_PUNTO_1.md: hallazgo 23"
           ],
-          "accion_necesaria": "Comprobar opciones permitidas y decisión comercial vigente",
-          "estado": "probada_aislada",
-          "correccion_aplicada": "Validar enteros 1–6 en alta y modificación del catálogo y sugerir un nivel libre en lugar de 7. El guardado idéntico termina sin solicitud.",
-          "prueba": "tests/paso4-circuitos.test.cjs, prueba dirigida P4-0018.",
-          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión. | Prueba focal aprobada. Ocho entradas inválidas y un guardado idéntico produjeron cero POST; un alta válida produjo un POST simulado. Pendiente control del endpoint y sesión autorizada. | 05/12/2026: el catálogo comercial público de producción respondió HTTP 200 y contiene niveles comerciales numerados 1 a 6, más CONFIG_GENERAL_ANUNCIANTES sin número comercial. Falta verificar que el guardado autenticado rechace 7 y acepte valores válidos en entorno autorizado. | 06/12/2026: PR #116, candidato 24faff1aec375d3305f85bde777a90526e5ffe17, incorpora 44e3bc99 sobre Administración vigente; controles 47668225418 y 47668225429 SUCCESS. Se conserva preparado sin fusionar ni publicar. Dependencia del servidor confirmada por cotejo de saveAdminCatalogV2 en main y rama fix/worker232-publicacion-integral: numero exige entero seguro >=1 pero no <=6 antes de db.patch; una escritura directa con 7 no es rechazada por esta validación. Derivar al responsable del Worker 232 para límite en servidor, preservando CONFIG_GENERAL_ANUNCIANTES y registros existentes. Validar altas y ediciones válidas/inválidas en entorno aislado, sin tocar catálogo real; falta comprobación autenticada y entrega coordinada. No se ejecutó POST productivo. Mantener abierta.",
+          "accion_necesaria": "Tras cierre de #130 y autorización de Dirección Técnica, corregir secuencialmente topes fijos y derivar opciones/validación de existencia y habilitación del catálogo autorizado; conservar permisos, niveles 1–6 y configuración especial, no autoasignar nuevas prestaciones ni precios, no consultar Firestore desde lectura pública. Coordinar ajustes de consumidores; pruebas aisladas con nivel 7 ficticio presente/ausente/inactivo, sin alta productiva. No intervenir Worker ahora.",
+          "estado": "pendiente",
+          "correccion_aplicada": "Ninguna modificación productiva. Candidato de límite 1–6 desautorizado.",
+          "prueba": "Ensayo aislado del código vigente y GET público de solo lectura; referencias: main Worker 234 cdcec93de4b94067fdcfe470fd1d8107d2232c77: 9575, 9606, 9816–9818, 9938, 9990, 10095; administracion.html 3068, 3180, 3717–3721, 3831, 3940, 4025; panel-comercial.html 60; planes-publicos.js 54, 85–87; planes-simulador.js 20, 121–126; anunciantes.html 3087–3093.",
+          "resultado_prueba": "Cotejo estático del código vigente; sin prueba con sesión. | Prueba focal aprobada. Ocho entradas inválidas y un guardado idéntico produjeron cero POST; un alta válida produjo un POST simulado. Pendiente control del endpoint y sesión autorizada. | 05/12/2026: el catálogo comercial público de producción respondió HTTP 200 y contiene niveles comerciales numerados 1 a 6, más CONFIG_GENERAL_ANUNCIANTES sin número comercial. Falta verificar que el guardado autenticado rechace 7 y acepte valores válidos en entorno autorizado. | 06/12/2026: PR #116, candidato 24faff1aec375d3305f85bde777a90526e5ffe17, incorpora 44e3bc99 sobre Administración vigente; controles 47668225418 y 47668225429 SUCCESS. Se conserva preparado sin fusionar ni publicar. Dependencia del servidor confirmada por cotejo de saveAdminCatalogV2 en main y rama fix/worker232-publicacion-integral: numero exige entero seguro >=1 pero no <=6 antes de db.patch; una escritura directa con 7 no es rechazada por esta validación. Derivar al responsable del Worker 232 para límite en servidor, preservando CONFIG_GENERAL_ANUNCIANTES y registros existentes. Validar altas y ediciones válidas/inválidas en entorno aislado, sin tocar catálogo real; falta comprobación autenticada y entrega coordinada. No se ejecutó POST productivo. Mantener abierta. | RECTIFICACIÓN: 07/12/2026: decisión definitiva del titular: catálogo ampliable; no mostrar ni asignar ni contratar niveles inexistentes. Consulta GET de solo lectura a /catalogs/public/guide: success=true, niveles 1–6 activos y CONFIG_GENERAL_ANUNCIANTES sin número, inactivo; sin nivel 7 en copia pública. Ensayo aislado del código main: ghNuevoCatalogo propone 7 sin POST y sin max=6; ghGuardarCatalogo genera un único POST simulado numero=7; Worker 234 saveAdminCatalogV2 (9500–9505) admite el entero 7; las validaciones reales extraídas de 9990 y 10095 rechazan cotización y contratación de 7 con HTTP 400; 6 pasa esas validaciones. Sin escrituras reales. No se acredita ausencia de 7 en edición privada no consultada ni en cada interfaz autenticada; verificar solo lectura con sesión autorizada. El candidato 44e3bc99/PR116 que limitaba el catálogo queda retirado por criterio inválido; sus pruebas son históricas y no acreditan el contrato vigente.",
           "consumos": {
             "antes": null,
-            "despues": {
-              "post_por_alta_valida_en_ensayo": 1,
-              "post_por_validacion_rechazada_o_identica": 0
-            }
+            "despues": null,
+            "motivo": "Sin mutaciones reales ni medición económica; un POST simulado, sin facturación."
           },
           "hallazgos_ids": [
             "P1-GH-NIVEL-7"
           ],
           "numero_ejecucion": 26,
           "traspaso": {
-            "responsable": "worker232",
-            "siguiente_accion": "Validar rango comercial 1–6 en servidor y entregar corrección comprobada.",
-            "dependencia": "PR #116 preparado; integración coordinada posterior",
-            "referencia": "worker/worker.txt; PR #116"
+            "responsable": "direccion",
+            "siguiente_accion": "Transferir al responsable único del Worker tras cierre de PR #130 y coordinar consumidores: Tras cierre de #130 y autorización de Dirección Técnica, corregir secuencialmente topes fijos y derivar opciones/validación de existencia y habilitación del catálogo autorizado; conservar permisos, niveles 1–6 y configuración especial, no autoasignar nuevas prestaciones ni precios, no consultar Firestore desde lectura pública. Coordinar ajustes de consumidores; pruebas aisladas con nivel 7 ficticio presente/ausente/inactivo, sin alta productiva. No intervenir Worker ahora.",
+            "dependencia": "PR #130 es el único autorizado a modificar Worker; P4-0018 no se cierra funcionalmente.",
+            "referencia": "PR #116; main Worker 234 cdcec93de4b94067fdcfe470fd1d8107d2232c77: 9575, 9606, 9816–9818, 9938, 9990, 10095; administracion.html 3068, 3180, 3717–3721, 3831, 3940, 4025; panel-comercial.html 60; planes-publicos.js 54, 85–87; planes-simulador.js 20, 121–126; anunciantes.html 3087–3093."
           }
         }
       ]
@@ -4939,7 +4938,7 @@
       "fuente": "auditorias/transversal/MAPA_DINAMICO_PUNTO_1.md",
       "resolucion": "incorporado",
       "intervencion": "P4-0018",
-      "nota": "Cotejo estático, prueba aislada o incidencia reproducida según fuente",
+      "nota": "Rectificación 07/12/2026: la propuesta de 7 no es error; se conserva vínculo únicamente por topes fijos de consumidores y contratación incompatibles con catálogo ampliable.",
       "destino": {
         "tipo": "intervencion_p4",
         "p4": "P4-0018",
