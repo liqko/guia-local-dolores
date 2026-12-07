@@ -9642,8 +9642,10 @@ async function gldRutaPreciosAdmin162(ctx){
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
-  const packet=await gldLeerPrecios162({cache,db,reconstruir:true});
-  return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183,source:'kv'});
+  const fixed=await ghConfirmedFixed195(env);
+  const packet=fixed.precios;
+  if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
+  return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -9859,8 +9861,10 @@ async function gldFuncEndpoint166(ctx){
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
-  const p=await gldFuncPacket166(cache,db,true);
-  return json({success:true,revision:p.revision,reglas:p.reglas,source:'kv'});
+  const fixed=await ghConfirmedFixed195(env);
+  const p=fixed.reglas;
+  if(!p?.reglas||!Number.isSafeInteger(p.revision))throw httpError('La edición privada no contiene reglas confirmadas.',503);
+  return json({success:true,revision:p.revision,reglas:p.reglas,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no admitido'},405);
  if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -9919,8 +9923,9 @@ async function ghFixedEndpoint169(ctx){
  if(request.method!=='GET')return json({success:false,message:'Metodo no permitido'},405);
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
- const packet=await ghFixedPacket169({cache,db});
- return json({success:true,...packet,source:'kv',dynamic_included:false});
+ if(!isTopAdmin2(auth))return json({success:false,message:'Acceso de superadministración requerido.'},403);
+ const packet=ghFixedForRole195(await ghConfirmedFixed195(env),auth);
+ return json({success:true,...packet,source:'private-daily',dynamic_included:false});
 }
 
 var text80 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -9967,7 +9972,12 @@ async function gldCoefAdmin173(ctx){
  const principal=String(auth.rol||'')==='SUPERADMIN_PRINCIPAL';
  if(path==='/superadmin/sales/coefficients'){
   if(!principal)return json({success:false,message:'Solo Gran Hermano principal administra coeficientes.'},403);
-  if(request.method==='GET')return json({success:true,...await gldCoefRead173({cache,db,rebuild:true})});
+  if(request.method==='GET'){
+   const fixed=await ghConfirmedFixed195(env);
+   const coef=fixed.coeficientes;
+   if(!coef?.levels||!Number.isSafeInteger(coef.revision))throw httpError('Los coeficientes no están incluidos en la edición privada confirmada.',503);
+   return json({success:true,...coef,source:'private-daily'});
+  }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
   let levels;try{levels=gldCoefNormalize173(payload?.levels)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
@@ -13150,9 +13160,10 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
  }
  if(!Array.isArray(advertiserIndex?.results)){await rebuildAdminIndexesV2({db,cache});advertiserIndex=await cache.get(ADMIN_ADVERTISERS_KEY);}
  if(!await cache.get(GH_FIXED_PACKET_KEY169)&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
- const [inbox,fixed,territory,territory_public,advertisers,recent]=await Promise.all([
+ const [inbox,fixed,territory,territory_public,advertisers,recent,coeficientes]=await Promise.all([
   prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY),
   Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cityBookBoundary(cityBookDay(Date.now())),0,true):null,
+  gldCoefRead173({cache,db,rebuild:true})
  ]);
  if(!territory||!Array.isArray(territory.ciudades)||!Array.isArray(advertisers?.results))throw httpError('Los índices privados del ingreso no están preparados.',503);
  // Scope proofs are computed during publication. Missing proof never grants access.
@@ -13165,7 +13176,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   if(row.tipo==='ANUNCIANTE'&&row.scope195&&row.scope195.length===0&&row.ciudad_id)row.scope195=[String(row.ciudad_id)];
  }
  const publicCounts=await dailyPublicCounts218(env,report,territory_public);
- return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed,territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
+ return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed:{...fixed,coeficientes,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183},territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
 }
 /** @param {{preparado?:boolean,pendiente_corte?:boolean,admin?:{inbox?:Awaited<ReturnType<typeof prepareInbox195>>}}|null|undefined} packet @param {GLDAdministrativeActions231} auth */
 async function dailyInboxForAuth195(packet,auth){
@@ -13190,6 +13201,17 @@ function availablePrivateEdition232(read){
  return read?.preparado?read:Number(WORKER_VERSION)>=232&&read?.ultimo
   ?{...(/** @type {GLDRecord228} */ (read.ultimo)),pendiente_corte:true}:read;
 }
+/** @param {GLDActorEnvironment231} env */
+async function ghConfirmedFixed195(env){
+ const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
+ if(!packet?.preparado||packet.admin?.fixed?.version!==169)throw httpError('La edición privada confirmada de configuración no está disponible.',503);
+ return packet.admin.fixed;
+}
+/** @param {GLDRecord228} fixed @param {{rol?:string}} auth */
+function ghFixedForRole195(fixed,auth){
+ const {coeficientes,...visible}=fixed;
+ return auth.rol==='SUPERADMIN_PRINCIPAL'?fixed:visible;
+}
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);
  const top=isTopAdmin2(auth),read=await dailySubscribers195(env,top?'read-dashboard':'read');
@@ -13206,7 +13228,7 @@ async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @
  const fallback=top&&!useConfirmedOnly&&!confirmed&&GH_PUBLISHED_GROUPS219.every(key=>Object.hasOwn(privateCounts,key));
  const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:fallback?privateCounts:{})}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
  const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null,...(confirmed.recoveredAt===undefined?{}:{publicaciones_recuperado_en:confirmed.recoveredAt})}:fallback?{publicaciones_corte:null,publicaciones_origen:'copia_diaria',publicaciones_preparado_en:packet.preparado_en,publicaciones_corte_copia:packet.corte}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
- return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:packet.admin.fixed}:{})}});
+ return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:ghFixedForRole195(packet.admin.fixed,auth)}:{})}});
 }
 // Private subscriber editions share the existing 01:00 publication coordinator.
 // Public city books never receive these rows, their names or dates of birth.
