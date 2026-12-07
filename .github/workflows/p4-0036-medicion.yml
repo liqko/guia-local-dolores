@@ -1,0 +1,67 @@
+name: P4-0036-T01 medicion de imagenes instaladas
+on:
+  push:
+    branches: [medicion/p4-0036-t01]
+permissions:
+  contents: read
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - name: Comparar cargadores con trafico real sin publicar
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright');
+          const {createHash}=require('node:crypto');
+          const {execFileSync}=require('node:child_process');
+          const assert=require('node:assert/strict');
+          const origin='https://anunciantes-guialocal.web.app';
+          const url=origin+'/plataforma/anunciantes.html?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent('DOL (BUE - ARG)')+'&ciudad=Dolores';
+          const path='plataforma/tarjetas-imagenes.js';
+          const sha=b=>createHash('sha256').update(b).digest('hex');
+          const get=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(30000)});assert(r.ok,u+' '+r.status);return Buffer.from(await r.arrayBuffer())};
+          (async()=>{
+            const old=execFileSync('git',['show','9f045da0^:'+path]),next=execFileSync('git',['show','9f045da0:'+path]);
+            const asset=b=>origin+'/plataforma/assets/app/'+sha(b).slice(0,20)+'-tarjetas-imagenes.js';
+            const oldUrl=asset(old),newUrl=asset(next),html=(await get(url)).toString();
+            assert(html.includes(new URL(newUrl).pathname),'Guia no referencia el cargador aprobado');
+            assert.deepEqual(await get(newUrl),next,'recurso instalado distinto');
+            const previous=await get(oldUrl).catch(()=>null);
+            if(previous)assert.deepEqual(previous,old);
+            console.log('IDENTIDAD '+JSON.stringify({oldUrl,newUrl,oldSha:sha(old),newSha:sha(next),oldAssetAvailable:!!previous,htmlReference:true}));
+            const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+            const results=[];
+            const run=async (label,code)=>{
+              const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+              const page=await ctx.newPage();const rows=[],pending=[];
+              ctx.on('requestfinished',r=>{if(r.resourceType()!=='image')return;const row={url:r.url(),body:0,headers:0,status:null};rows.push(row);pending.push((async()=>{const res=await r.response();const sizes=await r.sizes();row.body=sizes.responseBodySize;row.headers=sizes.responseHeadersSize;row.status=res.status()})().catch(e=>{row.error=String(e)}))});
+              ctx.on('requestfailed',r=>{if(r.resourceType()==='image')rows.push({url:r.url(),failed:r.failure()?.errorText})});
+              await page.addInitScript(()=>{let seed=12345;Math.random=()=>{seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}});
+              await ctx.route('**/*-tarjetas-imagenes.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:code}));
+              await page.goto(url,{waitUntil:'domcontentloaded',timeout:45000});
+              await page.waitForFunction(()=>window.GLD_CARD_IMAGES&&document.querySelector('#contenedor')?.children.length>0,{timeout:30000});
+              await page.waitForTimeout(2000);
+              const state=()=>page.evaluate(()=>({cards:document.querySelector('#contenedor')?.children.length,imgs:[...document.querySelectorAll('#contenedor img')].map(i=>({url:i.currentSrc||i.dataset.gldImageSrc||i.src,loaded:i.naturalWidth>0})),stats:GLD_CARD_IMAGES.snapshot()}));
+              const initial=await state();
+              for(let y=0;y<=1600;y+=400){await page.evaluate(y=>scrollTo(0,y),y);await page.waitForTimeout(200)}
+              await page.waitForTimeout(1200);
+              const scrolled=await state();
+              const search=page.locator('#buscadorGlobal');
+              await search.fill('panader');await page.waitForTimeout(500);await search.fill('');await page.waitForTimeout(1500);
+              const filtered=await state();
+              await Promise.all(pending);
+              const aggregate=()=>({requests:rows.length,completed:rows.filter(x=>x.status!==null&&x.status!==undefined).length,failed:rows.filter(x=>x.failed||x.error).length,bodyBytes:rows.reduce((n,x)=>n+(x.body||0),0),headerBytes:rows.reduce((n,x)=>n+(x.headers||0),0),byOrigin:Object.fromEntries([...new Set(rows.map(x=>new URL(x.url).hostname))].map(h=>[h,rows.filter(x=>new URL(x.url).hostname===h).reduce((a,x)=>({requests:a.requests+1,bodyBytes:a.bodyBytes+(x.body||0),headerBytes:a.headerBytes+(x.headers||0)}),{requests:0,bodyBytes:0,headerBytes:0})]))});
+              const measurement={label,initial:{cards:initial.cards,loaded:initial.imgs.filter(i=>i.loaded).length,stats:initial.stats},scrolled:{cards:scrolled.cards,loaded:scrolled.imgs.filter(i=>i.loaded).length,stats:scrolled.stats},filtered:{cards:filtered.cards,loaded:filtered.imgs.filter(i=>i.loaded).length,stats:filtered.stats},network:aggregate(),imageUrls:[...new Set(initial.imgs.concat(scrolled.imgs,filtered.imgs).map(i=>i.url).filter(Boolean))].sort(),rows};
+              console.log('MEASUREMENT '+JSON.stringify(measurement));await ctx.close();return measurement;
+            };
+            try{results.push(await run('anterior reejecutado sobre HTML y datos actuales',previous||old));results.push(await run('instalado',next));console.log('COMPARISON '+JSON.stringify({sameImageUrls:JSON.stringify(results[0].imageUrls)===JSON.stringify(results[1].imageUrls),before:results[0].network,after:results[1].network,scope:'Navegacion publica, misma resolucion, semilla, recorrido, contextos frios, SW bloqueado, intercepcion solo cargador en ambos; bytes de respuestas reales de imagen, no factura ni medicion historica anterior al deploy'}));}finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1})
+          NODE
