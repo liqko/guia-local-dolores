@@ -2,7 +2,6 @@
 <html lang="es">
 <head>
 <script src="/plataforma/apariencia.js"></script>
-<script src="/plataforma/territorio-cache.js?v=2"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/ciudad-etiqueta.js"></script>
 
@@ -371,11 +370,16 @@
     let banners = [];
     let bannersPromise = Promise.resolve([]);
     const CITY_CONTEXT_KEY = 'gld_ciudad_contexto';
-    let pageParams = new URLSearchParams(window.location.search || '');
+    const pageParams = new URLSearchParams(window.location.search || '');
     try{
       const ref = new URL(document.referrer || '');
       const refParams = new URLSearchParams(ref.search || '');
-      if(!pageParams.get('ciudad_id') && refParams.get('ciudad_id')) pageParams = refParams;
+      if(ref.origin===location.origin && !pageParams.get('ciudad_id') && refParams.get('ciudad_id')){
+        for(const key of ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad']){
+          const value=refParams.get(key);
+          if(value && !pageParams.has(key)) pageParams.set(key,value);
+        }
+      }
     }catch(e){}
     let ciudadContexto = {
       pais_id:String(pageParams.get('pais_id') || '').trim(),
@@ -418,63 +422,27 @@
     let categoriasSet = new Set();
     let categoriaFiltro = "";
 
-    const PROMOS_FILTER_STORAGE_KEY = 'gld_promos_filter';
     let incomingPromoFilter = null;
 
     function normalizeFilterText(v){
       return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
     }
-    function promoFilterKey(p){
-      const pid = String(p && p.promo_id || '').trim();
-      if(pid) return 'id:' + pid;
-      const nombre = normalizeFilterText(p && (p.anunciante || p.nombre));
-      const promo = normalizeFilterText(p && p.promo);
-      const desde = String(p && p.desde || '').trim();
-      const hasta = String(p && p.hasta || '').trim();
-      return ['fallback', nombre, promo, desde, hasta].join('|');
-    }
     function readIncomingPromoFilter(){
-      const id = String(pageParams.get('id_comercio') || '').trim();
       const anunciante = String(pageParams.get('anunciante') || '').trim();
-      const sede_id = String(pageParams.get('sede_id') || '').trim();
-
-      // Solo filtramos por anunciante cuando realmente llegamos desde una tarjeta.
-      if(!(id || anunciante || sede_id)){
-        try{ localStorage.removeItem(PROMOS_FILTER_STORAGE_KEY); }catch(e){}
-        return null;
-      }
-
-      let stored = null;
-      try{
-        const raw = localStorage.getItem(PROMOS_FILTER_STORAGE_KEY);
-        if(raw){
-          const parsed = JSON.parse(raw);
-          const age = Date.now() - Number(parsed.ts || 0);
-          if(age >= 0 && age <= 10 * 60 * 1000) stored = parsed;
-        }
-        localStorage.removeItem(PROMOS_FILTER_STORAGE_KEY);
-      }catch(e){}
-
-      return Object.assign({}, stored || {}, {
-        id_comercio:id || (stored && stored.id_comercio) || '',
-        anunciante:anunciante || (stored && stored.anunciante) || '',
-        sede_id:sede_id || (stored && stored.sede_id) || ''
-      });
+      const advertiserIds = pageParams.getAll('id_comercio').map(id=>id.trim()).filter(Boolean);
+      const sedeIds = pageParams.getAll('sede_id').map(id=>id.trim()).filter(Boolean);
+      return anunciante || advertiserIds.length || sedeIds.length ? {anunciante, advertiserIds, sedeIds} : null;
     }
 
     function promoMatchesIncomingFilter(p, filter){
       if(!filter) return true;
 
-      const keys = Array.isArray(filter.promo_keys) ? filter.promo_keys.filter(Boolean) : [];
-      if(keys.length && keys.includes(promoFilterKey(p))) return true;
-
-      const wantedSede = String(filter.sede_id || '').trim();
-      const promoSede = String(p && p.sede_id || '').trim();
-      if(wantedSede && promoSede && wantedSede === promoSede) return true;
-
-      const wantedId = String(filter.id_comercio || '').trim();
+      const {advertiserIds, sedeIds} = filter;
       const promoId = String(p && (p.anunciante_id || p.id_comercio || p.comercio_id || p.id_anunciante || '') || '').trim();
-      if(wantedId && promoId && wantedId === promoId) return true;
+      const promoSede = String(p && p.sede_id || '').trim();
+      if(promoId && advertiserIds.length && !advertiserIds.includes(promoId)) return false;
+      if(promoSede && sedeIds.length) return sedeIds.includes(promoSede);
+      if(promoId && advertiserIds.length) return true;
 
       const wantedName = normalizeFilterText(filter.anunciante);
       const promoName = normalizeFilterText(p && (p.anunciante || p.nombre || p.comercio));

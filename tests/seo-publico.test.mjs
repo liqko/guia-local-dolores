@@ -22,9 +22,10 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   const root=await mkdtemp(join(tmpdir(),'gld-seo-recovery-'));t.after(()=>rm(root,{recursive:true,force:true}));
   const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
   const stage=join(root,'stage'),planPath=join(root,'seo.plan.json'),calls=[];
-  let sitemap='',missing=true,cutoff=1;
+  let sitemap='',missing=true,cutoff=1,catalogMissing=false,tagsEnabled=true,catalogCutoff=null,approvedAt=null;
   const read=async input=>{
     const path=new URL(input).pathname;calls.push(path);
+    if(path==='/catalogs/public/guide')return catalogMissing?new Response(null,{status:503}):Response.json({success:true,niveles_anunciante:[{nivel_id:'5',tags_habilitados:tagsEnabled}],prestaciones:[]},{headers:approvedAt===false?{}:approvedAt===null?{'X-GLD-Publication-Cutoff':String(catalogCutoff??cutoff)}:{'X-GLD-Commercial-Approved-At':String(approvedAt)}});
     if(path==='/sitemap.xml')return new Response(sitemap,{status:sitemap?200:404});
     if(path.endsWith('/territorio-cache.js'))return new Response('const published = '+JSON.stringify({data:{ciudades:cities}})+';',{headers:{etag:'W/"'+'1'.repeat(64)+'-br"'}});
     if(path.endsWith('/publicacion.json'))return Response.json({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}},{headers:{etag:'"'+'2'.repeat(64)+'"'}});
@@ -43,8 +44,24 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   cutoff++;
   calls.length=0;
   assert.deepEqual(await prepararSeoInstalado(join(root,'none'),{planPath,read}),{changed:false});
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
+  assert.equal(calls.filter(p=>p==='/catalogs/public/guide').length,1);
   assert(!calls.some(path=>path.includes('/completo-')));
+  tagsEnabled=false;calls.length=0;
+  assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
+  assert.equal(calls.filter(p=>p==='/catalogs/public/guide').length,1);
+  catalogCutoff=cutoff+1;calls.length=0;
+  await assert.rejects(prepararSeoInstalado(join(root,'mismatch'),{planPath:join(root,'mismatch.plan'),read}),/no corresponde al corte/);
+  assert(!calls.some(path=>path.includes('/completo-')));
+  await assert.rejects(readFile(join(root,'mismatch.plan')),{code:'ENOENT'});
+  catalogCutoff=null;approvedAt=false;calls.length=0;
+  await assert.rejects(prepararSeoInstalado(join(root,'unapproved'),{planPath:join(root,'unapproved.plan'),read}),/sin edición aprobada/);
+  assert(!calls.some(path=>path.includes('/completo-')));
+  approvedAt=10;
+  assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
+  catalogMissing=true;
+  await assert.rejects(prepararSeoInstalado(join(root,'invalid'),{planPath:join(root,'invalid.plan'),read}),/Catálogo público SEO HTTP 503/);
+  await assert.rejects(readFile(join(root,'invalid.plan')),{code:'ENOENT'});
 });
 
 test('genera SEO y sitemap por ciudad desde copia pública sin consultar APIs', async()=>{
@@ -100,4 +117,71 @@ test('genera SEO y sitemap por ciudad desde copia pública sin consultar APIs', 
     const robots=await readFile(join(root,'robots.txt'),'utf8');
     assert.match(robots,/Sitemap: https:\/\/guialocal\.ar\/sitemap\.xml/);
   } finally {await rm(root,{recursive:true,force:true});}
+});
+
+test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exponer restringidos ni consultar otra fuente',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'gld-seo-discovery-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',provincia_visible:'Buenos Aires',pais_id:'ARG'}];
+  const manifest={A:{key:'QQ',revision:7}};
+  const rows=Array.from({length:65},(_,i)=>({anunciante_id:'id-'+i,nombre:'Local '+i,categorias:['Comercios']}));
+  rows.push({anunciante_id:'carniceria',nombre:'Carnicería Especial',nivel:5,tags:'Carne premium;Cortes especiales',actividad:'Carnicería',categorias:['Alimentos'],descripcion:'Carne fresca',sedes:[{ciudad_id:'A',servicios_iconos:'tarjetas,inactiva,desconocida',actividades:[{nombre:'Producción local'}],acciones:[{nombre:'Pet friendly'},{nombre:'Accesible'}],nodos:[{nombre:'Parque termal'}]},{ciudad_id:'B',servicios_iconos:'otra',acciones:[{nombre:'Otra ciudad'}]}]});
+  rows.push({anunciante_id:'adult',nombre:'Reservado Adulto',contenido_adulto:true,categorias:['Alimentos']},{anunciante_id:'blocked',nombre:'Reservado Bloqueado',bloqueado18:true},{anunciante_id:'rejected',nombre:'Reservado Rechazado',estado_moderacion:'RECHAZADO'});
+  const book={city:'A',revision:7,modules:{guide:{success:true,results:rows}}};
+  const calls=[];
+  const catalog={niveles:[{nivel_id:'5',descripcion_habilitada:true,tags_habilitados:true,servicios_iconos_habilitados:true,tags_max:300}],prestaciones:[{prestacion_id:'tarjetas',nombre:'Tarjetas de crédito'},{prestacion_id:'otra',nombre:'Prestación otra ciudad'}]};
+  const generate=()=>generarSeoPublico(root,{edition:{cities,manifest},catalog,readBook:async path=>{calls.push(path);return JSON.stringify(book);}});
+  await generate();
+  assert.deepEqual(calls,['plataforma/paquetes-ciudad/QQ/completo-7.json']);
+  const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+  const base='seo/dolores-bue-arg';
+  const file=path=>readFile(join(root,path,'index.html'),'utf8');
+  const directory=await file('seo'),city=await file(base),guide=await file(base+'/comercios-y-servicios');
+  assert.match(directory,/href="https:\/\/guialocal\.ar\/seo\/dolores-bue-arg\//);
+  assert.match(city,/comercios-y-servicios\//);
+  assert.match(guide,/Local 64/);
+  assert(!guide.includes('<details'));
+  assert(guide.indexOf('Local 64')<guide.indexOf('<iframe'));
+  assert.match(xml,/actividades-clave\/carniceria\//);
+  const category=await file(base+'/actividades-clave/carniceria');
+  const hash=createHash('sha256').update('carniceria').digest('hex');
+  const path=base+'/anunciantes/'+hash;
+  assert(category.includes('href="https://guialocal.ar/'+path+'/'));
+  assert(xml.includes('https://guialocal.ar/'+path+'/'));
+  const individual=await file(path);
+  assert.match(individual,/<title>Carnicería Especial en Dolores/);
+  assert.match(individual,/anunciante_id=carniceria/);
+  assert.match(individual,/Carne fresca/);
+  assert.match(individual,/Carne premium/);
+  assert.match(individual,/Cortes especiales/);
+  assert.match(individual,/Tarjetas de crédito/);
+  assert(xml.includes('/prestaciones/tarjetas-de-credito/'));
+  assert(!xml.includes('/prestaciones/prestacion-otra-ciudad/'));
+  assert.doesNotMatch(individual,/inactiva|desconocida|Prestación otra ciudad/);
+  for(const [slug,label] of [['actividades-clave/produccion-local','Producción local'],['acciones/pet-friendly','Pet friendly'],['acciones/accesible','Accesible'],['nodos/parque-termal','Parque termal'],['temas/pet-friendly','Pet friendly']]){
+    assert(xml.includes('/'+slug+'/'));
+    assert((await file(base+'/'+slug)).includes('Carnicería Especial'));
+    assert(individual.includes(label));
+  }
+  assert(!xml.includes('/acciones/otra-ciudad/'));
+  assert.doesNotMatch(individual,/Otra ciudad/);
+  assert.match(individual,/comercios-y-servicios\//);
+  assert.equal((xml.match(/\/anunciantes\//g)||[]).length,66);
+  for(const id of ['adult','blocked','rejected']){
+    assert(!xml.includes(createHash('sha256').update(id).digest('hex')));
+  }
+  assert.doesNotMatch(guide,/Reservado/);
+  assert.doesNotMatch(category,/Reservado/);
+  const home=await readFile('plataforma/inicio.html','utf8');
+  assert.match(home,/href="\/seo\//);
+  // Cambio de nombre: se mantiene la ruta publicada, sin crear un duplicado.
+  rows[65].nombre='Carnicería Renombrada';
+  await generate();
+  assert.match(await file(path),/<title>Carnicería Renombrada en Dolores/);
+  catalog.niveles[0].tags_habilitados=false;
+  catalog.niveles[0].servicios_iconos_habilitados=false;
+  catalog.niveles[0].descripcion_habilitada=false;
+  await generate();
+  assert.doesNotMatch(await file(path),/Carne premium|Cortes especiales|Tarjetas de crédito|Carne fresca/);
+  assert.doesNotMatch(await file(base+'/comercios-y-servicios'),/Carne fresca/);
+  assert.doesNotMatch(await readFile(join(root,'sitemap.xml'),'utf8'),/prestaciones\/tarjetas-de-credito/);
 });

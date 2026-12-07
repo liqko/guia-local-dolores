@@ -1,31 +1,46 @@
-/* Formato territorial único; no modifica identificadores ni permisos. */
+/* Formato territorial único; sin red, cambios de identidad ni permisos. */
 (function(root){
 'use strict';
 const empty={ciudades:[],provincias:[],paises:[]};
 let catalog=null;
+const indexes=new WeakMap();
 const str=v=>String(v??'').trim();
 const id=(v,k)=>str(v?.[k+'_id']||v?.id);
+const upper=v=>str(v).toLocaleUpperCase('es');
 function set(data){if(data&&Array.isArray(data.ciudades))catalog=data;}
 function current(){
- if(!catalog){const data=root.GLD_CATALOGO_TERRITORIAL?.snapshot?.();if(data)set(data);}
- return catalog||empty;
+ if(catalog)return catalog;
+ // Reutiliza la misma edición que ya posee la Carcasa, sin solicitar otra copia.
+ try{const parent=root.parent;if(parent&&parent!==root){const data=parent.GLD_CATALOGO_TERRITORIAL?.snapshot?.();if(data)return data;}}catch(_){}
+ return root.GLD_CATALOGO_TERRITORIAL?.snapshot?.()||empty;
 }
-function label(row,source){
+function find(rows,k,key){
+ if(!key||!Array.isArray(rows))return undefined;
+ let map=indexes.get(rows);
+ if(!map){map=new Map(rows.map(r=>[id(r,k),r]));indexes.set(rows,map);}
+ return map.get(key);
+}
+function name(row,k){const visible=str(row?.[k+'_visible']);if(visible)return visible;const v=str(row?.[k]||row?.nombre);return v&&v!==id(row,k)?v:'';}
+function provinceParts(row,base,city=false){
+ const p=find(base.provincias,'provincia',str(row.provincia_id||(!city&&row.id)))||{};
+ const n=find(base.paises,'pais',str(p.pais_id||row.pais_id))||{};
+ const province=name(p,'provincia')||str(row.provincia_visible)||name({provincia:row.provincia,nombre:city?'':row.nombre,provincia_id:row.provincia_id||(!city?row.id:'')},'provincia');
+ const country=name(n,'pais')||str(p.pais_visible||row.pais_visible)||name({pais:p.pais||row.pais,pais_id:p.pais_id||row.pais_id},'pais');
+ return [province||'PROVINCIA SIN INFORMAR',country||'PAÍS SIN INFORMAR'];
+}
+function parts(row,source){
  if(typeof row==='string')row={ciudad_id:row};
  row=row||{};
- const base=source||current(),fallback=current();
- const key=id(row,'ciudad');
- if(key==='VIRTUAL')return 'VIRTUAL · SIN CIUDAD FÍSICA';
- const find=(list,other,k,value)=>value?((list||[]).find(x=>id(x,k)===value)||(other||[]).find(x=>id(x,k)===value)):undefined;
- const found=find(base.ciudades,fallback.ciudades,'ciudad',key);
+ const base=source||current(),key=id(row,'ciudad');
+ if(key==='VIRTUAL')return ['VIRTUAL · SIN CIUDAD FÍSICA'];
+ const found=find(base.ciudades,'ciudad',key);
  const c=found||row;
- const p=find(base.provincias,fallback.provincias,'provincia',str(c.provincia_id||row.provincia_id))||{};
- const n=find(base.paises,fallback.paises,'pais',str(c.pais_id||p.pais_id||row.pais_id))||{};
- return [
-  c.ciudad_visible||c.ciudad||c.nombre||row.ciudad_visible||row.ciudad||key||'CIUDAD SIN INFORMAR',
-  p.provincia_visible||p.provincia||p.nombre||c.provincia_visible||c.provincia||row.provincia_visible||row.provincia||'PROVINCIA SIN INFORMAR',
-  n.pais_visible||n.pais||n.nombre||c.pais_visible||c.pais||row.pais_visible||row.pais||'PAÍS SIN INFORMAR'
- ].map(x=>str(x).toLocaleUpperCase('es')).join(' - ');
+ const city=name(c,'ciudad')||str(row.ciudad_visible||row.ciudad);
+ return [city||'CIUDAD SIN INFORMAR',...provinceParts({...row,...c,ciudad_id:key},base,true)].map(upper);
 }
-root.GLD_CIUDAD_ETIQUETA={label,set};
+function label(row,source){return parts(row,source).join(' - ');}
+function provinceLabel(row,source){return provinceParts(typeof row==='string'?{provincia_id:row}:row||{},source||current()).map(upper).join(' - ');}
+// Únicamente inicio.html: la bandera se presenta allí, fuera del texto.
+function initialLabel(row,source){return parts(row,source).slice(0,2).join(' - ');}
+root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set};
 })(typeof window!=='undefined'?window:globalThis);

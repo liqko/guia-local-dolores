@@ -149,10 +149,31 @@ test('etiqueta única: edición compartida, homónimos, datos antiguos y origen 
  assert.equal(label({ciudad_id:'DOL',ciudad:'Otra',provincia:'Incorrecta',pais:'Otro'}),'DOLORES - BUENOS AIRES - ARGENTINA');
  assert.equal(label('DOL-U'),'DOLORES - MONTEVIDEO - URUGUAY');
  assert.equal(label({ciudad:'Fuera',provincia:'Salta',pais:'Argentina'}),'FUERA - SALTA - ARGENTINA');
- assert.equal(label('DESCONOCIDA'),'DESCONOCIDA - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(label('DESCONOCIDA'),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.provinceLabel('BUE'),'BUENOS AIRES - ARGENTINA');
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.provinceLabel({provincia_id:'INTERNA',nombre:'INTERNA'}),'PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.initialLabel('DOL'),'DOLORES - BUENOS AIRES');
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.initialLabel('DOL-U'),'DOLORES - MONTEVIDEO');
+ const inicio=await readFile(new URL('../plataforma/inicio.html',import.meta.url),'utf8');
+ assert.match(inicio,/GLD_CIUDAD_ETIQUETA\.initialLabel\(c\)/);
+ assert.match(inicio,/banderaSrc\(c\)/);
  assert.equal(label('VIRTUAL'),'VIRTUAL · SIN CIUDAD FÍSICA');
  assert.equal(label('DOL',{...catalog,ciudades:[{...catalog.ciudades[0],ciudad_visible:'Nombre administrativo'}]}),'NOMBRE ADMINISTRATIVO - BUENOS AIRES - ARGENTINA');
  assert.equal(requests,0);
  assert.equal(writes,0);
  assert.equal(reads,1);
+ const large={...catalog,ciudades:Array.from({length:5000},(_,i)=>({ciudad_id:'ID-'+i,ciudad_visible:'Ciudad '+i,provincia_id:'BUE',pais_id:'ARG'}))};
+ for(let i=0;i<5000;i++)assert.equal(label('ID-'+i,large),`CIUDAD ${i} - BUENOS AIRES - ARGENTINA`);
+ assert.equal(requests,0);assert.equal(writes,0);assert.equal(reads,1);
+ assert.equal(label({nombre:'Ciudad sin provincia'}),'CIUDAD SIN PROVINCIA - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(label({ciudad_id:'IGUAL',ciudad_visible:'IGUAL'}),'IGUAL - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+});
+
+
+test('un módulo embebido reutiliza la copia territorial de Carcasa sin volver a cargarla',async()=>{
+ const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const parent={GLD_CATALOGO_TERRITORIAL:{snapshot:()=>({ciudades:[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'P',pais_id:'N'}],provincias:[{provincia_id:'P',nombre:'Buenos Aires',pais_id:'N'}],paises:[{pais_id:'N',nombre:'Argentina'}]})}};
+ const window={parent,GLD_CATALOGO_TERRITORIAL:{snapshot(){throw Error('No corresponde otra lectura de catálogo')}}};
+ runInNewContext(formatter,{window});
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.label('A'),'DOLORES - BUENOS AIRES - ARGENTINA');
 });
