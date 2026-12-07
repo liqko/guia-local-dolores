@@ -12074,14 +12074,18 @@ async function confirmedCityCopy232(env,city,report){
  const cache=createCache(env);
  // El cuerpo del respaldo es público y se vuelve a someter a los vetos vigentes.
  /** @type {[string,GLDPublicProjection228][]} */
- const entries=Object.entries(book.modules);
+ const entries=Object.entries(book.modules),at=Date.now();
  const modules=Object.fromEntries(await Promise.all(entries.map(async ([name,payload])=>{
   const spec=PUBLIC_FEATURES191[name]??(name.startsWith('ads_')?PUBLIC_FEATURES191.ads:null);
   if(!spec)throw httpError('Módulo publicado desconocido.',503);
+  const publishedRows=projectionRows228(payload,spec.field);
+  // Una lista publicada vacía no puede incorporar altas por la comprobación de vetos.
+  // No consultar su fuente operativa cuando no hay filas autorizadas que preservar.
+  if(!publishedRows.length)return [name,payload];
   const projection=name.startsWith('ads_')?{...spec,query:{...spec.query,modulo:book.schema?.[name]?.context||''}}:spec;
-  const current=await projectCityBookRows(projection,city,Date.now(),null,cache);
+  const current=await projectCityBookRows(projection,city,at,null,cache);
   const rows=projectionRows228(current,spec.field).filter(row=>name!=='pharmacy'||row.activo!==false);
-  return [name,{...payload,[spec.field]:retainAuthorizedRows232(projectionRows228(payload,spec.field),rows,spec.id)}];
+  return [name,{...payload,[spec.field]:retainAuthorizedRows232(publishedRows,rows,spec.id)}];
  })));
  report.source='confirmed-publication';
  report.publication_cutoff232=checkpoint.cutoff;
@@ -16223,7 +16227,8 @@ var app_main_v35_default = {
     const distributionRead=Number(WORKER_VERSION)>=232&&request.method==='GET'&&
       (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||['/publication/confirmed','/catalogs/public/guide','/superadmin/ephemerides/upcoming'].includes(clean(endpoint.pathname)));
     if(!distributionRead&&execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
-    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch,distributionRead);
+    const completeEdition=distributionRead&&endpoint.pathname==='/publication/confirmed'&&endpoint.searchParams.has('ciudad_id');
+    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch||completeEdition,distributionRead);
     /** @type {{flushLoginCache?:()=>Promise<void>}|undefined} */
     let observedDb;
     let cacheFlushed=false;
