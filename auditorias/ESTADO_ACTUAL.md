@@ -192,9 +192,9 @@ Preflight de sólo lectura aprobado sobre Firebase 0422e28535c830da, 273 rutas d
 ## PASO 4 — CONTROL GENERAL
 
 - Total de intervenciones identificadas: 45
-- Pendientes de diagnóstico: 18
+- Pendientes de diagnóstico: 17
 - Diagnosticadas: 6
-- En corrección: 14
+- En corrección: 15
 - Corregidas y probadas localmente: 6
 - Publicadas y verificadas: 1
 - Bloqueadas: 0
