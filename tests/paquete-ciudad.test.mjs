@@ -295,16 +295,18 @@ test('P4-0006: una lista vacía no necesita verificación de bajas al reconectar
  assert(flow.length>0);
  async function requestsFor(edition){
   const calls=[];
-  const run=Function('gldPaquetePublico','verificarPublicacion','obtenerModuloCiudad','visibilidadAgrupada',
-    'EVENTS_WEBAPP_URL','GLD_EVENTOS_CACHE_PREFIX','PROMOS_ENDPOINT','GLD_PROMOS_CACHE_PREFIX',
-    'ACTIVIDADES_ENDPOINT','GLD_ACTIVIDADES_CACHE_PREFIX',flow+
-    ';return Promise.all([obtenerEventosPromise("dolores"),obtenerPromosPromise("dolores"),obtenerActividadesPromise("dolores")]);');
-  await run(async()=>edition,(_book,_family,value)=>value,async endpoint=>{calls.push(endpoint);return {success:true};},
-   async()=>null,'/events-new','events','/promos','promos','/actividades','activities');
-  return calls;
+  const run=Function('gldPaquetePublico','requirePublicModule','obtenerModuloProtegido',
+    'EVENTS_WEBAPP_URL','PROMOS_ENDPOINT','ACTIVIDADES_ENDPOINT',flow+
+    ';return Promise.allSettled([obtenerEventosPromise("dolores"),obtenerPromosPromise("dolores"),obtenerActividadesPromise("dolores")]);');
+  const results=await run(async()=>edition,(packet,family)=>{const data=packet?.modules?.[family];if(!data)throw Error('no vigente');return data;},async endpoint=>{calls.push(endpoint);return {success:true};},
+    '/events-new','/promos','/actividades');
+  return {calls,results};
  }
- assert.deepEqual(await requestsFor({...book,modules:{pharmacy:book.modules.pharmacy}}),['/events-new','/promos','/actividades']);
- assert.deepEqual(await requestsFor(book),['/events-new']);
+ const missing=await requestsFor({...book,modules:{pharmacy:book.modules.pharmacy}});
+ assert.deepEqual(missing.calls,[]);assert(missing.results.every(r=>r.status==='rejected'));
+ const partial=await requestsFor(book);assert.deepEqual(partial.calls,[]);assert.deepEqual(partial.results.map(r=>r.status),['rejected','fulfilled','fulfilled']);
+ const protectedRead=await requestsFor(null);assert.deepEqual(protectedRead.calls,['/events-new','/promos','/actividades']);
+
 });
 test('P4-0006: reconexión descarta filas restringidas y preserva la edición de las visibles',()=>{
  const previous=initial('dolores');

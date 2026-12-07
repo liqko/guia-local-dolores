@@ -24,10 +24,11 @@ input{border:1px solid var(--gld-theme-border,#b8c9d2);border-radius:9px;width:1
 document.getElementById('reload').onclick=()=>location.assign('/plataforma/inicio.html');
 const status=document.getElementById('status'), list=document.getElementById('list'), search=document.getElementById('search');
 const all=[];
+const restricted=value=>Boolean(value&&typeof value==='object'&&(value.bloqueado18===true||value.contenido_adulto===true||Object.values(value).some(restricted)));
 function append(data,source){
  const items=Array.isArray(data)?data:(Array.isArray(data?.results)?data.results:(Array.isArray(data?.data)?data.data:[]));
  for(const item of items){
-  if(!item||typeof item!=='object'||item.bloqueado18)continue;
+  if(!item||typeof item!=='object'||restricted(item))continue;
   const name=String(item.nombre||item.nombre_sede||item.nombre_fantasia||'').trim();
   if(!name)continue;
   const sede=Array.isArray(item.sedes)?item.sedes[0]:null;
@@ -35,30 +36,17 @@ function append(data,source){
   all.push({name,dir,source});
  }
 }
-try{
- const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null');
- const city=String(context?.ciudad_id||'');
- // Los datos públicos de la Guía ya se guardaban localmente antes de habilitar el modo offline.
- if(city){
-  for(let i=0;i<localStorage.length;i++){
-   const key=localStorage.key(i);
-   if(!key||!key.startsWith('gld_guia_cache_v3:')||!key.endsWith('|'+city))continue;
-   try{const value=JSON.parse(localStorage.getItem(key)||'null');append(value?.data,'local');}catch{}
-  }
- }
-}catch{}
 (async()=>{
  try{
-  const cache=await caches.open('gld-guide-public-v2');
-  const keys=await cache.keys();
-  let desiredCity='';
-  try{desiredCity=String(JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null')?.ciudad_id||'');}catch{}
-  for(const key of keys){
-   const url=new URL(key.url),city=url.searchParams.get('ciudad_id');
-   if(desiredCity&&city!==desiredCity)continue;
-   const response=await cache.match(key);
-   if(!response)continue;
-   try{append(await response.json(),'cache');}catch{}
+  const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null'),city=String(context?.ciudad_id||'');
+  if(city){
+   const book=await new Promise((resolve,reject)=>{
+    const request=indexedDB.open('gld-paquetes-ciudad',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('ciudades',{keyPath:'city'});
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{const db=request.result,tx=db.transaction('ciudades'),read=tx.objectStore('ciudades').get(city);read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error);tx.oncomplete=()=>db.close();};
+   });
+   if(book?.city===city&&book.stale===false&&typeof book.validator==='string'&&/^[a-f0-9]{64}$/.test(book.validator)&&Number.isSafeInteger(book.confirmedCutoff)&&book.modules?.guide?.success===true)append(book.modules.guide,'edición guardada');
   }
  }catch{}
  const byName=new Map();
