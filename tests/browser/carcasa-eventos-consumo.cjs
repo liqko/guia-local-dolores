@@ -52,14 +52,28 @@ async function fromLive(p){
    }
    assert(validBook(protocolBook,CITY)&&protocolBook.stale===false&&Number.isSafeInteger(protocolBook.confirmedCutoff),'Edición real no vigente o inválida');
    protocolBook={...protocolBook,validator:createHash('sha256').update(JSON.stringify(protocolBook)).digest('hex'),hasVetoes:!generic};
-   report.transport='Chromium candidato con adaptación aislada del protocolo sobre edición autorizada capturada; no es Worker candidato instalado, no acredita CPU ni factura';
+   report.transport='Chromium candidato con adaptación HTTP local del protocolo sobre edición autorizada capturada; no es Worker candidato instalado, no acredita CPU ni factura';
+   // Playwright.route deshabilita la caché HTTP de todo el contexto. Mantener el
+   // control físico original mediante servidor HTTP real y sólo cambiar el origen
+   // de la ruta en el árbol temporal de ensayo, antes de versionar sus recursos.
+   const reader=path.join(stage,'plataforma/paquete-ciudad.js');
+   const code=await readFile(reader,'utf8'),remote='https://login.liqkoargentina.workers.dev/publication/confirmed?ciudad_id=';
+   assert.equal(code.split(remote).length,2,'Ruta única del distribuidor en el lector');
+   await writeFile(reader,code.replace(remote,'/publication/confirmed?ciudad_id='));
   }
   const {versionarRecursos}=await import('../../scripts/versionar-recursos-publicos.mjs');
   report.assets=await versionarRecursos(stage);
   // El servidor usa archivos candidatos y la publicación real, sin fichas ficticias.
   server=createServer(async(req,res)=>{
    try{
-    let p=new URL(req.url,'http://localhost').pathname;
+    const target=new URL(req.url,'http://localhost');let p=target.pathname;
+    if(protocol&&p===distributionPath){
+     const headers={'content-type':'application/json','cache-control':'no-store'};
+     if(target.searchParams.get('ciudad_id')!==CITY){res.writeHead(404,headers);return res.end(JSON.stringify({success:false}));}
+     const {city,revision,confirmedCutoff,stale,validator,hasVetoes}=protocolBook,meta={city,revision,confirmedCutoff,stale,validator,hasVetoes};
+     const body=target.searchParams.get('known')===validator?{...meta,unchanged:true}:protocolDelta&&Number(target.searchParams.get('from'))===protocolDelta.from?{...meta,delta:protocolDelta}:protocolBook;
+     res.writeHead(200,headers);return res.end(JSON.stringify(body));
+    }
     if(p==='/descubrir')p='/plataforma/carcasa.html';
     if(p==='/descubrir-sw.js')p='/plataforma/descubrir-sw.js';
     let body,type;
@@ -79,21 +93,9 @@ async function fromLive(p){
   origin='http://127.0.0.1:'+server.address().port;
  }
  const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
- async function transport(context){
-  if(!protocol)return;
-  await context.route('https://login.liqkoargentina.workers.dev/publication/confirmed?*',async route=>{
-   const url=new URL(route.request().url());
-   const headers={'access-control-allow-origin':'*','cache-control':'no-store'};
-   if(url.searchParams.get('ciudad_id')!==CITY)return route.fulfill({status:404,headers,json:{success:false}});
-   const {city,revision,confirmedCutoff,stale,validator,hasVetoes}=protocolBook,meta={city,revision,confirmedCutoff,stale,validator,hasVetoes};
-   if(url.searchParams.get('known')===validator)return route.fulfill({headers,json:{...meta,unchanged:true}});
-   if(protocolDelta&&Number(url.searchParams.get('from'))===protocolDelta.from)return route.fulfill({headers,json:{...meta,delta:protocolDelta}});
-   return route.fulfill({headers,json:protocolBook});
-  });
- }
+
  try{
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
-  await transport(context);
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
@@ -115,8 +117,8 @@ async function fromLive(p){
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   async function finish(action){
    await page.waitForTimeout(1800);await Promise.all(pending);
-   const worker=rows.filter(r=>new URL(r.url).hostname==='login.liqkoargentina.workers.dev');
-   const hosting=rows.filter(r=>new URL(r.url).origin===origin);
+   const worker=rows.filter(r=>new URL(r.url).hostname==='login.liqkoargentina.workers.dev'||protocol&&new URL(r.url).pathname===distributionPath);
+   const hosting=rows.filter(r=>new URL(r.url).origin===origin&&!(protocol&&new URL(r.url).pathname===distributionPath));
    const timings=[];
    for(const frame of page.frames())try{timings.push(...await frame.evaluate(()=>[...performance.getEntriesByType('resource'),...performance.getEntriesByType('navigation')].map(e=>({url:e.name,start:performance.timeOrigin+e.startTime,transfer:e.transferSize,encoded:e.encodedBodySize,decoded:e.decodedBodySize,type:e.entryType}))));}catch{}
    const step={action,at:new Date().toISOString(),workerRequests:worker.length,workerPaths:worker.map(r=>new URL(r.url).pathname),hostingRequests:hosting.length,hostingBodyBytesObserved:hosting.reduce((n,r)=>n+(r.bodyBytes||0),0),hostingBodyBytesUnknown:hosting.filter(r=>r.bodyBytes==null).length,timings,rows,errors:[...errors]};
@@ -189,7 +191,7 @@ async function fromLive(p){
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
   await context.close();
-  const direct=await browser.newContext({serviceWorkers:'block'});await transport(direct);const dp=await direct.newPage();
+  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
   let eventReads=0,books=0;
   const directBookPaths=[];
   direct.on('request',r=>{
@@ -228,7 +230,7 @@ async function fromLive(p){
    const pages=[['Guía','anunciantes.html','#contenedor'],['Promociones','promos.html','#search'],['Actividades','actividades.html','#search'],['Empleo','empleo.html','#public-list'],['Farmacias','farma_turnos.html','#list']];
    report.directModules=[];
    for(const [name,file,selector] of pages){
-    const ctx=await browser.newContext({serviceWorkers:'block'});await transport(ctx);
+    const ctx=await browser.newContext({serviceWorkers:'block'});
     const observed=[];ctx.on('request',r=>observed.push(new URL(r.url()).pathname));
     const pg=await ctx.newPage();await pg.goto(origin+'/plataforma/'+file+query,{waitUntil:'load',timeout:60000});
     await pg.locator(selector).waitFor({state:'attached'});
@@ -246,7 +248,7 @@ async function fromLive(p){
    assert(Object.values(book.schema||{}).some(spec=>spec.family==='ads'),'Publicidad publicada');
   }
   if(generic){
-   const upgrade=await browser.newContext({serviceWorkers:'block'});await transport(upgrade);const up=await upgrade.newPage();let fetched=[];
+   const upgrade=await browser.newContext({serviceWorkers:'block'});const up=await upgrade.newPage();let fetched=[];
    upgrade.on('request',r=>{if(isBookPath(new URL(r.url()).pathname))fetched.push(r.url());});
    await up.goto(origin+'/plataforma/offline.html');
    await up.evaluate(book=>new Promise((resolve,reject)=>{const req=indexedDB.open('gld-paquetes-ciudad',1);req.onupgradeneeded=()=>req.result.createObjectStore('ciudades',{keyPath:'city'});req.onsuccess=()=>{const db=req.result,tx=db.transaction('ciudades','readwrite');tx.objectStore('ciudades').put(book);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};req.onerror=reject;}),protocol?{...fixture.old,confirmedCutoff:protocolBook.confirmedCutoff,stale:false,hasVetoes:false,validator:'a'.repeat(64)}:fixture.old);
