@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {source} from './worker-source.mjs';
 import {accessBinding201} from './access-fixture201.mjs';
 const confirmsGrants=true; // Las nuevas habilitaciones esperan la edición confirmada.
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2,delegationBoundary232,confirmedDelegations232};\n//# sourceURL=worker-access-test.js').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,stageAdvertiserSaveInternal,updateAdvertiserProfileV2,fieldRevisionInternal,PROFILE_REVISION_FIELDS_INTERNAL,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2,delegationBoundary232,confirmedDelegations232};\n//# sourceURL=worker-access-test.js').toString('base64'));
 function setup(t){
  const raw=new Map(),gets=[];let checkpoint=null;
  const report={operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}};
@@ -197,4 +197,59 @@ test('P4-0025: la copia por suscriptor usa sólo la generación actual, sin marc
  assert.equal((await w.withPrivateCacheV46(raw,h.env).subscriberRelations('S'))[0].activo,false);assert.equal(queries,2);
  const after=h.gets.length;assert.equal((await w.withPrivateCacheV46(raw,h.env).subscriberRelations('S'))[0].activo,false);
  assert.deepEqual(h.gets.slice(after),[key]);assert.equal(queries,2);
+});
+
+test('P4-0025: guardado idéntico y edición exclusivamente de ficha, sin operaciones de relaciones',async t=>{
+ const h=setup(t),trace=[],source=[];
+ let row={id:'A',ciudad_id:'D',nombre:'Comercio',pet:false,eco:false,contenido_adulto:true,revision_adulto:'APROBADA'};
+ for(const method of ['get','put','delete']){
+  const original=h.env.GLD_CACHE_KV[method].bind(h.env.GLD_CACHE_KV);
+  h.env.GLD_CACHE_KV[method]=async(k,...args)=>{trace.push([method,k]);return original(k,...args);};
+ }
+ h.env.GLD_CACHE_KV.list=async({prefix})=>{trace.push(['list',prefix]);return {keys:[],list_complete:true};};
+ const raw={
+  async getVersioned(c,id){source.push(['fence',c,id]);assert.equal(c,'anunciantes');return {doc:structuredClone(row),updateTime:'T1'};},
+  async queryEqual(){assert.fail('La ficha no consulta relaciones');},
+  async commitPatches(entries){source.push(['commit',entries.length]);assert.equal(entries.length,1);assert.equal(entries[0].collection,'anunciantes');row={...row,...entries[0].patch};return [row];}
+ };
+ const cache={async get(k){trace.push(['get',k]);return k==='territorio:public:v1'?{ciudades:[{ciudad_id:'D'}]}:null;},
+  async put(k){trace.push(['put',k]);},async del(k){trace.push(['delete',k]);}};
+ const save=async payload=>{
+  const db=w.withPrivateCacheV46(w.requestDb119(raw,{}),h.env);
+  const revision_perfil=await w.fieldRevisionInternal(row,w.PROFILE_REVISION_FIELDS_INTERNAL);
+  const result=await w.stageAdvertiserSaveInternal(db,cache,(stagedDb,stagedCache)=>w.updateAdvertiserProfileV2({db:stagedDb,cache:stagedCache,auth:{sid:'GH',rol:'SUPERADMIN_PRINCIPAL'},advertiserId:'A',payload:{...payload,revision_perfil}}));
+  await db.flushLoginCache();return result;
+ };
+ const same=await save({pet:false,eco:false,contenido_adulto:true});
+ assert.equal(same.updated,false);assert.equal(same.firestore_writes,0);
+ assert.deepEqual(source,[['fence','anunciantes','A']]);assert.deepEqual(trace,[]);
+ assert.equal(row.revision_adulto,'APROBADA');
+ t.diagnostic(JSON.stringify({scenario:'no-op',source,kv:trace}));
+ trace.length=source.length=0;
+ const edited=await save({pet:true,contenido_adulto:true});
+ assert.equal(edited.updated,true);assert.equal(edited.firestore_writes,1);
+ assert.equal(row.pet,true);assert.equal(row.revision_adulto,'APROBADA');
+ assert(!trace.some(([,k])=>k.includes('relations:')||k.includes('account-bundle:')||k.includes('login:record:')));
+ assert(!source.some(([op])=>op==='query'));
+ t.diagnostic(JSON.stringify({scenario:'profile-only',source,kv:trace}));
+});
+
+test('P4-0025: revocación directa y cambio administrativo en el mismo commit no duplican el SID',async t=>{
+ const h=setup(t),key='gh:advertiser-relations:v104:A:initial';
+ const rows=[{id:'R',suscriptor_id:'S',anunciante_id:'A',activo:true,rol:'MANAGER',permisos:'EVENTOS'}];
+ const fence={doc:{revision_titularidad:'R1',funcionalidades:'EVENTOS'},updateTime:'T1'};
+ h.seed(key,{version:46,relation_revision:'R1',complete:true,data:rows});await h.access('S');
+ const raw={
+  async getVersioned(){return structuredClone(fence);},
+  async queryEqual(){assert.fail('No debe volver a consultar relaciones calientes');},
+  async commitPatches(entries){return entries.map(e=>({...e.before,...e.patch,id:e.id}));}
+ };
+ const db=w.withPrivateCacheV46(w.requestDb119(raw,{}),h.env);
+ await db.commitPatches([
+  {collection:'suscriptor_anunciante',id:'R',before:rows[0],patch:{activo:false},options:{updateTime:'TR'}},
+  {collection:'anunciantes_administracion',id:'A',before:fence.doc,patch:{revision_titularidad:'R2',funcionalidades:'PROMOS'},options:{updateTime:'T1'}}
+ ]);
+ assert.equal((await h.access('S')).state.version,2);
+ assert.equal(JSON.parse(h.raw.get(key)).relation_revision,'R2');
+ assert.equal(JSON.parse(h.raw.get(key)).data[0].activo,false);
 });
