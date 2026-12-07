@@ -13994,7 +13994,7 @@ class GldPublicCache119 {
   return {key,from,to,changes};
  }
  /** @param {string} key @param {GLDTrackedCityStore231|null|undefined} def @param {number} to @param {string[]|null|undefined} ids */
- async cityBookRead(key,def,to,ids,live=false){
+ async cityBookRead(key,def,to,ids,live=false,readOnly=false){
   const now=cityBookDay(Date.now());
   if(!cityBookCaptureEnabled(this.env)||!cityBookTracked191(def)||
      !Number.isSafeInteger(to)||to>now||to<now-CITY_BOOK_HORIZON||(live&&(!ids?.length||to!==now)))throw Error('Invalid publication cutoff');
@@ -14020,13 +14020,13 @@ class GldPublicCache119 {
    }
    if(!this.query('SELECT slot FROM packet WHERE slot=1').length){
     // A city that was only in legacy storage has no journal until its first put.
-    const old=await this.read(key,def),wanted=new Set(ids);
+    const old=await this.read(key,def,readOnly),wanted=new Set(ids);
     if(live&&!old&&!key.endsWith(':VIRTUAL'))throw Error('Falta la proyección pública vigente para preparar la diferencia urgente.');
     return {value:{[def.field]:(old?.[def.field]||[]).filter((/** @type {GLDRecord228} */ row)=>wanted.has(String(row[def.id]||row.id||'')))}};
    }
    return {value:{[def.field]:sortPublicCity119(key,rows)}};
   }
-  const current=await this.read(key,def);
+  const current=await this.read(key,def,readOnly);
   if(def.bootstrapOnce&&Number(current?.__gld_bootstrap_at||0)>=cityBookBoundary(to))throw Error('El origen nuevo necesita un corte posterior a su preparación inicial');
   const later=this.query('SELECT id,book_history FROM entities WHERE book_day>=?',to);
   if(!later.length)return {value:current};
@@ -14368,12 +14368,12 @@ class GldPublicCache119 {
  /**
 * @param {{ module: string; field: string; id:string }} def
 */
- async read(/** @type {string} */ key,def){
+ async read(/** @type {string} */ key,def,readOnly=false){
   const trace={module:def.module,source:'unknown'};
   (this.metrics.read_paths??=[]).push(trace);
   if(this.cached!==null){trace.source='memory';return this.cached;}
   const head=this.query('SELECT value,deleted FROM packet WHERE slot=1')[0];
-  if(!head){trace.source='legacy-kv';const legacy=await this.legacy(key);if(def.module==='employment'){this.state.storage.transactionSync(()=>this.initialize(legacy,def));this.cached=legacy;}return legacy;}
+  if(!head){trace.source='legacy-kv';const legacy=await this.legacy(key);if(def.module==='employment'&&!readOnly){this.state.storage.transactionSync(()=>this.initialize(legacy,def));this.cached=legacy;}return legacy;}
   if(head.deleted){trace.source='deleted-packet';return null;}
   const stored=JSON.parse(head.value);
   if(def.module==='efemerides'&&stored.__efem_packet140&&stored.__efem_packet140.updated_at===(stored.updated_at||'')){
@@ -14389,14 +14389,14 @@ class GldPublicCache119 {
   const result={...stored,[def.field]:sortPublicCity119(key,rows)};
   // Upgrade the old metadata-only row once per city. Subsequent cold reads
   // use the finished packet; normal saves replace the row they already wrote.
-  if(['guide','publicity','promos','events','employment'].includes(def.module)){
+  if(!readOnly&&['guide','publicity','promos','events','employment'].includes(def.module)){
    const snapshot=this.guideSnapshot135(result);
    if(snapshot!==null){
     try{this.query('UPDATE packet SET value=? WHERE slot=1',snapshot);}
     catch(error){console.warn(JSON.stringify({event:'gld_guide_snapshot_deferred',worker_version:WORKER_VERSION,error:errorMessage227(error)}));}
    }
   }
-  if(def.module==='efemerides'){
+  if(!readOnly&&def.module==='efemerides'){
    try{this.state.storage.transactionSync(()=>{const snapshot=this.efemSnapshot140(result);this.query('UPDATE packet SET value=? WHERE slot=1',snapshot);});}
    catch(error){console.warn(JSON.stringify({event:'gld_efemerides_snapshot_deferred',error:errorMessage227(error)}));}
   }
@@ -14416,13 +14416,13 @@ class GldPublicCache119 {
   }
  }
  /**
-  * @param {{key:string} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>})} body
+  * @param {{key:string,distributionRead?:boolean} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>})} body
   */
  async handle(body){
   const {key,op}=body,def=cityDefinition119(key);if(!def)throw Error('Invalid public cache key');
   if(op==='city-book-changes')return this.cityBookChanges(key,def,body.from,body.to);
-  if(op==='city-book-read')return this.cityBookRead(key,def,body.to,body.ids,body.current===true);
-  if(op==='get')return {value:await this.read(key,def)};
+  if(op==='city-book-read')return this.cityBookRead(key,def,body.to,body.ids,body.current===true,body.distributionRead===true);
+  if(op==='get')return {value:await this.read(key,def,body.distributionRead===true)};
   if(!['put','delete'].includes(op))throw Error('Invalid public cache operation');
   const bookTracked=cityBookCaptureEnabled(this.env)&&cityBookTracked191(def);
   const bookDay=bookTracked?cityBookDay(Date.now()):null;

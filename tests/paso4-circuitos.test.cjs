@@ -603,18 +603,16 @@ test('P4-0006: verificación compacta aplica la máscara y no guarda contenido p
  assert(Buffer.byteLength(result)<Buffer.byteLength(JSON.stringify(input)));
  t.diagnostic('Bytes de cuerpo simulados: '+Buffer.byteLength(JSON.stringify(input))+' → '+Buffer.byteLength(result));
 
- const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
- const from=source.indexOf('    function obtenerModuloCiudad('),to=source.indexOf('    async function obtenerEventosPromise(',from);
+ const {confirmedClient,legacySchema}=require('../plataforma/paquete-ciudad.js');
+ const modules={};for(const [name,spec] of Object.entries(legacySchema()))modules[name]={success:true,[spec.field]:[]};
+ const stored={city:'DOL',revision:1,modules,confirmedCutoff:1,validator:'a'.repeat(64),hasVetoes:false,stale:false};
  const requests=[],saved=[];
- const loader=Function('moduloPromises','gldLeerModuloCache','gldFetchJson','gldGuardarModuloCache',
-  source.slice(from,to)+';return obtenerModuloCiudad;')(new Map(),()=>null,
-   async(url,options)=>{requests.push([new URL(url).searchParams.get('vista'),options.cache]);return {data:{success:true}};},
-   (...args)=>saved.push(args));
- await Promise.all([loader('https://local.invalid/promos','p','', 'DOL',true,true),loader('https://local.invalid/promos','p','', 'DOL',true,true)]);
- assert.deepEqual(requests,[['visibilidad','no-store']]);
+ const loader=confirmedClient({storage:{get:async()=>stored,put:async value=>saved.push(value)},offline:()=>false,
+ fetchJson:async(url,options)=>{requests.push([new URL(url).searchParams.get('known'),options.cache]);return {city:'DOL',revision:1,confirmedCutoff:1,validator:stored.validator,hasVetoes:false,stale:false,unchanged:true};}});
+ const pair=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
+ assert.deepEqual(pair,[stored,stored]);
+ assert.deepEqual(requests,[[stored.validator,'no-store']]);
  assert.deepEqual(saved,[]);
- await loader('https://local.invalid/promos','p','', 'DOL');
- assert.equal(saved.length,1);
 });
 
 test('P4-0025: la base de relaciones omite la revisión sin perder bajas de deltas',async()=>{

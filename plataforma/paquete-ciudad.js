@@ -215,7 +215,7 @@
    * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
-    /** @type {Map<string,{retryAfter:number,request?:Promise<any>}>} */
+    /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
     const checks=new Map();
     const unavailable=city=>({city,stale:true,modules:{},needsVerification:{}});
     /** @param {string} city @param {{retryAfter:number}} entry */
@@ -246,9 +246,11 @@
       get(cityId){
         const city=String(cityId??'').trim();
         if(!city)return Promise.resolve(unavailable(city));
+        if(offline())return Promise.resolve(unavailable(city));
+        const day=Math.floor((clock()-4*3600000)/86400000);
         let entry=checks.get(city);
-        if(!entry||(entry.retryAfter&&clock()>=entry.retryAfter&&!offline())){
-          entry={retryAfter:0};entry.request=load(city,entry);checks.set(city,entry);
+        if(!entry||entry.day!==day||(entry.retryAfter&&clock()>=entry.retryAfter)){
+          entry={day,retryAfter:0};entry.request=load(city,entry);checks.set(city,entry);
         }
         return entry.request;
       }
