@@ -2291,18 +2291,22 @@
       ],
       "aud": [],
       "prioridad": "alta",
-      "causa": "Vigencia y revocación se apoyan en deltas; optimización sujeta a seguridad",
-      "estado": "pendiente_diagnostico",
-      "correccion": null,
-      "pruebas": [],
+      "causa": "Enumeración repetida de deltas y lecturas de revisiones/copias de autorización que duplican la autoridad existente; se conserva la revisión durable de sesión y la revisión de titularidad.",
+      "estado": "en_correccion",
+      "correccion": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura.",
+      "pruebas": [
+        "CI 4/4 en 32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524: contrato transversal, editor, control integral y puerta de auditoría; casos frío/caliente, KV atrasado, respuesta de commit perdida, revocación antes/después y guardado de ficha idéntica."
+      ],
       "consumos": {
         "antes": null,
         "despues": null,
         "motivo": "Sin métricas reales antes/después bajo condiciones equivalentes"
       },
-      "commits": [],
+      "commits": [
+        "32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524"
+      ],
       "publicacion": "sin_cambio",
-      "siguiente": "Verificar revocación real y lecturas frías/calientes antes de tocar",
+      "siguiente": "Completar mínimo económico de invalidación por nombre, medición HTTP integral y coste DO/Firestore; acreditar seguridad ante fallo de revocación posterior, concurrencia durante guardado y retirada/reversión de deltas heredados. No fusionar ni instalar.",
       "objetivos": [
         3,
         4
@@ -2321,12 +2325,88 @@
           ],
           "accion_necesaria": "Verificar revocación real y lecturas frías/calientes antes de tocar",
           "estado": "pendiente",
-          "correccion_aplicada": null,
-          "prueba": null,
-          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente | 06/12/2026: En main 426f2e78 y frente f2d1de24, frío simulado: una lectura base, una consulta de Firestore, una escritura de caché, un LIST y un GET delta. Dos lecturas calientes: dos lecturas base, dos LIST y dos GET delta, cero Firestore/escrituras; la baja se respeta.",
+          "correccion_aplicada": "Candidato: paquete inverso existente gobernado por revisión de titularidad confirmada; consulta fuente sólo ante fallo de revisión, doble lectura de cerca en frío; paquete por suscriptor gobernado por generación durable de sesión. Sin deltas ni DELETE KV de autorización redundantes. Revocación por SID una vez por fase. Guardado de ficha sin diferencias omite escritura.",
+          "prueba": "tests/observabilidad/acceso-unificado201.test.mjs; tests/paso4-circuitos.test.cjs; tests/roles159/titularidad.test.cjs; comparación dinámica de funciones reales con DB/KV simulados.",
+          "resultado_prueba": "Pruebas documentadas; cierre completo pendiente | 06/12/2026: En main 426f2e78 y frente f2d1de24, frío simulado: una lectura base, una consulta de Firestore, una escritura de caché, un LIST y un GET delta. Dos lecturas calientes: dos lecturas base, dos LIST y dos GET delta, cero Firestore/escrituras; la baja se respeta. | 07/12/2026: PR #125, candidato sobre Worker 234, sin fusionar/instalar. Cuatro puertas CI aprobadas (47818623107, 47818622977, 47818623009, 47818622981). La comparación aislada usa tres vínculos; no es medición facturada ni recorrido HTTP completo. Revocación de sesiones antiguas previa y de sesiones emitidas durante el guardado al finalizar; el token intermedio puede existir durante el guardado. No acreditado bloqueo de toda esa ventana ni recuperación ante fallo del segundo revocado.",
           "consumos": {
             "antes": null,
-            "despues": null
+            "despues": null,
+            "motivo": "No hay medición productiva comparable autorizada.",
+            "comparativa_aislada": {
+              "vinculos": 3,
+              "kv": {
+                "dos_consultas_inversas": [
+                  10,
+                  2
+                ],
+                "dos_consultas_por_sid": [
+                  4,
+                  2
+                ],
+                "permisos": [
+                  23,
+                  5
+                ],
+                "nombre_y_permisos": [
+                  42,
+                  8
+                ],
+                "vinculo": [
+                  10,
+                  5
+                ]
+              },
+              "permisos_por_clave": {
+                "paquete_relaciones_GET": [
+                  2,
+                  1
+                ],
+                "prefijo_delta_LIST": [
+                  2,
+                  0
+                ],
+                "tres_delta_GET": [
+                  6,
+                  0
+                ],
+                "tres_paquetes_autorizacion_DELETE": [
+                  6,
+                  0
+                ],
+                "revision_y_copia_login_admin": [
+                  3,
+                  0
+                ],
+                "copia_admin_revision_y_payload": [
+                  4,
+                  4
+                ]
+              },
+              "ficha_identica": {
+                "kv": 0,
+                "lecturas_fuente": 1,
+                "escrituras_fuente": 0
+              },
+              "ficha_pet": {
+                "kv_relaciones": 0,
+                "revocaciones": 0,
+                "kv_lecturas_fixture": [
+                  "territorio:public:v1",
+                  "guide:advertiser:v2:A",
+                  "catalogs:commerce:v1"
+                ],
+                "escrituras_fuente": 1
+              },
+              "permisos_revocaciones": [
+                6,
+                6
+              ],
+              "vinculo_revocaciones": [
+                2,
+                2
+              ],
+              "advertencias": "Lectura inversa independiente comprueba versión administrativa; en frío añade consulta relaciones, relectura de revisión y PUT. Consulta GH por SID añade lectura durable; login ya conoce generación. Reconstrucción inicial de autorización heredada consulta administración. No acredita mínimo global."
+            }
           },
           "hallazgos_ids": [
             "C-03"
@@ -2334,9 +2414,9 @@
           "numero_ejecucion": 34,
           "traspaso": {
             "responsable": "worker233",
-            "siguiente_accion": "Reutilizar proyección de relaciones en la misma revisión sin enumerar ni leer todos los deltas por apertura. Acreditar invalidación de revocación y coherencia en frío, caliente y cambio con el arnés relaciones-cache-v104.test.cjs.",
-            "dependencia": "La enumeración incondicional está en cachedAdvertiserRelations104 del Worker. Mantener visibilidad inmediata de la baja y evitar memoización por tiempo sin autoridad de revisión.",
-            "referencia": "3fa03a87"
+            "siguiente_accion": "Completar mínimo económico de invalidación por nombre, medición HTTP integral y coste DO/Firestore; acreditar seguridad ante fallo de revocación posterior, concurrencia durante guardado y retirada/reversión de deltas heredados. No fusionar ni instalar.",
+            "dependencia": "PR #125 permanece borrador; no tocar producción ni otras intervenciones.",
+            "referencia": "32b60d7a7e2e1f8fdedf37a06c5acd2ea89e1524"
           }
         }
       ]
