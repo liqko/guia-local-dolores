@@ -1,3 +1,7 @@
+## 07/12/2026 — P4-0036-T01: ampliación original comprobada
+
+[47826151714](https://github.com/liqko/guia-local-dolores/actions/runs/47826151714): clic real en miniatura de galería Drive autorizada, candidato PR128. Miniatura 320×320/145.316 B; ampliación original 1080×1080/1.339.041 B, HTTP 200 en ambas, cierre correcto. No se alteran originales ni permisos. Inventario `eefa6ffc`. PR128 no publicado; permanecen las dependencias de autorización y verificación productiva, sesión privada y contabilidad de proveedor. PR122 intacto. No se inicia otra tarea.
+
 ## 07/12/2026 — P4-0036-T01: alcance transversal medido y optimización candidata PR128
 
 [47823859742](https://github.com/liqko/guia-local-dolores/actions/runs/47823859742): navegación real de Guía en frío/caliente, móvil y escritorio; 17/18 recursos externos de imagen en frío, todos reutilizados sin bytes de red al repetir. Los ocho recursos institucionales de Hosting (logo WebP 500×500, 28.958 B; fondo 1150×647, 118.976 B; ACP PNG 192×192, 9.203 B; cinco SVG 24×24, 5.414 B) suman 162.089 B CDP en primera descarga; Inicio, entrada Anunciante, GH y Suscriptores reutilizan URL inmutable sin transferencia adicional. El catálogo público contiene 11 ciudades sin campo de fondo propio ([47824449489](https://github.com/liqko/guia-local-dolores/actions/runs/47824449489)); se conserva el fondo común. Sin sesión privada, ni métricas de cuenta/facturas. No se observó proxy en la muestra comparativa.
