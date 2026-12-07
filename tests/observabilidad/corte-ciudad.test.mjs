@@ -575,7 +575,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(checkpoint.gh_summary.revisions.DOL,revision);
     assert.deepEqual(await (await confirmedIndex()).json(),installed);
     t.mock.method(globalThis,'fetch',async()=>assert.fail('Una consulta archivada no accede a Hosting ni a Firestore.'));
-    const queryCity=(known)=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'+(known===undefined?'':'&known='+encodeURIComponent(known))),env);
+    const queryCity=(known,from)=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=DOL'+(known===undefined?'':'&known='+encodeURIComponent(known))+(from===undefined?'':'&from='+from)),env);
     calls.length=0;
     const cold=await queryCity();assert.equal(cold.status,200,await cold.clone().text());
     const firstKeys=calls.filter(call=>call.op==='get').map(call=>call.key);
@@ -610,6 +610,18 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(acknowledgement.city,'DOL');assert.equal(acknowledgement.revision,revision);assert(!Object.hasOwn(acknowledgement,'modules'));
     assert(protocolHotCost.bodyBytes<protocolColdCost.bodyBytes);assert(protocolHotCost.cloudflare.public_store.calls<=protocolColdCost.cloudflare.public_store.calls);
     assert(protocolHotCost.cloudflare.kv.get_calls<=protocolColdCost.cloudflare.kv.get_calls);
+    const oldRevision=staged.manifest.DOL.revision;
+    const oldBook=JSON.parse(await readFile(join(stage,'plataforma/paquetes-ciudad',key,'completo-'+oldRevision+'.json'),'utf8'));
+    const bookTools=(await import('../../plataforma/paquete-ciudad.js')).default;
+    const differential=await queryCity('',oldRevision),differenceCost=await costOf(differential.clone()),difference=await differential.json();
+    assert(difference.delta,'La diferencia preparada durante la publicación debe estar archivada en Cloudflare.');
+    assert.equal(difference.delta.from,oldRevision);assert.equal(difference.delta.revision,revision);
+    assert.equal(difference.validator,protocolBook.validator);
+    assert.deepEqual(bookTools.applyDelta(oldBook,difference.delta).modules,protocolBook.modules);
+    assert(differenceCost.bodyBytes<protocolColdCost.bodyBytes);
+    assert(!JSON.stringify(difference.delta).includes('Retiro urgente'));
+    const wrongBase=await queryCity('',oldRevision-1);assert.equal(wrongBase.status,200);assert.deepEqual((await wrongBase.json()).modules,protocolBook.modules);
+    t.diagnostic(JSON.stringify({archivedDifference:{bodyBytes:differenceCost.bodyBytes,cloudflare:differenceCost.cloudflare}}));
     const originalClock=clock;
     try{
       assert(protocolBook.modules.activities.actividades.some(row=>row.actividad_id==='vence'));
