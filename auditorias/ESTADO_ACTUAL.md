@@ -1,3 +1,20 @@
+## 07/12/2026 — Coordinación única de integración (Dirección Técnica)
+
+El titular solicita organizar el trabajo concurrente sin reiniciar auditorías ni repetir instrucciones. Se conserva el inventario único del Paso 4, rama ejecución `ejecucion/paso-4-20261203`, y los responsables y pruebas aprobados. Dirección Técnica coordina la integración de todos los cambios, no los ejecutores individualmente: cada responsable conserva su PR, trabaja únicamente su alcance y comunica evidencia/bloqueo mediante el traspaso existente. No se abre otro trabajo para una tarea asignada. Ningún ejecutor fusiona cambios, instala Worker ni publica sin coordinación y autorización del titular. Un PR aprobado aisladamente no acredita compatibilidad con los demás.
+
+**Cola efectiva de integración — prioridad de recuperación funcional, sin detener desarrollos independientes:**
+
+| Bloque existente | PR | Dirección de ejecución |
+|---|---|---|
+| Gran Hermano, recuperación de consulta y autorización | #129 | Dirección Técnica; prioridad de funcionamiento. Comprobar edición vigente/anterior, sesión, guardados y demás consumidores; los controles generales no certifican todo el alcance. |
+| Relaciones y revocaciones | #125 | Responsable Worker; completar seguridad/consumo; entregar diferencias comprobadas a Dirección. |
+| Distribución común de ediciones | #130 | Dirección Técnica, P4-0006-T01; preservar #125 y #129; sin publicación parcial. |
+| Territorio transversal | #119 | Conservar ejecución existente; conciliar con los tres anteriores antes de integración. |
+| Imágenes | #128 | Responsable vigente; conservar pruebas y originales; pendiente economía neta, sin modificación Worker ni publicación. |
+| SEO, voz y otros cambios de interfaz | #126, #107, #104, #116, #117 | Mantener alcance de los responsables actuales; contrastar vigencia y solapamientos, sin fusionar ramas antiguas completas. |
+
+Conflicto constatado mediante comparación GitHub: #129, #125, #130 y #119 modifican `worker/worker.txt`; #129/#119/#116 modifican Administración; #130/#119/#128/#107/#104 modifican Anunciantes. La posibilidad de fusionar un PR individual no prueba compatibilidad del conjunto. Antes de cada entrega, Dirección Técnica coteja la base oficial fresca, integra exclusivamente diferencias aprobadas y ejecuta los controles transversales existentes sobre el candidato conjunto; verifica publicación y versión real por separado. Se conserva el criterio de aceptación vigente de las tres interfaces y el inventario de recorridos, sin crear pruebas obligatorias particulares por síntoma. #129 retiró el requisito separado y restauró el control general byte por byte en 3f3436e7. No se declara cobertura funcional completa ni se modifican las responsabilidades de ejecución ya acordadas. El titular recibe únicamente bloqueos de autorización o comprobación que no puedan resolverse técnicamente. Sin fusión, despliegue ni instalación por este registro.
+
 ## 07/12/2026 — GH: candidato de corrección comercial PR129
 
 PR #129 borrador, head 7e04af5a: sobre Worker 234 oficial se integra coeficientes y cobertura al productor diario privado, GET de precios/reglas/coeficientes/paquete fijo consulta edición confirmada, cliente reutiliza copia de ingreso y no marca fallo como carga exitosa. Prueba aislada ejecutada de funciones cliente reales con DOM simulado: carga correcta, reapertura sin render ni solicitudes, fallo mantiene loaded=0, guardado bloqueado, 0 peticiones. Regresiones de permisos y corte agregadas; controles integrales no comprobados. Pendiente contenido real de edición vigente/anterior, causa exacta de 401, restantes áreas de GH y conciliación PR125. Inventario 606dcbfe. No fusionado, no instalado ni publicados cambios de software. No constituye cierre integral.
