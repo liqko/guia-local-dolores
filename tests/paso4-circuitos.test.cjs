@@ -716,6 +716,11 @@ test('P4-0006: un lote comparte la edición confirmada y su autorización y cons
  const direct=worker.slice(worker.indexOf('async function routeCityDistribution232('),worker.indexOf('\n}\n',worker.indexOf('async function routeCityDistribution232(')));
  assert.doesNotMatch(direct,/projectCityBookRows|ctx\.cache\.get|city-book-read'/,'la lectura +18 autorizada usa filas materializadas en el corte');
  assert.match(direct,/city-book-protected-read235/);
+ assert.equal((direct.match(/adultGrant\(env,ctx\.request\)/g)||[]).length,2,'la fila +18 completa exige una segunda comprobación del permiso');
+ const deps=worker.slice(worker.indexOf('async function confirmedVetoDeps235('),worker.indexOf('async function adsVetoRows235('));
+ assert.doesNotMatch(deps,/createCache|GLD_CACHE_KV|seed/,'la consulta no completa dependencias desde KV');
+ const veto=worker.slice(worker.indexOf(' async readVeto235('),worker.indexOf(' async cityBookChanges('));
+ assert.doesNotMatch(veto,/legacy\(|initialize\(/,'la lectura de vetos no materializa copias ausentes');
  const fields={guide:'results',events:'events',promos:'promos',activities:'actividades',ads:'publicidades'};
  const specs=Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,{path:'/'+name,field,id:'id',query:{action:'publicas'}}]));
  const report={operations:{}},reads=[];

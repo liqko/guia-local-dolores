@@ -12062,13 +12062,40 @@ function retainAuthorizedRows232(published,current,id){
  /** @type {Map<string,GLDRecord228>} */
  const eligible=new Map();
  for(const row of current){const key=publicRowIdentity232(row,id);if(key)eligible.set(key,row);}
- return published.filter(row=>{
+ return published.flatMap(row=>{
   const key=publicRowIdentity232(row,id),live=key?eligible.get(key):null;
-  return live&&(!hasPublicRestriction232(live)||hasPublicRestriction232(row));
+  if(!live||hasPublicRestriction232(live)&&!hasPublicRestriction232(row))return [];
+  return retainAuthorizedParts235(row,/** @type {{veto235?:{parts?:string[]}}} */ (live).veto235?.parts);
  });
 }
+/** Identidad de una función o un horario; los heredados sin identidad usan su fecha, horario y ciudad. @param {unknown} item */
+function vetoPartKey235(item){
+ const row=/** @type {GLDRecord228} */ (item&&typeof item==='object'?item:{}),text=(/** @type {unknown} */ v)=>String(v??'').trim();
+ return text(row.evento_programacion_id||row.actividad_horario_id||row.id)||['',row.fecha,row.dia,row.dia_semana,row.hora_desde,row.hora_hasta,row.ciudad_id].map(text).join('|');
+}
+/** @param {unknown} list @param {(item:GLDRecord228)=>boolean} active @returns {string[]|undefined} */
+function vetoParts235(list,active){
+ if(!Array.isArray(list)||!list.length)return undefined;
+ return [...new Set(/** @type {GLDRecord228[]} */ (list).filter(item=>item&&typeof item==='object'&&active(item)).map(vetoPartKey235))];
+}
+/**
+ * Una función local o virtual retirada deja de mostrarse aunque el registro siga vigente por su otra parte.
+ * Sólo se quitan funciones de la edición confirmada; nunca se agregan.
+ * @param {GLDRecord228} row @param {string[]|undefined} parts @returns {GLDRecord228[]}
+ */
+function retainAuthorizedParts235(row,parts){
+ if(!Array.isArray(parts))return [row];
+ const field=Array.isArray(row.programacion)?'programacion':Array.isArray(row.horarios)?'horarios':null;
+ if(!field)return [row];
+ const list=/** @type {GLDRecord228[]} */ (row[field]),allowed=new Set(parts),kept=list.filter(item=>allowed.has(vetoPartKey235(item)));
+ if(kept.length===list.length)return [row];
+ if(!kept.length)return [];
+ if(field==='horarios')return [{...row,horarios:kept}];
+ const dates=kept.map(item=>String(item?.fecha??'').trim()).filter(Boolean).sort();
+ return [{...row,programacion:kept,...(dates.length?{fecha_desde:dates[0],fecha_hasta:dates.at(-1)}:{})}];
+}
 /** @typedef {Parameters<typeof projectCityBookRows>[0] & {id:string}} GLDPublicProjectionSpec235 */
-/** @typedef {{aid?:string,vip?:boolean,scope?:GLDRecord228|null,from?:string|null,formato?:string,cta?:string,content?:string,nivel?:unknown,c147?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
+/** @typedef {{aid?:string,vip?:boolean,parts?:string[],scope?:GLDRecord228|null,from?:string|null,formato?:string,cta?:string,content?:string,nivel?:unknown,c147?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
 /** @typedef {[string,boolean,string|number|null]|[string,boolean,string|number|null,GLDVetoExtra235]} GLDVetoFact235 */
 /** @typedef {GLDRecord228 & {bloqueado18?:boolean,veto235?:GLDVetoExtra235}} GLDVetoRow235 */
 // Cada hecho es una identidad, una restricción +18, un límite de vigencia y las dependencias propias del registro.
@@ -12098,11 +12125,13 @@ function vetoFact235(def,row){
   if(!published(row))return null;
   const end=eventPublicEnd206(row);
   until=end?Date.parse(end)+1:null;
-  extra={aid:text(row.anunciante_id||row.id_anunciante),vip:isVip(row),...(text(row.ciudad_id)==='VIRTUAL'?{scope:/** @type {GLDRecord228|null} */ (row.alcance_publicacion??null)}:{})};
+  const parts=vetoParts235(row.programacion,item=>item.activo!==false);
+  extra={aid:text(row.anunciante_id||row.id_anunciante),vip:isVip(row),...(parts?{parts}:{}),...(text(row.ciudad_id)==='VIRTUAL'?{scope:/** @type {GLDRecord228|null} */ (row.alcance_publicacion??null)}:{})};
  }else if(def.module==='activities'){
   if(!bool8(row.activo)||!gldPublicacionAdmisible206(row))return null;
   until=text(row.vigente_hasta)||null;
-  extra={aid:text(row.anunciante_id||row.id_anunciante),from:text(row.vigente_desde)||null};
+  const parts=vetoParts235(row.horarios,item=>item.activo===undefined||bool8(item.activo));
+  extra={aid:text(row.anunciante_id||row.id_anunciante),from:text(row.vigente_desde)||null,...(parts?{parts}:{})};
  }else if(def.module==='publicity'){
   if(!gldPublicacionAdmisible206(row)||text(row.estado).toUpperCase()!=='ACTIVA'||!bool9(row.aprobado))return null;
   const segments=/** @type {GLDRecord228[]} */ (Array.isArray(row.segmentacion)?row.segmentacion:[]);
@@ -12152,7 +12181,8 @@ function vetoDependencyKeys235(book,modules){
  const keys=new Set();
  for(const [name,payload] of Object.entries(book?.modules||{})){
   if(modules&&!modules.includes(name))continue;
-  if(name==='events'&&Array.isArray(payload?.events)&&payload.events.some((/** @type {GLDRecord228} */ row)=>String(row?.ciudad_id??'').trim()==='VIRTUAL'))keys.add(PUBLIC_KEY);
+  // La parte virtual de un evento puede llegar fusionada con la local; el territorio se prepara con cualquier evento publicado.
+  if(name==='events'&&Array.isArray(payload?.events)&&payload.events.length)keys.add(PUBLIC_KEY);
   if((name==='ads'||name.startsWith('ads_'))&&Array.isArray(payload?.publicidades)&&payload.publicidades.length){
    keys.add(KEYS.publicidad);keys.add(GLD_FUNC_KEY166);
    for(const row of /** @type {GLDRecord228[]} */ (payload.publicidades)){
@@ -12169,24 +12199,23 @@ function eventScopeMatches235(scope,city,place){
  return GLD_EVENTS145.matches({ciudad_id:'VIRTUAL',...(scope?{alcance_publicacion:scope}:{})},city,place);
 }
 /**
- * @param {GLDRequestEnvironment231} env @param {string[]} keys @param {Record<string,unknown>|undefined} known
+ * Dependencias preparadas al archivar la edición. Una ausencia no se completa desde KV durante la consulta:
+ * queda registrada y la autoridad no autoriza lo que depende de ella.
+ * @param {GLDRequestEnvironment231} env @param {string[]} keys @param {Record<string,unknown>|undefined} known @param {GLDReport228} report
  * @returns {Promise<Record<string,any>>}
  */
-async function confirmedVetoDeps235(env,keys,known){
+async function confirmedVetoDeps235(env,keys,known,report){
  /** @type {Record<string,any>} */
  const deps={};
  for(const key of keys)if(known&&Object.hasOwn(known,key))deps[key]=known[key];
- let missing=keys.filter(key=>!Object.hasOwn(deps,key));
+ const missing=keys.filter(key=>!Object.hasOwn(deps,key));
  if(!missing.length)return deps;
  const shared=/** @type {GLDActorEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231}} */ (env);
  const stored=await cityBookSharedState(shared,{op:'city-book-veto-deps235',keys:missing});
- Object.assign(deps,stored.deps);missing=stored.missing;
- if(missing.length){
-  // Preparación única de dependencias anteriores al Worker 235. Desde entonces cada cambio
-  // llega al coordinador con la marca compartida que ya registra la regla pública.
-  const kv=createCache(env);
-  const seed=Object.fromEntries(await Promise.all(missing.map(async key=>[key,vetoDependencyFact235(key,await kv.get(key))])));
-  Object.assign(deps,(await cityBookSharedState(shared,{op:'city-book-veto-deps235',keys:missing,seed})).deps);
+ Object.assign(deps,stored.deps);
+ if(stored.missing.length){
+  const audit=/** @type {GLDReport228 & {veto_deps_missing235?:string[]}} */ (report);
+  audit.veto_deps_missing235=[...new Set([...(audit.veto_deps_missing235||[]),...stored.missing])];
  }
  return deps;
 }
@@ -12199,6 +12228,7 @@ async function confirmedVetoDeps235(env,keys,known){
 async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
  const mod=String(context||'').trim().toUpperCase();
  if(!mod||/PROMO/.test(mod))return [];
+ if(!Object.hasOwn(deps,KEYS.publicidad)||!Object.hasOwn(deps,GLD_FUNC_KEY166))return [];
  const distribution=deps[GLD_FUNC_KEY166]?.d;
  const defaults=new Set(['GUIA','EVENTOS','ACTIVIDADES']);
  const section=(distribution&&Object.hasOwn(distribution,mod)?distribution[mod]:null)||{habilitado:defaults.has(mod)};
@@ -12257,37 +12287,47 @@ function confirmedVetoAuthority235(env,report,city,book,known,at){
  /** @param {string[]} keys */
  const dependencies=keys=>{
   const id=keys.join('\n');
-  if(!resolved.has(id))resolved.set(id,confirmedVetoDeps235(env,keys,known));
+  if(!resolved.has(id))resolved.set(id,confirmedVetoDeps235(env,keys,known,report));
   return /** @type {Promise<Record<string,any>>} */ (resolved.get(id));
  };
  const place=async()=>{
   const cities=(await dependencies([PUBLIC_KEY]))[PUBLIC_KEY]?.c,entry=cities&&Object.hasOwn(cities,city)?cities[city]:null;
   return entry?{provincia_id:String(entry[0]),pais_id:String(entry[1])}:null;
  };
- /** @param {string} name */
- const carriesVirtual=name=>{
-  const field=PUBLIC_FEATURES191[/** @type {keyof typeof PUBLIC_FEATURES191} */ (name)]?.field;
-  const rows=field?book.modules[name]?.[field]:null;
-  return Array.isArray(rows)&&rows.some((/** @type {GLDRecord228} */ row)=>String(row?.ciudad_id??'').trim()==='VIRTUAL');
- };
- /** @param {string} prefix @param {string} id @param {boolean} scoped @param {boolean} virtualRows */
- const union=async(prefix,id,scoped,virtualRows)=>{
-  const [own,virtual]=await Promise.all([read(prefix+city),city==='VIRTUAL'||!virtualRows?[]:(scoped?place():Promise.resolve(null)).then(where=>read(prefix+'VIRTUAL',{place:where}))]);
+ /**
+  * La copia VIRTUAL se consulta cuando la edición muestra un registro o una función que la copia propia
+  * de la ciudad no autoriza; no depende del ciudad_id de la fila archivada.
+  * @param {string} prefix @param {string} id @param {boolean} scoped @param {GLDRecord228[]|true} published
+  */
+ const union=async(prefix,id,scoped,published)=>{
+  const own=await read(prefix+city);
+  const covered=new Map(own.map(row=>[String(row[id]),new Set(row.veto235?.parts??[])]));
+  const needsVirtual=city!=='VIRTUAL'&&(published===true||published.some(row=>{
+   const parts=covered.get(publicRowIdentity232(row,id));
+   if(!parts)return true;
+   const list=Array.isArray(row.programacion)?row.programacion:Array.isArray(row.horarios)?row.horarios:[];
+   return list.some((/** @type {unknown} */ item)=>!parts.has(vetoPartKey235(item)));
+  }));
+  const virtual=needsVirtual?await (scoped?place():Promise.resolve(null)).then(where=>read(prefix+'VIRTUAL',{place:where})):[];
   /** @type {Map<string,GLDVetoRow235>} */
   const merged=new Map();
   for(const row of [...own,...virtual]){
    const key=String(row[id]),previous=merged.get(key);
-   merged.set(key,previous?{...previous,...(previous.bloqueado18||row.bloqueado18?{bloqueado18:true}:{}),veto235:{...row.veto235,...previous.veto235,vip:Boolean(previous.veto235?.vip||row.veto235?.vip)}}:row);
+   if(!previous){merged.set(key,row);continue;}
+   const parts=previous.veto235?.parts||row.veto235?.parts?[...new Set([...(previous.veto235?.parts??[]),...(row.veto235?.parts??[])])]:undefined;
+   merged.set(key,{...previous,...(previous.bloqueado18||row.bloqueado18?{bloqueado18:true}:{}),veto235:{...row.veto235,...previous.veto235,vip:Boolean(previous.veto235?.vip||row.veto235?.vip),...(parts?{parts}:{})}});
   }
   return [...merged.values()];
  };
+ /** @param {string} name @param {string} field */
+ const shown=(name,field)=>projectionRows228(/** @type {GLDPublicProjection228} */ (book.modules[name]),field);
  /** @param {string} name */
  return async name=>{
   const spec=PUBLIC_FEATURES191[/** @type {keyof typeof PUBLIC_FEATURES191} */ (name)]??(name.startsWith('ads_')?PUBLIC_FEATURES191.ads:null);
   if(!spec?.store)throw httpError('Módulo publicado desconocido.',503);
   const module=spec.store.module;
-  if(module==='events')return union(spec.store.prefix,spec.store.id,true,carriesVirtual(name));
-  if(module==='activities')return union(spec.store.prefix,spec.store.id,false,carriesVirtual(name));
+  if(module==='events')return union(spec.store.prefix,spec.store.id,true,shown(name,spec.field));
+  if(module==='activities')return union(spec.store.prefix,spec.store.id,false,shown(name,spec.field));
   if(module==='publicity'){
    const context=name==='ads'?String(spec.query?.modulo||'GUIA'):String(book.schema?.[name]?.context||name.slice(4).toUpperCase());
    const order=projectionRows228(/** @type {GLDPublicProjection228} */ (book.modules[name]),spec.field).map(row=>publicRowIdentity232(row,spec.id));
@@ -12491,8 +12531,11 @@ async function routeCityDistribution232(ctx,read=fetch,load){
   if(targets.length){
    try{
     const saved=/** @type {{rows:GLDRecord228[]}} */ (await cityBookSharedState(env,{op:'city-book-protected-read235',city,module:name,cutoff:checkpoint.cutoff,ids:targets}));
-    const protectedRows=new Map(saved.rows.filter(row=>adultFlag(row.contenido_adulto)).map(row=>[publicRowIdentity232(row,spec.id),row]));
-    safe=safe.map(row=>protectedRows.get(publicRowIdentity232(row,spec.id))??row);
+    // Segunda comprobación: una revocación concurrente del permiso +18 conserva la versión enmascarada.
+    if(saved.rows.length&&await adultGrant(env,ctx.request)){
+     const protectedRows=new Map(saved.rows.filter(row=>adultFlag(row.contenido_adulto)).map(row=>[publicRowIdentity232(row,spec.id),row]));
+     safe=safe.map(row=>protectedRows.get(publicRowIdentity232(row,spec.id))??row);
+    }
    }catch(error){
     if(!errorStatus227(error)||errorStatus227(error)!==503)throw error;
     console.warn(JSON.stringify({event:'gld_cut232_protected_unavailable',cutoff:checkpoint.cutoff,cloudflare_ray:ctx.request.headers.get('CF-Ray')}));
@@ -14210,46 +14253,66 @@ class GldPublicCache119 {
   this.vetoColumnsReady235=true;
  }
  /**
-  * Hechos de autorización de toda la copia en la misma fila de cabecera: cada confirmación lee una fila,
-  * no una por registro. Una copia que excede el límite de fila queda sin hechos y la lectura falla cerrada.
+  * Hechos de autorización de toda la copia en la fila de cabecera: cada confirmación lee una fila, no una por
+  * registro. Una copia mayor que el límite de fila usa las mismas partes de 1 MB que Efemérides.
   * @param {GLDTrackedCityStore231} def @param {GLDRecord228|null|undefined} packet
   */
  storeVeto235(def,packet){
   const rows=/** @type {GLDRecord228[]} */ (Array.isArray(packet?.[def.field])?packet[def.field]:[]);
   const facts=JSON.stringify(rows.map(row=>vetoFact235(def,row)).filter(Boolean));
-  this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',new TextEncoder().encode(facts).byteLength<=1500000?facts:null);
+  if(new TextEncoder().encode(facts).byteLength<=1500000){
+   if(this.vetoHadChunks235){this.vetoChunks235();this.query('DELETE FROM veto_chunks235');this.vetoHadChunks235=false;}
+   this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',facts);
+   return;
+  }
+  this.vetoChunks235();this.vetoHadChunks235=true;
+  const parts=utf8Chunks140(facts);
+  this.query('DELETE FROM veto_chunks235');
+  parts.forEach((value,id)=>this.query('INSERT INTO veto_chunks235(id,value) VALUES(?,?)',id,value));
+  this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',JSON.stringify({parts:parts.length}));
  }
- /** @param {string} key @param {GLDTrackedCityStore231} def */
- async prepareVeto235(key,def){
+ /** @param {string} raw @returns {unknown[]} */
+ readVetoFacts235(raw){
+  const stored=JSON.parse(raw);
+  if(Array.isArray(stored))return stored;
+  if(!stored||!Number.isInteger(stored.parts)||stored.parts<1)throw Error('Invalid prepared veto');
+  this.vetoChunks235();this.vetoHadChunks235=true;
+  const chunks=this.query('SELECT id,value FROM veto_chunks235 ORDER BY id');
+  if(chunks.length!==stored.parts||chunks.some((row,i)=>row.id!==i))throw Error('Incomplete prepared veto');
+  const facts=JSON.parse(chunks.map(row=>row.value).join(''));
+  if(!Array.isArray(facts))throw Error('Invalid prepared veto');
+  return facts;
+ }
+ /** @param {string} key @param {GLDTrackedCityStore231} def @param {boolean} [readOnly] */
+ async prepareVeto235(key,def,readOnly=false){
   this.ensureVetoColumns235();
   const head=this.query('SELECT veto_facts235 FROM packet WHERE slot=1')[0];
-  if(!head||head.veto_facts235!=null)return;
-  const current=await this.read(key,def);
+  if(!head||head.veto_facts235!=null)return false;
+  const current=await this.read(key,def,readOnly);
   this.state.storage.transactionSync(()=>this.storeVeto235(def,current));
+  return true;
  }
  /**
-  * Hechos vigentes de la copia operativa. Sólo una copia anterior al Worker 235 se prepara aquí, una vez;
-  * el corte la prepara antes. Nunca se proyecta ni se consulta una fuente compartida.
+  * Hechos vigentes de la copia operativa. El corte los prepara; una copia anterior al Worker 235 que el corte
+  * aún no recorrió los deriva una sola vez de su propia fila SQLite. Una copia nunca materializada no autoriza
+  * filas. Nunca se proyecta, se lee KV ni se consulta una fuente compartida.
   * @param {string} key @param {GLDTrackedCityStore231} def @param {{at:number,city?:string,place?:{provincia_id:string,pais_id:string}|null}} body
   */
  async readVeto235(key,def,body){
   const at=body.at;
   if(!VETO_MODULES235.has(def.module)||!Number.isSafeInteger(at))throw Error('Invalid publication veto read');
   this.ensureVetoColumns235();
+  const paths=this.metrics.read_paths??=[];
   let head=this.query('SELECT veto_facts235,deleted FROM packet WHERE slot=1')[0];
-  if(head?.veto_facts235==null){
-   if(!head){
-    const legacy=await this.legacy(key);
-    this.state.storage.transactionSync(()=>this.initialize(legacy??{[def.field]:[]},def));
-   }
-   await this.prepareVeto235(key,def);
+  if(!head){paths.push({module:def.module,source:'veto235-absent'});return {rows:[]};}
+  if(head.veto_facts235==null){
+   if(await this.prepareVeto235(key,def,true))paths.push({module:def.module,source:'veto235-prepared-once'});
    head=this.query('SELECT veto_facts235,deleted FROM packet WHERE slot=1')[0];
    if(head?.veto_facts235==null)throw Error('Prepared veto unavailable');
   }
-  (this.metrics.read_paths??=[]).push({module:def.module,source:'prepared-veto235'});
+  paths.push({module:def.module,source:'prepared-veto235'});
   if(head.deleted)return {rows:[]};
-  const facts=JSON.parse(String(head.veto_facts235));
-  if(!Array.isArray(facts))throw Error('Invalid prepared veto');
+  const facts=this.readVetoFacts235(String(head.veto_facts235));
   const city=String(body.city??''),place=body.place??null,today=argentinaDay155(at);
   const rows=[];
   for(const fact of facts){
@@ -14340,19 +14403,19 @@ class GldPublicCache119 {
   */
  async seedVetoDeps235(body){
   const keys=vetoDependencyKeys235(JSON.parse(String(body)));
-  if(!keys.length||!this.env.GLD_CACHE_KV)return;
+  if(!keys.length)return;
   const {missing}=this.vetoDeps235(keys);
   if(!missing.length)return;
+  if(!this.env.GLD_CACHE_KV)throw Error('Faltan dependencias de vigencia para archivar la edición');
   const kv=/** @type {{get:(key:string)=>Promise<string|null>}} */ (this.env.GLD_CACHE_KV);
-  const seed=Object.fromEntries(await Promise.all(missing.map(async key=>{const raw=await kv.get(key);return [key,vetoDependencyFact235(key,raw==null?null:JSON.parse(raw))];})));
+  // Cada GET de esta preparación única se cuenta con las lecturas KV heredadas del actor.
+  const seed=Object.fromEntries(await Promise.all(missing.map(async key=>{this.metrics.legacy_gets++;const raw=await kv.get(key);return [key,vetoDependencyFact235(key,raw==null?null:JSON.parse(raw))];})));
   this.vetoDeps235(missing,seed);
  }
  async respondCityBookShared232(body){
+  // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
+  if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
   const sharedResult=this.cityBookShared(body);
-  if(body.op==='city-book-archive-save232'){
-   try{await this.seedVetoDeps235(body.body);}
-   catch(error){console.error(JSON.stringify({event:'gld_veto_deps235_seed',message:errorMessage227(error)}));}
-  }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
   try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}
   catch(error){console.error(JSON.stringify({event:'gld_cut223_failure',part:'distribution',cutoff:sharedResult.failedCutoff,message:errorMessage227(error)}));}
@@ -14609,7 +14672,7 @@ class GldPublicCache119 {
  /**
   * @param {{op:'city-book-guard-urgent',day:number,guards:{city:string,module:string,id:string}[]}
   * | {op:'city-book-mark-shared',kind:string,dep?:{key:string,value:unknown}}
-  * | {op:'city-book-veto-deps235',keys:string[],seed?:Record<string,unknown>}
+  * | {op:'city-book-veto-deps235',keys:string[]}
   * | {op:'city-book-protected-save235',cutoff:number,entries:{city:string,module:string,rows:{id:string,row:GLDRecord228}[]}[]}
   * | {op:'city-book-protected-read235',city:string,module:string,cutoff:number,ids:string[]}
   * | {op:'city-book-once',name:string,to:number}
@@ -14647,7 +14710,7 @@ class GldPublicCache119 {
    });
    return {ok:true};
   }
-  if(input.op==='city-book-veto-deps235')return this.vetoDeps235(input.keys,input.seed);
+  if(input.op==='city-book-veto-deps235')return this.vetoDeps235(input.keys);
   if(input.op==='city-book-protected-save235'||input.op==='city-book-protected-read235')return this.protectedRows235(input);
   if(input.op==='city-book-once'){
    // Pendiente hasta que city-book-commit confirme una edición que la incluyó: una publicación fallida la repite en el próximo intento.
@@ -14734,13 +14797,13 @@ class GldPublicCache119 {
   const serialized=JSON.stringify(packet);
   return new TextEncoder().encode(serialized).byteLength<=maxBytes?serialized:null;
  }
+ vetoChunks235(){this.sql.exec('CREATE TABLE IF NOT EXISTS veto_chunks235 (id INTEGER PRIMARY KEY,value TEXT NOT NULL)');}
  efemChunks140(){this.sql.exec('CREATE TABLE IF NOT EXISTS efem_chunks140 (id INTEGER PRIMARY KEY,value TEXT NOT NULL)');}
  efemSnapshot140(/** @type {GLDRecord228} */ packet){
   const serialized=JSON.stringify(packet);
   if(new TextEncoder().encode(serialized).byteLength<=1500000){if(this.efemHadChunks140){this.efemChunks140();this.query('DELETE FROM efem_chunks140');}return serialized;}
   this.efemChunks140();this.efemHadChunks140=true;
-  const bytes=new TextEncoder().encode(serialized),decoder=new TextDecoder();let parts=[];
-  for(let i=0;i<bytes.length;i+=1000000)parts.push(decoder.decode(bytes.subarray(i,i+1000000),{stream:i+1000000<bytes.length}));
+  const parts=utf8Chunks140(serialized);
   this.query('DELETE FROM efem_chunks140');
   parts.forEach((value,id)=>this.query('INSERT INTO efem_chunks140(id,value) VALUES(?,?)',id,value));
   const {efemerides,...meta}=packet;return JSON.stringify({...meta,__efem_packet140:{parts:parts.length,updated_at:packet.updated_at||''}});
@@ -14952,6 +15015,12 @@ async function publicFeatures191(cache){
 }
 /** @param {Record<string,{field:string,id:string,metadata?:string[],window?:{from?:string,until?:string},family?:string,context?:string}>} features */
 function publicSchema191(features){return Object.fromEntries(Object.entries(features).map(([name,spec])=>[name,{field:spec.field,id:spec.id,metadata:spec.metadata||[],...(spec.window?{window:spec.window}:{}),...(spec.family?{family:spec.family,context:spec.context}:{})}]));}
+/** Partes UTF-8 de 1 MB bajo el límite de fila del proveedor; unidas reproducen el texto original. @param {string} serialized */
+function utf8Chunks140(serialized,size=1000000){
+ const bytes=new TextEncoder().encode(serialized),decoder=new TextDecoder(),parts=[];
+ for(let i=0;i<bytes.length;i+=size)parts.push(decoder.decode(bytes.subarray(i,i+size),{stream:i+size<bytes.length}));
+ return parts;
+}
 const CITY_BOOK_SHARED='city-book-shared-v1';
 /** @param {string} key */
 function cityBookSharedKind(key){
@@ -14970,6 +15039,23 @@ async function cityBookMarkShared(env,key,value){
   method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind,...(dep?{dep}:{})}),
  }));
  if(!response.ok)throw httpError('No se pudo registrar el cambio público.',503);
+}
+/**
+ * La marca compartida registra la dependencia reducida antes de su copia KV. Si la escritura KV falla,
+ * el coordinador vuelve al valor que KV conserva y la autoridad no difiere de la fuente derivada.
+ * @param {GLDActorEnvironment231} env @param {{get:(key:string)=>Promise<string|null>}} kv @param {string} key
+ * @param {()=>Promise<unknown>} write @param {unknown} value
+ */
+async function sharedKvWrite235(env,kv,key,write,value){
+ await cityBookMarkShared(env,key,value);
+ try{return await write();}
+ catch(error){
+  if(vetoDependencyKey235(key)){
+   try{const raw=await kv.get(key);await cityBookMarkShared(env,key,raw==null?null:JSON.parse(raw));}
+   catch(restore){console.error(JSON.stringify({event:'gld_veto_dep235_restore',key,message:errorMessage227(restore)}));}
+  }
+  throw error;
+ }
 }
 /** @param {GLDActorEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231}} env @param {GLDRecord228 & {op:string}} input */
 async function cityBookSharedState(env,input){
@@ -15395,7 +15481,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
  };
  const binding=new Proxy(kv,{get(target,prop){
   if(prop==='get')return async(/** @type {string} */ key,/** @type {{ type: string; }} */ options)=>{if(!cityDefinition119(key)||options?.type&&options.type!=='text')return target.get(key,options);const {value}=await read(key);bases.set(key,value);return value?JSON.stringify(value):null;};
-  if(prop==='put')return async(/** @type {string} */ key,/** @type {string} */ value,/** @type {GLDKvWriteOptions228|undefined} */ options)=>{if(!cityDefinition119(key)){await cityBookMarkShared(env,key,vetoDependencyKey235(key)?JSON.parse(value):undefined);return target.put(key,value,options);}if(options&&Object.keys(options).length)throw Error('Public cache TTL unsupported');const packet=JSON.parse(value);
+  if(prop==='put')return async(/** @type {string} */ key,/** @type {string} */ value,/** @type {GLDKvWriteOptions228|undefined} */ options)=>{if(!cityDefinition119(key))return sharedKvWrite235(env,target,key,()=>target.put(key,value,options),vetoDependencyKey235(key)?JSON.parse(value):undefined);if(options&&Object.keys(options).length)throw Error('Public cache TTL unsupported');const packet=JSON.parse(value);
    if(!bases.has(key)){
     // A full catalog rebuild has no preceding city read. Capture the current
     // packet and apply the source revisions collected by the rebuild, so rows
@@ -15413,7 +15499,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
     }
    }
    reads?.delete(key);await call(key,'put',packet);reads?.delete(key);bases.set(key,packet);};
-  if(prop==='delete')return async (/** @type {string} */ key)=>{if(!cityDefinition119(key)){await cityBookMarkShared(env,key,null);if(!target.delete)throw Error('Falta eliminación de KV.');return target.delete(key);}reads?.delete(key);await call(key,'delete');reads?.delete(key);bases.set(key,null);};
+  if(prop==='delete')return async (/** @type {string} */ key)=>{if(!cityDefinition119(key)){if(!target.delete)throw Error('Falta eliminación de KV.');const remove=target.delete.bind(target);return sharedKvWrite235(env,target,key,()=>remove(key),null);}reads?.delete(key);await call(key,'delete');reads?.delete(key);bases.set(key,null);};
   const value=Reflect.get(target,prop,target);return typeof value==='function'?value.bind(target):value;
  }});
  return new Proxy(env,{get(target,prop){return prop==='GLD_CACHE_KV'?binding:Reflect.get(target,prop,target);}});

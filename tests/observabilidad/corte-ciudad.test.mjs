@@ -1124,3 +1124,130 @@ test('P4-0006: Eventos y Actividades locales y virtuales se vetan con hechos pre
   assert.deepEqual(await fresh('activities').then(rows=>rows.map(row=>[row.actividad_id,row.bloqueado18===true])),[['taller',true],['online',false]]);
   assert.equal(kvGets,0);
 });
+
+test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes, sin preparación ni KV al leer', async t => {
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235};').toString('base64'));
+  const now=Date.parse('2026-11-10T15:00:00Z');t.mock.method(Date,'now',()=>now);
+  let kvGets=0,kvFail=null;
+  const kvData=new Map();
+  const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{
+    get:async key=>{kvGets++;if(kvFail?.get?.(key))throw Error('KV caído');return kvData.get(key)??null;},
+    put:async(key,value)=>{if(kvFail?.put?.(key))throw Error('KV caído');kvData.set(key,value);},
+    delete:async key=>{if(kvFail?.put?.(key))throw Error('KV caído');kvData.delete(key);}}};
+  const dbs=new Map(),actors=new Map();
+  const build=name=>{
+    if(!dbs.has(name)){const db=new DatabaseSync(':memory:');dbs.set(name,db);t.after(()=>db.close());}
+    const db=dbs.get(name);
+    return new internal.GldPublicCache119({storage:{sql:{exec(sql,...args){
+      const statement=db.prepare(sql);
+      if(statement.columns().length){const rows=statement.all(...args);return Object.assign(rows,{rowsRead:rows.length});}
+      const result=statement.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});
+    }},transactionSync(fn){db.exec('BEGIN');try{const x=fn();db.exec('COMMIT');return x;}catch(error){db.exec('ROLLBACK');throw error;}}}},env);
+  };
+  env.GLD_PUBLIC_CACHE={idFromName:name=>name,get:name=>({fetch:req=>{if(!actors.has(name))actors.set(name,build(name));return actors.get(name).fetch(req);}})};
+  const sql=(name,query,...args)=>dbs.get(name).prepare(query).all(...args);
+  const call=async(key,body,status=200)=>{
+    const r=await env.GLD_PUBLIC_CACHE.get('public-city-v119:'+key).fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({key,...body})}));
+    const out=await r.json();assert.equal(r.status,status,JSON.stringify(out));return out;
+  };
+  const shared=body=>env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify(body)}));
+  const territory={paises:[{pais_id:'AR'}],provincias:[{provincia_id:'BA',pais_id:'AR'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BA'}]};
+  const other=new Map([['territorio:public:v1',territory]]);
+  const isCity=key=>/^(events|activities):city:v2:/.test(key);
+  const cache={get:async key=>isCity(key)?(await call(key,{op:'get'})).value:structuredClone(other.get(key)??null),
+    put:async(key,value)=>{if(!isCity(key)){other.set(key,structuredClone(value));return;}const field=key.startsWith('events')?'events':'actividades';const base=(await call(key,{op:'get'})).value;await call(key,{op:'put',base:base??{[field]:[]},value});}};
+
+  // (1) Forma real: Actividades publicadas por horarios[].ciudad_id y Eventos con funciones locales y virtuales del mismo ID.
+  const activity={actividad_id:'M',nombre:'Mixta',ciudad_id:'DOL',activo:true,anunciante_id:'A'};
+  const hDol={actividad_horario_id:'h-dol',ciudad_id:'DOL',dia:'LUNES',hora_desde:'10:00'};
+  const hVirt={actividad_horario_id:'h-virt',ciudad_id:'VIRTUAL',dia:'MARTES',hora_desde:'18:00',modalidad:'VIRTUAL'};
+  await internal.syncActivityPreparedV2({cache,activityId:'M',next:activity,horarios:[hDol,hVirt]});
+  await internal.syncActivityPreparedV2({cache,activityId:'S',next:{...activity,actividad_id:'S',nombre:'Sólo virtual'},horarios:[{actividad_horario_id:'h-s',ciudad_id:'VIRTUAL',dia:'MIERCOLES'}]});
+  const scope={modo:'PROVINCIA',pais_id:'AR',provincia_id:'BA'};
+  const event={evento_id:'E',ciudad_id:'DOL',titulo:'Mixto',estado:'PUBLICADO',tipo_publicacion:'VIP',anunciante_id:'A',alcance_publicacion:scope};
+  const pDol={evento_programacion_id:'p-dol',ciudad_id:'DOL',fecha:'2026-11-20',hora_desde:'20:00'};
+  const pVirt={evento_programacion_id:'p-virt',ciudad_id:'VIRTUAL',fecha:'2026-11-25',hora_desde:'21:00'};
+  await internal.syncEventV2({cache,next:event,programacion:[pDol,pVirt]});
+  const activities=(await internal.getActivitiesCityV2({cache,cityId:'DOL',visibilityOnly:true})).actividades;
+  const events=(await internal.getEventsCityV2({cache,cityId:'DOL'})).events;
+  assert.deepEqual(activities.map(row=>[row.actividad_id,row.ciudad_id,row.horarios.length]).sort(),[['M','DOL',2],['S','DOL',1]],'ninguna fila archivada lleva ciudad_id VIRTUAL');
+  assert.deepEqual(events.map(row=>[row.evento_id,row.ciudad_id,row.programacion.map(p=>p.evento_programacion_id).sort().join()]),[['E','DOL','p-dol,p-virt']]);
+  const book={modules:{events:{success:true,events},activities:{success:true,actividades:activities}}};
+  // Sin territorio preparado la consulta no lo busca en KV: la función virtual con alcance provincial no se autoriza.
+  kvGets=0;
+  const blindReport={operations:{}};
+  const blind=internal.confirmedVetoAuthority235(env,blindReport,'DOL',book,undefined,now);
+  assert.deepEqual(internal.retainAuthorizedRows232(events,await blind('events'),'evento_id').map(row=>row.programacion.map(p=>p.evento_programacion_id)),[['p-dol']]);
+  assert.deepEqual(blindReport.veto_deps_missing235,['territorio:public:v1']);
+  assert.equal(kvGets,0,'una dependencia ausente no se completa desde KV al leer');
+  assert.equal((await shared({op:'city-book-mark-shared',kind:'territory',dep:{key:'territorio:public:v1',value:internal.vetoDependencyFact235('territorio:public:v1',territory)}})).status,200);
+  const authority=()=>internal.confirmedVetoAuthority235(env,{operations:{}},'DOL',book,undefined,now);
+  let current=authority();
+  assert.deepEqual(internal.retainAuthorizedRows232(activities,await current('activities'),'actividad_id').map(row=>[row.actividad_id,row.horarios.length]).sort(),[['M',2],['S',1]]);
+  assert.deepEqual(internal.retainAuthorizedRows232(events,await current('events'),'evento_id').map(row=>row.programacion.length),[2]);
+  // Retiro de la parte local: el registro sigue vigente por la virtual, pero la función local retirada deja de mostrarse.
+  await internal.syncActivityPreparedV2({cache,activityId:'M',next:activity,horarios:[hVirt],previousCities:['DOL','VIRTUAL']});
+  await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pDol,pVirt],programacion:[pVirt]});
+  current=authority();
+  const retainedActivities=internal.retainAuthorizedRows232(activities,await current('activities'),'actividad_id');
+  assert.deepEqual(retainedActivities.map(row=>[row.actividad_id,row.horarios.map(h=>h.actividad_horario_id).join()]).sort(),[['M','h-virt'],['S','h-s']]);
+  const retainedEvents=internal.retainAuthorizedRows232(events,await current('events'),'evento_id');
+  assert.deepEqual(retainedEvents.map(row=>[row.programacion.map(p=>p.evento_programacion_id).join(),row.fecha_desde,row.fecha_hasta]),[['p-virt','2026-11-25','2026-11-25']]);
+  // Nunca agrega funciones ajenas a la edición confirmada.
+  await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pVirt],programacion:[pVirt,{...pDol,evento_programacion_id:'p-nueva'}]});
+  assert.deepEqual(internal.retainAuthorizedRows232(retainedEvents,await authority()('events'),'evento_id').map(row=>row.programacion.map(p=>p.evento_programacion_id)),[['p-virt']]);
+  assert.equal(kvGets,0,'la autoridad no consulta KV');
+
+  // (2) Hechos que superan una fila se guardan en partes de 1 MB y se leen completos.
+  const big=Array.from({length:9000},(_,i)=>({promo_id:'promo-'+i+'-'+'x'.repeat(170),promo:'Descuento'}));
+  await call('promos:city:v1:DOL',{op:'put',base:{promos:[]},value:{promos:big}});
+  const chunked=await call('promos:city:v1:DOL',{op:'city-book-veto-read235',at:now,city:'DOL'});
+  assert.equal(chunked.rows.length,9000);
+  assert.ok(sql('public-city-v119:promos:city:v1:DOL','SELECT id FROM veto_chunks235').length>=2);
+  assert.match(sql('public-city-v119:promos:city:v1:DOL','SELECT veto_facts235 FROM packet WHERE slot=1')[0].veto_facts235,/^\{"parts":\d+\}$/);
+  await call('promos:city:v1:DOL',{op:'put',base:(await call('promos:city:v1:DOL',{op:'get'})).value,value:{promos:big.slice(0,2)}});
+  assert.equal((await call('promos:city:v1:DOL',{op:'city-book-veto-read235',at:now,city:'DOL'})).rows.length,2);
+  assert.equal(sql('public-city-v119:promos:city:v1:DOL','SELECT id FROM veto_chunks235').length,0);
+
+  // (3) La lectura no materializa copias ausentes; una copia anterior al 235 deriva sus hechos una sola vez de su fila SQLite.
+  kvGets=0;
+  const absent=await call('activities:city:v2:MAR',{op:'city-book-veto-read235',at:now,city:'MAR'});
+  assert.deepEqual(absent.rows,[]);
+  assert.deepEqual(absent.metrics.read_paths.map(x=>x.source),['veto235-absent']);
+  assert.equal(absent.metrics.rows_written,0);assert.equal(absent.metrics.legacy_gets,0);
+  await call('activities:city:v2:BAL',{op:'put',base:{actividades:[]},value:{actividades:[{...activity,actividad_id:'B',ciudad_id:'BAL'}]}});
+  dbs.get('public-city-v119:activities:city:v2:BAL').exec('UPDATE packet SET veto_facts235=NULL');
+  actors.delete('public-city-v119:activities:city:v2:BAL');
+  kvGets=0;
+  const once=await call('activities:city:v2:BAL',{op:'city-book-veto-read235',at:now,city:'BAL'});
+  assert.deepEqual(once.rows.map(row=>row.actividad_id),['B']);
+  assert.ok(once.metrics.read_paths.some(x=>x.source==='veto235-prepared-once'));
+  assert.equal(once.metrics.rows_written,1);assert.equal(once.metrics.legacy_gets,0);
+  const again=await call('activities:city:v2:BAL',{op:'city-book-veto-read235',at:now,city:'BAL'});
+  assert.equal(again.metrics.rows_written,0);assert.ok(!again.metrics.read_paths.some(x=>x.source==='veto235-prepared-once'));
+  assert.equal(kvGets,0);
+
+  // (3b) La preparación de dependencias al archivar no se omite: si KV falla, el archivo se rechaza.
+  const body=JSON.stringify({modules:{ads:{publicidades:[{publicidad_id:'P',anunciante_id:'Z'}]}}});
+  kvFail={get:key=>key==='publicity:contract:v101:Z'};
+  const rejected=await shared({op:'city-book-archive-save232',city:'DOL',revision:1,body});
+  assert.notEqual(rejected.status,200);assert.match(await rejected.text(),/KV caído/);
+  assert.equal(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key='publicity:contract:v101:Z'").length,0);
+  kvFail=null;kvGets=0;
+  await shared({op:'city-book-archive-save232',city:'DOL',revision:1,body});
+  assert.deepEqual(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key IN ('catalogs:publicidad:v1','admin:functional-settings:v1','publicity:contract:v101:Z') ORDER BY key").map(r=>r.key),
+    ['admin:functional-settings:v1','catalogs:publicidad:v1','publicity:contract:v101:Z']);
+  assert.equal(kvGets,3,'tres GET únicos de preparación');
+
+  // (4) Si falla la copia KV de una dependencia, el coordinador vuelve al valor que KV conserva.
+  const catalogKey='catalogs:publicidad:v1',oldCatalog={ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'}]};
+  kvData.set(catalogKey,JSON.stringify(oldCatalog));
+  const proxied=internal.coordinatedCities119(env,{operations:{}});
+  kvFail={put:key=>key===catalogKey};
+  await assert.rejects(proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]})),/KV caído/);
+  await assert.rejects(proxied.GLD_CACHE_KV.delete(catalogKey),/KV caído/);
+  kvFail=null;
+  assert.deepEqual(JSON.parse(sql('city-book-shared-v1','SELECT value FROM city_book_veto_dep235 WHERE key=?',catalogKey)[0].value),internal.vetoDependencyFact235(catalogKey,oldCatalog));
+  await proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]}));
+  assert.deepEqual(JSON.parse(sql('city-book-shared-v1','SELECT value FROM city_book_veto_dep235 WHERE key=?',catalogKey)[0].value),{u:{}});
+});
