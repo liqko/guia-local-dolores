@@ -17291,10 +17291,8 @@ function subscriberEligible155(row){return !!row&&(row.activo===undefined||row.a
  * @param {{id:string,sid:string,aid:string,actor:unknown,active:boolean,advertiserName?:unknown,now:string,before:GLDRecord228|null|undefined,boundary?:GLDDelegationCut232|null}} options
  */
 function ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before,boundary}){
- const schedule=Number(WORKER_VERSION)>=232?{delegacion_corte232:active
-  ?roleName159(before?.rol)==='PROPIETARIO'&&truthy(before?.activo)?before?.delegacion_corte232??null
-   :boundary??{cutoff:cityBookBoundary(cityBookDay(Date.now())+1),role:null,perms:[]}
-  :null}:{};
+ // Private ownership is effective upon confirmed save, independently of public publication.
+ const schedule={delegacion_corte232:null};
  return {...schedule,relacion_id:id,suscriptor_id:sid,anunciante_id:aid,rol:'PROPIETARIO',activo:active,...(advertiserName?{anunciante_nombre:advertiserName}:{}),permisos:'',permisos_definidos:false,actualizado:now,actualizado_por:actor,...(!before?{fecha_alta:now}:{})};
 }
 // Unidades 2 y 7: estado público del anunciante. Nunca interviene en el acceso al panel.
@@ -17456,10 +17454,8 @@ async function commitOwnership155({db,aid,sid,actor,env=undefined,active=true,ex
  if(v.doc&&(String(v.doc.suscriptor_id)!==sid||String(v.doc.anunciante_id)!==aid))throw httpError('Vínculo inconsistente.',409);
  if((previous&&!v.doc)||(v.doc&&!v.updateTime))throw httpError('Cambió el vínculo. Reintentá.',409);
  if(expectedRevision!==undefined&&expectedRevision!==await wholeRevisionInternal(v.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
- const boundary=Number(WORKER_VERSION)>=232&&env&&active&&v.doc&&roleName159(v.doc.rol)!=='PROPIETARIO'
-  ?await delegationBoundary232(env,v.doc,'PROPIETARIO',[],normalizeDelegatedPermissions155,fence.doc):undefined;
- const patch=ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before:v.doc,boundary});
- if(v.doc&&v.doc.activo===active&&roleName159(v.doc.rol)==='PROPIETARIO'&&!affected.length&&!extra.length)return {success:true,updated:false,relacion:publicRelation155(v.doc),revision:await wholeRevisionInternal(v.doc)};
+ const patch=ownershipPatch155({id,sid,aid,actor,active,advertiserName,now,before:v.doc});
+ if(v.doc&&v.doc.activo===active&&roleName159(v.doc.rol)==='PROPIETARIO'&&!v.doc.delegacion_corte232&&!affected.length&&!extra.length)return {success:true,updated:false,relacion:publicRelation155(v.doc),revision:await wholeRevisionInternal(v.doc)};
  entries.push({collection:'suscriptor_anunciante',id,before:v.doc,patch,options:v.doc?{updateTime:v.updateTime}:{mustNotExist:true}});
  const ownedAdmin={...(fence.doc||{}),con_titular:!!active},adminPatch={revision_titularidad:crypto.randomUUID(),con_titular:!!active,...(rules?validityOnOwner155(ownedAdmin,rules,now):{})},adminAfter={...ownedAdmin,...adminPatch};
  entries.push({collection:'anunciantes_administracion',id:aid,before:fence.doc,patch:adminPatch,options:{updateTime:fence.updateTime}});
@@ -17553,8 +17549,9 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  const next={suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:String(advertiser.nombre||aid),rol:role,permisos:perms.join(', '),permisos_definidos:role!=='PROPIETARIO',activo:body.activo};
  if(role==='PROPIETARIO'){if(!isTopAdmin(auth))throw httpError('Sin autorización de titularidad.',403);if(typeof body.revision_titularidad!=='string'||!body.revision_titularidad)throw httpError('Volvé a abrir la ficha para confirmar la titularidad actual.',409);return commitOwnership155({cache,extra:[],creation:undefined,db,env,aid,sid,actor:auth.sid,active:body.activo,advertiserName:advertiser.nombre,expectedRevision:body.revision,expectedOwnershipRevision:body.revision_titularidad,snapshot});}
  const currentDoc=current.doc;
- if(currentDoc&&Object.entries(next).every(([k,v])=>currentDoc[k]===v))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
- const scheduled=Number(WORKER_VERSION)>=232?{delegacion_corte232:body.activo?await delegationBoundary232(env,currentDoc,role,perms,normalize,admin):null}:{};
+ if(currentDoc&&!currentDoc.delegacion_corte232&&Object.entries(next).every(([k,v])=>currentDoc[k]===v))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
+ // Explicitly authorized private roles do not wait for the public city-book cut.
+ const scheduled={delegacion_corte232:null};
  // The centralized relation mutation now revokes before and after its write.
  const [saved]=await db.commitPatches([{collection:'suscriptor_anunciante',id,before:current.doc,patch:{...next,...scheduled,relacion_id:id,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid},options:current.doc?{updateTime:current.updateTime,subscriberId:sid}:{newDocument:true,mustNotExist:true,subscriberId:sid}},...(delegationFence?[{collection:'anunciantes_administracion',id:aid,before:delegationFence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:delegationFence.updateTime}}]:[])]);
  return {success:true,updated:true,relacion:publicRelation155({...saved,id}),revision:await wholeRevisionInternal(saved),message:'Permisos guardados. El usuario debe volver a iniciar sesión.'};

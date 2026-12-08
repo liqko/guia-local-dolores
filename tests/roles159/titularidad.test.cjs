@@ -50,7 +50,7 @@ async function run(source,crypto,Encoder,assert){
  const check=async(name,fn)=>{await fn();passed.push(name);};
  const reject=async(p,status)=>assert.rejects(p,e=>e.status===status);
  await check('Asignación inicial: una escritura atómica, un propietario y revisión previa a consulta',async()=>{
-  const f=basic();const result=await gh(f,'OLD');assert.equal(result.relacion.rol,'PROPIETARIO');assert.deepEqual(active(f),['OLD']);assert.equal(f.commits.length,1);
+  const f=basic();const result=await gh(f,'OLD');assert.equal(result.relacion.rol,'PROPIETARIO');assert.deepEqual(active(f),['OLD']);assert.equal(f.commits.length,1);assert.equal(f.read(C,'OLD__A').doc.delegacion_corte232,null,'El alta privada no depende del corte');
   const first=f.trace.findIndex(x=>x[0]==='version'&&x[1]===ADM),query=f.trace.findIndex(x=>x[0]==='query'&&x[1]===C);assert.ok(first>=0&&first<query);assert.equal(f.trace.filter(x=>x[0]==='query'&&x[1]===C).length,1);
  });
  await check('Transferencia a manager existente: suspende administrador anterior y conserva cupos y datos comerciales',async()=>{
@@ -62,7 +62,7 @@ async function run(source,crypto,Encoder,assert){
   assert.equal(f.read(C,'M__A').doc.activo,false);assert.equal(f.read(C,'M__A').doc.permisos,'PROMOS');
   await reject(save({db:f.db,aid:A,auth:{sid:'OLD',owner:true},body:await body(f,'M',true,'MANAGER',['PROMOS'])}),403);
   await save({db:f.db,aid:A,auth:{sid:'NEW',owner:true},body:await body(f,'M',true,'MANAGER',['PROMOS'])});
-  assert.equal(f.read(C,'M__A').doc.activo,true);assert.equal(f.read(C,'D__A').doc.activo,false);
+  assert.equal(f.read(C,'M__A').doc.activo,true);assert.equal(f.read(C,'D__A').doc.activo,false);assert.equal(f.read(C,'M__A').doc.delegacion_corte232,null,'La delegación confirmada no queda diferida');
   assert.equal((await gh(f,'NEW')).updated,false);assert.equal(f.read(C,'M__A').doc.activo,true);
  });
  await check('Revocación: cero propietarios sin eliminar el anunciante y con delegaciones suspendidas',async()=>{
