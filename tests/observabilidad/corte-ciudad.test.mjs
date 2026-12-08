@@ -1406,7 +1406,9 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.equal(duplicateRead.status,200);const dedup=await duplicateRead.json();
   assert.equal(Object.keys(dedup.deps).length,1205);assert.equal(dedup.metrics.rows_read,1205);assert.equal(dedup.metrics.rows_written,0);
   const invalid=await shared({op:'city-book-veto-deps235',keys:[...scaleKeys,'private:forbidden']});assert.equal(invalid.status,503);
+  assert.equal(kvGets,0);assert.equal(kvRequests,0,'leer dependencias y el respaldo no consulta KV');
   await call('publicity:city:v2:'+scaleCity,{op:'put',base:{publicidades:[]},value:{publicidades:scaleRows}});
+  kvGets=0;kvRequests=0; // excluir la preparación de la copia operativa de la medición del visitante
   const publicScale=()=>internal.confirmedCityCopy232(env,scaleCity,{operations:{}},'',0);
   const publicRead=await publicScale();assert.equal(publicRead.status,200,await publicRead.clone().text());
   assert.equal((await publicRead.json()).modules.ads.publicidades.length,1205);
