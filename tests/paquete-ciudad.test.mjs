@@ -364,3 +364,21 @@ test('P4-0006: revalidación única al cruzar 01:00 ART, sin descargas en filtro
  now=cutoff;
  const [a,b]=await Promise.all([api.get('dolores'),api.get('dolores')]);assert.equal(a.confirmedCutoff,cutoff);assert.equal(a,b);assert.equal(requests,2);
 });
+
+test('PR130: confirmación acotada de sesión abierta, veto de misma revisión y ciudad activa',async()=>{
+ const {confirmedClient}=bookTools;
+ let now=1000,online=true,calls=0,stored,withdrawn=false;
+ const loader=confirmedClient({clock:()=>now,offline:()=>!online,storage:{get:()=>stored,put:b=>{stored=b;}},fetchJson:async url=>{
+  calls++;const token=(withdrawn?'b':'a').repeat(64),meta={city:'DOL',revision:1,confirmedCutoff:1000,validator:token,hasVetoes:withdrawn,stale:false};
+  if(new URL(url).searchParams.get('known')===token)return {...meta,unchanged:true};
+  const book=initial('DOL');book.modules.guide.results=withdrawn?[]:[{anunciante_id:'visible'}];return {...book,...meta};
+ }});
+ assert.equal((await loader.get('DOL')).modules.guide.results.length,1);
+ withdrawn=true;now+=299999;
+ await Promise.all([loader.get('DOL',true),loader.get('DOL',true)]);assert.equal(calls,1);
+ now++;
+ const [a,b]=await Promise.all([loader.get('DOL',true),loader.get('DOL',true)]);
+ assert.equal(a,b);assert.equal(calls,2);assert.equal(a.revision,1);assert.equal(a.hasVetoes,true);assert.deepEqual(a.modules.guide.results,[]);
+ online=false;now+=300000;
+ assert.deepEqual((await loader.get('DOL',true)).modules,{});assert.equal(calls,2);
+});
