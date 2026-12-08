@@ -24,7 +24,7 @@ async function run() {
     });
     await page.goto('https://fixture.invalid');
     await page.addScriptTag({ content: `
-      ${section('plataforma/carcasa.html','function efemEsc(','const efemCalendars=')}
+      ${section('plataforma/carcasa.html','function efemEsc(','let efemGeneration=')}
       ${section('plataforma/promos.html','function renderCards(','function toggleExtras(')}
       const itemsPerPage=10, hasMeaningfulData=()=>true, buildBannerSequence=()=>[];
       const safeUrl=String, escapeHtml=efemEsc, GLD_MEDIA={imageUrl:String};

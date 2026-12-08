@@ -3,7 +3,6 @@
 <head>
 <script src="/plataforma/apariencia.js"></script>
 
-<script src="/plataforma/territorio-cache.js?v=2"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
@@ -1965,15 +1964,11 @@
             if(window.GLD_ADULT?.hasGrant())return fetchJsonConTimeout(eventsEndpointCiudad,8000);
             const paquete=await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
             if(paquete?.modules.events)return paquete.modules.events;
-            const data=await fetchJsonConTimeout(eventsEndpointCiudad,8000);
-            return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'events',data);
+            throw Error('No hay una edición vigente de Eventos disponible.');
           })(),
           (async()=>{
-            const cached=!window.GLD_ADULT?.hasGrant?.()&&await window.GLD_PAQUETE_CIUDAD?.module?.(ciudadContexto.ciudad_id,'ads','EVENTOS');
-            if(cached)return cached;
-            const paquete=window.GLD_ADULT?.hasGrant()?null:await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
-            const data=await fetchJsonConTimeout(urlBanners,4500);
-            return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'ads',data,'EVENTOS');
+            if(window.GLD_ADULT?.hasGrant?.())return fetchJsonConTimeout(urlBanners,4500);
+            return await window.GLD_PAQUETE_CIUDAD.module(ciudadContexto.ciudad_id,'ads','EVENTOS')??{success:true,publicidades:[]};
           })()
         ]);
         if(eventResult.status!=='fulfilled') throw eventResult.reason || new Error('No se pudieron cargar los eventos.');

@@ -1,4 +1,4 @@
-// Adaptador manual del publicador único. La exclusión abarca preparación, activación y confirmación.
+// Adaptador GitHub del mismo publicador; Gran Hermano invoca el adaptador Web del Worker. La exclusión y verificación de archivos son comunes.
 import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -21,12 +21,12 @@ const dir=await mkdtemp(join(tmpdir(),'gld-urgent-')),stage=join(dir,'stage'),pl
 try{
  await mkdir(stage,{recursive:true});
  const result=await publicarPaquetes({mode:'urgent',stage,urgentScope,reusePublished:true,planPath,ghSummaryPath,coordinationToken:lease.token,observe:o=>operations.push(o)});
- const urgentSummary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
  if(result.changed){
+  const urgentSummary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
   await coord({action:'renew',token:lease.token});
-  await deployHosting({stage,mode:'urgent',token:await auth.getAccessToken(),baseIndex:JSON.parse(await readFile(planPath,'utf8')),observe:o=>operations.push(o),release:async args=>{await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args,urgentSummary});}});
- }else{
-  await publicarPaquetes({mode:'commit-urgent',stage,cutoff:result.cutoff,ghSummaryPath,coordinationToken:lease.token,observe:o=>operations.push(o)});
+  await deployHosting({stage,mode:'urgent',token:await auth.getAccessToken(),baseIndex:JSON.parse(await readFile(planPath,'utf8')),observe:o=>operations.push(o),release:async args=>{if(!args.files?.length)throw Error('Faltan archivos urgentes verificados');await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args,urgentSummary});}});
  }
+ // Sin diferencias no hay una edición que activar; no llamar al commit-urgent
+ // directo, que el Worker >=232 rechaza (la confirmación es del coordinador).
  console.log(JSON.stringify({cutoff:result.cutoff,changed:result.changed,operations}));
 }finally{try{await coord({action:'release',token:lease.token});}finally{await rm(dir,{recursive:true,force:true});}}
