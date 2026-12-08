@@ -751,6 +751,23 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const edition=await calendar.json();
     assert.equal(edition.corte,newCut);
     assert.deepEqual(edition.results.map(row=>[row.efemeride_id,row.nombre]),[['calendario','Título del corte']]);
+    // Balcarce conserva exactamente la misma revisión y sus filas autorizadas en dos cortes sin cambios.
+    const readBal=known=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=BAL&known='+encodeURIComponent(known||'')),env);
+    const before=await readBal('');assert.equal(before.status,200,await before.clone().text());
+    const baseBook=await before.json();assert.equal(baseBook.confirmedCutoff,newCut);
+    const baseClock=clock;
+    try{
+      for(const nextCut of [newCut+86400000,newCut+2*86400000]){
+        clock=nextCut+1000;
+        const committed=await archive({op:'city-book-commit',cutoff:nextCut,archive:true,gh_summary:{...summary,cutoff:nextCut,cities:{}}});
+        assert.equal(committed.status,200,await committed.text());
+        const response=await readBal(baseBook.validator);assert.equal(response.status,200,await response.clone().text());
+        const body=await response.clone().json(),spend=JSON.parse(decodeURIComponent(response.headers.get('x-gld-consumption')));
+        assert.equal(body.confirmedCutoff,nextCut);assert.equal(body.revision,baseBook.revision);assert.equal(body.validator,baseBook.validator);assert.equal(body.unchanged,true);assert(!Object.hasOwn(body,'modules'));assert(!Object.hasOwn(body,'delta'));
+        assert.equal(spend.firestore.read_calls,0);assert.equal(spend.cloudflare.kv.get_calls,0);assert.equal(spend.cloudflare.public_store.rows_written,0);
+        t.diagnostic(JSON.stringify({unchangedCut:{cutoff:nextCut,bodyBytes:Buffer.byteLength(await response.text()),worker:spend.cloudflare.worker_requests,doCalls:spend.cloudflare.public_store.calls,kv:spend.cloudflare.kv.get_calls}}));
+      }
+    }finally{clock=baseClock;}
   }
   if(compiled){const res=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/hosting-coordination',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({mode:'urgent',action:'release',token:leaseToken})}),env);assert.equal(res.status,200);}
 

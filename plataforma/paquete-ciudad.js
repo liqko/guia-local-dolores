@@ -529,7 +529,8 @@
           confirmation.onerror=()=>reject(confirmation.error);
           confirmation.onsuccess=()=>{
             const book=request.result,meta=confirmation.result;
-            resolve(book&&meta&&meta.revision===book.revision&&meta.validator===book.validator&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>(book.confirmedCutoff??0)?{...book,confirmedCutoff:meta.confirmedCutoff}:book);
+            if(meta&&(!book||meta.revision!==book.revision||meta.validator!==book.validator)){resolve(undefined);return;}
+            resolve(book&&meta&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>(book.confirmedCutoff??0)?{...book,confirmedCutoff:meta.confirmedCutoff}:book);
           };
         });
       },
@@ -539,7 +540,7 @@
        * @returns {Promise<Event>}
        */
       async put(book) {
-        const guideDigest=await historicalGuideDigest(book);
+        const guideDigest=await historicalGuideDigest(book).catch(()=>null);
         const db = await database();
         return new Promise((resolve, reject) => {
           const transaction = db.transaction('ciudades', 'readwrite');
