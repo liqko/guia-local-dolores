@@ -202,7 +202,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
       <label>Vigencia en minutos (1–1440) <input id="ghUrgenciaMinutos" type="number" min="1" max="1440" value="60"></label>
       <div class="toolbar"><button id="ghUrgenciaAutorizar" type="button">Autorizar alcance</button><button id="ghUrgenciaConsultar" type="button" class="sec">Consultar autorización</button><button id="ghUrgenciaRevocar" type="button" class="danger">Revocar autorización</button></div>
       <p id="ghUrgenciaEstado" role="status" class="muted"></p>
-      <div id="ghUrgenciaEjecucion" hidden><label>Alcance autorizado para urgent_scope <textarea id="ghUrgenciaScope" readonly rows="4"></textarea></label><button id="ghUrgenciaCopiar" type="button">Copiar alcance</button> <a href="https://github.com/liqko/guia-local-dolores/actions/workflows/firebase-hosting-merge.yml" target="_blank" rel="noopener noreferrer">Ejecutar el publicador existente en GitHub</a><p class="muted">En Run workflow, elegí main y pegá urgent_scope. Requiere acceso a GitHub; el Worker verifica autorización y alcance antes de publicar.</p></div>
+      <div id="ghUrgenciaEjecucion" hidden><label>Alcance autorizado <textarea id="ghUrgenciaScope" readonly rows="4"></textarea></label><button id="ghUrgenciaEjecutar" type="button">Publicar alcance autorizado</button><p class="muted">El publicador existente verifica el alcance, confirma la edición y recupera activaciones inciertas. No se requiere acceso a GitHub.</p></div>
     </details>
     <style>#ghSesionConexionEstado[data-atrasada]{color:#8f1725;background:#fff0f2;border:1px solid #a3152b;border-radius:6px;padding:8px 12px;font-weight:700}</style>
     <div class="card admin-hero"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1>Panel de administración general</h1><div class="muted">Guía Local · Autorizaciones, anunciantes y cupos</div></div><button class="sec" id="btnSalir">Salir</button></div></div>
@@ -1241,16 +1241,12 @@ function ghUrgencia235Preparar(){
  box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL';
  if(box.hidden||box.dataset.listo)return;
  box.dataset.listo='1';
- for(const [id,action] of [['Autorizar','autorizar'],['Consultar','consultar'],['Revocar','revocar']])document.getElementById('ghUrgencia'+id).addEventListener('click',()=>ghUrgencia235(action));
- document.getElementById('ghUrgenciaCopiar').addEventListener('click',async()=>{
-  const scope=document.getElementById('ghUrgenciaScope');
-  try{await navigator.clipboard.writeText(scope.value);}catch(_){scope.select();}
- });
+ for(const [id,action] of [['Autorizar','autorizar'],['Consultar','consultar'],['Revocar','revocar'],['Ejecutar','ejecutar']])document.getElementById('ghUrgencia'+id).addEventListener('click',()=>ghUrgencia235(action));
 }
 async function ghUrgencia235(action){
  if(GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL')return;
  const field=id=>document.getElementById('ghUrgencia'+id);
- const node=field('Estado'),execution=field('Ejecucion'),buttons=['Autorizar','Consultar','Revocar'].map(field);
+ const node=field('Estado'),execution=field('Ejecucion'),buttons=['Autorizar','Consultar','Revocar','Ejecutar'].map(field);
  let payload={};
  if(action==='autorizar'){
   const city=field('Ciudad').value.trim(),module=field('Modulo').value.trim(),ids=field('Ids').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),reason=field('Motivo').value.trim(),minutes=Number(field('Minutos').value);
@@ -1260,19 +1256,30 @@ async function ghUrgencia235(action){
  }else if(action==='revocar'){
   if(!confirm('¿Revocar la autorización urgente vigente?'))return;
   payload={action:'revocar',confirmar:true};
+ }else if(action==='ejecutar'){
+  const exception=execution.dataset.exception;
+  if(!exception||!confirm('¿Publicar ahora exclusivamente el alcance autorizado?'))return;
+  payload={action:'ejecutar',confirmar:true,exception};
  }
  buttons.forEach(b=>b.disabled=true);execution.hidden=true;field('Scope').value='';node.textContent='Consultando…';
  try{
   const data=await ghAdminRequest_('/publication/exceptions',payload,action==='consultar'?'GET':'POST');
+  if(data.publication){
+   const result=data.publication;
+   node.textContent=result.status==='confirmed'?'Publicación confirmada.':result.status==='unchanged'?'Sin diferencias: no se activó otra edición.':(result.message||'Publicación pendiente de confirmación. Consultá el estado.');
+   return;
+  }
   const current=data.current;
-  if(!current){node.textContent=action==='revocar'?'Autorización revocada.':'Sin autorización vigente.';return;}
+  if(!current){node.textContent=action==='revocar'?'Autorización revocada.':data.history?.[0]?.kind==='activated'?'Última publicación confirmada.':'Sin autorización vigente.';return;}
   if(!Number.isSafeInteger(current.until)||current.until<=Date.now())throw Error('La autorización ya no está vigente.');
   const scope=JSON.parse(current.scope).map(value=>{const [city,module,ids]=JSON.parse(value);return {city,module,ids};});
   if(!Array.isArray(scope)||!scope.length)throw Error('Alcance no confirmado.');
+  if(typeof current.id!=='string'||!current.id)throw Error('Falta el identificador de autorización.');
+  execution.dataset.exception=current.id;
   field('Scope').value=JSON.stringify(scope);
   node.textContent='Autorización vigente hasta '+new Date(current.until).toLocaleString('es-AR')+'. Aún no confirma una publicación.';
   execution.hidden=false;
- }catch(e){node.textContent=e.message||String(e);}
+ }catch(e){node.textContent=(e.message||String(e))+(action==='ejecutar'?' Consultá la autorización antes de reintentar.':'');}
  finally{buttons.forEach(b=>b.disabled=false);}
 }
 

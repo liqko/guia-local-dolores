@@ -1,4 +1,4 @@
-// Adaptador manual del publicador único. La exclusión abarca preparación, activación y confirmación.
+// Adaptador GitHub del mismo publicador; Gran Hermano invoca el adaptador Web del Worker. La exclusión y verificación de archivos son comunes.
 import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -24,7 +24,7 @@ try{
  if(result.changed){
   const urgentSummary=JSON.parse(await readFile(ghSummaryPath,'utf8'));
   await coord({action:'renew',token:lease.token});
-  await deployHosting({stage,mode:'urgent',token:await auth.getAccessToken(),baseIndex:JSON.parse(await readFile(planPath,'utf8')),observe:o=>operations.push(o),release:async args=>{await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args,urgentSummary});}});
+  await deployHosting({stage,mode:'urgent',token:await auth.getAccessToken(),baseIndex:JSON.parse(await readFile(planPath,'utf8')),observe:o=>operations.push(o),release:async args=>{if(!args.files?.length)throw Error('Faltan archivos urgentes verificados');await coord({action:'renew',token:lease.token});await coord({action:'activate',token:lease.token,...args,urgentSummary});}});
  }
  // Sin diferencias no hay una edición que activar; no llamar al commit-urgent
  // directo, que el Worker >=232 rechaza (la confirmación es del coordinador).

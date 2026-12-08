@@ -174,9 +174,9 @@ function ghCityMembership219(book){
 }
 /**
  * @preserve
- * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string}} options
+ * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string,urgentScope?:{city:string,module:string,ids:string[]}[]}} options
  */
-async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath }) {
+async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath, urgentScope }) {
   requireCut(previous.cutoff);
   requireCut(source.cutoff);
   validateManifest(previous.manifest);
@@ -242,6 +242,12 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
     const targetSchema=source.schema??book.schema;
     const descriptors=schemaOf(targetSchema?{schema:targetSchema}:book);
     const changesInput={...input.changes};
+    if(urgent&&urgentScope){
+      for(const [name,change] of Object.entries(changesInput)){
+        const approved=urgentScope.find(entry=>entry.city===city&&entry.module===name),spec=descriptors[name];
+        if(!approved||!spec||!Array.isArray(change.upsert)||!Array.isArray(change.remove)||change.upsert.some(row=>!approved.ids.includes(idOf(row,spec.id)))||change.remove.some(id=>!approved.ids.includes(String(id)))||Object.keys(change.metadata??{}).length)throw Error('La diferencia excede el alcance urgente autorizado.');
+      }
+    }
     for (let [name,replacement] of Object.entries(input.replacements??{})) {
       if (!Object.hasOwn(descriptors,name)||Object.hasOwn(changesInput,name)) throw Error('Módulo público duplicado o inválido');
       if(!urgent){const protectedRows=protectedIds(city,name);if(protectedRows.size){const {field,id}=descriptors[name];const original=publicationRows(book.modules[name]?.[field]??[]);replacement={...replacement,[field]:[...publicationRows(replacement[field]).filter(row=>!protectedRows.has(idOf(row,id))),...original.filter(row=>protectedRows.has(idOf(row,id)))]};}}
@@ -584,7 +590,7 @@ async function publicarPaquetes(settings) {
     const baseCut=previous.cutoff;
     const source = await call({op:'urgent',cutoff:baseCut,scope});
     if (source.urgent !== true || source.cutoff !== baseCut || source.after !== baseCut) throw Error('Respuesta urgente inválida');
-    return aplicarCorte({previous,source,readPublished,stage,reusePublished,ghSummaryPath});
+    return aplicarCorte({previous,source,readPublished,stage,reusePublished,ghSummaryPath,urgentScope});
   }
 
   if(recoverCurrent)throw Error('La recuperación pública no puede utilizar datos posteriores al corte autorizado');
@@ -751,6 +757,10 @@ async function verifyReleaseData({expected,version,token,files,allowRemovals,urg
  if(meta.status!=='FINALIZED')throw Error('La versión de Hosting todavía no está finalizada.');
  if(urgent&&base.get('/plataforma/territorio-cache.js')!==next.get('/plataforma/territorio-cache.js'))
   throw Error('Una urgencia no puede modificar el catálogo territorial.');
+ if(urgent){
+  for(const [path,hash] of base)if(!path.startsWith(packageRoot)&&next.get(path)!==hash)throw Error('Una urgencia no puede modificar software ni archivos ajenos.');
+  for(const [path,hash] of next)if(!path.startsWith(packageRoot)&&base.get(path)!==hash)throw Error('Una urgencia no puede incorporar archivos ajenos.');
+ }
  const verified=new Map();
  for(const [path,body] of files){
   if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||next.get(path)!==await sha256(await gzip(body)))
@@ -796,7 +806,7 @@ async function releaseHostingVersion(settings){
  * @preserve
  * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
  * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
- * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,files?:[string,string][]})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
  */
 async function deployHosting(settings){
   const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
@@ -836,7 +846,8 @@ async function deployHosting(settings){
      const territoryPath='/plataforma/territorio-cache.js';
      const territoryCode=(mode==='overlay'||mode==='code')&&staged.includes(territoryPath)
       ?await readFile(join(stage,territoryPath),'utf8'):undefined;
-     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode})});
+     const urgentFiles=mode==='urgent'?await Promise.all(staged.map(async path=>/** @type {[string,string]} */ (['/stage'+path,await readFile(join(stage,path),'utf8')]))):undefined;
+     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode}),...(urgentFiles?{files:urgentFiles}:{})});
      return {previous:active,version,metrics};
     }
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');

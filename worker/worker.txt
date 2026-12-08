@@ -16369,7 +16369,7 @@ var app_main_v35_default = {
       const url=new URL(request.url),path=clean(url.pathname);
       if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));
       if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));
-      if(Number(WORKER_VERSION)>=232&&path==='/superadmin/publication/exceptions')return await traced(await publicationExceptionRoute232(request,env));
+      if(Number(WORKER_VERSION)>=232&&path==='/superadmin/publication/exceptions')return await traced(await publicationExceptionRoute232(request,env,report));
       if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path,env));
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from'))):confirmedCityIndex232(env)));
@@ -17077,6 +17077,7 @@ async function confirmBeforeHosting232(actor,input,authorize){
  if(!expected||!version)throw Error('Falta la versión de Hosting que se debe verificar.');
  await observeHosting223('preconfirm',async observe=>{
   const supplied=input.files??[];
+  if(urgent&&!supplied.length)throw Error('Faltan los archivos de la edición urgente autorizada.');
   const paths=new Map(supplied);
   /** @type {[string,string][]} */
   const files=supplied.filter(([path])=>path.startsWith('/stage/')).map(([path,body])=>[path.slice('/stage'.length),body]);
@@ -17327,8 +17328,53 @@ async function publishedTerritory232(path,env){
  }
 }
 
-/** @param {Request} request @param {GLDHostingEnv231 & GLDRecord228} env */
-async function publicationExceptionRoute232(request,env){
+/** @param {GLDHostingEnv231 & GLDRecord228} env @param {string} exception @param {GLDReport228} report @param {()=>Promise<void>} authorize */
+async function executeUrgent235(env,exception,report,authorize){
+ if(!hostingConfig223(env))throw Error('El publicador de Cloudflare no está habilitado.');
+ const status=await hostingCoord223(env,{action:'exception-status'});
+ const permission=status.current;
+ if(permission?.id!==exception){
+  const activated=status.history?.find((/** @type {GLDRecord228} */ row)=>row.id===exception&&row.kind==='activated');
+  if(activated)return {status:'confirmed',version:activated.value?.version,recovered:true};
+  throw Error('La autorización solicitada no está vigente.');
+ }
+ const urgentScope=JSON.parse(permission.scope).map((/** @type {string} */ value)=>{const [city,module,ids]=JSON.parse(value);return {city,module,ids};});
+ const owner='gh-direct:'+exception+':urgent';
+ const coord=(/** @type {GLDRecord228} */ input)=>hostingCoord223(env,{...input,owner});
+ const lease=await coord({action:'acquire'});
+ if(!lease.token)return {status:'pending',message:'Otra publicación o recuperación mantiene la exclusión. Consultá el estado antes de reintentar.'};
+ const token=lease.token;
+ try{
+  return await observeHosting223('urgent-direct',async observe=>{
+   const publisher=GLD_PUBLICADOR223.createWebPublisher({identity:async()=> 'internal-urgent'});
+   const read=async(/** @type {string|URL} */ url,/** @type {RequestInit} */ options={})=>{
+    if(new URL(url).href!=='https://login.liqkoargentina.workers.dev/internal/city-books')return fetch(url,options);
+    if(typeof options.body!=='string')throw Error('Solicitud interna de urgencia inválida.');
+    const data=JSON.parse(options.body);
+    if(data.op!=='urgent')throw Error('Operación interna de urgencia no permitida.');
+    await coord({action:'exception-scope',token,exception,cutoff:data.cutoff,scope:data.scope});
+    return handleCityBookCut223({data,env,report});
+   };
+   const hosting=await hostingToken223(env,observe);
+   const baseVersion=await publisher.inspectHostingVersion({token:hosting,read,observe});
+   const result=await publisher.publicarPaquetes({mode:'urgent',stage:'/stage',urgentScope,reusePublished:true,planPath:'/plan.json',ghSummaryPath:'/summary.json',baseVersion,read,observe});
+   if(!result.changed)return {status:'unchanged',cutoff:result.cutoff};
+   const urgentSummary=JSON.parse(await publisher.io.readFile('/summary.json','utf8'));
+   await coord({action:'renew',token});
+   const deployed=await publisher.deployHosting({stage:'/stage',mode:'urgent',token:hosting,read,baseIndex:JSON.parse(await publisher.io.readFile('/plan.json','utf8')),observe,release:async args=>{
+    // El control de sesión se repite sólo al activar una urgencia real; no se usa caché de la solicitud inicial.
+    await authorize();
+    if(!args.files?.length)throw Error('Faltan los archivos preparados de la urgencia.');
+    await coord({action:'renew',token});
+    await coord({action:'activate',token,...args,urgentSummary,requireException:true});
+   }});
+   return {status:'confirmed',cutoff:result.cutoff,version:deployed.version};
+  });
+ }finally{await coord({action:'release',token});}
+}
+
+/** @param {Request} request @param {GLDHostingEnv231 & GLDRecord228} env @param {GLDReport228} report */
+async function publicationExceptionRoute232(request,env,report){
  const auth=await requireAdmin(env,request);
  const headers={'Cache-Control':'no-store'};
  if(!auth)return json({success:false,message:'Sesión administrativa requerida.'},401,headers);
@@ -17336,8 +17382,13 @@ async function publicationExceptionRoute232(request,env){
  if(request.method==='GET')return json({success:true,...await hostingCoord223(env,{action:'exception-status'})},200,headers);
  if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405,headers);
  const data=await request.json().catch(()=>null);
- if(!data||data.confirmar!==true||!['autorizar','revocar'].includes(data.action))return json({success:false,message:'Confirmación expresa requerida.'},400,headers);
+ if(!data||data.confirmar!==true||!['autorizar','revocar','ejecutar'].includes(data.action))return json({success:false,message:'Confirmación expresa requerida.'},400,headers);
  try{
+  if(data.action==='ejecutar'){
+   if(typeof data.exception!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(data.exception))throw Error('Identificador de autorización inválido.');
+   const authorize=async()=>{const live=await requireAdmin(env,new Request(request.url,{headers:request.headers}));if(!live||live.rol!=='SUPERADMIN_PRINCIPAL'||live.sid!==auth.sid)throw Error('La autorización administrativa dejó de estar vigente.');};
+   return json({success:true,publication:await executeUrgent235(env,data.exception,report,authorize)},200,headers);
+  }
   const result=await hostingCoord223(env,{action:data.action==='autorizar'?'exception-issue':'exception-revoke',
    by:String(auth.sid||''),scope:data.scope,reason:data.reason,until:data.until});
   return json({success:true,...result},200,headers);
@@ -17867,9 +17918,9 @@ function createCutCore({ io, join, isDeepStrictEqual, encodeCity: encodeCity2, b
   }
   /**
    * @preserve
-   * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string}} options
+   * @param {{previous:GLDCutIndex231,source:GLDCutSource231,readPublished:(path:string)=>Promise<Partial<GLDCutBook231 & GLDCutDelta231>|null>,stage:string,forceStage?:boolean,reusePublished?:boolean,ghSummaryPath?:string,urgentScope?:{city:string,module:string,ids:string[]}[]}} options
    */
-  async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath }) {
+  async function aplicarCorte({ previous, source, readPublished, stage, forceStage = false, reusePublished = false, ghSummaryPath, urgentScope }) {
     requireCut(previous.cutoff);
     requireCut(source.cutoff);
     validateManifest(previous.manifest);
@@ -17936,6 +17987,12 @@ function createCutCore({ io, join, isDeepStrictEqual, encodeCity: encodeCity2, b
       const targetSchema = source.schema ?? book.schema;
       const descriptors = schemaOf2(targetSchema ? { schema: targetSchema } : book);
       const changesInput = { ...input.changes };
+    if(urgent&&urgentScope){
+      for(const [name,change] of Object.entries(changesInput)){
+        const approved=urgentScope.find(entry=>entry.city===city&&entry.module===name),spec=descriptors[name];
+        if(!approved||!spec||!Array.isArray(change.upsert)||!Array.isArray(change.remove)||change.upsert.some(row=>!approved.ids.includes(idOf2(row,spec.id)))||change.remove.some(id=>!approved.ids.includes(String(id)))||Object.keys(change.metadata??{}).length)throw Error('La diferencia excede el alcance urgente autorizado.');
+      }
+    }
       for (let [name, replacement] of Object.entries(input.replacements ?? {})) {
         if (!Object.hasOwn(descriptors, name) || Object.hasOwn(changesInput, name)) throw Error("M\xF3dulo p\xFAblico duplicado o inv\xE1lido");
         if (!urgent) {
@@ -18334,7 +18391,7 @@ function createPublisherCore({ io, join, isDeepStrictEqual, sha256: sha2562, byt
       const baseCut = previous.cutoff;
       const source2 = await call({ op: "urgent", cutoff: baseCut, scope });
       if (source2.urgent !== true || source2.cutoff !== baseCut || source2.after !== baseCut) throw Error("Respuesta urgente inv\xE1lida");
-      return aplicarCorte({ previous, source: source2, readPublished, stage, reusePublished, ghSummaryPath });
+      return aplicarCorte({ previous, source: source2, readPublished, stage, reusePublished, ghSummaryPath, urgentScope });
     }
     if (recoverCurrent) throw Error("La recuperaci\xF3n p\xFAblica no puede utilizar datos posteriores al corte autorizado");
     const source = await call({ op: privateSeparate ? "read-public" : "read", cutoff, publishedCutoff: previous?.cutoff ?? null, known: Object.keys(manifest), ...previous?.schema ? { schema: previous.schema } : {} }, !previous);
@@ -18499,6 +18556,10 @@ function createHostingCore({ io, join, isDeepStrictEqual, sha256: sha2562, gzip:
     if (meta.status !== "FINALIZED") throw Error("La versi\xF3n de Hosting todav\xEDa no est\xE1 finalizada.");
     if (urgent && base.get("/plataforma/territorio-cache.js") !== next.get("/plataforma/territorio-cache.js"))
       throw Error("Una urgencia no puede modificar el cat\xE1logo territorial.");
+    if(urgent){
+      for(const [path,hash] of base)if(!path.startsWith(packageRoot)&&next.get(path)!==hash)throw Error("Una urgencia no puede modificar software ni archivos ajenos.");
+      for(const [path,hash] of next)if(!path.startsWith(packageRoot)&&base.get(path)!==hash)throw Error("Una urgencia no puede incorporar archivos ajenos.");
+    }
     const verified = /* @__PURE__ */ new Map();
     for (const [path, body] of files) {
       if (!isPublishedData(path) || verified.has(path) || typeof body !== "string" || next.get(path) !== await sha2562(await gzip2(body)))
@@ -18555,7 +18616,7 @@ function createHostingCore({ io, join, isDeepStrictEqual, sha256: sha2562, gzip:
    * @preserve
    * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
    * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
-   * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+   * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,files?:[string,string][]})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
    */
   async function deployHosting(settings) {
     const { stage, mode, token, read = fetch, target, expected, baseIndex, overlayPaths, observe = (_step) => {
@@ -18597,7 +18658,8 @@ function createHostingCore({ io, join, isDeepStrictEqual, sha256: sha2562, gzip:
       if (release) {
         const territoryPath = "/plataforma/territorio-cache.js";
         const territoryCode = (mode === "overlay" || mode === "code") && staged.includes(territoryPath) ? await readFile(join(stage, territoryPath), "utf8") : void 0;
-        await release({ expected: active, version, ...territoryCode === void 0 ? {} : { territoryCode } });
+        const urgentFiles=mode==="urgent"?await Promise.all(staged.map(async path=>/** @type {[string,string]} */ (["/stage"+path,await readFile(join(stage,path),"utf8")]))):undefined;
+        await release({ expected: active, version, ...territoryCode === void 0 ? {} : { territoryCode }, ...(urgentFiles?{files:urgentFiles}:{}) });
         return { previous: active, version, metrics };
       }
       if (await latest() !== active) throw Error("Cambi\xF3 Hosting durante la preparaci\xF3n; la edici\xF3n nueva no se activ\xF3.");
@@ -18941,7 +19003,7 @@ var MAX_ATTEMPTS = 3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -19416,7 +19478,7 @@ var HostingCoordinator223 = class {
       }
       if (input.action === "exception-scope") {
         const value = requireLease(), permission = currentException();
-        if (!value.owner.endsWith(":urgent") || !validCut(input.cutoff) || !permission || permission.until <= now || value.exception && value.exception !== permission.id || permission.scope !== exceptionScope232(input.scope)) throw Error("El alcance solicitado no tiene autorizaci\xF3n vigente de Gran Hermano.");
+        if (!value.owner.endsWith(":urgent") || !validCut(input.cutoff) || !permission || permission.until <= now || value.exception && value.exception !== permission.id || input.exception !== void 0 && input.exception !== permission.id || permission.scope !== exceptionScope232(input.scope)) throw Error("El alcance solicitado no tiene autorizaci\xF3n vigente de Gran Hermano.");
         /** @preserve @type {string[]} */
         const approvedScope = JSON.parse(permission.scope);
         const exceptionCities = Array.from(new Set(approvedScope.map((scope) => String(JSON.parse(scope)[0]))));

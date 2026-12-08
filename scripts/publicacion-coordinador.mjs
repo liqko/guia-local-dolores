@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -400,7 +400,7 @@ export class HostingCoordinator223 {
   }
   if(input.action==='exception-scope'){
    const value=requireLease(),permission=currentException();
-   if(!value.owner.endsWith(':urgent')||!validCut(input.cutoff)||!permission||permission.until<=now||(value.exception&&value.exception!==permission.id)||permission.scope!==exceptionScope232(input.scope))throw Error('El alcance solicitado no tiene autorización vigente de Gran Hermano.');
+   if(!value.owner.endsWith(':urgent')||!validCut(input.cutoff)||!permission||permission.until<=now||(value.exception&&value.exception!==permission.id)||(input.exception!==undefined&&input.exception!==permission.id)||permission.scope!==exceptionScope232(input.scope))throw Error('El alcance solicitado no tiene autorización vigente de Gran Hermano.');
    /** @preserve @type {string[]} */
    const approvedScope=JSON.parse(permission.scope);
    const exceptionCities=Array.from(new Set(approvedScope.map(scope=>String(JSON.parse(scope)[0]))));

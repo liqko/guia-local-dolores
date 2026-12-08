@@ -451,12 +451,13 @@ test('PR130: contingencia autónoma sólo con huella previa y nunca como edició
  paths=[];await open({get:()=>null,put:()=>assert.fail(),getProof:()=>null,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'sin prueba previa, no aceptar Hosting');
 });
 
-test('PR130: Gran Hermano sólo autoriza y entrega alcance del publicador existente',async()=>{
+test('PR130: Gran Hermano autoriza y ejecuta por el publicador existente',async()=>{
  const source=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
  assert(source.includes("box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'"));
  assert(source.includes("ghAdminRequest_('/publication/exceptions',payload,action==='consultar'?'GET':'POST')"));
  assert(source.includes("payload={action:'autorizar',confirmar:true,scope:[{city,module,ids}],reason,until:Date.now()+minutes*60000}"));
- assert(source.includes('actions/workflows/firebase-hosting-merge.yml'));
+ assert(!source.includes('actions/workflows/firebase-hosting-merge.yml'));
+ assert(source.includes("payload={action:'ejecutar',confirmar:true,exception}"));
  assert(!source.includes('api.github.com/repos/liqko/guia-local-dolores/actions/workflows'));
 });
 
@@ -464,16 +465,17 @@ test('PR130: autorización urgente ejecuta la ruta administrativa real sin adela
  const {runInNewContext}=await import('node:vm');
  const html=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
  const api=html.match(/const API='([^']+)'/)[1],start=html.indexOf('function ghUrgencia235Preparar(){'),end=html.indexOf('function ghMostrarIndicadoresInicio195',start);
- const nodes=new Map(['235','Ciudad','Modulo','Ids','Motivo','Minutos','Autorizar','Consultar','Revocar','Estado','Ejecucion','Scope','Copiar'].map(key=>['ghUrgencia'+key,{value:'',dataset:{},hidden:true,disabled:false,textContent:'',addEventListener(){}}]));
+ const nodes=new Map(['235','Ciudad','Modulo','Ids','Motivo','Minutos','Autorizar','Consultar','Revocar','Estado','Ejecucion','Scope','Ejecutar'].map(key=>['ghUrgencia'+key,{value:'',dataset:{},hidden:true,disabled:false,textContent:'',addEventListener(){}}]));
  for(const [key,value] of Object.entries({Ciudad:'DOL',Modulo:'promos',Ids:'p1\\np2',Motivo:'Corrección urgente',Minutos:'60'}))nodes.get('ghUrgencia'+key).value=value.replace('\\n','\n');
  const calls=[],role={rol:'ADMIN_LOCAL'},scope=[{city:'DOL',module:'promos',ids:['p1','p2']}];
- const current={until:Date.now()+3600000,scope:JSON.stringify([JSON.stringify(['DOL','promos',['p1','p2']])])};
- const sandbox={GH_ADMIN_ACCESS:role,document:{getElementById:id=>nodes.get(id)},confirm:()=>true,Date,JSON,ghAdminRequest_:async(path,data,method)=>{calls.push({url:api+path,data,method});return {success:true,current:data.action==='revocar'?null:current};}};
+ const current={id:'exception-fixture',until:Date.now()+3600000,scope:JSON.stringify([JSON.stringify(['DOL','promos',['p1','p2']])])};
+ const sandbox={GH_ADMIN_ACCESS:role,document:{getElementById:id=>nodes.get(id)},confirm:()=>true,Date,JSON,ghAdminRequest_:async(path,data,method)=>{calls.push({url:api+path,data,method});return data.action==='ejecutar'?{success:true,publication:{status:'confirmed'}}:{success:true,current:data.action==='revocar'?null:current};}};
  const handler=runInNewContext(html.slice(start,end)+'\n;({run:ghUrgencia235,prepare:ghUrgencia235Preparar})',sandbox);
  handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,true);await handler.run('autorizar');assert.equal(calls.length,0);
  role.rol='SUPERADMIN_PRINCIPAL';handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,false);
  await handler.run('autorizar');assert.equal(calls[0].url,'https://login.liqkoargentina.workers.dev/superadmin/publication/exceptions');assert.equal(calls[0].method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data.scope)),scope);assert.equal(calls[0].data.confirmar,true);assert.deepEqual(JSON.parse(nodes.get('ghUrgenciaScope').value),scope);
- await handler.run('revocar');assert.equal(calls[1].data.action,'revocar');assert.equal(nodes.get('ghUrgenciaEjecucion').hidden,true);
+ await handler.run('ejecutar');assert.deepEqual(JSON.parse(JSON.stringify(calls[1].data)),{action:'ejecutar',confirmar:true,exception:'exception-fixture'});assert.match(nodes.get('ghUrgenciaEstado').textContent,/confirmada/);
+ await handler.run('revocar');assert.equal(calls[2].data.action,'revocar');assert.equal(nodes.get('ghUrgenciaEjecucion').hidden,true);
 });
 
 test('PR130: urgente sin diferencias no activa Hosting ni llama commit directo',async()=>{
@@ -502,4 +504,36 @@ test('PR130: respaldo transversal con prueba individual, sin restaurar vetos ni 
  let downloads=0;
  const open=confirmedClient({offline:()=>false,clock:()=>10000,storage:{get:()=>null,put:()=>assert.fail(),getProof:()=>proof,getHistorical:()=>result,putHistorical:()=>assert.fail()},fetchJson:async path=>{if(path.startsWith('https:'))throw Object.assign(Error('503'),{transportUnavailable:true});downloads++;return raw;}});
  assert.deepEqual((await open.get('DOL')).modules,{});assert.equal(downloads,0);
+});
+
+test('PR130: el ejecutor directo vincula excepción, exporta sólo alcance, activa con prueba y recupera confirmación',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const code=await readFile(new URL('../worker/worker.txt',import.meta.url),'utf8');
+ const start=code.indexOf('async function executeUrgent235('),end=code.indexOf('/** @param {Request} request @param {GLDHostingEnv231 & GLDRecord228} env @param {GLDReport228} report */',start);
+ assert(start>=0&&end>start);
+ const scope=[{city:'DOL',module:'promos',ids:['P']}],calls=[];
+ let changed=true,allowed=true,busy=false,activated=false,failAfter=false;
+ const permission={id:'exception-fixture',scope:JSON.stringify([JSON.stringify(['DOL','promos',['P']])])};
+ const sandbox={URL,Error,JSON,hostingConfig223:()=>true,observeHosting223:(_action,run)=>run(()=>{}),hostingToken223:async()=>'hosting-fixture',
+  hostingCoord223:async(_env,input)=>{calls.push(input);switch(input.action){case 'exception-status':return activated?{current:null,history:[{id:permission.id,kind:'activated',value:{version:'new'}}]}:{current:permission,history:[]};case 'acquire':return busy?{busy:true}:{token:'lease'};case 'activate':assert.equal(input.requireException,true);assert.equal(input.token,'lease');assert.equal(input.files[0][0],'/stage/package');activated=true;if(failAfter)throw Error('respuesta perdida');return {ok:true};default:return {ok:true};}},
+  handleCityBookCut223:async({data})=>{assert.equal(data.op,'urgent');assert.equal(JSON.stringify(data.scope),JSON.stringify(scope));return {success:true};},
+  GLD_PUBLICADOR223:{createWebPublisher:()=>({inspectHostingVersion:async()=> 'base',publicarPaquetes:async({urgentScope,read,baseVersion})=>{assert.equal(JSON.stringify(urgentScope),JSON.stringify(scope));assert.equal(baseVersion,'base');await read('https://login.liqkoargentina.workers.dev/internal/city-books',{body:JSON.stringify({op:'urgent',scope,cutoff:1000})});return {changed,cutoff:1000};},io:{readFile:async()=>JSON.stringify({cutoff:1000})},deployHosting:async({release})=>{await release({expected:'base',version:'new',files:[['/stage/package','prepared']]});return {version:'new'};}})}
+ };
+ const run=runInNewContext(code.slice(start,end)+'\n;executeUrgent235',sandbox);
+ const authorize=async()=>{if(!allowed)throw Error('permiso revocado');};
+ const execute=()=>run({},permission.id,{},authorize);
+ changed=false;assert.equal((await execute()).status,'unchanged');assert(!calls.some(x=>x.action==='activate'));assert.equal(calls.at(-1).action,'release');
+ assert.equal(calls.find(x=>x.action==='exception-scope').exception,permission.id);
+ changed=true;allowed=false;await assert.rejects(execute(),/permiso revocado/);assert(!calls.some(x=>x.action==='activate'));
+ allowed=true;busy=true;assert.equal((await execute()).status,'pending');busy=false;
+ failAfter=true;await assert.rejects(execute(),/respuesta perdida/);assert.equal((await execute()).status,'confirmed');assert.equal(calls.filter(x=>x.action==='activate').length,1);
+ await assert.rejects(run({},'otra-excepcion',{},authorize),/no está vigente/);
+});
+
+test('PR130: núcleo rechaza diferencias urgentes de otro registro',async t=>{
+ const {aplicarCorte}=await import('../scripts/publicacion-runtime-node.mjs');
+ const book=initial('DOL'),cutoff=Date.UTC(2026,11,8,4),stage=await mkdtemp(join(tmpdir(),'gld-scope-'));t.after(()=>rm(stage,{recursive:true,force:true}));
+ const previous={cutoff,manifest:{DOL:{key:'RE9M',revision:1,deltas:[]}}};
+ const source={cutoff,after:cutoff,urgent:true,complete:true,cities:[{city:'DOL',from:1,changes:{promos:{upsert:[{promo_id:'OTRO'}],remove:[]}}}]};
+ await assert.rejects(aplicarCorte({previous,source,stage,urgentScope:[{city:'DOL',module:'promos',ids:['P']}],readPublished:async()=>book}),/excede el alcance/);
 });
