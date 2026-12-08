@@ -95,15 +95,19 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
  const migrated=await cut(previous);assert.equal(migrated.cities[0].replacements.pharmacy.ciclos[0].sedes[0].direccion,'Calle nueva');assert.equal(migrated.cities[0].replacements.pharmacy.sede_contact_revision,234);
 });
 test('el lector público confirmado usa el ciclo autorizado, sólo veta IDs y no llama al preparador de corte',async()=>{
- const current={...OLD,ciclos:OLD.ciclos.map(c=>({...c,sedes:[{...c.sedes[0],telefono:'9999'}]}))};
- let reads=0;
- const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','projectCityBookRows','publicRowIdentity232','json',
- block('async function currentVetoRows235(', '/** @typedef {Parameters<typeof projectCityBookRows>')+ '\n'+
+ let authorityReads=0;
+ const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','cityBookActor','json',
+ "const VETO_LOCAL_MODULES235=new Set(['farmacias']);\n"+
+ "const currentVetoRows235=()=>{throw Error('no reproyectar el ciclo al leer')};\n"+
+ block('async function readPreparedVeto235(', '/**\n * @param {GLDRequestEnvironment231} env\n * @param {string} city')+'\n'+
  block('async function routeCityDistribution232(','/** @param {GLDPrivateRoute231} ctx */\nasync function routeAdult')+';return routeCityDistribution232;')(
  ()=> 'pharmacy',()=>true,{pharmacy:{...spec,prepareCut:()=>{throw Error('no preparar al leer')}}},m=>Error(m),(p,k)=>p[k],
  (published,live)=>published.filter(row=>live.some(x=>x.ciclo_id===row.ciclo_id)),()=>false,
- async(_s,_c,_t,_i,cache)=>{reads++;return cache.get('farmacias:city:v2:DOL');},(row,id)=>String(row[id]??''),(body,status,headers)=>Response.json(body,{status,headers}));
- const url=new URL('https://worker.invalid/farmacias?action=ciclo&ciudad_id=DOL'),cache={get:async key=>{assert.equal(key,'farmacias:city:v2:DOL');return current;},put:()=>{throw Error('escritura pública')}};
- const res=await read({path:'/farmacias',url,request:new Request(url),env:{},report:{},cache},undefined,async()=>({checkpoint:{cutoff:123},revision:1,book:{modules:{pharmacy:OLD}}}));
- assert.equal(res.status,200);assert.equal((await res.json()).ciclos[0].sedes[0].telefono,'1111');assert.equal(reads,1);
+ async(_env,key,op,args)=>{authorityReads++;assert.equal(key,'farmacias:city:v2:DOL');assert.equal(op,'city-book-veto-read235');assert(Number.isSafeInteger(args.at));return {ready:true,rows:[{ciclo_id:'C1'}]};},
+ (body,status,headers)=>Response.json(body,{status,headers}));
+ const url=new URL('https://worker.invalid/farmacias?action=ciclo&ciudad_id=DOL'),cache={get:async()=>{throw Error('lectura operativa pública')},put:()=>{throw Error('escritura pública')}};
+ const res=await read({path:'/farmacias',url,request:new Request(url),env:{GLD_PUBLIC_CACHE:{}},report:{},cache},undefined,async()=>({checkpoint:{cutoff:123},revision:1,book:{modules:{pharmacy:OLD}}}));
+ assert.equal(res.status,200);
+ const result=await res.json();
+ assert.deepEqual(result.ciclos.map(x=>x.ciclo_id),['C1']);assert.equal(result.ciclos[0].sedes[0].telefono,'1111');assert.equal(authorityReads,1);
 });
