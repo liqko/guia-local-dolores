@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 235             ║
-// ║          VERSIÓN 235 · CONTINUIDAD DE GRAN HERMANO            ║
+// ║                GUÍA LOCAL DOLORES · WORKER 236             ║
+// ║          VERSIÓN 236 · CONTINUIDAD DE GRAN HERMANO            ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '235';
+const WORKER_VERSION = '236';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -14446,26 +14446,23 @@ class GldPublicCache119 {
  async respondCityBookShared232(body){
   // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
   if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
-  let sharedResult=this.cityBookShared(body);
-  // Una edición archivada antes de la materialización se prepara una sola vez antes de entregarla.
-  // Un fallo conserva la edición sin autorizar su lectura y permite reintentar la preparación.
+  const sharedResult=this.cityBookShared(body);
+  // Sólo el preflight autorizado prepara o recupera dependencias de la edición confirmada.
+  // La marca inicial no acredita que las dependencias sigan presentes tras un fallo posterior.
   if(body.op==='city-book-archive-missing232'&&body.prepareVetoDeps&&'archived' in sharedResult&&sharedResult.archived&&'checkpoint' in sharedResult&&sharedResult.checkpoint){
    const name='veto-deps235',ready=this.query('SELECT done FROM city_book_once224 WHERE name=?',name)[0];
-   if(!ready?.done){
-    const checkpoint=/** @type {GLDPublicCheckpoint232} */ (sharedResult.checkpoint);
-    const keys=new Set();
-    for(const city of Object.keys(checkpoint.gh_summary?.revisions??{})){
-     const stored=this.cityBookArchive232({op:'city-book-archive-read232',city},checkpoint);
-     if(!stored.book||stored.stale)throw Error('La edición existente no está íntegra para preparar sus dependencias.');
-     for(const key of vetoDependencyKeys235(stored.book))keys.add(key);
-    }
-    const all=[...keys];for(let offset=0;offset<all.length;offset+=1000)await this.seedVetoKeys235(all.slice(offset,offset+1000));
-    this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,1) ON CONFLICT(name) DO UPDATE SET done=1',name,cityBookDay(Date.now()));
+   const checkpoint=/** @type {GLDPublicCheckpoint232} */ (sharedResult.checkpoint);
+   const keys=new Set();
+   for(const city of Object.keys(checkpoint.gh_summary?.revisions??{})){
+    const stored=this.cityBookArchive232({op:'city-book-archive-read232',city},checkpoint);
+    if(!stored.book||stored.stale)throw Error('La edición existente no está íntegra para preparar sus dependencias.');
+    for(const key of vetoDependencyKeys235(stored.book))keys.add(key);
    }
+   const all=[...keys];for(let offset=0;offset<all.length;offset+=1000)await this.seedVetoKeys235(all.slice(offset,offset+1000));
+   if(!ready?.done)this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,1) ON CONFLICT(name) DO UPDATE SET done=1',name,cityBookDay(Date.now()));
   }
   if(body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
-   await this.seedVetoKeys235(sharedResult.vetoMissing);
-   sharedResult=this.cityBookShared(body);
+   throw Error('Faltan dependencias de vigencia de la edición confirmada; se requiere la recuperación autorizada.');
   }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
   try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}

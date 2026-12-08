@@ -1316,9 +1316,16 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   kvData.set('territorio:public:v1',JSON.stringify(territory));
   kvFail={get:key=>key==='territorio:public:v1'};
   const oldArchive=()=>shared({op:'city-book-archive-read232',city:'DOL'});
-  assert.equal((await oldArchive()).status,503);
-  assert.equal(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key='territorio:public:v1'").length,0);
+  const blockedArchive=async()=>{
+    const before=kvGets,response=await oldArchive(),result=await response.json();
+    assert.equal(response.status,503,JSON.stringify(result));
+    assert.equal(kvGets,before,'la lectura pública no recupera dependencias desde KV');
+    assert.equal(result.metrics.legacy_gets,0);assert.equal(result.metrics.rows_written,0);
+    assert.equal(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key='territorio:public:v1'").length,0);
+  };
+  await blockedArchive();
   kvFail=null;kvGets=0;
+  await blockedArchive();assert.equal(kvGets,0,'KV disponible tampoco habilita recuperación pública');
   const preflight=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});
   assert.equal(preflight.status,200,await preflight.clone().text());assert.equal(kvGets,1);
   assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1);
@@ -1328,6 +1335,26 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   const catalogKey='catalogs:publicidad:v1',oldCatalog={ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'}]};
   kvData.set(catalogKey,JSON.stringify(oldCatalog));
   const proxied=internal.coordinatedCities119(env,{operations:{}});
+  // Doble fallo real después de la marca inicial: sólo el preflight autorizado recupera.
+  const territoryKey='territorio:public:v1';
+  const beforeRecovery=await (await shared({op:'city-book-checkpoint'})).json();
+  kvFail={put:key=>key===territoryKey,get:key=>key===territoryKey};
+  await assert.rejects(proxied.GLD_CACHE_KV.put(territoryKey,JSON.stringify({ciudades:[]})),/KV caído/);
+  assert.equal(sql('city-book-shared-v1',"SELECT done FROM city_book_once224 WHERE name='veto-deps235'")[0].done,1);
+  await blockedArchive();
+  const failedPreflight=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});
+  assert.equal(failedPreflight.status,503);
+  await blockedArchive();
+  kvFail=null;kvGets=0;
+  await blockedArchive();
+  const repair=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});
+  assert.equal(repair.status,200,await repair.clone().text());assert.equal(kvGets,1);
+  const recovered=await oldArchive();assert.equal(recovered.status,200);
+  assert.deepEqual((await recovered.json()).vetoDeps[territoryKey],internal.vetoDependencyFact235(territoryKey,territory));
+  const afterRecovery=await (await shared({op:'city-book-checkpoint'})).json();
+  assert.deepEqual(afterRecovery.gh_summary,beforeRecovery.gh_summary);assert.equal(afterRecovery.cutoff,beforeRecovery.cutoff);
+  assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,200);
+  assert.equal(kvGets,1,'preflight sano no vuelve a leer KV');
   kvFail={put:key=>key===catalogKey};
   await assert.rejects(proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]})),/KV caído/);
   await assert.rejects(proxied.GLD_CACHE_KV.delete(catalogKey),/KV caído/);
