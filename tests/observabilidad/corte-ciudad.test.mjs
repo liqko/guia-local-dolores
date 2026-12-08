@@ -1126,12 +1126,17 @@ test('P4-0006: Eventos y Actividades locales y virtuales se vetan con hechos pre
 });
 
 test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes, sin preparación ni KV al leer', async t => {
-  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235,confirmedCityCopy232,retainAuthorizedParts235,hmac2,adultPublic};').toString('base64'));
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235,confirmedCityCopy232,confirmedVetoDeps235,vetoDependencyKeys235,retainAuthorizedParts235,hmac2,adultPublic};').toString('base64'));
   const now=Date.parse('2026-11-10T15:00:00Z');t.mock.method(Date,'now',()=>now);
-  let kvGets=0,kvFail=null;
+  let kvGets=0,kvRequests=0,kvFail=null;
   const kvData=new Map();
   const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{
-    get:async key=>{kvGets++;if(kvFail?.get?.(key))throw Error('KV caído');return kvData.get(key)??null;},
+    get:async key=>{
+      kvRequests++;
+      const read=k=>{kvGets++;if(kvFail?.get?.(k))throw Error('KV caído');return kvData.get(k)??null;};
+      if(Array.isArray(key)){assert(key.length<=100);assert.equal(new Set(key).size,key.length);return new Map(key.map(k=>[k,read(k)]));}
+      return read(key);
+    },
     put:async(key,value)=>{if(kvFail?.put?.(key))throw Error('KV caído');kvData.set(key,value);},
     delete:async key=>{if(kvFail?.put?.(key))throw Error('KV caído');kvData.delete(key);}}};
   const dbs=new Map(),actors=new Map();
@@ -1366,4 +1371,68 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   kvFail=null;
   await proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]}));
   assert.deepEqual(JSON.parse(sql('city-book-shared-v1','SELECT value FROM city_book_veto_dep235 WHERE key=?',catalogKey)[0].value),{u:{}});
+
+  // (5) Escalabilidad: dos ciudades, 1.205 contratos de una ciudad y solapamiento entre ciudades.
+  const scaleCity='ESC',scaleOther='ESC2',scaleRevision=3;
+  const scaleRows=Array.from({length:1205},(_,i)=>({publicidad_id:'P-S'+i,anunciante_id:'A-S'+i,estado:'ACTIVA',aprobado:true,nivel:6,cta_tipo:'FICHA_ANUNCIANTE',formato:'IMAGEN',media:[],segmentacion:[{ciudad_id:scaleCity,ubicacion_id:'G',categoria_id:'GENERAL'}]}));
+  const contract={habilitada:true,activas_max:1,ciudades_sin_limite:true,categorias_sin_limite:true,permite_imagen:true,nivel:6,reglas_version:147};
+  const scaleKeys=scaleRows.map(row=>'publicity:contract:v101:'+row.anunciante_id);
+  for(const key of scaleKeys)kvData.set(key,JSON.stringify(contract));
+  const makeBook=(city,rows)=>({city,revision:scaleRevision,schema:{ads:{field:'publicidades',id:'publicidad_id',metadata:[]}},modules:{ads:{success:true,publicidades:rows}}});
+  const scaleBook=makeBook(scaleCity,scaleRows);
+  const otherBook=makeBook(scaleOther,scaleRows.slice(0,50).map(row=>({...row,segmentacion:[{ciudad_id:scaleOther,ubicacion_id:'G',categoria_id:'GENERAL'}]})));
+  const saveScale=book=>shared({op:'city-book-archive-save232',city:book.city,revision:book.revision,body:JSON.stringify(book)});
+  await proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify(oldCatalog));
+  kvGets=0;kvRequests=0;
+  const scaleSave=await saveScale(scaleBook);assert.equal(scaleSave.status,200,await scaleSave.clone().text());
+  assert.equal(kvGets,1205,'una lectura facturable por contrato ausente');
+  assert(kvRequests<=13,'las lecturas agrupadas evitan superar las 1.000 operaciones externas');
+  const otherSave=await saveScale(otherBook);assert.equal(otherSave.status,200,await otherSave.clone().text());
+  assert.equal(kvGets,1205,'la segunda ciudad reutiliza contratos ya preparados');
+  assert.equal((await (await shared({op:'city-book-archive-read232',city:scaleCity})).json()).book,undefined,'preparar no publica');
+  const scaleCheckpoint={...beforeRecovery.gh_summary,revisions:{...beforeRecovery.gh_summary.revisions,[scaleCity]:scaleRevision,[scaleOther]:scaleRevision}};
+  db.prepare('UPDATE city_book_gh_summary219 SET metadata=? WHERE slot=1').run(JSON.stringify(scaleCheckpoint));
+  const getScale=()=>shared({op:'city-book-archive-read232',city:scaleCity});
+  kvGets=0;kvRequests=0;
+  const scaleRead=await getScale();assert.equal(scaleRead.status,200,await scaleRead.clone().text());
+  const readResult=await scaleRead.json();
+  assert.deepEqual(readResult.book,scaleBook);
+  assert.equal(Object.keys(readResult.vetoDeps).length,1207);
+  assert.equal(readResult.vetoMissing.length,0);assert.equal(readResult.metrics.rows_written,0);
+  const fallbackReport={operations:{}};
+  const deps=await internal.confirmedVetoDeps235(env,internal.vetoDependencyKeys235(scaleBook),undefined,fallbackReport);
+  assert.deepEqual(deps,readResult.vetoDeps);
+  const duplicateRead=await shared({op:'city-book-veto-deps235',keys:[...scaleKeys,...scaleKeys.slice(0,50)]});
+  assert.equal(duplicateRead.status,200);const dedup=await duplicateRead.json();
+  assert.equal(Object.keys(dedup.deps).length,1205);assert.equal(dedup.metrics.rows_read,1205);assert.equal(dedup.metrics.rows_written,0);
+  const invalid=await shared({op:'city-book-veto-deps235',keys:[...scaleKeys,'private:forbidden']});assert.equal(invalid.status,503);
+  await call('publicity:city:v2:'+scaleCity,{op:'put',base:{publicidades:[]},value:{publicidades:scaleRows}});
+  const publicScale=()=>internal.confirmedCityCopy232(env,scaleCity,{operations:{}},'',0);
+  const publicRead=await publicScale();assert.equal(publicRead.status,200,await publicRead.clone().text());
+  assert.equal((await publicRead.json()).modules.ads.publicidades.length,1205);
+  assert.equal(kvGets,0);assert.equal(kvRequests,0,'la lectura y el respaldo no consultan KV');
+  // Una revocación después de la frontera del primer lote conserva la seguridad y no se sobrescribe.
+  const revoked=scaleKeys[1100];
+  await proxied.GLD_CACHE_KV.put(revoked,JSON.stringify({...contract,habilitada:false}));
+  assert.equal((await (await publicScale()).json()).modules.ads.publicidades.length,1204);
+  // Simular pérdida de más de 1.000 dependencias tras la marca inicial; sólo recuperación autorizada.
+  for(const key of scaleKeys)if(key!==revoked)db.prepare('DELETE FROM city_book_veto_dep235 WHERE key=?').run(key);
+  kvGets=0;kvRequests=0;
+  const blocked=await getScale();assert.equal(blocked.status,503);assert.equal((await blocked.json()).metrics.legacy_gets,0);
+  assert.equal(kvRequests,0);
+  const failKey=scaleKeys[1101];kvFail={get:key=>key===failKey};
+  assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,503);
+  assert.equal((await getScale()).status,503);
+  kvFail=null;kvGets=0;kvRequests=0;
+  const remaining=scaleKeys.filter(key=>!sql('city-book-shared-v1','SELECT key FROM city_book_veto_dep235 WHERE key=?',key).length).length;
+  const scaleRepair=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});assert.equal(scaleRepair.status,200,await scaleRepair.clone().text());
+  assert.equal(kvGets,remaining,'sólo se reintentan dependencias realmente pendientes');
+  assert.equal(sql('city-book-shared-v1',"SELECT count(*) AS n FROM city_book_veto_dep235 WHERE key LIKE 'publicity:contract:v101:A-S%'")[0].n,1205);
+  const verifiedScale=await (await getScale()).json();
+  assert.equal(Object.keys(verifiedScale.vetoDeps).length,1207);assert.equal(verifiedScale.vetoDeps[revoked].habilitada,false);
+  assert.equal((await (await publicScale()).json()).modules.ads.publicidades.length,1204);
+  assert.deepEqual((await (await shared({op:'city-book-checkpoint'})).json()).gh_summary,scaleCheckpoint,'recuperar no modifica el checkpoint');
+  const stableGets=kvGets;
+  assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,200);
+  assert.equal(kvGets,stableGets,'sin lecturas repetidas una vez recuperado');
 });

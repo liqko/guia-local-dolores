@@ -14433,14 +14433,29 @@ class GldPublicCache119 {
   const {missing}=this.vetoDeps235(keys);
   if(!missing.length)return;
   if(!this.env.GLD_CACHE_KV)throw Error('Faltan dependencias de vigencia para archivar la edición');
-  const kv=/** @type {{get:(key:string)=>Promise<string|null>}} */ (this.env.GLD_CACHE_KV);
-  // Cada GET de esta preparación única se cuenta con las lecturas KV heredadas del actor.
-  try{
-   const seed=Object.fromEntries(await Promise.all(missing.map(async key=>{this.metrics.legacy_gets++;const raw=await kv.get(key);return [key,vetoDependencyFact235(key,raw==null?null:JSON.parse(raw))];})));
-   this.vetoDeps235(missing,seed);
-  }catch(error){
-   console.error(JSON.stringify({event:'gld_veto_dep235_prepare_pending',keys:missing,message:errorMessage227(error)}));
-   throw error;
+  const kv=/** @type {{get:(key:string)=>Promise<string|null>} & {get:(keys:string[])=>Promise<Map<string,string|null>>}} */ (/** @type {unknown} */ (this.env.GLD_CACHE_KV));
+  // El lote es el tamaño de transporte nativo de KV, no un límite de dependencias.
+  // Las claves comunes se leen individualmente; cada contrato se factura una sola vez.
+  for(let offset=0;offset<missing.length;offset+=100){
+   const batch=missing.slice(offset,offset+100);
+   try{
+    const contracts=batch.filter(key=>key.startsWith(CITY_BOOK_CONTRACT235));
+    const singles=contracts.length>1?batch.filter(key=>!key.startsWith(CITY_BOOK_CONTRACT235)):batch;
+    const singleReads=Promise.all(singles.map(async key=>{this.metrics.legacy_gets++;return [key,await kv.get(key)];}));
+    const bulkReads=async()=>{
+     if(contracts.length<=1)return [];
+     this.metrics.legacy_gets+=contracts.length;
+     const values=await kv.get(contracts);
+     if(!(values instanceof Map)||contracts.some(key=>!values.has(key)))throw Error('Respuesta KV incompleta para dependencias de vigencia');
+     return contracts.map(key=>[key,values.get(key)]);
+    };
+    const [single,bulk]=await Promise.all([singleReads,bulkReads()]);
+    const seed=Object.fromEntries([...single,...bulk].map(([key,raw])=>[String(key),vetoDependencyFact235(String(key),raw==null?null:JSON.parse(String(raw)))]));
+    this.vetoDeps235(batch,seed);
+   }catch(error){
+    console.error(JSON.stringify({event:'gld_veto_dep235_prepare_pending',keys:batch,message:errorMessage227(error)}));
+    throw error;
+   }
   }
  }
  async respondCityBookShared232(body){
@@ -14458,7 +14473,7 @@ class GldPublicCache119 {
     if(!stored.book||stored.stale)throw Error('La edición existente no está íntegra para preparar sus dependencias.');
     for(const key of vetoDependencyKeys235(stored.book))keys.add(key);
    }
-   const all=[...keys];for(let offset=0;offset<all.length;offset+=1000)await this.seedVetoKeys235(all.slice(offset,offset+1000));
+   await this.seedVetoKeys235([...keys]);
    if(!ready?.done)this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,1) ON CONFLICT(name) DO UPDATE SET done=1',name,cityBookDay(Date.now()));
   }
   if(body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
@@ -14701,19 +14716,25 @@ class GldPublicCache119 {
   * @returns {{deps:Record<string,unknown>,missing:string[]}}
   */
  vetoDeps235(keys,seed){
-  if(!Array.isArray(keys)||keys.length>1000||keys.some(key=>!vetoDependencyKey235(key)))throw Error('Invalid publication dependencies');
+  if(!Array.isArray(keys)||keys.some(key=>!vetoDependencyKey235(key)))throw Error('Invalid publication dependencies');
+  const unique=new Set(/** @type {string[]} */ (keys)),all=[...unique];
   this.vetoDepsTable235();
   if(seed){
    const entries=Object.entries(seed);
-   if(entries.some(([key])=>!keys.includes(key)))throw Error('Invalid publication dependency seed');
+   if(entries.some(([key])=>!unique.has(key)))throw Error('Invalid publication dependency seed');
    this.state.storage.transactionSync(()=>{for(const [key,value] of entries)this.query('INSERT OR IGNORE INTO city_book_veto_dep235(key,value) VALUES(?,?)',key,JSON.stringify(value??null));});
   }
   /** @type {Record<string,unknown>} */
   const deps={};
   const missing=[];
-  for(const key of /** @type {string[]} */ (keys)){
-   const row=this.query('SELECT value FROM city_book_veto_dep235 WHERE key=?',key)[0];
-   if(row)deps[key]=JSON.parse(String(row.value));else missing.push(key);
+  // SQLite admite hasta 100 parámetros por consulta. Se recorren todos los lotes sin truncar.
+  for(let offset=0;offset<all.length;offset+=100){
+   const batch=all.slice(offset,offset+100);
+   const rows=this.query('SELECT key,value FROM city_book_veto_dep235 WHERE key IN ('+batch.map(()=>'?').join(',')+')',...batch);
+   const found=new Map(rows.map(row=>[row.key,row.value]));
+   for(const key of batch){
+    if(found.has(key))deps[key]=JSON.parse(String(found.get(key)));else missing.push(key);
+   }
   }
   return {deps,missing};
  }
@@ -14796,7 +14817,7 @@ class GldPublicCache119 {
   if(input.op==='city-book-archive-read232'){
    const stored=this.cityBookArchive232(input,checkpoint());
    if(!stored.book)return stored;
-   const modules=Array.isArray(input.vetoModules)&&input.vetoModules.length<=40&&input.vetoModules.every((/** @type {unknown} */ name)=>typeof name==='string')?input.vetoModules:undefined;
+   const modules=Array.isArray(input.vetoModules)&&input.vetoModules.every((/** @type {unknown} */ name)=>typeof name==='string')?input.vetoModules:undefined;
    const {deps,missing}=this.vetoDeps235(vetoDependencyKeys235(stored.book,modules));
    return {...stored,vetoDeps:deps,vetoMissing:missing};
   }
