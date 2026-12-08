@@ -218,21 +218,38 @@
   async function historicalGuideDigest(book){
     return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonicalHistory({city:book.city,revision:book.revision,guide:book.modules?.guide}))))),b=>b.toString(16).padStart(2,'0')).join('');
   }
+  /** @preserve @param {any} book */
+  async function historicalModuleDigests(book){
+    const schema=schemaOf(book);
+    const permitted=(/** @type {string} */ name)=>['guide','events','activities','promos','employment','pharmacy','ephemerides','ads'].includes(name)||name.startsWith('ads_')&&schema[name]?.family==='ads';
+    return Object.fromEntries(await Promise.all(Object.entries(book.modules??{}).filter(([name])=>permitted(name)).map(async ([name,module])=>[name,Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonicalHistory({city:book.city,revision:book.revision,name,spec:schema[name],module}))))),b=>b.toString(16).padStart(2,'0')).join('')])));
+  }
+  /** @preserve @param {any} value @param {any} proof */
+  function matchesHistoricalProof(value,proof){
+    return Boolean(value&&proof&&value.historical===true&&value.revision===proof.revision&&value.validator===proof.validator&&value.confirmedCutoff===proof.confirmedCutoff&&value.hasVetoes===proof.hasVetoes&&value.guideDigest===proof.guideDigest&&JSON.stringify(canonicalHistory(value.moduleDigests??null))===JSON.stringify(canonicalHistory(proof.moduleDigests??null)));
+  }
   /** @preserve @param {string} city @param {any} proof @param {(path:string,options?:RequestInit)=>Promise<any>} fetchJson */
   async function recoverHistoricalGuide(city,proof,fetchJson){
-    if(!proof||!Array.isArray(proof.city)||proof.city[0]!=='confirmation'||proof.city[1]!==city||!validRevision(proof.revision)||!Number.isSafeInteger(proof.confirmedCutoff)||proof.confirmedCutoff<=0||typeof proof.validator!=='string'||!/^[a-f0-9]{64}$/.test(proof.validator)||typeof proof.guideDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.guideDigest)||typeof proof.hasVetoes!=='boolean')return null;
+    if(!proof||!Array.isArray(proof.city)||proof.city[0]!=='confirmation'||proof.city[1]!==city||!validRevision(proof.revision)||!Number.isSafeInteger(proof.confirmedCutoff)||proof.confirmedCutoff<=0||typeof proof.validator!=='string'||!/^[a-f0-9]{64}$/.test(proof.validator)||typeof proof.hasVetoes!=='boolean'||!(typeof proof.guideDigest==='string'&&/^[a-f0-9]{64}$/.test(proof.guideDigest)||proof.moduleDigests&&Object.values(proof.moduleDigests).some(value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value))))return null;
     const encoded=btoa(Array.from(new TextEncoder().encode(city),x=>String.fromCharCode(x)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
     const raw=await fetchJson('/plataforma/paquetes-ciudad/'+encoded+'/completo-'+proof.revision+'.json',{cache:'no-store',credentials:'omit'});
-    if(!validBook(raw,city)||raw.revision!==proof.revision||raw.modules?.guide?.success!==true||await historicalGuideDigest(raw)!==proof.guideDigest)return null;
-    // Nunca incorporar la recuperación a los módulos vivos ni usarla para autorizar.
-    return {city:['historical',city],revision:proof.revision,validator:proof.validator,confirmedCutoff:proof.confirmedCutoff,guideDigest:proof.guideDigest,hasVetoes:proof.hasVetoes,stale:true,historical:true,modules:{guide:raw.modules.guide}};
+    if(!validBook(raw,city)||raw.revision!==proof.revision)return null;
+    /** @type {Record<string,GLDCityModule231>} */
+    let modules={};
+    if(proof.moduleDigests){
+      const digests=await historicalModuleDigests(raw);
+      modules=Object.fromEntries(Object.entries(raw.modules).filter(([name])=>Object.hasOwn(proof.moduleDigests,name)&&typeof digests[name]==='string'&&digests[name]===proof.moduleDigests[name]));
+    }else if(raw.modules?.guide?.success===true&&await historicalGuideDigest(raw)===proof.guideDigest)modules={guide:raw.modules.guide};
+    if(!Object.keys(modules).length)return null;
+    // Sólo módulos con prueba individual exacta. Nunca incorporarlos a módulos vivos ni autorizar acciones.
+    return {city:['historical',city],revision:proof.revision,validator:proof.validator,confirmedCutoff:proof.confirmedCutoff,guideDigest:proof.guideDigest,moduleDigests:proof.moduleDigests,hasVetoes:proof.hasVetoes,stale:true,historical:true,modules};
   }
 
   /**
    * Único transporte ordinario de navegador. Hosting autónomo únicamente como histórico
    * si falta la copia local y la huella autorizada anterior coincide exactamente.
    * @preserve
-   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231)=>any,getProof?:(city:string)=>any,putHistorical?:(book:any)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
+   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231,upgrade?:boolean)=>any,getProof?:(city:string)=>any,getHistorical?:(city:string)=>any,putHistorical?:(book:any)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
     /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
@@ -257,8 +274,8 @@
           if(!payload?.delta)throw error;
           next=acceptConfirmed(city,await fetchJson(base,{cache:'no-store',credentials:'omit'}),previous);
         }
-        if(next!==previous){try{
-          if(previous&&next.modules===previous.modules&&storage.confirm)await storage.confirm(next);
+        if(next!==previous||previous?.historicalProofMissing===true){try{
+          if(previous&&next.modules===previous.modules&&storage.confirm)await storage.confirm(next,previous.historicalProofMissing===true);
           else await storage.put(next);
         }catch(_){}}
         return next;
@@ -266,8 +283,12 @@
         entry.retryAfter=clock()+15000;
         if(!previous&&!offline()&&error?.transportUnavailable&&storage.getProof&&storage.putHistorical){
           try{
-            const historical=await recoverHistoricalGuide(city,await storage.getProof(city),fetchJson);
-            if(historical)await storage.putHistorical(historical);
+            const proof=await storage.getProof(city);
+            const saved=storage.getHistorical?await storage.getHistorical(city):null;
+            if(!matchesHistoricalProof(saved,proof)){
+              const historical=await recoverHistoricalGuide(city,proof,fetchJson);
+              if(historical)await storage.putHistorical(historical);
+            }
           }catch(_){}
         }
         return unavailable(city);
@@ -530,7 +551,10 @@
           confirmation.onsuccess=()=>{
             const book=request.result,meta=confirmation.result;
             if(meta&&(!book||meta.revision!==book.revision||meta.validator!==book.validator)){resolve(undefined);return;}
-            resolve(book&&meta&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>(book.confirmedCutoff??0)?{...book,confirmedCutoff:meta.confirmedCutoff}:book);
+            if(!book){resolve(book);return;}
+            const current=meta&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>(book.confirmedCutoff??0)?{...book,confirmedCutoff:meta.confirmedCutoff}:book;
+            // La ampliación de una prueba antigua sólo se guarda tras una confirmación nueva de Cloudflare.
+            resolve(meta?.moduleDigests?current:{...current,historicalProofMissing:true});
           };
         });
       },
@@ -540,7 +564,7 @@
        * @returns {Promise<Event>}
        */
       async put(book) {
-        const guideDigest=await historicalGuideDigest(book).catch(()=>null);
+        const [guideDigest,moduleDigests]=await Promise.all([historicalGuideDigest(book).catch(()=>null),historicalModuleDigests(book).catch(()=>null)]);
         const db = await database();
         return new Promise((resolve, reject) => {
           const transaction = db.transaction('ciudades', 'readwrite');
@@ -553,15 +577,17 @@
             if(meta&&(meta.revision>book.revision||meta.confirmedCutoff>(book.confirmedCutoff??0)))return;
             if((old?.revision??0)<book.revision||old?.revision===book.revision&&book.validator&&cutoff<=(book.confirmedCutoff??0)&&old.validator!==book.validator){
               store.put(book);
-              store.put({city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,guideDigest,hasVetoes:book.hasVetoes});
+              store.put({city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,guideDigest,moduleDigests,hasVetoes:book.hasVetoes});
             }
           };
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
         });
       },
-      /** @param {GLDCityBook231} book */
-      async confirm(book){
+      /** @param {GLDCityBook231} book @param {boolean} [upgrade] */
+      async confirm(book,upgrade=false){
+        const moduleDigests=upgrade?await historicalModuleDigests(book).catch(()=>null):null;
+        const guideDigest=upgrade?await historicalGuideDigest(book).catch(()=>null):null;
         const db=await database();
         // El cuerpo no se escribe. Si había huella, sólo se actualiza su vigencia.
         return new Promise((resolve,reject)=>{
@@ -569,8 +595,13 @@
           const read=store.get(book.city),prior=store.get(['confirmation',book.city]);
           prior.onsuccess=()=>{
             const old=read.result,meta=prior.result;
-            if(old&&old.revision===book.revision&&old.validator===book.validator&&book.validator&&Number.isSafeInteger(book.confirmedCutoff)&&book.confirmedCutoff>Math.max(old.confirmedCutoff??0,meta?.revision===old.revision&&meta?.validator===old.validator?meta?.confirmedCutoff??0:0)){
-              store.put({...(meta?.revision===old.revision&&meta?.validator===old.validator?meta:{}),city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,hasVetoes:book.hasVetoes});
+            const same=meta?.revision===book.revision&&meta?.validator===book.validator;
+            if(old&&old.revision===book.revision&&old.validator===book.validator&&book.validator&&Number.isSafeInteger(book.confirmedCutoff)&&(!meta||same)){
+              const cutoff=Math.max(old.confirmedCutoff??0,same?meta.confirmedCutoff??0:0);
+              const addProof=upgrade&&moduleDigests&&!meta?.moduleDigests;
+              if(book.confirmedCutoff>=cutoff&&(book.confirmedCutoff>cutoff||addProof)){
+                store.put({...(same?meta:{}),...(addProof?{guideDigest,moduleDigests}:{}),city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,hasVetoes:book.hasVetoes});
+              }
             }
           };
           transaction.oncomplete=resolve;transaction.onabort=()=>reject(transaction.error);
@@ -584,6 +615,14 @@
           request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
         });
       },
+      /** @param {string} city */
+      async getHistorical(city){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const request=db.transaction('ciudades').objectStore('ciudades').get(['historical',city]);
+          request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+        });
+      },
       /** @param {any} book */
       async putHistorical(book){
         const db=await database(),city=book.city[1];
@@ -591,7 +630,7 @@
           const tx=db.transaction('ciudades','readwrite'),store=tx.objectStore('ciudades'),request=store.get(['confirmation',city]);
           request.onsuccess=()=>{
             const proof=request.result;
-            if(proof?.revision===book.revision&&proof.validator===book.validator&&proof.guideDigest===book.guideDigest&&proof.confirmedCutoff===book.confirmedCutoff)store.put(book);
+            if(matchesHistoricalProof(book,proof))store.put(book);
           };
           tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
         });
@@ -600,7 +639,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, confirmedClient, historicalGuideDigest, recoverHistoricalGuide, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
+    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, confirmedClient, historicalGuideDigest, historicalModuleDigests, matchesHistoricalProof, recoverHistoricalGuide, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
@@ -675,7 +714,7 @@
     notice.textContent='Información no verificada actualmente. No se pueden confirmar bajas ni cambios. ';
     const link=doc.createElement('a');
     link.href='/plataforma/offline.html?ciudad_id='+encodeURIComponent(activeCity);
-    link.textContent='Consultar la última guía guardada y su antigüedad';
+    link.textContent='Consultar la información histórica guardada y su antigüedad';
     notice.append(link);
     // El bloqueo de carga de Carcasa conserva su función; sólo permite ir a la
     // pantalla histórica, nunca volver interactivo el contenido no verificado.
@@ -686,7 +725,7 @@
         blockedLink.style.cssText='display:inline-block;color:inherit;text-decoration:underline;overflow-wrap:anywhere';
         panel.append(blockedLink);
       }
-      blockedLink.href=link.href;blockedLink.textContent='Consultar guía histórica (sin vigencia actual)';
+      blockedLink.href=link.href;blockedLink.textContent='Consultar información histórica (sin vigencia actual)';
     }
   }
   listen('offline',historicalNotice);

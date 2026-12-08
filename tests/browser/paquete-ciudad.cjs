@@ -126,6 +126,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     // Recuperación histórica autónoma: se pierde sólo el cuerpo local, no su prueba.
     const originalStored=await page.evaluate(city=>new Promise((resolve,reject)=>{const r=indexedDB.open('gld-paquetes-ciudad',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('ciudades','readonly'),store=tx.objectStore('ciudades'),body=store.get(city),proof=store.get(['confirmation',city]);tx.oncomplete=()=>{db.close();resolve({body:body.result,proof:proof.result});};};}),city);
     assert(originalStored.proof?.guideDigest,'La última copia autorizada conserva prueba local');
+    assert.deepEqual(Object.keys(originalStored.proof.moduleDigests).sort(),Object.keys(book.modules).sort());
     await page.evaluate(city=>new Promise((resolve,reject)=>{const r=indexedDB.open('gld-paquetes-ciudad',1);r.onerror=()=>reject(r.error);r.onsuccess=()=>{const db=r.result,tx=db.transaction('ciudades','readwrite');tx.objectStore('ciudades').delete(city);tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);};}),city);
     authorityDown=true;await page.reload();
     const historicalOnly=await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),city);
@@ -134,6 +135,10 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await page.locator('#gld-historical-block-link').click();
     await page.locator('#list').getByText('Comercio de prueba',{exact:true}).waitFor({timeout:7000});
     assert((await page.locator('#edition-age').textContent()).includes('Respaldo histórico'));
+    await page.locator('#module').selectOption('Farmacias');
+    await page.locator('#list').getByText('Ciclo publicado (histórico, no indica farmacia de turno)',{exact:true}).waitFor();
+    assert.equal(await page.locator('#list a').count(),0);
+    assert.equal(await page.locator('#list').getByText('Farmacia de prueba',{exact:true}).count(),0);
     authorityDown=false;
     await page.goto(origin+'/plataforma/carcasa.html?pais_id=ar&provincia_id=ba&ciudad_id=dolores&ciudad=Dolores');
     await rendered('Comercio de prueba');assert.deepEqual(deliveries.splice(0),['full']);assert.deepEqual(packages,[]);

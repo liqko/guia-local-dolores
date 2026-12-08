@@ -484,3 +484,22 @@ test('PR130: urgente sin diferencias no activa Hosting ni llama commit directo',
  await runInNewContext('(async()=>{'+source.slice(start+4,end)+'})()',sandbox);
  assert.deepEqual(calls,['urgent']);
 });
+
+test('PR130: respaldo transversal con prueba individual, sin restaurar vetos ni habilitar módulos vivos',async()=>{
+ const {historicalModuleDigests,recoverHistoricalGuide,confirmedClient}=bookTools;
+ const book=initial('DOL');
+ book.schema={...bookTools.legacySchema(),employment:{field:'rows',id:'empleo_id',metadata:[]},ephemerides:{field:'efemerides',id:'efemeride_id',metadata:[]},ads_eventos:{field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'EVENTOS'}};
+ book.modules.employment={success:true,rows:[{empleo_id:'J',puesto:'Histórico'}]};
+ book.modules.ephemerides={success:true,efemerides:[{efemeride_id:'F',nombre:'Fecha'}]};
+ book.modules.ads_eventos={success:true,publicidades:[{publicidad_id:'A',titulo:'Histórico'}]};
+ book.modules.events.events=[{evento_id:'E',titulo:'Antes'}];
+ const proof={city:['confirmation','DOL'],revision:book.revision,validator:'a'.repeat(64),confirmedCutoff:1000,guideDigest:await bookTools.historicalGuideDigest(book),moduleDigests:await historicalModuleDigests(book),hasVetoes:false};
+ const raw=structuredClone(book);raw.modules.events.events.push({evento_id:'VETO',titulo:'No autorizado'});
+ const result=await recoverHistoricalGuide('DOL',proof,async()=>raw);
+ assert.equal(result.historical,true);assert.equal(result.stale,true);
+ assert.deepEqual(Object.keys(result.modules).sort(),Object.keys(book.modules).filter(name=>name!=='events').sort());
+ assert.equal(result.modules.events,undefined);
+ let downloads=0;
+ const open=confirmedClient({offline:()=>false,clock:()=>10000,storage:{get:()=>null,put:()=>assert.fail(),getProof:()=>proof,getHistorical:()=>result,putHistorical:()=>assert.fail()},fetchJson:async path=>{if(path.startsWith('https:'))throw Object.assign(Error('503'),{transportUnavailable:true});downloads++;return raw;}});
+ assert.deepEqual((await open.get('DOL')).modules,{});assert.equal(downloads,0);
+});
