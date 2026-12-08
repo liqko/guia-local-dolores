@@ -12102,7 +12102,7 @@ function localVetoFact235(def,row){
   projected=tarjetaConRedesComunes(row);
  }else if(def.module==='employment'){
   if(!empLive109(row,-Infinity))return null;
-  until=Date.parse(row.hasta);projected=empPublic109(row);
+  until=Date.parse(String(row.hasta));projected=empPublic109(row);
  }else if(def.module==='farmacias'){
   if(row.activo===false)return null;
   projected=publicFarmCycle235(/** @type {GLDFarmCycle231} */ (row));
@@ -12119,7 +12119,7 @@ function vetoFactCurrent235(fact,at){
 /** @param {GLDRequestEnvironment231} env @param {GLDReport228} report @param {string} name @param {GLDPublicProjectionSpec235 & {store?:{prefix:string,module:string}}} spec @param {string} city @param {number} at @param {Pick<GLDCachePort228,'get'>} cache */
 async function readPreparedVeto235(env,report,name,spec,city,at,cache){
  if(env.GLD_PUBLIC_CACHE&&spec.store&&VETO_LOCAL_MODULES235.has(spec.store.module)){
-  const result=await cityBookActor(env,spec.store.prefix+city,'city-book-veto-read235',{at},report);
+  const result=await cityBookActor(/** @type {GLDActorEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231}} */ (env),spec.store.prefix+city,'city-book-veto-read235',{at},report);
   if(result.ready===true&&Array.isArray(result.rows))return result.rows;
  }
  // Sólo transición de copias anteriores y dependencias aún no materializadas.
@@ -14064,6 +14064,7 @@ class GldPublicCache119 {
   try{head=this.query('SELECT veto235,deleted FROM packet WHERE slot=1')[0];}
   catch(error){if(/no such column: veto235/i.test(errorMessage227(error)))return {ready:false};throw error;}
   if(!head||Number(head.veto235)!==1)return {ready:false};
+  (this.metrics.read_paths??=[]).push({module:def.module,source:'prepared-veto235'});
   if(head.deleted)return {ready:true,rows:[]};
   const rows=this.query('SELECT veto235 FROM entities WHERE veto235 IS NOT NULL').flatMap(row=>{
    const fact=/** @type {GLDVetoFact235} */ (JSON.parse(String(row.veto235)));
@@ -14721,6 +14722,7 @@ async function cityBookActor(env,key,/** @type {string} */ op,params,/** @type {
  if(!response.ok)throw httpError('No se pudo leer el corte completo de la Guía.',503);
  const result=await response.json(),stats=report.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
  stats.calls++;
+ if(op==='city-book-veto-read235')(stats.components??=[]).push({module:cityDefinition119(key)?.module||'unknown',operation:op,rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null,status:response.status});
  for(const metric of /** @type {const} */ (['rows_read','rows_written','legacy_gets','legacy_lists']))stats[metric]+=Number(result.metrics?.[metric]||0);
  return result;
 }
