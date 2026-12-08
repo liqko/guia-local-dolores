@@ -131,7 +131,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     const historicalOnly=await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),city);
     assert.equal(historicalOnly.stale,true);assert.deepEqual(historicalOnly.modules,{});
     assert.deepEqual(deliveries.splice(0),['unavailable']);assert.deepEqual(packages.splice(0),['/plataforma/paquetes-ciudad/'+Buffer.from(city).toString('base64url')+'/completo-1.json']);
-    await page.locator('#gld-historical-notice a').click();
+    await page.locator('#gld-historical-block-link').click();
     await page.locator('#list').getByText('Comercio de prueba',{exact:true}).waitFor({timeout:7000});
     assert((await page.locator('#edition-age').textContent()).includes('Respaldo histórico'));
     authorityDown=false;

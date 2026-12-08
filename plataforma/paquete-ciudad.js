@@ -664,7 +664,8 @@
   function historicalNotice(){
     if(!doc?.body||!activeCity)return;
     let notice=doc.getElementById('gld-historical-notice');
-    if(!offline()&&!lastEdition?.stale){notice?.remove();return;}
+    let blockedLink=doc.getElementById('gld-historical-block-link');
+    if(!offline()&&!lastEdition?.stale){notice?.remove();blockedLink?.remove();return;}
     if(!notice){
       notice=doc.createElement('aside');notice.id='gld-historical-notice';
       notice.setAttribute('role','status');
@@ -676,6 +677,17 @@
     link.href='/plataforma/offline.html?ciudad_id='+encodeURIComponent(activeCity);
     link.textContent='Consultar la última guía guardada y su antigüedad';
     notice.append(link);
+    // El bloqueo de carga de Carcasa conserva su función; sólo permite ir a la
+    // pantalla histórica, nunca volver interactivo el contenido no verificado.
+    const panel=doc.getElementById('gldBloqueoTotal')?.querySelector('.gld-bloqueo-panel');
+    if(panel){
+      if(!blockedLink){
+        blockedLink=doc.createElement('a');blockedLink.id='gld-historical-block-link';
+        blockedLink.style.cssText='display:inline-block;color:inherit;text-decoration:underline;overflow-wrap:anywhere';
+        panel.append(blockedLink);
+      }
+      blockedLink.href=link.href;blockedLink.textContent='Consultar guía histórica (sin vigencia actual)';
+    }
   }
   listen('offline',historicalNotice);
   if(doc)doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
