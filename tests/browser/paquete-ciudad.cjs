@@ -82,7 +82,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
           const before=edition.modules.guide.results.length;
           if(guideOnline){const allowed=new Set(guideOnline.results.map(x=>x.anunciante_id));edition.modules.guide.results=edition.modules.guide.results.filter(x=>allowed.has(x.anunciante_id));}
           const hasVetoes=before!==edition.modules.guide.results.length;
-          const metadata={city,revision:edition.revision,confirmedCutoff:idx.cutoff,stale:false,hasVetoes,validator:createHash('sha256').update(JSON.stringify([idx.cutoff,edition])).digest('hex')};
+          const metadata={city,revision:edition.revision,confirmedCutoff:idx.cutoff,stale:false,hasVetoes,validator:createHash('sha256').update(JSON.stringify(edition)).digest('hex')};
           if(url.searchParams.get('known')===metadata.validator){deliveries.push('unchanged');return route.fulfill({headers,json:{...metadata,unchanged:true}});}
           const from=Number(url.searchParams.get('from'));
           if(!hasVetoes&&entry.deltas.includes(from)){

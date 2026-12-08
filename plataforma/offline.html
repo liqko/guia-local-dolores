@@ -44,7 +44,7 @@ function append(data,source){
     const request=indexedDB.open('gld-paquetes-ciudad',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('ciudades',{keyPath:'city'});
     request.onerror=()=>reject(request.error);
-    request.onsuccess=()=>{const db=request.result,tx=db.transaction('ciudades'),read=tx.objectStore('ciudades').get(city);read.onsuccess=()=>resolve(read.result);read.onerror=()=>reject(read.error);tx.oncomplete=()=>db.close();};
+    request.onsuccess=()=>{const db=request.result,tx=db.transaction('ciudades'),store=tx.objectStore('ciudades'),read=store.get(city),confirmation=store.get(['confirmation',city]);read.onerror=()=>reject(read.error);confirmation.onerror=()=>reject(confirmation.error);confirmation.onsuccess=()=>{const book=read.result,meta=confirmation.result;resolve(book&&meta&&meta.revision===book.revision&&meta.validator===book.validator&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>book.confirmedCutoff?{...book,confirmedCutoff:meta.confirmedCutoff}:book);};tx.oncomplete=()=>db.close();};
    });
    if(book?.city===city&&book.stale===false&&typeof book.validator==='string'&&/^[a-f0-9]{64}$/.test(book.validator)&&typeof book.hasVetoes==='boolean'&&Number.isSafeInteger(book.confirmedCutoff)&&book.confirmedCutoff>0&&book.confirmedCutoff<=Date.now()&&book.modules?.guide?.success===true){
     append(book.modules.guide,'edición guardada');

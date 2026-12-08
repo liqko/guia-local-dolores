@@ -193,9 +193,9 @@
     if(base&&(payload.revision<base.revision||payload.confirmedCutoff<base.confirmedCutoff))throw Error('Retroceso de edición');
     if(payload.unchanged===true){
       if(payload.delta||payload.modules||!base||payload.validator!==base.validator||
-        payload.revision!==base.revision||payload.confirmedCutoff!==base.confirmedCutoff||
+        payload.revision!==base.revision||
         payload.hasVetoes!==base.hasVetoes)throw Error('Confirmación no corresponde a la copia local');
-      return base;
+      return payload.confirmedCutoff===base.confirmedCutoff?base:{...base,confirmedCutoff:payload.confirmedCutoff};
     }
     let book;
     if(payload.delta!==undefined){
@@ -212,7 +212,7 @@
    * Único transporte público de navegador. Hosting sólo se recupera en el servidor,
    * después de identificar la revisión autorizada y aplicar los vetos vigentes.
    * @preserve
-   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
+   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
     /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
@@ -237,7 +237,10 @@
           if(!payload?.delta)throw error;
           next=acceptConfirmed(city,await fetchJson(base,{cache:'no-store',credentials:'omit'}),previous);
         }
-        if(next!==previous){try{await storage.put(next);}catch(_){}}
+        if(next!==previous){try{
+          if(previous&&next.modules===previous.modules&&storage.confirm)await storage.confirm(next);
+          else await storage.put(next);
+        }catch(_){}}
         return next;
       }catch(_){entry.retryAfter=clock()+15000;return unavailable(city);}
     }
@@ -466,7 +469,7 @@
   /**
    * @preserve
    * @typedef {{result:Partial<GLDCityBook231>|undefined,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
-   * @typedef {{get:(city:string)=>GLDCityDbRead231,put:(book:GLDCityBook231)=>unknown}} GLDCityObjectStore231
+   * @typedef {{get:(city:string|string[])=>GLDCityDbRead231,put:(book:GLDCityBook231|{city:string[],revision:number,validator:string,confirmedCutoff:number})=>unknown}} GLDCityObjectStore231
    * @typedef {{error:unknown,objectStore:(name:string)=>GLDCityObjectStore231,oncomplete:((event:Event)=>void)|null,onabort:((event:Event)=>void)|null}} GLDCityTransaction231
    * @typedef {{transaction:(store:string,mode?:'readwrite')=>GLDCityTransaction231}} GLDCityDatabase231
    */
@@ -491,9 +494,14 @@
       async get(city) {
         const db = await database();
         return new Promise((resolve, reject) => {
-          const request = db.transaction('ciudades').objectStore('ciudades').get(city);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
+          const store=db.transaction('ciudades').objectStore('ciudades');
+          const request=store.get(city),confirmation=store.get(['confirmation',city]);
+          request.onerror=()=>reject(request.error);
+          confirmation.onerror=()=>reject(confirmation.error);
+          confirmation.onsuccess=()=>{
+            const book=request.result,meta=confirmation.result;
+            resolve(book&&meta&&meta.revision===book.revision&&meta.validator===book.validator&&Number.isSafeInteger(meta.confirmedCutoff)&&meta.confirmedCutoff>(book.confirmedCutoff??0)?{...book,confirmedCutoff:meta.confirmedCutoff}:book);
+          };
         });
       },
       /**
@@ -506,13 +514,29 @@
         return new Promise((resolve, reject) => {
           const transaction = db.transaction('ciudades', 'readwrite');
           const store = transaction.objectStore('ciudades');
-          const read = store.get(book.city);
-          read.onsuccess = () => {
-            const old=read.result;
-            if ((old?.revision??0)<book.revision || old?.revision===book.revision && book.validator && (old.confirmedCutoff??0)<=(book.confirmedCutoff??0) && old.validator!==book.validator) store.put(book);
+          const read=store.get(book.city),confirmation=store.get(['confirmation',book.city]);
+          confirmation.onsuccess=()=>{
+            const old=read.result,meta=confirmation.result;
+            const cutoff=Math.max(old?.confirmedCutoff??0,meta?.revision===old?.revision&&meta?.validator===old?.validator?meta?.confirmedCutoff??0:0);
+            if((old?.revision??0)<book.revision||old?.revision===book.revision&&book.validator&&cutoff<=(book.confirmedCutoff??0)&&old.validator!==book.validator)store.put(book);
           };
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
+        });
+      },
+      /** @param {GLDCityBook231} book */
+      async confirm(book){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const transaction=db.transaction('ciudades','readwrite'),store=transaction.objectStore('ciudades');
+          const read=store.get(book.city),prior=store.get(['confirmation',book.city]);
+          prior.onsuccess=()=>{
+            const old=read.result,meta=prior.result;
+            if(old&&old.revision===book.revision&&old.validator===book.validator&&book.validator&&Number.isSafeInteger(book.confirmedCutoff)&&book.confirmedCutoff>Math.max(old.confirmedCutoff??0,meta?.revision===old.revision&&meta?.validator===old.validator?meta?.confirmedCutoff??0:0)){
+              store.put({city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff});
+            }
+          };
+          transaction.oncomplete=resolve;transaction.onabort=()=>reject(transaction.error);
         });
       },
     };

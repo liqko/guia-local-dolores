@@ -349,20 +349,27 @@ test('reconexión y restauración registran la revalidación antes de recargar',
  assert.deepEqual(calls,[['gld-publicaciones-revalidar-desde','1234'],'recarga',['gld-publicaciones-revalidar-desde','1234'],'recarga']);
 });
 
-test('P4-0006: revalidación única al cruzar 01:00 ART, sin descargas en filtros',async()=>{
- const {confirmedClient}=bookTools;
- const cutoff=Date.parse('2026-12-07T04:00:00Z');let now=cutoff-1,requests=0,stored;
- const edition=initial('dolores');
- const api=confirmedClient({clock:()=>now,offline:()=>false,storage:{get:()=>stored,put:b=>{stored=b}},fetchJson:async url=>{
+test('P4-0006: dos cortes sin cambios, confirmación mínima y sin reescritura del paquete',async()=>{
+ const {confirmedClient,acceptConfirmed}=bookTools;
+ const cutoff=Date.parse('2026-12-07T04:00:00Z');let now=cutoff-1,requests=0,full=0,puts=0,confirmations=0,stored;
+ const edition=initial('dolores');edition.modules.guide.results=[{anunciante_id:'A',nombre:'Sin cambios'}];
+ const api=confirmedClient({clock:()=>now,offline:()=>false,storage:{get:()=>stored,put:b=>{puts++;stored=b;},confirm:b=>{confirmations++;assert.equal(b.modules,stored.modules);stored={...stored,confirmedCutoff:b.confirmedCutoff};}},fetchJson:async url=>{
   requests++;
-  const known=new URL(url).searchParams.get('known'),metadata={city:'dolores',revision:edition.revision,confirmedCutoff:now<cutoff?cutoff-86400000:cutoff,stale:false,hasVetoes:false,validator:(now<cutoff?'a':'b').repeat(64)};
-  return known===metadata.validator?{...metadata,unchanged:true}:{...edition,...metadata};
+  const known=new URL(url).searchParams.get('known'),metadata={city:'dolores',revision:edition.revision,confirmedCutoff:Math.floor((now-4*3600000)/86400000)*86400000+4*3600000,stale:false,hasVetoes:false,validator:'a'.repeat(64)};
+  if(known===metadata.validator)return {...metadata,unchanged:true};
+  full++;return {...edition,...metadata};
  }});
- await api.get('dolores');
+ const first=await api.get('dolores');
  await Promise.all(Array.from({length:20},()=>api.get('dolores')));
  assert.equal(requests,1);
- now=cutoff;
- const [a,b]=await Promise.all([api.get('dolores'),api.get('dolores')]);assert.equal(a.confirmedCutoff,cutoff);assert.equal(a,b);assert.equal(requests,2);
+ for(const day of [cutoff,cutoff+86400000]){
+  now=day;
+  const [a,b]=await Promise.all([api.get('dolores'),api.get('dolores')]);
+  assert.equal(a.confirmedCutoff,day);assert.equal(a,b);assert.equal(a.modules,first.modules);
+ }
+ assert.equal(requests,3);assert.equal(full,1);assert.equal(puts,1);assert.equal(confirmations,2);
+ assert.throws(()=>acceptConfirmed('dolores',{...stored,modules:undefined,confirmedCutoff:cutoff,unchanged:true},stored),/Retroceso/);
+ assert.throws(()=>acceptConfirmed('dolores',{...stored,modules:undefined,hasVetoes:true,unchanged:true},stored));
 });
 
 test('PR130: sesión sin sondeo, veto de misma revisión al reingresar y copia offline',async()=>{
