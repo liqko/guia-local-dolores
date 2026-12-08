@@ -20,6 +20,7 @@ const classifyBooks=rows=>{
  return {index:paths.filter(p=>p==='/plataforma/paquetes-ciudad/publicacion.json').length,packages:paths.filter(p=>p!=='/plataforma/paquetes-ciudad/publicacion.json').length+confirmations.filter(r=>r.edition!=='unchanged').length,confirmed:confirmations.length,unchanged:confirmations.filter(r=>r.edition==='unchanged').length};
 };
 let fixture,protocol=false,protocolBook,protocolDelta;
+const physicalAssets=[];
 const {validBook}=require('../../plataforma/paquete-ciudad.js');
 const report={mode,started:new Date().toISOString(),scope:'Carcasa y Eventos públicos sin sesión, Chrome aislado, service worker habilitado. No mide autenticación ni facturación.',steps:[]};
 const remote=new Map();
@@ -67,6 +68,7 @@ async function fromLive(p){
   server=createServer(async(req,res)=>{
    try{
     const target=new URL(req.url,'http://localhost');let p=target.pathname;
+    if(p.startsWith('/plataforma/assets/app/'))physicalAssets.push({path:p,method:req.method,conditional:!!req.headers['if-none-match']});
     if(protocol&&p===distributionPath){
      const headers={'content-type':'application/json','cache-control':'no-store'};
      if(target.searchParams.get('ciudad_id')!==CITY){res.writeHead(404,headers);return res.end(JSON.stringify({success:false}));}
@@ -137,6 +139,7 @@ async function fromLive(p){
   const first=await finish('carcasa: primera apertura sin copia');
   if(protocol){assert.equal(first.cityBookRequests.confirmed,1);assert.equal(first.cityBookRequests.packages,1);assert.equal(first.cityBookRequests.index,0);}
   if(generic)assert.equal(first.workerRequests,protocol?1:0,'Carcasa obtiene Efemérides del libro');
+  const assetBoundary=physicalAssets.length;
   await page.reload({waitUntil:'load'});await guideReady();
   const reload=await finish('carcasa: recarga con copia vigente');
   if(mode!=='baseline'){
@@ -147,7 +150,10 @@ async function fromLive(p){
    report.pendingEconomic={id:'P4-0006-T01',targetIndexRequests:0,observed:reload.cityBookRequests.index,closed:reload.cityBookRequests.index===0};
    assert(!reload.rows.some(r=>new URL(r.url).searchParams.has('_v')),'Sin URL aleatoria');
    assert(reload.timings.some(r=>r.url.includes('/plataforma/assets/app/')),'Recursos con revisión en URL');
+   const transferred=reload.timings.filter(r=>r.url.includes('/plataforma/assets/app/')&&r.transfer!==0);
+   report.immutableReload={transferred,originRequests:physicalAssets.slice(assetBoundary)};
    assert(reload.timings.filter(r=>r.url.includes('/plataforma/assets/app/')).every(r=>r.transfer===0),'Recursos inmutables reutilizados sin transferencia en la recarga');
+   if(candidate)assert.deepEqual(report.immutableReload.originRequests,[],'Sin solicitudes físicas de recursos inmutables durante la recarga');
   }
   // No se fabrican credenciales. Se comprueba la barrera y después se navega al
   // documento público dentro del marco para comprobar su lectura compartida.
