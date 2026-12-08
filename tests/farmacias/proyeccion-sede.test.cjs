@@ -97,11 +97,12 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
 test('el lector público confirmado usa el ciclo autorizado, sólo veta IDs y no llama al preparador de corte',async()=>{
  const current={...OLD,ciclos:OLD.ciclos.map(c=>({...c,sedes:[{...c.sedes[0],telefono:'9999'}]}))};
  let reads=0;
- const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','projectCityBookRows','json',
+ const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','projectCityBookRows','publicRowIdentity232','json',
+ block('async function currentVetoRows235(', '/** @typedef {Parameters<typeof projectCityBookRows>')+ '\n'+
  block('async function routeCityDistribution232(','/** @param {GLDPrivateRoute231} ctx */\nasync function routeAdult')+';return routeCityDistribution232;')(
  ()=> 'pharmacy',()=>true,{pharmacy:{...spec,prepareCut:()=>{throw Error('no preparar al leer')}}},m=>Error(m),(p,k)=>p[k],
  (published,live)=>published.filter(row=>live.some(x=>x.ciclo_id===row.ciclo_id)),()=>false,
- async(_s,_c,_t,_i,cache)=>{reads++;return cache.get('farmacias:city:v2:DOL');},(body,status,headers)=>Response.json(body,{status,headers}));
+ async(_s,_c,_t,_i,cache)=>{reads++;return cache.get('farmacias:city:v2:DOL');},(row,id)=>String(row[id]??''),(body,status,headers)=>Response.json(body,{status,headers}));
  const url=new URL('https://worker.invalid/farmacias?action=ciclo&ciudad_id=DOL'),cache={get:async key=>{assert.equal(key,'farmacias:city:v2:DOL');return current;},put:()=>{throw Error('escritura pública')}};
  const res=await read({path:'/farmacias',url,request:new Request(url),env:{},report:{},cache},undefined,async()=>({checkpoint:{cutoff:123},revision:1,book:{modules:{pharmacy:OLD}}}));
  assert.equal(res.status,200);assert.equal((await res.json()).ciclos[0].sedes[0].telefono,'1111');assert.equal(reads,1);
