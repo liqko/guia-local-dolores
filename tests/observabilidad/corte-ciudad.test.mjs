@@ -1052,3 +1052,30 @@ test('P4-0006: ausencia virtual se materializa una sola vez en el corte, nunca a
  await read({op:'city-book-changes',from:day-1,to:day});
  assert.deepEqual((await read({op:'get',distributionRead:true})).value.actividades,[row]);
 });
+
+test('P4-0006: la comprobación de vetos no consulta contratos ajenos al contexto ni configura publicidad vacía', async () => {
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {currentVetoRows235};').toString('base64'));
+  const spec=internal.PUBLIC_FEATURES191.ads;
+  const calls=[],city='DOL',key='publicity:city:v2:'+city,at=Date.parse('2026-11-10T12:00:00Z');
+  const base={estado:'ACTIVA',aprobado:true,nivel:6,cta_tipo:'FICHA_ANUNCIANTE',formato:'IMAGEN',media:[]};
+  const row=(id,location,extra={})=>({...base,publicidad_id:id,anunciante_id:id,segmentacion:[{ciudad_id:city,ubicacion_id:location,categoria_id:'GENERAL'}],...extra});
+  const data=new Map([[key,{publicidades:[row('visible','G'),row('otro-contexto','E'),row('pausado','G',{estado:'PAUSADA'}),row('adulto','G',{contenido_adulto:true,revision_adulto:'APROBADO'})]}],
+    ['catalogs:publicidad:v1',{ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'},{modulo:'EVENTOS',ubicacion_id:'E'}]}],
+    ['admin:functional-settings:v1',{reglas:{PUBLICIDAD:{distribucion:{GUIA:{habilitado:true}}}}}]]);
+  const cache={get:async k=>{calls.push(k);return data.get(k)??null;}};
+  const visible=await internal.currentVetoRows235('ads',spec,city,at,cache);
+  assert.deepEqual(visible,[{publicidad_id:'visible'},{publicidad_id:'adulto',bloqueado18:true}]);
+  assert(!calls.includes('publicity:contract:v101:otro-contexto'));
+  assert(!calls.includes('publicity:contract:v101:pausado'));
+  assert(calls.includes('admin:functional-settings:v1'));
+  data.set('admin:functional-settings:v1',{reglas:{PUBLICIDAD:{distribucion:{GUIA:{habilitado:false}}}}});
+  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
+  data.set(key,{publicidades:[row('otro-contexto','E')]});
+  calls.length=0;
+  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
+  assert.deepEqual(calls,[key,'catalogs:publicidad:v1']);
+  data.set(key,{publicidades:[]});
+  calls.length=0;
+  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
+  assert.deepEqual(calls,[key]);
+});
