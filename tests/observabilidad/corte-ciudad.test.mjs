@@ -1126,7 +1126,7 @@ test('P4-0006: Eventos y Actividades locales y virtuales se vetan con hechos pre
 });
 
 test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes, sin preparación ni KV al leer', async t => {
-  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235,confirmedCityCopy232,routeCityDistribution232,retainAuthorizedParts235};').toString('base64'));
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235,confirmedCityCopy232,retainAuthorizedParts235,hmac2,adultPublic};').toString('base64'));
   const now=Date.parse('2026-11-10T15:00:00Z');t.mock.method(Date,'now',()=>now);
   let kvGets=0,kvFail=null;
   const kvData=new Map();
@@ -1237,6 +1237,39 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.deepEqual(internal.retainAuthorizedRows232(retainedEvents,await authority()('events'),'evento_id').map(row=>row.programacion.map(p=>p.evento_programacion_id)),[['p-virt']]);
   assert.equal(kvGets,0,'la autoridad no consulta KV');
 
+  // +18: las filas completas archivadas pasan por las mismas restricciones de partes.
+  const adultEvent={...event,evento_id:'EA',titulo:'Reservado',contenido_adulto:true,revision_adulto:'APROBADO'};
+  const adultActivity={...activity,actividad_id:'MA',nombre:'Reservada',contenido_adulto:true,revision_adulto:'APROBADO'};
+  await internal.syncEventV2({cache,next:adultEvent,programacion:[pDol,pVirt]});
+  await internal.syncActivityPreparedV2({cache,activityId:'MA',next:adultActivity,horarios:[hDol,hVirt]});
+  const protectedEvent=(await internal.getEventsCityV2({cache,cityId:'DOL'})).events.find(row=>row.evento_id==='EA');
+  const protectedActivity=(await internal.getActivitiesCityV2({cache,cityId:'DOL',visibilityOnly:true})).actividades.find(row=>row.actividad_id==='MA');
+  const adultBook={city,revision,modules:{events:{success:true,events:[internal.adultPublic(protectedEvent,false)]},activities:{success:true,actividades:[internal.adultPublic(protectedActivity,false)]}}};
+  // La marca territorial de ensayo pertenece al corte anterior, no a un cambio posterior que impediría revelar la fila.
+  db.prepare('DELETE FROM city_book_shared WHERE kind=?').run('territory');
+  const savedAdult=await shared({op:'city-book-protected-save235',cutoff,entries:[{city,module:'events',rows:[{id:'EA',row:protectedEvent}]},{city,module:'activities',rows:[{id:'MA',row:protectedActivity}]}]});
+  assert.equal(savedAdult.status,200,await savedAdult.clone().text());
+  env.SERVER_SECRET='fixture-adult-parts';
+  const token=async payload=>{const body=Buffer.from(JSON.stringify(payload)).toString('base64url');return body+'.'+await internal.hmac2(env,body);};
+  const sid='adult-parts-fixture',session=await token({typ:'GLD_SUBSCRIBER',sid,persistent:true,sv:0}),grant=await token({typ:'GLD_ADULT_ACCESS',sid,sv:0,exp:now+3600000});
+  const adultRoute=async(name,authorized)=>{
+   const url=new URL(name==='events'?'https://worker.invalid/events-new?ciudad_id=DOL':'https://worker.invalid/actividades?action=publicas&ciudad_id=DOL');
+   const request=new Request(url,{headers:authorized?{Authorization:'Bearer '+session,'X-GLD-Adult-Token':grant}:{}});
+   const res=await internal.routeCityDistribution232({path:url.pathname,url,request,env,report:{operations:{}}},async()=>assert.fail('No Hosting'),async()=>({checkpoint:{cutoff,gh_summary:{}},revision,book:adultBook,vetoDeps:{'territorio:public:v1':internal.vetoDependencyFact235('territorio:public:v1',territory)}}));
+   assert.equal(res.status,200,await res.clone().text());return res.json();
+  };
+  assert.equal((await adultRoute('events',false)).events[0].bloqueado18,true);
+  assert.equal((await adultRoute('events',true)).events[0].programacion.length,2);
+  assert.equal((await adultRoute('activities',true)).actividades[0].horarios.length,2);
+  // Retirar virtual: la fila sigue vigente por la función local, aun cuando la copia enmascarada no tiene funciones.
+  await internal.syncEventV2({cache,current:adultEvent,next:adultEvent,previousProgramacion:[pDol,pVirt],programacion:[pDol]});
+  await internal.syncActivityPreparedV2({cache,activityId:'MA',next:adultActivity,horarios:[hDol],previousCities:['DOL','VIRTUAL']});
+  assert.deepEqual((await adultRoute('events',true)).events[0].programacion.map(p=>p.evento_programacion_id),['p-dol']);
+  assert.deepEqual((await adultRoute('activities',true)).actividades[0].horarios.map(h=>h.actividad_horario_id),['h-dol']);
+  assert.equal((await adultRoute('events',false)).events[0].programacion,undefined);
+  const revocation=await env.GLD_PUBLIC_CACHE.get('private-access-v201:'+sid).fetch(new Request('https://access.internal/',{method:'POST',body:JSON.stringify({op:'private-access201',action:'revoke',sid})}));
+  assert.equal(revocation.status,200);assert.equal((await adultRoute('events',true)).events[0].bloqueado18,true);
+
   // (2) Hechos que superan una fila se guardan en partes de 1 MB y se leen completos.
   const big=Array.from({length:9000},(_,i)=>({promo_id:'promo-'+i+'-'+'x'.repeat(170),promo:'Descuento'}));
   await call('promos:city:v1:DOL',{op:'put',base:{promos:[]},value:{promos:big}});
@@ -1286,7 +1319,10 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.equal((await oldArchive()).status,503);
   assert.equal(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key='territorio:public:v1'").length,0);
   kvFail=null;kvGets=0;
+  const preflight=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});
+  assert.equal(preflight.status,200,await preflight.clone().text());assert.equal(kvGets,1);
   assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1);
+  assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,200);
   assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1,'la preparación de una edición existente no se repite');
   // (4) Si falla la copia KV de una dependencia, el coordinador vuelve al valor que KV conserva.
   const catalogKey='catalogs:publicidad:v1',oldCatalog={ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'}]};

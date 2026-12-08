@@ -14449,6 +14449,20 @@ class GldPublicCache119 {
   let sharedResult=this.cityBookShared(body);
   // Una edición archivada antes de la materialización se prepara una sola vez antes de entregarla.
   // Un fallo conserva la edición sin autorizar su lectura y permite reintentar la preparación.
+  if(body.op==='city-book-archive-missing232'&&body.prepareVetoDeps&&'archived' in sharedResult&&sharedResult.archived&&'checkpoint' in sharedResult&&sharedResult.checkpoint){
+   const name='veto-deps235',ready=this.query('SELECT done FROM city_book_once224 WHERE name=?',name)[0];
+   if(!ready?.done){
+    const checkpoint=/** @type {GLDPublicCheckpoint232} */ (sharedResult.checkpoint);
+    const keys=new Set();
+    for(const city of Object.keys(checkpoint.gh_summary?.revisions??{})){
+     const stored=this.cityBookArchive232({op:'city-book-archive-read232',city},checkpoint);
+     if(!stored.book||stored.stale)throw Error('La edición existente no está íntegra para preparar sus dependencias.');
+     for(const key of vetoDependencyKeys235(stored.book))keys.add(key);
+    }
+    const all=[...keys];for(let offset=0;offset<all.length;offset+=1000)await this.seedVetoKeys235(all.slice(offset,offset+1000));
+    this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,1) ON CONFLICT(name) DO UPDATE SET done=1',name,cityBookDay(Date.now()));
+   }
+  }
   if(body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
    await this.seedVetoKeys235(sharedResult.vetoMissing);
    sharedResult=this.cityBookShared(body);
@@ -14719,7 +14733,7 @@ class GldPublicCache119 {
   * | {op:'city-book-recovery-list'}
   * | {op:'city-book-checkpoint'}
   * | {op:'city-book-territory232'}
-  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,vetoModules?:string[],revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
+  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,vetoModules?:string[],prepareVetoDeps?:boolean,revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
   * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} input
   */
  cityBookShared(input){
@@ -17557,7 +17571,7 @@ async function archivePublicBooks232(env,revisions,read,observe,verified,manifes
 async function preservePublicEdition232(env,read,observe){
  const token=()=>hostingToken223(env,observe);
  if(Number(WORKER_VERSION)<232||!hasCityBookActor(env))return;
- const {archived,revisions,checkpoint}=await cityBookSharedState(env,{op:'city-book-archive-missing232'});
+ const {archived,revisions,checkpoint}=await cityBookSharedState(env,{op:'city-book-archive-missing232',prepareVetoDeps:true});
  if(archived||!revisions)return;
  const url=PUBLIC_CITY_HOSTING232+'publicacion.json';
  /** @type {RequestInit} */
