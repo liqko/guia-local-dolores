@@ -193,7 +193,7 @@ test('selector inicial: recursos locales para 249 códigos ISO y Kosovo, sin con
  assert.equal(codes.length,250);
  for(const code of codes){
   const path=flags.banderaSrc({pais_id:code});
-  assert.equal(path,'/plataforma/assets/app/banderas/v1/'+code.toLowerCase()+'.svg');
+  assert.equal(path,'/plataforma/assets/app/bandera-v1-'+code.toLowerCase()+'.svg');
   const svg=await readFile(new URL('..'+path,import.meta.url),'utf8');
   assert.match(svg,/<svg\b/);assert.doesNotMatch(svg,/<script|<foreignObject|(?:href|xlink:href)=["']https?:/i);
  }
@@ -203,14 +203,14 @@ test('selector inicial: recursos locales para 249 códigos ISO y Kosovo, sin con
  assert.equal(flags.paisCodigo({pais_id:'PAIS_uuid_2'}),'CL');
  assert.equal(flags.paisCodigo({pais_id:'PAIS_uuid_3'}),'US');
  assert.equal(flags.paisCodigo({pais_id:'otro',pais:'Brasil'}),'BR');
- assert.equal(flags.banderaSrc({pais_id:'desconocido'}),'/plataforma/assets/app/banderas/v1/xx.svg');
- assert.match(await readFile(new URL('../plataforma/assets/app/banderas/v1/xx.svg',import.meta.url),'utf8'),/<svg\b/);
+ assert.equal(flags.banderaSrc({pais_id:'desconocido'}),'/plataforma/assets/app/bandera-v1-xx.svg');
+ assert.match(await readFile(new URL('../plataforma/assets/app/bandera-v1-xx.svg',import.meta.url),'utf8'),/<svg\b/);
  const cat={ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'DOL-UY',ciudad_visible:'Dolores',provincia_id:'MON',pais_id:'PAIS_uuid_1'}],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'ARG'},{provincia_id:'MON',nombre:'Montevideo',pais_id:'PAIS_uuid_1'}],paises:[{pais_id:'ARG',nombre:'Argentina'},{pais_id:'PAIS_uuid_1',nombre:'Uruguay'}]};
  window.GLD_CIUDAD_ETIQUETA.set(cat);
  assert.equal(flags.etiqueta(cat.ciudades[0]),'DOLORES - BUENOS AIRES');
  assert.equal(flags.etiqueta(cat.ciudades[1]),'DOLORES - MONTEVIDEO');
- assert.equal(flags.banderaSrc(cat.ciudades[0]).endsWith('/ar.svg'),true);
- assert.equal(flags.banderaSrc(cat.ciudades[1]).endsWith('/uy.svg'),true);
+ assert.equal(flags.banderaSrc(cat.ciudades[0]).endsWith('-ar.svg'),true);
+ assert.equal(flags.banderaSrc(cat.ciudades[1]).endsWith('-uy.svg'),true);
  assert.equal(window.GLD_CIUDAD_ETIQUETA.label('DOL-UY'),'DOLORES - MONTEVIDEO - URUGUAY');
  assert.equal(requests,0);
 });
