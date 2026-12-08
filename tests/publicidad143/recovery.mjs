@@ -201,7 +201,7 @@ try{
  // Saved-packet reads survive instance eviction without rebuilding the entity list.
  for(const key of ['publicity:city:v2:D','promos:city:v1:D']){
   env.GLD_PUBLIC_CACHE.evict('public-city-v119:'+key);const path=key.startsWith('publicity')?'/publicidad?action=publicas&ciudad_id=D&modulo=GUIA':'/promos?ciudad_id=D';
-  const out=await ok('public',path),meter=JSON.parse(decodeURIComponent(out.r.headers.get('X-GLD-Consumption')));const expectedSource=key.startsWith('promos')?'prepared-veto235':'saved-packet';assert(meter.cloudflare.public_store.components.some(c=>c.reads?.some(r=>r.source===expectedSource)));if(key.startsWith('promos'))assert(!meter.cloudflare.public_store.components.some(c=>c.module==='promos'&&c.reads?.some(r=>r.source==='saved-packet')));assert.equal(meter.cloudflare.public_store.rows_written,0);assert.equal(meter.firestore.read_calls,0);
+  const out=await ok('public',path),meter=JSON.parse(decodeURIComponent(out.r.headers.get('X-GLD-Consumption')));const module=key.startsWith('promos')?'promos':'publicity';assert(meter.cloudflare.public_store.components.some(c=>c.module===module&&c.reads?.some(r=>r.source==='prepared-veto235')));assert(!meter.cloudflare.public_store.components.some(c=>c.module===module&&c.reads?.some(r=>r.source==='saved-packet')));assert.equal(meter.cloudflare.kv.get_calls,0);assert.equal(meter.cloudflare.public_store.rows_written,0);assert.equal(meter.firestore.read_calls,0);
  }
  console.log('PASS Publicidad and Promos cold reads use their authorized saved projection without source reads or writes');
 

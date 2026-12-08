@@ -327,6 +327,11 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.ok(cut.cities.find(x=>x.city==='DOL').changes.guide.upsert.some(x=>x.nombre==='Visible'));
   assert.equal(JSON.stringify(cut).includes('Texto reservado'),false);
   assert.equal(JSON.stringify(cut).includes('Después del corte'),false);
+  // La fila +18 completa queda preparada en el coordinador, fuera del corte distribuido.
+  assert.deepEqual([...sharedSql('SELECT city,module,id,cutoff FROM city_book_protected235')].map(r=>[r.city,r.module,r.id,r.cutoff]),[['DOL','guide','adulto',cutoff]]);
+  const protectedRead=async at=>(await (await shared.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({op:'city-book-protected-read235',city:'DOL',module:'guide',cutoff:at,ids:['adulto','publico']})}))).json()).rows;
+  assert.deepEqual((await protectedRead(cutoff)).map(r=>[r.anunciante_id,r.nombre]),[['adulto','+18 · Texto reservado']]);
+  assert.deepEqual(await protectedRead(cutoff-86400000),[],'un corte anterior no ve filas posteriores');
   const projected=cut.cities.find(x=>x.city==='DOL').replacements.pharmacy;
   assert.equal(projected.sede_contact_revision,234);
   const {sedes:projectedSedes,...projectedCycle}=projected.ciclos[0];
@@ -394,9 +399,10 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   let commitConsumption;
   await publicarPaquetes({mode:'commit',stage,cutoff,privateSeparate:true,ghSummaryPath:summaryPath,verifyPublished:true,identity:async()=>good,read:publishRead,observe:o=>{if(o.service==='worker')commitConsumption=o.consumption;}});
   assert(commitConsumption);assert.equal(commitConsumption.firestore.read_calls,0);assert.equal(commitConsumption.firestore.write_calls,0);assert(commitConsumption.cloudflare.public_store.components.some(c=>c.operation==='city-book-commit'));
-  // La primera confirmación del 224 también cierra la marca única (una fila más); repetirla no escribe.
-  assert.equal(commitConsumption.cloudflare.public_store.rows_written,3);
+  // La primera confirmación del 235 también cierra la preparación única de filas +18 (una fila más); repetirla no escribe.
+  assert.equal(commitConsumption.cloudflare.public_store.rows_written,4);
   assert.deepEqual(sharedSql("SELECT done FROM city_book_once224 WHERE name='events-retire224'").map(r=>r.done),[1]);
+  assert.deepEqual(sharedSql("SELECT done FROM city_book_once224 WHERE name='adult-protected235'").map(r=>r.done),[1]);
   t.diagnostic(JSON.stringify({ghSummaryCommit:commitConsumption.cloudflare.public_store,firestore:commitConsumption.firestore,kv:commitConsumption.cloudflare.kv}));
   const invalid={...stagedSummary,revisions:{...stagedSummary.revisions,BAL:999},cities:{}};
   assert.equal((await callWorker({op:'commit-public',cutoff,gh_summary:invalid})).status,503);
@@ -1053,29 +1059,68 @@ test('P4-0006: ausencia virtual se materializa una sola vez en el corte, nunca a
  assert.deepEqual((await read({op:'get',distributionRead:true})).value.actividades,[row]);
 });
 
-test('P4-0006: la comprobación de vetos no consulta contratos ajenos al contexto ni configura publicidad vacía', async () => {
-  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {currentVetoRows235};').toString('base64'));
-  const spec=internal.PUBLIC_FEATURES191.ads;
-  const calls=[],city='DOL',key='publicity:city:v2:'+city,at=Date.parse('2026-11-10T12:00:00Z');
+test('P4-0006: Publicidad revalida hechos preparados y dependencias reducidas, sin KV ni reproyección', async () => {
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {vetoFact235,adsVetoRows235,vetoDependencyFact235,vetoDependencyKeys235};').toString('base64'));
+  const def={module:'publicity',id:'publicidad_id'},city='DOL',at=Date.parse('2026-11-10T12:00:00Z');
   const base={estado:'ACTIVA',aprobado:true,nivel:6,cta_tipo:'FICHA_ANUNCIANTE',formato:'IMAGEN',media:[]};
   const row=(id,location,extra={})=>({...base,publicidad_id:id,anunciante_id:id,segmentacion:[{ciudad_id:city,ubicacion_id:location,categoria_id:'GENERAL'}],...extra});
-  const data=new Map([[key,{publicidades:[row('visible','G'),row('otro-contexto','E'),row('pausado','G',{estado:'PAUSADA'}),row('adulto','G',{contenido_adulto:true,revision_adulto:'APROBADO'})]}],
-    ['catalogs:publicidad:v1',{ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'},{modulo:'EVENTOS',ubicacion_id:'E'}]}],
-    ['admin:functional-settings:v1',{reglas:{PUBLICIDAD:{distribucion:{GUIA:{habilitado:true}}}}}]]);
-  const cache={get:async k=>{calls.push(k);return data.get(k)??null;}};
-  const visible=await internal.currentVetoRows235('ads',spec,city,at,cache);
-  assert.deepEqual(visible,[{publicidad_id:'visible'},{publicidad_id:'adulto',bloqueado18:true}]);
-  assert(!calls.includes('publicity:contract:v101:otro-contexto'));
-  assert(!calls.includes('publicity:contract:v101:pausado'));
-  assert(calls.includes('admin:functional-settings:v1'));
-  data.set('admin:functional-settings:v1',{reglas:{PUBLICIDAD:{distribucion:{GUIA:{habilitado:false}}}}});
-  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
-  data.set(key,{publicidades:[row('otro-contexto','E')]});
-  calls.length=0;
-  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
-  assert.deepEqual(calls,[key,'catalogs:publicidad:v1']);
-  data.set(key,{publicidades:[]});
-  calls.length=0;
-  assert.deepEqual(await internal.currentVetoRows235('ads',spec,city,at,cache),[]);
-  assert.deepEqual(calls,[key]);
+  const rows=[row('visible','G'),row('otro-contexto','E'),row('pausado','G',{estado:'PAUSADA'}),row('adulto','G',{contenido_adulto:true,revision_adulto:'APROBADO'}),
+    row('evento','G',{cta_tipo:'EVENTO',contenido_id:'E1'})];
+  const pieces=rows.map(r=>internal.vetoFact235(def,r)).filter(Boolean).map(([id,adult,,extra])=>({publicidad_id:id,...(adult?{bloqueado18:true}:{}),veto235:extra}));
+  assert.deepEqual(pieces.map(p=>p.publicidad_id),['visible','otro-contexto','adulto','evento'],'la pausa se resuelve al preparar');
+  const book={modules:{ads:{publicidades:rows}}};
+  assert.deepEqual(internal.vetoDependencyKeys235(book),['admin:functional-settings:v1','catalogs:publicidad:v1',
+    ...rows.map(r=>'publicity:contract:v101:'+r.anunciante_id).sort(),'territorio:public:v1'].sort());
+  const catalog={ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'},{modulo:'EVENTOS',ubicacion_id:'E'}]};
+  const settings=enabled=>internal.vetoDependencyFact235('admin:functional-settings:v1',{reglas:{PUBLICIDAD:{distribucion:{GUIA:{habilitado:enabled}}}}});
+  const deps={'catalogs:publicidad:v1':internal.vetoDependencyFact235('catalogs:publicidad:v1',catalog),'admin:functional-settings:v1':settings(true),
+    ...Object.fromEntries(rows.map(r=>['publicity:contract:v101:'+r.anunciante_id,null]))};
+  const order=rows.map(r=>r.publicidad_id);
+  let linkedEvents=[{evento_id:'E1',veto235:{aid:'evento',vip:true}}];
+  const linked=async type=>{assert.equal(type,'EVENTO');return linkedEvents;};
+  assert.deepEqual(await internal.adsVetoRows235(city,'GUIA',at,pieces,deps,order,linked),
+    [{publicidad_id:'visible'},{publicidad_id:'adulto',bloqueado18:true},{publicidad_id:'evento'}]);
+  linkedEvents=[{evento_id:'E1',veto235:{aid:'evento',vip:false}}];
+  assert.deepEqual((await internal.adsVetoRows235(city,'GUIA',at,pieces,deps,order,linked)).map(r=>r.publicidad_id),['visible','adulto'],'un evento sin VIP retira su pieza');
+  assert.deepEqual(await internal.adsVetoRows235(city,'GUIA',at,pieces,{...deps,'publicity:contract:v101:visible':{habilitada:false}},order,linked).then(r=>r.map(x=>x.publicidad_id)),['adulto'],'el contrato revocado retira de inmediato');
+  assert.deepEqual(await internal.adsVetoRows235(city,'GUIA',at,pieces,{...deps,'admin:functional-settings:v1':settings(false)},order,linked),[]);
+  assert.deepEqual(await internal.adsVetoRows235(city,'PROMOS',at,pieces,deps,order,linked),[]);
+});
+
+test('P4-0006: Eventos y Actividades locales y virtuales se vetan con hechos preparados y bajas inmediatas', async t => {
+  const {sqliteNamespace}=await import('../publicidad143/namespace.mjs');
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235};').toString('base64'));
+  const now=Date.parse('2026-11-10T15:00:00Z');t.mock.method(Date,'now',()=>now);
+  const kv=new Map([['territorio:public:v1',JSON.stringify({paises:[{pais_id:'AR'}],provincias:[{provincia_id:'BA',pais_id:'AR'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BA'}]})]]);
+  let kvGets=0;
+  const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{get:async key=>{kvGets++;return kv.get(key)??null;}}};
+  const ns=sqliteNamespace(env,candidateWorker.GldPublicCache119);
+  env.GLD_PUBLIC_CACHE={idFromName:name=>name,get:name=>ns.get(name)};
+  const call=async(key,body)=>{const r=await ns.get('public-city-v119:'+key).fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({key,...body})}));assert.equal(r.status,200,await r.clone().text());return r.json();};
+  const event=(id,city,extra={})=>({evento_id:id,ciudad_id:city,titulo:id,estado:'PUBLICADO',tipo_publicacion:'VIP',fecha_desde:'2026-11-01',fecha_hasta:'2026-11-30',anunciante_id:'A',...extra});
+  const local=[event('local','DOL'),event('vencido','DOL',{fecha_desde:'2026-10-01',fecha_hasta:'2026-10-02'})];
+  const virtual=[event('provincia','VIRTUAL',{alcance_publicacion:{modo:'PROVINCIA',pais_id:'AR',provincia_id:'BA'}}),event('otra','VIRTUAL',{alcance_publicacion:{modo:'PROVINCIA',pais_id:'AR',provincia_id:'CB'}})];
+  await call('events:city:v2:DOL',{op:'put',base:{events:[]},value:{events:local}});
+  await call('events:city:v2:VIRTUAL',{op:'put',base:{events:[]},value:{events:virtual}});
+  const activity=(id,city,extra={})=>({actividad_id:id,ciudad_id:city,nombre:id,activo:true,anunciante_id:'A',...extra});
+  await call('activities:city:v2:DOL',{op:'put',base:{actividades:[]},value:{actividades:[activity('taller','DOL'),activity('futura','DOL',{vigente_desde:'2026-12-01'})]}});
+  await call('activities:city:v2:VIRTUAL',{op:'put',base:{actividades:[]},value:{actividades:[activity('online','VIRTUAL')]}});
+  // El coordinador conoce el territorio reducido por la marca compartida; la confirmación no lee KV.
+  const coordinator=ns.get('city-book-shared-v1');
+  const seed=await coordinator.fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind:'territory',dep:{key:'territorio:public:v1',value:{c:{DOL:['BA','AR']}}}})}));
+  assert.equal(seed.status,200,await seed.clone().text());
+  kvGets=0;
+  const book={modules:{events:{success:true,events:[...local,...virtual]},activities:{success:true,actividades:[activity('taller','DOL'),activity('online','VIRTUAL')]}}};
+  const report={operations:{}};
+  const authority=internal.confirmedVetoAuthority235(env,report,'DOL',book,undefined,now);
+  assert.deepEqual((await authority('events')).map(row=>row.evento_id),['local','provincia']);
+  assert.deepEqual((await authority('activities')).map(row=>row.actividad_id),['taller','online']);
+  assert.equal(kvGets,0,'la autoridad no consulta KV');
+  // Una baja posterior al corte se aplica a la siguiente consulta sin esperar otra edición.
+  await call('events:city:v2:VIRTUAL',{op:'put',base:{events:virtual},value:{events:[virtual[1]]}});
+  await call('activities:city:v2:DOL',{op:'put',base:(await call('activities:city:v2:DOL',{op:'get'})).value,value:{actividades:[activity('taller','DOL',{contenido_adulto:true,revision_adulto:'APROBADO'})]}});
+  const fresh=internal.confirmedVetoAuthority235(env,report,'DOL',book,undefined,now);
+  assert.deepEqual((await fresh('events')).map(row=>row.evento_id),['local']);
+  assert.deepEqual(await fresh('activities').then(rows=>rows.map(row=>[row.actividad_id,row.bloqueado18===true])),[['taller',true],['online',false]]);
+  assert.equal(kvGets,0);
 });
