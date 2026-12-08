@@ -208,11 +208,31 @@
     return {...book,confirmedCutoff:payload.confirmedCutoff,validator:payload.validator,hasVetoes:payload.hasVetoes,stale:false};
   }
 
+  /** Huella de la guía ya autorizada; no certifica su vigencia futura.
+   * @preserve @param {any} value @returns {any}
+   */
+  function canonicalHistory(value){
+    return Array.isArray(value)?value.map(canonicalHistory):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonicalHistory(value[k])])):value;
+  }
+  /** @preserve @param {any} book */
+  async function historicalGuideDigest(book){
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonicalHistory({city:book.city,revision:book.revision,guide:book.modules?.guide}))))),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  /** @preserve @param {string} city @param {any} proof @param {(path:string,options?:RequestInit)=>Promise<any>} fetchJson */
+  async function recoverHistoricalGuide(city,proof,fetchJson){
+    if(!proof||!Array.isArray(proof.city)||proof.city[0]!=='confirmation'||proof.city[1]!==city||!validRevision(proof.revision)||!Number.isSafeInteger(proof.confirmedCutoff)||proof.confirmedCutoff<=0||typeof proof.validator!=='string'||!/^[a-f0-9]{64}$/.test(proof.validator)||typeof proof.guideDigest!=='string'||!/^[a-f0-9]{64}$/.test(proof.guideDigest)||typeof proof.hasVetoes!=='boolean')return null;
+    const encoded=btoa(Array.from(new TextEncoder().encode(city),x=>String.fromCharCode(x)).join('')).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/g,'');
+    const raw=await fetchJson('/plataforma/paquetes-ciudad/'+encoded+'/completo-'+proof.revision+'.json',{cache:'no-store',credentials:'omit'});
+    if(!validBook(raw,city)||raw.revision!==proof.revision||raw.modules?.guide?.success!==true||await historicalGuideDigest(raw)!==proof.guideDigest)return null;
+    // Nunca incorporar la recuperación a los módulos vivos ni usarla para autorizar.
+    return {city:['historical',city],revision:proof.revision,validator:proof.validator,confirmedCutoff:proof.confirmedCutoff,guideDigest:proof.guideDigest,hasVetoes:proof.hasVetoes,stale:true,historical:true,modules:{guide:raw.modules.guide}};
+  }
+
   /**
-   * Único transporte público de navegador. Hosting sólo se recupera en el servidor,
-   * después de identificar la revisión autorizada y aplicar los vetos vigentes.
+   * Único transporte ordinario de navegador. Hosting autónomo únicamente como histórico
+   * si falta la copia local y la huella autorizada anterior coincide exactamente.
    * @preserve
-   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
+   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231)=>any,getProof?:(city:string)=>any,putHistorical?:(book:any)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
     /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
@@ -242,7 +262,16 @@
           else await storage.put(next);
         }catch(_){}}
         return next;
-      }catch(_){entry.retryAfter=clock()+15000;return unavailable(city);}
+      }catch(error){
+        entry.retryAfter=clock()+15000;
+        if(!previous&&!offline()&&error?.transportUnavailable&&storage.getProof&&storage.putHistorical){
+          try{
+            const historical=await recoverHistoricalGuide(city,await storage.getProof(city),fetchJson);
+            if(historical)await storage.putHistorical(historical);
+          }catch(_){}
+        }
+        return unavailable(city);
+      }
     }
     return {
       /** @param {unknown} cityId */
@@ -468,8 +497,8 @@
 
   /**
    * @preserve
-   * @typedef {{result:Partial<GLDCityBook231>|undefined,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
-   * @typedef {{get:(city:string|string[])=>GLDCityDbRead231,put:(book:GLDCityBook231|{city:string[],revision:number,validator:string,confirmedCutoff:number})=>unknown}} GLDCityObjectStore231
+   * @typedef {{result:any,error:unknown,onsuccess:((event:Event)=>void)|null,onerror:((event:Event)=>void)|null}} GLDCityDbRead231
+   * @typedef {{get:(city:string|string[])=>GLDCityDbRead231,put:(book:object)=>unknown}} GLDCityObjectStore231
    * @typedef {{error:unknown,objectStore:(name:string)=>GLDCityObjectStore231,oncomplete:((event:Event)=>void)|null,onabort:((event:Event)=>void)|null}} GLDCityTransaction231
    * @typedef {{transaction:(store:string,mode?:'readwrite')=>GLDCityTransaction231}} GLDCityDatabase231
    */
@@ -510,6 +539,7 @@
        * @returns {Promise<Event>}
        */
       async put(book) {
+        const guideDigest=await historicalGuideDigest(book);
         const db = await database();
         return new Promise((resolve, reject) => {
           const transaction = db.transaction('ciudades', 'readwrite');
@@ -518,7 +548,12 @@
           confirmation.onsuccess=()=>{
             const old=read.result,meta=confirmation.result;
             const cutoff=Math.max(old?.confirmedCutoff??0,meta?.revision===old?.revision&&meta?.validator===old?.validator?meta?.confirmedCutoff??0:0);
-            if((old?.revision??0)<book.revision||old?.revision===book.revision&&book.validator&&cutoff<=(book.confirmedCutoff??0)&&old.validator!==book.validator)store.put(book);
+            // También respetar la última prueba si se perdió el cuerpo del paquete.
+            if(meta&&(meta.revision>book.revision||meta.confirmedCutoff>(book.confirmedCutoff??0)))return;
+            if((old?.revision??0)<book.revision||old?.revision===book.revision&&book.validator&&cutoff<=(book.confirmedCutoff??0)&&old.validator!==book.validator){
+              store.put(book);
+              store.put({city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,guideDigest,hasVetoes:book.hasVetoes});
+            }
           };
           transaction.oncomplete = resolve;
           transaction.onabort = () => reject(transaction.error);
@@ -527,23 +562,44 @@
       /** @param {GLDCityBook231} book */
       async confirm(book){
         const db=await database();
+        // El cuerpo no se escribe. Si había huella, sólo se actualiza su vigencia.
         return new Promise((resolve,reject)=>{
           const transaction=db.transaction('ciudades','readwrite'),store=transaction.objectStore('ciudades');
           const read=store.get(book.city),prior=store.get(['confirmation',book.city]);
           prior.onsuccess=()=>{
             const old=read.result,meta=prior.result;
             if(old&&old.revision===book.revision&&old.validator===book.validator&&book.validator&&Number.isSafeInteger(book.confirmedCutoff)&&book.confirmedCutoff>Math.max(old.confirmedCutoff??0,meta?.revision===old.revision&&meta?.validator===old.validator?meta?.confirmedCutoff??0:0)){
-              store.put({city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff});
+              store.put({...(meta?.revision===old.revision&&meta?.validator===old.validator?meta:{}),city:['confirmation',book.city],revision:book.revision,validator:book.validator,confirmedCutoff:book.confirmedCutoff,hasVetoes:book.hasVetoes});
             }
           };
           transaction.oncomplete=resolve;transaction.onabort=()=>reject(transaction.error);
+        });
+      },
+      /** @param {string} city */
+      async getProof(city){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const request=db.transaction('ciudades').objectStore('ciudades').get(['confirmation',city]);
+          request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+        });
+      },
+      /** @param {any} book */
+      async putHistorical(book){
+        const db=await database(),city=book.city[1];
+        return new Promise((resolve,reject)=>{
+          const tx=db.transaction('ciudades','readwrite'),store=tx.objectStore('ciudades'),request=store.get(['confirmation',city]);
+          request.onsuccess=()=>{
+            const proof=request.result;
+            if(proof?.revision===book.revision&&proof.validator===book.validator&&proof.guideDigest===book.guideDigest&&proof.confirmedCutoff===book.confirmedCutoff)store.put(book);
+          };
+          tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
         });
       },
     };
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, confirmedClient, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
+    module.exports = { validPublicationIndex, applyDelta, acceptConfirmed, confirmedClient, historicalGuideDigest, recoverHistoricalGuide, client, idOf, lists, validBook, schemaOf, legacySchema, visibleAt, replaceWithVerifiedRows, readEdition };
     return;
   }
   try {
@@ -596,7 +652,7 @@
     let response;
     try{response=await root.fetch(path,{...options,signal:AbortSignal.timeout(6500)});}
     catch(cause){throw Object.assign(Error('No se pudo conectar con el distribuidor',{cause}),{transportUnavailable:true});}
-    if(!response.ok)throw Error('HTTP '+response.status);
+    if(!response.ok)throw Object.assign(Error('HTTP '+response.status),{transportUnavailable:response.status>=500});
     return response.json();
   }
   const books=confirmedClient({storage,fetchJson,offline});

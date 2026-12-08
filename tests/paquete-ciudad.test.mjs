@@ -430,3 +430,32 @@ test('PR130: distribuidor confirmado a escala, dos ciudades y diferencia acotada
  assert(sizes[2]<sizes[0]/100);assert(sizes[3]<sizes[0]/100);
  t.diagnostic(JSON.stringify({scaleConfirmed:{eventsBefore:6980,eventsAfter:7000,advertisersPerCity:500,cities:2,concurrentConsumers:20,fullBytes:sizes[0],confirmationBytes:sizes[2],deltaBytes:sizes[3],requests:requests.length}}));
 });
+
+test('PR130: contingencia autónoma sólo con huella previa y nunca como edición vigente',async()=>{
+ const {confirmedClient,historicalGuideDigest,recoverHistoricalGuide}=bookTools,book=initial('DOL');
+ book.modules.guide.results=[{anunciante_id:'A',nombre:'Autorizado'}];
+ const proof={city:['confirmation','DOL'],revision:book.revision,validator:'a'.repeat(64),confirmedCutoff:1000,guideDigest:await historicalGuideDigest(book),hasVetoes:false};
+ let paths=[],history;
+ const fetchJson=async path=>{paths.push(path);if(path.startsWith('https:'))throw Object.assign(Error('503'),{transportUnavailable:true});return book;};
+ const open=storage=>confirmedClient({clock:()=>10000,offline:()=>false,storage,fetchJson});
+ const result=await open({get:()=>null,put:()=>assert.fail('no almacenar respaldo como vigente'),getProof:()=>proof,putHistorical:b=>{history=b;}}).get('DOL');
+ assert.deepEqual(result.modules,{});assert.equal(result.stale,true);assert.equal(history.historical,true);assert.equal(history.stale,true);assert.deepEqual(Object.keys(history.modules),['guide']);assert.equal(history.modules.guide.results[0].nombre,'Autorizado');
+ assert.deepEqual(paths.map(x=>x.split('?')[0]),['https://login.liqkoargentina.workers.dev/publication/confirmed','/plataforma/paquetes-ciudad/RE9M/completo-1.json']);
+ paths=[];assert.equal(await recoverHistoricalGuide('DOL',null,fetchJson),null);assert.deepEqual(paths,[]);
+ const revoked=structuredClone(book);revoked.modules.guide.results=[];
+ const vetoProof={...proof,hasVetoes:true,guideDigest:await historicalGuideDigest(revoked)};
+ assert.equal(await recoverHistoricalGuide('DOL',vetoProof,async()=>book),null,'Hosting no restablece un registro retirado por veto conocido');
+ assert.equal(await recoverHistoricalGuide('DOL',proof,async()=>({...book,city:'BAL'})),null);
+ assert.equal(await recoverHistoricalGuide('DOL',proof,async()=>({...book,revision:2})),null);
+ paths=[];history=null;await open({get:()=>({...book,confirmedCutoff:1000,validator:proof.validator,hasVetoes:false,stale:false}),put:()=>assert.fail(),getProof:()=>proof,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'si existe copia local no descargar respaldo');
+ paths=[];await open({get:()=>null,put:()=>assert.fail(),getProof:()=>null,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'sin prueba previa, no aceptar Hosting');
+});
+
+test('PR130: Gran Hermano sólo autoriza y entrega alcance del publicador existente',async()=>{
+ const source=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
+ assert(source.includes("box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'"));
+ assert(source.includes("ghAdminRequest_('/superadmin/publication/exceptions',payload,action==='consultar'?'GET':'POST')"));
+ assert(source.includes("payload={action:'autorizar',confirmar:true,scope:[{city,module,ids}],reason,until:Date.now()+minutes*60000}"));
+ assert(source.includes('actions/workflows/firebase-hosting-merge.yml'));
+ assert(!source.includes('api.github.com/repos/liqko/guia-local-dolores/actions/workflows'));
+});

@@ -191,6 +191,19 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
       </div>
       <div id="ghRecuperacion229Estado" role="status" class="muted" style="margin-top:8px"></div>
     </div>
+    <details id="ghUrgencia235" class="card" hidden>
+      <summary><strong>Publicación urgente autorizada</strong></summary>
+      <p class="muted">Sólo administrador principal. Autorizá exactamente una ciudad, un módulo y sus identificadores. El corte ordinario no se adelanta. La autorización no equivale a publicación.</p>
+      <label>Identificador de ciudad <input id="ghUrgenciaCiudad" maxlength="160" autocomplete="off"></label>
+      <label>Módulo (clave de publicación) <input id="ghUrgenciaModulo" list="ghUrgenciaModulos" maxlength="64" autocomplete="off"></label>
+      <datalist id="ghUrgenciaModulos"><option value="guide">Guía</option><option value="events">Eventos</option><option value="promos">Promociones</option><option value="activities">Actividades</option><option value="employment">Empleo</option><option value="pharmacy">Farmacias</option><option value="ephemerides">Efemérides</option><option value="ads">Publicidad Guía</option><option value="ads_eventos">Publicidad Eventos</option><option value="ads_actividades">Publicidad Actividades</option></datalist>
+      <label>Identificadores exactos (uno por línea; hasta 25) <textarea id="ghUrgenciaIds" rows="4"></textarea></label>
+      <label>Motivo <textarea id="ghUrgenciaMotivo" maxlength="500" rows="2"></textarea></label>
+      <label>Vigencia en minutos (1–1440) <input id="ghUrgenciaMinutos" type="number" min="1" max="1440" value="60"></label>
+      <div class="toolbar"><button id="ghUrgenciaAutorizar" type="button">Autorizar alcance</button><button id="ghUrgenciaConsultar" type="button" class="sec">Consultar autorización</button><button id="ghUrgenciaRevocar" type="button" class="danger">Revocar autorización</button></div>
+      <p id="ghUrgenciaEstado" role="status" class="muted"></p>
+      <div id="ghUrgenciaEjecucion" hidden><label>Alcance autorizado para urgent_scope <textarea id="ghUrgenciaScope" readonly rows="4"></textarea></label><button id="ghUrgenciaCopiar" type="button">Copiar alcance</button> <a href="https://github.com/liqko/guia-local-dolores/actions/workflows/firebase-hosting-merge.yml" target="_blank" rel="noopener noreferrer">Ejecutar el publicador existente en GitHub</a><p class="muted">En Run workflow, elegí main y pegá urgent_scope. Requiere acceso a GitHub; el Worker verifica autorización y alcance antes de publicar.</p></div>
+    </details>
     <style>#ghSesionConexionEstado[data-atrasada]{color:#8f1725;background:#fff0f2;border:1px solid #a3152b;border-radius:6px;padding:8px 12px;font-weight:700}</style>
     <div class="card admin-hero"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1>Panel de administración general</h1><div class="muted">Guía Local · Autorizaciones, anunciantes y cupos</div></div><button class="sec" id="btnSalir">Salir</button></div></div>
     <div class="card"><nav id="ghTabs" aria-label="Navegación de Gran Hermano">
@@ -675,6 +688,7 @@ function ghAccessV72(){
 }
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
+ ghUrgencia235Preparar();
  const ventasConfig=document.getElementById('ghVentaConfigTab');
  if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
 
@@ -1219,6 +1233,47 @@ function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
   // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
   if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
+}
+
+function ghUrgencia235Preparar(){
+ const box=document.getElementById('ghUrgencia235');
+ if(!box)return;
+ box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL';
+ if(box.hidden||box.dataset.listo)return;
+ box.dataset.listo='1';
+ for(const [id,action] of [['Autorizar','autorizar'],['Consultar','consultar'],['Revocar','revocar']])document.getElementById('ghUrgencia'+id).addEventListener('click',()=>ghUrgencia235(action));
+ document.getElementById('ghUrgenciaCopiar').addEventListener('click',async()=>{
+  const scope=document.getElementById('ghUrgenciaScope');
+  try{await navigator.clipboard.writeText(scope.value);}catch(_){scope.select();}
+ });
+}
+async function ghUrgencia235(action){
+ if(GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL')return;
+ const field=id=>document.getElementById('ghUrgencia'+id);
+ const node=field('Estado'),execution=field('Ejecucion'),buttons=['Autorizar','Consultar','Revocar'].map(field);
+ let payload={};
+ if(action==='autorizar'){
+  const city=field('Ciudad').value.trim(),module=field('Modulo').value.trim(),ids=field('Ids').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),reason=field('Motivo').value.trim(),minutes=Number(field('Minutos').value);
+  if(!city||!module||!ids.length||ids.length>25||new Set(ids).size!==ids.length||ids.some(id=>id.length>180)||!reason||!Number.isInteger(minutes)||minutes<1||minutes>1440){node.textContent='Completá ciudad, módulo, identificadores únicos, motivo y vigencia.';return;}
+  if(!confirm('¿Autorizar publicación urgente de '+city+' / '+module+' / '+ids.join(', ')+'? Sólo se publicará este alcance mediante el publicador existente.'))return;
+  payload={action:'autorizar',confirmar:true,scope:[{city,module,ids}],reason,until:Date.now()+minutes*60000};
+ }else if(action==='revocar'){
+  if(!confirm('¿Revocar la autorización urgente vigente?'))return;
+  payload={action:'revocar',confirmar:true};
+ }
+ buttons.forEach(b=>b.disabled=true);execution.hidden=true;field('Scope').value='';node.textContent='Consultando…';
+ try{
+  const data=await ghAdminRequest_('/superadmin/publication/exceptions',payload,action==='consultar'?'GET':'POST');
+  const current=data.current;
+  if(!current){node.textContent=action==='revocar'?'Autorización revocada.':'Sin autorización vigente.';return;}
+  if(!Number.isSafeInteger(current.until)||current.until<=Date.now())throw Error('La autorización ya no está vigente.');
+  const scope=JSON.parse(current.scope).map(value=>{const [city,module,ids]=JSON.parse(value);return {city,module,ids};});
+  if(!Array.isArray(scope)||!scope.length)throw Error('Alcance no confirmado.');
+  field('Scope').value=JSON.stringify(scope);
+  node.textContent='Autorización vigente hasta '+new Date(current.until).toLocaleString('es-AR')+'. Aún no confirma una publicación.';
+  execution.hidden=false;
+ }catch(e){node.textContent=e.message||String(e);}
+ finally{buttons.forEach(b=>b.disabled=false);}
 }
 
 function ghMostrarIndicadoresInicio195(resumen){
