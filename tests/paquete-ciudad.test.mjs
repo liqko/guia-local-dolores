@@ -475,3 +475,12 @@ test('PR130: autorización urgente ejecuta la ruta administrativa real sin adela
  await handler.run('autorizar');assert.equal(calls[0].url,'https://login.liqkoargentina.workers.dev/superadmin/publication/exceptions');assert.equal(calls[0].method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data.scope)),scope);assert.equal(calls[0].data.confirmar,true);assert.deepEqual(JSON.parse(nodes.get('ghUrgenciaScope').value),scope);
  await handler.run('revocar');assert.equal(calls[1].data.action,'revocar');assert.equal(nodes.get('ghUrgenciaEjecucion').hidden,true);
 });
+
+test('PR130: urgente sin diferencias no activa Hosting ni llama commit directo',async()=>{
+ const {runInNewContext}=await import('node:vm'),source=await readFile(new URL('../scripts/publicar-urgencia.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('try{\n await mkdir(stage'),end=source.indexOf('}finally{try{await coord',start);
+ assert(start>=0&&end>start);
+ const calls=[],sandbox={stage:'stage',urgentScope:[{city:'DOL',module:'promos',ids:['P']}],planPath:'plan',ghSummaryPath:'summary',lease:{token:'lease'},operations:[],mkdir:async()=>{},publicarPaquetes:async input=>{calls.push(input.mode);return {changed:false,cutoff:1000};},readFile:()=>assert.fail('Sin cambios no leer resumen o plan'),coord:()=>assert.fail('Sin cambios no activar'),deployHosting:()=>assert.fail('Sin cambios no publicar'),console:{log(){}}};
+ await runInNewContext('(async()=>{'+source.slice(start+4,end)+'})()',sandbox);
+ assert.deepEqual(calls,['urgent']);
+});
