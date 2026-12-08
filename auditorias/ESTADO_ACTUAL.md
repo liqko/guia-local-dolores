@@ -1,3 +1,12 @@
+## 08/12/2026 — P4-0006-T01: contracontrol 7530066329 resuelto, candidato 74a11cf3 pendiente de nueva revisión
+
+08/12/2026 — PR #132, rama `fix/p4-0006-distribucion-cloudflare`. Commit funcional `74a11cf34f22c78d38ffdc208e01e109f668d9bb` sobre `03c1afdb` (arquitectura conservada); `worker/worker.txt` Worker 235, blob `07197610f9c5ec6d599a01640b1642bd9e93a56d`, 20329 líneas. `main/worker/worker.txt` sigue en el blob instalado `05a24d83`. **No integrado, no instalado; PR #125 intacto.**
+
+- Corregido: (1) VIRTUAL se consulta cuando la edición muestra un registro o función que la copia propia no autoriza, no según `ciudad_id` de la fila; (2) Eventos/Actividades conservan identidades de funciones y horarios en sus hechos y la retención retira la parte local o virtual dada de baja sin agregar funciones; (3) hechos mayores que una fila se guardan en partes de 1 MB con el mecanismo de Efemérides en el mismo actor (`veto_chunks235`); (4) la lectura no crea copias ausentes ni consulta KV: dependencias ausentes fallan cerradas y se registran en `veto_deps_missing235`; (5) dependencias preparadas antes de aceptar el archivo, GET contados en `legacy_gets`, falla rechaza el archivo; si falla la copia KV, el coordinador vuelve al valor de KV; (6) segunda comprobación del permiso +18 antes de sustituir filas protegidas.
+- Pruebas: `node --test` afectados 193/193, incluida la regresión del contracontrol con datos reales (falla sobre `c5ed7862`); `publicidad143/recovery`, `eventos145/integration`; diagnósticos del editor 0 y TypeScript 0.
+- Consumos (fixture aislado, no producción ni factura): `/publication/confirmed` en 17 respuestas DO 54 y SQL 119 filas (`c5ed7862`: 53/118; base 62/152), KV 0, Firestore 0, escrituras 0; Eventos tras desalojo SQL 8, KV 0. Preparación al archivar: 1 GET KV por dependencia ausente. CPU, wall, Hosting y bytes productivos sin acreditar.
+- Siguiente acción: nueva revisión de Dirección Técnica y Supervisión Técnica Doble; integración e instalación requieren autorización expresa.
+
 ## 08/12/2026 — P4-0006-T01: candidato 03c1afdb probado aisladamente, pendiente de doble control
 
 08/12/2026 — PR #132 (continuación de #130), rama `fix/p4-0006-distribucion-cloudflare`, base `81c0759e9e540cba37286478332741fcc3e6b5ed`. Commit funcional `03c1afdb7dd63d8db323f4002fc0ff7084b3239a`; `worker/worker.txt` Worker 235, blob `256c8431cc5f0fe1d2816ccdbfd7417bfe5b5963`, 20243 líneas. **No integrado, no instalado; Worker productivo sin cambios. PR #125 intacto.**
