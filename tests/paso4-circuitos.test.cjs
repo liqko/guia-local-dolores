@@ -708,29 +708,39 @@ test('E2: autenticación compartida por petición, entorno y rol sin contaminar 
  assert.equal(admin,3);assert.equal(subscriber,2);
  assert.match(worker,/verifySubscriberSessionRaw143,'subscriber'/);
 });
-test('P4-0006: un lote comparte la autorización y conserva la contingencia parcial',async ()=>{
+test('P4-0006: un lote comparte la edición confirmada y su autorización y conserva la contingencia parcial',async ()=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
  assert.doesNotMatch(source,/visibilidadAgrupada|verificacionesAgrupadas/,'La verificación es parte de la edición común');
- const batch=worker.slice(worker.indexOf('function compactPublicVisibility('),worker.indexOf('async function routeAdult('));
+ const batch=worker.slice(worker.indexOf('async function publicVisibilityBatch('),worker.indexOf('// Las consultas directas leen la misma revisión'));
+ assert.doesNotMatch(batch,/routePublicV12|adultGrant|publicVisibilityOnly/,'el lote no conserva la reproyección operativa');
+ const direct=worker.slice(worker.indexOf('async function routeCityDistribution232('),worker.indexOf('\n}\n',worker.indexOf('async function routeCityDistribution232(')));
+ assert.doesNotMatch(direct,/projectCityBookRows|ctx\.cache\.get|city-book-read'/,'la lectura +18 autorizada usa filas materializadas en el corte');
+ assert.match(direct,/city-book-protected-read235/);
+ assert.equal((direct.match(/adultGrant\(env,ctx\.request\)/g)||[]).length,2,'la fila +18 completa exige una segunda comprobación del permiso');
+ const deps=worker.slice(worker.indexOf('async function confirmedVetoDeps235('),worker.indexOf('async function adsVetoRows235('));
+ assert.doesNotMatch(deps,/createCache|GLD_CACHE_KV|seed/,'la consulta no completa dependencias desde KV');
+ const veto=worker.slice(worker.indexOf(' async readVeto235('),worker.indexOf(' async cityBookChanges('));
+ assert.doesNotMatch(veto,/legacy\(|initialize\(/,'la lectura de vetos no materializa copias ausentes');
  const fields={guide:'results',events:'events',promos:'promos',activities:'actividades',ads:'publicidades'};
  const specs=Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,{path:'/'+name,field,id:'id',query:{action:'publicas'}}]));
- let grants=0,requests=0;
- const reads=[];
- const run=Function('PUBLIC_FEATURES191','adultGrant','adultPublic','routePublicV12','json',batch+';return publicVisibilityBatch;')(
-  specs,async()=>{grants++;return false;},(body,grant)=>{assert.equal(grant,false);return body;},
-  async ({url,request,cache})=>{
-   assert.equal(request.url,url.href);
-   assert.equal(url.searchParams.get('ciudad_id'),'DOL');
-   assert.equal(cache,'compartida');
-   const name=url.pathname.slice(1);
+ const report={operations:{}},reads=[];
+ let loads=0;
+ const run=Function('PUBLIC_FEATURES191','loadConfirmedCityBook232','routeCityDistribution232','json',batch+';return publicVisibilityBatch;')(
+  specs,async(_env,city,given)=>{loads++;assert.equal(city,'DOL');assert.equal(given,report);return {book:'confirmada'};},
+  async (ctx,_provider,load)=>{
+   assert.equal(ctx.request.url,ctx.url.href);
+   assert.equal(ctx.url.searchParams.get('ciudad_id'),'DOL');
+   assert.equal(ctx.url.searchParams.get('vista'),'visibilidad');
+   assert.equal(ctx.report,report);
+   const name=ctx.path.slice(1);
    reads.push(name);
+   assert.equal((await load()).book,'confirmada');
    if(name==='promos')throw Error('fallo parcial');
-   return Response.json({success:true,[fields[name]]:[{id:'42',detalle:{bloqueado18:true},texto:'omitido'}]});
+   return Response.json({success:true,[fields[name]]:[{id:'42',bloqueado18:true}]});
   },(body,status,headers)=>Response.json(body,{status,headers}));
  const url=new URL('https://local.invalid/guide?vista=visibilidad-lote&ciudad_id=DOL');
  for(const name of ['guide','events','promos','ads'])url.searchParams.append('modulo',name);
- requests++;
- const response=await run({url,request:new Request(url),cache:'compartida'});
+ const response=await run({url,request:new Request(url),cache:'compartida',report});
  assert.equal(response.headers.get('Cache-Control'),'private, no-store');
  const {modules}=await response.json(),{guide,events,promos,ads}=modules;
  assert.deepEqual(guide.results,[{id:'42',bloqueado18:true}]);
@@ -738,8 +748,7 @@ test('P4-0006: un lote comparte la autorización y conserva la contingencia parc
  assert.deepEqual(ads.publicidades,guide.results);
  assert.equal(promos??null,null);
  assert.deepEqual(reads,['guide','events','promos','ads']);
- assert.equal(grants,1);
- assert.equal(requests,1);
+ assert.equal(loads,1,'una sola edición confirmada para todo el lote');
 });
 
 test('P4-0006: Guía y Publicidad no abren otro circuito público ante fallo de la edición',async t=>{
