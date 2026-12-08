@@ -425,7 +425,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   assert.equal((await worker.fetch(new Request('https://worker.invalid/internal/city-books',{
     method:'POST',body:JSON.stringify({op:'urgent',cutoff,scope}),
   }),env)).status,401);
-  let initialLease;
+  let initialLease,originalReleaseVersion;
   const secret='fixture-publicacion-expresa';
   const adminCall=(body,role='SUPERADMIN_PRINCIPAL')=>{
     const payload=enc({sid:'principal-fixture',rol:role,persistent:true});
@@ -566,6 +566,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
       const saved=await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-archive-save232',city,revision,body})}));
       assert.equal(saved.status,200,await saved.text());
     }
+    originalReleaseVersion=coordinator.releaseVersion;
     coordinator.releaseVersion=async ({beforeSubmit})=>{await beforeSubmit();assert.deepEqual(await (await confirmedIndex()).json(),installed);released++;return {success:true};};
     const activation=await coordinateInitial({mode:'urgent',action:'activate',token:initialLease,
       expected:'sites/anunciantes-guialocal/versions/old',version:'sites/anunciantes-guialocal/versions/new',urgentSummary:summary,files:urgentFiles.map(([path,body])=>['/stage'+path,body])});
@@ -770,6 +771,101 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     }finally{clock=baseClock;}
   }
   if(compiled){const res=await worker.fetch(new Request('https://login.liqkoargentina.workers.dev/internal/hosting-coordination',{method:'POST',headers:{Authorization:'Bearer '+laterToken,'Content-Type':'application/json'},body:JSON.stringify({mode:'urgent',action:'release',token:leaseToken})}),env);assert.equal(res.status,200);}
+
+  if(cloudflareAuthority&&source.includes('async function executeUrgent235(')){
+    // El mismo Worker, DO SQLite, publicador Web, permiso real y Hosting simulado: sin GitHub ni producción.
+    const {createHash}=await import('node:crypto'),{gzipSync,gunzipSync}=await import('node:zlib');
+    const sharedActor=actors.get('city-book-shared-v1'),coordinator=sharedActor.hostingCoordinator223;
+    coordinator.releaseVersion=originalReleaseVersion;
+    const alarmStore=new Map();let alarm=null;
+    Object.assign(sharedActor.state.storage,{getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at;},deleteAlarm:async()=>{alarm=null;},get:async key=>alarmStore.get(key),put:async(key,value)=>{alarmStore.set(key,value);},delete:async key=>alarmStore.delete(key)});
+    const checkpoint=(await (await shared.fetch(new Request('https://fixture.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-checkpoint'})}))).json());
+    clock=checkpoint.cutoff+1000;
+    const prefix='sites/anunciantes-guialocal',packageRoot='/plataforma/paquetes-ciudad/',indexPath=packageRoot+'publicacion.json';
+    const index=JSON.parse(await readFile(join(delayed,'plataforma/paquetes-ciudad/publicacion.json'),'utf8'));
+    index.cutoff=checkpoint.cutoff;index.manifest=checkpoint.gh_summary.manifest;
+    const inventory=new Map(),blobs=new Map(),versions=new Map();
+    const hash=body=>createHash('sha256').update(body).digest('hex');
+    const put=(path,body)=>{const compressed=gzipSync(body),h=hash(compressed);blobs.set(h,compressed);inventory.set(path,h);};
+    put(indexPath,JSON.stringify(index));put('/plataforma/administracion.html','SOFTWARE INTACTO');
+    put('/plataforma/territorio-cache.js','TERRITORIO INTACTO');
+    for(const [city,entry] of Object.entries(index.manifest)){
+      const full=city==='DOL'?JSON.stringify(finalBook):await readFile(join(stage,packageRoot,entry.key,'completo-'+entry.revision+'.json'),'utf8');
+      put(packageRoot+entry.key+'/completo-'+entry.revision+'.json',full);
+      for(const from of entry.deltas){
+        const path=packageRoot+entry.key+'/cambios-'+from+'-'+entry.revision+'.json';
+        const value=await readFile(join(delayed,path),'utf8').catch(()=>readFile(join(urgentStage,path),'utf8')).catch(()=>readFile(join(stage,path),'utf8'));
+        put(path,value);
+      }
+    }
+    let active=prefix+'/versions/direct-base',seq=0,releasePosts=0,loseAfter=true,firestore=0,created=0;
+    versions.set(active,{status:'FINALIZED',files:inventory,config:{cleanUrls:true}});
+    t.mock.method(globalThis,'fetch',async(input,opt={})=>{
+      const u=new URL(input instanceof Request?input.url:input),method=opt.method??'GET';
+      if(u.hostname==='oauth2.googleapis.com')return Response.json({access_token:'fixture-hosting',expires_in:3600});
+      if(u.hostname==='firestore.googleapis.com'){firestore++;assert.fail('La urgencia no consulta Firestore');}
+      if(u.hostname==='anunciantes-guialocal.web.app'){
+        const h=versions.get(active).files.get(u.pathname);return h?new Response(gunzipSync(blobs.get(h))):new Response(null,{status:404});
+      }
+      if(u.hostname==='upload-firebasehosting.googleapis.com'){
+        const h=u.pathname.split('/').at(-1),body=Buffer.from(opt.body);assert.equal(hash(body),h);blobs.set(h,body);return new Response('');
+      }
+      assert.equal(u.hostname,'firebasehosting.googleapis.com','No se admiten otros proveedores ni GitHub en el ejecutor directo');
+      const p=u.pathname.replace('/v1beta1/','');
+      if(p===prefix+'/channels/live/releases'){
+        if(method==='GET')return Response.json({releases:[{version:{name:active}}]});
+        if(method==='POST'){
+          releasePosts++;const target=u.searchParams.get('versionName');assert.equal(versions.get(target)?.status,'FINALIZED');active=target;
+          if(loseAfter){loseAfter=false;throw Error('Respuesta perdida después de activar Hosting');}
+          return Response.json({version:{name:active}});
+        }
+      }
+      if(p===prefix+'/versions'&&method==='POST'){const name=prefix+'/versions/direct-'+(++seq);created++;versions.set(name,{status:'CREATED',files:new Map(),config:JSON.parse(opt.body).config});return Response.json({name});}
+      if(p.endsWith('/files'))return Response.json({files:[...versions.get(p.slice(0,-6)).files].map(([path,hash])=>({path,hash}))});
+      if(p.endsWith(':populateFiles')){const version=versions.get(p.slice(0,-14));for(const [path,h] of Object.entries(JSON.parse(opt.body).files))version.files.set(path,h);return Response.json({uploadRequiredHashes:[...new Set([...version.files.values()].filter(h=>!blobs.has(h)))],uploadUrl:'https://upload-firebasehosting.googleapis.com/upload'});}
+      const version=versions.get(p);assert(version,'Ruta Hosting simulada desconocida '+method+' '+p);
+      if(method==='PATCH'){version.status=JSON.parse(opt.body).status;return Response.json({status:version.status});}
+      if(method==='GET')return Response.json({status:version.status,config:version.config});
+      assert.fail('Operación Hosting inesperada '+method+' '+p);
+    });
+    await set('guide:city:v1:DOL','anunciantes',[{...publicRow,nombre:'Urgente directo'},adult,{anunciante_id:'alta',nombre:'Alta urgente'},{...normal,nombre:'Edición no autorizada'}]);
+    const directScope=[{city:'DOL',module:'guide',ids:['publico']}];
+    const issued=await adminCall({action:'autorizar',confirmar:true,scope:directScope,reason:'Prueba directa aislada',until:clock+3600000});
+    assert.equal(issued.status,200,await issued.clone().text());
+    const exception=(await issued.json()).current.id;
+    const run=()=>adminCall({action:'ejecutar',confirmar:true,exception});
+    assert.equal((await adminCall({action:'ejecutar',confirmar:true,exception},'SUPERADMIN')).status,403);
+    assert.equal(releasePosts,0);
+    calls.length=0;
+    const uncertain=await run();
+    assert.equal(uncertain.status,409,await uncertain.clone().text());
+    assert.equal(releasePosts,1,'Firebase aplicó exactamente una activación, pero se perdió la respuesta');
+    assert.equal(created,1);assert(alarm,'La intención incierta conserva alarma del coordinador');
+    const pending=await run();assert.equal(pending.status,200,await pending.clone().text());assert.equal((await pending.json()).publication.status,'pending');
+    assert.equal(releasePosts,1);
+    clock=Math.max(clock,alarm)+1000;
+    assert.equal((await coordinator.dispatch({action:'reconcile'})).resolved,true);
+    const recovered=await run();assert.equal(recovered.status,200,await recovered.clone().text());assert.equal((await recovered.json()).publication.status,'confirmed');
+    assert.equal(releasePosts,1,'No reenviar una activación ya comprobada');assert.equal(created,1);
+    const latest=await worker.fetch(new Request('https://fixture.invalid/publication/confirmed?ciudad_id=DOL&known='),env);
+    assert.equal(latest.status,200,await latest.clone().text());
+    const edition=await latest.json();
+    assert.equal(edition.revision,index.manifest.DOL.revision+1);
+    assert.equal(edition.modules.guide.results.find(row=>row.anunciante_id==='publico').nombre,'Urgente directo');
+    assert.equal(edition.modules.guide.results.find(row=>row.anunciante_id==='normal').nombre,'Edición ordinaria posterior');
+    assert(!JSON.stringify(edition).includes('Edición no autorizada'));
+    const activeFiles=versions.get(active).files;
+    assert.equal(activeFiles.get('/plataforma/administracion.html'),inventory.get('/plataforma/administracion.html'));
+    assert.equal(activeFiles.get('/plataforma/territorio-cache.js'),inventory.get('/plataforma/territorio-cache.js'));
+    assert.equal(firestore,0);
+    assert(calls.some(x=>x.action==='exception-scope'&&x.exception===exception));
+    const issuedAgain=await adminCall({action:'autorizar',confirmar:true,scope:directScope,reason:'Sin nuevas diferencias',until:clock+3600000});
+    assert.equal(issuedAgain.status,200,await issuedAgain.clone().text());
+    const noChange=await adminCall({action:'ejecutar',confirmar:true,exception:(await issuedAgain.json()).current.id});
+    assert.equal(noChange.status,200,await noChange.clone().text());assert.equal((await noChange.json()).publication.status,'unchanged');
+    assert.equal(releasePosts,1);assert.equal(created,1);
+    t.diagnostic(JSON.stringify({urgentDirect:{releasePosts,created,firestore,recovered:true,unchangedNoRelease:true,selective:true}}));
+  }
 
 });
 
