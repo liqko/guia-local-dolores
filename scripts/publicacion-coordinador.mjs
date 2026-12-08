@@ -203,6 +203,21 @@ export class HostingCoordinator223 {
    * @param {string} owner
    */
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
+  const exceptionTable=()=>this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
+  /** @preserve @returns {GLDException232|null} */
+  const currentException=()=>{
+   exceptionTable();
+   const row=q('SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1')[0];
+   return row?.kind==='issued'?JSON.parse(row.value):null;
+  };
+  /** @preserve @param {string} id @param {string} kind @param {object} value */
+  const auditException=(id,kind,value)=>q('INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)',id,kind,this.now(),JSON.stringify(value));
+  /** @preserve @param {GLDHostingLease231} value */
+  const requireException=value=>{
+   const permission=currentException();
+   if(!permission||permission.id!==value.exception||permission.until<=this.now())throw Error('No hay autorización de publicación anticipada vigente.');
+   return permission;
+  };
   /** @preserve @param {GLDHostingLease231|null} old */
   const reconcile=async old=>{
    if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
@@ -366,21 +381,6 @@ export class HostingCoordinator223 {
   if(input.action==='manual-result'){
    const s=state();s.manual={...(s.manual??{}),result:{at:now,ok:input.ok===true,message:String(input.message??'').slice(0,350)}};save(s);return done({state:s});
   }
-  const exceptionTable=()=>this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
-  /** @preserve @returns {GLDException232|null} */
-  const currentException=()=>{
-   exceptionTable();
-   const row=q('SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1')[0];
-   return row?.kind==='issued'?JSON.parse(row.value):null;
-  };
-  /** @preserve @param {string} id @param {string} kind @param {object} value */
-  const auditException=(id,kind,value)=>q('INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)',id,kind,this.now(),JSON.stringify(value));
-  /** @preserve @param {GLDHostingLease231} value */
-  const requireException=value=>{
-   const permission=currentException();
-   if(!permission||permission.id!==value.exception||permission.until<=this.now())throw Error('No hay autorización de publicación anticipada vigente.');
-   return permission;
-  };
   if(input.action==='exception-status'){
    const current=currentException();
    return done({current:current&&current.until>now?current:null,history:q('SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20').map(row=>({...row,value:JSON.parse(row.value)}))});

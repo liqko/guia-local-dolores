@@ -19228,6 +19228,21 @@ var HostingCoordinator223 = class {
        * @param {string} owner
        */
       const ownerCut = (owner) => owner.startsWith("daily:") ? Number(owner.slice(6)) : null;
+      const exceptionTable = () => this.sql.exec("CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)");
+      /** @preserve @returns {GLDException232|null} */
+      const currentException = () => {
+        exceptionTable();
+        const row = q("SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1")[0];
+        return row?.kind === "issued" ? JSON.parse(row.value) : null;
+      };
+      /** @preserve @param {string} id @param {string} kind @param {object} value */
+      const auditException = (id, kind, value) => q("INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)", id, kind, this.now(), JSON.stringify(value));
+      /** @preserve @param {GLDHostingLease231} value */
+      const requireException = (value) => {
+        const permission = currentException();
+        if (!permission || permission.id !== value.exception || permission.until <= this.now()) throw Error("No hay autorizaci\xF3n de publicaci\xF3n anticipada vigente.");
+        return permission;
+      };
       /** @preserve @param {GLDHostingLease231|null} old */
       const reconcile = async (old) => {
         if (!old?.intent || old.expires > this.now() || this.activating || this.reconciling || exhausted(old) && !canInspectExhausted(old, this.now())) return false;
@@ -19444,21 +19459,6 @@ var HostingCoordinator223 = class {
         save(s2);
         return done({ state: s2 });
       }
-      const exceptionTable = () => this.sql.exec("CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)");
-      /** @preserve @returns {GLDException232|null} */
-      const currentException = () => {
-        exceptionTable();
-        const row = q("SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1")[0];
-        return row?.kind === "issued" ? JSON.parse(row.value) : null;
-      };
-      /** @preserve @param {string} id @param {string} kind @param {object} value */
-      const auditException = (id, kind, value) => q("INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)", id, kind, this.now(), JSON.stringify(value));
-      /** @preserve @param {GLDHostingLease231} value */
-      const requireException = (value) => {
-        const permission = currentException();
-        if (!permission || permission.id !== value.exception || permission.until <= this.now()) throw Error("No hay autorizaci\xF3n de publicaci\xF3n anticipada vigente.");
-        return permission;
-      };
       if (input.action === "exception-status") {
         const current2 = currentException();
         return done({ current: current2 && current2.until > now ? current2 : null, history: q("SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20").map((row) => ({ ...row, value: JSON.parse(row.value) })) });
