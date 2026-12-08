@@ -1,3 +1,9 @@
+## 08/12/2026 — PR #130: decisión del titular sobre actualización urgente
+
+08/12/2026 — Titular rechaza sondeo cada cinco minutos (8229de2f). No se autoriza sustituirlo por otro intervalo periódico. Retirar el temporizador de revalidación ordinaria y sus expectativas de prueba; preservar las garantías, no debilitar controles. Resolver distribución urgente por señal de cambio efectivo, acotada a ciudad/módulo/ID y clientes afectados, reutilizando mecanismos existentes previa verificación de viabilidad y costo neto. Revocación efectiva inmediata en autoridad; cliente conectado debe recibir señal y retirar/actualizar sólo datos afectados, sin recarga global; desconectado aplica contingencia autorizada y verifica al reconectar. No prometer entrega instantánea sin canal acreditado. Mantener corte 01:00, cero lecturas públicas Firestore, Cloudflare principal/Hosting respaldo, exclusividad PR130 y autorización previa a integración/instalación.
+
+[Decisión en PR130](https://github.com/liqko/guia-local-dolores/pull/130#issuecomment-7517513687); [inventario](https://github.com/liqko/guia-local-dolores/commit/6008115f11cf4d653157a62f1a748dcfe69f5db4). Siete controles de b339130d aprobados; no equivalen a cierre. Sin cambios de software ni despliegue.
+
 ## 08/12/2026 — P4-0008-T01 y P4-0027-T01: captura real y acceso a proveedores
 
 Dos navegaciones de sólo lectura sin sesión en Guía pública de Dolores, revisión 20781, 09:48:25–09:48:32 ART, Chromium aislado a través del proxy del entorno. Auditor `tests/observabilidad/auditar-guia-publica.mjs` (9c25fab4) y Resource Timing del mismo navegador. Se observan métricas de captura, no facturación.
