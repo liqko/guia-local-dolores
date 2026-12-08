@@ -49,36 +49,49 @@ test('P4-0009: no se reescribe KV público si Promociones no cambia; sí ante ca
 test('P4-0010: ficha de Guía apunta al módulo real de Actividades publicado por Hosting',()=>{
   const guide=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
   const hosting=JSON.parse(fs.readFileSync(path.join(__dirname,'../firebase.json'),'utf8'));
-  assert.match(guide,/const ACTIVIDADES_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/actividades\.html';/);
-  assert.match(guide,/const EVENTS_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/eventos\.html';/);
-  assert.match(guide,/const PROMOS_PAGE_URL = 'https:\/\/guialocal\.ar\/plataforma\/promos\.html';/);
+  assert.match(guide,/const ACTIVIDADES_PAGE_URL = '\/plataforma\/actividades\.html';/);
+  assert.match(guide,/const EVENTS_PAGE_URL = '\/plataforma\/eventos\.html';/);
+  assert.match(guide,/const PROMOS_PAGE_URL = '\/plataforma\/promos\.html';/);
   assert(fs.existsSync(path.join(__dirname,'../plataforma/eventos.html')));
   assert(fs.existsSync(path.join(__dirname,'../plataforma/promos.html')));
   assert(!hosting.hosting.rewrites.some(x=>['/eventos/','/promos/'].includes(x.source)));
   assert.match(guide,/renderActividadesActivasButton\(item\)/);
-  assert.match(guide,/destino\.searchParams\.set\('anunciante_id',ids\[0\]\)/);
+  const util=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes-utilidades.js'),'utf8');
+  const root={};
+  new Function('globalThis','URL',util)(root,URL);
+  const {filtroActividades,actividadCoincide}=root.GLD_ANUNCIANTES_UI;
+  const filtro=filtroActividades(new URLSearchParams('anunciante_id=A&anunciante_id=B'));
+  assert(actividadCoincide({anunciante_id:'A'},filtro));
+  assert(actividadCoincide({anunciante_id:'B'},filtro));
+  assert(!actividadCoincide({anunciante_id:'C'},filtro));
+  assert(actividadCoincide({anunciante_id:'C'},filtroActividades(new URLSearchParams('ciudad_id=DOLORES'))));
   assert(fs.existsSync(path.join(__dirname,'../plataforma/actividades.html')));
   assert.equal(hosting.hosting.public,'hosting-public');
   assert(!hosting.hosting.rewrites.some(x=>x.source==='/actividades/'),'No existe rewrite para el enlace antiguo');
 });
 
 
-test('P4-0011: el filtro público acepta el ID real del paquete promocional Worker',()=>{
+test('P4-0011/P4-0014: el filtro de Promos usa el contexto explícito y excluye homónimos',()=>{
   const src=fs.readFileSync(path.join(__dirname,'../plataforma/promos.html'),'utf8');
   const worker=fs.readFileSync(path.join(__dirname,'../worker/worker.txt'),'utf8');
-  const start=src.indexOf('function promoMatchesIncomingFilter(');
+  const start=src.indexOf('function normalizeFilterText(');
   const end=src.indexOf('function showPromoFilterNotice(',start);
   assert(start>0&&end>start,'Falta filtro actual de Promos');
   assert.match(worker.slice(worker.indexOf('function publicPromo('),worker.indexOf('function sort(rows)')),/anunciante_id:\s*text5\(p\.anunciante_id/);
-  const filter=new Function('normalizeFilterText','promoFilterKey',src.slice(start,end)+';return promoMatchesIncomingFilter')(
-    x=>String(x||'').toLowerCase().trim(),
-    x=>'id:'+x.promo_id
-  );
-  const item={promo_id:'P_1',anunciante_id:'ANU_ACP',sede_id:'SEDE_A',promo:'Oferta 1'};
-  assert.equal(filter(item,{id_comercio:'ANU_ACP'}),true,'Debe incluir la promoción del anunciante');
-  assert.equal(filter(item,{id_comercio:'ANU_OTRO'}),false,'No puede incluir otro anunciante');
-  assert.equal(filter(item,{id_comercio:'ANU_OTRO',anunciante:'Otro'}),false);
-  assert.equal(filter(item,{id_comercio:'ANU_ACP',sede_id:'SEDE_A'}),true);
+  const read=new Function('pageParams',src.slice(start,end)+';return {readIncomingPromoFilter,promoMatchesIncomingFilter}');
+  const item={promo_id:'P_1',anunciante_id:'ANU_ACP',sede_id:'SEDE_A',anunciante:'Comercio',promo:'Oferta 1'};
+  const matches=(row,query)=>{
+    const {readIncomingPromoFilter,promoMatchesIncomingFilter}=read(new URLSearchParams(query));
+    return promoMatchesIncomingFilter(row,readIncomingPromoFilter());
+  };
+  assert(matches(item,'id_comercio=ANU_OTRO&id_comercio=ANU_ACP&sede_id=SEDE_A&sede_id=SEDE_B'));
+  assert(!matches(item,'id_comercio=ANU_OTRO&anunciante=Comercio&sede_id=SEDE_A'));
+  assert(!matches(item,'id_comercio=ANU_ACP&sede_id=SEDE_B&anunciante=Comercio'));
+  assert(matches(item,'id_comercio=ANU_ACP'));
+  assert(matches(item,'sede_id=SEDE_A'));
+  assert(matches({anunciante:'Comércio'},'id_comercio=ANU_ACP&anunciante=Comercio'));
+  assert(matches(item,'anunciante=Comercio'));
+  assert(matches(item,'ciudad_id=DOLORES'));
 });
 
 test('P4-0013: inline Favoritos preserva apóstrofos sin romper callback AUD',()=>{
@@ -250,7 +263,14 @@ test('P4-0039: compartir usa alternativas y nunca informa éxito con popup bloqu
   assert.equal(new URL(expected).searchParams.get('anunciante_id'),datos.id);
   assert.equal(new URL(expected).searchParams.get('sede_id'),datos.sede_id);
   let opened='';
-  const open=(url)=>{opened=url;return {}};
+  const blank={
+    opener:root,
+    document:{
+      createElement:()=>({click(){opened=this.href;assert.equal(this.rel,'noreferrer');assert.equal(blank.opener,null);}}),
+      body:{appendChild(){}}
+    }
+  };
+  const open=(url)=>{assert.equal(url,'about:blank');return blank;};
   const fallback=await root.GLD_ANUNCIANTES_UI.compartir(datos,{},open);
   assert.equal(fallback,'whatsapp');
   assert.equal(new URL(opened).searchParams.get('text').includes(expected),true);
@@ -583,18 +603,16 @@ test('P4-0006: verificación compacta aplica la máscara y no guarda contenido p
  assert(Buffer.byteLength(result)<Buffer.byteLength(JSON.stringify(input)));
  t.diagnostic('Bytes de cuerpo simulados: '+Buffer.byteLength(JSON.stringify(input))+' → '+Buffer.byteLength(result));
 
- const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
- const from=source.indexOf('    function obtenerModuloCiudad('),to=source.indexOf('    async function obtenerEventosPromise(',from);
+ const {confirmedClient,legacySchema}=require('../plataforma/paquete-ciudad.js');
+ const modules={};for(const [name,spec] of Object.entries(legacySchema()))modules[name]={success:true,[spec.field]:[]};
+ const stored={city:'DOL',revision:1,modules,confirmedCutoff:1,validator:'a'.repeat(64),hasVetoes:false,stale:false};
  const requests=[],saved=[];
- const loader=Function('moduloPromises','gldLeerModuloCache','gldFetchJson','gldGuardarModuloCache',
-  source.slice(from,to)+';return obtenerModuloCiudad;')(new Map(),()=>null,
-   async(url,options)=>{requests.push([new URL(url).searchParams.get('vista'),options.cache]);return {data:{success:true}};},
-   (...args)=>saved.push(args));
- await Promise.all([loader('https://local.invalid/promos','p','', 'DOL',true,true),loader('https://local.invalid/promos','p','', 'DOL',true,true)]);
- assert.deepEqual(requests,[['visibilidad','no-store']]);
+ const loader=confirmedClient({storage:{get:async()=>stored,put:async value=>saved.push(value)},offline:()=>false,
+ fetchJson:async(url,options)=>{requests.push([new URL(url).searchParams.get('known'),options.cache]);return {city:'DOL',revision:1,confirmedCutoff:1,validator:stored.validator,hasVetoes:false,stale:false,unchanged:true};}});
+ const pair=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
+ assert.deepEqual(pair,[stored,stored]);
+ assert.deepEqual(requests,[[stored.validator,'no-store']]);
  assert.deepEqual(saved,[]);
- await loader('https://local.invalid/promos','p','', 'DOL');
- assert.equal(saved.length,1);
 });
 
 test('P4-0025: revisión fuente autoritativa, una clave caliente y bajas aun con KV atrasado',async()=>{
@@ -700,65 +718,75 @@ test('E2: autenticación compartida por petición, entorno y rol sin contaminar 
  assert.equal(admin,3);assert.equal(subscriber,2);
  assert.match(worker,/verifySubscriberSessionRaw143,'subscriber'/);
 });
-test('P4-0006: un lote comparte la autorización y conserva la contingencia parcial',async ()=>{
+test('P4-0006: un lote comparte la edición confirmada y su autorización y conserva la contingencia parcial',async ()=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
- const client=source.slice(source.indexOf('    const verificacionesAgrupadas='),source.indexOf('    async function jsonpApi('));
- const batch=worker.slice(worker.indexOf('function compactPublicVisibility('),worker.indexOf('async function routeAdult('));
+ assert.doesNotMatch(source,/visibilidadAgrupada|verificacionesAgrupadas/,'La verificación es parte de la edición común');
+ const batch=worker.slice(worker.indexOf('async function publicVisibilityBatch('),worker.indexOf('// Las consultas directas leen la misma revisión'));
+ assert.doesNotMatch(batch,/routePublicV12|adultGrant|publicVisibilityOnly/,'el lote no conserva la reproyección operativa');
+ const direct=worker.slice(worker.indexOf('async function routeCityDistribution232('),worker.indexOf('\n}\n',worker.indexOf('async function routeCityDistribution232(')));
+ assert.doesNotMatch(direct,/projectCityBookRows|ctx\.cache\.get|city-book-read'/,'la lectura +18 autorizada usa filas materializadas en el corte');
+ assert.match(direct,/city-book-protected-read235/);
+ assert.equal((direct.match(/adultGrant\(env,ctx\.request\)/g)||[]).length,2,'la fila +18 completa exige una segunda comprobación del permiso');
+ const deps=worker.slice(worker.indexOf('async function confirmedVetoDeps235('),worker.indexOf('async function adsVetoRows235('));
+ assert.doesNotMatch(deps,/createCache|GLD_CACHE_KV|seed/,'la consulta no completa dependencias desde KV');
+ const veto=worker.slice(worker.indexOf(' async readVeto235('),worker.indexOf(' async cityBookChanges('));
+ assert.doesNotMatch(veto,/legacy\(|initialize\(/,'la lectura de vetos no materializa copias ausentes');
  const fields={guide:'results',events:'events',promos:'promos',activities:'actividades',ads:'publicidades'};
  const specs=Object.fromEntries(Object.entries(fields).map(([name,field])=>[name,{path:'/'+name,field,id:'id',query:{action:'publicas'}}]));
- let grants=0,requests=0;
- const reads=[];
- const run=Function('PUBLIC_FEATURES191','adultGrant','adultPublic','routePublicV12','json',batch+';return publicVisibilityBatch;')(
-  specs,async()=>{grants++;return false;},(body,grant)=>{assert.equal(grant,false);return body;},
-  async ({url,request,cache})=>{
-   assert.equal(request.url,url.href);
-   assert.equal(url.searchParams.get('ciudad_id'),'DOL');
-   assert.equal(cache,'compartida');
-   const name=url.pathname.slice(1);
+ const report={operations:{}},reads=[];
+ let loads=0;
+ const run=Function('PUBLIC_FEATURES191','loadConfirmedCityBook232','routeCityDistribution232','json',batch+';return publicVisibilityBatch;')(
+  specs,async(_env,city,given)=>{loads++;assert.equal(city,'DOL');assert.equal(given,report);return {book:'confirmada'};},
+  async (ctx,_provider,load)=>{
+   assert.equal(ctx.request.url,ctx.url.href);
+   assert.equal(ctx.url.searchParams.get('ciudad_id'),'DOL');
+   assert.equal(ctx.url.searchParams.get('vista'),'visibilidad');
+   assert.equal(ctx.report,report);
+   const name=ctx.path.slice(1);
    reads.push(name);
+   assert.equal((await load()).book,'confirmada');
    if(name==='promos')throw Error('fallo parcial');
-   return Response.json({success:true,[fields[name]]:[{id:'42',detalle:{bloqueado18:true},texto:'omitido'}]});
+   return Response.json({success:true,[fields[name]]:[{id:'42',bloqueado18:true}]});
   },(body,status,headers)=>Response.json(body,{status,headers}));
- const verify=Function('gldFetchJson','GLD_WORKER_ORIGIN','verificarPublicacion',client+';return visibilidadAgrupada;')(
-  async input=>{
-   requests++;
-   const url=new URL(input);
-   const response=await run({url,request:new Request(url),cache:'compartida'});
-   assert.equal(response.headers.get('Cache-Control'),'private, no-store');
-   return {data:await response.json()};
-  },'https://local.invalid',(_book,_family,data)=>data);
- const book={needsVerification:{},modules:{activities:{success:true,actividades:[]}}};
- const [guide,events,promos,ads]=await Promise.all(['guide','events','promos','ads'].map(name=>verify(book,'DOL',name)));
+ const url=new URL('https://local.invalid/guide?vista=visibilidad-lote&ciudad_id=DOL');
+ for(const name of ['guide','events','promos','ads'])url.searchParams.append('modulo',name);
+ const response=await run({url,request:new Request(url),cache:'compartida',report});
+ assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+ const {modules}=await response.json(),{guide,events,promos,ads}=modules;
  assert.deepEqual(guide.results,[{id:'42',bloqueado18:true}]);
  assert.deepEqual(events.events,guide.results);
  assert.deepEqual(ads.publicidades,guide.results);
- assert.equal(promos,null);
+ assert.equal(promos??null,null);
  assert.deepEqual(reads,['guide','events','promos','ads']);
- assert.equal(grants,1);
- assert.equal(requests,1);
+ assert.equal(loads,1,'una sola edición confirmada para todo el lote');
 });
 
-test('P4-0006: Guía y Publicidad piden visibilidad sólo cuando verifican copia local',async t=>{
+test('P4-0006: Guía y Publicidad no abren otro circuito público ante fallo de la edición',async t=>{
  const source=fs.readFileSync(path.join(__dirname,'../plataforma/anunciantes.html'),'utf8');
  const guide=source.slice(source.indexOf('    async function jsonpApi('),source.indexOf('    async function gldFetchJson('));
- const banners=source.slice(source.indexOf('    async function obtenerBannersPromise('),source.indexOf('    function obtenerBannersRemotos('));
+ const banners=source.slice(source.indexOf('    async function obtenerBannersPromise('),source.indexOf('    let gldLiberarCargaSecundaria'));
  const calls=[];
  let edition={stale:true,needsVerification:{},modules:{}};
  const fetcher=async input=>{calls.push(new URL(input));return Response.json({success:true});};
  const lookup=async()=>edition;
- const verify=(_edition,_family,value)=>value;
- const load=Function('gldPaquetePublico','verificarPublicacion','fetch','GLD_WORKER_ORIGIN','visibilidadAgrupada',guide+';return jsonpApi;')(
-  lookup,verify,fetcher,'https://local.invalid',async()=>null);
- const ads=Function('gldPaquetePublico','verificarPublicacion','window','ciudadSeleccionada','gldFetchJson','publicidadPublicaUrl','obtenerBannersRemotos','visibilidadAgrupada',
-  banners+';return obtenerBannersPromise;')(lookup,verify,{GLD_PAQUETE_CIUDAD:{module:async()=>null}},'DOL',
-   async input=>({data:await (await fetcher(input)).json()}),()=> 'https://local.invalid/publicidad?action=publicas',async()=>null,async()=>null);
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
+ const requireModule=(book,family)=>{const module=book?.modules?.[family];if(module?.success!==true)throw Error('No vigente');return module;};
+ const load=Function('gldPaquetePublico','requirePublicModule','fetch','GLD_WORKER_ORIGIN',guide+';return jsonpApi;')(
+  lookup,requireModule,fetcher,'https://local.invalid');
+ const ads=Function('gldPaquetePublico','window','ciudadSeleccionada','gldFetchJson','publicidadPublicaUrl',
+  banners+';return obtenerBannersPromise;')(lookup,{GLD_PAQUETE_CIUDAD:{module:async()=>null}},'DOL',
+   async input=>({data:await (await fetcher(input)).json()}),()=> 'https://local.invalid/publicidad?action=publicas');
+ await assert.rejects(load({action:'guia',ciudad_id:'DOL'}),/No vigente/);
+ assert.deepEqual(await ads(),{success:true,publicidades:[]});
  edition={stale:true,modules:{}};
- await load({action:'guia',ciudad_id:'DOL'});
- await ads();
- assert.deepEqual(calls.map(url=>[url.pathname,url.searchParams.get('vista')]),
-  [['/guide','visibilidad'],['/publicidad','visibilidad'],['/guide',null],['/publicidad',null]]);
+ await assert.rejects(load({action:'guia',ciudad_id:'DOL'}),/No vigente/);
+ await ads();assert.equal(calls.length,0);
+ edition={modules:{guide:{success:true,results:[{id:'A'}]}}};
+ assert.deepEqual(await load({action:'guia',ciudad_id:'DOL'}),edition.modules.guide);
+ assert.equal(calls.length,0);
+ // El camino protegido conserva las dos consultas autorizadas, sin fallback público.
+ edition=null;
+ await load({action:'guia',ciudad_id:'DOL'});await ads();
+ assert.deepEqual(calls.map(url=>[url.pathname,url.searchParams.get('vista')]),[['/guide',null],['/publicidad',null]]);
  assert.equal(calls[0].searchParams.get('compact'),'1');
 
  const start=worker.indexOf('function compactPublicVisibility('),end=worker.indexOf('async function adultPublicResponse(',start);
@@ -771,4 +799,22 @@ test('P4-0006: Guía y Publicidad piden visibilidad sólo cuando verifican copia
  assert.deepEqual(guideRow.results,[{anunciante_id:'A',bloqueado18:true}]);
  assert.deepEqual(adsRow,{success:true,distribucion:{habilitado:true},publicidades:[{publicidad_id:'P'}]});
  for(const [spec,value] of fixtures)t.diagnostic(spec.field+': '+Buffer.byteLength(JSON.stringify(value))+' → '+Buffer.byteLength(JSON.stringify(compact(value,spec)))+' B');
+});
+
+
+test('P4-0035-T05: cambio de ciudad confirmado, reintento sin segunda escritura y CAS',async()=>{
+ const start=worker.indexOf('async function updateSubscriberCityV2(');
+ const end=worker.indexOf('/** @param {GLDSubscriberMutation231}',start);
+ assert(start>=0&&end>start);
+ const update=Function('session','text46','truthy4','httpError','publicProfile',worker.slice(start,end)+';return updateSubscriberCityV2;')(async()=>({sid:'S'}),v=>String(v??'').trim(),v=>v===true,(m,status)=>Object.assign(Error(m),{status}),s=>({ciudad_predeterminada_id:s.ciudad_predeterminada_id}));
+ let row={id:'S',activo:true,ciudad_predeterminada_id:'A'},revision='r1',lost=true,reads=0,writes=0,cacheReads=0;
+ const db={async getVersioned(c,id){assert.equal(c,'suscriptores');assert.equal(id,'S');reads++;return {doc:{...row},updateTime:revision};},async patch(c,id,p,options){assert.equal(c,'suscriptores');assert.equal(id,'S');assert.equal(options.mustExist,true);assert.equal(options.updateTime,revision);writes++;row={...row,...p};revision='r2';if(lost){lost=false;throw Error('respuesta perdida');}return {...row};}};
+ const cache={async get(key){assert.equal(key,'territorio:public:v1');cacheReads++;return {ciudades:[{id:'A'},{id:'B'}]};}};
+ const run=city=>update({env:{},request:{},db,cache,body:{ciudad_id:city}});
+ assert.equal((await run('A')).updated,false);assert.equal(writes,0);
+ await assert.rejects(run('B'),/respuesta perdida/);assert.equal(row.ciudad_predeterminada_id,'B');assert.equal(writes,1);
+ const recovered=await run('B');assert.equal(recovered.updated,false);assert.equal(recovered.suscriptor.ciudad_predeterminada_id,'B');assert.equal(writes,1);
+ assert.equal(reads,3);assert.equal(cacheReads,3);
+ assert.equal((await run('A')).updated,true);assert.equal(writes,2);
+ await assert.rejects(run('X'),/no existe/);assert.equal(writes,2);
 });

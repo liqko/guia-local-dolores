@@ -28,6 +28,7 @@ module.exports=async function prepare(stage,fromLive,city){
  const published=live.match(/^const published = (\{.*\});$/m)?.[1];
  if(!published)throw Error('Falta catálogo publicado para el ensayo');
  await writeFile(join(stage,'plataforma/territorio-cache.js'),source.replace('/* GLD_TERRITORY_SNAPSHOT */ null',()=>published));
- await prepareCityBooks({initial:[old],batches:[{city,from:old.revision,revision:old.revision+1,schema,changes}]},stage);
+ const manifest=await prepareCityBooks({initial:[old],batches:[{city,from:old.revision,revision:old.revision+1,schema,changes}]},stage);
+ await writeFile(join(stage,'plataforma/paquetes-ciudad/publicacion.json'),JSON.stringify({cutoff:publication.cutoff,manifest}));
  return {old,counts,modules:Object.keys(schema),scope:'Datos públicos reales obtenidos una vez para una candidata aislada; no es un corte real ni facturación del visitante.'};
 };

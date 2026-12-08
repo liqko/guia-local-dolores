@@ -11,11 +11,11 @@ input{border:1px solid var(--gld-theme-border,#b8c9d2);border-radius:9px;width:1
 #list{display:grid;gap:10px;margin-top:12px}.entry{border:1px solid var(--gld-theme-border,#d8e4ea);border-radius:10px;padding:12px;background:var(--gld-theme-surface,#f9fcfd)}.entry strong{display:block;color:var(--gld-theme-link,#1d536c);margin-bottom:5px}.entry span{font-size:.9rem;color:var(--gld-theme-text,#46535b)}
 .notice{background:var(--gld-theme-soft,#fff5de);border-left:4px solid #ba7f00;padding:11px 14px;border-radius:6px;margin:16px 0}.muted{color:var(--gld-theme-link,#596971)}
 </style></head><body><main>
-<h1>Guía Local, también sin conexión</h1>
-<p>Podés consultar los comercios y servicios de la última versión pública que se haya guardado en este dispositivo.</p>
-<div class="notice"><strong>Información guardada, no actualizada.</strong> Los horarios, las promociones, los eventos y las farmacias de turno pueden haber cambiado. No se muestran turnos como vigentes sin conexión.</div>
+<h1>Guía Local: información histórica</h1>
+<p>Podés consultar referencias de los módulos de la última edición pública autorizada guardada o recuperada en este dispositivo.</p>
+<div class="notice"><strong>Información guardada, no actualizada.</strong> No se puede comprobar si hubo bajas, revocaciones o cambios posteriores. Los registros son históricos: no confirman turnos, eventos, promociones, empleos ni publicidad vigente. No se muestran contenidos restringidos, permisos, contactos, enlaces comerciales ni acciones.</div>
 <button type="button" id="reload">Volver a conectarme</button>
-<section aria-labelledby="saved-title"><h2 id="saved-title">Guía guardada</h2><p id="status" class="muted">Buscando la información disponible en este dispositivo…</p><input id="search" type="search" placeholder="Buscar comercios y servicios guardados" aria-label="Buscar en la guía guardada" hidden><div id="list"></div></section>
+<section aria-labelledby="saved-title"><h2 id="saved-title">Información guardada</h2><p id="edition-age" class="muted" role="status" hidden></p><p id="status" class="muted">Buscando la información disponible en este dispositivo…</p><label id="module-label" hidden>Módulo histórico <select id="module"><option value="Guía">Guía</option></select></label><input id="search" type="search" placeholder="Buscar referencias históricas" aria-label="Buscar en la información histórica" hidden><div id="list"></div></section>
 <small>La información se guarda después de visitar Guía Local con conexión y depende del almacenamiento disponible en tu navegador.</small>
 </main>
 <script>
@@ -23,60 +23,81 @@ input{border:1px solid var(--gld-theme-border,#b8c9d2);border-radius:9px;width:1
 'use strict';
 document.getElementById('reload').onclick=()=>location.assign('/plataforma/inicio.html');
 const status=document.getElementById('status'), list=document.getElementById('list'), search=document.getElementById('search');
-const all=[];
+const all=[],sections=new Set();
+const flagged=value=>value===true||value===1||['SI','SÍ','TRUE','1'].includes(String(value??'').trim().toUpperCase());
+const restricted=value=>Boolean(value&&typeof value==='object'&&(flagged(value.bloqueado18)||flagged(value.contenido_adulto)||Object.values(value).some(restricted)));
 function append(data,source){
+ sections.add('Guía');
  const items=Array.isArray(data)?data:(Array.isArray(data?.results)?data.results:(Array.isArray(data?.data)?data.data:[]));
  for(const item of items){
-  if(!item||typeof item!=='object'||item.bloqueado18)continue;
+  if(!item||typeof item!=='object'||restricted(item))continue;
   const name=String(item.nombre||item.nombre_sede||item.nombre_fantasia||'').trim();
   if(!name)continue;
   const sede=Array.isArray(item.sedes)?item.sedes[0]:null;
   const dir=String(sede?.direccion||item.direccion||'').trim();
-  all.push({name,dir,source});
+  all.push({name,dir,source,section:'Guía'});
  }
 }
-try{
- const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null');
- const city=String(context?.ciudad_id||'');
- // Los datos públicos de la Guía ya se guardaban localmente antes de habilitar el modo offline.
- if(city){
-  for(let i=0;i<localStorage.length;i++){
-   const key=localStorage.key(i);
-   if(!key||!key.startsWith('gld_guia_cache_v3:')||!key.endsWith('|'+city))continue;
-   try{const value=JSON.parse(localStorage.getItem(key)||'null');append(value?.data,'local');}catch{}
+const historicalFields={events:['Eventos','events',['nombre_evento','titulo','nombre','evento']],activities:['Actividades','actividades',['titulo','nombre','actividad']],promos:['Promociones','promos',['titulo','nombre','promo']],employment:['Empleo','rows',['puesto','titulo','nombre']],pharmacy:['Farmacias','ciclos',[]],ephemerides:['Efemérides','efemerides',['titulo','nombre','efemeride']],ads:['Publicidad','publicidades',['titulo','nombre','titulo_pieza']]};
+function appendHistorical(modules,source){
+ for(const [key,module] of Object.entries(modules??{})){
+  if(key==='guide')continue;
+  const spec=Object.hasOwn(historicalFields,key)?historicalFields[key]:(key.startsWith('ads_')?historicalFields.ads:null);
+  if(!spec||module?.success!==true||!Array.isArray(module[spec[1]]))continue;
+  sections.add(spec[0]);
+  for(const item of module[spec[1]]){
+   if(!item||typeof item!=='object'||restricted(item))continue;
+   const name=spec[2].map(field=>item[field]).find(value=>typeof value==='string'&&value.trim());
+   const date=[item.fecha_inicio,item.fecha_desde,item.fecha,item.desde,item.vigente_desde,item.public_from].find(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(v));
+   // Farmacias: constancia histórica del ciclo, nunca un cálculo de turnos ni su disponibilidad.
+   const title=key==='pharmacy'?'Ciclo publicado (histórico, no indica farmacia de turno)':String(name||'Registro publicado').trim().slice(0,200);
+   all.push({name:title,dir:date?'Fecha registrada: '+date.slice(0,10):'',source,section:spec[0]});
   }
  }
-}catch{}
+}
+const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 (async()=>{
  try{
-  const cache=await caches.open('gld-guide-public-v2');
-  const keys=await cache.keys();
-  let desiredCity='';
-  try{desiredCity=String(JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null')?.ciudad_id||'');}catch{}
-  for(const key of keys){
-   const url=new URL(key.url),city=url.searchParams.get('ciudad_id');
-   if(desiredCity&&city!==desiredCity)continue;
-   const response=await cache.match(key);
-   if(!response)continue;
-   try{append(await response.json(),'cache');}catch{}
+  const context=JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null'),city=String(new URL(location.href).searchParams.get('ciudad_id')||context?.ciudad_id||'').trim();
+  if(city){
+   const book=await new Promise((resolve,reject)=>{
+    const request=indexedDB.open('gld-paquetes-ciudad',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('ciudades',{keyPath:'city'});
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{const db=request.result,tx=db.transaction('ciudades'),store=tx.objectStore('ciudades'),read=store.get(city),confirmation=store.get(['confirmation',city]),history=store.get(['historical',city]);read.onerror=()=>reject(read.error);confirmation.onerror=()=>reject(confirmation.error);history.onerror=()=>reject(history.error);history.onsuccess=()=>{const book=read.result,meta=confirmation.result,saved=history.result;const matches=x=>x&&meta&&meta.revision===x.revision&&meta.validator===x.validator;const local=book?.city===city&&(!meta||matches(book))?{...book,confirmedCutoff:matches(book)?Math.max(book.confirmedCutoff||0,meta.confirmedCutoff||0):book.confirmedCutoff}:null;const restored=saved?.historical===true&&matches(saved)&&saved.guideDigest===meta.guideDigest&&saved.hasVetoes===meta.hasVetoes&&saved.confirmedCutoff===meta.confirmedCutoff&&JSON.stringify(canonical(saved.moduleDigests??null))===JSON.stringify(canonical(meta.moduleDigests??null))?{...saved,city}:null;resolve(local??restored);};tx.oncomplete=()=>db.close();};
+   });
+   if(book?.city===city&&(book.stale===false||book.stale===true&&book.historical===true)&&typeof book.validator==='string'&&/^[a-f0-9]{64}$/.test(book.validator)&&typeof book.hasVetoes==='boolean'&&Number.isSafeInteger(book.confirmedCutoff)&&book.confirmedCutoff>0&&book.confirmedCutoff<=Date.now()&&book.modules&&typeof book.modules==='object'){
+    const source=book.historical?'respaldo histórico verificado':'edición guardada';
+    if(book.modules.guide?.success===true)append(book.modules.guide,source);
+    appendHistorical(book.modules,source);
+    const age=document.getElementById('edition-age');
+    const elapsed=Math.floor((Date.now()-book.confirmedCutoff)/3600000);
+    const when=new Intl.DateTimeFormat('es-AR',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'}).format(new Date(book.confirmedCutoff));
+    age.textContent=(book.historical?'Respaldo histórico. ':'')+'Corte de la edición autorizada: '+when+' (hace '+(elapsed<1?'menos de una hora':elapsed+' h')+'). No confirma vigencia actual.';
+    age.hidden=false;
+   }
   }
  }catch{}
  const byName=new Map();
- for(const item of all){const key=item.name.toLocaleLowerCase('es')+'|'+item.dir.toLocaleLowerCase('es');if(!byName.has(key))byName.set(key,item);}
+ for(const item of all){const key=item.section+'|'+item.name.toLocaleLowerCase('es')+'|'+item.dir.toLocaleLowerCase('es');if(!byName.has(key))byName.set(key,item);}
  const entries=[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
+ const select=document.getElementById('module');select.replaceChildren();
+ for(const section of [...sections].sort((a,b)=>a==='Guía'?-1:b==='Guía'?1:a.localeCompare(b,'es'))){const option=document.createElement('option');option.value=section;option.textContent=section;select.appendChild(option);}
+ document.getElementById('module-label').hidden=!sections.size;
  const paint=()=>{
   list.replaceChildren();
   const q=search.value.trim().toLocaleLowerCase('es');
-  const visible=entries.filter(e=>(e.name+' '+e.dir).toLocaleLowerCase('es').includes(q));
+  const selected=entries.filter(e=>e.section===select.value);
+  const visible=selected.filter(e=>(e.name+' '+e.dir).toLocaleLowerCase('es').includes(q));
   for(const item of visible.slice(0,300)){
    const card=document.createElement('div');card.className='entry';
    const name=document.createElement('strong');name.textContent=item.name;card.appendChild(name);
    if(item.dir){const dir=document.createElement('span');dir.textContent=item.dir;card.appendChild(dir);}
    list.appendChild(card);
   }
-  status.textContent=entries.length?visible.length+' de '+entries.length+' establecimientos guardados.':'No hay una versión guardada de esta ciudad todavía. Abrí Guía Local con conexión para conservarla.';
+  status.textContent=sections.size?visible.length+' de '+selected.length+' referencias históricas de '+select.value+'.':'No hay una versión guardada de esta ciudad todavía. Abrí Guía Local con conexión para conservarla.';
  };
- search.hidden=!entries.length;search.addEventListener('input',paint);paint();
+ search.hidden=!sections.size;search.addEventListener('input',paint);select.addEventListener('change',paint);paint();
 })();
 })();
 </script></body></html>

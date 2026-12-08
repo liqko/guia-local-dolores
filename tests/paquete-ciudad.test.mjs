@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { prepareCityBooks } from '../scripts/preparar-paquete-ciudad.mjs';
 import bookTools from '../plataforma/paquete-ciudad.js';
 
-const { client, lists } = bookTools;
+const { client, lists, validPublicationIndex } = bookTools;
 
 function initial(city) {
   return { city, revision: 1, modules: Object.fromEntries(
@@ -217,77 +217,43 @@ test('E3: revisión cambia durante persistencia y el consumidor recibe la vigent
  assert.equal((await api.get('dolores')).revision,2);finish();
  assert.equal((await first).revision,2);assert.equal(downloads,2);
 });
-test('reconexión: un fallo de índice se reintenta bajo demanda sin contaminar la copia verificada',async()=>{
- const {runInNewContext}=await import('node:vm');
- const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
- const start=source.indexOf("  const verificationKey='gld-publicaciones-revalidar-desde'");
- const end=source.lastIndexOf('})(globalThis);');
- assert(start>=0&&end>start);
- let time=1000,respond=false;
- const calls=[];
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
- const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
-  fetch:async(path,options)=>{
-   calls.push([path,options.cache]);
+test('distribuidor común: reintento, concurrencia, aislamiento, delta y confirmación sin Hosting',async()=>{
+ const {confirmedClient}=bookTools;
+ let time=1000,respond=false,connected=true,revision=1,withdrawn=false;
+ const calls=[],persisted=new Map();
+ const token=(revision,withdrawn)=>String(revision+(withdrawn?4:0)).repeat(64);
+ const edition=city=>({...initial(city),revision,confirmedCutoff:1000,validator:token(revision,withdrawn),hasVetoes:withdrawn,stale:false});
+ const api=()=>confirmedClient({clock:()=>time,offline:()=>!connected,storage:{get:city=>persisted.get(city),put:book=>persisted.set(book.city,book)},fetchJson:async(path,options)=>{
+   const url=new URL(path),city=url.searchParams.get('ciudad_id');calls.push(url);
+   assert.equal(url.origin,'https://login.liqkoargentina.workers.dev');assert.equal(url.pathname,'/publication/confirmed');assert.equal(options.cache,'no-store');
    if(!respond)throw Error('transitorio');
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
-  }};
- runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
-  localBooks:()=>({get:async()=>old}),
-  client:({manifest})=>({get:async city=>manifest(city)?.revision===2?fresh:old}),
-  validBook:()=>true,withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
-  replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
- });
- const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal(calls.length,1);
+   const {modules,...metadata}=edition(city);
+   if(url.searchParams.get('known')===metadata.validator)return {...metadata,unchanged:true};
+   if(revision===2&&url.searchParams.get('from')==='1')return {...metadata,delta:{city,from:1,revision:2,changes:{guide:{upsert:[{anunciante_id:'new'}],remove:[]}}}};
+   return {...metadata,modules};
+ }});
+ let loader=api();
+ assert.equal((await loader.get('DOL')).stale,true);
+ assert.equal((await loader.get('DOL')).stale,true);assert.equal(calls.length,1);
  time+=15000;respond=true;
- const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
- assert.equal(a,fresh);assert.equal(b,fresh);
- assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,Array.from({length:2},()=>['/plataforma/paquetes-ciudad/publicacion.json','no-store']));
+ const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);assert.equal(a,b);assert.equal(a.city,'DOL');assert.equal(calls.length,2);
+ assert.equal((await loader.get('BAL')).city,'BAL');assert.equal(calls.length,3);
+ loader=api();assert.equal((await loader.get('DOL')).revision,1);assert.equal(calls.at(-1).searchParams.get('known'),token(1,false));
+ revision=2;loader=api();assert.deepEqual((await loader.get('DOL')).modules.guide.results,[{anunciante_id:'new'}]);assert.equal(calls.at(-1).searchParams.get('from'),'1');
+ withdrawn=true;loader=api();assert.deepEqual((await loader.get('DOL')).modules.guide.results,[]);assert.equal(persisted.get('DOL').hasVetoes,true);
+ loader=api();await loader.get('DOL');assert.equal(calls.at(-1).searchParams.has('from'),false);
+ connected=false;loader=api();const count=calls.length;assert.deepEqual((await loader.get('DOL')).modules,{});assert.equal(calls.length,count);
+ connected=true;time+=15000;assert.equal((await loader.get('DOL')).stale,false);
 });
-test('reconexión: un fallo del paquete se recupera sin volver a leer el índice',async()=>{
- const {runInNewContext}=await import('node:vm');
- const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
- const start=source.indexOf("  const verificationKey='gld-publicaciones-revalidar-desde'");
- const end=source.lastIndexOf('})(globalThis);');
- assert(start>=0&&end>start);
- let time=1000,respond=false;
- const calls=[];
- let packageReads=0;
- const old={city:'DOL',revision:1,modules:{}};
- const fresh={city:'DOL',revision:2,modules:{}};
- const root={sessionStorage:{getItem:()=>1000},navigator:{onLine:true},addEventListener(){},
-  fetch:async(path,options)=>{
-   calls.push([path,options.cache]);
-   return Response.json({cutoff:1000,manifest:{DOL:{revision:2}}});
-  }};
- runInNewContext(source.slice(start,end),{
-  root,Date:{now:()=>time},AbortSignal,Map,validRevision:Number.isSafeInteger,
-  localBooks:()=>({get:async()=>old}),
-  client:({manifest})=>({get:async city=>{
-   packageReads++;
-   assert.equal(manifest(city).revision,2);
-   return respond?fresh:{...old,stale:true};
-  }}),
-  validBook:()=>true,withoutStalePublications:book=>({city:book.city,stale:true,modules:{}}),
-  replaceWithVerifiedRows:()=>null,moduleFrom:()=>null
- });
- const loader=root.GLD_PAQUETE_CIUDAD;
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal((await loader.get('DOL')).needsVerification,old);
- assert.equal(calls.length,1);
- assert.equal(packageReads,1);
- time+=15000;respond=true;
- const [a,b]=await Promise.all([loader.get('DOL'),loader.get('DOL')]);
- assert.equal(a,fresh);assert.equal(b,fresh);
- assert.equal(await loader.get('DOL'),fresh);
- assert.deepEqual(calls,[['/plataforma/paquetes-ciudad/publicacion.json','no-store']]);
- assert.equal(packageReads,2);
+test('distribuidor común: un delta inválido sólo recupera el completo confirmado, nunca otra ciudad',async()=>{
+ const old={...initial('DOL'),confirmedCutoff:1000,validator:'a'.repeat(64),hasVetoes:false,stale:false};
+ let stored=old;const calls=[];
+ const api=bookTools.confirmedClient({offline:()=>false,storage:{get:()=>stored,put:book=>{stored=book;}},fetchJson:async path=>{
+  calls.push(path);
+  if(calls.length===1)return {city:'DOL',revision:2,confirmedCutoff:1000,validator:'b'.repeat(64),hasVetoes:false,stale:false,delta:{city:'BAL',from:1,revision:2,changes:{}}};
+  return {...initial('BAL'),revision:2,confirmedCutoff:1000,validator:'b'.repeat(64),hasVetoes:false,stale:false};
+ }});
+ assert.equal((await api.get('DOL')).stale,true);assert.equal(calls.length,2);assert.equal(stored,old);
 });
 test('P4-0006: fallo de transporte de delta evita descargar el paquete completo',async()=>{
  const previous=initial('dolores'),next={...initial('dolores'),revision:2};
@@ -329,16 +295,18 @@ test('P4-0006: una lista vacía no necesita verificación de bajas al reconectar
  assert(flow.length>0);
  async function requestsFor(edition){
   const calls=[];
-  const run=Function('gldPaquetePublico','verificarPublicacion','obtenerModuloCiudad','visibilidadAgrupada',
-    'EVENTS_WEBAPP_URL','GLD_EVENTOS_CACHE_PREFIX','PROMOS_ENDPOINT','GLD_PROMOS_CACHE_PREFIX',
-    'ACTIVIDADES_ENDPOINT','GLD_ACTIVIDADES_CACHE_PREFIX',flow+
-    ';return Promise.all([obtenerEventosPromise("dolores"),obtenerPromosPromise("dolores"),obtenerActividadesPromise("dolores")]);');
-  await run(async()=>edition,(_book,_family,value)=>value,async endpoint=>{calls.push(endpoint);return {success:true};},
-   async()=>null,'/events-new','events','/promos','promos','/actividades','activities');
-  return calls;
+  const run=Function('gldPaquetePublico','requirePublicModule','obtenerModuloProtegido',
+    'EVENTS_WEBAPP_URL','PROMOS_ENDPOINT','ACTIVIDADES_ENDPOINT',flow+
+    ';return Promise.allSettled([obtenerEventosPromise("dolores"),obtenerPromosPromise("dolores"),obtenerActividadesPromise("dolores")]);');
+  const results=await run(async()=>edition,(packet,family)=>{const data=packet?.modules?.[family];if(!data)throw Error('no vigente');return data;},async endpoint=>{calls.push(endpoint);return {success:true};},
+    '/events-new','/promos','/actividades');
+  return {calls,results};
  }
- assert.deepEqual(await requestsFor({...book,modules:{pharmacy:book.modules.pharmacy}}),['/events-new','/promos','/actividades']);
- assert.deepEqual(await requestsFor(book),['/events-new']);
+ const missing=await requestsFor({...book,modules:{pharmacy:book.modules.pharmacy}});
+ assert.deepEqual(missing.calls,[]);assert(missing.results.every(r=>r.status==='rejected'));
+ const partial=await requestsFor(book);assert.deepEqual(partial.calls,[]);assert.deepEqual(partial.results.map(r=>r.status),['rejected','fulfilled','fulfilled']);
+ const protectedRead=await requestsFor(null);assert.deepEqual(protectedRead.calls,['/events-new','/promos','/actividades']);
+
 });
 test('P4-0006: reconexión descarta filas restringidas y preserva la edición de las visibles',()=>{
  const previous=initial('dolores');
@@ -379,4 +347,193 @@ test('reconexión y restauración registran la revalidación antes de recargar',
  listeners.get('online')();
  listeners.get('pageshow')({persisted:true});
  assert.deepEqual(calls,[['gld-publicaciones-revalidar-desde','1234'],'recarga',['gld-publicaciones-revalidar-desde','1234'],'recarga']);
+});
+
+test('P4-0006: dos cortes sin cambios, confirmación mínima y sin reescritura del paquete',async()=>{
+ const {confirmedClient,acceptConfirmed}=bookTools;
+ const cutoff=Date.parse('2026-12-07T04:00:00Z');let now=cutoff-1,requests=0,full=0,puts=0,confirmations=0,stored;
+ const edition=initial('dolores');edition.modules.guide.results=[{anunciante_id:'A',nombre:'Sin cambios'}];
+ const api=confirmedClient({clock:()=>now,offline:()=>false,storage:{get:()=>stored,put:b=>{puts++;stored=b;},confirm:b=>{confirmations++;assert.equal(b.modules,stored.modules);stored={...stored,confirmedCutoff:b.confirmedCutoff};}},fetchJson:async url=>{
+  requests++;
+  const known=new URL(url).searchParams.get('known'),metadata={city:'dolores',revision:edition.revision,confirmedCutoff:Math.floor((now-4*3600000)/86400000)*86400000+4*3600000,stale:false,hasVetoes:false,validator:'a'.repeat(64)};
+  if(known===metadata.validator)return {...metadata,unchanged:true};
+  full++;return {...edition,...metadata};
+ }});
+ const first=await api.get('dolores');
+ await Promise.all(Array.from({length:20},()=>api.get('dolores')));
+ assert.equal(requests,1);
+ for(const day of [cutoff,cutoff+86400000]){
+  now=day;
+  const [a,b]=await Promise.all([api.get('dolores'),api.get('dolores')]);
+  assert.equal(a.confirmedCutoff,day);assert.equal(a,b);assert.equal(a.modules,first.modules);
+ }
+ assert.equal(requests,3);assert.equal(full,1);assert.equal(puts,1);assert.equal(confirmations,2);
+ assert.throws(()=>acceptConfirmed('dolores',{...stored,modules:undefined,confirmedCutoff:cutoff,unchanged:true},stored),/Retroceso/);
+ assert.throws(()=>acceptConfirmed('dolores',{...stored,modules:undefined,hasVetoes:true,unchanged:true},stored));
+});
+
+test('PR130: sesión sin sondeo, veto de misma revisión al reingresar y copia offline',async()=>{
+ const {confirmedClient}=bookTools;
+ let now=Date.parse('2026-12-08T12:00:00Z'),online=true,calls=0,stored,withdrawn=false;
+ const open=()=>confirmedClient({clock:()=>now,offline:()=>!online,storage:{get:()=>stored,put:b=>{stored=b;}},fetchJson:async url=>{
+  calls++;const token=(withdrawn?'b':'a').repeat(64),meta={city:'DOL',revision:1,confirmedCutoff:1000,validator:token,hasVetoes:withdrawn,stale:false};
+  if(new URL(url).searchParams.get('known')===token)return {...meta,unchanged:true};
+  const book=initial('DOL');book.modules.guide.results=withdrawn?[]:[{anunciante_id:'visible'}];return {...book,...meta};
+ }});
+ const loader=open();
+ assert.equal((await loader.get('DOL')).modules.guide.results.length,1);
+ withdrawn=true;now+=3600000;
+ await Promise.all(Array.from({length:20},()=>loader.get('DOL')));assert.equal(calls,1);
+ const reopened=open();
+ const [a,b]=await Promise.all([reopened.get('DOL'),reopened.get('DOL')]);
+ assert.equal(a,b);assert.equal(calls,2);assert.equal(a.revision,1);assert.equal(a.hasVetoes,true);assert.deepEqual(a.modules.guide.results,[]);
+ online=false;now+=3600000;
+ assert.deepEqual((await reopened.get('DOL')).modules,{});assert.equal(calls,2);
+});
+
+test('PR130: lector raíz no programa consultas de fondo ni de visibilidad',async()=>{
+ const source=await readFile(new URL('../plataforma/paquete-ciudad.js',import.meta.url),'utf8');
+ assert(!/\b(?:setTimeout|setInterval|scheduleActive|checkActive|activeCheckInterval|visibilitychange)\b/.test(source));
+ assert(source.includes("listen('online',recheck)"));
+ assert(source.includes("listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();})"));
+});
+
+test('PR130: distribuidor confirmado a escala, dos ciudades y diferencia acotada',async t=>{
+ const {confirmedClient}=bookTools,cutoff=Date.parse('2026-12-08T04:00:00Z');
+ const books=new Map(),stored=new Map(),requests=[],sizes=[];
+ for(const city of ['DOL','BAL']){
+  const book=initial(city);book.modules.events.events=Array.from({length:6980},(_,i)=>({evento_id:city+'-E'+i,nombre:'Evento de ensayo '+i,descripcion:'Descripción de prueba '.repeat(8)}));
+  book.modules.guide.results=Array.from({length:500},(_,i)=>({anunciante_id:city+'-A'+i,nombre:'Anunciante '+i}));
+  books.set(city,book);
+ }
+ const upsert=Array.from({length:20},(_,i)=>({evento_id:'DOL-N'+i,nombre:'Alta '+i}));
+ const delta={city:'DOL',from:1,revision:2,changes:{events:{upsert,remove:[]}}};
+ const open=()=>confirmedClient({clock:()=>cutoff+1000,offline:()=>false,storage:{get:city=>stored.get(city),put:book=>stored.set(book.city,book)},fetchJson:async path=>{
+  const url=new URL(path),city=url.searchParams.get('ciudad_id'),book=books.get(city);
+  assert.equal(url.pathname,'/publication/confirmed');
+  const meta={city,revision:book.revision,confirmedCutoff:cutoff,validator:(city==='DOL'?(book.revision===1?'a':'b'):'c').repeat(64),hasVetoes:false,stale:false};
+  let response;
+  if(url.searchParams.get('known')===meta.validator)response={...meta,unchanged:true};
+  else if(city==='DOL'&&book.revision===2&&url.searchParams.get('from')==='1')response={...meta,delta};
+  else response={...book,...meta};
+  requests.push(city);sizes.push(Buffer.byteLength(JSON.stringify(response)));return response;
+ }});
+ const first=open(),copies=await Promise.all(Array.from({length:20},()=>first.get('DOL')));
+ assert(copies.every(copy=>copy===copies[0]));assert.equal(copies[0].modules.events.events.length,6980);assert.equal(copies[0].modules.guide.results.length,500);assert.deepEqual(requests,['DOL']);
+ assert.equal((await first.get('BAL')).modules.events.events[0].evento_id,'BAL-E0');
+ const before=await open().get('DOL');assert.equal(before.revision,1);
+ books.set('DOL',bookTools.applyDelta(books.get('DOL'),delta));
+ const updated=await open().get('DOL');assert.equal(updated.modules.events.events.length,7000);
+ assert.equal(updated.modules.guide.results.length,500);
+ assert.equal(stored.get('BAL').revision,1);assert.equal(stored.get('BAL').modules.events.events.length,6980);
+ assert.deepEqual(requests,['DOL','BAL','DOL','DOL']);
+ assert(sizes[2]<sizes[0]/100);assert(sizes[3]<sizes[0]/100);
+ t.diagnostic(JSON.stringify({scaleConfirmed:{eventsBefore:6980,eventsAfter:7000,advertisersPerCity:500,cities:2,concurrentConsumers:20,fullBytes:sizes[0],confirmationBytes:sizes[2],deltaBytes:sizes[3],requests:requests.length}}));
+});
+
+test('PR130: contingencia autónoma sólo con huella previa y nunca como edición vigente',async()=>{
+ const {confirmedClient,historicalGuideDigest,recoverHistoricalGuide}=bookTools,book=initial('DOL');
+ book.modules.guide.results=[{anunciante_id:'A',nombre:'Autorizado'}];
+ const proof={city:['confirmation','DOL'],revision:book.revision,validator:'a'.repeat(64),confirmedCutoff:1000,guideDigest:await historicalGuideDigest(book),hasVetoes:false};
+ let paths=[],history;
+ const fetchJson=async path=>{paths.push(path);if(path.startsWith('https:'))throw Object.assign(Error('503'),{transportUnavailable:true});return book;};
+ const open=storage=>confirmedClient({clock:()=>10000,offline:()=>false,storage,fetchJson});
+ const result=await open({get:()=>null,put:()=>assert.fail('no almacenar respaldo como vigente'),getProof:()=>proof,putHistorical:b=>{history=b;}}).get('DOL');
+ assert.deepEqual(result.modules,{});assert.equal(result.stale,true);assert.equal(history.historical,true);assert.equal(history.stale,true);assert.deepEqual(Object.keys(history.modules),['guide']);assert.equal(history.modules.guide.results[0].nombre,'Autorizado');
+ assert.deepEqual(paths.map(x=>x.split('?')[0]),['https://login.liqkoargentina.workers.dev/publication/confirmed','/plataforma/paquetes-ciudad/RE9M/completo-1.json']);
+ paths=[];assert.equal(await recoverHistoricalGuide('DOL',null,fetchJson),null);assert.deepEqual(paths,[]);
+ const revoked=structuredClone(book);revoked.modules.guide.results=[];
+ const vetoProof={...proof,hasVetoes:true,guideDigest:await historicalGuideDigest(revoked)};
+ assert.equal(await recoverHistoricalGuide('DOL',vetoProof,async()=>book),null,'Hosting no restablece un registro retirado por veto conocido');
+ assert.equal(await recoverHistoricalGuide('DOL',proof,async()=>({...book,city:'BAL'})),null);
+ assert.equal(await recoverHistoricalGuide('DOL',proof,async()=>({...book,revision:2})),null);
+ paths=[];history=null;await open({get:()=>({...book,confirmedCutoff:1000,validator:proof.validator,hasVetoes:false,stale:false}),put:()=>assert.fail(),getProof:()=>proof,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'si existe copia local no descargar respaldo');
+ paths=[];await open({get:()=>null,put:()=>assert.fail(),getProof:()=>null,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'sin prueba previa, no aceptar Hosting');
+});
+
+test('PR130: Gran Hermano autoriza y ejecuta por el publicador existente',async()=>{
+ const source=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
+ assert(source.includes("box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'"));
+ assert(source.includes("ghAdminRequest_('/publication/exceptions',payload,action==='consultar'?'GET':'POST')"));
+ assert(source.includes("payload={action:'autorizar',confirmar:true,scope:[{city,module,ids}],reason,until:Date.now()+minutes*60000}"));
+ assert(!source.includes('actions/workflows/firebase-hosting-merge.yml'));
+ assert(source.includes("payload={action:'ejecutar',confirmar:true,exception}"));
+ assert(!source.includes('api.github.com/repos/liqko/guia-local-dolores/actions/workflows'));
+});
+
+test('PR130: autorización urgente ejecuta la ruta administrativa real sin adelantar publicaciones',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const html=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
+ const api=html.match(/const API='([^']+)'/)[1],start=html.indexOf('function ghUrgencia235Preparar(){'),end=html.indexOf('function ghMostrarIndicadoresInicio195',start);
+ const nodes=new Map(['235','Ciudad','Modulo','Ids','Motivo','Minutos','Autorizar','Consultar','Revocar','Estado','Ejecucion','Scope','Ejecutar'].map(key=>['ghUrgencia'+key,{value:'',dataset:{},hidden:true,disabled:false,textContent:'',addEventListener(){}}]));
+ for(const [key,value] of Object.entries({Ciudad:'DOL',Modulo:'promos',Ids:'p1\\np2',Motivo:'Corrección urgente',Minutos:'60'}))nodes.get('ghUrgencia'+key).value=value.replace('\\n','\n');
+ const calls=[],role={rol:'ADMIN_LOCAL'},scope=[{city:'DOL',module:'promos',ids:['p1','p2']}];
+ const current={id:'exception-fixture',until:Date.now()+3600000,scope:JSON.stringify([JSON.stringify(['DOL','promos',['p1','p2']])])};
+ const sandbox={GH_ADMIN_ACCESS:role,document:{getElementById:id=>nodes.get(id)},confirm:()=>true,Date,JSON,ghAdminRequest_:async(path,data,method)=>{calls.push({url:api+path,data,method});return data.action==='ejecutar'?{success:true,publication:{status:'confirmed'}}:{success:true,current:data.action==='revocar'?null:current};}};
+ const handler=runInNewContext(html.slice(start,end)+'\n;({run:ghUrgencia235,prepare:ghUrgencia235Preparar})',sandbox);
+ handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,true);await handler.run('autorizar');assert.equal(calls.length,0);
+ role.rol='SUPERADMIN_PRINCIPAL';handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,false);
+ await handler.run('autorizar');assert.equal(calls[0].url,'https://login.liqkoargentina.workers.dev/superadmin/publication/exceptions');assert.equal(calls[0].method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data.scope)),scope);assert.equal(calls[0].data.confirmar,true);assert.deepEqual(JSON.parse(nodes.get('ghUrgenciaScope').value),scope);
+ await handler.run('ejecutar');assert.deepEqual(JSON.parse(JSON.stringify(calls[1].data)),{action:'ejecutar',confirmar:true,exception:'exception-fixture'});assert.match(nodes.get('ghUrgenciaEstado').textContent,/confirmada/);
+ await handler.run('revocar');assert.equal(calls[2].data.action,'revocar');assert.equal(nodes.get('ghUrgenciaEjecucion').hidden,true);
+});
+
+test('PR130: urgente sin diferencias no activa Hosting ni llama commit directo',async()=>{
+ const {runInNewContext}=await import('node:vm'),source=await readFile(new URL('../scripts/publicar-urgencia.mjs',import.meta.url),'utf8');
+ const start=source.indexOf('try{\n await mkdir(stage'),end=source.indexOf('}finally{try{await coord',start);
+ assert(start>=0&&end>start);
+ const calls=[],sandbox={stage:'stage',urgentScope:[{city:'DOL',module:'promos',ids:['P']}],planPath:'plan',ghSummaryPath:'summary',lease:{token:'lease'},operations:[],mkdir:async()=>{},publicarPaquetes:async input=>{calls.push(input.mode);return {changed:false,cutoff:1000};},readFile:()=>assert.fail('Sin cambios no leer resumen o plan'),coord:()=>assert.fail('Sin cambios no activar'),deployHosting:()=>assert.fail('Sin cambios no publicar'),console:{log(){}}};
+ await runInNewContext('(async()=>{'+source.slice(start+4,end)+'})()',sandbox);
+ assert.deepEqual(calls,['urgent']);
+});
+
+test('PR130: respaldo transversal con prueba individual, sin restaurar vetos ni habilitar módulos vivos',async()=>{
+ const {historicalModuleDigests,recoverHistoricalGuide,confirmedClient}=bookTools;
+ const book=initial('DOL');
+ book.schema={...bookTools.legacySchema(),employment:{field:'rows',id:'empleo_id',metadata:[]},ephemerides:{field:'efemerides',id:'efemeride_id',metadata:[]},ads_eventos:{field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'EVENTOS'}};
+ book.modules.employment={success:true,rows:[{empleo_id:'J',puesto:'Histórico'}]};
+ book.modules.ephemerides={success:true,efemerides:[{efemeride_id:'F',nombre:'Fecha'}]};
+ book.modules.ads_eventos={success:true,publicidades:[{publicidad_id:'A',titulo:'Histórico'}]};
+ book.modules.events.events=[{evento_id:'E',titulo:'Antes'}];
+ const proof={city:['confirmation','DOL'],revision:book.revision,validator:'a'.repeat(64),confirmedCutoff:1000,guideDigest:await bookTools.historicalGuideDigest(book),moduleDigests:await historicalModuleDigests(book),hasVetoes:false};
+ const raw=structuredClone(book);raw.modules.events.events.push({evento_id:'VETO',titulo:'No autorizado'});
+ const result=await recoverHistoricalGuide('DOL',proof,async()=>raw);
+ assert.equal(result.historical,true);assert.equal(result.stale,true);
+ assert.deepEqual(Object.keys(result.modules).sort(),Object.keys(book.modules).filter(name=>name!=='events').sort());
+ assert.equal(result.modules.events,undefined);
+ let downloads=0;
+ const open=confirmedClient({offline:()=>false,clock:()=>10000,storage:{get:()=>null,put:()=>assert.fail(),getProof:()=>proof,getHistorical:()=>result,putHistorical:()=>assert.fail()},fetchJson:async path=>{if(path.startsWith('https:'))throw Object.assign(Error('503'),{transportUnavailable:true});downloads++;return raw;}});
+ assert.deepEqual((await open.get('DOL')).modules,{});assert.equal(downloads,0);
+});
+
+test('PR130: el ejecutor directo vincula excepción, exporta sólo alcance, activa con prueba y recupera confirmación',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const code=await readFile(new URL('../worker/worker.txt',import.meta.url),'utf8');
+ const start=code.indexOf('async function executeUrgent235('),end=code.indexOf('/** @param {Request} request @param {GLDHostingEnv231 & GLDRecord228} env @param {GLDReport228} report */',start);
+ assert(start>=0&&end>start);
+ const scope=[{city:'DOL',module:'promos',ids:['P']}],calls=[];
+ let changed=true,allowed=true,busy=false,activated=false,failAfter=false;
+ const permission={id:'exception-fixture',scope:JSON.stringify([JSON.stringify(['DOL','promos',['P']])])};
+ const sandbox={URL,Error,JSON,hostingConfig223:()=>true,observeHosting223:(_action,run)=>run(()=>{}),hostingToken223:async()=>'hosting-fixture',
+  hostingCoord223:async(_env,input)=>{calls.push(input);switch(input.action){case 'exception-status':return activated?{current:null,history:[{id:permission.id,kind:'activated',value:{version:'new'}}]}:{current:permission,history:[]};case 'acquire':return busy?{busy:true}:{token:'lease'};case 'activate':assert.equal(input.requireException,true);assert.equal(input.token,'lease');assert.equal(input.files[0][0],'/stage/package');activated=true;if(failAfter)throw Error('respuesta perdida');return {ok:true};default:return {ok:true};}},
+  handleCityBookCut223:async({data})=>{assert.equal(data.op,'urgent');assert.equal(JSON.stringify(data.scope),JSON.stringify(scope));return {success:true};},
+  GLD_PUBLICADOR223:{createWebPublisher:()=>({inspectHostingVersion:async()=> 'base',publicarPaquetes:async({urgentScope,read,baseVersion})=>{assert.equal(JSON.stringify(urgentScope),JSON.stringify(scope));assert.equal(baseVersion,'base');await read('https://login.liqkoargentina.workers.dev/internal/city-books',{body:JSON.stringify({op:'urgent',scope,cutoff:1000})});return {changed,cutoff:1000};},io:{readFile:async()=>JSON.stringify({cutoff:1000})},deployHosting:async({release})=>{await release({expected:'base',version:'new',files:[['/stage/package','prepared']]});return {version:'new'};}})}
+ };
+ const run=runInNewContext(code.slice(start,end)+'\n;executeUrgent235',sandbox);
+ const authorize=async()=>{if(!allowed)throw Error('permiso revocado');};
+ const execute=()=>run({},permission.id,{},authorize);
+ changed=false;assert.equal((await execute()).status,'unchanged');assert(!calls.some(x=>x.action==='activate'));assert.equal(calls.at(-1).action,'release');
+ assert.equal(calls.find(x=>x.action==='exception-scope').exception,permission.id);
+ changed=true;allowed=false;await assert.rejects(execute(),/permiso revocado/);assert(!calls.some(x=>x.action==='activate'));
+ allowed=true;busy=true;assert.equal((await execute()).status,'pending');busy=false;
+ failAfter=true;await assert.rejects(execute(),/respuesta perdida/);assert.equal((await execute()).status,'confirmed');assert.equal(calls.filter(x=>x.action==='activate').length,1);
+ await assert.rejects(run({},'otra-excepcion',{},authorize),/no está vigente/);
+});
+
+test('PR130: núcleo rechaza diferencias urgentes de otro registro',async t=>{
+ const {aplicarCorte}=await import('../scripts/publicacion-runtime-node.mjs');
+ const book=initial('DOL'),cutoff=Date.UTC(2026,11,8,4),stage=await mkdtemp(join(tmpdir(),'gld-scope-'));t.after(()=>rm(stage,{recursive:true,force:true}));
+ const previous={cutoff,manifest:{DOL:{key:'RE9M',revision:1,deltas:[]}}};
+ const source={cutoff,after:cutoff,urgent:true,complete:true,cities:[{city:'DOL',from:1,changes:{promos:{upsert:[{promo_id:'OTRO'}],remove:[]}}}]};
+ await assert.rejects(aplicarCorte({previous,source,stage,urgentScope:[{city:'DOL',module:'promos',ids:['P']}],readPublished:async()=>book}),/excede el alcance/);
 });

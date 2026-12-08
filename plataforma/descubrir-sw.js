@@ -3,6 +3,8 @@
    No guarda cuentas, respuestas de API, tokens ni páginas privadas. */
 const CACHE='gld-public-document-v1';
 const PAGE='/descubrir';
+// Mismo almacén de recursos versionados que /plataforma/sw.js; no almacenar API ni documentos privados.
+const SHELL_CACHE='gld-shell-v2';
 self.addEventListener('install',event=>event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
@@ -12,8 +14,25 @@ self.addEventListener('activate',event=>{
 });
 self.addEventListener('fetch',event=>{
   const request=event.request;
-  if(request.method!=='GET'||request.mode!=='navigate')return;
   const url=new URL(request.url);
+  if(request.method!=='GET'||url.origin!==self.location.origin)return;
+  if(request.mode!=='navigate'&&!url.search&&!request.headers.has('Authorization')&&
+     /^\/plataforma\/assets\/app\/[a-f0-9]{20}-[^/]+\.(?:js|css|woff2?|svg|png|jpe?g|webp)$/i.test(url.pathname)){
+    event.respondWith((async()=>{
+      const cache=await caches.open(SHELL_CACHE);
+      const saved=await cache.match(request);
+      if(saved)return saved;
+      // Una recarga del documento no invalida una URL identificada por contenido.
+      const response=await fetch(request,{cache:'force-cache'});
+      if(response.ok&&response.type!=='opaque'&&!response.redirected&&
+         /\bimmutable\b/i.test(response.headers.get('Cache-Control')||'')&&
+         !/\b(?:private|no-store)\b/i.test(response.headers.get('Cache-Control')||''))
+        await cache.put(request,response.clone()).catch(()=>{});
+      return response;
+    })());
+    return;
+  }
+  if(request.mode!=='navigate')return;
   if(url.origin!==self.location.origin||url.pathname!==PAGE)return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE);
