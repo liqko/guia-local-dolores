@@ -390,3 +390,36 @@ test('PR130: lector raíz no programa consultas de fondo ni de visibilidad',asyn
  assert(source.includes("listen('online',recheck)"));
  assert(source.includes("listen('pageshow',event=>{if(Reflect.get(event,'persisted'))recheck();})"));
 });
+
+test('PR130: distribuidor confirmado a escala, dos ciudades y diferencia acotada',async t=>{
+ const {confirmedClient}=bookTools,cutoff=Date.parse('2026-12-08T04:00:00Z');
+ const books=new Map(),stored=new Map(),requests=[],sizes=[];
+ for(const city of ['DOL','BAL']){
+  const book=initial(city);book.modules.events.events=Array.from({length:6980},(_,i)=>({evento_id:city+'-E'+i,nombre:'Evento de ensayo '+i,descripcion:'Descripción de prueba '.repeat(8)}));
+  book.modules.guide.results=Array.from({length:500},(_,i)=>({anunciante_id:city+'-A'+i,nombre:'Anunciante '+i}));
+  books.set(city,book);
+ }
+ const upsert=Array.from({length:20},(_,i)=>({evento_id:'DOL-N'+i,nombre:'Alta '+i}));
+ const delta={city:'DOL',from:1,revision:2,changes:{events:{upsert,remove:[]}}};
+ const open=()=>confirmedClient({clock:()=>cutoff+1000,offline:()=>false,storage:{get:city=>stored.get(city),put:book=>stored.set(book.city,book)},fetchJson:async path=>{
+  const url=new URL(path),city=url.searchParams.get('ciudad_id'),book=books.get(city);
+  assert.equal(url.pathname,'/publication/confirmed');
+  const meta={city,revision:book.revision,confirmedCutoff:cutoff,validator:(city==='DOL'?(book.revision===1?'a':'b'):'c').repeat(64),hasVetoes:false,stale:false};
+  let response;
+  if(url.searchParams.get('known')===meta.validator)response={...meta,unchanged:true};
+  else if(city==='DOL'&&book.revision===2&&url.searchParams.get('from')==='1')response={...meta,delta};
+  else response={...book,...meta};
+  requests.push(city);sizes.push(Buffer.byteLength(JSON.stringify(response)));return response;
+ }});
+ const first=open(),copies=await Promise.all(Array.from({length:20},()=>first.get('DOL')));
+ assert(copies.every(copy=>copy===copies[0]));assert.equal(copies[0].modules.events.events.length,6980);assert.equal(copies[0].modules.guide.results.length,500);assert.deepEqual(requests,['DOL']);
+ assert.equal((await first.get('BAL')).modules.events.events[0].evento_id,'BAL-E0');
+ const before=await open().get('DOL');assert.equal(before.revision,1);
+ books.set('DOL',bookTools.applyDelta(books.get('DOL'),delta));
+ const updated=await open().get('DOL');assert.equal(updated.modules.events.events.length,7000);
+ assert.equal(updated.modules.guide.results.length,500);
+ assert.equal(stored.get('BAL').revision,1);assert.equal(stored.get('BAL').modules.events.events.length,6980);
+ assert.deepEqual(requests,['DOL','BAL','DOL','DOL']);
+ assert(sizes[2]<sizes[0]/100);assert(sizes[3]<sizes[0]/100);
+ t.diagnostic(JSON.stringify({scaleConfirmed:{eventsBefore:6980,eventsAfter:7000,advertisersPerCity:500,cities:2,concurrentConsumers:20,fullBytes:sizes[0],confirmationBytes:sizes[2],deltaBytes:sizes[3],requests:requests.length}}));
+});
