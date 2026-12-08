@@ -1126,7 +1126,7 @@ test('P4-0006: Eventos y Actividades locales y virtuales se vetan con hechos pre
 });
 
 test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes, sin preparación ni KV al leer', async t => {
-  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235};').toString('base64'));
+  const internal = await import('data:text/javascript;base64,' + Buffer.from(source+'\nexport {confirmedVetoAuthority235,syncActivityPreparedV2,syncEventV2,getActivitiesCityV2,getEventsCityV2,coordinatedCities119,vetoDependencyFact235,confirmedCityCopy232,routeCityDistribution232,retainAuthorizedParts235};').toString('base64'));
   const now=Date.parse('2026-11-10T15:00:00Z');t.mock.method(Date,'now',()=>now);
   let kvGets=0,kvFail=null;
   const kvData=new Map();
@@ -1185,6 +1185,32 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   let current=authority();
   assert.deepEqual(internal.retainAuthorizedRows232(activities,await current('activities'),'actividad_id').map(row=>[row.actividad_id,row.horarios.length]).sort(),[['M',2],['S',1]]);
   assert.deepEqual(internal.retainAuthorizedRows232(events,await current('events'),'evento_id').map(row=>row.programacion.length),[2]);
+  // Protocolo real de confirmación y cliente persistente con revisión ordinaria invariable.
+  const cutoff=Math.floor((now-4*3600000)/86400000)*86400000+4*3600000;
+  const revision=2,city='DOL';
+  const archived={city,revision,schema:{events:{field:'events',id:'evento_id',metadata:[]},activities:{field:'actividades',id:'actividad_id',metadata:[]}},modules:book.modules};
+  const bodyArchived=JSON.stringify(archived);
+  // Inyectar exclusivamente el checkpoint y la copia inmutable de ensayo en el coordinador existente.
+  const archivedCall=await shared({op:'city-book-archive-save232',city,revision,body:bodyArchived});
+  assert.equal(archivedCall.status,200,await archivedCall.clone().text());
+  const db=dbs.get('city-book-shared-v1');
+  db.prepare('INSERT OR REPLACE INTO city_book_state(slot,cutoff) VALUES(1,?)').run(cutoff);
+  db.prepare("INSERT OR REPLACE INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,'/confirmed/previous.json',0,?)").run(JSON.stringify({cutoff,gh_summary:{revisions:{DOL:revision}}}));
+  // city-book-archive-read232 utiliza metadata del checkpoint, no la fuente viva.
+  db.prepare('INSERT OR REPLACE INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?)').run('{}',JSON.stringify({cutoff,revisions:{DOL:revision},manifest:{DOL:{key:'RE9M',revision,deltas:[]}}}),'{}');
+  const report=()=>({operations:{}});
+  const confirm=(known='',from=0)=>internal.confirmedCityCopy232(env,city,report(),known,from);
+  let persisted=null,puts=0;
+  const storage={get:async()=>structuredClone(persisted),put:async value=>{puts++;persisted=structuredClone(value);}};
+  const browser=()=>bookTools.confirmedClient({storage,offline:()=>false,clock:()=>now,fetchJson:async path=>{
+   const query=new URL(path).searchParams,response=await confirm(query.get('known'),Number(query.get('from')||0));
+   assert.equal(response.status,200,await response.clone().text());return response.json();
+  }});
+  const initial=await browser().get(city);
+  assert.equal(initial.hasVetoes,false);assert.equal(initial.modules.events.events[0].programacion.length,2);
+  assert.equal(initial.modules.activities.actividades.find(row=>row.actividad_id==='M').horarios.length,2);
+  assert.equal(puts,1);
+  const previousValidator=initial.validator;
   // Retiro de la parte local: el registro sigue vigente por la virtual, pero la función local retirada deja de mostrarse.
   await internal.syncActivityPreparedV2({cache,activityId:'M',next:activity,horarios:[hVirt],previousCities:['DOL','VIRTUAL']});
   await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pDol,pVirt],programacion:[pVirt]});
@@ -1193,6 +1219,19 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.deepEqual(retainedActivities.map(row=>[row.actividad_id,row.horarios.map(h=>h.actividad_horario_id).join()]).sort(),[['M','h-virt'],['S','h-s']]);
   const retainedEvents=internal.retainAuthorizedRows232(events,await current('events'),'evento_id');
   assert.deepEqual(retainedEvents.map(row=>[row.programacion.map(p=>p.evento_programacion_id).join(),row.fecha_desde,row.fecha_hasta]),[['p-virt','2026-11-25','2026-11-25']]);
+  const withdrawn=await browser().get(city);
+  assert.equal(withdrawn.revision,revision);assert.equal(withdrawn.hasVetoes,true);assert.notEqual(withdrawn.validator,previousValidator);
+  assert.deepEqual(persisted.modules.events.events[0].programacion.map(p=>p.evento_programacion_id),['p-virt']);
+  assert.deepEqual(persisted.modules.activities.actividades.find(row=>row.actividad_id==='M').horarios.map(h=>h.actividad_horario_id),['h-virt']);
+  assert.equal(puts,2);
+  const repeated=await browser().get(city);assert.deepEqual(repeated,withdrawn);assert.equal(puts,2);
+  const changed=await (await confirm(previousValidator,1)).json();assert(!changed.unchanged);assert(!changed.delta);assert.equal(changed.hasVetoes,true);
+  // Restaurar las funciones de la misma edición: no se publica una revisión artificial.
+  await internal.syncActivityPreparedV2({cache,activityId:'M',next:activity,horarios:[hDol,hVirt],previousCities:['DOL','VIRTUAL']});
+  await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pVirt],programacion:[pDol,pVirt]});
+  const restored=await browser().get(city);assert.equal(restored.validator,previousValidator);assert.equal(restored.hasVetoes,false);assert.equal(puts,3);
+  assert.equal(persisted.modules.events.events[0].programacion.length,2);
+  await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pDol,pVirt],programacion:[pVirt]});
   // Nunca agrega funciones ajenas a la edición confirmada.
   await internal.syncEventV2({cache,current:event,next:event,previousProgramacion:[pVirt],programacion:[pVirt,{...pDol,evento_programacion_id:'p-nueva'}]});
   assert.deepEqual(internal.retainAuthorizedRows232(retainedEvents,await authority()('events'),'evento_id').map(row=>row.programacion.map(p=>p.evento_programacion_id)),[['p-virt']]);
@@ -1239,6 +1278,16 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
     ['admin:functional-settings:v1','catalogs:publicidad:v1','publicity:contract:v101:Z']);
   assert.equal(kvGets,3,'tres GET únicos de preparación');
 
+  // Migración de una edición ya archivada: ninguna lectura se autoriza hasta recuperar su dependencia.
+  db.prepare("DELETE FROM city_book_veto_dep235 WHERE key='territorio:public:v1'").run();
+  kvData.set('territorio:public:v1',JSON.stringify(territory));
+  kvFail={get:key=>key==='territorio:public:v1'};
+  const oldArchive=()=>shared({op:'city-book-archive-read232',city:'DOL'});
+  assert.equal((await oldArchive()).status,503);
+  assert.equal(sql('city-book-shared-v1',"SELECT key FROM city_book_veto_dep235 WHERE key='territorio:public:v1'").length,0);
+  kvFail=null;kvGets=0;
+  assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1);
+  assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1,'la preparación de una edición existente no se repite');
   // (4) Si falla la copia KV de una dependencia, el coordinador vuelve al valor que KV conserva.
   const catalogKey='catalogs:publicidad:v1',oldCatalog={ubicaciones:[{modulo:'GUIA',ubicacion_id:'G'}]};
   kvData.set(catalogKey,JSON.stringify(oldCatalog));
@@ -1248,6 +1297,10 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   await assert.rejects(proxied.GLD_CACHE_KV.delete(catalogKey),/KV caído/);
   kvFail=null;
   assert.deepEqual(JSON.parse(sql('city-book-shared-v1','SELECT value FROM city_book_veto_dep235 WHERE key=?',catalogKey)[0].value),internal.vetoDependencyFact235(catalogKey,oldCatalog));
+  kvFail={put:key=>key===catalogKey,get:key=>key===catalogKey};
+  await assert.rejects(proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]})),/KV caído/);
+  assert.equal(sql('city-book-shared-v1','SELECT key FROM city_book_veto_dep235 WHERE key=?',catalogKey).length,0,'no queda vigente una dependencia cuyo rollback no pudo verificarse');
+  kvFail=null;
   await proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify({ubicaciones:[]}));
   assert.deepEqual(JSON.parse(sql('city-book-shared-v1','SELECT value FROM city_book_veto_dep235 WHERE key=?',catalogKey)[0].value),{u:{}});
 });

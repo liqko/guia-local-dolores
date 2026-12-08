@@ -12304,7 +12304,8 @@ function confirmedVetoAuthority235(env,report,city,book,known,at){
   const covered=new Map(own.map(row=>[String(row[id]),new Set(row.veto235?.parts??[])]));
   const needsVirtual=city!=='VIRTUAL'&&(published===true||published.some(row=>{
    const parts=covered.get(publicRowIdentity232(row,id));
-   if(!parts)return true;
+   // La edición enmascarada no contiene programación/horarios; hay que verificar ambas partes.
+   if(!parts||hasPublicRestriction232(row))return true;
    const list=Array.isArray(row.programacion)?row.programacion:Array.isArray(row.horarios)?row.horarios:[];
    return list.some((/** @type {unknown} */ item)=>!parts.has(vetoPartKey235(item)));
   }));
@@ -12360,6 +12361,7 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
  /** @type {[string,GLDPublicProjection228][]} */
  const entries=Object.entries(book.modules),at=Date.now();
  const masks=/** @type {Record<string,number[]>} */ (Object.create(null));
+ const partials=/** @type {Record<string,[number,string[]][]>} */ (Object.create(null));
  const authority=confirmedVetoAuthority235(env,report,city,book,stored.vetoDeps,at);
  const modules=Object.fromEntries(await Promise.all(entries.map(async ([name,payload])=>{
   const spec=PUBLIC_FEATURES191[name]??(name.startsWith('ads_')?PUBLIC_FEATURES191.ads:null);
@@ -12370,7 +12372,20 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
   if(!publishedRows.length)return [name,payload];
   const rows=await authority(name);
   const safe=retainAuthorizedRows232(publishedRows,rows,spec.id);
-  if(known!==null&&safe.length!==publishedRows.length){const allowed=new Set(safe);masks[name]=publishedRows.flatMap((row,index)=>allowed.has(row)?[]:[index]);}
+  if(known!==null){
+   const allowed=new Map(safe.map(row=>[publicRowIdentity232(row,spec.id),row]));
+   const removed=[],changed=[];
+   for(const [index,row] of publishedRows.entries()){
+    const retained=allowed.get(publicRowIdentity232(row,spec.id));
+    if(!retained){removed.push(index);continue;}
+    if(retained!==row){
+     const list=Array.isArray(retained.programacion)?retained.programacion:Array.isArray(retained.horarios)?retained.horarios:[];
+     changed.push(/** @type {[number,string[]]} */ ([index,list.map(vetoPartKey235)]));
+    }
+   }
+   if(removed.length)masks[name]=removed;
+   if(changed.length)partials[name]=changed;
+  }
   return [name,{...payload,[spec.field]:safe}];
  })));
  report.source='confirmed-publication';
@@ -12382,11 +12397,14 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
  // No reutilizar un cuerpo sólo por tener la misma revisión: un retiro o vencimiento cambia el validador.
  if(known!==null){
   // La vigencia del corte es independiente de la identidad del contenido autorizado.
-  const validator=await cityPrint146({city,revision:book.revision,masks});
-  const hasVetoes=Object.keys(masks).length>0;
+  const hasPartVetoes=Object.keys(partials).length>0;
+  const validator=await cityPrint146({city,revision:book.revision,masks,...(hasPartVetoes?{partials}:{})});
+  const hasVetoes=Object.keys(masks).length>0||hasPartVetoes;
   if(!metadata.stale&&known===validator)return json({...metadata,validator,hasVetoes,unchanged:true},200,headers);
   const full={...book,modules,...metadata,validator,hasVetoes};
-  if(!metadata.stale&&validArchivedDelta232(stored.delta,book,from)){
+  // El delta ordinario puede omitir un registro con una baja parcial posterior al corte.
+  // Una copia completa vetada conserva la revisión y obliga al cliente a sustituirla, incluida su recuperación.
+  if(!metadata.stale&&!hasPartVetoes&&validArchivedDelta232(stored.delta,book,from)){
    const changes=/** @type {Record<string,GLDRecord228>} */ (Object.create(null));
    let safeDelta=true;
    for(const [name,payload] of entries){
@@ -12534,7 +12552,11 @@ async function routeCityDistribution232(ctx,read=fetch,load){
     // Segunda comprobación: una revocación concurrente del permiso +18 conserva la versión enmascarada.
     if(saved.rows.length&&await adultGrant(env,ctx.request)){
      const protectedRows=new Map(saved.rows.filter(row=>adultFlag(row.contenido_adulto)).map(row=>[publicRowIdentity232(row,spec.id),row]));
-     safe=safe.map(row=>protectedRows.get(publicRowIdentity232(row,spec.id))??row);
+     const liveById=new Map(rows.map(row=>[publicRowIdentity232(row,spec.id),row]));
+     safe=safe.flatMap(row=>{
+      const id=publicRowIdentity232(row,spec.id),protectedRow=protectedRows.get(id);
+      return protectedRow?retainAuthorizedParts235(protectedRow,liveById.get(id)?.veto235?.parts):[row];
+     });
     }
    }catch(error){
     if(!errorStatus227(error)||errorStatus227(error)!==503)throw error;
@@ -14403,19 +14425,34 @@ class GldPublicCache119 {
   */
  async seedVetoDeps235(body){
   const keys=vetoDependencyKeys235(JSON.parse(String(body)));
+  return this.seedVetoKeys235(keys);
+ }
+ /** @param {string[]} keys */
+ async seedVetoKeys235(keys){
   if(!keys.length)return;
   const {missing}=this.vetoDeps235(keys);
   if(!missing.length)return;
   if(!this.env.GLD_CACHE_KV)throw Error('Faltan dependencias de vigencia para archivar la edición');
   const kv=/** @type {{get:(key:string)=>Promise<string|null>}} */ (this.env.GLD_CACHE_KV);
   // Cada GET de esta preparación única se cuenta con las lecturas KV heredadas del actor.
-  const seed=Object.fromEntries(await Promise.all(missing.map(async key=>{this.metrics.legacy_gets++;const raw=await kv.get(key);return [key,vetoDependencyFact235(key,raw==null?null:JSON.parse(raw))];})));
-  this.vetoDeps235(missing,seed);
+  try{
+   const seed=Object.fromEntries(await Promise.all(missing.map(async key=>{this.metrics.legacy_gets++;const raw=await kv.get(key);return [key,vetoDependencyFact235(key,raw==null?null:JSON.parse(raw))];})));
+   this.vetoDeps235(missing,seed);
+  }catch(error){
+   console.error(JSON.stringify({event:'gld_veto_dep235_prepare_pending',keys:missing,message:errorMessage227(error)}));
+   throw error;
+  }
  }
  async respondCityBookShared232(body){
   // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
   if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
-  const sharedResult=this.cityBookShared(body);
+  let sharedResult=this.cityBookShared(body);
+  // Una edición archivada antes de la materialización se prepara una sola vez antes de entregarla.
+  // Un fallo conserva la edición sin autorizar su lectura y permite reintentar la preparación.
+  if(body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
+   await this.seedVetoKeys235(sharedResult.vetoMissing);
+   sharedResult=this.cityBookShared(body);
+  }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
   try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}
   catch(error){console.error(JSON.stringify({event:'gld_cut223_failure',part:'distribution',cutoff:sharedResult.failedCutoff,message:errorMessage227(error)}));}
@@ -14671,7 +14708,7 @@ class GldPublicCache119 {
  }
  /**
   * @param {{op:'city-book-guard-urgent',day:number,guards:{city:string,module:string,id:string}[]}
-  * | {op:'city-book-mark-shared',kind:string,dep?:{key:string,value:unknown}}
+  * | {op:'city-book-mark-shared',kind:string,dep?:{key:string,value?:unknown,missing?:boolean}}
   * | {op:'city-book-veto-deps235',keys:string[]}
   * | {op:'city-book-protected-save235',cutoff:number,entries:{city:string,module:string,rows:{id:string,row:GLDRecord228}[]}[]}
   * | {op:'city-book-protected-read235',city:string,module:string,cutoff:number,ids:string[]}
@@ -14706,7 +14743,8 @@ class GldPublicCache119 {
     this.query('INSERT OR IGNORE INTO city_book_shared(day,kind) VALUES(?,?)',day,input.kind);
     this.query('INSERT INTO city_book_shared_revision(slot,revision) VALUES(1,1) ON CONFLICT(slot) DO UPDATE SET revision=revision+1');
     // La dependencia reducida cambia en la misma transacción que la regla pública, antes de su copia KV.
-    if(input.dep)this.query('INSERT INTO city_book_veto_dep235(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',input.dep.key,JSON.stringify(input.dep.value??null));
+    if(input.dep?.missing)this.query('DELETE FROM city_book_veto_dep235 WHERE key=?',input.dep.key);
+    else if(input.dep)this.query('INSERT INTO city_book_veto_dep235(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',input.dep.key,JSON.stringify(input.dep.value??null));
    });
    return {ok:true};
   }
@@ -15029,12 +15067,12 @@ function cityBookSharedKind(key){
  for(const [name,spec] of Object.entries(PUBLIC_FEATURES191))if((spec.sharedKeys||[]).some((/** @type {{ key: string; prefix: string; }} */ rule)=>rule.key===key||rule.prefix&&key.startsWith(rule.prefix)))return name;
  return null;
 }
-/** @param {GLDActorEnvironment231} env @param {unknown} key @param {unknown} value Nuevo valor; null si se elimina. */
-async function cityBookMarkShared(env,key,value){
+/** @param {GLDActorEnvironment231} env @param {unknown} key @param {unknown} value Nuevo valor; null si se elimina. @param {boolean} [missing] */
+async function cityBookMarkShared(env,key,value,missing=false){
  const kind=typeof key==='string'&&cityBookSharedKind(key);
  if(!kind||!cityBookCaptureEnabled(env)||!env.GLD_PUBLIC_CACHE)return;
  const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
- const dep=vetoDependencyKey235(key)?{key,value:vetoDependencyFact235(key,value)}:undefined;
+ const dep=vetoDependencyKey235(key)?(missing?{key,missing:true}:{key,value:vetoDependencyFact235(key,value)}):undefined;
  const response=await stub.fetch(new Request('https://public-cache.internal/',{
   method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind,...(dep?{dep}:{})}),
  }));
@@ -15052,7 +15090,12 @@ async function sharedKvWrite235(env,kv,key,write,value){
  catch(error){
   if(vetoDependencyKey235(key)){
    try{const raw=await kv.get(key);await cityBookMarkShared(env,key,raw==null?null:JSON.parse(raw));}
-   catch(restore){console.error(JSON.stringify({event:'gld_veto_dep235_restore',key,message:errorMessage227(restore)}));}
+   catch(restore){
+    console.error(JSON.stringify({event:'gld_veto_dep235_restore',key,message:errorMessage227(restore)}));
+    // No afirmar que una copia incierta está vigente. La preparación existente la recupera al restablecerse KV.
+    try{await cityBookMarkShared(env,key,null,true);}
+    catch(mark){console.error(JSON.stringify({event:'gld_veto_dep235_restore_pending',key,message:errorMessage227(mark)}));}
+   }
   }
   throw error;
  }
