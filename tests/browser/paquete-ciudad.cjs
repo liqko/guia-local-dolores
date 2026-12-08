@@ -218,7 +218,7 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     const beforeDates=attempts.length;
     for(const button of ['#next','#prev','#today']){await pharmacy.locator(button).click();await pharmacy.locator('#list').getByText('Farmacia de prueba',{exact:true}).first().waitFor();}
     assert.equal(attempts.length,beforeDates,'Cambiar fecha no consulta Worker');assert.deepEqual(packages,[]);await pharmacy.close();
-    // Sesión visible ya abierta: mismo corte, revisión idéntica, veto nuevo.
+    // Sin sondeos en sesión abierta: confirmar veto público al reingresar.
     const active=await ctx.newPage();await active.clock.install({time:new Date()});
     await active.goto(origin+'/plataforma/carcasa.html?pais_id=ar&provincia_id=ba&ciudad_id=dolores&ciudad=Dolores');
     await active.bringToFront();
@@ -226,12 +226,15 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     await activeGuide.getByText(added.nombre).first().waitFor({timeout:10000});
     await active.waitForTimeout(600);deliveries.length=0;packages.length=0;
     guideOnline={success:true,results:[retained]};
-    await active.clock.fastForward(301000);
+    await active.clock.fastForward(601000);
+    assert.deepEqual(deliveries,[],'Sin confirmaciones periódicas durante diez minutos de sesión abierta');
+    await active.reload();
+    await activeGuide.getByText(edited.nombre).first().waitFor({timeout:15000});
     await activeGuide.getByText(added.nombre).first().waitFor({state:'hidden',timeout:15000});
     await activeGuide.getByText(edited.nombre).first().waitFor({timeout:15000});
-    assert.deepEqual(deliveries,['full','unchanged'],'Una comprobación acotada y confirmación tras cambio de validador');
+    assert.deepEqual(deliveries,['full'],'Una confirmación al reingresar aplica el veto vigente');
     assert.deepEqual(packages,[]);
-    console.log('Sesión abierta: veto de misma revisión retirado sin recarga manual, dos confirmaciones sólo cuando cambió la autoridad.');
+    console.log('Sesión abierta: cero sondeos en diez minutos; al reingresar se aplica el veto de misma revisión.');
     await active.close();
 
   } finally {

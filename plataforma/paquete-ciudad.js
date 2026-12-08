@@ -215,9 +215,8 @@
    * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
-    /** @type {Map<string,{day:number,retryAfter:number,checkedAt:number,request?:Promise<any>}>} */
+    /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
     const checks=new Map();
-    const activeCheckInterval=300000;
     const unavailable=city=>({city,stale:true,modules:{},needsVerification:{}});
     /** @param {string} city @param {{retryAfter:number}} entry */
     async function load(city,entry){
@@ -243,20 +242,15 @@
       }catch(_){entry.retryAfter=clock()+15000;return unavailable(city);}
     }
     return {
-      /** @param {string} city */
-      remaining(city){
-        const entry=checks.get(city);
-        return entry?Math.max(0,entry.checkedAt+activeCheckInterval-clock()):0;
-      },
-      /** @param {unknown} cityId @param {boolean} [refresh] */
-      get(cityId,refresh=false){
+      /** @param {unknown} cityId */
+      get(cityId){
         const city=String(cityId??'').trim();
         if(!city)return Promise.resolve(unavailable(city));
         if(offline())return Promise.resolve(unavailable(city));
         const day=Math.floor((clock()-4*3600000)/86400000);
         let entry=checks.get(city);
-        if(!entry||entry.day!==day||(entry.retryAfter&&clock()>=entry.retryAfter)||(refresh&&clock()-entry.checkedAt>=activeCheckInterval)){
-          entry={day,retryAfter:0,checkedAt:clock()};entry.request=load(city,entry);checks.set(city,entry);
+        if(!entry||entry.day!==day||(entry.retryAfter&&clock()>=entry.retryAfter)){
+          entry={day,retryAfter:0};entry.request=load(city,entry);checks.set(city,entry);
         }
         return entry.request;
       }
@@ -582,17 +576,10 @@
     return response.json();
   }
   const books=confirmedClient({storage,fetchJson,offline});
-  // Sólo el lector raíz, una ciudad activa y una comprobación condicional cada 5 min.
-  // Los marcos heredan este lector. No hay consultas por ficha, módulo o pestaña oculta.
-  let activeCity='', lastEdition=/** @type {any} */(null), checking=false;
+  // Sin sondeos: la edición se confirma al acceder, recargar o reconectar.
+  // Los marcos comparten el lector; los vetos se aplican al confirmar la edición.
+  let activeCity='', lastEdition=/** @type {any} */(null);
   const doc=Reflect.get(root,'document');
-  let activeTimer=/** @type {any} */(null);
-  function scheduleActive(){
-    if(activeTimer!==null)Reflect.get(root,'clearTimeout')(activeTimer);
-    activeTimer=null;
-    if(!activeCity||offline()||doc?.visibilityState!=='visible')return;
-    activeTimer=Reflect.get(root,'setTimeout')(()=>{activeTimer=null;void checkActive();},Math.max(1000,books.remaining(activeCity)));
-  }
   function historicalNotice(){
     if(!doc?.body||!activeCity)return;
     let notice=doc.getElementById('gld-historical-notice');
@@ -609,23 +596,8 @@
     link.textContent='Consultar la última guía guardada y su antigüedad';
     notice.append(link);
   }
-  async function checkActive(){
-    if(checking||!activeCity||offline()||doc?.visibilityState!=='visible')return;
-    checking=true;
-    const city=activeCity, before=lastEdition;
-    try{
-      const next=await books.get(city,true);
-      if(city!==activeCity||offline())return;
-      lastEdition=next;historicalNotice();
-      // La misma revisión puede tener vetos distintos: el validador cubre ambos.
-      if(before&&(before.validator!==next.validator||before.stale!==next.stale))recheck();
-    }finally{checking=false;scheduleActive();}
-  }
-  listen('offline',()=>{historicalNotice();scheduleActive();});
-  if(doc){
-    doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
-    doc.addEventListener('visibilitychange',()=>{if(doc.visibilityState==='visible')void checkActive();else scheduleActive();});
-  }
+  listen('offline',historicalNotice);
+  if(doc)doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
 
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
     /**
@@ -636,7 +608,7 @@
       const city=String(cityId??'').trim();
       if(city&&city!==activeCity){activeCity=city;lastEdition=null;}
       const edition=await books.get(cityId);
-      if(city===activeCity){lastEdition=edition;historicalNotice();if(!checking&&activeTimer===null)scheduleActive();}
+      if(city===activeCity){lastEdition=edition;historicalNotice();}
       return edition;
     },
     /**
