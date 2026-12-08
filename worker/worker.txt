@@ -3039,17 +3039,20 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
   // La consulta pública sólo necesita el catálogo propio de ubicaciones de publicidad.
   // Los catálogos de comercios, eventos, actividades y promociones se reservan
   // para la administración de campañas, no para mostrar anuncios al visitante.
-  const [packet2, catalogs] = await Promise.all([
-    getPublicityCityV2({ cache, cityId: city }),
-    cache.get(KEYS.publicidad)
-  ]);
-  if (packet2.status) return packet2;
+  const packet2=await getPublicityCityV2({cache,cityId:city});
+  if(packet2.status)return packet2;
+  const candidates=(packet2.publicidades||[]).filter((/** @type {GLDRecord228} */ p)=>gldPublicacionAdmisible206(p)&&text19(p.estado).toUpperCase()==='ACTIVA'&&bool9(p.aprobado));
+  if(!candidates.length)return {success:true,ciudad_id:city,modulo:mod,categoria_id:cat,publicidades:[]};
+  const catalogs=await cache.get(KEYS.publicidad);
   const ubicaciones = new Set(
     (catalogs?.ubicaciones || []).filter((/** @type {GLDRecord228} */ u) => norm2(u.modulo) === norm2(mod)).map((/** @type {GLDRecord228} */ u) => text19(u.ubicacion_id || u.id)).filter(Boolean)
   );
   const contracts=new Map(),contractLimits=new Map(),linkedPackets147=new Map();
  const section150=adRulesRoot228.GLD_AD_RULES147.section({modulo:mod});
-  const rows = (await Promise.all((packet2.publicidades || []).filter((/** @type {GLDRecord228} */ p)=>gldPublicacionAdmisible206(p)&&text19(p.estado).toUpperCase()==="ACTIVA"&&bool9(p.aprobado)).map(async (/** @type {GLDRecord228 & {anunciante_id:string,cta_tipo:string,contenido_id:string,busqueda147?:GLDRecord228}} */ p) => {
+  // Una pieza sin ubicación activa en este contexto nunca participa del cupo.
+  // Descartarla antes de recuperar su contrato evita leer contratos ajenos al módulo.
+  const contextual=candidates.filter((/** @type {GLDRecord228} */ p)=>(Array.isArray(p.segmentacion)?p.segmentacion:[]).some((/** @type {GLDRecord228} */ seg)=>activeSeg2(seg)&&text19(seg.ciudad_id)===city&&ubicaciones.has(text19(seg.ubicacion_id))&&(!cat||text19(seg.categoria_id)===cat||text19(seg.categoria_id)==='GENERAL')));
+  const rows = (await Promise.all(contextual.map(async (/** @type {GLDRecord228 & {anunciante_id:string,cta_tipo:string,contenido_id:string,busqueda147?:GLDRecord228}} */ p) => {
     const aid=text19(p.anunciante_id);if(!contracts.has(aid))contracts.set(aid,cache.get("publicity:contract:v101:"+aid));
     const contract=await contracts.get(aid);
     if(!contract&&p.contrato_version147===147)return null;
@@ -3102,6 +3105,7 @@ async function routePublicV9(ctx) {
         categoryId: text20(url.searchParams.get("categoria_id"))
       });
       if(out2.status)return json(out2,out2.status);
+      if(ctx.publicVisibilityOnly&&out2.publicidades.length===0)return publicJson(out2);
       const settings=await gldFuncPacket166(cache,undefined,false);
       const normalized=text20(url.searchParams.get("modulo")).toUpperCase();
       const defaults={GUIA:{habilitado:true,cada_tarjetas:2},EVENTOS:{habilitado:true,cada_tarjetas:2},ACTIVIDADES:{habilitado:true,cada_tarjetas:2}};
@@ -12062,6 +12066,24 @@ function retainAuthorizedRows232(published,current,id){
  });
 }
 /**
+ * La autorización de lectura consume exclusivamente identidades y restricciones.
+ * No devuelve ni mezcla contenido operativo con la edición confirmada.
+ * Los módulos con reglas complejas conservan su proyección de seguridad.
+ * @param {string} name
+ * @param {GLDPublicProjectionSpec235} spec
+ * @param {string} city
+ * @param {number} at
+ * @param {Pick<GLDCachePort228,'get'>} cache
+ * @returns {Promise<GLDRecord228[]>}
+ */
+async function currentVetoRows235(name,spec,city,at,cache){
+ const current=await projectCityBookRows(spec,city,at,null,{get:cache.get},false,true);
+ return projectionRows228(current,spec.field)
+  .filter(row=>name!=='pharmacy'||row.activo!==false)
+  .map(row=>({[spec.id]:publicRowIdentity232(row,spec.id),...(hasPublicRestriction232(row)?{bloqueado18:true}:{})}));
+}
+/** @typedef {Parameters<typeof projectCityBookRows>[0] & {id:string}} GLDPublicProjectionSpec235 */
+/**
  * @param {GLDRequestEnvironment231} env
  * @param {string} city
  * @param {GLDReport228} report
@@ -12091,8 +12113,7 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
   // No consultar su fuente operativa cuando no hay filas autorizadas que preservar.
   if(!publishedRows.length)return [name,payload];
   const projection=name.startsWith('ads_')?{...spec,query:{...spec.query,modulo:book.schema?.[name]?.context||''}}:spec;
-  const current=await projectCityBookRows(projection,city,at,null,{get:cache.get},false,true);
-  const rows=projectionRows228(current,spec.field).filter(row=>name!=='pharmacy'||row.activo!==false);
+  const rows=await currentVetoRows235(name,projection,city,at,cache);
   const safe=retainAuthorizedRows232(publishedRows,rows,spec.id);
   if(known!==null&&safe.length!==publishedRows.length){const allowed=new Set(safe);masks[name]=publishedRows.flatMap((row,index)=>allowed.has(row)?[]:[index]);}
   return [name,{...payload,[spec.field]:safe}];
@@ -12243,8 +12264,8 @@ async function routeCityDistribution232(ctx,read=fetch,load){
  const edition=Object.hasOwn(book.modules,name)?book.modules[name]:null;
  if(edition?.success!==true)throw httpError('La edición pública confirmada es inválida.',503);
  // El estado operativo sólo veta IDs. El cuerpo y sus metadatos salen de la revisión confirmada.
- const current=await projectCityBookRows(projection,city,Date.now(),null,ctx.cache,false,true);
- const published=projectionRows228(edition,spec.field),rows=projectionRows228(current,spec.field).filter(row=>name!=='pharmacy'||row.activo!==false);
+ const published=projectionRows228(edition,spec.field);
+ const rows=published.length?await currentVetoRows235(name,projection,city,Date.now(),ctx.cache):[];
  let safe=retainAuthorizedRows232(published,rows,spec.id);
  if(visibility!=='visibilidad'&&safe.some(hasPublicRestriction232)&&await adultGrant(env,ctx.request)){
   try{
