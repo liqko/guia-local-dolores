@@ -1282,11 +1282,13 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.equal(chunked.rows.length,9000);
   assert.ok(sql('public-city-v119:promos:city:v1:DOL','SELECT id FROM veto_chunks235').length>=2);
   assert.match(sql('public-city-v119:promos:city:v1:DOL','SELECT veto_facts235 FROM packet WHERE slot=1')[0].veto_facts235,/^\{"parts":\d+\}$/);
-  await call('promos:city:v1:DOL',{op:'put',base:(await call('promos:city:v1:DOL',{op:'get'})).value,value:{promos:big.slice(0,2)}});
+  const chunkedBase=(await call('promos:city:v1:DOL',{op:'get'})).value;
+  actors.delete('public-city-v119:promos:city:v1:DOL');
+  await call('promos:city:v1:DOL',{op:'put',base:chunkedBase,value:{promos:big.slice(0,2)}});
   assert.equal((await call('promos:city:v1:DOL',{op:'city-book-veto-read235',at:now,city:'DOL'})).rows.length,2);
   assert.equal(sql('public-city-v119:promos:city:v1:DOL','SELECT id FROM veto_chunks235').length,0);
 
-  // (3) La lectura no materializa copias ausentes; una copia anterior al 235 deriva sus hechos una sola vez de su fila SQLite.
+  // (3) La lectura no materializa copias ausentes ni prepara copias heredadas.
   kvGets=0;
   const absent=await call('activities:city:v2:MAR',{op:'city-book-veto-read235',at:now,city:'MAR'});
   assert.deepEqual(absent.rows,[]);
@@ -1296,11 +1298,14 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   dbs.get('public-city-v119:activities:city:v2:BAL').exec('UPDATE packet SET veto_facts235=NULL');
   actors.delete('public-city-v119:activities:city:v2:BAL');
   kvGets=0;
-  const once=await call('activities:city:v2:BAL',{op:'city-book-veto-read235',at:now,city:'BAL'});
-  assert.deepEqual(once.rows.map(row=>row.actividad_id),['B']);
-  assert.ok(once.metrics.read_paths.some(x=>x.source==='veto235-prepared-once'));
+  const beforePrepare=await call('activities:city:v2:BAL',{op:'city-book-veto-read235',at:now,city:'BAL'},503);
+  assert.equal(beforePrepare.metrics.rows_written,0);assert.equal(beforePrepare.metrics.legacy_gets,0);
+  assert.equal(sql('public-city-v119:activities:city:v2:BAL','SELECT veto_facts235 FROM packet WHERE slot=1')[0].veto_facts235,null);
+  const once=await call('activities:city:v2:BAL',{op:'city-book-veto-prepare235'});
+  assert.equal(once.prepared,true);
   assert.equal(once.metrics.rows_written,1);assert.equal(once.metrics.legacy_gets,0);
   const again=await call('activities:city:v2:BAL',{op:'city-book-veto-read235',at:now,city:'BAL'});
+  assert.deepEqual(again.rows.map(row=>row.actividad_id),['B']);
   assert.equal(again.metrics.rows_written,0);assert.ok(!again.metrics.read_paths.some(x=>x.source==='veto235-prepared-once'));
   assert.equal(kvGets,0);
 
@@ -1331,8 +1336,20 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   await blockedArchive();
   kvFail=null;kvGets=0;
   await blockedArchive();assert.equal(kvGets,0,'KV disponible tampoco habilita recuperación pública');
+  dbs.get('public-city-v119:events:city:v2:DOL').exec('UPDATE packet SET veto_facts235=NULL');
+  const beforeLocal=await call('events:city:v2:DOL',{op:'city-book-veto-read235',at:now,city:'DOL'},503);
+  assert.equal(beforeLocal.metrics.rows_written,0);assert.equal(kvGets,0);
   const preflight=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true});
   assert.equal(preflight.status,200,await preflight.clone().text());assert.equal(kvGets,1);
+  const localPrepared=await call('events:city:v2:DOL',{op:'city-book-veto-read235',at:now,city:'DOL'});
+  assert.equal(localPrepared.metrics.rows_written,0);assert(localPrepared.rows.some(row=>row.evento_id==='E'));
+  // Una recuperación administrativa posterior a la marca inicial también corrige hechos locales faltantes.
+  dbs.get('public-city-v119:activities:city:v2:VIRTUAL').exec('UPDATE packet SET veto_facts235=NULL');
+  const localBlocked=await call('activities:city:v2:VIRTUAL',{op:'city-book-veto-read235',at:now,city:'DOL'},503);
+  assert.equal(localBlocked.metrics.rows_written,0);
+  const manualPreflight=await shared({op:'city-book-archive-missing232',prepareVetoDeps:true,repairLocalVeto:true});
+  assert.equal(manualPreflight.status,200,await manualPreflight.clone().text());assert.equal(kvGets,1);
+  assert.equal((await call('activities:city:v2:VIRTUAL',{op:'city-book-veto-read235',at:now,city:'DOL'})).metrics.rows_written,0);
   assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1);
   assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,200);
   assert.equal((await oldArchive()).status,200);assert.equal(kvGets,1,'la preparación de una edición existente no se repite');
@@ -1383,6 +1400,9 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   const otherBook=makeBook(scaleOther,scaleRows.slice(0,50).map(row=>({...row,segmentacion:[{ciudad_id:scaleOther,ubicacion_id:'G',categoria_id:'GENERAL'}]})));
   const saveScale=book=>shared({op:'city-book-archive-save232',city:book.city,revision:book.revision,body:JSON.stringify(book)});
   await proxied.GLD_CACHE_KV.put(catalogKey,JSON.stringify(oldCatalog));
+  // Las copias operativas preceden a la publicación; el coste de preparación de contratos se mide aparte.
+  await call('publicity:city:v2:'+scaleCity,{op:'put',base:{publicidades:[]},value:{publicidades:scaleRows}});
+  await call('publicity:city:v2:'+scaleOther,{op:'put',base:{publicidades:[]},value:{publicidades:otherBook.modules.ads.publicidades}});
   kvGets=0;kvRequests=0;
   const scaleSave=await saveScale(scaleBook);assert.equal(scaleSave.status,200,await scaleSave.clone().text());
   assert.equal(kvGets,1205,'una lectura facturable por contrato ausente');
@@ -1407,8 +1427,6 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.equal(Object.keys(dedup.deps).length,1205);assert.equal(dedup.metrics.rows_read,1205);assert.equal(dedup.metrics.rows_written,0);
   const invalid=await shared({op:'city-book-veto-deps235',keys:[...scaleKeys,'private:forbidden']});assert.equal(invalid.status,503);
   assert.equal(kvGets,0);assert.equal(kvRequests,0,'leer dependencias y el respaldo no consulta KV');
-  await call('publicity:city:v2:'+scaleCity,{op:'put',base:{publicidades:[]},value:{publicidades:scaleRows}});
-  kvGets=0;kvRequests=0; // excluir la preparación de la copia operativa de la medición del visitante
   const publicScale=()=>internal.confirmedCityCopy232(env,scaleCity,{operations:{}},'',0);
   const publicRead=await publicScale();assert.equal(publicRead.status,200,await publicRead.clone().text());
   assert.equal((await publicRead.json()).modules.ads.publicidades.length,1205);
