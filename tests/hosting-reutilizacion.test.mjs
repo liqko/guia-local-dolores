@@ -68,6 +68,18 @@ test('corte sin cambios prepara sólo índice y no confirma antes de verlo insta
   assert.equal(uploads,1);
 });
 
+test('un índice inválido bloquea preservación, corte y urgencia antes de consultar al Worker', async () => {
+  for (const mode of ['preserve','cut','urgent']) {
+    const paths=[];
+    const read=async input=>{
+      paths.push(new URL(input).pathname);
+      return Response.json({cutoff,manifest:{A:{key:'QQ',revision:2,deltas:[1,1]}}});
+    };
+    await assert.rejects(publicarPaquetes({stage:'/sin-escrituras',mode,cutoff,read}),/Índice de publicaciones inválido/);
+    assert.deepEqual(paths,[root+'publicacion.json']);
+  }
+});
+
 test('corte de la 01:00 y despliegue de código prescinden de cuerpos publicados intactos',async t=>{
   const directory=await mkdtemp(join(tmpdir(),'gld-hosting-reuse-'));t.after(()=>rm(directory,{recursive:true,force:true}));
   const delta={guide:{upsert:[{anunciante_id:'actualizado'}],remove:[]}};

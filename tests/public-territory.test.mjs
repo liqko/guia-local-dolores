@@ -179,3 +179,38 @@ test('un módulo embebido reutiliza la copia territorial de Carcasa sin volver a
  runInNewContext(formatter,{window});
  assert.equal(window.GLD_CIUDAD_ETIQUETA.label('A'),'DOLORES - BUENOS AIRES - ARGENTINA');
 });
+
+
+test('selector inicial: recursos locales para 249 códigos ISO y Kosovo, sin consultas ni pérdida de identidad',async()=>{
+ const inicio=await readFile(new URL('../plataforma/inicio.html',import.meta.url),'utf8');
+ const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const source=inicio.slice(inicio.indexOf('const BANDERAS_ISO='),inicio.indexOf('function mostrarBanderaSeleccionada'));
+ const window={};let requests=0;
+ const ctx={window,fetch(){requests++;throw Error('No corresponde una consulta de banderas');}};
+ runInNewContext(formatter,ctx);
+ const flags=runInNewContext('let paisesPorId=new Map();'+source+';({paisCodigo,banderaSrc,banderaAlt,etiqueta,CODIGOS_BANDERA,set:p=>{paisesPorId=new Map(p.map(x=>[x.pais_id,x]));}})',ctx);
+ const codes=[...new Set(flags.CODIGOS_BANDERA.values())];
+ assert.equal(codes.length,250);
+ for(const code of codes){
+  const path=flags.banderaSrc({pais_id:code});
+  assert.equal(path,'/plataforma/assets/app/banderas/v1/'+code.toLowerCase()+'.svg');
+  const svg=await readFile(new URL('..'+path,import.meta.url),'utf8');
+  assert.match(svg,/<svg\b/);assert.doesNotMatch(svg,/<script|<foreignObject|(?:href|xlink:href)=["']https?:/i);
+ }
+ for(const [id,code] of [['ARG','AR'],['BRA','BR'],['URY','UY'],['CHL','CL'],['PRY','PY'],['BOL','BO'],['MEX','MX'],['ESP','ES']])assert.equal(flags.paisCodigo({pais_id:id}),code);
+ flags.set([{pais_id:'PAIS_uuid_1',nombre:'Uruguay'},{pais_id:'PAIS_uuid_2',nombre:'Chile'},{pais_id:'PAIS_uuid_3',nombre:'Estados Unidos de América'}]);
+ assert.equal(flags.paisCodigo({pais_id:'PAIS_uuid_1',pais_visible:'Argentina'}),'UY');
+ assert.equal(flags.paisCodigo({pais_id:'PAIS_uuid_2'}),'CL');
+ assert.equal(flags.paisCodigo({pais_id:'PAIS_uuid_3'}),'US');
+ assert.equal(flags.paisCodigo({pais_id:'otro',pais:'Brasil'}),'BR');
+ assert.equal(flags.banderaSrc({pais_id:'desconocido'}),'/plataforma/assets/app/banderas/v1/xx.svg');
+ assert.match(await readFile(new URL('../plataforma/assets/app/banderas/v1/xx.svg',import.meta.url),'utf8'),/<svg\b/);
+ const cat={ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'DOL-UY',ciudad_visible:'Dolores',provincia_id:'MON',pais_id:'PAIS_uuid_1'}],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'ARG'},{provincia_id:'MON',nombre:'Montevideo',pais_id:'PAIS_uuid_1'}],paises:[{pais_id:'ARG',nombre:'Argentina'},{pais_id:'PAIS_uuid_1',nombre:'Uruguay'}]};
+ window.GLD_CIUDAD_ETIQUETA.set(cat);
+ assert.equal(flags.etiqueta(cat.ciudades[0]),'DOLORES - BUENOS AIRES');
+ assert.equal(flags.etiqueta(cat.ciudades[1]),'DOLORES - MONTEVIDEO');
+ assert.equal(flags.banderaSrc(cat.ciudades[0]).endsWith('/ar.svg'),true);
+ assert.equal(flags.banderaSrc(cat.ciudades[1]).endsWith('/uy.svg'),true);
+ assert.equal(window.GLD_CIUDAD_ETIQUETA.label('DOL-UY'),'DOLORES - MONTEVIDEO - URUGUAY');
+ assert.equal(requests,0);
+});

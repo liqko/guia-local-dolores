@@ -5,6 +5,16 @@ const sede=id=>({sede_id:id,nombre_ref:'Farmacia '+id}),cycle=(hours=24,time='08
 await test('24h boundary08:00 current and next, repeat round',()=>{for(const [date,id,next]of [['2026-10-25T08:00:00','A','B'],['2026-10-26T07:59:59','A','B'],['2026-10-26T08:00:00','B','C'],['2026-10-28T08:00:00','A','B']]){const v=api.turns(packet(cycle()),at(date));assert.equal(v.current[0].sede_id,id);assert.equal(v.next[0].sede_id,next);}});
 await test('12h midnight and noon boundaries',()=>{for(const [time,id]of [['2026-10-25T00:00:00','A'],['2026-10-25T12:00:00','B'],['2026-10-26T00:00:00','C']])assert.equal(api.turns(packet(cycle(12,'00:00')),at(time)).current[0].sede_id,id);});
 await test('simultaneous pharmacies retain rotation and future/inactive cycle',()=>{const p=packet(cycle(24,'08:00',2));let v=api.turns(p,at('2026-10-25T08:00:00'));assert.equal(v.current.map(x=>x.sede_id).join(','),'A,B');assert.equal(v.next.map(x=>x.sede_id).join(','),'C,A');v=api.turns(p,at('2026-10-24T08:00:00'));assert.equal(v.current.length,0);assert.equal(v.next.length,2);p.ciclos[0].activo=false;assert.equal(api.turns(p).next.length,0);});
+await test('calendar uses the same rotation across midnight and does not read the network',()=>{
+ const p=packet(cycle());
+ const rows=api.turnsForDate(p,'2026-10-26',at('2026-10-26T07:59:59'));
+ assert.equal(rows.map(x=>x.sede_id).join(','),'A,B');
+ assert.equal(rows[0].en_turno_ahora,true);assert.equal(rows[1].en_turno_ahora,false);
+ assert.equal(api.turnsForDate(p,'2026-10-24').length,0);
+ const fast=packet(cycle(12,'00:00'));
+ assert.equal(api.turnsForDate(fast,'2026-10-25').map(x=>x.sede_id).join(','),'A,B');
+ assert.equal(api.turns(p,at('2026-10-26T08:00:00')).current[0].sede_id,rows[1].sede_id);
+});
 await test('month/year and device timezone independent',()=>{const c=cycle();c.fecha_inicio='2026-12-31';const v=api.turns(packet(c),at('2027-01-01T08:00:00'));assert.equal(v.current[0].sede_id,'B');assert.equal(v.next[0].fecha_desde,'2027-01-02');});
 await test('one download per city and page session, no timed refresh',async()=>{
  let calls=0;

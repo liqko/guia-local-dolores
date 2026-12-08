@@ -3,7 +3,6 @@
 <head>
 <script src="/plataforma/apariencia.js"></script>
 
-<script src="/plataforma/territorio-cache.js?v=2"></script>
 <script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
@@ -1017,9 +1016,7 @@ return u.toString();
       const u = new URL(WEBAPP_URL);
       u.searchParams.set('action','publicas');
       u.searchParams.set('ciudad_id',ciudadContexto.ciudad_id);
-const cached=!window.GLD_ADULT?.hasGrant?.()&&await window.GLD_PAQUETE_CIUDAD?.module?.(ciudadContexto.ciudad_id,'activities');
-const paquete=window.GLD_ADULT?.hasGrant?.()?null:await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
-const response=cached||window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'activities',await fetchJsonConTimeout(u.toString(),8000));
+      const response=window.GLD_ADULT?.hasGrant?.()?await fetchJsonConTimeout(u.toString(),8000):await window.GLD_PAQUETE_CIUDAD.module(ciudadContexto.ciudad_id,'activities');
       if(!response || response.success!==true){
         throw new Error((response && (response.error || response.message)) || 'Respuesta inválida.');
       }
@@ -1034,11 +1031,8 @@ const response=cached||window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete
       gldActividadAvisar('ready');
 
       (async()=>{
-        const cached=!window.GLD_ADULT?.hasGrant?.()&&await window.GLD_PAQUETE_CIUDAD?.module?.(ciudadContexto.ciudad_id,'ads','ACTIVIDADES');
-        if(cached)return cached;
-        const paquete=window.GLD_ADULT?.hasGrant?.()?null:await window.GLD_PAQUETE_CIUDAD.get(ciudadContexto.ciudad_id);
-        const data=await fetchJsonConTimeout(publicidadActividadesUrl(),4500);
-        return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,'ads',data,'ACTIVIDADES');
+        if(window.GLD_ADULT?.hasGrant?.())return fetchJsonConTimeout(publicidadActividadesUrl(),4500);
+        return await window.GLD_PAQUETE_CIUDAD.module(ciudadContexto.ciudad_id,'ads','ACTIVIDADES')??{success:true,publicidades:[]};
       })().then(payload=>{
         if(payload?.distribucion)publicidadDistribucion194=payload.distribucion;
         const raw=Array.isArray(payload) ? payload : (Array.isArray(payload && payload.publicidades) ? payload.publicidades : []);

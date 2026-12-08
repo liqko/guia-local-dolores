@@ -1757,12 +1757,11 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     function farmaShiftDate(iso,days){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);const d=m?new Date(+m[1],+m[2]-1,+m[3],12):new Date();d.setDate(d.getDate()+days);return farmaIsoDate(d)}
     function farmaHumanDate(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return iso;const d=new Date(+m[1],+m[2]-1,+m[3],12);return new Intl.DateTimeFormat('es-AR',{weekday:'long',day:'numeric',month:'long'}).format(d)}
     function farmaEsc(v){return String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;')}
-    const farmaCycles=GLDFarmCycle.client({fetchPacket:async city=>{
-      const paquete=await window.GLD_PAQUETE_CIUDAD?.get(city);
-      if(paquete?.modules.pharmacy)return paquete.modules.pharmacy;
-      const u=new URL(FARMACIAS_ENDPOINT);u.searchParams.set('action','ciclo');u.searchParams.set('ciudad_id',city);
-      const {data}=await gldFetchJson(u.toString(),{}, {timeoutMs:6500,retries:0});return data;
-    }});
+    async function publicFarmCycle(city){
+      const data=await window.GLD_PAQUETE_CIUDAD.module(city,'pharmacy');
+      if(data?.success!==true||!Array.isArray(data.ciclos)||data.ciudad_id&&data.ciudad_id!==city)throw Error('No hay una edición vigente de farmacias disponible.');
+      return data;
+    }
     let farmaRenderGeneration=0,farmaTimer=null,farmaShownCity='';
     function farmaContactLinks(t){
       const links=[];const tel=String(t.telefono||'').trim();const wa=String(t.whatsapp||'').replace(/\D/g,'');const maps=String(t.maps||'').trim();const mail=String(t.mail||'').trim();
@@ -1854,7 +1853,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       if(farmaShownCity!==city){today.innerHTML='<div class="farma-state">Cargando farmacia de turno...</div>';upcoming.innerHTML='';farmaShownCity=city;}
 
       try{
-        const packet=await farmaCycles.get(city);
+        const packet=await publicFarmCycle(city);
         if(generation!==farmaRenderGeneration||city!==String(ciudadSeleccionada||''))return;
         const view=GLDFarmCycle.turns(packet);
         today.innerHTML=view.current.length?view.current.map(farmaCardHtml).join(''):'<div class="farma-state">No hay turno vigente informado.</div>';
@@ -1960,10 +1959,6 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       const tipoClase=tipo==='LOCAL'?'local':(tipo==='PROVINCIAL'?'provincial':'general');
       return `<article class="efem-hoy-card ${tipoClase}"><div class="efem-hoy-head"><span class="efem-hoy-badge ${tipoClase}">${tipo}</span><div class="efem-hoy-name">${nombre}</div></div>${descripcion?`<div class="efem-hoy-desc">${descripcion}</div>`:''}${imagen?`<img class="efem-hoy-img" src="${efemEsc(imagen)}" alt="${nombre}" loading="lazy" onerror="this.style.display='none'">`:''}</article>`;
     }
-    const efemCalendars=GLDEphemeridesCalendar.client({storage:localStorage,fetchCalendar:async(city,revision)=>{
-      const u=new URL(EFEMERIDES_ENDPOINT);u.searchParams.set('action','calendario');u.searchParams.set('ciudad_id',city);if(revision)u.searchParams.set('revision',revision);
-      const {data}=await gldFetchJson(u.toString(),{}, {timeoutMs:6500,retries:0});return data;
-    }});
     let efemGeneration=0,efemTimer=null;
     async function cargarEfemeridesHoyGuia(){
       const generation=++efemGeneration,city=String(ciudadSeleccionada||'');clearTimeout(efemTimer);
@@ -1971,7 +1966,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       section.classList.remove('oculta');fechaBox.textContent='';list.innerHTML='<div class="efem-state">Cargando efemérides de hoy...</div>';
       if(!city){list.innerHTML='<div class="efem-state error">No hay ciudad seleccionada.</div>';return;}
       try{
-        const book=await window.GLD_PAQUETE_CIUDAD?.get(city);const data=book?.modules.ephemerides||await efemCalendars.get(city);if(generation!==efemGeneration||city!==String(ciudadSeleccionada||''))return;
+        const data=await window.GLD_PAQUETE_CIUDAD.module(city,'ephemerides');if(generation!==efemGeneration||city!==String(ciudadSeleccionada||''))return;
+        if(data?.success!==true||!Array.isArray(data.efemerides))throw Error('No hay una edición vigente de efemérides disponible.');
         const now=new Date(),hoy=farmaIsoDate(now),rows=data.efemerides.filter(row=>GLDEphemeridesCalendar.matches(row,now));
         fechaBox.textContent=efemHoyFechaHumana(hoy);list.innerHTML=rows.length?rows.map(efemHoyCardHtml).join(''):'<div class="efem-state">No hay efemérides cargadas para hoy.</div>';
         const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
@@ -1981,72 +1977,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)cargarEfemeridesHoyGuia();else clearTimeout(efemTimer);});
 
     /* Integración con agenda de eventos: usa el MISMO origen de datos de la página Eventos. */
-    const EVENTS_WEBAPP_URL = "https://login.liqkoargentina.workers.dev/events-new";
-    const EVENTS_ENDPOINT = EVENTS_WEBAPP_URL + "?action=getevents";
     const EVENTS_PAGE_URL = new URL('/plataforma/eventos.html',window.location.origin).href;
-
-    /* Promociones se consulta exclusivamente mediante el Worker actual. */
-    const PROMOS_ENDPOINT = 'https://login.liqkoargentina.workers.dev/promos';
-    const PROMOS_PAGE_URL = new URL('/plataforma/promos.html',window.location.origin).href;
-    const ACTIVIDADES_ENDPOINT = "https://login.liqkoargentina.workers.dev/actividades";
-
-    const FARMACIAS_ENDPOINT = "https://login.liqkoargentina.workers.dev/farmacias";
-    const EFEMERIDES_ENDPOINT = "https://login.liqkoargentina.workers.dev/efemerides";
-
-    // Cada ciudad conserva su propia carga, sin reutilizar datos de otra ciudad.
-    const moduloPromises=new Map();
-    const GLD_MODULO_CACHE_MS=24*60*60*1000;
-    const GLD_EVENTOS_CACHE_PREFIX='gld_eventos_modulo_cache_v2:';
-    const GLD_PROMOS_CACHE_PREFIX='gld_promos_modulo_cache_v2:';
-    const GLD_ACTIVIDADES_CACHE_PREFIX='gld_actividades_modulo_cache_v2:';
-
-    function gldLeerModuloCache(prefix,ciudadId){
-      try{
-        const raw=localStorage.getItem(prefix+String(ciudadId||'').trim());
-        if(!raw) return null;
-        const x=JSON.parse(raw);
-        if(!x || !x.data || x.data.success!==true || Date.now()-Number(x.ts||0)>GLD_MODULO_CACHE_MS) return null;
-        return x.data;
-      }catch(e){return null;}
-    }
-
-    function gldGuardarModuloCache(prefix,ciudadId,data){
-      try{
-        localStorage.setItem(prefix+String(ciudadId||'').trim(),JSON.stringify({ts:Date.now(),data}));
-      }catch(e){}
-    }
-
-    function obtenerModuloCiudad(endpoint,prefix,action='',ciudadId=ciudadSeleccionada){
-      const city=String(ciudadId||'').trim();
-      if(!city)return Promise.reject(new Error('Seleccioná una ciudad'));
-      const key=prefix+city;
-      if(!moduloPromises.has(key)){
-        const cached=gldLeerModuloCache(prefix,city);
-        const u=new URL(endpoint);
-        u.searchParams.set('ciudad_id',city);
-        if(action)u.searchParams.set('action',action);
-        const pending=cached?Promise.resolve(cached):gldFetchJson(u.toString()).then(({data})=>{
-          if(!data || data.success!==true)throw new Error((data && data.message) || 'Contenido no disponible');
-          gldGuardarModuloCache(prefix,city,data);
-          return data;
-        });
-        moduloPromises.set(key,pending.catch(err=>{
-          moduloPromises.delete(key);
-          throw err;
-        }));
-      }
-      return moduloPromises.get(key);
-    }
-
-    function obtenerEventosPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(EVENTS_WEBAPP_URL,GLD_EVENTOS_CACHE_PREFIX,'',ciudadId);
-    }
-    function obtenerPromosPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(PROMOS_ENDPOINT,GLD_PROMOS_CACHE_PREFIX,'',ciudadId);
-    }
-    function obtenerActividadesPromise(ciudadId=ciudadSeleccionada){
-      return obtenerModuloCiudad(ACTIVIDADES_ENDPOINT,GLD_ACTIVIDADES_CACHE_PREFIX,'publicas',ciudadId);
-    }
 
     let gldLiberarCargaSecundaria = null;
     let gldCargaSecundariaGate = Promise.resolve();
