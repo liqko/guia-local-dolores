@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {source} from './worker-source.mjs';
 import {accessBinding201} from './access-fixture201.mjs';
 const confirmsGrants=true; // Las nuevas habilitaciones esperan la edición confirmada.
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,stageAdvertiserSaveInternal,updateAdvertiserProfileV2,fieldRevisionInternal,PROFILE_REVISION_FIELDS_INTERNAL,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2,delegationBoundary232,confirmedDelegations232};\n//# sourceURL=worker-access-test.js').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,stageAdvertiserSaveInternal,updateAdvertiserProfileV2,fieldRevisionInternal,PROFILE_REVISION_FIELDS_INTERNAL,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2};\n//# sourceURL=worker-access-test.js').toString('base64'));
 function setup(t){
  const raw=new Map(),gets=[];let checkpoint=null;
  const report={operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}};
@@ -98,25 +98,12 @@ test('una revocación posterior cancela un alta administrativa aunque se confirm
  assert.equal(result.pendingPolicy,undefined);
 });
 
-test('una delegación conserva sólo los derechos anteriores que siguen solicitados hasta el corte confirmado',async t=>{
- const h=setup(t);
- let time=Date.UTC(2026,11,4,12);
- t.mock.method(Date,'now',()=>time);
- const old={activo:true,rol:'MANAGER',permisos_definidos:true,permisos:'PROMOS, EVENTOS'};
- const wanted=['PROMOS','EMPLEO'];
- const normalize=values=>String(values??'').split(',').map(value=>value.trim()).filter(Boolean);
- const staged=await w.delegationBoundary232(h.env,old,'ADMINISTRADOR',wanted,normalize,{});
- assert.deepEqual(staged,{cutoff:Date.UTC(2026,11,5,4),role:'MANAGER',perms:['PROMOS']});
- const promotion=await w.delegationBoundary232(h.env,old,'PROPIETARIO',[],normalize,{});
- assert.deepEqual(promotion,{cutoff:staged.cutoff,role:'MANAGER',perms:['PROMOS','EVENTOS']});
- const owner={rol:'PROPIETARIO',permisos:'',delegationCut:promotion};
- assert.deepEqual((await w.confirmedDelegations232(h.env,[owner])).map(row=>[row.rol,row.permisos]),[['MANAGER','PROMOS, EVENTOS']]);
- const configured={rol:'ADMINISTRADOR',permisos:wanted.join(', '),delegationCut:staged};
- assert.deepEqual((await w.confirmedDelegations232(h.env,[configured])).map(row=>[row.rol,row.permisos]),[['MANAGER','PROMOS']]);
- time=staged.cutoff+1000;
- assert.deepEqual((await w.confirmedDelegations232(h.env,[configured])).map(row=>row.permisos),['PROMOS']);
- h.confirm(staged.cutoff);
- assert.deepEqual(await w.confirmedDelegations232(h.env,[configured,owner]),[configured,owner]);
+test('P4-0025: la delegación privada no vuelve a consultar el corte público',()=>{
+ assert.doesNotMatch(source,/function (?:confirmedDelegations232|delegationBoundary232|validDelegationCut232)\(/);
+ const login=source.slice(source.indexOf('async function subscriberLoginV2('),source.indexOf('async function subscriberLoginV2(')+5500);
+ assert.doesNotMatch(login,/await confirmedDelegations232|cityBookSharedState/);
+ assert.match(source,/const scheduled=\{delegacion_corte232:null\}/);
+ assert.match(source,/const schedule=\{delegacion_corte232:null\}/);
 });
 
 for(const warm of [false,true])test('P4-0025: guardado conjunto y revocación de sesiones emitidas antes y durante el commit ('+(warm?'caliente':'fría')+')',async t=>{
