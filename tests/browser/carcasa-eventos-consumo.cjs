@@ -197,6 +197,26 @@ async function fromLive(p){
    await frame.locator('#f-q').fill('');await frame.locator('#buscar').click();
    assert.equal((await finish('empleo: buscar desde copia local')).workerRequests,0);
   }
+  if(protocol){
+   await page.locator('#efemeridesHoyGo').click();
+   await page.waitForFunction(()=>!!document.getElementById('efemeridesHoyFecha')?.textContent.trim());
+   await page.locator('#farmaTurnoGo').click();
+   const summaries=await finish('carcasa: acceder a Efemérides y Farmacias de turno');
+   assert.equal(summaries.workerRequests,0,'Resúmenes públicos usan la misma edición');
+   // La página histórica no es el paquete vigente ni un bypass de revocación.
+   await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration('/plataforma/offline.html'))?.active);
+   await context.setOffline(true);
+   await page.locator('#gld-historical-notice a').click();
+   await page.locator('#edition-age:not([hidden])').waitFor({timeout:15000});
+   const historical=await page.locator('#edition-age').innerText();
+   assert(historical.includes('No confirma vigencia actual'));
+   const offlineRows=await page.locator('#list .entry').count();
+   if(book.modules.guide.results.some(r=>r.nombre&&!r.bloqueado18&&!r.contenido_adulto))assert(offlineRows>0,'Copia previamente confirmada disponible offline');
+   const offlineStep=await finish('offline: última guía pública autorizada');
+   assert.equal(offlineStep.workerRequests,0);
+   report.offline={historical,rows:offlineRows,requests:offlineStep.workerRequests};
+   await context.setOffline(false);
+  }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
   await context.close();
   const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
@@ -248,7 +268,29 @@ async function fromLive(p){
     const forbidden=['/guide','/events-new','/promos','/actividades','/empleo/publicas','/farmacias','/publicidad','/efemerides'];
     assert.deepEqual(observed.filter(p=>forbidden.includes(p)),[],name+' sin rutas ordinarias alternativas');
     assert.equal(observed.filter(isBookPath).length,1,name+' apertura directa');
-    report.directModules.push({name,bookRequests:1,alternativeRequests:0});
+    const before=observed.length;
+    if(name==='Guía'){
+      await pg.locator('#buscadorGlobal').fill('Dolores');await pg.locator('#gldBuscarConfirmar').click();
+      await pg.locator('#buscadorGlobal').fill('');await pg.locator('#gldBuscarConfirmar').click();
+    }else if(name==='Promociones'){
+      await pg.locator('#search').fill('Dolores');await pg.locator('#search').fill('');
+      const chip=pg.locator('#categoriesBar .category-chip').first();
+      if(await chip.count()){await chip.click();await chip.click();}
+    }else if(name==='Actividades'){
+      await pg.locator('#search').fill('Dolores');await pg.locator('#search').fill('');
+      const cats=await pg.locator('#categoryFilter option').evaluateAll(o=>o.map(x=>x.value).filter(Boolean));
+      if(cats.length){await pg.locator('#categoryFilter').selectOption(cats[0]);await pg.locator('#categoryFilter').selectOption('');}
+    }else if(name==='Empleo'){
+      await pg.locator('#f-q').fill('administración');await pg.locator('#buscar').click();
+      await pg.locator('#f-q').fill('');await pg.locator('#buscar').click();
+      await pg.locator('[data-public-type="BUSCO"]').click();
+      await pg.locator('[data-public-type="OPORTUNIDADES"]').click();
+    }else if(name==='Farmacias'){
+      for(const button of ['#next','#prev','#today'])await pg.locator(button).click();
+    }
+    await pg.waitForTimeout(1000);
+    assert.deepEqual(observed.slice(before).filter(p=>isBookPath(p)||forbidden.includes(p)),[],name+' acciones locales sin nueva distribución');
+    report.directModules.push({name,bookRequests:1,alternativeRequests:0,dynamicActions:true,extraDistributionRequests:0});
     await ctx.close();
    }
    // Efemérides y Publicidad son proyecciones del mismo libro, no documentos autónomos.

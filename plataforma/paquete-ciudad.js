@@ -243,6 +243,11 @@
       }catch(_){entry.retryAfter=clock()+15000;return unavailable(city);}
     }
     return {
+      /** @param {string} city */
+      remaining(city){
+        const entry=checks.get(city);
+        return entry?Math.max(0,entry.checkedAt+activeCheckInterval-clock()):0;
+      },
       /** @param {unknown} cityId @param {boolean} [refresh] */
       get(cityId,refresh=false){
         const city=String(cityId??'').trim();
@@ -581,6 +586,13 @@
   // Los marcos heredan este lector. No hay consultas por ficha, módulo o pestaña oculta.
   let activeCity='', lastEdition=/** @type {any} */(null), checking=false;
   const doc=Reflect.get(root,'document');
+  let activeTimer=/** @type {any} */(null);
+  function scheduleActive(){
+    if(activeTimer!==null)Reflect.get(root,'clearTimeout')(activeTimer);
+    activeTimer=null;
+    if(!activeCity||offline()||doc?.visibilityState!=='visible')return;
+    activeTimer=Reflect.get(root,'setTimeout')(()=>{activeTimer=null;void checkActive();},Math.max(1000,books.remaining(activeCity)));
+  }
   function historicalNotice(){
     if(!doc?.body||!activeCity)return;
     let notice=doc.getElementById('gld-historical-notice');
@@ -607,13 +619,12 @@
       lastEdition=next;historicalNotice();
       // La misma revisión puede tener vetos distintos: el validador cubre ambos.
       if(before&&(before.validator!==next.validator||before.stale!==next.stale))recheck();
-    }finally{checking=false;}
+    }finally{checking=false;scheduleActive();}
   }
-  listen('offline',historicalNotice);
+  listen('offline',()=>{historicalNotice();scheduleActive();});
   if(doc){
     doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
-    doc.addEventListener('visibilitychange',()=>{if(doc.visibilityState==='visible')void checkActive();});
-    Reflect.get(root,'setInterval')(()=>{void checkActive();},300000);
+    doc.addEventListener('visibilitychange',()=>{if(doc.visibilityState==='visible')void checkActive();else scheduleActive();});
   }
 
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
@@ -625,7 +636,7 @@
       const city=String(cityId??'').trim();
       if(city&&city!==activeCity){activeCity=city;lastEdition=null;}
       const edition=await books.get(cityId);
-      if(city===activeCity){lastEdition=edition;historicalNotice();}
+      if(city===activeCity){lastEdition=edition;historicalNotice();if(!checking&&activeTimer===null)scheduleActive();}
       return edition;
     },
     /**
