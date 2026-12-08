@@ -1,3 +1,19 @@
+## 08/12/2026 — P4-0008-T01 y P4-0027-T01: captura real y acceso a proveedores
+
+Dos navegaciones de sólo lectura sin sesión en Guía pública de Dolores, revisión 20781, 09:48:25–09:48:32 ART, Chromium aislado a través del proxy del entorno. Auditor `tests/observabilidad/auditar-guia-publica.mjs` (9c25fab4) y Resource Timing del mismo navegador. Se observan métricas de captura, no facturación.
+
+| Indicador de Hosting | Apertura | Recarga normal |
+|---|---:|---:|
+| Entradas del HAR / entradas con tamaño positivo | 45 / 36 | 44 / 6 |
+| Tamaño registrado por el HAR (B) | 345.653 | 78.501 |
+| Transferencia reportada por Resource Timing (B) | 397.913 | 125.314 |
+| Entradas de Resource Timing marcadas como caché local | 7 | 36 |
+| Índice / paquete completo, tamaño HAR (B) | 838 / 58.279 | 837 / 0 |
+
+Los instrumentos tienen coberturas y cómputos diferentes. Entre respuestas Hosting con tamaño positivo, la cabecera de CDN observada fue MISS. Cada tramo tuvo una redirección 301. Sin solicitudes observadas al host Worker de Guía ni directas a Firestore en las dos navegaciones. El CDN de terceros y las imágenes externas se mantienen fuera de Hosting. Cloudflare Observability `p4-consumos-login-20261208`, ventana 07/12 UTC, devolvió agregados del servicio login, incluidos 40 registros del trigger POST /internal/hosting-coordination. Son registros del proveedor y no invocaciones únicas, costos o llamadas atribuibles a esta captura pública. No hubo identificadores del Worker de Guía que cruzar en el HAR.
+
+Cloud Logging devolvió 403 al solicitar registros de `anunciantes-guialocal`; Cloud Billing devolvió 401. Faltan los 500 registros originales y la factura o exportación de uso de los proveedores. Se cotejaron los alcances de #128 (miniaturas) y #130 (distribución); no se repitieron sus ensayos de candidatos ni se tocaron sus ramas, Worker o producción. Ambos ítems siguen abiertos.
+
 ## 07/12/2026 — Requisitos pendientes del titular: sedes, roles internos y cierre comercial (20:35 ART)
 
 Registro documental para Dirección Técnica, sin iniciar implementación ni alterar la secuencia exclusiva vigente #130 → #125 → #129 → #131. No abrir PR nuevo ni modificar Worker, datos, permisos o producción por este asiento. Son observaciones del titular; no se acredita todavía defecto reproducido ni corrección.
