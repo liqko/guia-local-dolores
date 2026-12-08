@@ -31,7 +31,8 @@ const WORKER_VERSION = '236';
 /** @typedef {GLDCommerceWrite231 & {body:GLDRecord228 & {payload?:GLDRecord228|null}}} GLDModuleWrite231 */
 /** @typedef {GLDModuleWrite231 & {permisos:GLDEfemerideScope228}} GLDEfemWrite231 */
 /** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[]}} GLDFarmWrite231 */
-/** @typedef {GLDCommerceDb231 & {prepareNewAdvertiserPanels116?:(aid:string)=>Promise<void>,prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}} GLDOwnershipDb231 */
+/** @typedef {{relationshipAuthority192?:(filter:{sid?:string,aid?:string})=>Promise<{rows:GLDRecord228[],administration:Record<string,GLDRecord228|null>}>,prepareRelationshipAuthority192?:()=>Promise<unknown>}} GLDRelationshipAuthority192 */
+/** @typedef {GLDCommerceDb231 & GLDRelationshipAuthority192 & {prepareNewAdvertiserPanels116?:(aid:string)=>Promise<void>,prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}} GLDOwnershipDb231 */
 /** @typedef {GLDModuleWrite231 & {config?:GLDRecord228}} GLDPublicityWrite231 */
 /** @typedef {{territory:{ciudades?:GLDRecord228[]},catalogs:{segmentos?:GLDRecord228[],categorias?:GLDRecord228[],actividades_clave?:GLDRecord228[],acciones?:GLDRecord228[],nodos?:GLDRecord228[]}}} GLDGuideCatalogs231 */
 /** @typedef {GLDSyncPorts231 & {auth:GLDRecord228,advertiserId:unknown}} GLDAdvertiserAdmin231 */
@@ -6253,7 +6254,7 @@ async function advertiserDetailV2({ db, advertiserId }) {
   ]);
   const admin=ownership.fence.doc,relations=ownership.rows;
   if (!advertiser && !admin) return { success: false, message: "Anunciante no encontrado" };
-  return { success: true, publicidad_reglas_version:147, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, propietarios:await ownerSummaries159(db,relations), revision_titularidad:admin&&ownership.fence.updateTime&&relations.length<501?await ownershipRevision155(relations,admin):null, relaciones: await Promise.all(relations.map(async row=>({...publicRelation155(row),revision:await wholeRevisionInternal(row)}))), revision_vinculo_nuevo:await wholeRevisionInternal({}), uso_funcionalidades: await advertiserUsageV62(db,aid) };
+  return { success: true, publicidad_reglas_version:147, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, propietarios:await ownerSummaries159(db,relations), revision_titularidad:admin&&ownership.fence.updateTime?await ownershipRevision155(relations,admin):null, relaciones: await Promise.all(relations.map(async row=>({...publicRelation155(row),revision:await wholeRevisionInternal(row)}))), revision_vinculo_nuevo:await wholeRevisionInternal({}), uso_funcionalidades: await advertiserUsageV62(db,aid) };
 }
 /** @param {{db:Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'> & {subscriberRelations:(sid:string)=>Promise<GLDRecord228[]>},subscriberId:unknown}} options */
 async function subscriberDetailV2({ db, subscriberId }) {
@@ -6767,7 +6768,7 @@ function perms(/** @type {GLDRecord228|null|undefined} */ rel,/** @type {GLDReco
 }
 
 /**
- * @param {{env:GLDActorEnvironment231,db:Pick<GLDSourceDb228,'get'|'queryEqual'> & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {loginRelations?:(sid:string,version:number)=>Promise<GLDRecord228[]>,loginAdvertiser?:(collection:string,id:string)=>Promise<GLDRecord228|null>,loginAuthorizationBundle161?:(sid:string,version:number,build:()=>Promise<GLDSubscriberAuthorization231[]>)=>Promise<GLDSubscriberAuthorization231[]>},body:GLDRecord228}} options
+ * @param {{env:GLDActorEnvironment231,db:Pick<GLDSourceDb228,'get'|'queryEqual'> & GLDRelationshipAuthority192 & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {loginRelations?:(sid:string,version:number)=>Promise<GLDRecord228[]>,loginAdvertiser?:(collection:string,id:string)=>Promise<GLDRecord228|null>,loginAuthorizationBundle161?:(sid:string,version:number,build:()=>Promise<GLDSubscriberAuthorization231[]>)=>Promise<GLDSubscriberAuthorization231[]>},body:GLDRecord228}} options
  */
 async function subscriberLoginV2({env,db,body}){
   const originalMail=text(body&&body.mail);
@@ -6787,6 +6788,13 @@ async function subscriberLoginV2({env,db,body}){
   const state=await subscriberSessionState(env,sid);
   if(state.deleted)return{success:false,message:"Suscriptor no activo"};
   const buildRelations161=async()=>{
+    if(typeof db.relationshipAuthority192==='function'){
+      const snapshot=await db.relationshipAuthority192({sid});
+      return snapshot.rows.filter((/** @type {GLDRecord228} */ row)=>text(row.anunciante_id)&&truthy(row.activo)&&snapshot.administration[text(row.anunciante_id)]).map((/** @type {GLDRecord228} */ row)=>{
+        const aid=text(row.anunciante_id),admin=snapshot.administration[aid];
+        return {suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
+      });
+    }
     const relations=(await (db.loginRelations?db.loginRelations(sid,Number(state.version||0)):db.queryEqual("suscriptor_anunciante","suscriptor_id",sid,100)))
       .filter((/** @type {GLDRecord228} */ r)=>text(r.anunciante_id)&&truthy(r.activo));
   
@@ -6811,7 +6819,7 @@ async function subscriberLoginV2({env,db,body}){
   
       return enriched;
   };
-  const configured=await (db.loginAuthorizationBundle161?db.loginAuthorizationBundle161(sid,Number(state.version||0),buildRelations161):buildRelations161());
+  const configured=await (typeof db.relationshipAuthority192==='function'?buildRelations161():db.loginAuthorizationBundle161?db.loginAuthorizationBundle161(sid,Number(state.version||0),buildRelations161):buildRelations161());
   const enriched=configured;
 
   const token=await issue(env,{
@@ -9257,6 +9265,7 @@ async function rebuildAllReadModelsV2({ env, request: request2, db, cache }) {
   if (!territoryResponse.ok || territory.success !== true) {
     throw new Error(territory.message || "No se pudo reconstruir Territorio.");
   }
+  await roleActor192(env,{kind:'prepare-relations'});
   const catalogs = await rebuildCatalogs({ db, cache });
   const guideReady = rebuildGuideAllV2({ db, cache });
   const [
@@ -10244,7 +10253,8 @@ async function gldCerrarContrato185(ctx){
    proves absence without asking Firestore for every possible assignment key.
    All source mutations of these collections pass through the same serial actor.
    Authentication/revocation stays outside this read model. */
-const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores']);
+const RELATION_SOURCE192=new Set(['suscriptor_anunciante','anunciantes_administracion']);
+const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...RELATION_SOURCE192]);
 /** @param {GLDRecord228|null|undefined} row */
 function roleProjection192(/** @type {string} */ c,row){
  if(!row)return null;
@@ -10254,6 +10264,8 @@ function roleProjection192(/** @type {string} */ c,row){
 /**
  * @typedef {{kind:'snapshot',sid?:unknown}
  * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'prepare-relations'}
+ * | {kind:'read-relations',sid?:string,aid?:string}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
  * | {kind:'commitPatches',entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
@@ -10265,6 +10277,8 @@ class PrivateRoles192 {
   this.metrics={rows_read:0,rows_written:0};
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_rows (collection TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(collection,id))');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
+  state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_roles192_relation_sid ON gh_roles192_rows(collection,json_extract(value,'$.suscriptor_id'))");
+  state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_roles192_relation_aid ON gh_roles192_rows(collection,json_extract(value,'$.anunciante_id'))");
  }
  /**
 * @param {string} sql
@@ -10304,7 +10318,46 @@ class PrivateRoles192 {
   for(const ref of refs)rows.push({...ref,row:await db.get(ref.c,ref.id)});
   this.state.storage.transactionSync(()=>{for(const ref of rows)this.put(ref.c,ref.id,ref.row);this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');});
  }
+ /** @param {GLDSourceDb228} db */
+ async prepareRelations192(db){
+  await this.recover(db);
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length)return {ready:true,prepared:false};
+  const collections=[...RELATION_SOURCE192];
+  const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
+  this.state.storage.transactionSync(()=>{
+   for(let i=0;i<collections.length;i++){
+    const c=collections[i];
+    this.query('DELETE FROM gh_roles192_rows WHERE collection=?',c);
+    for(const row of lists[i]){
+     if(!row.id||c==='suscriptor_anunciante'&&(!row.suscriptor_id||!row.anunciante_id))throw Error('Vínculo histórico sin identificación íntegra.');
+     this.put(c,String(row.id),row);
+    }
+   }
+   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:relations192','1');
+  });
+  return {ready:true,prepared:true,relations:lists[0].length,administration:lists[1].length};
+ }
+ /** @param {{sid?:string,aid?:string}} body */
+ readRelations192(body){
+  // A read cannot initiate preparation or reconcile an uncertain mutation.
+  if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length||
+     this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
+   throw httpError('La autoridad privada de vínculos no está confirmada.',503);
+  const aid=String(body.aid||''),sid=String(body.sid||'');
+  if(Boolean(aid)===Boolean(sid))throw httpError('Identificación de vínculos inválida.',400);
+  const sql=aid?"SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.anunciante_id')=? ORDER BY id":"SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.suscriptor_id')=? ORDER BY id";
+  const rows=this.query(sql,'suscriptor_anunciante',aid||sid).map(x=>JSON.parse(x.value)).filter(Boolean);
+  const administration=Object.create(null);
+  const ids=aid?[aid]:[...new Set(rows.map(row=>String(row.anunciante_id)))];
+  for(const id of ids){
+   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','anunciantes_administracion',id)[0];
+   administration[id]=stored?JSON.parse(stored.value):null;
+  }
+  return {rows,administration};
+ }
  async execute(/** @type {GLDPrivateRoleCommand231} */ body,/** @type {GLDSourceDb228} */ db){
+  if(body.kind==='read-relations')return this.readRelations192(body);
+  if(body.kind==='prepare-relations')return this.prepareRelations192(db);
   await this.recover(db);
   if(body.kind==='snapshot'){
    const moderators=await this.directory('superadmins',db),commerce=await this.directory('personal_comercial',db);
@@ -10323,7 +10376,7 @@ class PrivateRoles192 {
   this.state.storage.transactionSync(()=>{
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
-    if(e.remove||e.before||e.options?.mustNotExist){this.put(e.collection,e.id,e.remove?null:value[i]);return;}
+    if(e.remove||e.before||e.options?.mustNotExist){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
     const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
     if(stored)this.put(e.collection,e.id,{...JSON.parse(stored.value),...value[i]});
     // A partial commit response cannot establish a previously unknown record.
@@ -10365,6 +10418,8 @@ async function roleActor192(env,body){
 }
 /** @template {Pick<GLDSourceDb228,'patch'|'delete'|'commitPatches'>} D @param {D} db */
 function roleSourceDb192(db,/** @type {GLDActorEnvironment231} */ env){return {...db,
+ relationshipAuthority192:(/** @type {{sid?:string,aid?:string}} */ filter)=>roleActor192(env,{kind:'read-relations',...filter}),
+ prepareRelationshipAuthority192:()=>roleActor192(env,{kind:'prepare-relations'}),
  patch:(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={})=>ROLE_SOURCE192.has(c)?roleActor192(env,{kind:'patch',collection:c,id,patch,options}):db.patch(c,id,patch,options),
  delete:(/** @type {string} */ c,/** @type {string} */ id,options={})=>ROLE_SOURCE192.has(c)?roleActor192(env,{kind:'delete',collection:c,id,options}):db.delete(c,id,options),
  commitPatches:(/** @type {GLDSourceMutation231[]} */ entries)=>entries.some(e=>ROLE_SOURCE192.has(e.collection))?roleActor192(env,{kind:'commitPatches',entries}):db.commitPatches(entries)
@@ -11312,7 +11367,7 @@ const loginPermissionChanged104=(collection,patch,before)=>collection==='anuncia
 
 const LOGIN_RECORD_POOL158=new WeakMap();
 const ACCOUNT_BUNDLE_PREFIX_V161='auth:account-bundle:v161:';
-/** @template {Pick<GLDSourceDb228,'get'|'getVersioned'|'queryEqual'|'patch'|'delete'|'commitPatches'> & {freshVersioned119?:GLDSourceDb228['getVersioned'],freshQueryEqual119?:GLDSourceDb228['queryEqual']}} D @param {D} db @param {GLDRequestEnvironment231} env */
+/** @template {Pick<GLDSourceDb228,'get'|'getVersioned'|'queryEqual'|'patch'|'delete'|'commitPatches'> & {freshVersioned119?:GLDSourceDb228['getVersioned'],freshQueryEqual119?:GLDSourceDb228['queryEqual']}} D @param {D & GLDRelationshipAuthority192} db @param {GLDRequestEnvironment231} env */
 function withPrivateCacheV46(db,env){
   const kv=env.GLD_CACHE_KV;
   /** @param {string} key */
@@ -11350,7 +11405,7 @@ function withPrivateCacheV46(db,env){
   async function affectedSubscriberIds104(aid,fence){
     if(!aid)return [];
     const relations=await cachedAdvertiserRelations104(aid,fence);
-    if(relations.length>=501||relations.some(row=>!text(row.suscriptor_id)))throw httpError('Vínculos incompletos; requiere revisión.',409);
+    if(relations.some(row=>!text(row.suscriptor_id)))throw httpError('Vínculos incompletos; requiere revisión.',409);
     return [...new Set(relations.map(row=>text(row.suscriptor_id)))];
   }
   /** @param {Set<string>} revoke @param {Set<string>} labels */
@@ -11408,6 +11463,10 @@ function withPrivateCacheV46(db,env){
   }
   /** @param {string} sid @param {number} limit @param {unknown} [authorizationVersion] */
   async function relationRows(sid,limit,authorizationVersion){
+    if(typeof db.relationshipAuthority192==='function'){
+      const snapshot=await db.relationshipAuthority192({sid});
+      return remember('suscriptor_anunciante',snapshot.rows);
+    }
     const state=authorizationVersion===undefined?await subscriberSessionState(env,sid):null;
     if(state?.deleted)return [];
     const sv=Number(state?.version??authorizationVersion);
@@ -11465,6 +11524,13 @@ function withPrivateCacheV46(db,env){
    * @param {{doc:GLDRecord228|null,updateTime?:string|null}} [fence]
    */
   async function cachedAdvertiserRelations104(aid,fence){
+    if(typeof db.relationshipAuthority192==='function'){
+      const snapshot=await db.relationshipAuthority192({aid});
+      const admin=snapshot.administration[aid];
+      if(fence&&String(fence.doc?.revision_titularidad||'')!==String(admin?.revision_titularidad||''))
+        throw httpError('La titularidad cambió. Reintentá.',409);
+      return remember('suscriptor_anunciante',snapshot.rows);
+    }
     const authority=fence??await db.getVersioned('anunciantes_administracion',aid);
     const revision104=ownershipFenceKey104(authority);
     const key=advertiserRelationKey104(aid);
@@ -11630,7 +11696,7 @@ function withPrivateCacheV46(db,env){
           if(row&&text(row.anunciante_id)===guard.id)rows.set(text(e.id),row);
         });
         const data=[...rows.values()],revision104=text(guard.patch?.revision_titularidad);
-        if(data.length<501&&data.every(r=>text(r.anunciante_id)===guard.id&&text(r.id)&&text(r.suscriptor_id))){
+        if(data.every(r=>text(r.anunciante_id)===guard.id&&text(r.id)&&text(r.suscriptor_id))){
           relationSnapshots104.set(key+':'+revision104,structuredClone(data));
           await save(key,data,'initial',{relation_revision:revision104,complete:true});
         }
@@ -11729,6 +11795,7 @@ function withPrivateCacheV46(db,env){
       return prepared;
     },
     async panelAdministration(/** @type {string} */ id){
+      if(typeof db.relationshipAuthority192==='function')return (await db.relationshipAuthority192({aid:id})).administration[id]||null;
       const key=panelAdminKey(id);if(administrationAfter104.has(key))return administrationAfter104.get(key);const {packet:hit,rev}=await read(key);
       if(hit&&!dirty.has(key))return hit.data;
       const row=await db.get('anunciantes_administracion',id);
@@ -16439,6 +16506,8 @@ function commerceMigrationKick209(/** @type {Request} */ request,env,execution){
  })());
 }
 GldPublicCache119.prototype.commerceMigrationStart209=async function(){
+ // Existing durable initial maintenance; no relation read performs a source query.
+ await roleActor192(this.env,{kind:'prepare-relations'});
  let job=await this.state.storage.get('commerce-migration209');
  if(!job||Number(WORKER_VERSION)>=232&&!job.adminDetails232){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232};await this.state.storage.put('commerce-migration209',job);}
  if(!job.done&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
@@ -17268,13 +17337,17 @@ function activeSessionRelation155(row){return row.activo===undefined||truthy(row
 function activeOwners155(rows){return rows.filter(r=>roleName159(r.rol)==='PROPIETARIO'&&truthy(r.activo));}
 /** @param {GLDRecord228|null|undefined} admin */
 async function ownershipRevision155(/** @type {GLDRecord228[]} */ rows,admin){return wholeRevisionInternal({fence:String(admin?.revision_titularidad||''),owners:activeOwners155(rows).map(r=>[String(r.suscriptor_id||''),String(r.id||r.relacion_id||r.suscriptor_anunciante_id||'')]).sort((/** @type {unknown} */ a,/** @type {unknown} */ b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))});}
-/** @param {Pick<GLDSourceDb228,'getVersioned'|'queryEqual'> & {cachedAdvertiserRelations104?:(aid:string,fence:{doc:GLDRecord228|null,updateTime?:string|null})=>Promise<GLDRecord228[]>}} db @param {GLDCommonPorts228['aid']} aid */
+/** @param {Pick<GLDSourceDb228,'getVersioned'|'queryEqual'> & GLDRelationshipAuthority192 & {cachedAdvertiserRelations104?:(aid:string,fence:{doc:GLDRecord228|null,updateTime?:string|null})=>Promise<GLDRecord228[]>}} db @param {GLDCommonPorts228['aid']} aid */
 async function ownershipSnapshot155(db,aid,{write=true}={}){
+ if(!write&&typeof db.relationshipAuthority192==='function'){
+  const prepared=await db.relationshipAuthority192({aid});
+  const doc=prepared.administration[aid]||null;
+  return {fence:{doc,updateTime:doc?'prepared':null},rows:prepared.rows};
+ }
  // Read the fence BEFORE the source query. Never reuse a list loaded before this fence.
  const fence=await db.getVersioned('anunciantes_administracion',aid);
  if(write&&(!fence.doc||!fence.updateTime))throw httpError('Falta la revisión administrativa del anuncio.',409);
  const rows=await (db.cachedAdvertiserRelations104?db.cachedAdvertiserRelations104(aid,fence):db.queryEqual('suscriptor_anunciante','anunciante_id',aid,501));
- if(write&&rows.length>=501)throw httpError('Demasiados vínculos; requiere revisión.',409);
  return {fence,rows};
 }
 /** @param {GLDRecord228} row */
@@ -17407,7 +17480,7 @@ function moderatedCreation155(/** @type {{detalle?:GLDRecord228,nombre?:unknown,
 async function commitNewOwnership155({db,aid,sid,actor,creation,extra,rules=/** @type {Awaited<ReturnType<typeof loadValidityRules155>>|undefined} */ (undefined)}){
  const {advertiser,admin,sedes=[]}=creation;
  if(advertiser?.id!==aid||admin?.id!==aid||sedes.some((/** @type {GLDRecord228} */ row)=>row.anunciante_id!==aid||!row.sede_id))throw httpError('Alta de anunciante inconsistente.',400);
- if((await db.queryEqual('suscriptor_anunciante','anunciante_id',aid,1)).length)throw httpError('El identificador ya tiene vínculos. Reintentá el alta.',409);
+ if((typeof db.relationshipAuthority192==='function'?(await db.relationshipAuthority192({aid})).rows:await db.queryEqual('suscriptor_anunciante','anunciante_id',aid,1)).length)throw httpError('El identificador ya tiene vínculos. Reintentá el alta.',409);
  const id=sid?sid+'__'+aid:'',now=new Date().toISOString();
  const entry=(/** @type {string} */ collection,/** @type {unknown} */ id,/** @type {GLDRecord228} */ patch)=>({collection,id,before:null,patch,options:{newDocument:true,mustNotExist:true}});
  const ownedAdmin={...admin,con_titular:!!sid},initial=[entry('anunciantes',aid,advertiser),entry('anunciantes_administracion',aid,{...ownedAdmin,...(rules?validityOnOwner155(ownedAdmin,rules,now):{}),revision_titularidad:crypto.randomUUID()}),...sedes.map((/** @type {GLDRecord228} */ row)=>entry('anunciantes_sedes',row.sede_id,row))];
@@ -17580,7 +17653,7 @@ async function ownerTeamRoute159(ctx){
  }
  if(request.method!=='GET')throw httpError('Método no permitido.',405);
  if(path==='/commerce/team/search')return json(await findSubscriberForRelation155(cache,url.searchParams.get('q')));
- const {fence,rows:relations}=await ownershipSnapshot155(db,aid);
+ const {fence,rows:relations}=await ownershipSnapshot155(db,aid,{write:false});
  const owners=activeOwners155(relations);
  if(owners.length!==1||String(owners[0].suscriptor_id)!==String(session.sid))throw httpError('La titularidad no está vigente o requiere revisión.',409);
  const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(String(row.suscriptor_id)),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
