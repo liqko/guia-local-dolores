@@ -1217,6 +1217,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       return String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     }
     function gldCardImageAttrs(url){
+      url=window.GLD_MEDIA?.imageUrl(url)||url;
       if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(url);
       return 'loading="lazy" decoding="async" src="'+gldMediaAttribute_(url)+'"';
     }
@@ -2953,7 +2954,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         }
 
         function scrollInicioResultados_(){
-          const destino=document.getElementById('destacadasBar')||document.getElementById('contenedor');
+          const destino=document.getElementById(fichaCompartida.get('anunciante_id')?'fichaCompartidaAviso':'destacadasBar')||document.getElementById('contenedor');
           if(!destino)return;
           try{destino.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}
           try{window.parent?.gldScrollResultadosGuia_?.();}catch(e){}
@@ -3251,12 +3252,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const boton=aviso.querySelector('button');
             if(boton)boton.textContent=gldEstadoAnteriorFicha_?'Volver a los resultados anteriores':'Volver a toda la guía';
           }
-          const qGlobal=normalizar(buscadorGlobal.value.trim());
-          const clasificacion=String(selectClasificacion.value||'').trim();
-          const segmentoElegido=String(selectSegmento.value||'').trim();
-          const categoriaElegida=String(selectCategoria.value||'').trim();
-          const accionesElegidas=accionesSeleccionadas();
-          const actividadesFiltro=Array.from(actividadesElegidas);
+          const fichaAbierta=!!fichaCompartida.get('anunciante_id');
+          const qGlobal=fichaAbierta?'':normalizar(buscadorGlobal.value.trim());
+          const clasificacion=fichaAbierta?'':String(selectClasificacion.value||'').trim();
+          const segmentoElegido=fichaAbierta?'':String(selectSegmento.value||'').trim();
+          const categoriaElegida=fichaAbierta?'':String(selectCategoria.value||'').trim();
+          const accionesElegidas=fichaAbierta?[]:accionesSeleccionadas();
+          const actividadesFiltro=fichaAbierta?[]:Array.from(actividadesElegidas);
 
           let base=GLD_ANUNCIANTES_UI.filtroFicha(serviciosData,fichaCompartida).filter(item=>{
             if(segmentoElegido && !canonicalSegmentoIds(item).includes(segmentoElegido))return false;
@@ -3272,7 +3274,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           });
 
           // Una tarjeta por anunciante, con sedes filtradas en el interior.
-          const cercaActivo=cercaCheck.checked&&!!cercaPosicion;
+          const cercaActivo=!fichaAbierta&&cercaCheck.checked&&!!cercaPosicion;
           const radioCerca=Number(cercaRadio.value)||2;
           const requiereSede=clasificacion.startsWith('ACT:') || actividadesFiltro.length>0 || accionesElegidas.length>0;
           const hayBusquedaEspecifica=!!(cercaActivo || qGlobal || clasificacion || segmentoElegido || categoriaElegida || actividadesFiltro.length || accionesElegidas.length || fichaCompartida.get('anunciante_id'));
@@ -3341,6 +3343,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
 
           buildPaginationBar(paginationBar);
           if(!hayBusquedaEspecifica&&paginaActual===1)renderDestacadas(destacadasPermanentes);
+          else if(fichaAbierta)destacadasBar.innerHTML='';
           else renderDestacadasCarrusel(getDestacadas(serviciosData));
           renderNormales(normalesPaginadas,hayBusquedaEspecifica?0:destacadasPermanentes.length);
           window.GLD_CARD_IMAGES?.refresh(contenedor);
