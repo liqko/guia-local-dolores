@@ -1705,13 +1705,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return 12742*Math.asin(Math.min(1,Math.sqrt(h)));
         }
         cercaCheck.addEventListener('change',()=>{
-          if(!cercaCheck.checked){cercaPosicion=null;cercaRadio.disabled=true;cercaEstado.textContent='';paginaActual=1;actualizarAccesosDirectos();render();return;}
+          if(!cercaCheck.checked){cercaPosicion=null;cercaRadio.disabled=true;cercaEstado.textContent='';aplicarFiltrosGuia_();return;}
           if(cercaEnMarcoBloqueado()){cercaCheck.checked=false;cercaAyudaMarco();actualizarAccesosDirectos();return;}
           cercaEstado.textContent='Solicitando ubicación…';actualizarAccesosDirectos();
           navigator.geolocation?.getCurrentPosition(p=>{
             if(!cercaCheck.checked)return;
             cercaPosicion=[p.coords.latitude,p.coords.longitude];cercaRadio.disabled=false;
-            cercaEstado.textContent='';paginaActual=1;actualizarAccesosDirectos();render();
+            cercaEstado.textContent='';aplicarFiltrosGuia_();
           },error=>{
             cercaCheck.checked=false;cercaRadio.disabled=true;actualizarAccesosDirectos();
             if(cercaEnMarcoBloqueado()){cercaAyudaMarco();return;}
@@ -1725,7 +1725,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           },{timeout:20000,maximumAge:60000,enableHighAccuracy:false});
           if(!navigator.geolocation){cercaCheck.checked=false;cercaEstado.textContent='Ubicación no disponible.';}
         });
-        cercaRadio.addEventListener('change',()=>{paginaActual=1;render();});
+        cercaRadio.addEventListener('change',aplicarFiltrosGuia_);
         const contenedor = document.getElementById('contenedor');
         const destacadasBar = document.getElementById('destacadasBar');
         const selectClasificacion = document.getElementById('selectClasificacion');
@@ -2211,7 +2211,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const cb=Array.from(accionesOpciones.querySelectorAll('input[type="checkbox"]')).find(x=>x.value===id);
             if(cb){cb.checked=!cb.checked;actualizarResumenAcciones();}
           }
-          paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
           // Mantener visibles las acciones para combinar la búsqueda rápida.
         }
         accesosDirectos.addEventListener('click',gldAccesoClick);
@@ -2226,7 +2226,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           buscadorGlobal.value='';
           cercaCheck.checked=false;cercaPosicion=null;cercaRadio.value='2';cercaRadio.disabled=true;cercaEstado.textContent='';
           accionesOpciones.querySelectorAll('input[type="checkbox"]').forEach(cb=>{cb.checked=false;});
-          actualizarResumenAcciones();paginaActual=1;actualizarAccesosDirectos();render();
+          actualizarResumenAcciones();aplicarFiltrosGuia_();
           document.getElementById('gldFiltrosAmpliados').open=true;
         });
         // Carrusel circular: las flechas nunca quedan deshabilitadas.
@@ -2274,22 +2274,17 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           // Mantener disponibles las opciones mientras se ajustan filtros.
           // La categoría refina el segmento elegido, no lo borra.
           selectCategoria.value=v.startsWith('CAT:')&&v!=='CAT:ALL'?v.slice(4):'';
-          paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
         });
 
-        selectClasificacion.addEventListener('change',()=>{
-          paginaActual=1;
-          render();
-        });
+        selectClasificacion.addEventListener('change',aplicarFiltrosGuia_);
 
         [selectSegmento,selectCategoria].forEach(sel=>sel.addEventListener('change',()=>{
           selectSegmentoCategoria.value='';
-           paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
         }));
         accionesOpciones.addEventListener('change',()=>{
-          actualizarResumenAcciones();
-          paginaActual=1;
-          render();
+          actualizarResumenAcciones();aplicarFiltrosGuia_();
         });
         function renderInsignias(item,nivelVisual) {
           let logosHtml='';
@@ -3200,6 +3195,12 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         // Una ficha abierta desde la navegación actual conserva página y filtros en memoria.
         // No se recargan datos, y Volver recupera exactamente esa selección.
         let gldEstadoAnteriorFicha_=null;
+        let ultimaConsultaRenderizada_=null;
+        function aplicarFiltrosGuia_(){
+          fichaCompartida.delete('anunciante_id');fichaCompartida.delete('sede_id');
+          gldEstadoAnteriorFicha_=null;
+          paginaActual=1;actualizarAccesosDirectos();render();
+        }
         document.addEventListener('click',event=>{
           if(event.defaultPrevented || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
           const link=event.target?.closest?.('a[href]');
@@ -3348,18 +3349,19 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           renderNormales(normalesPaginadas,hayBusquedaEspecifica?0:destacadasPermanentes.length);
           window.GLD_CARD_IMAGES?.refresh(contenedor);
           window.GLD_CARD_IMAGES?.refresh(destacadasBar);
+          ultimaConsultaRenderizada_=fichaAbierta?null:qGlobal;
         }
 
         function confirmarBusquedaGeneral(){
           if(buscadorGlobal.value.trim())document.getElementById('gldFiltrosAmpliados').open=false;
+          if(fichaCompartida.get('anunciante_id')||ultimaConsultaRenderizada_!==normalizar(buscadorGlobal.value.trim()))aplicarFiltrosGuia_();
         }
         document.getElementById('gldBuscarConfirmar').addEventListener('click',confirmarBusquedaGeneral);
         buscadorGlobal.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();confirmarBusquedaGeneral();}});
         document.getElementById('gldFiltrosAmpliados').addEventListener('toggle',e=>{if(e.target.open)requestAnimationFrame(actualizarFlechas);});
         buscadorGlobal.addEventListener('input', () => {
           if(!buscadorGlobal.value.trim())document.getElementById('gldFiltrosAmpliados').open=true;
-          paginaActual = 1;actualizarAccesosDirectos();
-          render();
+          aplicarFiltrosGuia_();
         });
 
         function actualizarBotonesModulosVisibles(){
