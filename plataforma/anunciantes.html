@@ -1532,7 +1532,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
       }finally{btn.disabled=false;}
     }
 
-    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [] };
+    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [], terminosBusqueda: [] };
     let relacionesSedesGlobales = {};
     let metaPorIdGlobal = {};
     let bootstrapCompletoPromise = null;
@@ -3192,6 +3192,54 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           ].filter(Boolean).join(' ');
         }
 
+
+        // El catálogo confirmado sólo amplía equivalencias; nunca agrega prestaciones a una ficha.
+        function gldNormalizarTermino_(value){
+          return String(value??'').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        }
+        function gldPlanBusqueda_(query,rows){
+          const clean=gldNormalizarTermino_(query).replace(/^(?:(?:hola|buen dia|buenas tardes|buenas noches|por favor|quiero|quisiera|necesito|busco|buscar|encontrar|encontrame|mostrame|donde hay|donde puedo|conseguir|un|una|unos|unas|el|la|los|las)\b\s*)+/,'').replace(/\s+por favor$/,'').trim();
+          if(!clean)return [];
+          const index=new Map();
+          for(const row of rows||[]){
+            if(!row||row.activo===false)continue;
+            const aliases=[...new Set([row.nombre,...String(row.sinonimos||'').split(',')].map(gldNormalizarTermino_).filter(Boolean))];
+            for(const alias of aliases){if(!index.has(alias))index.set(alias,[]);index.get(alias).push({row,aliases});}
+          }
+          const words=clean.split(' '), result=[];
+          for(let i=0;i<words.length;){
+            let matched=false;
+            for(let end=words.length;end>i;end--){
+              const phrase=words.slice(i,end).join(' '),entries=index.get(phrase);
+              if(entries){result.push({phrase,entries});i=end;matched=true;break;}
+            }
+            if(!matched){
+              const word=words[i++];
+              if(!['con','y','de','del','para','un','una','el','la','los','las','en','al'].includes(word))result.push({phrase:word,entries:[]});
+            }
+          }
+          return result;
+        }
+        function gldCoincideBusqueda_(item,sede,plan){
+          if(!plan.length)return true;
+          const nivel=Number(item.nivel);
+          const visible={...item,sedes:sede?[sede]:[]};
+          const content=' '+gldNormalizarTermino_(textoGlobalItem(visible))+' ';
+          const has=value=>content.includes(' '+value+' ');
+          const declared=new Set(String(sede?.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean));
+          const activePrest=new Set((catalogosGlobales.prestaciones||[]).filter(x=>x.activo!==false).map(x=>String(x.prestacion_id||x.id||'')));
+          return plan.every(part=>{
+            if(!part.entries.length)return has(part.phrase);
+            return part.entries.some(({row,aliases})=>{
+              const ref=String(row.referencia_id||'');
+              if(row.tipo==='prestacion')return !!sede&&!!ref&&activePrest.has(ref)&&permisoNivel_(nivel,'servicios_iconos_habilitados',false)&&declared.has(ref);
+              if(row.tipo==='categoria'&&ref)return canonicalCategoriaIds(item).includes(ref);
+              if(row.tipo==='actividad'&&ref)return !!sede&&sedeActIds(sede).includes(ref);
+              return aliases.some(has);
+            });
+          });
+        }
+
         // Una ficha abierta desde la navegación actual conserva página y filtros en memoria.
         // No se recargan datos, y Volver recupera exactamente esa selección.
         let gldEstadoAnteriorFicha_=null;
@@ -3248,6 +3296,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             if(boton)boton.textContent=gldEstadoAnteriorFicha_?'Volver a los resultados anteriores':'Volver a toda la guía';
           }
           const qGlobal=normalizar(buscadorGlobal.value.trim());
+          const planBusqueda=gldPlanBusqueda_(qGlobal,catalogosGlobales.terminosBusqueda);
           const clasificacion=String(selectClasificacion.value||'').trim();
           const segmentoElegido=String(selectSegmento.value||'').trim();
           const categoriaElegida=String(selectCategoria.value||'').trim();
@@ -3274,7 +3323,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const hayBusquedaEspecifica=!!(cercaActivo || qGlobal || clasificacion || segmentoElegido || categoriaElegida || actividadesFiltro.length || accionesElegidas.length || fichaCompartida.get('anunciante_id'));
           const filtrados=base.map(item=>{
             const sedes=sedesPublicables_(item,Number(item.nivel));
-            const coincideAnunciante=!qGlobal||normalizar(textoGlobalItem({...item,sedes:[]})).includes(qGlobal);
+            const coincideAnunciante=gldCoincideBusqueda_(item,null,planBusqueda);
             if(!sedes.length)return requiereSede||cercaActivo||!coincideAnunciante?null:item;
             const coincidentes=sedes.filter(sede=>{
               if(clasificacion.startsWith('ACT:')&&!sedeActIds(sede).includes(clasificacion.slice(4)))return false;
@@ -3282,7 +3331,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const accionesSede=sedeAccIds(sede);
               if(accionesElegidas.length&&!accionesElegidas.some(id=>accionesSede.includes(id)))return false;
               if(cercaActivo&&cercaKm(sede)>radioCerca)return false;
-              if(qGlobal&&!coincideAnunciante&&!normalizar(textoGlobalItem({...item,sedes:[sede]})).includes(qGlobal))return false;
+              if(qGlobal&&!gldCoincideBusqueda_(item,sede,planBusqueda))return false;
               return true;
             });
             if(!coincidentes.length)return null;
@@ -3506,6 +3555,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             catalogosGlobales.actividades = Array.isArray(data.actividades_clave) ? data.actividades_clave : [];
             catalogosGlobales.acciones = Array.isArray(data.acciones) ? data.acciones : [];
             catalogosGlobales.nodos = Array.isArray(data.nodos) ? data.nodos : [];catalogosGlobales.niveles = Array.isArray(data.niveles_anunciante) ? data.niveles_anunciante : [];catalogosGlobales.prestaciones = Array.isArray(data.prestaciones) ? data.prestaciones : [];
+            catalogosGlobales.terminosBusqueda = Array.isArray(data.terminos_busqueda) ? data.terminos_busqueda : [];
             relacionesSedesGlobales = (data.relaciones_sedes && typeof data.relaciones_sedes === 'object') ? data.relaciones_sedes : {};
             metaPorIdGlobal = (data.meta_por_id && typeof data.meta_por_id === 'object') ? data.meta_por_id : {};
             return data;
