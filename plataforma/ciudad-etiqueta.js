@@ -9,30 +9,40 @@ const id=(v,k)=>str(v?.[k+'_id']||v?.id);
 const upper=v=>str(v).toLocaleUpperCase('es');
 // Sólo cambios confirmados; nunca se transmite el catálogo administrativo ni permisos.
 const changes=new Map();
-let channel=null;
+let channel=null, authorityAt=0;
+const listeners=new Set();
+function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
+function notify(message){refreshVisible();for(const fn of listeners)fn(message);}
 function applyChange(message){
  const kind=message?.kind,key=str(message?.id);
  if(!['ciudad','provincia','pais'].includes(kind)||!key)return;
  const row=message.row;
  if(row!==null&&(!row||id(row,kind)!==key))return;
- changes.set(kind+':'+key,{kind,key,row});
+ const stamp=Number(message.at);
+ if(!Number.isFinite(stamp)||stamp<=authorityAt||stamp<(changes.get(kind+':'+key)?.at||0))return;
+ changes.set(kind+':'+key,{kind,key,row,at:stamp});
+ notify({...message,kind,id:key});
 }
 function publish(kind,key,row){
  const fields=[kind+'_id',kind+'_visible',kind,'nombre','pais_id','provincia_id','pais_codigo','activa','activo'];
  const safe=row===null?null:Object.fromEntries(fields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
  if(safe&&!safe[kind+'_id'])safe[kind+'_id']=key;
- const message={kind,id:key,row:safe};
+ const message={kind,id:key,row:safe,at:Math.max(Date.now(),authorityAt+1)};
  applyChange(message);
  channel?.postMessage(message);
 }
 if(typeof root.BroadcastChannel==='function'){
  channel=new root.BroadcastChannel('gld-territorio-confirmado-v1');
- channel.onmessage=e=>applyChange(e.data);
+ channel.onmessage=e=>applyChange({...e.data,remote:true});
 }
-function set(data){if(data&&Array.isArray(data.ciudades))catalog=data;}
+function set(data,{local=false}={}){
+ if(!data||!Array.isArray(data.ciudades))return;
+ if(!local&&data!==catalog){authorityAt=Math.max(authorityAt,Date.now(),...Array.from(changes.values(),c=>c.at));changes.clear();}
+ catalog=data;notify({catalog:true});
+}
 function updated(row,kind,key){
  const change=changes.get(kind+':'+key);
- return change?change.row:row;
+ return change?change.row:find(catalog?.[kind==='pais'?'paises':kind==='provincia'?'provincias':'ciudades'],kind,key)||row;
 }
 function current(){
  if(catalog)return catalog;
@@ -71,5 +81,21 @@ function label(row,source){return parts(row,source).join(' - ');}
 function provinceLabel(row,source){row=typeof row==='string'?{provincia_id:row}:row||{};return provinceParts(row,source||current(),!!(row.ciudad_id||row.ciudad_visible||row.ciudad)).map(upper).join(' - ');}
 // Únicamente inicio.html: la bandera se presenta allí, fuera del texto.
 function initialLabel(row,source){return parts(row,source).slice(0,2).join(' - ');}
-root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set,publish};
+// Etiquetas vinculadas por identidad; sólo se actualiza el texto, no los controles.
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function binding(row,mode='label',prefix='',suffix=''){
+ return {row:typeof row==='string'?{[mode==='provinceLabel'?'provincia_id':'ciudad_id']:row}:Object.fromEntries(['ciudad_id','provincia_id','pais_id','id','ciudad','ciudad_visible','provincia','provincia_visible','pais','pais_visible','nombre'].filter(k=>row&&Object.hasOwn(row,k)).map(k=>[k,row[k]])),mode,prefix,suffix};
+}
+function display(b){return b.prefix+(b.mode==='provinceLabel'?provinceLabel(b.row):b.mode==='initialLabel'?initialLabel(b.row):label(b.row))+b.suffix;}
+function attrs(row,mode='label',prefix='',suffix=''){return ' data-gld-territory="'+esc(JSON.stringify(binding(row,mode,prefix,suffix)))+'"';}
+function bind(node,row,mode='label',prefix='',suffix=''){
+ if(!node)return;
+ const b=binding(row,mode,prefix,suffix);node.setAttribute('data-gld-territory',JSON.stringify(b));node.textContent=display(b);
+}
+function markup(row,mode='label',prefix='',suffix=''){const b=binding(row,mode,prefix,suffix);return '<span'+attrs(row,mode,prefix,suffix)+'>'+esc(display(b))+'</span>';}
+function refreshVisible(){
+ const nodes=root.document?.querySelectorAll?.('[data-gld-territory]')||[];
+ for(const node of nodes){try{const b=JSON.parse(node.getAttribute('data-gld-territory'));node.textContent=display(b);}catch(_){}}
+}
+root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set,publish,subscribe,attrs,bind,markup};
 })(typeof window!=='undefined'?window:globalThis);

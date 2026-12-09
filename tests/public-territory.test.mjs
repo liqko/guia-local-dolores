@@ -280,3 +280,18 @@ test('cambios confirmados de etiquetas entre ventanas del mismo origen, sin red'
  b.publish('pais','AR',{pais_id:'AR',nombre:'País nuevo'});assert.equal(a.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
  a.publish('ciudad','DOL',null);assert.equal(b.label(city),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');assert.equal(requests,0);
 });
+
+
+test('etiquetas ya renderizadas y catálogo autorizado posterior',async()=>{
+ const code=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const peers=[];let requests=0,now=100;
+ class Channel{constructor(name){this.name=name;peers.push(this);}postMessage(data){for(const peer of peers)if(peer!==this&&peer.name===this.name)peer.onmessage?.({data:structuredClone(data)});}}
+ const open=()=>{const nodes=[];const window={BroadcastChannel:Channel,document:{querySelectorAll:()=>nodes}};runInNewContext(code,{window,Date:{now:()=>now},fetch(){requests++;throw Error('red no permitida');}});return {api:window.GLD_CIUDAD_ETIQUETA,node(){const n={textContent:'',setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}};nodes.push(n);return n;}};};
+ const a=open(),b=open(),city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'};
+ const catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
+ a.api.set(catalog);b.api.set(catalog);const n=b.node();b.api.bind(n,city);assert.equal(n.textContent,'DOLORES - BUENOS AIRES - ARGENTINA');
+ now=101;a.api.publish('ciudad','DOL',{...city,nombre:'Dolores nueva'});assert.equal(n.textContent,'DOLORES NUEVA - BUENOS AIRES - ARGENTINA');
+ now=102;b.api.set({...catalog,ciudades:[{...city,nombre:'Dolores oficial'}]});assert.equal(n.textContent,'DOLORES OFICIAL - BUENOS AIRES - ARGENTINA');
+ peers[1].onmessage({data:{kind:'ciudad',id:'DOL',row:{...city,nombre:'Nombre antiguo'},at:101}});assert.equal(n.textContent,'DOLORES OFICIAL - BUENOS AIRES - ARGENTINA');
+ now=103;a.api.publish('provincia','BA',{provincia_id:'BA',nombre:'Provincia nueva',pais_id:'AR'});assert.equal(n.textContent,'DOLORES OFICIAL - PROVINCIA NUEVA - ARGENTINA');assert.equal(requests,0);
+});

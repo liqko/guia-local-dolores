@@ -1418,7 +1418,7 @@ function ghTerritoryApply195(j){
   GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
   GH_COUNTRIES=Array.isArray(j.paises)?j.paises:[];
   GH_PROVINCES=Array.isArray(j.provincias)?j.provincias:[];
-  ghSincronizarTerritorio195();
+  ghSincronizarTerritorio195(true);
 }
 let GH_TERRITORY_PENDING195=null;
 let GH_TERRITORY_LOADED_FOR195=null;
@@ -1454,7 +1454,7 @@ function ghRenderEvento(x,pending,kind){
   let acc='<div class="actions"><button onclick="ghToggleDetalle(this)">Ver completo</button>';
   if(pending){acc+='<button onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'RECHAZAR\')">Rechazar</button>';}
   acc+='</div>';
-  return '<details class="item '+cls+' gh-record" data-city="'+esc(ghCityId(x))+'" data-state="'+state+'" data-search="'+esc(ghEventSearch(x))+'"><summary><b>'+esc(ghEventName(x))+'</b> <span class="badge '+(kind==='FREE'?'free':'vip')+'">'+kind+'</span> <span class="badge '+(pending?'pending':'publicado')+'">'+state+'</span></summary><div class="gh-record-body"><div class="muted">'+esc(x.ciudad_id?ghCiudadEtiqueta(x):x.ciudad_visible||'Sin ciudad')+' · '+esc(x.fecha_desde||'Sin fecha')+'</div>'+acc+'<div class="detailbox">'+ghDetalleEvento(x)+'</div></div></details>';
+  return '<details class="item '+cls+' gh-record" data-city="'+esc(ghCityId(x))+'" data-state="'+state+'" data-search="'+esc(ghEventSearch(x))+'"><summary><b>'+esc(ghEventName(x))+'</b> <span class="badge '+(kind==='FREE'?'free':'vip')+'">'+kind+'</span> <span class="badge '+(pending?'pending':'publicado')+'">'+state+'</span></summary><div class="gh-record-body"><div class="muted">'+(x.ciudad_id?window.GLD_CIUDAD_ETIQUETA.markup(x):esc(x.ciudad_visible||'Sin ciudad'))+' · '+esc(x.fecha_desde||'Sin fecha')+'</div>'+acc+'<div class="detailbox">'+ghDetalleEvento(x)+'</div></div></details>';
 }
 function ghRenderEventos(){
   const tieneCiudad=!!document.getElementById('evCiudad')?.value;
@@ -1545,9 +1545,9 @@ function ghTerrIdOf(tipo,row){return String(row?.[tipo+'_id']||row?.id||'');}
 function ghTerrNombre(tipo,row){return String(row?.[tipo+'_visible']||row?.nombre||row?.[tipo]||ghTerrIdOf(tipo,row));}
 function ghTerrRows(tipo){return tipo==='pais'?GH_COUNTRIES:tipo==='provincia'?GH_PROVINCES:GH_CITIES;}
 function ghTerrSelected(tipo){const id=document.getElementById({pais:'ghTerrPais',provincia:'ghTerrProv',ciudad:'ciuSelect'}[tipo])?.value;return ghTerrRows(tipo).find(x=>ghTerrIdOf(tipo,x)===id);}
-function ghSincronizarTerritorio195(){
+function ghSincronizarTerritorio195(authorized=false){
  const catalog={ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES};
- window.GLD_CIUDAD_ETIQUETA.set(catalog);
+ window.GLD_CIUDAD_ETIQUETA.set(catalog,{local:!authorized});
  const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(x=>'<option value="'+esc(ghTerrIdOf('ciudad',x))+'">'+esc(window.GLD_CIUDAD_ETIQUETA.label(x))+'</option>').join('');
  for(const id of ['evCiudad','anuCiudad']){
   const select=document.getElementById(id);if(!select)continue;
@@ -1555,6 +1555,14 @@ function ghSincronizarTerritorio195(){
   if(select.selectedIndex<0)select.value='';
  }
 }
+window.GLD_CIUDAD_ETIQUETA.subscribe(message=>{
+ if(!message.remote||!GH_CITIES.length&&!GH_COUNTRIES.length&&!GH_PROVINCES.length)return;
+ const rows=ghTerrRows(message.kind),index=rows.findIndex(r=>ghTerrIdOf(message.kind,r)===message.id);
+ if(index<0)return;
+ const next=rows.slice();if(message.row===null)next.splice(index,1);else next[index]={...next[index],...message.row};
+ if(message.kind==='pais')GH_COUNTRIES=next;else if(message.kind==='provincia')GH_PROVINCES=next;else GH_CITIES=next;
+ ghSincronizarTerritorio195();ghRenderCiudades();
+});
 function ghCiudadEtiqueta(x){
  return window.GLD_CIUDAD_ETIQUETA.label(x,{ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES});
 }
@@ -2334,7 +2342,7 @@ function ghSedeEditor_(s,activities,actions,nodes,common,soloConsulta=false){
  const actionList=checkList(actions,'accion_id',s.accion_ids,'data-rel-acc');
  const nodeList=checkList(cityNodes,'nodo_id',s.nodo_ids,'data-rel-nodo');
  const cityRecord=GH_CITIES.find(x=>String(x.ciudad_id||x.id||'').trim().toUpperCase()===city)||{};
- return '<details class="sede-editor" '+(soloConsulta?'':'data-sede="'+esc(sid)+'"')+'><summary><b>'+esc(s.nombre_sede||s.nombre||s.direccion||sid)+'</b></summary><div class="muted">'+esc(s.ciudad_id?ghCiudadEtiqueta(Object.keys(cityRecord).length?cityRecord:{ciudad_id:s.ciudad_id}):'')+' · '+esc(s.estado||'')+'</div><details open><summary>Redes, ubicación y contacto</summary>'+(contacts||'<p class="muted">La respuesta de esta sede no contiene datos de contacto o ubicación.</p>')+'</details><details><summary>Actividades clave</summary><div class="checks vertical-checks">'+(activityList||'<span class="muted">Catálogo de actividades clave no disponible.</span>')+'</div></details><details><summary>Acciones</summary><div class="checks vertical-checks">'+(actionList||'<span class="muted">Catálogo de acciones no disponible.</span>')+'</div></details><details><summary>Nodos, zonas y barrios</summary><div class="checks vertical-checks">'+(nodeList||'<span class="muted">La copia del catálogo no devuelve nodos vinculados a esta ciudad. Esto no confirma que no existan.</span>')+'</div></details></details>';
+ return '<details class="sede-editor" '+(soloConsulta?'':'data-sede="'+esc(sid)+'"')+'><summary><b>'+esc(s.nombre_sede||s.nombre||s.direccion||sid)+'</b></summary><div class="muted">'+(s.ciudad_id?window.GLD_CIUDAD_ETIQUETA.markup(Object.keys(cityRecord).length?cityRecord:{ciudad_id:s.ciudad_id}):'')+' · '+esc(s.estado||'')+'</div><details open><summary>Redes, ubicación y contacto</summary>'+(contacts||'<p class="muted">La respuesta de esta sede no contiene datos de contacto o ubicación.</p>')+'</details><details><summary>Actividades clave</summary><div class="checks vertical-checks">'+(activityList||'<span class="muted">Catálogo de actividades clave no disponible.</span>')+'</div></details><details><summary>Acciones</summary><div class="checks vertical-checks">'+(actionList||'<span class="muted">Catálogo de acciones no disponible.</span>')+'</div></details><details><summary>Nodos, zonas y barrios</summary><div class="checks vertical-checks">'+(nodeList||'<span class="muted">La copia del catálogo no devuelve nodos vinculados a esta ciudad. Esto no confirma que no existan.</span>')+'</div></details></details>';
 }
 
 let ANUNCIANTE_ACTUAL='';
