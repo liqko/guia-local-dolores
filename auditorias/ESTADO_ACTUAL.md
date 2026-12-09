@@ -1,3 +1,9 @@
+## 09/12/2026 — Worker 237 preparado para instalación por el titular (PR #131)
+
+- Archivo oficial único `main/worker/worker.txt`, commit `1c731d611d560869f37f07b043ed741e9936367d`, blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`, 20.593 líneas. Base fresca blob `698d5f96b2fc5598eeb12912e6fc7b00bb70bfea` (Worker 236 con cambios integrados). Sólo tres sustituciones de versión en encabezado y `WORKER_VERSION`; comparación inversa exacta y relectura remota idéntica. No se alteró lógica ni se crearon copias numeradas. 
+- Controles post-merge #131 al registrar: Worker - diagnósticos del editor (completo): success; Contrato transversal de publicación y regresiones: success; Deploy to Firebase Hosting on merge: success. No se repitieron controles aprobados. Instalación expresamente reservada al titular; versión instalada 237 y producción aún no verificadas. Siguiente acción: tras confirmación de instalación, comprobar `/__version`, circuitos afectados en producción y registrar resultados antes del cierre.
+- Descarga directa fijada al commit: https://raw.githubusercontent.com/liqko/guia-local-dolores/1c731d611d560869f37f07b043ed741e9936367d/worker/worker.txt
+
 ## 09/12/2026 — PR #131 integrado; validación de producción pendiente
 
 - Candidato autorizado `067d3d82ccab858f1da851a94f0a0543e400c2fb`, integrado a main mediante `09e4346249aa047ac66d4ba502e256de8b299ea0`. PR #132 conservado según comparación de ancestros. Cinco workflows del candidato aprobados; uno omitido. Dos workflows post-merge en ejecución al registrar. Netlify: dos previews exitosas y una fallida. No se acredita instalación del Worker, publicación efectiva ni prueba funcional en producción. PR #119, #125, #128 y #129 no intervenidos; requieren conciliación con main vigente. Se conserva evidencia histórica siguiente.
