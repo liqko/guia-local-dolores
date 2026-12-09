@@ -1,3 +1,7 @@
+## 09/12/2026 — PR #131 integrado; validación de producción pendiente
+
+- Candidato autorizado `067d3d82ccab858f1da851a94f0a0543e400c2fb`, integrado a main mediante `09e4346249aa047ac66d4ba502e256de8b299ea0`. PR #132 conservado según comparación de ancestros. Cinco workflows del candidato aprobados; uno omitido. Dos workflows post-merge en ejecución al registrar. Netlify: dos previews exitosas y una fallida. No se acredita instalación del Worker, publicación efectiva ni prueba funcional en producción. PR #119, #125, #128 y #129 no intervenidos; requieren conciliación con main vigente. Se conserva evidencia histórica siguiente.
+
 ## 09/12/2026 — PR #131: prestaciones conciliadas con Worker 236, candidato funcional 8144fc81
 
 - Rama existente `feat/prestaciones-guardado-agrupado-20261207`. Dos padres: candidato anterior 1d1cf78b y main oficial b89420e4 (Worker 236, blob original ff8aea47). Se aplicaron solamente los cambios acreditados del PR sobre archivos vigentes; conservadas las pruebas posteriores de voz y las modificaciones ajenas. No integrado a main, no instalado ni publicado.
