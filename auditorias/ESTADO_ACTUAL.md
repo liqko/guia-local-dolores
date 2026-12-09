@@ -1,3 +1,7 @@
+## 09/12/2026 — PR #131: Worker 237 instalado; aceptación funcional pendiente
+
+- Cloudflare `login` modificado 2026-12-09T21:50:33.405135Z; código activo declara WORKER_VERSION 237. GET https://login.liqkoargentina.workers.dev/__version confirma versión activa 237. Administración pública responde en Firebase Hosting. No se acredita identidad byte a byte del código remoto (respuesta empaquetada), ni guardado autenticado de prestaciones; no se realizaron mutaciones productivas. Pendiente comprobar alta/edición/pausa/reactivación/baja agrupadas con sesión autorizada antes de cierre definitivo. Controles CI post-merge aprobados; no repetidos.
+
 ## 09/12/2026 — Worker 237 preparado para instalación por el titular (PR #131)
 
 - Archivo oficial único `main/worker/worker.txt`, commit `1c731d611d560869f37f07b043ed741e9936367d`, blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`, 20.593 líneas. Base fresca blob `698d5f96b2fc5598eeb12912e6fc7b00bb70bfea` (Worker 236 con cambios integrados). Sólo tres sustituciones de versión en encabezado y `WORKER_VERSION`; comparación inversa exacta y relectura remota idéntica. No se alteró lógica ni se crearon copias numeradas. 
