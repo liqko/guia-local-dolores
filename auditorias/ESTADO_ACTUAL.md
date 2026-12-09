@@ -1,3 +1,7 @@
+## 09/12/2026 — PR #131: aceptación del titular y ajuste visual final
+
+- Titular confirma conformidad funcional en producción, con única observación sobre separación de controles de Prestaciones. Ajuste aplicado en `main` mediante `6640044289d3e9cf992f3514a76a35fd4e2890c5`: una sola línea de `plataforma/administracion.html`, reutiliza clase existente `checks` para alinear casilla Activa, botón Eliminar y aviso con separación y ajuste de línea. Relectura remota idéntica; sin modificación del Worker 237, lógica, permisos ni datos. No se repitieron diagnósticos. Despliegue y comprobación visual del ajuste pendientes de acreditación. Cierre reservado al Control.
+
 ## 09/12/2026 — PR #131: Worker 237 instalado; aceptación funcional pendiente
 
 - Cloudflare `login` modificado 2026-12-09T21:50:33.405135Z; código activo declara WORKER_VERSION 237. GET https://login.liqkoargentina.workers.dev/__version confirma versión activa 237. Administración pública responde en Firebase Hosting. No se acredita identidad byte a byte del código remoto (respuesta empaquetada), ni guardado autenticado de prestaciones; no se realizaron mutaciones productivas. Pendiente comprobar alta/edición/pausa/reactivación/baja agrupadas con sesión autorizada antes de cierre definitivo. Controles CI post-merge aprobados; no repetidos.
