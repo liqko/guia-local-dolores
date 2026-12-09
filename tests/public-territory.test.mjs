@@ -214,3 +214,54 @@ test('selector inicial: recursos locales para 249 códigos ISO y Kosovo, sin con
  assert.equal(window.GLD_CIUDAD_ETIQUETA.label('DOL-UY'),'DOLORES - MONTEVIDEO - URUGUAY');
  assert.equal(requests,0);
 });
+
+test('GH sincroniza la etiqueta de sesión sólo con altas, cambios y bajas confirmados',async()=>{
+ const html=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
+ const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const extract=(from,to)=>{const start=html.indexOf(from),end=html.indexOf(to,start);assert(start>=0&&end>start);return html.slice(start,end);};
+ let requests=0,reply,ok=true,selected='DOL',typed='Dolores nueva';
+ const controls={value:'',disabled:false,textContent:'',matches:()=>false};
+ const city={get value(){return selected;},set value(v){selected=v;}};
+ const window={};
+ const context={window,console,esc:String,TOKEN:'fixture',TERRITORY_API_ORIGIN:'https://fixture.invalid',CSS:{escape:String},
+  document:{getElementById:id=>id==='ciuSelect'?city:id==='evCiudad'||id==='anuCiudad'?null:{...controls},querySelector:s=>s.includes('nombre')?{...controls,value:typed}:s.includes('pais')?{...controls,value:'AR'}:s.includes('prov')?{...controls,value:'BA'}:null},
+  fetch:async()=>{requests++;return {ok,json:async()=>reply};},confirm:()=>true,prompt:()=>typed,alert:()=>{}};
+ runInNewContext(formatter,context);
+ const api=runInNewContext(`
+ let GH_CITIES=[],GH_COUNTRIES=[],GH_PROVINCES=[],GH_TERRITORY_PENDING195=null;
+ const GH_CITY_EDIT_PENDING=new Set(),GH_TERRITORY_PENDING=new Set(),GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
+ const ghInvalidarCatalogoPublicoCiudades=()=>{},ghRenderCiudades=()=>{},ghRenderCiudadEdicion=()=>{},ghSeleccionarCiudad=()=>{};
+ ${extract('function ghTerritoryApply195(','let GH_TERRITORY_PENDING195=')}
+ ${extract('function ghTerrIdOf(','function ghTerrOptions(')}
+ ${extract('async function ghCambiarEstadoCiudad(','function ghRenderTodo(')}
+ ${extract('async function ghGuardarTerritorio(','async function buscarSus(')}
+ ;({apply:ghTerritoryApply195,save:ghGuardarTerritorio,toggle:ghCambiarEstadoCiudad,remove:ghEliminarCiudad146})
+ `,context);
+ const country={pais_id:'AR',nombre:'Argentina'},province={provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'},old={ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA',activa:true};
+ api.apply({ciudades:[old],paises:[country],provincias:[province]});
+ const label=window.GLD_CIUDAD_ETIQUETA.label;
+ assert.equal(label('DOL'),'DOLORES - BUENOS AIRES - ARGENTINA');
+ reply={success:true,ciudad:{...old,nombre:typed}};
+ await api.save('ciudad','edit',old);
+ assert.equal(label(old),'DOLORES NUEVA - BUENOS AIRES - ARGENTINA');
+ typed='Provincia nueva';reply={success:true,provincia:{...province,nombre:typed}};
+ await api.save('provincia','edit',province);
+ assert.equal(label('DOL'),'DOLORES NUEVA - PROVINCIA NUEVA - ARGENTINA');
+ typed='País nuevo';reply={success:true,pais:{...country,nombre:typed}};
+ await api.save('pais','edit',country);
+ assert.equal(label('DOL'),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
+ typed='Ciudad alta';reply={success:true,ciudad:{...old,ciudad_id:'NEW',nombre:typed}};
+ await api.save('ciudad','NEW');
+ assert.equal(label('NEW'),'CIUDAD ALTA - PROVINCIA NUEVA - PAÍS NUEVO');
+ typed='Nombre rechazado';reply={success:false};ok=false;
+ await api.save('ciudad','edit',reply.ciudad||old);
+ assert.equal(label('DOL'),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
+ ok=true;reply={success:true,ciudad:{...old,nombre:'Dolores nueva',activa:false}};
+ await api.toggle();
+ assert.equal(label('DOL'),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
+ reply={success:true,eliminada:true};
+ await api.remove();
+ assert.equal(label('DOL'),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+ assert.equal(label('NEW'),'CIUDAD ALTA - PROVINCIA NUEVA - PAÍS NUEVO');
+ assert.equal(requests,7,'Sólo las siete solicitudes de mutación/inventario existentes; ninguna de sincronización');
+});
