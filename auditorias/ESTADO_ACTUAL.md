@@ -1,3 +1,8 @@
+## 09/12/2026 — PR #128: integración de imágenes conciliada, candidato 7836faf5
+
+- Se conservó el candidato 190db6e1 y se concilió con main d3a130f2; los siete archivos del cambio son exclusivamente imágenes, sus consumidores y regresiones. GLD_MEDIA conserva los clasificadores de main, normaliza Drive antes de clasificar/renderizar y mantiene variantes acotadas; cargador PR122, recuperación única y LRU conservados. Se integraron logos, insignias, galería/modal, vistas previas de Anunciante y formulario común de Anunciante/GH. PR134 no modificado; conservar sus cambios de navegación y filtros al conciliarlo. Worker 237 oficial blob 910255a7 intacto.
+- Pruebas nuevas incorporadas; CI del candidato iniciada, resultado aún no acreditado. Medición real del nuevo candidato pendiente. Entorno local: git ls-remote falló con «Could not resolve host: github.com»; no equivale a fallo de las pruebas. No se certifica ahorro monetario, no integrado a main, no instalado ni publicado. Siguiente acción: verificar CI, imágenes reales/consumo y contracontrol independiente.
+
 ## 09/12/2026 — PR #131: aceptación del titular y ajuste visual final
 
 - Titular confirma conformidad funcional en producción, con única observación sobre separación de controles de Prestaciones. Ajuste aplicado en `main` mediante `6640044289d3e9cf992f3514a76a35fd4e2890c5`: una sola línea de `plataforma/administracion.html`, reutiliza clase existente `checks` para alinear casilla Activa, botón Eliminar y aviso con separación y ajuste de línea. Relectura remota idéntica; sin modificación del Worker 237, lógica, permisos ni datos. No se repitieron diagnósticos. Despliegue y comprobación visual del ajuste pendientes de acreditación. Cierre reservado al Control.
