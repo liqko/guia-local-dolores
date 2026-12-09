@@ -1,3 +1,9 @@
+## 09/12/2026 — PR #134: integración autorizada en main
+
+- Titular autorizó integración y publicación del candidato `6ac36645ba61b604695afa07419ac3e08d58dd33`. GitHub confirma merge `98d0ec06273ff97ceecb2975286195f68f8ef98f`; tres archivos del alcance, sin modificaciones funcionales posteriores ni intervención del PR #128. Worker 237 oficial intacto: blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`.
+- Controles preintegración del candidato: Control integral automático (48424085004), puerta de control (48424085169), copia por ciudad (48424084875), todos success. Tres checks externos Netlify fallidos, causa no acreditada. No se repitieron manualmente controles aprobados.
+- Publicación Firebase Hosting por workflow 48428393611 del merge: in_progress. No se acredita funcionamiento productivo del logo, destacados, retorno, buscador ni filtros hasta comprobar la versión activa y ejecutar los recorridos reales. No se instala ni cambia el Worker. Cierre reservado a Supervisión Técnica.
+
 ## 09/12/2026 — PR #134: conciliación de destacados, ficha y búsqueda (pendiente de contracontrol)
 
 - Candidato de partida `3b603cfc8ff61c15475820a9b5e7ea8e3b05b753`, conciliado con `main` `d3a130f2597da443e3a9672ce89e8a57111f25ec` sobre los tres archivos de su alcance. Se conservan la búsqueda por términos y prestaciones autorizadas, la corrección del logo mediante `GLD_MEDIA.imageUrl()`, la apertura y el retorno de ficha, y la separación de filtros y ficha. El Worker 237 oficial permanece idéntico (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`); no se modifica el circuito transversal de imágenes del PR #128.
