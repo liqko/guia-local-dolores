@@ -1,3 +1,9 @@
+## 09/12/2026 — Usuario: búsqueda y apertura de destacados, candidato b5ccf347
+
+- Rama existente `fix/usuario-destacados-logo-20261209`; conserva corrección previa de destacados y logo. Se separa estado de ficha y filtros en `plataforma/anunciantes.html`: búsqueda, Enter y filtros abandonan la ficha; regreso conserva página y selección; una respuesta tardía de ubicación no cierra la ficha. No cambia Worker ni contratos de publicación.
+- Prueba específica añadida a `tests/voz-prestaciones.test.cjs`: búsqueda Guerra, apertura de destacado con búsqueda previa, regreso, nueva búsqueda, botón/Enter y ausencia de render redundante al confirmar. Aprobada mediante ejecución aislada de funciones del candidato con DOM simulado; sintaxis de scripts comprobada. Navegador real y controles integrales pendientes. No se añaden operaciones de red al recorrido local; sin medición productiva.
+- No integrado ni publicado. Coordinar cambios compartidos de `anunciantes.html` y pruebas con PR #128, #131 y #133; no sustituir sus intervenciones. Siguiente acción: control automático y navegador; integración/publicación sólo con autorización expresa.
+
 ## 08/12/2026 — P4-0006-T01: contracontrol 7530066329 resuelto, candidato 74a11cf3 pendiente de nueva revisión
 
 08/12/2026 — PR #132, rama `fix/p4-0006-distribucion-cloudflare`. Commit funcional `74a11cf34f22c78d38ffdc208e01e109f668d9bb` sobre `03c1afdb` (arquitectura conservada); `worker/worker.txt` Worker 235, blob `07197610f9c5ec6d599a01640b1642bd9e93a56d`, 20329 líneas. `main/worker/worker.txt` sigue en el blob instalado `05a24d83`. **No integrado, no instalado; PR #125 intacto.**
