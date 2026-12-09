@@ -2891,7 +2891,7 @@ function configureEventPartnerSelect(i){
     (evLists.ciudades||[]).forEach(c=>{
       const opt=document.createElement('option');
       opt.value=String(c.ciudad_id||'');
-      opt.textContent=window.GLD_CIUDAD_ETIQUETA.label(c);
+      window.GLD_CIUDAD_ETIQUETA.bind(opt,c);
       if(opt.value)city.appendChild(opt);
     });
     const anchor=sel.__gldSearchWrap||sel;
@@ -2931,7 +2931,7 @@ function fillEventCitySelect(){
 
     const opt = document.createElement('option');
     opt.value = id;
-    opt.textContent = window.GLD_CIUDAD_ETIQUETA.label(c);
+    window.GLD_CIUDAD_ETIQUETA.bind(opt,c);
     sel.appendChild(opt);
   });
 
@@ -3406,13 +3406,13 @@ function actividadesCiudadOptions_(selected=''){
     const c=rows[0];
     const id=String(c.ciudad_id||'').trim();
     const label=window.GLD_CIUDAD_ETIQUETA.label(c);
-    return `<option value="${actividadesOptionEscape_(id)}" selected>${actividadesOptionEscape_(label)}</option>`;
+    return `<option value="${actividadesOptionEscape_(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)} selected>${actividadesOptionEscape_(label)}</option>`;
   }
   return '<option value="">Seleccioná la ciudad</option>' +
     rows.map(c=>{
       const id=String(c.ciudad_id||'').trim();
       const label=window.GLD_CIUDAD_ETIQUETA.label(c);
-      return `<option value="${actividadesOptionEscape_(id)}"${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
+      return `<option value="${actividadesOptionEscape_(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
     }).join('');
 }
 
@@ -3436,7 +3436,7 @@ function actividadesLugarOptions_(tipo,ciudadId,selected=''){
     rows.map(x=>{
       const id=String(x[valueKey]||x.id||'').trim();
       const label=tipo==='SEDE'?actividadesSedeLabel_(x):String(x[labelKey]||x.nombre_visible||x.lugar_texto||x.direccion||'Espacio listado').trim();
-      return `<option value="${actividadesOptionEscape_(id)}"${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
+      return `<option value="${actividadesOptionEscape_(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
     }).join('');
 }
 
@@ -4209,7 +4209,7 @@ function pubUiCiudades_(selected=[]){
  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const province=c=>String(c.pais_id||'')+':'+String(c.provincia_id||c.provincia||c.provincia_visible||'');
  const groups=new Map();for(const c of cities){if(c.provincia_id)groups.set(province(c),window.GLD_CIUDAD_ETIQUETA.provinceLabel(c));}
- box.innerHTML=cities.map(c=>'<label class="pub-check"><input type="checkbox" value="'+pubUiEsc_(c.ciudad_id)+'"'+(set.has(String(c.ciudad_id))?' checked':'')+'><span>'+pubUiEsc_(window.GLD_CIUDAD_ETIQUETA.label(c))+'</span></label>').join('')||'<p class="small-muted">No hay ciudades disponibles.</p>';
+ box.innerHTML=cities.map(c=>'<label class="pub-check"><input type="checkbox" value="'+pubUiEsc_(c.ciudad_id)+'"'+(set.has(String(c.ciudad_id))?' checked':'')+'>'+window.GLD_CIUDAD_ETIQUETA.markup(c)+'</label>').join('')||'<p class="small-muted">No hay ciudades disponibles.</p>';
  host.innerHTML='<label>Cómo elegir las ciudades<select data-city-mode><option value="individual">Una por una</option><option value="province">Por provincia</option><option value="all">Todas las ciudades del catálogo</option></select></label><div data-city-province hidden><label>Provincia<select data-city-province-select><option value="">Seleccioná una provincia</option>'+
  [...groups].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([id,name])=>'<option value="'+pubUiEsc_(id)+'">'+pubUiEsc_(name)+'</option>').join('')+
  '</select></label><p>Elegí ciudades de la lista o agregá todas las de la provincia.</p><button type="button" class="secondary" data-city-add>Agregar todas las ciudades de esta provincia</button><button type="button" class="secondary" data-city-remove>Quitar las ciudades de esta provincia</button></div><label data-city-search-label>Buscar ciudad<input type="search" data-city-search placeholder="Escribí las primeras letras"></label><p data-city-message role="status" class="small-muted"></p>';
@@ -5113,7 +5113,7 @@ function efemRenderProvincias(){
     (efemState.provincias||[]).map(p=>{
       const id=String(p.provincia_id||'').trim();
       const label=window.GLD_CIUDAD_ETIQUETA.provinceLabel(p);
-      return `<option value="${htmlEscape(id)}">${htmlEscape(label)}</option>`;
+      return `<option value="${htmlEscape(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(p,'provinceLabel')}>${htmlEscape(label)}</option>`;
     }).join('');
   el.disabled=!(efemState.provincias||[]).length;
 }
@@ -5125,7 +5125,7 @@ function efemRenderCiudades(){
     (efemState.ciudades||[]).map(c=>{
       const id=String(c.ciudad_id||'').trim();
       const nom=window.GLD_CIUDAD_ETIQUETA.label(c);
-      return `<option value="${htmlEscape(id)}">${htmlEscape(nom)}</option>`;
+      return `<option value="${htmlEscape(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}>${htmlEscape(nom)}</option>`;
     }).join('');
   el.disabled=!(efemState.ciudades||[]).length;
 }
@@ -5813,7 +5813,7 @@ async function loadFarmaciasUI(){
     const current=sel.value || '';
     sel.innerHTML='<option value="">Seleccioná la ciudad</option>' +
       farmaState.ciudades.map(c=>
-        `<option value="${htmlEscape(c.ciudad_id)}">${htmlEscape(window.GLD_CIUDAD_ETIQUETA.label(c))}</option>`
+        `<option value="${htmlEscape(c.ciudad_id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}>${htmlEscape(window.GLD_CIUDAD_ETIQUETA.label(c))}</option>`
       ).join('');
 
     if(current && Array.from(sel.options).some(o=>o.value===current)){
@@ -6226,7 +6226,7 @@ function cargarSedesPromo(selectedSedeId){
     const ciudad=promoCityName(s.ciudad_id);
     const o=document.createElement('option');
     o.value=sid;
-    o.textContent=ciudad ? `${nombre} — ${ciudad}` : nombre;
+    if(ciudad)window.GLD_CIUDAD_ETIQUETA.bind(o,{ciudad_id:s.ciudad_id},'label',nombre+' — ');else o.textContent=nombre;
     sel.appendChild(o);
   });
 
@@ -6730,7 +6730,7 @@ function eventScopeRender145(prefix,scope=eventScopeState145[prefix]){
  const one=document.getElementById(prefix+'-scope-city'),many=document.getElementById(prefix+'-scope-cities'),country=document.getElementById(prefix+'-scope-country'),province=document.getElementById(prefix+'-scope-province');
  function fill(select,rows,valueKey,labelKey,chosen,multiple=false){
   select.replaceChildren();if(!multiple)select.add(new Option('Seleccioná una opción',''));
-  for(const row of rows){const val=String(row[valueKey]||'').trim();if(!val)continue;const option=new Option(valueKey==='ciudad_id'?window.GLD_CIUDAD_ETIQUETA.label(row):String(row[labelKey]||val),val);option.selected=multiple?(chosen||[]).includes(val):val===chosen;select.add(option);}
+  for(const row of rows){const val=String(row[valueKey]||'').trim();if(!val)continue;const option=new Option(valueKey==='ciudad_id'?window.GLD_CIUDAD_ETIQUETA.label(row):String(row[labelKey]||val),val);if(valueKey==='ciudad_id')window.GLD_CIUDAD_ETIQUETA.bind(option,row);option.selected=multiple?(chosen||[]).includes(val):val===chosen;select.add(option);}
  }
  if(scope.modo==='CIUDAD')fill(one,cities,'ciudad_id','ciudad_visible',scope.ciudad_id||eventScopeAdvertiserCity145);
  if(scope.modo==='CIUDADES')fill(many,cities,'ciudad_id','ciudad_visible',scope.ciudades||[],true);
@@ -6830,7 +6830,7 @@ function eventProgramacionCiudadOptions_(selected=''){
   (evLists.ciudades||[]).forEach(c=>{
     const id=String(c.ciudad_id||'').trim();
     const label=window.GLD_CIUDAD_ETIQUETA.label(c);
-    if(id) html+=`<option value="${htmlEscape(id)}"${id===String(selected||'')?' selected':''}>${htmlEscape(label)}</option>`;
+    if(id) html+=`<option value="${htmlEscape(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}${id===String(selected||'')?' selected':''}>${htmlEscape(label)}</option>`;
   });
   return html;
 }
@@ -7630,7 +7630,7 @@ function fillFreeEventCatalogs_(data){
       cities.map(c=>{
         const id=String(c.ciudad_id||'').trim();
         const label=window.GLD_CIUDAD_ETIQUETA.label(c);
-        return id ? `<option value="${htmlEscape(id)}">${htmlEscape(label)}</option>` : '';
+        return id ? `<option value="${htmlEscape(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}>${htmlEscape(label)}</option>` : '';
       }).join('');
     virtualCityOption_(citySel);
     if(current && Array.from(citySel.options).some(o=>o.value===current)) citySel.value=current;
