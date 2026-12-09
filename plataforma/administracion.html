@@ -1415,18 +1415,10 @@ async function ghCargarEventosPublicos(){
   ghRenderEventos();
 }
 function ghTerritoryApply195(j){
-  window.GLD_CIUDAD_ETIQUETA.set(j);GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
+  GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
   GH_COUNTRIES=Array.isArray(j.paises)?j.paises:[];
   GH_PROVINCES=Array.isArray(j.provincias)?j.provincias:[];
-  const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(function(x){
-    const id=String(x.ciudad_id||x.id||'').trim();
-    const nm=ghTerrNombre('ciudad',x).trim();
-    const province=GH_PROVINCES.find(p=>ghTerrIdOf('provincia',p)===String(x.provincia_id||''));
-    const prov=province?ghTerrNombre('provincia',province).trim():String(x.provincia_visible||x.provincia||'').trim();
-    return '<option value="'+esc(id)+'">'+esc(window.GLD_CIUDAD_ETIQUETA.label(x,{ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES}))+'</option>';
-  }).join('');
-  const a=document.getElementById('evCiudad');if(a)a.innerHTML=opts;
-  const b=document.getElementById('anuCiudad');if(b)b.innerHTML=opts;
+  ghSincronizarTerritorio195();
 }
 let GH_TERRITORY_PENDING195=null;
 let GH_TERRITORY_LOADED_FOR195=null;
@@ -1553,9 +1545,17 @@ function ghTerrIdOf(tipo,row){return String(row?.[tipo+'_id']||row?.id||'');}
 function ghTerrNombre(tipo,row){return String(row?.[tipo+'_visible']||row?.nombre||row?.[tipo]||ghTerrIdOf(tipo,row));}
 function ghTerrRows(tipo){return tipo==='pais'?GH_COUNTRIES:tipo==='provincia'?GH_PROVINCES:GH_CITIES;}
 function ghTerrSelected(tipo){const id=document.getElementById({pais:'ghTerrPais',provincia:'ghTerrProv',ciudad:'ciuSelect'}[tipo])?.value;return ghTerrRows(tipo).find(x=>ghTerrIdOf(tipo,x)===id);}
+function ghSincronizarTerritorio195(){
+ const catalog={ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES};
+ window.GLD_CIUDAD_ETIQUETA.set(catalog);
+ const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(x=>'<option value="'+esc(ghTerrIdOf('ciudad',x))+'">'+esc(window.GLD_CIUDAD_ETIQUETA.label(x))+'</option>').join('');
+ for(const id of ['evCiudad','anuCiudad']){
+  const select=document.getElementById(id);if(!select)continue;
+  const previous=select.value;select.innerHTML=opts;select.value=previous;
+  if(select.selectedIndex<0)select.value='';
+ }
+}
 function ghCiudadEtiqueta(x){
- const province=GH_PROVINCES.find(p=>ghTerrIdOf('provincia',p)===String(x.provincia_id));
- const country=GH_COUNTRIES.find(p=>ghTerrIdOf('pais',p)===String(x.pais_id||province?.pais_id));
  return window.GLD_CIUDAD_ETIQUETA.label(x,{ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES});
 }
 function ghTerrOptions(tipo,rows,placeholder){
@@ -1629,6 +1629,7 @@ async function ghCambiarEstadoCiudad(){
   if(!r.ok||!j.success||ghTerrIdOf('ciudad',j.ciudad)!==id||j.ciudad.activa!==activa)throw Error(j.message||'No se pudo confirmar el estado de la ciudad.');
   ghInvalidarCatalogoPublicoCiudades();
   GH_CITIES=GH_CITIES.map(row=>ghTerrIdOf('ciudad',row)===id?j.ciudad:row);
+  ghSincronizarTerritorio195();
   ghRenderCiudades();
  }catch(e){document.getElementById('ghTerrRecovery').hidden=false;alert(e.message);}
  finally{GH_CITY_EDIT_PENDING.delete(id);ghRenderCiudadEdicion();}
@@ -1646,7 +1647,7 @@ async function ghEliminarCiudad146(){
  if(!confirm('Eliminar «'+name+'» borra todo su contenido exclusivo: anuncios y sedes locales, eventos, actividades, promociones, publicidades, farmacias, efemérides, empleos y lugares. Lo que también pertenece a otras ciudades, las cuentas y el historial de solicitudes se conservan. ¿Continuar?'))return;
  GH_CITY_EDIT_PENDING.add(id);ghRenderCiudadEdicion();
  let terminado=false;
- const cerrar=()=>{terminado=true;ghInvalidarCatalogoPublicoCiudades();GH_CITIES=GH_CITIES.filter(x=>String(x.ciudad_id||x.id)!==id);const city=document.getElementById('ciuSelect');if(city.value===id)city.value='';};
+ const cerrar=()=>{terminado=true;ghInvalidarCatalogoPublicoCiudades();GH_CITIES=GH_CITIES.filter(x=>String(x.ciudad_id||x.id)!==id);ghSincronizarTerritorio195();const city=document.getElementById('ciuSelect');if(city.value===id)city.value='';};
  try{
   // Instancia 1: la ciudad deja de ofrecerse al público antes de tocar datos.
   if(row.activa!==false){
@@ -1659,6 +1660,7 @@ async function ghEliminarCiudad146(){
     throw Error(resultadoPausa.message||'No se pudo suspender la ciudad. No se inició la eliminación.');
    ghInvalidarCatalogoPublicoCiudades();
    GH_CITIES=GH_CITIES.map(x=>String(x.ciudad_id||x.id)===id?resultadoPausa.ciudad:x);
+   ghSincronizarTerritorio195();
   }
   // Instancia 2: inventario simulado sin escrituras; si ya hay una eliminación en curso se continúa con su plan.
   const sim=await api({modo:'simular'});
@@ -1918,6 +1920,7 @@ async function ghGuardarTerritorio(tipo,id,current=null){
     if(tipo==='pais')GH_COUNTRIES=rows;
     else if(tipo==='provincia')GH_PROVINCES=rows;
     else GH_CITIES=rows;
+    ghSincronizarTerritorio195();
     if(document.querySelector('[data-terr-nombre="'+CSS.escape(id)+'"]')){
       document.getElementById('territorioAlta').innerHTML='';
       document.getElementById('ciuQ').value='';
