@@ -1,3 +1,9 @@
+## 09/12/2026 — Gran Hermano: simplificación de gestión territorial (candidato independiente)
+
+- Alcance autorizado: HTML de Administración y regresiones de interfaz. Rama `fix/gh-gestion-territorial-20261209`, cambios HTML `08c4a4b7` / `5284ae6d`; adaptación de `tests/browser/territorio-altas.cjs` en `733979b7`.
+- Buscador exclusivo por nombre de ciudad, resultados con etiqueta territorial y paginación de diez, independiente del formulario. Selección de detalle conserva activación/suspensión/eliminación. Gestión única por tipo y operación, dependencias país → provincia → ciudad, edición de nombre sin alterar relaciones, recuperación visible ante fallo. No se agregan rutas, consultas ni colecciones. Worker 237 sin cambios (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`).
+- Sintaxis de scripts clásicos y prueba comprobada en V8. Prueba de navegador/CI, consumo físico y producción pendientes; no se acredita fallo del selector original en sesión autenticada. PR #119 conserva responsabilidad de sincronización transversal; conciliar las funciones y pruebas compartidas antes de integrar. La protección adicional de pertenencia en Worker queda fuera de esta autorización. No integrado ni publicado.
+
 ## 09/12/2026 — PR #134: integración autorizada en main
 
 - Titular autorizó integración y publicación del candidato `6ac36645ba61b604695afa07419ac3e08d58dd33`. GitHub confirma merge `98d0ec06273ff97ceecb2975286195f68f8ef98f`; tres archivos del alcance, sin modificaciones funcionales posteriores ni intervención del PR #128. Worker 237 oficial intacto: blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`.
