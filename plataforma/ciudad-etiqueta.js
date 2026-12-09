@@ -9,7 +9,7 @@ const id=(v,k)=>str(v?.[k+'_id']||v?.id);
 const upper=v=>str(v).toLocaleUpperCase('es');
 // Sólo cambios confirmados; nunca se transmite el catálogo administrativo ni permisos.
 const changes=new Map();
-let channel=null, authorityAt=0;
+let channel=null, authorityAt=0, serverAuthorityAt=0;
 const listeners=new Set();
 function subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);}
 function notify(message){refreshVisible();for(const fn of listeners)fn(message);}
@@ -18,16 +18,18 @@ function applyChange(message){
  if(!['ciudad','provincia','pais'].includes(kind)||!key)return;
  const row=message.row;
  if(row!==null&&(!row||id(row,kind)!==key))return;
- const stamp=Number(message.at);
- if(!Number.isFinite(stamp)||stamp<=authorityAt||stamp<(changes.get(kind+':'+key)?.at||0))return;
- changes.set(kind+':'+key,{kind,key,row,at:stamp});
+ const stamp=Number(message.at),serverAt=Number(message.serverAt)||0;
+ const previous=changes.get(kind+':'+key);
+ if(!Number.isFinite(stamp)||(serverAt&&serverAuthorityAt?serverAt<=serverAuthorityAt:stamp<=authorityAt)||
+  (previous&&(serverAt&&previous.serverAt?serverAt<previous.serverAt:stamp<previous.at)))return;
+ changes.set(kind+':'+key,{kind,key,row,at:stamp,serverAt});
  notify({...message,kind,id:key});
 }
 function publish(kind,key,row){
  const fields=[kind+'_id',kind+'_visible',kind,'nombre','pais_id','provincia_id','pais_codigo','activa','activo'];
  const safe=row===null?null:Object.fromEntries(fields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
  if(safe&&!safe[kind+'_id'])safe[kind+'_id']=key;
- const message={kind,id:key,row:safe,at:Math.max(Date.now(),authorityAt+1)};
+ const message={kind,id:key,row:safe,at:Math.max(Date.now(),authorityAt+1),serverAt:Date.parse?.(row?.actualizado_en)||0};
  applyChange(message);
  channel?.postMessage(message);
 }
@@ -37,12 +39,18 @@ if(typeof root.BroadcastChannel==='function'){
 }
 function set(data,{local=false}={}){
  if(!data||!Array.isArray(data.ciudades))return;
- if(!local&&data!==catalog){authorityAt=Math.max(authorityAt,Date.now(),...Array.from(changes.values(),c=>c.at));changes.clear();}
+ if(!local&&data!==catalog){
+  const serverAt=Date.parse?.(data.updated_at)||0;
+  if(serverAt&&serverAt<serverAuthorityAt)return;
+  if(serverAt)serverAuthorityAt=serverAt;
+  authorityAt=Math.max(authorityAt,Date.now());
+  for(const [key,change] of changes)if(!serverAt||!change.serverAt||change.serverAt<=serverAt)changes.delete(key);
+ }
  catalog=data;notify({catalog:true});
 }
 function updated(row,kind,key){
  const change=changes.get(kind+':'+key);
- return change?change.row:find(catalog?.[kind==='pais'?'paises':kind==='provincia'?'provincias':'ciudades'],kind,key)||row;
+ return change?change.row:row;
 }
 function current(){
  if(catalog)return catalog;
@@ -92,10 +100,11 @@ function bind(node,row,mode='label',prefix='',suffix=''){
  if(!node)return;
  const b=binding(row,mode,prefix,suffix);node.setAttribute('data-gld-territory',JSON.stringify(b));node.textContent=display(b);
 }
+function unbind(node){node?.removeAttribute?.('data-gld-territory');}
 function markup(row,mode='label',prefix='',suffix=''){const b=binding(row,mode,prefix,suffix);return '<span'+attrs(row,mode,prefix,suffix)+'>'+esc(display(b))+'</span>';}
 function refreshVisible(){
  const nodes=root.document?.querySelectorAll?.('[data-gld-territory]')||[];
  for(const node of nodes){try{const b=JSON.parse(node.getAttribute('data-gld-territory'));node.textContent=display(b);}catch(_){}}
 }
-root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set,publish,subscribe,attrs,bind,markup};
+root.GLD_CIUDAD_ETIQUETA={label,provinceLabel,initialLabel,set,publish,subscribe,attrs,bind,unbind,markup};
 })(typeof window!=='undefined'?window:globalThis);

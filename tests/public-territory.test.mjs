@@ -286,7 +286,7 @@ test('etiquetas ya renderizadas y catálogo autorizado posterior',async()=>{
  const code=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
  const peers=[];let requests=0,now=100;
  class Channel{constructor(name){this.name=name;peers.push(this);}postMessage(data){for(const peer of peers)if(peer!==this&&peer.name===this.name)peer.onmessage?.({data:structuredClone(data)});}}
- const open=()=>{const nodes=[];const window={BroadcastChannel:Channel,document:{querySelectorAll:()=>nodes}};runInNewContext(code,{window,Date:{now:()=>now},fetch(){requests++;throw Error('red no permitida');}});return {api:window.GLD_CIUDAD_ETIQUETA,node(){const n={textContent:'',setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}};nodes.push(n);return n;}};};
+ const open=()=>{const nodes=[];const window={BroadcastChannel:Channel,document:{querySelectorAll:()=>nodes}};runInNewContext(code,{window,Date:{now:()=>now,parse:Date.parse},fetch(){requests++;throw Error('red no permitida');}});return {api:window.GLD_CIUDAD_ETIQUETA,node(){const n={textContent:'',setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}};nodes.push(n);return n;}};};
  const a=open(),b=open(),city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'};
  const catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
  a.api.set(catalog);b.api.set(catalog);const n=b.node();b.api.bind(n,city);assert.equal(n.textContent,'DOLORES - BUENOS AIRES - ARGENTINA');
@@ -294,4 +294,16 @@ test('etiquetas ya renderizadas y catálogo autorizado posterior',async()=>{
  now=102;b.api.set({...catalog,ciudades:[{...city,nombre:'Dolores oficial'}]});assert.equal(n.textContent,'DOLORES OFICIAL - BUENOS AIRES - ARGENTINA');
  peers[1].onmessage({data:{kind:'ciudad',id:'DOL',row:{...city,nombre:'Nombre antiguo'},at:101}});assert.equal(n.textContent,'DOLORES OFICIAL - BUENOS AIRES - ARGENTINA');
  now=103;a.api.publish('provincia','BA',{provincia_id:'BA',nombre:'Provincia nueva',pais_id:'AR'});assert.equal(n.textContent,'DOLORES OFICIAL - PROVINCIA NUEVA - ARGENTINA');assert.equal(requests,0);
+});
+
+
+test('catálogos con sello del servidor no retroceden y una edición confirmada posterior conserva precedencia',async()=>{
+ const code=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');const window={};
+ runInNewContext(code,{window});const a=window.GLD_CIUDAD_ETIQUETA;
+ const city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'},catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
+ const base={...catalog,updated_at:'2026-12-08T01:00:00Z'};a.set(base);
+ a.publish('ciudad','DOL',{...city,nombre:'Confirmado',actualizado_en:'2026-12-08T02:00:00Z'});
+ a.set({...base,updated_at:'2026-12-08T01:30:00Z'});assert.equal(a.label(city),'CONFIRMADO - BUENOS AIRES - ARGENTINA');
+ a.set({...catalog,updated_at:'2026-12-08T03:00:00Z',ciudades:[{...city,nombre:'Autorizado'}]});assert.equal(a.label(city),'AUTORIZADO - BUENOS AIRES - ARGENTINA');
+ a.set(base);assert.equal(a.label(city),'AUTORIZADO - BUENOS AIRES - ARGENTINA');
 });

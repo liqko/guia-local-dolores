@@ -3436,7 +3436,7 @@ function actividadesLugarOptions_(tipo,ciudadId,selected=''){
     rows.map(x=>{
       const id=String(x[valueKey]||x.id||'').trim();
       const label=tipo==='SEDE'?actividadesSedeLabel_(x):String(x[labelKey]||x.nombre_visible||x.lugar_texto||x.direccion||'Espacio listado').trim();
-      return `<option value="${actividadesOptionEscape_(id)}"${window.GLD_CIUDAD_ETIQUETA.attrs(c)}${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
+      return `<option value="${actividadesOptionEscape_(id)}"${id===selected?' selected':''}>${actividadesOptionEscape_(label)}</option>`;
     }).join('');
 }
 
@@ -6278,7 +6278,7 @@ function promoActualizarSede(selectedValues){
   const sede=promoSelectedSede();
   const label=document.getElementById('promo-ciudad-label');
   if(label){
-    label.textContent=sede ? `Ciudad: ${promoCityName(sede.ciudad_id)}` : '';
+    if(sede&&sede.ciudad_id)window.GLD_CIUDAD_ETIQUETA.bind(label,(promoState.ciudades||[]).find(c=>String(c.ciudad_id)===String(sede.ciudad_id))||{ciudad_id:sede.ciudad_id},'label','Ciudad: ');else{window.GLD_CIUDAD_ETIQUETA.unbind(label);label.textContent='';}
   }
   promoRenderContactFields(selectedValues);
   const choices=document.getElementById('promo-contact-options');if(choices)choices.hidden=!sede;
@@ -7190,7 +7190,7 @@ function renderEventsCards(events){
           <div><b>Hasta:</b> ${fechaHastaTxt || '-'}</div>
           <div><b>Hora:</b> ${horaTxt || '-'}</div>
           <div class="full"><b>Lugar:</b> ${htmlEscape(e.lugar || '') || '-'}</div>
-          <div class="full"><b>Ciudad:</b> ${htmlEscape(eventCityLabel(e.ciudad_id || '')) || '-'}</div>
+          <div class="full"><b>Ciudad:</b> ${e.ciudad_id&&e.ciudad_id!==EVENT_VIRTUAL_CITY?window.GLD_CIUDAD_ETIQUETA.markup((evLists.ciudades||[]).find(c=>String(c.ciudad_id)===String(e.ciudad_id))||{ciudad_id:e.ciudad_id}):htmlEscape(eventCityLabel(e.ciudad_id||''))||'-'}</div>
           <div class="full record-id">${eventoId ? ('ID: '+eventoId) : '<span style="color:var(--gld-theme-danger,#c00)">SIN ID</span>'}</div>
         </div>
         <div class="card-actions">
@@ -7798,7 +7798,7 @@ function renderFreeEvents_(events){
       <div class="record-collapse-body">
       ${eventExpiryNote146(ev,true)}
       <div class="record-id">ID: ${htmlEscape(id||'SIN ID')}</div>
-      <div class="events-free-row-meta">${htmlEscape([rango,city,ev.lugar].filter(Boolean).join(' · '))}</div>
+      <div class="events-free-row-meta">${[rango?htmlEscape(rango):'',city?ev.ciudad_id===EVENT_VIRTUAL_CITY?htmlEscape(city):window.GLD_CIUDAD_ETIQUETA.markup((evLists.ciudades||[]).find(c=>String(c.ciudad_id)===String(ev.ciudad_id))||{ciudad_id:ev.ciudad_id}):'',ev.lugar?htmlEscape(ev.lugar):''].filter(Boolean).join(' · ')}</div>
       ${ev.organizador?`<div class="events-free-row-meta">Compartido por ${htmlEscape(ev.organizador)}</div>`:''}
       <div class="events-free-row-actions">
         <button type="button" class="secondary" data-evf-action="edit" data-id="${htmlEscape(id)}">Editar</button>
