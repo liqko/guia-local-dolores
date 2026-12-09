@@ -2180,6 +2180,15 @@ async function buscarAnuncioReclamo155(){
   status.textContent=j.hay_mas?'Escribí más letras para encontrar otros anunciantes.':items.length?'Elegí un anunciante de las sugerencias.':'No se encontraron anunciantes con ese nombre.';
  }catch(error){if(seq===claimSearchSequence155)gldClaimReset155_(String(error.message||error));}
 }
+window.GLD_CIUDAD_ETIQUETA.subscribe(()=>{
+ const select=document.getElementById('alta-reclamo-id155'),input=document.getElementById('alta-reclamo-buscar155'),options=document.getElementById('alta-reclamo-opciones155');
+ if(!select||!input||!options||!Array.isArray(comercios))return;
+ const selected=select.value;
+ const chosen=comercios.find(item=>String(item.id)===selected);
+ for(const option of select.options){const item=comercios.find(item=>String(item.id)===option.value);if(item)option.textContent=gldClaimOptionLabel155_(item);}
+ options.replaceChildren(...comercios.map(item=>new Option(gldClaimOptionLabel155_(item),gldClaimOptionLabel155_(item))));
+ if(chosen)input.value=gldClaimOptionLabel155_(chosen);
+});
 document.getElementById('alta-reclamo-buscar155')?.addEventListener('input',()=>{
  ++claimSearchSequence155;
  if(gldClaimResolveChoice155_()){clearTimeout(claimSearchTimer155);document.getElementById('alta-reclamo-status155').textContent='Anunciante seleccionado.';return;}
@@ -4208,10 +4217,10 @@ function pubUiCiudades_(selected=[]){
  const set=new Set(selected.map(String)),max=cfg.ciudades_sin_limite?0:Number(cfg.ciudades_max||0);
  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const province=c=>String(c.pais_id||'')+':'+String(c.provincia_id||c.provincia||c.provincia_visible||'');
- const groups=new Map();for(const c of cities){if(c.provincia_id)groups.set(province(c),window.GLD_CIUDAD_ETIQUETA.provinceLabel(c));}
+ const groups=new Map();for(const c of cities){if(c.provincia_id)groups.set(province(c),c);}
  box.innerHTML=cities.map(c=>'<label class="pub-check"><input type="checkbox" value="'+pubUiEsc_(c.ciudad_id)+'"'+(set.has(String(c.ciudad_id))?' checked':'')+'>'+window.GLD_CIUDAD_ETIQUETA.markup(c)+'</label>').join('')||'<p class="small-muted">No hay ciudades disponibles.</p>';
  host.innerHTML='<label>Cómo elegir las ciudades<select data-city-mode><option value="individual">Una por una</option><option value="province">Por provincia</option><option value="all">Todas las ciudades del catálogo</option></select></label><div data-city-province hidden><label>Provincia<select data-city-province-select><option value="">Seleccioná una provincia</option>'+
- [...groups].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([id,name])=>'<option value="'+pubUiEsc_(id)+'">'+pubUiEsc_(name)+'</option>').join('')+
+ [...groups].sort((a,b)=>window.GLD_CIUDAD_ETIQUETA.provinceLabel(a[1]).localeCompare(window.GLD_CIUDAD_ETIQUETA.provinceLabel(b[1]),'es')).map(([id,c])=>'<option value="'+pubUiEsc_(id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(c,'provinceLabel')+'>'+pubUiEsc_(window.GLD_CIUDAD_ETIQUETA.provinceLabel(c))+'</option>').join('')+
  '</select></label><p>Elegí ciudades de la lista o agregá todas las de la provincia.</p><button type="button" class="secondary" data-city-add>Agregar todas las ciudades de esta provincia</button><button type="button" class="secondary" data-city-remove>Quitar las ciudades de esta provincia</button></div><label data-city-search-label>Buscar ciudad<input type="search" data-city-search placeholder="Escribí las primeras letras"></label><p data-city-message role="status" class="small-muted"></p>';
  const mode=host.querySelector('[data-city-mode]'),prov=host.querySelector('[data-city-province-select]'),search=host.querySelector('[data-city-search]'),message=host.querySelector('[data-city-message]');
  const rows=[...box.querySelectorAll('label')],inputs=[...box.querySelectorAll('input')];
@@ -6730,13 +6739,13 @@ function eventScopeRender145(prefix,scope=eventScopeState145[prefix]){
  const one=document.getElementById(prefix+'-scope-city'),many=document.getElementById(prefix+'-scope-cities'),country=document.getElementById(prefix+'-scope-country'),province=document.getElementById(prefix+'-scope-province');
  function fill(select,rows,valueKey,labelKey,chosen,multiple=false){
   select.replaceChildren();if(!multiple)select.add(new Option('Seleccioná una opción',''));
-  for(const row of rows){const val=String(row[valueKey]||'').trim();if(!val)continue;const option=new Option(valueKey==='ciudad_id'?window.GLD_CIUDAD_ETIQUETA.label(row):String(row[labelKey]||val),val);if(valueKey==='ciudad_id')window.GLD_CIUDAD_ETIQUETA.bind(option,row);option.selected=multiple?(chosen||[]).includes(val):val===chosen;select.add(option);}
+  for(const row of rows){const val=String(row[valueKey]||'').trim();if(!val)continue;const option=new Option(valueKey==='ciudad_id'?window.GLD_CIUDAD_ETIQUETA.label(row):String(row[labelKey]||val),val);if(valueKey==='ciudad_id')window.GLD_CIUDAD_ETIQUETA.bind(option,row);else if(select===province&&row.territory)window.GLD_CIUDAD_ETIQUETA.bind(option,row.territory,'provinceLabel');option.selected=multiple?(chosen||[]).includes(val):val===chosen;select.add(option);}
  }
  if(scope.modo==='CIUDAD')fill(one,cities,'ciudad_id','ciudad_visible',scope.ciudad_id||eventScopeAdvertiserCity145);
  if(scope.modo==='CIUDADES')fill(many,cities,'ciudad_id','ciudad_visible',scope.ciudades||[],true);
  const countries=[...new Map(cities.filter(c=>c.pais_id).map(c=>[c.pais_id,{id:c.pais_id,nombre:c.pais_visible||c.pais||c.pais_id}])).values()];
  fill(country,countries,'id','nombre',scope.pais_id||'');
- const provinces=[...new Map(cities.filter(c=>c.pais_id===scope.pais_id&&c.provincia_id).map(c=>[c.provincia_id,{id:c.provincia_id,nombre:window.GLD_CIUDAD_ETIQUETA.provinceLabel(c)}])).values()];
+ const provinces=[...new Map(cities.filter(c=>c.pais_id===scope.pais_id&&c.provincia_id).map(c=>[c.provincia_id,{id:c.provincia_id,nombre:window.GLD_CIUDAD_ETIQUETA.provinceLabel(c),territory:c}])).values()];
  fill(province,provinces,'id','nombre',scope.provincia_id||'');
  for(const [id,show]of [['city',scope.modo==='CIUDAD'],['cities',scope.modo==='CIUDADES'],['country',['PAIS','PROVINCIA'].includes(scope.modo)],['province',scope.modo==='PROVINCIA']])document.getElementById(prefix+'-scope-'+id+'-wrap').hidden=!show;
  box.hidden=eventModeValue_(prefix)!=='VIRTUAL'&&!(prefix==='ev'&&readEventProgramacionFromUI_().some(p=>p.ciudad_id==='VIRTUAL'));

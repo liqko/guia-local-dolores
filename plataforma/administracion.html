@@ -1415,10 +1415,11 @@ async function ghCargarEventosPublicos(){
   ghRenderEventos();
 }
 function ghTerritoryApply195(j){
+  if(!window.GLD_CIUDAD_ETIQUETA.set(j))return;
   GH_CITIES=Array.isArray(j.ciudades)?j.ciudades:[];
   GH_COUNTRIES=Array.isArray(j.paises)?j.paises:[];
   GH_PROVINCES=Array.isArray(j.provincias)?j.provincias:[];
-  ghSincronizarTerritorio195(true,j.updated_at);
+  ghSincronizarTerritorio195();
 }
 let GH_TERRITORY_PENDING195=null;
 let GH_TERRITORY_LOADED_FOR195=null;
@@ -1444,7 +1445,7 @@ async function ghCargarCiudades(force=false){
 
 function ghDetalleEvento(x){
   const arr=[['ID',ghEventId(x)],['Nombre',ghEventName(x)],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado],['Ciudad',x.ciudad_id?ghCiudadEtiqueta({ciudad_id:x.ciudad_id,ciudad_visible:x.ciudad_visible,provincia_id:x.provincia_id,pais_id:x.pais_id}):x.ciudad_visible],['Categoría',x.categoria],['Lugar',x.lugar],['Dirección',x.direccion],['Fecha desde',x.fecha_desde],['Fecha hasta',x.fecha_hasta],['Hora',x.hora||x.hora_unificada],['Organizador',x.organizador||x.organizador_principal],['Descripción',x.descripcion],['Entradas',x.entradas],['Instagram',x.instagram],['YouTube',x.youtube]].filter(function(p){return String(p[1]||'').trim();});
-  return arr.map(function(p){return '<div style="margin:5px 0"><b>'+esc(p[0])+':</b> '+esc(p[1])+'</div>';}).join('')+'<details style="margin-top:8px"><summary>Datos técnicos completos</summary><pre>'+esc(JSON.stringify(x,null,2))+'</pre></details>';
+  return arr.map(function(p){return '<div style="margin:5px 0"><b>'+esc(p[0])+':</b> '+(p[0]==='Ciudad'&&x.ciudad_id?window.GLD_CIUDAD_ETIQUETA.markup(x):esc(p[1]))+'</div>';}).join('')+'<details style="margin-top:8px"><summary>Datos técnicos completos</summary><pre>'+esc(JSON.stringify(x,null,2))+'</pre></details>';
 }
 function ghToggleDetalle(btn){const box=btn.closest('.item').querySelector('.detailbox');const open=box.style.display==='block';box.style.display=open?'none':'block';btn.textContent=open?'Ver completo':'Ocultar detalle';informarAltura();}
 function ghRenderEvento(x,pending,kind){
@@ -1545,10 +1546,10 @@ function ghTerrIdOf(tipo,row){return String(row?.[tipo+'_id']||row?.id||'');}
 function ghTerrNombre(tipo,row){return String(row?.[tipo+'_visible']||row?.nombre||row?.[tipo]||ghTerrIdOf(tipo,row));}
 function ghTerrRows(tipo){return tipo==='pais'?GH_COUNTRIES:tipo==='provincia'?GH_PROVINCES:GH_CITIES;}
 function ghTerrSelected(tipo){const id=document.getElementById({pais:'ghTerrPais',provincia:'ghTerrProv',ciudad:'ciuSelect'}[tipo])?.value;return ghTerrRows(tipo).find(x=>ghTerrIdOf(tipo,x)===id);}
-function ghSincronizarTerritorio195(authorized=false,updatedAt){
- const catalog={ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES,updated_at:updatedAt};
- window.GLD_CIUDAD_ETIQUETA.set(catalog,{local:!authorized});
- const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(x=>'<option value="'+esc(ghTerrIdOf('ciudad',x))+'">'+esc(window.GLD_CIUDAD_ETIQUETA.label(x))+'</option>').join('');
+function ghSincronizarTerritorio195(){
+ const catalog={ciudades:GH_CITIES,provincias:GH_PROVINCES,paises:GH_COUNTRIES};
+ window.GLD_CIUDAD_ETIQUETA.set(catalog,{local:true});
+ const opts='<option value="">Todas las ciudades</option>'+GH_CITIES.map(x=>'<option value="'+esc(ghTerrIdOf('ciudad',x))+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(window.GLD_CIUDAD_ETIQUETA.label(x))+'</option>').join('');
  for(const id of ['evCiudad','anuCiudad']){
   const select=document.getElementById(id);if(!select)continue;
   const previous=select.value;select.innerHTML=opts;select.value=previous;
@@ -2004,7 +2005,7 @@ async function buscarAnu(){
 async function detalleSus(id){
   document.getElementById('susListado').classList.add('hidden');document.getElementById('susFicha').classList.remove('hidden');
   const box=document.getElementById('detalleSuscriptor');box.textContent='Cargando...';
-  try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(x.residencia_declarada):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',(x.ciudad_predeterminada_id||x.ciudad_id)?ghCiudadEtiqueta({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):''],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>ghCiudadEtiqueta({ciudad_id:city})+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+esc(p[1])+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
+  try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(x.residencia_declarada):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',(x.ciudad_predeterminada_id||x.ciudad_id)?ghCiudadEtiqueta({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):''],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>ghCiudadEtiqueta({ciudad_id:city})+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+(p[0]==='Residencia actual'&&x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.markup(x.residencia_declarada):p[0]==='Ciudad que consulta'&&(x.ciudad_predeterminada_id||x.ciudad_id)?window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):p[0]==='Vínculos por ciudad'?Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:city})+': '+esc(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / '):esc(p[1]))+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
 }
 function volverSuscriptores(){document.getElementById('susFicha').classList.add('hidden');document.getElementById('susListado').classList.remove('hidden');informarAltura();}
 
@@ -3719,7 +3720,7 @@ function ghNodoTipoOptions(tipo){
 function ghNodoCityOptions(value){
  const rows=GH_CITIES.map(x=>({id:String(x.ciudad_id||x.id||''),name:ghCiudadEtiqueta(x)}));
  if(value&&!rows.some(x=>x.id===value))rows.push({id:value,name:value});
- return '<option value="">Seleccioná una ciudad</option>'+rows.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===value?'selected':'')+'>'+esc(x.name)+'</option>').join('');
+ return '<option value="">Seleccioná una ciudad</option>'+rows.map(x=>'<option value="'+esc(x.id)+'" '+(x.id===value?'selected':'')+window.GLD_CIUDAD_ETIQUETA.attrs({ciudad_id:x.id})+'>'+esc(x.name)+'</option>').join('');
 }
 function ghNodoRow(x,nuevo=false){
  const id=String(x.nodo_id||x.id||''),city=String(x.ciudad_id||''),c=GH_CITIES.find(x=>String(x.ciudad_id||x.id||'')===city)||{};

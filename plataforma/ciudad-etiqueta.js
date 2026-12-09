@@ -38,15 +38,15 @@ if(typeof root.BroadcastChannel==='function'){
  channel.onmessage=e=>applyChange({...e.data,remote:true});
 }
 function set(data,{local=false}={}){
- if(!data||!Array.isArray(data.ciudades))return;
+ if(!data||!Array.isArray(data.ciudades))return false;
  if(!local&&data!==catalog){
   const serverAt=Date.parse?.(data.updated_at)||0;
-  if(serverAt&&serverAt<serverAuthorityAt)return;
+  if(serverAt&&serverAt<serverAuthorityAt)return false;
   if(serverAt)serverAuthorityAt=serverAt;
   authorityAt=Math.max(authorityAt,Date.now());
   for(const [key,change] of changes)if(!serverAt||!change.serverAt||change.serverAt<=serverAt)changes.delete(key);
  }
- catalog=data;notify({catalog:true});
+ catalog=data;notify({catalog:true});return true;
 }
 function updated(row,kind,key){
  const change=changes.get(kind+':'+key);
