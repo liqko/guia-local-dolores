@@ -59,6 +59,13 @@ function env(withObserver=true){
  assert.equal(preview(cloud,''),cloud);assert.equal(preview(cloud,'constructor'),cloud);
  assert.equal(preview(preview(cloud,'badge'),'badge'),preview(cloud,'badge'));
  assert.equal(media.GLD_MEDIA.imageUrl('https://drive.google.com/file/d/ABC-123/view'),drive);
+ assert(media.GLD_MEDIA.isDirectImage('https://drive.google.com/file/d/ABC-123/view'));
+ assert.equal(media.GLD_MEDIA.imageAttr('https://drive.google.com/open?id=ABC-123'),drive);
+ assert(html.includes('const original=GLD_MEDIA.imageUrl(url)'));
+ const form=fs.readFileSync('plataforma/commerce-form.js','utf8');
+ assert.equal((form.match(/<img src="\$\{GLD_MEDIA\.imageAttr\(/g)||[]).length,3);
+ for(const page of ['login','administracion'])assert(fs.readFileSync('plataforma/'+page+'.html','utf8').indexOf('imagenes-publicas.js')<fs.readFileSync('plataforma/'+page+'.html','utf8').indexOf('commerce-form.js'));
+ assert(fs.readFileSync('plataforma/login.html','utf8').includes('GLD_MEDIA.imageAttr(logo)'));
  assert(html.includes("gldCardImageAttrs(u,'insignia')"));assert(html.includes(",'badge')}"));
  console.log('PASS variantes acotadas, original preservado, recuperación única y ausencia de nuevos reintentos tras retirada');
  // Escala de URLs de Instagram: recorrido completo y repetición secuencial.

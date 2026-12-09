@@ -13,6 +13,10 @@
  }
  /** @param {unknown} value @returns {string} */
  function imageAttr(value){return imageUrl(value).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#039;');}
+ function isInstagramPost(url) { return typeof url === "string" && /^https?:\/\/(www\.)?instagram\.com\/p\//.test(url); }
+ function isDirectImage(url) { url=imageUrl(url); return /\.(png|jpe?g|gif|webp|bmp|svg|tiff?|ico)(\?.*)?$/i.test(url) || (typeof url === 'string' && url.includes('googleusercontent.com/d/')); }
+ function isVideoFile(url){ return typeof url === 'string' && /\.(mp4|webm|ogg)(\?.*)?$/i.test(url); }
+ function isYouTube(url){ return typeof url === 'string' && /youtu(be\.com|\.be)/i.test(url); }
  // Variantes exclusivamente de vistas reducidas; nunca cambiar el original guardado.
  const previewSizes=Object.freeze({badge:160,insignia:256,logo:384,gallery:320});
  function previewUrl(value,kind){
@@ -29,5 +33,5 @@
   }
   return original;
  }
- root.GLD_MEDIA={imageUrl,imageAttr,previewUrl};
+ root.GLD_MEDIA={imageUrl,imageAttr,previewUrl,isInstagramPost,isDirectImage,isVideoFile,isYouTube};
 })(window);

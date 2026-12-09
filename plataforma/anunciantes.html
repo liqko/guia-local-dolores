@@ -10,7 +10,6 @@
 <script src="/plataforma/tarjetas-imagenes.js?v=145"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
-<script src="/plataforma/territorio-cache.js?v=2"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/consumo-v44.js?v=142"></script>
 
@@ -1218,10 +1217,9 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       return String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     }
     function gldCardImageAttrs(url,kind){
-      url=window.GLD_MEDIA?.imageUrl(url)||url;
-      const preview=window.GLD_MEDIA?.previewUrl?.(url,kind)||url;
-      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(preview,url);
-      return 'loading="lazy" decoding="async" src="'+gldMediaAttribute_(url)+'"';
+      const original=GLD_MEDIA.imageUrl(url);
+      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(GLD_MEDIA.previewUrl(original,kind),original);
+      return 'loading="lazy" decoding="async" src="'+GLD_MEDIA.imageAttr(original)+'"';
     }
     async function fetchInstagramImage(url){
       return window.GLD_CARD_IMAGES
@@ -1239,10 +1237,6 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       return "";
     }
 
-    function isInstagramPost(url) { return typeof url === "string" && /^https?:\/\/(www\.)?instagram\.com\/p\//.test(url); }
-    function isDirectImage(url) { return /\.(png|jpe?g|gif|webp|bmp|svg|tiff?|ico)(\?.*)?$/i.test(url) || (typeof url === 'string' && url.includes('googleusercontent.com/d/')); }
-    function isVideoFile(url){ return typeof url === 'string' && /\.(mp4|webm|ogg)(\?.*)?$/i.test(url); }
-    function isYouTube(url){ return typeof url === 'string' && /youtu(be\.com|\.be)/i.test(url); }
     function getYouTubeEmbedUrl(url, autoplay){
       try{
         let id = '';
@@ -1264,46 +1258,47 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       return window.GLD_ADULT?.hasGrant?.()?null:window.GLD_PAQUETE_CIUDAD?.get(city);
     }
 
-    function verificarPublicacion(paquete,family,data,context){
-      return window.GLD_PAQUETE_CIUDAD.replaceWithVerifiedRows(paquete,family,data,context);
+    // La lectura ordinaria no tiene un segundo circuito de módulos ni de visibilidad.
+    function requirePublicModule(paquete,family){
+      const data=paquete?.modules?.[family];
+      if(data?.success!==true)throw Error('No hay una edición vigente disponible.');
+      return data;
     }
 
-    const verificacionesAgrupadas=new WeakMap();
-    async function visibilidadAgrupada(paquete,city,family,context){
-      if(!paquete?.needsVerification||!city)return null;
-      let lote=verificacionesAgrupadas.get(paquete);
-      if(family==='guide'&&(!lote||Date.now()>=lote.hasta)){
-        const names=['guide','events','promos','activities','ads'].filter(name=>!paquete.modules[name]);
-        if(names.length<2)return null;
-        const url=new URL(GLD_WORKER_ORIGIN+'/guide');
-        url.searchParams.set('vista','visibilidad-lote');
-        url.searchParams.set('ciudad_id',city);
-        for(const name of names)url.searchParams.append('modulo',name);
-        const request=gldFetchJson(url.toString(),{cache:'no-store'},{timeoutMs:3000,retries:0})
-          .then(({data})=>data?.success===true&&data.ciudad_id===String(city)?data.modules:null)
-          .catch(()=>null);
-        lote={hasta:Date.now()+15000,request};
-        verificacionesAgrupadas.set(paquete,lote);
+    let cargaCatalogoTerritorial;
+    async function obtenerCatalogoTerritorial(timeoutMs) {
+      try {
+        if(window.parent!==window && window.parent.GLD_CATALOGO_TERRITORIAL){
+          return window.parent.GLD_CATALOGO_TERRITORIAL.load(timeoutMs);
+        }
+      } catch (_) {}
+      if(!window.GLD_CATALOGO_TERRITORIAL){
+        cargaCatalogoTerritorial ||= new Promise((resolve,reject)=>{
+          const script=document.createElement('script');
+          script.src='/plataforma/territorio-cache.js';
+          script.onload=resolve;
+          script.onerror=()=>{
+            script.remove();
+            reject(new Error('No se pudo cargar el catálogo territorial.'));
+          };
+          document.head.appendChild(script);
+        }).finally(()=>{cargaCatalogoTerritorial=undefined;});
+        await cargaCatalogoTerritorial;
       }
-      if(!lote||Date.now()>=lote.hasta)return null;
-      const data=(await lote.request)?.[family];
-      return data?verificarPublicacion(paquete,family,data,context):null;
+      return window.GLD_CATALOGO_TERRITORIAL.load(timeoutMs);
     }
 
     async function jsonpApi(params={}, timeoutMs=15000) {
       const action=String(params.action||'').trim().toLowerCase();
       let u,paquete;
 
-      if(action==='ubicaciones')return window.GLD_CATALOGO_TERRITORIAL.load(timeoutMs);
+      if(action==='ubicaciones')return obtenerCatalogoTerritorial(timeoutMs);
 
       if(action==='guia'){
         paquete=await gldPaquetePublico(params.ciudad_id);
-        if(paquete?.modules.guide)return paquete.modules.guide;
-        const verificado=paquete?.needsVerification&&await visibilidadAgrupada(paquete,params.ciudad_id,'guide');
-        if(verificado)return verificado;
+        if(paquete)return requirePublicModule(paquete,'guide');
         u=new URL(GLD_WORKER_ORIGIN+'/guide');
         u.searchParams.set('compact','1');
-        if(paquete?.needsVerification)u.searchParams.set('vista','visibilidad');
         if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
       }else if(action==='ubicaciones'){
         u=new URL(GLD_WORKER_ORIGIN+'/territory/public');
@@ -1316,10 +1311,10 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try{
-        const r = await fetch(u.toString(), {signal:controller.signal,cache:paquete?.needsVerification?'reload':action==='guia'?'no-store':'default'});
+        const r = await fetch(u.toString(), {signal:controller.signal,cache:action==='guia'?'no-store':'default'});
         if(!r.ok) throw new Error('HTTP '+r.status);
         const data=await r.json();
-        return action==='guia' ? verificarPublicacion(paquete,'guide',data) : data;
+        return data;
       }finally{
         clearTimeout(timer);
       }
@@ -1538,45 +1533,11 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
       }finally{btn.disabled=false;}
     }
 
-    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [] };
+    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [], terminosBusqueda: [] };
     let relacionesSedesGlobales = {};
     let metaPorIdGlobal = {};
     let bootstrapCompletoPromise = null;
     const guiaPrefetchCache = new Map();
-    const GUIA_LOCAL_CACHE_PREFIX = 'gld_guia_cache_v3:';
-    const GUIA_LOCAL_CACHE_MS = 24 * 60 * 60 * 1000;
-
-    function guiaLocalCacheKey(paisId, provinciaId, ciudadId){
-      return GUIA_LOCAL_CACHE_PREFIX + guiaKey(paisId, provinciaId, ciudadId);
-    }
-
-    function leerGuiaLocalCache(paisId, provinciaId, ciudadId){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        const raw = localStorage.getItem(guiaLocalCacheKey(paisId, provinciaId, ciudadId));
-        if(!raw) return null;
-        const parsed = JSON.parse(raw);
-        if(!parsed || !parsed.data || (Date.now() - Number(parsed.ts || 0)) > GUIA_LOCAL_CACHE_MS) return null;
-        const cachedData = parsed.data;
-        if(Array.isArray(cachedData) && cachedData.length===0) return null;
-        if(cachedData && !Array.isArray(cachedData) && typeof cachedData === 'object'){
-          const nested = Array.isArray(cachedData.results) ? cachedData.results : (Array.isArray(cachedData.data) ? cachedData.data : null);
-          if(nested && nested.length===0) return null;
-        }
-        return cachedData;
-      }catch(e){ return null; }
-    }
-
-    function guardarGuiaLocalCache(paisId, provinciaId, ciudadId, data){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        localStorage.setItem(
-          guiaLocalCacheKey(paisId, provinciaId, ciudadId),
-          JSON.stringify({ts:Date.now(), data:data})
-        );
-      }catch(e){}
-    }
-
     function guiaKey(paisId, provinciaId, ciudadId){
       return [paisId, provinciaId, ciudadId].map(v => String(v || '').trim()).join('|');
     }
@@ -1598,9 +1559,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             pais_id:paisId,
             provincia_id:provinciaId,
             ciudad_id:ciudadId
-          }).then(data => {
-            guardarGuiaLocalCache(paisId, provinciaId, ciudadId, data);
-            return data;
           }).catch(err => {
             guiaPrefetchCache.delete(key);
             throw err;
@@ -1624,117 +1582,40 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
     /* Integración con agenda de eventos: usa el MISMO origen de datos de la página Eventos. */
     const EVENTS_WEBAPP_URL = "https://login.liqkoargentina.workers.dev/events-new";
     const EVENTS_ENDPOINT = EVENTS_WEBAPP_URL;
-    const EVENTS_PAGE_URL = 'https://guialocal.ar/plataforma/eventos.html';
+    const EVENTS_PAGE_URL = '/plataforma/eventos.html';
 
     /* Promociones se consulta exclusivamente mediante el Worker actual. */
     const PROMOS_ENDPOINT = 'https://login.liqkoargentina.workers.dev/promos';
-    const PROMOS_PAGE_URL = 'https://guialocal.ar/plataforma/promos.html';
-    const ACTIVIDADES_PAGE_URL = 'https://guialocal.ar/plataforma/actividades.html';
+    const PROMOS_PAGE_URL = '/plataforma/promos.html';
+    const ACTIVIDADES_PAGE_URL = '/plataforma/actividades.html';
     const ACTIVIDADES_ENDPOINT = "https://login.liqkoargentina.workers.dev/actividades";
 
-    let bannersPromise=null;
-    const GLD_PUBLICIDAD_CACHE_PREFIX='gld_publicidad_guia_cache_v2:';
-    // Cada ciudad conserva su propia carga, sin reutilizar datos de otra ciudad.
-    const moduloPromises=new Map();
-    const GLD_MODULO_CACHE_MS=24*60*60*1000;
-    const GLD_EVENTOS_CACHE_PREFIX='gld_eventos_modulo_cache_v2:';
-    const GLD_PROMOS_CACHE_PREFIX='gld_promos_modulo_cache_v2:';
-    const GLD_ACTIVIDADES_CACHE_PREFIX='gld_actividades_modulo_cache_v2:';
-
-    function gldLeerModuloCache(prefix,ciudadId){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        const raw=localStorage.getItem(prefix+String(ciudadId||'').trim());
-        if(!raw) return null;
-        const x=JSON.parse(raw);
-        if(!x || !x.data || x.data.success!==true || Date.now()-Number(x.ts||0)>GLD_MODULO_CACHE_MS) return null;
-        return x.data;
-      }catch(e){return null;}
+    // Las rutas por módulo se conservan exclusivamente para la autorización +18.
+    async function obtenerModuloProtegido(endpoint,action,ciudadId){
+      const url=new URL(endpoint);
+      url.searchParams.set('ciudad_id',String(ciudadId||''));
+      if(action)url.searchParams.set('action',action);
+      const {data}=await gldFetchJson(url.toString(),{cache:'no-store'},{retries:0});
+      if(data?.success!==true)throw Error('Contenido no disponible.');
+      return data;
     }
-
-    function gldGuardarModuloCache(prefix,ciudadId,data){
-      if(window.GLD_ADULT?.hasGrant?.())return null;
-      try{
-        localStorage.setItem(prefix+String(ciudadId||'').trim(),JSON.stringify({ts:Date.now(),data}));
-      }catch(e){}
-    }
-
-    function obtenerModuloCiudad(endpoint,prefix,action='',ciudadId=ciudadSeleccionada,requireFresh=false,verifyOnly=false){
-      const city=String(ciudadId||'').trim();
-      if(!city)return Promise.reject(new Error('Seleccioná una ciudad'));
-      const key=prefix+city+(verifyOnly?':verify':requireFresh?':fresh':'');
-      if(!moduloPromises.has(key)){
-        const cached=(requireFresh||verifyOnly)?null:gldLeerModuloCache(prefix,city);
-        const u=new URL(endpoint);
-        u.searchParams.set('ciudad_id',city);
-        if(action)u.searchParams.set('action',action);
-        if(verifyOnly)u.searchParams.set('vista','visibilidad');
-        const pending=cached?Promise.resolve(cached):gldFetchJson(u.toString(),(requireFresh||verifyOnly)?{cache:'no-store'}:{}).then(({data})=>{
-          if(!data || data.success!==true)throw new Error((data && data.message) || 'Contenido no disponible');
-          if(!verifyOnly)gldGuardarModuloCache(prefix,city,data);
-          return data;
-        });
-        // Compartir únicamente solicitudes pendientes: una respuesta anterior no debe
-        // bloquear para siempre la comprobación de vigencia de la caché local.
-        const tracked=pending.finally(()=>{
-          if(moduloPromises.get(key)===tracked)moduloPromises.delete(key);
-        });
-        moduloPromises.set(key,tracked);
-      }
-      return moduloPromises.get(key);
-    }
-
     async function obtenerEventosPromise(ciudadId=ciudadSeleccionada){
       const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.events ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'events'):null) ?? verificarPublicacion(paquete,'events',await obtenerModuloCiudad(EVENTS_WEBAPP_URL,GLD_EVENTOS_CACHE_PREFIX,'',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
+      return paquete?requirePublicModule(paquete,'events'):obtenerModuloProtegido(EVENTS_WEBAPP_URL,'',ciudadId);
     }
     async function obtenerPromosPromise(ciudadId=ciudadSeleccionada){
       const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.promos ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'promos'):null) ?? verificarPublicacion(paquete,'promos',await obtenerModuloCiudad(PROMOS_ENDPOINT,GLD_PROMOS_CACHE_PREFIX,'',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
+      return paquete?requirePublicModule(paquete,'promos'):obtenerModuloProtegido(PROMOS_ENDPOINT,'',ciudadId);
     }
     async function obtenerActividadesPromise(ciudadId=ciudadSeleccionada){
       const paquete=await gldPaquetePublico(ciudadId);
-      return paquete?.modules.activities ?? (paquete?.needsVerification?await visibilidadAgrupada(paquete,ciudadId,'activities'):null) ?? verificarPublicacion(paquete,'activities',await obtenerModuloCiudad(ACTIVIDADES_ENDPOINT,GLD_ACTIVIDADES_CACHE_PREFIX,'publicas',ciudadId,paquete?.stale===true,Boolean(paquete?.needsVerification)));
+      return paquete?requirePublicModule(paquete,'activities'):obtenerModuloProtegido(ACTIVIDADES_ENDPOINT,'publicas',ciudadId);
     }
-
     async function obtenerBannersPromise(){
       const paquete=await gldPaquetePublico(ciudadSeleccionada);
-      const ads=paquete?await window.GLD_PAQUETE_CIUDAD.module(ciudadSeleccionada,'ads','GUIA'):null;
-      if(ads)return ads;
-      if(paquete?.stale){
-        const verificado=paquete.needsVerification&&await visibilidadAgrupada(paquete,ciudadSeleccionada,'ads','GUIA');
-        if(verificado)return verificado;
-        const url=new URL(publicidadPublicaUrl('GUIA'));
-        if(paquete.needsVerification)url.searchParams.set('vista','visibilidad');
-        const {data}=await gldFetchJson(url.toString(),{cache:'no-store'});
-        return verificarPublicacion(paquete,'ads',data,'GUIA');
-      }
-      return obtenerBannersRemotos();
-    }
-    function obtenerBannersRemotos(){
-      if(!bannersPromise){
-        const ciudadId=String(ciudadSeleccionada||'').trim();
-        const cached=gldLeerModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId);
-        if(cached){
-          bannersPromise=Promise.resolve(cached);
-          // La publicidad visible no espera la red; se renueva silenciosamente.
-          gldFetchJson(publicidadPublicaUrl('GUIA'),{timeoutMs:6000,retries:1,retryDelay:400})
-            .then(({data})=>{ if(data) gldGuardarModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId,data); })
-            .catch(()=>{});
-        }else{
-          bannersPromise=gldFetchJson(publicidadPublicaUrl('GUIA'),{timeoutMs:6500,retries:1,retryDelay:400})
-            .then(({data})=>{
-              gldGuardarModuloCache(GLD_PUBLICIDAD_CACHE_PREFIX,ciudadId,data);
-              return data;
-            })
-            .catch(err=>{
-              bannersPromise=null;
-              console.warn('Publicidad Guía:',err);
-              return {success:false,publicidades:[]};
-            });
-        }
-      }
-      return bannersPromise;
+      if(paquete)return await window.GLD_PAQUETE_CIUDAD.module(ciudadSeleccionada,'ads','GUIA')??{success:true,publicidades:[]};
+      const {data}=await gldFetchJson(publicidadPublicaUrl('GUIA'),{cache:'no-store'},{retries:0});
+      return data;
     }
 
     let gldLiberarCargaSecundaria = null;
@@ -1919,17 +1800,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function activeEventsForAdvertiser(item){
           return activeEvents.filter(ev => eventMatchesAdvertiser(ev, item));
         }
-        /* Puente entre los dos embeds (GitHub -> Jimdo -> GitHub).
-           Además de nombre/ID guardamos las claves EXACTAS de los eventos que ya fueron
-           detectados en esta ficha. Así Eventos no necesita volver a adivinar la relación. */
-        const EVENTS_FILTER_STORAGE_KEY = 'gld_eventos_filter';
-        function eventBridgeKey(ev){
-          const nombre = normalizar(ev && (ev.nombre_evento || ev.nombre));
-          const desde = String(ev && (ev.fecha_desde || ev.fechaDesde || ev.fecha_desde_iso || ev.fecha || '') || '').trim();
-          const hasta = String(ev && (ev.fecha_hasta || ev.fechaHasta || ev.fecha_hasta_iso || '') || '').trim();
-          const org = normalizar(ev && (ev.organizador || ev.organizador_principal));
-          return [nombre, desde, hasta, org].join('|');
-        }
         function renderEventosActivosButton(item){
           const matches = activeEventsForAdvertiser(item);
           if(!matches.length) return '';
@@ -1938,12 +1808,8 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if(ciudadSeleccionada)params.set('ciudad_id',ciudadSeleccionada);
           const label = matches.length === 1 ? 'Ver evento activo' : `Ver ${matches.length} eventos activos`;
           const safeName = String(item.nombre || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          const bridgePayload = {
-            organizador: String(item.nombre || '').trim(),
-            event_keys: matches.map(eventBridgeKey).filter(Boolean)
-          };
-          const payload = encodeURIComponent(JSON.stringify(bridgePayload));
-          return `<a class="eventos-activos-btn" href="${EVENTS_PAGE_URL}?${params.toString()}" target="_top" data-event-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.eventFilter||''));d.ts=Date.now();localStorage.setItem('gld_eventos_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-calendar-days"></i> ${label}</a>`;
+          const query=params.toString().replace(/&/g,'&amp;');
+          return `<a class="eventos-activos-btn" href="${EVENTS_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-calendar-days"></i> ${label}</a>`;
         }
 
         /* Índice local de promos activas. */
@@ -1983,13 +1849,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         }
 
         function promoMatchesAdvertiser(p, item){
-          const promoSedeId = String(p && p.sede_id || '').trim();
-          const sedesItem = cardSedeIds(item);
-          if(promoSedeId && sedesItem.includes(promoSedeId)) return true;
-
           const itemIds = advertiserIds(item);
           const promoId = String(p && (p.anunciante_id || p.id_comercio || p.comercio_id || p.id_anunciante || '') || '').trim();
-          if(promoId && itemIds.includes(promoId)) return true;
+          const promoSedeId = String(p && p.sede_id || '').trim();
+          const sedesItem = cardSedeIds(item);
+          if(promoId && itemIds.length && !itemIds.includes(promoId)) return false;
+          if(promoSedeId && sedesItem.length) return sedesItem.includes(promoSedeId);
+          if(promoId && itemIds.length) return true;
 
           const itemName = normalizar(item && item.nombre);
           const promoName = normalizar(p && (p.anunciante || p.nombre || p.comercio));
@@ -2008,15 +1874,6 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return activePromos.filter(p => promoMatchesCurrentCity(p) && promoMatchesAdvertiser(p, item));
         }
 
-        function promoBridgeKey(p){
-          const pid = String(p && p.promo_id || '').trim();
-          if(pid) return 'id:' + pid;
-          const nombre = normalizar(p && (p.anunciante || p.nombre));
-          const promo = normalizar(p && p.promo);
-          const desde = String(p && p.desde || '').trim();
-          const hasta = String(p && p.hasta || '').trim();
-          return ['fallback', nombre, promo, desde, hasta].join('|');
-        }
         function renderPromosActivasButton(item){
           const matches = activePromosForAdvertiser(item);
           if(!matches.length) return '';
@@ -2026,23 +1883,15 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const params = new URLSearchParams();
 
           params.set('anunciante', String(item.nombre || '').trim());
-          if(ids.length) params.set('id_comercio', ids[0]);
+          for(const id of new Set(ids)) params.append('id_comercio', id);
           if(ciudadSeleccionada) params.set('ciudad_id', ciudadSeleccionada);
-          if(sedeIds.length === 1) params.set('sede_id', sedeIds[0]);
+          for(const id of sedeIds) params.append('sede_id', id);
 
           const label = matches.length === 1 ? 'Ver promo activa' : `Ver ${matches.length} promos activas`;
           const safeName = String(item.nombre || '').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
-          const bridgePayload = {
-            anunciante: String(item.nombre || '').trim(),
-            id_comercio: ids.length ? ids[0] : '',
-            ciudad_id: String(ciudadSeleccionada || '').trim(),
-            sede_id: sedeIds.length === 1 ? sedeIds[0] : '',
-            promo_keys: matches.map(promoBridgeKey).filter(Boolean)
-          };
-
-          const payload = encodeURIComponent(JSON.stringify(bridgePayload));
-          return `<a class="promos-activas-btn" href="${PROMOS_PAGE_URL}?${params.toString()}" target="_top" data-promo-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.promoFilter||''));d.ts=Date.now();localStorage.setItem('gld_promos_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-tags"></i> ${label}</a>`;
+          const query = params.toString().replace(/&/g,'&amp;');
+          return `<a class="promos-activas-btn" href="${PROMOS_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-tags"></i> ${label}</a>`;
         }
 
         let activeActivities = [];
@@ -2057,19 +1906,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const matches=activeActivitiesForAdvertiser(item);
           if(!matches.length) return '';
 
-          const ids=advertiserIds(item);
           const label=matches.length===1 ? 'Ver actividad activa' : `Ver ${matches.length} actividades activas`;
           const safeName=String(item.nombre||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          const bridgePayload={
-            anunciante:String(item.nombre||'').trim(),
-            anunciante_id:ids.length?ids[0]:'',
-            ciudad_id:String(ciudadSeleccionada||'').trim(),
-            actividad_ids:matches.map(a=>String(a&&a.actividad_id||'').trim()).filter(Boolean)
-          };
-          const payload=encodeURIComponent(JSON.stringify(bridgePayload));
-
-          const destino=new URL(ACTIVIDADES_PAGE_URL);destino.searchParams.set('anunciante_id',ids[0]);if(ciudadSeleccionada)destino.searchParams.set('ciudad_id',ciudadSeleccionada);
-          return `<a class="actividades-activas-btn" href="${destino.toString()}" target="_top" data-actividad-filter="${payload}" onclick="try{const d=JSON.parse(decodeURIComponent(this.dataset.actividadFilter||''));d.ts=Date.now();localStorage.setItem('gld_actividades_filter',JSON.stringify(d));}catch(e){}" aria-label="${label} de ${safeName}"><i class="fas fa-bullseye"></i> ${label}</a>`;
+          const params=new URLSearchParams();
+          if(ciudadSeleccionada) params.set('ciudad_id',ciudadSeleccionada);
+          for(const id of new Set(advertiserIds(item))) params.append('anunciante_id',id);
+          const query=params.toString().replace(/&/g,'&amp;');
+          return `<a class="actividades-activas-btn" href="${ACTIVIDADES_PAGE_URL}?${query}" target="_top" aria-label="${label} de ${safeName}"><i class="fas fa-bullseye"></i> ${label}</a>`;
         }
 
         function capitalizarFrase(str){
@@ -2285,7 +2128,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                 /contrat|servicio/.test(n)?'🤝':'🏷️';
               ico.setAttribute('aria-hidden','true');b.appendChild(ico);
             }else if(insignia){
-              const im=document.createElement('img');im.src=String(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
+              const im=document.createElement('img');im.src=GLD_MEDIA.imageUrl(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
             }else{
               const ico=document.createElement('span');ico.className='gld-chip-symbol';
               const n=nombre.toLocaleLowerCase('es-AR');
@@ -2586,9 +2429,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if (imagenes.length > 1) {
             html += `<div class="galeria-carrusel">`;
             imagenes.forEach((url, idx) => {
-              if (isInstagramPost(url)) {
+              if (GLD_MEDIA.isInstagramPost(url)) {
                 html += `<span id="instaimg-${galeriaId}-${idx}" data-post="${gldMediaAttribute_(url)}" class="galeria-placeholder">Cargando…</span>`;
-              } else if (isDirectImage(url)) {
+              } else if (GLD_MEDIA.isDirectImage(url)) {
                 html += `<img class="thumbnail" ${gldCardImageAttrs(url,'gallery')} alt="Imagen galería" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
               } else {
                 let dom = ""; try { dom = (new URL(url)).hostname; } catch(e) { dom = url; }
@@ -2598,9 +2441,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             html += `</div><span class="segmento-doble"></span>`;
           } else {
             const url = imagenes[0];
-            if (isInstagramPost(url)) {
+            if (GLD_MEDIA.isInstagramPost(url)) {
               html += `<span id="instaimg-${galeriaId}-0" data-post="${gldMediaAttribute_(url)}" class="galeria-placeholder" style="width:100%;height:140px;line-height:140px;">Cargando…</span><span class="segmento-doble"></span>`;
-            } else if (isDirectImage(url)) {
+            } else if (GLD_MEDIA.isDirectImage(url)) {
               html += `<div class="gld-galeria-simple"><img class="thumbnail solo" ${gldCardImageAttrs(url)} alt="Imagen" ${accionImagenNivel_(item,nivelVisual,imagenes,0)}></div>` +
                 `<span class="segmento-doble"></span>`;
             } else {
@@ -2610,7 +2453,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           }
           setTimeout(() => {
             imagenes.forEach((url, idx) => {
-              if(!isInstagramPost(url))return;
+              if(!GLD_MEDIA.isInstagramPost(url))return;
               const el=document.getElementById(`instaimg-${galeriaId}-${idx}`);
               if(!el||el.dataset.post!==url)return;
               const loadPost=async()=>{
@@ -2894,7 +2737,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                         }
                         if(posterUrl){
                           const img = document.createElement('img');
-                          img.src = posterUrl; img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
+                          img.src = GLD_MEDIA.imageUrl(posterUrl); img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
                           containerEl.appendChild(img);
                         }
                         containerEl.dataset.embedUrl = embedUrl;
@@ -2976,7 +2819,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               if(replayBtn) replayBtn.style.display = 'none';
               return;
             }
-            if(ds && isVideoFile(ds)){
+            if(ds && GLD_MEDIA.isVideoFile(ds)){
               const video = document.createElement('video');
               video.src = ds; video.muted = true; video.playsInline = true; video.autoplay = true; video.preload = 'metadata'; video.controls = true;
               video.style.width = '100%'; video.style.height = '100%'; video.style.border = 'none';
@@ -3180,7 +3023,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const url = imagenes[current];
               imgWrap.innerHTML = '';
               const img = document.createElement('img');
-              img.src = url; img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
+              img.src = GLD_MEDIA.imageUrl(url); img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
               imgWrap.appendChild(img);
               indicador.textContent = `${current + 1} / ${imagenes.length}`;
               if (imagenes.length <= 1) { btnIzq.style.display = 'none'; btnDer.style.display = 'none'; }
@@ -3350,6 +3193,54 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           ].filter(Boolean).join(' ');
         }
 
+
+        // El catálogo confirmado sólo amplía equivalencias; nunca agrega prestaciones a una ficha.
+        function gldNormalizarTermino_(value){
+          return String(value??'').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        }
+        function gldPlanBusqueda_(query,rows){
+          const clean=gldNormalizarTermino_(query).replace(/^(?:(?:hola|buen dia|buenas tardes|buenas noches|por favor|quiero|quisiera|necesito|busco|buscar|encontrar|encontrame|mostrame|donde hay|donde puedo|conseguir|un|una|unos|unas|el|la|los|las)\b\s*)+/,'').replace(/\s+por favor$/,'').trim();
+          if(!clean)return [];
+          const index=new Map();
+          for(const row of rows||[]){
+            if(!row||row.activo===false)continue;
+            const aliases=[...new Set([row.nombre,...String(row.sinonimos||'').split(',')].map(gldNormalizarTermino_).filter(Boolean))];
+            for(const alias of aliases){if(!index.has(alias))index.set(alias,[]);index.get(alias).push({row,aliases});}
+          }
+          const words=clean.split(' '), result=[];
+          for(let i=0;i<words.length;){
+            let matched=false;
+            for(let end=words.length;end>i;end--){
+              const phrase=words.slice(i,end).join(' '),entries=index.get(phrase);
+              if(entries){result.push({phrase,entries});i=end;matched=true;break;}
+            }
+            if(!matched){
+              const word=words[i++];
+              if(!['con','y','de','del','para','un','una','el','la','los','las','en','al'].includes(word))result.push({phrase:word,entries:[]});
+            }
+          }
+          return result;
+        }
+        function gldCoincideBusqueda_(item,sede,plan){
+          if(!plan.length)return true;
+          const nivel=Number(item.nivel);
+          const visible={...item,sedes:sede?[sede]:[]};
+          const content=' '+gldNormalizarTermino_(textoGlobalItem(visible))+' ';
+          const has=value=>content.includes(' '+value+' ');
+          const declared=new Set(String(sede?.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean));
+          const activePrest=new Set((catalogosGlobales.prestaciones||[]).filter(x=>x.activo!==false).map(x=>String(x.prestacion_id||x.id||'')));
+          return plan.every(part=>{
+            if(!part.entries.length)return has(part.phrase);
+            return part.entries.some(({row,aliases})=>{
+              const ref=String(row.referencia_id||'');
+              if(row.tipo==='prestacion')return !!sede&&!!ref&&activePrest.has(ref)&&permisoNivel_(nivel,'servicios_iconos_habilitados',false)&&declared.has(ref);
+              if(row.tipo==='categoria'&&ref)return canonicalCategoriaIds(item).includes(ref);
+              if(row.tipo==='actividad'&&ref)return !!sede&&sedeActIds(sede).includes(ref);
+              return aliases.some(has);
+            });
+          });
+        }
+
         // Una ficha abierta desde la navegación actual conserva página y filtros en memoria.
         // No se recargan datos, y Volver recupera exactamente esa selección.
         let gldEstadoAnteriorFicha_=null;
@@ -3406,6 +3297,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             if(boton)boton.textContent=gldEstadoAnteriorFicha_?'Volver a los resultados anteriores':'Volver a toda la guía';
           }
           const qGlobal=normalizar(buscadorGlobal.value.trim());
+          const planBusqueda=gldPlanBusqueda_(qGlobal,catalogosGlobales.terminosBusqueda);
           const clasificacion=String(selectClasificacion.value||'').trim();
           const segmentoElegido=String(selectSegmento.value||'').trim();
           const categoriaElegida=String(selectCategoria.value||'').trim();
@@ -3432,7 +3324,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const hayBusquedaEspecifica=!!(cercaActivo || qGlobal || clasificacion || segmentoElegido || categoriaElegida || actividadesFiltro.length || accionesElegidas.length || fichaCompartida.get('anunciante_id'));
           const filtrados=base.map(item=>{
             const sedes=sedesPublicables_(item,Number(item.nivel));
-            const coincideAnunciante=!qGlobal||normalizar(textoGlobalItem({...item,sedes:[]})).includes(qGlobal);
+            const coincideAnunciante=gldCoincideBusqueda_(item,null,planBusqueda);
             if(!sedes.length)return requiereSede||cercaActivo||!coincideAnunciante?null:item;
             const coincidentes=sedes.filter(sede=>{
               if(clasificacion.startsWith('ACT:')&&!sedeActIds(sede).includes(clasificacion.slice(4)))return false;
@@ -3440,7 +3332,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const accionesSede=sedeAccIds(sede);
               if(accionesElegidas.length&&!accionesElegidas.some(id=>accionesSede.includes(id)))return false;
               if(cercaActivo&&cercaKm(sede)>radioCerca)return false;
-              if(qGlobal&&!coincideAnunciante&&!normalizar(textoGlobalItem({...item,sedes:[sede]})).includes(qGlobal))return false;
+              if(qGlobal&&!gldCoincideBusqueda_(item,sede,planBusqueda))return false;
               return true;
             });
             if(!coincidentes.length)return null;
@@ -3664,6 +3556,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             catalogosGlobales.actividades = Array.isArray(data.actividades_clave) ? data.actividades_clave : [];
             catalogosGlobales.acciones = Array.isArray(data.acciones) ? data.acciones : [];
             catalogosGlobales.nodos = Array.isArray(data.nodos) ? data.nodos : [];catalogosGlobales.niveles = Array.isArray(data.niveles_anunciante) ? data.niveles_anunciante : [];catalogosGlobales.prestaciones = Array.isArray(data.prestaciones) ? data.prestaciones : [];
+            catalogosGlobales.terminosBusqueda = Array.isArray(data.terminos_busqueda) ? data.terminos_busqueda : [];
             relacionesSedesGlobales = (data.relaciones_sedes && typeof data.relaciones_sedes === 'object') ? data.relaciones_sedes : {};
             metaPorIdGlobal = (data.meta_por_id && typeof data.meta_por_id === 'object') ? data.meta_por_id : {};
             return data;

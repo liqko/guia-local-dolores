@@ -78,14 +78,14 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
  const to=day(Date.now()),cutoff=boundary(to),after=boundary(to-1);
  const sourceKey='farmacias:city:v2:DOL',guideKey='guide:city:v1:DOL';
  const actor=async(env,key,op,args)=>{calls.push([key,op,args]);if(op==='city-book-changes')return{changes:changed&&key===guideKey?[{id:'A'}]:[]};return{value:key===sourceKey?OLD:guideAtCut};};
- const shared=async(env,input)=>input.op==='city-book-once'?(assert.equal(input.name,'events-retire224'),{pending:false}):{kinds:[],due:[],generation:1,later:false,urgentGuards:[]};
- const cut=new Function('cityBookDay','cityBookBoundary','CITY_BOOK_HORIZON','cityBookSharedState','publicFeatures191','publicSchema191','PUBLIC_KEY','packet','cityBookActor','cityDefinition119','samePublicValueInternal','projectCityBookRows','projectionRows228','httpError',
+ const shared=async(env,input)=>input.op==='city-book-once'?(assert(['events-retire224','adult-protected235'].includes(input.name)),{pending:false}):{kinds:[],due:[],generation:1,later:false,urgentGuards:[]};
+ const cut=new Function('cityBookDay','cityBookBoundary','CITY_BOOK_HORIZON','cityBookSharedState','publicFeatures191','publicSchema191','PUBLIC_KEY','packet','cityBookActor','cityDefinition119','samePublicValueInternal','projectCityBookRows','projectionRows228','httpError','hasPublicRestriction232','adultFlag','publicRowIdentity232',
  block('async function exportCityBookCut(','const CITY_BOOK_ISSUER=')+';return exportCityBookCut;')(
  day,boundary,7,shared,async()=>names,()=>({guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}}),'territory',v=>v,actor,
  k=>k.startsWith('guide:city:')?registryGuide.store:k.startsWith('farmacias:city:')?spec.store:null,
  (a,b)=>JSON.stringify(a)===JSON.stringify(b),
  async(s,city,stamp,ids,cache)=>{assert.equal(stamp,cutoff);return s===spec?cache.get(sourceKey):{success:true,anunciantes:(await cache.get(guideKey)).anunciantes};},
- (p,k)=>p[k],m=>Error(m));
+ (p,k)=>p[k],m=>Error(m),()=>false,()=>false,(row,id)=>String(row?.[id]??''));
  const opts={env:{},cache:{get:async k=>{assert.equal(k,'territory');return{ciudades:[{ciudad_id:'DOL',activa:true}]};}},after,cutoff,known:['DOL'],knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}},report:{}};
  const next=await cut(opts);assert.equal(next.cities[0].replacements.pharmacy.ciclos[0].sedes[0].telefono,'3333');
  assert(calls.filter(c=>c[1]==='city-book-read').every(c=>c[2].to===to&&!c[2].current));
@@ -95,14 +95,20 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
  const migrated=await cut(previous);assert.equal(migrated.cities[0].replacements.pharmacy.ciclos[0].sedes[0].direccion,'Calle nueva');assert.equal(migrated.cities[0].replacements.pharmacy.sede_contact_revision,234);
 });
 test('el lector público confirmado usa el ciclo autorizado, sólo veta IDs y no llama al preparador de corte',async()=>{
- const current={...OLD,ciclos:OLD.ciclos.map(c=>({...c,sedes:[{...c.sedes[0],telefono:'9999'}]}))};
- let reads=0;
- const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','projectCityBookRows','json',
+ let authorityReads=0;
+ const forbidden=name=>()=>{throw Error(name+': no reproyectar ni leer dependencias para Farmacias')};
+ const read=new Function('cityDistributionModule232','hasCityBookActor','PUBLIC_FEATURES191','httpError','projectionRows228','retainAuthorizedRows232','hasPublicRestriction232','cityBookActor','json',
+  'confirmedVetoDeps235','adsVetoRows235','publicRowIdentity232','projectCityBookRows','PUBLIC_KEY',
+ block('/** @type {WeakMap<object,(name:string)=>Promise<GLDVetoRow235[]>>} */', '/**\n * @param {GLDRequestEnvironment231} env\n * @param {string} city')+'\n'+
  block('async function routeCityDistribution232(','/** @param {GLDPrivateRoute231} ctx */\nasync function routeAdult')+';return routeCityDistribution232;')(
  ()=> 'pharmacy',()=>true,{pharmacy:{...spec,prepareCut:()=>{throw Error('no preparar al leer')}}},m=>Error(m),(p,k)=>p[k],
  (published,live)=>published.filter(row=>live.some(x=>x.ciclo_id===row.ciclo_id)),()=>false,
- async(_s,_c,_t,_i,cache)=>{reads++;return cache.get('farmacias:city:v2:DOL');},(body,status,headers)=>Response.json(body,{status,headers}));
- const url=new URL('https://worker.invalid/farmacias?action=ciclo&ciudad_id=DOL'),cache={get:async key=>{assert.equal(key,'farmacias:city:v2:DOL');return current;},put:()=>{throw Error('escritura pública')}};
- const res=await read({path:'/farmacias',url,request:new Request(url),env:{},report:{},cache},undefined,async()=>({checkpoint:{cutoff:123},revision:1,book:{modules:{pharmacy:OLD}}}));
- assert.equal(res.status,200);assert.equal((await res.json()).ciclos[0].sedes[0].telefono,'1111');assert.equal(reads,1);
+ async(_env,key,op,args)=>{authorityReads++;assert.equal(key,'farmacias:city:v2:DOL');assert.equal(op,'city-book-veto-read235');assert(Number.isSafeInteger(args.at));return {ready:true,rows:[{ciclo_id:'C1'}]};},
+ (body,status,headers)=>Response.json(body,{status,headers}),
+ forbidden('confirmedVetoDeps235'),forbidden('adsVetoRows235'),forbidden('publicRowIdentity232'),forbidden('projectCityBookRows'),'territorio:public:v1');
+ const url=new URL('https://worker.invalid/farmacias?action=ciclo&ciudad_id=DOL'),cache={get:async()=>{throw Error('lectura operativa pública')},put:()=>{throw Error('escritura pública')}};
+ const res=await read({path:'/farmacias',url,request:new Request(url),env:{GLD_PUBLIC_CACHE:{}},report:{},cache},undefined,async()=>({checkpoint:{cutoff:123},revision:1,book:{modules:{pharmacy:OLD}}}));
+ assert.equal(res.status,200);
+ const result=await res.json();
+ assert.deepEqual(result.ciclos.map(x=>x.ciclo_id),['C1']);assert.equal(result.ciclos[0].sedes[0].telefono,'1111');assert.equal(authorityReads,1);
 });

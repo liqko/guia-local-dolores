@@ -1,20 +1,138 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 const source=fs.readFileSync('plataforma/busqueda-voz.js','utf8');
 function fixture(supported=true){
- let rec,events=0,confirms=0,starts=0;
- const make=()=>({dataset:{},attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this[k]=fn},before(el){this.wrap=el},append(...els){this.children=els},after(el){this.status=el},isConnected:true,disabled:false,readOnly:false,maxLength:100,value:'',dispatchEvent(e){assert.equal(e.type,'input');events++}});
- const input=make(),window={};if(supported)window.SpeechRecognition=function(){rec=this;this.start=()=>starts++;this.abort=()=>this.onerror({error:'aborted'})};
+ let rec,events=0,confirms=0,starts=0,now=0,seq=0,stops=0,aborts=0;const timers=new Map(),listeners={};let observer;
+ const make=()=>({dataset:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this.listeners[k]=fn;this[k]=fn},before(el){this.wrap=el},append(...els){this.children=els},after(el){this.status=el},isConnected:true,disabled:false,readOnly:false,maxLength:100,value:'',dispatchEvent(e){assert.equal(e.type,'input');events++;this.listeners.input?.(e)}});
+ const input=make(),window={addEventListener(k,fn){listeners[k]=fn}};if(supported)window.SpeechRecognition=function(){rec=this;this.start=()=>starts++;this.abort=()=>{aborts++;this.onerror?.({error:'aborted'});this.onend?.()};this.stop=()=>{stops++;this.onend?.()}};
  const document={createElement:make,head:{appendChild(){}}};
- vm.runInNewContext(source,{window,document,MutationObserver:class{observe(){}},Event:class{constructor(type){this.type=type}}});
+ function advance(ms){const until=now+ms;while(true){const next=[...timers].filter(([,t])=>t.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;now=next[1].at;timers.delete(next[0]);next[1].fn()}now=until}
+ vm.runInNewContext(source,{window,document,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,at:now+ms});return id},clearTimeout:id=>timers.delete(id),MutationObserver:class{constructor(fn){observer=fn}observe(){}},Event:class{constructor(type){this.type=type}}});
  const btn=window.GLDVozBusqueda.mount(input,{confirm:()=>confirms++});
- return {input,btn,get rec(){return rec},get events(){return events},get confirms(){return confirms},get starts(){return starts}};
+ return {input,btn,window,make,advance,disable(){input.disabled=true;observer()},hide(){listeners.pagehide()},get timers(){return timers.size},get rec(){return rec},get events(){return events},get confirms(){return confirms},get starts(){return starts},get stops(){return stops},get aborts(){return aborts}};
 }
-test('voz: acción explícita, resultado único, mismo buscador, cancelación y permiso',()=>{
- const a=fixture();assert.equal(a.starts,0);a.btn.click();assert.equal(a.starts,1);
- const event={results:[Object.assign([{transcript:' Panadería '}],{isFinal:true})]};a.rec.onresult(event);a.rec.onresult(event);
- assert.equal(a.input.value,'Panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);a.rec.onend();assert.equal(a.btn.attrs['aria-pressed'],'false');
- a.btn.click();a.rec.onerror({error:'not-allowed'});assert.match(a.input.wrap.status.textContent,/no autorizado/);a.btn.click();a.btn.click();assert.equal(a.events,1);assert.equal(a.btn.attrs['aria-pressed'],'false');
+const p=(text,isFinal=true)=>Object.assign([{transcript:text}],{isFinal});
+test('voz: acción explícita, texto literal, resultado único y finalización manual',()=>{
+ const a=fixture();assert.equal(a.starts,0);a.btn.click();assert.equal(a.starts,1);assert.equal(a.rec.continuous,true);
+ const event={results:[p('Hola quiero buscar'),p('una panadería'),p('parcial',false)]};a.rec.onresult(event);a.rec.onresult(event);
+ assert.equal(a.events,0);a.btn.click();assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
 });
-test('voz: navegador incompatible y sin transporte propio',()=>{assert.equal(fixture(false).btn,null);assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon)\s*\(/)});
+test('voz: quince segundos, pausa y reinicio ante fin anticipado sin perder segmentos',()=>{
+ const a=fixture();a.btn.click();a.rec.onresult({results:[p('Hola quiero buscar')]});const first=a.rec;a.advance(2000);first.onend();a.advance(150);assert.equal(a.starts,2);first.onresult({results:[p('intruso')]});a.rec.onresult({results:[p('una panadería')]});a.advance(12849);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+});
+test('voz: silencio recuperable y plazo compartido; no confirma vacío',()=>{
+ const a=fixture();a.input.value='texto previo';a.btn.click();a.rec.onerror({error:'no-speech'});a.advance(150);assert.equal(a.starts,2);a.advance(14850);assert.equal(a.input.value,'texto previo');assert.equal(a.confirms,0);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
+});
+test('voz: permisos, error, recuperación y eventos tardíos',()=>{
+ const a=fixture();a.input.value='original';a.btn.click();const first=a.rec;first.onerror({error:'not-allowed'});assert.match(a.input.wrap.status.textContent,/no autorizado/);assert.equal(a.input.value,'original');assert.equal(a.events,0);assert.equal(a.timers,0);
+ a.btn.click();first.onend();first.onresult({results:[p('intruso')]});a.rec.onerror({error:'network'});assert.equal(a.events,0);a.btn.click();a.rec.onresult({results:[p('nuevo')]});a.btn.click();assert.equal(a.input.value,'nuevo');assert.equal(a.confirms,1);
+});
+test('voz: stop sin end, excepción, longitud máxima, sin duplicaciones',()=>{
+ const a=fixture();a.input.maxLength=4;a.btn.click();a.rec.onresult({results:[p('abcdef')]});const r=a.rec;r.stop=()=>{};a.btn.click();a.advance(1000);assert.equal(a.input.value,'abcd');assert.equal(a.confirms,1);r.onend();assert.equal(a.confirms,1);assert.equal(a.timers,0);
+ a.btn.click();a.rec.onresult({results:[p('otra')]});a.rec.stop=()=>{throw Error('stop')};a.btn.click();assert.equal(a.input.value,'otra');assert.equal(a.confirms,2);
+});
+test('voz: preservar búsqueda escrita, controles inhabilitados y navegación',()=>{
+ const a=fixture();a.btn.click();a.rec.onresult({results:[p('voz')]});a.input.value='escrita';a.input.listeners.input();assert.equal(a.input.value,'escrita');assert.equal(a.confirms,0);assert.equal(a.timers,0);
+ a.btn.click();a.disable();assert.equal(a.btn.disabled,true);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.confirms,0);a.input.disabled=false;a.btn.click();a.hide();assert.equal(a.confirms,0);assert.equal(a.timers,0);
+});
+test('voz: navegador incompatible, montaje único, sin transporte propio ni interpretación',()=>{assert.equal(fixture(false).btn,null);const a=fixture();assert.equal(a.window.GLDVozBusqueda.mount(a.input),null);assert.deepEqual(Object.keys(a.window.GLDVozBusqueda),['mount']);assert.doesNotMatch(source,/\b(fetch|XMLHttpRequest|WebSocket|sendBeacon|normalizeQuery)\s*\(/);});
 test('voz: conexiones a las seis pantallas',()=>{for(const [file,id] of [['inicio.html','buscarCiudad'],['anunciantes.html','buscadorGlobal'],['eventos.html','search'],['actividades.html','search'],['empleo.html','f-q'],['promos.html','search']]){const s=fs.readFileSync('plataforma/'+file,'utf8');assert.ok(s.includes('/plataforma/busqueda-voz.js'));assert.ok(s.includes("GLDVozBusqueda?.mount(document.getElementById('"+id+"')"));}});
-test('prestaciones: alta idempotente por catálogo existente',async()=>{const s=fs.readFileSync('plataforma/administracion.html','utf8');const part=s.slice(s.indexOf('let GH_PRESTACION_CREANDO=false;'),s.indexOf('async function ghNuevaPrestacion_()'));let calls=0;const cache={prestaciones:[{prestacion_id:'otro',nombre:'Rampa de acceso'}]};const ctx={GH_CATALOG_CACHE:cache,confirm:()=>true,alert:()=>{},ghGuardarCatalogo:async(tipo,id,row)=>{assert.equal(tipo,'prestaciones');calls++;cache.prestaciones.push(row)}};vm.createContext(ctx);vm.runInContext(part,ctx);await vm.runInContext('ghAgregarAccesibilidad_()',ctx);assert.equal(calls,7);await vm.runInContext('ghAgregarAccesibilidad_()',ctx);assert.equal(calls,7);});
+test('prestaciones: se retira el alta histórica y se excluye la admisión obligatoria',()=>{
+ const s=fs.readFileSync('plataforma/administracion.html','utf8');
+ assert.doesNotMatch(s,/Incorporar prestaciones de accesibilidad|ghAgregarAccesibilidad_/);
+ const part=s.slice(s.indexOf('function ghPrestacionObligatoria_'),s.indexOf('function ghFilaPrestacion_'));
+ const mandatory=vm.runInNewContext(part+'\nghPrestacionObligatoria_');
+ assert.equal(mandatory({prestacion_id:'perros_asistencia'}),true);
+ assert.equal(mandatory({nombre:'Perro guía'}),true);
+ assert.equal(mandatory({nombre:'Rampa de acceso'}),false);
+});
+test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizada por sede',()=>{
+ const s=fs.readFileSync('plataforma/anunciantes.html','utf8');
+ const part=s.slice(s.indexOf('function gldNormalizarTermino_'),s.indexOf('// Una ficha abierta desde la navegación actual'));
+ const {plan,match}=vm.runInNewContext(part+'\n({plan:gldPlanBusqueda_,match:gldCoincideBusqueda_})',{
+  textoGlobalItem:x=>[x.nombre,...(x.tags||[]),...x.sedes.map(y=>y.nombre_sede)].join(' '),
+  canonicalCategoriaIds:x=>x.cats||[],sedeActIds:x=>x.acts||[],permisoNivel_:n=>n===5,
+  catalogosGlobales:{prestaciones:[{prestacion_id:'rampa'}]}
+ });
+ const rows=[{nombre:'panadería',sinonimos:'panaderías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'}];
+ const item={nombre:'Panadería Centro',nivel:5},sede={nombre_sede:'Centro',servicios_iconos:'rampa'};
+ const search=(q,x=item,y=null)=>match(x,y,plan(q,rows));
+ assert.equal(search('Hola, quiero buscar una panadería'),true);
+ assert.equal(search('PANADERÍAS'),true);
+ assert.equal(search('panadería con silla de ruedas',item,sede),true);
+ assert.equal(search('panadería con silla de ruedas'),false);
+ assert.equal(search('panadería con silla de ruedas',{...item,nivel:3},sede),false);
+ assert.equal(search('panadería con silla de ruedas',item,{servicios_iconos:'otra'}),false);
+ assert.equal(search('facturas',item,sede),false);
+ assert.equal(search('pan'),false);
+});
+
+
+test('catálogo: carga inicial completa, recuperación, no duplicación ni sobrescritura y retiro del botón',async()=>{
+ const worker=fs.readFileSync('worker/worker.txt','utf8'),admin=fs.readFileSync('plataforma/administracion.html','utf8');
+ const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j);};
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function termKey234(','async function saveAdminCatalogV2');
+ const {seed,key}=vm.runInNewContext(src+'\n({seed:seedSearchTerms234,key:termKey234})',{
+  ADMIN_KEY2:'admin',KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',
+  httpError:(m,status)=>Object.assign(Error(m),{status}),gldPrestacionesCatalogo200:rows=>rows||[]
+ });
+ const items=JSON.parse(admin.match(/const GH_TERMINOS_INICIALES_\s*=\s*(\[[^\n]*\])\s*;/)[1]);
+ assert.ok(items.length>2000&&items.length<=5000);
+ assert.equal(new Set(items.map(x=>x.termino_id)).size,items.length);
+ assert.equal(new Set(items.map(x=>[x.tipo,key(x.nombre),x.referencia_id].join('|'))).size,items.length);
+ const complete=vm.runInNewContext(section(admin,'function ghTerminosCargaCompleta_(','function ghRenderTerminosBusqueda_')+'\nghTerminosCargaCompleta_',{ghTerminosIniciales_:()=>items});
+ const clone=x=>JSON.parse(JSON.stringify(x)),docs=new Map(),packets=new Map();
+ const counts={writes:0,batches:0,puts:0,dels:0,reads:0};let failAt=2;
+ const cache={async get(k){return packets.get(k)},async put(k,v){counts.puts++;packets.set(k,clone(v))},async del(k){counts.dels++;packets.delete(k)}};
+ const db={async listCollection(collection){assert.equal(collection,'terminos_busqueda');counts.reads+=docs.size;return [...docs.values()].map(clone)},
+  async commitPatches(entries){counts.batches++;if(counts.batches===failAt)throw Error('interrupted');
+   assert.ok(entries.length<=400);
+   for(const e of entries){assert.equal(e.collection,'terminos_busqueda');assert.equal(e.options.mustNotExist,true);assert.equal(docs.has(e.id),false);}
+   return entries.map(e=>{counts.writes++;const x={...e.patch,id:e.id};docs.set(e.id,x);return clone(x);});
+  }};
+ const changed={...items[0],nombre:'Nombre editado por administrador',activo:false,sinonimos:'personalizado',id:items[0].termino_id};
+ const manual={...items[1],termino_id:'tb_manual',id:'tb_manual',nombre:items[1].nombre.toUpperCase(),activo:true,sinonimos:'manual'};
+ docs.set(changed.id,changed);docs.set(manual.id,manual);
+ assert.equal(complete([changed,manual]),false);
+ await assert.rejects(seed({db,cache,items}),/interrupted/);
+ assert.equal(counts.writes,400);assert.equal(complete([...docs.values()]),false);
+ failAt=0;
+ const recovered=await seed({db,cache,items});
+ assert.equal(recovered.added,items.length-402);assert.equal(docs.size,items.length);
+ assert.deepEqual(docs.get(changed.id),changed);assert.deepEqual(docs.get(manual.id),manual);
+ assert.equal(packets.get('commerce').terminos_busqueda.length,items.length-1);assert.equal(complete(recovered.results),true);
+ const before={...counts};
+ const repeat=await seed({db,cache,items});
+ assert.equal(repeat.added,0);assert.equal(counts.writes,before.writes);assert.equal(counts.batches,before.batches);
+ assert.equal(counts.puts,before.puts);assert.equal(counts.dels,before.dels);assert.equal(counts.reads-before.reads,items.length);
+ // Una edición posterior en la fuente prevalece incluso si la proyección está desactualizada.
+ const later={...docs.get(items[2].termino_id),nombre:'Edición posterior',activo:false,sinonimos:'nuevo alias'};
+ docs.set(later.id,later);
+ const afterEdit=await seed({db,cache,items});
+ assert.equal(afterEdit.added,0);assert.deepEqual(docs.get(later.id),later);
+ assert.equal(counts.writes,before.writes);assert.equal(packets.get('admin').terminos_busqueda.find(x=>x.termino_id===later.id).nombre,later.nombre);
+ assert.equal(packets.get('commerce').terminos_busqueda.some(x=>x.termino_id===later.id),false);
+ assert.equal(complete(afterEdit.results),true);
+});
+
+test('prestaciones: lotes técnicos, revisiones, recuperación parcial y operaciones reales',async()=>{
+ const worker=fs.readFileSync('worker/worker.txt','utf8');
+ const part=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)+1));
+ const save=vm.runInNewContext(part('function comparable(', '// reconstruccion/worker/modules/promos-v2.js')+part('const GLD_PRESTACIONES_DEFAULT200=', '// PRECIOS UNIFICADOS:')+'\nsavePrestacionesBatch234',{KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',httpError:(m,status)=>Object.assign(Error(m),{status})});
+ const docs=new Map(),packets=new Map(),counts={gets:0,reads:0,commits:0,writes:0,kvGets:0,puts:0,dels:0};let failureAt=0;
+ const clone=x=>JSON.parse(JSON.stringify(x));
+ const db={async getVersionedMany(c,ids){assert.equal(c,'prestaciones');counts.gets++;counts.reads+=ids.length;return ids.map(id=>({doc:docs.has(id)?clone(docs.get(id)):null,updateTime:docs.has(id)?'v1':undefined}));},async commitPatches(entries){counts.commits++;assert.ok(entries.length<=500);if(counts.commits===failureAt)throw Error('interrumpido');for(const e of entries){assert.equal(e.options.updateTime??(e.options.mustNotExist?'new':''),docs.has(e.id)?'v1':'new');}return entries.map(e=>{counts.writes++;const row={...docs.get(e.id),...e.patch,id:e.id};docs.set(e.id,row);return clone(row);});}};
+ const cache={async get(k){counts.kvGets++;return packets.has(k)?clone(packets.get(k)):null;},async put(k,v){counts.puts++;packets.set(k,clone(v));},async del(k){counts.dels++;packets.delete(k);}};
+ const items=Array.from({length:501},(_,i)=>({prestacion_id:'pr_'+i,nombre:'Prestación '+i,icono:'',activo:true}));
+ const run=items=>save({db,cache,items});
+ failureAt=2;await assert.rejects(run(items),/interrumpido/);assert.equal(docs.size,500);assert.equal(counts.puts,2);assert.equal(counts.dels,1);
+ failureAt=0;const r=await run(items);assert.equal(r.changed,1);assert.equal(docs.size,501);assert.equal(counts.writes,501);
+ const before={...counts};const repeat=await run(items);assert.equal(repeat.changed,0);assert.equal(counts.reads,before.reads);assert.equal(counts.writes,before.writes);assert.equal(counts.puts,before.puts);assert.equal(counts.dels,before.dels);
+ const changed=items.slice(0,20).map(x=>({...x,icono:'square'})),baseline={...counts};await run(changed);
+ assert.equal(counts.gets-baseline.gets,1);assert.equal(counts.reads-baseline.reads,20);assert.equal(counts.commits-baseline.commits,1);assert.equal(counts.writes-baseline.writes,20);assert.equal(counts.puts-baseline.puts,2);assert.equal(counts.dels-baseline.dels,1);
+ const stale={...changed[0],icono:'clock',esperado:{nombre:changed[0].nombre,icono:'',activo:true,eliminado:false}};
+ const beforeStale={...counts};await assert.rejects(run([stale]),/El catálogo cambió/);assert.equal(counts.reads,beforeStale.reads);assert.equal(counts.writes,beforeStale.writes);
+ docs.set('pr_0',{...docs.get('pr_0'),nombre:'Cambio concurrente'});
+ const writeCount=counts.writes;await assert.rejects(run([{...changed[0],icono:'clock'}]),/El catálogo cambió/);assert.equal(counts.writes,writeCount);
+ await assert.rejects(run([{prestacion_id:'perros_asistencia',nombre:'Perro guía',icono:'dog',activo:true}]),/inválida/);
+ console.log('Prestaciones aisladas: 20 ediciones = 1 batchGet, 20 documentos comprobados, 1 commit, 20 escrituras, 2 GET KV, 2 PUT KV, 1 DELETE KV. 501 altas: recuperación del segundo lote sin repetir las primeras 500.');
+});
