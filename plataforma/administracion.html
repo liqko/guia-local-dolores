@@ -1629,6 +1629,7 @@ async function ghCambiarEstadoCiudad(){
   if(!r.ok||!j.success||ghTerrIdOf('ciudad',j.ciudad)!==id||j.ciudad.activa!==activa)throw Error(j.message||'No se pudo confirmar el estado de la ciudad.');
   ghInvalidarCatalogoPublicoCiudades();
   GH_CITIES=GH_CITIES.map(row=>ghTerrIdOf('ciudad',row)===id?j.ciudad:row);
+  window.GLD_CIUDAD_ETIQUETA.publish('ciudad',id,j.ciudad);
   ghSincronizarTerritorio195();
   ghRenderCiudades();
  }catch(e){document.getElementById('ghTerrRecovery').hidden=false;alert(e.message);}
@@ -1647,7 +1648,7 @@ async function ghEliminarCiudad146(){
  if(!confirm('Eliminar «'+name+'» borra todo su contenido exclusivo: anuncios y sedes locales, eventos, actividades, promociones, publicidades, farmacias, efemérides, empleos y lugares. Lo que también pertenece a otras ciudades, las cuentas y el historial de solicitudes se conservan. ¿Continuar?'))return;
  GH_CITY_EDIT_PENDING.add(id);ghRenderCiudadEdicion();
  let terminado=false;
- const cerrar=()=>{terminado=true;ghInvalidarCatalogoPublicoCiudades();GH_CITIES=GH_CITIES.filter(x=>String(x.ciudad_id||x.id)!==id);ghSincronizarTerritorio195();const city=document.getElementById('ciuSelect');if(city.value===id)city.value='';};
+ const cerrar=()=>{terminado=true;ghInvalidarCatalogoPublicoCiudades();GH_CITIES=GH_CITIES.filter(x=>String(x.ciudad_id||x.id)!==id);window.GLD_CIUDAD_ETIQUETA.publish('ciudad',id,null);ghSincronizarTerritorio195();const city=document.getElementById('ciuSelect');if(city.value===id)city.value='';};
  try{
   // Instancia 1: la ciudad deja de ofrecerse al público antes de tocar datos.
   if(row.activa!==false){
@@ -1660,6 +1661,7 @@ async function ghEliminarCiudad146(){
     throw Error(resultadoPausa.message||'No se pudo suspender la ciudad. No se inició la eliminación.');
    ghInvalidarCatalogoPublicoCiudades();
    GH_CITIES=GH_CITIES.map(x=>String(x.ciudad_id||x.id)===id?resultadoPausa.ciudad:x);
+   window.GLD_CIUDAD_ETIQUETA.publish('ciudad',id,resultadoPausa.ciudad);
    ghSincronizarTerritorio195();
   }
   // Instancia 2: inventario simulado sin escrituras; si ya hay una eliminación en curso se continúa con su plan.
@@ -1920,6 +1922,7 @@ async function ghGuardarTerritorio(tipo,id,current=null){
     if(tipo==='pais')GH_COUNTRIES=rows;
     else if(tipo==='provincia')GH_PROVINCES=rows;
     else GH_CITIES=rows;
+    window.GLD_CIUDAD_ETIQUETA.publish(tipo,recordId,saved);
     ghSincronizarTerritorio195();
     if(document.querySelector('[data-terr-nombre="'+CSS.escape(id)+'"]')){
       document.getElementById('territorioAlta').innerHTML='';

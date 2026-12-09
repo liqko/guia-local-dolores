@@ -265,3 +265,18 @@ test('GH sincroniza la etiqueta de sesión sólo con altas, cambios y bajas conf
  assert.equal(label('NEW'),'CIUDAD ALTA - PROVINCIA NUEVA - PAÍS NUEVO');
  assert.equal(requests,7,'Sólo las siete solicitudes de mutación/inventario existentes; ninguna de sincronización');
 });
+
+
+test('cambios confirmados de etiquetas entre ventanas del mismo origen, sin red',async()=>{
+ const code=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const peers=[];let requests=0;
+ class Channel{constructor(name){this.name=name;peers.push(this);}postMessage(data){for(const peer of peers)if(peer!==this&&peer.name===this.name)peer.onmessage?.({data:structuredClone(data)});}}
+ const open=()=>{const window={BroadcastChannel:Channel};runInNewContext(code,{window,fetch(){requests++;throw Error('red no permitida');}});return window.GLD_CIUDAD_ETIQUETA;};
+ const a=open(),b=open();const city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'};
+ const catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
+ a.set(catalog);b.set(catalog);
+ a.publish('ciudad','DOL',{...city,nombre:'Dolores nueva'});assert.equal(b.label(city),'DOLORES NUEVA - BUENOS AIRES - ARGENTINA');
+ a.publish('provincia','BA',{provincia_id:'BA',nombre:'Provincia nueva',pais_id:'AR'});assert.equal(b.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - ARGENTINA');
+ b.publish('pais','AR',{pais_id:'AR',nombre:'País nuevo'});assert.equal(a.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
+ a.publish('ciudad','DOL',null);assert.equal(b.label(city),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');assert.equal(requests,0);
+});
