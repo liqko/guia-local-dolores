@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -203,6 +203,21 @@ export class HostingCoordinator223 {
    * @param {string} owner
    */
   const ownerCut=owner=>owner.startsWith('daily:')?Number(owner.slice(6)):null;
+  const exceptionTable=()=>this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
+  /** @preserve @returns {GLDException232|null} */
+  const currentException=()=>{
+   exceptionTable();
+   const row=q('SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1')[0];
+   return row?.kind==='issued'?JSON.parse(row.value):null;
+  };
+  /** @preserve @param {string} id @param {string} kind @param {object} value */
+  const auditException=(id,kind,value)=>q('INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)',id,kind,this.now(),JSON.stringify(value));
+  /** @preserve @param {GLDHostingLease231} value */
+  const requireException=value=>{
+   const permission=currentException();
+   if(!permission||permission.id!==value.exception||permission.until<=this.now())throw Error('No hay autorización de publicación anticipada vigente.');
+   return permission;
+  };
   /** @preserve @param {GLDHostingLease231|null} old */
   const reconcile=async old=>{
    if(!old?.intent||old.expires>this.now()||this.activating||this.reconciling||exhausted(old)&&!canInspectExhausted(old,this.now()))return false;
@@ -366,21 +381,6 @@ export class HostingCoordinator223 {
   if(input.action==='manual-result'){
    const s=state();s.manual={...(s.manual??{}),result:{at:now,ok:input.ok===true,message:String(input.message??'').slice(0,350)}};save(s);return done({state:s});
   }
-  const exceptionTable=()=>this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_exception232 (seq INTEGER PRIMARY KEY,id TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
-  /** @preserve @returns {GLDException232|null} */
-  const currentException=()=>{
-   exceptionTable();
-   const row=q('SELECT id,kind,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 1')[0];
-   return row?.kind==='issued'?JSON.parse(row.value):null;
-  };
-  /** @preserve @param {string} id @param {string} kind @param {object} value */
-  const auditException=(id,kind,value)=>q('INSERT INTO hosting_exception232(id,kind,at,value) VALUES(?,?,?,?)',id,kind,this.now(),JSON.stringify(value));
-  /** @preserve @param {GLDHostingLease231} value */
-  const requireException=value=>{
-   const permission=currentException();
-   if(!permission||permission.id!==value.exception||permission.until<=this.now())throw Error('No hay autorización de publicación anticipada vigente.');
-   return permission;
-  };
   if(input.action==='exception-status'){
    const current=currentException();
    return done({current:current&&current.until>now?current:null,history:q('SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20').map(row=>({...row,value:JSON.parse(row.value)}))});
@@ -400,7 +400,7 @@ export class HostingCoordinator223 {
   }
   if(input.action==='exception-scope'){
    const value=requireLease(),permission=currentException();
-   if(!value.owner.endsWith(':urgent')||!validCut(input.cutoff)||!permission||permission.until<=now||(value.exception&&value.exception!==permission.id)||permission.scope!==exceptionScope232(input.scope))throw Error('El alcance solicitado no tiene autorización vigente de Gran Hermano.');
+   if(!value.owner.endsWith(':urgent')||!validCut(input.cutoff)||!permission||permission.until<=now||(value.exception&&value.exception!==permission.id)||(input.exception!==undefined&&input.exception!==permission.id)||permission.scope!==exceptionScope232(input.scope))throw Error('El alcance solicitado no tiene autorización vigente de Gran Hermano.');
    /** @preserve @type {string[]} */
    const approvedScope=JSON.parse(permission.scope);
    const exceptionCities=Array.from(new Set(approvedScope.map(scope=>String(JSON.parse(scope)[0]))));

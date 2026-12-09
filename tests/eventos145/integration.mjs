@@ -141,15 +141,16 @@ try{
  measure.confirmed_edition=archive??null;
  console.log('CONFIRMED_EVENT_READ',JSON.stringify(measure));
  assert.equal(measure.firestore.length,0);assert.equal(measure.sql_fixture.rows_written,0);
- // Una edición de un bloque: checkpoint (2), respaldo (1), cabecera y cuerpo (2).
- // El paquete operativo que aplica vetos conserva una sola fila de lectura.
+ // Una edición de un bloque: checkpoint (2), respaldo (1), cabecera y cuerpo (2), más el territorio
+ // reducido que necesita el alcance virtual de Eventos (1); no se leen dependencias de otros módulos.
+ // Los vetos se leen de la cabecera preparada de cada copia: Dolores y VIRTUAL, una fila cada una.
  assert(archive,'Debe verificarse la edición confirmada');
- assert.equal(archive.rows_read,5);
- assert.equal(measure.sql_fixture.rows_read-archive.rows_read,1);
- assert.equal(measure.sql_fixture.rows_read,6);
- assert(measure.kv.get<=3,'No aumentar las lecturas KV del presupuesto histórico');
+ assert.equal(archive.rows_read,6);
+ assert.equal(measure.sql_fixture.rows_read-archive.rows_read,2);
+ assert.equal(measure.sql_fixture.rows_read,8);
+ assert.equal(measure.kv.get,0,'La confirmación no consulta KV');
  assert.equal(measure.kv.put,0);assert.equal(measure.kv.delete,0);assert.equal(measure.kv.list,0);
- assert(cold.j.events.length);console.log('PASS lectura confirmada: archivo 5 filas, veto 1 fila, cero escrituras y Firestore');
+ assert(cold.j.events.length);console.log('PASS lectura confirmada: archivo y territorio 6 filas, vetos 2 filas, cero KV, escrituras y Firestore');
  fs.writeFileSync('docs/evidencias/eventos145-local-consumption.json',JSON.stringify(measure,null,2));
  token='';result=await call('/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId},operation_id:makeKey(13)});assert.equal(result.r.status,401);console.log('PASS anonymous mutation rejected');
  const vip=await create('VIP','Concurrent',{modo:'CIUDAD',ciudad_id:'D'},14),vipId=vip.j.evento_id,stale=vip.j.evento.revision_evento145;

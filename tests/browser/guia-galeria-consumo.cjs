@@ -5,6 +5,7 @@ const { chromium } = require('playwright');
 
 const path = 'plataforma/anunciantes.html';
 const loader = readFileSync('plataforma/tarjetas-imagenes.js', 'utf8');
+const media = readFileSync('plataforma/imagenes-publicas.js', 'utf8');
 
 async function exercise(browser, source, deferred) {
   const page = await browser.newPage({ viewport: { width: 1024, height: 500 }, serviceWorkers: 'block' });
@@ -33,17 +34,19 @@ async function exercise(browser, source, deferred) {
       };
     });
     await page.addScriptTag({ content: loader });
+    await page.addScriptTag({ content: media });
+    assert.deepEqual(await page.evaluate(() => [GLD_MEDIA.isInstagramPost('https://www.instagram.com/p/a'),GLD_MEDIA.isInstagramPost('https://example.com/p/a'),GLD_MEDIA.isDirectImage('https://lh3.googleusercontent.com/d/abc'),GLD_MEDIA.isDirectImage('https://example.com/a.jpg?x=1'),GLD_MEDIA.isDirectImage('https://example.com/a.pdf'),GLD_MEDIA.isVideoFile('https://example.com/a.MP4?x=1'),GLD_MEDIA.isVideoFile(null),GLD_MEDIA.isYouTube('https://youtu.be/abc'),GLD_MEDIA.isYouTube(null)]),[true,false,true,true,false,true,false,true,false]);
     const start = source.indexOf('function renderGaleria(');
     const end = source.indexOf('function limitePublicacionNivel_', start);
     assert(start >= 0 && end > start);
     await page.addScriptTag({ content: `
       const GLD_CLASSIFICATION={rules:()=>({imagenes_max:3}),flag:()=>true};
-      const reglaNivel_=()=>({}),isInstagramPost=()=>true;
+      const reglaNivel_=()=>({}),isInstagramPost=GLD_MEDIA.isInstagramPost;
       const gldMediaAttribute_=String;
       const fetchInstagramImage=url=>fetch('/proxy?url='+encodeURIComponent(url)).then(r=>r.json()).then(r=>r.image);
       ${source.slice(start,end)}
       for(const id of ['a','b']){
-        const item={img1:'https://instagram.example/p/'+id};
+        const item={img1:'https://www.instagram.com/p/'+id};
         document.getElementById(id).innerHTML=renderGaleria(item,6,id);
       }
     ` });
@@ -53,7 +56,7 @@ async function exercise(browser, source, deferred) {
     await page.locator('#instaimg-a-0').scrollIntoViewIfNeeded();
     await page.locator('#instaimg-a-0').getByText('No disponible').waitFor();
     const afterScroll = requests.length;
-    if (deferred) assert.deepEqual(requests, ['https://instagram.example/p/a']);
+    if (deferred) assert.deepEqual(requests, ['https://www.instagram.com/p/a']);
     return { initial, afterScroll };
   } finally { await page.close(); }
 }

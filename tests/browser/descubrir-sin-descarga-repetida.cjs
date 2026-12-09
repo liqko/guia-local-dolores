@@ -8,11 +8,14 @@ const {URL}=require('node:url');
 const swPublic=readFileSync('plataforma/descubrir-sw.js');
 const swPrivate=readFileSync('plataforma/sw.js');
 const register=readFileSync('plataforma/pwa-web.js');
+const asset='/plataforma/assets/app/0123456789abcdefabcd-public.js';
+let assetReads=0;
 test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos privados siempre frescos',async()=>{
  const counter={documentGET:0,documentHEAD:0,administration:0,private:0},state={revision:1,offline:false};
  const server=createServer((req,res)=>{
   const p=new URL(req.url,'http://localhost').pathname;
   if(p==='/favicon.ico'){res.writeHead(204).end();return;}
+  if(p===asset){assetReads++;res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'public, max-age=31536000, immutable'}).end('window.immutableReady=true;');return;}
   if(p==='/descubrir-sw.js'){res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'}).end(swPublic);return;}
   if(p==='/plataforma/sw.js'){res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'}).end(swPrivate);return;}
   if(p==='/plataforma/pwa-web.js'){res.writeHead(200,{'Content-Type':'application/javascript','Cache-Control':'no-store'}).end(register);return;}
@@ -24,7 +27,7 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
    res.setHeader('Cache-Control','no-cache, max-age=0, must-revalidate');
    res.setHeader('ETag','"version-'+state.revision+'"');
    if(req.method==='HEAD'){res.writeHead(200).end();return;}
-   res.writeHead(200).end('<!doctype html><html><body><span id="revision">'+state.revision+'</span><script src="/plataforma/pwa-web.js"></script></body></html>');
+   res.writeHead(200).end('<!doctype html><html><body><span id="revision">'+state.revision+'</span><script src="'+asset+'"></script><script src="/plataforma/pwa-web.js"></script></body></html>');
    return;
   }
   if(p==='/plataforma/administracion.html'){
@@ -65,9 +68,13 @@ test('reutiliza HTML sin intervalos y actualiza al cambiar versión; datos priva
   }
   assert.equal(new URL(page.url()).searchParams.get('ciudad'),'Dolores');
   assert(primed,'El navegador debe haber guardado HTML público después de entrar');
-  const requestsBeforeCache=counter.documentGET;
+  const requestsBeforeCache=counter.documentGET,assetBefore=assetReads;
+  assert(await page.evaluate(()=>window.immutableReady===true));
   await page.reload({waitUntil:'load'});
   assert.equal(counter.documentGET,requestsBeforeCache,'El mismo HTML no debe descargarse de nuevo');
+  assert.equal(assetReads,assetBefore,'No revalidar en red el recurso con hash durante la recarga');
+  assert(await page.evaluate(()=>window.immutableReady===true));
+  assert((await page.evaluate(()=>performance.getEntriesByType('resource').filter(e=>e.name.includes('/plataforma/assets/app/')).map(e=>e.transferSize))).every(size=>size===0));
   assert(counter.documentHEAD>=1,'Al entrar hay que comprobar versión por cabeceras');
   assert.equal(await page.locator('#revision').innerText(),'1');
   state.revision=2;

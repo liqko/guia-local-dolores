@@ -124,9 +124,10 @@ test('las rutas directas usan la última revisión confirmada y el estado presen
  const cutoff=Date.parse('2026-11-27T04:00:00Z');
  t.mock.method(Date,'now',()=>cutoff+60000);
  const raw=new Map([['territorio:public:v1',{ciudades:[{ciudad_id:'DOL'}]}]]);
- const {env,cache}=actors(t,raw);
+ const {env,set,cache}=actors(t,raw);
  const job=(empleo_id,nombre)=>({empleo_id,nombre,estado_moderacion:'PUBLICADO',desde:'2026-11-25',hasta:'2026-12-20',ciudad_ids:['DOL']});
- raw.set('employment:city:v1:DOL',{rows:[job('vigente','Edición posterior'),job('nuevo','Alta posterior')]});
+ // El estado presente es la copia operativa del actor; la confirmación no reconstruye desde KV.
+ await set('employment:city:v1:DOL','rows',[job('vigente','Edición posterior'),job('nuevo','Alta posterior')]);
  const coordinator=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1');
  const commit=await coordinator.fetch(new Request('https://test.invalid',{method:'POST',body:JSON.stringify({
   op:'city-book-commit',cutoff,gh_summary:{cutoff,revisions:{DOL:7},cities:{DOL:{revision:7,eventos_vip:[],eventos_free:[],actividades:[],publicidad:[]}}}
