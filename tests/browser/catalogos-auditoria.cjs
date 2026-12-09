@@ -20,8 +20,8 @@ function catalogFixture() {
   const save = vm.runInNewContext(
     section('function comparable(', '// reconstruccion/worker/modules/promos-v2.js', worker) +
     section('const GLD_PRESTACIONES_DEFAULT200=', '// PRECIOS UNIFICADOS:', worker) +
-    '\nsaveAdminCatalogV2',
-    { KEYS: { commerce: 'commerce' }, GH_FIXED_CATALOGS169: ['prestaciones', 'niveles_anunciante'], GH_FIXED_PACKET_KEY169: 'gh-fixed' }
+    '\n({single:saveAdminCatalogV2,batch:savePrestacionesBatch234})',
+    { KEYS: { commerce: 'commerce' }, GH_FIXED_CATALOGS169: ['prestaciones', 'niveles_anunciante'], GH_FIXED_PACKET_KEY169: 'gh-fixed',httpError:(message,status)=>Object.assign(Error(message),{status}) }
   );
   const cache = {
     async get(key) { counts.kvReads++; return projections.get(key); },
@@ -29,6 +29,8 @@ function catalogFixture() {
     async del(key) { counts.kvDeletes++; projections.delete(key); }
   };
   const db = {
+    async getVersioned(collection,id){return {doc:documents.get(collection+'/'+id)||null,updateTime:'v1'};},
+    async commitPatches(entries){return entries.map(e=>{const key=e.collection+'/'+e.id;const saved={...documents.get(key),...e.patch,id:e.id};documents.set(key,saved);counts.firestoreWrites++;return saved;});},
     async patch(collection, id, patch, { mustExist }) {
       const key = collection + '/' + id;
       assert.equal(documents.has(key), mustExist);
@@ -38,7 +40,7 @@ function catalogFixture() {
       return saved;
     }
   };
-  return { counts, projections, save: request => save({ cache, db, ...request }) };
+  return { counts, projections, save: request => (request.items?save.batch:save.single)({ cache, db, ...request }) };
 }
 
 async function run() {
@@ -57,7 +59,7 @@ async function run() {
     });
     await page.route('https://fixture.invalid/**', async route => {
       if (route.request().method() === 'GET') {
-        return route.fulfill({ contentType: 'text/html', body: '<main id="prestaciones"></main><aside id="cupos"></aside>' });
+        return route.fulfill({ contentType: 'text/html', body: '<main id="cfgPrestaciones"></main><aside id="cupos"></aside>' });
       }
       const request = route.request().postDataJSON();
       requests.push(request);
@@ -66,7 +68,7 @@ async function run() {
     });
     await page.goto('https://fixture.invalid/');
     await page.addScriptTag({ content: `
-      const GH_CATALOGOS=[{tipo:'prestaciones',idField:'prestacion_id',box:'prestaciones'}];
+      const GH_CATALOGOS=[{tipo:'prestaciones',idField:'prestacion_id',box:'cfgPrestaciones'}];
       const GH_CATALOG_CACHE={prestaciones:[],niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES',carga_comercial_sedes_max:2}]};
       const GH_FIXED_PACKET169={catalogos:{}};
       const GLD_CLASSIFICATION={active:row=>row.activo!==false};
@@ -77,34 +79,38 @@ async function run() {
       ${section('const GH_CARGA_GENERAL_ID=', '// Inventario de datos:')}
       ${section('function ghInfoAnuncianteCuposRender_', 'function ghCargaGeneralRender')}
       ${section('function ghRenderCatalogo(def,rows)', 'const GH_REGLAS_OPCIONES=')}
-      ${section('let GH_PRESTACION_CREANDO=', 'function ghNodoTipoOptions')}
+      ${section('function ghPrestacionObligatoria_', 'function ghNodoTipoOptions')}
+      async function ghAdminRequest_(path,data,method){return (await fetch(path,{method,body:JSON.stringify(data)})).json();}
       ghRenderCatalogo(GH_CATALOGOS[0], GH_CATALOG_CACHE.prestaciones);
       document.getElementById('cupos').innerHTML=ghInfoAnuncianteCuposRender_(GH_CATALOG_CACHE.niveles_anunciante);
     ` });
     const add = page.getByRole('button', { name: '+ Agregar prestación' });
-    prompts.push('Conexión wifi', 'wifi', 'wifi');
     await add.click();
-    await page.waitForFunction(() => !GH_PRESTACION_CREANDO);
-    assert.equal(requests.length, 1);
-    assert.equal(alerts.length, 1);
-    assert.equal(await page.locator('#prestaciones details').count(), 0);
-    assert.equal(await page.evaluate(() => GH_CATALOG_CACHE.prestaciones.length), 0);
-
-    fail = false;
-    prompts.push('Conexión wifi', 'wifi', 'wifi');
-    await add.click();
-    await page.getByText('Conexión wifi', { exact: true }).click();
-    assert.deepEqual(requests[1], {
-      tipo: 'prestaciones', item: { prestacion_id: 'wifi', nombre: 'Conexión wifi', activo: true, icono: 'wifi' }
-    });
-    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
-    assert.equal(requests.length, 2);
-    const icon = page.locator('[data-cat-icono="wifi"]');
-    await icon.fill('square');
-    await page.getByRole('button', { name: 'Guardar', exact: true }).click();
-    await page.waitForFunction(() => GH_CATALOG_CACHE.prestaciones[0]?.icono === 'square');
-    assert.equal(requests.length, 3);
-    assert.equal(requests[2].item.icono, 'square');
+    await page.locator('[data-pr-nombre]').fill('Conexión wifi');
+    await page.locator('[data-pr-icono]').fill('wifi');
+    assert.equal(requests.length,0);
+    const saveBatch=page.getByRole('button',{name:'Guardar cambios',exact:true});
+    await saveBatch.click();
+    await page.waitForFunction(()=>document.querySelector('#ghPrestacionesEstado').textContent.includes('No se confirmó'));
+    assert.equal(requests.length,1);
+    assert.equal(await page.evaluate(()=>GH_CATALOG_CACHE.prestaciones.length),0);
+    fail=false;
+    await saveBatch.click();
+    await page.waitForFunction(()=>document.querySelector('#ghPrestacionesEstado').textContent==='Cambios guardados.');
+    assert.equal(requests.length,2);
+    assert.deepEqual(requests[0],requests[1]);
+    const custom=page.locator('[data-prestacion-row]').filter({has:page.locator('input[data-pr-nombre][value="Conexión wifi"]')});
+    await custom.locator('[data-pr-icono]').fill('square');
+    await saveBatch.click();
+    await page.waitForFunction(()=>GH_CATALOG_CACHE.prestaciones.some(x=>x.nombre==='Conexión wifi'&&x.icono==='square'));
+    assert.equal(requests.length,3);
+    assert.equal(requests[2].items[0].icono,'square');
+    await saveBatch.click();
+    assert.equal(requests.length,3);
+    await custom.getByRole('button',{name:'Eliminar',exact:true}).click();
+    assert.equal(requests.length,3);
+    await custom.getByRole('button',{name:'Deshacer',exact:true}).click();
+    assert.equal(requests.length,3);
 
     await page.locator('#cupos summary').click();
     const seats = page.locator('[data-info-cupo="sedes_max"]');
@@ -124,7 +130,7 @@ async function run() {
     assert.match(await status.textContent(), /Cupo no válido/);
     assert.equal(requests.length, 4);
     const shared = backend.projections.get('commerce');
-    assert.equal(shared.prestaciones.find(row => row.prestacion_id === 'wifi').icono, 'square');
+    assert.equal(shared.prestaciones.find(row => row.nombre === 'Conexión wifi').icono, 'square');
     assert.equal(shared.niveles_anunciante[0].carga_comercial_sedes_max, -1);
     assert.deepEqual(backend.counts, { firestoreWrites: 3, kvReads: 6, kvWrites: 6, kvDeletes: 3 });
     console.log('Contratos Worker y catálogo de Anunciante, servicios simulados:', backend.counts);

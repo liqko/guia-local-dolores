@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 236             ║
-// ║          VERSIÓN 236 · CONTINUIDAD DE GRAN HERMANO            ║
+// ║                GUÍA LOCAL DOLORES · WORKER 237             ║
+// ║          VERSIÓN 237 · CONTINUIDAD DE GRAN HERMANO            ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '236';
+const WORKER_VERSION = '237';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -62,7 +62,7 @@ const WORKER_VERSION = '236';
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
 /** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'>} GLDCachePort228 */
-/** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'>} GLDSourceDb228 */
+/** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'> & Partial<Pick<ReturnType<typeof createDb>,'getVersionedMany'>>} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
 /** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
 /** @typedef {{key?:string,observation?:{execution_id?:string},origin_request_id?:string,aid?:string}} GLDBusinessObservation231 */
@@ -1262,24 +1262,34 @@ function createDb(env) {
     if (doc && !doc.updateTime) throw httpError('Falta la revisión del registro. Reintentá.',503);
     return {...entry,before:current,options:{...options,...(doc?{updateTime:options.updateTime||doc.updateTime}:{mustNotExist:!options.mustExist})}};
   }
+  /** @param {string} collection @param {string[]} ids */
+  async function sourceDocuments119(collection,ids){
+    if(!ids.length)return [];
+    const prefix='projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/'+collection+'/';
+    const names=ids.map(id=>prefix+id),expected=new Set(names),found=new Map();
+    const response=await fetch(base(env)+':batchGet',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify({documents:names})});
+    if(!response.ok)throw httpError('No se pudo consultar el registro. Reintentá.',503);
+    const records=await response.json().catch(()=>null);
+    if(!Array.isArray(records)||records.length!==names.length)throw httpError('La fuente no confirmó todos los registros. Reintentá.',503);
+    for(const record of records){
+      if(!record||typeof record!=='object'||Array.isArray(record)||Boolean(record.found)===Boolean(record.missing))throw httpError('La fuente devolvió un registro ambiguo. Reintentá.',503);
+      const name=record.found?.name||record.missing;
+      if(!expected.has(name)||found.has(name))throw httpError('La fuente devolvió un registro inesperado. Reintentá.',503);
+      found.set(name,record);
+    }
+    return ids.map(id=>{
+      const record=found.get(prefix+id),d=record.found?firestoreListDocument227(record.found):null;
+      noteSource119(env,collection,id,docToJs(d,id),(d&&'updateTime' in d?d.updateTime:undefined)||record.readTime);
+      return rememberPublication(collection,id,d);
+    });
+  }
   /** @param {string} collection @param {string} id */
   async function sourceDocument119(collection,id){
     if(!env.GLD_PUBLIC_CACHE||!RECOVERABLE119.has(collection)){
       const doc=await request(env,`${encodeURIComponent(collection)}/${encodeURIComponent(id)}`,{allow404:true});
       return rememberPublication(collection,id,doc===null?null:firestoreListDocument227(doc));
     }
-    // batchGet costs one document read, just like get. Its server readTime also
-    // proves an absent record without inventing a client-clock delete version.
-    const name='projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/'+collection+'/'+id;
-    const response=await fetch(base(env)+':batchGet',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify({documents:[name]})});
-    if(!response.ok)throw httpError('No se pudo consultar el registro. Reintentá.',503);
-    const records=await response.json().catch(()=>null);
-    if(!Array.isArray(records)||records.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw httpError('La fuente devolvió un registro inválido. Reintentá.',503);
-    const matching=records.filter(x=>x.found?.name===name||x.missing===name);
-    if(matching.length!==1)throw httpError('La fuente no confirmó el registro. Reintentá.',503);
-    const record=matching[0];
-    if(record.found&&record.missing)throw httpError('La fuente devolvió un registro ambiguo. Reintentá.',503);
-    const d=record.found?firestoreListDocument227(record.found):null;noteSource119(env,collection,id,docToJs(d,id),(d&&'updateTime' in d?d.updateTime:undefined)||record.readTime);return rememberPublication(collection,id,d);
+    return (await sourceDocuments119(collection,[id]))[0];
   }
   // Cerco territorial: la ficha de cada ciudad referida se lee dentro de una transacción Firestore y el commit
   // usa la misma transacción. Si la eliminación marca la ciudad entre la lectura y el commit, Firestore rechaza el commit.
@@ -1335,6 +1345,10 @@ function createDb(env) {
       const d = await sourceDocument119(collection,id4);
       noteSource119(env,collection,id4,docToJs(d,id4),d?.updateTime);
       return {doc:docToJs(d,id4),updateTime:d?.updateTime};
+    },
+    async getVersionedMany(/** @type {string} */ collection, /** @type {string[]} */ ids){
+      const docs=await sourceDocuments119(collection,ids);
+      return docs.map((d,i)=>({doc:docToJs(d,ids[i]),updateTime:d?.updateTime}));
     },
     /** @param {GLDWriteOptions228} [options] */
     async patch(/** @type {string} */ collection, /** @type {string} */ id4, /** @type {GLDRecord228|null|undefined} */ patch, options = {}) {
@@ -9427,7 +9441,7 @@ function gldPrestacionesCatalogo200(rows){
   const id=String(row?.prestacion_id||row?.id||'').trim();
   if(id)byId.set(id,{...(byId.get(id)||{}),...row,prestacion_id:id});
  }
- return [...byId.values()];
+ return [...byId.values()].map(row=>mandatoryAssistanceDog234(row)||row.eliminado===true?{...row,activo:false}:row);
 }
 var ADMIN_KEY2 = "admin:catalogs:v2";
 var text79 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -9488,6 +9502,114 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   }
   return { success: true, tipo: t, results: sortRows(rows), source: "kv", ...(t === "niveles_anunciante" ? { vigencia_reglas: advertiserValidityRules155(rows) } : {}) };
 }
+/** @param {GLDRecord228} row */
+function mandatoryAssistanceDog234(row){
+ return String(row.prestacion_id||row.id||'')==='perros_asistencia'||/\bperros? (?:de (?:asistencia|guia)|guia)\b/.test(String(row.nombre||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase());
+}
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
+async function savePrestacionesBatch234({db,cache,items}){
+ if(!Array.isArray(items))throw httpError('Cambios inválidos.',400);
+ const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
+ const admin=adminRaw||{version:2},modulePacket=moduleRaw||{};
+ const current=gldPrestacionesCatalogo200([...Array.isArray(modulePacket.prestaciones)?modulePacket.prestaciones:[],...Array.isArray(admin.prestaciones)?admin.prestaciones:[]]);
+ const byId=new Map(current.map(x=>[x.prestacion_id,x])),seen=new Set(),plans=[];
+ for(const item of items){
+  if(!item||typeof item!=='object'||Array.isArray(item))throw httpError('Prestación inválida.',400);
+  const id=String(item.prestacion_id||'').trim();
+  if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id)||seen.has(id))throw httpError('Identificador inválido o duplicado.',400);
+  seen.add(id);
+  const old=byId.get(id),remove=item.eliminado===true;
+  if(remove&&!old)throw httpError('Prestación inexistente.',409);
+  const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo};
+  if(!remove&&(typeof next.nombre!=='string'||!next.nombre.trim()||next.nombre.length>90||typeof next.icono!=='string'||!/^[a-z0-9-]{0,60}$/.test(next.icono)||typeof next.activo!=='boolean'||mandatoryAssistanceDog234(next)||old?.eliminado===true))throw httpError('Prestación inválida o retirada.',400);
+  if(!Object.keys(changedFieldsV1(old,next)).length)continue;
+  // El formulario envía los valores que vio, no sólo los nuevos. Un cambio
+  // ajeno anterior a esta solicitud no se sobrescribe por tener la última revisión.
+  if(Object.hasOwn(item,'esperado')){
+   const actual=old?{nombre:String(old.nombre||''),icono:String(old.icono||''),activo:active3(old),eliminado:old.eliminado===true}:null;
+   if(!sameValueV1(actual,item.esperado))throw httpError('El catálogo cambió. Actualizá y reintentá.',409);
+  }
+  plans.push({id,old,next});
+ }
+ if(!plans.length)return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
+ // Verificar sólo cambios efectivos; agrupar transporte sin confundir
+ // una solicitud batchGet con una sola lectura de documento facturable.
+ const entries=[],confirmed=new Map();
+ for(let i=0;i<plans.length;i+=500){
+  const group=plans.slice(i,i+500),ids=group.map(p=>p.id);
+  const versions=db.getVersionedMany?await db.getVersionedMany('prestaciones',ids):await Promise.all(ids.map(id=>db.getVersioned('prestaciones',id)));
+  for(let j=0;j<group.length;j++){
+   const {id,old,next}=group[j],v=versions[j],before=v.doc||null;
+   if(before&&!v.updateTime)throw httpError('Falta la revisión del registro.',503);
+   const normalized=before&&(mandatoryAssistanceDog234(before)||before.eliminado===true?{...before,activo:false}:before);
+   if(before&&!Object.keys(changedFieldsV1(before,next)).length){confirmed.set(id,before);continue;}
+   if(before&&!old)throw httpError('El identificador ya existe.',409);
+   if(before&&old&&Object.keys(changedFieldsV1(old,normalized,{fields:['nombre','icono','activo','eliminado']})).length)throw httpError('El catálogo cambió. Actualizá y reintentá.',409);
+   const patch=changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()});
+   entries.push({collection:'prestaciones',id,before,patch,options:before?{updateTime:v.updateTime}:{mustNotExist:true}});
+  }
+ }
+ let written=0,failure;
+ try{
+  // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
+  for(let i=0;i<entries.length;i+=500){
+   const group=entries.slice(i,i+500),saved=await db.commitPatches(group);
+   for(let j=0;j<group.length;j++)confirmed.set(group[j].id,saved[j]);
+   written+=group.length;
+  }
+ }catch(error){failure=error;}
+ if(confirmed.size){
+  for(const [id,row] of confirmed)byId.set(id,{...byId.get(id),...row,prestacion_id:id});
+  const rows=sortRows([...byId.values()]),now=new Date().toISOString();
+  const adminChanged=!sameValueV1(admin.prestaciones,rows),moduleChanged=!sameValueV1(modulePacket.prestaciones,rows);
+  if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,version:2,updated_at:now,prestaciones:rows});
+  if(moduleChanged)await cache.put(KEYS.commerce,{...modulePacket,updated_at:now,prestaciones:rows});
+  if(adminChanged||moduleChanged)await cache.del(GH_FIXED_PACKET_KEY169);
+  if(failure)throw failure;
+  return {success:true,results:rows,changed:written,firestore_writes:written};
+ }
+ if(failure)throw failure;
+ return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
+}
+
+/** @param {unknown} value */
+function termKey234(value){return String(value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
+async function seedSearchTerms234({db,cache,items}){
+ if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
+ const admin=await cache.get(ADMIN_KEY2)||{version:2},commerce=await cache.get(KEYS.commerce)||{};
+ const existing=Array.isArray(admin.terminos_busqueda)?admin.terminos_busqueda:[];
+ const source=await db.listCollection('terminos_busqueda');
+ const byId=new Map([...existing,...source].map(x=>[String(x.termino_id||x.id),x]));
+ const semantic=x=>[x.tipo,termKey234(x.nombre),String(x.referencia_id||'')].join('|');
+ const seen=new Set([...byId.values()].map(semantic)),pending=[],ids=new Set(byId.keys());
+ for(const row of items){
+  const id=String(row?.termino_id||''),kind=String(row?.tipo||''),name=row?.nombre,ref=String(row?.referencia_id||'');
+  if(!/^seed_[a-z0-9_-]{1,70}$/.test(id)||!['producto','servicio','categoria','actividad','prestacion'].includes(kind)||typeof name!=='string'||!name.trim()||name.length>100||typeof row.sinonimos!=='string'||row.sinonimos.length>500||typeof row.relacionados!=='string'||row.relacionados.length>500||ref.length>160)throw httpError('Término inicial inválido.',400);
+  if(kind==='prestacion'&&(!ref||!gldPrestacionesCatalogo200(admin.prestaciones||commerce.prestaciones).some(x=>x.prestacion_id===ref&&active3(x))))continue;
+  if(kind==='categoria'&&(!ref||!(commerce.categorias||[]).some(x=>String(x.categoria_id||x.id)===ref&&active3(x))))continue;
+  if(kind==='actividad'&&(!ref||!(commerce.actividades_clave||[]).some(x=>String(x.actividad_id||x.id)===ref&&active3(x))))continue;
+  if(ids.has(id)||seen.has(semantic(row)))continue;
+  ids.add(id);seen.add(semantic(row));
+  const patch={termino_id:id,nombre:name,tipo:kind,sinonimos:row.sinonimos,relacionados:row.relacionados,referencia_id:ref,activo:true,actualizado_en:new Date().toISOString()};
+  pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
+ }
+ const saved=[];
+ for(let i=0;i<pending.length;i+=400){
+  const batch=await db.commitPatches(pending.slice(i,i+400));
+  for(const row of batch){saved.push(row);byId.set(String(row.termino_id),row);}
+ }
+ const rows=sortRows([...byId.values()]);
+ const same=(a,b)=>JSON.stringify(a||[])===JSON.stringify(b||[]);
+ const active=rows.filter(active3);
+ if(!same(admin.terminos_busqueda,rows)||!same(commerce.terminos_busqueda,active)){
+  await cache.put(ADMIN_KEY2,{...admin,version:2,terminos_busqueda:rows});
+  await cache.put(KEYS.commerce,{...commerce,terminos_busqueda:active});
+  await cache.del(GH_FIXED_PACKET_KEY169);
+ }
+ return {success:true,results:rows,added:saved.length,seeded:true,seed_processed:items.length};
+}
+
 /** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */
 async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
@@ -9503,6 +9625,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
    if(typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>90)throw Error('Nombre de prestación inválido.');
    if(payload.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(payload.icono))throw Error('Ícono inválido.');
+   if(mandatoryAssistanceDog234(payload)&&payload.activo!==false)throw Error('La admisión de perros de asistencia no es una prestación opcional.');
  }
   if(t==='terminos_busqueda'){
     const {nombre,tipo:kind,sinonimos,relacionados,referencia_id,activo}=payload;
@@ -10620,6 +10743,8 @@ async function routeAdminV9(ctx) {
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if (!canManageCatalogs(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
     const body=await objectBody227(request2);
+    if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed}));
+    if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items}));
     return json(await saveAdminCatalogV2({
       db,
       cache,
@@ -11163,7 +11288,7 @@ function observeDbV41(db, report) {
     observed[operation] = async (...args) => {
       const collection = String(args[0] || "");
       const field=operation==="queryEqual"?String(args[1]||""):"";
-      const reportedOperation=operation==="getVersioned"?"get":operation==="listPage102"?"listCollection":operation;
+      const reportedOperation=operation==="getVersioned"||operation==="getVersionedMany"?"get":operation==="listPage102"?"listCollection":operation;
       const key3 = reportedOperation + ":" + collection + (field?":"+field:"");
       const stat = report.operations[key3] || (report.operations[key3] = { operation:reportedOperation, collection, field, calls: 0, documents_returned: 0, failures: 0 });
       stat.calls++;
@@ -11173,6 +11298,7 @@ function observeDbV41(db, report) {
         const result = await Reflect.apply(method,db,args);
         if(operation==="listPage102")stat.documents_returned+=result.rows.length;
         else if (operation === "getVersioned") stat.documents_returned += result.doc ? 1 : 0;
+        else if (operation === "getVersionedMany") stat.documents_returned += result.filter(x=>x.doc).length;
         else if (operation === "get" || operation === "queryEqual" || operation === "listCollection") {
           stat.documents_returned += Array.isArray(result) ? result.length : result ? 1 : 0;
         }
