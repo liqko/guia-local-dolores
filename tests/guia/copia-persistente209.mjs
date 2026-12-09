@@ -93,6 +93,10 @@ try{
  const features='PUBLICIDAD,PROMOS,EVENTOS,EVENTOS_FREE,ACTIVIDADES';
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:features,funcionalidades_config:{EVENTOS:{cantidad:5}}});
  seed('suscriptor_anunciante','R',{suscriptor_id:'S',anunciante_id:'A',rol:'PROPIETARIO',permisos:features,activo:true});
+ seed('anunciantes','FIRST',{anunciante_id:'FIRST',nombre:'Primera copia'});
+ seed('anunciantes_administracion','FIRST',{nivel:3});
+ const ids=Array.from({length:7},(_,i)=>'MIG-'+i);
+ for(const aid of ids){seed('anunciantes',aid,{anunciante_id:aid,nombre:aid});seed('anunciantes_administracion',aid,{nivel:4});}
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const terms=await ok('owner','/advertiser/terms');await ok('owner','/advertiser/terms',{aceptada:true,version:terms.j.actual?.version||terms.j.terms?.version||'2026-10-11',hash:terms.j.actual?.hash||terms.j.terms?.hash});
  const gh=()=>ok('admin','/superadmin/advertisers/A'),owner=()=>ok('owner','/commerce?action=anunciante&advertiserId=A');
@@ -173,8 +177,7 @@ try{
  assert.equal(allOperations.slice(recoveryStart).filter(x=>['PATCH','DELETE'].includes(x.op)).length,0,'Recovery must not repeat the source mutation');
  assert.equal(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'),undefined);
  // Missing snapshots only enqueue durable preparation; they never read sources.
- seed('anunciantes','FIRST',{anunciante_id:'FIRST',nombre:'Primera copia'});
- seed('anunciantes_administracion','FIRST',{nivel:3});
+
  const firstActor=env.GLD_PUBLIC_CACHE.get('guide-save-v132:FIRST');
  const initialSource=allOperations.length;
  const absent=await firstActor.fetch(new Request('https://test.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'FIRST'})}));
@@ -185,8 +188,7 @@ try{
  const firstReady=await firstActor.fetch(new Request('https://test.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'FIRST'})}));
  assert.equal(firstReady.status,200);assert.equal((await firstReady.json()).response.advertiser.datos.nombre,'Primera copia');
  // Install-time migration uses only the existing index, in resumable batches.
- const ids=Array.from({length:7},(_,i)=>'MIG-'+i);
- for(const aid of ids){seed('anunciantes',aid,{anunciante_id:aid,nombre:aid});seed('anunciantes_administracion',aid,{nivel:4});}
+
  values.set('admin:index:advertisers:v2',JSON.stringify({results:ids.map(id=>({id}))}));
  const background=[],beforeKick=allOperations.length;
  const kick=await worker.fetch(new Request('https://test.invalid/'),env,{waitUntil:promise=>background.push(promise)});
