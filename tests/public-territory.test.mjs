@@ -307,3 +307,11 @@ test('catálogos con sello del servidor no retroceden y una edición confirmada 
  a.set({...catalog,updated_at:'2026-12-08T03:00:00Z',ciudades:[{...city,nombre:'Autorizado'}]});assert.equal(a.label(city),'AUTORIZADO - BUENOS AIRES - ARGENTINA');
  a.set(base);assert.equal(a.label(city),'AUTORIZADO - BUENOS AIRES - ARGENTINA');
 });
+
+
+test('opciones de sedes y lugares mantienen su identidad no territorial',async()=>{
+ const html=await readFile(new URL('../plataforma/login.html',import.meta.url),'utf8');const start=html.indexOf('function actividadesLugarOptions_('),end=html.indexOf('function actividadesCrearHorarioCard_',start);assert(start>=0&&end>start);
+ const options=runInNewContext(html.slice(start,end)+';actividadesLugarOptions_', {actividadesState:{sedes:[{sede_id:'S1',ciudad_id:'DOL'}],lugares:[{lugar_id:'L1',ciudad_id:'DOL',nombre:'Lugar real'}]},actividadesSedeLabel_:()=> 'Sede real',actividadesOptionEscape_:String});
+ assert.match(options('SEDE','DOL','S1'),/<option value="S1" selected>Sede real<\/option>/);
+ assert.match(options('LUGAR','DOL','L1'),/<option value="L1" selected>Lugar real<\/option>/);
+});

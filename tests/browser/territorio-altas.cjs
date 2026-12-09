@@ -201,6 +201,22 @@ async function run() {
       assert.equal(backend.counts['firestore.PATCH'],2);
     }
     if(!ref){
+      // Segunda pestaña real del mismo origen, con controles ya renderizados.
+      const peer=await page.context().newPage();
+      let extraRequests=0;
+      await peer.route('**/*',route=>{
+        if(new URL(route.request().url()).pathname==='/territory-peer')return route.fulfill({contentType:'text/html',body:'<div id="city"></div><select><option id="option" value="selected">Ciudad</option></select>'});
+        extraRequests++;return route.abort();
+      });
+      await peer.goto('https://fixture.invalid/territory-peer');
+      await peer.addScriptTag({content:readFileSync('plataforma/ciudad-etiqueta.js','utf8')});
+      await peer.evaluate(({catalog,id})=>{
+        const api=window.GLD_CIUDAD_ETIQUETA;
+        api.set(catalog);
+        api.bind(document.getElementById('city'),{ciudad_id:id});
+        api.bind(document.getElementById('option'),{ciudad_id:id});
+      },{catalog:backend.packet('admin'),id:posts[2].item.ciudad_id});
+      const requestsBefore=extraRequests;
       const before=posts.length;
       await page.locator('#ghTerrEditPais').click();
       await save();
@@ -219,6 +235,12 @@ async function run() {
         assert.equal(backend.packet('public')[collection].find(row=>row[field]===id)[collection==='ciudades'?'ciudad_visible':'nombre'],title);
       }
       assert.equal(posts.length,before+3);
+      await peer.waitForFunction(()=>document.getElementById('city').textContent==='CIUDAD ACTUALIZADA - PROVINCIA ACTUALIZADA - PAÍS ACTUALIZADO');
+      assert.equal(await peer.locator('#option').textContent(),'CIUDAD ACTUALIZADA - PROVINCIA ACTUALIZADA - PAÍS ACTUALIZADO');
+      assert.equal(await peer.locator('select').inputValue(),'selected');
+      assert.equal(extraRequests,requestsBefore,'La sincronización no consulta ni recarga la segunda pestaña');
+      await peer.close();
+      console.log('Sincronización territorial: dos pestañas reales, nombres visibles, selección conservada, cero solicitudes adicionales.');
       await page.locator('#ghTerrEditCity').click();
       assert(await form.locator('[data-terr-pais]').isDisabled());
       assert(await form.locator('[data-terr-prov]').isDisabled());
