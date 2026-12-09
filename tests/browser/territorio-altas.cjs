@@ -25,7 +25,8 @@ async function run() {
   assert(styles);
   const browser = await chromium.launch({ executablePath:process.env.GLD_CHROME, args:['--no-sandbox'] });
   try {
-    const page = await browser.newPage({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+    const context = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+    const page = await context.newPage();
     page.setDefaultTimeout(5000);
     const posts = [];
     await page.route('**/*', async route => {
@@ -202,7 +203,7 @@ async function run() {
     }
     if(!ref){
       // Segunda pestaña real del mismo origen, con controles ya renderizados.
-      const peer=await page.context().newPage();
+      const peer=await context.newPage();
       let extraRequests=0;
       await peer.route('**/*',route=>{
         if(new URL(route.request().url()).pathname==='/territory-peer')return route.fulfill({contentType:'text/html',body:'<div id="city"></div><select><option id="option" value="selected">Ciudad</option></select>'});
