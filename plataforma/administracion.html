@@ -1572,8 +1572,7 @@ function ghTerrSeleccion(tipo){
   document.getElementById('ghTerrProv').value='';
   document.getElementById('ciuSelect').value='';
  }else if(tipo==='provincia')document.getElementById('ciuSelect').value='';
- ghRenderCiudades();
- ghTerrFormulario();
+ ghRenderCiudades({},true);
 }
 function ghTerrPaisId(row){
  const province=GH_PROVINCES.find(p=>ghTerrIdOf('provincia',p)===String(row?.provincia_id||''));
@@ -1581,7 +1580,7 @@ function ghTerrPaisId(row){
 }
 function ghRenderBusquedaCiudades(){
  const q=ghNorm(document.getElementById('ciuQ').value).split(' ').filter(Boolean);
- const rows=GH_CITIES.filter(row=>q.every(term=>ghNorm(ghTerrNombre('ciudad',row)).includes(term))).sort((a,b)=>ghCiudadEtiqueta(a).localeCompare(ghCiudadEtiqueta(b),'es')||ghTerrIdOf('ciudad',a).localeCompare(ghTerrIdOf('ciudad',b)));
+ const rows=GH_CITIES.filter(row=>q.every(term=>ghNorm(ghTerrNombre('ciudad',row)).includes(term))).sort((a,b)=>ghTerrNombre('ciudad',a).localeCompare(ghTerrNombre('ciudad',b),'es')||ghTerrIdOf('ciudad',a).localeCompare(ghTerrIdOf('ciudad',b)));
  const pages=Math.max(1,Math.ceil(rows.length/10));GH_TERR_PAGE=Math.max(1,Math.min(GH_TERR_PAGE,pages));
  const first=(GH_TERR_PAGE-1)*10;
  document.getElementById('ciuResultados').innerHTML=rows.length?rows.slice(first,first+10).map(row=>'<button type="button" class="sec" data-ciudad-id="'+esc(ghTerrIdOf('ciudad',row))+'">'+esc(ghCiudadEtiqueta(row))+(row.activa===false?' · Desactivada':'')+'</button>').join(''):'<p class="muted">No hay ciudades que coincidan con la búsqueda.</p>';
@@ -1589,12 +1588,12 @@ function ghRenderBusquedaCiudades(){
  document.getElementById('ghTerrPrev').disabled=GH_TERR_PAGE===1;
  document.getElementById('ghTerrNext').disabled=GH_TERR_PAGE===pages;
 }
-function ghRenderCiudades(selection={}){
+function ghRenderCiudades(selection={},refreshForm=false){
  const country=document.getElementById('ghTerrPais'),prov=document.getElementById('ghTerrProv'),city=document.getElementById('ciuSelect');if(!country||!prov||!city)return;
  const tipo=document.getElementById('ghTerrTipo').value,edit=document.getElementById('ghTerrModo').value==='editar';
  const showCountry=tipo!=='pais'||edit,showProvince=tipo==='ciudad'||(tipo==='provincia'&&edit),showCity=tipo==='ciudad'&&edit;
  const previous=[selection.pais??country.value,selection.provincia??prov.value,selection.ciudad??city.value];
- const fill=(el,kind,rows,placeholder,value,enabled)=>{el.innerHTML=ghTerrOptions(kind,rows,placeholder);el.value=value;if(el.selectedIndex<0)el.value='';el.disabled=!enabled;};
+ const fill=(el,kind,rows,placeholder,value,enabled)=>{el.innerHTML=ghTerrOptions(kind,rows,placeholder);el.value=value;if(el.selectedIndex<0)el.value='';el.disabled=!enabled||GH_TERRITORY_PENDING.size>0;};
  fill(country,'pais',GH_COUNTRIES,'Seleccioná un país',previous[0],showCountry);
  fill(prov,'provincia',country.value?GH_PROVINCES.filter(x=>String(x.pais_id||'')===country.value):[],'Seleccioná una provincia / región',previous[1],showProvince&&!!country.value);
  fill(city,'ciudad',prov.value?GH_CITIES.filter(x=>String(x.provincia_id||'')===prov.value&&ghTerrPaisId(x)===country.value):[],'Seleccioná una ciudad',previous[2],showCity&&!!prov.value);
@@ -1602,7 +1601,7 @@ function ghRenderCiudades(selection={}){
  document.getElementById('ghTerrProvWrap').hidden=!showProvince;
  document.getElementById('ghTerrCityWrap').hidden=!showCity;
  ghRenderBusquedaCiudades();ghRenderCiudadEdicion();
- if(!document.getElementById('territorioAlta').children.length)ghTerrFormulario();
+ if(!GH_TERRITORY_PENDING.size&&(refreshForm||!document.getElementById('territorioAlta').children.length||previous.some((v,i)=>v!==[country.value,prov.value,city.value][i])))ghTerrFormulario();
  informarAltura();
 }
 function ghSeleccionarCiudad(id){
@@ -1866,7 +1865,7 @@ async function ghGuardarTerritorio(tipo,id,current=null){
   const recordId=String(current?.[idField]||current?.id||id);
   const item={[idField]:recordId,nombre:nombre.trim(),[tipo+'_visible']:nombre.trim(),[tipo==='ciudad'?'activa':'activo']:current?(current[tipo==='ciudad'?'activa':'activo']??true):true};
   if(tipo!=='pais'){
-    item.pais_id=String(current?.pais_id||ghTerrIdOf('pais',ghTerrSelected('pais')));
+    item.pais_id=String((tipo==='ciudad'&&current?ghTerrPaisId(current):current?.pais_id)||ghTerrIdOf('pais',ghTerrSelected('pais')));
     if(!item.pais_id){alert('Seleccioná país.');return;}
   }
   if(tipo==='ciudad'){
@@ -1875,7 +1874,7 @@ async function ghGuardarTerritorio(tipo,id,current=null){
     Object.assign(item,{ciudad:item.nombre,ciudad_visible:item.nombre});
   }
   if(current&&item.nombre===ghTerrNombre(tipo,current)&&
-    (tipo==='pais'||item.pais_id===String(current.pais_id||''))&&
+    (tipo==='pais'||item.pais_id===(tipo==='ciudad'?ghTerrPaisId(current):String(current.pais_id||'')))&&
     (tipo!=='ciudad'||item.provincia_id===String(current.provincia_id||''))){
     ghTerrFormulario();
     return;
@@ -1912,8 +1911,8 @@ async function ghGuardarTerritorio(tipo,id,current=null){
     else if(tipo==='provincia')GH_PROVINCES=rows;
     else GH_CITIES=rows;
     if(document.querySelector('[data-terr-nombre="'+CSS.escape(id)+'"]')){
+      document.getElementById('territorioAlta').replaceChildren();
       ghRenderCiudades();
-      ghTerrFormulario();
     }else ghRenderCiudades();
   }catch(e){document.getElementById('ghTerrRecovery').hidden=false;alert(e.message);}
   finally{
