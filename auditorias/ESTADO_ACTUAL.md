@@ -1,3 +1,9 @@
+## 09/12/2026 — PR #134: conciliación de destacados, ficha y búsqueda (pendiente de contracontrol)
+
+- Candidato de partida `3b603cfc8ff61c15475820a9b5e7ea8e3b05b753`, conciliado con `main` `d3a130f2597da443e3a9672ce89e8a57111f25ec` sobre los tres archivos de su alcance. Se conservan la búsqueda por términos y prestaciones autorizadas, la corrección del logo mediante `GLD_MEDIA.imageUrl()`, la apertura y el retorno de ficha, y la separación de filtros y ficha. El Worker 237 oficial permanece idéntico (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`); no se modifica el circuito transversal de imágenes del PR #128.
+- Pruebas: dos regresiones específicas ejecutadas satisfactoriamente en V8 con DOM/URL simulados, incluidas búsqueda escrita y por alias, apertura con filtros, retorno, confirmación sin render duplicado y conversión del logo. Se conserva la suite vigente de voz/prestaciones; ejecución Node completa y controles CI/navegador pendientes de acreditación. No se realizaron operaciones de producción ni mediciones físicas.
+- No integrado, instalado ni publicado. Candidato para contracontrol tras verificar los controles afectados; no se amplía el alcance.
+
 ## 09/12/2026 — PR #131: aceptación del titular y ajuste visual final
 
 - Titular confirma conformidad funcional en producción, con única observación sobre separación de controles de Prestaciones. Ajuste aplicado en `main` mediante `6640044289d3e9cf992f3514a76a35fd4e2890c5`: una sola línea de `plataforma/administracion.html`, reutiliza clase existente `checks` para alinear casilla Activa, botón Eliminar y aviso con separación y ajuste de línea. Relectura remota idéntica; sin modificación del Worker 237, lógica, permisos ni datos. No se repitieron diagnósticos. Despliegue y comprobación visual del ajuste pendientes de acreditación. Cierre reservado al Control.
