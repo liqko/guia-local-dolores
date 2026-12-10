@@ -145,6 +145,10 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   const category=await file(base+'/actividades-clave/carniceria');
   const hash=createHash('sha256').update('carniceria').digest('hex');
   const path=base+'/anunciantes/'+hash;
+  assert.match(category,/Carne fresca/);
+  assert.match(category,/Carne premium/);
+  assert.match(category,/Tarjetas de crédito/);
+  assert.doesNotMatch(category,/Otra ciudad/);
   assert(category.includes('href="https://guialocal.ar/'+path+'/'));
   assert(xml.includes('https://guialocal.ar/'+path+'/'));
   const individual=await file(path);
@@ -182,6 +186,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   catalog.niveles[0].descripcion_habilitada=false;
   await generate();
   assert.doesNotMatch(await file(path),/Carne premium|Cortes especiales|Tarjetas de crédito|Carne fresca/);
-  assert.doesNotMatch(await file(base+'/comercios-y-servicios'),/Carne fresca/);
+  assert.doesNotMatch(await file(base+'/comercios-y-servicios'),/Carne fresca|Carne premium|Tarjetas de crédito/);
+  assert.doesNotMatch(await file(base+'/actividades-clave/carniceria'),/Carne fresca|Carne premium|Tarjetas de crédito/);
   assert.doesNotMatch(await readFile(join(root,'sitemap.xml'),'utf8'),/prestaciones\/tarjetas-de-credito/);
 });
