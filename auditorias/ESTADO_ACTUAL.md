@@ -1,3 +1,19 @@
+## 10/12/2026 — PR #119: conciliación posterior al #134
+
+Candidato funcional dfd31880: cinco controles CI aprobados, 52/52 pruebas de copia territorial y 11/11 comprobaciones de navegador. Conciliación con 8e44bd86b7e39b0ff7b141b543b779abd117599d conservando los cambios del #134 y el Worker 237 oficial. Pruebas del nuevo candidato pendientes de confirmación; no integrado en main, instalado ni publicado.
+
+## 09/12/2026 — PR #134: integración autorizada en main
+
+- Titular autorizó integración y publicación del candidato `6ac36645ba61b604695afa07419ac3e08d58dd33`. GitHub confirma merge `98d0ec06273ff97ceecb2975286195f68f8ef98f`; tres archivos del alcance, sin modificaciones funcionales posteriores ni intervención del PR #128. Worker 237 oficial intacto: blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`.
+- Controles preintegración del candidato: Control integral automático (48424085004), puerta de control (48424085169), copia por ciudad (48424084875), todos success. Tres checks externos Netlify fallidos, causa no acreditada. No se repitieron manualmente controles aprobados.
+- Publicación Firebase Hosting por workflow 48428393611 del merge: in_progress. No se acredita funcionamiento productivo del logo, destacados, retorno, buscador ni filtros hasta comprobar la versión activa y ejecutar los recorridos reales. No se instala ni cambia el Worker. Cierre reservado a Supervisión Técnica.
+
+## 09/12/2026 — PR #134: conciliación de destacados, ficha y búsqueda (pendiente de contracontrol)
+
+- Candidato de partida `3b603cfc8ff61c15475820a9b5e7ea8e3b05b753`, conciliado con `main` `d3a130f2597da443e3a9672ce89e8a57111f25ec` sobre los tres archivos de su alcance. Se conservan la búsqueda por términos y prestaciones autorizadas, la corrección del logo mediante `GLD_MEDIA.imageUrl()`, la apertura y el retorno de ficha, y la separación de filtros y ficha. El Worker 237 oficial permanece idéntico (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`); no se modifica el circuito transversal de imágenes del PR #128.
+- Pruebas: dos regresiones específicas ejecutadas satisfactoriamente en V8 con DOM/URL simulados, incluidas búsqueda escrita y por alias, apertura con filtros, retorno, confirmación sin render duplicado y conversión del logo. Se conserva la suite vigente de voz/prestaciones; ejecución Node completa y controles CI/navegador pendientes de acreditación. No se realizaron operaciones de producción ni mediciones físicas.
+- No integrado, instalado ni publicado. Candidato para contracontrol tras verificar los controles afectados; no se amplía el alcance.
+
 ## 09/12/2026 — PR #119: etiquetas territoriales visibles y conciliación con Worker 237
 
 Cambios sobre b6f211f1: precedencia de catálogos recibidos, comunicación local de modificaciones confirmadas y actualización de etiquetas vinculadas en DOM. Main d3a130f2597da443e3a9672ce89e8a57111f25ec conciliado, Worker 237 preservado por blob 910255a7bf214ae26f67116f8eb78b90d58e2cc7. Pruebas dirigidas incorporadas; ejecución y cobertura transversal pendientes de acreditación. Sin integración en main, instalación ni publicación.
