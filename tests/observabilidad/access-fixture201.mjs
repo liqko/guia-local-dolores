@@ -11,5 +11,11 @@ export function accessBinding201(worker,env,previous,t){
    actors.set(name,new worker.GldPublicCache119(state,env));
   }
   return {fetch:req=>actors.get(name).fetch(req)};
- },restart(){actors.clear();}};
+ },restart(){actors.clear();},seedAccess(sid,value){
+  const name='private-access-v201:'+sid;
+  const db=databases.get(name);
+  if(!db)throw Error('Primero debe existir la autoridad de acceso');
+  db.prepare('INSERT INTO private_access201(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value').run(JSON.stringify(value));
+  actors.delete(name);
+ }};
 }
