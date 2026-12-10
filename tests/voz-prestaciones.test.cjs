@@ -136,3 +136,56 @@ test('prestaciones: lotes técnicos, revisiones, recuperación parcial y operaci
  await assert.rejects(run([{prestacion_id:'perros_asistencia',nombre:'Perro guía',icono:'dog',activo:true}]),/inválida/);
  console.log('Prestaciones aisladas: 20 ediciones = 1 batchGet, 20 documentos comprobados, 1 commit, 20 escrituras, 2 GET KV, 2 PUT KV, 1 DELETE KV. 501 altas: recuperación del segundo lote sin repetir las primeras 500.');
 });
+
+test('guía: destacado abre su ficha, volver restaura resultados y búsqueda abandona la ficha sin recargar',()=>{
+ const html=fs.readFileSync('plataforma/anunciantes.html','utf8');
+ const start=html.indexOf('function gldNormalizarTermino_'),end=html.indexOf('function actualizarBotonesModulosVisibles()',start);
+ assert.ok(start>=0&&end>start);
+ const handlers={},buttonHandlers={},inputHandlers={},buscadorGlobal={value:'',addEventListener:(name,fn)=>inputHandlers[name]=fn};
+ const aviso={hidden:true,querySelector:()=>({})},destacadasBar={innerHTML:''};
+ const controls={fichaCompartidaAviso:aviso,verTodaGuia:{addEventListener:(name,fn)=>buttonHandlers.back=fn},gldBuscarConfirmar:{addEventListener:(name,fn)=>buttonHandlers.search=fn},gldFiltrosAmpliados:{open:true,addEventListener(){}}};
+ const doc={getElementById:id=>controls[id],addEventListener:(name,fn)=>handlers[name]=fn};
+ const fichaCompartida=new Map(),normalizar=s=>s.toLowerCase().trim(),serviciosData=[{id:'black',nombre:'Destacado',nivel:6,segmentos:['otro'],sedes:[]},{id:'guerra',nombre:'Guerra',nivel:3,segmentos:['comercio'],sedes:[]}];
+ const window={GLD_PAGINACION:{pageCount:(n,size)=>Math.max(1,Math.ceil(n/size)),clamp:(p,t)=>Math.max(1,Math.min(p,t)),slice:(a,p,s)=>a.slice((p-1)*s,p*s)}};
+ vm.runInNewContext(fs.readFileSync('plataforma/anunciantes-utilidades.js','utf8'),{globalThis:window});
+ const observed={ids:[],renders:0},selectClasificacion={value:''},selectSegmento={value:''},selectCategoria={value:''},cercaCheck={checked:false};
+ const ctx={
+  document:doc,window,GLD_ANUNCIANTES_UI:window.GLD_ANUNCIANTES_UI,URL,location:{href:'https://guialocal.ar/plataforma/anunciantes.html',origin:'https://guialocal.ar'},
+  fichaCompartida,buscadorGlobal,normalizar,serviciosData,selectClasificacion,selectSegmento,selectCategoria,
+  catalogosGlobales:{terminosBusqueda:[{nombre:'Guerra',sinonimos:'comercio guerra',tipo:'servicio'}],prestaciones:[]},
+  accionesSeleccionadas:()=>[],actividadesElegidas:new Set(),canonicalSegmentoIds:x=>x.segmentos||[],canonicalCategoriaIds:()=>[],sedesPublicables_:x=>x.sedes,
+  textoGlobalItem:x=>x.nombre,cercaCheck,cercaPosicion:null,cercaRadio:{value:'2'},compararNivelesGuia:(a,b)=>b.nivel-a.nivel,
+  getDestacadas:xs=>xs.filter(x=>x.nivel===6),resultadosPorPagina:10,paginaActual:1,totalPaginas:1,publicidadContexto:{},paginationBar:{},
+  buildPaginationBar(){},renderDestacadas(){},renderDestacadasCarrusel(){},renderNormales(xs){observed.ids=xs.map(x=>x.id).join(',');observed.renders++},
+  contenedor:{},destacadasBar,actualizarAccesosDirectos(){},setTimeout(){},scrollInicioResultados_(){},requestAnimationFrame(){},actualizarFlechas(){}
+ };
+ const aplicarFiltro=vm.runInNewContext(html.slice(start,end)+'\nrender();aplicarFiltrosGuia_;',ctx);
+ buscadorGlobal.value='Guerra';inputHandlers.input();
+ assert.equal(observed.ids,'guerra');
+ const click=()=>{const link={href:'https://guialocal.ar/plataforma/anunciantes.html?anunciante_id=black',closest:()=>true};let prevented=false;handlers.click({button:0,target:{closest:()=>link},preventDefault(){prevented=true}});assert.equal(prevented,true);};
+ click();assert.equal(observed.ids,'black');assert.equal(aviso.hidden,false);assert.equal(buscadorGlobal.value,'Guerra');
+ buttonHandlers.back();assert.equal(observed.ids,'guerra');assert.equal(aviso.hidden,true);
+ click();buscadorGlobal.value='Guerra';inputHandlers.input();assert.equal(observed.ids,'guerra');assert.equal(fichaCompartida.has('anunciante_id'),false);
+ click();buttonHandlers.search();assert.equal(observed.ids,'guerra');assert.equal(fichaCompartida.has('anunciante_id'),false);
+ const count=observed.renders;buttonHandlers.search();assert.equal(observed.renders,count);
+ click();inputHandlers.keydown({key:'Enter',isComposing:false,preventDefault(){}});assert.equal(observed.ids,'guerra');
+ click();buscadorGlobal.value='';inputHandlers.input();assert.equal(fichaCompartida.has('anunciante_id'),false);assert.equal(aviso.hidden,true);
+ buscadorGlobal.value='comercio guerra';inputHandlers.input();assert.equal(observed.ids,'guerra');
+ selectSegmento.value='comercio';aplicarFiltro();assert.equal(observed.ids,'guerra');
+ click();assert.equal(observed.ids,'black');buttonHandlers.back();assert.equal(observed.ids,'guerra');assert.equal(selectSegmento.value,'comercio');
+ click();selectSegmento.value='otro';buscadorGlobal.value='';aplicarFiltro();assert.equal(observed.ids,'black');assert.equal(fichaCompartida.has('anunciante_id'),false);
+ assert.match(html,/selectClasificacion\.addEventListener\('change',aplicarFiltrosGuia_\)/);
+});
+
+test('guía: logo de ficha y destacado reutiliza la conversión GLD_MEDIA',()=>{
+ const html=fs.readFileSync('plataforma/anunciantes.html','utf8');
+ const source=html.match(/function gldCardImageAttrs\(url,kind\)\{[\s\S]*?\n    \}/)[0];
+ const calls=[],original='https://lh3.googleusercontent.com/d/example';
+ const GLD_MEDIA={imageUrl:u=>{calls.push(['imageUrl',u]);return original;},previewUrl:(u,kind)=>{calls.push(['previewUrl',u,kind]);return u;},imageAttr:u=>u};
+ const window={GLD_MEDIA,GLD_CARD_IMAGES:{attributes:(u,original)=>{calls.push(['attributes',u,original]);return u;}}};
+ const attrs=vm.runInNewContext(source+'\ngldCardImageAttrs',{window,GLD_MEDIA});
+ const input='https://drive.google.com/file/d/example/view';
+ assert.equal(attrs(input,'logo'),original);
+ assert.deepEqual(calls,[['imageUrl',input],['previewUrl',original,'logo'],['attributes',original,original]]);
+ assert.equal((html.match(/gldCardImageAttrs\(item\.logo,'logo'\)/g)||[]).length,2);
+});

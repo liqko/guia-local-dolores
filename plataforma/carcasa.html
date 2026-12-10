@@ -4,6 +4,7 @@
 <script src="/plataforma/efemerides-calendario.js?v=140"></script>
 <script src="/plataforma/farmacias-ciclo.js?v=147"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script defer src="/plataforma/popups.js?v=1"></script>
@@ -850,7 +851,8 @@ html,body{
 #farmaTurnoGo{background:#53a6a9!important;color:#102b2c!important}
 #efemeridesHoyGo{background:#ed9e77!important;color:#3b2018!important}
 #descubriCiudadGo{grid-column:1/-1;background:#f5d365!important;color:#27231a!important;border:1px solid #b49535!important;border-radius:10px;box-shadow:none}
-#descubriCiudadGo:focus-visible{outline:3px solid #006699;outline-offset:2px}
+#mediosLocalesGo{grid-column:1/-1;background:var(--gld-theme-surface,#fff)!important;color:var(--gld-theme-link,#175c60)!important;border:1px solid var(--gld-theme-border,#a8d6d5)!important;border-radius:10px;box-shadow:none}
+#descubriCiudadGo:focus-visible,#mediosLocalesGo:focus-visible{outline:3px solid #006699;outline-offset:2px}
 .gld-user-strip{margin:5px auto!important;padding:0 12px!important;gap:8px!important}
 .gld-user-strip button{min-height:38px!important;padding:7px 12px!important}
 .gld-user-main{background:#267d80!important;border-color:#267d80!important;color:#fff!important}
@@ -923,6 +925,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     <button id="farmaTurnoGo" type="button"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i> FARMACIA DE TURNO</button>
     <button id="efemeridesHoyGo" type="button"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> EFEMÉRIDES DE HOY</button>
     <button id="descubriCiudadGo" type="button"><i class="fa-solid fa-compass" aria-hidden="true"></i> <span>Descubrí la ciudad</span></button>
+    <button id="mediosLocalesGo" type="button"><i class="fa-solid fa-radio" aria-hidden="true"></i> <span>Medios locales</span></button>
   </div>
   </header>
 
@@ -945,6 +948,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         <a id="moduloEventos" class="modulo-ciudad-btn" href="#"><i class="fa-regular fa-calendar" aria-hidden="true"></i> Eventos</a>
         <a id="moduloActividades" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-person-running" aria-hidden="true"></i> Actividades</a>
         <a id="moduloDescubri" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-compass" aria-hidden="true"></i> <span>Descubrí la ciudad</span></a>
+        <a id="moduloMedios" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-radio" aria-hidden="true"></i> <span>Medios locales</span></a>
 <a id="moduloEmpleo" class="modulo-ciudad-btn" href="#"><i class="fa-solid fa-briefcase" aria-hidden="true"></i> Empleo y oportunidades</a>
       </div>
     </details>
@@ -2200,12 +2204,10 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
 
       const titulo = document.getElementById('tituloGuia');
       const sub = document.getElementById('ubicacionSubtitulo');
-      if(titulo) titulo.textContent = ciudadNombre ? ciudadNombre.toUpperCase() : 'CIUDAD';
+      const etiquetaCiudad=ciudadSeleccionada?window.GLD_CIUDAD_ETIQUETA.label({ciudad_id:ciudadSeleccionada,ciudad:ciudadNombre,provincia_id:provinciaSeleccionada,provincia:provinciaNombre,pais_id:paisSeleccionado,pais:paisNombre}):'';
+      if(titulo){if(ciudadSeleccionada)window.GLD_CIUDAD_ETIQUETA.bind(titulo,{ciudad_id:ciudadSeleccionada,ciudad:ciudadNombre,provincia_id:provinciaSeleccionada,provincia:provinciaNombre,pais_id:paisSeleccionado,pais:paisNombre});else titulo.textContent='CIUDAD';}
       for(const id of ['descubriCiudadGo','moduloDescubri'])document.querySelector('#'+id+' span').textContent=ciudadNombre?'Descubrí '+ciudadNombre:'Descubrí la ciudad';
-      if(sub) sub.textContent = [provinciaNombre, paisNombre]
-        .filter(Boolean)
-        .map(v=>String(v).toUpperCase())
-        .join(' · ');
+      if(sub) sub.textContent = '';
 
       const nuevoCtx = {
         pais_id:paisSeleccionado,
@@ -2221,11 +2223,11 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       if(!fichaExterna){try{ localStorage.setItem(CITY_CONTEXT_KEY, JSON.stringify(nuevoCtx)); }catch(e){}}
       window.GLD_ANALYTICS?.refreshCity();
       const farmaCiudadLabel=document.getElementById('farmaTurnoCiudad');
-      if(farmaCiudadLabel && ciudadNombre) farmaCiudadLabel.textContent=`Turnos para ${ciudadNombre}`;
+      if(farmaCiudadLabel && etiquetaCiudad)window.GLD_CIUDAD_ETIQUETA.bind(farmaCiudadLabel,{ciudad_id:ciudadSeleccionada,ciudad:ciudadNombre,provincia_id:provinciaSeleccionada,provincia:provinciaNombre,pais_id:paisSeleccionado,pais:paisNombre},'label','Turnos para ');
 
       // Si la persona está logueada y está visitando una ciudad distinta de su habitual,
       // ofrecemos cambiarla. Sólo se actualiza su preferencia si responde que sí.
-      if(!fichaExterna)setTimeout(()=>gldShowCityPreferencePrompt(ciudadSeleccionada,ciudadNombre),250);
+      if(!fichaExterna)setTimeout(()=>gldShowCityPreferencePrompt(ciudadSeleccionada,etiquetaCiudad),250);
 
       const promo = document.getElementById('moduloPromos');
       if(promo){
@@ -2493,6 +2495,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   const navActividades=document.getElementById('moduloActividades');
   const navDescubri=document.getElementById('moduloDescubri');
   const accesoDescubri=document.getElementById('descubriCiudadGo');
+  const navMedios=document.getElementById('moduloMedios');
+  const accesoMedios=document.getElementById('mediosLocalesGo');
   const frame=document.getElementById('moduloCentralFrame');
 
   // Archivos centrales. Si cambian de carpeta, sólo se modifican estas cuatro rutas.
@@ -2502,7 +2506,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     eventos:{nav:navEventos,url:'./eventos.html',label:'Eventos',protegido:true,fichaParams:['organizador','anunciante_id']},
     actividades:{nav:navActividades,url:'./actividades.html',label:'Actividades',protegido:true,fichaParams:['anunciante_id']},
     empleo:{nav:navEmpleo,url:'./empleo.html',label:'Empleo',protegido:false},
-    descubri:{nav:navDescubri,url:'./descubri-ciudad.html',label:'Descubrí la ciudad',protegido:false}
+    descubri:{nav:navDescubri,url:'./descubri-ciudad.html',label:'Descubrí la ciudad',protegido:false},
+    medios:{nav:navMedios,url:'./anunciantes.html?vista=medios',label:'Medios locales',protegido:false}
   };
 
   let moduloActual='';
@@ -2514,8 +2519,9 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     const esGuia=actual===MODULOS.guia;
     const navegacion=document.getElementById('navegacionCiudad');
     const titulo=document.getElementById('gldModuloActual');
-    const focoEnModulo=document.activeElement===actual.nav||(key==='descubri'&&document.activeElement===accesoDescubri);
+    const focoEnModulo=document.activeElement===actual.nav||(key==='descubri'&&document.activeElement===accesoDescubri)||(key==='medios'&&document.activeElement===accesoMedios);
     if(key==='descubri')accesoDescubri.setAttribute('aria-current','page');else accesoDescubri.removeAttribute('aria-current');
+    if(key==='medios')accesoMedios.setAttribute('aria-current','page');else accesoMedios.removeAttribute('aria-current');
     Object.values(MODULOS).forEach(m=>{
       m.nav?.classList.toggle('activo',m===actual);
       if(m===actual)m.nav?.setAttribute('aria-current','page');
@@ -2543,7 +2549,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad'].forEach(k=>{
       const v=String(recibidos.get(k)||ctx[k]||'').trim();if(v)u.searchParams.set(k,v);
     });
-    if(u.pathname.endsWith('/anunciantes.html')){
+    if(u.pathname.endsWith('/anunciantes.html')&&!u.searchParams.has('vista')){
       for(const k of ['anunciante_id','sede_id'])if(recibidos.get(k))u.searchParams.set(k,recibidos.get(k));
     }
     return u.toString();
@@ -2573,7 +2579,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
 
   // El paginador pertenece al módulo; Carcasa sólo ubica el resultado debajo de sus filtros.
   window.gldScrollResultadosGuia_=function(){
-    if(String(frame.dataset.modulo||'')!=='guia')return;
+    if(!['guia','medios'].includes(String(frame.dataset.modulo||'')))return;
     try{
       const target=frame.contentDocument?.getElementById('destacadasBar')||
         frame.contentDocument?.getElementById('contenedor');
@@ -2584,7 +2590,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
   };
 
   function enlazarAccesosTarjetasGuia_(){
-    if(String(frame.dataset.modulo||'')!=='guia') return;
+    if(!['guia','medios'].includes(String(frame.dataset.modulo||''))) return;
     try{
       const doc=frame.contentDocument;
       if(!doc || doc.__gldAccesosTarjetasEnlazados) return;
@@ -2771,7 +2777,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
     frame.dataset.cargaInicial=esInicial?'1':'0';
     frame.title=mod.label+' de la ciudad';
 
-    const esperaReadyInterno = ['guia','promos','eventos','actividades'].includes(key);
+    const esperaReadyInterno = ['guia','medios','promos','eventos','actividades'].includes(key);
     const onload=()=>{
       frame.removeEventListener('load',onload);
       if(!esperaReadyInterno) finalizarCarga(miToken,esInicial);
@@ -2813,7 +2819,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
 
   navEmpleo?.addEventListener('click',e=>{e.preventDefault();cargarCentro('empleo',{disparador:e.currentTarget});});
   [navDescubri,accesoDescubri].forEach(nav=>nav?.addEventListener('click',e=>{e.preventDefault();cargarCentro('descubri',{disparador:e.currentTarget});}));
-  [navGuia,navPromos,navEventos,navActividades,navEmpleo,navDescubri,accesoDescubri].forEach(nav=>{
+  [navMedios,accesoMedios].forEach(nav=>nav?.addEventListener('click',e=>{e.preventDefault();cargarCentro('medios',{disparador:e.currentTarget});}));
+  [navGuia,navPromos,navEventos,navActividades,navEmpleo,navDescubri,accesoDescubri,navMedios,accesoMedios].forEach(nav=>{
     nav?.addEventListener('click',()=>{
       const menu=document.getElementById('modulosMenu');
       if(menu) menu.open=false;

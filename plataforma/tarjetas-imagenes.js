@@ -1,6 +1,17 @@
 (function(global){
   'use strict';
-  const watched=new WeakSet(), pending=new Map(), resolved=new Map();
+  const watched=new WeakSet(), pending=new Map(), resolved=new Map(), unavailablePreviews=new Map();
+  // Retener hasta 2.048 resultados pequeños en memoria de la página: cubre 2.000
+  // imágenes sin reconsultas al recorrerlas de nuevo; no guarda cuerpos ni persiste datos.
+  const MAX_URL_CACHE=2048;
+  function remember(cache,key,value){
+    cache.delete(key);cache.set(key,value);
+    if(cache.size>MAX_URL_CACHE)cache.delete(cache.keys().next().value);
+  }
+  function recall(cache,key){
+    if(!cache.has(key))return undefined;
+    const value=cache.get(key);remember(cache,key,value);return value;
+  }
   let deferred=new WeakMap(), queuedImages=new WeakSet();
   const stats={requested:0,loaded:0,failed:0,deferred:0};
   const failures=new Map();
@@ -15,8 +26,12 @@
     try{localStorage.setItem('gld_card_image_errors_v142',JSON.stringify([...failures.values()]));}catch(_){}
   }
   function load(img){
-    const url=img.dataset.gldImageSrc;
+    let url=img.dataset.gldImageSrc;
     if(!url)return;
+    const original=img.dataset.gldImageOriginal;
+    if(original&&recall(unavailablePreviews,url)){
+      url=original;delete img.dataset.gldImageOriginal;
+    }
     delete img.dataset.gldImageSrc;
     stats.requested++;stats.deferred=Math.max(0,stats.deferred-1);
     // IntersectionObserver decides when to start; do not apply a second lazy gate.
@@ -44,8 +59,21 @@
       if(!img.isConnected||queuedImages.has(img))continue;
       if(!watched.has(img)){
         watched.add(img);
-        img.addEventListener('load',()=>stats.loaded++,{once:true});
-        img.addEventListener('error',()=>noteFailure(img),{once:true});
+        let finished=false;
+        img.addEventListener('load',()=>{
+          if(finished)return;finished=true;
+          delete img.dataset.gldImageOriginal;stats.loaded++;
+        },{once:true});
+        img.addEventListener('error',()=>{
+          if(finished)return;
+          const original=img.dataset.gldImageOriginal;
+          delete img.dataset.gldImageOriginal;
+          if(original&&img.isConnected&&original!==img.src){
+            remember(unavailablePreviews,img.src,true);
+            stats.requested++;img.src=original;return;
+          }
+          finished=true;noteFailure(img);
+        });
       }
       stats.deferred++;
       if(observer){queuedImages.add(img);observer.observe(img);}
@@ -53,17 +81,18 @@
     }
   }
   async function resolve(url,loader){
-    if(resolved.has(url))return resolved.get(url);
+    const hit=recall(resolved,url);
+    if(hit!==undefined)return hit;
     if(pending.has(url))return pending.get(url);
     const promise=Promise.resolve().then(loader).then(value=>{
-      if(value){if(resolved.size>=200)resolved.delete(resolved.keys().next().value);resolved.set(url,value);}
+      if(value)remember(resolved,url,value);
       return value;
     });
     pending.set(url,promise);
     try{return await promise;}finally{if(pending.get(url)===promise)pending.delete(url);}
   }
   global.GLD_CARD_IMAGES={
-    attributes:url=>'decoding="async" data-gld-image-src="'+escape(url)+'"',
+    attributes:(url,original)=>'decoding="async" data-gld-image-src="'+escape(url)+'"'+(original&&original!==url?' data-gld-image-original="'+escape(original)+'"':''),
     refresh,resolve,defer,
     snapshot:()=>({...stats,errors:[...failures.values()]}),
     // A re-render must not retain detached images through the observer.
