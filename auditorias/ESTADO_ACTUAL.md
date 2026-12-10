@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #149: Worker 243 instalado; conciliación de publicación autorizada
+
+- Titular confirmó despliegue; GET /__version acredita Worker 243 activo. GET federado_config acredita google.com habilitado y proyecto anunciantes-guialocal. Candidato 31cb707ab139e140d6aa6355c9c8881ef41f3967: cinco controles completed/success 48650777496, 48650776572, 48650776707, 48650776616, 48650777239; medición 48650776706 skipped. Worker blob 54e098151e8677fe7d0d6bdd8bbf7f7a0a3a77dd, sin modificaciones posteriores a su entrega.
+- Main avanzó a d19b7bf4882d317e178ce23ac0ca140106d08f8a por PR #141; sólo difiere del ancestro en registro maestro, inicio.html, seo-generador.mjs y prueba SEO. Conciliación preserva íntegramente esas intervenciones y los cinco blobs aprobados de #149, resolviendo exclusivamente el conflicto documental, sin reejecutar pruebas manualmente. Autorización de publicación e instalación vigente; publicación selectiva de /plataforma/suscriptores.html sobre hashes activos. Validación de Hosting y recorridos reales de registro, acceso, vínculo Google y entrega de correo pendientes. No se declara cierre.
+
 ## 10/12/2026 — PR #149: autorización de integración, instalación y publicación; Worker 243
 
 - Titular autoriza integración, instalación y publicación, condicionando publicación de interfaz a confirmación de instalación del Worker. Autoriza expresamente cambiar secuencia: #149 pasa de 245 provisional a 243 y deja de depender de integración previa de #146/#145. Las intervenciones no integradas deberán conciliar sus propios cambios sobre #149 oficial y asignarse numeración posterior sin colisión; no se modifican sus ramas ni se incorporan cambios no aprobados.
@@ -30,6 +35,10 @@
 
 - Solicitud del titular: pantalla exclusiva de métodos, registro separado, vinculación explícita, marcas de proveedores y ocultamiento de no configurados. Base 59a872cd692a07ff750765002de2a5437468accf; Worker 240 intacto (49403232031e4ed69f1611a056e58375dface727). PR142 ya integrado: complemento de interfaz en rama propia.
 - Formulario y contratos de registro, correo, recuperación, vinculación, sesiones y datos conservados. Una consulta federado_config por apertura sin sesión, reutilizada durante la vista, sin lecturas Firestore/KV por esa consulta ni SDK hasta selección. Respuesta vacía, inválida o error: proveedores ocultos. SVG locales, sin solicitudes adicionales. Pruebas dirigidas incorporadas; CI pendiente. Configuración Google/Firebase/Cloudflare y pruebas reales pendientes; Apps Script intacto, sin contratación ni activación global. No integrar ni publicar sin aprobación.
+
+## 10/12/2026 — PR #141: integración SEO autorizada
+
+- Candidato f8fabe00 integrado mediante 51ba255c; GitHub confirmó integración sin conflicto manual. Controles previos aprobados 48589679867, 48589679873 y 48589679839. Sin cambios al Worker. Publicación efectiva, accesibilidad productiva, indexación y posicionamiento pendientes de acreditar; no declarar cierre.
 
 ## 10/12/2026 — PR #135: catálogo anual no disponible en primera apertura productiva
 
