@@ -536,3 +536,34 @@ test('ensayo de correo nativo por cuenta: cuatro operaciones reales del puente c
  assert.equal((await call('solicitar_verificacion',other)).success,true);
  assert.equal(legacy.length,1);assert.equal(legacy[0].mail,other);assert.equal(sent.length,2);
 });
+
+test('acceso suscriptores: pasos exclusivos, iconos locales y proveedores realmente habilitados',async()=>{
+ const html=await readFile(new URL('../../plataforma/suscriptores.html',import.meta.url),'utf8');
+ for(const id of ['register-panel','login-panel','federated-choice'])assert.match(html,new RegExp('id="'+id+'" class="card hidden"'));
+ assert.match(html,/id="federated-providers" hidden/);
+ for(const id of ['google','microsoft','apple'])assert.match(html,new RegExp('id="federated-'+id+'"[^>]* hidden><svg'));
+ const code=html.slice(html.indexOf('function showAuthStep240('),html.indexOf('function fillCities('))+'\n'+html.slice(html.indexOf('let federatedPending240='),html.indexOf('function clearFederated240('));
+ const config={apiKey:'fixture',authDomain:'example.invalid',projectId:'fixture'};
+ const cases=[{reply:{success:true,providers:['google.com','unknown'],config},visible:['google']},{reply:{success:true,providers:['microsoft.com','apple.com'],config},visible:['microsoft','apple']},{reply:{success:true,providers:[],config:null},visible:[]},{reply:{success:true,providers:['google.com'],config:{}},visible:[]},{reply:{success:false,providers:['google.com'],config},visible:[]},{reply:{ok:false},visible:[]},{reply:new Error('offline'),visible:[]}];
+ for(const {reply,visible} of cases){
+  const nodes=new Map();let reads=0;
+  const el=id=>{if(!nodes.has(id)){const hidden=new Set();nodes.set(id,{hidden:false,disabled:false,classList:{toggle(k,on){on?hidden.add(k):hidden.delete(k)},contains:k=>hidden.has(k)}})}return nodes.get(id)};
+  const ctx=vm.createContext({el,URL,SUSCRIPTORES_URL:'https://example.invalid/suscriptores',fetch:async(u,o)=>{reads++;assert.equal(new URL(u).searchParams.get('action'),'federado_config');assert.equal(o.cache,'no-store');if(reply instanceof Error)throw reply;return {ok:reply.ok!==false,json:async()=>reply};}});
+  vm.runInContext(code,ctx);
+  const ids={methods:'auth-methods',choice:'federated-choice',login:'login-panel',register:'register-panel'};
+  for(const [name,id] of Object.entries(ids)){
+   vm.runInContext('showAuthStep240('+JSON.stringify(name)+')',ctx);
+   for(const other of Object.values(ids))assert.equal(el(other).classList.contains('hidden'),other!==id);
+   assert.equal(el('auth-back').classList.contains('hidden'),name==='methods');
+  }
+  assert.equal(reads,0);
+  await Promise.all([vm.runInContext('loadFederatedSettings240()',ctx),vm.runInContext('loadFederatedSettings240()',ctx)]);
+  assert.equal(reads,1);
+  for(const id of ['google','microsoft','apple'])assert.equal(el('federated-'+id).hidden,!visible.includes(id));
+  assert.equal(el('federated-providers').hidden,!visible.length);
+ }
+ assert.match(html,/async function firebaseFederatedProof240\(provider\)\{\s*const settings=await loadFederatedSettings240\(\)/);
+ assert.match(html,/action:'federado_vincular',mail,clave,proveedor:federatedPending240.proveedor,id_token:federatedPending240.id_token/);
+ assert.match(html,/payload.proveedor=federated.proveedor;payload.id_token=federated.id_token/);
+ assert.match(html,/el\('reg-mail'\).readOnly=true/);
+});

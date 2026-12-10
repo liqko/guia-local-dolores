@@ -1,3 +1,8 @@
+## 10/12/2026 — Complemento PR #142: experiencia de acceso y registro
+
+- Solicitud del titular: pantalla exclusiva de métodos, registro separado, vinculación explícita, marcas de proveedores y ocultamiento de no configurados. Base 59a872cd692a07ff750765002de2a5437468accf; Worker 240 intacto (49403232031e4ed69f1611a056e58375dface727). PR142 ya integrado: complemento de interfaz en rama propia.
+- Formulario y contratos de registro, correo, recuperación, vinculación, sesiones y datos conservados. Una consulta federado_config por apertura sin sesión, reutilizada durante la vista, sin lecturas Firestore/KV por esa consulta ni SDK hasta selección. Respuesta vacía, inválida o error: proveedores ocultos. SVG locales, sin solicitudes adicionales. Pruebas dirigidas incorporadas; CI pendiente. Configuración Google/Firebase/Cloudflare y pruebas reales pendientes; Apps Script intacto, sin contratación ni activación global. No integrar ni publicar sin aprobación.
+
 ## 10/12/2026 — PR #142: publicación selectiva confirmada; configuración de acceso externo pendiente
 
 - Firebase Hosting 48621124631 completed/success: control previo, build_and_deploy y paso «Publicar el bloque aislado conservando los hashes activos» aprobados. Comprobación pública en guialocal.ar/plataforma/suscriptores.html y anunciantes-guialocal.web.app/plataforma/suscriptores.html devuelve edición con acceso externo; consulta HTML selectiva de los tres IDs federated-google, federated-microsoft y federated-apple en guialocal.ar confirma botones publicados. No equivale a validación visual de la sesión del titular ni autenticación real.
