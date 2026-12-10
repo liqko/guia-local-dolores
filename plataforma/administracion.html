@@ -4446,15 +4446,24 @@ async function ghRolesCargar183(force=false){
   const data=await ghAdminRequest_('/roles');
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
   GH_ROLES_PACK183={roles:data.roles,operativos:data.operativos};
-  const roles=[['MODERADOR','Moderador']];
-  const available=new Set(data.operativos);
-  out.innerHTML=roles.map(([id,label])=>{
-   const saved=new Set(data.roles[id]||[]);
-   const actions=id==='MODERADOR'?data.operativos.filter(x=>!x.startsWith('Personal.')):[];
-   return '<fieldset class="item" style="margin:10px 0"><legend><strong>'+esc(label)+'</strong></legend>'+
-    (actions.length?actions.map(k=>'<label class="gh-mod-check"><input type="checkbox" data-gh-rule-role183="'+esc(id)+'" data-gh-rule-action183="'+esc(k)+'" '+(saved.has(k)?'checked':'')+'><span>'+esc(ghRolesLabel183(k))+'</span></label>').join(''):'<p class="muted">Sin permisos operativos configurables.</p>')+
-    '<p class="muted">Solo se muestran acciones soportadas por el servidor. Habilitar una acción general no reemplaza la asignación por persona y ciudad.</p></fieldset>';
-  }).join('')+'<p class="muted"><strong>Supervisor y Vendedor:</strong> su asignación individual, comisiones y alcance geográfico se gestionan en Administración → Roles internos. No se muestran casillas de moderación para funciones comerciales, ni permisos que el servidor todavía no autoriza.</p><p class="muted"><strong>Moderación de contenidos:</strong> Publicidad, Promociones y modificaciones de anunciantes requieren habilitación general del rol y permiso individual, además de un territorio asignado. Empleo, contenido +18 y las decisiones de administración de fichas permanecen reservados a Gran Hermano.</p>';
+  const roles=[['ADMINISTRADOR','Administrador (perfil existente)'],['MODERADOR','Moderador (perfil histórico)']];
+  const available=new Set(data.operativos),catalog=data.catalogo;
+  if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
+  const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
+  const rows=Object.entries(catalog).flatMap(([group,actions])=>(Array.isArray(actions)?actions:[]).map(action=>{
+   const key=group+'.'+action;
+   const cells=roles.map(([id,label])=>{
+    const supported=available.has(key)&&(id==='ADMINISTRADOR'||!key.startsWith('Personal.'));
+    if(!supported)return '<td>—</td>';
+    const saved=(data.roles[id]||[]).includes(key);
+    return '<td><input type="checkbox" aria-label="'+esc(label+' · '+ghRolesLabel183(key))+'" data-gh-rule-role183="'+esc(id)+'" data-gh-rule-action183="'+esc(key)+'" '+(saved?'checked ':'')+(canEdit?'':'disabled')+'></td>';
+   }).join('');
+   return '<tr><th scope="row">'+esc(group+' · '+action)+'</th>'+cells+'</tr>';
+  })).join('');
+  out.innerHTML='<h4>Roles internos · Facultades generales</h4><p class="muted">Superadministrador: autoridad principal protegida. Los perfiles históricos se conservan hasta la migración de asignaciones. Un guion indica una facultad no editable en el contrato actual.</p>'+
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+   '<p class="muted">Las asignaciones individuales, jurisdicciones y comisiones se gestionan en Administración → Roles internos. Los perfiles comerciales conservan sus permisos actuales.</p>'+
+   '<h4>Roles de anunciantes</h4><p class="muted">Propietario, Administrador y Manager. Su definición general todavía no tiene un contrato de edición conectado a esta pantalla; las asignaciones vigentes se conservan. No se ofrecen controles que el servidor no pueda confirmar.</p>';
   btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
   status.textContent=btn.disabled?'Consulta disponible; solo Gran Hermano principal modifica reglas.':'Reglas actuales cargadas. Podés cambiar los permisos habilitados y guardarlos.';
  }catch(e){GH_ROLES_PACK183=null;out.textContent='No se pudieron cargar las reglas.';status.textContent=String(e.message||e);}
@@ -4464,12 +4473,13 @@ async function ghRolesGuardar183(){
  const status=document.getElementById('ghRolesEstado183'),btn=document.getElementById('ghRolesGuardar183');
  if(!GH_ROLES_PACK183||GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
  const roles=structuredClone(GH_ROLES_PACK183.roles);
- for(const role of ['MODERADOR','VENDEDOR']){
+ for(const role of ['ADMINISTRADOR','MODERADOR']){
   const old=Array.isArray(roles[role])?roles[role]:[];
   const changed=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]:checked')].map(x=>x.dataset.ghRuleAction183));
   const editable=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]')].map(x=>x.dataset.ghRuleAction183));
   roles[role]=[...old.filter(x=>!editable.has(x)),...changed];
  }
+ if(Object.keys(roles).every(role=>{const old=GH_ROLES_PACK183.roles[role];return Array.isArray(old)&&Array.isArray(roles[role])&&old.length===roles[role].length&&old.every(x=>roles[role].includes(x));})){status.textContent='No hay cambios para guardar.';return;}
  btn.disabled=true;status.textContent='Comprobando reglas antes de guardar…';
  try{
   const latest=await ghAdminRequest_('/roles');
