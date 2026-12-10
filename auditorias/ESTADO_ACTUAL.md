@@ -1,3 +1,19 @@
+## 10/12/2026 — PR #128: contracontrol de imágenes reales no acreditado
+
+- Candidato funcional/de pruebas 578d1e60, cuatro controles aprobados según titular; GitHub informa PR sin conflictos. Se conserva la regresión de logo del #134 adaptada al contrato de miniaturas. No se repitieron controles aprobados ni se modificó código funcional o Worker.
+- Ensayo pendiente: badge Cloudinary propio y galería Drive (originales y variantes), carga diferida y recuperación única con GLD_MEDIA y GLD_CARD_IMAGES. Descarga directa bloqueada por DNS (curl 6: Could not resolve host: res.cloudinary.com y lh3.googleusercontent.com). El lector web tampoco accede a las cuatro URLs binarias. Navegación de vista previa Netlify del PR128, sesión edd211fc-dfbe-4c15-9735-49023759bf89: sin ciudad/tarjetas visibles, sin evaluación JavaScript ni inspección de red; las rutas y estructuras informadas no coinciden con las fuentes del candidato, por lo que no acreditan identidad ni funcionamiento. No se obtuvieron dimensiones, bytes, carga diferida ni recuperación real del nuevo candidato. No es evidencia de fallo del código. Se conservan mediciones históricas aprobadas en sus alcances originales.
+- Estado: validación real pendiente por limitaciones del entorno; no declarar cierre definitivo ni recomendar publicación como validada. Sin integración, instalación ni publicación. Sólo actualización documental.
+
+## 10/12/2026 — PR #128: conciliación con Worker 238 y PR #134 integrado
+
+- Base oficial b8eee6a7, candidato previo f63c5fa4. Sólo se reaplican los cambios de imágenes a los tres HTML vigentes; se conservan los cambios posteriores de navegación, filtros, administración y login. Los tres componentes/prueba sin modificaciones concurrentes conservan sus blobs aprobados. Worker 238 blob 1525168f intacto; PR140 ajeno. Cuatro controles previos aprobados según autorización del titular; comprobaciones del nuevo candidato pendientes. No integrado, instalado ni publicado.
+
+## 09/12/2026 — PR #128: integración de imágenes conciliada, candidato 7836faf5
+
+- Se conservó el candidato 190db6e1 y se concilió con main d3a130f2; los siete archivos del cambio son exclusivamente imágenes, sus consumidores y regresiones. GLD_MEDIA conserva los clasificadores de main, normaliza Drive antes de clasificar/renderizar y mantiene variantes acotadas; cargador PR122, recuperación única y LRU conservados. Se integraron logos, insignias, galería/modal, vistas previas de Anunciante y formulario común de Anunciante/GH. PR134 no modificado; conservar sus cambios de navegación y filtros al conciliarlo. Worker 237 oficial blob 910255a7 intacto.
+- Pruebas nuevas incorporadas; CI del candidato iniciada, resultado aún no acreditado. Medición real del nuevo candidato pendiente. Entorno local: git ls-remote falló con «Could not resolve host: github.com»; no equivale a fallo de las pruebas. No se certifica ahorro monetario, no integrado a main, no instalado ni publicado. Siguiente acción: verificar CI, imágenes reales/consumo y contracontrol independiente.
+
+
 ## 10/12/2026 — Cierre técnico del PR #139 autorizado por el titular
 
 - PR #139 cerrado e integrado en GitHub (merge `1752c2a5a53f3cc35939bc715cb56f500760e797`). Worker 238 activo; publicación de software y recuperación del corte 10/12 01:00 confirmadas en Cloudflare y Firebase. Siete controles aplicables aprobados. Incidente de bloqueo del publicador resuelto en producción.

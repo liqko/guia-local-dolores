@@ -109,7 +109,7 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       const mediaKind = fieldName==='logo' ? 'logo' : 'ficha';
       html += `<div class="data-field-card image-field">
         <label><strong>${htmlEscape(upperName)}</strong></label>
-        ${fieldValue ? `<img src="${htmlEscape(fieldValue)}" alt="${htmlEscape(upperName)}" style="width:120px;height:80px;object-fit:contain;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
+        ${fieldValue ? `<img src="${GLD_MEDIA.imageAttr(fieldValue)}" alt="${htmlEscape(upperName)}" style="width:120px;height:80px;object-fit:contain;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
         ${mediaRuleMarkup_(mediaKind,htmlEscape)}
         <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(fieldValue)}" placeholder="https://..." />
       </div>`;
@@ -228,7 +228,7 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       }
       html += `<div class="data-field-card${isImage ? ' image-field' : ''}">
         <label><strong>${htmlEscape(fieldName.toUpperCase())}</strong></label>
-        ${isImage && value ? `<img src="${htmlEscape(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
+        ${isImage && value ? `<img src="${GLD_MEDIA.imageAttr(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">` : ''}
         ${isImage ? mediaRuleMarkup_('ficha',htmlEscape) : ''}
         <input type="text" name="${htmlEscape(fieldName)}" ${fieldName==='direccion'&&!ciudades.some(c=>String(c.ciudad_id)===ciudadActual)?'disabled':''} value="${htmlEscape(value)}">
       </div>`;
@@ -269,7 +269,7 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       const value=String(sede[fieldName]??'');
       html += `<div class="data-field-card image-field">
         <label><strong>${htmlEscape(fieldName.toUpperCase())}</strong></label>
-        ${value? `<img src="${htmlEscape(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">`:''}
+        ${value? `<img src="${GLD_MEDIA.imageAttr(value)}" alt="${htmlEscape(fieldName.toUpperCase())}" style="width:120px;height:80px;object-fit:cover;border-radius:8px;border:1px solid var(--gld-theme-border,#ddd);background:var(--gld-theme-surface,#fff);display:block;margin-bottom:6px">`:''}
         ${mediaRuleMarkup_('ficha',htmlEscape)}
         <input type="text" name="${htmlEscape(fieldName)}" value="${htmlEscape(value)}">
       </div>`;

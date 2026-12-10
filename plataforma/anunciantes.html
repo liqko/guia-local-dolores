@@ -6,8 +6,8 @@
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script defer src="/plataforma/analytics-ga4.js?v=1"></script>
 <script src="/plataforma/publicidad-distribucion.js?v=194"></script>
-<script src="/plataforma/imagenes-publicas.js?v=89"></script>
-<script src="/plataforma/tarjetas-imagenes.js?v=144"></script>
+<script src="/plataforma/imagenes-publicas.js?v=90"></script>
+<script src="/plataforma/tarjetas-imagenes.js?v=145"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
 <script src="/plataforma/ciudad-etiqueta.js"></script>
@@ -1217,10 +1217,10 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     function gldMediaAttribute_(value){
       return String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     }
-    function gldCardImageAttrs(url){
-      url=window.GLD_MEDIA?.imageUrl(url)||url;
-      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(url);
-      return 'loading="lazy" decoding="async" src="'+gldMediaAttribute_(url)+'"';
+    function gldCardImageAttrs(url,kind){
+      const original=GLD_MEDIA.imageUrl(url);
+      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(GLD_MEDIA.previewUrl(original,kind),original);
+      return 'loading="lazy" decoding="async" src="'+GLD_MEDIA.imageAttr(original)+'"';
     }
     async function fetchInstagramImage(url){
       return window.GLD_CARD_IMAGES
@@ -2131,7 +2131,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                 /contrat|servicio/.test(n)?'🤝':'🏷️';
               ico.setAttribute('aria-hidden','true');b.appendChild(ico);
             }else if(insignia){
-              const im=document.createElement('img');im.src=String(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
+              const im=document.createElement('img');im.src=GLD_MEDIA.imageUrl(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
             }else{
               const ico=document.createElement('span');ico.className='gld-chip-symbol';
               const n=nombre.toLocaleLowerCase('es-AR');
@@ -2293,7 +2293,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const u=String(url||'').trim();
             if(!u || used.has(u)) return;
             used.add(u);
-            logosHtml += `<img src="${u}" alt="${String(alt||'Insignia').replace(/"/g,'&quot;')}" class="insignia-logo" />`;
+            logosHtml += `<img ${gldCardImageAttrs(u,'insignia')} alt="${String(alt||'Insignia').replace(/"/g,'&quot;')}" class="insignia-logo" />`;
           }
 
           const regla=reglaNivel_(nivelVisual);
@@ -2397,7 +2397,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function permisoNivel_(nivel,clave,base){const v=GLD_CLASSIFICATION.flag(reglaNivel_(nivel)[clave]);return v===null?base:v;}
         function destinoNivel_(nivel,clave,base){return String(reglaNivel_(nivel)[clave]||base);}
         function linkFicha_(item){const u=new URL('./anunciantes.html',location.href);u.searchParams.set('anunciante_id',String(item.id||''));return u.href;}
-        function logoNivel_(item,nivel){if(!item.logo||!permisoNivel_(nivel,'logo_habilitado',nivel!==3))return '';const img=`<img class="logo-comercio" width="110" height="110" ${gldCardImageAttrs(item.logo)} alt="Logo">`;const modo=destinoNivel_(nivel,'logo_destino','ninguno');const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${img}</a>`:img;}
+        function logoNivel_(item,nivel){if(!item.logo||!permisoNivel_(nivel,'logo_habilitado',nivel!==3))return '';const img=`<img class="logo-comercio" width="110" height="110" ${gldCardImageAttrs(item.logo,'logo')} alt="Logo">`;const modo=destinoNivel_(nivel,'logo_destino','ninguno');const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${img}</a>`:img;}
         function accionImagenNivel_(item,nivel,imagenes,idx){const modo=destinoNivel_(nivel,'imagenes_destino','ampliar');if(modo==='ninguno')return '';const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';const js=u?'window.open('+JSON.stringify(u)+',"_blank","noopener")':modo==='ampliar'?'mostrarModalGaleria(this,'+JSON.stringify(imagenes)+','+idx+')':'';return js?'onclick="'+js.replace(/"/g,'&quot;')+'"':'';}
         function contactoUnicoNivel_(nivelVisual){
           const modo=reglaNivel_(nivelVisual)?.contacto_modo;
@@ -2430,7 +2430,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               if (GLD_MEDIA.isInstagramPost(url)) {
                 html += `<span id="instaimg-${galeriaId}-${idx}" data-post="${gldMediaAttribute_(url)}" class="galeria-placeholder">Cargando…</span>`;
               } else if (GLD_MEDIA.isDirectImage(url)) {
-                html += `<img class="thumbnail" ${gldCardImageAttrs(url)} alt="Imagen galería" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
+                html += `<img class="thumbnail" ${gldCardImageAttrs(url,'gallery')} alt="Imagen galería" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
               } else {
                 let dom = ""; try { dom = (new URL(url)).hostname; } catch(e) { dom = url; }
                 html += `<span class="galeria-placeholder">No disponible<small>${dom}</small></span>`;
@@ -2458,7 +2458,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                 const imgurl=await fetchInstagramImage(url);
                 if(!el.isConnected)return;
                 if(imgurl){
-                  el.innerHTML = `<img class="${imagenes.length===1?'thumbnail solo':'thumbnail'}" ${gldCardImageAttrs(imgurl)} alt="Instagram" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
+                  el.innerHTML = `<img class="${imagenes.length===1?'thumbnail solo':'thumbnail'}" ${gldCardImageAttrs(imgurl,imagenes.length===1?'':'gallery')} alt="Instagram" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
                   window.GLD_CARD_IMAGES?.refresh(el);
                 }else{
                   el.innerHTML = '<span style="display:inline-block;width:100px;height:100px;background:var(--gld-theme-bg,#eee);text-align:center;line-height:100px;color:var(--gld-theme-muted,#888);">No disponible</span>';
@@ -2631,8 +2631,8 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const safeNombre=String(item.nombre||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
             html += `<div class="badge-icons">`;
-            if(permisoNivel_(nivelVisual,"verificado_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.verificado)) html += `<img src="https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321352/mwrodvfpd1ckzcloscr0.png" alt="Verificado">`;
-            if(permisoNivel_(nivelVisual,"gold_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.gold)) html += `<img src="https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321351/y6gt7glmdzg63yklruxg.png" alt="Gold">`;
+            if(permisoNivel_(nivelVisual,"verificado_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.verificado)) html += `<img width="34" height="34" ${gldCardImageAttrs('https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321352/mwrodvfpd1ckzcloscr0.png','badge')} alt="Verificado">`;
+            if(permisoNivel_(nivelVisual,"gold_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.gold)) html += `<img width="34" height="34" ${gldCardImageAttrs('https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321351/y6gt7glmdzg63yklruxg.png','badge')} alt="Gold">`;
             if(anuncianteFavId && permisoNivel_(nivelVisual,"favoritos_habilitados",nivelVisual!==3)) html += `<button class="gld-fav-anunciante-btn ${esFav?'activo':''}" type="button" data-anunciante-id="${safeFavId}" onclick="event.stopPropagation();gldToggleFavoritoAnunciante(this,this.dataset.anuncianteId,'${safeNombre.replace(/\\/g,"\\\\").replace(/'/g,"\\x27").replace(/\r/g,"\\r").replace(/\n/g,"\\n")}')" title="${esFav?'Quitar de favoritos':'Agregar a favoritos'}">${esFav?'♥':'♡'}</button>`;
             if(anuncianteFavId && permisoNivel_(nivelVisual,"compartir_habilitado",nivelVisual!==3)) {
               const sedeCompartida=item.__sede_individual&&item.sedes?.length===1?String(item.sedes[0].sede_id||''):'';
@@ -2737,7 +2737,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                         }
                         if(posterUrl){
                           const img = document.createElement('img');
-                          img.src = posterUrl; img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
+                          img.src = GLD_MEDIA.imageUrl(posterUrl); img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
                           containerEl.appendChild(img);
                         }
                         containerEl.dataset.embedUrl = embedUrl;
@@ -2881,7 +2881,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const categoria=escape((Array.isArray(item.categorias)?item.categorias:[]).map(c=>typeof c==='object'?c.nombre:c).filter(Boolean).join(' · ')||item.segmento||'');
           const pie=escape(item.actividad||'Ver ficha del anunciante');
           const link=escape(linkFicha_(item));
-          const logo=item.logo&&permisoNivel_(6,'logo_habilitado',true)?'<img class="logo-comercio" '+gldCardImageAttrs(item.logo)+' alt="Logo de '+nombre+'">':'';
+          const logo=item.logo&&permisoNivel_(6,'logo_habilitado',true)?'<img class="logo-comercio" '+gldCardImageAttrs(item.logo,'logo')+' alt="Logo de '+nombre+'">':'';
           return '<a class="gld-n6-mini" href="'+link+'" aria-label="Ver ficha de '+nombre+'">'+logo+'<span class="gld-n6-mini-texto"><strong class="gld-n6-mini-nombre">'+nombre+'</strong>'+(categoria?'<span class="gld-n6-mini-categoria">'+categoria+'</span>':'')+'<span class="gld-n6-mini-pie">'+pie+'</span></span></a>';
         }
 
@@ -3023,7 +3023,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const url = imagenes[current];
               imgWrap.innerHTML = '';
               const img = document.createElement('img');
-              img.src = url; img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
+              img.src = GLD_MEDIA.imageUrl(url); img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
               imgWrap.appendChild(img);
               indicador.textContent = `${current + 1} / ${imagenes.length}`;
               if (imagenes.length <= 1) { btnIzq.style.display = 'none'; btnDer.style.display = 'none'; }
