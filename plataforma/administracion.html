@@ -278,7 +278,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <label>Nivel<select id="ghAltaNivel"></select></label>
 <div id="ghAltaForm"></div>
 <button type="button" id="ghAltaCrear" onclick="ghCrearAnunciante155()">Crear anuncio</button><div id="ghAltaEstado" class="muted"></div></details></div><div class="card" id="anunciantesSolicitudesArea"><h2>Altas y reclamos de anuncios</h2><p class="muted">Solicitudes de alta de anuncios y reclamos de titularidad. Las consultas generales, los problemas de acceso y las solicitudes de revisión se atienden en Soporte.</p><div id="anunciantesPendientes"></div></div><div class="card" id="anunciantesRevisionArea"><h2>Anunciantes: pendientes de aprobación</h2><button class="sec" onclick="ghRevisionUnificada()">Actualizar pendientes</button><div id="anunciantesRevision" class="review-panel"></div></div><div class="card" id="publicidadesRevisionArea"><h2>Publicidades: pendientes de aprobación</h2><div id="publicidadesRevision" class="review-panel"></div></div><div id="anuListado" class="card"><h2>Anunciantes y permisos</h2><div class="section-intro">Elegí un anunciante para habilitar sus funciones y establecer los cupos de cada módulo.</div><div class="toolbar"><input id="qAnu" placeholder="Buscar por nombre o ID..."><select id="anuCiudad"><option value="">Todas las ciudades</option></select><button id="btnBuscarAnu">Buscar</button></div><div id="resAnu" class="muted">Escribí un nombre o ID para buscar.</div></div><div id="anuFicha" class="card hidden"><button class="sec back" onclick="volverAnunciantes()">← Volver a anunciantes</button><div id="detalle"></div></div></section>
-    <section id="view-suscriptores" class="view"><div id="susListado" class="card"><h2>Suscriptores</h2><div class="toolbar"><input id="qSus" placeholder="Buscar por nombre, mail o ID..."><select id="susCiudad"><option value="">Ciudad para filtrar vínculo</option></select><select id="susTipo"><option value="">Todos los vínculos</option><option value="RESIDENTE">Residentes de la ciudad elegida</option><option value="VISITANTE_TURISTA">Visitantes / turistas de la ciudad elegida</option></select><button id="btnBuscarSus">Actualizar listado</button></div><div id="resSus" class="muted">Cargando suscriptores...</div></div><div id="susFicha" class="card hidden"><button class="sec back" onclick="volverSuscriptores()">← Volver a suscriptores</button><div id="detalleSuscriptor"></div></div></section>
+    <section id="view-suscriptores" class="view"><div id="susListado" class="card"><h2>Suscriptores</h2><div id="ghSubscriberIdentities240" hidden><button class="sec" type="button" id="ghSubscriberIdentitiesPrepare240" onclick="ghPrepareSubscriberIdentities240()">Preparar identificación de cuentas</button><p id="ghSubscriberIdentitiesMsg240" class="muted" role="status"></p></div><div class="toolbar"><input id="qSus" placeholder="Buscar por nombre, mail o ID..."><select id="susCiudad"><option value="">Ciudad para filtrar vínculo</option></select><select id="susTipo"><option value="">Todos los vínculos</option><option value="RESIDENTE">Residentes de la ciudad elegida</option><option value="VISITANTE_TURISTA">Visitantes / turistas de la ciudad elegida</option></select><button id="btnBuscarSus">Actualizar listado</button></div><div id="resSus" class="muted">Cargando suscriptores...</div></div><div id="susFicha" class="card hidden"><button class="sec back" onclick="volverSuscriptores()">← Volver a suscriptores</button><div id="detalleSuscriptor"></div></div></section>
     <section id="view-moderadores" class="view">
  <div class="card" id="ghRolesAsignacion188">
   <h2>1. Asignar o modificar roles internos</h2>
@@ -693,6 +693,7 @@ function ghAccessV72(){
 }
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
+ const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
  ghUrgencia235Preparar();
  const ventasConfig=document.getElementById('ghVentaConfigTab');
  if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
@@ -1945,6 +1946,16 @@ async function ghGuardarTerritorio(tipo,id,current=null){
   }
 }
 
+async function ghPrepareSubscriberIdentities240(){
+ if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
+ if(!confirm('¿Preparar por única vez el índice de correos de las cuentas existentes? No se fusionará ninguna cuenta.'))return;
+ const btn=document.getElementById('ghSubscriberIdentitiesPrepare240'),status=document.getElementById('ghSubscriberIdentitiesMsg240');
+ btn.disabled=true;status.textContent='Preparando identificación de cuentas...';
+ try{
+  const result=await ghAdminRequest_('/subscribers/federation-index',{confirmar:true},'POST');
+  status.textContent='Índice preparado. Cuentas válidas: '+result.procesadas+'.';
+ }catch(error){status.textContent=error.message||'No se pudo preparar el índice.';btn.disabled=false;}
+}
 async function buscarSus(){
   const box=document.getElementById('resSus');
   box.innerHTML='Buscando...';

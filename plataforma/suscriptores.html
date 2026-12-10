@@ -427,6 +427,24 @@ button:disabled{opacity:.65;cursor:wait}
       <button id="tab-login" class="tab" type="button">Ya estoy registrado</button>
     </div>
 
+    <section class="card" aria-label="Acceso con otras cuentas">
+      <p class="lead">Continuá con una cuenta externa o usá tu correo y contraseña.</p>
+      <div class="grid">
+        <button id="federated-google" class="secondary full" type="button">Continuar con Google</button>
+        <button id="federated-microsoft" class="secondary full" type="button">Continuar con Microsoft</button>
+        <button id="federated-apple" class="secondary full" type="button">Continuar con Apple</button>
+      </div>
+      <div id="federated-msg" class="msg" role="status"></div>
+      <div id="federated-choice" class="hidden">
+        <p id="federated-choice-text" class="lead">Elegí si ya tenés una cuenta de Guía Local. No se vinculará ninguna cuenta automáticamente.</p>
+        <div class="grid">
+          <button id="federated-existing" class="secondary full" type="button">Vincular con mi cuenta existente</button>
+          <button id="federated-new" class="secondary full" type="button">Crear una cuenta nueva</button>
+          <button id="federated-cancel" class="linkbtn full" type="button">Cancelar y usar correo y contraseña</button>
+        </div>
+      </div>
+    </section>
+
     <div id="register-panel" class="card">
       <h2>Creá tu cuenta</h2>
       <p class="lead">
@@ -451,7 +469,7 @@ button:disabled{opacity:.65;cursor:wait}
         </div>
 
         <div>
-          <label for="reg-clave">Contraseña</label>
+          <label id="reg-clave-label" for="reg-clave">Contraseña</label>
           <input id="reg-clave" type="password" autocomplete="new-password">
         </div>
 
@@ -1026,6 +1044,85 @@ function renderSession(cargarFavoritos=true,anunciantesLogin){
 
 }
 
+// External identity is ephemeral; only the existing Guía Local session is persisted.
+let federatedPending240=null,federatedMode240='',federatedSdk240=null,federatedBusy240=false;
+function clearFederated240(){
+ federatedPending240=null;federatedMode240='';
+ el('federated-choice').classList.add('hidden');
+ el('federated-existing').hidden=false;el('federated-new').hidden=false;
+ el('reg-mail').readOnly=false;el('reg-clave-label').textContent='Contraseña';
+ el('login-btn').textContent='Ingresar';el('register-btn').textContent='Registrarme';
+}
+function cancelFederated240(){clearFederated240();msg('federated-msg','',false);}
+function chooseFederatedExisting240(){
+ if(!federatedPending240)return;
+ federatedMode240='link';showLogin();
+ el('reg-mail').readOnly=false;el('reg-clave-label').textContent='Contraseña';el('register-btn').textContent='Registrarme';
+ el('login-mail').value=federatedPending240.mail||el('login-mail').value;
+ el('login-btn').textContent='Vincular e ingresar';
+ msg('federated-msg','Ingresá el correo y la contraseña de tu cuenta de Guía Local para autorizar la vinculación.',true);
+}
+function chooseFederatedNew240(){
+ if(!federatedPending240)return;
+ const data=federatedPending240;
+ showRegister();el('reg-mail').value=data.mail||'';el('reg-nombre').value=data.nombre||'';
+ el('login-btn').textContent='Ingresar';
+ if(!data.correo_verificado){
+  clearFederated240();
+  msg('federated-msg','Este proveedor no entregó un correo verificado. Creá y verificá tu cuenta por correo; luego volvé a Continuar con el proveedor y vinculala.',true);
+  return;
+ }
+ federatedMode240='new';
+ el('reg-mail').readOnly=true;el('reg-clave-label').textContent='Contraseña alternativa (opcional)';
+ el('register-btn').textContent='Crear cuenta';
+ msg('federated-msg','Completá tus datos. Se usará el correo verificado por el proveedor; podés elegir una contraseña alternativa o recuperarla más adelante.',true);
+}
+async function firebaseFederatedProof240(provider){
+ const u=new URL(SUSCRIPTORES_URL);u.searchParams.set('action','federado_config');
+ const response=await fetch(u.toString(),{cache:'no-store'}),settings=await response.json();
+ if(!response.ok||!settings.success||!settings.providers?.includes(provider)||!settings.config)throw new Error('Este proveedor todavía no está habilitado.');
+ if(!federatedSdk240){
+  federatedSdk240=Promise.all([
+   import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+   import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js')
+  ]).then(async([app,auth])=>{
+   const name='gld-subscriber-federation';
+   const instance=app.getApps().find(a=>a.name===name)||app.initializeApp(settings.config,name);
+   const service=auth.getAuth(instance);await auth.setPersistence(service,auth.inMemoryPersistence);
+   return {auth,service};
+  }).catch(error=>{federatedSdk240=null;throw error;});
+ }
+ const {auth,service}=await federatedSdk240;
+ const external=provider==='google.com'?new auth.GoogleAuthProvider():new auth.OAuthProvider(provider);
+ if(provider==='apple.com'){external.addScope('email');external.addScope('name');}
+ else external.setCustomParameters({prompt:'select_account'});
+ try{
+  const result=await auth.signInWithPopup(service,external);
+  return await result.user.getIdToken(true);
+ }finally{await auth.signOut(service).catch(()=>{});}
+}
+async function subscriberFederatedStart240(provider,button){
+ if(federatedBusy240)return;
+ federatedBusy240=true;clearFederated240();setBusy(button,true,'Conectando...');
+ msg('federated-msg','',false);
+ try{
+  const id_token=await firebaseFederatedProof240(provider);
+  const response=await fetch(SUSCRIPTORES_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'federado_login',proveedor:provider,id_token})});
+  const result=await response.json();
+  if(result.success&&result.token){saveSession(result.suscriptor,result.token,result.anunciantes);clearFederated240();return;}
+  if(result.requiere_cuenta){
+   federatedPending240={proveedor:provider,id_token,mail:result.mail,nombre:result.nombre,correo_verificado:result.correo_verificado===true};
+   el('federated-choice').classList.remove('hidden');
+   msg('federated-msg','Identidad externa confirmada. Elegí cómo continuar con Guía Local.',true);return;
+  }
+  throw new Error(result.message||'No se pudo ingresar con ese proveedor.');
+ }catch(error){
+  const reason=String(error?.code||'');
+  const message=reason==='auth/popup-blocked'?'Permití las ventanas emergentes y volvé a intentar.':reason==='auth/popup-closed-by-user'?'Se canceló el acceso.':reason==='auth/account-exists-with-different-credential'?'Ese correo ya usa otro proveedor. Ingresá con el método anterior o con tu cuenta de Guía Local.':reason?'No se pudo autenticar con el proveedor.':error.message||'No se pudo conectar.';
+  msg('federated-msg',message,false);
+ }finally{setBusy(button,false);federatedBusy240=false;}
+}
+
 async function login(){
   msg('login-msg','',false);
 
@@ -1044,7 +1141,7 @@ async function login(){
     const r=await fetch(SUSCRIPTORES_URL,{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'login',mail,clave})
+      body:JSON.stringify(federatedMode240==='link'&&federatedPending240?{action:'federado_vincular',mail,clave,proveedor:federatedPending240.proveedor,id_token:federatedPending240.id_token}:{action:'login',mail,clave})
     });
     const j=await r.json();
 
@@ -1062,7 +1159,7 @@ async function login(){
       msg('login-msg','No se recibió una sesión válida.',false);
       return;
     }
-    saveSession(j.suscriptor,j.token,j.anunciantes);
+    clearFederated240();saveSession(j.suscriptor,j.token,j.anunciantes);
   }catch(err){
     msg('login-msg','No se pudo conectar con el sistema.',false);
   }finally{
@@ -1086,8 +1183,10 @@ async function register(){
     condicion_ciudad:el('reg-condicion').value
   };
 
-  if(!payload.nombre || !payload.mail || !payload.clave){
-    msg('register-msg','Completá nombre, mail y contraseña.',false);
+  const federated=federatedMode240==='new'&&federatedPending240;
+  if(federated){payload.proveedor=federated.proveedor;payload.id_token=federated.id_token;}
+  if(!payload.nombre || !payload.mail || (!payload.clave&&!federated)){
+    msg('register-msg',federated?'Completá nombre y correo.':'Completá nombre, mail y contraseña.',false);
     return;
   }
 
@@ -1111,6 +1210,10 @@ async function register(){
       return;
     }
 
+    if(federated){
+      if(!j.token)throw new Error('Cuenta creada. Volvé a ingresar con el proveedor.');
+      clearFederated240();saveSession(j.suscriptor,j.token,j.anunciantes);return;
+    }
     el('verify-box').classList.remove('hidden');
     const enviado=await requestVerification(payload.mail);
     msg('register-msg',enviado?'Cuenta creada. Revisá tu correo e ingresá el código para habilitarla.':'Cuenta creada. No pudimos enviar el código; usá Reenviar código para intentar nuevamente.',enviado);
@@ -1496,6 +1599,12 @@ el('reg-origen').addEventListener('change',function(){
     el('reg-ciudad-origen-otra').value='';
   }
 });
+el('federated-google').addEventListener('click',()=>subscriberFederatedStart240('google.com',el('federated-google')));
+el('federated-microsoft').addEventListener('click',()=>subscriberFederatedStart240('microsoft.com',el('federated-microsoft')));
+el('federated-apple').addEventListener('click',()=>subscriberFederatedStart240('apple.com',el('federated-apple')));
+el('federated-existing').addEventListener('click',chooseFederatedExisting240);
+el('federated-new').addEventListener('click',chooseFederatedNew240);
+el('federated-cancel').addEventListener('click',cancelFederated240);
 el('login-btn').addEventListener('click',login);
 el('register-btn').addEventListener('click',register);
 el('verify-btn')?.addEventListener('click',confirmVerification);
