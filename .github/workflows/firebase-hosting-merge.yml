@@ -3,13 +3,13 @@ on:
   push:
     branches:
       - main
+      - fix/hosting-cut-integrity-20261210
     paths-ignore:
       - "tests/**"
       - "docs/**"
       - "worker/**"
       - "scripts/control-integral.cjs"
       - ".github/workflows/control-integral.yml"
-      - ".github/workflows/firebase-hosting-merge.yml"
       - ".github/workflows/firebase-hosting-cleanup.yml"
       - "**/*.md"
   workflow_dispatch:
@@ -24,6 +24,53 @@ concurrency:
   group: firebase-hosting-live
   cancel-in-progress: false
 jobs:
+  comprobar_huellas_incidente:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/fix/hosting-cut-integrity-20261210'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Comparar huellas del Hosting activo con Node y workerd (sólo GET)
+        env:
+          GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 miniflare@4.20260730.0
+          node --input-type=module <<'NODE'
+          import {GoogleAuth} from 'google-auth-library';
+          import {Miniflare} from 'miniflare';
+          import {gzipSync} from 'node:zlib';
+          import {createHash} from 'node:crypto';
+          const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+          const auth=new GoogleAuth({credentials:JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),scopes:['https://www.googleapis.com/auth/firebase.hosting']});
+          const token=await auth.getAccessToken();
+          const api=async(path)=>{const res=await fetch('https://firebasehosting.googleapis.com/v1beta1/'+path,{headers:{Authorization:'Bearer '+token},redirect:'error'});if(!res.ok)throw Error('GET Hosting '+res.status);return res.json()};
+          const active=async()=>{const r=await api('sites/anunciantes-guialocal/channels/live/releases?pageSize=1');const v=r.releases?.[0]?.version?.name;if(!/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v??''))throw Error('Versión activa no identificada');return v};
+          const version=await active(), inventory=new Map();
+          let page='';
+          do{const r=await api(version+'/files?pageSize=1000'+(page?'&pageToken='+encodeURIComponent(page):''));for(const f of r.files??[])inventory.set(f.path,f.hash);page=r.nextPageToken??''}while(page);
+          const mf=new Miniflare({modules:true,compatibilityDate:'2026-07-30',script:`export default {async fetch(req){const bytes=await req.arrayBuffer();const packed=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();return new Response(packed)}}`});
+          try {
+            const results=[];
+            for(const path of ['/plataforma/paquetes-ciudad/publicacion.json','/plataforma/territorio-cache.js']){
+              const res=await fetch('https://anunciantes-guialocal.web.app'+path,{cache:'no-store',headers:{'Cache-Control':'no-cache'},redirect:'error'});
+              if(!res.ok||!inventory.has(path))throw Error('No se puede comprobar '+path);
+              const body=await res.text(), node=gzipSync(body), web=Buffer.from(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+              const wr=await mf.dispatchFetch('https://fixture.test/',{method:'POST',body});
+              if(!wr.ok)throw Error('Falló workerd aislado');
+              const worker=Buffer.from(await wr.arrayBuffer());
+              results.push({path,hosting:inventory.get(path),raw:sha(body),node:sha(node),nodeWeb:sha(web),workerd:sha(worker),nodeHeader:node.subarray(0,10).toString('hex'),workerdHeader:worker.subarray(0,10).toString('hex'),bytes:Buffer.byteLength(body),nodeBytes:node.length,workerdBytes:worker.length});
+            }
+            if(await active()!==version)throw Error('Cambió la versión activa durante la medición');
+            console.log(JSON.stringify({version,node:process.version,zlib:process.versions.zlib,results},null,2));
+          } finally {await mf.dispose()}
+          NODE
   overlay_paneles:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
     runs-on: ubuntu-latest
@@ -110,7 +157,7 @@ jobs:
           node scripts/publicar-urgencia.mjs
   control_integral_previo:
     name: Control de seguridad antes de publicar
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
