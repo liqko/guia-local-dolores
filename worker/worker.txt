@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 242             ║
-// ║          VERSIÓN 242 · EFEMÉRIDES Y ACCESO DE SUSCRIPTORES              ║
+// ║                GUÍA LOCAL DOLORES · WORKER 246             ║
+// ║          VERSIÓN 246 · CAMPAÑAS INSTITUCIONALES              ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '242';
+const WORKER_VERSION = '246';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -116,11 +116,11 @@ const adRulesRoot228=/** @type {typeof globalThis & {GLD_AD_RULES147:GLDAdRules2
  /** @param {GLDAdContract228} c */
  function validate(c){
   if(c.reglas_version!==147)return;
-  if(typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error('Indicá al menos una posición publicitaria.');
+  if(c.modalidad==='CAMPANIA'?c.posiciones!==0:typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
   if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<0)throw Error('Indicá un máximo válido de piezas activas.');
-  if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA')throw Error('Elegí contratación trimestral o excepción por día.');
+  if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA'&&c.modalidad!=='CAMPANIA')throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
-  if(c.modalidad==='DIARIA'&&!String(c.excepcion_motivo||'').trim())throw Error('Indicá el motivo de la contratación excepcional por día.');
+  if((c.modalidad==='DIARIA'||c.modalidad==='CAMPANIA')&&!String(c.excepcion_motivo||'').trim())throw Error('Indicá el motivo de la autorización excepcional.');
   if(String(c.excepcion_motivo||'').length>500)throw Error('El motivo admite hasta 500 caracteres.');
   if(c.cobertura_tipo!=='CIUDADES'&&c.cobertura_tipo!=='TODAS')throw Error('Elegí la cobertura geográfica.');
   if(!Array.isArray(c.ciudades_ids)||(c.cobertura_tipo==='CIUDADES'&&!c.ciudades_ids.length))throw Error('Seleccioná al menos una ciudad contratada.');
@@ -142,11 +142,16 @@ function advertisingEnd147(row,type){
  const match=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
  return match?match[3]+'-'+match[2].padStart(2,'0')+'-'+match[1].padStart(2,'0'):raw.slice(0,10);
 }
+/** @param {unknown} level */
+function institutionalAdvertising246(level){return [1,2].includes(Number(level));}
+/** @param {unknown} level @param {unknown} format */
+function institutionalFormatAllowed246(level,format){return !institutionalAdvertising246(level)||['IMAGEN','SHORT'].includes(String(format));}
 /** @param {string} section @param {string} type @param {unknown} level */
 function advertisingPlacementAllowed154(section,type,level){
  const n=Number(level);
  if(type==='ACTIVIDAD'&&![4,5,6].includes(n))return false;
  if(type==='EVENTO'&&![5,6].includes(n))return false;
+ if(institutionalAdvertising246(n))return ['Guía','Eventos','Actividades'].includes(section);
  if(section==='Actividades')return type==='ACTIVIDAD'||n===6;
  if(section==='Eventos')return type==='EVENTO'||n===6;
  return section==='Guía';
@@ -771,11 +776,11 @@ function publicityContractV101(/** @type {any} */ admin){
  const c=admin?.funcionalidades_config?.PUBLICIDAD||admin?.funcionalidades_config?.PUBLI||{};
  const count=(/** @type {any} */ v,f=0)=>v===undefined||v===null||v===''?f:Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):0;
  const list=(/** @type {any} */ v)=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[;,\n]/)).map((/** @type {any} */ x)=>String(x).trim()).filter(Boolean))];
- const n=Number(admin?.nivel)===3?0:count(c.activas_max??c.activas??admin?.publicidad_activas_max);
- return {reglas_version:c.reglas_version===147?147:101,posiciones:count(c.posiciones,1),modalidad:c.modalidad==='DIARIA'?'DIARIA':'TRIMESTRAL',cobertura_tipo:c.cobertura_tipo||'CIUDADES',excepcion_motivo:String(c.excepcion_motivo||''),activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,rectificaciones_por_pieza:1,
+ const campaign=institutionalAdvertising246(admin?.nivel),n=Number(admin?.nivel)===3?0:count(c.activas_max??c.activas??admin?.publicidad_activas_max);
+ return {reglas_version:c.reglas_version===147?147:101,campania_institucional:campaign,posiciones:campaign?0:count(c.posiciones,1),modalidad:campaign?'CAMPANIA':c.modalidad==='DIARIA'?'DIARIA':'TRIMESTRAL',cobertura_tipo:c.cobertura_tipo||'CIUDADES',excepcion_motivo:String(c.excepcion_motivo||''),activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,rectificaciones_por_pieza:1,
   ciudades_max:count(c.ciudades_max,1),categorias_max:count(c.categorias_max,1),ciudades_sin_limite:c.ciudades_sin_limite===true,categorias_sin_limite:c.categorias_sin_limite===true,
   ciudades_ids:list(c.ciudades_ids),ubicaciones_ids:list(c.ubicaciones_ids),categorias_keys:list(c.categorias_keys),
-  permite_imagen:c.permite_imagen!==false,permite_carrusel:c.permite_carrusel!==false,permite_short:c.permite_short!==false,
+  permite_imagen:c.permite_imagen!==false,permite_carrusel:!campaign&&c.permite_carrusel!==false,permite_short:c.permite_short!==false,
   vigente_desde:String(c.vigente_desde||''),vigente_hasta:String(c.vigente_hasta||''),
   nivel:Number(admin?.nivel)||4,prioridad_id:''};
 }
@@ -851,7 +856,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  const oldSeg=current?await getPreparedRelationsV1({cache,type:'publicity-seg',id,current,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)}):[];
  const oldMedia=current?await getPreparedRelationsV1({cache,type:'publicity-media',id,current,load:()=>db.queryEqual('publicidad_media','publicidad_id',id,500)}):[];
  const formato=text(data.formato??current?.formato).toUpperCase();
- if(!({IMAGEN:cfg.permite_imagen,CARRUSEL:cfg.permite_carrusel,SHORT:cfg.permite_short})[formato])throw httpError('El formato no está habilitado en tu contratación.',403);
+ if(!institutionalFormatAllowed246(cfg.nivel,formato)||!({IMAGEN:cfg.permite_imagen,CARRUSEL:cfg.permite_carrusel,SHORT:cfg.permite_short})[formato])throw httpError('El formato no está habilitado en tu contratación.',403);
  const media=Array.isArray(data.media)?data.media.map((/** @type {any} */ m,/** @type {number} */ i)=>({publicidad_id:id,media_id:id+':'+i,tipo_media:formato,url:text(m.url),poster:text(m.poster),orden:i+1,activo:true})):oldMedia;
  const general170=gldFuncRules166(await gldFuncPacket166(cache,db,false),'PUBLICIDAD');
  const min170=gldValorParticular168(general170,cfg,'carrusel_imagenes_min',3),max170=gldValorParticular168(general170,cfg,'carrusel_imagenes_max',5);
@@ -960,7 +965,8 @@ async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertise
   const version=await db.getVersioned('publicidades',id),p=version.doc;
   if(!p||text(p.anunciante_id)!==aid)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
   const active=selected.includes(id);
-  if(active&&publicationAuthority(p)!=='LIBRE')throw httpError('La publicidad tiene una restricción de Gran Hermano.',403);
+  if(active&&!institutionalFormatAllowed246(cfg.nivel,p.formato))throw httpError('Las campañas institucionales sólo admiten imagen individual o Short.',403);
+   if(active&&publicationAuthority(p)!=='LIBRE')throw httpError('La publicidad tiene una restricción de Gran Hermano.',403);
   checkPublicationWrite({},p);
   if(active){
    if(Number(state.reactivaciones.filter((/** @type {any} */ x)=>x===id).length)>=1)throw httpError('Esta pieza ya fue reactivada este mes. Podés volver a cambiarla el próximo mes.',409);
@@ -3086,7 +3092,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     contractLimits.set(aid,contract?.activas_max??Infinity);
     if(contract&&(!contract.habilitada||contract.activas_max<=0||!contract.ciudades_sin_limite&&!contract.ciudades_max||!contract.categorias_sin_limite&&!contract.categorias_max||!valid(contract,at)||p.formato==='IMAGEN'&&!contract.permite_imagen||p.formato==='CARRUSEL'&&!contract.permite_carrusel||p.formato==='SHORT'&&!contract.permite_short))return null;
     const seg = (Array.isArray(p.segmentacion) ? p.segmentacion : []).filter(activeSeg2).filter((/** @type {GLDRecord228} */ s) => text19(s.ciudad_id) === city).filter((/** @type {GLDRecord228} */ s) => ubicaciones.has(text19(s.ubicacion_id))).filter((/** @type {GLDRecord228} */ s) => (!cat || text19(s.categoria_id) === cat||text19(s.categoria_id)==="GENERAL")&&(!contract?.ciudades_ids?.length||contract.ciudades_ids.includes(text19(s.ciudad_id)))&&(!contract?.ubicaciones_ids?.length||contract.ubicaciones_ids.includes(text19(s.ubicacion_id)))&&(!contract?.categorias_keys?.length||contract.categorias_keys.includes(text19(s.categoria_key)||text19(s.ubicacion_id)+":"+text19(s.categoria_id))));
-    if (!seg.length||!advertisingPlacementAllowed154(section150,p.cta_tipo,contract?.nivel??p.nivel)) return null;
+    if (!seg.length||!institutionalFormatAllowed246(contract?.nivel??p.nivel,p.formato)||!advertisingPlacementAllowed154(section150,p.cta_tipo,contract?.nivel??p.nivel)) return null;
     let sourceCategories150=[],contentEnd191;
     if(['EVENTO','ACTIVIDAD'].includes(p.cta_tipo)){
       if(!linkedPackets147.has(p.cta_tipo))linkedPackets147.set(p.cta_tipo,advertisingLinkedRows147(cache,p.cta_tipo,city));
@@ -3100,7 +3106,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     const tipo = text19(first.tipo_media || p.formato).toUpperCase();
     const url = text19(first.url);
     return {
-      ...p,...publicityWindow191(p,contract,contentEnd191),nivel:contract?.nivel??p.nivel,posiciones:contract?.posiciones??1,reglas_version:contract?.reglas_version??101,
+      ...p,...publicityWindow191(p,contract,contentEnd191),nivel:contract?.nivel??p.nivel,posiciones:institutionalAdvertising246(contract?.nivel??p.nivel)?0:contract?.posiciones??1,reglas_version:contract?.reglas_version??101,
       media,
       segmentacion: seg,
       ...(sourceCategories150.length?{categoria_ids:sourceCategories150,busqueda147:{...p.busqueda147,categoria_ids:sourceCategories150}}:{}),
@@ -6977,8 +6983,12 @@ async function verifyFederated240(env,body){
  return {...identity,key:await subscriberIdentityKey240('provider',[provider,identity.subject])};
 }
 /** @param {GLDRecord228|null|undefined} row */
+function federatedLocalActive245(row){
+ return !!row&&(row.activo===undefined||row.activo===null||row.activo===''||truthy4(row.activo));
+}
+/** @param {GLDRecord228|null|undefined} row */
 function federatedLocalEligible240(row){
- return !!row&&row.email_verificado===true&&(row.activo===undefined||row.activo===null||row.activo===''||truthy4(row.activo));
+ return federatedLocalActive245(row)&&row?.email_verificado===true;
 }
 /** @param {GLDPrivateRoute231} ctx @param {GLDRecord228} body @param {string} action */
 async function federatedAccess240(ctx,body,action){
@@ -7000,14 +7010,18 @@ async function federatedAccess240(ctx,body,action){
  const sid=String(local.suscriptor_id||local.id||'');
  if(!sid)return {success:false,message:'Cuenta no disponible.'};
  const version=await db.getVersioned('suscriptores',sid),row=version.doc;
- if(!federatedLocalEligible240(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
-  return {success:false,message:'Primero ingresá y verificá tu cuenta de Guía Local.'};
+ if(!federatedLocalActive245(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
+  return {success:false,message:'Cuenta no disponible o modificada. Volvé a ingresar.'};
  const state=await subscriberSessionState(env,sid);
  if(state.deleted)return {success:false,message:'Cuenta no disponible.'};
- if(bound){
-  if(bound.kind!=='provider'||bound.provider!==identity.provider||String(bound.suscriptor_id)!==sid)return {success:false,message:'Esa identidad ya está vinculada a otra cuenta.'};
-  return subscriberLoginV2.finish({env,db,sus:row});
- }
+ if(bound&&(bound.kind!=='provider'||bound.provider!==identity.provider||String(bound.suscriptor_id)!==sid))
+  return {success:false,message:'Esa identidad ya está vinculada a otra cuenta.'};
+ // Both identities have been proved. Only an exact, provider-verified address can verify this local address.
+ // Gmail canonical aliases remain a uniqueness guard, never a verification shortcut.
+ const verifyLocal=row.email_verificado!==true;
+ if(verifyLocal&&!(identity.verifiedEmail===true&&identity.mail===mail))
+  return {success:false,requiere_verificacion:true,mail,message:'Verificá el correo de tu cuenta de Guía Local antes de vincularla.'};
+ if(bound&&!verifyLocal)return subscriberLoginV2.finish({env,db,sus:row});
  const canonical=canonicalSubscriberMail240(row.mail),mailKey=await subscriberIdentityKey240('mail',[canonical]);
  if(!canonical)throw httpError('El correo registrado no es válido.',409);
  const mailOwner=await db.get(SUBSCRIBER_IDENTITIES240,mailKey);
@@ -7015,9 +7029,9 @@ async function federatedAccess240(ctx,body,action){
  const now=new Date().toISOString();
  /** @type {GLDSourceMutation231[]} */
  const entries=[
-  {collection:'suscriptores',id:sid,before:row,patch:{federated_link_updated_at:now,mail_canonico:canonical},options:{updateTime:version.updateTime}},
-  {collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}}
+  {collection:'suscriptores',id:sid,before:row,patch:{federated_link_updated_at:now,mail_canonico:canonical,...(verifyLocal?{email_verificado:true,email_verificado_fecha:now,actualizado_en:now}:{})},options:{updateTime:version.updateTime}}
  ];
+ if(!bound)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}});
  if(!mailOwner)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:mailKey,before:null,patch:{kind:'mail',suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}});
  const [saved]=await db.commitPatches(entries);
  return subscriberLoginV2.finish({env,db,sus:saved});
@@ -9123,6 +9137,9 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     }
     const adContract=adminPatch.funcionalidades_config.PUBLICIDAD;
     if(adContract){
+      const campaign=institutionalAdvertising246(adminPatch.nivel??commercialSource.doc.nivel);
+      if(adContract.modalidad==='CAMPANIA'&&!campaign)throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
+      if(campaign&&adContract.modalidad==='CAMPANIA'&&(adContract.posiciones!==0||adContract.permite_carrusel!==false||(!adContract.permite_imagen&&!adContract.permite_short)))throw httpError('Autorizá imagen individual o Short, sin posiciones comerciales.',400);
       if(adContract.reglas_version===147){
         try{adRulesRoot228.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(errorMessage227(e),400);}
         const catalogs=await cache.get(KEYS.publicidad)||{};
@@ -9155,6 +9172,14 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
       for(const alias of aliases)if(alias!=='TURNOS_FARMA')adminPatch[alias.toLowerCase()]=enabled;
       if(name==='TURNOS_FARMA'&&!enabled)adminPatch.turnos_farma='';
     }
+  }
+  // Una autorización nueva o modificada de campaña pasa por el mismo permiso de Publicidad.
+  const effectiveAd246={...commercialSource.doc,...adminPatch};
+  const oldAd246=commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
+  const newAd246=effectiveAd246.funcionalidades_config?.PUBLICIDAD||{};
+  if(institutionalAdvertising246(effectiveAd246.nivel)&&featureEnabled2(effectiveAd246,'PUBLICIDAD')&&(!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246))){
+   if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA'||newAd246.posiciones!==0||newAd246.permite_carrusel!==false||(!newAd246.permite_imagen&&!newAd246.permite_short)||!Number.isSafeInteger(newAd246.activas_max)||newAd246.activas_max<=0)throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
+   try{adRulesRoot228.GLD_AD_RULES147.validate(newAd246);}catch(e){throw httpError(errorMessage227(e),400);}
   }
   for(const key of Object.keys(adminPatch))if(!['actualizado_en','actualizado_por'].includes(key)&&GLD_BUSINESS143.equal(adminPatch[key],commercialSource.doc[key]))delete adminPatch[key];
   adminTouched=Object.keys(adminPatch).some(key=>!['actualizado_en','actualizado_por'].includes(key));
@@ -10423,6 +10448,7 @@ async function gldCoefAdmin173(ctx){
  for(const quantity of [...Object.values(items),...Object.values(formats)])if(!Number.isSafeInteger(quantity)||quantity<0||quantity>1000)
   return json({success:false,message:'Cantidad fuera de rango'},400);
  if((items.publicidad??0)>0)return json({success:false,message:'Publicidad requiere elegir imagen individual, carrusel propio o Short.'},400);
+ if(allowedFormats.some(key=>formats[key]>0)&&![5,6].includes(level))return json({success:false,message:'La publicidad comercial sólo está disponible en niveles 5 y 6. Las campañas de niveles 1 y 2 se autorizan en la ficha, no se venden.'},403);
  if(allowedFormats.reduce((total,key)=>total+(Number(formats[key])||0),0)>5)
   return json({success:false,message:'Publicidad admite un máximo de cinco unidades por anunciante y contratación.'},400);
  const destinosCobertura=body?.cobertura_funcionalidades??{};
@@ -12670,7 +12696,7 @@ async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
   if(contract?.reglas_version!==147&&!valid({vigente_desde:ad.desde,vigente_hasta:ad.hasta},at))continue;
   if(contract&&(!contract.habilitada||contract.activas_max<=0||!contract.ciudades_sin_limite&&!contract.ciudades_max||!contract.categorias_sin_limite&&!contract.categorias_max||!valid(contract,at)||ad.formato==='IMAGEN'&&!contract.permite_imagen||ad.formato==='CARRUSEL'&&!contract.permite_carrusel||ad.formato==='SHORT'&&!contract.permite_short))continue;
   const segs=local.filter(seg=>(!contract?.ciudades_ids?.length||contract.ciudades_ids.includes(seg[0]))&&(!contract?.ubicaciones_ids?.length||contract.ubicaciones_ids.includes(seg[1]))&&(!contract?.categorias_keys?.length||contract.categorias_keys.includes(seg[3])));
-  if(!segs.length||!advertisingPlacementAllowed154(rules,String(ad.cta),contract?.nivel??ad.nivel))continue;
+  if(!segs.length||!institutionalFormatAllowed246(contract?.nivel??ad.nivel,ad.formato)||!advertisingPlacementAllowed154(rules,String(ad.cta),contract?.nivel??ad.nivel))continue;
   if(ad.cta==='EVENTO'||ad.cta==='ACTIVIDAD'){
    const field=ad.cta==='EVENTO'?'evento_id':'actividad_id';
    const original=(await linked(ad.cta)).find(row=>row[field]===ad.content);
