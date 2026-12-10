@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -366,4 +366,24 @@ test('el respaldo privado confirmado sobrevive varios cortes omitidos y una copi
  assert.equal(recovered.ultimo.corte,day);
  assert.equal(recovered.ultimo.results.length,people.length);
  assert.equal(h.calls.length,before);
+});
+
+
+test('PR140: registro, correo y recuperación comparten el circuito vigente, conservando identidad y revocación',async t=>{
+ const calls=[],rows=new Map(),packets=new Map();
+ const db={queryEqual:async(c,f,v)=>{assert.equal(c,'suscriptores');assert.equal(f,'mail');calls.push(['query']);return [...rows.values()].filter(r=>r.mail===v);},patch:async(c,id,patch,options)=>{assert.equal(c,'suscriptores');if(options?.mustExist)assert(rows.has(id));const saved={...rows.get(id),...patch};rows.set(id,saved);calls.push(['patch',id]);return saved;}};
+ const cache={get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
+ const env={SUSCRIPTORES_RECOVERY_URL:'https://mail.example.invalid/',SERVER_SECRET:'fixture',GLD_PUBLIC_CACHE:{idFromName:n=>n,get:n=>({fetch:async req=>{const command=await req.json();assert.equal(command.action,'revoke');assert.equal(n,'private-access-v201:'+command.sid);calls.push(['revoke',command.sid]);return Response.json({value:{}});}})}};
+ let answer={success:true};
+ t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,env.SUSCRIPTORES_RECOVERY_URL);const payload=JSON.parse(options.body);assert.equal(payload.serverSecret,'fixture');calls.push(['mail',payload]);return Response.json(answer);});
+ const send=async(action,extra={},query=false)=>{const url=new URL('https://test.invalid/suscriptores');if(query)url.searchParams.set('action',action);const request=new Request(url,{method:'POST',body:JSON.stringify({...(query?{}:{action}),mail:'ANA@example.invalid',...extra})});return (await w.routePanelV8({path:'/suscriptores',request,url,env,db,cache})).json();};
+ const created=await send('crear',{nombre:'Ana',clave:'anterior123'});assert.equal(created.success,true);const sid=created.suscriptor.suscriptor_id;assert.equal(rows.get(sid).email_verificado,false);assert.equal(rows.size,1);
+ calls.length=0;assert.equal((await send('solicitar_verificacion',{},true)).success,true);assert.deepEqual(calls.map(x=>x[0]),['mail']);assert.equal(calls[0][1].action,'solicitar_verificacion');
+ answer={success:false};calls.length=0;assert.equal((await send('confirmar_verificacion',{codigo:'123456'})).success,false);assert.deepEqual(calls.map(x=>x[0]),['mail']);assert.equal(rows.get(sid).email_verificado,false);
+ answer={success:true};await send('confirmar_verificacion',{codigo:'123456'});assert.equal(rows.get(sid).email_verificado,true);
+ calls.length=0;await send('solicitar_recuperacion');assert.deepEqual(calls.map(x=>x[0]),['mail']);
+ await send('restablecer_clave',{codigo:'123456',clave_nueva:'nueva123'});assert.equal(rows.get(sid).clave,'nueva123');assert(calls.some(x=>x[0]==='revoke'&&x[1]===sid));assert.equal(rows.size,1);
+ calls.length=0;await assert.rejects(send('confirmar_verificacion',{codigo:'1'}),/6 números/);assert.equal(calls.length,0);
+ await assert.rejects(w.subscriberMailBridgeV2({env:{},db,cache,body:{action:'solicitar_verificacion',mail:'ana@example.invalid'}}),e=>e.status===503);assert.equal(calls.length,0);
+ assert(!source.includes('recoveryBridgeV2'));
 });
