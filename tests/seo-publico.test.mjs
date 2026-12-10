@@ -36,7 +36,7 @@ test('SEO conserva la edición activa ante un paquete ausente y reintenta sobre 
   await assert.rejects(readFile(planPath),{code:'ENOENT'});
   missing=false;
   assert.equal((await prepararSeoInstalado(stage,{planPath,read})).changed,true);
-  assert.deepEqual(JSON.parse(await readFile(planPath,'utf8')),{status:200,hash:createHash('sha256').update(gzipSync(JSON.stringify({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}}))).digest('hex'),territoryHash:createHash('sha256').update(gzipSync('const published = '+JSON.stringify({data:{ciudades:cities}})+';')).digest('hex')});
+  {const index=JSON.stringify({cutoff,manifest:{A:{key:'QQ',revision:7,deltas:[]}}}),territory='const published = '+JSON.stringify({data:{ciudades:cities}})+';';assert.deepEqual(JSON.parse(await readFile(planPath,'utf8')),{status:200,hash:createHash('sha256').update(gzipSync(index)).digest('hex'),rawHash:createHash('sha256').update(index).digest('hex'),territoryHash:createHash('sha256').update(gzipSync(territory)).digest('hex'),territoryRawHash:createHash('sha256').update(territory).digest('hex')});}
   const events=await readFile(join(stage,'seo/dolores-bue-arg/eventos/index.html'),'utf8');
   assert.match(events,/Visible/);
   assert.doesNotMatch(events,/Restringido/);
