@@ -13,21 +13,30 @@ assert(S(rows,4,{query:'zungas',constrained:true,categories:['ROPA']}).every(x=>
 assert(S(rows,4,{query:'camperas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='C'));
 assert.equal(new Set(S(rows,6,{query:'inexistente',constrained:true,categories:['X']}).map(x=>x.anunciante_id)).size>0,true);
 
-// 10/12/2026: campañas institucionales elegibles entre las bandas 6 y 5.
-const mix=[ad('P1','p1',{nivel:6}),ad('P2','p2',{nivel:6}),ad('P3','p3',{nivel:6}),ad('P4','p4',{nivel:6}),ad('C1','c1',{nivel:1}),ad('C2','c2',{nivel:2}),ad('M1','m1',{nivel:5})];
-const levels=arr=>Array.from(arr,x=>x.nivel);
+// 10/12/2026: campañas independientes, fuera del cupo comercial.
+const commercial=[ad('P1','p1',{nivel:6,formato:'IMAGEN'}),ad('P2','p2',{nivel:6,formato:'IMAGEN'}),ad('M1','m1',{nivel:5,formato:'IMAGEN'})];
+const campaigns=[ad('C1','c1',{nivel:1,formato:'IMAGEN',posiciones:50,media:[{url:'https://example.com/a.jpg'},{url:'https://example.com/b.jpg'}]}),ad('C2','c2',{nivel:2,formato:'SHORT',media:[{url:'https://www.youtube.com/shorts/abcdefghijk'}]}),ad('C3','c3',{nivel:2,formato:'CARRUSEL'})];
+const levels=arr=>Array.from(arr,x=>x.nivel),ids=arr=>Array.from(arr,x=>x.publicidad_id);
+const D=ctx.GLD_PUBLICIDAD;
 for(const version of [101,147]){
- const pool=mix.map(x=>({...x,reglas_version:version}));
- const three=levels(S(pool,3,{}));assert.equal(three[0],6);assert.ok([1,2].includes(three[1]));assert.equal(three[2],5);
- const five=levels(S(pool,5,{}));assert.deepEqual(five.slice(0,3),[6,6,6]);assert.ok([1,2].includes(five[3]));assert.equal(five[4],5);
- const two=levels(S(pool,2,{page:1})),twoNext=levels(S(pool,2,{page:2}));assert.equal(two[0],6);assert.ok([1,2].includes(two[1]));assert.deepEqual(twoNext,[6,5]);
- const one=Array.from({length:3},(_,i)=>levels(S(pool,1,{page:i+1}))[0]);assert.equal(one[0],6);assert.ok([1,2].includes(one[1]));assert.equal(one[2],5);
- const campaigns=new Set(Array.from({length:8},(_,i)=>S(pool,3,{page:i+1})[1].anunciante_id));assert.equal(campaigns.size,2);
+ const paid=commercial.map(x=>({...x,reglas_version:version})),pool=[...paid,...campaigns.map(x=>({...x,reglas_version:version}))];
+ for(const page of [1,2,3,4,5,6])for(const slots of [0,1,2,3,5]){
+  const plan=D.plan(pool,slots,{page});
+  assert.deepEqual(ids(plan.commercial),ids(S(paid,slots,{page})));
+  assert.ok([1,2].includes(plan.campaign.nivel));assert.ok(['IMAGEN','SHORT'].includes(plan.campaign.formato));
+  assert.ok(plan.boundary>=0&&plan.boundary<=plan.commercial.length);
+  if(!slots)assert.ok(D.remainingCampaignHtml(plan).includes('Campaña institucional'));
+ }
+ const three=D.plan(pool,3,{});assert.deepEqual(levels(three.commercial),[6,6,5]);assert.equal(three.boundary,2);
+ const shown=new Set(Array.from({length:8},(_,i)=>D.plan(pool,3,{page:i+1}).campaign.publicidad_id));assert.equal(shown.size,2);
+ const image=pool.find(x=>x.publicidad_id==='c1'),short=pool.find(x=>x.publicidad_id==='c2');
+ const imageHtml=D.render(image,'campaign');assert.equal((imageHtml.match(/<img\b/g)||[]).length,1);assert.ok(!imageHtml.includes('b.jpg'));assert.ok(imageHtml.includes('Campaña institucional'));
+ assert.ok(D.render(short,'campaign').includes('<iframe'));
 }
-const related=[ad('P','p',{nivel:6,tags:['ropa']}),ad('C','c',{nivel:1,tags:['carne']}),ad('M','m',{nivel:5,tags:['carne']})];
-const pertinent=levels(S(related,3,{constrained:true,query:'carne'}));assert.deepEqual(pertinent.slice(0,2).sort(),[1,5]);assert.equal(pertinent[2],6);
-assert.deepEqual(levels(ctx.GLD_PUBLICIDAD.exceptional(mix,[],{constrained:true})),[6,6,6,6]);
-const historic=ad('H','h',{nivel:4});assert.deepEqual(levels(S([mix[0],mix[6],historic],3,{})),[6,5,4]);
+const related=[ad('P','p',{nivel:6,tags:['ropa']}),ad('C','c',{nivel:1,formato:'IMAGEN',tags:['carne']}),ad('M','m',{nivel:5,tags:['carne']})];
+const pertinent=D.plan(related,2,{constrained:true,query:'carne'});assert.deepEqual(levels(pertinent.commercial),[5,6]);assert.equal(pertinent.campaign.nivel,1);assert.equal(pertinent.boundary,1);
+assert.equal(D.plan(related,2,{constrained:true,query:'inexistente'}).campaign,null);
+assert.deepEqual(levels(D.exceptional([...commercial,...campaigns],[],{constrained:true})),[6,6]);
 
 for(const file of ['plataforma/login.html','plataforma/granhermano.html','plataforma/eventos.html','plataforma/actividades.html','plataforma/promos.html'])for(const [,attrs,js]of fs.readFileSync(file,'utf8').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(attrs)&&!/type=["'](?:application\/ld\+json|module)/.test(attrs))new vm.Script(js,{filename:file});
 console.log('PASS contract validation; daily duration; tags and relevance; positions distinct from pieces; inline scripts');
