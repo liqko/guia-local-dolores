@@ -272,16 +272,29 @@ test('GH sincroniza la etiqueta de sesión sólo con altas, cambios y bajas conf
 
 test('cambios confirmados de etiquetas entre ventanas del mismo origen, sin red',async()=>{
  const code=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
- const peers=[];let requests=0;
- class Channel{constructor(name){this.name=name;peers.push(this);}postMessage(data){for(const peer of peers)if(peer!==this&&peer.name===this.name)peer.onmessage?.({data:structuredClone(data)});}}
- const open=()=>{const window={BroadcastChannel:Channel};runInNewContext(code,{window,fetch(){requests++;throw Error('red no permitida');}});return window.GLD_CIUDAD_ETIQUETA;};
- const a=open(),b=open();const city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'};
- const catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
- a.set(catalog);b.set(catalog);
- a.publish('ciudad','DOL',{...city,nombre:'Dolores nueva'});assert.equal(b.label(city),'DOLORES NUEVA - BUENOS AIRES - ARGENTINA');
- a.publish('provincia','BA',{provincia_id:'BA',nombre:'Provincia nueva',pais_id:'AR'});assert.equal(b.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - ARGENTINA');
- b.publish('pais','AR',{pais_id:'AR',nombre:'País nuevo'});assert.equal(a.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
- a.publish('ciudad','DOL',null);assert.equal(b.label(city),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');assert.equal(requests,0);
+ // Dos recorridos: catálogo legado sin sello y cambios confirmados con los
+ // sellos que devuelve el Worker. El reloj del ensayo no depende del runner.
+ for(const stamped of [false,true]){
+  const peers=[];let requests=0,messages=0,now=Date.parse('2026-12-08T01:00:00Z');
+  const baseline=now;
+  class Channel{constructor(name){this.name=name;peers.push(this);}postMessage(data){messages++;for(const peer of peers)if(peer!==this&&peer.name===this.name)peer.onmessage?.({data:structuredClone(data)});}}
+  const open=()=>{const window={BroadcastChannel:Channel};runInNewContext(code,{window,Date:{now:()=>now,parse:Date.parse},fetch(){requests++;throw Error('red no permitida');}});return window.GLD_CIUDAD_ETIQUETA;};
+  const confirmed=row=>stamped?{...row,actualizado_en:new Date(now).toISOString()}:row;
+  const a=open(),b=open();const city={ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BA',pais_id:'AR'};
+  const catalog={ciudades:[city],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}],...(stamped?{updated_at:new Date(baseline).toISOString()}:{})};
+  a.set(catalog);now++;b.set(catalog);
+  // En el caso sellado, el primer cambio coincide con la marca local del
+  // receptor: la fecha de servidor posterior a la edición debe prevalecer.
+  if(!stamped)now++;
+  a.publish('ciudad','DOL',confirmed({...city,nombre:'Dolores nueva'}));assert.equal(b.label(city),'DOLORES NUEVA - BUENOS AIRES - ARGENTINA');
+  peers[1].onmessage({data:{kind:'ciudad',id:'DOL',row:{...city,nombre:'Nombre antiguo'},at:baseline,serverAt:stamped?baseline:0}});
+  assert.equal(b.label(city),'DOLORES NUEVA - BUENOS AIRES - ARGENTINA','Un mensaje anterior no puede revertir un cambio confirmado');
+  now++;a.publish('provincia','BA',confirmed({provincia_id:'BA',nombre:'Provincia nueva',pais_id:'AR'}));assert.equal(b.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - ARGENTINA');
+  now++;b.publish('pais','AR',confirmed({pais_id:'AR',nombre:'País nuevo'}));assert.equal(a.label(city),'DOLORES NUEVA - PROVINCIA NUEVA - PAÍS NUEVO');
+  now++;a.publish('ciudad','DOL',null);assert.equal(b.label(city),'CIUDAD SIN INFORMAR - PROVINCIA SIN INFORMAR - PAÍS SIN INFORMAR');
+  assert.equal(messages,4,'Una notificación local por cambio, sin reemisiones');
+  assert.equal(requests,0);
+ }
 });
 
 
