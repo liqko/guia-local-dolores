@@ -402,10 +402,10 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
    <details class="card"><summary><strong>Términos utilizados</strong></summary><p>Activas: publicaciones que ocupan cupo activo. Guardadas: publicaciones conservadas, activas o no. Ediciones: cambios de contenido. Cambios de estado: activar o pausar. Los límites se leen de la configuración guardada.</p></details>
   </div>
  </div>
- <div class="card" id="ghVentasValores" hidden>
+ <div id="ghVentasGuardarHost162"><div class="card" id="ghVentasValores" hidden>
    <button id="ghGuardarTodosPrecios162" type="button" onclick="ghGuardarTodosPrecios162()" disabled>Guardar valores comerciales</button>
    <span id="ghTodosPreciosStatus162" role="status">Cargando valores…</span>
- </div>
+ </div></div>
 </section>
 <section id="view-configuracion" class="view">
       <div class="card">
@@ -467,7 +467,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 </div>
 <div class="cfgpane hidden" data-cfgpane="terminos_busqueda"><div class="card"><h3>Términos de búsqueda</h3><p class="muted">Catálogo ampliable de productos, servicios, categorías, actividades y prestaciones. Los sinónimos equivalen al término principal; los relacionados son sugerencias, no prestaciones ni productos confirmados. Los cambios públicos se incorporan al corte diario.</p><div id="cfgTerminosBusqueda"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
-<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas"><summary><strong>Funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details></div>
+<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas"><summary><strong>Funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><details class="card" id="ghPublicidadAdicionalesCfg176"><summary><strong>Publicidad · Adicionales</strong></summary><p class="muted">Definí qué puede contratarse, para qué niveles y cómo se cobra. Los precios se editan en Resumen comercial → Funcionalidades → Publicidad.</p><div id="ghConfigAdicionales176"><p class="muted">Cargando adicionales…</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional de Publicidad</button><div id="ghAdGuardarHost176"></div></details></div>
       <div class="cfgpane hidden" data-cfgpane="categorias"><div class="card"><h3>Categorías de anunciantes</h3><div id="cfgCategoriasAnunciantes"></div></div></div>
       <div class="cfgpane hidden" data-cfgpane="actividades"><div class="card"><h3>Actividades clave</h3><div id="cfgActividadesClave"></div></div></div>
       <div class="cfgpane hidden" data-cfgpane="acciones"><div class="card"><h3>Acciones</h3><div id="cfgAcciones"></div></div></div>
@@ -3823,15 +3823,11 @@ function ghValoresFuncHtml162(id){
   ['publicidad_short','3. Short','Una pieza audiovisual publicitaria mediante YouTube Shorts.']
  ];
   return formats.map(([key,label,desc])=>ghPrecioFuncHtml162(key,label,desc)).join('')+
-   '<details class="item"><summary><strong>Adicionales de Publicidad</strong></summary><p class="muted">Configuración y valores actuales. El guardado conjunto se conserva hasta separar la configuración sin alterar el contrato del servidor.</p><div id="ghPreciosAdicionales176"></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button></details>';
+   '<details class="item"><summary><strong>Adicionales de Publicidad</strong></summary><p class="muted">Precios y descuentos. La definición de cada adicional se administra en Configuración de plataforma → Funcionalidades → Publicidad.</p><div id="ghPreciosAdicionales176"></div></details>';
  }
  return keys[id]?ghPrecioFuncHtml162(keys[id],id==='EVENTOS_FREE'?'Eventos Free · gratuito':'Valor del servicio'):'<p class="muted">Sin precio comercial en el catálogo vigente.</p>';
 }
-const GH_AD_OPC176=[['eventos_free','Eventos Free'],['eventos_vip','Eventos VIP'],['actividades','Actividades'],['promociones','Promociones'],['publicidad','Publicidad']];
-function ghAdOpc176(tipo,seleccion){
- const items=tipo==='nivel'?Array.from({length:6},(_,i)=>[String(i+1),'Nivel '+(i+1)]):GH_AD_OPC176;
- return items.map(([id,nombre])=>'<option value="'+esc(id)+'" '+(seleccion===id?'selected':'')+'>'+esc(nombre)+'</option>').join('');
-}
+function ghEsAdPublicidad176(row){return row?.asociacion_tipo==='funcionalidad'&&row?.asociacion_id==='publicidad';}
 function ghAdNivelesElegibles190(tipo,ref){
  if(tipo==='nivel')return [Number(ref)].filter(n=>Number.isInteger(n)&&n>=1&&n<=6);
  const map={eventos_vip:'EVENTOS',eventos_free:'EVENTOS_FREE',actividades:'ACTIVIDADES',promociones:'PROMOS',publicidad:'PUBLICIDAD'};
@@ -3843,75 +3839,68 @@ function ghAdNivelesHtml190(tipo,ref,seleccion){
  valid.map(n=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-gh-ad-nivel190="'+n+'" value="'+n+'" '+(active.includes(n)?'checked':'')+'> Nivel '+n+'</label>').join('')+
  '</div></fieldset>';
 }
-function ghAdActualizarNiveles190(field){
- const row=field.closest('[data-adicional-id176]');if(!row)return;
- const tipo=row.querySelector('[data-ad-campo176="tipo"]')?.value||'funcionalidad',ref=row.querySelector('[data-ad-campo176="asociacion"]')?.value||'';
- const host=row.querySelector('[data-gh-ad-niveles190]');if(!host)return;
- const valid=ghAdNivelesElegibles190(tipo,ref);
- const prev=host.dataset.ref190===tipo+':'+ref?[...host.querySelectorAll('[data-gh-ad-nivel190]:checked')].map(x=>Number(x.value)):valid;
- const tmp=document.createElement('div');tmp.innerHTML=ghAdNivelesHtml190(tipo,ref,prev);
- const next=tmp.firstElementChild;next.dataset.ref190=tipo+':'+ref;host.replaceWith(next);
-}
 function ghAdRow176(id,row={}){
- const tipo=row.asociacion_tipo==='nivel'?'nivel':'funcionalidad';
  return '<details class="item" open data-adicional-id176="'+esc(id)+'"><summary><strong>'+esc(row.nombre||'Nuevo adicional')+'</strong></summary>'+
- '<label>Nombre<input data-ad-campo176="nombre" maxlength="100" value="'+esc(row.nombre||'')+'"></label>'+
- '<label>Asociación<select data-ad-campo176="tipo" onchange="ghAdTipo176(this)"><option value="funcionalidad" '+(tipo==='funcionalidad'?'selected':'')+'>Funcionalidad</option><option value="nivel" '+(tipo==='nivel'?'selected':'')+'>Nivel</option></select></label>'+
- '<label>Corresponde a<select data-ad-campo176="asociacion" onchange="ghAdActualizarNiveles190(this)">'+ghAdOpc176(tipo,String(row.asociacion_id||''))+'</select></label>'+ghAdNivelesHtml190(tipo,String(row.asociacion_id||''),row.niveles_habilitados)+
+ '<label>Nombre<input data-ad-campo176="nombre" maxlength="100" value="'+esc(row.nombre||'')+'" oninput="ghAdNombre176(this)"></label>'+
  '<label>Descripción<textarea data-ad-campo176="descripcion" maxlength="1500" rows="3">'+esc(row.descripcion||'')+'</textarea></label>'+
- '<label>Modalidad de cobro<select data-ad-campo176="modalidad_cobro" onchange="ghAdModo183(this)"><option value="unidad" '+(row.modalidad_cobro!=='funcionalidad_destino'?'selected':'')+'>Por unidad contratada</option><option value="funcionalidad_destino" '+(row.modalidad_cobro==='funcionalidad_destino'?'selected':'')+'>Por funcionalidad de exhibición adicional</option></select></label>'+
- '<p class="muted" data-gh-ad-modo-ayuda183>'+ (row.modalidad_cobro==='funcionalidad_destino'?'Cada destino seleccionado (Eventos o Actividades) suma una unidad. La Guía es la cobertura base; Promociones no admite esta ampliación.':'Cantidad de unidades contratadas.')+'</p>'+
+ ghAdNivelesHtml190('funcionalidad','publicidad',row.niveles_habilitados)+
+ '<label>Modalidad de contratación<select data-ad-campo176="modalidad_cobro" onchange="ghAdModo183(this)"><option value="unidad" '+(row.modalidad_cobro!=='funcionalidad_destino'?'selected':'')+'>Por cantidad contratada</option><option value="funcionalidad_destino" '+(row.modalidad_cobro==='funcionalidad_destino'?'selected':'')+'>Por destino de exhibición</option></select></label>'+
+ '<p class="muted" data-gh-ad-modo-ayuda183>'+ghAdModoAyuda176(row.modalidad_cobro)+'</p>'+
+ '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-ad-campo176="activo" '+(row.activo!==false?'checked':'')+'> Disponible para contratar</label>'+
+ '<p class="muted">Desactivar retira el adicional de la oferta, sin borrar su precio ni los datos registrados.</p></details>';
+}
+function ghAdPrecioRow176(id,row={}){
+ return '<details class="item" open data-adicional-precio176="'+esc(id)+'"><summary><strong>'+esc(row.nombre||'Nuevo adicional')+'</strong></summary>'+
  '<label>Importe ($ ARS)<input data-ad-campo176="importe" type="number" step="1" min="0" value="'+esc(row.importe??'')+'" placeholder="Sin definir"></label>'+
  '<label>Descuento opcional (%)<input data-ad-campo176="descuento_porcentaje" type="number" min="0" max="100" step="1" value="'+esc(row.descuento_porcentaje??'')+'" placeholder="Sin descuento"></label>'+
  '<label>Texto del descuento<input data-ad-campo176="descuento_texto" maxlength="120" value="'+esc(row.descuento_texto||'')+'" placeholder="Ej.: Promoción de lanzamiento"></label>'+
- '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-ad-campo176="activo" '+(row.activo!==false?'checked':'')+'> Activo</label>'+
- '<p class="muted">Para retirarlo de la oferta, desactivá este adicional. No es necesario borrar su precio.</p></details>';
+ '</details>';
+}
+function ghAdModoAyuda176(mode){
+ return mode==='funcionalidad_destino'?'Cada destino elegido (Eventos o Actividades) se cobra una vez. La Guía está incluida.':'El precio se multiplica por la cantidad contratada. La contratación fija Sí/No requiere una modalidad compatible en el servidor.';
 }
 function ghAdModo183(field){
- const row=field.closest('[data-adicional-id176]');if(!row)return;
- const help=row.querySelector('[data-gh-ad-modo-ayuda183]');
- if(help)help.textContent=field.value==='funcionalidad_destino'?'Cada destino seleccionado (Eventos o Actividades) suma una unidad. Guía es la cobertura base; Promociones no admite esta ampliación.':'Cantidad de unidades contratadas.';
- if(field.value==='funcionalidad_destino'){
-  const tipo=row.querySelector('[data-ad-campo176="tipo"]'),assoc=row.querySelector('[data-ad-campo176="asociacion"]');
-  if(tipo){tipo.value='funcionalidad';ghAdTipo176(tipo);}
-  if(assoc)assoc.value='publicidad';
-  ghAdActualizarNiveles190(field);
- }
+ const help=field.closest('[data-adicional-id176]')?.querySelector('[data-gh-ad-modo-ayuda183]');
+ if(help)help.textContent=ghAdModoAyuda176(field.value);
 }
-function ghAdTipo176(field){
- const row=field.closest('[data-adicional-id176]'),sel=row?.querySelector('[data-ad-campo176="asociacion"]');
- if(!sel)return;
- const entries=field.value==='nivel'?Array.from({length:6},(_,i)=>[String(i+1),'Nivel '+(i+1)]):GH_AD_OPC176;
- sel.replaceChildren(...entries.map(([id,name])=>{const el=document.createElement('option');el.value=id;el.textContent=name;return el}));
- ghAdActualizarNiveles190(field);
+function ghAdNombre176(field){
+ const row=field.closest('[data-adicional-id176]'),id=row?.dataset.adicionalId176;
+ const price=[...document.querySelectorAll('[data-adicional-precio176]')].find(el=>el.dataset.adicionalPrecio176===id);
+ for(const el of [row,price]){const title=el?.querySelector('summary strong');if(title)title.textContent=field.value.trim()||'Nuevo adicional';}
 }
 function ghAdRender176(){
- const host=document.getElementById('ghPreciosAdicionales176');if(!host)return;
- const entries=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{});
- host.innerHTML=entries.length?entries.map(([id,row])=>ghAdRow176(id,row)).join(''):'<p class="muted">No hay adicionales registrados.</p>';
+ const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
+ const all=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}),entries=all.filter(([,row])=>ghEsAdPublicidad176(row));
+ cfg.innerHTML=entries.length?entries.map(([id,row])=>ghAdRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
+ if(all.length!==entries.length)cfg.insertAdjacentHTML('beforeend','<p class="muted">Hay registros históricos de otros servicios. Se conservan sin modificación y no se ofrecen en nuevas cotizaciones de Gran Hermano.</p>');
+ prices.innerHTML=entries.length?entries.map(([id,row])=>ghAdPrecioRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
 }
 function ghAdicionalCrear176(){
  if(!GH_PRECIOS_ESTADO162){alert('Primero hay que cargar los valores vigentes.');return;}
- const host=document.getElementById('ghPreciosAdicionales176');if(!host)return;
- if(!host.querySelector('[data-adicional-id176]'))host.replaceChildren();
+ const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
+ if(!cfg.querySelector('[data-adicional-id176]'))cfg.querySelector('p')?.remove();
+ if(!prices.querySelector('[data-adicional-precio176]'))prices.replaceChildren();
  const id='AD_'+(globalThis.crypto?.randomUUID?.().replace(/-/g,'').slice(0,20).toUpperCase()||String(Date.now())+'000000');
- host.insertAdjacentHTML('beforeend',ghAdRow176(id,{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad'}));
- host.lastElementChild?.querySelector('[data-ad-campo176="nombre"]')?.focus();
+ cfg.insertAdjacentHTML('beforeend',ghAdRow176(id));
+ prices.insertAdjacentHTML('beforeend',ghAdPrecioRow176(id));
+ cfg.lastElementChild?.querySelector('[data-ad-campo176="nombre"]')?.focus();
 }
 function ghAdLeer176(){
- const result={};
- for(const row of document.querySelectorAll('#ghPreciosAdicionales176 [data-adicional-id176]')){
-  const field=key=>row.querySelector('[data-ad-campo176="'+key+'"]');
-  const id=row.dataset.adicionalId176,nombre=field('nombre')?.value.trim()||'';
-  const descripcion=field('descripcion')?.value.trim()||'',tipo=field('tipo')?.value||'';
-  const asociacion=field('asociacion')?.value||'',raw=field('importe')?.value.trim()||'';
-  if(!nombre||nombre.length>100||descripcion.length>1500||!tipo||!asociacion)throw Error('Completá correctamente el adicional '+(nombre||id));
+ // El servidor conserva un documento único: combinar los dos grupos de campos por ID.
+ const result=structuredClone(GH_PRECIOS_ESTADO162?.precios?.adicionales||{});
+ const prices=new Map([...document.querySelectorAll('#ghPreciosAdicionales176 [data-adicional-precio176]')].map(el=>[el.dataset.adicionalPrecio176,el]));
+ for(const row of document.querySelectorAll('#ghConfigAdicionales176 [data-adicional-id176]')){
+  const id=row.dataset.adicionalId176,price=prices.get(id);
+  if(!price)throw Error('No se encuentran los valores de un adicional. No se guardó ningún cambio.');
+  const field=key=>row.querySelector('[data-ad-campo176="'+key+'"]')||price.querySelector('[data-ad-campo176="'+key+'"]');
+  const nombre=field('nombre')?.value.trim()||'';
+  const descripcion=field('descripcion')?.value.trim()||'',tipo='funcionalidad',asociacion='publicidad',raw=field('importe')?.value.trim()||'';
+  if(!nombre||nombre.length>100||descripcion.length>1500)throw Error('Completá correctamente el adicional '+(nombre||id));
   if(raw!==''&&(!/^[0-9]+$/.test(raw)||!Number.isSafeInteger(Number(raw))))throw Error('Importe inválido para '+nombre);
   const d=field('descuento_porcentaje')?.value.trim()||'',t=field('descuento_texto')?.value.trim()||'';
   if(d!==''&&(!/^\d+$/.test(d)||Number(d)>100))throw Error('El descuento de '+nombre+' debe ser entero entre 0 y 100%.');
   if(d!==''&&Number(d)>0&&(raw===''||Number(raw)===0))throw Error('El adicional '+nombre+' requiere importe positivo para aplicar un descuento.');
   if(t.length>120)throw Error('El texto del descuento de '+nombre+' supera 120 caracteres.');
-  if(field('modalidad_cobro')?.value==='funcionalidad_destino'&&(tipo!=='funcionalidad'||asociacion!=='publicidad'))throw Error('La cobertura por funcionalidades debe asociarse a Publicidad.');
   const permitidos=ghAdNivelesElegibles190(tipo,asociacion);
   const niveles=[...row.querySelectorAll('[data-gh-ad-nivel190]:checked')].map(x=>Number(x.value));
   if(!niveles.length||niveles.some(n=>!permitidos.includes(n)))throw Error('Seleccioná niveles válidos para '+nombre);
@@ -3919,6 +3908,14 @@ function ghAdLeer176(){
    niveles_habilitados:niveles,importe:raw===''?null:Number(raw),descuento_porcentaje:d===''?null:Number(d),descuento_texto:t,modalidad_cobro:field('modalidad_cobro')?.value||'unidad',activo:field('activo')?.checked===true};
  }
  return result;
+}
+function ghAdConfigAbrir176(){
+ const panel=document.getElementById('ghPublicidadAdicionalesCfg176');
+ if(!panel?.open)return;
+ const toolbar=document.getElementById('ghVentasValores');
+ document.getElementById('ghAdGuardarHost176').append(toolbar);
+ toolbar.hidden=false;
+ ghVentasCargar172();
 }
 function ghLeerPrecioCampo162(selector,visibleSelector,discountSelector,textSelector){
  const inp=document.querySelector(selector),checkbox=document.querySelector(visibleSelector);
@@ -4035,7 +4032,9 @@ function ghVentasSelect172(tab){
  if(!valid.includes(tab))tab='calculadora';
  document.querySelectorAll('#ghVentasTabs [data-venta-tab]').forEach(el=>{const active=el.dataset.ventaTab===tab;el.classList.toggle('active',active);el.setAttribute('aria-current',active?'page':'false')});
  document.querySelectorAll('#view-ventas [data-venta-pane]').forEach(el=>{el.hidden=el.dataset.ventaPane!==tab;el.style.display=el.hidden?'none':'block'});
- document.getElementById('ghVentasValores').hidden=tab==='calculadora';
+ const toolbar=document.getElementById('ghVentasValores');
+ document.getElementById('ghVentasGuardarHost162').append(toolbar);
+ toolbar.hidden=tab==='calculadora';
  informarAltura();
 }
 function ghVentasCargar172(){
@@ -4089,7 +4088,7 @@ function ghCotizarArmar171(){
 }
 function ghCotizarAdicionalesArmar181(){
  const host=document.getElementById('ghCotizarAdicionalesItems181');if(!host)return;
- const extras=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}).filter(([,x])=>x.activo!==false);
+ const extras=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}).filter(([,x])=>ghEsAdPublicidad176(x)&&x.activo!==false);
  const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
  host.innerHTML=extras.length?extras.map(([id,item])=>{
   const p='<span style="flex:1;min-width:200px"><strong>'+esc(item.nombre)+'</strong><small style="display:block">'+esc(item.descripcion||'')+'</small><small>'+esc(item.importe===null||item.importe===undefined?'Importe pendiente de definir':ars(item.importe)+' por unidad'+(item.descuento_porcentaje>0?' · '+item.descuento_porcentaje+'% de descuento'+(item.descuento_texto?' · '+item.descuento_texto:''):''))+'</small></span>';
@@ -4098,7 +4097,7 @@ function ghCotizarAdicionalesArmar181(){
    return '<fieldset class="item"><legend><strong>Cobertura publicitaria · por funcionalidad</strong></legend>'+p+'<p class="muted">Guía incluida. Seleccioná dónde mostrar la publicidad adicional:</p>'+(options||'<p class="muted">Instalá el Worker 183 para cargar los destinos permitidos.</p>')+'</fieldset>';
   }
   return '<label class="item" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+p+'<input type="number" min="0" max="1000" step="1" value="0" style="max-width:110px" data-gh-adicional181="'+esc(id)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(item.nombre)+'"></label>';
- }).join(''):'<p class="muted">No hay adicionales activos en Valores.</p>';
+ }).join(''):'<p class="muted">No hay adicionales de Publicidad activos.</p>';
 }
 
 let GH_COTIZA_SEQ173=0;
@@ -4304,6 +4303,7 @@ async function ghCargarResumenNiveles(){
   if(status)status.textContent='No se pudieron cargar los importes: '+String(error.message||error);
   if(button)button.disabled=true;
   GH_PRECIOS_ESTADO162=null;
+  throw error;
  }
 }
 
@@ -4474,10 +4474,12 @@ function ghSelectConfig(name){
   else if(name==='nodos')ghCargarNodos();
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
   else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',terminos_busqueda:'cfgTerminosBusqueda',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
+  if(name==='funcionalidades')ghAdConfigAbrir176();
   informarAltura();
 }
 document.getElementById('ghCotizarNombre').addEventListener('input',ghCotizarRecalcular171);
 document.getElementById('ghVentaConfigTab').addEventListener('toggle',function(){if(this.open)ghCoefCargar173();});
+document.getElementById('ghPublicidadAdicionalesCfg176').addEventListener('toggle',ghAdConfigAbrir176);
 document.getElementById('cfgTabs').addEventListener('click',function(e){const b=e.target.closest('[data-cfg]');if(b)ghSelectConfig(b.dataset.cfg);});
 /* El resumen comparte pestaña con Funcionalidades, pero su carga es diferida
    para no consultar niveles y precios al entrar sólo a editar reglas. */
