@@ -34,9 +34,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '24.22.3'
       - name: Comparar huellas del Hosting activo con Node y workerd (sólo GET)
         env:
           GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
@@ -47,26 +48,51 @@ jobs:
           import {Miniflare} from 'miniflare';
           import {gzipSync} from 'node:zlib';
           import {createHash} from 'node:crypto';
+          import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
+          import {tmpdir} from 'node:os';
+          import {join} from 'node:path';
+          import {execFileSync} from 'node:child_process';
+          import {preparePublicTerritory,publicarPaquetes} from './scripts/publicacion-runtime-node.mjs';
           const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
           const auth=new GoogleAuth({credentials:JSON.parse(process.env.GLD_HOSTING_CREDENTIALS),scopes:['https://www.googleapis.com/auth/firebase.hosting']});
           const token=await auth.getAccessToken();
           const api=async(path)=>{const res=await fetch('https://firebasehosting.googleapis.com/v1beta1/'+path,{headers:{Authorization:'Bearer '+token},redirect:'error'});if(!res.ok)throw Error('GET Hosting '+res.status);return res.json()};
           const active=async()=>{const r=await api('sites/anunciantes-guialocal/channels/live/releases?pageSize=1');const v=r.releases?.[0]?.version?.name;if(!/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v??''))throw Error('Versión activa no identificada');return v};
-          const version=await active(), inventory=new Map();
-          let page='';
-          do{const r=await api(version+'/files?pageSize=1000'+(page?'&pageToken='+encodeURIComponent(page):''));for(const f of r.files??[])inventory.set(f.path,f.hash);page=r.nextPageToken??''}while(page);
+          async function list(v,filter=true){const files=new Map();let page='';do{const r=await api(v+'/files?pageSize=1000'+(filter?'&status=ACTIVE':'')+(page?'&pageToken='+encodeURIComponent(page):''));for(const f of r.files??[])files.set(f.path,f.hash);page=r.nextPageToken??''}while(page);return files}
+          const version=await active(), inventory=await list(version), all=await list(version,false);
+          const recent=(await api('sites/anunciantes-guialocal/versions?pageSize=20')).versions??[];
+          const editions=[];
+          for(const v of recent.filter(v=>v.status==='FINALIZED').slice(0,6)){const files=await list(v.name);editions.push({name:v.name,created:v.createTime,finalized:v.finalizeTime,territory:files.get('/plataforma/territorio-cache.js'),index:files.get('/plataforma/paquetes-ciudad/publicacion.json'),files:files.size})}
+          console.log(JSON.stringify({editions,activeFiles:inventory.size,allFiles:all.size},null,2));
           const mf=new Miniflare({modules:true,compatibilityDate:'2026-07-30',script:`export default {async fetch(req){const bytes=await req.arrayBuffer();const packed=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();return new Response(packed)}}`});
           try {
-            const results=[];
+            const results=[], bodies=new Map();
             for(const path of ['/plataforma/paquetes-ciudad/publicacion.json','/plataforma/territorio-cache.js']){
               const res=await fetch('https://anunciantes-guialocal.web.app'+path,{cache:'no-store',headers:{'Cache-Control':'no-cache'},redirect:'error'});
               if(!res.ok||!inventory.has(path))throw Error('No se puede comprobar '+path);
-              const body=await res.text(), node=gzipSync(body), web=Buffer.from(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+              const body=await res.text();bodies.set(path,body);
+              const identity=await fetch('https://anunciantes-guialocal.web.app'+path,{headers:{'Accept-Encoding':'identity'},redirect:'error'});
+              if(!identity.ok)throw Error('Lectura identity fallida');
+              const identityBody=await identity.text();
+              console.log(JSON.stringify({path,identityHash:sha(gzipSync(identityBody)),identityMatches:identityBody===body,all:all.get(path),filtered:inventory.get(path)}));
+              const node=gzipSync(body), web=Buffer.from(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
               const wr=await mf.dispatchFetch('https://fixture.test/',{method:'POST',body});
               if(!wr.ok)throw Error('Falló workerd aislado');
               const worker=Buffer.from(await wr.arrayBuffer());
               results.push({path,hosting:inventory.get(path),raw:sha(body),node:sha(node),nodeWeb:sha(web),workerd:sha(worker),nodeHeader:node.subarray(0,10).toString('hex'),workerdHeader:worker.subarray(0,10).toString('hex'),bytes:Buffer.byteLength(body),nodeBytes:node.length,workerdBytes:worker.length});
             }
+            const stage=await mkdtemp(join(tmpdir(),'gld-repro-'));
+            try {
+              for(const ref of ['98d0ec06273ff97ceecb2975286195f68f8ef98f','6f99fd8337105330e5711ef3885ed07d008b4a08']){
+                const target=join(stage,'plataforma/territorio-cache.js');await mkdir(join(stage,'plataforma'),{recursive:true});
+                await writeFile(target,execFileSync('git',['show',ref+':plataforma/territorio-cache.js']));
+                const read=async(url,opts)=>{const u=new URL(url);if(bodies.has(u.pathname))return new Response(bodies.get(u.pathname));if(u.origin==='https://anunciantes-guialocal.web.app')return fetch(url,opts);throw Error('Lectura ajena a Hosting bloqueada')};
+                await preparePublicTerritory({file:target,read,preserve:true});
+                await publicarPaquetes({stage,mode:'preserve',read,reusePublished:true,planPath:join(stage,'base.json')});
+                const body=await readFile(target,'utf8'), node=gzipSync(body), wr=await mf.dispatchFetch('https://fixture.test/',{method:'POST',body}), worker=Buffer.from(await wr.arrayBuffer());
+                console.log(JSON.stringify({ref,territoryNode:sha(node),territoryWorkerd:sha(worker),raw:sha(body),sameAsLive:body===bodies.get('/plataforma/territorio-cache.js'),bytes:Buffer.byteLength(body),plan:JSON.parse(await readFile(join(stage,'base.json'),'utf8'))}));
+              }
+            }finally{await rm(stage,{recursive:true,force:true})}
             if(await active()!==version)throw Error('Cambió la versión activa durante la medición');
             console.log(JSON.stringify({version,node:process.version,zlib:process.versions.zlib,results},null,2));
           } finally {await mf.dispose()}
