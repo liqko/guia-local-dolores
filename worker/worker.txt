@@ -7192,11 +7192,15 @@ async function subscriberNativeMail240(env,db,payload){
  return generic;
 }
 
+// A controlled trial never changes the transport for other accounts.
+/** @param {GLDRecord228} env @param {string} mail */
+function subscriberMailNativeEnabled240(env,mail){
+ const trial=norm11(env.GLD_SUBSCRIBER_MAIL_TRIAL);
+ return env.GLD_SUBSCRIBER_MAIL_NATIVE==="1"||!!trial&&trial===norm11(mail);
+}
 /** @param {GLDSyncPorts231 & {env:GLDRecord228,body:GLDRecord228}} options */
 async function subscriberMailBridgeV2({ env, db, cache, body }) {
   const url = text51(env.SUSCRIPTORES_RECOVERY_URL);
-  const native = env.GLD_SUBSCRIBER_MAIL_NATIVE === "1";
-  if (!native && !url) throw httpError("Servicio de correo de suscriptores no configurado.", 503);
   const action = norm11(body && body.action || body && body.accion);
   const allowed = /* @__PURE__ */ new Set([
     "solicitar_recuperacion",
@@ -7214,6 +7218,8 @@ async function subscriberMailBridgeV2({ env, db, cache, body }) {
   };
   payload.mail = norm11(payload.mail);
   if (!payload.mail || !/^\S+@\S+\.\S+$/.test(payload.mail)) throw new Error("Ingresá un mail válido.");
+  const native=subscriberMailNativeEnabled240(env,payload.mail);
+  if(!native&&!url)throw httpError("Servicio de correo de suscriptores no configurado.",503);
   const confirmation = ["restablecer_clave", "confirmar_verificacion"].includes(action);
   if (confirmation && !/^\d{6}$/.test(payload.codigo)) throw new Error("Ingresá el código de 6 números.");
   if (action === "restablecer_clave" && payload.clave_nueva.length < 6) throw new Error("La contraseña debe tener al menos 6 caracteres.");
