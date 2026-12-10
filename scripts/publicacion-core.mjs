@@ -808,7 +808,7 @@ async function verifyReleaseData({expected,version,token,files,allowRemovals,urg
  const record=async(path,hash,body)=>{if(baseFile(path)&&hash)pairs.push([path,hash,await sha256(body)]);};
  for(const [path,body] of provenBase)await record(path,base.get(path),body);
  /** @param {string} path @param {string} body */
- const matchesNext=async(path,body)=>provenNext.has(path)?provenNext.get(path)===body:next.get(path)===await sha256(await gzip(body));
+ const matchesNext=async(path,body)=>provenNext.has(path)?provenNext.get(path)===body:next.get(path)===await sha256(await gzip(body))||(next.get(path)===base.get(path)&&await knownBase238(path,next.get(path),await sha256(body),verifyBase));
  const verified=new Map();
  for(const [path,body] of files){
   if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||!await matchesNext(path,body))
