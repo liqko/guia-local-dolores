@@ -1,3 +1,7 @@
+## 10/12/2026 — Usuario: jerarquía visual de la ciudad seleccionada
+
+Solicitud del titular: ciudad principal en mayor tamaño; provincia y país juntos debajo, especialmente en móvil. Se reutilizan tituloGuia y ubicacionSubtitulo existentes y la autoridad ciudad-etiqueta.js con dos modos de presentación vinculados a la misma identidad. Se conservan etiquetas completas en los demás consumidores, sincronización territorial y selección. Sin cambios Worker, datos, permisos, corte ni consultas adicionales. Prueba dirigida V8 de presentación y actualización confirmada; regresión persistida en tests/public-territory.test.mjs. Pendiente CI, contracontrol, integración y publicación autorizada; sin comprobación visual productiva.
+
 ## 10/12/2026 — PR #137: corrección de la prueba bloqueante de Hosting y republicación selectiva
 
 - Ejecución 48580158438, trabajo 149272591323: falló antes de publicar en `tests/ciudades-gestion/run.mjs:53` («Desactivar requiere un solo PATCH», 0 frente a 1). La prueba inicializaba el antiguo selector de edición, no el detalle independiente elegido en los resultados. Corrección `6a6f41244050c1981bcd02ba5c9825b38b3c2f92`: ejecuta el manejador real de clic del buscador, verifica selección independiente y ausencia de mutaciones sin selección, y conserva las aserciones de activación, suspensión, inventario, confirmación, eliminación, reintento, permisos y cantidades de llamadas. 63 comprobaciones aprobadas en V8 con DOM y red simulados, no ejecución Node/Chromium ni producción.

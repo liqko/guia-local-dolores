@@ -318,3 +318,24 @@ test('opciones de sedes y lugares mantienen su identidad no territorial',async()
  assert.match(options('SEDE','DOL','S1'),/<option value="S1" selected>Sede real<\/option>/);
  assert.match(options('LUGAR','DOL','L1'),/<option value="L1" selected>Lugar real<\/option>/);
 });
+
+
+test('cabecera pública: ciudad principal y provincia-país vinculados a la misma autoridad',async()=>{
+ const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
+ const html=await readFile(new URL('../plataforma/carcasa.html',import.meta.url),'utf8');
+ const nodes=[];
+ function node(){const attrs=new Map();const n={textContent:'',setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k),removeAttribute:k=>attrs.delete(k)};nodes.push(n);return n;}
+ const window={document:{querySelectorAll:()=>nodes.filter(n=>n.getAttribute('data-gld-territory'))}};
+ runInNewContext(formatter,{window});const api=window.GLD_CIUDAD_ETIQUETA;
+ const c={ciudad_id:'DOL',ciudad_visible:'Dolores',provincia_id:'BA',pais_id:'AR'};
+ const catalog={ciudades:[c],provincias:[{provincia_id:'BA',nombre:'Buenos Aires',pais_id:'AR'}],paises:[{pais_id:'AR',nombre:'Argentina'}]};
+ api.set(catalog);const title=node(),sub=node();
+ api.bind(title,c,'cityOnly');api.bind(sub,c,'cityContext');
+ assert.equal(title.textContent,'DOLORES');assert.equal(sub.textContent,'BUENOS AIRES - ARGENTINA');
+ api.set({...catalog,ciudades:[{...c,ciudad_visible:'Dolores nueva'}],provincias:[{...catalog.provincias[0],nombre:'Provincia nueva'}]});
+ assert.equal(title.textContent,'DOLORES NUEVA');assert.equal(sub.textContent,'PROVINCIA NUEVA - ARGENTINA');
+ assert.equal(api.label(c),'DOLORES NUEVA - PROVINCIA NUEVA - ARGENTINA');
+ api.bind(title,'VIRTUAL','cityOnly');api.bind(sub,'VIRTUAL','cityContext');
+ assert.equal(title.textContent,'VIRTUAL · SIN CIUDAD FÍSICA');assert.equal(sub.textContent,'');
+ assert.ok(html.includes("bind(titulo,territorioCabecera,'cityOnly')"));assert.ok(html.includes("bind(sub,territorioCabecera,'cityContext')"));
+});
