@@ -1,5 +1,19 @@
 // Formulario de Información del anunciante. Los consumidores proveen su contexto.
 (function(root){
+const MEDIA_TYPES={fm:'Radio FM',am:'Radio AM',online:'Radio online',stream:'Canal de streaming',digital:'Medio digital',grafico:'Medio gráfico',tv:'Televisión'};
+function mediaFields_(data,selected,escape){
+ const v=data||{},type=String(v.tipo||'');
+ return '<fieldset data-gld-media-fields style="grid-column:1/-1" '+(selected?'':'hidden disabled')+'><legend>Datos del medio de comunicación</legend><label>Tipo de medio<select name="medio_tipo"><option value="">Seleccioná un tipo</option>'+Object.entries(MEDIA_TYPES).map(([k,label])=>'<option value="'+k+'" '+(k===type?'selected':'')+'>'+escape(label)+'</option>').join('')+'</select></label><label data-gld-media-frequency '+(['fm','am'].includes(type)?'':'hidden')+'>Frecuencia <span data-gld-media-unit>'+(type==='am'?'kHz':'MHz')+'</span><input name="medio_frecuencia" type="text" inputmode="decimal" maxlength="10" value="'+escape(v.frecuencia||'')+'"></label><label data-gld-media-signal '+(['fm','am','online','stream','tv'].includes(type)?'':'hidden')+'>URL de transmisión en directo<input name="medio_url" type="url" maxlength="2048" placeholder="https://..." value="'+escape(v.url_transmision||'')+'"></label><small>La transmisión se guarda para configurar su publicación; todavía no habilita la reproducción pública.</small></fieldset>';
+}
+function mediaPayload_(form,categories){
+ const fieldset=form?.querySelector('[data-gld-media-fields]');
+ if(!fieldset)return undefined;
+ const tipo=String(fieldset.querySelector('[name="medio_tipo"]')?.value||'');
+ if(!categories.includes('CAT015')||!tipo)return null;
+ const frecuencia=['fm','am'].includes(tipo)?String(fieldset.querySelector('[name="medio_frecuencia"]')?.value||'').trim():'';
+ const url_transmision=['fm','am','online','stream','tv'].includes(tipo)?String(fieldset.querySelector('[name="medio_url"]')?.value||'').trim():'';
+ return {tipo,frecuencia,url_transmision};
+}
 const COMMERCE_DATA_FIELDS = [
   "contenido_adulto","actividad","descripcion","tags","logo","link"
 ];
@@ -86,6 +100,7 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
     </details>
   </div>`;
 
+  html += mediaFields_(values.medio_comunicacion,categoriasActuales.has('CAT015'),htmlEscape);
   let imageNoteRendered = false;
 
   const nivelActual=String((sesion&&sesion.administracion&&sesion.administracion.nivel)??'').trim();
@@ -316,6 +331,8 @@ function buildCommerceSavePayload(formOverride,{commerceCatalogs,sesion,commerce
   if(maxCategorias>=0&&catsElegidas.length>maxCategorias&&(formOverride||categoriasModificadas))
     throw Error('Podés seleccionar hasta '+maxCategorias+' categorías.');
   payload.categoria_id=catsElegidas.join(';');
+  const media=mediaPayload_(form,catsElegidas);
+  if(media!==undefined)payload.medio_comunicacion=media;
   return payload;
 }
 
@@ -396,6 +413,16 @@ formApi.buildCommerceCreationPayload=(box)=>{
 return formApi;
 }
 function refresh(root){
+ const media=root.querySelector('[data-gld-media-fields]');
+ if(media){
+  const show=!!root.querySelector('[name="categoria_id_item"][value="CAT015"]:checked'),tipo=String(media.querySelector('[name="medio_tipo"]').value||'');
+  media.hidden=!show;media.disabled=!show;
+  media.querySelector('[data-gld-media-frequency]').hidden=!['fm','am'].includes(tipo);
+  media.querySelector('[data-gld-media-unit]').textContent=tipo==='am'?'kHz':'MHz';
+  media.querySelector('[data-gld-media-signal]').hidden=!['fm','am','online','stream','tv'].includes(tipo);
+  media.querySelector('[name="medio_frecuencia"]').disabled=!['fm','am'].includes(tipo);
+  media.querySelector('[name="medio_url"]').disabled=!['fm','am','online','stream','tv'].includes(tipo);
+ }
  const enabled=!!root.querySelector('[name="redes_comunes_habilitado"]')?.checked;
  const common=root.querySelector('.common-network-fields');if(common)common.hidden=!enabled;
  for(const card of root.querySelectorAll('.commerce-sede-card')){
@@ -437,5 +464,5 @@ function bindCreation(root,form){
   refresh(root);
  });
 }
-root.GLD_COMMERCE_FORM={create,refresh,bindCreation,COMMERCE_DATA_FIELDS,COMMERCE_SEDE_FIELDS,COMMERCE_IMAGE_FIELDS};
+root.GLD_COMMERCE_FORM={create,refresh,bindCreation,MEDIA_TYPES,COMMERCE_DATA_FIELDS,COMMERCE_SEDE_FIELDS,COMMERCE_IMAGE_FIELDS};
 })(globalThis);
