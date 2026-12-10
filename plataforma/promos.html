@@ -3,6 +3,7 @@
 <head>
 <script src="/plataforma/apariencia.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
@@ -390,7 +391,7 @@
     };
     try{
       const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');
-      if(saved){
+      if(saved&&(!ciudadContexto.ciudad_id||String(saved.ciudad_id||'').trim()===ciudadContexto.ciudad_id)){
         ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad'].forEach(k=>{
           if(!ciudadContexto[k] && saved[k]) ciudadContexto[k]=String(saved[k]).trim();
         });
@@ -401,16 +402,10 @@
     // Promociones no contrata ni consulta publicidad.
 
     function gldPromoCiudadNombre_(){
-      const directa=String(ciudadContexto.ciudad || '').trim();
-      if(directa) return directa;
-      const id=String(ciudadContexto.ciudad_id || '').trim();
-      if(!id) return '';
-      const m=id.match(/^([A-ZÁÉÍÓÚÑa-záéíóúñ .'-]+?)\s*(?:\+|\(|-|$)/);
-      const candidata=m ? String(m[1] || '').trim() : '';
-      if(candidata && candidata.length > 2 && !/^[A-Z]{2,4}$/.test(candidata)) return candidata;
-      return '';
+      return ciudadContexto.ciudad_id?window.GLD_CIUDAD_ETIQUETA.label(ciudadContexto):'';
     }
 
+    window.GLD_CIUDAD_ETIQUETA.subscribe(gldPromoActualizarCabecera_);
     function gldPromoActualizarCabecera_(){
       const ciudad=gldPromoCiudadNombre_();
       const title=document.getElementById('promosTitle');
@@ -626,12 +621,6 @@
     }
 
 
-    function isVideoFile(url){
-      return typeof url==='string' && /\.(mp4|webm|ogg)(\?.*)?$/i.test(url);
-    }
-    function isYouTube(url){
-      return typeof url==='string' && /youtu(be\.com|\.be)/i.test(url);
-    }
     function getYouTubeEmbedUrl(url){
       try{
         let id='';

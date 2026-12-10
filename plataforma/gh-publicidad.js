@@ -2,7 +2,7 @@ let GH_PUBLICIDAD_ROWS=[];
 const GH_PUBLICIDAD_NAMES=new Map();
 async function ghPublicidadReferences101(rows){
  if(!rows.length)return rows;
- if(!GH_CITIES.length){const territory=await ghFetchJson(TERRITORY_API_ORIGIN+'/territory/public');GH_CITIES=territory.ciudades||[];}
+ await ghCargarCiudades();
  const ids=[...new Set(rows.filter(p=>!p.anunciante_nombre).map(p=>String(p.anunciante_id||'')).filter(Boolean))];
  for(const id of ids){
   if(GH_PUBLICIDAD_NAMES.has(id))continue;
@@ -14,7 +14,7 @@ async function ghPublicidadReferences101(rows){
 }
 function ghPublicidadCities101(p){
  const ids=[...new Set([p.ciudad_id,...(p.segmentacion||[]).map(s=>s.ciudad_id)].filter(Boolean).map(String))];
- return ids.map(id=>{const city=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return {id,nombre:city?.ciudad_visible||city?.nombre||city?.ciudad||id};});
+ return ids.map(id=>{const city=GH_CITIES.find(c=>String(c.ciudad_id||c.id)===id);return {id,nombre:ghCiudadEtiqueta(city||{ciudad_id:id})};});
 }
 
 async function ghPublicidadLoad101(){
@@ -30,7 +30,7 @@ function ghPublicidadRender101(){
  const status=p=>[p.estado_moderacion,p.revision_adulto].some(s=>['RECHAZADO','RECHAZADA'].includes(s))?'RECHAZADA':p.estado_moderacion==='PENDIENTE'||p.revision_adulto==='PENDIENTE'?'PENDIENTE':p.estado==='ACTIVA'?'ACTIVA':'PAUSADA';
  const rows=GH_PUBLICIDAD_ROWS.filter(p=>(!q||ghNorm([p.anunciante_nombre,p.anunciante_id,...ghPublicidadCities101(p).flatMap(c=>[c.id,c.nombre])].join(' ')).includes(q))&&(!state||status(p)===state));
  document.getElementById('ghPublicidadSummary').textContent=GH_PUBLICIDAD_ROWS.length+' piezas · '+GH_PUBLICIDAD_ROWS.filter(p=>status(p)==='ACTIVA').length+' activas · '+GH_PUBLICIDAD_ROWS.filter(p=>status(p)==='PENDIENTE').length+' pendientes';
- const box=document.getElementById('ghPublicidadList');box.innerHTML=rows.map(p=>'<details class="card"><summary><strong>'+esc(p.nombre_interno||p.titulo||'Publicidad')+'</strong> · '+esc(status(p))+'</summary><p>'+esc(p.anunciante_nombre||p.anunciante_id)+' · '+esc(p.formato)+' · Nivel '+esc(p.nivel||'—')+'</p><p>'+esc(ghPublicidadCities101(p).map(c=>c.nombre).join(' / '))+'</p><div class="actions"><button data-gh-pub="pausar" data-id="'+esc(p.publicidad_id||p.id)+'" '+(p.estado==='ACTIVA'?'':'disabled')+'>Pausar</button><button class="danger" data-gh-pub="eliminar" data-id="'+esc(p.publicidad_id||p.id)+'" '+(p.estado==='ACTIVA'?'disabled':'')+'>Borrar</button></div></details>').join('')||'<p>No hay publicidades para mostrar.</p>';
+ const box=document.getElementById('ghPublicidadList');box.innerHTML=rows.map(p=>'<details class="card"><summary><strong>'+esc(p.nombre_interno||p.titulo||'Publicidad')+'</strong> · '+esc(status(p))+'</summary><p>'+esc(p.anunciante_nombre||p.anunciante_id)+' · '+esc(p.formato)+' · Nivel '+esc(p.nivel||'—')+'</p><p>'+ghPublicidadCities101(p).map(c=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:c.id})).join(' / ')+'</p><div class="actions"><button data-gh-pub="pausar" data-id="'+esc(p.publicidad_id||p.id)+'" '+(p.estado==='ACTIVA'?'':'disabled')+'>Pausar</button><button class="danger" data-gh-pub="eliminar" data-id="'+esc(p.publicidad_id||p.id)+'" '+(p.estado==='ACTIVA'?'disabled':'')+'>Borrar</button></div></details>').join('')||'<p>No hay publicidades para mostrar.</p>';
  box.querySelectorAll('[data-gh-pub]').forEach(button=>button.onclick=async()=>{
   const id=button.dataset.id,action=button.dataset.ghPub;
   if(action==='eliminar'&&!window.confirm('Confirmar borrado\n\n¿Querés borrar esta publicidad? Esta acción no se puede deshacer.'))return;

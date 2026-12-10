@@ -29,7 +29,7 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
       const current=mode==='overlay'&&expected==='active'?(await deployHosting({stage,mode:'inspect',token})).version:expected;
       // La edición activa autenticada se registra antes de preparar la activación.
       if(mode==='overlay')console.log(JSON.stringify({authorizedOverlay:overlayPaths,expectedVersion:current}));
-      result=await deployHosting({stage,mode,target,expected:current,baseIndex,overlayPaths,token,release,observe:step=>steps.push(step)});
+      result=await deployHosting({stage,mode,target,expected:current,baseIndex,overlayPaths,token,release,verifyBase:coordinated?async(path,hash,rawHash)=>(await coord({action:'verify-base',path,hash,rawHash})).ok===true:undefined,observe:step=>steps.push(step)});
     }
   }finally{if(lease?.token)await coord({action:'release',token:lease.token});}
   result.steps=steps;

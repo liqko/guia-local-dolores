@@ -35,8 +35,66 @@ function env(withObserver=true){
  console.log('PASS Instagram sólo resuelve tarjetas próximas a la vista y todavía montadas');
  const html=fs.readFileSync('plataforma/anunciantes.html','utf8');
  const gallery=html.slice(html.indexOf('function renderGaleria('),html.indexOf('function limitePublicacionNivel_'));
- assert(gallery.includes('gldCardImageAttrs(url)'));assert(gallery.includes('GLD_CARD_IMAGES.defer(el,loadPost)'));
+ assert(gallery.includes("gldCardImageAttrs(url,'gallery')"));assert(gallery.includes('gldCardImageAttrs(url)'));assert(gallery.includes('GLD_CARD_IMAGES.defer(el,loadPost)'));
  for(const container of ['contenedor','destacadasBar'])assert(html.includes('GLD_CARD_IMAGES?.refresh('+container+')'));
- assert.equal(html.match(/gldCardImageAttrs\(item.logo\)/g).length,2);
+ assert.equal(html.match(/gldCardImageAttrs\(item.logo,'logo'\)/g).length,2);
  console.log('PASS ambas rutas de logos y la galería usan el cargador compartido');
+ const v=env(),small=v.image('https://example/preview'),original='https://example/original';
+ small.dataset.gldImageOriginal=original;v.api.refresh({querySelectorAll:()=>[small]});
+ v.observer.callback([{target:small,isIntersecting:true}]);assert.deepEqual(v.network,['https://example/preview']);
+ v.listeners.get(small).error();assert.deepEqual(v.network,['https://example/preview',original]);assert.equal(v.api.snapshot().failed,0);
+ v.listeners.get(small).load();assert.equal(v.api.snapshot().loaded,1);
+ const again=v.image('https://example/preview');again.dataset.gldImageOriginal=original;v.api.refresh({querySelectorAll:()=>[again]});
+ v.observer.callback([{target:again,isIntersecting:true}]);assert.equal(again.src,original);assert.equal(v.network.length,3);
+ const broken=v.image('https://example/broken-preview');broken.dataset.gldImageOriginal='https://example/broken-original';
+ v.api.refresh({querySelectorAll:()=>[broken]});v.observer.callback([{target:broken,isIntersecting:true}]);v.listeners.get(broken).error();v.listeners.get(broken).error();v.listeners.get(broken).error();assert.equal(v.api.snapshot().failed,1);assert.equal(v.network.length,5);
+ const gone=v.image('https://example/gone-preview');gone.dataset.gldImageOriginal=original;v.api.refresh({querySelectorAll:()=>[gone]});v.observer.callback([{target:gone,isIntersecting:true}]);gone.isConnected=false;v.listeners.get(gone).error();assert.equal(v.network.length,6);
+ const ok=v.image('https://example/ok-preview');ok.dataset.gldImageOriginal=original;v.api.refresh({querySelectorAll:()=>[ok]});v.observer.callback([{target:ok,isIntersecting:true}]);v.listeners.get(ok).load();assert.equal(v.network.length,7);assert.equal(ok.dataset.gldImageOriginal,undefined);
+ const media={URL};media.window=media;vm.runInNewContext(fs.readFileSync('plataforma/imagenes-publicas.js','utf8'),media);
+ const preview=media.GLD_MEDIA.previewUrl,cloud='https://res.cloudinary.com/dw3oovvb1/image/upload/v1234/photo.png',drive='https://lh3.googleusercontent.com/d/ABC-123';
+ assert.equal(preview(cloud,'badge'),cloud.replace('/image/upload/','/image/upload/c_limit,w_160,h_160,f_png/'));
+ assert.equal(preview(cloud,'logo'),cloud.replace('/image/upload/','/image/upload/c_limit,w_384,h_384,f_png/'));
+ assert.equal(preview(drive,'gallery'),drive+'=s320');assert.equal(preview(drive,'logo'),drive);
+ for(const input of [cloud+'?token=a',cloud.replace('dw3oovvb1','otro'),cloud.replace('photo.png','photo.gif'),cloud.replace('/v1234/','/w_200/v1234/'),drive+'=s128','https://example.com/a.png'])assert.equal(preview(input,'gallery'),input);
+ assert.equal(preview(cloud,''),cloud);assert.equal(preview(cloud,'constructor'),cloud);
+ assert.equal(preview(preview(cloud,'badge'),'badge'),preview(cloud,'badge'));
+ assert.equal(media.GLD_MEDIA.imageUrl('https://drive.google.com/file/d/ABC-123/view'),drive);
+ assert(media.GLD_MEDIA.isDirectImage('https://drive.google.com/file/d/ABC-123/view'));
+ assert.equal(media.GLD_MEDIA.imageAttr('https://drive.google.com/open?id=ABC-123'),drive);
+ assert(html.includes('const original=GLD_MEDIA.imageUrl(url)'));
+ const form=fs.readFileSync('plataforma/commerce-form.js','utf8');
+ assert.equal((form.match(/<img src="\$\{GLD_MEDIA\.imageAttr\(/g)||[]).length,3);
+ for(const page of ['login','administracion'])assert(fs.readFileSync('plataforma/'+page+'.html','utf8').indexOf('imagenes-publicas.js')<fs.readFileSync('plataforma/'+page+'.html','utf8').indexOf('commerce-form.js'));
+ assert(fs.readFileSync('plataforma/login.html','utf8').includes('GLD_MEDIA.imageAttr(logo)'));
+ assert(html.includes("gldCardImageAttrs(u,'insignia')"));assert(html.includes(",'badge')}"));
+ console.log('PASS variantes acotadas, original preservado, recuperación única y ausencia de nuevos reintentos tras retirada');
+ // Escala de URLs de Instagram: recorrido completo y repetición secuencial.
+ const scale=env();let scaleCalls=0;
+ const resolvePost=i=>scale.api.resolve('scale-post-'+i,async()=>{scaleCalls++;return 'image-'+i});
+ for(let i=0;i<2000;i++)assert.equal(await resolvePost(i),'image-'+i);
+ assert.equal(scaleCalls,2000);
+ scale.api.reset();
+ for(let i=0;i<2000;i++)assert.equal(await resolvePost(i),'image-'+i);
+ assert.equal(scaleCalls,2000);
+ for(let i=2000;i<2048;i++)await resolvePost(i);
+ await resolvePost(0);await resolvePost(2048);
+ assert.equal(scaleCalls,2049);
+ await resolvePost(0);assert.equal(scaleCalls,2049);
+ await resolvePost(1);assert.equal(scaleCalls,2050);
+ let burst=0;await Promise.all(Array.from({length:2000},()=>scale.api.resolve('burst',async()=>{burst++;return 'ok'})));assert.equal(burst,1);
+ // Una variante rechazada no se vuelve a pedir al volver a montar una de 2.000 fichas.
+ const rejected=env();
+ for(let i=0;i<2000;i++){
+  const img=rejected.image('https://example/p/'+i);img.dataset.gldImageOriginal='https://example/o/'+i;
+  rejected.api.refresh({querySelectorAll:()=>[img]});rejected.observer.callback([{target:img,isIntersecting:true}]);
+  rejected.listeners.get(img).error();rejected.listeners.get(img).load();
+ }
+ assert.equal(rejected.network.length,4000);rejected.api.reset();
+ for(let i=0;i<2000;i++){
+  const img=rejected.image('https://example/p/'+i);img.dataset.gldImageOriginal='https://example/o/'+i;
+  rejected.api.refresh({querySelectorAll:()=>[img]});rejected.observer.callback([{target:img,isIntersecting:true}]);
+  assert.equal(img.src,'https://example/o/'+i);rejected.listeners.get(img).load();
+ }
+ assert.equal(rejected.network.length,6000);assert.equal(rejected.api.snapshot().failed,0);
+ console.log('PASS 2000 resoluciones y variantes rechazadas reutilizadas; LRU limitada a 2048; ráfaga de 2000 duplicados = 1 consulta');
 })().catch(e=>{console.error(e);process.exitCode=1});

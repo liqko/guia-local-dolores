@@ -6,7 +6,7 @@ const KEY='gld_territorio_publico_cache_v1';
 const ENDPOINT='https://login.liqkoargentina.workers.dev/territory/public';
 const published = /* GLD_TERRITORY_SNAPSHOT */ null;
 const paquetes = /* GLD_CITY_BOOKS */ {};
-let pending=null;
+let pending=null, memory=null;
 function valid(data){return data?.success===true&&Array.isArray(data.ciudades)&&Array.isArray(data.paises)&&Array.isArray(data.provincias);}
 function cached(){
  try{
@@ -21,10 +21,10 @@ async function load(timeoutMs=20000){
  const hit=cached();
  if(published){
   if(hit?.revision!==published.revision)store(published);
-  return published.data;
+  return memory=published.data;
  }
  // Compatibilidad con una copia anterior o con una instalación sin empaquetar.
- if(hit)return hit.data;
+ if(hit)return memory=hit.data;
  if(pending)return pending;
  pending=(async()=>{
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
@@ -34,10 +34,10 @@ async function load(timeoutMs=20000){
    const data=await response.json();
    if(!valid(data))throw Error('Catálogo territorial inválido');
    store({data});
-   return data;
+   return memory=data;
   }finally{clearTimeout(timer);}
  })();
  try{return await pending;}finally{pending=null;}
 }
-window.GLD_CATALOGO_TERRITORIAL={load,paqueteCiudad:city=>Object.hasOwn(paquetes,city)?paquetes[city]:null};
+window.GLD_CATALOGO_TERRITORIAL={load,snapshot:()=>published?.data||memory||(memory=cached()?.data||null),paqueteCiudad:city=>Object.hasOwn(paquetes,city)?paquetes[city]:null};
 })();

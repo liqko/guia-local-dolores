@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
 <script src="/plataforma/apariencia.js"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=4"></script>
 <script src="/plataforma/farmacias-ciclo.js?v=147"></script>
 
@@ -114,6 +115,7 @@ function cityContext(){
   const qs=new URLSearchParams(location.search);
   let saved={};
   try{saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'{}')||{};}catch(e){}
+  if(qs.get('ciudad_id')&&String(saved.ciudad_id||'').trim()!==String(qs.get('ciudad_id')).trim())saved={};
   const c={};
   ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad'].forEach(k=>{
     c[k]=String(qs.get(k)||saved[k]||'').trim();
@@ -169,12 +171,6 @@ function rango(t){
 }
 
 
-function isVideoFile(url){
-  return typeof url==='string' && /\.(mp4|webm|ogg)(\?.*)?$/i.test(url);
-}
-function isYouTube(url){
-  return typeof url==='string' && /youtu(be\.com|\.be)/i.test(url);
-}
 function youtubeEmbed(url){
   try{
     const u=new URL(url);
@@ -255,9 +251,9 @@ function renderBanner(banner,idx){
   let mediaHtml='';
   if(img){
     mediaHtml=`<div class="banner-media"><img src="${esc(img)}" alt="Publicidad" loading="lazy"></div>`;
-  }else if(media&&isVideoFile(media)){
+  }else if(media&&GLD_MEDIA.isVideoFile(media)){
     mediaHtml=`<div class="banner-media"><video id="${id}" src="${esc(media)}" ${poster?`poster="${esc(poster)}"`:''} muted playsinline autoplay loop controls></video></div>`;
-  }else if(media&&isYouTube(media)){
+  }else if(media&&GLD_MEDIA.isYouTube(media)){
     const embed=youtubeEmbed(media);
     if(embed){
       mediaHtml=`<div class="banner-media"><iframe id="${id}" src="${esc(embed)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe></div>`;
@@ -368,7 +364,7 @@ async function load(){
     return;
   }
 
-  document.getElementById('cityName').textContent=(city.ciudad||city.ciudad_id).toUpperCase();
+  window.GLD_CIUDAD_ETIQUETA.bind(document.getElementById('cityName'),city);
   document.getElementById('dateTitle').textContent=human(fecha);
   document.getElementById('picker').value=fecha;
 

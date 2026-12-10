@@ -270,3 +270,18 @@ for(const route of ['commit','patch'])for(const collection of ['anunciantes','an
  assert.equal((await w.verifySubscriberSessionRaw143(h.env,h.request(token))).ok,true);
  t.diagnostic(JSON.stringify({route,collection,source,kv:trace}));
 });
+
+
+test('P4-0025: ingreso consulta autoridad confirmada sin preparar ni recurrir a Firestore',async t=>{
+ const h=setup(t),calls={read:0,prepare:0,source:0};
+ let ready=false;
+ const unavailable=Object.assign(Error('Autoridad no preparada'),{status:503});
+ const db={loginAccount:async()=>({id:'S',suscriptor_id:'S',mail:'s@example.invalid',activo:true,email_verificado:true}),
+  prepareRelationshipAuthority192:async()=>{calls.prepare++;throw Error('Preparación durante ingreso');},
+  relationshipAuthority192:async filter=>{calls.read++;assert.deepEqual(filter,{sid:'S'});if(!ready)throw unavailable;return {rows:[],administration:{}};},
+  queryEqual:async()=>{calls.source++;throw Error('Consulta fuente durante ingreso');},get:async()=>{calls.source++;throw Error('Consulta fuente durante ingreso');}};
+ const login=()=>w.subscriberLoginV2({env:h.env,db,body:{mail:'s@example.invalid',clave:'fixture'}});
+ await assert.rejects(login(),err=>err===unavailable);
+ ready=true;const result=await login();assert.equal(result.success,true);assert.deepEqual(result.anunciantes,[]);
+ assert.deepEqual(calls,{read:2,prepare:0,source:0});
+});

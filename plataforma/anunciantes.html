@@ -6,10 +6,11 @@
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script defer src="/plataforma/analytics-ga4.js?v=1"></script>
 <script src="/plataforma/publicidad-distribucion.js?v=194"></script>
-<script src="/plataforma/imagenes-publicas.js?v=89"></script>
-<script src="/plataforma/tarjetas-imagenes.js?v=144"></script>
+<script src="/plataforma/imagenes-publicas.js?v=90"></script>
+<script src="/plataforma/tarjetas-imagenes.js?v=145"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/consumo-v44.js?v=142"></script>
 
@@ -1099,6 +1100,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
   </div>
 </div>
 <section class="gld-search-panel" aria-label="Buscar en la guía">
+  <div id="gldMediosIntro" hidden><h1 style="font-size:1.4rem;margin:0 0 4px">Medios locales</h1><p style="margin:0">Encontrá las radios, canales de streaming y otros medios de comunicación de tu ciudad.</p></div>
   <div class="gld-search-main gld-filter-section" aria-label="Buscador general">
     <label class="gld-filter-title" for="buscadorGlobal">BUSCADOR GENERAL · NOMBRE, PALABRA CLAVE O TAG</label>
     <div class="gld-unified-controls">
@@ -1150,9 +1152,18 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 <button aria-label="Volver arriba" class="top-button" id="topBtn" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Volver arriba">↑</button>
 <div id="modalImg" style="display:none"></div>
 <script>
+    const gldVistaMedios=new URLSearchParams(location.search).get("vista")==="medios";
+    if(gldVistaMedios){
+      document.title="Medios locales · Guía Local";
+      document.getElementById("gldMediosIntro").hidden=false;
+      document.querySelector(".gld-search-panel").setAttribute("aria-label","Buscar medios locales");
+      document.querySelector(".gld-filter-title").textContent="BUSCAR MEDIOS";
+      const input=document.getElementById("buscadorGlobal");input.placeholder="Nombre del medio";input.setAttribute("aria-label","Buscar medios locales");
+      document.getElementById("gldFiltrosAmpliados").style.setProperty("display","none","important");
+    }
     let banners = [];
     let publicidadContexto={};
-    let publicidadDistribucion194={habilitado:true,cada_tarjetas:2};
+    let publicidadDistribucion194={habilitado:!gldVistaMedios,cada_tarjetas:2};
 
 
     function gldPedirSubirACabeceraCarcasa_(){
@@ -1189,7 +1200,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
 
     function gldModuloPostEstado(estado, detalle=''){
-      try{ window.parent.postMessage({tipo:'gldModuloEstado',modulo:'guia',estado:estado,detalle:String(detalle||'')},'*'); }catch(e){}
+      try{ window.parent.postMessage({tipo:'gldModuloEstado',modulo:gldVistaMedios?'medios':'guia',estado:estado,detalle:String(detalle||'')},'*'); }catch(e){}
     }
     function gldModuloBloquear(mensaje){
       document.body.classList.remove('gld-modulo-listo');
@@ -1216,9 +1227,10 @@ body.gld-modo-web #paginador-abajo{display:none!important}
     function gldMediaAttribute_(value){
       return String(value||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
     }
-    function gldCardImageAttrs(url){
-      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(url);
-      return 'loading="lazy" decoding="async" src="'+gldMediaAttribute_(url)+'"';
+    function gldCardImageAttrs(url,kind){
+      const original=GLD_MEDIA.imageUrl(url);
+      if(window.GLD_CARD_IMAGES)return window.GLD_CARD_IMAGES.attributes(GLD_MEDIA.previewUrl(original,kind),original);
+      return 'loading="lazy" decoding="async" src="'+GLD_MEDIA.imageAttr(original)+'"';
     }
     async function fetchInstagramImage(url){
       return window.GLD_CARD_IMAGES
@@ -1236,10 +1248,6 @@ body.gld-modo-web #paginador-abajo{display:none!important}
       return "";
     }
 
-    function isInstagramPost(url) { return typeof url === "string" && /^https?:\/\/(www\.)?instagram\.com\/p\//.test(url); }
-    function isDirectImage(url) { return /\.(png|jpe?g|gif|webp|bmp|svg|tiff?|ico)(\?.*)?$/i.test(url) || (typeof url === 'string' && url.includes('googleusercontent.com/d/')); }
-    function isVideoFile(url){ return typeof url === 'string' && /\.(mp4|webm|ogg)(\?.*)?$/i.test(url); }
-    function isYouTube(url){ return typeof url === 'string' && /youtu(be\.com|\.be)/i.test(url); }
     function getYouTubeEmbedUrl(url, autoplay){
       try{
         let id = '';
@@ -1303,8 +1311,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         u=new URL(GLD_WORKER_ORIGIN+'/guide');
         u.searchParams.set('compact','1');
         if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
-      }else if(action==='ubicaciones'){
-        u=new URL(GLD_WORKER_ORIGIN+'/territory/public');
+
       }else if(action==='bootstrap'){
         u=new URL(GLD_WORKER_ORIGIN+'/catalogs/public/guide');
       }else{
@@ -1516,6 +1523,8 @@ let ciudadSeleccionada=queryInicial.get('ciudad_id')||'';
 try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(saved&&(!ciudadSeleccionada||String(saved.ciudad_id||'').trim()===ciudadSeleccionada)){if(!paisSeleccionado)paisSeleccionado=String(saved.pais_id||'');if(!provinciaSeleccionada)provinciaSeleccionada=String(saved.provincia_id||'');if(!ciudadSeleccionada)ciudadSeleccionada=String(saved.ciudad_id||'')}}catch(e){}
 
     const fichaCompartida=new URLSearchParams(queryInicial);
+    // El acceso al directorio no debe heredar una ficha compartida de la página de origen.
+    if(gldVistaMedios){fichaCompartida.delete("anunciante_id");fichaCompartida.delete("sede_id");}
     async function gldCompartirAnunciante(btn){
       btn.disabled=true;
       try{
@@ -1536,7 +1545,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
       }finally{btn.disabled=false;}
     }
 
-    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [] };
+    let catalogosGlobales = { segmentos: [], segmentosPublicos: [], categorias: [], actividades: [], acciones: [], nodos: [], niveles: [], prestaciones: [], terminosBusqueda: [] };
     let relacionesSedesGlobales = {};
     let metaPorIdGlobal = {};
     let bootstrapCompletoPromise = null;
@@ -1704,13 +1713,16 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return 12742*Math.asin(Math.min(1,Math.sqrt(h)));
         }
         cercaCheck.addEventListener('change',()=>{
-          if(!cercaCheck.checked){cercaPosicion=null;cercaRadio.disabled=true;cercaEstado.textContent='';paginaActual=1;actualizarAccesosDirectos();render();return;}
+          if(!cercaCheck.checked){cercaPosicion=null;cercaRadio.disabled=true;cercaEstado.textContent='';aplicarFiltrosGuia_();return;}
           if(cercaEnMarcoBloqueado()){cercaCheck.checked=false;cercaAyudaMarco();actualizarAccesosDirectos();return;}
-          cercaEstado.textContent='Solicitando ubicación…';actualizarAccesosDirectos();
+          cercaEstado.textContent='Solicitando ubicación…';
+          if(fichaCompartida.get('anunciante_id'))aplicarFiltrosGuia_();else actualizarAccesosDirectos();
           navigator.geolocation?.getCurrentPosition(p=>{
             if(!cercaCheck.checked)return;
             cercaPosicion=[p.coords.latitude,p.coords.longitude];cercaRadio.disabled=false;
-            cercaEstado.textContent='';paginaActual=1;actualizarAccesosDirectos();render();
+            cercaEstado.textContent='';
+            if(!fichaCompartida.get('anunciante_id'))paginaActual=1;
+            actualizarAccesosDirectos();render();
           },error=>{
             cercaCheck.checked=false;cercaRadio.disabled=true;actualizarAccesosDirectos();
             if(cercaEnMarcoBloqueado()){cercaAyudaMarco();return;}
@@ -1724,7 +1736,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           },{timeout:20000,maximumAge:60000,enableHighAccuracy:false});
           if(!navigator.geolocation){cercaCheck.checked=false;cercaEstado.textContent='Ubicación no disponible.';}
         });
-        cercaRadio.addEventListener('change',()=>{paginaActual=1;render();});
+        cercaRadio.addEventListener('change',aplicarFiltrosGuia_);
         const contenedor = document.getElementById('contenedor');
         const destacadasBar = document.getElementById('destacadasBar');
         const selectClasificacion = document.getElementById('selectClasificacion');
@@ -1996,7 +2008,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return out;
         }
 
-        const anunciantesData = data.map(hidratarItem);
+        const anunciantesData = data.map(hidratarItem).filter(item=>!gldVistaMedios||canonicalCategoriaIds(item).includes("CAT015")||String(item.categoria||"").split(/[;,|]+/).some(nombre=>normalizar(nombre)==="medios de comunicacion"));
         const serviciosData = anunciantesData;
 
         function accionesSeleccionadas(){
@@ -2131,7 +2143,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                 /contrat|servicio/.test(n)?'🤝':'🏷️';
               ico.setAttribute('aria-hidden','true');b.appendChild(ico);
             }else if(insignia){
-              const im=document.createElement('img');im.src=String(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
+              const im=document.createElement('img');im.src=GLD_MEDIA.imageUrl(insignia);im.alt='';im.loading='lazy';b.appendChild(im);
             }else{
               const ico=document.createElement('span');ico.className='gld-chip-symbol';
               const n=nombre.toLocaleLowerCase('es-AR');
@@ -2210,7 +2222,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const cb=Array.from(accionesOpciones.querySelectorAll('input[type="checkbox"]')).find(x=>x.value===id);
             if(cb){cb.checked=!cb.checked;actualizarResumenAcciones();}
           }
-          paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
           // Mantener visibles las acciones para combinar la búsqueda rápida.
         }
         accesosDirectos.addEventListener('click',gldAccesoClick);
@@ -2225,7 +2237,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           buscadorGlobal.value='';
           cercaCheck.checked=false;cercaPosicion=null;cercaRadio.value='2';cercaRadio.disabled=true;cercaEstado.textContent='';
           accionesOpciones.querySelectorAll('input[type="checkbox"]').forEach(cb=>{cb.checked=false;});
-          actualizarResumenAcciones();paginaActual=1;actualizarAccesosDirectos();render();
+          actualizarResumenAcciones();aplicarFiltrosGuia_();
           document.getElementById('gldFiltrosAmpliados').open=true;
         });
         // Carrusel circular: las flechas nunca quedan deshabilitadas.
@@ -2273,22 +2285,17 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           // Mantener disponibles las opciones mientras se ajustan filtros.
           // La categoría refina el segmento elegido, no lo borra.
           selectCategoria.value=v.startsWith('CAT:')&&v!=='CAT:ALL'?v.slice(4):'';
-          paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
         });
 
-        selectClasificacion.addEventListener('change',()=>{
-          paginaActual=1;
-          render();
-        });
+        selectClasificacion.addEventListener('change',aplicarFiltrosGuia_);
 
         [selectSegmento,selectCategoria].forEach(sel=>sel.addEventListener('change',()=>{
           selectSegmentoCategoria.value='';
-           paginaActual=1;actualizarAccesosDirectos();render();
+          aplicarFiltrosGuia_();
         }));
         accionesOpciones.addEventListener('change',()=>{
-          actualizarResumenAcciones();
-          paginaActual=1;
-          render();
+          actualizarResumenAcciones();aplicarFiltrosGuia_();
         });
         function renderInsignias(item,nivelVisual) {
           let logosHtml='';
@@ -2298,7 +2305,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const u=String(url||'').trim();
             if(!u || used.has(u)) return;
             used.add(u);
-            logosHtml += `<img src="${u}" alt="${String(alt||'Insignia').replace(/"/g,'&quot;')}" class="insignia-logo" />`;
+            logosHtml += `<img ${gldCardImageAttrs(u,'insignia')} alt="${String(alt||'Insignia').replace(/"/g,'&quot;')}" class="insignia-logo" />`;
           }
 
           const regla=reglaNivel_(nivelVisual);
@@ -2402,7 +2409,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function permisoNivel_(nivel,clave,base){const v=GLD_CLASSIFICATION.flag(reglaNivel_(nivel)[clave]);return v===null?base:v;}
         function destinoNivel_(nivel,clave,base){return String(reglaNivel_(nivel)[clave]||base);}
         function linkFicha_(item){const u=new URL('./anunciantes.html',location.href);u.searchParams.set('anunciante_id',String(item.id||''));return u.href;}
-        function logoNivel_(item,nivel){if(!item.logo||!permisoNivel_(nivel,'logo_habilitado',nivel!==3))return '';const img=`<img class="logo-comercio" width="110" height="110" ${gldCardImageAttrs(item.logo)} alt="Logo">`;const modo=destinoNivel_(nivel,'logo_destino','ninguno');const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${img}</a>`:img;}
+        function logoNivel_(item,nivel){if(!item.logo||!permisoNivel_(nivel,'logo_habilitado',nivel!==3))return '';const img=`<img class="logo-comercio" width="110" height="110" ${gldCardImageAttrs(item.logo,'logo')} alt="Logo">`;const modo=destinoNivel_(nivel,'logo_destino','ninguno');const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';return u?`<a href="${u}" target="_blank" rel="noopener noreferrer">${img}</a>`:img;}
         function accionImagenNivel_(item,nivel,imagenes,idx){const modo=destinoNivel_(nivel,'imagenes_destino','ampliar');if(modo==='ninguno')return '';const u=modo==='web'?enlaceWebGuiaInternal(item.link):modo==='ficha'?linkFicha_(item):'';const js=u?'window.open('+JSON.stringify(u)+',"_blank","noopener")':modo==='ampliar'?'mostrarModalGaleria(this,'+JSON.stringify(imagenes)+','+idx+')':'';return js?'onclick="'+js.replace(/"/g,'&quot;')+'"':'';}
         function contactoUnicoNivel_(nivelVisual){
           const modo=reglaNivel_(nivelVisual)?.contacto_modo;
@@ -2432,10 +2439,10 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if (imagenes.length > 1) {
             html += `<div class="galeria-carrusel">`;
             imagenes.forEach((url, idx) => {
-              if (isInstagramPost(url)) {
+              if (GLD_MEDIA.isInstagramPost(url)) {
                 html += `<span id="instaimg-${galeriaId}-${idx}" data-post="${gldMediaAttribute_(url)}" class="galeria-placeholder">Cargando…</span>`;
-              } else if (isDirectImage(url)) {
-                html += `<img class="thumbnail" ${gldCardImageAttrs(url)} alt="Imagen galería" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
+              } else if (GLD_MEDIA.isDirectImage(url)) {
+                html += `<img class="thumbnail" ${gldCardImageAttrs(url,'gallery')} alt="Imagen galería" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
               } else {
                 let dom = ""; try { dom = (new URL(url)).hostname; } catch(e) { dom = url; }
                 html += `<span class="galeria-placeholder">No disponible<small>${dom}</small></span>`;
@@ -2444,9 +2451,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             html += `</div><span class="segmento-doble"></span>`;
           } else {
             const url = imagenes[0];
-            if (isInstagramPost(url)) {
+            if (GLD_MEDIA.isInstagramPost(url)) {
               html += `<span id="instaimg-${galeriaId}-0" data-post="${gldMediaAttribute_(url)}" class="galeria-placeholder" style="width:100%;height:140px;line-height:140px;">Cargando…</span><span class="segmento-doble"></span>`;
-            } else if (isDirectImage(url)) {
+            } else if (GLD_MEDIA.isDirectImage(url)) {
               html += `<div class="gld-galeria-simple"><img class="thumbnail solo" ${gldCardImageAttrs(url)} alt="Imagen" ${accionImagenNivel_(item,nivelVisual,imagenes,0)}></div>` +
                 `<span class="segmento-doble"></span>`;
             } else {
@@ -2456,14 +2463,14 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           }
           setTimeout(() => {
             imagenes.forEach((url, idx) => {
-              if(!isInstagramPost(url))return;
+              if(!GLD_MEDIA.isInstagramPost(url))return;
               const el=document.getElementById(`instaimg-${galeriaId}-${idx}`);
               if(!el||el.dataset.post!==url)return;
               const loadPost=async()=>{
                 const imgurl=await fetchInstagramImage(url);
                 if(!el.isConnected)return;
                 if(imgurl){
-                  el.innerHTML = `<img class="${imagenes.length===1?'thumbnail solo':'thumbnail'}" ${gldCardImageAttrs(imgurl)} alt="Instagram" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
+                  el.innerHTML = `<img class="${imagenes.length===1?'thumbnail solo':'thumbnail'}" ${gldCardImageAttrs(imgurl,imagenes.length===1?'':'gallery')} alt="Instagram" ${accionImagenNivel_(item,nivelVisual,imagenes,idx)}>`;
                   window.GLD_CARD_IMAGES?.refresh(el);
                 }else{
                   el.innerHTML = '<span style="display:inline-block;width:100px;height:100px;background:var(--gld-theme-bg,#eee);text-align:center;line-height:100px;color:var(--gld-theme-muted,#888);">No disponible</span>';
@@ -2535,13 +2542,15 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const url=enlaceWebGuiaInternal(webComunSedes_(item,nivelVisual));
           return url?'<div class="web-mail-bloque"><div><i class="fas fa-globe"></i> <a class="gld-web-embed-link" href="'+url+'">Visitá nuestra web</a></div></div>':'';
         }
+        const escapeUbicacion_=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
         function renderContactoNuevo(item, nivelVisual) {
           const unico=contactoNivel3Seleccionado_(item,nivelVisual);
           const esUnico=contactoUnicoNivel_(nivelVisual);
           if(esUnico){
             if(!unico)return '';
             let contenido='';
-            if(unico.tipo==='direccion')contenido='<div><i class="fas fa-map-marker-alt"></i> '+unico.valor+'</div>';
+            if(unico.tipo==='direccion')contenido='<div><i class="fas fa-map-marker-alt"></i> '+escapeUbicacion_(unico.valor)+' · '+window.GLD_CIUDAD_ETIQUETA.markup(window.GLD_CIUDAD_ETIQUETA.fromRecord(unico.sede||item))+'</div>';
             if(unico.tipo==='telefono')contenido='<div><i class="fas fa-phone"></i> '+unico.valor+'</div>';
             if(unico.tipo==='whatsapp'){
               const wa=unico.valor.replace(/[^0-9]/g,'');
@@ -2571,9 +2580,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const nombre=String(sede.nombre_sede||'').trim();
             const dir=String(sede.direccion||item.direccion||'').trim();
             if(dir&&permisoNivel_(nivelVisual,'direccion_habilitada',true)){
-              push('<div><i class="fas fa-map-marker-alt"></i> '+dir+(sede.ciudad?' · '+sede.ciudad:'')+'</div>');
+              push('<div><i class="fas fa-map-marker-alt"></i> '+escapeUbicacion_(dir)+' · '+window.GLD_CIUDAD_ETIQUETA.markup(window.GLD_CIUDAD_ETIQUETA.fromRecord(sede))+'</div>');
               if(sede.maps&&clic&&permisoNivel_(nivelVisual,'mapa_habilitado',true)){
-                const destino=[dir,sede.ciudad||'Dolores','Buenos Aires','Argentina'].join(', ');
+                const destino=[dir,sede.ciudad,sede.provincia,sede.pais].filter(Boolean).join(', ');
                 push('<div class="gld-ruta-ubicacion"><button type="button" class="gld-ruta-open" data-map="'+encodeURIComponent(String(sede.maps))+'" data-dir="'+encodeURIComponent(destino)+'"><i class="fas fa-route" aria-hidden="true"></i> Ubicación y cómo llegar</button></div>');
               }
             }
@@ -2634,8 +2643,8 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             const safeNombre=String(item.nombre||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 
             html += `<div class="badge-icons">`;
-            if(permisoNivel_(nivelVisual,"verificado_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.verificado)) html += `<img src="https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321352/mwrodvfpd1ckzcloscr0.png" alt="Verificado">`;
-            if(permisoNivel_(nivelVisual,"gold_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.gold)) html += `<img src="https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321351/y6gt7glmdzg63yklruxg.png" alt="Gold">`;
+            if(permisoNivel_(nivelVisual,"verificado_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.verificado)) html += `<img width="34" height="34" ${gldCardImageAttrs('https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321352/mwrodvfpd1ckzcloscr0.png','badge')} alt="Verificado">`;
+            if(permisoNivel_(nivelVisual,"gold_habilitado",nivelVisual!==3) && gldInsigniaActiva(item.gold)) html += `<img width="34" height="34" ${gldCardImageAttrs('https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321351/y6gt7glmdzg63yklruxg.png','badge')} alt="Gold">`;
             if(anuncianteFavId && permisoNivel_(nivelVisual,"favoritos_habilitados",nivelVisual!==3)) html += `<button class="gld-fav-anunciante-btn ${esFav?'activo':''}" type="button" data-anunciante-id="${safeFavId}" onclick="event.stopPropagation();gldToggleFavoritoAnunciante(this,this.dataset.anuncianteId,'${safeNombre.replace(/\\/g,"\\\\").replace(/'/g,"\\x27").replace(/\r/g,"\\r").replace(/\n/g,"\\n")}')" title="${esFav?'Quitar de favoritos':'Agregar a favoritos'}">${esFav?'♥':'♡'}</button>`;
             if(anuncianteFavId && permisoNivel_(nivelVisual,"compartir_habilitado",nivelVisual!==3)) {
               const sedeCompartida=item.__sede_individual&&item.sedes?.length===1?String(item.sedes[0].sede_id||''):'';
@@ -2740,7 +2749,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
                         }
                         if(posterUrl){
                           const img = document.createElement('img');
-                          img.src = posterUrl; img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
+                          img.src = GLD_MEDIA.imageUrl(posterUrl); img.alt = 'Banner'; img.style.maxWidth = '320px'; img.style.width = '90vw'; img.style.borderRadius = '1em';
                           containerEl.appendChild(img);
                         }
                         containerEl.dataset.embedUrl = embedUrl;
@@ -2822,7 +2831,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               if(replayBtn) replayBtn.style.display = 'none';
               return;
             }
-            if(ds && isVideoFile(ds)){
+            if(ds && GLD_MEDIA.isVideoFile(ds)){
               const video = document.createElement('video');
               video.src = ds; video.muted = true; video.playsInline = true; video.autoplay = true; video.preload = 'metadata'; video.controls = true;
               video.style.width = '100%'; video.style.height = '100%'; video.style.border = 'none';
@@ -2884,7 +2893,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const categoria=escape((Array.isArray(item.categorias)?item.categorias:[]).map(c=>typeof c==='object'?c.nombre:c).filter(Boolean).join(' · ')||item.segmento||'');
           const pie=escape(item.actividad||'Ver ficha del anunciante');
           const link=escape(linkFicha_(item));
-          const logo=item.logo&&permisoNivel_(6,'logo_habilitado',true)?'<img class="logo-comercio" '+gldCardImageAttrs(item.logo)+' alt="Logo de '+nombre+'">':'';
+          const logo=item.logo&&permisoNivel_(6,'logo_habilitado',true)?'<img class="logo-comercio" '+gldCardImageAttrs(item.logo,'logo')+' alt="Logo de '+nombre+'">':'';
           return '<a class="gld-n6-mini" href="'+link+'" aria-label="Ver ficha de '+nombre+'">'+logo+'<span class="gld-n6-mini-texto"><strong class="gld-n6-mini-nombre">'+nombre+'</strong>'+(categoria?'<span class="gld-n6-mini-categoria">'+categoria+'</span>':'')+'<span class="gld-n6-mini-pie">'+pie+'</span></span></a>';
         }
 
@@ -2953,7 +2962,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         }
 
         function scrollInicioResultados_(){
-          const destino=document.getElementById('destacadasBar')||document.getElementById('contenedor');
+          const destino=document.getElementById(fichaCompartida.get('anunciante_id')?'fichaCompartidaAviso':'destacadasBar')||document.getElementById('contenedor');
           if(!destino)return;
           try{destino.scrollIntoView({behavior:'smooth',block:'start'});}catch(e){}
           try{window.parent?.gldScrollResultadosGuia_?.();}catch(e){}
@@ -3026,7 +3035,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const url = imagenes[current];
               imgWrap.innerHTML = '';
               const img = document.createElement('img');
-              img.src = url; img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
+              img.src = GLD_MEDIA.imageUrl(url); img.alt = 'Imagen'; img.style.maxWidth = '100%'; img.style.maxHeight = '80vh';
               imgWrap.appendChild(img);
               indicador.textContent = `${current + 1} / ${imagenes.length}`;
               if (imagenes.length <= 1) { btnIzq.style.display = 'none'; btnDer.style.display = 'none'; }
@@ -3196,9 +3205,63 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           ].filter(Boolean).join(' ');
         }
 
+
+        // El catálogo confirmado sólo amplía equivalencias; nunca agrega prestaciones a una ficha.
+        function gldNormalizarTermino_(value){
+          return String(value??'').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+        }
+        function gldPlanBusqueda_(query,rows){
+          const clean=gldNormalizarTermino_(query).replace(/^(?:(?:hola|buen dia|buenas tardes|buenas noches|por favor|quiero|quisiera|necesito|busco|buscar|encontrar|encontrame|mostrame|donde hay|donde puedo|conseguir|un|una|unos|unas|el|la|los|las)\b\s*)+/,'').replace(/\s+por favor$/,'').trim();
+          if(!clean)return [];
+          const index=new Map();
+          for(const row of rows||[]){
+            if(!row||row.activo===false)continue;
+            const aliases=[...new Set([row.nombre,...String(row.sinonimos||'').split(',')].map(gldNormalizarTermino_).filter(Boolean))];
+            for(const alias of aliases){if(!index.has(alias))index.set(alias,[]);index.get(alias).push({row,aliases});}
+          }
+          const words=clean.split(' '), result=[];
+          for(let i=0;i<words.length;){
+            let matched=false;
+            for(let end=words.length;end>i;end--){
+              const phrase=words.slice(i,end).join(' '),entries=index.get(phrase);
+              if(entries){result.push({phrase,entries});i=end;matched=true;break;}
+            }
+            if(!matched){
+              const word=words[i++];
+              if(!['con','y','de','del','para','un','una','el','la','los','las','en','al'].includes(word))result.push({phrase:word,entries:[]});
+            }
+          }
+          return result;
+        }
+        function gldCoincideBusqueda_(item,sede,plan){
+          if(!plan.length)return true;
+          const nivel=Number(item.nivel);
+          const visible={...item,sedes:sede?[sede]:[]};
+          const content=' '+gldNormalizarTermino_(textoGlobalItem(visible))+' ';
+          const has=value=>content.includes(' '+value+' ');
+          const declared=new Set(String(sede?.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean));
+          const activePrest=new Set((catalogosGlobales.prestaciones||[]).filter(x=>x.activo!==false).map(x=>String(x.prestacion_id||x.id||'')));
+          return plan.every(part=>{
+            if(!part.entries.length)return has(part.phrase);
+            return part.entries.some(({row,aliases})=>{
+              const ref=String(row.referencia_id||'');
+              if(row.tipo==='prestacion')return !!sede&&!!ref&&activePrest.has(ref)&&permisoNivel_(nivel,'servicios_iconos_habilitados',false)&&declared.has(ref);
+              if(row.tipo==='categoria'&&ref)return canonicalCategoriaIds(item).includes(ref);
+              if(row.tipo==='actividad'&&ref)return !!sede&&sedeActIds(sede).includes(ref);
+              return aliases.some(has);
+            });
+          });
+        }
+
         // Una ficha abierta desde la navegación actual conserva página y filtros en memoria.
         // No se recargan datos, y Volver recupera exactamente esa selección.
         let gldEstadoAnteriorFicha_=null;
+        let ultimaConsultaRenderizada_=null;
+        function aplicarFiltrosGuia_(){
+          fichaCompartida.delete('anunciante_id');fichaCompartida.delete('sede_id');
+          gldEstadoAnteriorFicha_=null;
+          paginaActual=1;actualizarAccesosDirectos();render();
+        }
         document.addEventListener('click',event=>{
           if(event.defaultPrevented || event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)return;
           const link=event.target?.closest?.('a[href]');
@@ -3249,14 +3312,16 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if(aviso){
             aviso.hidden=!fichaCompartida.get('anunciante_id');
             const boton=aviso.querySelector('button');
-            if(boton)boton.textContent=gldEstadoAnteriorFicha_?'Volver a los resultados anteriores':'Volver a toda la guía';
+            if(boton)boton.textContent=gldEstadoAnteriorFicha_?'Volver a los resultados anteriores':fichaCompartida.get('vista')==='medios'?'Volver a Medios locales':'Volver a toda la guía';
           }
-          const qGlobal=normalizar(buscadorGlobal.value.trim());
-          const clasificacion=String(selectClasificacion.value||'').trim();
-          const segmentoElegido=String(selectSegmento.value||'').trim();
-          const categoriaElegida=String(selectCategoria.value||'').trim();
-          const accionesElegidas=accionesSeleccionadas();
-          const actividadesFiltro=Array.from(actividadesElegidas);
+          const fichaAbierta=!!fichaCompartida.get('anunciante_id');
+          const qGlobal=fichaAbierta?'':normalizar(buscadorGlobal.value.trim());
+          const planBusqueda=gldPlanBusqueda_(qGlobal,catalogosGlobales.terminosBusqueda);
+          const clasificacion=fichaAbierta?'':String(selectClasificacion.value||'').trim();
+          const segmentoElegido=fichaAbierta?'':String(selectSegmento.value||'').trim();
+          const categoriaElegida=fichaAbierta?'':String(selectCategoria.value||'').trim();
+          const accionesElegidas=fichaAbierta?[]:accionesSeleccionadas();
+          const actividadesFiltro=fichaAbierta?[]:Array.from(actividadesElegidas);
 
           let base=GLD_ANUNCIANTES_UI.filtroFicha(serviciosData,fichaCompartida).filter(item=>{
             if(segmentoElegido && !canonicalSegmentoIds(item).includes(segmentoElegido))return false;
@@ -3272,13 +3337,13 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           });
 
           // Una tarjeta por anunciante, con sedes filtradas en el interior.
-          const cercaActivo=cercaCheck.checked&&!!cercaPosicion;
+          const cercaActivo=!fichaAbierta&&cercaCheck.checked&&!!cercaPosicion;
           const radioCerca=Number(cercaRadio.value)||2;
           const requiereSede=clasificacion.startsWith('ACT:') || actividadesFiltro.length>0 || accionesElegidas.length>0;
           const hayBusquedaEspecifica=!!(cercaActivo || qGlobal || clasificacion || segmentoElegido || categoriaElegida || actividadesFiltro.length || accionesElegidas.length || fichaCompartida.get('anunciante_id'));
           const filtrados=base.map(item=>{
             const sedes=sedesPublicables_(item,Number(item.nivel));
-            const coincideAnunciante=!qGlobal||normalizar(textoGlobalItem({...item,sedes:[]})).includes(qGlobal);
+            const coincideAnunciante=gldCoincideBusqueda_(item,null,planBusqueda);
             if(!sedes.length)return requiereSede||cercaActivo||!coincideAnunciante?null:item;
             const coincidentes=sedes.filter(sede=>{
               if(clasificacion.startsWith('ACT:')&&!sedeActIds(sede).includes(clasificacion.slice(4)))return false;
@@ -3286,7 +3351,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               const accionesSede=sedeAccIds(sede);
               if(accionesElegidas.length&&!accionesElegidas.some(id=>accionesSede.includes(id)))return false;
               if(cercaActivo&&cercaKm(sede)>radioCerca)return false;
-              if(qGlobal&&!coincideAnunciante&&!normalizar(textoGlobalItem({...item,sedes:[sede]})).includes(qGlobal))return false;
+              if(qGlobal&&!gldCoincideBusqueda_(item,sede,planBusqueda))return false;
               return true;
             });
             if(!coincidentes.length)return null;
@@ -3302,7 +3367,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
               if(porNivel!==0) return porNivel;
               const sub=Number(a.subnivel)-Number(b.subnivel);
               if(sub)return sub;
-              return cercaCheck.checked&&cercaPosicion ? Math.min(...(a.sedes||[a]).map(cercaKm))-Math.min(...(b.sedes||[b]).map(cercaKm)) : 0;
+              return cercaActivo ? Math.min(...(a.sedes||[a]).map(cercaKm))-Math.min(...(b.sedes||[b]).map(cercaKm)) : 0;
             });
           }else{
             // Navegación general: niveles del 6 al 1.
@@ -3341,22 +3406,24 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
 
           buildPaginationBar(paginationBar);
           if(!hayBusquedaEspecifica&&paginaActual===1)renderDestacadas(destacadasPermanentes);
+          else if(fichaAbierta)destacadasBar.innerHTML='';
           else renderDestacadasCarrusel(getDestacadas(serviciosData));
           renderNormales(normalesPaginadas,hayBusquedaEspecifica?0:destacadasPermanentes.length);
           window.GLD_CARD_IMAGES?.refresh(contenedor);
           window.GLD_CARD_IMAGES?.refresh(destacadasBar);
+          ultimaConsultaRenderizada_=fichaAbierta?null:qGlobal;
         }
 
         function confirmarBusquedaGeneral(){
           if(buscadorGlobal.value.trim())document.getElementById('gldFiltrosAmpliados').open=false;
+          if(fichaCompartida.get('anunciante_id')||ultimaConsultaRenderizada_!==normalizar(buscadorGlobal.value.trim()))aplicarFiltrosGuia_();
         }
         document.getElementById('gldBuscarConfirmar').addEventListener('click',confirmarBusquedaGeneral);
         buscadorGlobal.addEventListener('keydown', e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();confirmarBusquedaGeneral();}});
         document.getElementById('gldFiltrosAmpliados').addEventListener('toggle',e=>{if(e.target.open)requestAnimationFrame(actualizarFlechas);});
         buscadorGlobal.addEventListener('input', () => {
           if(!buscadorGlobal.value.trim())document.getElementById('gldFiltrosAmpliados').open=true;
-          paginaActual = 1;actualizarAccesosDirectos();
-          render();
+          aplicarFiltrosGuia_();
         });
 
         function actualizarBotonesModulosVisibles(){
@@ -3402,7 +3469,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
 
         // Los módulos secundarios se cargan DESPUÉS y nunca bloquean la Guía.
         Promise.allSettled([
-          obtenerBannersPromise(),
+          gldVistaMedios?Promise.resolve({publicidades:[]}):obtenerBannersPromise(),
           obtenerEventosPromise(),
           obtenerPromosPromise(),
           obtenerActividadesPromise()
@@ -3510,6 +3577,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             catalogosGlobales.actividades = Array.isArray(data.actividades_clave) ? data.actividades_clave : [];
             catalogosGlobales.acciones = Array.isArray(data.acciones) ? data.acciones : [];
             catalogosGlobales.nodos = Array.isArray(data.nodos) ? data.nodos : [];catalogosGlobales.niveles = Array.isArray(data.niveles_anunciante) ? data.niveles_anunciante : [];catalogosGlobales.prestaciones = Array.isArray(data.prestaciones) ? data.prestaciones : [];
+            catalogosGlobales.terminosBusqueda = Array.isArray(data.terminos_busqueda) ? data.terminos_busqueda : [];
             relacionesSedesGlobales = (data.relaciones_sedes && typeof data.relaciones_sedes === 'object') ? data.relaciones_sedes : {};
             metaPorIdGlobal = (data.meta_por_id && typeof data.meta_por_id === 'object') ? data.meta_por_id : {};
             return data;
