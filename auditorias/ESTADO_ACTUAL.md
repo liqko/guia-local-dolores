@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #138: cierre de la primera etapa de Medios locales autorizado por el titular
+
+- GitHub confirma PR cerrado y fusionado: candidato `b2415646b7d3fb17bbd842a205aba34546202b3a`, integración `9c0544206054b0391431559188332036127b1cbd`; controles 48574781415, 48574781506 y 48574781343 aprobados. Firebase Hosting 48575496792 finalizado `success`, versión publicada `5e8708e922e04cda`. Worker 238 y PR128 preservados.
+- Contracontrol real de sólo lectura: botón y acceso desde Más opciones, apertura del directorio CAT015 en Dolores, tarjetas ACP CONTENIDOS, DIARIO COMPROMISO y RADIO NOVA, búsqueda/limpieza y regreso a Guía comprobados (https://agent.tinyfish.ai/runs/fad5bb52-81f4-4075-9ecf-3d77ae631c2f). El titular confirmó que ya visualiza la funcionalidad pública. El entorno no ofrece inspección de red: no se acreditan consumos efectivos ni ahorro monetario; conservar explícitamente esa limitación. Cierre funcional y de publicación de la primera etapa por instrucción expresa del titular. La clasificación por tipo, frecuencia, URL de señal, reglas comerciales y reproductor pertenecen a una segunda intervención independiente, no al PR138. Sin cambios funcionales ni nueva publicación.
+
 ## 10/12/2026 — PR #128: cierre definitivo de la intervención transversal de imágenes
 
 - Candidato autorizado `a776f581287626f27c9211c0021c57594e370ce9`, integrado en main mediante `e25bed5080891ef7b69024e0562059d0e5ffb131`. GitHub confirma PR fusionado. Worker 238 preservado en la integración (blob `1525168f04651dd64bd734b59757d3d65d48f9e1`); PR #134 e intervenciones posteriores conservadas, sin intervenir PR #140.
