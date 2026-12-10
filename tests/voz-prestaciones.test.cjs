@@ -225,3 +225,35 @@ test('buscador: regresión parcial sobre campos preparados, normalización y pre
  assert.equal(match(a,b,plan('turis',rows)),true);
  assert.equal(match(a,b,plan('sin resultados',rows)),false);
 });
+
+test('buscador: bootstrap usa el catálogo confirmado y no vuelve a consultar',async()=>{
+ const html=fs.readFileSync('plataforma/anunciantes.html','utf8'),start=html.indexOf('function iniciarBootstrapCompleto('),end=html.indexOf('function normId(',start);
+ const ctx={catalogosGlobales:{},relacionesSedesGlobales:{},metaPorIdGlobal:{},bootstrapCompletoPromise:null,jsonpApi:()=>assert.fail('No debe descargar otro catálogo')};
+ const load=vm.runInNewContext(html.slice(start,end)+'\niniciarBootstrapCompleto',ctx);
+ const terms=[{nombre:'carnicería',sinonimos:'carnicerías',tipo:'servicio'}];
+ const data={success:true,terminos_busqueda:terms,prestaciones:[{prestacion_id:'rampa'}],niveles_anunciante:[{nivel_id:'5'}]};
+ const [one,two]=await Promise.all([load(data),load(data)]);assert.equal(one,two);
+ assert.equal(ctx.catalogosGlobales.terminosBusqueda,terms);assert.equal(ctx.catalogosGlobales.prestaciones,data.prestaciones);
+ assert.equal(ctx.catalogosGlobales.niveles,data.niveles_anunciante);
+ assert.match(html,/await iniciarBootstrapCompleto\(dataResponse\?\.commercialCatalog\)/);
+});
+test('catálogo comercial: proyección explícita de términos y lectura por huella sin SQL redundante',async()=>{
+ const worker=fs.readFileSync('worker/worker.txt','utf8');
+ const section=(a,b)=>{const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i);return worker.slice(i,j);};
+ const terms=[{termino_id:'a',nombre:'Carne',tipo:'producto',sinonimos:'carnes',relacionados:'Carnicería',interno:'privado'},{termino_id:'b',nombre:'Oculto',activo:false}];
+ const base={segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[]};
+ const active3=x=>x.activo!==false;let commerce=base;
+ const project=vm.runInNewContext(section('async function publicGuideCatalogsV2(', '/** @param {GLDPublicRoute231} ctx */')+'\npublicGuideCatalogsV2',{getCommerceCatalogs:async()=>commerce,gldPrestacionesCatalogo200:x=>x,active3});
+ assert.equal((await project({})).terminos_busqueda.length,0);
+ commerce={...base,terminos_busqueda:terms};const body=await project({});
+ assert.equal(body.terminos_busqueda.length,1);assert.equal(body.terminos_busqueda[0].interno,undefined);assert.equal(body.terminos_busqueda[0].sinonimos,'carnes');
+ let reads=0;const revision='a'.repeat(64),cutoff=1000;
+ const complete={...body,cobertura_publicidad_destinos:[],precios:{},precios_detalle:{},funcionalidades_parametros:{}};
+ let row=complete;
+ const read=vm.runInNewContext(section('function validCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env @param')+'\n({'+section('confirmedCommercialForCity241(checkpoint,known){',' /**\n  * Los cuerpos inmutables')+'}).confirmedCommercialForCity241');
+ const checkpoint={cutoff,gh_summary:{cutoff,catalogRevision:revision}}, actor={query(){reads++;return [{body:JSON.stringify(row)}]}};
+ assert.equal(read.call(actor,checkpoint,revision).revision,revision);assert.equal(reads,0);
+ assert.equal(read.call(actor,checkpoint,'').data.terminos_busqueda.length,1);assert.equal(reads,1);
+ row={...complete};delete row.terminos_busqueda;assert.equal(read.call(actor,checkpoint,''),null);assert.equal(reads,2);
+ assert.equal(read.call(actor,{...checkpoint,cutoff:cutoff+1},''),null);assert.equal(reads,2);
+});
