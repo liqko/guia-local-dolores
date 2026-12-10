@@ -6758,6 +6758,10 @@ async function subscriberLoginV2({env,db,body}){
 
   const sus=await db.loginAccount(mail,clave,originalMail);
   if(!sus)return{success:false,message:"Mail o clave incorrectos"};
+  return finishSubscriberLogin240({env,db,sus});
+}
+/** @param {{env:GLDActorEnvironment231,db:Parameters<typeof subscriberLoginV2>[0]['db'],sus:GLDSubscriberView228}} options */
+async function finishSubscriberLogin240({env,db,sus}){
   if(sus.activo!==undefined&&sus.activo!==null&&sus.activo!==""&&!truthy(sus.activo)){
     return{success:false,message:"Suscriptor no activo"};
   }
@@ -6819,8 +6823,132 @@ async function subscriberLoginV2({env,db,body}){
     source:"firestore"
   };
 }
-return subscriberLoginV2;
+return Object.assign(subscriberLoginV2,{finish:finishSubscriberLogin240});
 })();
+
+// Firebase proves the provider identity. Only Guía Local issues its own session.
+// These private source records are uniqueness indexes, never a permission authority.
+const FEDERATED_PROVIDERS240=['google.com','microsoft.com','apple.com'];
+const SUBSCRIBER_IDENTITIES240='suscriptor_identidades';
+/** @typedef {{provider:string,subject:string,mail:string,verifiedEmail:boolean,name:string,key:string}} GLDFederatedIdentity240 */
+/** @typedef {{apiKey:string,authDomain:string,projectId:string,appId?:string}} GLDFederatedConfig240 */
+/** @type {{project:string,expires:number,config:GLDFederatedConfig240}|null} */
+let federatedConfigCache240=null;
+/** @param {GLDRecord228} env */
+function federatedProviders240(env){
+ const enabled=String(env.GLD_FEDERATED_PROVIDERS||'').split(',').map(p=>p.trim());
+ return FEDERATED_PROVIDERS240.filter(p=>enabled.includes(p));
+}
+/** @param {GLDRecord228} env @returns {Promise<GLDFederatedConfig240>} */
+async function federatedConfig240(env){
+ const project=String(env.FIREBASE_PROJECT_ID||'').trim();
+ if(!/^[a-z0-9-]{6,30}$/.test(project))throw httpError('Acceso externo no configurado.',503);
+ if(federatedConfigCache240?.project===project&&federatedConfigCache240.expires>Date.now())return federatedConfigCache240.config;
+ const domain=project+'.firebaseapp.com';
+ const r=await fetch('https://'+domain+'/__/firebase/init.json',{signal:AbortSignal.timeout(10000)});
+ const value=await r.json().catch(()=>null);
+ if(!r.ok||value?.projectId!==project||value.authDomain!==domain||typeof value.apiKey!=='string'||!value.apiKey)throw httpError('Acceso externo no configurado.',503);
+ const config={apiKey:value.apiKey,authDomain:domain,projectId:project,...(typeof value.appId==='string'?{appId:value.appId}:{})};
+ federatedConfigCache240={project,expires:Date.now()+3600000,config};
+ return config;
+}
+/** @param {unknown} value */
+function canonicalSubscriberMail240(value){
+ const mail=String(value??'').trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)||mail.length>254)return '';
+ const [local,domain]=mail.split('@');
+ if(!['gmail.com','googlemail.com'].includes(domain))return mail;
+ const user=local.split('+')[0].replace(/\./g,'');
+ return user?user+'@gmail.com':'';
+}
+/** @param {string} kind @param {string[]} parts */
+async function subscriberIdentityKey240(kind,parts){
+ const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['gld-subscriber-identity-240',kind,...parts])));
+ return kind+'-'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+}
+/** @param {any} claims @param {any} account @param {string} project @param {string} provider @param {number} now */
+function federatedClaims240(claims,account,project,provider,now){
+ const deny=()=>{throw httpError('Identidad externa inválida o vencida. Volvé a autenticarte.',401);};
+ if(!FEDERATED_PROVIDERS240.includes(provider)||!claims||claims.aud!==project||claims.iss!=='https://securetoken.google.com/'+project||
+    typeof claims.sub!=='string'||!claims.sub||claims.sub.length>128||claims.firebase?.tenant||claims.firebase?.sign_in_provider!==provider||
+    !Number.isSafeInteger(claims.exp)||claims.exp<=now||!Number.isSafeInteger(claims.iat)||claims.iat>now+30||
+    !Number.isSafeInteger(claims.auth_time)||claims.auth_time>now+30||claims.auth_time<now-300||claims.auth_time>claims.iat+30)return deny();
+ if(!account||account.localId!==claims.sub||account.disabled===true||Number(account.validSince||0)>claims.auth_time)return deny();
+ const ids=claims.firebase?.identities?.[provider];
+ if(!Array.isArray(ids)||ids.length!==1||typeof ids[0]!=='string'||!ids[0])return deny();
+ const rows=(Array.isArray(account.providerUserInfo)?account.providerUserInfo:[]).filter(p=>p?.providerId===provider&&(p.rawId===ids[0]||p.federatedId===ids[0]));
+ if(rows.length!==1)return deny();
+ const row=rows[0],subject=String(row.rawId||row.federatedId||'');
+ if(!subject||subject.length>512)return deny();
+ const mail=String(account.email||'').trim().toLowerCase();
+ const verifiedEmail=!!canonicalSubscriberMail240(mail)&&account.emailVerified===true&&claims.email_verified===true&&
+  String(claims.email||'').trim().toLowerCase()===mail&&String(row.email||'').trim().toLowerCase()===mail;
+ return {provider,subject,mail:canonicalSubscriberMail240(mail)?mail:'',verifiedEmail,name:String(row.displayName||account.displayName||'').slice(0,120)};
+}
+/** @param {GLDRecord228} env @param {GLDRecord228} body @returns {Promise<GLDFederatedIdentity240>} */
+async function verifyFederated240(env,body){
+ const provider=String(body.proveedor||''),idToken=String(body.id_token||'');
+ if(!federatedProviders240(env).includes(provider))throw httpError('Este proveedor todavía no está habilitado.',503);
+ if(!idToken||idToken.length>16384||idToken.split('.').length!==3)throw httpError('Identidad externa inválida.',401);
+ let claims;
+ try{claims=JSON.parse(b64decode(idToken.split('.')[1]));}catch{throw httpError('Identidad externa inválida.',401);}
+ const config=await federatedConfig240(env);
+ // accounts:lookup validates the signed Firebase ID token at its issuer.
+ const r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='+encodeURIComponent(config.apiKey),{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken}),signal:AbortSignal.timeout(10000)
+ });
+ if(!r.ok)throw httpError('No se pudo validar la identidad externa. Volvé a autenticarte.',r.status>=500?503:401);
+ const data=await r.json().catch(()=>null);
+ if(!Array.isArray(data?.users)||data.users.length!==1)throw httpError('Identidad externa inválida.',401);
+ const identity=federatedClaims240(claims,data.users[0],config.projectId,provider,Math.floor(Date.now()/1000));
+ return {...identity,key:await subscriberIdentityKey240('provider',[provider,identity.subject])};
+}
+/** @param {GLDRecord228|null|undefined} row */
+function federatedLocalEligible240(row){
+ return !!row&&row.email_verificado===true&&(row.activo===undefined||row.activo===null||row.activo===''||truthy4(row.activo));
+}
+/** @param {GLDPrivateRoute231} ctx @param {GLDRecord228} body @param {string} action */
+async function federatedAccess240(ctx,body,action){
+ const {env,db}=ctx;
+ const identity=await verifyFederated240(env,body);
+ const bound=await db.get(SUBSCRIBER_IDENTITIES240,identity.key);
+ if(action==='federado_login'){
+  if(!bound)return {success:false,requiere_cuenta:true,mail:identity.mail,nombre:identity.name,correo_verificado:identity.verifiedEmail};
+  if(bound.kind!=='provider'||bound.provider!==identity.provider||!bound.suscriptor_id)throw httpError('Vínculo no disponible.',409);
+  const row=await db.get('suscriptores',String(bound.suscriptor_id));
+  if(!federatedLocalEligible240(row))return {success:false,message:'Cuenta no disponible. Verificá tu correo o contactá a Soporte.'};
+  return subscriberLoginV2.finish({env,db,sus:row});
+ }
+ // An explicit link requires proof of both identities, not an email match or a Firebase UID.
+ const mail=String(body.mail||'').trim().toLowerCase(),password=String(body.clave||'').trim();
+ if(!mail||!password)return {success:false,message:'Ingresá el correo y la contraseña de tu cuenta de Guía Local.'};
+ const local=await db.loginAccount(mail,password,mail);
+ if(!local)return {success:false,message:'Mail o clave incorrectos.'};
+ const sid=String(local.suscriptor_id||local.id||'');
+ if(!sid)return {success:false,message:'Cuenta no disponible.'};
+ const version=await db.getVersioned('suscriptores',sid),row=version.doc;
+ if(!federatedLocalEligible240(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
+  return {success:false,message:'Primero ingresá y verificá tu cuenta de Guía Local.'};
+ const state=await subscriberSessionState(env,sid);
+ if(state.deleted)return {success:false,message:'Cuenta no disponible.'};
+ if(bound){
+  if(bound.kind!=='provider'||bound.provider!==identity.provider||String(bound.suscriptor_id)!==sid)return {success:false,message:'Esa identidad ya está vinculada a otra cuenta.'};
+  return subscriberLoginV2.finish({env,db,sus:row});
+ }
+ const canonical=canonicalSubscriberMail240(row.mail),mailKey=await subscriberIdentityKey240('mail',[canonical]);
+ if(!canonical)throw httpError('El correo registrado no es válido.',409);
+ const mailOwner=await db.get(SUBSCRIBER_IDENTITIES240,mailKey);
+ if(mailOwner&&(mailOwner.kind!=='mail'||String(mailOwner.suscriptor_id)!==sid))throw httpError('Hay un conflicto de cuentas. Contactá a Soporte.',409);
+ const now=new Date().toISOString();
+ /** @type {GLDSourceMutation231[]} */
+ const entries=[
+  {collection:'suscriptores',id:sid,before:row,patch:{federated_link_updated_at:now,mail_canonico:canonical},options:{updateTime:version.updateTime}},
+  {collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}}
+ ];
+ if(!mailOwner)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:mailKey,before:null,patch:{kind:'mail',suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}});
+ const [saved]=await db.commitPatches(entries);
+ return subscriberLoginV2.finish({env,db,sus:saved});
+}
 
 // reconstruccion/worker/modules/suscriptor-registro-v3.js
 var text49 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -6843,16 +6971,21 @@ function publicProfile2(s) {
     email_verificado: s.email_verificado
   };
 }
-/** @param {{db:Pick<GLDSourceDb228,'queryEqual'|'patch'>,cache:GLDCachePort228,body:GLDRecord228}} options */
-async function createSubscriberV3({ db, cache, body }) {
-  const mail = norm9(body && body.mail), clave = text49(body && body.clave), nombre = text49(body && body.nombre);
-  if (!mail || !clave || !nombre) throw new Error("Faltan nombre, mail o clave.");
+/** @param {{db:Pick<GLDSourceDb228,'queryEqual'|'commitPatches'>,cache:GLDCachePort228,body:GLDRecord228,identity?:GLDFederatedIdentity240|null}} options */
+async function createSubscriberV3({ db, cache, body, identity=null }) {
+  const mail = norm9(body && body.mail), nombre = text49(body && body.nombre);
+  const canonical=canonicalSubscriberMail240(mail);
+  if(identity&&(!identity.verifiedEmail||identity.mail!==mail))throw httpError('Para crear una cuenta con este proveedor, necesitás un correo verificado. Si no está disponible, registrate por correo y vinculá después.',400);
+  const clave=text49(body&&body.clave)||(identity?crypto.randomUUID()+crypto.randomUUID():'');
+  if (!canonical || !clave || !nombre) throw new Error("Faltan nombre, mail o clave válidos.");
   if (clave.length < 6) throw new Error("La contraseña debe tener al menos 6 caracteres.");
   const birth = text49(body.fecha_nacimiento);
   if(birth){const age=adultAge(birth);if(age===null||age>120)throw new Error('Ingresá una fecha de nacimiento válida.');}
   const territorial=await registrationTerritoryV84(cache,body);
-  const exists = await db.queryEqual("suscriptores", "mail", mail, 5);
-  if (exists.some((x) => norm9(x.mail) === mail)) throw new Error("Ya existe una cuenta con ese mail.");
+  const exists=await db.queryEqual("suscriptores","mail",mail,5);
+  const canonicalRows=canonical===mail?[]:await db.queryEqual("suscriptores","mail",canonical,5);
+  if([...exists,...canonicalRows].some(x=>canonicalSubscriberMail240(x.mail)===canonical))throw httpError("Ya existe una cuenta con ese correo. Ingresá a esa cuenta o recuperá su contraseña.",409);
+  const mailKey=await subscriberIdentityKey240('mail',[canonical]);
   const id4 = "SUS-" + crypto.randomUUID().replace(/-/g, "").slice(0, 18).toUpperCase();
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const doc = {
@@ -6868,15 +7001,22 @@ async function createSubscriberV3({ db, cache, body }) {
     provincia_origen: text49(body.provincia_origen),
     ciudad_predeterminada_id: text49(body.ciudad_predeterminada_id),
     ...territorial,
+    mail_canonico:canonical,
     activo: true,
-    email_verificado: false,
-    email_verificado_fecha: "",
+    email_verificado:!!identity,
+    email_verificado_fecha:identity?now:"",
     fecha_alta: now,
     creado_en: now,
     actualizado_en: now,
     ultimo_acceso: ""
   };
-  const saved = await db.patch("suscriptores", id4, doc);
+  /** @type {GLDSourceMutation231[]} */
+  const entries=[
+   {collection:'suscriptores',id:id4,before:null,patch:doc,options:{mustNotExist:true}},
+   {collection:SUBSCRIBER_IDENTITIES240,id:mailKey,before:null,patch:{kind:'mail',suscriptor_id:id4,creado_en:now},options:{mustNotExist:true}}
+  ];
+  if(identity)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:id4,creado_en:now},options:{mustNotExist:true}});
+  const [saved]=await db.commitPatches(entries);
   return { success: true, message: "Suscriptor creado", suscriptor: publicProfile2(saved) };
 }
 
@@ -7077,6 +7217,10 @@ async function routePanelV8(ctx) {
   const { path, request: request2, url, env, db, cache } = ctx;
   if (path === "/suscriptores" && request2.method === "GET") {
     const action = text52(url.searchParams.get("action")).toLowerCase();
+    if(action==='federado_config'){
+      const providers=federatedProviders240(env);
+      return json({success:true,providers,config:providers.length?await federatedConfig240(env):null},200,{'Cache-Control':'no-store'});
+    }
     if (action === "anunciantes_autorizados") {
       const s = await verifySubscriberSession(env, request2);
       if (!s.ok) return json({ success: false, message: s.message }, 401);
@@ -7101,11 +7245,17 @@ async function routePanelV8(ctx) {
       const out2 = await subscriberLoginV2({ env, db, body });
       return json(out2, out2.success ? 200 : 401);
     }
+    if(action==='federado_login'||action==='federado_vincular'){
+      const result=await federatedAccess240(ctx,body,action);
+      return json(result,result.success||('requiere_cuenta' in result&&result.requiere_cuenta)?200:401,{'Cache-Control':'no-store'});
+    }
     if (action === "crear") {
-      const out2 = await createSubscriberV3({ db, cache, body });
+      const identity=body.id_token||body.proveedor?await verifyFederated240(env,body):null;
+      const out2 = await createSubscriberV3({ db, cache, body,identity });
       if (out2.success && out2.suscriptor) {
         await upsertSubscriberIndexV2({ cache, subscriber: out2.suscriptor });
       }
+      if(identity)return json(await subscriberLoginV2.finish({env,db,sus:out2.suscriptor}),200,{'Cache-Control':'no-store'});
       return json(out2);
     }
     if (action === "solicitar_recuperacion" || action === "restablecer_clave" || action === "solicitar_verificacion" || action === "confirmar_verificacion") {
@@ -7163,6 +7313,10 @@ async function deleteSubscriberAccountSecureV2({ env, request: request2, db, bod
   }
   await db.delete("suscriptores", sid, { mustExist: true });
   await revokeSubscriberSessions(env, sid, { deleted: true });
+  if(current.mail_canonico||current.federated_link_updated_at){
+    const keys=await db.queryEqual(SUBSCRIBER_IDENTITIES240,'suscriptor_id',sid,100);
+    for(const key of keys)if(String(key.suscriptor_id)===sid&&key.id)await db.delete(SUBSCRIBER_IDENTITIES240,String(key.id));
+  }
   return { success: true, deleted: true, suscriptor_id: sid };
 }
 
@@ -11389,6 +11543,9 @@ async function observationActionV43(request2, url, report) {
     "turnos",
     "efemerides",
     "login",
+    "federado_login",
+    "federado_vincular",
+    "federado_config",
     "session",
     "favoritos",
     "anunciantes_autorizados",
@@ -12093,7 +12250,13 @@ function withAuthCacheV58(db,env){
     await accessRecord201(env,sid,{action:'invalidate-admin'});
     await deleteRequired('auth:admin:v100:'+encodeURIComponent(sid));
    }
-   return db.commitPatches(entries);
+   const result=await db.commitPatches(entries);
+   for(let i=0;i<entries.length;i++){
+    const e=entries[i],row=result[i];
+    if(e.collection!=='suscriptores'||!row||!e.patch?.mail_canonico||!(e.options?.mustNotExist||e.patch?.federated_link_updated_at))continue;
+    await store(row);await syncSubscriberDirectory195(env,e.before||null,row);rawRows.set(text(e.id),row);
+   }
+   return result;
   },
   /**
 * @param {GLDRecord228} patch
@@ -13143,6 +13306,14 @@ function publicationDbV77(base,context,cache){
  const wrap=db=>{
   const read=db.panelReadDb;
   return {...db,publicationContext:context,
+  /** @param {GLDSourceMutation231[]} entries */
+  async commitPatches(entries){
+   const prepared=entries.map(e=>e.collection==='suscriptores'&&context.collections.includes('suscriptores')&&e.options?.mustNotExist?
+    {...e,patch:{...e.patch,aceptacion_terminos:{version:context.termsVersion||PUBLICATION_TERMS_V77,usuario_id:context.sid||String(e.id),fecha:new Date().toISOString()}}}:e);
+   const saved=await db.commitPatches(prepared);
+   prepared.forEach((e,i)=>{if(saved[i])known.set(e.collection+'/'+e.id,saved[i]);});
+   return saved;
+  },
   /**
 * @param {string} c
 * @param {string} id
