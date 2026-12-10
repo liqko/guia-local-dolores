@@ -12592,11 +12592,11 @@ async function publicationBodyDigest232(body){return [...new Uint8Array(await cr
 function validArchivedCity232(book,city,revision){
  return book?.city===city&&book.revision===revision&&book.modules&&typeof book.modules==='object'&&(Number(WORKER_VERSION)<232||GLD_PUBLICADOR223.validCityBook(book,city));
 }
-/** @param {GLDRequestEnvironment231} env @param {string} city @param {GLDReport228} report @param {typeof fetch} read @param {string[]} [modules] Módulos cuyas dependencias de vigencia se necesitan. */
-async function loadConfirmedCityBook232(env,city,report,read,modules){
+/** @param {GLDRequestEnvironment231} env @param {string} city @param {GLDReport228} report @param {typeof fetch} read @param {string[]} [modules] Módulos cuyas dependencias de vigencia se necesitan. @param {string|null} [catalogKnown] */
+async function loadConfirmedCityBook232(env,city,report,read,modules,catalogKnown=null){
  if(!hasCityBookActor(env))throw httpError('No hay una edición pública confirmada.',503);
- const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(modules?{vetoModules:modules}:{})});
- if(stored.book)return /** @type {{checkpoint:GLDPublicCheckpoint232,revision:number,book:GLDRecord228,stale?:boolean}} */ (stored);
+ const stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(modules?{vetoModules:modules}:{}),...(catalogKnown!==null?{catalogKnown}:{})});
+ if(stored.book)return /** @type {{checkpoint:GLDPublicCheckpoint232,revision:number,book:GLDRecord228,stale?:boolean,commercial?:{cutoff:number,revision:string,data?:GLDRecord228}|null}} */ (stored);
  if(stored.archived&&!stored.activeDigest)throw httpError('El respaldo no tiene huella confirmada.',503);
  return loadHostingEdition232(stored.checkpoint,city,report,read,stored.activeDigest??undefined);
 }
@@ -12633,7 +12633,8 @@ async function routeCityDistribution232(ctx,read=fetch,load){
  const spec=PUBLIC_FEATURES191[name]??(name.startsWith('ads_')?PUBLIC_FEATURES191.ads:null);
  if(!spec)throw httpError('Módulo público desconocido.',400);
  const headers={'Cache-Control':'private, no-store','Vary':'X-GLD-Adult-Token'};
- const stored=await (load?load():loadConfirmedCityBook232(env,city,report,read,[name]));
+ const catalogKnown=name==='guide'&&visibility!=='visibilidad'?query.get('catalog_known'):null;
+ const stored=await (load?load():loadConfirmedCityBook232(env,city,report,read,[name],catalogKnown));
  const {checkpoint,revision,book}=stored;
  Object.assign(headers,{'X-GLD-Publication-Cutoff':String(checkpoint.cutoff)});
  const edition=Object.hasOwn(book.modules,name)?book.modules[name]:null;
@@ -12692,8 +12693,10 @@ async function routeCityDistribution232(ctx,read=fetch,load){
   return json({success:true,ciudad_id:city,fecha:date,turnos},200,headers);
  }
  if(name==='events')return json({...edition,events:safe,data:safe,ciudad_id:city},200,headers);
- if(name==='guide'&&query.get('compact')!=='1')return json({...edition,results:safe,data:safe,anunciantes:safe,ciudad_id:city},200,headers);
- return json({...edition,[spec.field]:safe,ciudad_id:city},200,headers);
+ const commercial=/** @type {{commercial?:{cutoff:number,revision:string,data?:GLDRecord228}|null}} */ (stored).commercial;
+ const extra=catalogKnown!==null?{confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true,commercial:commercial?.cutoff===checkpoint.cutoff?commercial:null}:{};
+ if(name==='guide'&&query.get('compact')!=='1')return json({...edition,results:safe,data:safe,anunciantes:safe,ciudad_id:city,...extra},200,headers);
+ return json({...edition,[spec.field]:safe,ciudad_id:city,...extra},200,headers);
 }
 /** @param {GLDPrivateRoute231} ctx */
 async function routeAdult(ctx){
