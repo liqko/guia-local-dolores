@@ -257,3 +257,23 @@ test('catálogo comercial: proyección explícita de términos y lectura por hue
  row={...complete};delete row.terminos_busqueda;assert.equal(read.call(actor,checkpoint,''),null);assert.equal(reads,2);
  assert.equal(read.call(actor,{...checkpoint,cutoff:cutoff+1},''),null);assert.equal(reads,2);
 });
+
+test('catálogo comercial: preparación reutiliza fuentes existentes y no confunde ausencia con vacío',async()=>{
+ const worker=fs.readFileSync('worker/worker.txt','utf8');
+ const start=worker.indexOf('async function projectCommercialCatalog232('),end=worker.indexOf('/** @param {GLDRequestEnvironment231} env */',start);
+ const terms=[{termino_id:'a',nombre:'Carne',activo:true}],base={segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[]};
+ let commerce={...base},admin={terminos_busqueda:terms},reads=0;
+ const data=()=>({commerce,prices:{precios:{}},settings:{reglas:{}},'admin:catalogs:v2':admin});
+ const ctx={KEYS:{commerce:'commerce'},GLD_PRECIOS_CLAVE162:'prices',GLD_FUNC_KEY166:'settings',URL,Request,createCache:()=>({get:async key=>{reads++;return data()[key]}}),validCommercialCatalog232:()=>true,routePublicV5:async({cache})=>({ok:true,json:async()=>({success:true,terminos_busqueda:(await cache.get('commerce')).terminos_busqueda})})};
+ const prepare=vm.runInNewContext(worker.slice(start,end)+'\nprojectCommercialCatalog232',ctx);
+ assert.equal((await prepare({})).terminos_busqueda,terms);assert.equal(reads,4);
+ commerce={...base,terminos_busqueda:[]};assert.equal((await prepare({})).terminos_busqueda.length,0);assert.equal(reads,8);
+ commerce=base;admin={};await assert.rejects(prepare({}),/Falta el catálogo de términos/);assert.equal(reads,12);
+});
+test('catálogo comercial: Guía protegida utiliza el mismo validador sin otra solicitud',async()=>{
+ const html=fs.readFileSync('plataforma/anunciantes.html','utf8'),start=html.indexOf('async function jsonpApi('),end=html.indexOf('async function gldFetchJson(',start);
+ const catalog={success:true,terminos_busqueda:[]};let requests=0,received=0;
+ const reader={commercialKnown:async()=> 'a'.repeat(64),commercialFrom:async payload=>{received++;assert.equal(payload.success,true);return catalog}};
+ const load=vm.runInNewContext(html.slice(start,end)+'\njsonpApi',{gldPaquetePublico:async()=>null,window:{GLD_PAQUETE_CIUDAD:reader},URL,AbortController,setTimeout,clearTimeout,GLD_WORKER_ORIGIN:'https://example.invalid',fetch:async url=>{requests++;const u=new URL(url);assert.equal(u.pathname,'/guide');assert.equal(u.searchParams.get('catalog_known'),'a'.repeat(64));return {ok:true,json:async()=>({success:true,results:[]})}}});
+ const response=await load({action:'guia',ciudad_id:'DOL'});assert.equal(response.commercialCatalog,catalog);assert.equal(requests,1);assert.equal(received,1);
+});
