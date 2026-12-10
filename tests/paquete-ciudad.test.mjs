@@ -563,4 +563,6 @@ test('distribuidor: catálogo comercial confirmado se recibe sólo cuando cambia
  assert.equal((await open().get('DOL')).commercialCatalog,null);assert.equal(requests.length,5);assert.equal(catalogWrites,2);
  invalid=false;legacy=true;
  assert.equal((await open().get('DOL')).commercialCatalog,null);assert.equal(requests.length,6);assert.equal(catalogWrites,2);
+ legacy=false;saved={...saved,data:{success:true,terminos_busqueda:[{nombre:'alterado'}]}};
+ assert.deepEqual((await open().get('DOL')).commercialCatalog,data);assert.equal(requests.length,7);assert.equal(requests.at(-1).searchParams.get('catalog_known'),'');assert.equal(catalogWrites,3);
 });
