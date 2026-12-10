@@ -1,7 +1,8 @@
 // Núcleo único de publicación. Los adaptadores Node y Web aportan E/S, compresión y hash.
 // No depende de disco, credenciales, GitHub, Buffer ni APIs específicas de un runtime.
 // La edición se identifica por la versión autenticada de Firebase y la huella de cada archivo: SHA-256 del gzip
-// del contenido leído, igual al hash del inventario de Firebase. Los encabezados ETag no intervienen.
+// de los bytes comprimidos exactos, vinculados al inventario autenticado. Si el runtime no reproduce la compresión,
+// se utiliza una prueba comprimida original o una asociación de contenido previamente demostrada. ETag no interviene.
 const HOSTING_FILE_HASH229=/^[0-9a-f]{64}$/;
 
 /**
@@ -401,7 +402,7 @@ const readTerritory=(read,url,observe)=>readPublicationResponse(read,url,{cache:
 async function readPublished(read,observe){
  const {response,raw:source}=await readTerritory(read,LIVE,observe);
  if(!response.ok)throw Error('No se pudo comprobar el catálogo instalado (HTTP '+response.status+').');
- return {source,hash:await sha256(await gzip(source))};
+ return {source,hash:await sha256(await gzip(source)),rawHash:await sha256(source)};
 }
 /**
  * @preserve
@@ -453,10 +454,10 @@ async function preparePublicTerritory({file,read=fetch,scheduled=false,stageUnch
  // Si no se puede leer Hosting durante un push, conservar el comportamiento de arranque.
  const installed=installedPacket?.source??existing??(await readPublished(read,observe).catch(error=>{if(scheduled)throw error;return null;}))?.source;
  const changed=revisionLine.exec(installed??'')?.[1]!==revision;
- if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash}:{})};
+ if(!changed&&scheduled&&!stageUnchanged)return {changed:false,revision,...(installedPacket?{territoryHash:installedPacket.hash,territoryRawHash:installedPacket.rawHash}:{})};
  const payload=JSON.stringify({revision,data}).replaceAll('<','\\u003c');
  await writeFile(file,'// GLD_TERRITORY_REVISION '+revision+'\n'+source.replace(MARKER,()=>payload+';'));
- return {changed,revision,...(dataOnly?{snapshot:prepared}:{}),...(installedPacket?{territoryHash:installedPacket.hash}:{})};
+ return {changed,revision,...(dataOnly?{snapshot:prepared}:{}),...(installedPacket?{territoryHash:installedPacket.hash,territoryRawHash:installedPacket.rawHash}:{})};
 }
 return {preparePublicTerritory,publishedSnapshot};
 }
@@ -508,11 +509,11 @@ async function readJson(read, url, settings) {
 /**
  * @preserve
  * @returns {Promise<{cutoff?:number,changed?:boolean,watermark?:boolean,manifest?:GLDCutManifest231}>}
- * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,baseVersion?:string,coordinationToken?:string}} settings
+ * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,territoryRawHash?:string,baseVersion?:string,coordinationToken?:string}} settings
  */
 async function publicarPaquetes(settings) {
   const {mode,stage,forceStage=false,cutoff=ultimoCorte(),read=fetch,urgentScope,reusePublished=false,privateSeparate=false,verifyPublished=false,
-  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryHash,baseVersion,coordinationToken}=settings;
+  identity=defaultIdentity,observe,planPath,recoverCurrent=false,ghSummaryPath,territoryHash,territoryRawHash,baseVersion,coordinationToken}=settings;
   /**
    * @preserve
    * @param {Record<string,unknown>} body
@@ -566,7 +567,7 @@ async function publicarPaquetes(settings) {
     if(base.status!==200&&base.status!==404)throw Error('Falta estado del índice publicado.');
     if(base.status===200)base.hash=await sha256(await gzip(indexSource));
     const contentHash=previous&&await sha256(JSON.stringify({manifest:previous.manifest,schema:previous.schema}));
-    await writeFile(planPath,JSON.stringify({...base,cutoff:previous?.cutoff,contentHash,...(territoryHash?{territoryHash}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
+    await writeFile(planPath,JSON.stringify({...base,rawHash:previous?await sha256(indexSource):null,cutoff:previous?.cutoff,contentHash,...(territoryHash?{territoryHash,territoryRawHash}:{}),...(baseVersion?{version:baseVersion}:{})}),{mode:0o600});
   }
   if (mode === 'preserve' && !previous) return {changed:false};
   const manifest = previous?.manifest ?? {};
@@ -648,6 +649,43 @@ const site='sites/anunciantes-guialocal';
 const api='https://firebasehosting.googleapis.com/v1beta1/';
 const packageRoot='/plataforma/paquetes-ciudad/';
 const manifestPath=packageRoot+'publicacion.json';
+
+// Las pruebas vinculan bytes comprimidos reales a un inventario autenticado, no a una versión de zlib.
+const territoryPath='/plataforma/territorio-cache.js';
+/** @param {string} path */
+const baseFile=path=>path===manifestPath||path===territoryPath;
+/** @param {Uint8Array} bytes */
+function encodeHostingProof238(bytes){
+ let raw='';for(let start=0;start<bytes.length;start+=8192)raw+=String.fromCharCode(...bytes.subarray(start,start+8192));return btoa(raw);
+}
+/** @param {string} encoded @param {string|undefined} expected */
+async function decodeHostingProof238(encoded,expected){
+ if(typeof encoded!=='string'||encoded.length>1800000||!expected||!HOSTING_FILE_HASH229.test(expected))throw Error('Prueba comprimida de Hosting inválida.');
+ const packed=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+ if(await sha256(packed)!==expected)throw Error('La prueba comprimida no coincide con el inventario de Hosting.');
+ const reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+ let raw='',size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16*1024*1024)throw Error('Prueba comprimida demasiado grande.');raw+=decoder.decode(value,{stream:true});}return raw+decoder.decode();}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+/** @typedef {(path:string,hash:string,rawHash:string)=>Promise<boolean>} GLDBaseProofCheck238 */
+/** @typedef {[string,string,string]} GLDVerifiedProof238 */
+/** @param {string} path @param {string|undefined} hash @param {string|undefined|null} rawHash @param {GLDBaseProofCheck238|undefined} verifyBase */
+async function knownBase238(path,hash,rawHash,verifyBase){
+ return Boolean(baseFile(path)&&hash&&rawHash&&HOSTING_FILE_HASH229.test(hash)&&HOSTING_FILE_HASH229.test(rawHash)&&verifyBase&&await verifyBase(path,hash,rawHash));
+}
+/** @param {[string,string][]|undefined} proofs @param {Map<string,string>} inventory */
+async function readProofs238(proofs,inventory){
+ /** @type {Map<string,string>} */ const decoded=new Map();
+ if(proofs===undefined)return decoded;
+ if(!Array.isArray(proofs)||proofs.length>2)throw Error('Conjunto de pruebas comprimidas inválido.');
+ for(const entry of proofs){
+  if(!Array.isArray(entry)||entry.length!==2||!baseFile(entry[0])||decoded.has(entry[0]))throw Error('Archivo de prueba comprimida no autorizado.');
+  decoded.set(entry[0],await decodeHostingProof238(entry[1],inventory.get(entry[0])));
+ }
+ return decoded;
+}
+
 /**
  * @preserve
  * @param {string} path
@@ -748,9 +786,9 @@ function hostingApi(token,read,observe){
  }
 /**
  * @preserve
- * @param {{expected:string,version:string,token:string,files:[string,string][],allowRemovals:boolean,urgent?:boolean,territoryCode?:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ * @param {{expected:string,version:string,token:string,files:[string,string][],allowRemovals:boolean,urgent?:boolean,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],verifyBase?:GLDBaseProofCheck238,rememberProofs?:(entries:GLDVerifiedProof238[])=>Promise<void>,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
  */
-async function verifyReleaseData({expected,version,token,files,allowRemovals,urgent=false,territoryCode,read=fetch,observe=()=>{}}){
+async function verifyReleaseData({expected,version,token,files,allowRemovals,urgent=false,territoryCode,baseProofs,candidateProofs,verifyBase,rememberProofs,read=fetch,observe=()=>{}}){
  const {call}=hostingApi(token,read,observe);
  if(![expected,version].every(value=>/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value)))throw Error('Versión Hosting inválida.');
  const [meta,base,next]=await Promise.all([call(version),hostingFileInventory(call,expected),hostingFileInventory(call,version)]);
@@ -761,29 +799,43 @@ async function verifyReleaseData({expected,version,token,files,allowRemovals,urg
   for(const [path,hash] of base)if(!path.startsWith(packageRoot)&&next.get(path)!==hash)throw Error('Una urgencia no puede modificar software ni archivos ajenos.');
   for(const [path,hash] of next)if(!path.startsWith(packageRoot)&&base.get(path)!==hash)throw Error('Una urgencia no puede incorporar archivos ajenos.');
  }
+ if(baseProofs!==undefined&&(allowRemovals||urgent))throw Error('Pruebas externas de base no admitidas en una edición de datos o urgente.');
+ if(territoryCode!==undefined&&allowRemovals)throw Error('Código territorial no admitido en una edición de datos.');
+ if(territoryCode!==undefined&&urgent)throw Error('Código territorial no admitido en una urgencia.');
+ const provenBase=await readProofs238(baseProofs,base),provenNext=await readProofs238(candidateProofs,next);
+ /** @type {GLDVerifiedProof238[]} */ const pairs=[];
+ /** @param {string} path @param {string|undefined} hash @param {string} body */
+ const record=async(path,hash,body)=>{if(baseFile(path)&&hash)pairs.push([path,hash,await sha256(body)]);};
+ for(const [path,body] of provenBase)await record(path,base.get(path),body);
+ /** @param {string} path @param {string} body */
+ const matchesNext=async(path,body)=>provenNext.has(path)?provenNext.get(path)===body:next.get(path)===await sha256(await gzip(body));
  const verified=new Map();
  for(const [path,body] of files){
-  if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||next.get(path)!==await sha256(await gzip(body)))
+  if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||!await matchesNext(path,body))
    throw Error('La huella del archivo preparado no coincide: '+path);
   if(path.startsWith(packageRoot)&&path!==manifestPath&&base.has(path)&&base.get(path)!==next.get(path))
    throw Error('Un paquete inmutable no puede cambiar conservando la misma revisión: '+path);
-  verified.set(path,body);
+  verified.set(path,body);await record(path,next.get(path),body);
  }
- const territoryPath='/plataforma/territorio-cache.js';
  if(territoryCode!==undefined){
-  if(allowRemovals||urgent||await sha256(await gzip(territoryCode))!==next.get(territoryPath))
-   throw Error('El código territorial no coincide con la versión finalizada.');
+  if(!await matchesNext(territoryPath,territoryCode))
+   throw Error('Los bytes del código territorial no coinciden con el inventario finalizado de Hosting.');
   const {response,raw}=await readPublicationResponse(read,new URL(territoryPath,'https://anunciantes-guialocal.web.app'),
    {cache:'no-store',signal:AbortSignal.timeout(12000)},
    (response,raw,complete)=>observe({service:'hosting',method:'GET',path:territoryPath,status:response?.status??null,responseBodyBytes:raw===undefined?null:byteLength(raw),complete}));
-  if(!response.ok||await sha256(await gzip(raw))!==base.get(territoryPath)||
-     !isDeepStrictEqual(territoryPublicationParts(raw),territoryPublicationParts(territoryCode)))
+  const baseHash=base.get(territoryPath);
+  if(!response.ok||!(provenBase.has(territoryPath)?provenBase.get(territoryPath)===raw:await sha256(await gzip(raw))===baseHash||await knownBase238(territoryPath,baseHash,await sha256(raw),verifyBase)))
+   throw Error('El catálogo territorial servido no corresponde al inventario activo de Hosting.');
+  if(!isDeepStrictEqual(territoryPublicationParts(raw),territoryPublicationParts(territoryCode)))
    throw Error('El cambio de código alteraría la edición territorial confirmada.');
+  await record(territoryPath,baseHash,raw);await record(territoryPath,next.get(territoryPath),territoryCode);
   verified.set(territoryPath,territoryCode);
  }
+ for(const path of provenNext.keys())if(!verified.has(path))throw Error('Prueba candidata sin cuerpo autorizado: '+path);
  for(const [path,hash] of next)if(isPublishedData(path)&&base.get(path)!==hash&&!verified.has(path))
   throw Error('Hosting intentó cambiar datos sin aprobación del coordinador: '+path);
  if(!allowRemovals)for(const path of base.keys())if(isPublishedData(path)&&!next.has(path))throw Error('Hosting intentó retirar un archivo confirmado: '+path);
+ if(rememberProofs&&pairs.length)await rememberProofs(pairs);
  return verified;
 }
 /**
@@ -804,12 +856,12 @@ async function releaseHostingVersion(settings){
 }
 /**
  * @preserve
- * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
+ * @typedef {{version?:string,status?:number,hash?:string|null,rawHash?:string|null,territoryHash?:string|null,territoryRawHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
  * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
- * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,files?:[string,string][]})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],files?:[string,string][]})=>Promise<unknown>,verifyBase?:GLDBaseProofCheck238,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
  */
 async function deployHosting(settings){
-  const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,checkpoint=async(_state)=>{},resume}=settings;
+  const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,verifyBase,checkpoint=async(_state)=>{},resume}=settings;
   if(typeof mode!=='string'||!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
   const rollback=mode==='rollback'||mode==='rollback-check';
   const overlay=mode==='overlay';
@@ -831,9 +883,9 @@ async function deployHosting(settings){
   const previous=await listFiles(active);
   if(baseIndex){
     const indexHash=HOSTING_FILE_HASH229.test(String(baseIndex.hash))?baseIndex.hash:null,territoryHash=HOSTING_FILE_HASH229.test(String(baseIndex.territoryHash))?baseIndex.territoryHash:null;
-    if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||previous.get(manifestPath)!==indexHash))
+    if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||(previous.get(manifestPath)!==indexHash&&!await knownBase238(manifestPath,previous.get(manifestPath),baseIndex.rawHash,verifyBase))))
       throw staleIndex();
-    if((seo||data)&&(!territoryHash||previous.get('/plataforma/territorio-cache.js')!==territoryHash))
+    if((seo||data)&&(!territoryHash||(previous.get(territoryPath)!==territoryHash&&!await knownBase238(territoryPath,previous.get(territoryPath),baseIndex.territoryRawHash,verifyBase))))
       throw staleTerritory();
   }else if(seo||data)throw Error('Falta el plan de la edición vigente.');
   if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
@@ -843,11 +895,25 @@ async function deployHosting(settings){
    */
   const activate=async version=>{
     if(release){
-     const territoryPath='/plataforma/territorio-cache.js';
-     const territoryCode=(mode==='overlay'||mode==='code')&&staged.includes(territoryPath)
-      ?await readFile(join(stage,territoryPath),'utf8'):undefined;
+     const software=mode==='overlay'||mode==='code';
+     /** @type {[string,string][]} */ const baseProofs=[];
+     /** @type {[string,string][]} */ const candidateProofs=[];
+     const territoryCode=software&&staged.includes(territoryPath)&&result.get(territoryPath)!==previous.get(territoryPath)?await readFile(join(stage,territoryPath),'utf8'):undefined;
+     if(software||mode==='data'||mode==='watermark'||mode==='urgent'){
+      for(const path of [manifestPath,territoryPath]){
+       if(software&&previous.has(path)){
+        const {response,raw}=await readPublicationResponse(read,new URL(path,'https://anunciantes-guialocal.web.app'),{cache:'no-store',signal:AbortSignal.timeout(12000)},(response,body,complete)=>observe({service:'hosting',method:'GET',path,status:response?.status??null,responseBodyBytes:body===undefined?null:byteLength(body),complete,proof:true}));
+        if(!response.ok)throw Error('No se pudo comprobar el archivo activo: '+path);
+        const packed=await gzip(raw),hash=previous.get(path);
+        if(await sha256(packed)===hash)baseProofs.push([path,encodeHostingProof238(packed)]);
+        else if(!await knownBase238(path,hash,await sha256(raw),verifyBase))throw Error('No se pudo vincular el archivo activo con su inventario: '+path);
+       }
+       const hash=result.get(path);
+       if(hash&&hash!==previous.get(path)&&changed.has(hash))candidateProofs.push([path,encodeHostingProof238(changed.get(hash))]);
+      }
+     }
      const urgentFiles=mode==='urgent'?await Promise.all(staged.map(async path=>/** @type {[string,string]} */ (['/stage'+path,await readFile(join(stage,path),'utf8')]))):undefined;
-     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode}),...(urgentFiles?{files:urgentFiles}:{})});
+     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode}),...(baseProofs.length?{baseProofs}:{}),...(candidateProofs.length?{candidateProofs}:{}),...(urgentFiles?{files:urgentFiles}:{})});
      return {previous:active,version,metrics};
     }
     if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
@@ -893,7 +959,7 @@ async function deployHosting(settings){
       });
       if(!response.ok)throw Error('No se pudo comprobar el catálogo territorial instalado.');
       const installed=await response.text();
-      if(await sha256(await gzip(installed))!==previous.get(territoryPath))
+      if(await sha256(await gzip(installed))!==previous.get(territoryPath)&&!await knownBase238(territoryPath,previous.get(territoryPath),await sha256(installed),verifyBase))
         throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
       const candidate=await readFile(join(stage,territoryPath),'utf8');
       if(!isDeepStrictEqual(territoryPublicationParts(installed),territoryPublicationParts(candidate)))
@@ -930,8 +996,10 @@ async function deployHosting(settings){
     if(files.some(path=>path.startsWith(packageRoot)&&!expected.has(path)))throw Error('Archivo de paquete fuera del índice.');
   }
   for(const path of files){
-    const bytes=await gzip(await readFile(join(stage,path)));
-    const hash=await sha256(bytes);
+    const raw=await readFile(join(stage,path));
+    const bytes=await gzip(raw);
+    const hash=await sha256(bytes),old=previous.get(path);
+    if(old&&hash!==old&&baseFile(path)&&await knownBase238(path,old,await sha256(raw),verifyBase)){result.set(path,old);continue;}
     result.set(path,hash);
     changed.set(hash,bytes);
   }
