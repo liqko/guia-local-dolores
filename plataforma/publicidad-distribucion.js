@@ -4,7 +4,30 @@
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const hash=v=>{let n=2166136261;for(const c of seed+v)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0;};
  const id=b=>String(b.publicidad_id||b.id||b.titulo||JSON.stringify(b));
- const level=b=>[4,5,6].includes(Number(b.nivel))?Number(b.nivel):4;
+ const level=b=>[1,2,3,4,5,6].includes(Number(b.nivel))?Number(b.nivel):4;
+ const campaign=b=>[1,2].includes(level(b));
+ const priority=b=>campaign(b)?2:level(b);
+ // Las campañas llegan elegibles desde la publicación del servidor. No se habilitan aquí.
+ // Reservar representación de las tres bandas cuando hay espacio; sin vender posiciones.
+ function interleaveCampaigns(pool,slots,context){
+  const campaigns=pool.filter(campaign);if(!campaigns.length||context.constrained)return null;
+  const bands=[pool.filter(b=>level(b)===6),campaigns,pool.filter(b=>level(b)===5)].filter(g=>g.length);
+  const other=pool.filter(b=>!campaign(b)&&level(b)!==6&&level(b)!==5);
+  const page=Math.max(1,Math.floor(Number(context.page)||1));
+  const distinct=g=>new Set(g.map(b=>String(b.anunciante_id||id(b)))).size;
+  const take=(g,n,p=page)=>wheel147(g,n,{...context,page:p,slotsPerPage:n});
+  // En páginas cortas alternar las bandas que no caben, sin excluirlas permanentemente.
+  if(slots===1&&bands.length>1){const i=(page-1)%bands.length;return take(bands[i],1,Math.floor((page-1)/bands.length)+1);}
+  if(slots===2&&bands.length===3){const i=1+(page-1)%2;return [...take(bands[0],1),...take(bands[i],1,Math.floor((page-1)/2)+1)];}
+  let remaining=slots;const result=[];
+  for(let i=0;i<bands.length;i++){
+   const count=Math.min(distinct(bands[i]),Math.max(0,remaining-(bands.length-i-1)));
+   if(count){result.push(...take(bands[i],count));remaining-=count;}
+  }
+  if(remaining&&other.length){const n=Math.min(remaining,distinct(other));result.push(...take(other,n));remaining-=n;}
+  if(remaining)result.push(...wheel147(pool,remaining,{...context,slotsPerPage:Math.max(slots,Number(context.slotsPerPage)||slots)}));
+  return result;
+ }
  function sequence(rows,slots,context={}){
   if((rows||[]).some(b=>b.reglas_version===147))return sequence147(rows,slots,context);
   slots=Math.max(0,Number(slots)||0);if(!slots)return [];
@@ -28,6 +51,7 @@
   const page=Math.max(1,Number(context.page)||1),perPage=Math.max(slots,Number(context.slotsPerPage)||4);
   const take=(group,n,offset)=>{const result=[];for(let i=0;i<Math.min(n,group.length);i++)result.push(group[(offset+i)%group.length]);return result;};
   if(constrained)return take(pool,slots,(page-1)*perPage);
+  const interleaved=interleaveCampaigns(pool,slots,context);if(interleaved)return interleaved;
   const premium=pool.filter(b=>level(b)===6),other=pool.filter(b=>level(b)!==6);
   const reserve=premium.length?Math.min(2,slots,premium.length):0;
   const result=take(premium,reserve,(page-1)*2);
@@ -49,6 +73,7 @@
   };
   const pool=[...new Map((rows||[]).map(b=>[id(b),b])).values()];
   if(!pool.length)return [];
+  const interleaved=interleaveCampaigns(pool,slots,context);if(interleaved)return interleaved;
   const bands=context.constrained?[
     pool.filter(b=>relevance(b)===0),
     pool.filter(b=>relevance(b)===1),
@@ -77,13 +102,13 @@
   if(!slots)return [];
   // One advertiser owns its positions, regardless of the number of active pieces.
   const groups=new Map();
-  for(const row of pool){const key=String(row.anunciante_id||id(row));if(!groups.has(key))groups.set(key,{key,weight:Math.max(1,Math.floor(Number(row.posiciones)||1)),level:level(row),pieces:[],credit:0,turns:0});groups.get(key).pieces.push(row);}
+  for(const row of pool){const key=String(row.anunciante_id||id(row));if(!groups.has(key))groups.set(key,{key,weight:Math.max(1,Math.floor(Number(row.posiciones)||1)),level:priority(row),pieces:[],credit:0,turns:0});groups.get(key).pieces.push(row);}
   const advertisersPool=[...groups.values()].sort((a,b)=>b.level-a.level||hash(a.key)-hash(b.key));
   for(const g of advertisersPool)g.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
   const total=advertisersPool.reduce((n,g)=>n+g.weight,0),page=Math.max(1,Math.floor(Number(context.page)||1)),perPage=Math.max(slots,Math.floor(Number(context.slotsPerPage)||4));
   const offset=(page-1)*perPage,result=[];
   for(let turn=0;turn<offset+slots;turn++){
-   if(turn&&turn%total===0){for(const lvl of [6,5,4]){const indices=advertisersPool.map((g,i)=>g.level===lvl?i:-1).filter(i=>i>=0);if(indices.length<2)continue;const ordered=indices.map(i=>advertisersPool[i]);ordered.push(ordered.shift());indices.forEach((index,i)=>advertisersPool[index]=ordered[i]);}}
+   if(turn&&turn%total===0){for(const lvl of [6,5,4,3,2]){const indices=advertisersPool.map((g,i)=>g.level===lvl?i:-1).filter(i=>i>=0);if(indices.length<2)continue;const ordered=indices.map(i=>advertisersPool[i]);ordered.push(ordered.shift());indices.forEach((index,i)=>advertisersPool[index]=ordered[i]);}}
    let winner=advertisersPool[0];
    for(const g of advertisersPool){g.credit+=g.weight;if(g.credit>winner.credit)winner=g;}
    winner.credit-=total;
