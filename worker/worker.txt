@@ -5524,7 +5524,7 @@ async function publicidadPanelDataV2({db,cache,advertiserId,featureEnabled,confi
   return{
     success:true,
     config,
-    publicidad_reglas_version:147,
+    publicidad_reglas_version:147,publicidad_campanias_version:1,
     cupo:{
       activas,
       activas_max:Number(config.activas_max||0),
@@ -6300,7 +6300,7 @@ async function advertiserDetailV2({ db, advertiserId }) {
   ]);
   const admin=ownership.fence.doc,relations=ownership.rows;
   if (!advertiser && !admin) return { success: false, message: "Anunciante no encontrado" };
-  return { success: true, publicidad_reglas_version:147, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, propietarios:await ownerSummaries159(db,relations), revision_titularidad:admin&&ownership.fence.updateTime&&relations.length<501?await ownershipRevision155(relations,admin):null, relaciones: await Promise.all(relations.map(async row=>({...publicRelation155(row),revision:await wholeRevisionInternal(row)}))), revision_vinculo_nuevo:await wholeRevisionInternal({}), uso_funcionalidades: await advertiserUsageV62(db,aid) };
+  return { success: true, publicidad_reglas_version:147, publicidad_campanias_version:1, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, propietarios:await ownerSummaries159(db,relations), revision_titularidad:admin&&ownership.fence.updateTime&&relations.length<501?await ownershipRevision155(relations,admin):null, relaciones: await Promise.all(relations.map(async row=>({...publicRelation155(row),revision:await wholeRevisionInternal(row)}))), revision_vinculo_nuevo:await wholeRevisionInternal({}), uso_funcionalidades: await advertiserUsageV62(db,aid) };
 }
 /** @param {{db:Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'> & {subscriberRelations:(sid:string)=>Promise<GLDRecord228[]>},subscriberId:unknown}} options */
 async function subscriberDetailV2({ db, subscriberId }) {
@@ -9024,6 +9024,8 @@ function gldValidarParametrosIndividuales202(previous,next,globalRules){
    // Se preservan campos históricos y comerciales. Sólo los límites numéricos del
    // catálogo general son parte de la regla de excepciones.
    const globalLimit=global[field];
+   // El límite de piezas institucionales no es el cupo comercial general.
+   if(id==='PUBLICIDAD'&&institutionalAdvertising246(previous?.nivel)&&cfg.modalidad==='CAMPANIA'&&['activas_max','posiciones'].includes(field))continue;
    if(!isQuotaInteger231(globalLimit))continue;
    if(JSON.stringify(old[field])===JSON.stringify(value))continue;
    if(!isQuotaInteger231(value)||value< -1)throw httpError('Parámetro inválido: '+id+' / '+field,400);
@@ -9110,7 +9112,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
   if(adminPatch.funcionalidades_config){
     // Consultar las reglas publicadas en caché; sin agregar lecturas Firestore.
     const generalPacket=await gldFuncPacket166(cache,db,false);
-    gldValidarParametrosIndividuales202(commercialSource.doc,adminPatch.funcionalidades_config,generalPacket.reglas);
+    gldValidarParametrosIndividuales202({...commercialSource.doc,nivel:adminPatch.nivel??commercialSource.doc.nivel},adminPatch.funcionalidades_config,generalPacket.reglas);
     // Al cambiar el cupo activo en la ficha, actualizar también el campo de
     // cantidad usado por rutas antiguas. No se agrega una segunda excepción.
     for(const id of ['EVENTOS','ACTIVIDADES','PROMOS']){
