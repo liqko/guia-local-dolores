@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 243             ║
-// ║          VERSIÓN 243 · VINCULACIÓN DE SUSCRIPTORES              ║
+// ║                GUÍA LOCAL DOLORES · WORKER 244             ║
+// ║          VERSIÓN 244 · DATOS DE MEDIOS LOCALES              ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '243';
+const WORKER_VERSION = '244';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -2029,6 +2029,40 @@ var bool2 = (/** @type {unknown} */ v) => {
 };
 var ids = (/** @type {unknown} */ v) => Array.isArray(v) ? v.map(text4).filter(Boolean) : text4(v).split(/[;,|\n]/).map(text4).filter(Boolean);
 var guideCityKey = (/** @type {unknown} */ cityId) => "guide:city:v1:" + text4(cityId);
+// Datos específicos del anunciante CAT015. La señal se guarda en privado hasta
+// definir la regla comercial que autorice su proyección pública.
+const MEDIA_TYPES243=['fm','am','online','stream','digital','grafico','tv'];
+/** @param {unknown} value @param {unknown} categories */
+function mediaDetails243(value,categories){
+ const isMedia=ids(categories).includes('CAT015');
+ if(value==null)return null;
+ if(!isMedia)throw httpError('Los datos del medio requieren la categoría Medios de Comunicación.',400);
+ if(typeof value!=='object'||Array.isArray(value))throw httpError('Datos del medio inválidos.',400);
+ const raw=/** @type {GLDRecord228} */ (value);
+ if(Object.keys(raw).some(k=>!['tipo','frecuencia','url_transmision'].includes(k)))throw httpError('Campo de medio desconocido.',400);
+ const tipo=String(raw.tipo??'').trim(),frecuencia=String(raw.frecuencia??'').trim().replace(',','.'),signal=String(raw.url_transmision??'').trim();
+ if(!MEDIA_TYPES243.includes(tipo))throw httpError('Seleccioná un tipo de medio válido.',400);
+ if(frecuencia&&(!['fm','am'].includes(tipo)||!/^\d{1,5}(?:\.\d{1,3})?$/.test(frecuencia)||Number(frecuencia)<=0))throw httpError('Frecuencia inválida para el tipo de medio.',400);
+ if(signal){
+  if(!['fm','am','online','stream','tv'].includes(tipo)||signal.length>2048)throw httpError('URL de transmisión no admitida.',400);
+  let u;try{u=new URL(signal);}catch{throw httpError('URL de transmisión inválida.',400);}
+  if(u.protocol!=='https:'||u.username||u.password)throw httpError('La transmisión debe utilizar una URL HTTPS pública, sin credenciales.',400);
+ }
+ return {tipo,frecuencia,url_transmision:signal};
+}
+/** @param {GLDRecord228} record */
+function publicMediaDetails243(record){
+ if(!ids(record.categoria_ids??record.categoria_id).includes('CAT015')||!record.medio_comunicacion)return null;
+ const data=/** @type {GLDRecord228} */ (record.medio_comunicacion);
+ if(!MEDIA_TYPES243.includes(String(data.tipo)))return null;
+ return {tipo:String(data.tipo),frecuencia:['fm','am'].includes(String(data.tipo))?String(data.frecuencia??''):''};
+}
+/** @param {GLDRecord228|null|undefined} current @param {GLDRecord228} patch */
+function normalizeMediaPatch243(current,patch){
+ const categories=patch.categoria_ids??patch.categoria_id??current?.categoria_ids??current?.categoria_id;
+ if(Object.hasOwn(patch,'medio_comunicacion'))patch.medio_comunicacion=mediaDetails243(patch.medio_comunicacion,categories);
+ else if(current?.medio_comunicacion&&!ids(categories).includes('CAT015'))patch.medio_comunicacion=null;
+}
 const REDES_WEB_FIELDS=['instagram','facebook','youtube','tiktok','linkedin','x','web'];
 function redesWebComunes(/** @type {unknown} */ value){
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Configuración de redes y web inválida.');
@@ -5816,6 +5850,7 @@ function buildGuideCardBaseV2({ advertiser, admin, sedes, catalogs, territory, c
     id: text41(advertiser.id || advertiser.anunciante_id),
     nombre: text41(advertiser.nombre),
     redes_web_comunes: advertiser.redes_web_comunes||null,
+    ...(publicMediaDetails243(advertiser)?{medio_comunicacion:publicMediaDetails243(advertiser)}:{}),
     ...Object.fromEntries(["pet","eco","gayfriendly"].filter(k=>Object.hasOwn(advertiser,k)).map(k=>[k,advertiser[k]])),
     ...(advertiser.administracion_publicacion?{administracion_publicacion:{estado:publicationAuthority(advertiser)}}:{}),
     contenido_adulto:adultFlag(advertiser.contenido_adulto),revision_adulto:advertiser.revision_adulto||"NO_APLICA",estado_moderacion:advertiser.estado_moderacion||"PUBLICADO",
@@ -7443,7 +7478,7 @@ function newSedeId(/** @type {unknown} */ advertiserId){
   return "SED-"+text(advertiserId)+"-"+crypto.randomUUID().replace(/-/g,"").slice(0,10);
 }
 const DATA_ALLOWED=new Set([
-  "contenido_adulto","redes_web_comunes","actividad","descripcion","tags","logo","link","segmento_id","categoria_id","categoria_ids",
+  "contenido_adulto","redes_web_comunes","medio_comunicacion","actividad","descripcion","tags","logo","link","segmento_id","categoria_id","categoria_ids",
   "img1","img2","img3","img4","img5","img6","img7","img8","img9","img10"
 ]);
 const SEDE_ALLOWED=new Set([
@@ -7486,6 +7521,7 @@ async function commerceSetDatosV3({db,cache,advertiserId,body}){
   const reader=db.panelReadDb?db.panelReadDb():db;
   let existingAdult=await reader.get("anunciantes",advertiserId);
   if(existingAdult&&db.rememberPanelRows)db.rememberPanelRows("anunciantes",[existingAdult]);
+  normalizeMediaPatch243(existingAdult,patch);
   let delta=changedFieldsV1(existingAdult,patch);
   if(!Object.keys(delta).length)return{success:true,updated:false,id:advertiserId,patch:{}};
   // No consultar el catálogo para cambios que no involucran cupos (p. ej. segmento).
@@ -7495,7 +7531,7 @@ async function commerceSetDatosV3({db,cache,advertiserId,body}){
   if(!/^[a-f0-9]{64}$/.test(String(body.revision_datos||'')))throw httpError('Volvé a abrir los datos del anuncio antes de guardar.',409);
   const version=await db.getVersioned('anunciantes',advertiserId);
   if(!version.doc||!version.updateTime||body.revision_datos!==await wholeRevisionInternal(version.doc))throw httpError('Los datos del anuncio cambiaron mientras los editabas. Volvé a abrirlos antes de guardar.',409);
-  existingAdult=version.doc;delta=changedFieldsV1(existingAdult,patch);
+  existingAdult=version.doc;normalizeMediaPatch243(existingAdult,patch);delta=changedFieldsV1(existingAdult,patch);
   await requireAdvertiserCity({db:reader,cache,advertiserId,advertiser:existingAdult});
   if(!limites&&requiereCupos(delta))limites=await commerceLoadLimitsV153({db,cache,advertiserId});
   await validateCommerceFieldsV86({db,cache,advertiserId,patch:delta,limits:limites});
@@ -7802,6 +7838,10 @@ function applyCardData(card, patch, catalogs) {
     const map = mapBy3(catalogs.categorias, "categoria_id");
     out2.categoria_ids = vals;
     out2.categorias = vals.map((id4) => map.get(id4)).filter(Boolean).map((x) => text56(x.nombre)).filter(Boolean);
+  }
+  if(Object.hasOwn(patch,"medio_comunicacion")||Object.hasOwn(patch,"categoria_ids")||Object.hasOwn(patch,"categoria_id")){
+    const media=publicMediaDetails243({...out2,...(Object.hasOwn(patch,"medio_comunicacion")?{medio_comunicacion:patch.medio_comunicacion}:{})});
+    if(media)out2.medio_comunicacion=media;else delete out2.medio_comunicacion;
   }
   return out2;
 }
@@ -9281,6 +9321,7 @@ async function updateAdvertiserProfileV2({ db, cache, auth, advertiserId, payloa
   const version=await db.getVersioned('anunciantes',aid);
   if(!version.doc||!version.updateTime||payload.revision_perfil!==await fieldRevisionInternal(version.doc,PROFILE_REVISION_FIELDS_INTERNAL))throw httpError('Los datos cambiaron mientras los editabas. Volvé a abrir la ficha para conservar ambos cambios.',409);
   await requireAdvertiserCity({db,cache,advertiserId:aid,advertiser:version.doc});
+  normalizeMediaPatch243(version.doc,patch);
   const savedProfile=await db.patch("anunciantes", aid, patch, { mustExist: true,updateTime:version.updateTime });
   await patchGuideAdvertiserDataFromCacheV2({ cache, advertiserId: aid, patch });
   return {
@@ -13640,6 +13681,7 @@ async function prepareAdvertiserCreation({body,cache,aid,now,level}){
  const byCity=(/** @type {string} */ v)=>cities.filter((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id).trim()===String(v||'').trim()||String(c.ciudad_visible||c.nombre||'').trim().toLowerCase()===String(v||'').trim().toLowerCase());
  const info=body.datos&&typeof body.datos==='object'&&!Array.isArray(body.datos)?body.datos:{};
  const sharedNetworks=info.redes_web_comunes?redesWebComunes(info.redes_web_comunes):null;
+ const mediaDetails=mediaDetails243(info.medio_comunicacion,info.categoria_id);
  const submitted=Array.isArray(body.sedes)?body.sedes:null;
  const sourceSedes=submitted||[{ciudad_id:body.ciudad,nombre_sede:'Principal',direccion:body.direccion,whatsapp:body.whatsapp,mail:body.mail,web:body.web}];
  if(submitted&&(!sourceSedes.length||sourceSedes.length>100||sourceSedes.some((/** @type {unknown} */ row)=>!row||typeof row!=='object'||Array.isArray(row))))
@@ -13705,6 +13747,7 @@ async function prepareAdvertiserCreation({body,cache,aid,now,level}){
    web:String(validSedes[0].web||body.web||''),ciudad_id:city,
    ...adultFields({}, {contenido_adulto:adultFlag(info.contenido_adulto??body.contenido_adulto)}),
    ...(sharedNetworks?{redes_web_comunes:sharedNetworks}:{}),
+   ...(mediaDetails?{medio_comunicacion:mediaDetails}:{}),
    creado_en:now,actualizado_en:now
  };
  const sedeRows=validSedes.map((sede,index)=>({
