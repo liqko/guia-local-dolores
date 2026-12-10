@@ -1100,6 +1100,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
   </div>
 </div>
 <section class="gld-search-panel" aria-label="Buscar en la guía">
+  <div id="gldMediosIntro" hidden><h1 style="font-size:1.4rem;margin:0 0 4px">Medios locales</h1><p style="margin:0">Encontrá las radios, canales de streaming y otros medios de comunicación de tu ciudad.</p></div>
   <div class="gld-search-main gld-filter-section" aria-label="Buscador general">
     <label class="gld-filter-title" for="buscadorGlobal">BUSCADOR GENERAL · NOMBRE, PALABRA CLAVE O TAG</label>
     <div class="gld-unified-controls">
@@ -1151,9 +1152,18 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 <button aria-label="Volver arriba" class="top-button" id="topBtn" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Volver arriba">↑</button>
 <div id="modalImg" style="display:none"></div>
 <script>
+    const gldVistaMedios=new URLSearchParams(location.search).get("vista")==="medios";
+    if(gldVistaMedios){
+      document.title="Medios locales · Guía Local";
+      document.getElementById("gldMediosIntro").hidden=false;
+      document.querySelector(".gld-search-panel").setAttribute("aria-label","Buscar medios locales");
+      document.querySelector(".gld-filter-title").textContent="BUSCAR MEDIOS";
+      const input=document.getElementById("buscadorGlobal");input.placeholder="Nombre del medio";input.setAttribute("aria-label","Buscar medios locales");
+      document.getElementById("gldFiltrosAmpliados").style.setProperty("display","none","important");
+    }
     let banners = [];
     let publicidadContexto={};
-    let publicidadDistribucion194={habilitado:true,cada_tarjetas:2};
+    let publicidadDistribucion194={habilitado:!gldVistaMedios,cada_tarjetas:2};
 
 
     function gldPedirSubirACabeceraCarcasa_(){
@@ -1190,7 +1200,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
 
     function gldModuloPostEstado(estado, detalle=''){
-      try{ window.parent.postMessage({tipo:'gldModuloEstado',modulo:'guia',estado:estado,detalle:String(detalle||'')},'*'); }catch(e){}
+      try{ window.parent.postMessage({tipo:'gldModuloEstado',modulo:gldVistaMedios?'medios':'guia',estado:estado,detalle:String(detalle||'')},'*'); }catch(e){}
     }
     function gldModuloBloquear(mensaje){
       document.body.classList.remove('gld-modulo-listo');
@@ -1996,7 +2006,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return out;
         }
 
-        const anunciantesData = data.map(hidratarItem);
+        const anunciantesData = data.map(hidratarItem).filter(item=>!gldVistaMedios||canonicalCategoriaIds(item).includes("CAT015")||String(item.categoria||"").split(/[;,|]+/).some(nombre=>normalizar(nombre)==="medios de comunicacion"));
         const serviciosData = anunciantesData;
 
         function accionesSeleccionadas(){
@@ -3457,7 +3467,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
 
         // Los módulos secundarios se cargan DESPUÉS y nunca bloquean la Guía.
         Promise.allSettled([
-          obtenerBannersPromise(),
+          gldVistaMedios?Promise.resolve({publicidades:[]}):obtenerBannersPromise(),
           obtenerEventosPromise(),
           obtenerPromosPromise(),
           obtenerActividadesPromise()
