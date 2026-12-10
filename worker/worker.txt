@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 237             ║
-// ║          VERSIÓN 237 · CONTINUIDAD DE GRAN HERMANO            ║
+// ║                GUÍA LOCAL DOLORES · WORKER 239             ║
+// ║          VERSIÓN 239 · CORREO DE SUSCRIPTORES              ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '237';
+const WORKER_VERSION = '239';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -6667,29 +6667,6 @@ async function deleteSubscriberAccountV2({ env, request: request2, db }) {
   await db.delete("suscriptores", sid, { mustExist: true });
   return { success: true, deleted: true, suscriptor_id: sid };
 }
-/** @param {{env:GLDRecord228,body:GLDRecord228}} options */
-async function recoveryBridgeV2({ env, body }) {
-  const url = text46(env.SUSCRIPTORES_RECOVERY_URL);
-  if (!url) throw new Error("Recuperación de contraseña no configurada.");
-  const action = norm7(body && body.action || body && body.accion);
-  if (!["solicitar_recuperacion", "restablecer_clave"].includes(action)) {
-    throw new Error("Acción de recuperación inválida.");
-  }
-  const payload = {
-    action,
-    mail: text46(body && body.mail || body && body.email),
-    codigo: text46(body && body.codigo || body && body.code),
-    nueva_clave: text46(body && body.nueva_clave || body && body.clave_nueva || body && body.clave)
-  };
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const data = await r.json().catch(() => null);
-  if (!r.ok || !data) throw new Error("El servicio de recuperación no respondió correctamente.");
-  return data;
-}
 
 var text47 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf5(/** @type {Request} */ request2) {
@@ -6712,9 +6689,6 @@ async function routePanelV7(ctx) {
     if (action === "actualizar_ciudad") return json(await updateSubscriberCityV2({ env, request: request2, db, cache, body }));
     if (action === "cambiar_clave") return json(await changeSubscriberPasswordV2({ env, request: request2, db, body }));
     if (action === "eliminar_cuenta") return json(await deleteSubscriberAccountV2({ env, request: request2, db }));
-    if (action === "solicitar_recuperacion" || action === "restablecer_clave") {
-      return json(await recoveryBridgeV2({ env, body }));
-    }
   }
   return routePanelV6(ctx);
 }
@@ -6968,7 +6942,7 @@ var norm11 = (/** @type {unknown} */ v) => text51(v).toLowerCase();
 /** @param {GLDSyncPorts231 & {env:GLDRecord228,body:GLDRecord228}} options */
 async function subscriberMailBridgeV2({ env, db, cache, body }) {
   const url = text51(env.SUSCRIPTORES_RECOVERY_URL);
-  if (!url) throw new Error("Servicio de correo de suscriptores no configurado.");
+  if (!url) throw httpError("Servicio de correo de suscriptores no configurado.", 503);
   const action = norm11(body && body.action || body && body.accion);
   const allowed = /* @__PURE__ */ new Set([
     "solicitar_recuperacion",
@@ -7063,7 +7037,7 @@ async function routePanelV8(ctx) {
       return json(out2);
     }
     if (action === "solicitar_recuperacion" || action === "restablecer_clave" || action === "solicitar_verificacion" || action === "confirmar_verificacion") {
-      return json(await subscriberMailBridgeV2({ env, db, cache, body }));
+      return json(await subscriberMailBridgeV2({ env, db, cache, body: { ...body, action } }));
     }
     if (action === "actualizar_perfil") {
       const out2 = await updateSubscriberProfileV2({ env, request: request2, db, body });
@@ -15200,7 +15174,7 @@ class GldPublicCache119 {
  async fetch(request){
   const internalHost=new URL(request.url).hostname;
   if(internalHost==='hosting-coordinator.internal'){
-   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):['manual-status','manual-run'].includes(input.action)?await hostingManual229(this,input):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error),metrics:error&&typeof error==='object'&&'metrics' in error?error.metrics:undefined},{status:503});}
+   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):input.action==='verify-base'?await checkHostingProof238(this,input):['manual-status','manual-run'].includes(input.action)?await hostingManual229(this,input):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error),metrics:error&&typeof error==='object'&&'metrics' in error?error.metrics:undefined},{status:503});}
   }
   if(internalHost==='private-daily.internal'){
    if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
@@ -17656,17 +17630,37 @@ async function hostingCoord223(env,input){
  finally{if(counters&&!reported)counters.unreported++;}
 
 }
+/** @typedef {{path:string,hash:string,rawHash:string}} GLDBaseProofQuery238 */
+/** @param {string} path */
+function proofPath238(path){return path==='/plataforma/territorio-cache.js'||path==='/plataforma/paquetes-ciudad/publicacion.json';}
+/** @param {GLDHostingAlarmActor231} actor @param {GLDBaseProofQuery238} input */
+async function checkHostingProof238(actor,input){
+ const {path,hash,rawHash}=input;
+ if(!proofPath238(path)||!/^[a-f0-9]{64}$/.test(hash)||!/^[a-f0-9]{64}$/.test(rawHash))return {ok:false};
+ const entries=/** @type {[string,string,string][]|undefined} */(await actor.state.storage.get('hosting-verified-content238'));
+ return {ok:entries?.some(([p,h,r])=>p===path&&h===hash&&r===rawHash)===true};
+}
+/** @param {GLDHostingAlarmActor231} actor @param {[string,string,string][]} entries */
+async function rememberHostingProofs238(actor,entries){
+ if(!entries.length)return;
+ const old=/** @type {[string,string,string][]|undefined} */(await actor.state.storage.get('hosting-verified-content238'))??[];
+ const combined=new Map(old.map(entry=>[entry[0]+'\n'+entry[1],entry]));
+ for(const entry of entries){const [path,hash,rawHash]=entry;if(!proofPath238(path)||!/^[a-f0-9]{64}$/.test(hash)||!/^[a-f0-9]{64}$/.test(rawHash))throw Error('Asociación de integridad inválida.');const key=path+'\n'+hash,prior=combined.get(key);if(prior&&prior[2]!==rawHash)throw Error('Conflicto de prueba de integridad.');combined.delete(key);combined.set(key,entry);}
+ const next=[...combined.values()].slice(-16);
+ if(JSON.stringify(next)!==JSON.stringify(old))await actor.state.storage.put('hosting-verified-content238',next);
+}
 /** @param {Request} request @param {GLDHostingEnv231} env */
 async function hostingExternal223(request,env){
  if(env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'Coordinación no habilitada.'},503);
  if(request.method!=='POST'||!await cityBookIdentity(request,fetch,Date.now(),true))return json({success:false,message:'Identidad de publicación inválida.'},401);
  const claims=JSON.parse(b64decode2((request.headers.get('Authorization')||'').split('.')[1]));
  const input=await request.json();
- if(!['acquire','renew','activate','release'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
+ if(!['acquire','renew','activate','release','verify-base'].includes(input.action)||!/^\d+$/.test(String(claims.run_id))||!['code','seo','overlay','rollback','urgent','data','watermark'].includes(input.mode))return json({success:false,message:'Operación inválida.'},400);
  if(Number(WORKER_VERSION)>=232&&['data','watermark'].includes(input.mode))return json({success:false,message:'Corte ordinario a cargo de Cloudflare.'},409);
  const owner='gh:'+claims.run_id+':'+input.mode;
+ if(input.action==='verify-base')return json(await hostingCoord223(env,{action:'verify-base',path:input.path,hash:input.hash,rawHash:input.rawHash}));
  if(['urgent','rollback'].includes(input.mode)&&claims.event_name!=='workflow_dispatch')return json({success:false,message:'Autorización manual requerida.'},403);
- return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,territoryCode:['code','overlay'].includes(input.mode)?input.territoryCode:undefined,...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary,files:input.files,requireException:Number(WORKER_VERSION)>=232}:{})}));
+ return json(await hostingCoord223(env,{action:input.action,owner,token:input.token,expected:input.expected,version:input.version,territoryCode:['code','overlay'].includes(input.mode)?input.territoryCode:undefined,...(['code','overlay'].includes(input.mode)?{baseProofs:input.baseProofs,candidateProofs:input.candidateProofs}:input.mode==='urgent'?{candidateProofs:input.candidateProofs}:{}),...(input.mode==='urgent'&&input.action==='activate'?{urgentSummary:input.urgentSummary,files:input.files,requireException:Number(WORKER_VERSION)>=232}:{})}));
 }
 /** @param {GLDHostingEnv231} env */
 function hostingConfig223(env){
@@ -17826,8 +17820,8 @@ async function archivePublicCommit232(env,data,read,observe,verified){
  data.archive=true;
 }
 /**
- * @param {{env:GLDHostingEnv231,fetch:(request:Request)=>Promise<Response>}} actor
- * @param {{owner?:string,expected?:string,version?:string|null,cutoff?:number,files?:[string,string][],territoryCode?:string,urgentSummary?:{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}}} input
+ * @param {GLDHostingActor231} actor
+ * @param {{owner?:string,expected?:string,version?:string|null,cutoff?:number,files?:[string,string][],territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],urgentSummary?:{cutoff:number,revisions:Record<string,number>,cities:Record<string,unknown>}}} input
  * @param {()=>void} authorize
  */
 async function confirmBeforeHosting232(actor,input,authorize){
@@ -17842,7 +17836,9 @@ async function confirmBeforeHosting232(actor,input,authorize){
   /** @type {[string,string][]} */
   const files=supplied.filter(([path])=>path.startsWith('/stage/')).map(([path,body])=>[path.slice('/stage'.length),body]);
   const verified=await GLD_PUBLICADOR223.createWebPublisher().verifyReleaseData({expected,version,
-   token:await hostingToken223(actor.env,observe),files,allowRemovals:daily||urgent&&files.length>0,urgent,territoryCode:input.territoryCode,observe});
+   token:await hostingToken223(actor.env,observe),files,allowRemovals:daily||urgent&&files.length>0,urgent,territoryCode:input.territoryCode,baseProofs:input.baseProofs,candidateProofs:input.candidateProofs,
+   verifyBase:async(path,hash,rawHash)=>(await checkHostingProof238(actor,{path,hash,rawHash})).ok,
+   rememberProofs:entries=>rememberHostingProofs238(actor,entries),observe});
   if(!daily&&(!urgent||!files.length))return;
   const body=verified.get('/plataforma/paquetes-ciudad/publicacion.json');
   if(!body)throw Error('Falta el índice que se debe confirmar antes de activar Hosting.');
@@ -18020,7 +18016,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff),verified,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff),verified,verifyBase:async(path,hash,rawHash)=>(await hostingCoord223(scoped,{action:'verify-base',path,hash,rawHash})).ok===true,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
@@ -18121,7 +18117,7 @@ async function executeUrgent235(env,exception,report,authorize){
    if(!result.changed)return {status:'unchanged',cutoff:result.cutoff};
    const urgentSummary=JSON.parse(await publisher.io.readFile('/summary.json','utf8'));
    await coord({action:'renew',token});
-   const deployed=await publisher.deployHosting({stage:'/stage',mode:'urgent',token:hosting,read,baseIndex:JSON.parse(await publisher.io.readFile('/plan.json','utf8')),observe,release:async args=>{
+   const deployed=await publisher.deployHosting({stage:'/stage',mode:'urgent',token:hosting,read,baseIndex:JSON.parse(await publisher.io.readFile('/plan.json','utf8')),observe,verifyBase:async(path,hash,rawHash)=>(await coord({action:'verify-base',path,hash,rawHash})).ok===true,release:async args=>{
     // El control de sesión se repite sólo al activar una urgencia real; no se usa caché de la solicitud inicial.
     await authorize();
     if(!args.files?.length)throw Error('Faltan los archivos preparados de la urgencia.');
@@ -18914,7 +18910,7 @@ function createTerritoryCore({ io, sha256: sha2562, ...deps }) {
   async function readPublished(read, observe) {
     const { response, raw: source } = await readTerritory(read, LIVE, observe);
     if (!response.ok) throw Error("No se pudo comprobar el cat\xE1logo instalado (HTTP " + response.status + ").");
-    return { source, hash: await sha2562(await gzip2(source)) };
+    return { source, hash: await sha2562(await gzip2(source)), rawHash: await sha2562(source) };
   }
   /**
    * @preserve
@@ -18970,10 +18966,10 @@ function createTerritoryCore({ io, sha256: sha2562, ...deps }) {
       return null;
     }))?.source;
     const changed = revisionLine.exec(installed ?? "")?.[1] !== revision;
-    if (!changed && scheduled && !stageUnchanged) return { changed: false, revision, ...installedPacket ? { territoryHash: installedPacket.hash } : {} };
+    if (!changed && scheduled && !stageUnchanged) return { changed: false, revision, ...installedPacket ? { territoryHash: installedPacket.hash, territoryRawHash: installedPacket.rawHash } : {} };
     const payload = JSON.stringify({ revision, data }).replaceAll("<", "\\u003c");
     await writeFile(file, "// GLD_TERRITORY_REVISION " + revision + "\n" + source.replace(MARKER, () => payload + ";"));
-    return { changed, revision, ...dataOnly ? { snapshot: prepared } : {}, ...installedPacket ? { territoryHash: installedPacket.hash } : {} };
+    return { changed, revision, ...dataOnly ? { snapshot: prepared } : {}, ...installedPacket ? { territoryHash: installedPacket.hash, territoryRawHash: installedPacket.rawHash } : {} };
   }
   return { preparePublicTerritory, publishedSnapshot };
 }
@@ -19037,7 +19033,7 @@ function createPublisherCore({ io, join, isDeepStrictEqual, sha256: sha2562, byt
   /**
    * @preserve
    * @returns {Promise<{cutoff?:number,changed?:boolean,watermark?:boolean,manifest?:GLDCutManifest231}>}
-   * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,baseVersion?:string,coordinationToken?:string}} settings
+   * @param {{mode:string,stage?:string,forceStage?:boolean,cutoff?:number,read?:GLDPublicationRead231,urgentScope?:{city:string,module:string,ids:string[]}[],reusePublished?:boolean,privateSeparate?:boolean,verifyPublished?:boolean,identity?:(read:GLDPublicationRead231,observe?:GLDPublicationObserver231)=>Promise<string>,observe?:GLDPublicationObserver231,planPath?:string,recoverCurrent?:boolean,ghSummaryPath?:string,territoryHash?:string,territoryRawHash?:string,baseVersion?:string,coordinationToken?:string}} settings
    */
   async function publicarPaquetes(settings) {
     const {
@@ -19056,6 +19052,7 @@ function createPublisherCore({ io, join, isDeepStrictEqual, sha256: sha2562, byt
       recoverCurrent = false,
       ghSummaryPath,
       territoryHash,
+      territoryRawHash,
       baseVersion,
       coordinationToken
     } = settings;
@@ -19122,7 +19119,7 @@ function createPublisherCore({ io, join, isDeepStrictEqual, sha256: sha2562, byt
       if (base.status !== 200 && base.status !== 404) throw Error("Falta estado del \xEDndice publicado.");
       if (base.status === 200) base.hash = await sha2562(await gzip2(indexSource));
       const contentHash = previous && await sha2562(JSON.stringify({ manifest: previous.manifest, schema: previous.schema }));
-      await writeFile(planPath, JSON.stringify({ ...base, cutoff: previous?.cutoff, contentHash, ...territoryHash ? { territoryHash } : {}, ...baseVersion ? { version: baseVersion } : {} }), { mode: 384 });
+      await writeFile(planPath, JSON.stringify({ ...base, rawHash: previous ? await sha2562(indexSource) : null, cutoff: previous?.cutoff, contentHash, ...territoryHash ? { territoryHash, territoryRawHash } : {}, ...baseVersion ? { version: baseVersion } : {} }), { mode: 384 });
     }
     if (mode === "preserve" && !previous) return { changed: false };
     const manifest = previous?.manifest ?? {};
@@ -19197,370 +19194,398 @@ function territoryPublicationParts(source) {
  * @typedef {{(path:string,encoding:'utf8'):Promise<string>,(path:string):Promise<GLDPublicationBytes231>}} GLDHostingReadFile231
  * @param {GLDPublicationUtilities231 & {io:{readFile:GLDHostingReadFile231,readdir:(path:string,options:{withFileTypes:true})=>Promise<GLDHostingDirectoryEntry231[]>},gzip:(value:GLDPublicationBytes231)=>Promise<GLDPublicationBytes231>}} ports
  */
-function createHostingCore({ io, join, isDeepStrictEqual, sha256: sha2562, gzip: gzip2, byteLength: byteLength2 }) {
-  const { readFile, readdir } = io;
-  const site = "sites/anunciantes-guialocal";
-  const api = "https://firebasehosting.googleapis.com/v1beta1/";
-  const packageRoot = "/plataforma/paquetes-ciudad/";
-  const manifestPath = packageRoot + "publicacion.json";
+function createHostingCore({io,join,isDeepStrictEqual,sha256,gzip,byteLength}){
+const {readFile,readdir}=io;
+const site='sites/anunciantes-guialocal';
+const api='https://firebasehosting.googleapis.com/v1beta1/';
+const packageRoot='/plataforma/paquetes-ciudad/';
+const manifestPath=packageRoot+'publicacion.json';
+
+// Las pruebas vinculan bytes comprimidos reales a un inventario autenticado, no a una versión de zlib.
+const territoryPath='/plataforma/territorio-cache.js';
+/** @param {string} path */
+const baseFile=path=>path===manifestPath||path===territoryPath;
+/** @param {GLDPublicationBytes231} bytes */
+function encodeHostingProof238(bytes){
+ if(typeof bytes==='string')throw Error('La prueba de Hosting debe contener bytes comprimidos.');
+ let raw='';for(let start=0;start<bytes.length;start+=8192)raw+=String.fromCharCode(...bytes.subarray(start,start+8192));return btoa(raw);
+}
+/** @param {string} encoded @param {string|undefined} expected */
+async function decodeHostingProof238(encoded,expected){
+ if(typeof encoded!=='string'||encoded.length>1800000||!expected||!HOSTING_FILE_HASH229.test(expected))throw Error('Prueba comprimida de Hosting inválida.');
+ const packed=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+ if(await sha256(packed)!==expected)throw Error('La prueba comprimida no coincide con el inventario de Hosting.');
+ const reader=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+ let raw='',size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16*1024*1024)throw Error('Prueba comprimida demasiado grande.');raw+=decoder.decode(value,{stream:true});}return raw+decoder.decode();}
+ finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+}
+/** @typedef {(path:string,hash:string,rawHash:string)=>Promise<boolean>} GLDBaseProofCheck238 */
+/** @typedef {[string,string,string]} GLDVerifiedProof238 */
+/** @param {string} path @param {string|undefined} hash @param {string|undefined|null} rawHash @param {GLDBaseProofCheck238|undefined} verifyBase */
+async function knownBase238(path,hash,rawHash,verifyBase){
+ return Boolean(baseFile(path)&&hash&&rawHash&&HOSTING_FILE_HASH229.test(hash)&&HOSTING_FILE_HASH229.test(rawHash)&&verifyBase&&await verifyBase(path,hash,rawHash));
+}
+/** @param {[string,string][]|undefined} proofs @param {Map<string,string>} inventory */
+async function readProofs238(proofs,inventory){
+ /** @type {Map<string,string>} */ const decoded=new Map();
+ if(proofs===undefined)return decoded;
+ if(!Array.isArray(proofs)||proofs.length>2)throw Error('Conjunto de pruebas comprimidas inválido.');
+ for(const entry of proofs){
+  if(!Array.isArray(entry)||entry.length!==2||!baseFile(entry[0])||decoded.has(entry[0]))throw Error('Archivo de prueba comprimida no autorizado.');
+  decoded.set(entry[0],await decodeHostingProof238(entry[1],inventory.get(entry[0])));
+ }
+ return decoded;
+}
+
+/**
+ * @preserve
+ * @param {string} path
+ */
+const isPublishedData=path=>path.startsWith(packageRoot)||path==='/plataforma/territorio-cache.js';
+/**
+ * @preserve
+ * @param {string} path
+ */
+const isSeo=path=>path.startsWith('/seo/')||path==='/sitemap.xml'||path==='/robots.txt';
+
+/**
+ * @preserve
+ * @param {{cleanUrls?:boolean,headers?:{source:string,headers:{key:string,value:string}[]}[],redirects?:{source:string,destination:string,type:number}[],rewrites?:{source:string,destination:string}[],public?:string,ignore?:string[]}} options
+ */
+function servingConfig({cleanUrls,headers=[],redirects=[],rewrites=[],...other}){
+  if(Object.keys(other).some(key=>!['public','ignore'].includes(key)))throw Error('Configuración Hosting fuera del contrato del publicador.');
+  return {
+    cleanUrls,
+    headers:headers.map(({source,headers})=>({glob:source,headers:Object.fromEntries(headers.map(({key,value})=>[key,value]))})),
+    redirects:redirects.map(({source,destination,type})=>({glob:source,location:destination,statusCode:type})),
+    rewrites:rewrites.map(({source,destination})=>({glob:source,path:destination})),
+  };
+}
+
+/**
+ * @preserve
+ * @param {string} stage
+ * @returns {Promise<string[]>}
+ */
+async function stagePaths(stage,dir=''){
+  const files=[];
+  for(const entry of await readdir(join(stage,dir),{withFileTypes:true})){
+    if(entry.name.startsWith('.')||entry.name==='node_modules')continue;
+    const path=dir+'/'+entry.name;
+    if(entry.isDirectory())files.push(...await stagePaths(stage,path));
+    else if(entry.isFile())files.push(path);
+    else throw Error('Archivo no publicable: '+path);
+  }
+  return files;
+}
+
+/**
+ * @preserve
+ * @param {string} token
+ * @param {GLDPublicationRead231} read
+ * @param {GLDPublicationObserver231} observe
+ */
+function hostingApi(token,read,observe){
+  if(!token)throw Error('Falta autorización de Hosting.');
+  const metrics={requests:0,requestBodyBytes:0,responseBodyBytes:0,uploadBytes:0};
   /**
    * @preserve
    * @param {string} path
+   * @param {[options?:{method?:string,body?:object,bytes?:Uint8Array<ArrayBuffer> }|null]} args
    */
-  const isPublishedData = (path) => path.startsWith(packageRoot) || path === "/plataforma/territorio-cache.js";
-  /**
-   * @preserve
-   * @param {string} path
-   */
-  const isSeo = (path) => path.startsWith("/seo/") || path === "/sitemap.xml" || path === "/robots.txt";
-  /**
-   * @preserve
-   * @param {{cleanUrls?:boolean,headers?:{source:string,headers:{key:string,value:string}[]}[],redirects?:{source:string,destination:string,type:number}[],rewrites?:{source:string,destination:string}[],public?:string,ignore?:string[]}} options
-   */
-  function servingConfig({ cleanUrls, headers = [], redirects = [], rewrites = [], ...other }) {
-    if (Object.keys(other).some((key) => !["public", "ignore"].includes(key))) throw Error("Configuraci\xF3n Hosting fuera del contrato del publicador.");
-    return {
-      cleanUrls,
-      headers: headers.map(({ source, headers: headers2 }) => ({ glob: source, headers: Object.fromEntries(headers2.map(({ key, value }) => [key, value])) })),
-      redirects: redirects.map(({ source, destination, type }) => ({ glob: source, location: destination, statusCode: type })),
-      rewrites: rewrites.map(({ source, destination }) => ({ glob: source, path: destination }))
-    };
-  }
-  /**
-   * @preserve
-   * @param {string} stage
-   * @returns {Promise<string[]>}
-   */
-  async function stagePaths(stage, dir = "") {
-    const files = [];
-    for (const entry of await readdir(join(stage, dir), { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-      const path = dir + "/" + entry.name;
-      if (entry.isDirectory()) files.push(...await stagePaths(stage, path));
-      else if (entry.isFile()) files.push(path);
-      else throw Error("Archivo no publicable: " + path);
-    }
-    return files;
-  }
-  /**
-   * @preserve
-   * @param {string} token
-   * @param {GLDPublicationRead231} read
-   * @param {GLDPublicationObserver231} observe
-   */
-  function hostingApi(token, read, observe) {
-    if (!token) throw Error("Falta autorizaci\xF3n de Hosting.");
-    const metrics = { requests: 0, requestBodyBytes: 0, responseBodyBytes: 0, uploadBytes: 0 };
-    /**
-     * @preserve
-     * @param {string} path
-     * @param {[options?:{method?:string,body?:object,bytes?:Uint8Array<ArrayBuffer> }|null]} args
-     */
-    const call = async (path, ...args) => {
-      const { method = "GET", body, bytes: bytes2 } = args[0] ?? {};
-      const url = new URL(path, api);
-      if (!["https://firebasehosting.googleapis.com", "https://upload-firebasehosting.googleapis.com"].includes(url.origin) || url.username || url.password) throw Error("Destino Hosting inv\xE1lido.");
-      const payload = bytes2 ?? (body ? JSON.stringify(body) : void 0);
-      const sent = payload ? byteLength2(payload) : 0;
-      const { response, raw } = await readPublicationResponse(read, url, {
-        method,
-        signal: AbortSignal.timeout(9e4),
-        headers: { Authorization: "Bearer " + token, ...body ? { "Content-Type": "application/json" } : bytes2 ? { "Content-Type": "application/octet-stream" } : {} },
-        ...payload ? { body: payload } : {}
-      }, (response2, raw2, complete) => {
-        const received = raw2 === void 0 ? null : byteLength2(raw2);
-        metrics.requests++;
-        metrics.requestBodyBytes += sent;
-        metrics.responseBodyBytes += received ?? 0;
-        if (bytes2) metrics.uploadBytes += sent;
-        observe({ service: "firebase-hosting", method, path: url.pathname, status: response2?.status ?? null, requestBodyBytes: sent, responseBodyBytes: received, upload: Boolean(bytes2), complete });
-      });
-      if (!response.ok) throw Object.assign(Error("Hosting: " + method + " " + url.pathname + " respondi\xF3 " + response.status), { status: response.status });
-      return raw && !bytes2 ? JSON.parse(raw) : null;
-    };
-    const latest = async () => {
-      const release = (await call(site + "/channels/live/releases?pageSize=1")).releases?.[0];
-      return release?.version?.name;
-    };
-    return { call, latest, metrics };
-  }
+  const call=async(path,...args)=>{
+    const {method='GET',body,bytes}=args[0]??{};
+    const url=new URL(path,api);
+    if(!['https://firebasehosting.googleapis.com','https://upload-firebasehosting.googleapis.com'].includes(url.origin)||url.username||url.password)throw Error('Destino Hosting inválido.');
+    const payload=bytes??(body?JSON.stringify(body):undefined);
+    const sent=payload?byteLength(payload):0;
+    const {response,raw}=await readPublicationResponse(read,url,{method,signal:AbortSignal.timeout(90000),
+      headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:bytes?{'Content-Type':'application/octet-stream'}:{})},
+      ...(payload?{body:payload}:{})},(response,raw,complete)=>{
+      const received=raw===undefined?null:byteLength(raw);
+      metrics.requests++;
+      metrics.requestBodyBytes+=sent;
+      metrics.responseBodyBytes+=received??0;
+      if(bytes)metrics.uploadBytes+=sent;
+      observe({service:'firebase-hosting',method,path:url.pathname,status:response?.status??null,requestBodyBytes:sent,responseBodyBytes:received,upload:Boolean(bytes),complete});
+    });
+    if(!response.ok)throw Object.assign(Error('Hosting: '+method+' '+url.pathname+' respondió '+response.status),{status:response.status});
+    return raw&&!bytes?JSON.parse(raw):null;
+  };
+  const latest=async()=>{const release=(await call(site+'/channels/live/releases?pageSize=1')).releases?.[0];return release?.version?.name;};
+  return {call,latest,metrics};
+}
   /**
    * @preserve
    * @param {ReturnType<typeof hostingApi>['call']} call
    * @param {string} version
    */
-  async function hostingFileInventory(call, version) {
+ async function hostingFileInventory(call,version){
     /** @preserve @type {Map<string,string>} */
-    const files = /* @__PURE__ */ new Map();
-    let page = "";
-    do {
-      const listed = await call(version + "/files?pageSize=1000&status=ACTIVE" + (page ? "&pageToken=" + encodeURIComponent(page) : ""));
-      for (const { path, hash } of listed.files ?? []) {
-        if (typeof path !== "string" || !path.startsWith("/") || !/^[0-9a-f]{64}$/i.test(hash) || files.has(path)) throw Error("Metadatos de archivos inv\xE1lidos.");
-        files.set(path, hash);
+    const files=new Map();
+    let page='';
+    do{
+      const listed=await call(version+'/files?pageSize=1000&status=ACTIVE'+(page?'&pageToken='+encodeURIComponent(page):''));
+      for(const {path,hash} of listed.files??[]){
+        if(typeof path!=='string'||!path.startsWith('/')||!/^[0-9a-f]{64}$/i.test(hash)||files.has(path))throw Error('Metadatos de archivos inválidos.');
+        files.set(path,hash);
       }
-      page = listed.nextPageToken;
-    } while (page);
-    if (!files.size) throw Error("Falta el inventario de hashes de la versi\xF3n.");
+      page=listed.nextPageToken;
+    }while(page);
+    if(!files.size)throw Error('Falta el inventario de hashes de la versión.');
     return files;
-  }
+ }
+/**
+ * @preserve
+ * @param {{expected:string,version:string,token:string,files:[string,string][],allowRemovals:boolean,urgent?:boolean,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],verifyBase?:GLDBaseProofCheck238,rememberProofs?:(entries:GLDVerifiedProof238[])=>Promise<void>,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ */
+async function verifyReleaseData({expected,version,token,files,allowRemovals,urgent=false,territoryCode,baseProofs,candidateProofs,verifyBase,rememberProofs,read=fetch,observe=()=>{}}){
+ const {call}=hostingApi(token,read,observe);
+ if(![expected,version].every(value=>/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value)))throw Error('Versión Hosting inválida.');
+ const [meta,base,next]=await Promise.all([call(version),hostingFileInventory(call,expected),hostingFileInventory(call,version)]);
+ if(meta.status!=='FINALIZED')throw Error('La versión de Hosting todavía no está finalizada.');
+ if(urgent&&base.get('/plataforma/territorio-cache.js')!==next.get('/plataforma/territorio-cache.js'))
+  throw Error('Una urgencia no puede modificar el catálogo territorial.');
+ if(urgent){
+  for(const [path,hash] of base)if(!path.startsWith(packageRoot)&&next.get(path)!==hash)throw Error('Una urgencia no puede modificar software ni archivos ajenos.');
+  for(const [path,hash] of next)if(!path.startsWith(packageRoot)&&base.get(path)!==hash)throw Error('Una urgencia no puede incorporar archivos ajenos.');
+ }
+ if(baseProofs!==undefined&&(allowRemovals||urgent))throw Error('Pruebas externas de base no admitidas en una edición de datos o urgente.');
+ if(territoryCode!==undefined&&allowRemovals)throw Error('Código territorial no admitido en una edición de datos.');
+ if(territoryCode!==undefined&&urgent)throw Error('Código territorial no admitido en una urgencia.');
+ const provenBase=await readProofs238(baseProofs,base),provenNext=await readProofs238(candidateProofs,next);
+ /** @type {GLDVerifiedProof238[]} */ const pairs=[];
+ /** @param {string} path @param {string|undefined} hash @param {string} body */
+ const record=async(path,hash,body)=>{if(baseFile(path)&&hash)pairs.push([path,hash,await sha256(body)]);};
+ for(const [path,body] of provenBase)await record(path,base.get(path),body);
+ /** @param {string} path @param {string} body */
+ const matchesNext=async(path,body)=>provenNext.has(path)?provenNext.get(path)===body:next.get(path)===await sha256(await gzip(body))||(next.get(path)===base.get(path)&&await knownBase238(path,next.get(path),await sha256(body),verifyBase));
+ const verified=new Map();
+ for(const [path,body] of files){
+  if(!isPublishedData(path)||verified.has(path)||typeof body!=='string'||!await matchesNext(path,body))
+   throw Error('La huella del archivo preparado no coincide: '+path);
+  if(path.startsWith(packageRoot)&&path!==manifestPath&&base.has(path)&&base.get(path)!==next.get(path))
+   throw Error('Un paquete inmutable no puede cambiar conservando la misma revisión: '+path);
+  verified.set(path,body);await record(path,next.get(path),body);
+ }
+ if(territoryCode!==undefined){
+  if(!await matchesNext(territoryPath,territoryCode))
+   throw Error('Los bytes del código territorial no coinciden con el inventario finalizado de Hosting.');
+  const {response,raw}=await readPublicationResponse(read,new URL(territoryPath,'https://anunciantes-guialocal.web.app'),
+   {cache:'no-store',signal:AbortSignal.timeout(12000)},
+   (response,raw,complete)=>observe({service:'hosting',method:'GET',path:territoryPath,status:response?.status??null,responseBodyBytes:raw===undefined?null:byteLength(raw),complete}));
+  const baseHash=base.get(territoryPath);
+  if(!response.ok||!(provenBase.has(territoryPath)?provenBase.get(territoryPath)===raw:await sha256(await gzip(raw))===baseHash||await knownBase238(territoryPath,baseHash,await sha256(raw),verifyBase)))
+   throw Error('El catálogo territorial servido no corresponde al inventario activo de Hosting.');
+  if(!isDeepStrictEqual(territoryPublicationParts(raw),territoryPublicationParts(territoryCode)))
+   throw Error('El cambio de código alteraría la edición territorial confirmada.');
+  await record(territoryPath,baseHash,raw);await record(territoryPath,next.get(territoryPath),territoryCode);
+  verified.set(territoryPath,territoryCode);
+ }
+ for(const path of provenNext.keys())if(!verified.has(path))throw Error('Prueba candidata sin cuerpo autorizado: '+path);
+ for(const [path,hash] of next)if(isPublishedData(path)&&base.get(path)!==hash&&!verified.has(path))
+  throw Error('Hosting intentó cambiar datos sin aprobación del coordinador: '+path);
+ if(!allowRemovals)for(const path of base.keys())if(isPublishedData(path)&&!next.has(path))throw Error('Hosting intentó retirar un archivo confirmado: '+path);
+ if(rememberProofs&&pairs.length)await rememberProofs(pairs);
+ return verified;
+}
+/**
+ * @preserve
+ * @param {{expected:string,version:string,token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,beforeSubmit?:()=>Promise<void>}} settings
+ */
+async function releaseHostingVersion(settings){
+  const {expected,version,token,read=fetch,observe=(_step)=>{},beforeSubmit=async()=>{}}=settings;
+  const {call,latest,metrics}=hostingApi(token,read,observe);
+  if(![expected,version].every(v=>typeof v==='string'&&/^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v)))throw Error('Versión Hosting inválida.');
+  const active=await latest();
+  if(active===version)return {previous:expected,version,metrics};
+  if(active!==expected)throw Object.assign(Error('Cambió Hosting antes de activar.'),{code:'HOSTING_STALE_BASE'});
+  await beforeSubmit();
+  try{await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});}catch(error){if(error&&typeof error==='object'&&'status' in error&&typeof error.status==='number'&&Number.isInteger(error.status)&&error.status>=400&&error.status<500)Object.assign(error,{releaseRejected:true});throw error;}
+  if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
+  return {previous:expected,version,metrics};
+}
+/**
+ * @preserve
+ * @typedef {{version?:string,status?:number,hash?:string|null,rawHash?:string|null,territoryHash?:string|null,territoryRawHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
+ * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
+ * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],files?:[string,string][]})=>Promise<unknown>,verifyBase?:GLDBaseProofCheck238,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
+ */
+async function deployHosting(settings){
+  const {stage,mode,token,read=fetch,target,expected,baseIndex,overlayPaths,observe=(_step)=>{},release,verifyBase,checkpoint=async(_state)=>{},resume}=settings;
+  if(typeof mode!=='string'||!['code','seo','urgent','watermark','inspect','rollback','rollback-check','overlay','data'].includes(mode)||!token)throw Error('Falta modo o autorización de Hosting.');
+  const rollback=mode==='rollback'||mode==='rollback-check';
+  const overlay=mode==='overlay';
+  const seo=mode==='seo',data=mode==='data';
+  const {call,latest,metrics}=hostingApi(token,read,observe);
+  const active=await latest();
+  if(resume?.version===active&&resume?.base&&resume.base!==active){if(release)await release({expected:resume.base,version:active});return {previous:resume.base,version:active,metrics};}
+  if(resume&&resume.base!==active)throw Object.assign(Error('Cambió Hosting durante la recuperación.'),{code:'HOSTING_STALE_BASE'});
+  if(!active?.startsWith(site+'/versions/'))throw Error('No se identificó la versión activa de Hosting.');
+  /** @preserve @param {string} version */
+  const listFiles=version=>hostingFileInventory(call,version);
+  if(overlay&&expected!==active)throw Error('Cambió la versión activa esperada.');
+  if(rollback&&(!expected||expected!==active||!target?.startsWith(site+'/versions/')||target===active||
+    !/^[A-Za-z0-9_-]+$/.test(target.slice((site+'/versions/').length))))throw Error('Indicá las dos versiones y verificá cuál está activa.');
+  // La versión autenticada de Firebase identifica la edición; los archivos leídos al preparar deben tener su huella en ese inventario.
+  const staleIndex=()=>Object.assign(Error('Cambió el índice de Hosting. Prepará las diferencias sobre la edición vigente.'),{code:'HOSTING_STALE_BASE'});
+  const staleTerritory=()=>Object.assign(Error('Cambió el catálogo territorial durante la preparación de la edición.'),{code:'HOSTING_STALE_BASE'});
+  if(baseIndex?.version&&baseIndex.version!==active)throw staleIndex();
+  const previous=await listFiles(active);
+  if(baseIndex){
+    const indexHash=HOSTING_FILE_HASH229.test(String(baseIndex.hash))?baseIndex.hash:null,territoryHash=HOSTING_FILE_HASH229.test(String(baseIndex.territoryHash))?baseIndex.territoryHash:null;
+    if(baseIndex.status===404?previous.has(manifestPath):(!indexHash||(previous.get(manifestPath)!==indexHash&&!await knownBase238(manifestPath,previous.get(manifestPath),baseIndex.rawHash,verifyBase))))
+      throw staleIndex();
+    if((seo||data)&&(!territoryHash||(previous.get(territoryPath)!==territoryHash&&!await knownBase238(territoryPath,previous.get(territoryPath),baseIndex.territoryRawHash,verifyBase))))
+      throw staleTerritory();
+  }else if(seo||data)throw Error('Falta el plan de la edición vigente.');
+  if(mode==='inspect')return {version:active,files:previous.size,packages:[...previous.keys()].filter(path=>path.startsWith(packageRoot)).length,metrics};
   /**
    * @preserve
-   * @param {{expected:string,version:string,token:string,files:[string,string][],allowRemovals:boolean,urgent?:boolean,territoryCode?:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+   * @param {string} version
    */
-  async function verifyReleaseData({ expected, version, token, files, allowRemovals, urgent = false, territoryCode, read = fetch, observe = () => {
-  } }) {
-    const { call } = hostingApi(token, read, observe);
-    if (![expected, version].every((value) => /^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(value))) throw Error("Versi\xF3n Hosting inv\xE1lida.");
-    const [meta, base, next] = await Promise.all([call(version), hostingFileInventory(call, expected), hostingFileInventory(call, version)]);
-    if (meta.status !== "FINALIZED") throw Error("La versi\xF3n de Hosting todav\xEDa no est\xE1 finalizada.");
-    if (urgent && base.get("/plataforma/territorio-cache.js") !== next.get("/plataforma/territorio-cache.js"))
-      throw Error("Una urgencia no puede modificar el cat\xE1logo territorial.");
-    if(urgent){
-      for(const [path,hash] of base)if(!path.startsWith(packageRoot)&&next.get(path)!==hash)throw Error("Una urgencia no puede modificar software ni archivos ajenos.");
-      for(const [path,hash] of next)if(!path.startsWith(packageRoot)&&base.get(path)!==hash)throw Error("Una urgencia no puede incorporar archivos ajenos.");
+  const activate=async version=>{
+    if(release){
+     const software=mode==='overlay'||mode==='code';
+     /** @type {[string,string][]} */ const baseProofs=[];
+     /** @type {[string,string][]} */ const candidateProofs=[];
+     const territoryCode=software&&staged.includes(territoryPath)&&result.get(territoryPath)!==previous.get(territoryPath)?await readFile(join(stage,territoryPath),'utf8'):undefined;
+     if(software||mode==='data'||mode==='watermark'||mode==='urgent'){
+      for(const path of [manifestPath,territoryPath]){
+       if(software&&previous.has(path)){
+        const {response,raw}=await readPublicationResponse(read,new URL(path,'https://anunciantes-guialocal.web.app'),{cache:'no-store',signal:AbortSignal.timeout(12000)},(response,body,complete)=>observe({service:'hosting',method:'GET',path,status:response?.status??null,responseBodyBytes:body===undefined?null:byteLength(body),complete,proof:true}));
+        if(!response.ok)throw Error('No se pudo comprobar el archivo activo: '+path);
+        const packed=await gzip(raw),hash=previous.get(path);
+        if(await sha256(packed)===hash)baseProofs.push([path,encodeHostingProof238(packed)]);
+        else if(!await knownBase238(path,hash,await sha256(raw),verifyBase))throw Error('No se pudo vincular el archivo activo con su inventario: '+path);
+       }
+       const hash=result.get(path);
+       if(hash&&hash!==previous.get(path)&&changed.has(hash))candidateProofs.push([path,encodeHostingProof238(changed.get(hash))]);
+      }
+     }
+     const urgentFiles=mode==='urgent'?await Promise.all(staged.map(async path=>/** @type {[string,string]} */ (['/stage'+path,await readFile(join(stage,path),'utf8')]))):undefined;
+     await release({expected:active,version,...(territoryCode===undefined?{}:{territoryCode}),...(baseProofs.length?{baseProofs}:{}),...(candidateProofs.length?{candidateProofs}:{}),...(urgentFiles?{files:urgentFiles}:{})});
+     return {previous:active,version,metrics};
     }
-    const verified = /* @__PURE__ */ new Map();
-    for (const [path, body] of files) {
-      if (!isPublishedData(path) || verified.has(path) || typeof body !== "string" || next.get(path) !== await sha2562(await gzip2(body)))
-        throw Error("La huella del archivo preparado no coincide: " + path);
-      if (path.startsWith(packageRoot) && path !== manifestPath && base.has(path) && base.get(path) !== next.get(path))
-        throw Error("Un paquete inmutable no puede cambiar conservando la misma revisi\xF3n: " + path);
-      verified.set(path, body);
-    }
-    const territoryPath = "/plataforma/territorio-cache.js";
-    if (territoryCode !== void 0) {
-      if (allowRemovals || urgent || await sha2562(await gzip2(territoryCode)) !== next.get(territoryPath))
-        throw Error("El c\xF3digo territorial no coincide con la versi\xF3n finalizada.");
-      const { response, raw } = await readPublicationResponse(
-        read,
-        new URL(territoryPath, "https://anunciantes-guialocal.web.app"),
-        { cache: "no-store", signal: AbortSignal.timeout(12e3) },
-        (response2, raw2, complete) => observe({ service: "hosting", method: "GET", path: territoryPath, status: response2?.status ?? null, responseBodyBytes: raw2 === void 0 ? null : byteLength2(raw2), complete })
-      );
-      if (!response.ok || await sha2562(await gzip2(raw)) !== base.get(territoryPath) || !isDeepStrictEqual(territoryPublicationParts(raw), territoryPublicationParts(territoryCode)))
-        throw Error("El cambio de c\xF3digo alterar\xEDa la edici\xF3n territorial confirmada.");
-      verified.set(territoryPath, territoryCode);
-    }
-    for (const [path, hash] of next) if (isPublishedData(path) && base.get(path) !== hash && !verified.has(path))
-      throw Error("Hosting intent\xF3 cambiar datos sin aprobaci\xF3n del coordinador: " + path);
-    if (!allowRemovals) {
-      for (const path of base.keys()) if (isPublishedData(path) && !next.has(path)) throw Error("Hosting intent\xF3 retirar un archivo confirmado: " + path);
-    }
-    return verified;
-  }
-  /**
-   * @preserve
-   * @param {{expected:string,version:string,token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,beforeSubmit?:()=>Promise<void>}} settings
-   */
-  async function releaseHostingVersion(settings) {
-    const { expected, version, token, read = fetch, observe = (_step) => {
-    }, beforeSubmit = async () => {
-    } } = settings;
-    const { call, latest, metrics } = hostingApi(token, read, observe);
-    if (![expected, version].every((v) => typeof v === "string" && /^sites\/anunciantes-guialocal\/versions\/[A-Za-z0-9_-]+$/.test(v))) throw Error("Versi\xF3n Hosting inv\xE1lida.");
-    const active = await latest();
-    if (active === version) return { previous: expected, version, metrics };
-    if (active !== expected) throw Object.assign(Error("Cambi\xF3 Hosting antes de activar."), { code: "HOSTING_STALE_BASE" });
-    await beforeSubmit();
-    try {
-      await call(site + "/channels/live/releases?versionName=" + encodeURIComponent(version), { method: "POST", body: {} });
-    } catch (error) {
-      if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status < 500) Object.assign(error, { releaseRejected: true });
-      throw error;
-    }
-    if (await latest() !== version) throw Error("Firebase no confirm\xF3 la versi\xF3n activa esperada.");
-    return { previous: expected, version, metrics };
-  }
-  /**
-   * @preserve
-   * @typedef {{version?:string,status?:number,hash?:string|null,territoryHash?:string|null,contentHash?:string|null,cutoff?:number}} GLDHostingBaseIndex231
-   * @typedef {{base:string,version:string,phase:'draft'|'finalized'}} GLDDeployCheckpoint231
-   * @param {{stage:string,mode?:string,token:string,target?:string,expected?:string,baseIndex?:GLDHostingBaseIndex231,overlayPaths?:string[],read?:GLDPublicationRead231,observe?:GLDPublicationObserver231,release?:(request:{expected:string,version:string,territoryCode?:string,files?:[string,string][]})=>Promise<unknown>,checkpoint?:(state:GLDDeployCheckpoint231)=>Promise<unknown>,resume?:GLDDeployCheckpoint231}} settings
-   */
-  async function deployHosting(settings) {
-    const { stage, mode, token, read = fetch, target, expected, baseIndex, overlayPaths, observe = (_step) => {
-    }, release, checkpoint = async (_state) => {
-    }, resume } = settings;
-    if (typeof mode !== "string" || !["code", "seo", "urgent", "watermark", "inspect", "rollback", "rollback-check", "overlay", "data"].includes(mode) || !token) throw Error("Falta modo o autorizaci\xF3n de Hosting.");
-    const rollback = mode === "rollback" || mode === "rollback-check";
-    const overlay = mode === "overlay";
-    const seo = mode === "seo", data = mode === "data";
-    const { call, latest, metrics } = hostingApi(token, read, observe);
-    const active = await latest();
-    if (resume?.version === active && resume?.base && resume.base !== active) {
-      if (release) await release({ expected: resume.base, version: active });
-      return { previous: resume.base, version: active, metrics };
-    }
-    if (resume && resume.base !== active) throw Object.assign(Error("Cambi\xF3 Hosting durante la recuperaci\xF3n."), { code: "HOSTING_STALE_BASE" });
-    if (!active?.startsWith(site + "/versions/")) throw Error("No se identific\xF3 la versi\xF3n activa de Hosting.");
-    /** @preserve @param {string} version */
-    const listFiles = (version) => hostingFileInventory(call, version);
-    if (overlay && expected !== active) throw Error("Cambi\xF3 la versi\xF3n activa esperada.");
-    if (rollback && (!expected || expected !== active || !target?.startsWith(site + "/versions/") || target === active || !/^[A-Za-z0-9_-]+$/.test(target.slice((site + "/versions/").length)))) throw Error("Indic\xE1 las dos versiones y verific\xE1 cu\xE1l est\xE1 activa.");
-    const staleIndex = () => Object.assign(Error("Cambi\xF3 el \xEDndice de Hosting. Prepar\xE1 las diferencias sobre la edici\xF3n vigente."), { code: "HOSTING_STALE_BASE" });
-    const staleTerritory = () => Object.assign(Error("Cambi\xF3 el cat\xE1logo territorial durante la preparaci\xF3n de la edici\xF3n."), { code: "HOSTING_STALE_BASE" });
-    if (baseIndex?.version && baseIndex.version !== active) throw staleIndex();
-    const previous = await listFiles(active);
-    if (baseIndex) {
-      const indexHash = HOSTING_FILE_HASH229.test(String(baseIndex.hash)) ? baseIndex.hash : null, territoryHash = HOSTING_FILE_HASH229.test(String(baseIndex.territoryHash)) ? baseIndex.territoryHash : null;
-      if (baseIndex.status === 404 ? previous.has(manifestPath) : !indexHash || previous.get(manifestPath) !== indexHash)
-        throw staleIndex();
-      if ((seo || data) && (!territoryHash || previous.get("/plataforma/territorio-cache.js") !== territoryHash))
-        throw staleTerritory();
-    } else if (seo || data) throw Error("Falta el plan de la edici\xF3n vigente.");
-    if (mode === "inspect") return { version: active, files: previous.size, packages: [...previous.keys()].filter((path) => path.startsWith(packageRoot)).length, metrics };
+    if(await latest()!==active)throw Error('Cambió Hosting durante la preparación; la edición nueva no se activó.');
+    await call(site+'/channels/live/releases?versionName='+encodeURIComponent(version),{method:'POST',body:{}});
+    if(await latest()!==version)throw Error('Firebase no confirmó la versión activa esperada.');
+    return {previous:active,version,metrics};
+  };
+  if(rollback&&target){
+    const old=await listFiles(target);
     /**
      * @preserve
-     * @param {string} version
+     * @param {Map<string,string>} fileInventory
      */
-    const activate = async (version) => {
-      if (release) {
-        const territoryPath = "/plataforma/territorio-cache.js";
-        const territoryCode = (mode === "overlay" || mode === "code") && staged.includes(territoryPath) ? await readFile(join(stage, territoryPath), "utf8") : void 0;
-        const urgentFiles=mode==="urgent"?await Promise.all(staged.map(async path=>/** @type {[string,string]} */ (["/stage"+path,await readFile(join(stage,path),"utf8")]))):undefined;
-        await release({ expected: active, version, ...territoryCode === void 0 ? {} : { territoryCode }, ...(urgentFiles?{files:urgentFiles}:{}) });
-        return { previous: active, version, metrics };
-      }
-      if (await latest() !== active) throw Error("Cambi\xF3 Hosting durante la preparaci\xF3n; la edici\xF3n nueva no se activ\xF3.");
-      await call(site + "/channels/live/releases?versionName=" + encodeURIComponent(version), { method: "POST", body: {} });
-      if (await latest() !== version) throw Error("Firebase no confirm\xF3 la versi\xF3n activa esperada.");
-      return { previous: active, version, metrics };
-    };
-    if (rollback && target) {
-      const old = await listFiles(target);
-      /**
-       * @preserve
-       * @param {Map<string,string>} fileInventory
-       */
-      const packageEntries = (fileInventory) => new Map([...fileInventory].filter(([path]) => isPublishedData(path)));
-      const livePackages = packageEntries(previous), oldPackages = packageEntries(old);
-      if (livePackages.size !== oldPackages.size || [...livePackages].some(([path, hash]) => oldPackages.get(path) !== hash)) {
-        throw Error("La reversi\xF3n restaurar\xEDa un \xEDndice o paquete distinto. Revert\xED c\xF3digo conservando la edici\xF3n p\xFAblica vigente.");
-      }
-      if (mode === "rollback-check") return { version: active, target, compatible: true, metrics };
-      return activate(target);
+    const packageEntries=fileInventory=>new Map([...fileInventory].filter(([path])=>isPublishedData(path)));
+    const livePackages=packageEntries(previous),oldPackages=packageEntries(old);
+    if(livePackages.size!==oldPackages.size||[...livePackages].some(([path,hash])=>oldPackages.get(path)!==hash)){
+      throw Error('La reversión restauraría un índice o paquete distinto. Revertí código conservando la edición pública vigente.');
     }
-    const staged = await stagePaths(stage);
-    const changed = /* @__PURE__ */ new Map(), result = /* @__PURE__ */ new Map();
-    const watermark = mode === "watermark", urgent = mode === "urgent" || watermark;
-    const files = staged;
-    if (mode === "code" && files.some(isSeo)) throw Error("La publicaci\xF3n de plataforma no incluye archivos SEO.");
-    if (seo && (!baseIndex?.hash || !files.includes("/sitemap.xml") || !files.includes("/robots.txt") || files.some((path) => !isSeo(path))))
-      throw Error("El bloque SEO no corresponde al \xEDndice publicado o incluye archivos ajenos.");
-    if (seo) {
-      for (const [path, hash] of previous) if (!isSeo(path)) result.set(path, hash);
+    if(mode==='rollback-check')return {version:active,target,compatible:true,metrics};
+    return activate(target);
+  }
+  const staged=await stagePaths(stage);
+  const changed=new Map(), result=new Map();
+  const watermark=mode==='watermark',urgent=mode==='urgent'||watermark;
+  const files=staged;
+  if(mode==='code'&&files.some(isSeo))throw Error('La publicación de plataforma no incluye archivos SEO.');
+  if(seo&&(!baseIndex?.hash||!files.includes('/sitemap.xml')||!files.includes('/robots.txt')||files.some(path=>!isSeo(path))))
+    throw Error('El bloque SEO no corresponde al índice publicado o incluye archivos ajenos.');
+  if(seo)for(const [path,hash] of previous)if(!isSeo(path))result.set(path,hash);
+  if(mode==='code')for(const [path,hash] of previous)
+    if(isSeo(path)||path.startsWith('/__/firebase/')||path.startsWith('/plataforma/assets/app/'))result.set(path,hash);
+  if(watermark&&(!baseIndex?.hash||files.length!==1||files[0]!==manifestPath))throw Error('La confirmación sin cambios sólo admite el índice vinculado a la edición activa.');
+  if(overlay){
+    const allowed=new Set(overlayPaths);
+    if(!files.length||allowed.size!==files.length||files.some(path=>!allowed.has(path)||path.startsWith(packageRoot)||path.endsWith('-territorio-cache.js'))){
+      throw Error('El bloque incluye archivos fuera del alcance autorizado.');
     }
-    if (mode === "code") {
-      for (const [path, hash] of previous)
-        if (isSeo(path) || path.startsWith("/__/firebase/") || path.startsWith("/plataforma/assets/app/")) result.set(path, hash);
-    }
-    if (watermark && (!baseIndex?.hash || files.length !== 1 || files[0] !== manifestPath)) throw Error("La confirmaci\xF3n sin cambios s\xF3lo admite el \xEDndice vinculado a la edici\xF3n activa.");
-    if (overlay) {
-      const allowed = new Set(overlayPaths);
-      if (!files.length || allowed.size !== files.length || files.some((path) => !allowed.has(path) || path.startsWith(packageRoot) || path.endsWith("-territorio-cache.js"))) {
-        throw Error("El bloque incluye archivos fuera del alcance autorizado.");
-      }
-      const territoryPath = "/plataforma/territorio-cache.js";
-      if (files.includes(territoryPath)) {
-        const response = await read(new URL(territoryPath, "https://anunciantes-guialocal.web.app"), {
-          method: "GET",
-          redirect: "error",
-          signal: AbortSignal.timeout(3e4),
-          headers: { "Cache-Control": "no-cache", "Accept-Encoding": "identity" }
-        });
-        if (!response.ok) throw Error("No se pudo comprobar el cat\xE1logo territorial instalado.");
-        const installed = await response.text();
-        if (await sha2562(await gzip2(installed)) !== previous.get(territoryPath))
-          throw Error("Cambi\xF3 el cat\xE1logo territorial durante la preparaci\xF3n de la edici\xF3n.");
-        const candidate = await readFile(join(stage, territoryPath), "utf8");
-        if (!isDeepStrictEqual(territoryPublicationParts(installed), territoryPublicationParts(candidate)))
-          throw Error("La publicaci\xF3n de c\xF3digo alterar\xEDa los datos territoriales o los paquetes.");
-      }
-      for (const [path, hash] of previous) result.set(path, hash);
-    }
-    if (urgent && files.some((path) => !path.startsWith(packageRoot))) throw Error("La publicaci\xF3n urgente incluye archivos ajenos a los paquetes.");
-    if (urgent) {
-      for (const [path, hash] of previous) if (watermark || !path.startsWith(packageRoot)) result.set(path, hash);
-    }
-    if (data) {
-      if (!baseIndex?.hash || !baseIndex?.territoryHash || !files.includes(manifestPath) || !files.includes("/plataforma/territorio-cache.js") || files.some((path) => !isPublishedData(path))) throw Error("El corte s\xF3lo admite el cat\xE1logo y los paquetes preparados sobre la edici\xF3n activa.");
-      for (const [path, hash] of previous) if (!isPublishedData(path)) result.set(path, hash);
-    }
-    if (!overlay && !seo && !files.includes(manifestPath)) {
-      if (urgent) throw Error("Falta la edici\xF3n urgente preparada.");
-      if (previous.has(manifestPath)) throw Error("El despliegue perder\xEDa el \xEDndice de paquetes vigente.");
-    } else if (!overlay && !seo) {
-      /** @preserve @type {GLDCutIndex231} */
-      const book = JSON.parse(await readFile(join(stage, manifestPath), "utf8"));
-      if (watermark) {
-        const contentHash = await sha2562(JSON.stringify({ manifest: book.manifest, schema: book.schema }));
-        if (!baseIndex || contentHash !== baseIndex.contentHash || typeof baseIndex.cutoff !== "number" || !Number.isSafeInteger(baseIndex.cutoff) || !Number.isSafeInteger(book.cutoff) || book.cutoff <= baseIndex.cutoff)
-          throw Error("El \xEDndice de vigencia cambi\xF3 el contenido o no avanz\xF3 el corte.");
-      }
-      const expected2 = /* @__PURE__ */ new Set([manifestPath]);
-      for (const { key, revision, deltas } of Object.values(book.manifest)) {
-        for (const path of [packageRoot + key + "/completo-" + revision + ".json", ...deltas.map((from) => packageRoot + key + "/cambios-" + from + "-" + revision + ".json")]) {
-          expected2.add(path);
-          const hash = previous.get(path);
-          if (hash) result.set(path, hash);
-          else if (!files.includes(path)) throw Error("Falta el archivo y su hash publicado: " + path);
-        }
-      }
-      if (files.some((path) => path.startsWith(packageRoot) && !expected2.has(path))) throw Error("Archivo de paquete fuera del \xEDndice.");
-    }
-    for (const path of files) {
-      const bytes2 = await gzip2(await readFile(join(stage, path)));
-      const hash = await sha2562(bytes2);
-      result.set(path, hash);
-      changed.set(hash, bytes2);
-    }
-    const filesUnchanged = result.size === previous.size && [...result].every(([path, hash]) => previous.get(path) === hash);
-    if ((urgent || seo || data) && filesUnchanged) {
-      return { previous: active, version: active, metrics };
-    }
-    const config = urgent || overlay || seo || data ? (await call(active)).config : servingConfig(JSON.parse(await readFile("firebase.json", "utf8")).hosting);
-    if (!config) throw Error("Falta la configuraci\xF3n de la edici\xF3n activa.");
-    if (mode === "code" && filesUnchanged && isDeepStrictEqual(config, (await call(active)).config))
-      return { previous: active, version: active, metrics };
-    const name = resume?.version ?? (await call(site + "/versions", { method: "POST", body: { config } })).name;
-    if (!name?.startsWith(site + "/versions/")) throw Error("Firebase devolvi\xF3 una versi\xF3n inv\xE1lida.");
-    if (!resume) await checkpoint({ base: active, version: name, phase: "draft" });
-    if (resume) {
-      const existing = await call(name);
-      if (existing.status === "FINALIZED") {
-        await checkpoint({ base: active, version: name, phase: "finalized" });
-        return activate(name);
-      }
-      if (existing.status !== "CREATED") throw Error("Estado de versi\xF3n Hosting no recuperable.");
-    }
-    const entries = [...result];
-    for (let i = 0; i < entries.length; i += 1e3) {
-      const { uploadRequiredHashes = [], uploadUrl } = await call(name + ":populateFiles", {
-        method: "POST",
-        body: { files: Object.fromEntries(entries.slice(i, i + 1e3)) }
+    const territoryPath='/plataforma/territorio-cache.js';
+    if(files.includes(territoryPath)){
+      const response=await read(new URL(territoryPath,'https://anunciantes-guialocal.web.app'),{
+        method:'GET',redirect:'error',signal:AbortSignal.timeout(30000),
+        headers:{'Cache-Control':'no-cache','Accept-Encoding':'identity'}
       });
-      for (const hash of uploadRequiredHashes) {
-        if (!changed.has(hash)) throw Error("Hosting no conserva un hash publicado: " + hash);
-        await call(uploadUrl + "/" + hash, { method: "POST", bytes: changed.get(hash) });
+      if(!response.ok)throw Error('No se pudo comprobar el catálogo territorial instalado.');
+      const installed=await response.text();
+      if(await sha256(await gzip(installed))!==previous.get(territoryPath)&&!await knownBase238(territoryPath,previous.get(territoryPath),await sha256(installed),verifyBase))
+        throw Error('Cambió el catálogo territorial durante la preparación de la edición.');
+      const candidate=await readFile(join(stage,territoryPath),'utf8');
+      if(!isDeepStrictEqual(territoryPublicationParts(installed),territoryPublicationParts(candidate)))
+        throw Error('La publicación de código alteraría los datos territoriales o los paquetes.');
+    }
+    for(const [path,hash] of previous)result.set(path,hash);
+  }
+  if(urgent&&files.some(path=>!path.startsWith(packageRoot)))throw Error('La publicación urgente incluye archivos ajenos a los paquetes.');
+  if (urgent) for(const [path,hash] of previous) if(watermark||!path.startsWith(packageRoot))result.set(path,hash);
+  if(data){
+    if(!baseIndex?.hash||!baseIndex?.territoryHash||!files.includes(manifestPath)||!files.includes('/plataforma/territorio-cache.js')||files.some(path=>!isPublishedData(path)))throw Error('El corte sólo admite el catálogo y los paquetes preparados sobre la edición activa.');
+    for(const [path,hash] of previous)if(!isPublishedData(path))result.set(path,hash);
+  }
+  if(!overlay&&!seo&&!files.includes(manifestPath)){
+    if(urgent)throw Error('Falta la edición urgente preparada.');
+    if(previous.has(manifestPath))throw Error('El despliegue perdería el índice de paquetes vigente.');
+  }else if(!overlay&&!seo){
+    /** @preserve @type {GLDCutIndex231} */
+    const book=JSON.parse(await readFile(join(stage,manifestPath),'utf8'));
+    if(watermark){
+      const contentHash=await sha256(JSON.stringify({manifest:book.manifest,schema:book.schema}));
+      if(!baseIndex||contentHash!==baseIndex.contentHash||typeof baseIndex.cutoff!=='number'||!Number.isSafeInteger(baseIndex.cutoff)||!Number.isSafeInteger(book.cutoff)||book.cutoff<=baseIndex.cutoff)
+        throw Error('El índice de vigencia cambió el contenido o no avanzó el corte.');
+    }
+    const expected=new Set([manifestPath]);
+    for(const {key,revision,deltas} of Object.values(book.manifest)){
+      for(const path of [packageRoot+key+'/completo-'+revision+'.json',...deltas.map(from=>packageRoot+key+'/cambios-'+from+'-'+revision+'.json')]){
+        expected.add(path);
+        const hash=previous.get(path);
+        if(hash)result.set(path,hash);
+        else if(!files.includes(path))throw Error('Falta el archivo y su hash publicado: '+path);
       }
     }
-    await call(name + "?updateMask=status", { method: "PATCH", body: { status: "FINALIZED" } });
-    await checkpoint({ base: active, version: name, phase: "finalized" });
-    return activate(name);
+    if(files.some(path=>path.startsWith(packageRoot)&&!expected.has(path)))throw Error('Archivo de paquete fuera del índice.');
   }
-  /**
-   * @preserve
-   * @param {{token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
-   */
-  async function inspectHostingVersion({ token, read = fetch, observe = (_step) => {
-  } }) {
-    const { latest } = hostingApi(token, read, observe);
-    const active = await latest();
-    if (typeof active !== "string" || !active.startsWith(site + "/versions/")) throw Error("No se pudo comprobar la versi\xF3n activa");
-    return active;
+  for(const path of files){
+    const raw=await readFile(join(stage,path));
+    const bytes=await gzip(raw);
+    const hash=await sha256(bytes),old=previous.get(path);
+    if(old&&hash!==old&&baseFile(path)&&await knownBase238(path,old,await sha256(raw),verifyBase)){result.set(path,old);continue;}
+    result.set(path,hash);
+    changed.set(hash,bytes);
   }
-  return { deployHosting, servingConfig, releaseHostingVersion, inspectHostingVersion, verifyReleaseData };
+  const filesUnchanged=result.size===previous.size&&[...result].every(([path,hash])=>previous.get(path)===hash);
+  if((urgent||seo||data)&&filesUnchanged){
+    return {previous:active,version:active,metrics};
+  }
+  const config=urgent||overlay||seo||data?(await call(active)).config:servingConfig(JSON.parse(await readFile('firebase.json','utf8')).hosting);
+  if(!config)throw Error('Falta la configuración de la edición activa.');
+  if(mode==='code'&&filesUnchanged&&isDeepStrictEqual(config,(await call(active)).config))
+    return {previous:active,version:active,metrics};
+  const name=resume?.version??(await call(site+'/versions',{method:'POST',body:{config}})).name;
+  if(!name?.startsWith(site+'/versions/'))throw Error('Firebase devolvió una versión inválida.');
+  if(!resume)await checkpoint({base:active,version:name,phase:'draft'});
+  if(resume){const existing=await call(name);if(existing.status==='FINALIZED'){await checkpoint({base:active,version:name,phase:'finalized'});return activate(name);}if(existing.status!=='CREATED')throw Error('Estado de versión Hosting no recuperable.');}
+  const entries=[...result];
+  for(let i=0;i<entries.length;i+=1000){
+    const {uploadRequiredHashes=[],uploadUrl}=await call(name+':populateFiles',{
+      method:'POST',body:{files:Object.fromEntries(entries.slice(i,i+1000))},
+    });
+    for(const hash of uploadRequiredHashes){
+      if(!changed.has(hash))throw Error('Hosting no conserva un hash publicado: '+hash);
+      await call(uploadUrl+'/'+hash,{method:'POST',bytes:changed.get(hash)});
+    }
+  }
+  await call(name+'?updateMask=status',{method:'PATCH',body:{status:'FINALIZED'}});
+  await checkpoint({base:active,version:name,phase:'finalized'});
+  return activate(name);}
+/**
+ * @preserve
+ * @param {{token:string,read?:GLDPublicationRead231,observe?:GLDPublicationObserver231}} options
+ */
+async function inspectHostingVersion({token,read=fetch,observe=(_step)=>{}}){const {latest}=hostingApi(token,read,observe);const active=await latest();if(typeof active!=='string'||!active.startsWith(site+'/versions/'))throw Error('No se pudo comprobar la versión activa');return active;}
+return {deployHosting,servingConfig,releaseHostingVersion,inspectHostingVersion,verifyReleaseData};
 }
 
 // scripts/publicacion-runtime-web.mjs
@@ -19763,7 +19788,7 @@ var MAX_ATTEMPTS = 3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -20528,7 +20553,7 @@ var index = "/stage/plataforma/paquetes-ciudad/publicacion.json";
 /**
  * @preserve
  * @typedef {(step:Record<string,unknown>)=>void} GLDHostingObserver231
- * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean,beforePrepare?:()=>Promise<void>,commercialCatalog?:()=>Promise<unknown>,verified?:Map<string,string>}} GLDCloudflareCutOptions231
+ * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean,beforePrepare?:()=>Promise<void>,commercialCatalog?:()=>Promise<unknown>,verified?:Map<string,string>,verifyBase?:(path:string,hash:string,rawHash:string)=>Promise<boolean>}} GLDCloudflareCutOptions231
  */
 /**
  * @preserve
@@ -20537,7 +20562,7 @@ var index = "/stage/plataforma/paquetes-ciudad/publicacion.json";
 async function runCloudflareCut223({ cutoff, coord, privateCut, read, hostingToken, observe = (_step) => {
 }, now = Date.now, alert = (_part, _error) => {
 }, historical = false, verifyFiles = false, beforePrepare = async () => {
-}, commercialCatalog, verified }) {
+}, commercialCatalog, verified, verifyBase }) {
   const identity = async () => "internal-scheduled";
   /**
    * @preserve
@@ -20549,7 +20574,7 @@ async function runCloudflareCut223({ cutoff, coord, privateCut, read, hostingTok
     const w = createWebPublisher({ identity });
     const baseVersion = await w.inspectHostingVersion({ token: await hostingToken(observe), read, observe });
     const territory = await w.preparePublicTerritory({ file: "/stage/plataforma/territorio-cache.js", read, scheduled: true, stageUnchanged: true, dataOnly: true, observe });
-    const settings = { mode: "cut", stage: "/stage", cutoff, read, privateSeparate: true, reusePublished: true, forceStage: territory.changed, planPath: "/plan.json", ghSummaryPath: "/summary.json", territoryHash: territory.territoryHash, baseVersion, observe };
+    const settings = { mode: "cut", stage: "/stage", cutoff, read, privateSeparate: true, reusePublished: true, forceStage: territory.changed, planPath: "/plan.json", ghSummaryPath: "/summary.json", territoryHash: territory.territoryHash, territoryRawHash: territory.territoryRawHash, baseVersion, observe };
     const result = await w.publicarPaquetes(settings);
     const mode = result.changed || territory.changed ? "data" : result.watermark ? "watermark" : "none";
     if (verifyFiles) {
@@ -20566,7 +20591,7 @@ async function runCloudflareCut223({ cutoff, coord, privateCut, read, hostingTok
     if (verifyFiles && commercialCatalog && !Object.hasOwn(JSON.parse(await w.io.readFile("/summary.json", "utf8")), "catalog"))
       throw Object.assign(Error("La etapa anterior no contiene cat\xE1logo comercial."), { code: "HOSTING_STALE_BASE" });
     const baseIndex = JSON.parse(await w.io.readFile("/plan.json", "utf8"));
-    return w.deployHosting({ stage: "/stage", mode, token: await hostingToken(observe), read, baseIndex, observe, checkpoint, resume, release });
+    return w.deployHosting({ stage: "/stage", mode, token: await hostingToken(observe), read, baseIndex, observe, checkpoint, resume, release, verifyBase });
   }, confirm: async ({ files, verify }) => {
     const w = createWebPublisher({ initial: files, identity });
     if (verify && verifyFiles) {

@@ -25,7 +25,8 @@ async function run() {
   assert(styles);
   const browser = await chromium.launch({ executablePath:process.env.GLD_CHROME, args:['--no-sandbox'] });
   try {
-    const page = await browser.newPage({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+    const context = await browser.newContext({ viewport:{ width:390, height:844 }, serviceWorkers:'block' });
+    const page = await context.newPage();
     page.setDefaultTimeout(5000);
     const posts = [];
     await page.route('**/*', async route => {
@@ -75,7 +76,7 @@ async function run() {
     await page.locator('#ghTerrPrev').click();
     assert(await provinceSelect.isDisabled());
     await countrySelect.selectOption('AR');
-    assert.equal(await provinceSelect.locator('option[value=BA]').textContent(),'Buenos Aires');
+    assert.equal(await provinceSelect.locator('option[value=BA]').textContent(),'BUENOS AIRES - ARGENTINA');
     assert.equal(await provinceSelect.locator('option[value=MO]').count(),0);
     await provinceSelect.selectOption('BA');
     await form.locator('input').fill('Borrador independiente');
@@ -108,7 +109,9 @@ async function run() {
     }
     await page.setViewportSize({width:390,height:844});
     async function save() {
-      const id=await form.getByRole('button',{name:'Guardar'}).getAttribute('data-terr-guardar');
+      const button=form.getByRole('button',{name:'Guardar'});
+      assert.match(await button.getAttribute('onclick'),/^ghGuardarTerritorio\(/);
+      const id=await button.getAttribute('data-terr-guardar');
       await form.getByRole('button',{name:'Guardar'}).click();
       await form.locator('[data-terr-guardar="'+id+'"]').waitFor({state:'detached'});
     }
@@ -214,6 +217,22 @@ async function run() {
       assert.equal(backend.counts['firestore.PATCH'],2);
     }
     if(!ref){
+      // Segunda pestaña real del mismo origen, con controles ya renderizados.
+      const peer=await context.newPage();
+      let extraRequests=0;
+      await peer.route('**/*',route=>{
+        if(new URL(route.request().url()).pathname==='/territory-peer')return route.fulfill({contentType:'text/html',body:'<div id="city"></div><select><option id="option" value="selected">Ciudad</option></select>'});
+        extraRequests++;return route.abort();
+      });
+      await peer.goto('https://fixture.invalid/territory-peer');
+      await peer.addScriptTag({content:readFileSync('plataforma/ciudad-etiqueta.js','utf8')});
+      await peer.evaluate(({catalog,id})=>{
+        const api=window.GLD_CIUDAD_ETIQUETA;
+        api.set(catalog);
+        api.bind(document.getElementById('city'),{ciudad_id:id});
+        api.bind(document.getElementById('option'),{ciudad_id:id});
+      },{catalog:backend.packet('admin'),id:posts[2].item.ciudad_id});
+      const requestsBefore=extraRequests;
       const before=posts.length;
       await mode.selectOption('editar');
       await type.selectOption('pais');
@@ -239,6 +258,17 @@ async function run() {
         assert.equal(backend.packet('public')[collection].find(row=>row[field]===id)[collection==='ciudades'?'ciudad_visible':'nombre'],title);
       }
       assert.equal(posts.length,before+3);
+      await peer.waitForFunction(()=>document.getElementById('city').textContent==='CIUDAD ACTUALIZADA - PROVINCIA ACTUALIZADA - PAÍS ACTUALIZADO');
+      assert.equal(await peer.locator('#option').textContent(),'CIUDAD ACTUALIZADA - PROVINCIA ACTUALIZADA - PAÍS ACTUALIZADO');
+      assert.equal(await peer.locator('select').inputValue(),'selected');
+      assert.equal(extraRequests,requestsBefore,'La sincronización no consulta ni recarga la segunda pestaña');
+      await peer.close();
+      console.log('Sincronización territorial: dos pestañas reales, nombres visibles, selección conservada, cero solicitudes adicionales.');
+      assert.equal(await type.inputValue(),'ciudad');
+      assert.equal(await mode.inputValue(),'editar');
+      assert.equal(await countrySelect.inputValue(),country);
+      assert.equal(await provinceSelect.inputValue(),region);
+      assert.equal(await citySelect.inputValue(),posts[2].item.ciudad_id);
       await save();
       assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
     }

@@ -13,13 +13,13 @@ const index='/stage/plataforma/paquetes-ciudad/publicacion.json';
 /**
  * @preserve
  * @typedef {(step:Record<string,unknown>)=>void} GLDHostingObserver231
- * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean,beforePrepare?:()=>Promise<void>,commercialCatalog?:()=>Promise<unknown>,verified?:Map<string,string>}} GLDCloudflareCutOptions231
+ * @typedef {Pick<GLDDailyOptions231,'cutoff'|'coord'|'privateCut'|'now'|'alert'|'historical'> & {read:(url:string|URL,options?:RequestInit)=>Promise<Response>,hostingToken:(observe:GLDHostingObserver231)=>Promise<string>,observe?:GLDHostingObserver231,verifyFiles?:boolean,beforePrepare?:()=>Promise<void>,commercialCatalog?:()=>Promise<unknown>,verified?:Map<string,string>,verifyBase?:(path:string,hash:string,rawHash:string)=>Promise<boolean>}} GLDCloudflareCutOptions231
  */
 /**
  * @preserve
  * @param {GLDCloudflareCutOptions231} options
  */
-export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false,verifyFiles=false,beforePrepare=async()=>{},commercialCatalog,verified}){
+export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingToken,observe=(_step)=>{},now=Date.now,alert=(_part,_error)=>{},historical=false,verifyFiles=false,beforePrepare=async()=>{},commercialCatalog,verified,verifyBase}){
  const identity=async()=> 'internal-scheduled';
  /**
   * @preserve
@@ -32,7 +32,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   // Versión autenticada antes de leer: cualquier activación posterior invalida esta preparación.
   const baseVersion=await w.inspectHostingVersion({token:await hostingToken(observe),read,observe});
   const territory=await w.preparePublicTerritory({file:'/stage/plataforma/territorio-cache.js',read,scheduled:true,stageUnchanged:true,dataOnly:true,observe});
-  const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryHash:territory.territoryHash,baseVersion,observe};
+  const settings={mode:'cut',stage:'/stage',cutoff,read,privateSeparate:true,reusePublished:true,forceStage:territory.changed,planPath:'/plan.json',ghSummaryPath:'/summary.json',territoryHash:territory.territoryHash,territoryRawHash:territory.territoryRawHash,baseVersion,observe};
   const result=await w.publicarPaquetes(settings);
   const mode=result.changed||territory.changed?'data':result.watermark?'watermark':'none';
   if(verifyFiles){
@@ -49,7 +49,7 @@ export async function runCloudflareCut223({cutoff,coord,privateCut,read,hostingT
   if(verifyFiles&&commercialCatalog&&!Object.hasOwn(JSON.parse(await w.io.readFile('/summary.json','utf8')),'catalog'))
    throw Object.assign(Error('La etapa anterior no contiene catálogo comercial.'),{code:'HOSTING_STALE_BASE'});
   const baseIndex=JSON.parse(await w.io.readFile('/plan.json','utf8'));
-  return w.deployHosting({stage:'/stage',mode,token:await hostingToken(observe),read,baseIndex,observe,checkpoint,resume,release});
+  return w.deployHosting({stage:'/stage',mode,token:await hostingToken(observe),read,baseIndex,observe,checkpoint,resume,release,verifyBase});
  },confirm:async({files,verify})=>{
   const w=createWebPublisher({initial:files,identity});
   if(verify&&verifyFiles){

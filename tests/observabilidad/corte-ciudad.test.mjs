@@ -281,7 +281,9 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     if(!actors.has(name)){
       const db=new DatabaseSync(':memory:');
       t.after(()=>db.close());
-      actors.set(name,new GldPublicCache119({storage:{sql:{exec(sql,...args){
+      // El coordinador usa el almacenamiento persistente del mismo Durable Object para pruebas de integridad.
+      const storageValues=new Map();
+      actors.set(name,new GldPublicCache119({storage:{async get(key){return structuredClone(storageValues.get(key));},async put(key,value){storageValues.set(key,structuredClone(value));},sql:{exec(sql,...args){
         const statement=db.prepare(sql);
         if(statement.columns().length){
           const rows=statement.all(...args);

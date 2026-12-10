@@ -1,0 +1,30 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const guia=read('plataforma/anunciantes.html');
+const carcasa=read('plataforma/carcasa.html');
+test('Medios locales reutiliza exclusivamente CAT015 y conserva la Guía ordinaria',()=>{
+ const line=guia.split('\n').find(l=>l.includes('const anunciantesData ='));
+ assert.ok(line);
+ const expr=line.trim().replace(/^const anunciantesData = /,'').replace(/;$/,'');
+ const start=guia.indexOf('function canonicalCategoriaIds(item) {');
+ const end=guia.indexOf('function sedeNombreVisible',start);
+ assert.ok(start>=0&&end>start);
+ const run=new Function('data','gldVistaMedios','catalogosGlobales','normalizar','hidratarItem',guia.slice(start,end)+'\nreturn '+expr);
+ const data=[{id:'radio',categoria_id:'CAT015'},{id:'tv',categoria_id:'CAT004;CAT015'},{id:'digital',categoria:'Medios de Comunicación'},{id:'tienda',categoria_id:'CAT002'},{id:'sin',categoria:'Venta de radios'}];
+ const norm=x=>x?x.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').trim():'';
+ const cat={categorias:[{categoria_id:'CAT015',nombre:'Medios de Comunicación'}]};
+ const select=(rows,mode)=>run(rows,mode,cat,norm,x=>x).map(x=>x.id);
+ assert.deepEqual(select(data,true),['radio','tv','digital']);
+ assert.deepEqual(select(data,false),data.map(x=>x.id));
+ assert.deepEqual(select([data[3]],true),[]);
+});
+test('Navegación y carga de Medios locales no heredan fichas ni solicitan publicidad nueva',()=>{
+ assert.ok(carcasa.includes("url:'./anunciantes.html?vista=medios'"));
+ assert.ok(carcasa.includes("['guia','medios','promos','eventos','actividades']"));
+ assert.ok(guia.includes("modulo:gldVistaMedios?'medios':'guia'"));
+ assert.ok(guia.includes('fichaCompartida.delete("anunciante_id")'));
+ assert.ok(guia.includes("gldVistaMedios?Promise.resolve({publicidades:[]}):obtenerBannersPromise()"));
+});

@@ -498,7 +498,7 @@ button:disabled{opacity:.65;cursor:wait}
         <div id="verify-box" class="full hidden">
           <div class="info">
             <strong>Verificá tu correo</strong><br>
-            Te enviamos un código de 6 números. Ingresalo para habilitar tu cuenta.
+            Ingresá el código de 6 números que recibas por correo para habilitar tu cuenta.
           </div>
           <label for="verify-code">Código de verificación</label>
           <input id="verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
@@ -754,7 +754,7 @@ function fillCities(select,current){
 
     const op=document.createElement('option');
     op.value=id;
-    op.textContent=window.GLD_CIUDAD_ETIQUETA.label(c);
+    window.GLD_CIUDAD_ETIQUETA.bind(op,c);
     if(id===String(current||'').trim()) op.selected=true;
     select.appendChild(op);
   });
@@ -809,7 +809,7 @@ function cityById(id){
 
 function cityNameById(id){
   const c=cityById(id);
-  return c ? String(c.ciudad_visible||c.ciudad||c.nombre||id).trim() : String(id||'').trim();
+  return id ? window.GLD_CIUDAD_ETIQUETA.label(c||{ciudad_id:id}) : '';
 }
 
 async function apiFavorito(action,tipo,referenciaId){
@@ -890,7 +890,7 @@ async function renderMiGuia(){
     const nombre=cityNameById(habitualId);
     habitualBox.innerHTML=`
       <div class="mi-guia-item">
-        <span class="mi-guia-item-name">${nombre}</span>
+        <span class="mi-guia-item-name">${escapeHtml_(nombre)}</span>
         <div class="mi-guia-item-actions">
           <button class="mi-guia-secondary" type="button" data-go-city="${habitualId}">Ir</button>
         </div>
@@ -913,10 +913,10 @@ async function renderMiGuia(){
     }else{
       ciudadesBox.innerHTML=favCiudades.map(f=>{
         const id=String(f.referencia_id||'').trim();
-        const nombre=String(f.nombre_ref||'').trim() || cityNameById(id);
+        const nombre=cityById(id)?cityNameById(id):window.GLD_CIUDAD_ETIQUETA.label({ciudad_id:id,ciudad:f.nombre_ref||''});
         return `
           <div class="mi-guia-item">
-            <span class="mi-guia-item-name">${nombre}</span>
+            <span class="mi-guia-item-name"${window.GLD_CIUDAD_ETIQUETA.attrs(cityById(id)||{ciudad_id:id,ciudad:f.nombre_ref||''})}>${escapeHtml_(nombre)}</span>
             <div class="mi-guia-item-actions">
               <button class="mi-guia-secondary" type="button" data-go-city="${id}">Ir</button>
               <button class="mi-guia-danger" type="button" data-remove-fav="CIUDAD" data-ref="${id}">Quitar</button>
@@ -1055,7 +1055,6 @@ async function login(){
       el('verify-box')?.classList.remove('hidden');
       el('reg-mail').value=mail;
       await requestVerification(mail);
-      msg('verify-msg','Primero verificá tu correo. Solicitá el código o ingresá el que recibiste.',false);
       return;
     }
     if(!j.success){msg('login-msg',j.message||'No se pudo ingresar.',false);return;}
@@ -1134,7 +1133,7 @@ async function requestVerification(mailValue){
       body:JSON.stringify({action:'solicitar_verificacion',mail})
     });
     const j=await r.json();
-    msg('verify-msg',j.message||'Revisá tu correo.',j.success===true);
+    msg('verify-msg',j.message||j.error||(j.success===true?'Revisá tu correo.':'No se pudo enviar el código de verificación.'),j.success===true);
     return j.success===true;
   }catch(e){
     msg('verify-msg','No se pudo enviar el código de verificación.',false);
