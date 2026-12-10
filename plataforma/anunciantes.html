@@ -1301,7 +1301,7 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
     async function jsonpApi(params={}, timeoutMs=15000) {
       const action=String(params.action||'').trim().toLowerCase();
-      let u,paquete;
+      let u,paquete,catalogReader;
 
       if(action==='ubicaciones')return obtenerCatalogoTerritorial(timeoutMs);
 
@@ -1314,6 +1314,8 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         u=new URL(GLD_WORKER_ORIGIN+'/guide');
         u.searchParams.set('compact','1');
         if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
+        catalogReader=typeof window!=='undefined'?window.GLD_PAQUETE_CIUDAD:null;
+        if(catalogReader?.commercialKnown)u.searchParams.set('catalog_known',await catalogReader.commercialKnown());
 
       }else{
         throw new Error('Acción pública no soportada: '+action);
@@ -1325,6 +1327,10 @@ body.gld-modo-web #paginador-abajo{display:none!important}
         const r = await fetch(u.toString(), {signal:controller.signal,cache:action==='guia'?'no-store':'default'});
         if(!r.ok) throw new Error('HTTP '+r.status);
         const data=await r.json();
+        if(catalogReader?.commercialFrom){
+          const commercialCatalog=await catalogReader.commercialFrom(data);
+          if(commercialCatalog)return {...data,commercialCatalog};
+        }
         return data;
       }finally{
         clearTimeout(timer);
