@@ -8,11 +8,22 @@ const territory=readFileSync('plataforma/ciudad-etiqueta.js','utf8');
 const a=html.indexOf('const GH_CITY_EDIT_PENDING='),b=html.indexOf('function ghRenderTodo()',a);
 assert(a>=0&&b>a,'Editor territorial encontrado');
 const block=html.slice(a,b);
-function setup({confirms=[],prompts=[],steps=[]}={}){
+const clickStart=html.indexOf("document.getElementById('ciuResultados').addEventListener('click'");
+const clickEnd=html.indexOf("\n});",clickStart)+4;
+assert(clickStart>=0&&clickEnd>clickStart,'Acción real del resultado territorial encontrada');
+const click=html.slice(clickStart,clickEnd);
+function setup({confirms=[],prompts=[],steps=[],select=true}={}){
  const calls=[],alerts=[],controls={
-  ciuSelect:{value:'CITY-TEST',innerHTML:''},
-  ciuQ:{value:''},
-  ciudadDetalle:{innerHTML:'',textContent:''},
+  // El selector de edición es independiente del resultado de búsqueda.
+  ciuSelect:{value:'OTRA-CIUDAD',innerHTML:''},
+  ciuQ:{value:'General Belgranno'},
+  ciuResultados:{innerHTML:'',addEventListener(event,handler){assert.equal(event,'click');this.click=handler;}},
+  ghTerrPage:{textContent:''},ghTerrPrev:{disabled:false},ghTerrNext:{disabled:false},
+  ciudadDetalle:{innerHTML:'',textContent:'',querySelector(selector){
+   const id=selector.slice(1);
+   if(!this.innerHTML.includes('id="'+id+'"'))return null;
+   return controls[id]??(controls[id]={});
+  }},
   ghTerrRecovery:{hidden:true},
   ghCiudadEstadoEdicion:{textContent:''}
  };
@@ -43,13 +54,29 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
  vm.createContext(ctx);
  vm.runInContext(territory,ctx);
  vm.runInContext(block,ctx);
+ vm.runInContext(click,ctx);
+ ctx.ghRenderBusquedaCiudades();
+ assert.match(controls.ciuResultados.innerHTML,/data-ciudad-id="CITY-TEST"/);
+ if(select){
+  controls.ciuResultados.click({target:{closest(selector){assert.equal(selector,'button[data-ciudad-id]');return {dataset:{ciudadId:'CITY-TEST'}};}}});
+  assert.match(controls.ciudadDetalle.innerHTML,/CITY-TEST/);
+  assert.equal(controls.ciuSelect.value,'OTRA-CIUDAD','La selección del buscador no modifica el formulario de edición');
+  assert.equal(calls.length,0,'Buscar y elegir una ciudad no consulta el servidor');
+ }
  return {ctx,calls,alerts,controls};
 }
 
+// Ninguna mutación puede comenzar sin seleccionar un resultado.
+{
+ const {ctx,calls}=setup({select:false});
+ await ctx.ghCambiarEstadoCiudad();
+ await ctx.ghEliminarCiudad146();
+ assert.equal(calls.length,0,'El selector de edición no autoriza una operación del detalle');
+}
 // Cambiar el estado no edita la identidad ni las relaciones y no recarga el catálogo.
 {
- const {ctx,calls,alerts}=setup();
- await ctx.ghCambiarEstadoCiudad();
+ const {ctx,calls,alerts,controls}=setup();
+ await controls.ghCiudadActivar.onclick();
  assert.equal(calls.length,1,'Desactivar requiere un solo PATCH');
  assert.equal(calls[0].opts.method,'PATCH');
  const item=JSON.parse(calls[0].opts.body).item;
@@ -57,7 +84,7 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
  assert.equal(item.provincia_id,'BA');
  assert.equal(item.pais_id,'AR');
  assert.equal(ctx.GH_CITIES[0].activa,false);
- await ctx.ghCambiarEstadoCiudad();
+ await controls.ghCiudadActivar.onclick();
  assert.equal(calls.length,2,'Reactivar requiere un solo PATCH');
  assert.equal(ctx.GH_CITIES[0].activa,true);
  assert.equal(alerts.length,0);
@@ -65,8 +92,8 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
 // Eliminación: suspensión, inventario y confirmación escrita; avanza por lotes hasta terminar.
 {
  const plan={status:200,body:{success:true,plan_id:'PLAN-1',inventario:{'eventos.ciudad_id':2},conservados:{'solicitudes_soporte.ciudad_id':1}}};
- const {ctx,calls,alerts}=setup({prompts:['General Belgranno'],steps:[plan,{status:200,body:{success:true,pendiente:true,procesados:15}},{status:200,body:{success:true,eliminada:true}}]});
- await ctx.ghEliminarCiudad146();
+ const {ctx,calls,alerts,controls}=setup({prompts:['General Belgranno'],steps:[plan,{status:200,body:{success:true,pendiente:true,procesados:15}},{status:200,body:{success:true,eliminada:true}}]});
+ await controls.ghCiudadEliminar.onclick();
  assert.deepEqual(calls.map(c=>c.opts.method+' '+c.url.replace('https://worker.test',''))
   ,['PATCH /superadmin/cities/CITY-TEST','POST /superadmin/cities/CITY-TEST/eliminacion','POST /superadmin/cities/CITY-TEST/eliminacion','POST /superadmin/cities/CITY-TEST/eliminacion']);
  assert.equal(JSON.parse(calls[1].opts.body).modo,'simular');
