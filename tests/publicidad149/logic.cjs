@@ -13,6 +13,35 @@ assert(S(rows,4,{query:'zungas',constrained:true,categories:['ROPA']}).every(x=>
 assert(S(rows,4,{query:'camperas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='C'));
 assert.equal(new Set(S(rows,6,{query:'inexistente',constrained:true,categories:['X']}).map(x=>x.anunciante_id)).size>0,true);
 
+// Autorización institucional: contrastar las mismas reglas del Worker y del cliente.
+const worker=fs.readFileSync('worker/worker.txt','utf8');
+function workerBlock(a,b){const start=worker.indexOf(a),end=worker.indexOf(b,start);assert.ok(start>=0&&end>start,a);return worker.slice(start,end);}
+const institutionalRoot={};
+const institutionalRules=new Function('adRulesRoot228',
+ workerBlock("(function(root){\n 'use strict';\n const normalize=(/** @type {unknown} */ v)","})(adRulesRoot228);")+"})(adRulesRoot228);\n"+
+ workerBlock('function institutionalAdvertising246(','/**\n* @param {GLDRecord228} row\n* @param {string} type\n* @param {string} aid')+
+ workerBlock('function publicityContractV101(','function publicityMonthV101(')+
+ 'return {institutionalAdvertising246,institutionalFormatAllowed246,advertisingPlacementAllowed154,publicityContractV101};')(institutionalRoot);
+const authorization={...cfg,modalidad:'CAMPANIA',posiciones:0,activas_max:2,permite_imagen:true,permite_short:true,permite_carrusel:false,excepcion_motivo:'Prevención de interés público'};
+for(const validate of [R.validate,institutionalRoot.GLD_AD_RULES147.validate]){
+ assert.doesNotThrow(()=>validate(authorization));
+ for(const patch of [{posiciones:1},{activas_max:0},{permite_carrusel:true},{permite_imagen:'true'},{permite_imagen:false,permite_short:false},{excepcion_motivo:''},{vigente_hasta:'2026-10-01'},{ciudades_ids:[]},{ubicaciones_ids:[]}])assert.throws(()=>validate({...authorization,...patch}));
+ assert.doesNotThrow(()=>validate({...authorization,modalidad:'TRIMESTRAL',posiciones:2}));
+}
+for(const n of [1,2,3,4,5,6]){
+ const institutional=[1,2].includes(n);
+ const effective=institutionalRules.publicityContractV101({nivel:n,funcionalidades_config:{PUBLICIDAD:{...authorization,permite_carrusel:true,posiciones:3}}});
+ assert.equal(effective.campania_institucional,institutional);
+ assert.equal(effective.posiciones,institutional?0:3);
+ assert.equal(effective.permite_carrusel,!institutional);
+ assert.equal(institutionalRules.institutionalFormatAllowed246(n,'CARRUSEL'),!institutional);
+}
+for(const n of [1,2]){
+ for(const section of ['Guía','Eventos','Actividades'])assert.ok(institutionalRules.advertisingPlacementAllowed154(section,'FICHA_ANUNCIANTE',n));
+ assert.equal(institutionalRules.advertisingPlacementAllowed154('Promociones','FICHA_ANUNCIANTE',n),false);
+ assert.equal(institutionalRules.advertisingPlacementAllowed154('Eventos','EVENTO',n),false);
+}
+
 // 10/12/2026: campañas independientes, fuera del cupo comercial.
 const commercial=[ad('P1','p1',{nivel:6,formato:'IMAGEN'}),ad('P2','p2',{nivel:6,formato:'IMAGEN'}),ad('M1','m1',{nivel:5,formato:'IMAGEN'})];
 const campaigns=[ad('C1','c1',{nivel:1,formato:'IMAGEN',posiciones:50,media:[{url:'https://example.com/a.jpg'},{url:'https://example.com/b.jpg'}]}),ad('C2','c2',{nivel:2,formato:'SHORT',media:[{url:'https://www.youtube.com/shorts/abcdefghijk'}]}),ad('C3','c3',{nivel:2,formato:'CARRUSEL'})];
