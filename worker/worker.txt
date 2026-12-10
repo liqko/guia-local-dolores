@@ -13866,6 +13866,16 @@ async function routeCalendarV83(ctx){
  if(path==='/superadmin/birthdays/prepare'&&request.method==='POST'){
   return json(await prepareBirthdaysV91(env,db,cache,request));
  }
+ if(path==='/superadmin/ephemerides/upcoming'&&request.method==='POST'){
+  const body=await objectBody227(request),action=String(body.action||'').toLowerCase();
+  const permisos={efemerides_grl:true,efemerides_provincial:true,efemerides_local:true,todas_provincias:true,todas_ciudades:true,provincias:[],ciudades:[]};
+  const id=String(body.efemeride_id||'').trim();
+  if(action==='guardar')return json(await efemSaveV3({db,cache,advertiserId:String(auth.sid),body,permisos}));
+  if(!id)return json({success:false,message:'Falta identificar la efeméride.'},400);
+  if(action==='activar'||action==='desactivar')return json(await efemToggleV3({db,cache,id,activo:action==='activar',permisos}));
+  if(action==='eliminar')return json(await efemDeleteV3({db,cache,id,permisos}));
+  return json({success:false,message:'Acción inválida.'},400);
+ }
  if(path==='/superadmin/ephemerides/upcoming'&&request.method==='GET'){
   const confirmed=Number(WORKER_VERSION)>=232;
   const city=String(url.searchParams.get('ciudad_id')||'').trim();
