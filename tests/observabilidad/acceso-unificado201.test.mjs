@@ -2,7 +2,6 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {source} from './worker-source.mjs';
 import {accessBinding201} from './access-fixture201.mjs';
-const confirmsGrants=true; // Las nuevas habilitaciones esperan la edición confirmada.
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2,delegationBoundary232,confirmedDelegations232};\n//# sourceURL=worker-access-test.js').toString('base64'));
 function setup(t){
  const raw=new Map(),gets=[];let checkpoint=null;
@@ -33,15 +32,9 @@ test('permisos revocados, revisados y cuenta borrada se conservan al reiniciar',
  const h=setup(t),old=await h.token();await h.access('P',{action:'policy',policy:{activo:false,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
  await h.access('P',{action:'policy',policy:{activo:true,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
  const fresh=await h.token('P','SUPERADMIN_PRINCIPAL',{access_revision:'r1'});
- if(confirmsGrants){
-  const pending=(await h.access('P')).pendingPolicy.cutoff;
-  assert.equal(new Date(pending).getUTCHours(),4);
-  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
-  t.mock.method(Date,'now',()=>pending+1000);
-  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
-  h.confirm(pending);
-  h.env.GLD_PUBLIC_CACHE.restart();
- }
+ // La habilitación persistida es efectiva antes de las 01:00, sin consultar publicación.
+ assert.equal((await h.access('P')).pendingPolicy,undefined);
+ assert.equal(h.report.public_store,undefined);
  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,true);
  await w.revokeSubscriberSessions(h.env,'P',{deleted:true});h.env.GLD_PUBLIC_CACHE.restart();assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);assert.equal((await w.subscriberSessionState(h.env,'P')).deleted,true);
 });
@@ -85,17 +78,52 @@ test('caída del almacén unificado no permite acceso por el mecanismo antiguo',
  const h=setup(t),token=await h.token();h.env.GLD_PUBLIC_CACHE.get=()=>({fetch:async()=>Response.json({error:'down'},{status:503})});await assert.rejects(w.verifyAdminUncached138(h.env,h.request(token)));assert.equal(h.gets.length,0);assert.equal(h.report.auth_store201.failures,1);
 });
 
-test('una revocación posterior cancela un alta administrativa aunque se confirme el corte',async t=>{
- if(!confirmsGrants)return;
- const h=setup(t);
+test('revisiones inmediatas: alta, cambio, repetición y revocación sin leer el corte',async t=>{
+ const h=setup(t),old=await h.token('P','ADMIN_LOCAL');
+ await h.access('P',{action:'policy',policy:{activo:false,revision:'alta'}});
  await h.access('P',{action:'policy',policy:{activo:true,revision:'alta'}});
- const {cutoff}= (await h.access('P')).pendingPolicy;
+ const fresh=await h.token('P','ADMIN_LOCAL',{access_revision:'alta'});
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,true);
+ h.report.auth_store201=null;
+ await h.access('P',{action:'policy',policy:{activo:true,revision:'alta'}});
+ assert.deepEqual(h.report.auth_store201,{calls:1,rows_read:1,rows_written:0,failures:0});
+ await h.access('P',{action:'policy',policy:{activo:false,revision:'nueva'}});
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
+ await h.access('P',{action:'policy',policy:{activo:true,revision:'nueva'}});
+ const next=await h.token('P','ADMIN_LOCAL',{access_revision:'nueva'});
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(next))).ok,true);
  await h.access('P',{action:'policy',policy:{activo:false,revision:'revocada'}});
- h.confirm(cutoff);
- t.mock.method(Date,'now',()=>cutoff+1000);
- const result=await h.access('P');
- assert.equal(result.policy.activo,false);
- assert.equal(result.pendingPolicy,undefined);
+ h.env.GLD_PUBLIC_CACHE.restart();
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(next))).ok,false);
+ assert.equal((await h.access('P')).pendingPolicy,undefined);
+ assert.equal(h.report.public_store,undefined);
+});
+
+test('una revisión histórica persistida se recupera una vez sin esperar publicación ni consultar KV',async t=>{
+ const h=setup(t),initial=await h.access('P');
+ const cutoff=Date.UTC(2026,11,11,4);
+ t.mock.method(Date,'now',()=>cutoff-3600000);
+ const pending={...initial,policy:{activo:false,revision:'historica'},pendingPolicy:{revision:'historica',cutoff}};
+ h.env.GLD_PUBLIC_CACHE.seedAccess('P',pending);
+ const old=await h.token('P','ADMIN_LOCAL');
+ const fresh=await h.token('P','ADMIN_LOCAL',{access_revision:'historica'});
+ const n=h.gets.length;
+ h.report.auth_store201=null;
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,true);
+ assert.deepEqual(h.report.auth_store201,{calls:1,rows_read:1,rows_written:1,failures:0});
+ h.report.auth_store201=null;
+ assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
+ assert.deepEqual(h.report.auth_store201,{calls:1,rows_read:1,rows_written:0,failures:0});
+ assert.equal(h.gets.length,n);assert.equal(h.report.public_store,undefined);
+ for(const bad of [
+  {...pending,state:{...pending.state,deleted:true}},
+  {...pending,policy:{activo:false,revision:'revocada'}},
+  {...pending,pendingPolicy:{revision:'historica',cutoff:'invalido'}}
+ ]){
+  h.env.GLD_PUBLIC_CACHE.seedAccess('P',bad);
+  assert.equal((await w.verifyAdminUncached138(h.env,h.request(fresh))).ok,false);
+ }
 });
 
 test('una delegación conserva sólo los derechos anteriores que siguen solicitados hasta el corte confirmado',async t=>{
