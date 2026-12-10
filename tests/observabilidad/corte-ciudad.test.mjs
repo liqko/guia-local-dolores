@@ -741,7 +741,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal((await archive(candidate)).status,503);
     assert.equal(has(oldPath),1);assert.equal(has(confirmedPath),1);
     const date=new Date(clock-3*3600000);
-    const event={efemeride_id:'calendario',nombre:'Título del corte',tipo_fecha:'FIJA',mes:date.getUTCMonth()+1,dia:date.getUTCDate(),activo:true};
+    const event={efemeride_id:'calendario',nombre:'Título del corte',tipo:'GENERAL',tipo_fecha:'FIJA',mes:date.getUTCMonth()+1,dia:date.getUTCDate(),activo:true};
     finalBook.modules.ephemerides.efemerides=[event,{...event,efemeride_id:'revocada'}];
     assert.equal((await archive({op:'city-book-archive-save232',city:'DOL',revision:finalCity.revision,body:JSON.stringify(finalBook)})).status,200);
     assert.equal(has(newPath),1);
@@ -749,17 +749,44 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     const confirmed=await archive(candidate);
     assert.equal(confirmed.status,200,await confirmed.text());
     assert.equal(has(oldPath),0);assert.equal(has(confirmedPath),1);assert.equal(has(newPath),1);
-    assert.equal(sharedSql("SELECT path FROM hosting_cut_files223 WHERE cutoff=0 AND part=-1 ORDER BY path").length,3,
-      'dos revisiones de Dolores y un cuerpo compartido de Balcarce');
+    // El capítulo anual pertenece al mismo archivo confirmado; no es otro libro.
+    // Enumerar las rutas exactas conserva la detección de cualquier cuerpo redundante.
+    const chapterPath='/confirmed/ephemerides';
+    const balPath='/confirmed/city/'+manifest.BAL.key+'/'+manifest.BAL.revision;
+    const bodies=()=>sharedSql("SELECT path FROM hosting_cut_files223 WHERE cutoff=0 AND part=-1 ORDER BY path").map(row=>row.path);
+    assert.deepEqual(bodies(),[confirmedPath,newPath,balPath,chapterPath].sort(),
+      'dos revisiones de Dolores, un cuerpo compartido de Balcarce y un único capítulo anual de la misma edición');
+    const chapterParts=()=>sharedSql('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',chapterPath).map(row=>({...row}));
+    const chapter=chapterParts();
+    assert.deepEqual(JSON.parse(chapter.filter(row=>row.part>=0).map(row=>row.body).join('')),finalBook.modules.ephemerides.efemerides,
+      'el capítulo conserva exclusivamente los datos autorizados del corte');
     await set('efemerides:city:v2:DOL','efemerides',[{...event,nombre:'Edición posterior'},{...event,efemeride_id:'posterior'}]);
+    // Este fixture confirma directamente el archivo, sin ejecutar la preparación inicial de vigencia del publicador.
+    // Prepararla por la misma operación del coordinador, sin falsear la consulta del calendario.
+    const eligibility=await (await archive({op:'city-book-efem-sync239',status:true})).json();
+    const ready=await archive({op:'city-book-efem-sync239',generation:eligibility.generation,
+      entries:{calendario:{scope:'GENERAL'},revocada:null,posterior:{scope:'GENERAL'}}});
+    assert.equal(ready.status,200,await ready.clone().text());
+    assert.equal((await ready.json()).ready,true);
     const principal=enc({sid:'principal-fixture',rol:'SUPERADMIN_PRINCIPAL',persistent:true});
     const signature=createHmac('sha256',secret).update(principal).digest('base64url');
-    const calendar=await worker.fetch(new Request('https://worker.invalid/superadmin/ephemerides/upcoming?ciudad_id=DOL',
+    const beforeCalendar=calls.length;
+    const calendar=await worker.fetch(new Request('https://worker.invalid/superadmin/ephemerides/upcoming',
       {headers:{Authorization:'Bearer '+principal+'.'+signature}}),env);
     assert.equal(calendar.status,200,await calendar.clone().text());
     const edition=await calendar.json();
     assert.equal(edition.corte,newCut);
-    assert.deepEqual(edition.results.map(row=>[row.efemeride_id,row.nombre]),[['calendario','Título del corte']]);
+    assert.deepEqual(edition.efemerides,[event],'sin altas posteriores ni registros revocados, con fecha anual original');
+    assert.deepEqual(edition.inactivas,[]);
+    assert.deepEqual(edition.territorio,summary.territory.data);
+    const calendarCalls=calls.slice(beforeCalendar);
+    assert.equal(calendarCalls.filter(x=>x.op==='city-book-ephemerides239').length,1);
+    assert.equal(calendarCalls.filter(x=>x.op==='city-book-archive-read232'||String(x.key||'').startsWith('efemerides:city:')).length,0,
+      'la consulta anual no reconstruye el catálogo territorial');
+    const calendarSpend=JSON.parse(decodeURIComponent(calendar.headers.get('x-gld-consumption')));
+    assert.equal(calendarSpend.firestore.read_calls,0);
+    assert.equal(calendarSpend.cloudflare.kv.get_calls,0);
+    assert.equal(calendarSpend.cloudflare.public_store.rows_written,0);
     // Balcarce conserva exactamente la misma revisión y sus filas autorizadas en dos cortes sin cambios.
     const readBal=known=>worker.fetch(new Request('https://worker.invalid/publication/confirmed?ciudad_id=BAL&known='+encodeURIComponent(known||'')),env);
     const before=await readBal('');assert.equal(before.status,200,await before.clone().text());
@@ -770,6 +797,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
         clock=nextCut+1000;
         const committed=await archive({op:'city-book-commit',cutoff:nextCut,archive:true,gh_summary:{...summary,cutoff:nextCut,cities:{}}});
         assert.equal(committed.status,200,await committed.text());
+        assert.deepEqual(chapterParts(),chapter,'el capítulo anual se conserva idéntico sin cambios');
+        assert.equal(bodies().filter(path=>path===chapterPath).length,1);
         const response=await readBal(baseBook.validator);assert.equal(response.status,200,await response.clone().text());
         const body=await response.clone().json(),spend=JSON.parse(decodeURIComponent(response.headers.get('x-gld-consumption')));
         assert.equal(body.confirmedCutoff,nextCut);assert.equal(body.revision,baseBook.revision);assert.equal(body.validator,baseBook.validator);assert.equal(body.unchanged,true);assert(!Object.hasOwn(body,'modules'));assert(!Object.hasOwn(body,'delta'));

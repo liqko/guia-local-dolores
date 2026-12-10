@@ -564,6 +564,8 @@ test('acceso suscriptores: pasos exclusivos, iconos locales y proveedores realme
  }
  assert.match(html,/async function firebaseFederatedProof240\(provider\)\{\s*const settings=await loadFederatedSettings240\(\)/);
  assert.match(html,/action:'federado_vincular',mail,clave,proveedor:federatedPending240.proveedor,id_token:federatedPending240.id_token/);
- assert.match(html,/payload.proveedor=federated.proveedor;payload.id_token=federated.id_token/);
+ assert.match(html,/delete payload.clave;payload.proveedor=federated.proveedor;payload.id_token=federated.id_token/);
+ assert.match(html,/el\('reg-clave'\).disabled=true;el\('reg-clave-wrap'\).hidden=true/);
+ assert.doesNotMatch(html,/Contraseña alternativa \(opcional\)/);
  assert.match(html,/el\('reg-mail'\).readOnly=true/);
 });
