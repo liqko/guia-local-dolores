@@ -1,3 +1,8 @@
+## 10/12/2026 — Cierre técnico del PR #139 autorizado por el titular
+
+- PR #139 cerrado e integrado en GitHub (merge `1752c2a5a53f3cc35939bc715cb56f500760e797`). Worker 238 activo; publicación de software y recuperación del corte 10/12 01:00 confirmadas en Cloudflare y Firebase. Siete controles aplicables aprobados. Incidente de bloqueo del publicador resuelto en producción.
+- Cierre circunscrito a #139. El próximo corte automático (11/12 01:00 ART) queda como seguimiento operativo; las verificaciones funcionales pendientes de #119 y #134 permanecen en sus respectivos ámbitos. No se certifican pruebas todavía no realizadas. Sin cambios adicionales de código.
+
 ## 10/12/2026 — PR #139: corte diario recuperado y confirmado en producción
 
 - Tras la recuperación manual autorizada por el titular desde Gran Hermano, se comprobaron directamente `https://login.liqkoargentina.workers.dev/publication/confirmed` y `https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json`: ambos devuelven cutoff `1796875200000` (10/12/2026 01:00 ART), con Dolores en revisión `20782` en ambos. La edición anterior era 09/12 01:00. Confirmada recuperación del corte público y publicación de software con Worker 238, sin nuevas modificaciones de código ni elusión de controles.
