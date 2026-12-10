@@ -15,6 +15,8 @@ function isPublisherFilePath(n){
  for(let p=n.parent;p;p=p.parent){
   if(!ts.isFunctionLike(p))continue;
   if(!p.parameters.some(q=>q.name.getText(sf)==='path'||q.name.getText(sf)==='[path]'))continue;
+  // proofPath238 valida exclusivamente nombres de archivos de la prueba de integridad, no solicitudes HTTP.
+  if(ts.isFunctionDeclaration(p)&&p.name?.text==='proofPath238')return true;
   const v=p.parent;
   if(ts.isVariableDeclaration(v)&&['isPublishedData','isSeo'].includes(v.name.getText(sf))){
    for(let a=v.parent;a;a=a.parent)if(ts.isFunctionDeclaration(a)&&a.name?.text==='createHostingCore')return true;

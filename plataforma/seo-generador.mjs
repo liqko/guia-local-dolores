@@ -317,7 +317,7 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
   if(!planPath)throw Error('Falta la huella de la edición vigente para publicar SEO');
   await mkdir(stage,{recursive:true});
   const result=await generarSeoPublico(stage,{edition:{cities,manifest},catalog,fingerprint,readBook:async path=>(await get('/'+path)).text});
-  await writeFile(planPath,JSON.stringify({status:index.response.status,hash:fileHash(index.text),territoryHash:fileHash(territory.text)}));
+  await writeFile(planPath,JSON.stringify({status:index.response.status,hash:fileHash(index.text),rawHash:createHash('sha256').update(index.text).digest('hex'),territoryHash:fileHash(territory.text),territoryRawHash:createHash('sha256').update(territory.text).digest('hex')}));
   return {changed:true,...result};
 }
 

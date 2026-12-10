@@ -1,3 +1,30 @@
+## 10/12/2026 — PR #140: candidato Worker 239 parcial, correo de suscriptores
+
+- Base oficial Worker 238, blob `1525168f04651dd64bd734b59757d3d65d48f9e1`. Se retira el puente obsoleto de recuperación y su rama sustituida; las cuatro operaciones pasan por `subscriberMailBridgeV2` con validación, persistencia y revocación existentes. Se corrige el mensaje de envío y se conserva el error del servidor en la interfaz. Sin cambios en cuentas reales, permisos, publicación ni Cloudflare.
+- Siete comprobaciones aisladas V8 del puente real con puertos simulados aprobadas: envío, confirmación, recuperación, restablecimiento/revocación, rechazo, código inválido y configuración ausente (503). Se añade regresión de ruta/registro al conjunto Node existente; ejecución CI pendiente. No acredita entrega de correo real ni producción.
+- **Bloqueo:** no se ha acreditado el valor legítimo de `SUSCRIPTORES_RECOVERY_URL` (la configuración no está disponible en la ejecución afectada). No se inventa destino, no se inserta secreto ni se cambia Cloudflare. Contracontrol debe verificar la fuente autorizada de configuración y su provisión mediante el circuito aprobado antes de instalación y prueba de correo real. Acceso federado Google/Microsoft/Apple pendiente y separado. No integrar ni instalar hasta aprobación.
+
+## 10/12/2026 — Cierre técnico del PR #139 autorizado por el titular
+
+- PR #139 cerrado e integrado en GitHub (merge `1752c2a5a53f3cc35939bc715cb56f500760e797`). Worker 238 activo; publicación de software y recuperación del corte 10/12 01:00 confirmadas en Cloudflare y Firebase. Siete controles aplicables aprobados. Incidente de bloqueo del publicador resuelto en producción.
+- Cierre circunscrito a #139. El próximo corte automático (11/12 01:00 ART) queda como seguimiento operativo; las verificaciones funcionales pendientes de #119 y #134 permanecen en sus respectivos ámbitos. No se certifican pruebas todavía no realizadas. Sin cambios adicionales de código.
+
+## 10/12/2026 — PR #139: corte diario recuperado y confirmado en producción
+
+- Tras la recuperación manual autorizada por el titular desde Gran Hermano, se comprobaron directamente `https://login.liqkoargentina.workers.dev/publication/confirmed` y `https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json`: ambos devuelven cutoff `1796875200000` (10/12/2026 01:00 ART), con Dolores en revisión `20782` en ambos. La edición anterior era 09/12 01:00. Confirmada recuperación del corte público y publicación de software con Worker 238, sin nuevas modificaciones de código ni elusión de controles.
+- Queda pendiente el contracontrol específico de logo de tarjeta, apertura y retorno de ficha completa del #134 y sincronización de etiquetas entre interfaces autenticadas del #119, según registro previo. No se declara cierre integral de esos PR ni comprobación independiente del próximo corte automático.
+
+## 10/12/2026 — PR #139: Worker 238 instalado y publicación de software confirmada
+
+- `/__version` consultado en Cloudflare confirma Worker 238 activo. Primera ejecución 48557000467 falló antes de instalarlo con «Operación inválida»; reejecución del trabajo fallido 149192494324 concluida success. Publicación de software `b7a878ad5590c4ba`, SEO posterior `eb4d7defd5556755`, ambos activados por el coordinador. Controles productivos de Carcasa y Eventos aprobados. Sin modificaciones adicionales de código.
+- PR #119: archivo `ciudad-etiqueta.js` servido contiene subscribe y BroadcastChannel; navegador real confirma etiqueta DOLORES - BUENOS AIRES - ARGENTINA. PR #134: navegador real confirma destacados visibles, apertura/cierre de galería ACP CONTENIDOS, búsqueda farmacia (10 resultados informados), filtros categoría y acceso directo, restauración al limpiar. Evidencia https://agent.tinyfish.ai/runs/7cb5d9d2-3d57-44b0-a254-f236ed2f0213. No se acredita específicamente logo de la tarjeta anunciante Guía Local (sólo cabecera), apertura/retorno de ficha completa (sólo galería), ni sincronización de cambios entre interfaces autenticadas. Sin alterar datos reales.
+- Corte público aún 09/12 01:00 ART en Cloudflare y Firebase (1796788800000). Recuperación manual 10/12 exige sesión de Gran Hermano; ejecutor no dispone de sesión administrativa interactiva. Titular debe accionar Recuperar actualización pendiente desde la interfaz autorizada. Verificar ambos índices 1796875200000 y confirmación de corte antes de cierre. No se adelantan cambios ni se fuerza publicación por fuera del coordinador.
+
+## 10/12/2026 — PR #139 integrado; Worker 238 oficial entregado para instalación
+
+- Autorización expresa del titular. Candidato `3f9ccfd0fc2e038bcff1e24087b0286b1000a9dd`: siete controles aplicables aprobados (48552180395, 48552180102, 48552180126, 48552180060, 48552180299, 48552180053, 48552180023); dos no aplicables omitidos. Merge confirmado `1752c2a5a53f3cc35939bc715cb56f500760e797`. Archivo oficial `main/worker/worker.txt`, versión interna 238, blob `1525168f04651dd64bd734b59757d3d65d48f9e1` idéntico al candidato aprobado. Entregado mediante enlace directo a GitHub; instalación a cargo del titular. No se acredita aún instalación ni publicación productiva.
+- Tras confirmar `/__version` 238, verificar publicación de software por circuito existente, recuperación del corte pendiente 10/12 y funcionamiento #119/#134. No declarar cierre antes de dichas comprobaciones.
+
 ## 10/12/2026 — PR #139: corrección común del publicador (Worker 238 candidato)
 
 - Implementado en `fix/publicador-comun-238`, candidato `3f9ccfd0fc2e038bcff1e24087b0286b1000a9dd`. La comprobación usa los bytes comprimidos exactos remitidos a Hosting y los contrasta con su inventario autenticado; descomprime y coteja el contenido sin suprimir las validaciones semánticas, de edición activa, autorización y exclusión. Para bases históricas sólo admite equivalencias de integridad previamente verificadas. Sin cambios en las funcionalidades de los PR #119, #134 o #137 ni en los datos territoriales.
