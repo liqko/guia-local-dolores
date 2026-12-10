@@ -1,3 +1,9 @@
+## 10/12/2026 — PR #128 integrado por autorización de Supervisión Técnica; publicación en comprobación
+
+- Candidato autorizado a776f581, integrado mediante e25bed5080891ef7b69024e0562059d0e5ffb131. Base oficial b8eee6a7, sin conflictos ni archivos ajenos. Worker 238 preservado: blob 1525168f04651dd64bd734b59757d3d65d48f9e1 idéntico antes/después. PR140 no intervenido.
+- Firebase Hosting: ejecución 48574140564 iniciada automáticamente; al registrar, control de seguridad previo en curso y fase de activación aún no acreditada. No se repitieron controles manuales aprobados. No se deshabilitó ninguna puerta obligatoria.
+- Comprobación real posterior: curl devuelve código 6 (DNS) para guialocal.ar, res.cloudinary.com y lh3.googleusercontent.com; lector web informa URLs no accesibles; consulta de consola Hosting por Opera devuelve INVALID_ARGUMENT: No root node found in the tree. No se acredita publicación efectiva ni funcionamiento real de logos, insignias, miniaturas y ampliación. Siguiente acción: verificar resultado de 48574140564, versión activa y render de imágenes en producción; cierre reservado a Supervisión Técnica. Sin cambios funcionales adicionales.
+
 ## 10/12/2026 — PR #128: contracontrol de imágenes reales no acreditado
 
 - Candidato funcional/de pruebas 578d1e60, cuatro controles aprobados según titular; GitHub informa PR sin conflictos. Se conserva la regresión de logo del #134 adaptada al contrato de miniaturas. No se repitieron controles aprobados ni se modificó código funcional o Worker.
