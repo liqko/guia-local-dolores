@@ -382,7 +382,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
   <p id="ghCotizarCierreEstado185" role="status" aria-live="polite" class="muted"></p>
    <details class="item" id="ghVentaConfigTab" hidden><summary><strong>Descuentos de paquetes · Administración</strong></summary>
     <p>Descuento sobre nivel y funcionalidades base. Las columnas cuentan funcionalidades distintas, no unidades ni adicionales de Publicidad.</p>
-    <p class="muted">Dejá vacío un coeficiente que todavía no definiste. El vendedor no podrá presupuestar esa combinación como importe definitivo.</p>
+    <p class="muted">Dejá vacío un descuento que todavía no definiste. El vendedor no podrá presupuestar esa combinación como importe definitivo.</p>
     <div id="ghCoefMatriz173" style="overflow:auto">Abrí esta sección para consultar los descuentos vigentes.</div>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px">
       <button type="button" id="ghCoefGuardar173" onclick="ghCoefGuardar173()" disabled>Guardar descuentos</button>
@@ -3889,7 +3889,10 @@ function ghAdLeer176(){
  // El servidor conserva un documento único: combinar los dos grupos de campos por ID.
  const result=structuredClone(GH_PRECIOS_ESTADO162?.precios?.adicionales||{});
  const prices=new Map([...document.querySelectorAll('#ghPreciosAdicionales176 [data-adicional-precio176]')].map(el=>[el.dataset.adicionalPrecio176,el]));
- for(const row of document.querySelectorAll('#ghConfigAdicionales176 [data-adicional-id176]')){
+ const definitions=[...document.querySelectorAll('#ghConfigAdicionales176 [data-adicional-id176]')];
+ const ids=new Set(definitions.map(el=>el.dataset.adicionalId176));
+ if(ids.size!==definitions.length||ids.size!==prices.size||Object.entries(result).some(([id,row])=>ghEsAdPublicidad176(row)&&!ids.has(id)))throw Error('Los campos de adicionales no coinciden con el catálogo. No se guardó ningún cambio.');
+ for(const row of definitions){
   const id=row.dataset.adicionalId176,price=prices.get(id);
   if(!price)throw Error('No se encuentran los valores de un adicional. No se guardó ningún cambio.');
   const field=key=>row.querySelector('[data-ad-campo176="'+key+'"]')||price.querySelector('[data-ad-campo176="'+key+'"]');
@@ -3976,6 +3979,7 @@ async function ghGuardarTodosPrecios162(){
   if(!j.success)throw Error('El servidor no confirmó el guardado.');
   GH_PRECIOS_ESTADO162={precios,revision:j.revision};
   ghCotizarAdicionalesArmar181();
+  ghCotizarRecalcular171();
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.precios=GH_PRECIOS_ESTADO162;
   status.textContent=j.updated?'Guardado confirmado: una escritura Firestore y una actualización de caché.':'No hubo modificaciones; ninguna escritura.';
  }catch(e){status.textContent='No se confirmó el guardado: '+String(e.message||e);}
@@ -4120,7 +4124,7 @@ async function ghCoefCargar173(force=false){
    }).join('');
    return '<tr><th scope="row">Nivel '+n+'</th>'+cells+'</tr>';
   }).join('');
-  host.innerHTML='<table><thead><tr><th>Nivel</th><th>1 adicional (%)</th><th>2 adicionales (%)</th><th>3 adicionales (%)</th><th>4 adicionales (%)</th></tr></thead><tbody>'+rows+'</tbody></table>';
+  host.innerHTML='<table><thead><tr><th>Nivel</th><th>1 funcionalidad (%)</th><th>2 funcionalidades (%)</th><th>3 funcionalidades (%)</th><th>4 funcionalidades (%)</th></tr></thead><tbody>'+rows+'</tbody></table>';
   status.textContent='Tabla consultada. Los cambios se aplicarán al guardarlos.';
   save.disabled=false;
  }catch(e){
@@ -4262,20 +4266,22 @@ function ghPrecioNivelHtml162(n){
    '<label>Texto del descuento<input type="text" maxlength="120" data-precio-descuento-texto-num="'+n+'" value="'+esc(info.descuento_texto)+'" placeholder="Ej.: Lanzamiento"></label>'+
    '<label style="display:inline-flex!important;align-items:center!important;gap:8px"><input type="checkbox" style="width:18px!important;margin:0!important" data-precio-visible-num="'+n+'" '+(info.publico?'checked':'')+'> Mostrar importe públicamente</label>';
 }
-function ghRenderResumenNiveles108(){
+function ghRenderResumenNiveles108(resetPrices=false){
  const box=document.getElementById('ghResumenNiveles');if(!box)return;
  const fmt=window.GLD_PLANES_RESUMEN;
  if(!fmt){box.textContent='No se pudo cargar el resumen de niveles.';return;}
  const catalog=GH_CATALOG_CACHE.niveles_anunciante||[];
  const rows=catalog.filter(x=>String(x.nivel_id||x.id||'')!==GH_CARGA_GENERAL_ID&&x.eliminado!==true);
  const general=catalog.find(x=>String(x.nivel_id||x.id||'')===GH_CARGA_GENERAL_ID)||{};
+ const editors=new Map(!resetPrices&&GH_PRECIOS_ESTADO162?[...box.querySelectorAll('[data-gh-precio-nivel162]')].map(el=>[el.dataset.ghPrecioNivel162,el]):[]);
  box.innerHTML=Array.from({length:6},(_,i)=>{
   const n=i+1,row=rows.find(x=>fmt.number(x)===n),groups=row?fmt.sections(row,general):[];
   return '<details class="item"><summary><strong>Nivel '+n+(row&&fmt.name(row)?' · '+esc(fmt.name(row)):'')+'</strong></summary>'+
    '<p class="muted">'+(n<=2?'Institucional':'Comercial')+' · '+(row&&fmt.active(row)?'Activo':'Inactivo')+'</p>'+
-   '<section class="plan-group"><h4>Valores</h4>'+ghPrecioNivelHtml162(n)+'</section><h4>Qué incluye</h4>'+
+   '<section class="plan-group" data-gh-precio-nivel162="'+n+'"><h4>Valores</h4>'+ghPrecioNivelHtml162(n)+'</section><h4>Qué incluye</h4>'+
    (groups.length?groups.map(group=>'<section class="plan-group"><h4>'+esc(group.title)+'</h4><dl>'+group.items.map(item=>'<div><dt><strong>'+esc(item.label)+(item.value?': '+esc(item.value):'')+'</strong></dt>'+(item.description?'<dd>'+esc(item.description)+'</dd>':'')+'</div>').join('')+'</dl></section>').join(''):'<p class="muted">Sin prestaciones configuradas.</p>')+'</details>';
  }).join('');
+ for(const el of box.querySelectorAll('[data-gh-precio-nivel162]')){const prior=editors.get(el.dataset.ghPrecioNivel162);if(prior)el.replaceWith(prior);}
  const gloss=document.getElementById('ghGlosarioNiveles');
  if(gloss)gloss.innerHTML=fmt.glossary.map(g=>'<p><strong>'+esc(g.term)+':</strong> '+esc(g.meaning)+'</p>').join('');
  informarAltura();
@@ -4293,7 +4299,7 @@ async function ghCargarResumenNiveles(){
   }
   await ghCargarPrecios162();
   try{await ghCargarFuncionesGlobal166();}catch(e){console.warn('No se pudieron consultar parámetros generales:',e)}
-  ghRenderResumenNiveles108();
+  ghRenderResumenNiveles108(true);
   ghRenderResumenFuncionesVentas();
   ghAdRender176();
   ghCotizarArmar171();
