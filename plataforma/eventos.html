@@ -3,6 +3,7 @@
 <head>
 <script src="/plataforma/apariencia.js"></script>
 
+<script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/paquete-ciudad.js?v=3"></script>
 <script src="/plataforma/paginacion.js?v=1"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
@@ -896,7 +897,7 @@
 
     try{
       const saved = JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY) || 'null');
-      if(saved){
+      if(saved&&(!ciudadContexto.ciudad_id||String(saved.ciudad_id||'').trim()===ciudadContexto.ciudad_id)){
         ['pais_id','provincia_id','ciudad_id','pais','provincia','ciudad'].forEach(k=>{
           if(!ciudadContexto[k] && saved[k]) ciudadContexto[k] = String(saved[k]).trim();
         });
@@ -1353,12 +1354,13 @@
 
       body.appendChild(renderCategoryBlock(ev));
 
-      const ciudadVisible = (ev && ev.ciudad_visible) ? String(ev.ciudad_visible || '').trim() : '';
+      const ciudadVisible = ev?.ciudad_id==='VIRTUAL'?'Virtual':ev?.ciudad_id?window.GLD_CIUDAD_ETIQUETA.label(ev.ciudad_id===ciudadContexto.ciudad_id?ciudadContexto:{ciudad_id:ev.ciudad_id,ciudad_visible:ev.ciudad_visible,provincia_id:ev.provincia_id,provincia:ev.provincia,pais_id:ev.pais_id,pais:ev.pais}):'';
       if (ciudadVisible){
         const locLine = document.createElement('div');
         locLine.className = 'line';
         locLine.style.marginTop = '8px';
-        locLine.innerHTML = `<i class="ri-pushpin-2-line"></i><div class="text">${ciudadVisible}</div>`;
+        locLine.innerHTML = '<i class="ri-pushpin-2-line"></i><div class="text"></div>';
+        if(ev.ciudad_id==='VIRTUAL')locLine.querySelector('.text').textContent=ciudadVisible;else window.GLD_CIUDAD_ETIQUETA.bind(locLine.querySelector('.text'),ev.ciudad_id===ciudadContexto.ciudad_id?ciudadContexto:window.GLD_CIUDAD_ETIQUETA.fromRecord(ev));
         body.appendChild(locLine);
       }
 
@@ -1840,8 +1842,9 @@
       try{ localStorage.setItem(CITY_CONTEXT_KEY, JSON.stringify({...ciudadContexto, ts:Date.now()})); }catch(e){}
     }
 
+    window.GLD_CIUDAD_ETIQUETA.subscribe(updateCityHeading);
     function updateCityHeading(){
-      const cityName = String(ciudadContexto.ciudad || '').trim();
+      const cityName = ciudadContexto.ciudad_id?window.GLD_CIUDAD_ETIQUETA.label(ciudadContexto):'';
       const title = document.getElementById('main-title');
       const dynamicTitle = document.getElementById('dynamic-title');
       if (title) title.textContent = cityName ? `¿QUÉ PUEDO HACER HOY EN ${cityName.toUpperCase()}?` : '¿QUÉ PUEDO HACER HOY?';

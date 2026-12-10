@@ -4,6 +4,7 @@ import vm from 'node:vm';
 
 // El editor territorial vive en Gran Hermano (administracion.html).
 const html=readFileSync('plataforma/administracion.html','utf8');
+const territory=readFileSync('plataforma/ciudad-etiqueta.js','utf8');
 const a=html.indexOf('const GH_CITY_EDIT_PENDING='),b=html.indexOf('function ghRenderTodo()',a);
 assert(a>=0&&b>a,'Editor territorial encontrado');
 const block=html.slice(a,b);
@@ -38,7 +39,10 @@ function setup({confirms=[],prompts=[],steps=[]}={}){
   },
   Set,Promise,Object,JSON,String,Error
  };
- vm.createContext(ctx);vm.runInContext(block,ctx);
+ ctx.window=ctx;
+ vm.createContext(ctx);
+ vm.runInContext(territory,ctx);
+ vm.runInContext(block,ctx);
  return {ctx,calls,alerts,controls};
 }
 
