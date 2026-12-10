@@ -63,7 +63,7 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
  assert.equal(search('panadería con silla de ruedas',{...item,nivel:3},sede),false);
  assert.equal(search('panadería con silla de ruedas',item,{servicios_iconos:'otra'}),false);
  assert.equal(search('facturas',item,sede),false);
- assert.equal(search('pan'),false);
+ assert.equal(search('pan'),true); // Contrato del titular 10/12: coincidencias parciales.
 });
 
 
@@ -188,4 +188,40 @@ test('guía: logo de ficha y destacado reutiliza la conversión GLD_MEDIA',()=>{
  assert.equal(attrs(input,'logo'),original);
  assert.deepEqual(calls,[['imageUrl',input],['previewUrl',original,'logo'],['attributes',original,original]]);
  assert.equal((html.match(/gldCardImageAttrs\(item\.logo,'logo'\)/g)||[]).length,2);
+});
+
+test('buscador: regresión parcial sobre campos preparados, normalización y prestaciones',()=>{
+ const html=fs.readFileSync('plataforma/anunciantes.html','utf8');
+ const slice=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)+1));
+ const catalogosGlobales={segmentos:[],segmentosPublicos:[],categorias:[{categoria_id:'CAT002',nombre:'Alimentos y Bebidas'}],actividades:[],acciones:[],nodos:[],prestaciones:[{prestacion_id:'rampa',activo:true}]};
+ const src=slice('function textoTags(','// Una ficha abierta desde la navegación actual');
+ const {plan,match}=vm.runInNewContext(src+'\n({plan:gldPlanBusqueda_,match:gldCoincideBusqueda_})',{
+  catalogosGlobales,metaPorIdGlobal:{},canonicalSegmentoIds:x=>[],canonicalCategoriaIds:x=>x.categoria_ids||[],
+  sedeActIds:x=>(x.relaciones?.actividades||[]).map(a=>a.actividad_id),sedeAccIds:x=>[],
+  permisoNivel_:n=>n===5
+ });
+ const sede={nombre_sede:'Centro',relaciones:{actividades:[],acciones:[],nodos:[]}};
+ const items=[{nombre:'CARNES GUERRA',actividad:'Carnicería',categoria_ids:['CAT002'],nivel:3,sedes:[sede]},{nombre:'CARNICERÍA LA SEXTA',actividad:'Carnicería',nivel:3,sedes:[sede]},{nombre:'NORCAR',actividad:'Automotores',nivel:3,sedes:[sede]},{nombre:'Panadería Norte',nivel:5,sedes:[sede]}];
+ const results=(q,rows=[])=>items.filter(x=>match(x,x.sedes[0],plan(q,rows))).map(x=>x.nombre).join('|');
+ assert.equal(results('CAR'),'CARNES GUERRA|CARNICERÍA LA SEXTA|NORCAR');
+ assert.equal(results('  CÁRN  '),'CARNES GUERRA|CARNICERÍA LA SEXTA');
+ assert.equal(results('carneS gue'),'CARNES GUERRA');
+ assert.equal(results('carnicería'),'CARNES GUERRA|CARNICERÍA LA SEXTA');
+ assert.equal(results('alimen'),'CARNES GUERRA');
+ assert.equal(results('carne norte'),'');
+ assert.equal(results('PAN'),'Panadería Norte');
+ assert.equal(results('car'),results('CAR'));
+ const rows=[{nombre:'carnicería',sinonimos:'carnicerías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'}];
+ assert.equal(results('carnicerías',rows),'CARNES GUERRA|CARNICERÍA LA SEXTA');
+ assert.equal(results('facturas',rows),'');
+ const a={nombre:'Taller',nivel:5,tags:['Reparación','Mecánica'],palabras_clave:['Electricidad','Automotriz'],sedes:[sede]};
+ const b={...sede,servicios_iconos:'rampa',relaciones:{actividades:[{actividad_id:'A',nombre:'Turismo'}]}};
+ const c={...sede,relaciones:{actividades:[{actividad_id:'B',nombre:'Deporte'}]}};
+ assert.equal(match(a,b,plan('mecá electri',rows)),true);
+ assert.equal(match(a,b,plan('silla de ruedas',rows)),true);
+ assert.equal(match(a,c,plan('silla de ruedas',rows)),false);
+ assert.equal(match({...a,nivel:3},b,plan('silla de ruedas',rows)),false);
+ assert.equal(match({...a,actividades_clave:[{nombre:'Turismo'}]},c,plan('turis',rows)),false);
+ assert.equal(match(a,b,plan('turis',rows)),true);
+ assert.equal(match(a,b,plan('sin resultados',rows)),false);
 });
