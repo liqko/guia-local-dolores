@@ -1,3 +1,10 @@
+## 10/12/2026 — PR #149: validación funcional en producción confirmada por el titular
+
+- Estado vigente: integración efectuada (merge 002cd0de382d86210dd3c03f202993d703ea52f9), Worker 243 oficial y activo, interfaz publicada y funcionamiento en producción confirmado por el titular el 10/12/2026. Google operativo; se conserva íntegramente su integración de registro, acceso y vinculación. La confirmación funcional procede del titular, no de una nueva prueba automatizada. Se mantienen los cinco controles obligatorios aprobados del candidato 31cb707a y sus evidencias anteriores.
+- Pendiente independiente: integración de Apple, incluida configuración y validación productiva, sin alterar Google.
+- Pendiente independiente: integración de Microsoft, incluida configuración y validación productiva, sin alterar Google.
+- El alcance operativo validado de #149 no queda bloqueado por Apple ni Microsoft. Medición física del consumo sigue sin acreditar (control omitido); no se certifica ahorro. No se agrega evidencia granular independiente de entrega de correo de verificación ni identificador de ejecución de Hosting en este asiento. Se conservan el historial, la base oficial y las dependencias de #146/#145. Asiento exclusivamente documental por instrucción del titular: sin cambios de código, configuraciones, pruebas ni nuevas publicaciones; no se repiten controles aprobados.
+
 ## 10/12/2026 — PR #149 integrado; Worker 243 oficial y activo
 
 - Titular confirmó instalación y autorizó publicación. GET /__version acredita Worker 243 activo; federado_config confirma Google y proyecto anunciantes-guialocal. Cinco controles obligatorios del candidato 31cb707a aprobados; medición omitida. Conciliación 32a2d255a conserva blobs funcionales y de pruebas aprobados, integra íntegramente PR141 y resuelve registro maestro sin cambios funcionales adicionales. GitHub confirma merge 002cd0de382d86210dd3c03f202993d703ea52f9; árbol integrado idéntico a la conciliación (5f1266ab8f23e75b3392b1bad0a5b052e3f43f02). Worker oficial blob 54e098151e8677fe7d0d6bdd8bbf7f7a0a3a77dd.
