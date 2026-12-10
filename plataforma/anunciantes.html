@@ -1307,13 +1307,11 @@ body.gld-modo-web #paginador-abajo{display:none!important}
 
       if(action==='guia'){
         paquete=await gldPaquetePublico(params.ciudad_id);
-        if(paquete)return requirePublicModule(paquete,'guide');
+        if(paquete)return {...requirePublicModule(paquete,'guide'),commercialCatalog:paquete.commercialCatalog??null};
         u=new URL(GLD_WORKER_ORIGIN+'/guide');
         u.searchParams.set('compact','1');
         if(params.ciudad_id)u.searchParams.set('ciudad_id',params.ciudad_id);
 
-      }else if(action==='bootstrap'){
-        u=new URL(GLD_WORKER_ORIGIN+'/catalogs/public/guide');
       }else{
         throw new Error('Acción pública no soportada: '+action);
       }
@@ -1671,6 +1669,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         // Primero se cargan y muestran los anunciantes de la ciudad.
         // Publicidad, eventos, promociones y actividades se incorporan después.
         const dataResponse = await guiaPromise;
+        await iniciarBootstrapCompleto(dataResponse?.commercialCatalog);
         let publicidadLoaded = {publicidades:[]};
         let eventsLoaded = [];
         let promosLoaded = [];
@@ -3559,13 +3558,10 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
       return data;
     }
 
-    function iniciarBootstrapCompleto(){
+    function iniciarBootstrapCompleto(catalogo){
       if(!bootstrapCompletoPromise){
-        bootstrapCompletoPromise = jsonpApi({action:'bootstrap'}, 30000)
-          .then(data=>{
-            if(!data || data.success !== true){
-              throw new Error((data && (data.error || data.message)) || 'Bootstrap inválido');
-            }
+        bootstrapCompletoPromise = Promise.resolve(catalogo).then(data=>{
+            if(!data || data.success !== true)return null;
 
             catalogosGlobales.segmentos = Array.isArray(data.segmentos) ? data.segmentos : [];
             catalogosGlobales.segmentosPublicos = Array.isArray(data.segmentos_publicos)
