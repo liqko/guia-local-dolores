@@ -537,3 +537,30 @@ test('PR130: núcleo rechaza diferencias urgentes de otro registro',async t=>{
  const source={cutoff,after:cutoff,urgent:true,complete:true,cities:[{city:'DOL',from:1,changes:{promos:{upsert:[{promo_id:'OTRO'}],remove:[]}}}]};
  await assert.rejects(aplicarCorte({previous,source,stage,urgentScope:[{city:'DOL',module:'promos',ids:['P']}],readPublished:async()=>book}),/excede el alcance/);
 });
+
+test('distribuidor: catálogo comercial confirmado se recibe sólo cuando cambia su huella',async()=>{
+ const {createHash}=await import('node:crypto');
+ const hash=data=>createHash('sha256').update(JSON.stringify(data)).digest('hex');
+ const books=new Map(),requests=[];let saved=null,catalogWrites=0,cutoff=1000,bodies=0,invalid=false,legacy=false;
+ let data={success:true,terminos_busqueda:[{termino_id:'t1',nombre:'Carnicería',sinonimos:'carnicerías',tipo:'servicio'}]};
+ const storage={get:city=>books.get(city),put:book=>books.set(book.city,book),getCommercial:()=>saved,putCommercial:c=>{saved=c;catalogWrites++;}};
+ const open=()=>bookTools.confirmedClient({storage,offline:()=>false,clock:()=>cutoff,fetchJson:async path=>{
+  const url=new URL(path),city=url.searchParams.get('ciudad_id'),known=url.searchParams.get('catalog_known'),revision=hash(data);
+  requests.push(url);assert.equal(url.pathname,'/publication/confirmed');
+  const {modules,...base}={...initial(city),confirmedCutoff:cutoff,validator:'a'.repeat(64),hasVetoes:false,stale:false};
+  let commercial=null;
+  if(!legacy){commercial={revision,cutoff};if(known!==revision){bodies++;commercial.data=invalid?{...data,terminos_busqueda:[]}:data;}}
+  return {...base,commercial,...(url.searchParams.get('known')===base.validator?{unchanged:true}:{modules})};
+ }});
+ let api=open();
+ const both=await Promise.all([api.get('DOL'),api.get('DOL')]);assert.equal(both[0],both[1]);
+ assert.deepEqual(both[0].commercialCatalog,data);assert.equal(requests.length,1);assert.equal(bodies,1);assert.equal(catalogWrites,1);
+ assert.deepEqual((await api.get('BAL')).commercialCatalog,data);assert.equal(requests.length,2);assert.equal(bodies,1);
+ assert.deepEqual((await open().get('DOL')).commercialCatalog,data);assert.equal(requests.length,3);assert.equal(bodies,1);assert.equal(catalogWrites,1);
+ cutoff++;data={...data,terminos_busqueda:[]};
+ assert.deepEqual((await open().get('DOL')).commercialCatalog,data);assert.equal(requests.length,4);assert.equal(bodies,2);assert.equal(catalogWrites,2);
+ cutoff++;data={...data,terminos_busqueda:[{nombre:'nuevo'}]};invalid=true;
+ assert.equal((await open().get('DOL')).commercialCatalog,null);assert.equal(requests.length,5);assert.equal(catalogWrites,2);
+ invalid=false;legacy=true;
+ assert.equal((await open().get('DOL')).commercialCatalog,null);assert.equal(requests.length,6);assert.equal(catalogWrites,2);
+});
