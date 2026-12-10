@@ -179,9 +179,13 @@ test('guía: destacado abre su ficha, volver restaura resultados y búsqueda aba
 
 test('guía: logo de ficha y destacado reutiliza la conversión GLD_MEDIA',()=>{
  const html=fs.readFileSync('plataforma/anunciantes.html','utf8');
- const source=html.match(/function gldCardImageAttrs\(url\)\{[\s\S]*?\n    \}/)[0];
- const calls=[];const window={GLD_MEDIA:{imageUrl:u=>{calls.push(u);return 'https://example.test/logo.png';}},GLD_CARD_IMAGES:{attributes:u=>u}};
- const attrs=vm.runInNewContext(source+'\ngldCardImageAttrs',{window});
- assert.equal(attrs('https://drive.google.com/file/d/example/view'),'https://example.test/logo.png');assert.equal(calls.length,1);
- assert.match(html,/gldCardImageAttrs\(item\.logo\)/);
+ const source=html.match(/function gldCardImageAttrs\(url,kind\)\{[\s\S]*?\n    \}/)[0];
+ const calls=[],original='https://lh3.googleusercontent.com/d/example';
+ const GLD_MEDIA={imageUrl:u=>{calls.push(['imageUrl',u]);return original;},previewUrl:(u,kind)=>{calls.push(['previewUrl',u,kind]);return u;},imageAttr:u=>u};
+ const window={GLD_MEDIA,GLD_CARD_IMAGES:{attributes:(u,original)=>{calls.push(['attributes',u,original]);return u;}}};
+ const attrs=vm.runInNewContext(source+'\ngldCardImageAttrs',{window,GLD_MEDIA});
+ const input='https://drive.google.com/file/d/example/view';
+ assert.equal(attrs(input,'logo'),original);
+ assert.deepEqual(calls,[['imageUrl',input],['previewUrl',original,'logo'],['attributes',original,original]]);
+ assert.equal((html.match(/gldCardImageAttrs\(item\.logo,'logo'\)/g)||[]).length,2);
 });

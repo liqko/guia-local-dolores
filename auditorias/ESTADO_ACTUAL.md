@@ -1,3 +1,7 @@
+## 10/12/2026 — PR #138: conciliación definitiva posterior a #128
+
+- Base oficial `b61837e918cac40891ae0bcd4fcbd4763ee5f255` (posterior al merge #128 `e25bed5080891ef7b69024e0562059d0e5ffb131`, con registro concurrente preservado); candidato previo `dc45d60a` y funcional aprobado `c92dcde6`. Conflicto resuelto sobre la fuente vigente: se aplican exclusivamente los siete bloques exactos de #138 a `anunciantes.html`; contraprueba de conmutatividad byte a byte aplicando los cambios de #128 al HTML aprobado de #138. Sintaxis inline aprobada en V8. Carcasa, prueba #138 y Worker 238 (blob `1525168f04651dd64bd734b59757d3d65d48f9e1`) preservados. Registro maestro conserva íntegro el oficial y los asientos previos del #138. Sin modificación de prestaciones ni lógica aprobada, ni repetición manual de pruebas no afectadas; los controles automáticos obligatorios del nuevo combinado conservan vigencia. Verificación visual y consumo efectivo en producción por instrucción del titular. Pendiente autorización de integración y publicación.
+
 ## 10/12/2026 — PR #138: contracontrol final aprobado, pendiente autorización de integración
 
 - Candidato funcional `c92dcde69ae60c04441c6fcb8657204fec7b7525`: Control integral automático 48569467351 y Auditoría integral — puerta de control 48569467215 finalizados con `success`; copia por ciudad 48569467437 también `success`. Medición de Carcasa y Eventos 48569467615 omitida; no se acredita consumo real. GitHub confirma PR integrable. Worker 238 oficial y candidato idénticos (blob `1525168f04651dd64bd734b59757d3d65d48f9e1`); intervenciones concurrentes preservadas, sin intervención #128. No se modifica código ni se reejecutan pruebas aprobadas manualmente. Este asiento es exclusivamente documental. Por instrucción expresa del titular, la comprobación visual de apertura, tarjetas reales, navegación y consumo efectivo se realizará en producción tras autorización de integración y publicación; no se da por verificada ni desplegada la funcionalidad. Candidato entregado para autorización; sin merge, instalación ni publicación.
@@ -9,6 +13,28 @@
 ## 10/12/2026 — PR #138: conciliación con versión oficial 238
 
 - Candidato de partida `ae74a4c1269b9a235a306145df393e93ca9986c6`, base oficial `b8eee6a7238ed8cb422c4409f2fefaff705eb371`. Los dos HTML de main conservan los mismos blobs que la base original del PR: se preserva el diferencial aprobado, las correcciones #119/#134, todas las intervenciones posteriores y el Worker 238 oficial (`1525168f04651dd64bd734b59757d3d65d48f9e1`). No se interviene #128. Se conserva íntegro el registro maestro vigente y la regresión existente. Tres controles del candidato anterior aprobados; no repetirlos manualmente. La consulta pública de Dolores confirma presencia de CAT015; prueba de apertura, tarjetas, navegación y medición efectiva en candidato pendientes de comprobación. Sin integración en main ni publicación.
+
+## 10/12/2026 — PR #128 integrado por autorización de Supervisión Técnica; publicación en comprobación
+
+- Candidato autorizado a776f581, integrado mediante e25bed5080891ef7b69024e0562059d0e5ffb131. Base oficial b8eee6a7, sin conflictos ni archivos ajenos. Worker 238 preservado: blob 1525168f04651dd64bd734b59757d3d65d48f9e1 idéntico antes/después. PR140 no intervenido.
+- Firebase Hosting: ejecución 48574140564 iniciada automáticamente; al registrar, control de seguridad previo en curso y fase de activación aún no acreditada. No se repitieron controles manuales aprobados. No se deshabilitó ninguna puerta obligatoria.
+- Comprobación real posterior: curl devuelve código 6 (DNS) para guialocal.ar, res.cloudinary.com y lh3.googleusercontent.com; lector web informa URLs no accesibles; consulta de consola Hosting por Opera devuelve INVALID_ARGUMENT: No root node found in the tree. No se acredita publicación efectiva ni funcionamiento real de logos, insignias, miniaturas y ampliación. Siguiente acción: verificar resultado de 48574140564, versión activa y render de imágenes en producción; cierre reservado a Supervisión Técnica. Sin cambios funcionales adicionales.
+
+## 10/12/2026 — PR #128: contracontrol de imágenes reales no acreditado
+
+- Candidato funcional/de pruebas 578d1e60, cuatro controles aprobados según titular; GitHub informa PR sin conflictos. Se conserva la regresión de logo del #134 adaptada al contrato de miniaturas. No se repitieron controles aprobados ni se modificó código funcional o Worker.
+- Ensayo pendiente: badge Cloudinary propio y galería Drive (originales y variantes), carga diferida y recuperación única con GLD_MEDIA y GLD_CARD_IMAGES. Descarga directa bloqueada por DNS (curl 6: Could not resolve host: res.cloudinary.com y lh3.googleusercontent.com). El lector web tampoco accede a las cuatro URLs binarias. Navegación de vista previa Netlify del PR128, sesión edd211fc-dfbe-4c15-9735-49023759bf89: sin ciudad/tarjetas visibles, sin evaluación JavaScript ni inspección de red; las rutas y estructuras informadas no coinciden con las fuentes del candidato, por lo que no acreditan identidad ni funcionamiento. No se obtuvieron dimensiones, bytes, carga diferida ni recuperación real del nuevo candidato. No es evidencia de fallo del código. Se conservan mediciones históricas aprobadas en sus alcances originales.
+- Estado: validación real pendiente por limitaciones del entorno; no declarar cierre definitivo ni recomendar publicación como validada. Sin integración, instalación ni publicación. Sólo actualización documental.
+
+## 10/12/2026 — PR #128: conciliación con Worker 238 y PR #134 integrado
+
+- Base oficial b8eee6a7, candidato previo f63c5fa4. Sólo se reaplican los cambios de imágenes a los tres HTML vigentes; se conservan los cambios posteriores de navegación, filtros, administración y login. Los tres componentes/prueba sin modificaciones concurrentes conservan sus blobs aprobados. Worker 238 blob 1525168f intacto; PR140 ajeno. Cuatro controles previos aprobados según autorización del titular; comprobaciones del nuevo candidato pendientes. No integrado, instalado ni publicado.
+
+## 09/12/2026 — PR #128: integración de imágenes conciliada, candidato 7836faf5
+
+- Se conservó el candidato 190db6e1 y se concilió con main d3a130f2; los siete archivos del cambio son exclusivamente imágenes, sus consumidores y regresiones. GLD_MEDIA conserva los clasificadores de main, normaliza Drive antes de clasificar/renderizar y mantiene variantes acotadas; cargador PR122, recuperación única y LRU conservados. Se integraron logos, insignias, galería/modal, vistas previas de Anunciante y formulario común de Anunciante/GH. PR134 no modificado; conservar sus cambios de navegación y filtros al conciliarlo. Worker 237 oficial blob 910255a7 intacto.
+- Pruebas nuevas incorporadas; CI del candidato iniciada, resultado aún no acreditado. Medición real del nuevo candidato pendiente. Entorno local: git ls-remote falló con «Could not resolve host: github.com»; no equivale a fallo de las pruebas. No se certifica ahorro monetario, no integrado a main, no instalado ni publicado. Siguiente acción: verificar CI, imágenes reales/consumo y contracontrol independiente.
+
 
 ## 10/12/2026 — Cierre técnico del PR #139 autorizado por el titular
 
