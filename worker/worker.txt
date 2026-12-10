@@ -9140,8 +9140,6 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     }
     const adContract=adminPatch.funcionalidades_config.PUBLICIDAD;
     if(adContract){
-      const campaign=institutionalAdvertising246(adminPatch.nivel??commercialSource.doc.nivel);
-      if(adContract.modalidad==='CAMPANIA'&&!campaign)throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
       if(adContract.reglas_version===147){
         try{adRulesRoot228.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(errorMessage227(e),400);}
         const catalogs=await cache.get(KEYS.publicidad)||{};
@@ -9179,7 +9177,11 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
   const effectiveAd246={...commercialSource.doc,...adminPatch};
   const oldAd246=commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
   const newAd246=effectiveAd246.funcionalidades_config?.PUBLICIDAD||{};
-  if(institutionalAdvertising246(effectiveAd246.nivel)&&featureEnabled2(effectiveAd246,'PUBLICIDAD')&&(!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246))){
+  const enabledAd246=featureEnabled2(effectiveAd246,'PUBLICIDAD');
+  const changedAd246=!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246);
+  if(enabledAd246&&newAd246.modalidad==='CAMPANIA'&&!institutionalAdvertising246(effectiveAd246.nivel))throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
+  if(enabledAd246&&changedAd246&&![1,2,5,6].includes(Number(effectiveAd246.nivel)))throw httpError('Publicidad sólo admite niveles 5/6 o campañas autorizadas de niveles 1/2.',403);
+  if(institutionalAdvertising246(effectiveAd246.nivel)&&enabledAd246&&changedAd246){
    if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA')throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
    try{adRulesRoot228.GLD_AD_RULES147.validate(newAd246);}catch(e){throw httpError(errorMessage227(e),400);}
   }
