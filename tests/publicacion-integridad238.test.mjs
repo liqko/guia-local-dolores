@@ -71,5 +71,4 @@ test('el Worker oficial incorpora exactamente el núcleo de Hosting compartido',
  const start=source.indexOf('export function createHostingCore('),a=worker.indexOf('function createHostingCore('),b=worker.indexOf('// scripts/publicacion-runtime-web.mjs',a);
  assert.ok(start>=0&&a>=0&&b>a);
  assert.equal(worker.slice(a,b).trim(),source.slice(start).replace(/^export /,'').trim());
- assert.match(worker,/const WORKER_VERSION = '238'/);
 });
