@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -386,4 +386,25 @@ test('PR140: registro, correo y recuperación comparten el circuito vigente, con
  calls.length=0;await assert.rejects(send('confirmar_verificacion',{codigo:'1'}),/6 números/);assert.equal(calls.length,0);
  await assert.rejects(w.subscriberMailBridgeV2({env:{},db,cache,body:{action:'solicitar_verificacion',mail:'ana@example.invalid'}}),e=>e.status===503);assert.equal(calls.length,0);
  assert(!source.includes('recoveryBridgeV2'));
+});
+
+test('correo Cloudflare: límites, separación de códigos, vencimiento y consumo único',()=>{
+ const transition=w.subscriberMailTransition240, at=1700000000000;
+ const reserve=transition(null,{action:'reserve',digest:'correct'},at);
+ assert.equal(reserve.success,true);
+ assert.equal(transition(reserve.next,{action:'reserve',digest:'new'},at+1000).success,false);
+ const wrong=transition(reserve.next,{action:'consume',digest:'wrong'},at+2000);
+ assert.equal(wrong.success,false);assert.equal(wrong.next.attempts,1);
+ let state=wrong.next;
+ for(let i=0;i<4;i++)state=transition(state,{action:'consume',digest:'wrong'},at+3000).next;
+ assert.equal(transition(state,{action:'consume',digest:'correct'},at+4000).success,false);
+ assert.equal(transition(reserve.next,{action:'consume',digest:'correct'},at+900000).success,false);
+ const used=transition(reserve.next,{action:'consume',digest:'correct'},at+5000);
+ assert.equal(used.success,true);assert.equal(used.next.digest,'');
+ assert.equal(transition(used.next,{action:'consume',digest:'correct'},at+6000).success,false);
+ assert.equal(transition(reserve.next,{action:'cancel',digest:'correct'},at+100).next.digest,'');
+ let repeat=reserve.next;
+ for(let i=1;i<5;i++)repeat=transition(repeat,{action:'reserve',digest:'new'},at+60000*i).next;
+ assert.equal(transition(repeat,{action:'reserve',digest:'new'},at+60000*5).success,false);
+ assert.equal(transition(repeat,{action:'reserve',digest:'new'},at+86400000).success,true);
 });
