@@ -1,3 +1,15 @@
+## 10/12/2026 — PR #140: conciliación del Worker 239 y configuración del correo
+
+- Se acreditó la URL publicada del Apps Script mediante respuesta de sus cuatro acciones; titular configuró SUSCRIPTORES_RECOVERY_URL en Cloudflare (captura de configuración). Envío de prueba MailApp confirmado por registro de ejecución. Compatibilidad del secreto y las cuatro operaciones reales pendientes de comprobación conjunta.
+- Candidato previo `67b9627fee30d11f25ceb1d89175f156f1d5ae70`: cinco controles CI success y medición Carcasa/Eventos skipped. Base oficial `7448febb962ba94daced709cc2dafa00374105ca`, Worker 238 intacto. Los tres blobs funcionales/de prueba del candidato se conservan sin cambios; se preservan #128, #138 y el registro concurrente. Sin integración ni instalación acreditadas; controles automáticos de conciliación y autorización de contracontrol pendientes. Migración de correo Cloudflare y acceso federado separados.
+
+## 10/12/2026 — PR #140: candidato Worker 239 parcial, correo de suscriptores
+
+- Base oficial Worker 238, blob `1525168f04651dd64bd734b59757d3d65d48f9e1`. Se retira el puente obsoleto de recuperación y su rama sustituida; las cuatro operaciones pasan por `subscriberMailBridgeV2` con validación, persistencia y revocación existentes. Se corrige el mensaje de envío y se conserva el error del servidor en la interfaz. Sin cambios en cuentas reales, permisos, publicación ni Cloudflare.
+- Siete comprobaciones aisladas V8 del puente real con puertos simulados aprobadas: envío, confirmación, recuperación, restablecimiento/revocación, rechazo, código inválido y configuración ausente (503). Se añade regresión de ruta/registro al conjunto Node existente; ejecución CI pendiente. No acredita entrega de correo real ni producción.
+- **Bloqueo:** no se ha acreditado el valor legítimo de `SUSCRIPTORES_RECOVERY_URL` (la configuración no está disponible en la ejecución afectada). No se inventa destino, no se inserta secreto ni se cambia Cloudflare. Contracontrol debe verificar la fuente autorizada de configuración y su provisión mediante el circuito aprobado antes de instalación y prueba de correo real. Acceso federado Google/Microsoft/Apple pendiente y separado. No integrar ni instalar hasta aprobación.
+
+
 ## 10/12/2026 — PR #138 integrado por autorización del titular
 
 - Candidato `b2415646b7d3fb17bbd842a205aba34546202b3a`: ejecuciones 48574781415 (puerta de control), 48574781506 (control integral) y 48574781343 (copia por ciudad) finalizadas `success`. Integración con comprobación de SHA esperado `9c0544206054b0391431559188332036127b1cbd`, diferencial limitado a dos HTML, prueba existente y registro. Worker 238 blob `1525168f04651dd64bd734b59757d3d65d48f9e1` intacto; #128 preservado. Consulta productiva previa al despliegue confirma Worker 238 y edición de Dolores 20782, corte 10/12 01:00. Sin mutaciones de datos ni repetición manual de controles aprobados.

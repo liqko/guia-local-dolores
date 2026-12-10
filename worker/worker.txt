@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 238             ║
-// ║          VERSIÓN 238 · INTEGRIDAD DE PUBLICACIÓN             ║
+// ║                GUÍA LOCAL DOLORES · WORKER 239             ║
+// ║          VERSIÓN 239 · CORREO DE SUSCRIPTORES              ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '238';
+const WORKER_VERSION = '239';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -6667,29 +6667,6 @@ async function deleteSubscriberAccountV2({ env, request: request2, db }) {
   await db.delete("suscriptores", sid, { mustExist: true });
   return { success: true, deleted: true, suscriptor_id: sid };
 }
-/** @param {{env:GLDRecord228,body:GLDRecord228}} options */
-async function recoveryBridgeV2({ env, body }) {
-  const url = text46(env.SUSCRIPTORES_RECOVERY_URL);
-  if (!url) throw new Error("Recuperación de contraseña no configurada.");
-  const action = norm7(body && body.action || body && body.accion);
-  if (!["solicitar_recuperacion", "restablecer_clave"].includes(action)) {
-    throw new Error("Acción de recuperación inválida.");
-  }
-  const payload = {
-    action,
-    mail: text46(body && body.mail || body && body.email),
-    codigo: text46(body && body.codigo || body && body.code),
-    nueva_clave: text46(body && body.nueva_clave || body && body.clave_nueva || body && body.clave)
-  };
-  const r = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const data = await r.json().catch(() => null);
-  if (!r.ok || !data) throw new Error("El servicio de recuperación no respondió correctamente.");
-  return data;
-}
 
 var text47 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 async function bodyOf5(/** @type {Request} */ request2) {
@@ -6712,9 +6689,6 @@ async function routePanelV7(ctx) {
     if (action === "actualizar_ciudad") return json(await updateSubscriberCityV2({ env, request: request2, db, cache, body }));
     if (action === "cambiar_clave") return json(await changeSubscriberPasswordV2({ env, request: request2, db, body }));
     if (action === "eliminar_cuenta") return json(await deleteSubscriberAccountV2({ env, request: request2, db }));
-    if (action === "solicitar_recuperacion" || action === "restablecer_clave") {
-      return json(await recoveryBridgeV2({ env, body }));
-    }
   }
   return routePanelV6(ctx);
 }
@@ -6968,7 +6942,7 @@ var norm11 = (/** @type {unknown} */ v) => text51(v).toLowerCase();
 /** @param {GLDSyncPorts231 & {env:GLDRecord228,body:GLDRecord228}} options */
 async function subscriberMailBridgeV2({ env, db, cache, body }) {
   const url = text51(env.SUSCRIPTORES_RECOVERY_URL);
-  if (!url) throw new Error("Servicio de correo de suscriptores no configurado.");
+  if (!url) throw httpError("Servicio de correo de suscriptores no configurado.", 503);
   const action = norm11(body && body.action || body && body.accion);
   const allowed = /* @__PURE__ */ new Set([
     "solicitar_recuperacion",
@@ -7063,7 +7037,7 @@ async function routePanelV8(ctx) {
       return json(out2);
     }
     if (action === "solicitar_recuperacion" || action === "restablecer_clave" || action === "solicitar_verificacion" || action === "confirmar_verificacion") {
-      return json(await subscriberMailBridgeV2({ env, db, cache, body }));
+      return json(await subscriberMailBridgeV2({ env, db, cache, body: { ...body, action } }));
     }
     if (action === "actualizar_perfil") {
       const out2 = await updateSubscriberProfileV2({ env, request: request2, db, body });
