@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -506,4 +506,33 @@ test('federación completa: un Firebase UID compartido no vincula proveedores; e
  rows.set('suscriptores/SUS-LOCAL',{...local,activo:false});
  assert.equal((await send('federado_login','google.com')).success,false);
  assert(lookupCalls>=6);
+});
+
+test('ensayo de correo nativo por cuenta: cuatro operaciones reales del puente con puertos simulados; Apps Script permanece para las otras',async t=>{
+ const trial='trial@example.invalid',other='other@example.invalid';
+ const rows=new Map([['SUS-T',{suscriptor_id:'SUS-T',mail:trial,activo:true,email_verificado:false,clave:'anterior123',nombre:'Prueba'}],['SUS-O',{suscriptor_id:'SUS-O',mail:other,activo:true,email_verificado:false,clave:'otro123',nombre:'Otro'}]]);
+ const actorStates=new Map(),packets=new Map(),sent=[],revoked=[],legacy=[];
+ const env={SERVER_SECRET:'fixture',GLD_SUBSCRIBER_MAIL_TRIAL:trial,SUSCRIPTORES_RECOVERY_URL:'https://legacy.example.invalid',SUBSCRIBER_EMAIL_FROM:'cuentas@example.invalid',
+  SUBSCRIBER_EMAIL:{send:async message=>{sent.push(message);return{messageId:'fixture'};}},
+  GLD_PUBLIC_CACHE:{idFromName:n=>n,get:n=>({fetch:async req=>{const body=await req.json();if(n.startsWith('private-mail240:')){const out=w.subscriberMailTransition240(actorStates.get(n)||null,body,Date.now());if(out.write)actorStates.set(n,out.next);return Response.json({success:out.success,message:out.message});}assert.equal(body.action,'revoke');revoked.push(body.sid);return Response.json({value:{}});}})}};
+ const db={queryEqual:async(c,f,v)=>{assert.equal(c,'suscriptores');assert.equal(f,'mail');return [...rows.values()].filter(r=>r.mail===v);},patch:async(c,id,patch,options)=>{assert.equal(c,'suscriptores');assert(options.mustExist);const saved={...rows.get(id),...patch};rows.set(id,saved);return saved;}};
+ const cache={get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
+ t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,env.SUSCRIPTORES_RECOVERY_URL);legacy.push(JSON.parse(options.body));return Response.json({success:true});});
+ const call=(action,mail,extra={})=>w.subscriberMailBridgeV2({env,db,cache,body:{action,mail,...extra}});
+ const code=()=>sent.at(-1).text.match(/\b\d{6}\b/)[0];
+ assert.equal(w.subscriberMailNativeEnabled240({},trial),false);
+ assert.equal(w.subscriberMailNativeEnabled240(env,trial.toUpperCase()),true);
+ assert.equal(w.subscriberMailNativeEnabled240(env,other),false);
+ assert.equal(w.subscriberMailNativeEnabled240({GLD_SUBSCRIBER_MAIL_NATIVE:'1'},other),true);
+ assert.equal((await call('solicitar_verificacion',trial)).success,true);
+ assert.equal(sent[0].to,trial);const verifyCode=code();
+ assert.equal((await call('confirmar_verificacion',trial,{codigo:verifyCode})).success,true);
+ assert.equal(rows.get('SUS-T').email_verificado,true);
+ assert.equal((await call('confirmar_verificacion',trial,{codigo:verifyCode})).success,false);
+ assert.equal((await call('solicitar_recuperacion',trial)).success,true);
+ const recoveryCode=code();
+ assert.equal((await call('restablecer_clave',trial,{codigo:recoveryCode,clave_nueva:'nueva123'})).success,true);
+ assert.equal(rows.get('SUS-T').clave,'nueva123');assert.deepEqual(revoked,['SUS-T']);
+ assert.equal((await call('solicitar_verificacion',other)).success,true);
+ assert.equal(legacy.length,1);assert.equal(legacy[0].mail,other);assert.equal(sent.length,2);
 });
