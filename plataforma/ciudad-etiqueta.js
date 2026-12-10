@@ -1,4 +1,5 @@
-/* Formato territorial único; sin red, cambios de identidad ni permisos. */
+/* Formato territorial único; sin red, cambios de identidad ni permisos.
+ * Las pruebas del editor territorial cargan este mismo componente en su ventana simulada. */
 (function(root){
 'use strict';
 const empty={ciudades:[],provincias:[],paises:[]};

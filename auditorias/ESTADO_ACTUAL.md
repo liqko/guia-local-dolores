@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #119: reparación del control previo a publicación
+
+- Trabajo GitHub `149131216952`, ejecución `48540213568`: las tres páginas superaron `publication-integrity.mjs`; falló `tests/ciudades-gestion/run.mjs` al evaluar `window.GLD_CIUDAD_ETIQUETA.subscribe` sin ventana ni componente territorial. Se adapta exclusivamente el entorno de prueba: `window` apunta al contexto simulado y se carga el formateador real antes del bloque de Administración. Se conservan las aserciones de suspensión, reactivación, eliminación, confirmación, lotes, reintento y permisos. Ensayo dirigido V8 sobre el código real con contexto equivalente aprobado; Node VM y controles obligatorios de GitHub pendientes. No se modifica lógica de plataforma ni Worker 237 (`910255a7bf214ae26f67116f8eb78b90d58e2cc7`). Único cambio en plataforma: comentario de documentación del contrato de prueba en el formateador, para activar la publicación normal de software (el workflow omite pushes exclusivos de tests/ y Markdown). Sin eludir controles ni activar corte/urgencia.
+- Pendiente confirmar CI, versión efectiva en Firebase Hosting y etiquetas en producción; no se declara publicación ni cierre. Supervisión Técnica conserva la decisión de cierre.
+
 ## 10/12/2026 — PR #119: integración autorizada; comprobación de publicación pendiente
 
 - Candidato aprobado `8838aa5f4ae9b24495fb332a68fd8582b89fc529`, cinco controles automáticos aprobados. GitHub confirma integración `3890866a7d692d3307cc2d216a9377686116066e`; se conserva PR #134 y Worker 237 oficial (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`). Sin cambios funcionales adicionales ni instalación del Worker.
