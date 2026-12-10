@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #139: corte diario recuperado y confirmado en producción
+
+- Tras la recuperación manual autorizada por el titular desde Gran Hermano, se comprobaron directamente `https://login.liqkoargentina.workers.dev/publication/confirmed` y `https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json`: ambos devuelven cutoff `1796875200000` (10/12/2026 01:00 ART), con Dolores en revisión `20782` en ambos. La edición anterior era 09/12 01:00. Confirmada recuperación del corte público y publicación de software con Worker 238, sin nuevas modificaciones de código ni elusión de controles.
+- Queda pendiente el contracontrol específico de logo de tarjeta, apertura y retorno de ficha completa del #134 y sincronización de etiquetas entre interfaces autenticadas del #119, según registro previo. No se declara cierre integral de esos PR ni comprobación independiente del próximo corte automático.
+
 ## 10/12/2026 — PR #139: Worker 238 instalado y publicación de software confirmada
 
 - `/__version` consultado en Cloudflare confirma Worker 238 activo. Primera ejecución 48557000467 falló antes de instalarlo con «Operación inválida»; reejecución del trabajo fallido 149192494324 concluida success. Publicación de software `b7a878ad5590c4ba`, SEO posterior `eb4d7defd5556755`, ambos activados por el coordinador. Controles productivos de Carcasa y Eventos aprobados. Sin modificaciones adicionales de código.
