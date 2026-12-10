@@ -260,7 +260,7 @@
       const incoming=payload.commercial;
       if(!incoming||incoming.cutoff!==payload.confirmedCutoff||payload.stale!==false)return null;
       if(previous&&incoming.cutoff<previous.cutoff)return null;
-      if(incoming.data===undefined)return validCommercial(previous)&&previous.revision===incoming.revision?previous:null;
+      if(incoming.data===undefined)return validCommercial(previous)&&previous.revision===incoming.revision?(previous.cutoff===incoming.cutoff?previous:{...previous,cutoff:incoming.cutoff}):null;
       if(!validCommercial(incoming))return null;
       // Only accept the body with the exact digest confirmed in the city response.
       const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(incoming.data)))),b=>b.toString(16).padStart(2,'0')).join('');
@@ -301,9 +301,9 @@
           const accepted=await acceptCommercial(payload,localCommercial).catch(()=>null);
           if(accepted&&(!commercial||accepted.cutoff>=commercial.cutoff)){
             commercial=accepted;
-            if(accepted!==localCommercial&&storage.putCommercial){try{await storage.putCommercial(accepted);}catch(_){}}
+            if(accepted.revision!==localCommercial?.revision&&storage.putCommercial){try{await storage.putCommercial(accepted);}catch(_){}}
           }
-          return {...next,commercialCatalog:accepted?.data??null};
+          return {...next,commercialCatalog:accepted&&accepted.cutoff>=commercial?.cutoff?accepted.data:null};
         }
         return next;
       }catch(error){
