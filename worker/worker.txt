@@ -95,7 +95,7 @@ const WORKER_VERSION = '246';
 
 
 /** @typedef {{modulo?:unknown,ubicacion_id?:unknown,nombre_visible?:unknown,nombre?:unknown}} GLDAdSection228 */
-/** @typedef {{reglas_version?:unknown,posiciones?:unknown,activas_max?:unknown,modalidad?:unknown,vigente_desde?:unknown,vigente_hasta?:unknown,excepcion_motivo?:unknown,cobertura_tipo?:unknown,ciudades_ids?:unknown,ubicaciones_ids?:unknown}} GLDAdContract228 */
+/** @typedef {{reglas_version?:unknown,posiciones?:unknown,activas_max?:unknown,modalidad?:unknown,vigente_desde?:unknown,vigente_hasta?:unknown,excepcion_motivo?:unknown,cobertura_tipo?:unknown,ciudades_ids?:unknown,ubicaciones_ids?:unknown,permite_imagen?:unknown,permite_carrusel?:unknown,permite_short?:unknown}} GLDAdContract228 */
 /** @typedef {{section:(row:GLDAdSection228)=>string,validate:(contract:GLDAdContract228)=>void,days:(contract:GLDAdContract228)=>number}} GLDAdRules228 */
 // El namespace se inicializa inmediatamente en el mismo objeto global.
 const adRulesRoot228=/** @type {typeof globalThis & {GLD_AD_RULES147:GLDAdRules228}} */ (globalThis);
@@ -117,7 +117,8 @@ const adRulesRoot228=/** @type {typeof globalThis & {GLD_AD_RULES147:GLDAdRules2
  function validate(c){
   if(c.reglas_version!==147)return;
   if(c.modalidad==='CAMPANIA'?c.posiciones!==0:typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
-  if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<0)throw Error('Indicá un máximo válido de piezas activas.');
+  if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<(c.modalidad==='CAMPANIA'?1:0))throw Error('Indicá un máximo válido de piezas activas.');
+   if(c.modalidad==='CAMPANIA'&&(c.permite_carrusel!==false||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_short)))throw Error('Autorizá imagen individual o Short, sin carrusel.');
   if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA'&&c.modalidad!=='CAMPANIA')throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
   if((c.modalidad==='DIARIA'||c.modalidad==='CAMPANIA')&&!String(c.excepcion_motivo||'').trim())throw Error('Indicá el motivo de la autorización excepcional.');
@@ -9141,7 +9142,6 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     if(adContract){
       const campaign=institutionalAdvertising246(adminPatch.nivel??commercialSource.doc.nivel);
       if(adContract.modalidad==='CAMPANIA'&&!campaign)throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
-      if(campaign&&adContract.modalidad==='CAMPANIA'&&(adContract.posiciones!==0||adContract.permite_carrusel!==false||(!adContract.permite_imagen&&!adContract.permite_short)))throw httpError('Autorizá imagen individual o Short, sin posiciones comerciales.',400);
       if(adContract.reglas_version===147){
         try{adRulesRoot228.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(errorMessage227(e),400);}
         const catalogs=await cache.get(KEYS.publicidad)||{};
@@ -9180,7 +9180,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
   const oldAd246=commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
   const newAd246=effectiveAd246.funcionalidades_config?.PUBLICIDAD||{};
   if(institutionalAdvertising246(effectiveAd246.nivel)&&featureEnabled2(effectiveAd246,'PUBLICIDAD')&&(!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246))){
-   if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA'||newAd246.posiciones!==0||newAd246.permite_carrusel!==false||(!newAd246.permite_imagen&&!newAd246.permite_short)||!Number.isSafeInteger(newAd246.activas_max)||newAd246.activas_max<=0)throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
+   if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA')throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
    try{adRulesRoot228.GLD_AD_RULES147.validate(newAd246);}catch(e){throw httpError(errorMessage227(e),400);}
   }
   for(const key of Object.keys(adminPatch))if(!['actualizado_en','actualizado_por'].includes(key)&&GLD_BUSINESS143.equal(adminPatch[key],commercialSource.doc[key]))delete adminPatch[key];
@@ -10633,6 +10633,8 @@ async function gldCerrarContrato185(ctx){
  if(!previous.contratacion_actual&&!Object.hasOwn(overrides,'nivel')&&
     Number(previous.nivel)>Number(body.nivel))overrides.nivel=String(previous.nivel);
  const effectiveLevel=Object.hasOwn(overrides,'nivel')?String(overrides.nivel):String(body.nivel);
+ if(all>0&&![5,6].includes(Number(effectiveLevel)))return json({success:false,message:'El nivel efectivo no admite publicidad comercial.'},403);
+ if(featureEnabled2(previous,'PUBLICIDAD')&&institutionalAdvertising246(previous.nivel)!==institutionalAdvertising246(effectiveLevel))return json({success:false,message:'Revisá la autorización de Publicidad en la ficha antes de cambiar entre nivel institucional y comercial.'},409);
  const contracted={operacion_id:op,anunciante_id:aid,nivel:String(body.nivel),funcionalidades:{...purchased},
   cantidades:{...units},formatos_publicidad:{...formats},adicionales:{...(quoteBody.adicionales||{})},
   cobertura_funcionalidades:{...(quoteBody.cobertura_funcionalidades||{})},
