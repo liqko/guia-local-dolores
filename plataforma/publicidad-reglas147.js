@@ -12,11 +12,11 @@
  function date(value){try{return /^\d{4}-\d{2}-\d{2}$/.test(value||'')&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;}catch{return false;}}
  function validate(c){
   if(c.reglas_version!==147)return;
-  if(!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error('Indicá al menos una posición publicitaria.');
+  if(c.modalidad==='CAMPANIA'?c.posiciones!==0:!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
   if(!Number.isSafeInteger(c.activas_max)||c.activas_max<0)throw Error('Indicá un máximo válido de piezas activas.');
-  if(!['TRIMESTRAL','DIARIA'].includes(c.modalidad))throw Error('Elegí contratación trimestral o excepción por día.');
+  if(!['TRIMESTRAL','DIARIA','CAMPANIA'].includes(c.modalidad))throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
-  if(c.modalidad==='DIARIA'&&!String(c.excepcion_motivo||'').trim())throw Error('Indicá el motivo de la contratación excepcional por día.');
+  if(['DIARIA','CAMPANIA'].includes(c.modalidad)&&!String(c.excepcion_motivo||'').trim())throw Error('Indicá el motivo de la autorización excepcional.');
   if(String(c.excepcion_motivo||'').length>500)throw Error('El motivo admite hasta 500 caracteres.');
   if(!['CIUDADES','TODAS'].includes(c.cobertura_tipo))throw Error('Elegí la cobertura geográfica.');
   if(!Array.isArray(c.ciudades_ids)||(c.cobertura_tipo==='CIUDADES'&&!c.ciudades_ids.length))throw Error('Seleccioná al menos una ciudad contratada.');
