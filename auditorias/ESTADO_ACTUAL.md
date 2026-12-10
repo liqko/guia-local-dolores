@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #119: integración autorizada; comprobación de publicación pendiente
+
+- Candidato aprobado `8838aa5f4ae9b24495fb332a68fd8582b89fc529`, cinco controles automáticos aprobados. GitHub confirma integración `3890866a7d692d3307cc2d216a9377686116066e`; se conserva PR #134 y Worker 237 oficial (blob `910255a7bf214ae26f67116f8eb78b90d58e2cc7`). Sin cambios funcionales adicionales ni instalación del Worker.
+- Firebase Hosting: consulta directa de `/plataforma/ciudad-etiqueta.js` devuelve la implementación anterior, sin BroadcastChannel ni vinculación DOM. Al consultar GitHub Actions para el commit integrado no hay ejecuciones informadas todavía. No se acredita despliegue ni sincronización en producción; las pruebas anteriores corresponden al candidato. Pendiente verificar publicación efectiva y las interfaces afectadas, sin alterar datos territoriales reales. Cierre reservado a Supervisión Técnica.
+
 ## 10/12/2026 — PR #119: conciliación posterior al #134
 
 Candidato funcional dfd31880: cinco controles CI aprobados, 52/52 pruebas de copia territorial y 11/11 comprobaciones de navegador. Conciliación con 8e44bd86b7e39b0ff7b141b543b779abd117599d conservando los cambios del #134 y el Worker 237 oficial. Pruebas del nuevo candidato pendientes de confirmación; no integrado en main, instalado ni publicado.
