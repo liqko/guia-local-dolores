@@ -1,3 +1,8 @@
+## 10/12/2026 — Medios locales: primera etapa de interfaz (candidato)
+
+- Rama `feature/medios-locales-20261210`: acceso bajo Descubrí la ciudad y en Más opciones; vista independiente en el contenedor existente, reutilizando `anunciantes.html` con `vista=medios`. Catálogo público consultado confirma categoría `CAT015` Medios de Comunicación. Filtra las fichas públicas de la ciudad por categoría, conserva tarjetas y permisos existentes, y evita heredar fichas compartidas. No crea datos, rutas Worker, paquetes ni prestaciones. No incorpora publicidad propia de la vista hasta definición comercial; no solicita banners en esa vista. El reproductor, frecuencia específica y prestaciones de integración quedan fuera de esta etapa.
+- Evidencia: seis comprobaciones dirigidas V8 aprobadas (filtrado, Guía sin cambios, vacío, navegación, estado y ausencia de nueva solicitud de publicidad) y compilación de scripts inline de ambos HTML; regresión reproducible en `tests/medios-locales.test.cjs`. Ejecución Node/CI y prueba real de navegador/consumo pendientes. No se han confirmado las fichas concretas de producción. Worker 237 sin cambios. Hosting mantiene bloqueo ajeno registrado abajo; no integrar ni publicar sin autorización y resolución del control.
+
 ## 10/12/2026 — Bloqueo de publicación: condición exacta aislada
 
 - PR #119: corrección de la prueba integrada en `6f99fd8337105330e5711ef3885ed07d008b4a08`; ejecución `48542512234`, job `149139161716`: seguridad e integridad aprobadas; falla activación de Hosting en modo `code`, mismo rechazo que #134. No reabrir diagnóstico ni modificar el PR #119.
