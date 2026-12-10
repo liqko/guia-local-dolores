@@ -288,7 +288,7 @@ button:disabled{opacity:.65;cursor:wait}
 .err{color:var(--gld-theme-danger,#a31515)}
 .hidden{display:none!important}
 #auth-view [hidden]{display:none!important}
-#auth-methods,#federated-choice,#login-panel,#register-panel{max-width:680px;margin-inline:auto}
+#auth-methods,#federated-choice,#login-panel,#register-panel,#verification-panel{max-width:680px;margin-inline:auto}
 #auth-methods .method-buttons{display:grid;gap:12px}
 #auth-methods .method-buttons button,#federated-choice button{min-height:48px;width:100%}
 #auth-methods .provider-button{display:grid;grid-template-columns:24px 1fr 24px;align-items:center;gap:12px;background:#fff;color:#202124;border:1px solid #aeb4b9;text-align:center;font-weight:600}
@@ -529,19 +529,23 @@ button:disabled{opacity:.65;cursor:wait}
           <div id="register-msg" class="msg"></div>
         </div>
 
+      </div>
+    </div>
+
+    <section id="verification-panel" class="card hidden" aria-label="Verificación de correo">
         <div id="verify-box" class="full hidden">
           <div class="info">
             <strong>Verificá tu correo</strong><br>
             Ingresá el código de 6 números que recibas por correo para habilitar tu cuenta.
           </div>
+          <p id="verification-address" class="lead"></p>
           <label for="verify-code">Código de verificación</label>
           <input id="verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="000000">
           <button id="verify-btn" class="primary" type="button" style="margin-top:10px">Verificar correo</button>
           <button id="verify-resend-btn" class="secondary" type="button" style="margin-top:8px">Reenviar código</button>
           <div id="verify-msg" class="msg"></div>
         </div>
-      </div>
-    </div>
+    </section>
 
     <div id="login-panel" class="card hidden">
       <h2>Ingresá a tu cuenta</h2>
@@ -764,7 +768,7 @@ async function cargarComerciosAutorizados_(anunciantesLogin){
 }
 
 function showAuthStep240(step){
-  for(const [name,id] of Object.entries({methods:'auth-methods',choice:'federated-choice',login:'login-panel',register:'register-panel'})){
+  for(const [name,id] of Object.entries({methods:'auth-methods',choice:'federated-choice',login:'login-panel',register:'register-panel',verify:'verification-panel'})){
     el(id).classList.toggle('hidden',step!==name);
   }
   el('auth-back').classList.toggle('hidden',step==='methods');
@@ -1059,6 +1063,7 @@ function renderSession(cargarFavoritos=true,anunciantesLogin){
 let federatedPending240=null,federatedMode240='',federatedSdk240=null,federatedBusy240=false;
 const federatedButtons240={'google.com':'federated-google','microsoft.com':'federated-microsoft','apple.com':'federated-apple'};
 let federatedSettingsPromise240=null;
+let verificationMail245='',verificationForLink245=false;
 function applyFederatedSettings240(settings){
   const valid=settings?.success===true&&settings.config?.apiKey&&settings.config?.authDomain&&settings.config?.projectId&&Array.isArray(settings.providers);
   const enabled=valid?settings.providers:[];
@@ -1091,6 +1096,7 @@ function returnAuthMethods240(){
   loadFederatedSettings240();
 }
 function clearFederated240(){
+ verificationMail245='';verificationForLink245=false;
  federatedPending240=null;federatedMode240='';
  el('federated-choice').classList.add('hidden');
  el('federated-existing').hidden=false;el('federated-new').hidden=false;
@@ -1189,13 +1195,8 @@ async function login(){
     const j=await r.json();
 
     if(j.requiere_verificacion){
-      clearFederated240();
-      showRegister();
-      msg('register-msg','',false);
-      el('verify-code').value='';
-      el('verify-box')?.classList.remove('hidden');
-      el('reg-mail').value=mail;
-      await requestVerification(mail);
+      const linking=federatedMode240==='link';
+      await showVerification245(j.mail||mail,linking);
       return;
     }
     if(!j.success){msg('login-msg',j.message||'No se pudo ingresar.',false);return;}
@@ -1258,10 +1259,7 @@ async function register(){
       if(!j.token)throw new Error('Cuenta creada. Volvé a ingresar con el proveedor.');
       clearFederated240();saveSession(j.suscriptor,j.token,j.anunciantes);return;
     }
-    el('verify-box').classList.remove('hidden');
-    const enviado=await requestVerification(payload.mail);
-    msg('register-msg',enviado?'Cuenta creada. Revisá tu correo e ingresá el código para habilitarla.':'Cuenta creada. No pudimos enviar el código; usá Reenviar código para intentar nuevamente.',enviado);
-    el('verify-code').focus();
+    await showVerification245(payload.mail,false);
   }catch(err){
     msg('register-msg',err.message||'No se pudo conectar con el sistema.',false);
   }finally{
@@ -1270,8 +1268,18 @@ async function register(){
 }
 
 
+async function showVerification245(mail,forLink){
+  clearFederated240();
+  verificationMail245=String(mail||'').trim();verificationForLink245=!!forLink;
+  msg('federated-msg','',false);msg('verify-msg','',false);
+  el('verify-code').value='';el('verification-address').textContent='Correo: '+verificationMail245;
+  el('verify-box').classList.remove('hidden');showAuthStep240('verify');
+  await requestVerification(verificationMail245);
+  el('verify-code').focus();
+}
+
 async function requestVerification(mailValue){
-  const mail=String(mailValue||el('reg-mail')?.value||el('login-mail')?.value||'').trim();
+  const mail=String(mailValue||verificationMail245||el('reg-mail')?.value||el('login-mail')?.value||'').trim();
   if(!mail) return;
   try{
     const r=await fetch(SUSCRIPTORES_URL,{
@@ -1289,7 +1297,7 @@ async function requestVerification(mailValue){
 }
 
 async function confirmVerification(){
-  const mail=String(el('reg-mail')?.value||el('login-mail')?.value||'').trim();
+  const mail=String(verificationMail245||el('reg-mail')?.value||el('login-mail')?.value||'').trim();
   const codigo=String(el('verify-code')?.value||'').trim();
   if(!mail || !codigo){ msg('verify-msg','Ingresá el código recibido por mail.',false); return; }
   const btn=el('verify-btn');
@@ -1305,8 +1313,10 @@ async function confirmVerification(){
     msg('verify-msg','Correo verificado. Ya podés ingresar con tu cuenta.',true);
     el('verify-box').classList.add('hidden');
     el('login-mail').value=mail;
-    clearFederated240();showLogin();
-    msg('login-msg','Correo verificado. Ya podés ingresar con tu cuenta.',true);
+    const linking=verificationForLink245;
+    clearFederated240();
+    if(linking){showAuthStep240('methods');msg('federated-msg','Correo verificado. Volvé a elegir el proveedor para vincular tu cuenta.',true);}
+    else{showLogin();msg('login-msg','Correo verificado. Ya podés ingresar con tu cuenta.',true);}
   }catch(e){
     msg('verify-msg','No se pudo verificar el correo.',false);
   }finally{
