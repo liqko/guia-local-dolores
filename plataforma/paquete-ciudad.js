@@ -255,16 +255,32 @@
     /** @type {any} */
     let commercial=null;
     const validCommercial=value=>typeof value?.revision==='string'&&/^[0-9a-f]{64}$/.test(value.revision)&&Number.isSafeInteger(value.cutoff)&&value.data?.success===true&&Array.isArray(value.data.terminos_busqueda);
+    /** @param {any} value */
+    async function validCommercialDigest(value){
+      if(!validCommercial(value))return false;
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value.data)))),b=>b.toString(16).padStart(2,'0')).join('');
+      return digest===value.revision;
+    }
+    async function currentCommercial(){
+      if(!commercial&&storage.getCommercial){try{const saved=await storage.getCommercial();if(await validCommercialDigest(saved))commercial=saved;}catch(_){}}
+      return commercial;
+    }
     /** @param {any} payload @param {any} previous */
     async function acceptCommercial(payload,previous){
       const incoming=payload.commercial;
       if(!incoming||incoming.cutoff!==payload.confirmedCutoff||payload.stale!==false)return null;
       if(previous&&incoming.cutoff<previous.cutoff)return null;
       if(incoming.data===undefined)return validCommercial(previous)&&previous.revision===incoming.revision?(previous.cutoff===incoming.cutoff?previous:{...previous,cutoff:incoming.cutoff}):null;
-      if(!validCommercial(incoming))return null;
       // Only accept the body with the exact digest confirmed in the city response.
-      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(incoming.data)))),b=>b.toString(16).padStart(2,'0')).join('');
-      return digest===incoming.revision?incoming:null;
+      return await validCommercialDigest(incoming)?incoming:null;
+    }
+    /** @param {any} payload @param {any} previous */
+    async function receiveCommercial(payload,previous){
+      const accepted=await acceptCommercial(payload,previous).catch(()=>null);
+      if(!accepted||commercial&&accepted.cutoff<commercial.cutoff)return null;
+      commercial=accepted;
+      if(accepted.revision!==previous?.revision&&storage.putCommercial){try{await storage.putCommercial(accepted);}catch(_){}}
+      return accepted.data;
     }
     /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
     const checks=new Map();
@@ -279,8 +295,7 @@
       }catch(_){}
       const base='https://login.liqkoargentina.workers.dev/publication/confirmed?ciudad_id='+encodeURIComponent(city)+'&known=';
       const useCommercial=typeof storage.getCommercial==='function';
-      if(useCommercial&&!commercial){try{const saved=await storage.getCommercial();if(validCommercial(saved))commercial=saved;}catch(_){}}
-      const localCommercial=commercial;
+      const localCommercial=useCommercial?await currentCommercial():null;
       const catalogQuery=useCommercial?'&catalog_known='+encodeURIComponent(localCommercial?.revision??''):'';
       const path=base+encodeURIComponent(previous?.validator??'')+(previous&&!previous.hasVetoes?'&from='+previous.revision:'')+catalogQuery;
       try{
@@ -297,14 +312,7 @@
           if(previous&&next.modules===previous.modules&&storage.confirm)await storage.confirm(next,previous.historicalProofMissing===true);
           else await storage.put(next);
         }catch(_){}}
-        if(useCommercial){
-          const accepted=await acceptCommercial(payload,localCommercial).catch(()=>null);
-          if(accepted&&(!commercial||accepted.cutoff>=commercial.cutoff)){
-            commercial=accepted;
-            if(accepted.revision!==localCommercial?.revision&&storage.putCommercial){try{await storage.putCommercial(accepted);}catch(_){}}
-          }
-          return {...next,commercialCatalog:accepted&&accepted.cutoff>=commercial?.cutoff?accepted.data:null};
-        }
+        if(useCommercial)return {...next,commercialCatalog:await receiveCommercial(payload,localCommercial)};
         return next;
       }catch(error){
         entry.retryAfter=clock()+15000;
@@ -322,6 +330,9 @@
       }
     }
     return {
+      async commercialKnown(){return (await currentCommercial())?.revision??'';},
+      /** @param {any} payload */
+      async commercialFrom(payload){return receiveCommercial(payload,await currentCommercial());},
       /** @param {unknown} cityId */
       get(cityId){
         const city=String(cityId??'').trim();
@@ -777,6 +788,8 @@
   if(doc)doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
 
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
+    commercialKnown:books.commercialKnown,
+    commercialFrom:books.commercialFrom,
     /**
      * @preserve
      * @param {unknown} cityId
