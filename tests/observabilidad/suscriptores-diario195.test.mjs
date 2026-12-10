@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,createSubscriberV3,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -434,7 +434,7 @@ test('federación: proveedor autenticado, proyecto, vigencia y sujeto explícito
 
 test('registro federado y convencional comparten reserva atómica de correo y sujeto; nunca vinculan por coincidencia de mail',async()=>{
  const records=new Map();
- const db={queryEqual:async(c,f,v)=>[...records.values()].filter(r=>r.collection===c&&r[f]===v),commitPatches:async entries=>{
+ const db={get:async(c,id)=>id==='mail-index-ready-v240'?{ready:true}:records.get(c+'/'+id)||null,queryEqual:async(c,f,v)=>[...records.values()].filter(r=>r.collection===c&&r[f]===v),commitPatches:async entries=>{
   if(entries.some(e=>e.options?.mustNotExist&&records.has(e.collection+'/'+e.id)))throw Error('conflict');
   return entries.map(e=>{const row={...e.patch,id:e.id,collection:e.collection};records.set(e.collection+'/'+e.id,row);return row;});
  }};
@@ -452,4 +452,58 @@ test('registro federado y convencional comparten reserva atómica de correo y su
  await assert.rejects(create('unverified@example.invalid',{...other,mail:'unverified@example.invalid',verifiedEmail:false}),/correo verificado/);
  const normal=await create('normal@example.invalid');assert.equal(normal.suscriptor.email_verificado,false);
  const key=await w.subscriberIdentityKey240('provider',['microsoft.com','google-subject']);assert.notEqual(key,first.key);
+});
+
+test('preparación única de correos históricos: reserva alias sin fusionar ni repetir escaneo',async()=>{
+ const records=new Map([['suscriptores/SUS-1',{id:'SUS-1',suscriptor_id:'SUS-1',mail:'A.B+legacy@gmail.com'}]]);
+ let scans=0,commits=0;
+ const get=async(c,id)=>records.get(c+'/'+id)||null;
+ const db={get,listCollection:async c=>{scans++;return [...records].filter(([key])=>key.startsWith(c+'/')).map(([,row])=>row);},getVersioned:async(c,id)=>({doc:await get(c,id),updateTime:'fixture'}),
+  commitPatches:async entries=>{commits++;for(const e of entries)if(e.options?.mustNotExist)assert(!records.has(e.collection+'/'+e.id));return entries.map(e=>{const key=e.collection+'/'+e.id,row={...records.get(key),...e.patch,id:e.id};records.set(key,row);return row;});},
+  patch:async(c,id,patch,options)=>{assert(options.mustNotExist);assert(!records.has(c+'/'+id));const row={...patch,id};records.set(c+'/'+id,row);return row;}};
+ const out=await w.prepareSubscriberIdentityIndex240(db);
+ assert.equal(out.preparado,true);assert.equal(scans,1);assert.equal(commits,1);
+ const guard=await w.subscriberIdentityKey240('mail',['ab@gmail.com']);
+ assert.equal((await get('suscriptor_identidades',guard)).suscriptor_id,'SUS-1');
+ assert.equal((await get('suscriptores','SUS-1')).mail_canonico,'ab@gmail.com');
+ assert.equal((await w.prepareSubscriberIdentityIndex240(db)).ya_preparado,true);assert.equal(scans,1);
+ records.delete('suscriptor_identidades/mail-index-ready-v240');
+ records.set('suscriptores/SUS-2',{id:'SUS-2',mail:'ab@gmail.com',suscriptor_id:'SUS-2'});
+ await assert.rejects(w.prepareSubscriberIdentityIndex240(db),/mismo correo canónico/);
+ assert.equal(commits,1);assert.equal(await get('suscriptor_identidades','mail-index-ready-v240'),null);
+});
+
+test('federación completa: un Firebase UID compartido no vincula proveedores; enlace con contraseña y sesión local real',async t=>{
+ const project='fixture-project',now=Math.floor(Date.now()/1000),local={id:'SUS-LOCAL',suscriptor_id:'SUS-LOCAL',mail:'ana@example.invalid',nombre:'Ana',clave:'fixture-local',activo:true,email_verificado:true};
+ const rows=new Map([['suscriptores/SUS-LOCAL',local]]);
+ const db={get:async(c,id)=>rows.get(c+'/'+id)||null,getVersioned:async(c,id)=>({doc:rows.get(c+'/'+id)||null,updateTime:'fixture-version'}),
+  loginAccount:async(mail,pass)=>mail===local.mail&&pass===local.clave?local:null,
+  queryEqual:async(c,f,v)=>c==='suscriptor_anunciante'&&v==='SUS-LOCAL'?[{anunciante_id:'A1',anunciante_nombre:'Comercio',rol:'MANAGER',permisos:'PROMOS',permisos_definidos:true,activo:true}]:[],
+  commitPatches:async entries=>{if(entries.some(e=>e.options?.mustNotExist&&rows.has(e.collection+'/'+e.id)))throw Error('conflict');return entries.map(e=>{const key=e.collection+'/'+e.id,row={...rows.get(key),...e.patch,id:e.id};rows.set(key,row);return row;});}};
+ const env={FIREBASE_PROJECT_ID:project,GLD_FEDERATED_PROVIDERS:'google.com,microsoft.com,apple.com',SERVER_SECRET:'fixture-not-production',
+  GLD_PUBLIC_CACHE:{idFromName:n=>n,get:n=>({fetch:async()=>Response.json({value:{state:{version:3,deleted:false}}})})}};
+ let lookupCalls=0;
+ const tokenFor=provider=>Buffer.from(JSON.stringify({alg:'RS256'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({aud:project,iss:'https://securetoken.google.com/'+project,sub:'firebase-same-uid',exp:now+3600,iat:now-1,auth_time:now-2,email:local.mail,email_verified:true,firebase:{sign_in_provider:provider,identities:{'google.com':['google-id'],'microsoft.com':['ms-id'],'apple.com':['apple-id']}}})).toString('base64url')+'.fixture';
+ t.mock.method(globalThis,'fetch',async(url,options)=>{
+  if(String(url).endsWith('/__/firebase/init.json'))return Response.json({apiKey:'fixture-key',projectId:project,authDomain:project+'.firebaseapp.com'});
+  assert(String(url).startsWith('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key='));
+  lookupCalls++;
+  const body=JSON.parse(options.body);
+  const claims=JSON.parse(Buffer.from(body.idToken.split('.')[1],'base64url').toString());
+  return Response.json({users:[{localId:claims.sub,email:local.mail,emailVerified:true,validSince:String(now-100),providerUserInfo:[{providerId:'google.com',rawId:'google-id',email:local.mail},{providerId:'microsoft.com',rawId:'ms-id',email:local.mail},{providerId:'apple.com',rawId:'apple-id',email:local.mail}]}]});
+ });
+ const send=async(action,provider,extra={})=>{const url=new URL('https://test.invalid/suscriptores'),request=new Request(url,{method:'POST',body:JSON.stringify({action,proveedor:provider,id_token:tokenFor(provider),...extra})});return (await w.routePanelV8({path:'/suscriptores',request,url,env,db,cache:{}})).json();};
+ const unknown=await send('federado_login','google.com');assert.equal(unknown.requiere_cuenta,true);assert(!unknown.token);assert.equal(rows.size,1);
+ const incorrect=await send('federado_vincular','google.com',{mail:local.mail,clave:'wrong'});assert.equal(incorrect.success,false);assert.equal(rows.size,1);
+ const linked=await send('federado_vincular','google.com',{mail:local.mail,clave:local.clave});assert.equal(linked.success,true);
+ const claims=JSON.parse(Buffer.from(linked.token.split('.')[0],'base64url').toString());
+ assert.equal(claims.sid,'SUS-LOCAL');assert.equal(claims.sv,3);assert.equal(claims.auth[0].anunciante_id,'A1');
+ assert.equal(rows.size,3);assert.equal((await send('federado_login','google.com')).success,true);
+ for(const provider of ['microsoft.com','apple.com']){
+  const notLinked=await send('federado_login',provider);assert.equal(notLinked.requiere_cuenta,true);assert(!notLinked.token);
+ }
+ assert.equal(rows.size,3);
+ rows.set('suscriptores/SUS-LOCAL',{...local,activo:false});
+ assert.equal((await send('federado_login','google.com')).success,false);
+ assert(lookupCalls>=6);
 });

@@ -6758,10 +6758,10 @@ async function subscriberLoginV2({env,db,body}){
 
   const sus=await db.loginAccount(mail,clave,originalMail);
   if(!sus)return{success:false,message:"Mail o clave incorrectos"};
-  return finishSubscriberLogin240({env,db,sus});
+  return finishSubscriberLogin240({env,db,sus,mail});
 }
-/** @param {{env:GLDActorEnvironment231,db:Parameters<typeof subscriberLoginV2>[0]['db'],sus:GLDSubscriberView228}} options */
-async function finishSubscriberLogin240({env,db,sus}){
+/** @param {{env:GLDActorEnvironment231,db:Parameters<typeof subscriberLoginV2>[0]['db'],sus:GLDSubscriberView228,mail?:string}} options */
+async function finishSubscriberLogin240({env,db,sus,mail=''}){
   if(sus.activo!==undefined&&sus.activo!==null&&sus.activo!==""&&!truthy(sus.activo)){
     return{success:false,message:"Suscriptor no activo"};
   }
@@ -6830,6 +6830,7 @@ return Object.assign(subscriberLoginV2,{finish:finishSubscriberLogin240});
 // These private source records are uniqueness indexes, never a permission authority.
 const FEDERATED_PROVIDERS240=['google.com','microsoft.com','apple.com'];
 const SUBSCRIBER_IDENTITIES240='suscriptor_identidades';
+const SUBSCRIBER_MAIL_INDEX_READY240='mail-index-ready-v240';
 /** @typedef {{provider:string,subject:string,mail:string,verifiedEmail:boolean,name:string,key:string}} GLDFederatedIdentity240 */
 /** @typedef {{apiKey:string,authDomain:string,projectId:string,appId?:string}} GLDFederatedConfig240 */
 /** @type {{project:string,expires:number,config:GLDFederatedConfig240}|null} */
@@ -6866,6 +6867,51 @@ async function subscriberIdentityKey240(kind,parts){
  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['gld-subscriber-identity-240',kind,...parts])));
  return kind+'-'+Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
+// Explicit one-time source preparation, never a routine login/page-view scan.
+/** @param {Pick<GLDSourceDb228,'get'|'getVersioned'|'getVersionedMany'|'listCollection'|'commitPatches'|'patch'>} db */
+async function prepareSubscriberIdentityIndex240(db){
+ const marker=await db.get(SUBSCRIBER_IDENTITIES240,SUBSCRIBER_MAIL_INDEX_READY240);
+ if(marker?.ready===true)return {success:true,preparado:true,procesadas:Number(marker.total||0),ya_preparado:true};
+ const rows=await db.listCollection('suscriptores');
+ /** @type {Map<string,{sid:string,mail:string}>} */
+ const owners=new Map();
+ for(const row of rows){
+  const sid=String(row.suscriptor_id||row.id||'').trim(),mail=canonicalSubscriberMail240(row.mail);
+  if(!sid)throw httpError('Hay un registro sin identificador. Revisá las cuentas antes de activar el acceso externo.',409);
+  if(!mail)continue;
+  const prior=owners.get(mail);
+  if(prior&&prior.sid!==sid)throw httpError('Hay cuentas con el mismo correo canónico ('+prior.sid+' / '+sid+'). Revisalas antes de habilitar el acceso externo.',409);
+  owners.set(mail,{sid,mail});
+ }
+ const values=[...owners.values()];
+ const versioned=(/** @type {string} */ collection,/** @type {string[]} */ ids)=>db.getVersionedMany?db.getVersionedMany(collection,ids):Promise.all(ids.map(id=>db.getVersioned(collection,id)));
+ for(let start=0;start<values.length;start+=100){
+  const batch=values.slice(start,start+100);
+  const ids=await Promise.all(batch.map(row=>subscriberIdentityKey240('mail',[row.mail])));
+  const guards=await versioned(SUBSCRIBER_IDENTITIES240,ids);
+  /** @type {{sid:string,mail:string,key:string}[]} */
+  const pending=[];
+  for(let i=0;i<batch.length;i++){
+   const guard=guards[i]?.doc;
+   if(guard&&(guard.kind!=='mail'||String(guard.suscriptor_id)!==batch[i].sid))throw httpError('Conflicto de correo en la cuenta '+batch[i].sid+'. No se vinculó ni fusionó ninguna cuenta.',409);
+   if(!guard)pending.push({...batch[i],key:ids[i]});
+  }
+  if(!pending.length)continue;
+  const current=await versioned('suscriptores',pending.map(row=>row.sid));
+  /** @type {GLDSourceMutation231[]} */
+  const entries=[];
+  for(let i=0;i<pending.length;i++){
+   const item=pending[i],v=current[i];
+   if(!v?.doc||!v.updateTime||canonicalSubscriberMail240(v.doc.mail)!==item.mail)throw httpError('Cambió una cuenta durante la preparación. Volvé a intentar.',409);
+   entries.push({collection:'suscriptores',id:item.sid,before:v.doc,patch:{mail_canonico:item.mail},options:{updateTime:v.updateTime}});
+   entries.push({collection:SUBSCRIBER_IDENTITIES240,id:item.key,before:null,patch:{kind:'mail',suscriptor_id:item.sid,creado_en:new Date().toISOString()},options:{mustNotExist:true}});
+  }
+  await db.commitPatches(entries);
+ }
+ await db.patch(SUBSCRIBER_IDENTITIES240,SUBSCRIBER_MAIL_INDEX_READY240,{ready:true,total:values.length,preparado_en:new Date().toISOString()},{mustNotExist:true,newDocument:true});
+ return {success:true,preparado:true,procesadas:values.length,ya_preparado:false};
+}
+
 /** @param {any} claims @param {any} account @param {string} project @param {string} provider @param {number} now */
 function federatedClaims240(claims,account,project,provider,now){
  const deny=()=>{throw httpError('Identidad externa inválida o vencida. Volvé a autenticarte.',401);};
@@ -6873,7 +6919,7 @@ function federatedClaims240(claims,account,project,provider,now){
     typeof claims.sub!=='string'||!claims.sub||claims.sub.length>128||claims.firebase?.tenant||claims.firebase?.sign_in_provider!==provider||
     !Number.isSafeInteger(claims.exp)||claims.exp<=now||!Number.isSafeInteger(claims.iat)||claims.iat>now+30||
     !Number.isSafeInteger(claims.auth_time)||claims.auth_time>now+30||claims.auth_time<now-300||claims.auth_time>claims.iat+30)return deny();
- if(!account||account.localId!==claims.sub||account.disabled===true||Number(account.validSince||0)>claims.auth_time)return deny();
+ if(!account||account.localId!==claims.sub||account.disabled===true||!Number.isFinite(Number(account.validSince||0))||Number(account.validSince||0)>claims.auth_time)return deny();
  const ids=claims.firebase?.identities?.[provider];
  if(!Array.isArray(ids)||ids.length!==1||typeof ids[0]!=='string'||!ids[0])return deny();
  const rows=(Array.isArray(account.providerUserInfo)?account.providerUserInfo:[]).filter(p=>p?.providerId===provider&&(p.rawId===ids[0]||p.federatedId===ids[0]));
@@ -6971,11 +7017,12 @@ function publicProfile2(s) {
     email_verificado: s.email_verificado
   };
 }
-/** @param {{db:Pick<GLDSourceDb228,'queryEqual'|'commitPatches'>,cache:GLDCachePort228,body:GLDRecord228,identity?:GLDFederatedIdentity240|null}} options */
+/** @param {{db:Pick<GLDSourceDb228,'get'|'queryEqual'|'commitPatches'>,cache:GLDCachePort228,body:GLDRecord228,identity?:GLDFederatedIdentity240|null}} options */
 async function createSubscriberV3({ db, cache, body, identity=null }) {
   const mail = norm9(body && body.mail), nombre = text49(body && body.nombre);
   const canonical=canonicalSubscriberMail240(mail);
   if(identity&&(!identity.verifiedEmail||identity.mail!==mail))throw httpError('Para crear una cuenta con este proveedor, necesitás un correo verificado. Si no está disponible, registrate por correo y vinculá después.',400);
+  if(identity&&(await db.get(SUBSCRIBER_IDENTITIES240,SUBSCRIBER_MAIL_INDEX_READY240))?.ready!==true)throw httpError('El registro con proveedores todavía no está habilitado. Ingresá por correo mientras se prepara el índice de cuentas.',503);
   const clave=text49(body&&body.clave)||(identity?crypto.randomUUID()+crypto.randomUUID():'');
   if (!canonical || !clave || !nombre) throw new Error("Faltan nombre, mail o clave válidos.");
   if (clave.length < 6) throw new Error("La contraseña debe tener al menos 6 caracteres.");
@@ -8729,6 +8776,12 @@ async function routeAdminV3({ path, request: request2, env, db, cache }) {
   if (!a) return json({ success: false, message: "Sesión de administrador requerida." }, 401);
   if (!["SUPERADMIN_PRINCIPAL", "SUPERADMIN"].includes(a.rol)) {
     return json({ success: false, message: "Permiso insuficiente." }, 403);
+  }
+  if(path==='/superadmin/subscribers/federation-index'&&request2.method==='POST'){
+    if(a.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Permiso insuficiente.'},403);
+    const body=await objectBody227(request2);
+    if(body.confirmar!==true)return json({success:false,message:'Confirmá la preparación de identidades.'},400);
+    return json(await prepareSubscriberIdentityIndex240(db),200,{'Cache-Control':'no-store'});
   }
   if (path === "/superadmin/catalogs/rebuild-cache" && request2.method === "POST") return json(await rebuildCatalogs({ db, cache }));
   if (path === "/superadmin/guide/rebuild-cache" && request2.method === "POST") return json(await rebuildGuideAllV2({ db, cache }));
