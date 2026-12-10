@@ -42,11 +42,13 @@ jobs:
         env:
           GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
         run: |
-          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 miniflare@4.20260730.0
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund google-auth-library@9.15.1 miniflare@4.20260730.0 pako@2.1.0
           node --input-type=module <<'NODE'
           import {GoogleAuth} from 'google-auth-library';
           import {Miniflare} from 'miniflare';
           import {gzipSync} from 'node:zlib';
+          import pako from 'pako';
+          const pinned=value=>Buffer.from(pako.gzip(value,{level:6,header:{time:0,os:3}}));
           import {createHash} from 'node:crypto';
           import {mkdtemp,readFile,writeFile,mkdir,rm} from 'node:fs/promises';
           import {tmpdir} from 'node:os';
@@ -79,7 +81,7 @@ jobs:
               const wr=await mf.dispatchFetch('https://fixture.test/',{method:'POST',body});
               if(!wr.ok)throw Error('Falló workerd aislado');
               const worker=Buffer.from(await wr.arrayBuffer());
-              results.push({path,hosting:inventory.get(path),raw:sha(body),node:sha(node),nodeWeb:sha(web),workerd:sha(worker),nodeHeader:node.subarray(0,10).toString('hex'),workerdHeader:worker.subarray(0,10).toString('hex'),bytes:Buffer.byteLength(body),nodeBytes:node.length,workerdBytes:worker.length});
+              results.push({path,hosting:inventory.get(path),raw:sha(body),node:sha(node),nodeWeb:sha(web),workerd:sha(worker),pinned:sha(pinned(body)),pinnedMatches:sha(pinned(body))===inventory.get(path),nodeHeader:node.subarray(0,10).toString('hex'),workerdHeader:worker.subarray(0,10).toString('hex'),bytes:Buffer.byteLength(body),nodeBytes:node.length,workerdBytes:worker.length});
             }
             const stage=await mkdtemp(join(tmpdir(),'gld-repro-'));
             try {
@@ -90,7 +92,7 @@ jobs:
                 await preparePublicTerritory({file:target,read,preserve:true});
                 await publicarPaquetes({stage,mode:'preserve',read,reusePublished:true,planPath:join(stage,'base.json')});
                 const body=await readFile(target,'utf8'), node=gzipSync(body), wr=await mf.dispatchFetch('https://fixture.test/',{method:'POST',body}), worker=Buffer.from(await wr.arrayBuffer());
-                console.log(JSON.stringify({ref,territoryNode:sha(node),territoryWorkerd:sha(worker),raw:sha(body),sameAsLive:body===bodies.get('/plataforma/territorio-cache.js'),bytes:Buffer.byteLength(body),plan:JSON.parse(await readFile(join(stage,'base.json'),'utf8'))}));
+                console.log(JSON.stringify({ref,territoryNode:sha(node),territoryWorkerd:sha(worker),pinned:sha(pinned(body)),pinnedMatches:sha(pinned(body))===sha(node),raw:sha(body),sameAsLive:body===bodies.get('/plataforma/territorio-cache.js'),bytes:Buffer.byteLength(body),plan:JSON.parse(await readFile(join(stage,'base.json'),'utf8'))}));
               }
             }finally{await rm(stage,{recursive:true,force:true})}
             if(await active()!==version)throw Error('Cambió la versión activa durante la medición');
