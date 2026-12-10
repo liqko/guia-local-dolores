@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 242             ║
-// ║          VERSIÓN 242 · EFEMÉRIDES Y ACCESO DE SUSCRIPTORES              ║
+// ║                GUÍA LOCAL DOLORES · WORKER 243             ║
+// ║          VERSIÓN 243 · VINCULACIÓN DE SUSCRIPTORES              ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '242';
+const WORKER_VERSION = '243';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -6977,8 +6977,12 @@ async function verifyFederated240(env,body){
  return {...identity,key:await subscriberIdentityKey240('provider',[provider,identity.subject])};
 }
 /** @param {GLDRecord228|null|undefined} row */
+function federatedLocalActive245(row){
+ return !!row&&(row.activo===undefined||row.activo===null||row.activo===''||truthy4(row.activo));
+}
+/** @param {GLDRecord228|null|undefined} row */
 function federatedLocalEligible240(row){
- return !!row&&row.email_verificado===true&&(row.activo===undefined||row.activo===null||row.activo===''||truthy4(row.activo));
+ return federatedLocalActive245(row)&&row?.email_verificado===true;
 }
 /** @param {GLDPrivateRoute231} ctx @param {GLDRecord228} body @param {string} action */
 async function federatedAccess240(ctx,body,action){
@@ -7000,14 +7004,18 @@ async function federatedAccess240(ctx,body,action){
  const sid=String(local.suscriptor_id||local.id||'');
  if(!sid)return {success:false,message:'Cuenta no disponible.'};
  const version=await db.getVersioned('suscriptores',sid),row=version.doc;
- if(!federatedLocalEligible240(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
-  return {success:false,message:'Primero ingresá y verificá tu cuenta de Guía Local.'};
+ if(!federatedLocalActive245(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
+  return {success:false,message:'Cuenta no disponible o modificada. Volvé a ingresar.'};
  const state=await subscriberSessionState(env,sid);
  if(state.deleted)return {success:false,message:'Cuenta no disponible.'};
- if(bound){
-  if(bound.kind!=='provider'||bound.provider!==identity.provider||String(bound.suscriptor_id)!==sid)return {success:false,message:'Esa identidad ya está vinculada a otra cuenta.'};
-  return subscriberLoginV2.finish({env,db,sus:row});
- }
+ if(bound&&(bound.kind!=='provider'||bound.provider!==identity.provider||String(bound.suscriptor_id)!==sid))
+  return {success:false,message:'Esa identidad ya está vinculada a otra cuenta.'};
+ // Both identities have been proved. Only an exact, provider-verified address can verify this local address.
+ // Gmail canonical aliases remain a uniqueness guard, never a verification shortcut.
+ const verifyLocal=row.email_verificado!==true;
+ if(verifyLocal&&!(identity.verifiedEmail===true&&identity.mail===mail))
+  return {success:false,requiere_verificacion:true,mail,message:'Verificá el correo de tu cuenta de Guía Local antes de vincularla.'};
+ if(bound&&!verifyLocal)return subscriberLoginV2.finish({env,db,sus:row});
  const canonical=canonicalSubscriberMail240(row.mail),mailKey=await subscriberIdentityKey240('mail',[canonical]);
  if(!canonical)throw httpError('El correo registrado no es válido.',409);
  const mailOwner=await db.get(SUBSCRIBER_IDENTITIES240,mailKey);
@@ -7015,9 +7023,9 @@ async function federatedAccess240(ctx,body,action){
  const now=new Date().toISOString();
  /** @type {GLDSourceMutation231[]} */
  const entries=[
-  {collection:'suscriptores',id:sid,before:row,patch:{federated_link_updated_at:now,mail_canonico:canonical},options:{updateTime:version.updateTime}},
-  {collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}}
+  {collection:'suscriptores',id:sid,before:row,patch:{federated_link_updated_at:now,mail_canonico:canonical,...(verifyLocal?{email_verificado:true,email_verificado_fecha:now,actualizado_en:now}:{})},options:{updateTime:version.updateTime}}
  ];
+ if(!bound)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:identity.key,before:null,patch:{kind:'provider',provider:identity.provider,suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}});
  if(!mailOwner)entries.push({collection:SUBSCRIBER_IDENTITIES240,id:mailKey,before:null,patch:{kind:'mail',suscriptor_id:sid,creado_en:now},options:{mustNotExist:true}});
  const [saved]=await db.commitPatches(entries);
  return subscriberLoginV2.finish({env,db,sus:saved});
