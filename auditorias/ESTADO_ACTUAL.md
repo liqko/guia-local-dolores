@@ -1,3 +1,8 @@
+## 10/12/2026 — PR #139 integrado; Worker 238 oficial entregado para instalación
+
+- Autorización expresa del titular. Candidato `3f9ccfd0fc2e038bcff1e24087b0286b1000a9dd`: siete controles aplicables aprobados (48552180395, 48552180102, 48552180126, 48552180060, 48552180299, 48552180053, 48552180023); dos no aplicables omitidos. Merge confirmado `1752c2a5a53f3cc35939bc715cb56f500760e797`. Archivo oficial `main/worker/worker.txt`, versión interna 238, blob `1525168f04651dd64bd734b59757d3d65d48f9e1` idéntico al candidato aprobado. Entregado mediante enlace directo a GitHub; instalación a cargo del titular. No se acredita aún instalación ni publicación productiva.
+- Tras confirmar `/__version` 238, verificar publicación de software por circuito existente, recuperación del corte pendiente 10/12 y funcionamiento #119/#134. No declarar cierre antes de dichas comprobaciones.
+
 ## 10/12/2026 — PR #139: corrección común del publicador (Worker 238 candidato)
 
 - Implementado en `fix/publicador-comun-238`, candidato `3f9ccfd0fc2e038bcff1e24087b0286b1000a9dd`. La comprobación usa los bytes comprimidos exactos remitidos a Hosting y los contrasta con su inventario autenticado; descomprime y coteja el contenido sin suprimir las validaciones semánticas, de edición activa, autorización y exclusión. Para bases históricas sólo admite equivalencias de integridad previamente verificadas. Sin cambios en las funcionalidades de los PR #119, #134 o #137 ni en los datos territoriales.
