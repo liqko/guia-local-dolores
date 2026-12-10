@@ -443,10 +443,11 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
       </div>
       <div class="cfgpane active" data-cfgpane="territorio"><div class="card"><h2>Países / Provincias / Ciudades</h2>
         <div class="item"><h3>Buscar ciudades</h3><label for="ciuQ">Nombre de la ciudad</label><input id="ciuQ" type="search" placeholder="Buscar ciudad..." aria-controls="ciuResultados"><div id="ciuResultados" aria-live="polite"></div><div class="toolbar"><button type="button" class="sec" id="ghTerrPrev" disabled>Anterior</button><span id="ghTerrPage" role="status"></span><button type="button" class="sec" id="ghTerrNext" disabled>Siguiente</button></div><div id="ciudadDetalle" class="muted">Seleccioná una ciudad para ver sus datos.</div></div>
-        <div class="item"><h3>Gestión territorial</h3><div class="formgrid"><div><label for="ghTerrTipo">Tipo de registro</label><select id="ghTerrTipo"><option value="pais">País</option><option value="provincia">Provincia / Estado / Región</option><option value="ciudad" selected>Ciudad / Partido</option></select></div><div><label for="ghTerrModo">Operación</label><select id="ghTerrModo"><option value="crear">Crear</option><option value="editar">Editar</option></select></div></div>
-        <div id="ghTerrPaisWrap"><label for="ghTerrPais">País</label><select id="ghTerrPais"><option value="">Seleccioná un país</option></select></div>
-        <div id="ghTerrProvWrap"><label for="ghTerrProv">Provincia / Estado / Región</label><select id="ghTerrProv" disabled><option value="">Seleccioná una provincia / región</option></select></div>
-        <div id="ghTerrCityWrap" hidden><label for="ciuSelect">Ciudad / Partido</label><select id="ciuSelect" disabled><option value="">Seleccioná una ciudad</option></select></div>
+        <div class="item"><h3>Gestión territorial</h3><div><label for="ghTerrModo">Operación</label><select id="ghTerrModo"><option value="crear">Crear</option><option value="editar">Editar</option></select></div>
+        <div><label for="ghTerrTipo">Tipo de registro</label><select id="ghTerrTipo"><option value="pais">País</option><option value="provincia">Provincia / Estado / Región</option><option value="ciudad" selected>Ciudad / Partido</option></select></div>
+        <div id="ghTerrPaisWrap"><label for="ghTerrPais">País *</label><select id="ghTerrPais" required><option value="">Seleccioná un país</option></select></div>
+        <div id="ghTerrProvWrap"><label for="ghTerrProv">Provincia / Estado / Región *</label><select id="ghTerrProv" required disabled><option value="">Seleccioná una provincia / región</option></select></div>
+        <div id="ghTerrCityWrap" hidden><label for="ciuSelect">Ciudad / Partido *</label><select id="ciuSelect" required disabled><option value="">Seleccioná una ciudad</option></select></div>
         <div id="territorioAlta"></div></div>
         <div id="ghTerrRecovery" role="status" aria-live="polite" hidden><p class="muted">No se pudo confirmar la operación. Actualizá el catálogo antes de repetirla.</p><button type="button" id="btnCiudadesRefresh">Actualizar catálogo</button></div></div></div>
        <div class="cfgpane hidden" data-cfgpane="roles_internos">
@@ -1860,12 +1861,16 @@ function ghTerrId_(tipo){return tipo.toUpperCase()+'_'+crypto.randomUUID();}
 function ghTerrFormulario(){
  const box=document.getElementById('territorioAlta'),tipo=document.getElementById('ghTerrTipo').value,edit=document.getElementById('ghTerrModo').value==='editar';
  const country=ghTerrSelected('pais'),province=ghTerrSelected('provincia'),current=edit?ghTerrSelected(tipo):null;
+ const ready=(tipo==='pais'||!!country)&&(tipo!=='ciudad'||!!province)&&(!edit||!!current);
+ const busy=!!(current&&tipo==='ciudad'&&GH_CITY_EDIT_PENDING.has(ghTerrIdOf(tipo,current)));
+ const enabled=ready&&!busy;
  box.replaceChildren();
- if((tipo!=='pais'&&!country)||(tipo==='ciudad'&&!province)||(edit&&!current)){box.textContent='Seleccioná los registros requeridos.';return;}
- if(current&&tipo==='ciudad'&&GH_CITY_EDIT_PENDING.has(ghTerrIdOf(tipo,current))){box.textContent='Hay una operación en curso para esta ciudad.';return;}
  const id=ghTerrId_(tipo),titulo=tipo==='pais'?'país':tipo==='provincia'?'provincia / región':'ciudad';
- box.innerHTML='<label for="ghTerrNombreInput">'+(edit?'Corregir nombre':'Nombre de '+titulo)+'</label><input id="ghTerrNombreInput" data-terr-nombre="'+id+'" placeholder="Ingresá el nombre"><div class="toolbar"><button type="button" data-terr-guardar="'+id+'" onclick="ghGuardarTerritorio(\''+tipo+'\',\''+id+'\','+(edit?'ghTerrSelected(\''+tipo+'\')':'null')+')">Guardar</button><button type="button" class="sec" data-terr-cancelar>Cancelar</button></div>';
- const input=box.querySelector('[data-terr-nombre]');input.value=current?ghTerrNombre(tipo,current):'';
+ box.innerHTML='<label for="ghTerrNombreInput">'+(edit?'Corregir nombre':'Nombre de '+titulo)+' *</label><input id="ghTerrNombreInput" required data-terr-nombre="'+id+'" placeholder="Ingresá el nombre"'+(enabled?'':' disabled')+'><div class="toolbar"><button type="button" data-terr-guardar="'+id+'" disabled onclick="ghGuardarTerritorio(\''+tipo+'\',\''+id+'\','+(edit?'ghTerrSelected(\''+tipo+'\')':'null')+')">Guardar</button><button type="button" class="sec" data-terr-cancelar>Cancelar</button></div>';
+ const input=box.querySelector('[data-terr-nombre]'),save=box.querySelector('[data-terr-guardar]');
+ input.value=current?ghTerrNombre(tipo,current):'';
+ const sync=()=>{save.disabled=input.disabled||!input.value.trim()||GH_TERRITORY_PENDING.size>0;};
+ input.oninput=sync;sync();
  box.querySelector('[data-terr-cancelar]').onclick=()=>ghTerrFormulario();
 }
 const GH_TERRITORY_PENDING=new Set();
