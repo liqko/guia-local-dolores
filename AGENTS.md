@@ -1,3 +1,7 @@
+## Instrucción vigente del titular — 10/12/2026: autoridad administrativa transversal
+
+Prevalece sobre cualquier indicación histórica de este archivo que difiera una operación administrativa, una modificación de permisos o una copia privada al corte 01:00. Aplicar el apartado «Autoridad administrativa transversal» de `auditorias/ARQUITECTURA_Y_CONTROL.md` a todas las operaciones habilitadas por código, incluidas las dinámicas y delegadas por rol. Persistencia confirmada, efectos inmediatos en las interfaces correspondientes, autoridad vigente en cada operación, reutilización de los paquetes públicos con el mínimo privado necesario, sin reconstrucciones ni Firestore rutinario en consulta. Reutilizar los mecanismos existentes de publicación selectiva, sincronización e invalidación; no crear autoridades paralelas. Mantener el corte para publicaciones ordinarias no administrativas y mantenimiento programado. La cobertura se contrasta con el catálogo AUD y el inventario P4 existentes; las brechas no se declaran cerradas sin pruebas funcionales positivas/negativas y consumos desagregados antes/después. Coordinar PR abiertos y no integrar, instalar ni publicar sin autorización.
+
 # Worker único — instrucción vigente del usuario, 06/12/2026
 
 - Consultar primero `auditorias/ESTADO_ACTUAL.md`.
