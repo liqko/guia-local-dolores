@@ -96,7 +96,10 @@ function fromRecord(row){return Object.fromEntries(['ciudad_id','ciudad','ciudad
 function binding(row,mode='label',prefix='',suffix=''){
  return {row:typeof row==='string'?{[mode==='provinceLabel'?'provincia_id':'ciudad_id']:row}:Object.fromEntries(['ciudad_id','provincia_id','pais_id','id','ciudad','ciudad_visible','provincia','provincia_visible','pais','pais_visible','nombre'].filter(k=>row&&Object.hasOwn(row,k)).map(k=>[k,row[k]])),mode,prefix,suffix};
 }
-function display(b){return b.prefix+(b.mode==='provinceLabel'?provinceLabel(b.row):b.mode==='initialLabel'?initialLabel(b.row):label(b.row))+b.suffix;}
+function display(b){
+ const value=b.mode==='cityOnly'?parts(b.row)[0]:b.mode==='cityContext'?parts(b.row).slice(1).join(' - '):b.mode==='provinceLabel'?provinceLabel(b.row):b.mode==='initialLabel'?initialLabel(b.row):label(b.row);
+ return b.prefix+value+b.suffix;
+}
 function attrs(row,mode='label',prefix='',suffix=''){return ' data-gld-territory="'+esc(JSON.stringify(binding(row,mode,prefix,suffix)))+'"';}
 function bind(node,row,mode='label',prefix='',suffix=''){
  if(!node)return;

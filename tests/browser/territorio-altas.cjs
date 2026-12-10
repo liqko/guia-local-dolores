@@ -74,12 +74,27 @@ async function run() {
     await page.locator('#ghTerrNext').click();
     assert.equal(await results.locator('button').count(),4);
     await page.locator('#ghTerrPrev').click();
+    const name=form.locator('input'),saveButton=form.getByRole('button',{name:'Guardar'});
+    const cancelButton=form.getByRole('button',{name:'Cancelar'});
+    for(const width of [390,1024]){
+      await page.setViewportSize({width,height:844});
+      const order=await page.evaluate(()=>['ghTerrModo','ghTerrTipo','ghTerrPais','ghTerrProv','ghTerrNombreInput'].map(id=>document.getElementById(id).getBoundingClientRect().top));
+      assert(order.every((top,i)=>i===0||top>order[i-1]),'Operación, tipo y campos en orden vertical');
+      assert(await name.isVisible());assert(await name.isDisabled());
+      assert(await saveButton.isVisible());assert(await saveButton.isDisabled());assert(await cancelButton.isVisible());
+      assert((await saveButton.boundingBox()).y>(await name.boundingBox()).y,'Guardar debajo del nombre');
+    }
+    await page.setViewportSize({width:390,height:844});
     assert(await provinceSelect.isDisabled());
     await countrySelect.selectOption('AR');
+    assert(await name.isDisabled());assert(await saveButton.isDisabled());
     assert.equal(await provinceSelect.locator('option[value=BA]').textContent(),'BUENOS AIRES - ARGENTINA');
     assert.equal(await provinceSelect.locator('option[value=MO]').count(),0);
     await provinceSelect.selectOption('BA');
+    assert(await name.isEnabled());assert(await saveButton.isDisabled());
+    await name.fill('   ');assert(await saveButton.isDisabled());
     await form.locator('input').fill('Borrador independiente');
+    assert(await saveButton.isEnabled());
     await search.fill('dólo');
     assert.equal(await results.locator('button').count(),2);
     await results.getByRole('button',{name:/DOLORES - MONTEVIDEO - URUGUAY.*Desactivada/}).click();
@@ -117,6 +132,7 @@ async function run() {
     }
     await type.selectOption('pais');
     assert(!(await countrySelect.isVisible()));
+    assert(await name.isEnabled());assert(await saveButton.isDisabled());
     await form.locator('input').fill('País de ensayo');
     await form.getByRole('button',{name:'Cancelar'}).click();
     assert.equal(await form.locator('input').inputValue(),'');
@@ -125,7 +141,7 @@ async function run() {
     await save();
     const country=posts[0].item.pais_id;
     await type.selectOption('provincia');
-    assert.equal(await form.locator('input').count(),0);
+    assert(await name.isVisible());assert(await name.isDisabled());assert(await saveButton.isDisabled());
     await countrySelect.selectOption(country);
     await form.locator('input').fill('Provincia de ensayo');
     await save();
@@ -134,7 +150,7 @@ async function run() {
     assert(await provinceSelect.isDisabled());
     await countrySelect.selectOption(country);
     assert.deepEqual(await provinceSelect.locator('option').evaluateAll(options=>options.map(option=>option.value)), ['',region]);
-    assert.equal(await form.locator('input').count(),0);
+    assert(await name.isVisible());assert(await name.isDisabled());assert(await saveButton.isDisabled());
     await provinceSelect.selectOption(region);
     await form.locator('input').fill('Ciudad de ensayo');
     await save();
@@ -236,6 +252,7 @@ async function run() {
       const before=posts.length;
       await mode.selectOption('editar');
       await type.selectOption('pais');
+      assert(await name.isDisabled());assert(await saveButton.isDisabled());
       await countrySelect.selectOption(country);
       await save();
       assert.equal(posts.length,before);
@@ -246,8 +263,14 @@ async function run() {
       ]){
         if(await type.inputValue()!==kind)await type.selectOption(kind);
         await countrySelect.selectOption(country);
-        if(kind!=='pais')await provinceSelect.selectOption(region);
-        if(kind==='ciudad')await citySelect.selectOption(id);
+        if(kind!=='pais'){
+          assert(await name.isDisabled());
+          await provinceSelect.selectOption(region);
+        }
+        if(kind==='ciudad'){
+          assert(await name.isDisabled());
+          await citySelect.selectOption(id);
+        }
         await form.locator('input').fill(title);
         await save();
         assert.equal(posts.at(-1).method,'PATCH');

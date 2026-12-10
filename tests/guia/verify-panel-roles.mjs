@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace} from './sqlite-namespace.mjs';
+import {sqliteNamespace,prepareRelationsFixture192} from './sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -93,6 +93,7 @@ try{
   seed('suscriptor_anunciante','D-'+aid,{suscriptor_id:'D',anunciante_id:aid,rol:role,permisos:'EVENTOS',activo:true});
  }
 
+ await prepareRelationsFixture192(env);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'m@test.invalid',clave:'test-password'})).j.token;
  const caps=await ok('owner','/commerce?action=permisos_panel&advertiserId=A');assert.equal(caps.j.id,'A');
  let denied=await as('owner','/commerce?action=anunciante&advertiserId=A');assert.equal(denied.r.status,403);
