@@ -70,16 +70,18 @@ const commercialProjection=(row,city,catalog)=>{
   })):[];
   return {description,tags,prestaciones};
 };
+const commercialLabels=(row,city)=>labels([row.categorias,row.segmento,row.actividad,row.actividades_clave,...sedeLabels(row,'actividades',city),...sedeLabels(row,'acciones',city),...sedeLabels(row,'nodos',city)]);
 const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 // Ruta estable incluso cuando cambia el nombre. Solo se utiliza el identificador de la copia pública.
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
-const safeRows = (items,caption,base,projection) => {
+const safeRows = (items,caption,base,projection,city) => {
   if(!items.length)return '';
   return '<ul>'+items.map(x=>{
     const name=advertiserName(x)||String(x.actividad||caption);
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
-    const desc=projection(x).description.slice(0,180);
+    const visible=projection(x);
+    const desc=unique([...commercialLabels(x,city),visible.description,...visible.tags,...visible.prestaciones]).join(' · ');
     return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
   }).join('')+'</ul>';
 };
@@ -161,10 +163,11 @@ export async function generarSeoPublico(hostingDir,options={}){
         written.add(id);
         const path=advertiserPath(base,row),canonical=ORIGIN+'/'+path+'/';
         const title=name+' en '+town+' | Guía Local';
-        const description=name+' en '+place+' · Consultá su anuncio en Guía Local.';
-        // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
-        const categories=labels([row.categorias,row.segmento,...sedeLabels(row,'actividades',city),...sedeLabels(row,'acciones',city),...sedeLabels(row,'nodos',city)]);
+        const categories= commercialLabels(row,city);
         const visible=projection(row);
+        const description=unique([name+' en '+place,...categories,visible.description,...visible.tags]).join(' · ').slice(0,160);
+        // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
+        
         const details=unique([...textoPublicacion(row,['actividad']),visible.description]);
         const destination=appLink(city,{anunciante_id:id});
         const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+
@@ -174,12 +177,12 @@ export async function generarSeoPublico(hostingDir,options={}){
           (visible.prestaciones.length?'<p>Prestaciones: '+escapeHtml(visible.prestaciones.join(' · '))+'</p>':'')+
           '<p><a href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
         await write(path+'/index.html',html({title,description,canonical,body,
-          structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description},destination}));
+          structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description,mainEntity:{'@type':'Thing',name,url:canonical,description}},destination}));
       }
       const title='Comercios y servicios en '+town+' | Guía Local';
-      const description='Explorá comercios, profesionales y servicios disponibles en '+place+' desde Guía Local.';
+      const description='Comercios, profesionales y servicios en '+place+': '+guide.length+' anuncios publicados en Guía Local.';
       await add('comercios-y-servicios',title,description,'<h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p>'+
-        safeRows(guide,'Anunciante',base,projection)+'<p><a href="'+appLink(city)+'">Ver buscador completo de Guía Local</a></p>');
+        safeRows(guide,'Anunciante',base,projection,city)+'<p><a href="'+appLink(city)+'">Ver buscador completo de Guía Local</a></p>');
       const groups=new Map();
       for(const row of guide){
         for(const category of unique([...(Array.isArray(row.categorias)?row.categorias:[]),...(typeof row.categorias==='string'?row.categorias.split(';'):[])])){
@@ -195,9 +198,9 @@ export async function generarSeoPublico(hostingDir,options={}){
         if(!catSlug||slugs.has(catSlug)||rows.length<1)continue;
         slugs.add(catSlug);
         const t=category+' en '+town+' | Guía Local';
-        const d='Encontrá '+category.toLowerCase()+' en '+place+'. Consultá los establecimientos publicados en Guía Local.';
+        const d=category+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
         await add('categorias/'+catSlug,t,d,'<h1>'+escapeHtml(category+' en '+town)+'</h1><p>'+escapeHtml(d)+'</p>'+
-          safeRows(rows,category,base,projection)+'<p><a href="'+appLink(city)+'">Abrir Guía Local</a></p>');
+          safeRows(rows,category,base,projection,city)+'<p><a href="'+appLink(city)+'">Abrir Guía Local</a></p>');
       }
       // Reutilizar las mismas clasificaciones públicas que usa el buscador.
       const dimensions=[
@@ -221,9 +224,9 @@ export async function generarSeoPublico(hostingDir,options={}){
           if(!key||slugs.has(key)||rows.length<1)continue;
           slugs.add(key);
           const title=name+' en '+town+' | Guía Local';
-          const description='Descubrí opciones relacionadas con '+name.toLowerCase()+' en '+place+'.';
+          const description=name+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
           await add(folder+'/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
-            '</p>'+safeRows(rows,label,base,projection)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
+            '</p>'+safeRows(rows,label,base,projection,city)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
         }
       }
       const temas=[
@@ -237,7 +240,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         const title=name+' en '+town+' | Guía Local';
         const description='Explorá establecimientos relacionados con '+name.toLowerCase()+' en '+place+'.';
         await add('temas/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
-          '</p>'+safeRows(rows,name,base,projection)+'<p><a href="'+appLink(city)+'">Ver más en Guía Local</a></p>');
+          '</p>'+safeRows(rows,name,base,projection,city)+'<p><a href="'+appLink(city)+'">Ver más en Guía Local</a></p>');
       }
     }
     // Farmacias: crear únicamente para ciudades con programación pública.
