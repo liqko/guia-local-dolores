@@ -1,3 +1,9 @@
+## 10/12/2026 — PR #139: corrección común del publicador (Worker 238 candidato)
+
+- Implementado en `fix/publicador-comun-238`, candidato `3f9ccfd0fc2e038bcff1e24087b0286b1000a9dd`. La comprobación usa los bytes comprimidos exactos remitidos a Hosting y los contrasta con su inventario autenticado; descomprime y coteja el contenido sin suprimir las validaciones semánticas, de edición activa, autorización y exclusión. Para bases históricas sólo admite equivalencias de integridad previamente verificadas. Sin cambios en las funcionalidades de los PR #119, #134 o #137 ni en los datos territoriales.
+- Pruebas del candidato anterior: contrato transversal, SEO, diagnósticos del editor, copia por ciudad, control integral y auditoría de descargas aprobados. Puerta de control detectó dos comparaciones de nombres de archivo clasificadas incorrectamente como rutas HTTP; corregida su clasificación por origen léxico, conservando la exigencia de cobertura de rutas reales. Nueva ejecución del contrato transversal `48552180395` aprobada; demás controles de `3f9ccfd0` en curso al registrar esta entrada.
+- Worker 237 permanece oficial y activo; no se acredita integración, instalación ni recuperación productiva del corte. Secuencia de salida: terminar controles obligatorios, integrar exclusivamente #139, instalar Worker 238 desde archivo oficial, publicar con el publicador corregido (inicializa pruebas de la base), recuperar el corte pendiente del 10/12, comprobar edición activa y los cambios #119/#134. No reintentar con el código anterior. Cierre condicionado a evidencia real de producción.
+
 ## 10/12/2026 — Bloqueo de publicación: condición exacta aislada
 
 - PR #119: corrección de la prueba integrada en `6f99fd8337105330e5711ef3885ed07d008b4a08`; ejecución `48542512234`, job `149139161716`: seguridad e integridad aprobadas; falla activación de Hosting en modo `code`, mismo rechazo que #134. No reabrir diagnóstico ni modificar el PR #119.
