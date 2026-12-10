@@ -1,3 +1,7 @@
+## 10/12/2026 — PR #142: ensayo de correo sin afectar el servicio vigente
+
+- Se conserva el circuito de envío, desafío, confirmación y revocación de `e885fde2`; se añade sólo selección de transporte por `GLD_SUBSCRIBER_MAIL_TRIAL` (un correo de prueba exacto, configuración del servidor). Las restantes cuentas siguen en Apps Script mientras `GLD_SUBSCRIBER_MAIL_NATIVE` no sea 1. No se admiten preferencias del cliente para elegir proveedor. Prueba de las cuatro operaciones del puente con puertos simulados y coexistencia agregada; cinco comprobaciones aisladas del selector y sintaxis V8 aprobadas. Sin activación, envío real ni cambios de Cloudflare. Tras aprobación e instalación, usar cuenta controlada y comprobar recepción y persistencia antes del cambio general; los códigos anteriores pendientes pueden requerir reenvío.
+
 ## 10/12/2026 — PR #142: cierre de alias históricos y regresiones de vinculación
 
 - Diagnóstico de editor 48598169061 detectó única referencia fuera de ámbito `mail` al extraer el emisor común; se conserva el argumento de respaldo del login previo. Control integral 48598169060, contrato transversal 48598169037 y WhatsApp 48598169086 del candidato funcional anterior aprobados. Se añaden pruebas del recorrido real simulado de federación con emisor local, permisos, proveedor distinto sobre mismo UID y contraseña incorrecta, y de preparación de alias históricos.
