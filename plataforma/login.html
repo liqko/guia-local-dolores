@@ -4103,8 +4103,8 @@ function pubUiFormatos_(){
   const previo=sel.value||'';
   const ops=[];
 
-  if(cfg.permite_imagen) ops.push(['IMAGEN','Imagen']);
-  if(cfg.permite_carrusel) ops.push(['CARRUSEL','Carrusel de imágenes']);
+  if(cfg.permite_imagen) ops.push(['IMAGEN',cfg.campania_institucional?'Imagen individual independiente':'Imagen individual']);
+  if(cfg.permite_carrusel&&!cfg.campania_institucional) ops.push(['CARRUSEL','Carrusel propio']);
   if(cfg.permite_short) ops.push(['SHORT','YouTube Short']);
 
   sel.innerHTML='<option value="">Seleccioná un formato</option>'+
@@ -4154,7 +4154,7 @@ function pubUiMedia_(existing=[]){
   }
 
   if(formato==='IMAGEN'){
-    help.textContent='Imagen vertical 9:16. Pegá la URL pública.';
+    help.textContent=publicidadState.config?.campania_institucional?'Una sola imagen institucional vertical 9:16. Se exhibe independientemente de los carruseles comerciales. Pegá la URL pública.':'Imagen vertical 9:16. Pegá la URL pública.';
     box.appendChild(pubUiMediaRow_(existing[0]?.url||''));
     return;
   }
@@ -4363,9 +4363,10 @@ function pubUiScopeSummary_(){
  const cp=publicidadState.cupo||{},cfg=publicidadState.config||{},rows=publicidadState.publicidades||[];
  const active=Number(cp.activas||0),max=Number(cp.activas_max||0),saved=Number(cp.guardadas||0),library=GLD_CUPOS.guardado(max);
  const paused=rows.filter(p=>['PAUSADA','INACTIVA'].includes(String(p.estado||'').toUpperCase())).length;
- const formats=[cfg.permite_imagen?'Imagen':'',cfg.permite_carrusel?'Carrusel':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
- const detail=[['Posiciones contratadas',cfg.posiciones??1],['Modalidad',cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],...(cfg.reglas_version===147?[]:[['Categorías por pieza',cfg.categorias_sin_limite?'Todas las contratadas':cfg.categorias_max]]),['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)]];
- box.innerHTML='<p><strong>'+pubUiEsc_(cfg.posiciones??1)+' posición(es) contratada(s).</strong> Las piezas alternan el contenido en tus turnos; no aumentan por sí solas la presencia.</p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+Math.max(0,max-active)+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(value)+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+max+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
+ const campaign=cfg.campania_institucional===true;
+ const formats=[cfg.permite_imagen?'Imagen individual':'',cfg.permite_carrusel&&!campaign?'Carrusel propio':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
+ const detail=[...(campaign?[['Modalidad','Campaña institucional autorizada']]:[['Posiciones contratadas',cfg.posiciones??1],['Modalidad',cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado']]),['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],...(cfg.reglas_version===147?[]:[['Categorías por pieza',cfg.categorias_sin_limite?'Todas las contratadas':cfg.categorias_max]]),['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)]];
+ box.innerHTML=(campaign?'<p><strong>Campaña institucional autorizada.</strong> Imagen individual o Short. No ocupa posiciones publicitarias comerciales. Respetá la finalidad, vigencia y cobertura autorizadas.</p>':'<p><strong>'+pubUiEsc_(cfg.posiciones??1)+' posición(es) contratada(s).</strong> Las piezas alternan el contenido en tus turnos; no aumentan por sí solas la presencia.</p>')+'<div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+Math.max(0,max-active)+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(value)+'</dd></div>').join('')+'</dl><p>Formatos '+(campaign?'autorizados':'contratados')+': '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+max+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
 }
 
 function pubUiApplyAuthorizedScope_(seg=[]){
