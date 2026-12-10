@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 239             ║
-// ║          VERSIÓN 239 · CORREO DE SUSCRIPTORES              ║
+// ║                GUÍA LOCAL DOLORES · WORKER 241             ║
+// ║          VERSIÓN 241 · CATÁLOGO COMERCIAL CONFIRMADO      ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '239';
+const WORKER_VERSION = '241';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -2729,7 +2729,7 @@ async function publicGuideCatalogsV2({ cache }) {
     niveles_anunciante: Array.isArray(c.niveles_anunciante) ? c.niveles_anunciante : [],
     alta_anunciante_completa: true,
     prestaciones: gldPrestacionesCatalogo200(c.prestaciones).filter(active3),
-    ...(Array.isArray(c.terminos_busqueda)&&c.terminos_busqueda.length?{terminos_busqueda:c.terminos_busqueda.filter(active3).map((/** @type {GLDRecord228} */ row)=>({termino_id:row.termino_id,nombre:row.nombre,tipo:row.tipo,sinonimos:row.sinonimos??"",relacionados:row.relacionados??"",referencia_id:row.referencia_id??""}))}:{}),
+    terminos_busqueda:(Array.isArray(c.terminos_busqueda)?c.terminos_busqueda:[]).filter(active3).map((/** @type {GLDRecord228} */ row)=>({termino_id:row.termino_id,nombre:row.nombre,tipo:row.tipo,sinonimos:row.sinonimos??"",relacionados:row.relacionados??"",referencia_id:row.referencia_id??""})),
     source: "kv"
   };
 }
@@ -12446,10 +12446,12 @@ function confirmedVetoAuthority235(env,report,city,book,known,at){
  * @param {GLDReport228} report
  * @param {string|null} [known]
  * @param {number} [from]
+ * @param {string|null} [catalogKnown]
  */
-async function confirmedCityCopy232(env,city,report,known=null,from=0){
+async function confirmedCityCopy232(env,city,report,known=null,from=0,catalogKnown=null){
  if(!city||city.length>160||!hasCityBookActor(env))throw httpError('Ciudad inválida o sin edición confirmada.',400);
- let stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(known!==null&&Number.isSafeInteger(from)&&from>0?{from}:{})});
+ let stored=await cityBookSharedState(env,{op:'city-book-archive-read232',city,...(known!==null&&Number.isSafeInteger(from)&&from>0?{from}:{}),...(catalogKnown!==null?{catalogKnown}:{})});
+ const commercial=stored.commercial;
  if(!stored.book||stored.stale){
   // Recuperar sólo la revisión exacta que sigue autorizada por el coordinador.
   const active=stored.activeCheckpoint??stored.checkpoint;
@@ -12491,7 +12493,7 @@ async function confirmedCityCopy232(env,city,report,known=null,from=0){
  report.source='confirmed-publication';
  report.publication_cutoff232=checkpoint.cutoff;
  report.publication_revision232=book.revision;
- const metadata={city,revision:book.revision,confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true};
+ const metadata={city,revision:book.revision,confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true,...(catalogKnown!==null?{commercial:commercial?.cutoff===checkpoint.cutoff?commercial:null}:{})};
  const headers={'Cache-Control':'no-store','X-GLD-Publication-Cutoff':String(checkpoint.cutoff)};
  // La revisión inmutable y el conjunto de vetos determinan la edición que realmente se puede mostrar.
  // No reutilizar un cuerpo sólo por tener la misma revisión: un retiro o vencimiento cambia el validador.
@@ -14643,11 +14645,23 @@ class GldPublicCache119 {
  }
  return Response.json({...sharedResult,metrics:this.metrics});
  }
+ /** @param {GLDPublicCheckpoint232} checkpoint @param {string} known */
+ confirmedCommercialForCity241(checkpoint,known){
+  const revision=checkpoint.gh_summary?.catalogRevision;
+  if(!revision||checkpoint.cutoff!==checkpoint.gh_summary?.cutoff||!/^[0-9a-f]{64}$/.test(revision))return null;
+  if(known===revision)return {revision,cutoff:checkpoint.cutoff};
+  const row=this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1','/confirmed/catalog/'+revision)[0];
+  try{
+   const data=row&&JSON.parse(row.body);
+   if(validCommercialCatalog232(data)&&Array.isArray(data.terminos_busqueda))return {revision,cutoff:checkpoint.cutoff,data};
+  }catch{/* No sustituir el catálogo confirmado por una fuente viva. */}
+  return null;
+ }
  /**
   * Los cuerpos inmutables usan el corte reservado 0 de la misma tabla de preparación.
   * El checkpoint público les concede visibilidad; la segunda referencia se cambia
   * en la misma transacción. Un archivo sin referencia jamás se sirve.
-  * @param {{op:string,city?:string,revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],manifest?:Record<string,GLDArchiveManifestEntry232>,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}} input
+  * @param {{op:string,city?:string,revision?:number,from?:number,catalogKnown?:string,body?:string,digest?:string,deltas?:{from:number,body:string}[],manifest?:Record<string,GLDArchiveManifestEntry232>,revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}} input
   * @param {GLDPublicCheckpoint232} checkpoint
   */
  cityBookArchive232(input,checkpoint){
@@ -14726,7 +14740,7 @@ class GldPublicCache119 {
     if(typeof from==='number'&&entry?.revision===revision&&entry.deltas.includes(from)){
      try{const body=readBody(archiveDeltaPath232(city,from,revision));const parsed=body&&JSON.parse(body);if(validArchivedDelta232(parsed,book,from))delta=parsed;}catch{/* Sin diferencia íntegra: servir el completo confirmado. */}
     }
-    return {archived:true,checkpoint,revision,book,...(delta?{delta}:{})};
+    return {archived:true,checkpoint,revision,book,...(delta?{delta}:{}),...(typeof input.catalogKnown==='string'?{commercial:this.confirmedCommercialForCity241(checkpoint,input.catalogKnown)}:{})};
    }
    const marker=this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',archiveCityPath232(city,revision))[0];
    const digest=String(marker?.body??'').split(':')[2];
@@ -14909,7 +14923,7 @@ class GldPublicCache119 {
   * | {op:'city-book-recovery-list'}
   * | {op:'city-book-checkpoint'}
   * | {op:'city-book-territory232'}
-  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,vetoModules?:string[],prepareVetoDeps?:boolean,repairLocalVeto?:boolean,revision?:number,from?:number,body?:string,digest?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
+  * | {op:'city-book-archive-read232'|'city-book-archive-catalog232'|'city-book-archive-catalog-transition232'|'city-book-archive-missing232'|'city-book-archive-save232'|'city-book-archive-ready232',city?:string,vetoModules?:string[],prepareVetoDeps?:boolean,repairLocalVeto?:boolean,revision?:number,from?:number,catalogKnown?:string,body?:string,digest?:string,deltas?:{from:number,body:string}[],revisions?:Record<string,number>,catalog?:{revision:string,data:GLDRecord228},expectedCutoff?:number,approvedBy?:string,territory?:GLDGhPublishedSummary231['territory']}
   * | {op:'city-book-commit',cutoff:number,gh_summary?:GLDGhSummaryDelta231,archive?:boolean}} input
   */
  cityBookShared(input){
@@ -17106,7 +17120,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/superadmin/publication/exceptions')return await traced(await publicationExceptionRoute232(request,env,report));
       if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path,env));
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
-      if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from'))):confirmedCityIndex232(env)));
+      if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
@@ -17963,10 +17977,12 @@ async function projectCommercialCatalog232(env){
  const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
  if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
     !prices?.precios||!settings?.reglas||!admin)throw Error('Falta una fuente comercial preparada para el corte.');
- const sources=new Map(keys.map((key,index)=>[key,[commerce,prices,settings,admin][index]]));
+ const terms=Array.isArray(commerce.terminos_busqueda)?commerce.terminos_busqueda:admin.terminos_busqueda;
+ if(!Array.isArray(terms))throw Error('Falta el catálogo de términos de búsqueda preparado para el corte.');
+ const sources=new Map(keys.map((key,index)=>[key,[{...commerce,terminos_busqueda:terms},prices,settings,admin][index]]));
  const response=await routePublicV5({path,url,request:new Request(url),cache:{...cache,get:async key=>sources.get(key)??null}});
  const data=await response?.json();
- if(!response?.ok||!validCommercialCatalog232(data))throw Error('No se pudo preparar el catálogo comercial completo.');
+ if(!response?.ok||!validCommercialCatalog232(data)||!Array.isArray(data.terminos_busqueda))throw Error('No se pudo preparar el catálogo comercial completo.');
  return data;
 }
 /** @param {GLDRequestEnvironment231} env */
