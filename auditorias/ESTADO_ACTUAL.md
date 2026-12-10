@@ -1,3 +1,7 @@
+## 10/12/2026 — PR #141: integración SEO autorizada
+
+- Candidato f8fabe00 integrado mediante 51ba255c; GitHub confirmó integración sin conflicto manual. Controles previos aprobados 48589679867, 48589679873 y 48589679839. Sin cambios al Worker. Publicación efectiva, accesibilidad productiva, indexación y posicionamiento pendientes de acreditar; no declarar cierre.
+
 ## 10/12/2026 — PR #135: catálogo anual no disponible en primera apertura productiva
 
 - Titular informa mensaje «El catálogo anual confirmado todavía no está disponible» al abrir Efemérides en Gran Hermano, después de instalar Worker 242 y publicar la interfaz. Validación funcional y medición física bloqueadas; no declarar cierre.
