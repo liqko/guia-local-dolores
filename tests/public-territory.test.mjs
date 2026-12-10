@@ -220,19 +220,22 @@ test('GH sincroniza la etiqueta de sesión sólo con altas, cambios y bajas conf
  const formatter=await readFile(new URL('../plataforma/ciudad-etiqueta.js',import.meta.url),'utf8');
  const extract=(from,to)=>{const start=html.indexOf(from),end=html.indexOf(to,start);assert(start>=0&&end>start);return html.slice(start,end);};
  let requests=0,reply,ok=true,selected='DOL',typed='Dolores nueva';
- const controls={value:'',disabled:false,textContent:'',matches:()=>false};
+ const controls={value:'',disabled:false,textContent:'',matches:()=>false,replaceChildren(){}};
  const city={get value(){return selected;},set value(v){selected=v;}};
  const window={};
  const context={window,console,esc:String,TOKEN:'fixture',TERRITORY_API_ORIGIN:'https://fixture.invalid',CSS:{escape:String},
-  document:{getElementById:id=>id==='ciuSelect'?city:id==='evCiudad'||id==='anuCiudad'?null:{...controls},querySelector:s=>s.includes('nombre')?{...controls,value:typed}:s.includes('pais')?{...controls,value:'AR'}:s.includes('prov')?{...controls,value:'BA'}:null},
+  document:{getElementById:id=>id==='ciuSelect'?city:id==='ghTerrPais'?{...controls,value:'AR'}:id==='ghTerrProv'?{...controls,value:'BA'}:id==='evCiudad'||id==='anuCiudad'?null:{...controls},querySelector:s=>s.includes('nombre')?{...controls,value:typed}:null,querySelectorAll:()=>[]},
   fetch:async()=>{requests++;return {ok,json:async()=>reply};},confirm:()=>true,prompt:()=>typed,alert:()=>{}};
  runInNewContext(formatter,context);
  const api=runInNewContext(`
  let GH_CITIES=[],GH_COUNTRIES=[],GH_PROVINCES=[],GH_TERRITORY_PENDING195=null;
  const GH_CITY_EDIT_PENDING=new Set(),GH_TERRITORY_PENDING=new Set(),GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
- const ghInvalidarCatalogoPublicoCiudades=()=>{},ghRenderCiudades=()=>{},ghRenderCiudadEdicion=()=>{},ghSeleccionarCiudad=()=>{};
+ const ghInvalidarCatalogoPublicoCiudades=()=>{},ghRenderCiudades=()=>{},ghRenderCiudadEdicion=()=>{},ghTerrFormulario=()=>{};
+ let GH_TERR_DETAIL_ID='DOL';
  ${extract('function ghTerritoryApply195(','let GH_TERRITORY_PENDING195=')}
  ${extract('function ghTerrIdOf(','function ghTerrOptions(')}
+ ${extract('function ghTerrPaisId(','function ghRenderBusquedaCiudades(')}
+ ${extract('function ghTerrCiudadDetalle(','function ghRenderCiudadEdicion(')}
  ${extract('async function ghCambiarEstadoCiudad(','function ghRenderTodo(')}
  ${extract('async function ghGuardarTerritorio(','async function buscarSus(')}
  ;({apply:ghTerritoryApply195,save:ghGuardarTerritorio,toggle:ghCambiarEstadoCiudad,remove:ghEliminarCiudad146})

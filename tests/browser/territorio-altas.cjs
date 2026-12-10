@@ -58,70 +58,85 @@ async function run() {
       const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
       ${html.slice(html.indexOf('function ghTerrIdOf('),html.indexOf('function ghRenderTodo(',html.indexOf('async function ghCambiarEstadoCiudad(')))}
       ${html.slice(start,end)}
-      ${html.slice(html.indexOf("document.getElementById('ciuQ').addEventListener"),html.indexOf('\n',html.indexOf("document.getElementById('ciuSelect').addEventListener")))}
+      ${html.slice(html.indexOf("document.getElementById('ciuQ').addEventListener"),html.indexOf("document.getElementById('detalle').addEventListener",html.indexOf("document.getElementById('ciuQ').addEventListener")))}
     ` });
-    await page.evaluate(()=>{GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});ghRenderCiudades();});
-    assert.equal(await page.locator('#ghTerrPais option[value=AR]').textContent(),'Argentina');
-    await page.locator('#ghTerrPais').selectOption('AR');
-    assert.equal(await page.locator('#ghTerrProv option[value=BA]').textContent(),'BUENOS AIRES - ARGENTINA');
-    assert.equal(await page.locator('#ghTerrProv option[value=MO]').count(),0);
-    await page.locator('#ghTerrProv').selectOption('BA');
-    await page.locator('#ciuSelect').selectOption('DOL');
-    await page.evaluate(()=>ghRenderCiudadEdicion());
-    assert.equal(posts.length,0);
+    await page.evaluate(()=>{
+      GH_CITIES.push({ciudad_id:'DOL',nombre:'Dolores',pais_id:'AR',provincia_id:'BA'});
+      GH_CITIES.push({ciudad_id:'DOL-UY',nombre:'Dolores',provincia_id:'MO',activa:false});
+      GH_CITIES.push({ciudad_id:'LEGACY',ciudad:'Colón',provincia:'Histórica',pais:'Argentina'});
+      for(let i=0;i<11;i++)GH_CITIES.push({ciudad_id:'TEST-'+i,nombre:'Zeta '+i,pais_id:'AR',provincia_id:'BA'});
+      ghRenderCiudades();
+    });
+    const countrySelect=page.locator('#ghTerrPais'), provinceSelect=page.locator('#ghTerrProv'), citySelect=page.locator('#ciuSelect');
+    const type=page.locator('#ghTerrTipo'), mode=page.locator('#ghTerrModo'), form=page.locator('#territorioAlta');
+    const search=page.locator('#ciuQ'), results=page.locator('#ciuResultados');
+    assert.equal(await results.locator('button').count(),10);
+    await page.locator('#ghTerrNext').click();
+    assert.equal(await results.locator('button').count(),4);
+    await page.locator('#ghTerrPrev').click();
+    assert(await provinceSelect.isDisabled());
+    await countrySelect.selectOption('AR');
+    assert.equal(await provinceSelect.locator('option[value=BA]').textContent(),'BUENOS AIRES - ARGENTINA');
+    assert.equal(await provinceSelect.locator('option[value=MO]').count(),0);
+    await provinceSelect.selectOption('BA');
+    await form.locator('input').fill('Borrador independiente');
+    await search.fill('dólo');
+    assert.equal(await results.locator('button').count(),2);
+    await results.getByRole('button',{name:/DOLORES - MONTEVIDEO - URUGUAY.*Desactivada/}).click();
+    assert.match(await page.locator('#ciudadDetalle').textContent(),/DOL-UY/);
+    assert.equal(await countrySelect.inputValue(),'AR');
+    assert.equal(await provinceSelect.inputValue(),'BA');
+    assert.equal(await form.locator('input').inputValue(),'Borrador independiente');
+    await search.fill('uruguay');
+    assert.match(await results.textContent(),/No hay ciudades/);
+    await search.fill('colon');
+    await results.getByRole('button',{name:/COLÓN - HISTÓRICA/}).click();
+    assert.match(await page.locator('#ciudadDetalle').textContent(),/LEGACY/);
+    await search.clear();
+    assert.equal(posts.length,0,'Seleccionar, buscar y paginar no hacen solicitudes');
     for(const width of [390,1024]){
       await page.setViewportSize({width,height:844});
       const refresh=page.locator('#btnCiudadesRefresh');
+      assert(!(await refresh.isVisible()));
+      await page.evaluate(()=>{document.getElementById('ghTerrRecovery').hidden=false;});
       assert(await refresh.isVisible());
-      assert(!(await page.locator('#ghTerrRecovery').isVisible()));
       assert.equal(await refresh.textContent(),'Actualizar catálogo');
       assert.equal(await refresh.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(46, 125, 50)');
+      await page.evaluate(()=>{document.getElementById('ghTerrRecovery').hidden=true;});
       const remove=page.getByRole('button',{name:'Eliminar ciudad'});
       assert(await remove.isVisible());
       assert.equal(await remove.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(198, 40, 40)');
     }
     await page.setViewportSize({width:390,height:844});
-    await page.evaluate(()=>{
-      GH_CITIES.push({ciudad_id:'DOL-UY',nombre:'Dolores',provincia_id:'MO',activa:false});
-      GH_CITIES.push({ciudad_id:'LEGACY',ciudad:'Colón',provincia:'Histórica',pais:'Argentina'});
-    });
-    const search=page.locator('#ciuQ');
-    await search.fill('dólo urú');
-    await page.locator('#ciuResultados').getByRole('button',{name:/DOLORES - MONTEVIDEO - URUGUAY.*Desactivada/}).click();
-    assert.equal(await page.locator('#ghTerrPais').inputValue(),'UY');
-    assert.equal(await page.locator('#ghTerrProv').inputValue(),'MO');
-    assert.match(await page.locator('#ciudadDetalle').textContent(),/DOL-UY/);
-    await search.fill('colon historica');
-    await page.locator('#ciuResultados').getByRole('button',{name:/COLÓN - HISTÓRICA/}).click();
-    assert.match(await page.locator('#ciudadDetalle').textContent(),/LEGACY/);
-    await search.fill('sin coincidencias');
-    assert.match(await page.locator('#ciuResultados').textContent(),/No hay ciudades/);
-    await search.clear();
-    assert.equal(posts.length,0,'Seleccionar, buscar y limpiar no hacen solicitudes');
-    const form = page.locator('#territorioAlta');
-    async function open(name, value) {
-      await page.locator(name).click();
-      await form.locator('input').fill(value);
-    }
     async function save() {
-      await form.getByRole('button', { name:'Guardar' }).click();
-      await form.getByRole('button', { name:'Guardar' }).waitFor({ state:'detached' });
+      const button=form.getByRole('button',{name:'Guardar'});
+      assert.match(await button.getAttribute('onclick'),/^ghGuardarTerritorio\(/);
+      const id=await button.getAttribute('data-terr-guardar');
+      await form.getByRole('button',{name:'Guardar'}).click();
+      await form.locator('[data-terr-guardar="'+id+'"]').waitFor({state:'detached'});
     }
-    await open('#ghTerrPais + button','País de ensayo');
-    await form.getByRole('button', { name:'Cancelar' }).click();
+    await type.selectOption('pais');
+    assert(!(await countrySelect.isVisible()));
+    await form.locator('input').fill('País de ensayo');
+    await form.getByRole('button',{name:'Cancelar'}).click();
+    assert.equal(await form.locator('input').inputValue(),'');
     assert.equal(posts.length,0);
-    await open('#ghTerrPais + button','País de ensayo');
+    await form.locator('input').fill('País de ensayo');
     await save();
-    const country = posts[0].item.pais_id;
-    await open('#ghTerrNewProv','Provincia de ensayo');
-    await form.locator('[data-terr-pais]').selectOption(country);
+    const country=posts[0].item.pais_id;
+    await type.selectOption('provincia');
+    assert.equal(await form.locator('input').count(),0);
+    await countrySelect.selectOption(country);
+    await form.locator('input').fill('Provincia de ensayo');
     await save();
-    const region = posts[1].item.provincia_id;
-    await open('#ghTerrNewCity','Ciudad de ensayo');
-    await form.locator('[data-terr-pais]').selectOption(country);
-    const province = form.locator('[data-terr-prov]');
-    assert.deepEqual(await province.locator('option').evaluateAll(options=>options.map(option=>option.value)), ['', region]);
-    await province.selectOption(region);
+    const region=posts[1].item.provincia_id;
+    await type.selectOption('ciudad');
+    assert(await provinceSelect.isDisabled());
+    await countrySelect.selectOption(country);
+    assert.deepEqual(await provinceSelect.locator('option').evaluateAll(options=>options.map(option=>option.value)), ['',region]);
+    assert.equal(await form.locator('input').count(),0);
+    await provinceSelect.selectOption(region);
+    await form.locator('input').fill('Ciudad de ensayo');
     await save();
     assert.deepEqual(posts.map(post=>post.path), ['/superadmin/countries/create','/superadmin/provinces/create','/superadmin/cities/create']);
     assert.equal(posts[2].item.pais_id,country);
@@ -219,19 +234,26 @@ async function run() {
       },{catalog:backend.packet('admin'),id:posts[2].item.ciudad_id});
       const requestsBefore=extraRequests;
       const before=posts.length;
-      await page.locator('#ghTerrEditPais').click();
+      await mode.selectOption('editar');
+      await type.selectOption('pais');
+      await countrySelect.selectOption(country);
       await save();
       assert.equal(posts.length,before);
-      for(const [label,id,title,collection,field] of [
-        ['#ghTerrEditPais',country,'País actualizado','paises','pais_id'],
-        ['#ghTerrEditProv',region,'Provincia actualizada','provincias','provincia_id'],
-        ['#ghTerrEditCity',posts[2].item.ciudad_id,'Ciudad actualizada','ciudades','ciudad_id']
+      for(const [kind,id,title,collection,field] of [
+        ['pais',country,'País actualizado','paises','pais_id'],
+        ['provincia',region,'Provincia actualizada','provincias','provincia_id'],
+        ['ciudad',posts[2].item.ciudad_id,'Ciudad actualizada','ciudades','ciudad_id']
       ]){
-        await page.locator(label).click();
+        if(await type.inputValue()!==kind)await type.selectOption(kind);
+        await countrySelect.selectOption(country);
+        if(kind!=='pais')await provinceSelect.selectOption(region);
+        if(kind==='ciudad')await citySelect.selectOption(id);
         await form.locator('input').fill(title);
         await save();
         assert.equal(posts.at(-1).method,'PATCH');
         assert.equal(posts.at(-1).item[field],id);
+        if(kind!=='pais')assert.equal(posts.at(-1).item.pais_id,country);
+        if(kind==='ciudad')assert.equal(posts.at(-1).item.provincia_id,region);
         assert.equal(backend.packet('admin')[collection].find(row=>row[field]===id).nombre,title);
         assert.equal(backend.packet('public')[collection].find(row=>row[field]===id)[collection==='ciudades'?'ciudad_visible':'nombre'],title);
       }
@@ -242,9 +264,11 @@ async function run() {
       assert.equal(extraRequests,requestsBefore,'La sincronización no consulta ni recarga la segunda pestaña');
       await peer.close();
       console.log('Sincronización territorial: dos pestañas reales, nombres visibles, selección conservada, cero solicitudes adicionales.');
-      await page.locator('#ghTerrEditCity').click();
-      assert(await form.locator('[data-terr-pais]').isDisabled());
-      assert(await form.locator('[data-terr-prov]').isDisabled());
+      assert.equal(await type.inputValue(),'ciudad');
+      assert.equal(await mode.inputValue(),'editar');
+      assert.equal(await countrySelect.inputValue(),country);
+      assert.equal(await provinceSelect.inputValue(),region);
+      assert.equal(await citySelect.inputValue(),posts[2].item.ciudad_id);
       await save();
       assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
     }
