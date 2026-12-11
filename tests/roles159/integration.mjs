@@ -91,8 +91,8 @@ try{
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
  values.set('admin:index:advertisers:v2',JSON.stringify({results:[{id:'A',nombre:'Comercio',aprobado:true,ciudad_ids:['D'],secret:'NO_PUBLICAR'}]}));
- let claimOptions=await ok('owner','/advertisers/claim-options?q=Comercio');assert.equal(claimOptions.j.results[0].id,'A');assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
- await assertStatus('public','/advertisers/claim-options',undefined,401);
+ const claimOptions=await assertStatus('owner','/advertisers/claim-options?q=Comercio',undefined,410);assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
+ await assertStatus('public','/advertisers/claim-options',undefined,410);
  let grant=await ok('admin','/superadmin/advertisers/A/panel-access',{});
  const capability=grant.j.token;assert(!capability.includes('test-password'));assert.equal(grant.j.relacion.anunciante_id,'A');
  await assertStatus('public','/superadmin/advertisers/A/panel-access',{},401);
@@ -166,8 +166,11 @@ try{
  let login=await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'});
  // Claim: must select an existing advertiser and explain how ownership can be verified.
  ownerToken=login.j.token;
- await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'corto'},400);
- const claim=await ok('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'});
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'corto'},410);
+ const countBefore=[...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length;
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'},410);
+ assert.equal([...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length,countBefore);
+ const claim={j:{solicitud_id:'LEGACY-CLAIM-S'}};seed('solicitudes_anunciante',claim.j.solicitud_id,{solicitud_id:claim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'S',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'}});
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).detalle.descripcion,'Soy titular y puedo acreditar la habilitación comercial');
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).estado,'PENDIENTE');
  await assertStatus('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:claim.j.solicitud_id,decision:'APROBAR'},400);
@@ -207,7 +210,8 @@ try{
  const activeOwners=()=>[...rows.values()].filter(r=>r.anunciante_id==='A'&&r.rol==='PROPIETARIO'&&r.activo===true);
  assert.equal(activeOwners().length,0);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
- const newClaim=await ok('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'});
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'},410);
+ const newClaim={j:{solicitud_id:'LEGACY-CLAIM-X'}};seed('solicitudes_anunciante',newClaim.j.solicitud_id,{solicitud_id:newClaim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'X',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'}});
  assert.equal(activeOwners().length,0,'Enviar el reclamo no concede titularidad');
  await ok('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:newClaim.j.solicitud_id,decision:'APROBAR',verificacion:'Titularidad confirmada mediante documentación comercial presentada'});
  assert.deepEqual(activeOwners().map(x=>x.suscriptor_id),['X']);assert.equal(rows.get('solicitudes_anunciante/'+newClaim.j.solicitud_id).estado,'APROBADA');
