@@ -564,3 +564,12 @@ test('distribuidor: catálogo comercial confirmado se recibe sólo cuando cambia
  legacy=false;saved={...saved,data:{success:true,terminos_busqueda:[{nombre:'alterado'}]}};
  assert.deepEqual((await open().get('DOL')).commercialCatalog,data);assert.equal(requests.length,7);assert.equal(requests.at(-1).searchParams.get('catalog_known'),'');assert.equal(catalogWrites,3);
 });
+
+test('#153: selección de Guía, Farmacias, Efemérides y Empleo reutiliza el control común',async()=>{
+ const files=await Promise.all(['administracion.html','gh-calendario.js','empleo.js'].map(name=>readFile(new URL('../plataforma/'+name,import.meta.url),'utf8')));
+ assert(files[0].includes("ghSelectionCheckbox153('guide'"));
+ assert(files[0].includes("ghSelectionCheckbox153('pharmacy'"));
+ assert(files[1].includes("ghSelectionCheckbox153?.('ephemerides'"));
+ assert(files[2].includes("ghSelectionCheckbox153?.('employment'"));
+ assert(files[0].includes("contentDocument?.querySelectorAll('[data-gh-selection153]')"));
+});

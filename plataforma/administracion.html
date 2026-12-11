@@ -1238,6 +1238,11 @@ function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
 
 const GH_SELECTION153=new Map();
 let GH_SELECTION_BUSY153=false;
+function ghSelectionInputs153(){
+ const inputs=[...document.querySelectorAll('[data-gh-selection153]')];
+ try{inputs.push(...(document.getElementById('empleoAdminFrame')?.contentDocument?.querySelectorAll('[data-gh-selection153]')||[]));}catch{}
+ return inputs;
+}
 function ghSelectionUpdate153(){
  const button=document.getElementById('ghUrgenciaEjecutar');
  if(button){button.textContent='Publicar selección ('+GH_SELECTION153.size+')';button.disabled=GH_SELECTION_BUSY153||!GH_SELECTION153.size;}
@@ -1253,7 +1258,7 @@ function ghSelectionCheckbox153(module,row){
  input.addEventListener('change',()=>{
   if(GH_SELECTION_BUSY153){input.checked=GH_SELECTION153.has(key);return;}
   if(input.checked)GH_SELECTION153.set(key,{module,id,cities});else GH_SELECTION153.delete(key);
-  document.querySelectorAll('[data-gh-selection153]').forEach(other=>{if(other.dataset.ghSelection153===key)other.checked=input.checked;});
+  ghSelectionInputs153().forEach(other=>{if(other.dataset.ghSelection153===key)other.checked=input.checked;});
   ghSelectionUpdate153();
  });
  return label;
@@ -1276,15 +1281,15 @@ async function ghUrgencia235(){
  }
  const scope=[...grouped.values()];
  if(scope.length>20||scope.some(x=>x.ids.length>25)){node.textContent='La selección supera el límite seguro. Reducí la cantidad de registros seleccionados.';return;}
- GH_SELECTION_BUSY153=true;ghSelectionUpdate153();document.querySelectorAll('[data-gh-selection153]').forEach(input=>input.disabled=true);node.textContent='Publicando selección…';
+ GH_SELECTION_BUSY153=true;ghSelectionUpdate153();ghSelectionInputs153().forEach(input=>input.disabled=true);node.textContent='Publicando selección…';
  try{
   const data=await ghAdminRequest_('/publication/exceptions',{action:'publicar_seleccion',confirmar:true,scope},'POST'),result=data.publication;
   if(result?.status==='confirmed'||result?.status==='unchanged'){
    node.textContent=result.status==='confirmed'?'Publicación confirmada.':'Sin diferencias: no se activó otra edición.';
-   GH_SELECTION153.clear();document.querySelectorAll('[data-gh-selection153]').forEach(input=>input.checked=false);
+   GH_SELECTION153.clear();ghSelectionInputs153().forEach(input=>input.checked=false);
   }else node.textContent=result?.message||'Publicación pendiente de confirmación. No se confirmó una nueva edición.';
  }catch(error){node.textContent=error.message||String(error);}
- finally{GH_SELECTION_BUSY153=false;document.querySelectorAll('[data-gh-selection153]').forEach(input=>input.disabled=false);ghSelectionUpdate153();}
+ finally{GH_SELECTION_BUSY153=false;ghSelectionInputs153().forEach(input=>input.disabled=false);ghSelectionUpdate153();}
 }
 
 function ghMostrarIndicadoresInicio195(resumen){
@@ -1766,7 +1771,7 @@ async function ghFarmaciasConsultar(){
     list.appendChild(li);
    });
    if(!list.children.length){const li=document.createElement('li');li.textContent='Sin farmacias participantes.';list.appendChild(li);}
-   details.append(summary,info,list);box.appendChild(details);
+   details.append(summary,info,list);const selection=ghSelectionCheckbox153('pharmacy',{id:cycle.ciclo_id||cycle.id,ciudad_ids:[city]});if(selection)details.append(selection);box.appendChild(details);
   });
  }catch(e){box.textContent=e.message||'Error consultando Farmacias.';}
  informarAltura();
@@ -2478,6 +2483,7 @@ async function detalleAnu(id){
     const guideStatus=document.createElement('p');
     guideStatus.textContent='Autoridad administrativa de la ficha · '+guideAuthority;
     guideControls.append(guideStatus);
+    const selection=ghSelectionCheckbox153('guide',{id,ciudad_ids:ANUNCIANTE_CIUDADES});if(selection)guideControls.append(selection);
     window.GH_PUBLICATION_AUTHORITY?.(guideControls,'anunciantes',id,guideAuthority,()=>detalleAnu(id));
     box.prepend(guideControls);
     ghRenderAdvertiserAccess155(j,id);

@@ -123,6 +123,8 @@ function render(){
   const desc=document.createElement('p');desc.textContent=String(row.descripcion||'');const controls=document.createElement('div');controls.className='toolbar';
   const rid=id(row,'efemeride_id');
   if(rid){controls.append(actionButton('Editar',()=>edit(row)),actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(row.activo===false?'activar':'desactivar',{efemeride_id:rid})),actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));}
+  const type=normalize(row.tipo),cities=type==='LOCAL'?[String(row.ciudad_id||'')]:type==='PROVINCIAL'?t.ciudades.filter(c=>String(c.provincia_id)===String(row.provincia_id)).map(c=>id(c,'ciudad_id')):type==='GENERAL'?t.ciudades.map(c=>id(c,'ciudad_id')):[];
+  const selection=window.ghSelectionCheckbox153?.('ephemerides',{id:rid,ciudad_ids:cities});if(selection)controls.append(selection);
   item.append(title,label,desc,controls);box.append(item);
  }
  if(!result.length){const p=document.createElement('p');p.textContent='No hay efemérides para los filtros seleccionados.';box.append(p);}
