@@ -15,7 +15,7 @@ const day=Date.parse('2026-11-12T04:00:00Z');
 function setup(t,rows){
  let clock=day+60000;t.mock.method(Date,'now',()=>clock);
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
- const state={storage:{sql:{exec(s,...args){const p=sql.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}}}};
+ const state={storage:{sql:{exec(s,...args){const p=sql.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(error){sql.exec('ROLLBACK');throw error;}}}};
  const raw=new Map();if(rows!==null)raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:rows}));
  // Prepared private indices used by the same complete entry producer.
  raw.set('admin:index:advertisers:v2',JSON.stringify({version:2,results:[]}));
@@ -25,10 +25,11 @@ function setup(t,rows){
  const pairs=[['eventos','estado_moderacion','PENDIENTE'],['eventos','estado_moderacion','REVISION'],['actividades','aprobado',false],['solicitudes_anunciante','estado','PENDIENTE'],...['anunciantes','publicidades','promos','empleos'].map(c=>[c,'estado_moderacion','PENDIENTE']),...['empleos','promos','anunciantes','eventos','actividades','publicidades'].map(c=>[c,'revision_adulto','PENDIENTE']),...['PENDIENTE','EN_ATENCION'].map(v=>['solicitudes_soporte','estado',v])];
  for(const[c,f,v]of pairs){const key='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(key,JSON.stringify({version:48,data:[],revision:''}));}
  const calls=[];const kv={get:async k=>{calls.push(['get',k]);return raw.get(k)||null;},put:async(k,v)=>{calls.push(['put',k]);raw.set(k,v);},delete:async k=>{calls.push(['delete',k]);raw.delete(k);},list:async({prefix})=>{calls.push(['list',prefix]);return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}};
- const env={SERVER_SECRET:'prueba-local',GLD_CACHE_KV:kv};let actor=new w.PrivateDaily195(state,env);
- env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'city-book-shared-v1');return {fetch:async req=>actor.fetch(await req.json())};}};
+ const env={SERVER_SECRET:'prueba-local',GLD_CACHE_KV:kv};let actor=new w.GldPublicCache119(state,env);
+ // Usar el despacho real: private-daily.internal y public-cache.internal tienen colas distintas.
+ env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'city-book-shared-v1');return {fetch:req=>actor.fetch(req)};}};
  env.GLD_PUBLIC_CACHE=accessBinding201(w,env,env.GLD_PUBLIC_CACHE,t);
- return {env,raw,calls,sql,async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.PrivateDaily195(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch({action,cutoff});const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
+ return {env,raw,calls,sql,async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
 }
 const people=[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12',activo:true},{id:'B',nombre:'Bea',fecha_nacimiento:'1980-11-18',activo:true},{id:'C',nombre:'Caro',fecha_nacimiento:'1970-11-19',activo:true},{id:'D',nombre:'Dani',fecha_nacimiento:'2000-11-13',activo:false}];
 test('cumpleaños es una lista de personas de hoy y los seis días siguientes, sin resúmenes de edad',()=>{
@@ -166,7 +167,7 @@ test('primer listado antiguo sin fechas ni índice de cumpleaños se migra desde
  const p=await h.publish();assert.equal(p.results[0].fecha_nacimiento,'1990-11-12');assert.equal(reads,1);await h.publish();await h.op('read');assert.equal(reads,1);
 });
 
-test('arranque totalmente frío prepara catálogos, territorio, suscriptores y bandeja sin duplicar colecciones',async t=>{
+test('arranque totalmente frío prepara catálogos, territorio, suscriptores y bandeja sin duplicar colecciones',{timeout:10000},async t=>{
  const h=setup(t,null);h.raw.clear();h.env.FIREBASE_PROJECT_ID='fixture-local';w.setSourceToken196ForTest();const collections=new Map();
  t.mock.method(globalThis,'fetch',async(input,options)=>{
   const u=new URL(String(input));assert.equal(u.hostname,'firestore.googleapis.com');
