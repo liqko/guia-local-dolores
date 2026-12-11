@@ -75,6 +75,8 @@ function render(key,s){
  const rows=s.data.results||[];
  for(const p of rows){const detail=node('details','','item'),summary=node('summary',p.titulo+' · '+p.estado);detail.append(summary,node('p',p.anunciante_nombre||''),cityList(p.ciudad_ids||[]),node('p',p.fecha||''));
   const r=p.row||{},description=r.descripcion||r.otros||r.actividad||'';if(description)detail.append(node('p',String(description)));
+   const publicationModule=({vip:'events',free:'events',actividades:'activities',promos:'promos',publicidad:'ads'})[key];
+   if(publicationModule){const selection=ghSelectionCheckbox153(publicationModule,p);if(selection)summary.append(selection);}
   const actions=node('div','','actions');
   if(p.anunciante_id)actions.append(button('Ver anunciante',()=>{ghGoView('anunciantes',{pendingOnly:true});detalleAnu(p.anunciante_id);}));
   if(key==='moderadores')actions.append(button('Editar permisos',()=>ghEditarModerador({suscriptor_id:r.suscriptor_id||p.id,nombre:r.nombre||p.titulo})));

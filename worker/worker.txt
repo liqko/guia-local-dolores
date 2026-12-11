@@ -18681,11 +18681,36 @@ async function publicationExceptionRoute232(request,env,report){
  if(request.method==='GET')return json({success:true,...await hostingCoord223(env,{action:'exception-status'})},200,headers);
  if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405,headers);
  const data=await request.json().catch(()=>null);
- if(!data||data.confirmar!==true||!['autorizar','revocar','ejecutar'].includes(data.action))return json({success:false,message:'Confirmación expresa requerida.'},400,headers);
+ if(!data||data.confirmar!==true||!['autorizar','revocar','ejecutar','publicar_seleccion'].includes(data.action))return json({success:false,message:'Confirmación expresa requerida.'},400,headers);
  try{
+  const authorize=async()=>{const live=await requireAdmin(env,new Request(request.url,{headers:request.headers}));if(!live||live.rol!=='SUPERADMIN_PRINCIPAL'||live.sid!==auth.sid)throw Error('La autorización administrativa dejó de estar vigente.');};
+  if(data.action==='publicar_seleccion'){
+   if(!Array.isArray(data.scope)||!data.scope.length||data.scope.length>20)throw Error('Selección vacía o fuera del límite seguro de publicación.');
+   const scope=[];
+   let features;
+   for(const item of data.scope){
+    if(!item||!Object.hasOwn(PUBLIC_FEATURES191,item.module)||!Array.isArray(item.ids)||!item.ids.length||item.ids.length>25)throw Error('Registro o funcionalidad de selección inválidos.');
+    if(item.module==='ads'){
+     features??=await publicFeatures191(createCache(env));
+     for(const module of Object.keys(features))if(features[module].family==='ads')scope.push({city:item.city,module,ids:item.ids});
+    }else scope.push({city:item.city,module:item.module,ids:item.ids});
+   }
+   if(scope.length>20)throw Error('La selección supera el límite seguro de publicación. Reducí la cantidad de registros seleccionados.');
+   const by=String(auth.sid||'');
+   const issued=await hostingCoord223(env,{action:'exception-issue',selection:true,by,scope,reason:'Publicar selección desde Gran Hermano',until:Date.now()+60*60000});
+   const exception=issued.current?.id;
+   if(!exception)throw Error('No se pudo acreditar la selección.');
+   let confirmed=false;
+   try{
+    const publication=await executeUrgent235(env,exception,report,authorize);
+    confirmed=publication.status==='confirmed';
+    return json({success:true,publication},200,headers);
+   }finally{
+    if(!confirmed)try{await hostingCoord223(env,{action:'exception-revoke',selection:true,exception,by});}catch(error){console.warn(JSON.stringify({event:'gld_selection_cleanup153',message:errorMessage227(error)}));}
+   }
+  }
   if(data.action==='ejecutar'){
    if(typeof data.exception!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(data.exception))throw Error('Identificador de autorización inválido.');
-   const authorize=async()=>{const live=await requireAdmin(env,new Request(request.url,{headers:request.headers}));if(!live||live.rol!=='SUPERADMIN_PRINCIPAL'||live.sid!==auth.sid)throw Error('La autorización administrativa dejó de estar vigente.');};
    return json({success:true,publication:await executeUrgent235(env,data.exception,report,authorize)},200,headers);
   }
   const result=await hostingCoord223(env,{action:data.action==='autorizar'?'exception-issue':'exception-revoke',
@@ -20331,7 +20356,7 @@ var MAX_ATTEMPTS = 3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,selection?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -20792,6 +20817,7 @@ var HostingCoordinator223 = class {
         return done({ current: current2 && current2.until > now ? current2 : null, history: q("SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20").map((row) => ({ ...row, value: JSON.parse(row.value) })) });
       }
       if (input.action === "exception-issue") {
+        if(input.selection===true){const held=lease();if(held?.intent||held&&held.expires>now||this.activating||this.reconciling)throw Error('Hay una publicación en curso o pendiente de confirmación.');}
         exceptionTable();
         const reason = String(input.reason ?? "").trim(), by = String(input.by ?? "").trim(), until = Number(input.until);
         if (!by || !reason || reason.length > 500 || !Number.isSafeInteger(until) || until <= now || until > now + DAY) throw Error("Motivo o vigencia de excepci\xF3n inv\xE1lidos.");
@@ -20801,6 +20827,7 @@ var HostingCoordinator223 = class {
       }
       if (input.action === "exception-revoke") {
         const current2 = currentException();
+        if(input.selection===true){const held=lease();if(current2?.id!==input.exception||held?.exception===input.exception&&held?.intent)return done({current:current2??null});}
         if (current2) auditException(current2.id, "revoked", { by: input.by });
         return done({ current: null });
       }

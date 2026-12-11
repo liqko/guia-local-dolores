@@ -51,3 +51,15 @@ for(const [active,phase] of [[version,'released'],[base,'superseded'],['sites/an
   }finally{f.close();}
  });
 }
+
+test('selección interna: respeta exclusión y sólo revoca su propia autorización',async()=>{const f=fixture();try{
+ const coord=f.opts.coord,scope=[{city:'DOL',module:'events',ids:['e1']}],args={action:'exception-issue',selection:true,scope,by:'principal',reason:'selección',until:cutoff+60000};
+ const first=(await coord(args)).current,lease=await coord({action:'acquire',owner:'gh-direct:'+first.id+':urgent'});
+ await assert.rejects(()=>coord(args),/publicación en curso/);
+ await coord({action:'release',owner:'gh-direct:'+first.id+':urgent',token:lease.token});
+ const second=(await coord(args)).current;
+ await coord({action:'exception-revoke',selection:true,exception:first.id,by:'principal'});
+ assert.equal((await coord({action:'exception-status'})).current.id,second.id);
+ await coord({action:'exception-revoke',selection:true,exception:second.id,by:'principal'});
+ assert.equal((await coord({action:'exception-status'})).current,null);
+ }finally{f.close();}});

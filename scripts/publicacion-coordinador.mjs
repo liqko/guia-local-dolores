@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,selection?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -386,6 +386,7 @@ export class HostingCoordinator223 {
    return done({current:current&&current.until>now?current:null,history:q('SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20').map(row=>({...row,value:JSON.parse(row.value)}))});
   }
   if(input.action==='exception-issue'){
+   if(input.selection===true){const held=lease();if(held?.intent||held&&held.expires>now||this.activating||this.reconciling)throw Error('Hay una publicación en curso o pendiente de confirmación.');}
    exceptionTable();
    const reason=String(input.reason??'').trim(), by=String(input.by??'').trim(),until=Number(input.until);
    if(!by||!reason||reason.length>500||!Number.isSafeInteger(until)||until<=now||until>now+DAY)throw Error('Motivo o vigencia de excepción inválidos.');
@@ -395,6 +396,7 @@ export class HostingCoordinator223 {
   }
   if(input.action==='exception-revoke'){
    const current=currentException();
+   if(input.selection===true){const held=lease();if(current?.id!==input.exception||held?.exception===input.exception&&held?.intent)return done({current:current??null});}
    if(current)auditException(current.id,'revoked',{by:input.by});
    return done({current:null});
   }
