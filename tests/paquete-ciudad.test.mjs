@@ -451,31 +451,29 @@ test('PR130: contingencia autónoma sólo con huella previa y nunca como edició
  paths=[];await open({get:()=>null,put:()=>assert.fail(),getProof:()=>null,putHistorical:()=>assert.fail()}).get('DOL');assert.equal(paths.length,1,'sin prueba previa, no aceptar Hosting');
 });
 
-test('PR130: Gran Hermano autoriza y ejecuta por el publicador existente',async()=>{
- const source=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
- assert(source.includes("box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'"));
- assert(source.includes("ghAdminRequest_('/publication/exceptions',payload,action==='consultar'?'GET':'POST')"));
- assert(source.includes("payload={action:'autorizar',confirmar:true,scope:[{city,module,ids}],reason,until:Date.now()+minutes*60000}"));
- assert(!source.includes('actions/workflows/firebase-hosting-merge.yml'));
- assert(source.includes("payload={action:'ejecutar',confirmar:true,exception}"));
- assert(!source.includes('api.github.com/repos/liqko/guia-local-dolores/actions/workflows'));
+test('#153: Gran Hermano usa la selección directa, sin formularios de autorización',async()=>{
+ const html=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
+ assert(html.includes("box.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'"));
+ assert(html.includes("action:'publicar_seleccion',confirmar:true,scope"));
+ assert(html.includes('>Actualizar ahora</button>'));
+ for(const field of ['ghUrgenciaCiudad','ghUrgenciaModulo','ghUrgenciaIds','ghUrgenciaMotivo','ghUrgenciaMinutos','ghUrgenciaAutorizar','ghUrgenciaRevocar'])assert(!html.includes(field));
+ assert(!html.includes('api.github.com/repos/liqko/guia-local-dolores/actions/workflows'));
 });
-
-test('PR130: autorización urgente ejecuta la ruta administrativa real sin adelantar publicaciones',async()=>{
+test('#153: selección agrupa registros, exige principal y realiza una sola solicitud',async()=>{
  const {runInNewContext}=await import('node:vm');
  const html=await readFile(new URL('../plataforma/administracion.html',import.meta.url),'utf8');
- const api=html.match(/const API='([^']+)'/)[1],start=html.indexOf('function ghUrgencia235Preparar(){'),end=html.indexOf('function ghMostrarIndicadoresInicio195',start);
- const nodes=new Map(['235','Ciudad','Modulo','Ids','Motivo','Minutos','Autorizar','Consultar','Revocar','Estado','Ejecucion','Scope','Ejecutar'].map(key=>['ghUrgencia'+key,{value:'',dataset:{},hidden:true,disabled:false,textContent:'',addEventListener(){}}]));
- for(const [key,value] of Object.entries({Ciudad:'DOL',Modulo:'promos',Ids:'p1\\np2',Motivo:'Corrección urgente',Minutos:'60'}))nodes.get('ghUrgencia'+key).value=value.replace('\\n','\n');
- const calls=[],role={rol:'ADMIN_LOCAL'},scope=[{city:'DOL',module:'promos',ids:['p1','p2']}];
- const current={id:'exception-fixture',until:Date.now()+3600000,scope:JSON.stringify([JSON.stringify(['DOL','promos',['p1','p2']])])};
- const sandbox={GH_ADMIN_ACCESS:role,document:{getElementById:id=>nodes.get(id)},confirm:()=>true,Date,JSON,ghAdminRequest_:async(path,data,method)=>{calls.push({url:api+path,data,method});return data.action==='ejecutar'?{success:true,publication:{status:'confirmed'}}:{success:true,current:data.action==='revocar'?null:current};}};
- const handler=runInNewContext(html.slice(start,end)+'\n;({run:ghUrgencia235,prepare:ghUrgencia235Preparar})',sandbox);
- handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,true);await handler.run('autorizar');assert.equal(calls.length,0);
+ const start=html.indexOf('const GH_SELECTION153='),end=html.indexOf('function ghMostrarIndicadoresInicio195',start);
+ const nodes=new Map(['235','Estado','Ejecutar'].map(key=>['ghUrgencia'+key,{dataset:{},hidden:true,disabled:false,textContent:'',addEventListener(){}}]));
+ const calls=[],role={rol:'ADMIN_LOCAL'};
+ const sandbox={GH_ADMIN_ACCESS:role,document:{getElementById:id=>nodes.get(id),querySelectorAll:()=>[]},ghAdminRequest_:async(path,data,method)=>{calls.push({path,data,method});return {publication:{status:'confirmed'}};}};
+ const handler=runInNewContext(html.slice(start,end)+'\n;({run:ghUrgencia235,prepare:ghUrgencia235Preparar,selection:GH_SELECTION153})',sandbox);
+ handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,true);
+ handler.selection.set('p1',{module:'promos',id:'p1',cities:['DOL']});await handler.run();assert.equal(calls.length,0);
  role.rol='SUPERADMIN_PRINCIPAL';handler.prepare();assert.equal(nodes.get('ghUrgencia235').hidden,false);
- await handler.run('autorizar');assert.equal(calls[0].url,'https://login.liqkoargentina.workers.dev/superadmin/publication/exceptions');assert.equal(calls[0].method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data.scope)),scope);assert.equal(calls[0].data.confirmar,true);assert.deepEqual(JSON.parse(nodes.get('ghUrgenciaScope').value),scope);
- await handler.run('ejecutar');assert.deepEqual(JSON.parse(JSON.stringify(calls[1].data)),{action:'ejecutar',confirmar:true,exception:'exception-fixture'});assert.match(nodes.get('ghUrgenciaEstado').textContent,/confirmada/);
- await handler.run('revocar');assert.equal(calls[2].data.action,'revocar');assert.equal(nodes.get('ghUrgenciaEjecucion').hidden,true);
+ handler.selection.set('p2',{module:'promos',id:'p2',cities:['DOL']});handler.selection.set('e1',{module:'events',id:'e1',cities:['BAL']});
+ await handler.run();assert.equal(calls.length,1);assert.equal(calls[0].path,'/publication/exceptions');
+ assert.deepEqual(JSON.parse(JSON.stringify(calls[0].data)),{action:'publicar_seleccion',confirmar:true,scope:[{city:'DOL',module:'promos',ids:['p1','p2']},{city:'BAL',module:'events',ids:['e1']}]});
+ assert.equal(handler.selection.size,0);assert.match(nodes.get('ghUrgenciaEstado').textContent,/confirmada/);
 });
 
 test('PR130: urgente sin diferencias no activa Hosting ni llama commit directo',async()=>{

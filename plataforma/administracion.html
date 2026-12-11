@@ -187,8 +187,8 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
     <div id="ghSesionConexionEstado" role="status" class="muted"></div>
     <div id="ghRecuperacion229" class="card" hidden>
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
-        <strong>Actualización diaria de la Guía</strong>
-        <span><button type="button" id="ghRecuperacion229Ver">Consultar estado</button> <button type="button" id="ghRecuperacion229Btn">Recuperar actualización pendiente</button></span>
+        <strong>Publicación de la Guía · cortes 01:00 y 13:00</strong>
+        <button type="button" id="ghRecuperacion229Btn">Actualizar ahora</button>
       </div>
       <div id="ghRecuperacion229Estado" role="status" class="muted" style="margin-top:8px"></div>
     </div>
@@ -1182,7 +1182,8 @@ function ghMostrarVigenciaInicio195(entry,showPublications){
   const late=entry?.pendiente_corte===true;
   const cut=entry?.publicaciones_corte;
   const recovered=showPublications?date(entry?.publicaciones_recuperado_en):'';
-  const publicLate=showPublications&&Number.isSafeInteger(cut)&&cut>0&&Number.isSafeInteger(entry?.corte)&&cut<entry.corte;
+  const expected=Math.floor((Date.now()-4*3600000)/43200000)*43200000+4*3600000;
+  const publicLate=showPublications&&Number.isSafeInteger(cut)&&cut>0&&cut<expected;
   status.toggleAttribute('data-atrasada',late||publicLate||Boolean(recovered)||Boolean(showPublications&&entry?.publicaciones_origen&&entry.publicaciones_origen!=='publicacion_confirmada'));
   status.textContent=late?'Actualización atrasada. Datos de la última copia válida: '+(effective||'fecha no disponible'):(effective?'Copia diaria: '+effective:'');
   if(showPublications){
@@ -1201,29 +1202,29 @@ function ghRecuperacion229Mostrar(data){
   const fecha=v=>Number.isFinite(v)&&Number.isFinite(new Date(v).getTime())?formato.format(v)+' (ART)':'sin dato';
   const s=data?.state||{},pub=s.public||{},priv=s.private||{},manual=s.manual||{};
   const lineas=[
-    'Corte programado: '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
+    'Actualización: '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
     'Último corte confirmado: '+(data?.lastConfirmed?fecha(data.lastConfirmed.cutoff)+' · Confirmación: '+fecha(data.lastConfirmed.confirmedAt):'sin confirmación registrada')+'.',
   ];
   const motivo=pub.phase!=='done'&&pub.error||priv.phase!=='done'&&priv.error;
   if(motivo)lineas.push('Motivo del último fallo: '+motivo+(pub.attempts>=3?' (reintentos automáticos agotados)':''));
   if(data?.busy)lineas.push('Hay una actualización en curso.');
   const r=data?.result||manual.result;
-  if(r)lineas.push('Resultado de la recuperación'+(manual.at?' del '+fecha(r.at??manual.at):'')+': '+(r.message||(r.ok?'confirmada':'pendiente')));
+  if(r)lineas.push('Resultado de la actualización'+(manual.at?' del '+fecha(r.at??manual.at):'')+': '+(r.message||(r.ok?'confirmada':'pendiente')));
   node.textContent='';
   for(const l of lineas){const p=document.createElement('div');p.textContent=l;node.appendChild(p);}
-  document.getElementById('ghRecuperacion229Btn').disabled=pub.phase==='done'&&priv.phase==='done';
+  document.getElementById('ghRecuperacion229Btn').disabled=false;
 }
 async function ghRecuperacion229(ejecutar){
-  const node=document.getElementById('ghRecuperacion229Estado'),btn=document.getElementById('ghRecuperacion229Btn'),ver=document.getElementById('ghRecuperacion229Ver');
-  if(ejecutar&&!confirm('Se completarán sólo las etapas pendientes de la actualización diaria, conservando la edición publicada hasta confirmar la nueva. ¿Continuar?'))return;
-  btn.disabled=true;ver.disabled=true;node.textContent=ejecutar?'Recuperando la actualización. Puede demorar unos minutos…':'Consultando…';
+  const node=document.getElementById('ghRecuperacion229Estado'),btn=document.getElementById('ghRecuperacion229Btn');
+  if(ejecutar&&btn.disabled)return;
+  btn.disabled=true;node.textContent=ejecutar?'Publicando cambios pendientes…':'Consultando…';
   try{
     const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publication/daily-recovery',{method:ejecutar?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN,...(ejecutar?{'Content-Type':'application/json'}:{})},...(ejecutar?{body:JSON.stringify({confirmar:true})}:{})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.success!==true)throw Error(j.message||'No se pudo consultar la actualización.');
     ghRecuperacion229Mostrar(j);
   }catch(e){node.textContent=e.message||String(e);btn.disabled=false;}
-  finally{ver.disabled=false;}
+  finally{btn.disabled=false;}
 }
 // Sin resumen (copia diaria ausente o error) la versión del Worker es desconocida: se muestra y la ruta responde.
 function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
@@ -1231,7 +1232,6 @@ function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   const visible=(sinResumen&&!workerInfo||Number(workerInfo?.version)>=229)&&GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL';
   box.hidden=!visible;if(!visible||box.dataset.listo)return;box.dataset.listo='1';
   document.getElementById('ghRecuperacion229Btn').addEventListener('click',()=>ghRecuperacion229(true));
-  document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
   // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
   if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
 }

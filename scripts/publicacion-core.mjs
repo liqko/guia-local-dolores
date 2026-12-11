@@ -30,7 +30,7 @@ const offsetMs = 4 * 3600000;
 const historyLimit = 14;
 
 function ultimoCorte(now = Date.now()) {
-  return Math.floor((now - offsetMs) / dayMs) * dayMs + offsetMs;
+  return Math.floor((now - offsetMs) / (dayMs/2)) * (dayMs/2) + offsetMs;
 }
 
 /**
@@ -38,7 +38,7 @@ function ultimoCorte(now = Date.now()) {
  * @param {number} cut
  */
 function requireCut(cut) {
-  if (!Number.isSafeInteger(cut) || ultimoCorte(cut) !== cut) throw Error('Corte de publicación inválido');
+  if (!Number.isSafeInteger(cut) || cut<1000000000000 || cut>8640000000000000) throw Error('Corte de publicación inválido');
 }
 
 /**
@@ -192,7 +192,7 @@ async function aplicarCorte({ previous, source, readPublished, stage, forceStage
   const initial = source.initial ?? [], retired = source.retired ?? [];
   const urgent = source.urgent === true;
   const urgentDay=source.urgentDay??source.cutoff;
-  if(urgent&&(!Number.isSafeInteger(urgentDay)||ultimoCorte(urgentDay)!==urgentDay||urgentDay<source.cutoff))throw Error('Fecha urgente inválida');
+  if(urgent&&(!Number.isSafeInteger(urgentDay)||urgentDay<source.cutoff||urgentDay>8640000000000000))throw Error('Fecha urgente inválida');
   // Los IDs autorizados para una urgencia se conservan sólo en el coordinador privado.
   // El corte histórico no puede revertirlos antes de que su diario los incorpore.
   const protection=new Map(),guards=source.urgentGuards??[];

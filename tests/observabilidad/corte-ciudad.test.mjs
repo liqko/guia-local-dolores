@@ -1487,3 +1487,23 @@ test('P4-0006: contracontrol — partes locales/virtuales reales, hechos grandes
   assert.equal((await shared({op:'city-book-archive-missing232',prepareVetoDeps:true})).status,200);
   assert.equal(kvGets,stableGets,'sin lecturas repetidas una vez recuperado');
 });
+
+test('#153: una misma ficha conserva dos cortes intradiarios y cambios posteriores a una solicitud manual',async t=>{
+ const {sqliteNamespace}=await import('../publicidad143/namespace.mjs');
+ let clock=Date.UTC(2026,10,25,5);
+ t.mock.method(Date,'now',()=>clock);
+ const key='promos:city:v1:D',base={promos:[{promo_id:'p',promo:'Antes'}]};
+ const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{get:async()=>JSON.stringify(base)}};
+ const actor=sqliteNamespace(env,GldPublicCache119).get('public-city-v119:'+key);
+ const call=async op=>{const r=await actor.fetch(new Request('https://cache.test',{method:'POST',body:JSON.stringify({key,...op})}));assert.equal(r.status,200,await r.clone().text());return r.json();};
+ const put=async name=>{const {value:base}=await call({op:'get'});return call({op:'put',base,value:{promos:[{promo_id:'p',promo:name}]}});};
+ await put('Primera');
+ const morning=Date.UTC(2026,10,25,4),manual=Date.UTC(2026,10,25,10),afternoon=Date.UTC(2026,10,25,16);
+ clock=manual+1000;await put('Segunda');
+ clock=afternoon+1000;await put('Tercera');
+ assert.equal((await call({op:'city-book-changes',from:morning,to:manual})).changes[0].value.promo,'Primera');
+ assert.equal((await call({op:'city-book-read',to:manual})).value.promos[0].promo,'Primera');
+ assert.equal((await call({op:'city-book-changes',from:manual,to:afternoon})).changes[0].value.promo,'Segunda');
+ assert.equal((await call({op:'city-book-read',to:afternoon})).value.promos[0].promo,'Segunda');
+ clock+=1;assert.equal((await call({op:'city-book-changes',from:afternoon,to:clock})).changes[0].value.promo,'Tercera');
+});

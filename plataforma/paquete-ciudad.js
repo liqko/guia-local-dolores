@@ -338,7 +338,7 @@
         const city=String(cityId??'').trim();
         if(!city)return Promise.resolve(unavailable(city));
         if(offline())return Promise.resolve(unavailable(city));
-        const day=Math.floor((clock()-4*3600000)/86400000);
+        const day=Math.floor((clock()-4*3600000)/43200000);
         let entry=checks.get(city);
         if(!entry||entry.day!==day||(entry.retryAfter&&clock()>=entry.retryAfter)){
           entry={day,retryAfter:0};entry.request=load(city,entry);checks.set(city,entry);

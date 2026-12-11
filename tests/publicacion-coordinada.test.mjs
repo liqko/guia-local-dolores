@@ -63,3 +63,11 @@ test('selección interna: respeta exclusión y sólo revoca su propia autorizaci
  await coord({action:'exception-revoke',selection:true,exception:second.id,by:'principal'});
  assert.equal((await coord({action:'exception-status'})).current,null);
  }finally{f.close();}});
+
+test('#153: corte manual persiste y se recupera sin retroceder al programado',async()=>{const f=fixture();try{
+ const c=f.opts.coord;await f.run();f.advance(3600000);const manual=cutoff+3600000;
+ await c({action:'manual-open',cutoff:manual,by:'principal'});
+ f.restart();assert.equal((await c({action:'latest-cut',cutoff})).cutoff,manual);
+ assert.equal((await executeDaily223({...f.opts,cutoff:manual})).public,'done');
+ f.advance(11*3600000);assert.equal((await c({action:'latest-cut',cutoff:cutoff+43200000})).cutoff,cutoff+43200000);
+ }finally{f.close();}});
