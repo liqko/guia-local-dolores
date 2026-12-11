@@ -8,6 +8,7 @@
 <script src="/plataforma/publicidad-reglas147.js?v=147"></script>
 <script src="/plataforma/publicacion-pedidos.js?v=145"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
+<script src="/plataforma/paquete-ciudad.js"></script>
 <script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script src="/plataforma/imagenes-publicas.js?v=90"></script>
@@ -906,6 +907,21 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
       <div id="alta-anunciante-completo" hidden aria-live="polite"></div><div id="alta-anunciante-ayuda" class="small-muted" style="margin-top:8px"></div>
       <button id="btnEnviarAltaAnunciante" class="primary" type="button">Enviar solicitud</button>
       <button id="btnVolverDesdeAltaAnunciante" class="secondary" type="button">Volver</button>
+    </div>
+
+    <div id="panel-reclamo" class="panel">
+      <h2>Reclamar un anuncio</h2>
+      <p class="small-muted">Seleccioná el anunciante y explicá el motivo. El reclamo se envía por WhatsApp y no otorga acceso automáticamente.</p>
+      <label for="reclamo-ciudad">Ciudad</label>
+      <select id="reclamo-ciudad"><option value="">Seleccioná una ciudad</option></select>
+      <label for="reclamo-anunciante">Anunciante</label>
+      <select id="reclamo-anunciante" disabled><option value="">Seleccioná un anunciante</option></select>
+      <p id="reclamo-estado" role="status" aria-live="polite"></p>
+      <button id="reclamo-reintentar" type="button" class="secondary" hidden>Reintentar</button>
+      <label for="reclamo-motivo">Motivo del reclamo</label>
+      <textarea id="reclamo-motivo" rows="4" maxlength="2000" placeholder="Escribí tu reclamo"></textarea>
+      <div id="reclamo-envio" hidden><a id="reclamo-enviar" class="btn-whatsapp" target="_blank" rel="noopener noreferrer">Enviar reclamo por WhatsApp</a><p>Revisá el mensaje y presioná Enviar en WhatsApp.</p></div>
+      <button id="reclamo-volver" class="secondary" type="button">Volver</button>
     </div>
 
     <div id="panel-soporte" class="panel">
@@ -2036,6 +2052,7 @@ function mostrarPanel(panel){
     'panel-acceso-administrativo',
     'panel-no-autorizado',
     'panel-alta-anunciante',
+    'panel-reclamo',
     'panel-recuperar',
     'panel-soporte',
     'panel-notificaciones',
@@ -2110,6 +2127,59 @@ async function abrirConversacionSoporteV74_(id,receipt){
  }catch(e){box.textContent=e.message;}
 }
 
+let reclamoGeneracion_=0,reclamoCuenta_=null,reclamoFilas_=new Map();
+function reclamoEl_(id){return document.getElementById('reclamo-'+id);}
+function reclamoVigente_(){return Boolean(reclamoCuenta_&&sesionSuscriptor?.suscriptor_id===reclamoCuenta_.id&&gldSubscriberToken===reclamoCuenta_.token&&document.getElementById('panel-reclamo').classList.contains('active'));}
+function actualizarReclamo_(){
+ const select=reclamoEl_('anunciante'),row=reclamoFilas_.get(select.value),motivo=reclamoEl_('motivo').value.trim(),link=reclamoEl_('enviar');
+ const valid=reclamoVigente_()&&row&&!select.disabled&&motivo;
+ reclamoEl_('envio').hidden=!valid;
+ if(!valid){link.removeAttribute('href');return false;}
+ const ciudad=reclamoEl_('ciudad').selectedOptions[0]?.textContent||'';
+ window.GLD_CONTACTO.bind(link,['Guía Local — Reclamo de titularidad','Anunciante: '+row.nombre,'Anunciante ID: '+select.value,'Ciudad: '+ciudad,'Cuenta ID: '+reclamoCuenta_.id,'Motivo: '+motivo].join('\n'));
+ return true;
+}
+function vaciarReclamoAnunciantes_(){
+ reclamoFilas_.clear();const select=reclamoEl_('anunciante');select.replaceChildren(new Option('Seleccioná un anunciante',''));select.disabled=true;actualizarReclamo_();
+}
+async function cargarReclamoAnunciantes_(){
+ const gen=++reclamoGeneracion_,ciudad=reclamoEl_('ciudad').value,estado=reclamoEl_('estado');
+ vaciarReclamoAnunciantes_();reclamoEl_('reintentar').hidden=true;
+ if(!ciudad||!reclamoVigente_()){estado.textContent='';return;}
+ estado.textContent='Cargando anunciantes…';
+ try{
+  const book=await window.GLD_PAQUETE_CIUDAD.get(ciudad),guide=book?.modules?.guide;
+  if(gen!==reclamoGeneracion_||!reclamoVigente_())return;
+  if(book.stale||guide?.success!==true||!Array.isArray(guide.results))throw Error('No hay una edición vigente de la Guía.');
+  for(const row of guide.results){
+   const id=String(row.anunciante_id||row.id||'').trim(),nombre=String(row.nombre||'').trim();
+   if(id&&nombre&&!row.bloqueado18&&!reclamoFilas_.has(id))reclamoFilas_.set(id,{nombre});
+  }
+  const rows=[...reclamoFilas_].sort((a,b)=>a[1].nombre.localeCompare(b[1].nombre,'es')||a[0].localeCompare(b[0]));
+  const counts=new Map();for(const [,row] of rows)counts.set(row.nombre,(counts.get(row.nombre)||0)+1);
+  const select=reclamoEl_('anunciante');for(const [id,row] of rows)select.add(new Option(row.nombre+(counts.get(row.nombre)>1?' · '+id:''),id));
+  select.disabled=!rows.length;estado.textContent=rows.length?'':'No hay anunciantes disponibles en esta ciudad.';
+ }catch(error){if(gen!==reclamoGeneracion_||!reclamoVigente_())return;estado.textContent='No se pudieron cargar los anunciantes. Reintentá.';reclamoEl_('reintentar').hidden=false;}
+}
+async function abrirReclamo_(){
+ const gen=++reclamoGeneracion_;
+ reclamoCuenta_={id:sesionSuscriptor.suscriptor_id,token:gldSubscriberToken};
+ mostrarPanel('reclamo');reclamoEl_('motivo').value='';vaciarReclamoAnunciantes_();
+ const select=reclamoEl_('ciudad');select.replaceChildren(new Option('Seleccioná una ciudad',''));select.disabled=true;
+ reclamoEl_('reintentar').hidden=true;reclamoEl_('estado').textContent='Cargando ciudades…';
+ try{
+  const territory=await gldTerritoryPublic_();
+  if(gen!==reclamoGeneracion_||!reclamoVigente_())return;
+  const cities=territory.ciudades.filter(c=>c.ciudad_id&&c.activo!==false);
+  for(const c of cities)select.add(new Option([c.ciudad||c.ciudad_visible||c.nombre||c.ciudad_id,c.provincia,c.pais].filter(Boolean).join(' · '),String(c.ciudad_id)));
+  let preferred='';try{preferred=new URLSearchParams(location.search).get('ciudad_id')||JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null')?.ciudad_id||sesionSuscriptor.ciudad_predeterminada_id||'';}catch(_){}
+  if(cities.some(c=>String(c.ciudad_id)===String(preferred)))select.value=String(preferred);
+  else if(cities.length===1)select.value=String(cities[0].ciudad_id);
+  select.disabled=!cities.length;reclamoEl_('estado').textContent=cities.length?'':'No hay ciudades disponibles.';
+  if(select.value)await cargarReclamoAnunciantes_();
+ }catch(error){if(gen!==reclamoGeneracion_||!reclamoVigente_())return;reclamoEl_('estado').textContent='No se pudieron cargar las ciudades. Reintentá.';reclamoEl_('reintentar').hidden=false;}
+}
+
 function abrirSolicitudAnunciante_(modo){
   // Nunca mostrar datos de alta/reclamo antes de autenticar la cuenta personal.
   if(!sesionSuscriptor?.suscriptor_id || !gldSubscriberToken){
@@ -2120,7 +2190,7 @@ function abrirSolicitudAnunciante_(modo){
     return false;
   }
   const esReclamo=String(modo||'').toUpperCase()==='RECLAMAR';
-  if(esReclamo){abrirSoporte_(['Guía Local — Reclamo de titularidad','Quiero solicitar la administración de un anunciante existente.','Cuenta ID: '+sesionSuscriptor.suscriptor_id,'Anunciante y ciudad: ','Motivo: '].join('\n'));return true;}
+  if(esReclamo){abrirReclamo_();return true;}
   document.getElementById('alta-crear-aviso').hidden=false;
   document.getElementById('alta-anunciante-modo').value='CREAR';
   document.getElementById('alta-anunciante-titulo').textContent='Crear un anuncio';
@@ -9045,6 +9115,12 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
   document.getElementById('btnReclamarOtroAnuncio')?.addEventListener('click',async()=>{
     abrirSolicitudAnunciante_('RECLAMAR');
   });
+  reclamoEl_('ciudad').addEventListener('change',cargarReclamoAnunciantes_);
+  reclamoEl_('anunciante').addEventListener('change',actualizarReclamo_);
+  reclamoEl_('motivo').addEventListener('input',actualizarReclamo_);
+  reclamoEl_('enviar').addEventListener('click',event=>{if(!actualizarReclamo_())event.preventDefault();});
+  reclamoEl_('reintentar').addEventListener('click',()=>{if(reclamoEl_('ciudad').disabled)abrirReclamo_();else cargarReclamoAnunciantes_();});
+  reclamoEl_('volver').addEventListener('click',()=>{++reclamoGeneracion_;reclamoCuenta_=null;vaciarReclamoAnunciantes_();if(sesionSuscriptor)abrirCuentaAutorizada_({autoAbrir:false}).catch(()=>mostrarPanel('login'));else mostrarPanel('login');});
   document.getElementById('btnEnviarAltaAnunciante')?.addEventListener('click',enviarSolicitudAnunciante_);
   document.getElementById('btnVolverDesdeAltaAnunciante')?.addEventListener('click',()=>{
     if(sesionSuscriptor) abrirCuentaAutorizada_({autoAbrir:false}).catch(()=>mostrarPanel('login'));
