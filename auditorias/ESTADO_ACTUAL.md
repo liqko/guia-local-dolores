@@ -5,6 +5,8 @@
 - Se incorpora ensayo incremental de autorización caliente comparando mismo SID con/sin vínculos; mide llamadas actor/filas y verifica ausencia de lecturas/escrituras de fuente. Es comparación aislada del diferencial, no coste HTTP facturado ni comparación productiva. CI y verificación de interfaz pendientes.
 - Pendiente la matriz completa por acción y todas las asignaciones/jurisdicciones aún no delegables; no habilitar casillas que no estén protegidas en el servidor. No integrar, instalar ni publicar.
 
+- Evidencia CI de 9256b4c4: 48896760159, 48896760166, 48896760345, 48896760130, 48896760131 success. Trabajo 150377166889: 65/65 pruebas del contrato, sin fallos; ensayo diferencial: +1 llamada/1 fila leída del actor de roles, 0 lecturas/escrituras fuente. La comparación usa sesión sin/con vínculos, no dos versiones HTTP equivalentes; la primera consulta inicializa una fila de sesión (auth_store201), por lo que no acredita diferencia total de SQL. Medición física 48896760241 omitida. No hay comprobación de actualización visual en navegador real ni aviso espontáneo a pestaña inactiva. Candidato parcial, no autorizar.
+
 ## 11/12/2026 — PR #125: facultades configurables de Anunciante y autorización vigente
 
 - Base cfc14350f1d287bd5dbd8ee22c50f32cb988c2ab, main 2576d3559, Worker 246 oficial blob 35ee792845aeb0f539eceab12ec51b798bf31d80. Cuatro controles previos confirmados success: 48889456416, 48889456551, 48889456539, 48889456528. No se repiten manualmente.
