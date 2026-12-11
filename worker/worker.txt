@@ -31,7 +31,7 @@ const WORKER_VERSION = '246';
 /** @typedef {GLDCommerceWrite231 & {body:GLDRecord228 & {payload?:GLDRecord228|null}}} GLDModuleWrite231 */
 /** @typedef {GLDModuleWrite231 & {permisos:GLDEfemerideScope228}} GLDEfemWrite231 */
 /** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[]}} GLDFarmWrite231 */
-/** @typedef {{relationshipAuthority192?:(filter:{sid?:string,aid?:string})=>Promise<{rows:GLDRecord228[],administration:Record<string,GLDRecord228|null>}>,prepareRelationshipAuthority192?:()=>Promise<unknown>}} GLDRelationshipAuthority192 */
+/** @typedef {{relationshipAuthority192?:(filter:{sid?:string,aid?:string})=>Promise<{rows:GLDRecord228[],administration:Record<string,GLDRecord228|null>,advertiserRoles?:Record<string,string[]>}>,prepareRelationshipAuthority192?:()=>Promise<unknown>}} GLDRelationshipAuthority192 */
 /** @typedef {GLDCommerceDb231 & GLDRelationshipAuthority192 & {prepareNewAdvertiserPanels116?:(aid:string)=>Promise<void>,prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}} GLDOwnershipDb231 */
 /** @typedef {GLDModuleWrite231 & {config?:GLDRecord228}} GLDPublicityWrite231 */
 /** @typedef {{territory:{ciudades?:GLDRecord228[]},catalogs:{segmentos?:GLDRecord228[],categorias?:GLDRecord228[],actividades_clave?:GLDRecord228[],acciones?:GLDRecord228[],nodos?:GLDRecord228[]}}} GLDGuideCatalogs231 */
@@ -3815,6 +3815,13 @@ async function verifySubscriberSessionRaw143(/** @type {GLDRecord228} */ env, re
   }
   const state = await subscriberSessionState(env, p.sid);
   if (state.deleted || Number(p.sv || 0) !== Number(state.version || 0)) return { ok: false, message: "Sesión cerrada. Volvé a ingresar." };
+  const authRows=Array.isArray(p.auth)?p.auth:[];
+  // Confirm role ceilings in the existing authority, independently of signed
+  // individual grants. Old sessions cannot bypass a changed general policy.
+  if(authRows.length){
+    const caps=advertiserRoleCaps155(await rolePolicy155(env));
+    p.auth=authRows.map((/** @type {GLDRecord228} */ rel)=>applyAdvertiserRoleCaps155(rel,caps));
+  }
   if(p.persistent !== true) SESSION_RENEWALS_V87.set(request2,{kind:"subscriber",token:await issueSession(env,p)});
   return { ok: true, ...p };
 }
@@ -3914,6 +3921,7 @@ function sessionAllows(session2, advertiserId, moduleName, { write = false } = {
   if (!["PROPIETARIO", "ADMINISTRADOR", "MANAGER"].includes(role)) return false;
   if(session2.admin_panel)return text27(session2.aid)===aid;
   if(!activeSessionRelation155(rel))return false;
+  if(Array.isArray(rel.facultades_rol)&&!rel.facultades_rol.includes(moduleName))return false;
   if (write && moduleName === "modificar_datos" && role === "MANAGER") return false;
   if (moduleName === "modificar_datos") return role === "PROPIETARIO" || role === "ADMINISTRADOR" && (rel.permisos_definidos!==true || text27(rel.permisos).split(/[;,|\n]/).some(x=>x.trim().toUpperCase()==="MODIFICAR_DATOS"));
   if(role==="PROPIETARIO")return activeSessionRelation155(rel);
@@ -6815,7 +6823,7 @@ async function finishSubscriberLogin240({env,db,sus,mail=''}){
       const snapshot=await db.relationshipAuthority192({sid});
       return snapshot.rows.filter((/** @type {GLDRecord228} */ row)=>text(row.anunciante_id)&&truthy(row.activo)&&snapshot.administration[text(row.anunciante_id)]).map((/** @type {GLDRecord228} */ row)=>{
         const aid=text(row.anunciante_id),admin=snapshot.administration[aid];
-        return {suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
+        return {...(snapshot.advertiserRoles?{facultades_rol:snapshot.advertiserRoles[roleName159(row.rol)]||[]}:{}),suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
       });
     }
     const relations=(await (db.loginRelations?db.loginRelations(sid,Number(state.version||0)):db.queryEqual("suscriptor_anunciante","suscriptor_id",sid,100)))
@@ -10755,7 +10763,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'prepare-authorization'}
  * | {kind:'read-role-policy'}
  * | {kind:'read-admin-assignment',sid:string}
- * | {kind:'write-role-policy',revision:string,roles:Record<string,string[]>,sid:string}
+ * | {kind:'write-role-policy',revision:string,roles:Record<string,string[]>,advertiserRoles?:Record<string,string[]>,sid:string}
  * | {kind:'write-admin-assignment',sid:string,expected:string,roleRevision:string,patch:GLDRecord228}
  * | {kind:'read-relations',sid?:string,aid?:string}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
@@ -10817,6 +10825,7 @@ class PrivateRoles192 {
  /** @param {GLDSourceDb228} db */
  async prepareRelations192(db,env=this.env){
   await this.recover(db,env);
+  await this.prepareRolePolicy155(db);
   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length)return {ready:true,prepared:false};
   const collections=[...RELATION_SOURCE192];
   const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
@@ -10849,7 +10858,7 @@ class PrivateRoles192 {
    const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','anunciantes_administracion',id)[0];
    administration[id]=stored?JSON.parse(stored.value):null;
   }
-  return {rows,administration};
+  return {rows,administration,...(sid&&rows.length?{advertiserRoles:advertiserRoleCaps155(this.readRolePolicy155())}:{})};
  }
  readRolePolicy155(){
   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending:role-policy').length)
@@ -10865,6 +10874,11 @@ class PrivateRoles192 {
  async prepareAuthorization155(db,env=this.env){
   await this.recover(db,env);
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:superadmins').length)await this.directory('superadmins',db);
+  await this.prepareRolePolicy155(db);
+  return {ready:true};
+ }
+ /** @param {GLDSourceDb228} db */
+ async prepareRolePolicy155(db){
   if(!this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','configuracion',ROLE_POLICY_ID155).length||
      this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending:role-policy').length){
    const policy=await db.get('configuracion',ROLE_POLICY_ID155);
@@ -10873,7 +10887,6 @@ class PrivateRoles192 {
     this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending:role-policy');
    });
   }
-  return {ready:true};
  }
  /** @param {string} sid */
  readAdminAssignment155(sid){
@@ -10894,10 +10907,13 @@ class PrivateRoles192 {
   if(body.kind==='write-role-policy'){
    if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending:role-policy').length)await this.prepareAuthorization155(db,env);
    const current=this.readRolePolicy155();
-   if(ROLE_SET155.every(role=>JSON.stringify(roleGrants155(current.roles[role]).sort())===JSON.stringify(body.roles[role])))
+   const currentAdvertiser=advertiserRoleCaps155(current);
+   const advertiserRoles=body.advertiserRoles===undefined?currentAdvertiser:advertiserRolePolicy155(body.advertiserRoles);
+   if(ROLE_SET155.every(role=>JSON.stringify(roleGrants155(current.roles[role]).sort())===JSON.stringify(body.roles[role]))&&
+      JSON.stringify(currentAdvertiser)===JSON.stringify(advertiserRoles))
     return current;
    if(body.revision!==(current.revision||''))throw httpError('Las reglas cambiaron. Volvé a abrir la matriz.',409);
-   const policy={id:ROLE_POLICY_ID155,version:155,roles:body.roles,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
+   const policy={id:ROLE_POLICY_ID155,version:155,roles:body.roles,advertiserRoles,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
    this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending:role-policy','1');
    await db.patch('configuracion',ROLE_POLICY_ID155,policy);
    this.state.storage.transactionSync(()=>{
@@ -11658,6 +11674,24 @@ const ROLE_SUPPORTED155=new Set(["Eventos.aprobar","Eventos.rechazar","Actividad
 const ROLE_DEFAULT155={"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"],"MODERADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"VENDEDOR":[]};
 const ROLE_SET155=["ADMINISTRADOR","MODERADOR","VENDEDOR"];
 const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
+const ADVERTISER_ROLE_KEYS155=['PROPIETARIO','ADMINISTRADOR','MANAGER'];
+const ADVERTISER_ROLE_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...Object.keys(ADVERTISER_MODULES155),...(role==='MANAGER'?[]:['modificar_datos'])].sort()]));
+/** @param {unknown} value */
+function advertiserRolePolicy155(value){
+ const input=/** @type {Record<string,unknown>} */ (value);
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==ADVERTISER_ROLE_KEYS155.length)throw httpError('Matriz de anunciantes inválida.',400);
+ return Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>{
+  const list=input[role],allowed=ADVERTISER_ROLE_DEFAULT155[role];
+  if(!Array.isArray(list)||list.some(key=>typeof key!=='string'||!allowed.includes(key)))throw httpError('Facultad de anunciante no admitida.',400);
+  if(role==='PROPIETARIO'&&!list.includes('modificar_datos'))throw httpError('La edición de datos del propietario es una facultad esencial protegida.',400);
+  return [role,[...new Set(list)].sort()];
+ }));
+}
+/** @param {GLDRecord228} policy */
+function advertiserRoleCaps155(policy){return policy.advertiserRoles===undefined?ADVERTISER_ROLE_DEFAULT155:advertiserRolePolicy155(policy.advertiserRoles);}
+/** @param {GLDRecord228} relation @param {Record<string,string[]>} caps */
+function applyAdvertiserRoleCaps155(relation,caps){return {...relation,facultades_rol:caps[roleName159(relation.rol)]||[]};}
+
 function roleMatrix155(){
  const modules=Object.values(ADVERTISER_MODULES155).map(([permission])=>permission);
  return {
@@ -11719,7 +11753,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
   if(request.method==="GET"){
    const policy=await rolePolicy155(env);
    return json({success:true,catalogo:ROLE_CATALOG155,roles:policy.roles,revision:policy.revision||'',operativos:[...ROLE_SUPPORTED155],
-    asignables:Object.fromEntries(ROLE_SET155.map(role=>[role,[...ROLE_SUPPORTED155].filter(action=>roleSupports155(role,action))])),matriz:roleMatrix155()});
+    asignables:Object.fromEntries(ROLE_SET155.map(role=>[role,[...ROLE_SUPPORTED155].filter(action=>roleSupports155(role,action))])),matriz:roleMatrix155(),advertiserRoles:advertiserRoleCaps155(policy),advertiserSupported:ADVERTISER_ROLE_DEFAULT155});
   }
   if(!principal)return json({success:false,message:"Solo la cuenta principal puede cambiar los roles."},403);
   if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
@@ -11728,8 +11762,9 @@ async function roleRoutes155({path,request,env,db,cache,url}){
   if(ROLE_SET155.some(x=>!Array.isArray(body.roles?.[x])))return json({success:false,message:"Faltan perfiles."},400);
   if(typeof body.revision!=='string')throw httpError('Falta la revisión de la matriz.',409);
   const roles=Object.fromEntries(ROLE_SET155.map(role=>[role,roleGrants155(body.roles[role]).sort()]));
-  const policy=await roleActor192(env,{kind:'write-role-policy',roles,revision:body.revision,sid:auth.sid});
-  return json({success:true,roles:policy.roles,revision:policy.revision||''});
+  const advertiserRoles=body.advertiserRoles===undefined?undefined:advertiserRolePolicy155(body.advertiserRoles);
+  const policy=await roleActor192(env,{kind:'write-role-policy',roles,advertiserRoles,revision:body.revision,sid:auth.sid});
+  return json({success:true,roles:policy.roles,advertiserRoles:advertiserRoleCaps155(policy),revision:policy.revision||''});
  }
  if(!principal&&!roleCanAssign155(auth,"MODERADOR")&&!roleCanAssign155(auth,"VENDEDOR"))return json({success:false,message:"No autorizado."},403);
  const body=request.method==="POST"?await request.json().catch(()=>null):{};

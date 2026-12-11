@@ -4457,7 +4457,7 @@ async function ghRolesCargar183(force=false){
   const data=await ghAdminRequest_('/roles');
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
   if(!data.matriz||!data.asignables||typeof data.revision!=='string')throw Error('La matriz vigente todavía no está disponible.');
-  GH_ROLES_PACK183={roles:data.roles,revision:data.revision};
+  GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,revision:data.revision};
   const roles=[['ADMINISTRADOR','Administrador'],['MODERADOR','Moderador']];
   const catalog=data.catalogo;
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
@@ -4475,10 +4475,24 @@ async function ghRolesCargar183(force=false){
   const summary=entries=>'<div style="overflow-x:auto"><table><thead><tr><th scope="col">Rol</th><th scope="col">Facultades</th><th scope="col">Quién asigna</th><th scope="col">Jurisdicción</th></tr></thead><tbody>'+
    entries.map(row=>'<tr><th scope="row">'+esc(row.rol)+'</th><td>'+esc(row.facultades.join(', ')||'Según las reglas y la asignación individual')+'</td><td>'+esc(row.asignacion)+'</td><td>'+esc(row.jurisdiccion)+'</td></tr>').join('')+
    '</tbody></table></div>';
+  const advertiserProfiles=['PROPIETARIO','ADMINISTRADOR','MANAGER'];
+  const advertiserSupported=data.advertiserSupported,advertiserRoles=data.advertiserRoles;
+  if(!advertiserSupported||!advertiserRoles)throw Error('No está disponible la definición de facultades de Anunciante.');
+  const labels={modificar_datos:'Modificar datos y sedes',empleo:'Empleo',promos:'Promociones',eventos:'Eventos VIP',eventos_free:'Eventos Free',actividades:'Actividades',publicidad:'Publicidad',turnos_farma:'Farmacias',efemerides:'Efemérides'};
+  const advertiserRows=[...new Set(advertiserProfiles.flatMap(role=>advertiserSupported[role]))].map(key=>{
+   const cells=advertiserProfiles.map(role=>{
+    if(!advertiserSupported[role].includes(key))return '<td>—</td>';
+    const locked=role==='PROPIETARIO'&&key==='modificar_datos';
+    return '<td><input type="checkbox" aria-label="'+esc(role+' · '+(labels[key]||key))+'" data-gh-advertiser-role155="'+esc(role)+'" data-gh-advertiser-action155="'+esc(key)+'" '+(advertiserRoles[role].includes(key)?'checked ':'')+(!canEdit||locked?'disabled':'')+'></td>';
+   }).join('');
+   return '<tr><th scope="row">'+esc(labels[key]||key)+'</th>'+cells+'</tr>';
+  }).join('');
   out.innerHTML='<h4>Roles internos</h4>'+summary(data.matriz.internos)+
    '<h4>Facultades por rol interno</h4><p class="muted">El guion indica que la facultad no se delega en ese rol.</p>'+
    '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
-   '<h4>Roles de anunciantes</h4>'+summary(data.matriz.anunciantes);
+   '<h4>Roles de anunciantes</h4>'+summary(data.matriz.anunciantes)+
+   '<h4>Facultades por rol de Anunciante</h4><p class="muted">La facultad general limita el acceso de cada rol. Se mantiene la asignación individual y el plan del anunciante. La titularidad y las facultades esenciales del propietario no se modifican aquí.</p>'+
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>';
   if(ghCanAssignRoles155())ghRolesAsignacion155(out,data,canEdit);
   btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
   status.textContent=btn.disabled?'Consulta disponible; solo Gran Hermano principal modifica reglas.':'Reglas actuales cargadas. Podés cambiar los permisos habilitados y guardarlos.';
@@ -4562,12 +4576,19 @@ async function ghRolesGuardar183(){
   const editable=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]')].map(x=>x.dataset.ghRuleAction183));
   roles[role]=[...old.filter(x=>!editable.has(x)),...changed];
  }
- if(Object.keys(roles).every(role=>{const old=GH_ROLES_PACK183.roles[role];return Array.isArray(old)&&Array.isArray(roles[role])&&old.length===roles[role].length&&old.every(x=>roles[role].includes(x));})){status.textContent='No hay cambios para guardar.';return;}
+ const advertiserRoles=structuredClone(GH_ROLES_PACK183.advertiserRoles);
+ for(const role of Object.keys(advertiserRoles)){
+  const inputs=[...document.querySelectorAll('[data-gh-advertiser-role155="'+role+'"]')];
+  const editable=new Set(inputs.filter(input=>!input.disabled).map(input=>input.dataset.ghAdvertiserAction155));
+  advertiserRoles[role]=[...advertiserRoles[role].filter(key=>!editable.has(key)),...inputs.filter(input=>!input.disabled&&input.checked).map(input=>input.dataset.ghAdvertiserAction155)];
+ }
+ const same=(next,old)=>Object.keys(next).every(role=>Array.isArray(old[role])&&next[role].length===old[role].length&&next[role].every(key=>old[role].includes(key)));
+ if(same(roles,GH_ROLES_PACK183.roles)&&same(advertiserRoles,GH_ROLES_PACK183.advertiserRoles)){status.textContent='No hay cambios para guardar.';return;}
  btn.disabled=true;status.textContent='Comprobando reglas antes de guardar…';
  try{
-  const result=await ghAdminRequest_('/roles',{roles,revision:GH_ROLES_PACK183.revision},'POST');
+  const result=await ghAdminRequest_('/roles',{roles,advertiserRoles,revision:GH_ROLES_PACK183.revision},'POST');
   if(!result.success)throw Error('El servidor no confirmó el guardado.');
-  GH_ROLES_PACK183={roles:result.roles,revision:result.revision};
+  GH_ROLES_PACK183={roles:result.roles,advertiserRoles:result.advertiserRoles,revision:result.revision};
   status.textContent='Reglas guardadas. El acceso de cada persona sigue sujeto a su asignación individual y a los permisos operativos del servidor.';
  }catch(e){status.textContent='No se confirmaron los cambios: '+String(e.message||e);}
  finally{btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';}
