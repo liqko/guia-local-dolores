@@ -92,7 +92,8 @@ test('genera SEO y sitemap por ciudad desde copia pública sin consultar APIs', 
     const html=await readFile(join(root,'seo','dolores-bue-arg','farmacias-de-turno','index.html'),'utf8');
     assert.match(html,/<title>Farmacias de turno en Dolores/);
     assert.match(html,/rel="canonical"/);
-    assert.match(html,/<iframe[^>]*class="seo-app"/);
+    assert.doesNotMatch(html,/<iframe\b/i);
+    assert.match(html,/<a href="https:\/\/guialocal\.ar\/descubrir\?/);
     assert.match(html,/seo_destino=farmacias/);
     assert.match(html,/ciudad_id=ciudad1/);
     const eventos=await readFile(join(root,'seo','dolores-bue-arg','eventos','index.html'),'utf8');
@@ -140,7 +141,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.match(city,/comercios-y-servicios\//);
   assert.match(guide,/Local 64/);
   assert(!guide.includes('<details'));
-  assert(guide.indexOf('Local 64')<guide.indexOf('<iframe'));
+  assert.doesNotMatch(guide,/<iframe\b/i);
   assert.match(xml,/actividades-clave\/carniceria\//);
   const category=await file(base+'/actividades-clave/carniceria');
   const hash=createHash('sha256').update('carniceria').digest('hex');
@@ -154,6 +155,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   const individual=await file(path);
   assert.match(individual,/<title>Carnicería Especial en Dolores/);
   assert.match(individual,/anunciante_id=carniceria/);
+  for(const page of [directory,city,guide,category,individual])assert.doesNotMatch(page,/<iframe\b/i);
   assert.match(individual,/Carne fresca/);
   assert.match(individual,/Carne premium/);
   assert.match(individual,/Cortes especiales/);
@@ -190,3 +192,19 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.doesNotMatch(await file(base+'/actividades-clave/carniceria'),/Carne fresca|Carne premium|Tarjetas de crédito/);
   assert.doesNotMatch(await readFile(join(root,'sitemap.xml'),'utf8'),/prestaciones\/tarjetas-de-credito/);
 });
+
+ test('la publicidad ausente o averiada no impide construir resultados comerciales',async()=>{
+ const source=await readFile('plataforma/anunciantes.html','utf8');
+ const helper=source.match(/function publicidadSegura_\(method,fallback,\.\.\.args\)\{[^\n]+/)[0];
+ const sequence=source.match(/function buildBannerSequence\(slots\)\{[^\n]+/)[0];
+ const window={};
+ const api=new Function('window','banners','publicidadContexto',helper+'\n'+sequence+'\nreturn {publicidadSegura_,buildBannerSequence};')(window,[],{});
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ window.GLD_PUBLICIDAD={sequence(){throw Error('fallo publicitario');}};
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ assert.equal(api.publicidadSegura_('render',''), '');
+ window.GLD_PUBLICIDAD={sequence(){return ['banner'];}};
+ assert.deepEqual(api.buildBannerSequence(2),['banner']);
+ const shell=await readFile('plataforma/carcasa.html','utf8');
+ assert.match(shell,/url:'\.\/anunciantes',label:'Guía'/);
+ });
