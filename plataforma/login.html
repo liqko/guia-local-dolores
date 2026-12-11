@@ -12,6 +12,7 @@
 <script src="/plataforma/ciudad-etiqueta.js"></script>
 <script src="/plataforma/telemetria.js?v=1"></script>
 <script src="/plataforma/imagenes-publicas.js?v=90"></script>
+<script src="/plataforma/descubrir-editor.js"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
 <script src="/plataforma/consumo-v44.js?v=142"></script>
 <script src="/plataforma/soporte-cuenta.js?v=245"></script>
@@ -1052,6 +1053,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
       <div id="dashboard-tabs" class="tabs" role="tablist" aria-label="Secciones">
         <button type="button" id="tab-actividades" class="tab" role="tab" aria-selected="false">Actividades</button>
         <button type="button" id="tab-efemerides" class="tab" role="tab" aria-selected="false">Efemérides</button>
+        <button type="button" id="tab-descubrir" class="tab" role="tab" aria-selected="false" hidden style="display:none">Descubrí la ciudad</button>
         <button type="button" id="tab-empleo" hidden data-empleo-link class="tab" role="tab" aria-selected="false">Empleo y oportunidades</button>
         <button type="button" id="tab-entradas" class="tab" role="tab" aria-selected="false">Entradas</button>
         <button type="button" id="tab-eventos" class="tab" role="tab" aria-selected="false">Eventos</button>
@@ -1545,6 +1547,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
         </div>
 
         <!-- Efemérides -->
+        <div id="descubrir-panel" class="hidden-panel"><div id="anuncianteDescubrirEditor"></div></div>
         <div id="efemerides-panel" class="hidden-panel" style="margin-top:18px;border-top:1px solid var(--gld-theme-border,#eee);padding-top:12px">
           <h3>Efemérides</h3>
           <div id="efem-status" class="small-muted">Elegí una opción para continuar.</div>
@@ -8064,6 +8067,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
       publicidad:['PUBLICIDAD'],
       turnos_farma:['TURNOS_FARMA','FARMACIAS','FARMACIA'],
       efemerides:['EFEMERIDES','EF LOCAL','EF GENERAL','EF_LOCAL','EF_GENERAL'],
+      descubrir:['DESCUBRIR_CIUDAD'],
       menu:['MENU'],
       vouchers:['VOUCHERS'],
       entradas:['ENTRADAS'],
@@ -8868,7 +8872,8 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       EVENTOS_FREE:['tab-eventos-free'],
       PROMOS:['tab-promos'],
       PUBLICIDAD:['tab-publicidad'],
-      EMPLEO:['tab-empleo']
+      EMPLEO:['tab-empleo'],
+      DESCUBRIR_CIUDAD:['tab-descubrir']
     };
     for(const [id,elementos] of Object.entries(tabs)){
       const regla=reglas[id];
@@ -9189,6 +9194,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       { key:'eventos_free', label:'Eventos Free' },
       { key:'turnos_farma', label:'Farmacias de turno' },
       { key:'efemerides', label:'Efemérides' },
+      { key:'descubrir', label:'Descubrí la ciudad' },
       { key:'menu', label:'Menu' },
       { key:'vouchers', label:'Vouchers' },
       { key:'entradas', label:'Entradas' },
@@ -9207,6 +9213,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       eventos_free: tabEventosFree,
       turnos_farma: tabTurnosFarma,
       efemerides: tabEfemerides,
+      descubrir: document.getElementById('tab-descubrir'),
       menu: tabMenu,
       vouchers: tabVouchers,
       entradas: tabEntradas,
@@ -9224,6 +9231,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       eventos_free: ['eventos_free','eventosfree','ev_free','evfree'],
       turnos_farma: ['turnos_farma','turnosfarma','farmacias_turno','farmaciasdeturno','farmacias'],
       efemerides: ['efemerides','efemeride','efemerides_local','efemerides_grl','efemerides_provincial','efememerides_prov','ef_local','ef_general','ef_provincial'],
+      descubrir: ['DESCUBRIR_CIUDAD'],
       menu: ['menu','menus','carta'],
       vouchers: ['vouchers','voucher','beneficios','beneficio'],
       entradas: ['entradas','entrada'],
@@ -9340,6 +9348,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       if(eventosFreePanel) eventosFreePanel.classList.add('hidden-panel');
       if(turnosFarmaPanel) turnosFarmaPanel.classList.add('hidden-panel');
       if(efemeridesPanel) efemeridesPanel.classList.add('hidden-panel');
+      document.getElementById('descubrir-panel').classList.add('hidden-panel');
       if(actividadesPanel) actividadesPanel.classList.add('hidden-panel');
       if(publicidadPanel) publicidadPanel.classList.add('hidden-panel');
       if(menuPanel) menuPanel.classList.add('hidden-panel');
@@ -9603,6 +9612,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
     function showTab(key){
       if(dashboardBusy || dashboardActionBusy) return;
+      if(key==='descubrir'&&(!enabledModules.has(key)||!window.gldRelacionPermiteModulo(key)||sesion?.configuracion_funcionalidades?.DESCUBRIR_CIUDAD?.activo===false))return;
       setTabActive(key);
       const infoDetails=document.getElementById('dashboard-informacion');
       const functionalDetails=document.getElementById('dashboard-navigation');
@@ -9624,6 +9634,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
         eventos_free:eventosFreePanel,
         turnos_farma:turnosFarmaPanel,
         efemerides:efemeridesPanel,
+        descubrir:document.getElementById('descubrir-panel'),
         actividades:actividadesPanel,
         publicidad:publicidadPanel,
         menu:menuPanel
@@ -9633,6 +9644,15 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       if(panel) panel.classList.remove('hidden-panel');
 
       if(key==='empleo'){window.GLDEmpleoOpen109(sesion?.id);return;}
+      if(key==='descubrir'){
+        const host=document.getElementById('anuncianteDescubrirEditor'),account=String(sesion?.id||'');
+        host.textContent='Cargando ciudades…';
+        gldTerritoryPublic_().then(territory=>{
+          if(String(sesion?.id||'')!==account||!enabledModules.has(key)||!window.gldRelacionPermiteModulo(key))return;
+          window.GLD_DESCUBRIR.mount(host,{cities:territory.ciudades.filter(c=>c.activa!==false),rules:sesion?.configuracion_funcionalidades?.DESCUBRIR_CIUDAD,readBook:city=>window.GLD_PAQUETE_CIUDAD.get(city),context:'Anunciante · consulta de datos públicos; permisos territoriales pendientes de integración'});
+        }).catch(e=>{host.textContent=e.message;});
+        return;
+      }
       if(['promos','eventos','eventos_free','turnos_farma','efemerides','actividades','publicidad','modificar_datos'].includes(key)){
         const state=moduleRuntime[key];
 
@@ -9705,6 +9725,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
         const habilitadoPorPlan=enabledModules.has(k);
 
         tab.style.display=(habilitadoPorPlan && habilitadoPorUsuario) ? '' : 'none';
+        if(k==='descubrir'){tab.hidden=!(habilitadoPorPlan&&habilitadoPorUsuario)||sesion?.configuracion_funcionalidades?.DESCUBRIR_CIUDAD?.activo===false;document.getElementById('anuncianteDescubrirEditor').replaceChildren();}
       });
       const infoDetails=document.getElementById('dashboard-informacion');
       if(infoDetails){
