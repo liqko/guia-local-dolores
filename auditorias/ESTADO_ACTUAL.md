@@ -1,3 +1,7 @@
+## 11/12/2026 — #155: SEO público, integración autorizada
+
+- Candidato `07fceab9`, cinco controles aprobados y 484 URL verificadas antes de integración según supervisión. Titular autoriza publicación. Merge confirmado `28cf28d5`. Corrección de dependencia publicitaria, rutas canónicas, HTML SEO independiente y canonical de `/descubrir`; Worker y edición territorial no modificados por el PR. Pendiente confirmación del publicador existente y comprobación posterior de las 484 URL y canonical en producción. Indexación efectiva no acreditada.
+
 ## 11/12/2026 — #148/#154: recuperación de publicación unificada
 
 - Ambos PR integrados (`52b02c76`, `7f1125e2`); Worker 246 preservado. Ejecución 48859100341 aprobó seguridad y rechazó la activación general por alteración territorial; 48850163560 utilizó overlay correcto pero falló en GET de identidad temporal de GitHub HTTP 503 (`/idtoken/`). Se añade reintento acotado de esa solicitud GET sólo ante 502/503/504, máximo tres intentos, esperas 1/2 s, sin reintentar escrituras ni modificar validaciones. Seis casos aislados del bloque aprobados con transporte simulado (éxito directo, recuperación, agotamiento, rechazo 401/403). No equivale a prueba de despliegue. Se utiliza el overlay existente sobre edición activa, con alcance acumulado de los siete archivos de ambas intervenciones y dependencias inmutables validadas por el versionador. Sin tocar Worker, datos territoriales ni formularios aprobados. Publicación expresamente solicitada por titular; pendiente resultado automático y comprobación productiva.
