@@ -4,33 +4,37 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,issue2,subscriberSessionState};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows};').toString('base64'));
 function setup(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const state={storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
- const rows={suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
- const calls=[],writes=[];let failAfterCommit=false;let pause;
+ const rows={configuracion:new Map(),suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
+ const calls=[],writes=[];let failAfterCommit=false;let pause,holdCommit;
  const db={
   async get(c,id){calls.push(['get',c,id]);return structuredClone(rows[c]?.get(id)||null);},
+  async getVersioned(c,id){return {doc:await this.get(c,id),updateTime:'revision'};},
   async listCollection(c){calls.push(['list',c]);if(pause){const pending=pause;pause=null;await pending;}return [...rows[c].values()].map(x=>structuredClone(x));},
   async patch(c,id,patch){writes.push(['patch',c,id]);const row={...rows[c].get(id),...patch,id};rows[c].set(id,row);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return structuredClone(row);},
   async delete(c,id){writes.push(['delete',c,id]);rows[c].delete(id);return true;},
-  async commitPatches(entries){const saved=[];for(const e of entries){if(e.remove){rows[e.collection].delete(e.id);saved.push(null);}else{const row={...rows[e.collection].get(e.id),...e.patch,id:e.id};rows[e.collection].set(e.id,row);saved.push(structuredClone(row));}}writes.push(['commit']);return saved;}
+  async commitPatches(entries){if(holdCommit)await holdCommit();const saved=[];for(const e of entries){if(e.remove){rows[e.collection].delete(e.id);saved.push(null);}else{const row={...rows[e.collection].get(e.id),...e.patch,id:e.id};rows[e.collection].set(e.id,row);saved.push(structuredClone(row));}}writes.push(['commit']);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return saved;}
  };
  const kv=new Map();const env={SERVER_SECRET:'ensayo-aislado192',GLD_CACHE_KV:{get:async k=>kv.get(k)||null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)}};
  let actor=new worker.PrivateRoles192(state,env,()=>db);
  env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'internal-role-directory-v192');return {fetch:async req=>actor.fetch(await req.json())};}};
  env.GLD_PUBLIC_CACHE=accessBinding201(worker,env,env.GLD_PUBLIC_CACHE,t);
  const sourceDb=worker.roleSourceDb192(db,env);
- const call=async(path,params={},auth=true,body=null)=>{
-  const token=await worker.issue2(env,{sid:'P',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0});
+ const call=async(path,params={},auth=true,body=null,claims={})=>{
+  const token=await worker.issue2(env,{sid:'P',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0,...claims});
   const url=new URL('https://ensayo.invalid/superadmin/'+path);for(const[k,v]of Object.entries(params))url.searchParams.set(k,v);
   const request=new Request(url,{method:body?'POST':'GET',headers:{...(auth?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
   const report={operations:{}};env.__gldRequestReport119=report;
-  const response=await worker.rolesInternosRoute188({path:url.pathname,request,url,env,db:sourceDb,cache:{get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'DOL'}]}:null,put:async(key,value)=>kv.set(key,JSON.stringify(value))}});
-  return {status:response.status,body:await response.json(),report};
+  const route=['roles','access'].includes(path)?worker.roleRoutes155:worker.rolesInternosRoute188;
+  try{
+   const response=await route({path:url.pathname,request,url,env,db:sourceDb,cache:{get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]}:null,put:async(key,value)=>kv.set(key,JSON.stringify(value))}});
+   return {status:response.status,body:await response.json(),report};
+  }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
  };
- return {sql,env,db,sourceDb,rows,calls,writes,call,restart(){actor=new worker.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
+ return {sql,env,db,sourceDb,rows,calls,writes,call,holdCommit(fn){holdCommit=fn;},restart(){actor=new worker.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
 }
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
@@ -136,4 +140,118 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  const writes=h.writes.length;await assert.rejects(read({sid:'S1'}),e=>e.status===503);assert.equal(h.calls.length,calls);
  h.restart();await prepare();assert.equal((await read({sid:'S1'})).rows[0].activo,false);assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
  t.diagnostic(JSON.stringify({relations:625,source_reads_preparation:calls,source_reads_routine:0,recovery_reads:1,repeated_writes:0}));
+});
+
+
+test('matriz durable: revisión transaccional, revocación de sesión abierta y recuperación sin duplicar Firestore',async t=>{
+ const h=setup(t),action='Eventos.aprobar';
+ const prepare=()=>worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ assert.equal((await h.call('roles')).status,503);
+ assert.equal(h.calls.length,0);
+ await prepare();
+ assert.deepEqual(h.calls,[['list','superadmins'],['get','configuracion','roles_permisos_v155']]);
+ const first=await h.call('roles');
+ assert.equal(first.status,200);
+ assert.deepEqual(first.body.matriz.anunciantes.map(row=>row.rol),['PROPIETARIO','ADMINISTRADOR','MANAGER']);
+ assert.equal(first.body.matriz.internos.length,7);
+ const claims={sid:'A',rol:'ADMIN_LOCAL',perfil:'MODERADOR',ciudades:['DOL'],permisos:{acciones:[action]}};
+ const old=await worker.issue2(h.env,{...claims,sv:0});
+ const verify=async token=>worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+token}}));
+ assert.equal((await verify(old)).ok,true);
+ const proposed={roles:{...first.body.roles,MODERADOR:[]},revision:first.body.revision};
+ const changed=await h.call('roles',{},true,proposed);
+ assert.equal(changed.status,200);
+ assert.notEqual(changed.body.revision,first.body.revision);
+ assert.equal((await verify(old)).ok,false);
+ const writes=h.writes.length,repeat=await h.call('roles',{},true,proposed);
+ assert.equal(repeat.status,200);assert.equal(h.writes.length,writes);
+ assert.equal((await h.call('roles',{},true,{...proposed,roles:first.body.roles})).status,409);
+ h.restart();
+ assert.deepEqual((await h.call('roles')).body.roles.MODERADOR,[]);
+ assert.equal(h.calls.length,2);
+ h.failCommit();
+ const restore={roles:first.body.roles,revision:changed.body.revision};
+ assert.equal((await h.call('roles',{},true,restore)).status,503);
+ assert.equal((await h.call('roles')).status,503);
+ const recovered=await h.call('roles',{},true,restore);
+ assert.equal(recovered.status,200);
+ assert.equal(h.writes.length,writes+1);
+ assert.equal(h.calls.length,3);
+ assert.equal((await verify(old)).ok,false);
+ t.diagnostic(JSON.stringify({policy_change:changed.report,identical:measured(repeat.report),recovery:measured(recovered.report)}));
+});
+function measured(report){return {operations:report.operations,admin_store126:report.admin_store126,auth_store201:report.auth_store201};}
+
+test('asignación vigente y jurisdicción: alta, cambio, revocación, ciudades ajenas y guardado idéntico',async t=>{
+ const h=setup(t);
+ await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ const principal={perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:['Personal.asignar moderadores','Eventos.aprobar']};
+ const grant=await h.call('access',{},true,{suscriptor_id:'A',...principal});
+ assert.equal(grant.status,200);
+ const row=h.rows.superadmins.get('A');
+ const administrator={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:principal.acciones},access_revision:row.access_revision};
+ h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});
+ const moderator={suscriptor_id:'B',perfil:'MODERADOR',activo:true,ciudades:['BAL'],acciones:['Eventos.aprobar']};
+ assert.equal((await h.call('access',{},true,moderator,administrator)).status,403);
+ const allowed=await h.call('access',{},true,{...moderator,ciudades:['DOL']},administrator);
+ assert.equal(allowed.status,200);
+ const noOp=await h.call('access',{},true,{...moderator,ciudades:['DOL']},administrator);
+ assert.equal(noOp.body.updated,false);
+ const elevated=await h.call('access',{},true,{...moderator,ciudades:['DOL'],acciones:['Eventos.rechazar']},administrator);
+ assert.equal(elevated.status,403);
+ const previouslyAuthorized=await worker.issue2(h.env,{sid:'B',rol:'ADMIN_LOCAL',perfil:'MODERADOR',ciudades:['DOL'],permisos:{acciones:moderator.acciones},sv:0,access_revision:h.rows.superadmins.get('B').access_revision});
+ assert.equal((await h.call('access',{},true,moderator)).status,200);
+ assert.equal((await h.call('access',{suscriptor_id:'B'},true,null,administrator)).status,403);
+ assert.equal((await worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+previouslyAuthorized}}))).ok,false);
+ assert.equal((await h.call('access',{},true,{...moderator,activo:false})).status,200);
+ assert.equal(h.writes.length,4);
+ t.diagnostic(JSON.stringify({assignment:measured(allowed.report),identical:measured(noOp.report)}));
+});
+
+test('circuito durable de vínculos: una revocación por persona, ingreso concurrente y recuperación tras perder el acuse',async t=>{
+ const h=setup(t),sid='A',aid='NEGOCIO';
+ const relation={id:'R',suscriptor_id:sid,anunciante_id:aid,rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true};
+ const admin={id:aid,funcionalidades:'EVENTOS',revision_titularidad:'r1'};
+ h.rows.suscriptor_anunciante.set(relation.id,relation);h.rows.anunciantes_administracion.set(aid,admin);
+ await h.sourceDb.prepareRelationshipAuthority192();
+ const token=await worker.issueSession(h.env,{sid,sv:0,auth:[relation]});
+ const check=token=>worker.verifySubscriberSessionRaw143(h.env,new Request('https://ensayo.invalid/commerce',{headers:{Authorization:'Bearer '+token}}));
+ assert.equal((await check(token)).ok,true);
+ const report={operations:{}};
+ h.env.__gldRequestReport119=report;
+ const db=worker.withPrivateCacheV46(worker.requestDb119(h.sourceDb,report),h.env);
+ const getGeneration=()=>worker.subscriberSessionState(h.env,sid);
+ const mutate=(before,config,revision,activo)=>db.commitPatches([
+  {collection:'suscriptor_anunciante',id:'R',before,patch:{activo},options:{updateTime:'revision'}},
+  {collection:'anunciantes_administracion',id:aid,before:config,patch:{revision_titularidad:revision},options:{updateTime:'revision'}}
+ ]);
+ let unblock,started;
+ const entered=new Promise(resolve=>{started=resolve;});
+ h.holdCommit(()=>new Promise(resolve=>{unblock=resolve;started();}));
+ const pending=mutate(relation,admin,'r2',false);
+ await entered;
+ assert.equal((await check(token)).ok,false);
+ assert.equal((await getGeneration()).version,1);
+ let readFinished=false;
+ const login=()=>worker.subscriberLoginV2({env:h.env,db:{...h.sourceDb,loginAccount:async()=>h.rows.suscriptores.get(sid)},body:{mail:'a@example.invalid',clave:'credencial-fixture'}});
+ const concurrent=login().then(result=>{readFinished=true;return result;});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(readFinished,false);
+ unblock();await pending;
+ assert.equal(report.auth_store201.rows_written,1);
+ const during=await concurrent;
+ assert.equal(during.success,true);
+ assert.equal(worker.sessionAllows(await check(during.token),aid,'eventos'),false);
+ assert.equal((await getGeneration()).version,1);
+ assert.equal(h.calls.length,2);
+ t.diagnostic(JSON.stringify({relation_commit:measured(report),source_writes:h.writes.length}));
+ h.holdCommit(null);h.failCommit();
+ await assert.rejects(mutate(h.rows.suscriptor_anunciante.get('R'),h.rows.anunciantes_administracion.get(aid),'r3',true));
+ assert.equal((await getGeneration()).version,2);
+ await assert.rejects(h.sourceDb.relationshipAuthority192({sid}),error=>error.status===503);
+ assert.equal(h.calls.length,2);
+ const writes=h.writes.length;
+ h.restart();await h.sourceDb.prepareRelationshipAuthority192();
+ assert.equal((await h.sourceDb.relationshipAuthority192({sid})).rows[0].activo,true);
+ assert.equal((await getGeneration()).version,2);
+ assert.equal(h.calls.length,4);assert.equal(h.writes.length,writes);
 });
