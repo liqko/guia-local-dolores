@@ -4,6 +4,17 @@ import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 import {join,basename} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+// Un único favicon para todas las entradas, incluido el HTML de error publicado.
+export async function prepararFavicons(stage,logo='/plataforma/assets/marca/logo-nuevo-ar.webp'){
+ const pages=(await readdir(join(stage,'plataforma'))).filter(p=>p.endsWith('.html')).map(p=>join(stage,'plataforma',p));
+ if((await readdir(stage)).includes('404.html'))pages.push(join(stage,'404.html'));
+ const tag='<link rel="icon" type="image/webp" href="'+logo+'">';
+ for(const file of pages){
+  const html=await readFile(file,'utf8');
+  const next=html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i,head=>head.replace(/<link\b[^>]*\brel\s*=\s*["'](?:shortcut )?icon["'][^>]*>/gi,'').replace(/<head\b[^>]*>/i,opening=>opening+tag));
+  if(next!==html)await writeFile(file,next);
+ }
+}
 export async function versionarRecursos(stage){
  const prefix='/plataforma/assets/app/';
  const files=new Map();
@@ -84,8 +95,11 @@ export async function versionarRecursos(stage){
   const html=await readFile(join(stage,'plataforma',page),'utf8');
   if(/\bsrc=["']\/plataforma\/assets\/app\/[a-f0-9]+-territorio-cache\.js/i.test(html))throw Error('Catálogo territorial inmovilizado: '+page);
  }
+ await prepararFavicons(stage,logo);
  return {pages,resources:files.size,files:Object.fromEntries(files)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- console.log(JSON.stringify(await versionarRecursos(process.argv[2]||'hosting-public')));
+ const stage=process.argv[2]||'hosting-public';
+ if(process.argv.includes('--favicon-only'))await prepararFavicons(stage);
+ else console.log(JSON.stringify(await versionarRecursos(stage)));
 }

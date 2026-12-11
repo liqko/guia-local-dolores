@@ -1,3 +1,8 @@
+## 11/12/2026 — Favicon institucional único (candidato)
+
+- Solicitud del titular: reutilizar el logo vigente con bandera argentina `plataforma/assets/marca/logo-nuevo-ar.webp` (WebP cuadrado 500 × 500, 28.958 bytes). El versionador existente incorpora una única referencia al recurso inmutable de marca en cada HTML de plataforma y 404; sustituye el icono provisional de Administración. La vista previa y las páginas SEO generadas referencian el mismo recurso original. Sin nuevas imágenes, Worker, datos, Firestore, KV ni funciones de negocio.
+- Base oficial `6453d18674027b22c60072c911a041d03a87ea46`; pruebas de recursos ampliadas para comprobar unicidad, referencia y reemplazo en preparación de vista previa y Hosting. Pruebas automáticas y comprobación visual productiva pendientes. No se modifica ni publica producción desde esta rama. Consumo previsto: ninguna operación de datos adicional; recurso estático de marca reutilizado, coste físico no medido. Siguiente acción: controles del candidato y autorización de publicación (merge activa Hosting).
+
 ## 11/12/2026 — Correo nativo Cloudflare: recuperación validada en ensayo productivo
 
 - Titular configuró Email Sending para guialocal.ar; capturas del panel acreditan estado de envío activado y DNS configurado. Agregó la vinculación SUBSCRIBER_EMAIL al Worker login y las variables SUBSCRIBER_EMAIL_FROM (noreply@guialocal.ar) y GLD_SUBSCRIBER_MAIL_TRIAL (un destinatario de prueba exacto; se omite su dirección personal en el repositorio). Se mantiene SUSCRIPTORES_RECOVERY_URL y no se habilitó GLD_SUBSCRIBER_MAIL_NATIVE global.
