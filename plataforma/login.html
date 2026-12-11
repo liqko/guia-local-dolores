@@ -8090,7 +8090,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   async function obtenerAutorizaciones_(){
     if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id || !gldSubscriberToken) return [];
+    const cuenta=sesionSuscriptor,token=gldSubscriberToken;
     const data=await apiSuscriptores_({action:'session'});
+    if(cuenta!==sesionSuscriptor||token!==gldSubscriberToken) return [];
     if(!data || data.success!==true){
       throw Object.assign(new Error((data&&(data.message||data.error))||'No se pudo recuperar la sesión.'),{status:data?.http_status});
     }
@@ -8098,6 +8100,43 @@ document.addEventListener('DOMContentLoaded', ()=>{
     try{gldPanelStorage.setItem(SUSCRIPTOR_AUTHS_KEY,JSON.stringify(autorizacionesAnunciante));}catch(_){}
     return autorizacionesAnunciante;
   }
+
+  // Revalidar únicamente al recuperar una sesión visible; no sondear ni volver a cargar la ficha.
+  let permisosEnCurso155=null;
+  function actualizarPermisosSesion155(){
+    if(window.GLD_ADMIN_PANEL155||document.hidden||!sesionSuscriptor||!gldSubscriberToken||
+       !document.getElementById('panel-dashboard')?.classList.contains('active'))return;
+    if(permisosEnCurso155)return permisosEnCurso155;
+    const cuenta=sesionSuscriptor,token=gldSubscriberToken,contexto=sesion;
+    const vigente=()=>cuenta===sesionSuscriptor&&token===gldSubscriberToken&&contexto===sesion;
+    permisosEnCurso155=(async()=>{
+      try{
+        const rows=await obtenerAutorizaciones_();
+        if(!vigente()||!contexto)return;
+        const rel=rows.find(x=>String(x.anunciante_id)===String(contexto.id)&&x.activo!==false);
+        if(!rel){
+          limpiarContextoAnunciante_();
+          if(rows.length){renderSeleccionAnunciante_();mostrarPanel('seleccionar-anunciante');}
+          else mostrarPanel('no-autorizado');
+          return;
+        }
+        contexto.relacion_autorizacion={...contexto.relacion_autorizacion,...rel};
+        window.updateDashboardModulesFromData?.({administracion:contexto.administracion||{}});
+        aplicarFuncionalidadesConfiguradas198();
+      }catch(error){
+        if(!vigente())return;
+        if(error.status===401){
+          cerrarSesionCompleta_();
+          const msg=document.getElementById('login-msg');if(msg)msg.textContent=error.message;
+        }else{
+          const msg=document.getElementById('dashboard-load-status');if(msg)msg.textContent='No se pudieron comprobar los permisos. Reintentá al volver al panel.';
+        }
+      }
+    })().finally(()=>{permisosEnCurso155=null;});
+    return permisosEnCurso155;
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizarPermisosSesion155();});
+  window.addEventListener('focus',actualizarPermisosSesion155);
 
   function renderSeleccionAnunciante_(){
     const bien=document.getElementById('suscriptor-bienvenida');
@@ -9708,6 +9747,15 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
         tab.style.display=(habilitadoPorPlan && habilitadoPorUsuario) ? '' : 'none';
       });
+      const revoked=Object.keys(tabs).find(k=>tabs[k]?.classList.contains('tab-active')&&tabs[k].style.display==='none');
+      if(revoked){
+        // No dejar datos ni controles de un módulo revocado a la vista, aunque haya una carga en curso.
+        hideAll();
+        setTabActive('inicio');
+        inicioPanel?.classList.remove('hidden-panel');
+        if(moduleRuntime[revoked]&&moduleRuntime[revoked].status!=='loading')resetRuntimeState(moduleRuntime[revoked]);
+        const navigation=document.getElementById('dashboard-navigation');if(navigation)navigation.open=false;
+      }
       const infoDetails=document.getElementById('dashboard-informacion');
       if(infoDetails){
         infoDetails.hidden=tabs.modificar_datos?.style.display==='none';

@@ -285,3 +285,25 @@ test('matriz Anunciante: cambio de facultades sobre una sesión abierta, identid
  assert.equal(h.calls.length,initialReads);
  t.diagnostic(JSON.stringify({roleChange:measured(saved.report),noOp:measured(repeat.report),sourceReadsRoutine:h.calls.length-initialReads}));
 });
+
+test('PR125: coste incremental de verificar facultades con una sesión vigente, autoridad caliente',async t=>{
+ const h=setup(t),sid='A',aid='NEGOCIO';
+ const relation={anunciante_id:aid,rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true};
+ await h.sourceDb.prepareRelationshipAuthority192();
+ const plain=await worker.issueSession(h.env,{sid,sv:0,auth:[]});
+ const linked=await worker.issueSession(h.env,{sid,sv:0,auth:[relation]});
+ const n=h.calls.length,w=h.writes.length;
+ const check=async token=>{
+  const report={operations:{}};h.env.__gldRequestReport119=report;
+  const session=await worker.verifySubscriberSessionRaw143(h.env,new Request('https://ensayo.invalid/commerce',{headers:{Authorization:'Bearer '+token}}));
+  assert.equal(session.ok,true);
+  return {session,report:measured(report)};
+ };
+ const baseline=await check(plain),candidate=await check(linked);
+ assert.equal(worker.sessionAllows(candidate.session,aid,'eventos'),true);
+ const a=baseline.report.admin_store126?.calls||0,b=candidate.report.admin_store126?.calls||0;
+ assert.equal(b-a,1);
+ assert.equal(h.calls.length,n);assert.equal(h.writes.length,w);
+ assert.deepEqual(candidate.report.operations,{});
+ t.diagnostic(JSON.stringify({authorizationBaselineWithoutRelations:baseline.report,authorizationWithRelations:candidate.report,additionalRoleActorCalls:b-a,sourceReads:0,sourceWrites:0}));
+});

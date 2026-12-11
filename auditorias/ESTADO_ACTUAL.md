@@ -1,3 +1,10 @@
+## 11/12/2026 — PR #125: revalidación visual y medición incremental de autorización
+
+- Continuación sobre 04137022, cinco controles previos aprobados (48892602281, 48892602337, 48892602299, 48892602329, 48892602389). Worker 246 oficial preservado; sin cambios de backend en esta intervención.
+- Anunciante revalida la sesión mediante el POST existente al recuperar foco/visibilidad, deduplica solicitudes concurrentes, reaplica facultades a las pestañas y retira de la vista un módulo revocado; 401 retorna al ingreso. Gran Hermano delegado comprueba vigencia con GET /roles al recuperar foco/visibilidad; 401 de la ruta administrativa común retira el panel y cierra la sesión. No se agrega sondeo periódico ni autoridad paralela. La pestaña activa sin interacción no recibe aviso espontáneo: actualización visual inmediata entre dispositivos todavía no acreditada.
+- Se incorpora ensayo incremental de autorización caliente comparando mismo SID con/sin vínculos; mide llamadas actor/filas y verifica ausencia de lecturas/escrituras de fuente. Es comparación aislada del diferencial, no coste HTTP facturado ni comparación productiva. CI y verificación de interfaz pendientes.
+- Pendiente la matriz completa por acción y todas las asignaciones/jurisdicciones aún no delegables; no habilitar casillas que no estén protegidas en el servidor. No integrar, instalar ni publicar.
+
 ## 11/12/2026 — PR #125: facultades configurables de Anunciante y autorización vigente
 
 - Base cfc14350f1d287bd5dbd8ee22c50f32cb988c2ab, main 2576d3559, Worker 246 oficial blob 35ee792845aeb0f539eceab12ec51b798bf31d80. Cuatro controles previos confirmados success: 48889456416, 48889456551, 48889456539, 48889456528. No se repiten manualmente.

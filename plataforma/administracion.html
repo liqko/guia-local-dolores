@@ -653,11 +653,36 @@ async function ghAdminRequestRaw143(path,data={},method='GET'){
     });
   }
 
+  const requestedToken=TOKEN;
   const r=await fetch(url,opts);
   const j=await r.json();
-  if(!r.ok||!j.success) throw new Error(j.message||j.error||'Error');
+  if(r.status===401&&requestedToken&&TOKEN===requestedToken)ghCerrarSesionRevocada155(j.message);
+  if(!r.ok||!j.success) throw Object.assign(new Error(j.message||j.error||'Error'),{status:r.status});
   return j;
 }
+
+function ghCerrarSesionRevocada155(message){
+  TOKEN='';GH_ADMIN_ACCESS={};
+  localStorage.removeItem('gld_superadmin_token');
+  window.dispatchEvent(new Event('gld-diagnostics-logout'));
+  window.gldConsumoAdminV68?.('');
+  document.getElementById('app').style.display='none';
+  document.getElementById('login').style.display='block';
+  document.getElementById('loginMsg').textContent=message||'Los permisos cambiaron. Volvé a ingresar.';
+}
+
+let ghPermisosEnCurso155=null;
+function ghRevalidarSesion155(){
+  if(document.hidden||!TOKEN||GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||document.getElementById('app').style.display==='none')return;
+  if(ghPermisosEnCurso155)return ghPermisosEnCurso155;
+  // La ruta y la autoridad vigentes ya deniegan revisiones revocadas.
+  ghPermisosEnCurso155=ghAdminRequestRaw143('/roles').catch(error=>{
+    if(error.status!==401&&TOKEN)document.getElementById('ghSesionConexionEstado').textContent='No se pudo comprobar la vigencia de los permisos.';
+  }).finally(()=>{ghPermisosEnCurso155=null;});
+  return ghPermisosEnCurso155;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ghRevalidarSesion155();});
+window.addEventListener('focus',ghRevalidarSesion155);
 
 
 let GH_EDIT_BASE=null;
@@ -1333,10 +1358,7 @@ async function abrirApp(prefetched=null){
     document.getElementById('ghSesionConexionEstado').removeAttribute('data-atrasada');
     window.gldConsumoAdminV68?.('');
     if(e.status===401||e.status===403){
-      TOKEN='';localStorage.removeItem('gld_superadmin_token');
-      document.getElementById('login').style.display='block';
-      document.getElementById('app').style.display='none';
-      document.getElementById('loginMsg').textContent=e.message||'La sesión ya no es válida.';
+      ghCerrarSesionRevocada155(e.message||'La sesión ya no es válida.');
     }else{
       document.getElementById('login').style.display='none';
       document.getElementById('app').style.display='block';
