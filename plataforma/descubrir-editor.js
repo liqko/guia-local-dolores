@@ -22,7 +22,7 @@ function cityPlaces(book,city){
   for(const item of list(catalogs[collection]))if(item&&typeof item==='object')names.set(text(item[key]||item.id),text(item.nombre));
  }
  const classified=v=>/^(?:lugares? de interes|sitios? de interes)(?: (?:turistico|historico|cultural))?$/.test(norm(v));
- const match=v=>classified(typeof v==='object'?v.nombre||names.get(text(v.categoria_id||v.segmento_id||v.actividad_id||v.id)):names.get(text(v))||v);
+ const match=v=>classified(v&&typeof v==='object'?v.nombre||names.get(text(v.categoria_id||v.segmento_id||v.actividad_id||v.id)):names.get(text(v))||v);
  const result=[];
  for(const a of guide.results){
   if(a.bloqueado18||a.contenido_adulto===true)continue;
