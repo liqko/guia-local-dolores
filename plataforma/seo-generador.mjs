@@ -29,7 +29,7 @@ const appLink = (city,extra={}) => {
   return u.href;
 };
 const html = ({title,description,canonical,body,structured,destination}) => '<!doctype html>\n'+
-  '<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+  '<html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
   '<title>'+escapeHtml(title)+'</title><meta name="description" content="'+escapeHtml(description)+'">'+
   '<meta name="robots" content="index,follow"><link rel="canonical" href="'+canonical+'">'+
   '<meta property="og:type" content="website"><meta property="og:title" content="'+escapeHtml(title)+'">'+
@@ -279,7 +279,7 @@ export async function generarSeoPublico(hostingDir,options={}){
     }
   }
   const directoryTitle='Ciudades de Guía Local | Comercios, eventos y servicios';
-  await write('seo/index.html','<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+directoryTitle+'</title><meta name="robots" content="index,follow"><link rel="canonical" href="'+ORIGIN+'/seo/"></head><body><main><h1>Ciudades de Guía Local</h1><p>Consultá los comercios, servicios y publicaciones disponibles por ciudad.</p><ul>'+cityLinks.join('')+'</ul><p><a href="'+ORIGIN+'/">Inicio de Guía Local</a></p></main></body></html>');
+  await write('seo/index.html','<!doctype html><html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+directoryTitle+'</title><meta name="robots" content="index,follow"><link rel="canonical" href="'+ORIGIN+'/seo/"></head><body><main><h1>Ciudades de Guía Local</h1><p>Consultá los comercios, servicios y publicaciones disponibles por ciudad.</p><ul>'+cityLinks.join('')+'</ul><p><a href="'+ORIGIN+'/">Inicio de Guía Local</a></p></main></body></html>');
   const xml='<?xml version="1.0" encoding="UTF-8"?>\n'+(options.fingerprint?'<!-- gld-seo-sha256 '+options.fingerprint+' -->\n':'')+
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
     unique([ORIGIN+'/',ORIGIN+'/descubrir',...urls]).sort().map(url=>'  <url><loc>'+escapeHtml(url)+'</loc></url>').join('\n')+'\n</urlset>\n';
