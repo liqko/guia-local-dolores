@@ -2719,9 +2719,10 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return html;
         }
 
-        function renderBanner(banner,idx){return window.GLD_PUBLICIDAD.render(banner,idx);}
+        function publicidadSegura_(method,fallback,...args){try{const api=window.GLD_PUBLICIDAD;return typeof api?.[method]==='function'?api[method](...args)??fallback:fallback;}catch(error){console.warn('Publicidad no disponible',method,error);return fallback;}}
+        function renderBanner(banner,idx){return publicidadSegura_('render','',banner,idx);}
 
-        function initBannerObservers(){window.GLD_PUBLICIDAD.init();}
+        function initBannerObservers(){publicidadSegura_('init',undefined);}
 
         const pendingYouTubePlayers = [];
         let youtubeApiLoading = false;
@@ -2868,7 +2869,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
 
         function shuffleArray(arr) { for (let i = arr.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } }
         function bannerKey(b) { return (b && (b.img || b.media || b.url || b.cta)) ? (b.img || b.media || b.url || b.cta) : JSON.stringify(b); }
-        function buildBannerSequence(slots){return window.GLD_PUBLICIDAD.sequence(banners,slots,publicidadContexto);}
+        function buildBannerSequence(slots){const result=publicidadSegura_('sequence',[],banners,slots,publicidadContexto);return Array.isArray(result)?result:[];}
 
         function renderNormales(normales, cantidadDestacadas) {
           let html = '';
@@ -2885,7 +2886,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           });
           if(!publicidadContexto.constrained&&normales.length<=cada&&(normales.length||cantidadDestacadas)&&bannerSeq[0])html+=renderBanner(bannerSeq[0],'final-corto');
           if (normales.length === 0 && !cantidadDestacadas) html = cercaCheck.checked&&cercaPosicion ? `<div class="no-tags-msg gld-cerca-vacio">No encontramos establecimientos con ubicación registrada dentro de la distancia seleccionada. Puede haber comercios o servicios de esta categoría que todavía no cargaron su ubicación en Google Maps. Desactivá «Cerca de mí» para ver todos los resultados.</div>` : `<div class="no-tags-msg">No se encontraron resultados para tu búsqueda.</div>`;
-          if(publicidadDistribucion194.habilitado)html+=window.GLD_PUBLICIDAD.exceptionalHtml(banners,bannerSeq,publicidadContexto);
+          if(publicidadDistribucion194.habilitado)html+=publicidadSegura_('exceptionalHtml','',banners,bannerSeq,publicidadContexto);
           contenedor.innerHTML = html;
           initBannerObservers(); attachCtaHandlers(); attachReplayHandlers();
         }
