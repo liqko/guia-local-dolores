@@ -14012,7 +14012,7 @@ function mergeGhPublished219(previous,delta,cutoff){
  return validateGhPublished219({cutoff,cities,...(recoveredAt===undefined?{}:{recoveredAt}),...(territory?{territory}:{}),...(delta.hostingVersion||(previous?.cutoff===cutoff&&previous.hostingVersion)?{hostingVersion:delta.hostingVersion??previous?.hostingVersion}:{}),...(delta.catalogRevision||previous?.catalogRevision?{catalogRevision:delta.catalogRevision??previous?.catalogRevision}:{})},cutoff);
 }
 /** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {GLDRecord228[]} subscribers */
-async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {GLDSourceDb228|null} */ (null)){
+async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {GLDSourceDb228|null} */ (null),cutoff=cityBookBoundary(cityBookDay(Date.now()))){
  const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(scoped);
  // Source reads are permitted only in this daily producer, never on entry.
  const source=preparedSource||observeDbV41(createDb(scoped),report);
@@ -14028,7 +14028,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
  if(!await cache.get(GH_FIXED_PACKET_KEY169)&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
  const [inbox,fixed,territory,territory_public,advertisers,recent]=await Promise.all([
   prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY),
-  Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cityBookBoundary(cityBookDay(Date.now())),0,true):null,
+  Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cutoff,0,true):null,
  ]);
  if(!territory||!Array.isArray(territory.ciudades)||!Array.isArray(advertisers?.results))throw httpError('Los índices privados del ingreso no están preparados.',503);
  // Scope proofs are computed during publication. Missing proof never grants access.
@@ -14123,21 +14123,21 @@ class PrivateDaily195 {
    };
    if(body.action==='read'||body.action==='read-dashboard'){
     const value=latest();
-    const result=value?.corte===cutoff?value:{preparado:false,results:null,pendiente_corte:true,...(value?{ultimo:value}:{})};
+    const result=value&&Number(value.corte)>=cityBookBoundary(cityBookDay(cutoff))?value:{preparado:false,results:null,pendiente_corte:true,...(value?{ultimo:value}:{})};
     if(body.action==='read-dashboard'&&value){
      ghPublishedTable219(this.state.storage.sql);
      const row=query('SELECT counts,metadata FROM city_book_gh_summary219 WHERE slot=1')[0];
      if(row){
       try{
        const summary=JSON.parse(row.counts),metadata=JSON.parse(row.metadata);
-       if(metadata?.cutoff===summary?.cutoff&&metadata.revisions&&typeof metadata.revisions==='object'&&!Array.isArray(metadata.revisions)&&Object.values(metadata.revisions).every(rev=>Number.isSafeInteger(rev)&&rev>0)&&Number.isSafeInteger(summary?.cutoff)&&summary.cutoff>0&&summary.cutoff===cityBookBoundary(cityBookDay(summary.cutoff))&&summary.cutoff<=cutoff&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
+       if(metadata?.cutoff===summary?.cutoff&&metadata.revisions&&typeof metadata.revisions==='object'&&!Array.isArray(metadata.revisions)&&Object.values(metadata.revisions).every(rev=>Number.isSafeInteger(rev)&&rev>0)&&validBookTime153(summary?.cutoff)&&summary.cutoff<=cutoff&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
         result.public_summary={cutoff:summary.cutoff,counts:Object.fromEntries(GH_PUBLISHED_GROUPS219.map(key=>[key,summary.counts[key]])),...(Number.isSafeInteger(metadata.recoveredAt)&&metadata.recoveredAt>=summary.cutoff&&metadata.recoveredAt<summary.cutoff+CITY_BOOK_DAY_MS?{recoveredAt:metadata.recoveredAt}:{})};
       }catch{/* Un resumen dañado no invalida la copia privada. */}
      }
     }
     return Response.json({value:result,metrics});
    }
-   if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(Date.now())))throw Error('El corte privado no corresponde a la publicación diaria vigente.');
+   if(!validBookTime153(cutoff)||cutoff>Date.now()||cityBookDay(cutoff)!==cityBookDay(Date.now()))throw Error('El corte privado no corresponde a la edición vigente.');
    const row=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
    const valid=decode(row);
    const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET '+(Number(WORKER_VERSION)>=232?1:2)+'))',cutoff);
@@ -14191,7 +14191,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
     }
    }
    const results=index.results.map((/** @type {GLDRecord228} */ row)=>{const sid=String(row.suscriptor_id||row.id);return {...row,fecha_nacimiento:Object.hasOwn(row,'fecha_nacimiento')?birthDateOnly_(row.fecha_nacimiento)||'':previous.get(sid)?.fecha_nacimiento??legacy.get(sid)??''};});
-   const admin=await prepareEntry195(this.env,report,results,source);
+   const admin=await prepareEntry195(this.env,report,results,source,cutoff);
    const value={preparado:true,version:Number(WORKER_VERSION)>=232?232:195,corte:cutoff,preparado_en:new Date().toISOString(),results,admin};
    if(!validPrivateEdition195(value,cutoff))throw Error('La edición privada incompleta no puede reemplazar a la última válida.');
    const encoded=JSON.stringify(value);if(new TextEncoder().encode(encoded).length>1800000)throw Error('El listado general supera el tamaño seguro. No se publicó una copia incompleta.');
@@ -14204,7 +14204,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
 }
 const PRIVATE_DAILY_REQUEST195=new WeakMap();
 /** @param {GLDActorEnvironment231} env @param {string} action */
-async function dailySubscribers195(env,action,cutoff=cityBookBoundary(cityBookDay(Date.now()))){
+async function dailySubscribers195(env,action,cutoff=Date.now()){
  if(action==='read'&&env.__gldRequestReport119&&PRIVATE_DAILY_REQUEST195.has(env))return PRIVATE_DAILY_REQUEST195.get(env);
  const work=(async()=>{
   if(!env.GLD_PUBLIC_CACHE)return {preparado:false,results:null};
@@ -14702,11 +14702,24 @@ function cityBookCaptureEnabled(/** @type {GLDRecord228} */ env){
 /** @param {GLDTrackedCityStore231|null|undefined} def @returns {def is GLDTrackedCityStore231} */
 const cityBookTracked191=def=>!!def&&Object.values(PUBLIC_FEATURES191).some(spec=>spec.store?.module===def.module);
 function cityBookDay(/** @type {number} */ now) { return Math.floor((now - 4 * 3600000) / CITY_BOOK_DAY_MS); }
+const CITY_BOOK_EPOCH153=1000000000000;
+const CITY_BOOK_HALF153=43200000;
+/** @param {unknown} value @returns {value is number} */
+function validBookTime153(value){return typeof value==='number'&&Number.isSafeInteger(value)&&value>=CITY_BOOK_EPOCH153&&value<=8640000000000000;}
+/** @param {number} key */
+function cityBookInstant153(key){return key>=CITY_BOOK_EPOCH153?key:cityBookBoundary(key);}
+/** @param {number} stamp */
+function cityBookLegacyCeil153(stamp){return Math.ceil((stamp-4*3600000)/CITY_BOOK_DAY_MS);}
+/** @param {number} stamp */
+function cityBookSince153(stamp){const at=cityBookInstant153(stamp);return [at,cityBookLegacyCeil153(at),CITY_BOOK_EPOCH153];}
+/** @param {number} now */
+function scheduledBookCut153(now){return Math.floor((now-4*3600000)/CITY_BOOK_HALF153)*CITY_BOOK_HALF153+4*3600000;}
 /** @param {string|null|undefined} previous @param {number} day @param {unknown} value @param {unknown} before */
 function cityBookHistory(previous, day, value, before) {
  /** @type {GLDCityHistoryEntry231[]} */
  const entries=JSON.parse(previous||'[]');
- const history=entries.filter(([date])=>date>=day-CITY_BOOK_HORIZON),last=history.at(-1);
+ const horizon=cityBookBoundary(cityBookDay(cityBookInstant153(day))-CITY_BOOK_HORIZON);
+ const history=entries.filter(([date])=>cityBookInstant153(date)>=horizon),last=history.at(-1);
  if(last?.[0]===day){history.pop();before=last[2];}
  history.push([day,value,before]);
  return JSON.stringify(history);
@@ -14845,9 +14858,9 @@ class GldPublicCache119 {
  }
  /** @param {string} key @param {GLDTrackedCityStore231|null|undefined} def @param {number} from @param {number} to */
  async cityBookChanges(key,def,from,to){
-  const currentDay=cityBookDay(Date.now());
+  const now=Date.now(),start=cityBookInstant153(from),end=cityBookInstant153(to);
   if(!cityBookCaptureEnabled(this.env)||!cityBookTracked191(def)||!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||
-     from<currentDay-CITY_BOOK_HORIZON||to>currentDay||from>=to)throw Error('Invalid publication window');
+     start<cityBookBoundary(cityBookDay(now)-CITY_BOOK_HORIZON)||end>now||start>=end)throw Error('Invalid publication window');
   this.ensureCityBookColumns();
   // Las copias sin diario se materializan durante el corte, no por visitante: una ausencia
   // real queda vacía y una copia heredada conserva sus filas.
@@ -14856,14 +14869,14 @@ class GldPublicCache119 {
    this.state.storage.transactionSync(()=>this.initialize(legacy??{[def.field]:[]},def));
   }
   if(VETO_MODULES235.has(def.module))await this.prepareVeto235(key,def);
-  const rows=this.query('SELECT id,book_history FROM entities WHERE book_day>=? ORDER BY book_day,id',from);
+  const rows=this.query('SELECT id,book_history FROM entities WHERE book_day>=? OR (book_day>=? AND book_day<?) ORDER BY book_day,id',...cityBookSince153(start));
   const changes=[];
   for(const {id,book_history:history} of rows){
    /** @type {GLDCityHistoryEntry231[]} */
    const entries=JSON.parse(history);
    for(let index=entries.length-1;index>=0;index--){
     const [day,value]=entries[index];
-    if(day>=from&&day<to){changes.push({id,value});break;}
+    const at=cityBookInstant153(day);if(at>=start&&at<end){changes.push({id,value});break;}
    }
   }
   // This operation is available only through the internal DO binding.
@@ -14871,15 +14884,15 @@ class GldPublicCache119 {
  }
  /** @param {string} key @param {GLDTrackedCityStore231|null|undefined} def @param {number} to @param {string[]|null|undefined} ids */
  async cityBookRead(key,def,to,ids,live=false,readOnly=false){
-  const now=cityBookDay(Date.now());
+  const now=Date.now(),end=cityBookInstant153(to);
   if(!cityBookCaptureEnabled(this.env)||!cityBookTracked191(def)||
-     !Number.isSafeInteger(to)||to>now||to<now-CITY_BOOK_HORIZON||(live&&(!ids?.length||to!==now)))throw Error('Invalid publication cutoff');
+     !Number.isSafeInteger(to)||end>now||end<cityBookBoundary(cityBookDay(now)-CITY_BOOK_HORIZON)||(live&&(!ids?.length||cityBookDay(end)!==cityBookDay(now))))throw Error('Invalid publication cutoff');
   this.ensureCityBookColumns();
   /** @param {string|null|undefined} history @param {unknown} value */
   const atCut=(history,value)=>{
    /** @type {GLDCityHistoryEntry231[]} */
    const entries=JSON.parse(history||'[]');
-   const later=entries.find(([day])=>day>=to);
+   const later=entries.find(([day])=>cityBookInstant153(day)>=end);
    if(!later)return value;
    if(later.length<3||later[2]===undefined)throw Error('Publication history needs a new baseline');
    return later[2];
@@ -14903,8 +14916,8 @@ class GldPublicCache119 {
    return {value:{[def.field]:sortPublicCity119(key,rows)}};
   }
   const current=await this.read(key,def,readOnly);
-  if(def.bootstrapOnce&&Number(current?.__gld_bootstrap_at||0)>=cityBookBoundary(to))throw Error('El origen nuevo necesita un corte posterior a su preparación inicial');
-  const later=this.query('SELECT id,book_history FROM entities WHERE book_day>=?',to);
+  if(def.bootstrapOnce&&Number(current?.__gld_bootstrap_at||0)>=end)throw Error('El origen nuevo necesita un corte posterior a su preparación inicial');
+  const later=this.query('SELECT id,book_history FROM entities WHERE book_day>=? OR (book_day>=? AND book_day<?)',...cityBookSince153(end));
   if(!later.length)return {value:current};
   const rows=new Map((current?.[def.field]||[]).map((/** @type {GLDRecord228} */ row)=>[String(row[def.id]||row.id||''),row]));
   for(const {id,book_history:history} of later){
@@ -15287,10 +15300,9 @@ class GldPublicCache119 {
   }
   const {city,module,cutoff,ids}=input;
   if(!valid(city,160)||!valid(module,64)||!Number.isSafeInteger(cutoff)||!Array.isArray(ids)||ids.length>2000||ids.some(id=>!valid(id,180)))throw Error('Invalid protected read');
-  const day=cityBookDay(cutoff);
   // Un cambio de regla posterior al corte o una urgencia sobre la fila conservan la versión enmascarada.
-  if(this.query('SELECT 1 FROM city_book_shared WHERE day>=? LIMIT 1',day).length)return {rows:[]};
-  const urgent=new Set(this.query('SELECT DISTINCT id FROM city_book_urgent_guard223 WHERE day>=? AND city=? AND module=?',day,city,module).map(row=>String(row.id)));
+  if(this.query('SELECT 1 FROM city_book_shared WHERE day>=? OR (day>=? AND day<?) LIMIT 1',...cityBookSince153(cutoff)).length)return {rows:[]};
+  const urgent=new Set(this.query('SELECT DISTINCT id FROM city_book_urgent_guard223 WHERE (day>=? OR (day>=? AND day<?)) AND city=? AND module=?',...cityBookSince153(cutoff),city,module).map(row=>String(row.id)));
   const rows=[];
   for(const id of ids){
    if(urgent.has(id))continue;
@@ -15354,13 +15366,13 @@ class GldPublicCache119 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_once224 (name TEXT PRIMARY KEY,to_day INTEGER NOT NULL,done INTEGER NOT NULL DEFAULT 0)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_urgent_guard223 (day INTEGER NOT NULL,city TEXT NOT NULL,module TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(day,city,module,id))');
   if(input.op==='city-book-guard-urgent'){
-   if(input.day!==cityBookDay(Date.now())||!Array.isArray(input.guards)||input.guards.length>10000||input.guards.some((/** @type {{ city: unknown; module: unknown; id: string | unknown[]; }} */ g)=>typeof g.city!=='string'||typeof g.module!=='string'||typeof g.id!=='string'||!g.id||g.id.length>180))throw Error('Protección urgente inválida');
+   if((!validBookTime153(input.day)?input.day!==cityBookDay(Date.now()):input.day>Date.now()||input.day<Date.now()-120000)||!Array.isArray(input.guards)||input.guards.length>10000||input.guards.some((/** @type {{ city: unknown; module: unknown; id: string | unknown[]; }} */ g)=>typeof g.city!=='string'||typeof g.module!=='string'||typeof g.id!=='string'||!g.id||g.id.length>180))throw Error('Protección urgente inválida');
    this.state.storage.transactionSync(()=>{const before=this.metrics.rows_written;for(const g of input.guards)this.query('INSERT OR IGNORE INTO city_book_urgent_guard223(day,city,module,id) VALUES(?,?,?,?)',input.day,g.city,g.module,g.id);if(this.metrics.rows_written!==before)this.query('INSERT INTO city_book_shared_revision(slot,revision) VALUES(1,1) ON CONFLICT(slot) DO UPDATE SET revision=revision+1');});return {ok:true};
   }
   if(input.op==='city-book-mark-shared'){
    if(typeof input.kind!=='string'||!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(input.kind))throw Error('Invalid shared kind');
    if(input.dep!==undefined&&!vetoDependencyKey235(input.dep?.key))throw Error('Invalid publication dependency');
-   const day=cityBookDay(Date.now());
+   const day=Date.now();
    if(input.dep)this.vetoDepsTable235();
    this.state.storage.transactionSync(()=>{
     this.query('INSERT OR IGNORE INTO city_book_shared(day,kind) VALUES(?,?)',day,input.kind);
@@ -15405,8 +15417,9 @@ class GldPublicCache119 {
    return {ok:true};
   }
   if(input.op==='city-book-shared-changes'){
-   const rows=this.query('SELECT day,kind FROM city_book_shared WHERE day>=?',input.from);
-   return {kinds:[...new Set(rows.filter(row=>row.day<input.to).map(row=>row.kind))],later:rows.some(row=>row.day>=input.to),generation:this.query('SELECT revision FROM city_book_shared_revision WHERE slot=1')[0]?.revision??0,due:this.query('SELECT kind,city FROM city_book_due WHERE day>=? AND day<?',input.from,input.to),urgentGuards:this.query('SELECT DISTINCT city,module,id FROM city_book_urgent_guard223 WHERE day>=? ORDER BY city,module,id LIMIT 10001',input.to)};
+   const start=cityBookInstant153(input.from),end=cityBookInstant153(input.to);
+   const rows=this.query('SELECT day,kind FROM city_book_shared WHERE day>=? OR (day>=? AND day<?)',...cityBookSince153(start));
+   return {kinds:[...new Set(rows.filter(row=>cityBookInstant153(row.day)<end).map(row=>row.kind))],later:rows.some(row=>cityBookInstant153(row.day)>=end),generation:this.query('SELECT revision FROM city_book_shared_revision WHERE slot=1')[0]?.revision??0,due:this.query('SELECT DISTINCT kind,city FROM city_book_due WHERE (day>=? AND day<=?) OR (day>=? AND day<?)',start,end,cityBookLegacyCeil153(start),cityBookLegacyCeil153(end)),urgentGuards:this.query('SELECT DISTINCT city,module,id FROM city_book_urgent_guard223 WHERE day>=? OR (day>=? AND day<?) ORDER BY city,module,id LIMIT 10001',...cityBookSince153(end))};
   }
   if(input.op==='city-book-recovery-track'||input.op==='city-book-recovery-list'){
    this.sql.exec('CREATE TABLE IF NOT EXISTS city_book_recovery (aid TEXT PRIMARY KEY, since INTEGER NOT NULL)');
@@ -15435,7 +15448,7 @@ class GldPublicCache119 {
   if('city' in input||['city-book-archive-catalog232','city-book-archive-catalog-transition232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232'].includes(input.op))return this.cityBookArchive232(input,checkpoint());
   if(input.op!=='city-book-commit')throw Error('Operación de edición inválida');
   const {cutoff}=input;
-  if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>Date.now())throw Error('Invalid checkpoint');
+  if(!validBookTime153(cutoff)||cutoff>Date.now())throw Error('Invalid checkpoint');
   this.state.storage.transactionSync(()=>{
    const previous=this.query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff;
    if(previous!==undefined&&cutoff<previous)throw Error('Conflicto: no se confirma una edición anterior a la vigente');
@@ -15444,7 +15457,7 @@ class GldPublicCache119 {
     this.cityBookArchive232({op:'commit',revision:cutoff,revisions:input.gh_summary.revisions,manifest:input.gh_summary.manifest,catalog:input.gh_summary.catalog??undefined},checkpoint());
    }
    this.query('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET cutoff=excluded.cutoff WHERE cutoff<excluded.cutoff',cutoff);
-   this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND to_day<=?',cityBookDay(cutoff));
+   this.query('UPDATE city_book_once224 SET done=1 WHERE done=0 AND ((to_day>=? AND to_day<=?) OR (to_day<? AND to_day<=?))',CITY_BOOK_EPOCH153,cutoff,CITY_BOOK_EPOCH153,cityBookDay(cutoff));
    const confirmedManifest=input.gh_summary?.manifest;
    if(confirmedManifest){
     const revisions=input.gh_summary?.revisions;
@@ -15453,9 +15466,10 @@ class GldPublicCache119 {
        !Array.isArray(entry.deltas)||entry.deltas.some(revision=>!Number.isSafeInteger(revision)||revision<1||revision>=entry.revision)))throw Error('Manifiesto confirmado inválido.');
    }
    if(input.gh_summary){const prior=this.query('SELECT value FROM city_book_gh_summary219 WHERE slot=1')[0];const previousSummary=prior?JSON.parse(prior.value):null;const next=mergeGhPublished219(previousSummary,{...input.gh_summary,catalogRevision:input.archive?input.gh_summary.catalog?.revision:undefined},cutoff);if(previousSummary?.cutoff===cutoff&&Object.entries(previousSummary.cities).some(([city,entry])=>!next.cities[city]||next.cities[city].revision<entry.revision))throw Error('Conflicto: resumen de una edición anterior');const encoded=JSON.stringify(next),metadata=JSON.stringify({cutoff,revisions:Object.fromEntries(Object.entries(next.cities).map(([city,entry])=>[city,entry.revision])),...(confirmedManifest?{manifest:confirmedManifest}:{}),...(next.recoveredAt===undefined?{}:{recoveredAt:next.recoveredAt}),...(next.catalogRevision?{catalogRevision:next.catalogRevision}:{}),...(next.hostingVersion?{hostingVersion:next.hostingVersion}:{})}),counts=JSON.stringify({cutoff,counts:ghPublishedSummary219(next)});this.query('INSERT INTO city_book_gh_summary219(slot,value,metadata,counts) VALUES(1,?,?,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,metadata=excluded.metadata,counts=excluded.counts WHERE value<>excluded.value',encoded,metadata,counts);}
-   this.query('DELETE FROM city_book_shared WHERE day<?',cityBookDay(cutoff)-CITY_BOOK_HORIZON);
-   this.query('DELETE FROM city_book_due WHERE day<?',cityBookDay(cutoff));
-   this.query('DELETE FROM city_book_urgent_guard223 WHERE day<?',cityBookDay(cutoff));
+   const horizon=cityBookBoundary(cityBookDay(cutoff)-CITY_BOOK_HORIZON);
+   this.query('DELETE FROM city_book_shared WHERE (day>=? AND day<?) OR (day<? AND day<?)',CITY_BOOK_EPOCH153,horizon,CITY_BOOK_EPOCH153,cityBookLegacyCeil153(horizon));
+   this.query('DELETE FROM city_book_due WHERE (day>=? AND day<=?) OR (day<? AND day<?)',CITY_BOOK_EPOCH153,cutoff,CITY_BOOK_EPOCH153,cityBookLegacyCeil153(cutoff));
+   this.query('DELETE FROM city_book_urgent_guard223 WHERE (day>=? AND day<?) OR (day<? AND day<?)',CITY_BOOK_EPOCH153,cutoff,CITY_BOOK_EPOCH153,cityBookLegacyCeil153(cutoff));
   });
   return {ok:true};
  }
@@ -15562,12 +15576,12 @@ class GldPublicCache119 {
   if(op==='get')return {value:await this.read(key,def,body.distributionRead===true)};
   if(!['put','delete'].includes(op))throw Error('Invalid public cache operation');
   const bookTracked=cityBookCaptureEnabled(this.env)&&cityBookTracked191(def);
-  const bookDay=bookTracked?cityBookDay(Date.now()):null;
   if(bookTracked)this.ensureCityBookColumns();
   const vetoLocal=VETO_MODULES235.has(def.module);
   if(vetoLocal)this.ensureVetoColumns235();
   const prior=await this.read(key,def),merged=new Map((prior?.[def.field]||[]).map((/** @type {GLDRecord228} */ row)=>[String(row[def.id]||row.id||''),row]));let nextPacket=null;
   this.state.storage.transactionSync(()=>{
+   const bookDay=bookTracked?Date.now():null;
    this.initialize(prior,def);
    if(op==='delete'){
     // Maintenance must compare its observed packet before removing a city.
@@ -15602,12 +15616,10 @@ class GldPublicCache119 {
     if(!stamp&&!samePublicValueInternal(currentRow,a)&&!samePublicValueInternal(currentRow,b))throw Error('Public cache conflict');
     const value=b?JSON.stringify(b):null,source=stamp||current?.stamp||'',position=current?.position??Date.now();
     if(bookDay!==null){
-     const cutoff=body.authorityCutoffs?.[id],closingDay=bookDay-1;
-     // A recovered administrative removal can still reach an uncommitted cut
-     // when the source mutation predates it. Do not backdate additions or
-     // reorder history already written for this entity.
-     const catchUp=!b&&cutoff===cityBookBoundary(bookDay)&&stamp&&Date.parse(stamp)<cutoff&&(current?.book_day??closingDay)<=closingDay;
-     const day=catchUp?closingDay:bookDay;
+     const cutoff=body.authorityCutoffs?.[id];
+     // Sólo las bajas administrativas acreditadas antes de un corte todavía abierto pueden alcanzarlo.
+     const catchUp=!b&&validBookTime153(cutoff)&&cutoff<=bookDay&&stamp&&Date.parse(stamp)<cutoff&&cityBookInstant153(current?.book_day??(cutoff-1))<cutoff;
+     const day=catchUp&&validBookTime153(cutoff)?cutoff-1:bookDay;
      const history=cityBookHistory(current?.book_history,day,b??null,currentRow??null);
      this.query('INSERT INTO entities(id,value,stamp,position,book_day,book_history) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp,book_day=excluded.book_day,book_history=excluded.book_history',id,value,source,position,day,history);
     }else this.query('INSERT INTO entities(id,value,stamp,position) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,value,source,position);
@@ -15674,7 +15686,7 @@ class GldPublicCache119 {
   try{
    const input=body.input||{};
    if(body.action==='prepare-cut'){
-    if(!Number.isSafeInteger(input.cutoff)||cityBookBoundary(cityBookDay(input.cutoff))!==input.cutoff)throw httpError('Corte inválido.',400);
+    if(!validBookTime153(input.cutoff)||input.cutoff>Date.now())throw httpError('Corte inválido.',400);
     value=await prepareCommercialCatalog232(scoped,input.cutoff,raw,async input=>this.cityBookShared(input));
    }else{
     const source=observeDbV41(createDb(scoped),report),db=requestDb119(source,report);
@@ -15919,14 +15931,14 @@ get(/** @type {string} */ key){
   }
   cities.set(city,batch);
  }
- return {urgent:true,after:cutoff,cutoff,urgentDay:cityBookBoundary(to),urgentGuards,complete:true,cities:[...cities.values()]};
+ return {urgent:true,after:cutoff,cutoff,urgentDay:Math.max(cutoff,cityBookBoundary(to)),urgentGuards,complete:true,cities:[...cities.values()]};
 }
 
 /** @param {GLDCutPorts231 & {after:number,known:string[],knownSchema?:GLDRecord228|null,recoverCurrent?:boolean}} options */
 async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,report,recoverCurrent=false}){
- const from=cityBookDay(after),to=cityBookDay(cutoff),now=cityBookDay(Date.now());
- if(!Number.isSafeInteger(after)||!Number.isSafeInteger(cutoff)||after!==cityBookBoundary(from)||
-    cutoff!==cityBookBoundary(to)||to<=from||to>now||from<now-CITY_BOOK_HORIZON||
+ const from=after,to=cutoff,now=Date.now();
+ if(!validBookTime153(after)||!validBookTime153(cutoff)||to<=from||to>now||
+    from<cityBookBoundary(cityBookDay(now)-CITY_BOOK_HORIZON)||
     !Array.isArray(known)||known.length>100||known.some(city=>typeof city!=='string'||!city||city.length>160)){
   throw httpError('Ventana del corte inválida.',400);
  }
@@ -15971,8 +15983,8 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
   if(!text)return;
   const isDay=/^\d{4}-\d{2}-\d{2}$/.test(text);
   const stamp=Date.parse(isDay?text+(end?'T23:59:59.999-03:00':'T00:00:00-03:00'):text)+(end?1:0);
-  if(!Number.isFinite(stamp)||stamp<cutoff)return;
-  const day=cityBookDay(stamp);
+  if(!Number.isFinite(stamp)||stamp<=cutoff)return;
+  const day=stamp;
   future.set(day+'\0'+kind+'\0'+city,[day,kind,city]);
  }
  /** @param {GLDRecord228|null|undefined} value @param {string} kind @param {string} city */
@@ -16015,7 +16027,7 @@ async function exportCityBookCut({env,cache,after,cutoff,known,knownSchema,repor
    /** @type {Record<string,Awaited<ReturnType<typeof projectCityBookRows>>>} */
    const modules=Object.create(null);
    for(const name of Object.keys(features))modules[name]=await projection(name,city,null);
-   initial.push({city,revision:to+1,schema,modules});
+   initial.push({city,revision:cityBookDay(to)+1,schema,modules});
    continue;
   }
   /** @type {Record<string,{upsert:unknown[],remove:string[]}>} */ const changes=Object.create(null);
@@ -16138,8 +16150,8 @@ async function routeCityBookCut({request,env,report}){
 /** @param {{data:GLDCityBookCutCommand231,env:GLDActorEnvironment231,report:GLDReport228}} options */
 async function handleCityBookCut223({data,env,report}){
  if(!hasCityBookActor(env))throw httpError('Publicación de ciudades no habilitada.',404);
- const cutoff=data?.cutoff,now=cityBookBoundary(cityBookDay(Date.now()));
- if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(cutoff))||cutoff>now||(!['urgent','commit-urgent','commit-public'].includes(data.op)&&cutoff!==now))throw httpError('El corte no corresponde a una edición válida.',400);
+ const cutoff=data?.cutoff,now=Date.now();
+ if(!validBookTime153(cutoff)||cutoff>now)throw httpError('El corte no corresponde a una edición válida.',400);
  if(data.op==='private'||data.op==='private-recovery'){
   const result=await dailySubscribers195(env,data.op==='private-recovery'?'recover':'publish',cutoff);
   if(result?.success!==true||result.cutoff!==cutoff)throw httpError('El corte privado no quedó confirmado.',503);
@@ -16158,14 +16170,13 @@ async function handleCityBookCut223({data,env,report}){
   const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});
   if(state.cutoff!==cutoff)throw httpError('La publicación urgente debe partir de la última edición pública confirmada.',409);
   const {urgentGuards,...urgent}=await exportUrgentCityRows({env,cache:createCache(env),cutoff,scope:data.scope,report});
-  await cityBookSharedState(env,{op:'city-book-guard-urgent',day:cityBookDay(Date.now()),guards:urgentGuards});
+  await cityBookSharedState(env,{op:'city-book-guard-urgent',day:Date.now(),guards:urgentGuards});
   return json({...urgent,...(state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
  }
  if(data.op==='read-public-recovery')throw httpError('Recuperación desde datos actuales no autorizada.',409);
  if(!['read','read-public'].includes(data.op)||!Array.isArray(data.known))throw httpError('Solicitud de corte inválida.',400);
  const installed=data.publishedCutoff;
- if(installed!==null&&(!Number.isSafeInteger(installed)||installed>cutoff||
-    installed!==cityBookBoundary(cityBookDay(installed))))throw httpError('Referencia publicada inválida.',400);
+ if(installed!==null&&(!validBookTime153(installed)||installed>cutoff))throw httpError('Referencia publicada inválida.',400);
  const state=await cityBookSharedState(env,{op:'city-book-checkpoint'});
  if(state.cutoff!==null&&(installed===null||installed<state.cutoff))throw httpError('Falta recuperar la última publicación de Hosting.',503);
  if(Number(WORKER_VERSION)>=232&&data.op==='read-public'&&state.cutoff===null&&data.known.length)throw httpError('Hosting contiene paquetes sin un checkpoint confirmado para incorporarlos.',503);
@@ -17326,7 +17337,7 @@ GldPublicCache119.prototype.repairBusiness143=async function(cutoff=null){
    for(const check of ref.checks)if(check.removed?!!row:!row||await fieldRevisionInternal(row,check.keys)!==check.hash){applied=false;console.warn('gld_business_recovery_mismatch143',ref.collection,ref.id,check.keys);}
    db.repairPanelGuide132(ref.collection,ref.id,ref.before,row);
    if(publicationAuthority(row)!=='LIBRE'){
-    if(job.dailyRecovery&&cutoff===cityBookBoundary(cityBookDay(Date.now()))){
+    if(job.dailyRecovery&&validBookTime153(cutoff)&&cutoff<=Date.now()&&cityBookDay(cutoff)===cityBookDay(Date.now())){
      (report.authorityCutoffs??={})[ref.collection+'/'+ref.id]=cutoff;
     }
     const key='publication:recent:latest:v77:'+ref.collection+':'+ref.id,item={retirado:true,collection:ref.collection,id:ref.id};
@@ -18421,11 +18432,13 @@ async function deliverPublicationNotices232(actor){
  return Date.now()+1000;
 }
 /** @param {GLDHostingActor231} actor */
-async function hostingWake223(actor,trigger='scheduled'){
+async function hostingWake223(actor,trigger='scheduled',requested=/** @type {number|null} */ (null)){
  if(actor.hostingWakePromise223)return actor.hostingWakePromise223;
  if(!hostingConfig223(actor.env))return {disabled:true};
  const work=(async()=>{
-  const coordinator=hostingActor223(actor),env=localHostingEnv223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
+  const coordinator=hostingActor223(actor),env=localHostingEnv223(actor);
+  const chosen=await coordinator.dispatch({action:'latest-cut',cutoff:scheduledBookCut153(Date.now())});
+  const cutoff=requested??(chosen.firstFlexible?Date.now():chosen.cutoff);
   /** @param {number} stamp */
   async function wakePlan(stamp){
    const plan=await coordinator.dispatch({action:'wake-plan',cutoff:stamp});
@@ -18434,8 +18447,8 @@ async function hostingWake223(actor,trigger='scheduled'){
   /** @param {number|null} retryAt @param {number} stamp */
   async function keepWake(retryAt,stamp){
    const storage=actor.state.storage;
-   const watchdog=Number(WORKER_VERSION)>=232?stamp+CITY_BOOK_DAY_MS+60000:null;
-   const at=retryAt??watchdog;
+   const watchdog=Number(WORKER_VERSION)>=232?scheduledBookCut153(Date.now())+CITY_BOOK_HALF153+60000:null;
+   const at=retryAt===null?watchdog:watchdog===null?retryAt:Math.min(retryAt,watchdog);
    const armed=await storage.getAlarm();
    if(at!==null){
     if(armed===at)return;
@@ -18464,7 +18477,8 @@ async function hostingWake223(actor,trigger='scheduled'){
   }finally{
    const noticeAt=await deliverPublicationNotices232(actor);
    await hostingAlarmQueue223(actor,async()=>{
-    const stamp=cityBookBoundary(cityBookDay(Date.now()));
+    const latest=await coordinator.dispatch({action:'latest-cut',cutoff:scheduledBookCut153(Date.now())});
+    const stamp=latest.cutoff;
     const plan=await wakePlan(stamp);
     await keepWake(noticeAt===null?plan.nextAt:Math.min(noticeAt,plan.nextAt??Infinity),stamp);
    });
@@ -18510,8 +18524,7 @@ async function prepareCommercialCatalog232(env,cutoff,projectionCache,readShared
   // Una instalación anterior no tiene una fuente comercial histórica completa.
   if(!gh_summary?.catalogRevision)return null;
  }
- const day=cityBookDay(cutoff);
- const state=()=>readShared({op:'city-book-shared-changes',from:day,to:day});
+ const state=()=>readShared({op:'city-book-shared-changes',from:cutoff,to:cutoff});
  const before=await state();
  if(before.later)throw Error('Cambió una regla pública después del cierre del corte.');
  const data=await projectCommercialCatalog232(env,async(admin,commerce)=>{
@@ -18559,7 +18572,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff,createCache(preparedEnv)),verified,verifyBase:async(path,hash,rawHash)=>(await hostingCoord223(scoped,{action:'verify-base',path,hash,rawHash})).ok===true,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff,createCache(preparedEnv)),verified,verifyBase:async(path,hash,rawHash)=>(await hostingCoord223(scoped,{action:'verify-base',path,hash,rawHash})).ok===true,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),privateCut:async (/** @type {number} */ cutoff)=>{if(cutoff!==cityBookBoundary(cityBookDay(cutoff))){const prior=await dailySubscribers195(scoped,'read',cutoff);if(prior?.preparado===true)return;}const r=await dailySubscribers195(scoped,Number(WORKER_VERSION)>=232?'publish-cut232':'publish',cutoff);if(r?.success!==true||r.cutoff!==cutoff)throw Error('Copia privada no confirmada');},read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=(historical||result.private==='done')&&result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
@@ -18567,19 +18580,20 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
 /** @param {any} actor @param {{action:string,by?:string}} input */
 async function hostingManual229(actor,input){
  if(!hostingConfig223(actor.env))throw Error('El corte automático de Cloudflare no está habilitado.');
- const coordinator=hostingActor223(actor),cutoff=cityBookBoundary(cityBookDay(Date.now()));
- if(input.action==='manual-status')return coordinator.dispatch({action:'manual-status',cutoff});
- if(actor.hostingWakePromise223)return {...await coordinator.dispatch({action:'manual-status',cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso. Volvé a consultar en unos minutos.'}};
- const opened=await coordinator.dispatch({action:'manual-open',cutoff,by:input.by});
- if(opened.done){
-  await observeHosting223('archive-initial',observe=>preservePublicEdition232(localHostingEnv223(actor),fetch,observe,true));
-  return {...await coordinator.dispatch({action:'manual-status',cutoff}),result:{ok:true,message:'No hay actualizaciones pendientes.'}};
- }
+ const coordinator=hostingActor223(actor);
+ const latest=await coordinator.dispatch({action:'latest-cut',cutoff:scheduledBookCut153(Date.now())});
+ if(input.action==='manual-status')return coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff});
+ if(actor.hostingWakePromise223||actor.hostingManual153)return {...await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso.'}};
+ const cutoff=Date.now();
+ actor.hostingManual153=true;
  let failure='';
- try{await hostingWake223(actor,'manual');}catch(error){failure=errorMessage227(error);}
+ try{
+  await coordinator.dispatch({action:'manual-open',cutoff,by:input.by});
+  await hostingWake223(actor,'manual',cutoff);
+ }catch(error){failure=errorMessage227(error);}finally{actor.hostingManual153=false;}
  const after=await coordinator.dispatch({action:'manual-status',cutoff}),s=after.state;
  const ok=s.public.phase==='done'&&s.private.phase==='done';
- const message=ok?'Actualización recuperada y confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||s.private.error||'La actualización sigue pendiente.'));
+ const message=ok?'Actualización confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||s.private.error||'La actualización sigue pendiente.'));
  const saved=await coordinator.dispatch({action:'manual-result',cutoff,ok,message});
  return {...after,state:saved.state,result:{ok,message}};
 }
@@ -19120,14 +19134,14 @@ function createCutCore({ io, join, isDeepStrictEqual, encodeCity: encodeCity2, b
   const offsetMs = 4 * 36e5;
   const historyLimit = 14;
   function ultimoCorte(now = Date.now()) {
-    return Math.floor((now - offsetMs) / dayMs) * dayMs + offsetMs;
+    return Math.floor((now - offsetMs) / (dayMs/2)) * (dayMs/2) + offsetMs;
   }
   /**
    * @preserve
    * @param {number} cut
    */
   function requireCut(cut) {
-    if (!Number.isSafeInteger(cut) || ultimoCorte(cut) !== cut) throw Error("Corte de publicaci\xF3n inv\xE1lido");
+    if (!Number.isSafeInteger(cut) || cut<1000000000000 || cut>8640000000000000) throw Error("Corte de publicaci\xF3n inv\xE1lido");
   }
   /**
    * @preserve
@@ -19257,7 +19271,7 @@ function createCutCore({ io, join, isDeepStrictEqual, encodeCity: encodeCity2, b
     const initial2 = source.initial ?? [], retired = source.retired ?? [];
     const urgent = source.urgent === true;
     const urgentDay = source.urgentDay ?? source.cutoff;
-    if (urgent && (!Number.isSafeInteger(urgentDay) || ultimoCorte(urgentDay) !== urgentDay || urgentDay < source.cutoff)) throw Error("Fecha urgente inv\xE1lida");
+    if (urgent && (!Number.isSafeInteger(urgentDay) || urgentDay < source.cutoff || urgentDay>8640000000000000)) throw Error("Fecha urgente inv\xE1lida");
     const protection = /* @__PURE__ */ new Map(), guards = source.urgentGuards ?? [];
     if (!Array.isArray(guards) || guards.length > 1e4) throw Error("Protecci\xF3n urgente inv\xE1lida");
     for (const e of guards) {
@@ -20390,7 +20404,7 @@ var backoff = (attempts) => attempts <= 1 ? 6e4 : 3e5;
  * @param {unknown} cutoff
  * @returns {cutoff is number}
  */
-var validCut = (cutoff) => typeof cutoff === "number" && Number.isSafeInteger(cutoff) && cutoff > 0 && (cutoff - 4 * 36e5) % DAY === 0;
+var validCut = (cutoff) => typeof cutoff==='number'&&Number.isSafeInteger(cutoff)&&cutoff>=1000000000000&&cutoff<=8640000000000000;
 /**
  * @preserve
  * @param {number} now
@@ -20490,6 +20504,12 @@ var HostingCoordinator223 = class {
     }
   }
   /**
+ * @preserve
+ * @overload
+ * @param {{action:'latest-cut',cutoff:number}} input
+ * @returns {Promise<{cutoff:number,firstFlexible:boolean,metrics:{rows_read:number,rows_written:number}}>}
+ */
+/**
    * @preserve
    * @overload
    * @param {{action:'wake-plan',cutoff:number}} input
@@ -20734,6 +20754,12 @@ var HostingCoordinator223 = class {
         const old = lease();
         return done({ resolved: !old?.intent || await reconcile(old) });
       }
+      if(input.action==='latest-cut'){
+    if(!validCut(cutoff)||cutoff>now)throw Error('Corte inválido');
+    const last=q('SELECT cutoff FROM hosting_cut223 WHERE cutoff<=? ORDER BY cutoff DESC LIMIT 1',now)[0]?.cutoff??0;
+    const chosen=Math.max(cutoff,last),firstFlexible=chosen===cutoff&&(cutoff-4*3600000)%DAY!==0&&!q('SELECT cutoff FROM hosting_cut223 WHERE cutoff<=? AND (cutoff-14400000)%86400000<>0 LIMIT 1',now).length;
+    return done({cutoff:chosen,firstFlexible});
+   }
       if (input.action === "wake-plan") {
         const current2 = state(), held = lease();
         if (this.notices && now >= current2.cutoff + 6e4 && !held) {
@@ -20742,7 +20768,7 @@ var HostingCoordinator223 = class {
         }
         /** @preserve @type {number[]} */
         const pending = [];
-        const oldRows = q("SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? ORDER BY cutoff DESC LIMIT 14", cutoff);
+        const oldRows = q("SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? AND json_extract(value,'$.public.phase') NOT IN ('done','superseded') ORDER BY cutoff DESC", cutoff);
         for (const row of oldRows) {
           const old = JSON.parse(row.value);
           if (old.public.phase === "released" && old.public.attempts < MAX_ATTEMPTS) pending.push(old.cutoff);
