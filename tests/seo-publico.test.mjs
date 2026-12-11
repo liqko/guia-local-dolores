@@ -192,3 +192,19 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.doesNotMatch(await file(base+'/actividades-clave/carniceria'),/Carne fresca|Carne premium|Tarjetas de crédito/);
   assert.doesNotMatch(await readFile(join(root,'sitemap.xml'),'utf8'),/prestaciones\/tarjetas-de-credito/);
 });
+
+ test('la publicidad ausente o averiada no impide construir resultados comerciales',async()=>{
+ const source=await readFile('plataforma/anunciantes.html','utf8');
+ const helper=source.match(/function publicidadSegura_\(method,fallback,\.\.\.args\)\{[^\n]+/)[0];
+ const sequence=source.match(/function buildBannerSequence\(slots\)\{[^\n]+/)[0];
+ const window={};
+ const api=new Function('window','banners','publicidadContexto',helper+'\n'+sequence+'\nreturn {publicidadSegura_,buildBannerSequence};')(window,[],{});
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ window.GLD_PUBLICIDAD={sequence(){throw Error('fallo publicitario');}};
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ assert.equal(api.publicidadSegura_('render',''), '');
+ window.GLD_PUBLICIDAD={sequence(){return ['banner'];}};
+ assert.deepEqual(api.buildBannerSequence(2),['banner']);
+ const shell=await readFile('plataforma/carcasa.html','utf8');
+ assert.match(shell,/url:'\.\/anunciantes',label:'Guía'/);
+ });
