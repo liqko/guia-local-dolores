@@ -42,7 +42,7 @@ function details(place){
  const a=place.perfil||{},s=place.sede||{},common=a.redes_web_comunes?.habilitado===true?a.redes_web_comunes:{};
  const values={...a,...s,...Object.fromEntries(Object.keys(common).filter(k=>/^(instagram|facebook|youtube|tiktok|linkedin|x|web)\d*$/.test(k)).map(k=>[k,common[k]]))};
  const dl=node('dl');for(const [k,v] of Object.entries(values)){const base=k.replace(/\d+$/,'');if(!labels[base]||!['string','number'].includes(typeof v)||!text(v))continue;dl.append(node('dt',labels[base]+k.slice(base.length)),node('dd',text(v)));}
- return dl;
+ const media=node('div');const images=[...new Set([a.logo,...Object.entries(values).filter(([k])=>/^img\d+$/.test(k)).map(([,v])=>v)].map(v=>root.GLD_MEDIA?.imageUrl(v)).filter(v=>safeUrl(v)))];for(const url of images){const img=node('img',null,{src:url,alt:'Imagen del anuncio',loading:'lazy'});img.style.cssText='width:120px;max-width:100%;height:auto;margin:4px;border-radius:8px';media.append(img);}if(images.length)dl.append(node('dt','Imágenes del anuncio'),node('dd'));if(images.length)dl.lastChild.append(media);return dl;
 }
 function mount(host,{cities=[],rules={},readBook,context='Gran Hermano'}={}){
  host.replaceChildren();const card=node('section',null,{class:'card gld-descubrir-editor'});host.append(card);
