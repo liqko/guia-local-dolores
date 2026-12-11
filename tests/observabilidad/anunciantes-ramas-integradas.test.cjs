@@ -4,12 +4,15 @@ const login=fs.readFileSync('plataforma/login.html','utf8');
 const worker=fs.readFileSync('worker/worker.txt','utf8');
 const external=fs.readFileSync('plataforma/publicidad-panel147.js','utf8');
 const cut=(from,to)=>{const x=login.indexOf(from),y=login.indexOf(to,x);assert(x>=0&&y>x,from);return login.slice(x,y)};
-test('reclamar: el acceso abre WhatsApp con contexto y sin POST interno',()=>{
+test('reclamar: conserva selección y composición sin POST interno',()=>{
  const code=cut('function abrirSolicitudAnunciante_(modo){','async function cargarAltaCompleta_(){');
- const messages=[],calls=[],ctx={sesionSuscriptor:{suscriptor_id:'S1'},gldSubscriberToken:'token',abrirSoporte_:m=>messages.push(m),apiSuscriptores_:()=>calls.push('POST'),fetch:()=>calls.push('fetch')};
+ const calls=[],ctx={sesionSuscriptor:{suscriptor_id:'S1'},gldSubscriberToken:'token',abrirReclamo_:()=>calls.push('open'),apiSuscriptores_:()=>calls.push('POST'),fetch:()=>calls.push('fetch')};
  vm.createContext(ctx);vm.runInContext(code+'\nthis.run=abrirSolicitudAnunciante_',ctx);
- assert.equal(ctx.run('RECLAMAR'),true);assert.equal(calls.length,0);assert.equal(messages.length,1);assert.match(messages[0],/Reclamo de titularidad/);
- assert.doesNotMatch(code,/claim-options|alta-reclamo/);
+ assert.equal(ctx.run('RECLAMAR'),true);assert.deepEqual(calls,['open']);
+ const compose=cut('function actualizarReclamo_(){','function vaciarReclamoAnunciantes_(){');
+ const fields={anunciante:{value:'A',disabled:false},motivo:{value:'texto & á'},enviar:{removeAttribute(){}},envio:{},ciudad:{selectedOptions:[{textContent:'Dolores'}]}};
+ const sent=[],c={reclamoEl_:id=>fields[id],reclamoFilas_:new Map([['A',{nombre:'Comercio'}]]),reclamoVigente_:()=>true,reclamoCuenta_:{id:'S1',token:'SECRET'},window:{GLD_CONTACTO:{bind:(_link,m)=>sent.push(m)}}};
+ vm.createContext(c);vm.runInContext(compose+'\nthis.run=actualizarReclamo_',c);assert.equal(c.run(),true);assert.match(sent[0],/Anunciante ID: A/);assert.match(sent[0],/Motivo: texto & á/);assert(!sent[0].includes('SECRET'));fields.motivo.value='';assert.equal(c.run(),false);assert.equal(fields.envio.hidden,true);
 });
 test('solicitud compartida: POST /suscriptores una sola vez',async()=>{
  const code=cut('async function apiSuscriptores_(payload){','/* ====================== INIT ====================== */');
