@@ -61,7 +61,7 @@ const WORKER_VERSION = '245';
 /** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDSourceDb228,cache:GLDCachePort228,report:GLDHttpReport228}} GLDAdminRoute231 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
-/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'>>} GLDCachePort228 */
+/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'>>} GLDCachePort228 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'|'patch'|'delete'|'commitPatches'> & Partial<Pick<ReturnType<typeof createDb>,'getVersionedMany'>>} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
 /** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
@@ -1491,12 +1491,19 @@ async function invalidateGhDetailsFromWrites210(env,entries){
 
 // reconstruccion/worker/core/cache.js
 /** @param {GLDActorEnvironment231 & {GLD_CACHE_KV?:GLDKvTextStore231}} env */
-function createCache(env) {
+function createCache(env, localCatalog245=false) {
   const kv = env.GLD_CACHE_KV;
   if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") {
     throw new Error("Falta binding GLD_CACHE_KV.");
   }
   const cache={
+    /** @type {((action:string,input:GLDRecord228)=>Promise<any>)|null} */
+    catalogAction245:localCatalog245?null:async(action,input)=>{
+      if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador de catálogos.',503);
+      const result=await cityBookSharedState(/** @type {GLDActorEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231}} */ (env),{op:'city-book-catalog-action245',action,input,mark:env.__gldCatalogMark245===true});
+      if(result.ok!==true)throw httpError(result.error||'No se confirmó la operación de catálogo.',result.status||503);
+      return result.value;
+    },
     invalidatePendingEvents126:env.GLD_PUBLIC_CACHE?()=>pendingActor126(env,'pending-events-invalidate'):null,
     // The shared coordinator holds reduced eligibility and inactive administrative records, not another public book.
     efemBookSync239:env.GLD_PUBLIC_CACHE&&cityBookCaptureEnabled(env)?(/** @type {GLDRecord228} */ input)=>cityBookSharedState(/** @type {any} */ (env),{op:'city-book-efem-sync239',...input}):null,
@@ -2648,8 +2655,9 @@ async function getPublicidadCatalogs(/** @type {any} */ cache) {
   return {...packet,ubicaciones,categorias:[...native.values()]};
 }
 
-/** @param {{db:Pick<GLDSourceDb228,'listCollection'|'get'>,cache:GLDReadWriteCache231}} options */
+/** @param {{db:Pick<GLDSourceDb228,'listCollection'|'get'>,cache:GLDReadWriteCache231 & Pick<GLDCachePort228,'catalogAction245'>}} options */
 async function rebuildCatalogs({ db, cache }) {
+  if(cache.catalogAction245)return cache.catalogAction245('rebuild',{});
   const [
     segmentos,
     categorias,
@@ -9805,6 +9813,7 @@ function mandatoryAssistanceDog234(row){
 }
 /** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
 async function savePrestacionesBatch234({db,cache,items}){
+ if(cache.catalogAction245)return cache.catalogAction245('prestaciones',{items});
  if(!Array.isArray(items))throw httpError('Cambios inválidos.',400);
  const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
  const admin=adminRaw||{version:2},modulePacket=moduleRaw||{};
@@ -9894,6 +9903,8 @@ function preparedSearchTerms245(admin,commerce){
 }
 /** @param {GLDCachePort228} cache @param {GLDRecord228} admin @param {GLDRecord228} commerce @param {ReturnType<typeof searchTermsProjection245>} projected */
 async function persistSearchTerms245(cache,admin,commerce,projected){
+ // Las dos copias proceden de la misma ejecución serializada que la fuente y la invalidación.
+ if(cache.catalogAction245)throw httpError('La proyección requiere el coordinador de catálogos.',503);
  const adminChanged=admin.terminos_busqueda_preparado!==true||!sameValueV1(admin.terminos_busqueda,projected.full);
  const commerceChanged=commerce.terminos_busqueda_preparado!==true||!sameValueV1(commerce.terminos_busqueda,projected.active);
  if(commerceChanged)await cache.put(KEYS.commerce,{...commerce,terminos_busqueda:projected.active,terminos_busqueda_preparado:true});
@@ -9904,6 +9915,7 @@ async function persistSearchTerms245(cache,admin,commerce,projected){
  * @param {GLDCachePort228} cache @param {GLDRecord228} admin
  */
 async function invalidateSearchTerms245(cache,admin){
+ if(cache.catalogAction245)throw httpError('La invalidación requiere el coordinador de catálogos.',503);
  if(admin.terminos_busqueda_preparado!==true)return admin;
  const pending={...admin,terminos_busqueda_preparado:false};
  await cache.put(ADMIN_KEY2,pending);
@@ -9911,6 +9923,7 @@ async function invalidateSearchTerms245(cache,admin){
 }
 /** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
 async function seedSearchTerms234({db,cache,items}){
+ if(cache.catalogAction245)return cache.catalogAction245('seed-terms',{items});
  if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
  let admin=await cache.get(ADMIN_KEY2)||{version:2};const commerce=await cache.get(KEYS.commerce)||{};
  const source=searchTermsProjection245(await db.listCollection('terminos_busqueda')).full;
@@ -9941,6 +9954,7 @@ async function seedSearchTerms234({db,cache,items}){
 
 /** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */
 async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
+  if(cache.catalogAction245)return cache.catalogAction245('save',{tipo,item,cityId});
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
   if (!def) throw new Error("Catálogo no reconocido.");
   if (!item || typeof item !== "object") throw new Error("Item inválido.");
@@ -10346,6 +10360,11 @@ async function gldFuncEndpoint166(ctx){
  try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
  let reglas;
  try{reglas=gldFuncValidate166(body.reglas)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
+ if(cache.catalogAction245){const result=await cache.catalogAction245('functional',{body,reglas});return json(result.data,result.status);}
+ return saveFunctionalSettings245({db,cache,body,reglas});
+}
+/** @param {GLDSyncPorts231 & {body:GLDRecord228,reglas:ReturnType<typeof gldFuncValidate166>}} options */
+async function saveFunctionalSettings245({db,cache,body,reglas}){
  const old=await gldFuncPacket166(cache,db,true);
  if(!Number.isSafeInteger(body.revision)||body.revision!==old.revision)return json({success:false,message:'Configuración modificada en otra sesión. Volvé a cargar.',revision:old.revision},409);
  if(JSON.stringify(old.reglas)===JSON.stringify(reglas))return json({success:true,updated:false,revision:old.revision,firestore_writes:0});
@@ -15636,10 +15655,44 @@ class GldPublicCache119 {
   await previous;
   try{return await this.process127(request);}finally{release();}
  }
+ /** Ejecuta lectura, fuente e invalidación en la cola requestTail127 del mismo coordinador del corte.
+  * @param {{action:string,input:any,mark?:boolean}} body
+  */
+ async catalogAction245(body){
+  /** @type {GLDReport228} */
+  const report={operations:{}};
+  const scoped=requestCache121(observeKv117(this.env,report),report);
+  const raw=createCache(scoped,true);
+  const mark=(/** @type {any} */ input)=>this.cityBookShared(input);
+  const cache=body.mark===true&&body.action!=='prepare-cut'?{...raw,
+   put:async(/** @type {string} */ key,/** @type {unknown} */ value,/** @type {GLDKvWriteOptions228|undefined} */ options=undefined)=>{await sharedKvWrite235(scoped,scoped.GLD_CACHE_KV,key,()=>raw.put(key,value,options),value,mark);},
+   del:async(/** @type {string} */ key)=>{await sharedKvWrite235(scoped,scoped.GLD_CACHE_KV,key,()=>raw.del(key),null,mark);}
+  }:raw;
+  let value,ok=false,status=503,error;
+  try{
+   const input=body.input||{};
+   if(body.action==='prepare-cut'){
+    if(!Number.isSafeInteger(input.cutoff)||cityBookBoundary(cityBookDay(input.cutoff))!==input.cutoff)throw httpError('Corte inválido.',400);
+    value=await prepareCommercialCatalog232(scoped,input.cutoff,raw,async input=>this.cityBookShared(input));
+   }else{
+    const source=observeDbV41(createDb(scoped),report),db=requestDb119(source,report);
+    switch(body.action){
+     case 'rebuild':value=await rebuildCatalogs({db,cache});break;
+     case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items});break;
+     case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items});break;
+     case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId});break;
+     case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas});value={status:response.status,data:await response.json()};break;}
+     default:throw httpError('Acción de catálogo inválida.',400);
+    }
+   }
+   ok=true;status=200;
+  }catch(e){error=errorMessage227(e);status=httpFailureStatus228(e);}
+  return Response.json({ok,status,value,error,metrics:this.metrics,operations:report.operations,kv:report.kv});
+ }
  async process127(/** @type {Request} */ request){
   return (async()=>{
    this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
-   try{const body=await request.json();if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-ephemerides239','city-book-efem-sync239','city-book-archive-read232','city-book-archive-catalog232','city-book-archive-catalog-transition232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232','city-book-veto-deps235','city-book-protected-save235','city-book-protected-read235'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204','gh-detail-prepare204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!['city-book-veto-read235','city-book-veto-prepare235'].includes(body.op)&&!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
+   try{const body=await request.json();if(body.op==='city-book-catalog-action245')return await this.catalogAction245(body);if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-ephemerides239','city-book-efem-sync239','city-book-archive-read232','city-book-archive-catalog232','city-book-archive-catalog-transition232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232','city-book-veto-deps235','city-book-protected-save235','city-book-protected-read235'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204','gh-detail-prepare204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!['city-book-veto-read235','city-book-veto-prepare235'].includes(body.op)&&!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
    catch(error){this.cached=null;return Response.json({error:errorMessage227(error),metrics:this.metrics},{status:/conflict/i.test(String(error))?409:503});}
   })();
  }
@@ -15710,13 +15763,15 @@ function cityBookSharedKind(key){
  return null;
 }
 /** @param {GLDActorEnvironment231} env @param {unknown} key @param {unknown} value Nuevo valor; null si se elimina. @param {boolean} [missing] */
-async function cityBookMarkShared(env,key,value,missing=false){
+async function cityBookMarkShared(env,key,value,missing=false,localMark245=/** @type {((input:any)=>unknown)|null} */ (null)){
  const kind=typeof key==='string'&&cityBookSharedKind(key);
  if(!kind||!cityBookCaptureEnabled(env)||!env.GLD_PUBLIC_CACHE)return;
- const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
  const dep=vetoDependencyKey235(key)?(missing?{key,missing:true}:{key,value:vetoDependencyFact235(key,value)}):undefined;
+ const input={op:'city-book-mark-shared',kind,...(dep?{dep}:{})};
+ if(localMark245){localMark245(input);return;}
+ const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED));
  const response=await stub.fetch(new Request('https://public-cache.internal/',{
-  method:'POST',body:JSON.stringify({op:'city-book-mark-shared',kind,...(dep?{dep}:{})}),
+  method:'POST',body:JSON.stringify(input),
  }));
  if(!response.ok)throw httpError('No se pudo registrar el cambio público.',503);
 }
@@ -15726,16 +15781,16 @@ async function cityBookMarkShared(env,key,value,missing=false){
  * @param {GLDActorEnvironment231} env @param {{get:(key:string)=>Promise<string|null>}} kv @param {string} key
  * @param {()=>Promise<unknown>} write @param {unknown} value
  */
-async function sharedKvWrite235(env,kv,key,write,value){
- await cityBookMarkShared(env,key,value);
+async function sharedKvWrite235(env,kv,key,write,value,localMark245=/** @type {((input:any)=>unknown)|null} */ (null)){
+ await cityBookMarkShared(env,key,value,false,localMark245);
  try{return await write();}
  catch(error){
   if(vetoDependencyKey235(key)){
-   try{const raw=await kv.get(key);await cityBookMarkShared(env,key,raw==null?null:JSON.parse(raw));}
+   try{const raw=await kv.get(key);await cityBookMarkShared(env,key,raw==null?null:JSON.parse(raw),false,localMark245);}
    catch(restore){
     console.error(JSON.stringify({event:'gld_veto_dep235_restore',key,message:errorMessage227(restore)}));
     // No afirmar que una copia incierta está vigente. La preparación existente la recupera al restablecerse KV.
-    try{await cityBookMarkShared(env,key,null,true);}
+    try{await cityBookMarkShared(env,key,null,true,localMark245);}
     catch(mark){console.error(JSON.stringify({event:'gld_veto_dep235_restore_pending',key,message:errorMessage227(mark)}));}
    }
   }
@@ -15754,6 +15809,10 @@ async function cityBookSharedState(env,input){
   const component={module:'city-book-coordinator',operation:input.op,status:response.status,rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null};
   (stats.components??=[]).push(component);
   for(const key of /** @type {const} */ (['rows_read','rows_written','legacy_gets','legacy_lists']))stats[key]+=Number(result.metrics?.[key]||0);
+ }
+ if(report&&input.op==='city-book-catalog-action245'){
+  for(const [key,entry]of Object.entries(result.operations||{})){const source=/** @type {GLDOperationCounter228} */ (entry);const target=report.operations[key]??={operation:source.operation,collection:source.collection,field:source.field||'',calls:0,documents_returned:0,failures:0};for(const field of /** @type {const} */ (['calls','documents_returned','failures']))target[field]+=Number(source[field]||0);}
+  if(result.kv){const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:{},read_groups:{}};for(const field of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[field]+=Number(result.kv[field]||0);for(const field of /** @type {const} */ (['write_groups','read_groups'])){const groups=kv[field]??={};for(const [key,count]of Object.entries(result.kv[field]||{}))groups[key]=(groups[key]||0)+Number(count);}}
  }
  if(!response.ok)throw httpError('No se pudo verificar el estado del corte.',503);
  return result;
@@ -16187,7 +16246,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   if(prop==='delete')return async (/** @type {string} */ key)=>{if(!cityDefinition119(key)){if(!target.delete)throw Error('Falta eliminación de KV.');const remove=target.delete.bind(target);return sharedKvWrite235(env,target,key,()=>remove(key),null);}reads?.delete(key);await call(key,'delete');reads?.delete(key);bases.set(key,null);};
   const value=Reflect.get(target,prop,target);return typeof value==='function'?value.bind(target):value;
  }});
- return new Proxy(env,{get(target,prop){return prop==='GLD_CACHE_KV'?binding:Reflect.get(target,prop,target);}});
+ return new Proxy(env,{get(target,prop){return prop==='__gldCatalogMark245'?true:prop==='GLD_CACHE_KV'?binding:Reflect.get(target,prop,target);}});
 }
 
 // Request lifetime only. Authentication and expiry semantics remain unchanged.
@@ -18440,15 +18499,17 @@ async function restoreApprovedCommercial232(env){
   catalog:{revision:APPROVED_COMMERCIAL_DIGEST232,data},approvedBy:'huella-publica-aprobada-232'});
 }
 /** @param {GLDRequestEnvironment231} env @param {number} cutoff @param {GLDCachePort228} projectionCache */
-async function prepareCommercialCatalog232(env,cutoff,projectionCache){
+async function prepareCommercialCatalog232(env,cutoff,projectionCache,readShared245=/** @type {((input:GLDRecord228 & {op:string})=>Promise<any>)|null} */ (null)){
+ if(projectionCache.catalogAction245)return projectionCache.catalogAction245('prepare-cut',{cutoff});
+ const readShared=readShared245||((input)=>cityBookSharedState(env,input));
  if(!hasCityBookActor(env))throw Error('Falta el coordinador del catálogo comercial.');
  if(Date.now()>cutoff+60000){
-  const {gh_summary}=await cityBookSharedState(env,{op:'city-book-checkpoint'});
+  const {gh_summary}=await readShared({op:'city-book-checkpoint'});
   // Una instalación anterior no tiene una fuente comercial histórica completa.
   if(!gh_summary?.catalogRevision)return null;
  }
  const day=cityBookDay(cutoff);
- const state=()=>cityBookSharedState(env,{op:'city-book-shared-changes',from:day,to:day});
+ const state=()=>readShared({op:'city-book-shared-changes',from:day,to:day});
  const before=await state();
  if(before.later)throw Error('Cambió una regla pública después del cierre del corte.');
  const data=await projectCommercialCatalog232(env,async(admin,commerce)=>{
