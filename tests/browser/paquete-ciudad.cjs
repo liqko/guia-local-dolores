@@ -36,7 +36,9 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
   let published;
   let packageUnavailable = false;
   const server = createServer(async (req,res) => {
-    const path = new URL(req.url,'http://localhost').pathname;
+    let path = new URL(req.url,'http://localhost').pathname;
+    // Reproduce Firebase Hosting cleanUrls para la ruta pública canónica.
+    if(path==='/plataforma/anunciantes')path+='.html';
     const types = {js:'application/javascript',json:'application/json',html:'text/html',css:'text/css'};
     try {
       if(packageUnavailable && /\/(completo|cambios)-/.test(path))throw Error('Paquete caído');
