@@ -310,6 +310,8 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  if(confirmedOnly){const j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day-86400000);}
  else checkCopy(await panel(),legacyPacket);
  put(day+1,confirmed);checkCopy(await panel(),legacyPacket);
+ h.sql.exec('CREATE TABLE IF NOT EXISTS city_book_state (slot INTEGER PRIMARY KEY,cutoff INTEGER NOT NULL)');h.sql.prepare('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?)').run(day+1);
+ const intraday=await panel();assert.deepEqual(counts(intraday),confirmed);assert.equal(intraday.entrada.publicaciones_corte,day+1);
  put(next,confirmed);checkCopy(await panel(),legacyPacket);
  put(day,confirmed);
  let j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');

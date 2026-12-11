@@ -14130,7 +14130,7 @@ class PrivateDaily195 {
      if(row){
       try{
        const summary=JSON.parse(row.counts),metadata=JSON.parse(row.metadata);
-       if(metadata?.cutoff===summary?.cutoff&&metadata.revisions&&typeof metadata.revisions==='object'&&!Array.isArray(metadata.revisions)&&Object.values(metadata.revisions).every(rev=>Number.isSafeInteger(rev)&&rev>0)&&validBookTime153(summary?.cutoff)&&summary.cutoff<=cutoff&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
+       if(metadata?.cutoff===summary?.cutoff&&metadata.revisions&&typeof metadata.revisions==='object'&&!Array.isArray(metadata.revisions)&&Object.values(metadata.revisions).every(rev=>Number.isSafeInteger(rev)&&rev>0)&&validBookTime153(summary?.cutoff)&&summary.cutoff<=cutoff&&(summary.cutoff===scheduledBookCut153(summary.cutoff)||query('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff===summary.cutoff)&&GH_PUBLISHED_GROUPS219.every(key=>Number.isSafeInteger(summary.counts?.[key])&&summary.counts[key]>=0))
         result.public_summary={cutoff:summary.cutoff,counts:Object.fromEntries(GH_PUBLISHED_GROUPS219.map(key=>[key,summary.counts[key]])),...(Number.isSafeInteger(metadata.recoveredAt)&&metadata.recoveredAt>=summary.cutoff&&metadata.recoveredAt<summary.cutoff+CITY_BOOK_DAY_MS?{recoveredAt:metadata.recoveredAt}:{})};
       }catch{/* Un resumen dañado no invalida la copia privada. */}
      }
@@ -14204,7 +14204,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
 }
 const PRIVATE_DAILY_REQUEST195=new WeakMap();
 /** @param {GLDActorEnvironment231} env @param {string} action */
-async function dailySubscribers195(env,action,cutoff=Date.now()){
+async function dailySubscribers195(env,action,cutoff=['read','read-dashboard'].includes(action)?Date.now():cityBookBoundary(cityBookDay(Date.now()))){
  if(action==='read'&&env.__gldRequestReport119&&PRIVATE_DAILY_REQUEST195.has(env))return PRIVATE_DAILY_REQUEST195.get(env);
  const work=(async()=>{
   if(!env.GLD_PUBLIC_CACHE)return {preparado:false,results:null};
