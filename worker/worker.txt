@@ -10967,6 +10967,17 @@ class PrivateRoles192 {
       JSON.stringify(currentAdvertiser)===JSON.stringify(advertiserRoles)&&JSON.stringify(currentActions)===JSON.stringify(advertiserActions))
     return current;
    if(body.revision!==(current.revision||''))throw httpError('Las reglas cambiaron. Volvé a abrir la matriz.',409);
+   if(['LIDER_TERRITORIAL','ASESOR_COMERCIAL'].some(role=>!sameValueV1(roleGrants155(current.roles[role]).sort(),roleGrants155(body.roles[role]).sort()))){
+    const advisors=this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.perfil')=?",'superadmins','ASESOR_COMERCIAL').map(row=>JSON.parse(row.value)).filter(row=>row?.activo===true&&row.lider_territorial_id);
+    const nextPolicy={roles:body.roles};
+    for(const advisor of advisors){
+     const leader=this.readAdminAssignment155(String(advisor.lider_territorial_id));
+     const grants=assignedRoleActions155(advisor.permisos||{}).filter(action=>roleActions155(nextPolicy,'ASESOR_COMERCIAL').includes(action));
+     const ceiling=leader?assignedRoleActions155(leader.permisos||{}).filter(action=>roleActions155(nextPolicy,'LIDER_TERRITORIAL').includes(action)):[];
+     if(!leader||leader.perfil!=='LIDER_TERRITORIAL'||leader.activo!==true||grants.some(action=>!ceiling.includes(action)))
+      throw httpError('La nueva matriz excede las facultades de un líder con asesores activos. Reasigná los afectados antes de guardar.',409);
+    }
+   }
    const policy={id:ROLE_POLICY_ID155,version:155,roles:body.roles,advertiserRoles,advertiserActions,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
    this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending:role-policy','1');
    try{
@@ -11788,7 +11799,7 @@ function filterAdminPendingV71(result,auth) {
 
 
 const ROLE_CATALOG155={"Territorio":["consultar","crear","modificar","habilitar","deshabilitar"],"Catálogos":["consultar","crear","modificar","eliminar"],"Anunciantes":["consultar","crear","modificar","aprobar","rechazar","suspender","eliminar"],"Suscriptores":["consultar","modificar","gestionar solicitudes"],"Eventos":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Actividades":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Publicidad":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Promociones":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Empleo":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Contenido +18":["consultar","aprobar","rechazar"],"Soporte":["consultar","atender","resolver","cerrar"],"Farmacias":["consultar","configurar","modificar"],"Efemérides":["consultar","administrar"],"Personal":["consultar","asignar moderadores","asignar vendedores","asignar administradores","asignar líderes territoriales","asignar asesores comerciales"],"Configuración":["consultar","modificar"],"Auditoría":["consultar"]};
-const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar","Catálogos.consultar","Suscriptores.consultar"]);
+const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar","Catálogos.consultar","Suscriptores.consultar","Farmacias.consultar"]);
 const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"],"MODERADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"VENDEDOR":[]};
 const ROLE_SET155=["SUPERADMIN","ADMINISTRADOR","LIDER_TERRITORIAL","ASESOR_COMERCIAL"];
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
@@ -11804,6 +11815,14 @@ const ROLE_RESERVED155=/** @type {Record<string,string>} */ ({
  'Catálogos.modificar':'Catálogo compartido por todas las ciudades.',
  'Catálogos.eliminar':'Catálogo compartido por todas las ciudades.',
  'Anunciantes.crear':'Alta administrativa con titularidad, nivel y habilitaciones comerciales.',
+ 'Suscriptores.gestionar solicitudes':'Historial de soporte y resolución de casos existentes reservados; nueva recepción interna sustituida por WhatsApp.',
+ 'Eventos.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
+ 'Actividades.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
+ 'Publicidad.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante, con restricciones comerciales.',
+ 'Promociones.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
+ 'Empleo.modificar':'Edición de publicaciones de anunciantes mediante su panel o acceso superior; publicaciones personales a cargo de su titular.',
+ 'Farmacias.configurar':'Habilitación y ámbito comercial en la administración superior del anunciante.',
+ 'Farmacias.modificar':'Edición de ciclos mediante el panel del anunciante habilitado o acceso superior, con las ciudades autorizadas.' ,
  'Contenido +18.consultar':'Cola de revisión reservada y datos sensibles.',
  'Contenido +18.aprobar':'Revisión de contenido reservada.',
  'Contenido +18.rechazar':'Revisión de contenido reservada.',
@@ -11815,9 +11834,12 @@ const ROLE_RESERVED155=/** @type {Record<string,string>} */ ({
  'Configuración.modificar':'Reglas globales y autoridad de permisos.',
  'Auditoría.consultar':'Diagnósticos privados y capacidades reservadas a la cuenta principal.'
 });
+const ROLE_INAPPLICABLE155=/** @type {Record<string,string>} */ ({
+ 'Suscriptores.modificar':'Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta.'
+});
 /** @returns {Record<string,{estado:string,motivo:string}>} */
 function roleActionStatus155(){
- return Object.fromEntries([...ROLE_KNOWN155].map(action=>[action,ROLE_SUPPORTED155.has(action)?{estado:'DELEGABLE',motivo:'Sujeta al perfil, asignación y ámbito autorizado.'}:Object.hasOwn(ROLE_RESERVED155,action)?{estado:'RESERVADA',motivo:ROLE_RESERVED155[action]}:{estado:'NO_ACREDITADA',motivo:'No se acreditó un manejador administrativo específico ni una eliminación de alcance.'}]));
+ return Object.fromEntries([...ROLE_KNOWN155].map(action=>[action,ROLE_SUPPORTED155.has(action)?{estado:'DELEGABLE',motivo:'Sujeta al perfil, asignación y ámbito autorizado.'}:Object.hasOwn(ROLE_RESERVED155,action)?{estado:'RESERVADA',motivo:ROLE_RESERVED155[action]}:Object.hasOwn(ROLE_INAPPLICABLE155,action)?{estado:'INAPLICABLE',motivo:ROLE_INAPPLICABLE155[action]}:{estado:'NO_ACREDITADA',motivo:'Falta verificar el circuito vigente.'}]));
 }
 // Only non-sensitive classification catalogs are available to territorial readers.
 // Private prices, word moderation rules, general settings and nodes are excluded.
@@ -11877,17 +11899,19 @@ function applyAdvertiserRoleCaps155(relation,caps,actions){
   if(!(role==='PROPIETARIO'||individual===undefined||individual===null||Array.isArray(individual)&&individual.includes(key)))return false;
   const [module,action]=key.split('.');
   if(module==='equipo')return role==='PROPIETARIO'&&activeSessionRelation155(relation);
+  if(role!=='PROPIETARIO'&&caps.PROPIETARIO&&actions.PROPIETARIO&&(!caps.PROPIETARIO.includes(module)||!actions.PROPIETARIO.includes(key)))return false;
   return sessionAllows({ok:true,auth:[base]},String(relation.anunciante_id||''),module,{write:action!=='consultar'});
  });
  return {...base,facultades_accion:effective};
 }
 /** @param {string} role @param {string[]} modules */
 function delegableActions155(role,modules,/** @type {GLDRecord228|undefined} */ policy=undefined){
- const allowedModules=policy?advertiserRoleCaps155(policy)[role]||[]:null;
- const allowedActions=policy?advertiserActionCaps155(policy)[role]||[]:null;
+ const roleCaps=policy?advertiserRoleCaps155(policy):null,actionCaps=policy?advertiserActionCaps155(policy):null;
+ const allowedModules=roleCaps?roleCaps[role]||[]:null;
+ const allowedActions=actionCaps?actionCaps[role]||[]:null;
  return (ADVERTISER_ACTION_DEFAULT155[role]||[]).filter(key=>{
   const module=key.split('.')[0];
-  if(allowedModules&&!allowedModules.includes(module)||allowedActions&&!allowedActions.includes(key))return false;
+  if(allowedModules&&!allowedModules.includes(module)||allowedActions&&!allowedActions.includes(key)||role!=='PROPIETARIO'&&roleCaps&&actionCaps&&(!roleCaps.PROPIETARIO.includes(module)||!actionCaps.PROPIETARIO.includes(key)))return false;
   const aliases=module==='modificar_datos'?['MODIFICAR_DATOS']:ADVERTISER_MODULES155[module]||[];
   return aliases.some((/** @type {string} */ permission)=>modules.includes(permission));
  });
@@ -12135,6 +12159,7 @@ async function roleGate155({path,request,env}){
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
  if(request.method==='GET'&&delegatedCatalogRead155(path)&&auth.permisos?.acciones?.includes('Catálogos.consultar'))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
+ if(request.method==='GET'&&path==='/superadmin/farmacias'&&auth.permisos?.acciones?.includes('Farmacias.consultar'))return null;
  if(request.method==="GET"&&path==="/superadmin/listados"&&new URL(request.url).searchParams.get("tipo")==="empleo"&&auth.permisos?.acciones?.includes("Empleo.consultar"))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&ROLE_POLICY_KEYS155.some(role=>roleCanAssign155(auth,role)))return null;
  if(path==='/superadmin/ephemerides/upcoming'){
@@ -13845,6 +13870,23 @@ async function routeCityDistribution232(ctx,read=fetch,load){
  const extra=catalogKnown!==null?{confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true,commercial:commercial?.cutoff===checkpoint.cutoff?commercial:null}:{};
  if(name==='guide'&&query.get('compact')!=='1')return json({...edition,results:safe,data:safe,anunciantes:safe,ciudad_id:city,...extra},200,headers);
  return json({...edition,[spec.field]:safe,ciudad_id:city,...extra},200,headers);
+}
+/** @param {GLDAdministrativeActions231} auth @param {string} city */
+function farmAdminAllowed155(auth,city){
+ return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Farmacias.consultar')&&adminCityIdsV71(auth.ciudades).includes(city));
+}
+/** @param {Parameters<typeof routeCityDistribution232>[0]} ctx */
+async function routeFarmAdmin155(ctx){
+ if(ctx.path!=='/superadmin/farmacias')return null;
+ if(ctx.request.method!=='GET')return json({success:false,message:'Método no permitido.'},405);
+ const auth=await verifyAdmin(ctx.env,ctx.request);
+ if(!auth.ok)return json({success:false,message:auth.message},401);
+ const city=String(ctx.url.searchParams.get('ciudad_id')||'').trim();
+ if(!farmAdminAllowed155(auth,city))return json({success:false,message:'Farmacias fuera de tu jurisdicción o sin facultad de consulta.'},403);
+ // Same confirmed city edition and veto authority as the existing public reader.
+ const url=new URL(ctx.url);url.pathname='/farmacias';url.search='';url.searchParams.set('action','ciclo');url.searchParams.set('ciudad_id',city);
+ const read={...ctx,path:'/farmacias',url};
+ return Number(WORKER_VERSION)>=232?routeCityDistribution232(read):routePublicV12(read);
 }
 /** @param {GLDPrivateRoute231} ctx */
 async function routeAdult(ctx){
@@ -18412,6 +18454,7 @@ var app_main_v35_default = {
       }
       const advertiserAccess158=await routeAdvertiserAccess155(ctx);if(advertiserAccess158)return await traced(advertiserAccess158);
       const gate155=await roleGate155(ctx);if(gate155)return await traced(gate155);
+      const farmAdmin155=await routeFarmAdmin155(ctx);if(farmAdmin155)return await traced(farmAdmin155);
       const granular155=await advertiserActionGate155(ctx);if(granular155)return await traced(granular155);
       const advertiserActivity155=await routeAdvertiserActivity155(ctx);if(advertiserActivity155)return await traced(advertiserActivity155);
       const territorialAction=await GLD_ACTIONS138.route(ctx,report);if(territorialAction)return await traced(territorialAction);

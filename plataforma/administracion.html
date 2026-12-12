@@ -722,6 +722,7 @@ function ghAccessV72(){
  try{const value=TOKEN.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(value))));}catch(e){return {};}
 }
 const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
+let GH_CATALOG_READ_TOKEN155='';const GH_CATALOG_READ_CACHE155=new Map();
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
  const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
@@ -733,7 +734,7 @@ function ghApplyAccessV72(){
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
- const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:true,empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
+ const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local?'none':'';
@@ -1766,9 +1767,8 @@ async function ghFarmaciasConsultar(){
  box.textContent='Consultando ciclos y turnos...';
  try{
   // Misma fuente pública ya preparada que utiliza la Carcasa: una consulta por ciudad.
-  const r=await fetch(TERRITORY_API_ORIGIN+'/farmacias?action=ciclo&ciudad_id='+encodeURIComponent(city));
-  const j=await r.json();
-  if(!r.ok||!j.success)throw Error(j.message||'No se pudieron consultar los ciclos.');
+  const j=await ghAdminRequest_('/farmacias',{ciudad_id:city});
+  if(!j.success)throw Error(j.message||'No se pudieron consultar los ciclos.');
   const cycles=Array.isArray(j.ciclos)?j.ciclos:[];
   box.replaceChildren();
   const heading=document.createElement('h3');
@@ -1865,9 +1865,13 @@ function ghGoView(name,{pendingOnly=false}={}){
   if(name==='actividades') ghRenderTodo();
   if(name==='empleo'){const frame=document.getElementById('empleoAdminFrame');if(!frame.src)frame.src='./empleo.html?modo=admin';}
   if(name==='farmacias'){
-    const sel=document.getElementById('ghFarmaciaCiudad');
-    if(sel){const prev=sel.value;sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');sel.value=prev;}
-    if(!GH_CITIES.length)ghCargarCiudades().then(()=>{const p=document.getElementById('ghFarmaciaCiudad');p.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');});
+    const fill=()=>{
+     const sel=document.getElementById('ghFarmaciaCiudad');if(!sel)return;
+     const prior=sel.value,rows=GH_CITIES.filter(x=>GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||(GH_ADMIN_ACCESS.ciudades||[]).includes(String(x.ciudad_id||x.id)));
+     sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+rows.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');
+     if(rows.some(x=>String(x.ciudad_id||x.id)===prior))sel.value=prior;
+    };
+    fill();if(!GH_CITIES.length)ghCargarCiudades().then(fill);
   }
   if(name==='ventas'){
     ghVentasSelect172('calculadora');
@@ -3509,7 +3513,10 @@ async function ghCargarCatalogo(def){
  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&['segmentos','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','prestaciones'].includes(def.tipo)){
   box.textContent='Consultando catálogo…';
   try{
-   const j=await api('listar_catalogo',{tipo:def.tipo});
+   if(GH_CATALOG_READ_TOKEN155!==TOKEN){GH_CATALOG_READ_CACHE155.clear();GH_CATALOG_READ_TOKEN155=TOKEN;}
+   const requested=TOKEN;
+   let j=GH_CATALOG_READ_CACHE155.get(def.tipo);
+   if(!j){j=await api('listar_catalogo',{tipo:def.tipo});if(requested!==TOKEN)return;GH_CATALOG_READ_CACHE155.set(def.tipo,j);}
    box.innerHTML='<p class="muted">Consulta sin edición.</p>'+((j.results||[]).map(row=>'<div class="item"><b>'+esc(GLD_CLASSIFICATION.name(row)||row[def.idField]||row.id)+'</b> · '+(GLD_CLASSIFICATION.active(row)?'Activo':'Inactivo')+'</div>').join('')||'<p>Sin registros.</p>');
   }catch(e){box.textContent=e.message;}
   return;

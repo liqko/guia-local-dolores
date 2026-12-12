@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155};').toString('base64'));
 function setup(t,implementation=worker){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
@@ -484,7 +484,13 @@ test('PR125: clasificación explícita y consultas sin exposición de datos priv
  assert.equal(states['Catálogos.consultar'].estado,'DELEGABLE');
  assert.equal(states['Catálogos.modificar'].estado,'RESERVADA');
  assert.equal(states['Contenido +18.aprobar'].estado,'RESERVADA');
- assert.equal(states['Empleo.modificar'].estado,'NO_ACREDITADA');
+ assert.equal(states['Empleo.modificar'].estado,'RESERVADA');
+ assert.equal(states['Suscriptores.modificar'].estado,'INAPLICABLE');
+ assert.equal(states['Farmacias.consultar'].estado,'DELEGABLE');
+ assert.equal(Object.values(states).filter(x=>x.estado==='NO_ACREDITADA').length,0);
+ assert.equal(worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:['Farmacias.consultar']}},'DOL'),true);
+ assert.equal(worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:['Farmacias.consultar']}},'BAL'),false);
+ assert.equal(!!worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:[]}},'DOL'),false);
  assert.equal(worker.delegatedCatalogRead155('/superadmin/catalogs/prestaciones'),true);
  for(const name of ['prices','functional-settings','niveles_anunciante','moderacion_18','nodos','rebuild-cache'])assert.equal(worker.delegatedCatalogRead155('/superadmin/catalogs/'+name),false);
  const row={suscriptor_id:'P',nombre:'Persona',mail:'privado@example.invalid',whatsapp:'privado',fecha_nacimiento:'2000-01-01',vinculos_ciudades:{DOL:{condicion:'RESIDENTE',interno:'privado'},BAL:{condicion:'VISITANTE_TURISTA'}}};
@@ -493,7 +499,7 @@ test('PR125: clasificación explícita y consultas sin exposición de datos priv
  assert(!Object.hasOwn(scoped,'mail'));assert(!Object.hasOwn(scoped,'whatsapp'));assert(!Object.hasOwn(scoped,'fecha_nacimiento'));assert(!scoped.search.includes('privado'));
  assert.equal(worker.scopedSubscriberRow155(row,['OTRA']),null);
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
- const initial=(await h.call('roles')).body,actions=['Catálogos.consultar','Suscriptores.consultar'];
+ const initial=(await h.call('roles')).body,actions=['Catálogos.consultar','Suscriptores.consultar','Farmacias.consultar'];
  const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,...actions]},revision:initial.revision});assert.equal(changed.status,200);
  assert.equal((await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:actions})).status,200);
  const token=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:actions},sv:0,access_revision:h.rows.superadmins.get('A').access_revision,role_revision:changed.body.revision});
@@ -503,6 +509,8 @@ test('PR125: clasificación explícita y consultas sin exposición de datos priv
  assert.equal((await check('/superadmin/catalogs/prices')).status,403);
  assert.equal(await check('/superadmin/subscribers/search'),null);
  assert.equal((await check('/superadmin/subscribers/P')).status,403);
+ assert.equal(await check('/superadmin/farmacias'),null);
+ assert.equal((await check('/superadmin/farmacias','POST')).status,403);
 });
 
 test('PR125: dependencia interna del asesor y control serializado de jurisdicción del líder',async t=>{
@@ -528,6 +536,25 @@ test('PR125: dependencia interna del asesor y control serializado de jurisdicci�
  assert.equal((await h.call('access',{},true,{...leader,activo:false})).status,409);
  assert.equal((await h.call('access',{},true,{...leader,acciones:[assignAdvisor]})).status,409);
  assert.equal(h.writes.length,count);
+ const current=(await h.call('roles')).body;
+ const invalidPolicy={...current.roles,LIDER_TERRITORIAL:[assignAdvisor]};
+ assert.equal((await h.call('roles',{},true,{roles:invalidPolicy,revision:current.revision})).status,409);
+ assert.equal(h.writes.length,count);
  assert.equal((await h.call('access',{},true,{...advisor,activo:false},claim(leader))).status,200);
  assert.equal((await h.call('access',{},true,{...leader,activo:false})).status,200);
+});
+
+test('PR125: el propietario no delega una acción superior a su matriz vigente',async t=>{
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ const initial=(await h.call('roles')).body,ownerActions=initial.advertiserActions.PROPIETARIO.filter(action=>action!=='eventos.eliminar');
+ const saved=await h.call('roles',{},true,{roles:initial.roles,revision:initial.revision,advertiserActions:{...initial.advertiserActions,PROPIETARIO:ownerActions}});
+ assert.equal(saved.status,200);
+ const policy=await worker.roleActor192(h.env,{kind:'read-role-policy'});
+ assert.equal(worker.delegableActions155('MANAGER',['EVENTOS'],policy).includes('eventos.eliminar'),false);
+ assert.equal(worker.delegableActions155('MANAGER',['EVENTOS'],policy).includes('eventos.editar'),true);
+ const rel={anunciante_id:'X',activo:true,rol:'MANAGER',permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.editar','eventos.eliminar']};
+ assert.deepEqual(worker.applyAdvertiserRoleCaps155(rel,saved.body.advertiserRoles,saved.body.advertiserActions).facultades_accion,['eventos.editar']);
+ const before=h.writes.length;
+ await assert.rejects(()=>worker.roleActor192(h.env,{kind:'commitPatches',entries:[{collection:'suscriptor_anunciante',id:'R',patch:{suscriptor_id:'A',anunciante_id:'X',rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.eliminar']},options:{mustNotExist:true}}]}),error=>error.status===403);
+ assert.equal(h.writes.length,before);
 });
