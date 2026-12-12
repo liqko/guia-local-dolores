@@ -1,5 +1,6 @@
 ## 12/12/2026 — PR #125: facultades de Anunciante por acción
 
+- f6d25cde: contrato 48982425220 aprobado, revocación granular con mismo token y 0 lecturas fuente; editor 48982425331 falló por dos TS2339 de tipado (auth y payload), corregidos en este cambio sin alterar la regla. Se añade caso Chromium de sesión abierta para revocación, restitución y 401 de Anunciante en fixture existente, y comparación de autorización caliente equivalente con 91660fbd en CI, sin medir producción. Ambos nuevos resultados pendientes.
 - Base 91660fbd; main 2576d3559, Worker 246 oficial blob 35ee792845aeb0f539eceab12ec51b798bf31d80. Matriz granular de Anunciante en la misma política y revisión; conserva restricciones de módulo, relación, titularidad y plan. Gate de rutas existentes antes del despacho de mutaciones; Empleo distingue alta y edición sobre el registro. Revalidación visual considera facultad de consulta. Se añade prueba con mismo token y sin lecturas fuente. CI pendiente. No se acredita todavía matriz interna completa, UI de acciones individuales, actualización visual en navegador ni comparación equivalente entre versiones. No integrar, instalar ni publicar.
 
 ## 11/12/2026 — PR #125: revalidación visual y medición incremental de autorización
