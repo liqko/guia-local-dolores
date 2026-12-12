@@ -731,8 +731,9 @@ function ghApplyAccessV72(){
  const perms=GH_ADMIN_ACCESS.permisos?.moderacion;
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos';});
- const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local,efemerides:!local,farmacias:true,empleo:!local||!perms||perms.EMPLEO,soporte:!local,configuracion:!local||assignments,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
+ const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local,efemerides:!local,farmacias:true,empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
+ const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local?'none':'';
  if(local)document.getElementById('anuFicha').classList.add('hidden');
 }
@@ -4486,7 +4487,8 @@ async function ghRolesCargar183(force=false){
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
   if(!data.matriz||!data.asignables||typeof data.revision!=='string')throw Error('La matriz vigente todavía no está disponible.');
   GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,advertiserActions:data.advertiserActions,revision:data.revision};
-  const roles=[['ADMINISTRADOR','Administrador'],['MODERADOR','Administrador (perfil histórico de moderación)']];
+  const labelsInternos={ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'};
+  const roles=[...(data.perfiles||[]),...(data.perfiles_historicos||[])].filter(role=>Array.isArray(data.asignables[role])).map(role=>[role,labelsInternos[role]||role]);
   const catalog=data.catalogo;
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
   const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
@@ -4573,12 +4575,12 @@ function ghRolesAsignacion155(host,policy,principal){
    const [result,territory]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
    if(fields.sid.value.trim()!==requested)return;
    assignment=result.personal;revision=result.revision;
-   const profiles=principal?['ADMINISTRADOR','MODERADOR']:
+   const profiles=principal?(policy.perfiles||[]).filter(role=>Array.isArray(policy.asignables[role])):
     ['ADMINISTRADOR','MODERADOR','VENDEDOR'].filter(role=>GH_ADMIN_ACCESS.permisos?.acciones?.includes(
      role==='ADMINISTRADOR'?'Personal.asignar administradores':role==='MODERADOR'?'Personal.asignar moderadores':'Personal.asignar vendedores'));
    if(assignment&&!profiles.includes(assignment.perfil))profiles.push(assignment.perfil);
-   fields.perfil.replaceChildren(...profiles.map(role=>new Option(role,role)));
-   fields.perfil.value=assignment?.perfil||(profiles.includes('MODERADOR')?'MODERADOR':profiles[0]);
+   fields.perfil.replaceChildren(...profiles.map(role=>new Option(({ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'})[role]||role,role)));
+   fields.perfil.value=assignment?.perfil||profiles[0];
    fields.activo.checked=assignment?.activo===true;
    fields.ciudades.replaceChildren(...(territory.ciudades||[]).filter(city=>principal||
     (GH_ADMIN_ACCESS.ciudades||[]).includes(String(city.ciudad_id||city.id))).map(city=>{
@@ -4611,7 +4613,7 @@ async function ghRolesGuardar183(){
  const status=document.getElementById('ghRolesEstado183'),btn=document.getElementById('ghRolesGuardar183');
  if(!GH_ROLES_PACK183||GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
  const roles=structuredClone(GH_ROLES_PACK183.roles);
- for(const role of ['ADMINISTRADOR','MODERADOR']){
+ for(const role of Object.keys(roles)){
   const old=Array.isArray(roles[role])?roles[role]:[];
   const changed=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]:checked')].map(x=>x.dataset.ghRuleAction183));
   const editable=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]')].map(x=>x.dataset.ghRuleAction183));
