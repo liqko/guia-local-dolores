@@ -6865,7 +6865,7 @@ async function finishSubscriberLogin240({env,db,sus,mail=''}){
       const snapshot=await db.relationshipAuthority192({sid});
       return snapshot.rows.filter((/** @type {GLDRecord228} */ row)=>text(row.anunciante_id)&&truthy(row.activo)&&snapshot.administration[text(row.anunciante_id)]).map((/** @type {GLDRecord228} */ row)=>{
         const aid=text(row.anunciante_id),admin=snapshot.administration[aid];
-        return {...(snapshot.advertiserRoles?{facultades_rol:snapshot.advertiserRoles[roleName159(row.rol)]||[]}:{}),...(snapshot.advertiserActions?{facultades_accion:applyAdvertiserRoleCaps155(row,snapshot.advertiserRoles||{},snapshot.advertiserActions).facultades_accion}:{}),...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
+        return {...(snapshot.advertiserRoles?{facultades_rol:snapshot.advertiserRoles[roleName159(row.rol)]||[]}:{}),...(snapshot.advertiserActions?{facultades_accion:applyAdvertiserRoleCaps155({...row,permisos:perms(row,admin)},snapshot.advertiserRoles||{},snapshot.advertiserActions).facultades_accion}:{}),...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
       });
     }
     const relations=(await (db.loginRelations?db.loginRelations(sid,Number(state.version||0)):db.queryEqual("suscriptor_anunciante","suscriptor_id",sid,100)))
@@ -11749,7 +11749,7 @@ function filterAdminPendingV71(result,auth) {
 
 
 const ROLE_CATALOG155={"Territorio":["consultar","crear","modificar","habilitar","deshabilitar"],"Catálogos":["consultar","crear","modificar","eliminar"],"Anunciantes":["consultar","crear","modificar","aprobar","rechazar","suspender","eliminar"],"Suscriptores":["consultar","modificar","gestionar solicitudes"],"Eventos":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Actividades":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Publicidad":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Promociones":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Empleo":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Contenido +18":["consultar","aprobar","rechazar"],"Soporte":["consultar","atender","resolver","cerrar"],"Farmacias":["consultar","configurar","modificar"],"Efemérides":["consultar","administrar"],"Personal":["consultar","asignar moderadores","asignar vendedores","asignar administradores","asignar líderes territoriales","asignar asesores comerciales"],"Configuración":["consultar","modificar"],"Auditoría":["consultar"]};
-const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar"]);
+const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar"]);
 const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"],"MODERADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"VENDEDOR":[]};
 const ROLE_SET155=["SUPERADMIN","ADMINISTRADOR","LIDER_TERRITORIAL","ASESOR_COMERCIAL"];
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
@@ -11790,8 +11790,14 @@ function advertiserActionCaps155(policy){return policy.advertiserActions===undef
 /** @param {GLDRecord228} relation @param {Record<string,string[]>} caps @param {Record<string,string[]>} actions */
 function applyAdvertiserRoleCaps155(relation,caps,actions){
  const role=roleName159(relation.rol),individual=relation.permisos_accion;
- const effective=(actions[role]||[]).filter(key=>role==='PROPIETARIO'||individual===undefined||individual===null||Array.isArray(individual)&&individual.includes(key));
- return {...relation,facultades_rol:caps[role]||[],facultades_accion:effective};
+ const base={...relation,facultades_rol:caps[role]||[]};
+ const effective=(actions[role]||[]).filter(key=>{
+  if(!(role==='PROPIETARIO'||individual===undefined||individual===null||Array.isArray(individual)&&individual.includes(key)))return false;
+  const [module,action]=key.split('.');
+  if(module==='equipo')return role==='PROPIETARIO'&&activeSessionRelation155(relation);
+  return sessionAllows({ok:true,auth:[base]},String(relation.anunciante_id||''),module,{write:action!=='consultar'});
+ });
+ return {...base,facultades_accion:effective};
 }
 /** @param {string} role @param {string[]} modules */
 function delegableActions155(role,modules,/** @type {GLDRecord228|undefined} */ policy=undefined){
@@ -12042,6 +12048,11 @@ async function roleGate155({path,request,env}){
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
  if(request.method==="GET"&&path==="/superadmin/listados"&&new URL(request.url).searchParams.get("tipo")==="empleo"&&auth.permisos?.acciones?.includes("Empleo.consultar"))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&ROLE_POLICY_KEYS155.some(role=>roleCanAssign155(auth,role)))return null;
+ if(path==='/superadmin/ephemerides/upcoming'){
+  if(request.method==='GET'&&(auth.permisos?.acciones?.includes('Efemérides.consultar')||auth.permisos?.acciones?.includes('Efemérides.administrar')))return null;
+  if(request.method==='POST'&&auth.permisos?.acciones?.includes('Efemérides.administrar'))return null;
+  return json({success:false,message:'No tenés esta facultad de Efemérides.'},403);
+ }
  if(path==='/superadmin/publications/recent'){
   if(request.method==='GET'&&Object.keys(ROLE_RECENT_AREAS155).some(collection=>auth.permisos?.acciones?.includes(ROLE_RECENT_AREAS155[collection]+'.consultar')||publicationRecentActions155(auth,collection).length))return null;
   if(request.method==='POST'){
@@ -14883,19 +14894,30 @@ function birthdayList195(/** @type {GLDRecord228 & {results?:GLDRecord228[]}|nul
 async function birthdaySummaryV83(/** @type {GLDRecord228} */ env,cache,now=new Date()){
  return birthdayList195(availablePrivateEdition232(await dailySubscribers195(env,'read')),now);
 }
+/** @param {GLDAdministrativeActions231} auth */
+function adminEfemScope155(auth){
+ const top=isTopAdmin2(auth);
+ return {efemerides_grl:top,efemerides_provincial:top,efemerides_local:true,todas_provincias:top,todas_ciudades:top,provincias:[],ciudades:top?[]:adminCityIdsV71(auth.ciudades)};
+}
+/** @param {GLDAdministrativeActions231} auth @param {GLDRecord228} row */
+function adminEfemVisible155(auth,row){
+ return isTopAdmin2(auth)||String(row.tipo||'').toUpperCase()==='LOCAL'&&adminCityIdsV71(auth.ciudades).includes(String(row.ciudad_id||''));
+}
 /** @param {GLDAdminRoute231} ctx */
 async function routeCalendarV83(ctx){
  const {path,request,env,db,cache,url}=ctx;
  if(!['/superadmin/birthdays','/superadmin/birthdays/prepare','/superadmin/ephemerides/upcoming'].includes(path))return null;
  const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Acceso administrativo requerido'},401);
- if(!isTopAdmin2(auth))return json({success:false,message:'Disponible para superadministración.'},403);
+ const top=isTopAdmin2(auth),manage=top||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Efemérides.administrar');
+ const consult=manage||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Efemérides.consultar');
+ if(!top&&(path!=='/superadmin/ephemerides/upcoming'||request.method==='GET'&&!consult||request.method==='POST'&&!manage||!['GET','POST'].includes(request.method)))return json({success:false,message:'Facultad administrativa no autorizada.'},403);
  if(path==='/superadmin/birthdays'&&request.method==='GET')return json({success:true,...await birthdaySummaryV83(env,cache)});
  if(path==='/superadmin/birthdays/prepare'&&request.method==='POST'){
   return json(await prepareBirthdaysV91(env,db,cache,request));
  }
  if(path==='/superadmin/ephemerides/upcoming'&&request.method==='POST'){
   const body=await objectBody227(request),action=String(body.action||'').toLowerCase();
-  const permisos={efemerides_grl:true,efemerides_provincial:true,efemerides_local:true,todas_provincias:true,todas_ciudades:true,provincias:[],ciudades:[]};
+  const permisos=adminEfemScope155(auth);
   const id=String(body.efemeride_id||'').trim();
   if(action==='guardar')return json(await efemSaveV3({db,cache,advertiserId:String(auth.sid),body,permisos}));
   if(!id)return json({success:false,message:'Falta identificar la efeméride.'},400);
@@ -14908,7 +14930,15 @@ async function routeCalendarV83(ctx){
   const snapshot=await cityBookSharedState(env,{op:'city-book-ephemerides239'});
   if(!Number.isSafeInteger(snapshot.cutoff)||!Array.isArray(snapshot.efemerides)||!Array.isArray(snapshot.inactivas)||!['paises','provincias','ciudades'].every(k=>Array.isArray(snapshot.territorio?.[k])))
    throw httpError('El catálogo anual confirmado todavía no está disponible.',503);
-  return json({success:true,corte:snapshot.cutoff,efemerides:snapshot.efemerides,inactivas:snapshot.inactivas,territorio:snapshot.territorio},200,{'Cache-Control':'private, no-store','X-GLD-Publication-Cutoff':String(snapshot.cutoff)});
+  const territory=snapshot.territorio;
+  const scoped=top?territory:(()=>{
+   const cities=territory.ciudades.filter((/** @type {GLDRecord228} */ city)=>adminCityIdsV71(auth.ciudades).includes(String(city.ciudad_id||city.id)));
+   const provinces=new Set(cities.map((/** @type {GLDRecord228} */ city)=>String(city.provincia_id||'')));
+   const selected=territory.provincias.filter((/** @type {GLDRecord228} */ province)=>provinces.has(String(province.provincia_id||province.id)));
+   const countries=new Set([...cities,...selected].map((/** @type {GLDRecord228} */ place)=>String(place.pais_id||'')));
+   return {ciudades:cities,provincias:selected,paises:territory.paises.filter((/** @type {GLDRecord228} */ country)=>countries.has(String(country.pais_id||country.id)))};
+  })();
+  return json({success:true,corte:snapshot.cutoff,efemerides:snapshot.efemerides.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),inactivas:snapshot.inactivas.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),territorio:scoped,...(top?{}:{puede_administrar:!!manage,tipos_administrables:['LOCAL']})},200,{'Cache-Control':'private, no-store','X-GLD-Publication-Cutoff':String(snapshot.cutoff)});
  }
 
  return json({success:false,message:'Método inválido.'},405);

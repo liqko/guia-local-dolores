@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155};').toString('base64'));
 function setup(t,implementation=worker){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
@@ -452,4 +452,28 @@ test('PR125: restricciones por acción y jurisdicción completa, sin escalada de
  assert.equal(worker.roleCanAssign155(leader,'ADMINISTRADOR'),false);
  assert.equal(worker.roleCanAssign155(leader,'VENDEDOR'),false);
  assert.equal(worker.roleCanAssign155(leader,'SUPERADMIN'),false);
+});
+
+test('PR125: efemérides locales por jurisdicción y proyección efectiva del equipo de Anunciante',async t=>{
+ const auth={rol:'ADMIN_LOCAL',ciudades:['DOL']};
+ assert.deepEqual(worker.adminEfemScope155(auth),{efemerides_grl:false,efemerides_provincial:false,efemerides_local:true,todas_provincias:false,todas_ciudades:false,provincias:[],ciudades:['DOL']});
+ assert.equal(worker.adminEfemVisible155(auth,{tipo:'LOCAL',ciudad_id:'DOL'}),true);
+ assert.equal(worker.adminEfemVisible155(auth,{tipo:'LOCAL',ciudad_id:'BAL'}),false);
+ assert.equal(worker.adminEfemVisible155(auth,{tipo:'GENERAL'}),false);
+ assert.equal(worker.adminEfemVisible155(auth,{tipo:'PROVINCIAL',provincia_id:'BUE'}),false);
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ const initial=(await h.call('roles')).body;
+ const rule=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,'Efemérides.consultar']},revision:initial.revision});assert.equal(rule.status,200);
+ assert.equal((await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:['Efemérides.consultar']})).status,200);
+ const token=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:['Efemérides.consultar']},sv:0,access_revision:h.rows.superadmins.get('A').access_revision,role_revision:rule.body.revision});
+ const url='https://ensayo.invalid/superadmin/ephemerides/upcoming',gate=method=>worker.roleGate155({path:'/superadmin/ephemerides/upcoming',env:h.env,request:new Request(url,{method,headers:{Authorization:'Bearer '+token}})});
+ assert.equal(await gate('GET'),null);assert.equal((await gate('POST')).status,403);
+ const row={anunciante_id:'X',activo:true,rol:'MANAGER',permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.editar','promos.editar']};
+ const caps={MANAGER:['eventos','promos']},actions={MANAGER:['eventos.editar','eventos.eliminar','promos.editar','modificar_datos.editar']};
+ assert.deepEqual(worker.applyAdvertiserRoleCaps155(row,caps,actions).facultades_accion,['eventos.editar']);
+ assert.deepEqual(worker.applyAdvertiserRoleCaps155(row,{MANAGER:['promos']},actions).facultades_accion,[]);
+ const admin={...row,rol:'ADMINISTRADOR',permisos:'MODIFICAR_DATOS',permisos_accion:['modificar_datos.editar']};
+ assert.deepEqual(worker.applyAdvertiserRoleCaps155(admin,{ADMINISTRADOR:['modificar_datos']},{ADMINISTRADOR:['modificar_datos.editar','modificar_datos.consultar']}).facultades_accion,['modificar_datos.editar']);
+ const owner={...row,rol:'PROPIETARIO',permisos:'',permisos_accion:[]};
+ assert.deepEqual(worker.applyAdvertiserRoleCaps155(owner,{PROPIETARIO:['eventos']},{PROPIETARIO:['eventos.editar','promos.editar','equipo.asignar']}).facultades_accion,['eventos.editar','equipo.asignar']);
 });
