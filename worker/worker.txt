@@ -12018,14 +12018,15 @@ function publicationRecentVisible155(auth,row){
  if(!Object.hasOwn(ROLE_RECENT_AREAS155,collection))return false;
  const area=ROLE_RECENT_AREAS155[collection],scope=new Set(adminCityIdsV71(auth.ciudades));
  return auth.rol==='ADMIN_LOCAL'&&(auth.permisos?.acciones?.includes(area+'.consultar')||publicationRecentActions155(auth,collection).length>0)&&
- !adultFlag(row.contenido_adulto)&&!adultFlag(row.publicacion?.contenido_adulto)&&Array.isArray(row.ciudades)&&row.ciudades.length>0&&row.ciudades.every((/** @type {string} */ city)=>city!=='VIRTUAL'&&scope.has(city));
+ !adultFlag(row.contenido_adulto)&&!adultFlag((/** @type {GLDRecord228|null|undefined} */ (row.publicacion))?.contenido_adulto)&&Array.isArray(row.ciudades)&&row.ciudades.length>0&&row.ciudades.every((/** @type {string} */ city)=>city!=='VIRTUAL'&&scope.has(city));
 }
 /** @param {GLDAdministrativeActions231} auth @param {GLDRecord228} row @param {string} collection @param {GLDRecord228[]} related */
 function publicationRecentScope155(auth,row,collection,related){
  if(adultFlag(row.contenido_adulto)||String(row.revision_adulto||'').toUpperCase()==='PENDIENTE')return false;
- if(collection==='eventos'&&(String(row.ciudad_id||'')==='VIRTUAL'||row.alcance_publicacion&&!['CIUDAD','CIUDADES'].includes(String(row.alcance_publicacion.modo))))return false;
+ const reach=/** @type {GLDRecord228|null|undefined} */ (row.alcance_publicacion);
+ if(collection==='eventos'&&(String(row.ciudad_id||'')==='VIRTUAL'||reach&&!['CIUDAD','CIUDADES'].includes(String(reach.modo))))return false;
  if(collection==='publicidades'&&!related.length)return false;
- const cities=[...(row.ciudad_id?[String(row.ciudad_id)]:[]),...(Array.isArray(row.ciudad_ids)?row.ciudad_ids.map(String):[]),...(collection==='eventos'&&Array.isArray(row.alcance_publicacion?.ciudades)?row.alcance_publicacion.ciudades.map(String):[]),...(collection==='eventos'&&row.alcance_publicacion?.ciudad_id?[String(row.alcance_publicacion.ciudad_id)]:[]),...related.map(item=>String(item.ciudad_id||((collection==='eventos'||collection==='actividades')?row.ciudad_id:'')||''))];
+ const cities=[...(row.ciudad_id?[String(row.ciudad_id)]:[]),...(Array.isArray(row.ciudad_ids)?row.ciudad_ids.map(String):[]),...(collection==='eventos'&&Array.isArray(reach?.ciudades)?reach.ciudades.map(String):[]),...(collection==='eventos'&&reach?.ciudad_id?[String(reach.ciudad_id)]:[]),...related.map(item=>String(item.ciudad_id||((collection==='eventos'||collection==='actividades')?row.ciudad_id:'')||''))];
  const scope=new Set(adminCityIdsV71(auth.ciudades));
  return cities.length>0&&cities.every(city=>!!city&&city!=='VIRTUAL'&&scope.has(city));
 }
