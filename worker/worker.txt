@@ -8551,11 +8551,11 @@ async function efemSaveV3({ db, cache, advertiserId, body, permisos }) {
   const reqId = text65(payload.efemeride_id || payload.id);
   const existing = reqId ? await db.get("efemerides_bis", reqId) : null;
   if (reqId && !existing) throw new Error("Efeméride no encontrada");
-  if (existing && !canSee2(existing, permisos)) throw new Error("No autorizado para esta efeméride");
+  if (existing && !canSee2(existing, permisos)) throw httpError("No autorizado para esta efeméride", 403);
   const merged = existing ? { ...existing, ...payload, efemeride_id: reqId } : payload;
   const data = sanitize2(merged), err = validate2(data);
   if (err) throw new Error(err);
-  if (!canSee2(data, permisos)) throw new Error("No autorizado para esta efeméride");
+  if (!canSee2(data, permisos)) throw httpError("No autorizado para esta efeméride", 403);
   const id4 = reqId || "EFE-" + crypto.randomUUID();
   data.efemeride_id = id4;
   data.actualizado_en = (/* @__PURE__ */ new Date()).toISOString();
@@ -8578,7 +8578,7 @@ async function efemSaveV3({ db, cache, advertiserId, body, permisos }) {
 async function efemToggleV3({ db, cache, id: id4, activo, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
-  if (!canSee2(existing, permisos)) throw new Error("No autorizado");
+  if (!canSee2(existing, permisos)) throw httpError("No autorizado", 403);
   const patch = changedFieldsV1(existing, {
     activo: !!activo,
     actualizado_en: (/* @__PURE__ */ new Date()).toISOString()
@@ -8592,7 +8592,7 @@ async function efemToggleV3({ db, cache, id: id4, activo, permisos }) {
 async function efemDeleteV3({ db, cache, id: id4, permisos }) {
   const existing = await db.get("efemerides_bis", id4);
   if (!existing) throw new Error("Efeméride no encontrada");
-  if (!canSee2(existing, permisos)) throw new Error("No autorizado");
+  if (!canSee2(existing, permisos)) throw httpError("No autorizado", 403);
   await db.delete("efemerides_bis", id4, { mustExist: true });
   await syncEfemeridePreparedV2({ cache, efemerideId: id4, previous: existing, next: null });
   return { success: true, deleted: true, efemeride_id: id4 };

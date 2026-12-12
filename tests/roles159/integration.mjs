@@ -180,6 +180,36 @@ try{
   }
   ownerToken=initialOwner;
  }
+ // PR125: persistencia efectiva de Evento VIP delegado y revocación exclusiva de eventos.crear.
+ {
+  values.set('admin:catalogs:v2',JSON.stringify({version:2,moderacion_18:[],eventos_categorias:[{categoria_id:'CAT-EV',nombre:'Música',activo:true}]}));
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar','eventos.crear'],activo:true,revision:rel.revision})).j;
+  const vipManagerTok=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  ownerToken=vipManagerTok;
+  const vipBody={action:'createVipEvent',advertiserId:'A',operation_id:'44444444-4444-4444-8444-444444444444',payload:{nombre_evento:'Recital Delegado VIP',categoria_id:'CAT-EV',descripcion:'Evento creado por Manager con facultad eventos.crear',ciudad_id:'D',ciudad_ids:['D'],lugar:'Plaza Principal',fecha_desde:'2027-01-15',hora_inicio:'20:00',programacion:[{fecha:'2027-01-15',hora_inicio:'20:00',ciudad_id:'D',lugar:'Plaza Principal',direccion:'Plaza Principal 100'}]}};
+  const createdVip=await ok('owner','/events-new',vipBody);
+  const vipId=String(createdVip.j.evento_id||createdVip.j.evento?.evento_id||createdVip.j.id||'');
+  assert.ok(vipId,'createVipEvent debe devolver identificador del evento');
+  const persistedVip=rows.get('eventos/'+vipId);
+  assert.ok(persistedVip,'Evento VIP debe quedar persistido en eventos/'+vipId);
+  assert.equal(persistedVip.nombre_evento,'Recital Delegado VIP');
+  assert.equal(persistedVip.anunciante_id,'A');
+  const eventsCountAfterCreate=[...rows.keys()].filter(k=>k.startsWith('eventos/')).length;
+  // Revoca exclusivamente eventos.crear (mantiene EVENTOS y eventos.consultar).
+  ownerToken=initialOwner;
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar'],activo:true,revision:rel.revision})).j;
+  // El token anterior queda rechazado (401) sin escribir.
+  ownerToken=vipManagerTok;
+  const staleVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'55555555-5555-4555-8555-555555555555'},401);
+  assert(!staleVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'token revocado no escribe');
+  // Nuevo login con eventos.crear revocado: nueva creación devuelve 403 y no genera registros.
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const deniedVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'66666666-6666-4666-8666-666666666666'},403);
+  assert(!deniedVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'403 sin eventos.crear no escribe');
+  assert.equal([...rows.keys()].filter(k=>k.startsWith('eventos/')).length,eventsCountAfterCreate,'403 sin eventos.crear no crea registros');
+  ownerToken=initialOwner;
+  console.log('PASS PR125: persistencia efectiva de Evento VIP delegado ('+vipId+'), revocación exclusiva de eventos.crear, rechazo de token previo y 403 sin registros tras reingreso.');
+ }
  const lastManager=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
