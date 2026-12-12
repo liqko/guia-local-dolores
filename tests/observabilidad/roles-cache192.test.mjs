@@ -558,3 +558,57 @@ test('PR125: el propietario no delega una acción superior a su matriz vigente',
  await assert.rejects(()=>worker.roleActor192(h.env,{kind:'commitPatches',entries:[{collection:'suscriptor_anunciante',id:'R',patch:{suscriptor_id:'A',anunciante_id:'X',rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.eliminar']},options:{mustNotExist:true}}]}),error=>error.status===403);
  assert.equal(h.writes.length,before);
 });
+
+test('PR125: comparación equivalente de autorización y ciclo de asignación administrativa con revisión base',{skip:!process.env.GLD_ROLE_BASE_REF},async t=>{
+ const ref=process.env.GLD_ROLE_BASE_REF;
+ assert.match(ref,/^[0-9a-f]{40}$/);
+ const original=execFileSync('git',['show',ref+':worker/worker.txt'],{encoding:'utf8',maxBuffer:5_000_000});
+ const baseline=await import('data:text/javascript;base64,'+Buffer.from(original+'\nexport {roleActor192,issue2,roleRoutes155};').toString('base64'));
+ async function run(implementation){
+  const h=setup(t,implementation),sid='BENCH';
+  h.rows.suscriptores.set(sid,{id:sid,suscriptor_id:sid,activo:true});
+  await implementation.roleActor192(h.env,{kind:'prepare-authorization'});
+  const policy=await h.call('roles');assert.equal(policy.status,200);
+  assert(policy.body.roles.ADMINISTRADOR.includes('Eventos.aprobar'));
+  assert(policy.body.roles.ADMINISTRADOR.includes('Eventos.rechazar'));
+  const kv={get:0,put:0,delete:0};
+  for(const method of Object.keys(kv)){
+   const call=h.env.GLD_CACHE_KV[method].bind(h.env.GLD_CACHE_KV);
+   h.env.GLD_CACHE_KV[method]=async(...args)=>{kv[method]++;return call(...args);};
+  }
+  const result={};
+  async function measure(label,operation){
+   const n=h.calls.length,w=h.writes.length,previous={...kv};
+   const response=await operation();
+   assert.equal(response.status,200,label+': '+JSON.stringify(response.body));
+   result[label]={metrics:structuredClone(measured(response.report)),sourceReads:h.calls.length-n,sourceWrites:h.writes.length-w,sourceReadOperations:h.calls.slice(n),sourceWriteOperations:h.writes.slice(w),kv:Object.fromEntries(Object.keys(kv).map(k=>[k,kv[k]-previous[k]]))};
+   return response.body;
+  }
+  const query=()=>h.call('access',{suscriptor_id:sid});
+  const mutate=body=>h.call('access',{},true,body);
+  const empty=await measure('consulta_sin_asignacion',query);
+  assert.equal(empty.personal,null);
+  const grant={suscriptor_id:sid,perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:['Eventos.aprobar']};
+  const assigned=await measure('concesion',()=>mutate({...grant,revision:empty.revision}));
+  assert.equal(assigned.personal.activo,true);
+  const read=await measure('consulta_asignada',query);
+  assert.deepEqual(read.personal.acciones,grant.acciones);
+  const changed={...grant,acciones:['Eventos.aprobar','Eventos.rechazar']};
+  const modified=await measure('modificacion',()=>mutate({...changed,revision:read.revision}));
+  assert.deepEqual([...modified.personal.acciones].sort(),[...changed.acciones].sort());
+  const unchanged=await measure('guardado_identico',()=>mutate({...changed,revision:modified.revision}));
+  assert.equal(unchanged.updated,false);
+  assert.equal(result.guardado_identico.sourceWrites,0);
+  const revoked=await measure('revocacion',()=>mutate({...changed,activo:false,revision:unchanged.revision}));
+  assert.equal(revoked.personal.activo,false);
+  const final=await measure('consulta_revocada',query);
+  assert.equal(final.personal.activo,false);
+  for(const key of ['consulta_sin_asignacion','consulta_asignada','consulta_revocada']){
+   assert.equal(result[key].sourceReads,0,key);
+   assert.equal(result[key].sourceWrites,0,key);
+  }
+  return result;
+ }
+ const before=await run(baseline),after=await run(worker);
+ t.diagnostic(JSON.stringify({baseline:ref,scenario:'same-admin-assignment-lifecycle-warm-authority',before,after}));
+});
