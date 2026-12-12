@@ -168,7 +168,19 @@ try{
  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],revision:rel.revision})).j;
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/empleo/panel?anunciante_id=A');await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
- const lastManager=ownerToken;ownerToken=initialOwner;
+ ownerToken=initialOwner;
+ for(const allowed of [true,false,true]){
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,permisos:['EMPLEO'],permisos_accion:allowed?['empleo.consultar']:[],revision:rel.revision})).j;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const panel=await assertStatus('owner','/empleo/panel?anunciante_id=A',undefined,allowed?200:403);
+  if(allowed)assert.deepEqual(panel.j.acciones,['consultar']);
+  for(const action of ['guardar','renovar','pausar','eliminar']){
+   const denied=await assertStatus('owner','/empleo',{anunciante_id:'A',action,payload:{}},403);
+   assert(!denied.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)));
+  }
+  ownerToken=initialOwner;
+ }
+ const lastManager=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
  await assertStatus('admin','/superadmin/subscribers/S/reset-access',{nueva_clave:'NO_CAMBIAR',revision:'old'},404);

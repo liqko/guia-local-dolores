@@ -11997,7 +11997,7 @@ const ROLE_MODERATION155={EVENTO:'Eventos',ACTIVIDAD:'Actividades',ANUNCIANTE:'A
 function assignedRoleActions155(permissions){
  if(Array.isArray(permissions.acciones))return roleGrants155(permissions.acciones);
  return Object.entries(ROLE_MODERATION155).flatMap(([key,area])=>{
-  if(!(permissions.moderacion?permissions.moderacion[key]===true:['EVENTO','ACTIVIDAD','ANUNCIANTE'].includes(key)))return [];
+  if(permissions.moderacion?.[key]!==true)return [];
   return area.includes('.')?[area]:[area+'.aprobar',area+'.rechazar'];
  });
 }
@@ -15364,7 +15364,8 @@ async function routeEmpleo109(/** @type {any} */ ctx){
   const read=empRead109(ctx),datos=aid?await read.get('anunciantes',aid):null,sedes=aid?await read.queryEqual('anunciantes_sedes','anunciante_id',aid,500):[];
   const perfil=aid?null:await db.cachedSubscriberProjection(owner.session.sid);
   const fuentes=aid?{nombre:datos?.nombre||datos?.nombre_comercio||'',contacto:{email:datos?.mail||datos?.email||'',whatsapp:datos?.whatsapp||'',telefono:datos?.telefono||''},sedes:sedes.map((/** @type {any} */ s)=>({sede_id:s.sede_id||s.id,nombre_sede:s.nombre_sede||'',ciudad_id:s.ciudad_id||'',mail:s.mail||'',whatsapp:s.whatsapp||'',telefono:s.telefono||''}))}:{nombre:perfil?.nombre||'',contacto:{email:perfil?.mail||'',whatsapp:perfil?.whatsapp||''}};
-  return json({success:true,fuentes,publicacion:row,coincidencias:adultPublic(matches,await adultGrant(env,request)),revision_estado:ticket?.estado||'',cupo:1,version:110});
+  const acciones=aid?ADVERTISER_ACTIONS155.empleo.filter(action=>advertiserActionAllowed155(owner.session,aid,'empleo',[action])):undefined;
+  return json({success:true,acciones,fuentes,publicacion:row,coincidencias:adultPublic(matches,await adultGrant(env,request)),revision_estado:ticket?.estado||'',cupo:1,version:110});
  }
  if(path!=='/empleo'||request.method!=='POST')throw httpError('Operación no disponible.',405);
  const action=String(body.action||''),data=body.payload||{},version=await db.getVersioned('empleos',owner.record),current=version.doc,now=Date.now(),iso=new Date(now).toISOString();
@@ -15403,7 +15404,8 @@ async function routeEmpleo109(/** @type {any} */ ctx){
   if(isQuotaInteger231(maxTitulo170)&&maxTitulo170>=0&&fields.puesto.length>maxTitulo170)throw httpError('El título supera el límite configurado.',400);
   if(isQuotaInteger231(maxDescripcion170)&&maxDescripcion170>=0&&fields.descripcion.length>maxDescripcion170)throw httpError('La descripción supera el límite configurado.',400);
   if(!fields.nombre||!fields.puesto||!fields.descripcion||!EMP_AREAS109.includes(fields.area)||!['PRESENCIAL','REMOTO','MIXTO'].includes(fields.modalidad)||!['COMPLETA','PARCIAL','POR_HORAS','A_CONVENIR'].includes(fields.disponibilidad))throw httpError('Completá nombre público, puesto, rubro, descripción, modalidad y disponibilidad.',400);
-  const same=current&&Object.entries(fields).every((/** @type {any} */ [k,v])=>JSON.stringify(v)===JSON.stringify(current[k]));if(same&&action==='guardar')return json({success:true,sin_cambios:true,publicacion:current});
+  const same=current&&Object.entries(fields).every((/** @type {any} */ [k,v])=>JSON.stringify(v)===JSON.stringify(current[k]));if(aid&&action==='renovar'&&!same&&!advertiserActionAllowed155(owner.session,aid,'empleo',['editar']))throw httpError('No tenés permiso para editar al renovar.',403);
+  if(same&&action==='guardar')return json({success:true,sin_cambios:true,publicacion:current});
   if(current&&action==='guardar'&&!['ediciones_dia_max','ediciones_semana_max','ediciones_mes_max'].some(k=>Number.isSafeInteger(empleoGeneral170[k]))&&current.ediciones>=1)throw httpError('Ya utilizaste la única modificación de este período de 30 días.',409);
   const newCycle=!current||action==='renovar',policy=publicationPolicyV77({...fields,nombre:fields.nombre+' '+fields.puesto},catalogs.moderacion_18);
   const employmentDuration170=gldValorParticular168(empleoGeneral170,empleoCfg170,'vigencia_dias',30);

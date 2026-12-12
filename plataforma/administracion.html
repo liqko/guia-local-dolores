@@ -4609,7 +4609,8 @@ function ghRolesAsignacion155(host,policy,principal){
    const [result,territory]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
    if(fields.sid.value.trim()!==requested)return;
    assignment=result.personal;revision=result.revision;
-   const authorizedProfiles=Array.isArray(policy.perfiles_asignables)?policy.perfiles_asignables:[];
+   const authorizedProfiles=(policy.perfiles_asignables||[]).filter(role=>
+    (policy.perfiles||[]).includes(role)||assignment?.perfil===role);
    const profiles=authorizedProfiles.filter(role=>Array.isArray(policy.asignables[role])&&((policy.perfiles||[]).includes(role)||assignment?.perfil===role));
    if(assignment&&!profiles.includes(assignment.perfil))profiles.push(assignment.perfil);
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(({ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'})[role]||role,role)));
@@ -4623,12 +4624,12 @@ function ghRolesAsignacion155(host,policy,principal){
      return new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),id,false,(assignment?.ciudades||[]).includes(id));
     }));
    renderActions(assignment?.acciones||[]);sid=requested;panel.hidden=false;status.textContent='';
-   save.hidden=result.editable!==true||!ghCanAssignRoles155()||!!assignment&&!authorizedProfiles.includes(assignment.perfil);
+   save.hidden=!authorizedProfiles.length||result.editable!==true||!ghCanAssignRoles155()||!!assignment&&!authorizedProfiles.includes(assignment.perfil);
    for(const control of panel.querySelectorAll('input,select'))control.disabled=save.hidden;
   }catch(e){if(fields.sid.value.trim()===requested)status.textContent=String(e.message||e);}
  };
  save.onclick=async()=>{
-  if(!sid||sid!==fields.sid.value.trim()||panel.hidden||save.hidden)return;
+  if(!sid||sid!==fields.sid.value.trim()||panel.hidden||save.hidden||save.disabled)return;
   if(!form.reportValidity())return;
   const target=sid,personal={perfil:fields.perfil.value,activo:fields.activo.checked,lider_territorial_id:fields.perfil.value==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
    ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll(':checked')].map(input=>input.value)};

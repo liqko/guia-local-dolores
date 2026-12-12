@@ -33,6 +33,7 @@
   const area=document.getElementById('equipo-funciones159'),chosen=new Set([...area.querySelectorAll('input:checked')].map(x=>x.value));area.replaceChildren();
   const selectedRole=document.getElementById('equipo-rol159').value;
   for(const value of [...new Set([...functions,...(selectedRole==='ADMINISTRADOR'?['MODIFICAR_DATOS']:[])])].filter(x=>x!=='MODIFICAR_DATOS'||selectedRole==='ADMINISTRADOR')){
+   if(actionCatalog&&!actionCatalog[selectedRole]?.[value]?.length)continue;
    const label=el('label'),input=el('input');input.type='checkbox';input.value=value;input.checked=chosen.has(value);label.append(input,document.createTextNode(' '+(labels[value]||value)));area.append(label);
   }
  }
