@@ -5093,7 +5093,7 @@ function efemRenderCiudades(){
 function efemClearForm(){
   ['efem-id','efem-fija-dia','efem-fija-mes','efem-nombre','efem-descripcion','efem-imagen','efem-mes','efem-semana','efem-dia','efem-provincia','efem-ciudad']
     .forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
-  const borrador=document.getElementById('efem-borrador'); if(borrador) borrador.checked=false;
+  const borrador=document.getElementById('efem-borrador'); if(borrador) borrador.checked=borrador.disabled;
   const borradorWrap=document.getElementById('efem-borrador-wrap'); if(borradorWrap) borradorWrap.classList.remove('hidden');
   editingEfemActive=null;
   gldEditEnd_('efemerides');
@@ -8100,7 +8100,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
     'pub-guardar':['publicidad',()=>!!document.getElementById('pub-id')?.value],
     'efem-save':['efemerides',()=>!!document.getElementById('efem-id')?.value],
     'farma-save':['turnos_farma',()=>!!farmaState.ciclo?.ciclo_id],
-    'btnGuardarDatosComercio':['modificar_datos',()=>true]
+    'btnGuardarDatosComercio':['modificar_datos',()=>relacionPermiteAccion155('modificar_datos','editar')]
   };
   function relacionPermiteAccion155(module,action){
     if(!window.gldRelacionPermiteModulo(module))return false;
@@ -8113,6 +8113,14 @@ document.addEventListener('DOMContentLoaded', ()=>{
     for(const [module,actions] of Object.entries(accionesControles155))
       for(const [control,action] of Object.entries(actions))
         if(!relacionPermiteAccion155(module,action))selectors.push('['+attrsAccion155[module]+'="'+control+'"]');
+    if(!relacionPermiteAccion155('modificar_datos','crear'))selectors.push('.btn-agregar-sede','.btn-duplicar-sede');
+    if(!relacionPermiteAccion155('modificar_datos','eliminar'))selectors.push('.commerce-sede-card:has(input[name="sede_id"][value]:not([value=""])) .btn-eliminar-sede');
+    if(!relacionPermiteAccion155('modificar_datos','publicar'))selectors.push('#btnDesactivarAnuncio','#btnReactivarAnuncio','#btnRenovarAnuncio');
+    const draft=document.getElementById('efem-borrador');
+    if(draft){
+      draft.disabled=!relacionPermiteAccion155('efemerides','publicar');
+      if(draft.disabled)draft.checked=true;
+    }
     if(!relacionPermiteAccion155('publicidad','publicar'))selectors.push('.pub-active-toggle','#pub-aplicar-activos');
     if(!relacionPermiteAccion155('publicidad','crear'))selectors.push('.gld-promote-cta');
     for(const [id,[module,isEdit]] of Object.entries(guardarAcciones155)){
@@ -8469,6 +8477,12 @@ document.addEventListener('DOMContentLoaded', ()=>{
         const hayDatos=Object.keys(dataPatch)
           .some(k=>!['action','id','__id','comercio_id'].includes(k));
         const haySedes=Array.isArray(sedePayload.sedes) && sedePayload.sedes.length>0;
+        const edits=hayDatos||sedePayload.sedes?.some(row=>row.sede_id);
+        const creates=sedePayload.sedes?.some(row=>!row.sede_id);
+        if((edits&&!relacionPermiteAccion155('modificar_datos','editar'))||(creates&&!relacionPermiteAccion155('modificar_datos','crear'))){
+          setMsg('msg-datos-comercio','err','No tenés permiso para guardar todos los cambios de ficha y sedes.');
+          return;
+        }
         let savedSedes=[];
 
         if(!hayDatos && !haySedes){

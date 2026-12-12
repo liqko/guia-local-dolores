@@ -313,3 +313,13 @@ test('P4-0025: ingreso consulta autoridad confirmada sin preparar ni recurrir a 
  ready=true;const result=await login();assert.equal(result.success,true);assert.deepEqual(result.anunciantes,[]);
  assert.deepEqual(calls,{read:2,prepare:0,source:0});
 });
+
+test('PR125: revocar una cuenta no invalida la sesión simultánea de otra',async t=>{
+ const h=setup(t);
+ const tokens=await Promise.all(['A','B'].map(sid=>w.issueSession(h.env,{sid,sv:0,auth:[]})));
+ const verify=async()=>Promise.all(tokens.map(async token=>(await w.verifySubscriberSessionRaw143(h.env,h.request(token))).ok));
+ assert.deepEqual(await verify(),[true,true]);
+ await w.revokeSubscriberSessions(h.env,'A');
+ assert.deepEqual(await verify(),[false,true]);
+ assert.deepEqual(h.env.GLD_PUBLIC_CACHE.signals,[{name:'private-access-v201:A',message:'revalidate'}]);
+});

@@ -6,14 +6,17 @@ const person={suscriptor_id:'FIXTURE',nombre:'Cuenta de ensayo',mail:'cuenta@fix
 const report=[];
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GLD_CHROME||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
- async function scenario(name,{stored=false,status=200,assigned=false,enabled=true,role='PROPIETARIO'}={},run){
+ async function scenario(name,{live,stored=false,status=200,assigned=false,enabled=true,role='PROPIETARIO'}={},run){
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'}),calls=[],errors=[];
   const relation=id=>({anunciante_id:id,anunciante_nombre:'Anunciante '+id,rol:role,permisos_definidos:true,permisos:'',administracion:{funcionalidades:'EVENTOS_FREE'},configuracion_funcionalidades:{EVENTOS_FREE:{activo:enabled}}});
   const relations=assigned?(assigned==='multiple'?[relation('A'),relation('B')]:[relation('A')]):[];
-  if(stored)await context.addInitScript(p=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem('gld_suscriptor_session_v2',JSON.stringify(p));localStorage.setItem('gld_suscriptor_token_v2','FIXTURE-TOKEN');sessionStorage.setItem('seeded','1');}},person);
+  if(live)await context.addInitScript(({token,person})=>{localStorage.setItem('gld_suscriptor_session_v2',JSON.stringify(person));localStorage.setItem('gld_suscriptor_token_v2',token);},{token:live.token,person});
+  if(stored&&!live)await context.addInitScript(p=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem('gld_suscriptor_session_v2',JSON.stringify(p));localStorage.setItem('gld_suscriptor_token_v2','FIXTURE-TOKEN');sessionStorage.setItem('seeded','1');}},person);
   await context.route('**/*',async route=>{
    const u=new URL(route.request().url());
-   if(u.origin===origin){
+   if(u.origin===origin||live&&u.origin===live.origin){
+    if(live&&u.pathname==='/cargar-evento-free')return route.continue();
+    if(live&&u.pathname==='/plataforma/sesion-persistente.js')return route.fulfill({contentType:'text/javascript',body:live.script});
     let p=u.pathname;
     if(['/reclamar-anuncio','/anunciantes','/registrar-anuncio','/cargar-evento-free'].includes(p.replace(/\/$/,'')))p='/plataforma/login.html';
     if(['/mi-guia','/crear-cuenta','/ingresar'].includes(p))p='/plataforma/suscriptores.html';
@@ -27,6 +30,9 @@ const report=[];
     if(u.pathname==='/suscriptores'&&['login','session'].includes(action)){
      code=action==='session'?status:200;
      data={success:code===200,suscriptor:person,token:'FIXTURE-TOKEN',anunciantes:relations,autorizaciones:relations,message:code===401?'Sesión vencida':'No disponible'};
+    }
+    if(live&&u.pathname==='/suscriptores'&&action==='session'){
+     data=await live.session(route.request().headers().authorization);code=data.status||200;
     }
     if(u.pathname==='/territory/public')data={success:true,paises:[{pais_id:'ARG',nombre:'Argentina'}],provincias:[{provincia_id:'BUE',nombre:'Buenos Aires',pais_id:'ARG'}],ciudades:[{ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BUE'}]};
     if(u.pathname==='/publication/confirmed'){const city=u.searchParams.get('ciudad_id');data={city,revision:1,confirmedCutoff:1000,validator:'a'.repeat(64),hasVetoes:false,stale:false,modules:Object.fromEntries(Object.entries(require(path.join(root,'plataforma','paquete-ciudad.js')).lists).map(([name,[field]])=>[name,{success:true,[field]:[]}]))};data.modules.guide.results=[{anunciante_id:'EXISTENTE',nombre:'Anuncio existente'},{anunciante_id:'OTRO',nombre:'Anuncio existente'}];}
@@ -42,6 +48,7 @@ const report=[];
  const claim=async p=>{await p.locator('#panel-reclamo.active').waitFor();await p.locator('#reclamo-anunciante:not([disabled])').waitFor();assert(!await p.locator('#reclamo-enviar').isVisible());await p.locator('#reclamo-anunciante').selectOption('EXISTENTE');assert(!await p.locator('#reclamo-enviar').isVisible());const motivo='Mi reclamo: información incorrecta & revisión';await p.locator('#reclamo-motivo').fill(motivo);const link=new URL(await p.locator('#reclamo-enviar').getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/5491150972086');assert.match(link.searchParams.get('text'),/Anunciante ID: EXISTENTE/);assert(link.searchParams.get('text').includes(motivo));assert(!link.searchParams.get('text').includes('FIXTURE-TOKEN'));await p.locator('#reclamo-envio details summary').click();assert(await p.locator('#reclamo-envio textarea').isVisible());const popup=p.waitForEvent('popup');await p.locator('#reclamo-enviar').click();const opened=await popup;await opened.waitForLoadState();assert.equal(new URL(opened.url()).pathname,'/5491150972086');assert.equal(new URL(opened.url()).searchParams.get('text'),link.searchParams.get('text'));await opened.close();await p.locator('#reclamo-motivo').fill('');assert(!await p.locator('#reclamo-enviar').isVisible());};
  const login=async p=>{await p.locator('#login-mail').fill(person.mail);await p.locator('#clave').fill('ensayo-local');await p.locator('#btnLogin').click();};
  try{
+  if(!process.env.GLD_ONLY_MUTATIONS){
   await scenario('Sin sesión: ingreso y contacto sin solicitudes internas',{},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio');await p.locator('#panel-login.active').waitFor();assert.equal(c.filter(x=>x.action==='session').length,0);await login(p);await claim(p);assert.equal(c.filter(x=>x.action==='login').length,1);assert.equal(c.filter(x=>x.action==='session').length,0);await p.waitForTimeout(100);assert(!c.some(x=>x.path==='/advertisers/claim-options'||x.path==='/support/requests'||x.action==='solicitar_anunciante'));});
   await scenario('Sesión guardada válida sin anunciante',{stored:true},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio/');await claim(p);assert.equal(c.filter(x=>x.action==='session').length,1);});
   await scenario('Sesión guardada con anunciante evita selector y dashboard',{stored:true,assigned:true},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio');await claim(p);assert.equal(c.filter(x=>x.path==='/commerce').length,0);await p.locator('#reclamo-volver').click();await p.locator('#panel-seleccionar-anunciante.active').waitFor();assert(!await p.locator('#panel-alta-anunciante').isVisible());});
@@ -84,11 +91,12 @@ const report=[];
    await p.locator('#panel-login.active').waitFor();
    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
   });
+  }
   // Two independent Chromium contexts exercise a real local WebSocket upgrade.
   // The local wire fixture does not represent Cloudflare billing or deployment.
   {
    const http=require('node:http'),{createHash}=require('node:crypto'),connections=[],counts={connections:0,messages:0};
-   const server=http.createServer((req,res)=>{if(req.url==='/fixture'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<!doctype html><title>WebSocket fixture</title>');return;}res.writeHead(404).end();});
+   const server=http.createServer((req,res)=>{if(req.url==='/cargar-evento-free')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(fs.readFileSync(path.join(root,'plataforma/login.html')));if(req.url==='/fixture'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<!doctype html><title>WebSocket fixture</title>');return;}res.writeHead(404).end();});
    server.on('upgrade',(req,socket)=>{
     const protocols=String(req.headers['sec-websocket-protocol']||'').split(',').map(x=>x.trim());
     if(req.url!=='/permissions/signal'||protocols.length!==4||protocols[0]!=='gld-permissions155'||!['account','roles'].includes(protocols[2])){socket.destroy();return;}
@@ -103,6 +111,7 @@ const report=[];
     const pages=await Promise.all(contexts.map(context=>context.newPage()));
     const fixtureOrigin='http://127.0.0.1:'+server.address().port;
     const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8').replace('https://login.liqkoargentina.workers.dev',fixtureOrigin);
+    if(!process.env.GLD_ONLY_MUTATIONS){
     const handshakes=[];
     for(const [index,page] of pages.entries()){
      const cdp=await contexts[index].newCDPSession(page);await cdp.send('Network.enable');
@@ -127,6 +136,111 @@ const report=[];
     await pages[0].waitForTimeout(650);
     assert.equal(counts.connections,5);
     console.log('PASS PR125: WebSocket local real, dos contextos, reconexión sin foco; '+JSON.stringify({...counts,revalidations:[6,5]}));
+    }
+    const {setupRoles192}=await import('../observabilidad/access-fixture201.mjs');
+    const {source}=await import('../observabilidad/worker-source.mjs');
+    const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ownerTeamRoute159,subscriberLoginV2,requestDb119,withPrivateCacheV46,issue2,issueSession,subscriberSession,roleRoutes155,roleActor192,advertiserActionGate155};').toString('base64'));
+    const cleanup=[],h=setupRoles192({after:fn=>cleanup.push(fn)},api);
+    const owner={id:'O',suscriptor_id:'O',anunciante_id:'X',rol:'PROPIETARIO',activo:true};
+    h.rows.anunciantes.set('X',{id:'X',nombre:'Local'});
+    h.rows.anunciantes_administracion.set('X',{id:'X',funcionalidades:'EVENTOS',revision_titularidad:'r1'});
+    h.rows.suscriptor_anunciante.set('O',owner);
+    await h.sourceDb.prepareRelationshipAuthority192();
+    const auth=token=>({Authorization:'Bearer '+token,'Content-Type':'application/json'});
+    const principal=await api.issue2(h.env,{sid:'P',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0});
+    const url=new URL(fixtureOrigin+'/superadmin/roles');
+    const roles=(token,body)=>api.roleRoutes155({env:h.env,db:h.sourceDb,url,path:url.pathname,request:new Request(url,{headers:auth(token),method:body?'POST':'GET',body:JSON.stringify(body)})});
+    const policy=await (await roles(principal)).json();
+    const editor=pages[0];
+    await editor.goto(fixtureOrigin+'/fixture');
+    await editor.route(url.href,async route=>{
+     const req=route.request(),response=await roles(req.headers().authorization.slice(7),req.postDataJSON());
+     await route.fulfill({status:response.status,json:await response.json()});
+    });
+    const save=async actions=>{
+     const result=await editor.evaluate(async ({token,body})=>{
+      const r=await fetch('/superadmin/roles',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      return {ok:r.ok,data:await r.json()};
+     },{token:principal,body:{revision:policy.revision,roles:policy.roles,advertiserActions:{...policy.advertiserActions,PROPIETARIO:actions}}});
+     assert(result.ok,JSON.stringify(result.data));policy.revision=result.data.revision;
+    };
+    const send=h.roleSignals.push.bind(h.roleSignals);
+    h.roleSignals.push=message=>{
+     const frame=Buffer.from(message);
+     for(const c of connections.filter(c=>c.scope==='roles'&&!c.socket.destroyed&&!c.token.startsWith('fixture-')))c.socket.write(Buffer.concat([Buffer.from([129,frame.length]),frame]));
+     return send(message);
+    };
+    const token=await api.issueSession(h.env,{sid:'FIXTURE',sv:0,auth:[{anunciante_id:'A',anunciante_nombre:'Local',activo:true,rol:'PROPIETARIO',administracion:{funcionalidades:'EVENTOS_FREE'},configuracion_funcionalidades:{EVENTOS_FREE:{activo:true}}}]});
+    const live={origin:fixtureOrigin,script,token,session:authorization=>api.subscriberSession({env:h.env,request:new Request(fixtureOrigin,{headers:{authorization}})})};
+    const gate=()=>api.advertiserActionGate155({env:h.env,url:new URL(fixtureOrigin+'/events-new'),path:'/events-new',request:new Request(fixtureOrigin+'/events-new',{method:'POST',headers:auth(token),body:JSON.stringify({advertiserId:'A',action:'createFreeEvent'})})});
+    const full=policy.advertiserActions.PROPIETARIO,limited=full.filter(key=>key!=='eventos_free.crear');
+    await scenario('PR125: cambio real de matriz y acción Free con token abierto',{live},async page=>{
+     await page.goto(fixtureOrigin+'/cargar-evento-free');
+     const button=page.locator('#evf-guardar');
+     await button.waitFor({state:'visible'});
+     assert.equal(await gate(),null);
+     await page.waitForFunction(()=>document.getElementById('eventos-free-msg').hidden===true);
+     await save(limited);await button.waitFor({state:'hidden'});assert.equal((await gate()).status,403);
+     await save(full);await button.waitFor({state:'visible'});assert.equal(await gate(),null);
+    });
+    const gh=pages[1],html=fs.readFileSync(path.join(root,'plataforma/administracion.html'),'utf8');
+    const admin=await api.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',permisos:{acciones:['Eventos.aprobar']},role_revision:policy.revision,sv:0,persistent:true});
+    await gh.goto(fixtureOrigin+'/fixture');
+    await gh.setContent('<main id="app">Panel</main><div id="login" style="display:none"><span id="loginMsg"></span></div><p id="ghSesionConexionEstado"></p>');
+    await gh.route(url.href,async route=>{
+     const response=await roles(route.request().headers().authorization.slice(7));
+     await route.fulfill({status:response.status,json:await response.json()});
+    });
+    await gh.addScriptTag({content:script});
+    await gh.addScriptTag({content:"window.GLD_ADMIN_WORKER_INFO195={permission_signal155:true};let TOKEN="+JSON.stringify(admin)+",GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL'};const API=location.origin+'/superadmin';\n"+html.slice(html.indexOf('async function ghAdminRequestRaw143('),html.indexOf('let GH_EDIT_BASE=null;'))+"\nghPermissionSignal155.connect();"});
+    await gh.waitForFunction(()=>ghPermissionSignal155.connected());
+    assert.equal((await roles(admin)).status,200);
+    await save(limited);
+    await gh.locator('#login').waitFor({state:'visible'});
+    assert.equal((await roles(admin)).status,401);
+    console.log('PASS PR125: Gran Hermano revoca revisión con dos sesiones y matriz real');
+    const ownerToken=await api.issueSession(h.env,{sid:'O',sv:0,auth:[owner]});
+    await editor.route('**/commerce/team**',async route=>{
+     const req=route.request(),url=new URL(req.url()),report=h.env.__gldRequestReport119={operations:{}};
+     const request=new Request(url,{method:req.method(),headers:req.headers(),body:req.postData()});
+     const db=api.withPrivateCacheV46(api.requestDb119(h.sourceDb,report),h.env);
+     const cache={get:async key=>key==='admin:index:subscribers:v2'?{results:[h.rows.suscriptores.get('A')]}:null};
+     try{
+      const response=await api.ownerTeamRoute159({request,url,path:url.pathname,db,env:h.env,cache});
+      await route.fulfill({status:response.status,json:await response.json()});
+     }catch(error){await route.fulfill({status:error.status||500,json:{message:error.message}});}
+    });
+    await editor.setContent('<details id="equipo-anunciante159"><summary>Equipo</summary><div id="equipo-contenido159"></div></details>');
+    await editor.addScriptTag({path:path.join(root,'plataforma/equipo-anunciante159.js')});
+    await editor.evaluate(token=>window.GLD_EQUIPO159.mount({base:location.origin,aid:'X',role:'PROPIETARIO',headers:()=>({Authorization:'Bearer '+token})}),ownerToken);
+    await editor.locator('summary').click();
+    await editor.locator('#equipo-buscar159').fill('a@example.invalid');
+    await editor.locator('#equipo-boton-buscar159').click();
+    await editor.locator('#equipo-busqueda159 button').click();
+    await editor.locator('#equipo-rol159').selectOption('MANAGER');
+    await editor.locator('#equipo-funciones159 input[value="EVENTOS"]').check();
+    const edit=editor.locator('#equipo-acciones159 input[value="eventos.editar"]');
+    let previous;
+    const checkEdit=async token=>{
+     const url=new URL(fixtureOrigin+'/events-new');
+     const request=new Request(url,{method:'POST',headers:auth(token),body:JSON.stringify({advertiserId:'X',action:'updateVipEvent',payload:{evento_id:'E'}})});
+     return (await api.advertiserActionGate155({request,url,path:url.pathname,env:h.env}))?.status||200;
+    };
+    for(const [active,allowed] of [[true,true],[true,false],[true,true],[false,true]]){
+     await edit.setChecked(allowed);
+     await editor.locator('#equipo-activo159').setChecked(active);
+     const pending=editor.waitForResponse(r=>r.url().includes('/team/responsables'));
+     await editor.locator('#equipo-form159 [type=submit]').click();
+     const response=await pending;
+     assert.equal(response.status(),200,await response.text());
+     if(previous)assert.equal(await checkEdit(previous),401);
+     const login=await api.subscriberLoginV2({env:h.env,db:{...h.sourceDb,loginAccount:async()=>h.rows.suscriptores.get('A')},body:{mail:'a@example.invalid',clave:'NO_PERSISTIR'}});
+     assert(login.success,login.message);
+     previous=login.token;
+     assert.equal(await checkEdit(previous),active&&allowed?200:403);
+    }
+    console.log('PASS PR125: Equipo, búsqueda y ciclo de edición con autorización individual');
+    cleanup.forEach(fn=>fn());
    }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }
   // Chromium ejecuta las funciones reales de Gran Hermano, aisladas de la carga de catálogos.
@@ -159,6 +273,6 @@ const report=[];
     console.log('PASS PR125: Gran Hermano delegado retira acceso revocado en Chromium');
    }finally{await context.close();}
   }
-  fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/reclamo-directo.json',JSON.stringify({date:new Date().toISOString(),environment:'Chromium aislado; API simulada, sin credenciales ni mutaciones reales',report},null,2));
+  fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/reclamo-directo.json',JSON.stringify({date:new Date().toISOString(),environment:'Chromium aislado; autoridad SQLite para cambios de matriz, demás datos de prueba, sin credenciales ni mutaciones reales',report},null,2));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

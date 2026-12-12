@@ -1,44 +1,11 @@
-import {accessBinding201} from './access-fixture201.mjs';
+import {setupRoles192} from './access-fixture201.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
-import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155};').toString('base64'));
-function setup(t,implementation=worker){
- const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
- const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
- const rows={anunciantes:new Map(),configuracion:new Map(),suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
- const calls=[],writes=[];let failAfterCommit=false;let pause,holdCommit;
- const db={
-  async queryEqual(c,k,v){calls.push(["query",c,k,v]);return structuredClone([...rows[c].values()].filter(row=>row[k]===v));},
-  async cachedSubscriberProjection(id){return rows.suscriptores.get(id)||null;},
-  async get(c,id){calls.push(['get',c,id]);return structuredClone(rows[c]?.get(id)||null);},
-  async getVersioned(c,id){return {doc:await this.get(c,id),updateTime:'revision'};},
-  async listCollection(c){calls.push(['list',c]);if(pause){const pending=pause;pause=null;await pending;}return [...rows[c].values()].map(x=>structuredClone(x));},
-  async patch(c,id,patch){writes.push(['patch',c,id]);const row={...rows[c].get(id),...patch,id};rows[c].set(id,row);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return structuredClone(row);},
-  async delete(c,id){writes.push(['delete',c,id]);rows[c].delete(id);return true;},
-  async commitPatches(entries){if(holdCommit)await holdCommit();const saved=[];for(const e of entries){if(e.remove){rows[e.collection].delete(e.id);saved.push(null);}else{const row={...rows[e.collection].get(e.id),...e.patch,id:e.id};rows[e.collection].set(e.id,row);saved.push(structuredClone(row));}}writes.push(['commit']);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return saved;}
- };
- const kv=new Map();const env={SERVER_SECRET:'ensayo-aislado192',GLD_CACHE_KV:{get:async k=>kv.get(k)||null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)}};
- let actor=new implementation.PrivateRoles192(state,env,()=>db);
- env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'internal-role-directory-v192');return {fetch:async req=>actor.fetch(await req.json())};}};
- env.GLD_PUBLIC_CACHE=accessBinding201(implementation,env,env.GLD_PUBLIC_CACHE,t);
- const sourceDb=implementation.roleSourceDb192(db,env);
- const call=async(path,params={},auth=true,body=null,claims={})=>{
-  const token=await implementation.issue2(env,{sid:'P',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0,...claims});
-  const url=new URL('https://ensayo.invalid/superadmin/'+path);for(const[k,v]of Object.entries(params))url.searchParams.set(k,v);
-  const request=new Request(url,{method:body?'POST':'GET',headers:{...(auth?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
-  const report={operations:{}};env.__gldRequestReport119=report;
-  const route=['roles','access'].includes(path)?implementation.roleRoutes155:implementation.rolesInternosRoute188;
-  try{
-   const response=await route({path:url.pathname,request,url,env,db:sourceDb,cache:{get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]}:null,put:async(key,value)=>kv.set(key,JSON.stringify(value))}});
-   return {status:response.status,body:await response.json(),report};
-  }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
- };
- return {sql,env,db,sourceDb,rows,calls,writes,roleSignals,call,holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
-}
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155};').toString('base64'));
+const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
  let r=await h.call('internal-roles/list');assert.equal(r.status,200);assert.equal(h.calls.length,3);
@@ -641,7 +608,7 @@ test('PR125: comparación equivalente de autorización y ciclo individual de Anu
   }
   async function step(label,body,delegate){
    const report=h.env.__gldRequestReport119={operations:{}};
-   const reads=h.calls.length,writes=h.writes.length,signals=h.env.GLD_PUBLIC_CACHE.signals.length;
+   const reads=h.calls.length,writes=h.writes.length,commits=h.commits.length,signals=h.env.GLD_PUBLIC_CACHE.signals.length;
    stats={worker:1,get:0,put:0,delete:0};
    const path=delegate?'/commerce':body?'/commerce/team/responsables':'/commerce/team';
    const url=new URL('https://ensayo.invalid'+path+'?advertiserId=X');
@@ -655,7 +622,9 @@ test('PR125: comparación equivalente de autorización y ciclo individual de Anu
     data=await response.json();
     assert.equal(response.status,200,JSON.stringify(data));
    }
-   results[label]={...stats,reads:h.calls.length-reads,writes:h.writes.length-writes,signals:h.env.GLD_PUBLIC_CACHE.signals.length-signals,...structuredClone(measured(report))};
+   const changes=h.writes.slice(writes);
+   const documentWrites=h.commits.slice(commits).reduce((sum,count)=>sum+count,0)+changes.filter(([kind])=>kind!=='commit').length;
+   results[label]={...stats,reads:h.calls.length-reads,writes:changes.length,documentWrites,signals:h.env.GLD_PUBLIC_CACHE.signals.length-signals,...structuredClone(measured(report))};
    if(!body)assert.equal(results[label].reads,0,label);
    return data;
   }
@@ -683,6 +652,10 @@ test('PR125: comparación equivalente de autorización y ciclo individual de Anu
  t.diagnostic(JSON.stringify({before,after}));
  for(const [label,{signals,...cost}] of Object.entries(after)){
   const {signals:baseSignals,...baseCost}=before[label];
+  const mutation=['alta','modificar','revocar'].includes(label);
+  assert.equal(cost.documentWrites,mutation?2:0,label);
+  assert.equal(cost.delete,Number(mutation),label);
+  assert.equal(cost.put,0,label);
   assert.equal(baseSignals,0);
   assert.equal(signals,Number(['alta','modificar','revocar'].includes(label)),label);
   assert.deepEqual(cost,baseCost,label);
@@ -714,10 +687,86 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   assert.equal((await write([action])).status,200,action);
   current=await read();
   assert.deepEqual(current.personal.acciones,[action]);
+  const [area,verb]=action.split('.');
+  const collection={Eventos:'eventos',Actividades:'actividades',Anunciantes:'anunciantes',Publicidad:'publicidades',Promociones:'promos'}[area];
+  const tipo={Eventos:'EVENTO',Actividades:'ACTIVIDAD',Anunciantes:'ANUNCIANTE',Publicidad:'PUBLICIDAD',Promociones:'PROMO'}[area];
+  let endpoint={Territorio:'territory',Catálogos:'catalogs/segmentos',Suscriptores:'subscribers/search',Farmacias:'farmacias',Empleo:'listados?tipo=empleo',Personal:'access?suscriptor_id=B',Efemérides:'ephemerides/upcoming'}[area];
+  let body;
+  if(collection){
+   if(['consultar','pausar','eliminar','suspender'].includes(verb)){
+    endpoint='publications/recent';
+    if(verb!=='consultar')body={collection,action:verb==='suspender'?'retirar':verb};
+   }else{
+    endpoint=verb==='modificar'||['PROMO','PUBLICIDAD'].includes(tipo)?'publications/blocked':'moderation/resolve';
+    body={tipo,decision:verb==='rechazar'?'RECHAZAR':'APROBAR'};
+   }
+  }else if(area==='Personal'&&verb!=='consultar'||verb==='administrar')body={};
+  const employment=area==='Empleo'&&verb!=='consultar';
+  const id='EMP-'+'A'.repeat(32);
+  if(employment)body={action:verb,id};
+  assert(endpoint,action);
+  const url=new URL('https://ensayo.invalid/'+(employment?'empleo/admin':'superadmin/'+endpoint));
+  const invoke=async(acciones,city='DOL')=>{
+   const token=await worker.issue2(h.env,{sid,rol:'ADMIN_LOCAL',perfil,ciudades:['DOL'],permisos:{acciones},access_revision:h.rows.superadmins.get(sid).access_revision,role_revision:saved.body.revision,sv:0});
+   const request=new Request(url,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const ctx={url,request,path:url.pathname,env:h.env,db:h.sourceDb,cache:{get:async()=>null,put:async()=>{},del:async()=>{}}};
+   try{
+    if(employment){
+     h.rows.empleos=new Map([[id,{id,empleo_id:id,ciudad_id:city,ciudad_ids:[city],estado_moderacion:'PENDIENTE'}]]);
+     return (await worker.routeEmpleo109(ctx)).status;
+    }
+    const result=await worker.roleGate155(ctx);
+    if(result)return result.status;
+    if(action==='Personal.consultar')return (await worker.roleRoutes155(ctx)).status;
+    return 200;
+   }catch(error){if(!error.status)throw error;return error.status;}
+  };
+  const n=h.writes.length;
+  assert.equal(await invoke([]),403,action);
+  if(employment)assert.equal(await invoke([action],'BAL'),403,action);
+  assert.equal(h.writes.length,n,action);
+  assert.equal(await invoke([action]),200,action);
+  if(employment)assert.equal(h.writes.length,n+1);
+
   assert.equal((await write([action])).body.updated,false);
   assert.equal((await write([],false)).status,200,action);
   current=await read();
   assert.equal(current.personal.activo,false);
   assert.deepEqual(current.personal.acciones,[]);
  }
+});
+
+test('PR125: cada operación compuesta exige todas sus acciones antes de ejecutar el manejador',async t=>{
+ const h=setup(t);
+ await h.sourceDb.prepareRelationshipAuthority192();
+ const cases=[
+  ['/commerce','save_ficha',{datos:{nombre:'A'},sedes:[{sede_id:'S'},{}]},'modificar_datos',['editar','crear']],
+  ['/commerce','delete_sede',{sede_id:'S'},'modificar_datos',['eliminar']],
+  ['/commerce','set_actividad',{accion_actividad:'renovar'},'modificar_datos',['publicar']],
+  ['/events-new','duplicateVipEvent',{},'eventos',['crear']],
+  ['/events-new','updateVipEvent',{payload:{estado:'ACTIVO'}},'eventos',['editar','publicar']],
+  ['/events-new','updateFreeEvent',{payload:{pausado:false}},'eventos_free',['editar','publicar']],
+  ['/promos','updatePromo',{payload:{promo:'Edición',pausado:false}},'promos',['editar','publicar']],
+  ['/actividades',' guardar ',{actividad_id:'A',payload:{}},'actividades',['crear']],
+  ['/actividades','guardar',{payload:{actividad_id:'A'}},'actividades',['editar']],
+  ['/publicidad','guardar',{publicidad_id:'P'},'publicidad',['crear']],
+  ['/publicidad','actualizar_activos',{publicidad_ids:['P']},'publicidad',['publicar']],
+  ['/farmacias','guardar_ciclo',{payload:{}},'turnos_farma',['crear']],
+  ['/farmacias','guardar_ciclo',{payload:{ciclo_id:'C'}},'turnos_farma',['editar']],
+  ['/efemerides','guardar',{payload:{}},'efemerides',['crear','publicar']],
+  ['/efemerides','guardar',{payload:{activo:false}},'efemerides',['crear']],
+  ['/efemerides','guardar',{payload:{efemeride_id:'E',activo:false}},'efemerides',['editar','publicar']],
+  ['/efemerides','desactivar',{},'efemerides',['publicar']]
+ ];
+ for(const [path,action,extra,module,required] of cases){
+  const url=new URL('https://ensayo.invalid'+path);
+  for(const omitted of [null,...required]){
+   const permisos_accion=required.filter(key=>key!==omitted).map(key=>module+'.'+key);
+   const token=await worker.issueSession(h.env,{sid:'A',sv:0,auth:[{anunciante_id:'X',rol:'ADMINISTRADOR',activo:true,permisos_definidos:true,permisos:module.toUpperCase(),permisos_accion}]});
+   const request=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,advertiserId:'X',...extra})});
+   const response=await worker.advertiserActionGate155({env:h.env,url,path,request});
+   assert.equal(response?.status??200,omitted?403:200,[path,action,omitted].join(' '));
+  }
+ }
+ assert.equal(h.writes.length,0);
 });

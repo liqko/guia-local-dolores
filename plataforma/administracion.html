@@ -730,11 +730,17 @@ function ghApplyAccessV72(){
  const ventasConfig=document.getElementById('ghVentaConfigTab');
  if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
 
- const perms=GH_ADMIN_ACCESS.permisos?.moderacion;
+ const grants=GH_ADMIN_ACCESS.permisos?.acciones||[];
+ const review=area=>grants.some(key=>[area+'.consultar',area+'.aprobar',area+'.rechazar'].includes(key));
+ const promoReview=document.getElementById('promosRevisionArea');
+ if(promoReview)for(const section of promoReview.parentElement.children){
+   if(section!==promoReview&&section.tagName!=='H2')section.hidden=local;
+ }
+ document.getElementById('publicidadesRevisionArea').hidden=local&&!review('Publicidad');
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
- const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local?'none':'';
@@ -1382,6 +1388,7 @@ async function abrirApp(prefetched=null){
 }
 
 async function resolverPendiente(tipo,id,decision){
+  if(!ghPuedeResolver155(tipo,decision,'pendiente'))return;
   if(GH_RESOLVING) return;
   if(!confirm(decision==='APROBAR'?'¿Aprobar este contenido?':'¿Rechazar este contenido?')) return;
   try{
@@ -1498,7 +1505,7 @@ function ghRenderEvento(x,pending,kind){
   const cls=pending?'pending':'publicado';
   const id=ghEventId(x);
   let acc='<div class="actions"><button onclick="ghToggleDetalle(this)">Ver completo</button>';
-  if(pending){acc+='<button onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'RECHAZAR\')">Rechazar</button>';}
+  if(pending){acc+=''+(ghPuedeResolver155(x.tipo||'EVENTO','APROBAR','pendiente')?'<button onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'APROBAR\')">Aprobar</button>':'')+''+(ghPuedeResolver155(x.tipo||'EVENTO','RECHAZAR','pendiente')?'<button class="sec" onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'RECHAZAR\')">Rechazar</button>':'')+'';}
   acc+='</div>';
   return '<details class="item '+cls+' gh-record" data-city="'+esc(ghCityId(x))+'" data-state="'+state+'" data-search="'+esc(ghEventSearch(x))+'"><summary><b>'+esc(ghEventName(x))+'</b> <span class="badge '+(kind==='FREE'?'free':'vip')+'">'+kind+'</span> <span class="badge '+(pending?'pending':'publicado')+'">'+state+'</span></summary><div class="gh-record-body"><div class="muted">'+(x.ciudad_id?window.GLD_CIUDAD_ETIQUETA.markup(window.GLD_CIUDAD_ETIQUETA.fromRecord(x)):esc(x.ciudad_visible||'Sin ciudad'))+' · '+esc(x.fecha_desde||'Sin fecha')+'</div>'+acc+'<div class="detailbox">'+ghDetalleEvento(x)+'</div></div></details>';
 }
@@ -1581,7 +1588,7 @@ function ghRenderAnunciantesPendientes(){
     const crear=String(x.modo||'').toUpperCase()==='CREAR'; const d=x.detalle||{};
     const opts=niveles.map(n=>{const v=String(n.numero??n.nivel_id??n.id);return '<option value="'+esc(v)+'"'+(v==='3'?' selected':'')+'>'+esc(GLD_CLASSIFICATION.levelLabel(n))+'</option>';}).join('')||'<option value="3">Nivel 3</option>';
     const nivel=crear?'<label>Nivel al aprobar</label><select data-anu-nivel="'+esc(x.id||'')+'">'+opts+'</select>':'';
-    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(crear?(x.ciudad_id||'Sin ciudad'):'Anuncio completo')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions"><button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button></div></div>';
+    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(crear?(x.ciudad_id||'Sin ciudad'):'Anuncio completo')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions">'+(ghPuedeResolver155('ANUNCIANTE','APROBAR','pendiente')?'<button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button>':'')+''+(ghPuedeResolver155('ANUNCIANTE','RECHAZAR','pendiente')?'<button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button>':'')+'</div></div>';
   }).join('')||'<div class="success">No hay altas ni reclamos pendientes.</div>';
   window.GH_DIRECTORY_LOCAL102?.(box,'altas',GH_PENDING_ADVERTISERS.map(x=>x.id).join(','),ghRenderAnunciantesPendientes);
 }
@@ -1878,7 +1885,7 @@ function ghGoView(name,{pendingOnly=false}={}){
     ghVentasCargar172();
   }
   if(name==='publicidad')ghPublicidadLoad101();
-  if(name==='promos'){if(!GH_CITIES.length)ghCargarCiudades().then(()=>window.ghPromosLoadV91());else window.ghPromosLoadV91();}
+  if(name==='promos'&&GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'){if(!GH_CITIES.length)ghCargarCiudades().then(()=>window.ghPromosLoadV91());else window.ghPromosLoadV91();}
   if(name==='ciudades'){
     ghCargarCiudades().then(ghRenderCiudades);
   }
@@ -4813,9 +4820,16 @@ function ghGoPending(tipo){
  const id=tipo==='EVENTO_FREE'?'eventosFreeArea':tipo==='EVENTO'?'eventosVipArea':tipo==='ACTIVIDAD'?'actividadesAdminList':tipo==='EMPLEO'?'empleoRevisionArea':tipo==='PROMO'?'promosRevisionArea':tipo==='PUBLICIDAD'?'publicidadesRevisionArea':tipo==='SOLICITUD'?'anunciantesSolicitudesArea':'anunciantesRevisionArea';
  document.getElementById(id)?.scrollIntoView({behavior:'auto',block:'start'});informarAltura();
 }
+function ghPuedeResolver155(tipo,decision,source){
+ if(GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL')return true;
+ if(source==='adulto')return false;
+ const area={EVENTO:'Eventos',ACTIVIDAD:'Actividades',ANUNCIANTE:'Anunciantes',PROMO:'Promociones',PUBLICIDAD:'Publicidad',EMPLEO:'Empleo'}[tipo];
+ const key=tipo==='ANUNCIANTE'&&source==='normal'?'Anunciantes.modificar':area+'.'+decision.toLowerCase();
+ return !!area&&GH_ADMIN_ACCESS.permisos?.acciones?.includes(key);
+}
 function ghReviewCard(x){
  const tipo=x.tipo,id=x.id;
- const action=(source,title,decision)=>'<button onclick="ghResolverRevisionUnificada(\''+source+'\',\''+esc(tipo)+'\',\''+esc(id)+'\',\''+decision+'\')">'+title+'</button>';
+ const action=(source,title,decision)=>!ghPuedeResolver155(tipo,decision,source)?'':'<button onclick="ghResolverRevisionUnificada(\''+source+'\',\''+esc(tipo)+'\',\''+esc(id)+'\',\''+decision+'\')">'+title+'</button>';
  let actions='';
  if(x.adulto)actions+=action('adulto','Aprobar clasificación +18','APROBAR')+action('adulto','Rechazar clasificación +18','RECHAZAR');
  if(x.normal&&(!x.adulto||String(x.motivo_revision||'').trim()))actions+=action('normal','Aprobar publicación','APROBAR')+action('normal','Rechazar publicación','RECHAZAR');
@@ -4865,6 +4879,7 @@ function ghAplicarRevisionResuelta_(tipo,id,decision,result){
 }
 
 async function ghResolverRevisionUnificada(source,tipo,id,decision){
+ if(!ghPuedeResolver155(tipo,decision,source))return;
  if(!confirm(decision==='APROBAR'?'¿Aprobar este contenido?':'¿Rechazar este contenido?'))return;
  const path=source==='adulto'?'/superadmin/adult-review':['EVENTO','ACTIVIDAD'].includes(tipo)?'/superadmin/moderation/resolve':'/superadmin/publications/blocked';
  try{const r=await fetch(TERRITORY_API_ORIGIN+path,{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({tipo:source==='adulto'&&tipo==='ANUNCIANTE'?'ANUNCIO':tipo,id,decision})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message||'No se pudo resolver.');ghAplicarRevisionResuelta_(tipo,id,decision,j);if(tipo==='PROMO')window.ghPromosLoadV91?.(true);if(tipo==='EMPLEO'){const f=document.getElementById('empleoAdminFrame');if(f.src)f.contentWindow.location.reload();}}catch(e){alert(e.message);}

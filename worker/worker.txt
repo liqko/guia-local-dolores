@@ -5747,7 +5747,12 @@ async function routePanelV4(ctx) {
     const auth = await requirePanel2(env, request2, aid, moduleName, !readActions.includes(action));
     if (auth.response) return auth.response;
     if (["getpaneldata", "paneldata", "bootstrap", "geteventospanel", "getfreeeventspaneldata"].includes(action)) {
-      return json(await eventsPanelDataV2({ db, cache, advertiserId: aid, featureEnabled: featureEnabled2, cupo: cupo2 }));
+      const panel=await eventsPanelDataV2({ db, cache, advertiserId: aid, featureEnabled: featureEnabled2, cupo: cupo2 });
+      if(panel.success){
+        if(!advertiserActionAllowed155(auth.session,aid,'eventos',['consultar']))panel.eventos=[];
+        if(!advertiserActionAllowed155(auth.session,aid,'eventos_free',['consultar']))panel.eventos_free=[];
+      }
+      return json(panel);
     }
     const payload = body.payload && typeof body.payload === "object" ? body.payload : {};
     Object.defineProperty(payload,'__operation_id145',{value:body.operation_id,enumerable:false});
@@ -11951,10 +11956,16 @@ function advertiserActionRoute155(path,method,action,body){
   if(Object.hasOwn(payload,'pausado'))actions.push('publicar');
   return {module,actions:actions.length?actions:['editar']};
  }
- if(['updatevipevent','updatefreeevent'].includes(action))return {module,actions:['editar',...(['pausado','activo','estado','estado_moderacion','eliminado','aprobado'].some(key=>Object.hasOwn(payload,key))?['publicar']:[])]};
+ if(['updatevipevent','updatefreeevent'].includes(action))return {module,actions:['editar',...(truthy(payload.eliminado)?['eliminar']:[]),...(['pausado','activo','estado','estado_moderacion','eliminado','aprobado'].some(key=>Object.hasOwn(payload,key))?['publicar']:[])]};
  if(['guardar','save','guardar_ciclo'].includes(action)){
   const field=module==='actividades'?'actividad_id':module==='publicidad'?'publicidad_id':module==='efemerides'?'efemeride_id':module==='turnos_farma'?'ciclo_id':'';
-  if(field)return {module,actions:[String(payload[field]||(module==='efemerides'?payload.id:'')||'').trim()?'editar':'crear',...(module==='efemerides'&&Object.hasOwn(payload,'activo')?['publicar']:[])]};
+  if(field){
+   // Actividades y Publicidad leen exclusivamente body.payload.
+   const data=['actividades','publicidad'].includes(module)?body.payload||{}:payload;
+   const editing=!!String(data[field]||(module==='efemerides'?data.id:'')||'').trim();
+   const publication=module==='efemerides'&&(editing?Object.hasOwn(data,'activo'):data.activo!==false);
+   return {module,actions:[editing?'editar':'crear',...(publication?['publicar']:[])]};
+  }
  }
  return null;
 }
@@ -11962,7 +11973,7 @@ function advertiserActionRoute155(path,method,action,body){
 async function advertiserActionGate155({path,request,url,env}){
  if(!['/commerce','/events-new','/promos','/actividades','/publicidad','/farmacias','/efemerides'].includes(path)||!['GET','POST'].includes(request.method))return null;
  const body=request.method==='POST'?await GLD_ACTIONS138.readJson(request):{};
- const action=String(body.action||body.accion||url.searchParams.get('action')||'').toLowerCase();
+ const action=actionOf4(url,body);
  const rule=advertiserActionRoute155(path,request.method,action,body);
  if(!rule)return null;
  const aid=aidOf4(url,body);if(!aid)return null;
