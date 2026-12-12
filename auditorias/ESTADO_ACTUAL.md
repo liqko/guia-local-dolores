@@ -1,3 +1,34 @@
+## 12/12/2026 — #125 · Permisos individuales, jurisdicción y sesiones abiertas
+
+Candidato funcional `73b1e3a3cc59f2225e9cbf21be3b9a1f557d8cf0` de `fix/p4-0025-relaciones-worker234`, conciliado con `main` en `8ff3ad5d494dfc7198392ab44463703835f4bfff`. Worker 246. El cambio concurrente de publicación se conservó sin editar. Sin integración en main, instalación ni publicación.
+
+- Gran Hermano. Se retiró la moderación implícita y se ajustaron los controles de decisión, ficha y perfiles. La bandeja y las decisiones verifican ciudades adicionales, horarios y programación. Los reclamos de titularidad y la revisión +18 quedan fuera del ámbito delegado. La prueba recorre el catálogo vigente de 70. Para las 43 delegables comprueba guardado, lectura, repetición, retiro y acceso positivo/negativo por ruta. Incluye el manejador de Empleo con escritura autorizada y rechazo fuera de jurisdicción. Las 26 reservadas y Suscriptores.modificar se rechazan tanto en matriz como en asignación. Se conserva la justificación de la inaplicable. La prueba de acceso a una ruta por sí sola no acredita cada efecto final del manejador.
+- Jerarquía. El principal administra la matriz. Se probaron Administrador, Líder Territorial y Asesor Comercial. Reducir territorio o facultades del líder dejando asesores sin respaldo, o suspenderlo en esas condiciones, devuelve 409 sin escritura. Tras reasignar el asesor, el anterior líder pierde acceso y se permite su suspensión. Los perfiles históricos sin concesión no reciben moderación.
+- Anunciante. Propietario, Administrador y Manager en integración. Equipo filtra módulos sin acciones delegables. Se separaron resultados Free y VIP, se ajustaron los controles de ficha, sedes y efemérides, y se alineó la interpretación del formulario con Actividades y Publicidad. Empleo muestra las acciones autorizadas y exige edición si se cambian datos al renovar. La prueba directa de Empleo comprueba consulta concedida, retirada y restituida, y rechaza las cuatro mutaciones con solo consulta.
+- Local. 81 aprobadas, cero fallidas, tres comparativas condicionadas a referencia. La individual se ejecutó aparte y pasó. También pasaron integración completa de roles159, verify-panel-roles e integridad de interfaces. El 409 del ensayo comercial se resolvió ejecutando la alarma de la copia pendiente antes de consultar la revisión siguiente. El ensayo adicional roles159/ui.cjs no arrancó por ausencia local de jsdom. No se instalaron dependencias.
+- Chromium. Dos contextos independientes, servidor de prueba local y actores SQLite. El cambio real de matriz desde una sesión retiró y restituyó Crear evento Free en otra sin foco ni recarga. Con el token abierto el control del Worker pasó de permitir a 403 y volvió a permitir. En Gran Hermano la revisión obsoleta cerró el panel y devolvió 401. Equipo buscó por correo, seleccionó Manager, módulo y acción, guardó, retiró, restituyó y desactivó. En cada mutación individual se rechazó el token anterior y se comprobó la acción con nuevo ingreso. Se mantiene la revocación de sesión del circuito individual.
+- Comparativa instrumentada de Anunciante con `GLD_ROLE_BASE_REF=91660fbdad37533a8dfd58d017ffcf9eaa2af734`. Mismos datos y caché inicial. Se exige igualdad automática en las métricas equivalentes. Cada fila representa una solicitud al manejador o al control de autorización. Los dos actores se expresan en llamadas/filas SQL leídas/escritas. La fuente se expresa en operaciones de lectura/commits/documentos escritos. No son importes de producción.
+
+| Operación | KV GET/PUT/DELETE | Roles | Acceso | Fuente | Avisos nuevos |
+|---|---|---|---|---|---|
+| Consulta sin asignación | 3/0/0 | 2/4/0 | 1/0/1 | 0/0/0 | 0 |
+| Concesión | 4/0/1 | 3/5/4 | 2/1/1 | 4/1/2 | 1 |
+| Consulta con asignación | 0/0/0 | 2/5/0 | 1/1/0 | 0/0/0 | 0 |
+| Autorización abierta | 0/0/0 | 1/1/0 | 1/1/0 | 0/0/0 | 0 |
+| Modificación | 1/0/1 | 3/6/4 | 2/2/1 | 4/1/2 | 1 |
+| Guardado idéntico | 0/0/0 | 2/5/0 | 1/1/0 | 4/0/0 | 0 |
+| Token anterior al cambio | 0/0/0 | 0/0/0 | 1/1/0 | 0/0/0 | 0 |
+| Sesión renovada | 0/0/0 | 1/1/0 | 1/1/0 | 0/0/0 | 0 |
+| Revocación | 1/0/1 | 3/6/4 | 2/2/1 | 3/1/2 | 1 |
+| Consulta posterior | 0/0/0 | 2/5/0 | 1/1/0 | 0/0/0 | 0 |
+| Token revocado | 0/0/0 | 0/0/0 | 1/1/0 | 0/0/0 | 0 |
+
+Las 11 solicitudes suman 9 GET, 0 PUT y 3 DELETE KV. Roles 19/38/12 y acceso 14/12/4. Se observan 15 operaciones de lectura fuente y tres commits de dos documentos. Cada cambio efectivo invalida una vez y agrega un aviso respecto de la base. Sin lecturas fuente para autorizar, sin escrituras ni invalidaciones al repetir. Las facultades individuales por acción carecen de equivalente granular en la base.
+
+Controles del candidato funcional aprobados en GitHub Actions. Diagnósticos 49011522635 y 49011516049, contrato 49011522611 (job 150751710685 con la comparativa individual), navegación 49011522506, integral 49011522559 y protocolo 49011522554. Los fallos previos de tipado, navegación de Promos y coincidencia de la URL de búsqueda de Equipo se corrigieron sin relajar pruebas. GitHub indica que se puede conciliar. La vista previa externa Netlify cute-melba-90c085 falló también en la base recibida 938af013. Las otras dos vistas previas pasaron.
+
+Alcance pendiente de acreditación integral. No se comprobó cada combinación de control visual, efecto final y jurisdicción para las 43 delegables, ni se ejecutaron individualmente los 26 circuitos superiores. El ensayo de Equipo usa el ingreso delegado y el control de la operación, sin persistir un evento VIP. La verificación en Cloudflare con sesiones reales y los consumos físicos quedan para después de autorizar la instalación. Sin solicitud de integración.
+
 ## 12/12/2026 — #125: contracontrol y comparación de mutaciones administrativas; cierre pendiente
 
 - Base recibida `b9a6725e`, único cambio documental respecto de `d7f7883e`; 70 facultades clasificadas (43 delegables, 26 reservadas, una inaplicable), siete roles canónicos, sin acreditar ejecución completa de todas las rutas en ambas interfaces. Se conserva WebSocket aprobado y Worker 246 oficial. Sin modificación de Worker, HTML, SEO ni pruebas SEO.
