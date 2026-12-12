@@ -1,3 +1,7 @@
+## 12/12/2026 — PR #125: facultades de Anunciante por acción
+
+- Base 91660fbd; main 2576d3559, Worker 246 oficial blob 35ee792845aeb0f539eceab12ec51b798bf31d80. Matriz granular de Anunciante en la misma política y revisión; conserva restricciones de módulo, relación, titularidad y plan. Gate de rutas existentes antes del despacho de mutaciones; Empleo distingue alta y edición sobre el registro. Revalidación visual considera facultad de consulta. Se añade prueba con mismo token y sin lecturas fuente. CI pendiente. No se acredita todavía matriz interna completa, UI de acciones individuales, actualización visual en navegador ni comparación equivalente entre versiones. No integrar, instalar ni publicar.
+
 ## 11/12/2026 — PR #125: revalidación visual y medición incremental de autorización
 
 - Continuación sobre 04137022, cinco controles previos aprobados (48892602281, 48892602337, 48892602299, 48892602329, 48892602389). Worker 246 oficial preservado; sin cambios de backend en esta intervención.

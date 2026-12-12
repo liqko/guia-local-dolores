@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155};').toString('base64'));
 function setup(t){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const state={storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
@@ -306,4 +306,30 @@ test('PR125: coste incremental de verificar facultades con una sesión vigente, 
  assert.equal(h.calls.length,n);assert.equal(h.writes.length,w);
  assert.deepEqual(candidate.report.operations,{});
  t.diagnostic(JSON.stringify({authorizationBaselineWithoutRelations:baseline.report,authorizationWithRelations:candidate.report,additionalRoleActorCalls:b-a,sourceReads:0,sourceWrites:0}));
+});
+
+test('PR125: revocación granular con el mismo token y sin lecturas fuente',async t=>{
+ const h=setup(t),aid='NEGOCIO',sid='A';
+ await h.sourceDb.prepareRelationshipAuthority192();
+ const initial=(await h.call('roles')).body;
+ const token=await worker.issueSession(h.env,{sid,sv:0,auth:[{anunciante_id:aid,rol:'MANAGER',activo:true,permisos:'EVENTOS,PROMOS',permisos_definidos:true}]});
+ const invoke=async(action,path='/events-new',extra={})=>{
+  const url=new URL('https://ensayo.invalid'+path);
+  return worker.advertiserActionGate155({path,url,env:h.env,request:new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action,advertiserId:aid,...extra})})});
+ };
+ assert.equal(await invoke('deletevipevent'),null);
+ const rules=structuredClone(initial.advertiserActions);
+ rules.MANAGER=rules.MANAGER.filter(key=>!['eventos.eliminar','promos.publicar'].includes(key));
+ const before=h.calls.length;
+ const saved=await h.call('roles',{},true,{roles:initial.roles,advertiserRoles:initial.advertiserRoles,advertiserActions:rules,revision:initial.revision});
+ assert.equal(saved.status,200);
+ assert.equal((await invoke('deletevipevent')).status,403);
+ assert.equal(await invoke('createvipevent'),null);
+ assert.equal(await invoke('updatevipevent'),null);
+ assert.equal((await invoke('updatepromo','/promos',{payload:{promo_id:'P',pausado:false,promo:'Edición'}})).status,403);
+ assert.equal(await invoke('updatepromo','/promos',{payload:{promo_id:'P',promo:'Edición'}}),null);
+ assert.equal(h.calls.length,before);
+ const reset=await h.call('roles',{},true,{roles:initial.roles,advertiserRoles:initial.advertiserRoles,advertiserActions:initial.advertiserActions,revision:saved.body.revision});
+ assert.equal(reset.status,200);assert.equal(await invoke('deletevipevent'),null);
+ t.diagnostic(JSON.stringify({sourceReadsRoutine:h.calls.length-before,roleChange:measured(saved.report)}));
 });

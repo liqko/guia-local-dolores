@@ -4479,7 +4479,7 @@ async function ghRolesCargar183(force=false){
   const data=await ghAdminRequest_('/roles');
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
   if(!data.matriz||!data.asignables||typeof data.revision!=='string')throw Error('La matriz vigente todavía no está disponible.');
-  GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,revision:data.revision};
+  GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,advertiserActions:data.advertiserActions,revision:data.revision};
   const roles=[['ADMINISTRADOR','Administrador'],['MODERADOR','Moderador']];
   const catalog=data.catalogo;
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
@@ -4509,12 +4509,24 @@ async function ghRolesCargar183(force=false){
    }).join('');
    return '<tr><th scope="row">'+esc(labels[key]||key)+'</th>'+cells+'</tr>';
   }).join('');
+  const actionSupported=data.advertiserActionSupported,actionRoles=data.advertiserActions;
+  if(!actionSupported||!actionRoles||!Array.isArray(data.advertiserActionLocked))throw Error('No está disponible la matriz por acción.');
+  const actionRows=[...new Set(advertiserProfiles.flatMap(role=>actionSupported[role]))].map(key=>{
+   const [module,action]=key.split('.');
+   const label=(labels[module]||module)+' · '+action;
+   return '<tr><th scope="row">'+esc(label)+'</th>'+advertiserProfiles.map(role=>{
+    if(!actionSupported[role].includes(key))return '<td>—</td>';
+    const locked=role==='PROPIETARIO'&&data.advertiserActionLocked.includes(key);
+    return '<td><input type="checkbox" aria-label="'+esc(role+' · '+label)+'" data-gh-action-role155="'+esc(role)+'" data-gh-action-key155="'+esc(key)+'" '+(actionRoles[role].includes(key)?'checked ':'')+(!canEdit||locked?'disabled':'')+'></td>';
+   }).join('')+'</tr>';
+  }).join('');
   out.innerHTML='<h4>Roles internos</h4>'+summary(data.matriz.internos)+
    '<h4>Facultades por rol interno</h4><p class="muted">El guion indica que la facultad no se delega en ese rol.</p>'+
    '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
    '<h4>Roles de anunciantes</h4>'+summary(data.matriz.anunciantes)+
    '<h4>Facultades por rol de Anunciante</h4><p class="muted">La facultad general limita el acceso de cada rol. Se mantiene la asignación individual y el plan del anunciante. La titularidad y las facultades esenciales del propietario no se modifican aquí.</p>'+
-   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>';
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>'+
+   '<h4>Acciones por funcionalidad</h4><p class="muted">Cada acción queda limitada por el módulo, la asignación individual y las reglas existentes de publicación.</p><div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+actionRows+'</tbody></table></div>';
   if(ghCanAssignRoles155())ghRolesAsignacion155(out,data,canEdit);
   btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
   status.textContent=btn.disabled?'Consulta disponible; solo Gran Hermano principal modifica reglas.':'Reglas actuales cargadas. Podés cambiar los permisos habilitados y guardarlos.';
@@ -4604,13 +4616,19 @@ async function ghRolesGuardar183(){
   const editable=new Set(inputs.filter(input=>!input.disabled).map(input=>input.dataset.ghAdvertiserAction155));
   advertiserRoles[role]=[...advertiserRoles[role].filter(key=>!editable.has(key)),...inputs.filter(input=>!input.disabled&&input.checked).map(input=>input.dataset.ghAdvertiserAction155)];
  }
+ const advertiserActions=structuredClone(GH_ROLES_PACK183.advertiserActions);
+ for(const role of Object.keys(advertiserActions)){
+  const inputs=[...document.querySelectorAll('[data-gh-action-role155="'+role+'"]')].filter(input=>!input.disabled);
+  const editable=new Set(inputs.map(input=>input.dataset.ghActionKey155));
+  advertiserActions[role]=[...advertiserActions[role].filter(key=>!editable.has(key)),...inputs.filter(input=>input.checked).map(input=>input.dataset.ghActionKey155)];
+ }
  const same=(next,old)=>Object.keys(next).every(role=>Array.isArray(old[role])&&next[role].length===old[role].length&&next[role].every(key=>old[role].includes(key)));
- if(same(roles,GH_ROLES_PACK183.roles)&&same(advertiserRoles,GH_ROLES_PACK183.advertiserRoles)){status.textContent='No hay cambios para guardar.';return;}
+ if(same(roles,GH_ROLES_PACK183.roles)&&same(advertiserRoles,GH_ROLES_PACK183.advertiserRoles)&&same(advertiserActions,GH_ROLES_PACK183.advertiserActions)){status.textContent='No hay cambios para guardar.';return;}
  btn.disabled=true;status.textContent='Comprobando reglas antes de guardar…';
  try{
-  const result=await ghAdminRequest_('/roles',{roles,advertiserRoles,revision:GH_ROLES_PACK183.revision},'POST');
+  const result=await ghAdminRequest_('/roles',{roles,advertiserRoles,advertiserActions,revision:GH_ROLES_PACK183.revision},'POST');
   if(!result.success)throw Error('El servidor no confirmó el guardado.');
-  GH_ROLES_PACK183={roles:result.roles,advertiserRoles:result.advertiserRoles,revision:result.revision};
+  GH_ROLES_PACK183={roles:result.roles,advertiserRoles:result.advertiserRoles,advertiserActions:result.advertiserActions,revision:result.revision};
   status.textContent='Reglas guardadas. El acceso de cada persona sigue sujeto a su asignación individual y a los permisos operativos del servidor.';
  }catch(e){status.textContent='No se confirmaron los cambios: '+String(e.message||e);}
  finally{btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';}
