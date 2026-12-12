@@ -658,9 +658,11 @@ async function ghAdminRequestRaw143(path,data={},method='GET'){
   const j=await r.json();
   if(r.status===401&&requestedToken&&TOKEN===requestedToken)ghCerrarSesionRevocada155(j.message);
   if(!r.ok||!j.success) throw Object.assign(new Error(j.message||j.error||'Error'),{status:r.status});
+  if(opts.method==='POST'&&j.updated!==false&&(/\/superadmin\/(?:roles|access|commercial\/personnel|advertisers\/[^/]+\/responsables)$/.test(new URL(url,location.href).pathname)))ghCanalPermisos155?.postMessage('cambio-confirmado');
   return j;
 }
 
+const ghCanalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
 function ghCerrarSesionRevocada155(message){
   TOKEN='';GH_ADMIN_ACCESS={};
   localStorage.removeItem('gld_superadmin_token');
@@ -683,6 +685,7 @@ function ghRevalidarSesion155(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ghRevalidarSesion155();});
 window.addEventListener('focus',ghRevalidarSesion155);
+if(ghCanalPermisos155)ghCanalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado')ghRevalidarSesion155();};
 
 
 let GH_EDIT_BASE=null;
@@ -4480,7 +4483,7 @@ async function ghRolesCargar183(force=false){
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
   if(!data.matriz||!data.asignables||typeof data.revision!=='string')throw Error('La matriz vigente todavía no está disponible.');
   GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,advertiserActions:data.advertiserActions,revision:data.revision};
-  const roles=[['ADMINISTRADOR','Administrador'],['MODERADOR','Moderador']];
+  const roles=[['ADMINISTRADOR','Administrador'],['MODERADOR','Administrador (perfil histórico de moderación)']];
   const catalog=data.catalogo;
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
   const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';

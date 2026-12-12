@@ -6823,7 +6823,7 @@ async function finishSubscriberLogin240({env,db,sus,mail=''}){
       const snapshot=await db.relationshipAuthority192({sid});
       return snapshot.rows.filter((/** @type {GLDRecord228} */ row)=>text(row.anunciante_id)&&truthy(row.activo)&&snapshot.administration[text(row.anunciante_id)]).map((/** @type {GLDRecord228} */ row)=>{
         const aid=text(row.anunciante_id),admin=snapshot.administration[aid];
-        return {...(snapshot.advertiserRoles?{facultades_rol:snapshot.advertiserRoles[roleName159(row.rol)]||[]}:{}),...(snapshot.advertiserActions?{facultades_accion:snapshot.advertiserActions[roleName159(row.rol)]||[]}:{}),suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
+        return {...(snapshot.advertiserRoles?{facultades_rol:snapshot.advertiserRoles[roleName159(row.rol)]||[]}:{}),...(snapshot.advertiserActions?{facultades_accion:applyAdvertiserRoleCaps155(row,snapshot.advertiserRoles||{},snapshot.advertiserActions).facultades_accion}:{}),...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:text(admin.nombre||row.anunciante_nombre||aid),rol:roleName159(row.rol),permisos:perms(row,admin),permisos_definidos:row.permisos_definidos===true,activo:true};
       });
     }
     const relations=(await (db.loginRelations?db.loginRelations(sid,Number(state.version||0)):db.queryEqual("suscriptor_anunciante","suscriptor_id",sid,100)))
@@ -6844,6 +6844,7 @@ async function finishSubscriberLogin240({env,db,sus,mail=''}){
         rol:text(rel.rol).toUpperCase(),
         permisos:perms(rel,admin),
         permisos_definidos:rel.permisos_definidos===true,
+        ...(Array.isArray(rel.permisos_accion)?{permisos_accion:rel.permisos_accion}:{}),
         activo:true
       };
     }));
@@ -6860,13 +6861,14 @@ async function finishSubscriberLogin240({env,db,sus,mail=''}){
   const token=await issue(env,{
     sid,
     sv:Number(state.version||0),
-    auth:enriched.map((/** @type {{ anunciante_id: unknown; anunciante_nombre: unknown; rol: unknown; permisos: unknown; permisos_definidos: boolean; }} */ x)=>({
+    auth:enriched.map((/** @type {{ anunciante_id: unknown; anunciante_nombre: unknown; rol: unknown; permisos: unknown; permisos_definidos: boolean; permisos_accion?:string[]; }} */ x)=>({
       anunciante_id:x.anunciante_id,
       anunciante_nombre:x.anunciante_nombre,
       rol:x.rol,
       activo:true,
       permisos:x.permisos,
-      permisos_definidos:x.permisos_definidos===true
+      permisos_definidos:x.permisos_definidos===true,
+      ...(Array.isArray(x.permisos_accion)?{permisos_accion:x.permisos_accion}:{})
     }))
   });
 
@@ -11683,7 +11685,7 @@ function filterAdminPendingV71(result,auth) {
 
 
 const ROLE_CATALOG155={"Territorio":["consultar","crear","modificar","habilitar","deshabilitar"],"Catálogos":["consultar","crear","modificar","eliminar"],"Anunciantes":["consultar","crear","modificar","aprobar","rechazar","suspender","eliminar"],"Suscriptores":["consultar","modificar","gestionar solicitudes"],"Eventos":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Actividades":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Publicidad":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Promociones":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Empleo":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Contenido +18":["consultar","aprobar","rechazar"],"Soporte":["consultar","atender","resolver","cerrar"],"Farmacias":["consultar","configurar","modificar"],"Efemérides":["consultar","administrar"],"Personal":["consultar","asignar moderadores","asignar vendedores","asignar administradores"],"Configuración":["consultar","modificar"],"Auditoría":["consultar"]};
-const ROLE_SUPPORTED155=new Set(["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"]);
+const ROLE_SUPPORTED155=new Set(["Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"]);
 const ROLE_DEFAULT155={"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"],"MODERADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"VENDEDOR":[]};
 const ROLE_SET155=["ADMINISTRADOR","MODERADOR","VENDEDOR"];
 const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
@@ -11720,7 +11722,19 @@ function advertiserActionPolicy155(value){
 /** @param {GLDRecord228} policy */
 function advertiserActionCaps155(policy){return policy.advertiserActions===undefined?ADVERTISER_ACTION_DEFAULT155:advertiserActionPolicy155(policy.advertiserActions);}
 /** @param {GLDRecord228} relation @param {Record<string,string[]>} caps @param {Record<string,string[]>} actions */
-function applyAdvertiserRoleCaps155(relation,caps,actions){const role=roleName159(relation.rol);return {...relation,facultades_rol:caps[role]||[],facultades_accion:actions[role]||[]};}
+function applyAdvertiserRoleCaps155(relation,caps,actions){
+ const role=roleName159(relation.rol),individual=relation.permisos_accion;
+ const effective=(actions[role]||[]).filter(key=>role==='PROPIETARIO'||individual===undefined||individual===null||Array.isArray(individual)&&individual.includes(key));
+ return {...relation,facultades_rol:caps[role]||[],facultades_accion:effective};
+}
+/** @param {string} role @param {string[]} modules */
+function delegableActions155(role,modules){
+ return (ADVERTISER_ACTION_DEFAULT155[role]||[]).filter(key=>{
+  const module=key.split('.')[0];
+  const aliases=module==='modificar_datos'?['MODIFICAR_DATOS']:ADVERTISER_MODULES155[module]||[];
+  return aliases.some((/** @type {string} */ permission)=>modules.includes(permission));
+ });
+}
 /** @param {GLDRecord228} session @param {string} aid @param {string} module @param {string[]} actions */
 function advertiserActionAllowed155(session,aid,module,actions){
  if(!sessionAllows(session,aid,module,{write:actions.some(action=>action!=='consultar')}))return false;
@@ -11756,10 +11770,10 @@ function advertiserActionRoute155(path,method,action,body){
   if(Object.hasOwn(payload,'pausado'))actions.push('publicar');
   return {module,actions:actions.length?actions:['editar']};
  }
- if(['updatevipevent','updatefreeevent'].includes(action))return {module,actions:['editar']};
+ if(['updatevipevent','updatefreeevent'].includes(action))return {module,actions:['editar',...(['pausado','activo','estado','estado_moderacion','eliminado','aprobado'].some(key=>Object.hasOwn(payload,key))?['publicar']:[])]};
  if(['guardar','save','guardar_ciclo'].includes(action)){
   const field=module==='actividades'?'actividad_id':module==='publicidad'?'publicidad_id':module==='efemerides'?'efemeride_id':module==='turnos_farma'?'ciclo_id':'';
-  if(field)return {module,actions:[String(payload[field]||(module==='efemerides'?payload.id:'')||'').trim()?'editar':'crear']};
+  if(field)return {module,actions:[String(payload[field]||(module==='efemerides'?payload.id:'')||'').trim()?'editar':'crear',...(module==='efemerides'&&Object.hasOwn(payload,'activo')?['publicar']:[])]};
  }
  return null;
 }
@@ -11809,7 +11823,7 @@ function assignedRoleActions155(permissions){
 /** @param {string[]} actions */
 function roleModeration155(actions){
  return Object.fromEntries(Object.entries(ROLE_MODERATION155).map(([key,area])=>[
-  key,area.includes('.')?actions.includes(area):actions.includes(area+'.aprobar')||actions.includes(area+'.rechazar')
+  key,area.includes('.')?actions.includes(area)||actions.includes(area.split('.')[0]+'.consultar'):actions.includes(area+'.consultar')||actions.includes(area+'.aprobar')||actions.includes(area+'.rechazar')
  ]));
 }
 /** @param {{roles:Record<string,string[]>}} policy @param {string} role */
@@ -11872,7 +11886,8 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const perfil=String(body.perfil||"").toUpperCase();
  if(!ROLE_SET155.includes(perfil)||!roleCanAssign155(auth,perfil))return json({success:false,message:"No autorizado para ese rol."},403);
  if(sid===auth.sid||(!principal&&old?.perfil==="ADMINISTRADOR"))return json({success:false,message:"No podes editar este usuario."},403);
- const policy=await rolePolicy155(env),caps=roleActions155(policy,perfil),actions=roleGrants155(body.acciones);
+ if(!Array.isArray(body.acciones)||body.acciones.some((/** @type {string} */ action)=>!roleSupports155(perfil,action)))throw httpError('La asignación contiene facultades no operativas.',400);
+  const policy=await rolePolicy155(env),caps=roleActions155(policy,perfil),actions=roleGrants155(body.acciones);
  if(!principal&&(policy.revision||'')!==auth.role_revision)throw httpError('Cambiaron tus facultades. Volvé a iniciar sesión.',401);
  if(actions.some(x=>!caps.includes(x)||!ROLE_SUPPORTED155.has(x)))return json({success:false,message:"Los permisos elegidos superan el perfil o aun no estan operativos."},400);
  if(!principal&&actions.some(x=>!auth.permisos?.acciones?.includes(x)))return json({success:false,message:"No podes delegar permisos que no tenes."},403);
@@ -11904,7 +11919,7 @@ async function roleGate155({path,request,env}){
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==="GET"&&["/superadmin/roles","/superadmin/access","/superadmin/dashboard"].includes(path))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&auth.permisos?.acciones?.some((/** @type {string} */ x)=>x.startsWith("Personal.asignar ")))return null;
- const actions=auth.permisos?.acciones||[],can=(/** @type {string} */ a)=>actions.includes(a+".aprobar")||actions.includes(a+".rechazar");
+ const actions=auth.permisos?.acciones||[],can=(/** @type {string} */ a)=>actions.includes(a+".consultar")||actions.includes(a+".aprobar")||actions.includes(a+".rechazar");
  if(perfil!=="VENDEDOR"&&(["Eventos","Actividades","Anunciantes","Publicidad","Promociones"].some(can)||actions.includes("Anunciantes.modificar"))){
   if(request.method==="POST"&&path==="/superadmin/moderation/resolve"){const b=await request.clone().json().catch(()=>null);if(!b||typeof b!=='object'||Array.isArray(b)||!['APROBAR','RECHAZAR'].includes(String(b.decision||'').toUpperCase()))return json({success:false,message:'Decisión inválida'},400);const kind={EVENTO:"Eventos",ACTIVIDAD:"Actividades",ANUNCIANTE:"Anunciantes"}[String(b.tipo||"").toUpperCase()];const decision=String(b.decision||"").toUpperCase()==="APROBAR"?"aprobar":"rechazar";if(!kind||!actions.includes(kind+"."+decision))return json({success:false,message:"No tenes permiso para esta decision."},403);}
   if(request.method==="GET"&&["/superadmin/inbox","/superadmin/moderation/pending"].includes(path))return null;
@@ -12243,7 +12258,7 @@ function withPrivateCacheV46(db,env){
     const key=relationKey(sid),{packet:hit}=await read(key,'initial'),storedLimit=Number(hit?.relation_limit||100);
     if(hit?.relation_schema===235&&Array.isArray(hit.data)&&hit.authorization_version===sv&&(storedLimit>=limit||hit.data.length<storedLimit))return remember('suscriptor_anunciante',hit.data.slice(0,limit));
     const rows=remember('suscriptor_anunciante',await db.queryEqual('suscriptor_anunciante','suscriptor_id',sid,limit));
-    const safe=rows.map(r=>({id:text(r.id||r.suscriptor_anunciante_id),suscriptor_id:text(r.suscriptor_id),anunciante_id:text(r.anunciante_id),anunciante_nombre:text(r.anunciante_nombre),rol:text(r.rol),permisos:text(r.permisos),permisos_definidos:r.permisos_definidos===true,activo:r.activo}));
+    const safe=rows.map(r=>({id:text(r.id||r.suscriptor_anunciante_id),suscriptor_id:text(r.suscriptor_id),anunciante_id:text(r.anunciante_id),anunciante_nombre:text(r.anunciante_nombre),rol:text(r.rol),permisos:text(r.permisos),permisos_definidos:r.permisos_definidos===true,...(Array.isArray(r.permisos_accion)?{permisos_accion:r.permisos_accion}:{}),activo:r.activo}));
     // The authorization bundle rechecks its generation after the build.
     // A standalone administrative read must check its own cold build.
     if(state){
@@ -14012,10 +14027,10 @@ function gldReviewAllowed189(auth,tipo,decision=""){
  if(auth.rol!=="ADMIN_LOCAL"||!Object.hasOwn(flags,tipo)||!moderatorAllowsV72(auth,flags[tipo]))return false;
  if(!auth.perfil)return true;
  const actions=auth.permisos?.acciones||[];
- if(tipo==="ANUNCIANTE")return actions.includes("Anunciantes.modificar");
+ if(tipo==="ANUNCIANTE")return actions.includes("Anunciantes.modificar")||(!decision&&actions.includes("Anunciantes.consultar"));
  const prefix=tipo==="PUBLICIDAD"?"Publicidad":"Promociones";
  return decision?actions.includes(prefix+"."+(decision==="APROBAR"?"aprobar":"rechazar")):
-  actions.includes(prefix+".aprobar")||actions.includes(prefix+".rechazar");
+  actions.includes(prefix+".consultar")||actions.includes(prefix+".aprobar")||actions.includes(prefix+".rechazar");
 }
 /** @param {GLDRecord228} auth @param {string} id @param {Pick<GLDSourceDb228,'queryEqual'>} db */
 async function gldReviewScope189(auth,/** @type {string} */ tipo,/** @type {GLDRecord228} */ row,id,db){
@@ -18229,7 +18244,7 @@ async function ownershipSnapshot155(db,aid,{write=true}={}){
  return {fence,rows};
 }
 /** @param {GLDRecord228} row */
-function publicRelation155(row){return {id:String(row.id||row.relacion_id||row.suscriptor_anunciante_id||''),suscriptor_id:String(row.suscriptor_id||''),anunciante_id:String(row.anunciante_id||''),rol:String(row.rol||''),permisos:String(row.permisos||''),permisos_definidos:row.permisos_definidos===true,activo:truthy(row.activo)};}
+function publicRelation155(row){return {id:String(row.id||row.relacion_id||row.suscriptor_anunciante_id||''),suscriptor_id:String(row.suscriptor_id||''),anunciante_id:String(row.anunciante_id||''),rol:String(row.rol||''),permisos:String(row.permisos||''),permisos_definidos:row.permisos_definidos===true,...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),activo:truthy(row.activo)};}
 /**
 * @param {GLDRecord228|null|undefined} row
  * @returns {row is GLDRecord228}
@@ -18446,11 +18461,15 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  const next={suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:String(advertiser.nombre||aid),rol:role,permisos:perms.join(', '),permisos_definidos:role!=='PROPIETARIO',activo:body.activo};
  if(role==='PROPIETARIO'){if(!isTopAdmin(auth))throw httpError('Sin autorización de titularidad.',403);if(typeof body.revision_titularidad!=='string'||!body.revision_titularidad)throw httpError('Volvé a abrir la ficha para confirmar la titularidad actual.',409);return commitOwnership155({cache,extra:[],creation:undefined,db,env,aid,sid,actor:auth.sid,active:body.activo,advertiserName:advertiser.nombre,expectedRevision:body.revision,expectedOwnershipRevision:body.revision_titularidad,snapshot});}
  const currentDoc=current.doc;
- if(currentDoc&&!currentDoc.delegacion_corte232&&Object.entries(next).every(([k,v])=>currentDoc[k]===v))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
+ const actionOptions=delegableActions155(role,perms),requested=body.permisos_accion;
+ if(requested!==undefined&&(!Array.isArray(requested)||requested.some(key=>typeof key!=='string'||!actionOptions.includes(key))))throw httpError('No se puede delegar una acción fuera de las funciones autorizadas.',400);
+ const individual=requested!==undefined?[...new Set(requested)].sort():Array.isArray(currentDoc?.permisos_accion)?currentDoc.permisos_accion.filter((/** @type {string} */ key)=>actionOptions.includes(key)).sort():undefined;
+ const nextWithActions={...next,...(individual!==undefined?{permisos_accion:individual}:{})};
+ if(currentDoc&&!currentDoc.delegacion_corte232&&Object.entries(nextWithActions).every(([k,v])=>sameValueV1(currentDoc[k],v)))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
  // Explicitly authorized private roles do not wait for the public city-book cut.
  const scheduled={delegacion_corte232:null};
  // The durable relation authority revokes once before persisting and publishing the confirmed projection.
- const [saved]=await db.commitPatches([{collection:'suscriptor_anunciante',id,before:current.doc,patch:{...next,...scheduled,relacion_id:id,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid},options:current.doc?{updateTime:current.updateTime,subscriberId:sid}:{newDocument:true,mustNotExist:true,subscriberId:sid}},...(delegationFence?[{collection:'anunciantes_administracion',id:aid,before:delegationFence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:delegationFence.updateTime}}]:[])]);
+ const [saved]=await db.commitPatches([{collection:'suscriptor_anunciante',id,before:current.doc,patch:{...nextWithActions,...scheduled,relacion_id:id,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid},options:current.doc?{updateTime:current.updateTime,subscriberId:sid}:{newDocument:true,mustNotExist:true,subscriberId:sid}},...(delegationFence?[{collection:'anunciantes_administracion',id:aid,before:delegationFence.doc,patch:{revision_titularidad:crypto.randomUUID()},options:{updateTime:delegationFence.updateTime}}]:[])]);
  return {success:true,updated:true,relacion:publicRelation155({...saved,id}),revision:await wholeRevisionInternal(saved),message:'Permisos guardados. El usuario debe volver a iniciar sesión.'};
 }
 /** @param {Pick<GLDCachePort228,'get'>} cache @param {string|null} query */
@@ -18536,7 +18555,7 @@ async function ownerTeamRoute159(ctx){
  if(owners.length!==1||String(owners[0].suscriptor_id)!==String(session.sid))throw httpError('La titularidad no está vigente o requiere revisión.',409);
  const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(String(row.suscriptor_id)),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
  const admin=fence.doc;
- return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
+ return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),acciones_por_rol:Object.fromEntries(['ADMINISTRADOR','MANAGER'].map(role=>[role,Object.fromEntries([...Object.values(ADVERTISER_MODULES155).flat(),'MODIFICAR_DATOS'].map(permission=>[permission,delegableActions155(role,[permission])]))])),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
 }
 export { publicFeatures191, publicSchema191, PUBLIC_FEATURES191, syncEmpleo109, publicityWindow191 };
 

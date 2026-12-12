@@ -327,6 +327,11 @@ test('PR125: revocación granular con el mismo token y sin lecturas fuente',asyn
  assert.equal((await invoke('deletevipevent')).status,403);
  assert.equal(await invoke('createvipevent'),null);
  assert.equal(await invoke('updatevipevent'),null);
+ const individualToken=await worker.issueSession(h.env,{sid,sv:0,auth:[{anunciante_id:aid,rol:'MANAGER',activo:true,permisos:'EVENTOS,PROMOS',permisos_definidos:true,permisos_accion:['eventos.consultar','eventos.editar','promos.consultar']}]});
+ const individual=async(action,extra={})=>{const url=new URL('https://ensayo.invalid/events-new');return worker.advertiserActionGate155({path:url.pathname,url,env:h.env,request:new Request(url,{method:'POST',headers:{Authorization:'Bearer '+individualToken,'Content-Type':'application/json'},body:JSON.stringify({action,advertiserId:aid,...extra})})});};
+ assert.equal(await individual('updatevipevent'),null);
+ assert.equal((await individual('createvipevent')).status,403);
+ assert.equal((await individual('updatevipevent',{payload:{evento_id:'E',pausado:false}})).status,403);
  assert.equal((await invoke('updatepromo','/promos',{payload:{promo_id:'P',pausado:false,promo:'Edición'}})).status,403);
  assert.equal(await invoke('updatepromo','/promos',{payload:{promo_id:'P',promo:'Edición'}}),null);
  assert.equal(h.calls.length,before);

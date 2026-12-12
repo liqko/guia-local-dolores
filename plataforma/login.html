@@ -8084,6 +8084,59 @@ document.addEventListener('DOMContentLoaded', ()=>{
     return opciones.some(x=>permisos.has(x));
   };
 
+  const accionesControles155={
+    promos:{edit:'editar',duplicate:'crear',delete:'eliminar',pause:'publicar'},
+    eventos:{edit:'editar',duplicate:'crear',delete:'eliminar',pause:'publicar'},
+    eventos_free:{edit:'editar',delete:'eliminar',pause:'publicar'},
+    actividades:{edit:'editar',duplicate:'crear',eliminar:'eliminar',pausar:'publicar',reanudar:'publicar',renovar:'publicar'},
+    publicidad:{edit:'editar',duplicate:'crear',eliminar:'eliminar',pausar:'publicar',reanudar:'publicar'},
+    efemerides:{edit:'editar',eliminar:'eliminar',activar:'publicar',desactivar:'publicar'}
+  };
+  const attrsAccion155={promos:'data-promo-action',eventos:'data-ev-action',eventos_free:'data-evf-action',actividades:'data-act-action',publicidad:'data-pub-action',efemerides:'data-efem'};
+  const guardarAcciones155={
+    'promo-create':['promos',()=>!!editingPromoId],'ev-create':['eventos',()=>!!editingEventId],
+    'evf-guardar':['eventos_free',()=>!!editingFreeEventId],'act-guardar':['actividades',()=>!!document.getElementById('act-id')?.value],
+    'pub-guardar':['publicidad',()=>!!document.getElementById('pub-id')?.value],
+    'efem-save':['efemerides',()=>!!document.getElementById('efem-id')?.value],
+    'farma-save':['turnos_farma',()=>!!farmaState.ciclo?.ciclo_id],
+    'btnGuardarDatosComercio':['modificar_datos',()=>true]
+  };
+  function relacionPermiteAccion155(module,action){
+    if(!window.gldRelacionPermiteModulo(module))return false;
+    if(window.GLD_ADMIN_PANEL155)return true;
+    const actions=sesion?.relacion_autorizacion?.facultades_accion;
+    return !Array.isArray(actions)||actions.includes(module+'.'+action);
+  }
+  function actualizarAccionesPanel155(){
+    const selectors=[];
+    for(const [module,actions] of Object.entries(accionesControles155))
+      for(const [control,action] of Object.entries(actions))
+        if(!relacionPermiteAccion155(module,action))selectors.push('['+attrsAccion155[module]+'="'+control+'"]');
+    if(!relacionPermiteAccion155('publicidad','publicar'))selectors.push('.pub-active-toggle','#pub-aplicar-activos');
+    if(!relacionPermiteAccion155('publicidad','crear'))selectors.push('.gld-promote-cta');
+    for(const [id,[module,isEdit]] of Object.entries(guardarAcciones155)){
+      if(!relacionPermiteAccion155(module,isEdit()?'editar':'crear'))selectors.push('#'+id);
+    }
+    let style=document.getElementById('gld-acciones-efectivas155');
+    if(!style){style=document.createElement('style');style.id='gld-acciones-efectivas155';document.head.append(style);}
+    style.textContent=selectors.length?selectors.map(selector=>'#panel-dashboard '+selector).join(',')+'{display:none!important}':'';
+  }
+  document.addEventListener('click',event=>{
+    const target=event.target.closest?.('button,input');
+    if(!target||!target.closest('#panel-dashboard'))return;
+    const guard=guardarAcciones155[target.id];
+    if(guard&&!relacionPermiteAccion155(guard[0],guard[1]()?'editar':'crear')){
+      event.preventDefault();event.stopImmediatePropagation();actualizarAccionesPanel155();return;
+    }
+    for(const [module,attr] of Object.entries(attrsAccion155)){
+      const action=accionesControles155[module][target.getAttribute(attr)];
+      if(action&&!relacionPermiteAccion155(module,action)){event.preventDefault();event.stopImmediatePropagation();return;}
+    }
+  },true);
+  document.addEventListener('click',event=>{
+    if(event.target.closest?.('#panel-dashboard'))queueMicrotask(actualizarAccionesPanel155);
+  });
+  window.gldActualizarAcciones155=actualizarAccionesPanel155;
   window.gldRelacionPuedeEliminarAnunciante=function(){
     const rel=sesion&&sesion.relacion_autorizacion ? sesion.relacion_autorizacion : null;
     return !!rel && esPropietarioRelacion_(rel);
@@ -8140,6 +8193,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizarPermisosSesion155();});
   window.addEventListener('focus',actualizarPermisosSesion155);
+  const canalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
+  window.gldAvisoPermisos155=()=>canalPermisos155?.postMessage('cambio-confirmado');
+  if(canalPermisos155)canalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado')actualizarPermisosSesion155();};
 
   function renderSeleccionAnunciante_(){
     const bien=document.getElementById('suscriptor-bienvenida');
@@ -9770,6 +9826,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
         if(infoDetails.hidden)infoDetails.open=false;
       }
       actualizarEstadoCargaGlobal();
+      window.gldActualizarAcciones155?.();
     };
 
   })();

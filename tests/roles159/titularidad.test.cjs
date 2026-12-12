@@ -134,6 +134,17 @@ async function run(source,crypto,Encoder,assert){
   const f=basic();f.rel('OLD');f.rel('NEW','PROPIETARIO',false);await save({db:f.db,aid:A,auth:{sid:'OLD',owner:true},body:await body(f,'NEW',true,'ADMINISTRADOR',['PROMOS'])});
   assert.deepEqual(active(f),['OLD']);assert.equal(f.read(C,'NEW__A').doc.rol,'ADMINISTRADOR');
  });
+  await check('Facultad individual por acción: persistencia, guardado idéntico y límite de módulo',async()=>{
+   const f=basic();f.rel('OLD');const auth={sid:'OLD',owner:true};
+   const requested={...await body(f,'M',true,'MANAGER',['PROMOS']),permisos_accion:['promos.consultar','promos.editar']};
+   const result=await save({db:f.db,aid:A,auth,body:requested});
+   assert.deepEqual(result.relacion.permisos_accion,requested.permisos_accion);
+   const n=f.commits.length;
+   const repeat=await save({db:f.db,aid:A,auth,body:{...await body(f,'M',true,'MANAGER',['PROMOS']),permisos_accion:requested.permisos_accion}});
+   assert.equal(repeat.updated,false);assert.equal(f.commits.length,n);
+   await reject(save({db:f.db,aid:A,auth,body:{...await body(f,'M',true,'MANAGER',['PROMOS']),permisos_accion:['eventos.eliminar']}}),400);
+   assert.equal(f.commits.length,n);
+  });
  await check('Sesiones legadas firmadas, roles actuales, alcance GH y permisos explícitos',async()=>{
   const session=(r,extra={})=>({ok:true,auth:[{anunciante_id:A,...r}],...extra});
   assert.equal(allows(session({rol:'PROPIETARIO'}),A,'promos'),true);
