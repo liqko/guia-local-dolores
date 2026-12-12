@@ -25,7 +25,7 @@
   const retry=()=>{if(retryTimer!==null||closed||!enabled()||!active()||retries>=3)return;
    const expected=identity;retryTimer=setTimeout(()=>{retryTimer=null;if(identity!==expected||!active()||closed)return;retries++;connect();},500*2**retries);
   };
-  const connected=()=>['account','roles'].every(scope=>channels.get(scope)?.readyState===1);
+  const connected=()=>['account','roles'].every(scope=>channels.get(scope)?.readyState===1&&channels.get(scope)?.protocol==='gld-permissions155');
   const signal=()=>{if(closed||!active())return;dirty=true;if(running)return;running=true;
    (async()=>{try{while(dirty&&!closed&&active()){dirty=false;await refresh();}}finally{running=false;}})().catch(()=>{});
   };
@@ -37,12 +37,12 @@
    for(const scope of ['account','roles']){
     const existing=channels.get(scope);if(existing&&(existing.readyState===0||existing.readyState===1))continue;
     try{
-     const socket=new WebSocket(origin.replace(/^https:/,'wss:')+'/permissions/signal',['gld-permissions155',kind,scope,current]);
+     const socket=new WebSocket(origin.replace(/^http(s?):/,'ws$1:')+'/permissions/signal',['gld-permissions155',kind,scope,current]);
      channels.set(scope,socket);
      let openedAt=0;
-     socket.addEventListener('open',()=>{openedAt=Date.now();},{once:true});
+     socket.addEventListener('open',()=>{if(socket.protocol!=='gld-permissions155'){socket.close(1002,'Protocolo incorrecto');return;}openedAt=Date.now();},{once:true});
      created.push(new Promise(resolve=>{
-      socket.addEventListener('open',()=>resolve(true),{once:true});socket.addEventListener('error',()=>resolve(false),{once:true});socket.addEventListener('close',()=>resolve(false),{once:true});
+      socket.addEventListener('open',()=>resolve(socket.protocol==='gld-permissions155'),{once:true});socket.addEventListener('error',()=>resolve(false),{once:true});socket.addEventListener('close',()=>resolve(false),{once:true});
      }));
      socket.addEventListener('message',event=>{if(channels.get(scope)===socket&&event.data==='revalidate')signal();});
      socket.addEventListener('close',()=>{if(channels.get(scope)!==socket)return;channels.delete(scope);

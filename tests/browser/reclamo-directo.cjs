@@ -88,7 +88,7 @@ const report=[];
   // The local wire fixture does not represent Cloudflare billing or deployment.
   {
    const http=require('node:http'),{createHash}=require('node:crypto'),connections=[],counts={connections:0,messages:0};
-   const server=http.createServer((req,res)=>{res.writeHead(404).end();});
+   const server=http.createServer((req,res)=>{if(req.url==='/fixture'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<!doctype html><title>WebSocket fixture</title>');return;}res.writeHead(404).end();});
    server.on('upgrade',(req,socket)=>{
     const protocols=String(req.headers['sec-websocket-protocol']||'').split(',').map(x=>x.trim());
     if(req.url!=='/permissions/signal'||protocols.length!==4||protocols[0]!=='gld-permissions155'||!['account','roles'].includes(protocols[2])){socket.destroy();return;}
@@ -101,14 +101,21 @@ const report=[];
    const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
    try{
     const pages=await Promise.all(contexts.map(context=>context.newPage()));
-    const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8').replace('https://login.liqkoargentina.workers.dev','ws://127.0.0.1:'+server.address().port);
+    const fixtureOrigin='http://127.0.0.1:'+server.address().port;
+    const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8').replace('https://login.liqkoargentina.workers.dev',fixtureOrigin);
+    const handshakes=[];
     for(const [index,page] of pages.entries()){
-     await page.goto('about:blank');
+     const cdp=await contexts[index].newCDPSession(page);await cdp.send('Network.enable');
+     cdp.on('Network.webSocketHandshakeResponseReceived',event=>handshakes.push(event.response));
+     await page.goto(fixtureOrigin+'/fixture');
      await page.addScriptTag({content:script});
      await page.evaluate(index=>{window.testRefresh=0;window.testPermissionHandle=window.gldPermissionSignal155({kind:'subscriber',token:()=> 'fixture-'+index,active:()=>true,enabled:()=>true,refresh:async()=>{window.testRefresh++;}});window.testPermissionHandle.connect();},index);
-     await page.waitForFunction(()=>window.testRefresh===1);
+     await page.waitForFunction(()=>window.testPermissionHandle.connected()&&window.testRefresh===1);
+     assert.deepEqual(connections.filter(c=>c.token==='fixture-'+index).map(c=>c.scope).sort(),['account','roles']);
     }
     assert.equal(counts.connections,4);
+    assert.equal(handshakes.length,4);
+    for(const result of handshakes){assert.equal(result.status,101);assert.equal(Object.entries(result.headers).find(([name])=>name.toLowerCase()==='sec-websocket-protocol')?.[1],'gld-permissions155');}
     const notify=()=>{for(const c of connections.filter(c=>c.scope==='roles'&&!c.socket.destroyed)){const message=Buffer.from('revalidate');c.socket.write(Buffer.concat([Buffer.from([0x81,message.length]),message]));counts.messages++;}};
     for(let i=2;i<=4;i++){notify();for(const page of pages)await page.waitForFunction(n=>window.testRefresh===n,i);}
     connections.find(c=>c.scope==='roles'&&c.token==='fixture-0').socket.destroy();
