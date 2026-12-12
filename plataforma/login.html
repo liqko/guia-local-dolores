@@ -7982,6 +7982,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   }
 
   function limpiarContextoAnunciante_(){
+    permissionSignal155?.stop();
     ['comercio_id','comercio_nombre','planilla_id','promos_cant','eventos_cant','turnos_farma','dashboard_administracion',DASHBOARD_ADVERTISER_KEY]
       .forEach(k=>gldPanelStorage.removeItem(k));
     sesion=null;
@@ -8150,15 +8151,17 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if(!data || data.success!==true){
       throw Object.assign(new Error((data&&(data.message||data.error))||'No se pudo recuperar la sesión.'),{status:data?.http_status});
     }
+    permissionSignalEnabled155=data.permission_signal155===true;
     autorizacionesAnunciante=Array.isArray(data.autorizaciones)?data.autorizaciones:[];
     try{gldPanelStorage.setItem(SUSCRIPTOR_AUTHS_KEY,JSON.stringify(autorizacionesAnunciante));}catch(_){}
     return autorizacionesAnunciante;
   }
 
   // Revalidar únicamente al recuperar una sesión visible; no sondear ni volver a cargar la ficha.
-  let permisosEnCurso155=null;
-  function actualizarPermisosSesion155(){
-    if(window.GLD_ADMIN_PANEL155||document.hidden||!sesionSuscriptor||!gldSubscriberToken||
+  let permisosEnCurso155=null,permissionSignalEnabled155=false;
+  const permissionSignal155=window.gldPermissionSignal155?.({kind:'subscriber',token:()=>gldSubscriberToken,active:()=>!window.GLD_ADMIN_PANEL155&&!!sesionSuscriptor&&!!gldSubscriberToken&&document.getElementById('panel-dashboard')?.classList.contains('active'),enabled:()=>permissionSignalEnabled155,refresh:async()=>{if(permisosEnCurso155)await permisosEnCurso155;return actualizarPermisosSesion155(true);}});
+  function actualizarPermisosSesion155(desdeAviso=false){
+    if(window.GLD_ADMIN_PANEL155||(!desdeAviso&&document.hidden)||!sesionSuscriptor||!gldSubscriberToken||
        !document.getElementById('panel-dashboard')?.classList.contains('active'))return;
     if(permisosEnCurso155)return permisosEnCurso155;
     const cuenta=sesionSuscriptor,token=gldSubscriberToken,contexto=sesion;
@@ -8192,10 +8195,10 @@ document.addEventListener('DOMContentLoaded', ()=>{
     return permisosEnCurso155;
   }
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizarPermisosSesion155();});
-  window.addEventListener('focus',actualizarPermisosSesion155);
+  window.addEventListener('focus',()=>actualizarPermisosSesion155());
   const canalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
   window.gldAvisoPermisos155=()=>canalPermisos155?.postMessage('cambio-confirmado');
-  if(canalPermisos155)canalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado')actualizarPermisosSesion155();};
+  if(canalPermisos155)canalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado'&&!permissionSignal155?.connected())actualizarPermisosSesion155(true);};
 
   function renderSeleccionAnunciante_(){
     const bien=document.getElementById('suscriptor-bienvenida');
@@ -9029,6 +9032,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     // El Dashboard no precarga módulos.
     // Cada pestaña consulta sus datos recién al abrirse.
     mostrarPanel('dashboard');
+    permissionSignal155?.connect();
     aplicarFuncionalidadesConfiguradas198();
     montarEquipo155();
     // Las notificaciones y las revisiones se consultan al entrar en su vista,
@@ -9156,6 +9160,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       }
 
       if(!data.token) throw new Error('El servidor no devolvió una sesión válida.');
+      permissionSignalEnabled155=data.permission_signal155===true;
       gldSubscriberToken=String(data.token);
       gldPanelStorage.setItem(SUSCRIPTOR_TOKEN_KEY,gldSubscriberToken);
       autorizacionesAnunciante=anunciantesLogin;

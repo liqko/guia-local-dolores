@@ -16,6 +16,38 @@
     ((p.persistent===true&&p.exp===null)||Number(p.exp)>Date.now()));
   });
  };
+ // The shared signed-session client subscribes only while an authenticated panel is open.
+ window.gldPermissionSignal155=function({kind,token,active,refresh,enabled}){
+  const channels=new Map();let identity='',running=false,dirty=false,closed=false,opening=null;
+  const stop=()=>{identity='';opening=null;const sockets=[...channels.values()];channels.clear();for(const socket of sockets)try{socket.close();}catch{}};
+  const connected=()=>['account','roles'].every(scope=>channels.get(scope)?.readyState===1);
+  const signal=()=>{if(closed||!active())return;dirty=true;if(running)return;running=true;
+   (async()=>{try{while(dirty&&!closed&&active()){dirty=false;await refresh();}}finally{running=false;}})().catch(()=>{});
+  };
+  const connect=()=>{
+   if(closed||!enabled()||!active()||typeof WebSocket!=='function'){stop();return;}
+   const current=token();if(!current){stop();return;}
+   if(identity!==current){stop();identity=current;}
+   const created=[];
+   for(const scope of ['account','roles']){
+    const existing=channels.get(scope);if(existing&&(existing.readyState===0||existing.readyState===1))continue;
+    try{
+     const socket=new WebSocket(origin.replace(/^https:/,'wss:')+'/permissions/signal',['gld-permissions155',kind,scope,current]);
+     channels.set(scope,socket);
+     created.push(new Promise(resolve=>{
+      socket.addEventListener('open',()=>resolve(true),{once:true});socket.addEventListener('error',()=>resolve(false),{once:true});socket.addEventListener('close',()=>resolve(false),{once:true});
+     }));
+     socket.addEventListener('message',event=>{if(channels.get(scope)===socket&&event.data==='revalidate')signal();});
+     socket.addEventListener('close',()=>{if(channels.get(scope)===socket)channels.delete(scope);});
+    }catch{}
+   }
+   if(created.length){const pending=Promise.all(created);opening=pending;pending.then(opened=>{if(opening===pending&&identity===current){opening=null;if(opened.some(Boolean))signal();}});}
+  };
+  const visible=()=>{if(!document.hidden)connect();};
+  window.addEventListener('focus',visible);window.addEventListener('online',visible);
+  document.addEventListener('visibilitychange',visible);window.addEventListener('pagehide',stop);
+  return {connect,stop,connected,dispose(){closed=true;stop();window.removeEventListener('focus',visible);window.removeEventListener('online',visible);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',stop);}};
+ };
  window.addEventListener('storage',e=>{if(Object.values(keys).includes(e.key)&&e.oldValue)known.add(e.oldValue);});
  window.fetch=async function(input,options){
   let url;try{url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href);}catch{return nativeFetch(input,options);}

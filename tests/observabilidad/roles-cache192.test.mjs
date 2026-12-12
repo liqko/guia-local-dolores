@@ -5,10 +5,10 @@ import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155};').toString('base64'));
 function setup(t,implementation=worker){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
- const state={storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
+ const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
  const rows={configuracion:new Map(),suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
  const calls=[],writes=[];let failAfterCommit=false;let pause,holdCommit;
  const db={
@@ -35,7 +35,7 @@ function setup(t,implementation=worker){
    return {status:response.status,body:await response.json(),report};
   }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
  };
- return {sql,env,db,sourceDb,rows,calls,writes,call,holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
+ return {sql,env,db,sourceDb,rows,calls,writes,roleSignals,call,holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
 }
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
@@ -161,11 +161,11 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
  assert.equal((await verify(old)).ok,true);
  const proposed={roles:{...first.body.roles,MODERADOR:[]},revision:first.body.revision};
  const changed=await h.call('roles',{},true,proposed);
- assert.equal(changed.status,200);
+ assert.equal(changed.status,200);assert.deepEqual(h.roleSignals,['revalidate']);
  assert.notEqual(changed.body.revision,first.body.revision);
  assert.equal((await verify(old)).ok,false);
  const writes=h.writes.length,repeat=await h.call('roles',{},true,proposed);
- assert.equal(repeat.status,200);assert.equal(h.writes.length,writes);
+ assert.equal(repeat.status,200);assert.equal(h.writes.length,writes);assert.deepEqual(h.roleSignals,['revalidate']);
  assert.equal((await h.call('roles',{},true,{...proposed,roles:first.body.roles})).status,409);
  h.restart();
  assert.deepEqual((await h.call('roles')).body.roles.MODERADOR,[]);
@@ -233,6 +233,7 @@ test('circuito durable de vínculos: una revocación por persona, ingreso concur
  await entered;
  assert.equal((await check(token)).ok,false);
  assert.equal((await getGeneration()).version,1);
+ assert.deepEqual(h.env.GLD_PUBLIC_CACHE.signals,[{name:'private-access-v201:'+sid,message:'revalidate'}]);
  let readFinished=false;
  const login=()=>worker.subscriberLoginV2({env:h.env,db:{...h.sourceDb,loginAccount:async()=>h.rows.suscriptores.get(sid)},body:{mail:'a@example.invalid',clave:'credencial-fixture'}});
  const concurrent=login().then(result=>{readFinished=true;return result;});
@@ -381,3 +382,14 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  const deniedShrink=await h.call('commercial/personnel',{},true,{suscriptor_id:'B',rol:'SUPERVISOR',activo:true,comision_porcentaje:3,comision_supervision_porcentaje:1,supervisor_id:'',ciudades:['BAL']});
  assert.equal(deniedShrink.status,400);assert.equal(h.writes.length,before+1);
 });
+
+ test('PR125: autorización de señal usa actores existentes; firma inválida no conecta',async t=>{
+ const h=setup(t);await h.sourceDb.prepareRelationshipAuthority192();
+ const token=await worker.issueSession(h.env,{sid:'A',sv:0,auth:[{anunciante_id:'NEGOCIO',rol:'MANAGER',activo:true,permisos:'EVENTOS'}]});
+ const original=h.env.GLD_PUBLIC_CACHE,connections=[];
+ h.env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){const actor=original.get(name);return {fetch:async request=>{if(new URL(request.url).hostname==='permissions-signal.internal'){connections.push(name);return new Response(null,{status:204});}return actor.fetch(request);}};}};
+ const invoke=(scope,credential=token)=>worker.permissionSignalRoute155(new Request('https://ensayo.invalid/permissions/signal',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':['gld-permissions155','subscriber',scope,credential].join(', ')}}),h.env);
+ const before=h.calls.length;assert.equal((await invoke('account')).status,204);assert.equal((await invoke('roles')).status,204);
+ assert.deepEqual(connections,['private-access-v201:A','internal-role-directory-v192']);assert.equal(h.calls.length,before);
+ assert.equal((await invoke('account',token+'x')).status,401);assert.equal(connections.length,2);
+ });

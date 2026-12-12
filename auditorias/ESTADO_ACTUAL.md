@@ -1,3 +1,7 @@
+## 12/12/2026 — #125: señales de sesión y facultades administrativas explícitas
+
+- Base `743a24ba`. Se concilia exclusivamente la entrada del #155 de main `3c0d2eee`, sin alterar su contenido ni el Worker 246 oficial. Se reutilizan los actores privados de acceso y roles para señales WebSocket hibernables; los mensajes no conceden permisos ni constituyen autoridad. Sin sondeo, nuevas lecturas fuente o almacenamiento de credenciales; coste de conexión inicial adicional separado de autorización ordinaria. Se incorpora consulta territorial y de personal y asignación explícita de administradores dentro del ámbito y facultades propios; conserva cuentas superiores protegidas. Se verifica perfil firmado incluso en sesiones históricas. Se añaden pruebas de autorización del aviso y simulación de transporte en Chromium. Pendientes CI, prueba real Cloudflare y facultades comerciales/administrativas no acreditadas. No integrar, instalar ni publicar.
+
 ## 12/12/2026 — #125: acciones individuales y señal de actualización de sesión
 
 - Base `87624f34`. Se amplía la relación existente con `permisos_accion` opcional, preservando permisos históricos cuando no está presente; se reutilizan autoridad y generación de sesión. Propietario configura acciones individuales desde Equipo; la sesión aplica la intersección con el rol general. Guardado idéntico sin revocación ni escritura. Anunciante aplica controles individuales en formularios y listas; cambios confirmados emiten señal local entre pestañas del mismo origen para reutilizar la revalidación, sin sondeo. Consulta de colas territoriales existentes pasa a ser facultad asignable; no se amplían rutas de mutación delegadas. Se rechazan acciones no operativas en asignaciones y transiciones explícitas de evento/efeméride sin facultad de publicación. Pruebas afectadas añadidas, CI pendiente. La señal local no acredita aviso espontáneo entre dispositivos; quedan facultades internas fuera de las rutas existentes, migración compatible de perfiles comerciales, transiciones restantes y prueba integral. No autorizar integración, instalación ni publicación.
@@ -71,6 +75,10 @@
 
 Candidato de código `36e57ae48302763bd3fe87833747ed1d456cb08d`, Worker conciliado con fuente oficial 237 (blob main `910255a7bf214ae26f67116f8eb78b90d58e2cc7`). Se difiere la invalidación de ficha hasta retornar del actor privado para evitar espera circular; se transfieren exclusivamente identificadores. Fixtures de migración cargados antes de preparar la autoridad y doble de prueba de GH actualizado sin relajar aserciones. Controles del nuevo candidato todavía no acreditados. PR abierto; no integrar, instalar ni publicar. Pendiente contracontrol y conciliación de rama completa.
 
+
+## 12/12/2026 — #141/#155: contraste territorial y recuperación
+
+- Ejecución 48886889773 rechazada por coordinador al activar Hosting. Contraste de sólo lectura 48987808554 sobre código integrado 28cf28d5: SHA-256 activo y preparado idéntico `55b010bac512497b64eb985ffb023dd7747ed62a0478bdf3fa4afdcdc89784bc`; revisión, catálogo e índice de paquetes también idénticos. Evidencia correspondiente a la edición activa al momento del contraste, no a la activación histórica. Supervisión autoriza recuperación; GitHub acepta reejecutar exclusivamente trabajos fallidos de 48886889773. Sin cambios al Worker ni controles. Pendiente resultado, comprobación de 484 URL y canonical /descubrir; indexación no acreditada.
 
 ## 12/12/2026 — #132 / P4-0006-T01: contracontrol productivo, cierre parcial
 

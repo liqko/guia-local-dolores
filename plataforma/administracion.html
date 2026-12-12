@@ -664,6 +664,7 @@ async function ghAdminRequestRaw143(path,data={},method='GET'){
 
 const ghCanalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
 function ghCerrarSesionRevocada155(message){
+  ghPermissionSignal155?.stop();
   TOKEN='';GH_ADMIN_ACCESS={};
   localStorage.removeItem('gld_superadmin_token');
   window.dispatchEvent(new Event('gld-diagnostics-logout'));
@@ -674,8 +675,9 @@ function ghCerrarSesionRevocada155(message){
 }
 
 let ghPermisosEnCurso155=null;
-function ghRevalidarSesion155(){
-  if(document.hidden||!TOKEN||GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||document.getElementById('app').style.display==='none')return;
+const ghPermissionSignal155=window.gldPermissionSignal155?.({kind:'admin',token:()=>TOKEN,active:()=>!!TOKEN&&GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&document.getElementById('app').style.display!=='none',enabled:()=>window.GLD_ADMIN_WORKER_INFO195?.permission_signal155===true,refresh:async()=>{if(ghPermisosEnCurso155)await ghPermisosEnCurso155;return ghRevalidarSesion155(true);}});
+function ghRevalidarSesion155(desdeAviso=false){
+  if((!desdeAviso&&document.hidden)||!TOKEN||GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||document.getElementById('app').style.display==='none')return;
   if(ghPermisosEnCurso155)return ghPermisosEnCurso155;
   // La ruta y la autoridad vigentes ya deniegan revisiones revocadas.
   ghPermisosEnCurso155=ghAdminRequestRaw143('/roles').catch(error=>{
@@ -684,8 +686,8 @@ function ghRevalidarSesion155(){
   return ghPermisosEnCurso155;
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)ghRevalidarSesion155();});
-window.addEventListener('focus',ghRevalidarSesion155);
-if(ghCanalPermisos155)ghCanalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado')ghRevalidarSesion155();};
+window.addEventListener('focus',()=>ghRevalidarSesion155());
+if(ghCanalPermisos155)ghCanalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado'&&!ghPermissionSignal155?.connected())ghRevalidarSesion155(true);};
 
 
 let GH_EDIT_BASE=null;
@@ -727,7 +729,7 @@ function ghApplyAccessV72(){
  if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
 
  const perms=GH_ADMIN_ACCESS.permisos?.moderacion;
- const assignments=ghCanAssignRoles155();
+ const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos';});
  const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local,efemerides:!local,farmacias:true,empleo:!local||!perms||perms.EMPLEO,soporte:!local,configuracion:!local||assignments,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
@@ -1351,6 +1353,7 @@ async function abrirApp(prefetched=null){
     window.gldConsumoAdminV68?.(TOKEN);
     document.getElementById('login').style.display='none';
     document.getElementById('app').style.display='block';
+    ghPermissionSignal155?.connect();
     ghMostrarIndicadoresInicio195(j.resumen);
     GH_CITY_STATS={}; // La copia de ingreso ya contiene el resumen publicado.
 
@@ -4470,7 +4473,7 @@ function ghRolesLabel183(key){return ({
  'Personal.asignar moderadores':'Asignar moderadores','Personal.asignar vendedores':'Asignar vendedores'
 })[key]||key;}
 function ghCanAssignRoles155(){
- return GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||['Personal.asignar moderadores','Personal.asignar vendedores'].some(action=>
+ return GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||['Personal.asignar moderadores','Personal.asignar vendedores','Personal.asignar administradores'].some(action=>
   GH_ADMIN_ACCESS.permisos?.acciones?.includes(action));
 }
 async function ghRolesCargar183(force=false){
@@ -4530,7 +4533,7 @@ async function ghRolesCargar183(force=false){
    '<h4>Facultades por rol de Anunciante</h4><p class="muted">La facultad general limita el acceso de cada rol. Se mantiene la asignación individual y el plan del anunciante. La titularidad y las facultades esenciales del propietario no se modifican aquí.</p>'+
    '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>'+
    '<h4>Acciones por funcionalidad</h4><p class="muted">Cada acción queda limitada por el módulo, la asignación individual y las reglas existentes de publicación.</p><div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+actionRows+'</tbody></table></div>';
-  if(ghCanAssignRoles155())ghRolesAsignacion155(out,data,canEdit);
+  if(ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar'))ghRolesAsignacion155(out,data,canEdit);
   btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
   status.textContent=btn.disabled?'Consulta disponible; solo Gran Hermano principal modifica reglas.':'Reglas actuales cargadas. Podés cambiar los permisos habilitados y guardarlos.';
  }catch(e){GH_ROLES_PACK183=null;out.textContent='No se pudieron cargar las reglas.';status.textContent=String(e.message||e);}
@@ -4571,8 +4574,8 @@ function ghRolesAsignacion155(host,policy,principal){
    if(fields.sid.value.trim()!==requested)return;
    assignment=result.personal;revision=result.revision;
    const profiles=principal?['ADMINISTRADOR','MODERADOR']:
-    ['MODERADOR','VENDEDOR'].filter(role=>GH_ADMIN_ACCESS.permisos?.acciones?.includes(
-     role==='MODERADOR'?'Personal.asignar moderadores':'Personal.asignar vendedores'));
+    ['ADMINISTRADOR','MODERADOR','VENDEDOR'].filter(role=>GH_ADMIN_ACCESS.permisos?.acciones?.includes(
+     role==='ADMINISTRADOR'?'Personal.asignar administradores':role==='MODERADOR'?'Personal.asignar moderadores':'Personal.asignar vendedores'));
    if(assignment&&!profiles.includes(assignment.perfil))profiles.push(assignment.perfil);
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(role,role)));
    fields.perfil.value=assignment?.perfil||(profiles.includes('MODERADOR')?'MODERADOR':profiles[0]);
@@ -4583,6 +4586,7 @@ function ghRolesAsignacion155(host,policy,principal){
      return new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),id,false,(assignment?.ciudades||[]).includes(id));
     }));
    renderActions(assignment?.acciones||[]);sid=requested;panel.hidden=false;status.textContent='';
+   save.hidden=!ghCanAssignRoles155()||!!assignment&&!principal&&!profiles.includes(assignment.perfil);
   }catch(e){if(fields.sid.value.trim()===requested)status.textContent=String(e.message||e);}
  };
  save.onclick=async()=>{

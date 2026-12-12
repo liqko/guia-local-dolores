@@ -84,6 +84,25 @@ const report=[];
    await p.locator('#panel-login.active').waitFor();
    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
   });
+  // Two browser contexts receive an invalidation without focus or timer (transport simulated).
+  {
+   const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+   try{
+    const pages=await Promise.all(contexts.map(context=>context.newPage()));
+    const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8');
+    for(const page of pages){
+     await page.goto('about:blank');
+     await page.evaluate(()=>{window.testSignals=[];window.testRefresh=0;window.WebSocket=class extends EventTarget{constructor(url,protocols){super();this.url=url;this.protocols=protocols;this.readyState=0;window.testSignals.push(this);queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));});}close(){this.readyState=3;this.dispatchEvent(new Event('close'));}};});
+     await page.addScriptTag({content:script});
+     await page.evaluate(()=>{window.testPermissionHandle=window.gldPermissionSignal155({kind:'subscriber',token:()=> 'fixture-token',active:()=>true,enabled:()=>true,refresh:async()=>{window.testRefresh++;}});window.testPermissionHandle.connect();});
+     await page.waitForFunction(()=>window.testRefresh===1);
+     assert.equal(await page.evaluate(()=>window.testSignals.length),2);
+    }
+    await Promise.all(pages.map(page=>page.evaluate(()=>window.testSignals[1].dispatchEvent(new MessageEvent('message',{data:'revalidate'})))));
+    for(const page of pages){await page.waitForFunction(()=>window.testRefresh===2);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>window.testRefresh),2);await page.evaluate(()=>window.testPermissionHandle.dispose());}
+    console.log('PASS PR125: invalidación entre contextos sin foco ni sondeo');
+   }finally{await Promise.all(contexts.map(context=>context.close()));}
+  }
   // Chromium ejecuta las funciones reales de Gran Hermano, aisladas de la carga de catálogos.
   {
    const context=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage();
