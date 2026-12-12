@@ -200,7 +200,7 @@ const report=[];
     assert.equal((await roles(admin)).status,401);
     console.log('PASS PR125: Gran Hermano revoca revisión con dos sesiones y matriz real');
     const ownerToken=await api.issueSession(h.env,{sid:'O',sv:0,auth:[owner]});
-    await editor.route('**/commerce/team**',async route=>{
+    await editor.route(u=>u.origin===fixtureOrigin&&['/commerce/team','/commerce/team/search','/commerce/team/responsables'].includes(u.pathname),async route=>{
      const req=route.request(),url=new URL(req.url()),report=h.env.__gldRequestReport119={operations:{}};
      const request=new Request(url,{method:req.method(),headers:req.headers(),body:req.postData()});
      const db=api.withPrivateCacheV46(api.requestDb119(h.sourceDb,report),h.env);
@@ -215,7 +215,11 @@ const report=[];
     await editor.evaluate(token=>window.GLD_EQUIPO159.mount({base:location.origin,aid:'X',role:'PROPIETARIO',headers:()=>({Authorization:'Bearer '+token})}),ownerToken);
     await editor.locator('summary').click();
     await editor.locator('#equipo-buscar159').fill('a@example.invalid');
+    const search=editor.waitForResponse(r=>new URL(r.url()).pathname==='/commerce/team/search');
     await editor.locator('#equipo-boton-buscar159').click();
+    const found=await search;
+    assert.equal(found.status(),200,await found.text());
+    assert.equal((await found.json()).results[0].suscriptor_id,'A');
     await editor.locator('#equipo-busqueda159 button').click();
     await editor.locator('#equipo-rol159').selectOption('MANAGER');
     await editor.locator('#equipo-funciones159 input[value="EVENTOS"]').check();

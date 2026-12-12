@@ -11766,7 +11766,7 @@ function adminCityIdsV71(value) {
 function moderatorAllowsV72(auth,kind) {
   if(auth.rol!=="ADMIN_LOCAL")return true;
   const perms=auth.permisos&&auth.permisos.moderacion;
-  return perms ? perms[String(kind)]===true : !["PUBLICIDAD","PROMO","ANUNCIANTE_MODIFICACION"].includes(String(kind));
+  return perms?.[String(kind)]===true;
 }
 /** @param {GLDModeratorPermissions231} auth */
 function assertModeratorV72(auth,/** @type {string} */ kind,decision=""){
@@ -11783,7 +11783,10 @@ function assertModeratorV72(auth,/** @type {string} */ kind,decision=""){
 function adminCanCityV71(auth,item) {
   if(auth.rol!=="ADMIN_LOCAL")return true;
   const city=String(item&&item.ciudad_id||"").trim();
-  return !!city && adminCityIdsV71(auth.ciudades).includes(city);
+  if(!item||!city||String(item.modo||'').toUpperCase()==='RECLAMAR')return false;
+  const related=[...(Array.isArray(item.programacion)?item.programacion:[]),...(Array.isArray(item.horarios)?item.horarios:[])];
+  const collection=item.evento_id||item.alcance_publicacion||item.tipo==='EVENTO'?'eventos':'actividades';
+  return publicationRecentScope155(auth,item,collection,related);
 }
 /** @param {GLDRecord228} auth @param {GLDRecord228|null|undefined} item */
 function assertAdminCityV71(auth,item) {
@@ -11796,7 +11799,7 @@ function filterAdminPendingV71(result,auth) {
   if(auth.rol!=="ADMIN_LOCAL")return result;
   if(!adminCityIdsV71(auth.ciudades).length)assertAdminCityV71(auth,null);
   /** @param {GLDRecord228} item @param {string} kind */
-  const allowed=(item,kind)=>adminCanCityV71(auth,item)&&moderatorAllowsV72(auth,kind);
+  const allowed=(item,kind)=>moderatorAllowsV72(auth,kind)&&adminCanCityV71(auth,item);
   const out={...result,eventos:result.eventos.filter(item=>allowed(item,'EVENTO')),actividades:result.actividades.filter(item=>allowed(item,'ACTIVIDAD')),anunciantes:result.anunciantes.filter(item=>allowed(item,'ANUNCIANTE'))};
   out.cantidades={eventos:out.eventos.length,actividades:out.actividades.length,anunciantes:out.anunciantes.length,total:out.eventos.length+out.actividades.length+out.anunciantes.length};
   return out;

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
@@ -769,4 +769,24 @@ test('PR125: cada operación compuesta exige todas sus acciones antes de ejecuta
   }
  }
  assert.equal(h.writes.length,0);
+});
+
+test('PR125: la bandeja y la decisión respetan el alcance completo y la reserva superior',()=>{
+ const auth={rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true,ACTIVIDAD:true,ANUNCIANTE:true}}};
+ const local={ciudad_id:'DOL'};
+ const excluded=[
+  {...local,ciudad_ids:['DOL','BAL']},
+  {...local,programacion:[{ciudad_id:'BAL'}]},
+  {...local,horarios:[{ciudad_id:'BAL'}]},
+  {...local,alcance_publicacion:{modo:'TODAS'}},
+  {...local,contenido_adulto:true},
+  {...local,revision_adulto:'PENDIENTE'},
+  {...local,modo:'RECLAMAR'}
+ ];
+ const rows=[local,...excluded],inbox={eventos:rows,actividades:rows,anunciantes:rows};
+ const visible=worker.filterAdminPendingV71(inbox,auth);
+ for(const key of Object.keys(inbox))assert.deepEqual(visible[key],[local]);
+ for(const row of excluded)assert.throws(()=>worker.assertAdminCityV71(auth,row),e=>e.status===403);
+ for(const perfil of ['MODERADOR','VENDEDOR'])assert.equal(worker.filterAdminPendingV71(inbox,{rol:'ADMIN_LOCAL',ciudades:['DOL'],perfil}).cantidades.total,0);
+ for(const rol of ['SUPERADMIN','SUPERADMIN_PRINCIPAL'])assert.deepEqual(worker.filterAdminPendingV71(inbox,{rol}),inbox);
 });
