@@ -78,6 +78,36 @@ const report=[];
    await p.locator('#panel-login.active').waitFor();
    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
   });
+  // Chromium ejecuta las funciones reales de Gran Hermano, aisladas de la carga de catálogos.
+  {
+   const context=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage();
+   const calls=[],errors=[];let authorized=true;
+   page.on('pageerror',error=>errors.push(error.message));
+   const html=fs.readFileSync(path.join(root,'plataforma/administracion.html'),'utf8');
+   const start=html.indexOf('async function ghAdminRequestRaw143('),end=html.indexOf('let GH_EDIT_BASE=null;',start);
+   assert(start>=0&&end>start);
+   try{
+    await context.route('https://fixture.invalid/**',async route=>{
+     const u=new URL(route.request().url());
+     if(u.pathname==='/gh-fixture')return route.fulfill({contentType:'text/html',body:'<main id="app" style="display:block">Panel delegado</main><div id="login" style="display:none"><span id="loginMsg"></span></div><p id="ghSesionConexionEstado"></p>'});
+     assert.equal(u.pathname,'/superadmin/roles');
+     calls.push(route.request().headers().authorization);
+     return route.fulfill({status:authorized?200:401,json:authorized?{success:true}:{success:false,message:'Cambiaron los permisos del rol. Volvé a iniciar sesión.'}});
+    });
+    await page.goto(origin+'/gh-fixture');
+    await page.addScriptTag({content:`let TOKEN='GH-FIXTURE',GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL'};const API=location.origin+'/superadmin';localStorage.setItem('gld_superadmin_token',TOKEN);\n`+html.slice(start,end)});
+    await page.evaluate(()=>Promise.all([ghRevalidarSesion155(),ghRevalidarSesion155()]));
+    assert.equal(calls.length,1);assert(await page.locator('#app').isVisible());
+    authorized=false;
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await page.locator('#login').waitFor({state:'visible'});
+    assert.equal(calls.length,2);assert(!await page.locator('#app').isVisible());
+    assert.equal(await page.evaluate(()=>localStorage.getItem('gld_superadmin_token')),null);
+    assert.deepEqual(errors,[]);assert(calls.every(x=>x==='Bearer GH-FIXTURE'));
+    report.push({name:'PR125: Gran Hermano delegado cierra sesión revocada al recuperar foco (funciones reales, API simulada)',result:'PASS',calls:calls.length});
+    console.log('PASS PR125: Gran Hermano delegado retira acceso revocado en Chromium');
+   }finally{await context.close();}
+  }
   fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/reclamo-directo.json',JSON.stringify({date:new Date().toISOString(),environment:'Chromium aislado; API simulada, sin credenciales ni mutaciones reales',report},null,2));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
