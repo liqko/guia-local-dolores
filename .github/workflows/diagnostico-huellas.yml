@@ -1,0 +1,33 @@
+name: Huellas territoriales sin publicación
+on:
+  push:
+    branches: [diagnostico-huellas-territoriales-155]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 28cf28d526c400918b87c89543010274ec3969af
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          mkdir -p hosting-public
+          cp -a plataforma hosting-public/plataforma
+          curl -fsS https://anunciantes-guialocal.web.app/plataforma/territorio-cache.js -o /tmp/territorio-activo.js
+          node scripts/prepare-public-territory.mjs hosting-public/plataforma/territorio-cache.js --preserve
+          GLD_REUSE_PUBLISHED=1 GLD_PRIVATE_DAILY_SEPARATE=1 node scripts/publicar-paquetes-ciudad.mjs preserve hosting-public
+          node scripts/versionar-recursos-publicos.mjs hosting-public
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {isDeepStrictEqual} from 'node:util';
+          import {territoryPublicationParts} from './scripts/publicacion-core.mjs';
+          const a=readFileSync('/tmp/territorio-activo.js','utf8'),b=readFileSync('hosting-public/plataforma/territorio-cache.js','utf8');
+          const hash=x=>createHash('sha256').update(x).digest('hex');
+          const x=territoryPublicationParts(a),y=territoryPublicationParts(b);
+          console.log(JSON.stringify({archivo:{activo:hash(a),preparado:hash(b)},partes:Object.fromEntries(Object.keys(x).map(k=>[k,{activo:hash(x[k]),preparado:hash(y[k]),iguales:x[k]===y[k]}])),catalogoEquivalente:isDeepStrictEqual(JSON.parse(x.snapshot.slice(18,-1)),JSON.parse(y.snapshot.slice(18,-1)))},null,2));
+          JS
