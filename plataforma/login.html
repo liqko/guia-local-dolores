@@ -4,7 +4,7 @@
 <script src="/plataforma/apariencia.js"></script>
 
 <script src="/plataforma/panel-administrativo155.js?v=159"></script>
-<script defer src="/plataforma/equipo-anunciante159.js?v=219"></script>
+<script defer src="/plataforma/equipo-anunciante159.js?v=219-125"></script>
 <script src="/plataforma/publicidad-reglas147.js?v=147"></script>
 <script src="/plataforma/publicacion-pedidos.js?v=145"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
@@ -8048,7 +8048,10 @@ document.addEventListener('DOMContentLoaded', ()=>{
     const rol=rolRelacion_(rel);
     if(!['PROPIETARIO','ADMINISTRADOR','MANAGER'].includes(rol)) return false;
 
-    if(rol==='PROPIETARIO'||window.GLD_ADMIN_PANEL155)return true;
+    if(window.GLD_ADMIN_PANEL155)return true;
+    if(Array.isArray(rel.facultades_rol)&&!rel.facultades_rol.includes(modulo))return false;
+    if(Array.isArray(rel.facultades_accion)&&!rel.facultades_accion.includes(modulo+'.consultar'))return false;
+    if(rol==='PROPIETARIO')return true;
     if(modulo==='empleo'&&rel.permisos_definidos!==true)return rol==='ADMINISTRADOR';
     if(modulo==='publicidad'&&rol==='ADMINISTRADOR'&&rel.permisos_definidos!==true)return true;
     // Los delegados usan las funciones asignadas por el propietario:
@@ -8081,6 +8084,59 @@ document.addEventListener('DOMContentLoaded', ()=>{
     return opciones.some(x=>permisos.has(x));
   };
 
+  const accionesControles155={
+    promos:{edit:'editar',duplicate:'crear',delete:'eliminar',pause:'publicar'},
+    eventos:{edit:'editar',duplicate:'crear',delete:'eliminar',pause:'publicar'},
+    eventos_free:{edit:'editar',delete:'eliminar',pause:'publicar'},
+    actividades:{edit:'editar',duplicate:'crear',eliminar:'eliminar',pausar:'publicar',reanudar:'publicar',renovar:'publicar'},
+    publicidad:{edit:'editar',duplicate:'crear',eliminar:'eliminar',pausar:'publicar',reanudar:'publicar'},
+    efemerides:{edit:'editar',eliminar:'eliminar',activar:'publicar',desactivar:'publicar'}
+  };
+  const attrsAccion155={promos:'data-promo-action',eventos:'data-ev-action',eventos_free:'data-evf-action',actividades:'data-act-action',publicidad:'data-pub-action',efemerides:'data-efem'};
+  const guardarAcciones155={
+    'promo-create':['promos',()=>!!editingPromoId],'ev-create':['eventos',()=>!!editingEventId],
+    'evf-guardar':['eventos_free',()=>!!editingFreeEventId],'act-guardar':['actividades',()=>!!document.getElementById('act-id')?.value],
+    'pub-guardar':['publicidad',()=>!!document.getElementById('pub-id')?.value],
+    'efem-save':['efemerides',()=>!!document.getElementById('efem-id')?.value],
+    'farma-save':['turnos_farma',()=>!!farmaState.ciclo?.ciclo_id],
+    'btnGuardarDatosComercio':['modificar_datos',()=>true]
+  };
+  function relacionPermiteAccion155(module,action){
+    if(!window.gldRelacionPermiteModulo(module))return false;
+    if(window.GLD_ADMIN_PANEL155)return true;
+    const actions=sesion?.relacion_autorizacion?.facultades_accion;
+    return !Array.isArray(actions)||actions.includes(module+'.'+action);
+  }
+  function actualizarAccionesPanel155(){
+    const selectors=[];
+    for(const [module,actions] of Object.entries(accionesControles155))
+      for(const [control,action] of Object.entries(actions))
+        if(!relacionPermiteAccion155(module,action))selectors.push('['+attrsAccion155[module]+'="'+control+'"]');
+    if(!relacionPermiteAccion155('publicidad','publicar'))selectors.push('.pub-active-toggle','#pub-aplicar-activos');
+    if(!relacionPermiteAccion155('publicidad','crear'))selectors.push('.gld-promote-cta');
+    for(const [id,[module,isEdit]] of Object.entries(guardarAcciones155)){
+      if(!relacionPermiteAccion155(module,isEdit()?'editar':'crear'))selectors.push('#'+id);
+    }
+    let style=document.getElementById('gld-acciones-efectivas155');
+    if(!style){style=document.createElement('style');style.id='gld-acciones-efectivas155';document.head.append(style);}
+    style.textContent=selectors.length?selectors.map(selector=>'#panel-dashboard '+selector).join(',')+'{display:none!important}':'';
+  }
+  document.addEventListener('click',event=>{
+    const target=event.target.closest?.('button,input');
+    if(!target||!target.closest('#panel-dashboard'))return;
+    const guard=guardarAcciones155[target.id];
+    if(guard&&!relacionPermiteAccion155(guard[0],guard[1]()?'editar':'crear')){
+      event.preventDefault();event.stopImmediatePropagation();actualizarAccionesPanel155();return;
+    }
+    for(const [module,attr] of Object.entries(attrsAccion155)){
+      const action=accionesControles155[module][target.getAttribute(attr)];
+      if(action&&!relacionPermiteAccion155(module,action)){event.preventDefault();event.stopImmediatePropagation();return;}
+    }
+  },true);
+  document.addEventListener('click',event=>{
+    if(event.target.closest?.('#panel-dashboard'))queueMicrotask(actualizarAccionesPanel155);
+  });
+  window.gldActualizarAcciones155=actualizarAccionesPanel155;
   window.gldRelacionPuedeEliminarAnunciante=function(){
     const rel=sesion&&sesion.relacion_autorizacion ? sesion.relacion_autorizacion : null;
     return !!rel && esPropietarioRelacion_(rel);
@@ -8088,7 +8144,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   async function obtenerAutorizaciones_(){
     if(!sesionSuscriptor || !sesionSuscriptor.suscriptor_id || !gldSubscriberToken) return [];
+    const cuenta=sesionSuscriptor,token=gldSubscriberToken;
     const data=await apiSuscriptores_({action:'session'});
+    if(cuenta!==sesionSuscriptor||token!==gldSubscriberToken) return [];
     if(!data || data.success!==true){
       throw Object.assign(new Error((data&&(data.message||data.error))||'No se pudo recuperar la sesión.'),{status:data?.http_status});
     }
@@ -8096,6 +8154,48 @@ document.addEventListener('DOMContentLoaded', ()=>{
     try{gldPanelStorage.setItem(SUSCRIPTOR_AUTHS_KEY,JSON.stringify(autorizacionesAnunciante));}catch(_){}
     return autorizacionesAnunciante;
   }
+
+  // Revalidar únicamente al recuperar una sesión visible; no sondear ni volver a cargar la ficha.
+  let permisosEnCurso155=null;
+  function actualizarPermisosSesion155(){
+    if(window.GLD_ADMIN_PANEL155||document.hidden||!sesionSuscriptor||!gldSubscriberToken||
+       !document.getElementById('panel-dashboard')?.classList.contains('active'))return;
+    if(permisosEnCurso155)return permisosEnCurso155;
+    const cuenta=sesionSuscriptor,token=gldSubscriberToken,contexto=sesion;
+    const vigente=()=>cuenta===sesionSuscriptor&&token===gldSubscriberToken&&contexto===sesion;
+    permisosEnCurso155=(async()=>{
+      try{
+        const rows=await obtenerAutorizaciones_();
+        if(!vigente()||!contexto)return;
+        const rel=rows.find(x=>String(x.anunciante_id)===String(contexto.id)&&x.activo!==false);
+        if(!rel){
+          limpiarContextoAnunciante_();
+          if(rows.length){renderSeleccionAnunciante_();mostrarPanel('seleccionar-anunciante');}
+          else mostrarPanel('no-autorizado');
+          return;
+        }
+        const oldTeam=contexto.relacion_autorizacion?.facultades_accion;
+        contexto.relacion_autorizacion={...contexto.relacion_autorizacion,...rel};
+        if(['equipo.consultar','equipo.asignar'].some(key=>(!Array.isArray(oldTeam)||oldTeam.includes(key))!==(!Array.isArray(rel.facultades_accion)||rel.facultades_accion.includes(key))))montarEquipo155();
+        window.updateDashboardModulesFromData?.({administracion:contexto.administracion||{}});
+        aplicarFuncionalidadesConfiguradas198();
+      }catch(error){
+        if(!vigente())return;
+        if(error.status===401){
+          cerrarSesionCompleta_();
+          const msg=document.getElementById('login-msg');if(msg)msg.textContent=error.message;
+        }else{
+          const msg=document.getElementById('dashboard-load-status');if(msg)msg.textContent='No se pudieron comprobar los permisos. Reintentá al volver al panel.';
+        }
+      }
+    })().finally(()=>{permisosEnCurso155=null;});
+    return permisosEnCurso155;
+  }
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)actualizarPermisosSesion155();});
+  window.addEventListener('focus',actualizarPermisosSesion155);
+  const canalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
+  window.gldAvisoPermisos155=()=>canalPermisos155?.postMessage('cambio-confirmado');
+  if(canalPermisos155)canalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado')actualizarPermisosSesion155();};
 
   function renderSeleccionAnunciante_(){
     const bien=document.getElementById('suscriptor-bienvenida');
@@ -8890,6 +8990,11 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     }
   }
 
+  function montarEquipo155(){
+    const rel=sesion?.relacion_autorizacion,actions=rel?.facultades_accion;
+    if(!sesion)return;
+    window.GLD_EQUIPO159?.mount({aid:sesion.id,role:rel?.rol,administrativo:!!window.GLD_ADMIN_PANEL155,canConsult:!Array.isArray(actions)||actions.includes('equipo.consultar'),canAssign:!Array.isArray(actions)||actions.includes('equipo.asignar'),base:WORKER_ORIGIN,headers:()=>gldAuthHeaders_()});
+  }
   async function mostrarPanelDashboard(){
     document.getElementById('logout-btn').hidden=!window.GLD_ADMIN_PANEL155;
     if(!sesion || !sesion.id){ mostrarPanel('login'); return false; }
@@ -8925,7 +9030,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     // Cada pestaña consulta sus datos recién al abrirse.
     mostrarPanel('dashboard');
     aplicarFuncionalidadesConfiguradas198();
-    window.GLD_EQUIPO159?.mount({aid:sesion.id,role:sesion.relacion_autorizacion?.rol,administrativo:!!window.GLD_ADMIN_PANEL155,base:WORKER_ORIGIN,headers:()=>gldAuthHeaders_()});
+    montarEquipo155();
     // Las notificaciones y las revisiones se consultan al entrar en su vista,
     // no al cargar cada anunciante. La acción Actualizar sigue forzando lectura.
     if(!window.GLD_ADMIN_PANEL155)window.GLD_NOTIFICATIONS102?.reset();
@@ -9706,12 +9811,22 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
         tab.style.display=(habilitadoPorPlan && habilitadoPorUsuario) ? '' : 'none';
       });
+      const revoked=Object.keys(tabs).find(k=>tabs[k]?.classList.contains('tab-active')&&tabs[k].style.display==='none');
+      if(revoked){
+        // No dejar datos ni controles de un módulo revocado a la vista, aunque haya una carga en curso.
+        hideAll();
+        setTabActive('inicio');
+        inicioPanel?.classList.remove('hidden-panel');
+        if(moduleRuntime[revoked]&&moduleRuntime[revoked].status!=='loading')resetRuntimeState(moduleRuntime[revoked]);
+        const navigation=document.getElementById('dashboard-navigation');if(navigation)navigation.open=false;
+      }
       const infoDetails=document.getElementById('dashboard-informacion');
       if(infoDetails){
         infoDetails.hidden=tabs.modificar_datos?.style.display==='none';
         if(infoDetails.hidden)infoDetails.open=false;
       }
       actualizarEstadoCargaGlobal();
+      window.gldActualizarAcciones155?.();
     };
 
   })();

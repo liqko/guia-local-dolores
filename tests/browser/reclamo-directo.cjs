@@ -37,7 +37,7 @@ const report=[];
    return route.fulfill({status:200,body:''});
   });
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
-  try{await run(page,calls,async next=>{status=next;});assert.deepEqual(errors,[],name+': errores JS');report.push({name,result:'PASS',calls});console.log('PASS',name);}finally{await context.close();}
+  try{await run(page,calls,async next=>{status=next;},actions=>{for(const relation of relations)relation.facultades_accion=actions;});assert.deepEqual(errors,[],name+': errores JS');report.push({name,result:'PASS',calls});console.log('PASS',name);}finally{await context.close();}
  }
  const claim=async p=>{await p.locator('#panel-reclamo.active').waitFor();await p.locator('#reclamo-anunciante:not([disabled])').waitFor();assert(!await p.locator('#reclamo-enviar').isVisible());await p.locator('#reclamo-anunciante').selectOption('EXISTENTE');assert(!await p.locator('#reclamo-enviar').isVisible());const motivo='Mi reclamo: información incorrecta & revisión';await p.locator('#reclamo-motivo').fill(motivo);const link=new URL(await p.locator('#reclamo-enviar').getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/5491150972086');assert.match(link.searchParams.get('text'),/Anunciante ID: EXISTENTE/);assert(link.searchParams.get('text').includes(motivo));assert(!link.searchParams.get('text').includes('FIXTURE-TOKEN'));await p.locator('#reclamo-envio details summary').click();assert(await p.locator('#reclamo-envio textarea').isVisible());const popup=p.waitForEvent('popup');await p.locator('#reclamo-enviar').click();const opened=await popup;await opened.waitForLoadState();assert.equal(new URL(opened.url()).pathname,'/5491150972086');assert.equal(new URL(opened.url()).searchParams.get('text'),link.searchParams.get('text'));await opened.close();await p.locator('#reclamo-motivo').fill('');assert(!await p.locator('#reclamo-enviar').isVisible());};
  const login=async p=>{await p.locator('#login-mail').fill(person.mail);await p.locator('#clave').fill('ensayo-local');await p.locator('#btnLogin').click();};
@@ -59,6 +59,61 @@ const report=[];
   await scenario('Evento Free elige anunciante cuando hay varios',{stored:true,assigned:'multiple'},async(p,c)=>{await p.goto(origin+'/cargar-evento-free');await p.locator('#panel-seleccionar-anunciante.active').waitFor();assert(!c.some(x=>x.action==='getFreeEventsPanelData'));await openAdvertiser(p);await p.locator('#panel-dashboard.active #eventos-free-panel:not(.hidden-panel)').waitFor();});
   await scenario('Evento sin anuncio informa requisito',{},async(p,c)=>{await p.goto(origin+'/cargar-evento-free');await login(p);await p.locator('#panel-no-autorizado.active').waitFor();assert.match(await p.locator('#panel-no-autorizado .info-banner').textContent(),/anuncio vinculado/);assert(!c.some(x=>x.action==='getFreeEventsPanelData'));});
   for(const config of [{enabled:false},{role:'MANAGER'}])await scenario('Evento respeta permisos '+JSON.stringify(config),{stored:true,assigned:true,...config},async(p,c)=>{await p.goto(origin+'/cargar-evento-free');await p.locator('#panel-dashboard.active').waitFor();await p.waitForFunction(()=>document.getElementById('dashboard-ready-prompt').textContent.includes('no tiene habilitada'));assert(!c.some(x=>x.action==='getFreeEventsPanelData'));assert(!await p.locator('#eventos-free-panel').isVisible());});
+  await scenario('PR125: revocación y restitución de consulta en sesión abierta',{stored:true,assigned:true},async(p,c,setStatus,setActions)=>{
+   await p.goto(origin+'/cargar-evento-free');
+   await p.locator('#panel-dashboard.active #eventos-free-panel:not(.hidden-panel)').waitFor();
+   await p.waitForFunction(()=>document.getElementById('eventos-free-msg').hidden===true);
+   const before=c.filter(x=>x.action==='session').length;
+   setActions(['modificar_datos.consultar','modificar_datos.editar']);
+   await p.evaluate(()=>{window.dispatchEvent(new Event('focus'));window.dispatchEvent(new Event('focus'));});
+   await p.waitForFunction(()=>document.getElementById('tab-eventos-free').style.display==='none'&&document.getElementById('eventos-free-panel').classList.contains('hidden-panel'));
+   assert.equal(c.filter(x=>x.action==='session').length,before+1);
+   setActions(['modificar_datos.consultar','modificar_datos.editar','eventos_free.consultar']);
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await p.waitForFunction(()=>document.getElementById('tab-eventos-free').style.display!=='none');
+   assert.equal(c.filter(x=>x.action==='session').length,before+2);
+   assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),'FIXTURE-TOKEN');
+   await p.locator('#tab-eventos-free').click();
+   await p.locator('#eventos-free-panel:not(.hidden-panel)').waitFor();
+   assert(!await p.locator('#evf-guardar').isVisible());
+   setActions(['modificar_datos.consultar','modificar_datos.editar','eventos_free.consultar','eventos_free.crear']);
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await p.locator('#evf-guardar').waitFor({state:'visible'});
+   await setStatus(401);
+   await p.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await p.locator('#panel-login.active').waitFor();
+   assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
+  });
+  // Chromium ejecuta las funciones reales de Gran Hermano, aisladas de la carga de catálogos.
+  {
+   const context=await browser.newContext({serviceWorkers:'block'}),page=await context.newPage();
+   const calls=[],errors=[];let authorized=true;
+   page.on('pageerror',error=>errors.push(error.message));
+   const html=fs.readFileSync(path.join(root,'plataforma/administracion.html'),'utf8');
+   const start=html.indexOf('async function ghAdminRequestRaw143('),end=html.indexOf('let GH_EDIT_BASE=null;',start);
+   assert(start>=0&&end>start);
+   try{
+    await context.route('https://fixture.invalid/**',async route=>{
+     const u=new URL(route.request().url());
+     if(u.pathname==='/gh-fixture')return route.fulfill({contentType:'text/html',body:'<main id="app" style="display:block">Panel delegado</main><div id="login" style="display:none"><span id="loginMsg"></span></div><p id="ghSesionConexionEstado"></p>'});
+     assert.equal(u.pathname,'/superadmin/roles');
+     calls.push(route.request().headers().authorization);
+     return route.fulfill({status:authorized?200:401,json:authorized?{success:true}:{success:false,message:'Cambiaron los permisos del rol. Volvé a iniciar sesión.'}});
+    });
+    await page.goto(origin+'/gh-fixture');
+    await page.addScriptTag({content:`let TOKEN='GH-FIXTURE',GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL'};const API=location.origin+'/superadmin';localStorage.setItem('gld_superadmin_token',TOKEN);\n`+html.slice(start,end)});
+    await page.evaluate(()=>Promise.all([ghRevalidarSesion155(),ghRevalidarSesion155()]));
+    assert.equal(calls.length,1);assert(await page.locator('#app').isVisible());
+    authorized=false;
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await page.locator('#login').waitFor({state:'visible'});
+    assert.equal(calls.length,2);assert(!await page.locator('#app').isVisible());
+    assert.equal(await page.evaluate(()=>localStorage.getItem('gld_superadmin_token')),null);
+    assert.deepEqual(errors,[]);assert(calls.every(x=>x==='Bearer GH-FIXTURE'));
+    report.push({name:'PR125: Gran Hermano delegado cierra sesión revocada al recuperar foco (funciones reales, API simulada)',result:'PASS',calls:calls.length});
+    console.log('PASS PR125: Gran Hermano delegado retira acceso revocado en Chromium');
+   }finally{await context.close();}
+  }
   fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/reclamo-directo.json',JSON.stringify({date:new Date().toISOString(),environment:'Chromium aislado; API simulada, sin credenciales ni mutaciones reales',report},null,2));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

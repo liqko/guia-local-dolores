@@ -3,6 +3,7 @@ import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {sqliteNamespace,confirmedEditionFixture} from '../publicidad143/namespace.mjs';
+import {prepareRelationsFixture192} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -98,6 +99,7 @@ try{
  values.set('territorio:public:v1',JSON.stringify({ciudades:[{ciudad_id:'D',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'E',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'F',provincia_id:'COR',pais_id:'ARG'},{ciudad_id:'B',provincia_id:'SP',pais_id:'BRA'}]}));
  values.set('catalogs:eventos:v1',JSON.stringify({categorias:['Cultura'],lugares:[],partners:[]}));
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{altas_mensuales_max:2},EVENTOS:{altas_mensuales_max:20}}}));
+ await prepareRelationsFixture192(env);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  await confirmCut();
  const event=(name,scope)=>({nombre_evento:name,categoria:'Cultura',ciudad_id:'VIRTUAL',modalidad:'VIRTUAL',tipo_lugar:'VIRTUAL',lugar:'Virtual',fecha_desde:'2027-02-23',fecha_hasta:'',url_virtual:'https://example.invalid/join',descripcion:'Evento de prueba local',acepta_responsabilidad:true,programacion:[],...(scope?{alcance_publicacion:scope}:{})});

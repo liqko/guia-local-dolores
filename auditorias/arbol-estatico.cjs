@@ -1414,7 +1414,8 @@ function md(r){
  }else lines.push('El generador no encontró un manejador de creación territorial; queda pendiente.');
  return lines.join('\n')+'\n';
 }
-function render(r){return [[OUT,JSON.stringify(r,null,2)+'\n'],[MD,md(r)]];}
+// El árbol puede superar el máximo de cadenas V8 con sangría; el JSON compacto conserva todos los nodos y el contrato de lectura/check.
+function render(r){return [[OUT,JSON.stringify(r)+'\n'],[MD,md(r)]];}
 function main(){
  const mode=process.argv[2]||'--write',r=scan();
  if(mode==='--write'){for(const [p,s] of render(r)){fs.mkdirSync(path.dirname(path.join(ROOT,p)),{recursive:true});fs.writeFileSync(path.join(ROOT,p),s);}}
