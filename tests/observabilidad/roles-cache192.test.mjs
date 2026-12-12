@@ -412,7 +412,7 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  });
 
  test('PR125: perfiles nuevos sin concesiones implícitas; protección superior y jurisdicción de Empleo',async t=>{
- const h=setup(t);await h.sourceDb.prepareRelationshipAuthority192();const initial=(await h.call('roles')).body;
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});const initial=(await h.call('roles')).body;
  assert.deepEqual(initial.roles.LIDER_TERRITORIAL,[]);assert.deepEqual(initial.roles.ASESOR_COMERCIAL,[]);
  assert.deepEqual(initial.asignables.LIDER_TERRITORIAL,['Territorio.consultar']);
  const result=await h.call('access',{},true,{suscriptor_id:'A',perfil:'SUPERADMIN',activo:true,ciudades:['DOL'],acciones:[]});assert.equal(result.status,403);
