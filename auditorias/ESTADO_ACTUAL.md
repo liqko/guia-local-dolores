@@ -1,3 +1,7 @@
+## 12/12/2026 — #141/#155: contraste territorial y recuperación
+
+- Ejecución 48886889773 rechazada por coordinador al activar Hosting. Contraste de sólo lectura 48987808554 sobre código integrado 28cf28d5: SHA-256 activo y preparado idéntico `55b010bac512497b64eb985ffb023dd7747ed62a0478bdf3fa4afdcdc89784bc`; revisión, catálogo e índice de paquetes también idénticos. Evidencia correspondiente a la edición activa al momento del contraste, no a la activación histórica. Supervisión autoriza recuperación; GitHub acepta reejecutar exclusivamente trabajos fallidos de 48886889773. Sin cambios al Worker ni controles. Pendiente resultado, comprobación de 484 URL y canonical /descubrir; indexación no acreditada.
+
 ## 12/12/2026 — #132 / P4-0006-T01: contracontrol productivo, cierre parcial
 
 - Integración confirmada por GitHub: PR #132 cerrado y fusionado en `cf22b5b7a35bcee95c1edbf1cda33da5e78fddc9`, candidato `994d623c5ef698e40577f82b8d98ecf0e8eb8ad4`. Worker login activo 246 (código leído directamente en Cloudflare y GET público /__version). Se conservan controles anteriores; ninguno se volvió a ejecutar. Exclusividad del Worker #125 preservada.
