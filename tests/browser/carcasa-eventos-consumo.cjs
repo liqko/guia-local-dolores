@@ -19,6 +19,10 @@ const classifyBooks=rows=>{
  const confirmations=rows.filter(r=>new URL(r.url).pathname===distributionPath);
  return {index:paths.filter(p=>p==='/plataforma/paquetes-ciudad/publicacion.json').length,packages:paths.filter(p=>p!=='/plataforma/paquetes-ciudad/publicacion.json').length+confirmations.filter(r=>r.edition!=='unchanged').length,confirmed:confirmations.length,unchanged:confirmations.filter(r=>r.edition==='unchanged').length};
 };
+let checkpoint='inicio';
+const mark=name=>{checkpoint=name;console.log('[carcasa-eventos] '+name);};
+async function bounded(name,fn,ms=30000){mark(name);let timer;try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout: '+name)),ms);})]);}finally{clearTimeout(timer);}}
+const watchdog=setTimeout(()=>{console.error('Límite global: '+checkpoint);process.exit(1);},240000);watchdog.unref();
 let fixture,protocol=false,protocolBook,protocolDelta;
 const physicalAssets=[];
 const {validBook}=require('../../plataforma/paquete-ciudad.js');
@@ -98,7 +102,9 @@ async function fromLive(p){
  const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
 
  try{
+  mark('contexto principal');
   const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+  context.setDefaultTimeout(20000);context.setDefaultNavigationTimeout(60000);
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
@@ -119,11 +125,11 @@ async function fromLive(p){
   context.on('requestfailed',r=>rows.push({url:r.url(),method:r.method(),failed:r.failure()?.errorText}));
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   async function finish(action){
-   await page.waitForTimeout(1800);await Promise.all(pending);
+   mark(action+' mediciones');await page.waitForTimeout(1800);await bounded(action+' solicitudes',()=>Promise.all(pending));
    const worker=rows.filter(r=>new URL(r.url).hostname==='login.liqkoargentina.workers.dev'||protocol&&new URL(r.url).pathname===distributionPath);
    const hosting=rows.filter(r=>new URL(r.url).origin===origin&&!(protocol&&new URL(r.url).pathname===distributionPath));
    const timings=[];
-   for(const frame of page.frames())try{timings.push(...await frame.evaluate(()=>[...performance.getEntriesByType('resource'),...performance.getEntriesByType('navigation')].map(e=>({url:e.name,start:performance.timeOrigin+e.startTime,transfer:e.transferSize,encoded:e.encodedBodySize,decoded:e.decodedBodySize,type:e.entryType}))));}catch{}
+   for(const frame of page.frames())try{timings.push(...await bounded(action+' performance '+frame.url(),()=>frame.evaluate(()=>[...performance.getEntriesByType('resource'),...performance.getEntriesByType('navigation')].map(e=>({url:e.name,start:performance.timeOrigin+e.startTime,transfer:e.transferSize,encoded:e.encodedBodySize,decoded:e.decodedBodySize,type:e.entryType})))));}catch(error){console.error(String(error));throw error;}
    const step={action,at:new Date().toISOString(),workerRequests:worker.length,workerPaths:worker.map(r=>new URL(r.url).pathname),hostingRequests:hosting.length,hostingBodyBytesObserved:hosting.reduce((n,r)=>n+(r.bodyBytes||0),0),hostingBodyBytesUnknown:hosting.filter(r=>r.bodyBytes==null).length,timings,rows,errors:[...errors]};
    step.cityBookRequests=classifyBooks(rows);report.steps.push(step);console.log(JSON.stringify({...step,rows:undefined,timings:undefined}));rows=[];pending=[];errors=[];
    return step;
@@ -131,7 +137,7 @@ async function fromLive(p){
   async function guideReady(){
    await page.frameLocator('#moduloCentralFrame').locator('#contenedor').waitFor({state:'attached',timeout:30000});
    await page.waitForFunction(()=>window.GLD_PAQUETE_CIUDAD?.get);
-   const book=await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY);
+   const book=await bounded('libro de ciudad',()=>page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY));
    assert(book?.modules?.events?.success===true,'Libro real de Dolores');
    return book;
   }
@@ -218,7 +224,7 @@ async function fromLive(p){
    await context.setOffline(false);
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
-  await context.close();
+  await bounded('cerrar contexto principal',()=>context.close(),10000);
   const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
   let eventReads=0,books=0;
   const directBookPaths=[];
@@ -310,9 +316,9 @@ async function fromLive(p){
    await upgrade.close();
   }
  }finally{
-  await browser.close();server?.close();if(stage)await rm(stage,{recursive:true,force:true});
+  try{await bounded('cerrar Chromium',()=>browser.close(),15000);}finally{server?.closeAllConnections();server?.close();if(stage)await rm(stage,{recursive:true,force:true});}
   report.finished=new Date().toISOString();
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/carcasa-eventos-'+mode+'.json',JSON.stringify(report,null,2));
  }
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().catch(e=>{console.error('Último punto: '+checkpoint,e);process.exitCode=1;}).finally(()=>clearTimeout(watchdog));
