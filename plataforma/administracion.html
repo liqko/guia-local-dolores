@@ -721,6 +721,7 @@ let GH_ADMIN_ACCESS={},GH_MOD_SELECTED='',GH_MOD_CITIES=[];
 function ghAccessV72(){
  try{const value=TOKEN.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(value))));}catch(e){return {};}
 }
+const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
  const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
@@ -730,8 +731,9 @@ function ghApplyAccessV72(){
 
  const perms=GH_ADMIN_ACCESS.permisos?.moderacion;
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
- document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos';});
- const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local,efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:true,empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
+ const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
+ document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
+ const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:true,empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local?'none':'';
@@ -2000,7 +2002,11 @@ async function buscarSus(){
     const tipo=document.getElementById('susTipo').value,city=document.getElementById('susCiudad').value;
     if(tipo&&!city){box.textContent='Elegí la ciudad para filtrar residentes o visitantes.';return;}
     const j=await api('buscar_suscriptores',{q:document.getElementById('qSus').value,tipo,ciudad_id:city});
-    const lista=j.results||[];
+    const lista=j.results||[],local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
+    if(local){
+     box.innerHTML=lista.map(s=>'<div class="item"><b>'+esc(s.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(s.suscriptor_id)+'</div><div>'+Object.entries(s.vinculos_ciudades||{}).map(([city,link])=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:city})+' · '+esc(link.condicion||'Sin confirmar')).join(' / ')+'</div></div>').join('')||'<div class="muted">Sin resultados</div>';
+     return;
+    }
     box.innerHTML=lista.map(s=>`
       <div class="result" data-sid="${esc(s.suscriptor_id)}">
         <b>${esc(s.nombre||'(sin nombre)')}</b>
@@ -2049,6 +2055,7 @@ async function buscarAnu(){
 }
 
 async function detalleSus(id){
+  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL')return;
   document.getElementById('susListado').classList.add('hidden');document.getElementById('susFicha').classList.remove('hidden');
   const box=document.getElementById('detalleSuscriptor');box.textContent='Cargando...';
   try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(x.residencia_declarada):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',(x.ciudad_predeterminada_id||x.ciudad_id)?ghCiudadEtiqueta({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):''],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>ghCiudadEtiqueta({ciudad_id:city})+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+(p[0]==='Residencia actual'&&x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.markup(x.residencia_declarada):p[0]==='Ciudad que consulta'&&(x.ciudad_predeterminada_id||x.ciudad_id)?window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):p[0]==='Vínculos por ciudad'?Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:city})+': '+esc(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / '):esc(p[1]))+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
@@ -3499,6 +3506,14 @@ async function ghEliminarNivel(id){
 }
 async function ghCargarCatalogo(def){
  const box=document.getElementById(def.box);if(!box)return;
+ if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&['segmentos','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','prestaciones'].includes(def.tipo)){
+  box.textContent='Consultando catálogo…';
+  try{
+   const j=await api('listar_catalogo',{tipo:def.tipo});
+   box.innerHTML='<p class="muted">Consulta sin edición.</p>'+((j.results||[]).map(row=>'<div class="item"><b>'+esc(GLD_CLASSIFICATION.name(row)||row[def.idField]||row.id)+'</b> · '+(GLD_CLASSIFICATION.active(row)?'Activo':'Inactivo')+'</div>').join('')||'<p>Sin registros.</p>');
+  }catch(e){box.textContent=e.message;}
+  return;
+ }
  // No reconstruir formularios ya abiertos: preserva los cambios sin guardar.
  if(Array.isArray(GH_CATALOG_CACHE[def.tipo])&&box.querySelector('.item'))return;
  box.innerHTML='<div class="muted">Cargando...</div>';
@@ -4500,7 +4515,9 @@ async function ghRolesCargar183(force=false){
     const saved=(data.roles[id]||[]).includes(key);
     return '<td><input type="checkbox" aria-label="'+esc(label+' · '+ghRolesLabel183(key))+'" data-gh-rule-role183="'+esc(id)+'" data-gh-rule-action183="'+esc(key)+'" '+(saved?'checked ':'')+(canEdit?'':'disabled')+'></td>';
    }).join('');
-   return '<tr><th scope="row">'+esc(group+' · '+action)+'</th>'+cells+'</tr>';
+   const classification=data.clasificacion?.[key];
+   const state=classification?.estado==='DELEGABLE'?'Delegable':classification?.estado==='RESERVADA'?'Reservada a Superadministración':classification?.estado==='INAPLICABLE'?'Inaplicable':'No acreditada';
+   return '<tr><th scope="row">'+esc(group+' · '+action)+'<div class="muted">'+esc(state)+'</div></th><td title="'+esc(classification?.motivo||'')+'">'+esc(classification?.motivo||'')+'</td>'+cells+'</tr>';
   })).join('');
   const summary=entries=>'<div style="overflow-x:auto"><table><thead><tr><th scope="col">Rol</th><th scope="col">Facultades</th><th scope="col">Quién asigna</th><th scope="col">Jurisdicción</th></tr></thead><tbody>'+
    entries.map(row=>'<tr><th scope="row">'+esc(row.rol)+'</th><td>'+esc(row.facultades.join(', ')||'Según las reglas y la asignación individual')+'</td><td>'+esc(row.asignacion)+'</td><td>'+esc(row.jurisdiccion)+'</td></tr>').join('')+
@@ -4529,8 +4546,8 @@ async function ghRolesCargar183(force=false){
    }).join('')+'</tr>';
   }).join('');
   out.innerHTML='<h4>Roles internos</h4>'+summary(data.matriz.internos)+
-   '<h4>Facultades por rol interno</h4><p class="muted">El guion indica que la facultad no se delega en ese rol.</p>'+
-   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+   '<h4>Facultades por rol interno</h4><p class="muted">El guion indica que la facultad no se delega en ese rol. La clasificación proviene del servidor; una facultad no acreditada no se puede otorgar.</p>'+
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th><th scope="col">Alcance y motivo</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
    '<h4>Roles de anunciantes</h4>'+summary(data.matriz.anunciantes)+
    '<h4>Facultades por rol de Anunciante</h4><p class="muted">La facultad general limita el acceso de cada rol. Se mantiene la asignación individual y el plan del anunciante. La titularidad y las facultades esenciales del propietario no se modifican aquí.</p>'+
    '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>'+
@@ -4592,7 +4609,7 @@ function ghRolesAsignacion155(host,policy,principal){
   }catch(e){if(fields.sid.value.trim()===requested)status.textContent=String(e.message||e);}
  };
  save.onclick=async()=>{
-  if(!sid||sid!==fields.sid.value.trim()||panel.hidden)return;
+  if(!sid||sid!==fields.sid.value.trim()||panel.hidden||save.hidden)return;
   const target=sid,personal={perfil:fields.perfil.value,activo:fields.activo.checked,
    ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll(':checked')].map(input=>input.value)};
   const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
@@ -4644,7 +4661,7 @@ async function ghRolesGuardar183(){
 }
 
 function ghSelectConfig(name){
-  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL')name='roles_internos';
+  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!(GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&GH_CATALOG_READ155.has(name)))name='roles_internos';
   if(name==='resumen_planes')name='funcionalidades';
   if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
   ghNavWrite({cfg:name});
