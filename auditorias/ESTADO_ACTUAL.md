@@ -1,3 +1,9 @@
+## 12/12/2026 — #125: integrado y Worker 247 instalado; publicación en curso
+
+- Candidato `dc1d796935bcd81af923cfb8f9b9b2e97992777a` (sólo numeración 247 sobre `23d8edeb`), cinco controles automáticos aprobados. Integración `4feaeaa96e66ad3a148e2acbcff1e26c22fccef2`, PR #125 fusionado sin conflictos. `main/worker/worker.txt` blob `3cbef925b0263cf0d214714b9cec06ee317a618a`.
+- Instalación manual confirmada por el titular y contrastada mediante código del Worker Cloudflare `login`: coincide íntegramente con el candidato salvo el salto final de línea del contenedor multipart. No se ejecutó otra instalación.
+- Publicación automática de Hosting iniciada: [ejecución 49020730174](https://github.com/liqko/guia-local-dolores/actions/runs/49020730174). Pendiente confirmación de activación y comprobación productiva de interfaces, sesiones y consumos físicos. No declarar cierre productivo ni reabrir desarrollo aprobado.
+
 ## 12/12/2026 — #125 · Permisos individuales, jurisdicción y sesiones abiertas
 
 Candidato funcional `73b1e3a3cc59f2225e9cbf21be3b9a1f557d8cf0` de `fix/p4-0025-relaciones-worker234`, conciliado con `main` en `8ff3ad5d494dfc7198392ab44463703835f4bfff`. Worker 246. El cambio concurrente de publicación se conservó sin editar. Sin integración en main, instalación ni publicación.
