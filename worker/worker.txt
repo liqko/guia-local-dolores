@@ -11082,6 +11082,11 @@ async function gldVendedores190(read,sid){
  }
  return [...found.values()];
 }
+/** @param {GLDRecord228} leader @param {string[]} cities */
+function commercialJurisdiction155(leader,cities){
+ const scope=adminCityIdsV71(leader.ciudades);
+ if(!cities.length||cities.some(city=>!scope.includes(city)))throw httpError('Las ciudades del asesor deben pertenecer a la jurisdicción del líder asignado.',400);
+}
 /* Guardado conjunto y atómico de roles internos; una confirmación,
    una transacción Firestore, una escritura por registro modificado. */
 /** @param {GLDAdminRoute231 & {db:GLDCommerceDb231}} ctx @param {GLDRecord228} auth @param {Awaited<ReturnType<typeof rolesRead192>>|undefined} read */
@@ -11141,8 +11146,9 @@ async function gldRolesGuardarConjunto191(ctx,auth,read){
      if(manager===sid)throw Error('Un vendedor no puede supervisarse a sí mismo.');
      const m=await gldLeerCom190(read,manager,'SUPERVISOR'),ms=await gldComEstado190(env,read,manager);
      if(!m?.data||m.data.activo!==true||!ms.active)throw Error('El supervisor asignado no está activo.');
+     if(activo)commercialJurisdiction155(m.data,ciudades);
     }
-    if(role==='SUPERVISOR'&&!activo&&(await gldVendedores190(read,sid)).some(x=>x.activo===true))throw Error('Reasigná vendedores activos antes de pausar al Supervisor.');
+    if(role==='SUPERVISOR'&&existing){const team=await gldVendedores190(read,sid);if(!activo&&team.some(x=>x.activo===true))throw Error('Reasigná vendedores activos antes de pausar al Supervisor.');if(activo&&JSON.stringify(adminCityIdsV71(existing.data.ciudades).sort())!==JSON.stringify([...ciudades].sort()))for(const member of team.filter(x=>x.activo===true))commercialJurisdiction155({ciudades},adminCityIdsV71(member.ciudades));}
     entries.push({collection:'personal_comercial',id:existing?.key||gldKeyCom190(sid,role),patch:{suscriptor_id:sid,rol:role,activo,ciudades,comision_porcentaje:n,comision_supervision_porcentaje:role==='SUPERVISOR'?k:0,supervisor_id:manager,actualizado_en:now,actualizado_por:auth.sid},options:existing?{mustExist:true}:{mustNotExist:true}});
    }
   }
@@ -11196,6 +11202,7 @@ async function rolesInternosRoute188(ctx){
   const state=await gldComEstado190(env,read,sid);
   if(!state.sub)return json({success:false,message:'El suscriptor no existe.'},404);
   const activo=body.activo===true,supervisor=String(body.supervisor_id||'').trim();
+  const cities=Array.isArray(body.ciudades)?[...new Set(body.ciudades.map(String))]:[];
   if(activo&&!state.active)return json({success:false,message:'No se puede activar el rol de un suscriptor deshabilitado.'},409);
   const n=Number(body.comision_porcentaje),k=Number(body.comision_supervision_porcentaje);
   if(!Number.isFinite(n)||!Number.isFinite(k)||n<0||n>100||k<0||k>100||
@@ -11209,10 +11216,13 @@ async function rolesInternosRoute188(ctx){
    const managerState=await gldComEstado190(env,read,supervisor);
    if(!manager?.data||manager.data.activo!==true||!managerState.active)
     return json({success:false,message:'Seleccioná un supervisor activo.'},400);
+   if(activo)commercialJurisdiction155(manager.data,cities);
   }
-  if(rol==='SUPERVISOR'&&!activo&&(await gldVendedores190(read,sid)).some(x=>x.activo===true))
-   return json({success:false,message:'Reasigná los vendedores activos antes de pausar a su supervisor.'},409);
-  const cities=Array.isArray(body.ciudades)?[...new Set(body.ciudades.map(String))]:[];
+  if(rol==='SUPERVISOR'&&current){
+   const team=await gldVendedores190(read,sid);
+   if(!activo&&team.some(x=>x.activo===true))return json({success:false,message:'Reasigná los vendedores activos antes de pausar a su supervisor.'},409);
+   if(activo&&JSON.stringify(adminCityIdsV71(current.data.ciudades).sort())!==JSON.stringify([...cities].sort()))for(const member of team.filter(x=>x.activo===true))commercialJurisdiction155({ciudades:cities},adminCityIdsV71(member.ciudades));
+  }
   if(cities.length>500)return json({success:false,message:'Demasiadas ciudades.'},400);
   const territory=await cache.get('territorio:public:v1')||{};
   const allowed=new Set((territory.ciudades||[]).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||x.id)));
@@ -11694,7 +11704,7 @@ function advertiserRolePolicy155(value){
 function advertiserRoleCaps155(policy){return policy.advertiserRoles===undefined?ADVERTISER_ROLE_DEFAULT155:advertiserRolePolicy155(policy.advertiserRoles);}
 // Acciones de rutas existentes; no extienden la delegación ni la jurisdicción.
 const ADVERTISER_ACTIONS155=Object.fromEntries([...Object.keys(ADVERTISER_MODULES155),'modificar_datos'].map(module=>[module,module==='turnos_farma'?['consultar','crear','editar']:['consultar','crear','editar','eliminar','publicar']]));
-const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,ADVERTISER_ROLE_DEFAULT155[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)).sort()]));
+const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...ADVERTISER_ROLE_DEFAULT155[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)),...(role==='PROPIETARIO'?['equipo.consultar','equipo.asignar']:[])].sort()]));
 const ADVERTISER_ACTION_LOCKED155=['modificar_datos.consultar','modificar_datos.editar'];
 /** @param {unknown} value */
 function advertiserActionPolicy155(value){
@@ -18512,6 +18522,8 @@ async function ownerTeamRoute159(ctx){
  const session=await verifySubscriberSession(env,request);if(!session.ok)throw httpError(session.message,401);
  const owner=(session.auth||[]).find((/** @type {GLDRecord228} */ r)=>String(r.anunciante_id)===aid&&roleName159(r.rol)==='PROPIETARIO'&&activeSessionRelation155(r));
  if(session.admin_panel||!owner)throw httpError('Solo el propietario puede delegar permisos desde su panel.',403);
+ const action=path==='/commerce/team'?'equipo.consultar':'equipo.asignar';
+ if(Array.isArray(owner.facultades_accion)&&!owner.facultades_accion.includes(action))throw httpError('No tenés permiso para esta acción del equipo.',403);
  if(path==='/commerce/team/responsables'){
   if(request.method!=='POST')throw httpError('Método no permitido.',405);
   if(!['ADMINISTRADOR','MANAGER'].includes(String(body.rol||'')))throw httpError('Elegí administrador o manager.',400);

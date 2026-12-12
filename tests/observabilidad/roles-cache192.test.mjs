@@ -359,3 +359,18 @@ test('PR125: comparación equivalente de autorización caliente con revisión ba
  assert.deepEqual(after.metrics,before.metrics);
  t.diagnostic(JSON.stringify({baseline:ref,scenario:'same-linked-role-warm-authorization',before,after}));
 });
+
+test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin escribir',async t=>{
+ const h=setup(t);
+ h.rows.personal_comercial.set('B__SUPERVISOR',{id:'B__SUPERVISOR',suscriptor_id:'B',rol:'SUPERVISOR',activo:true,ciudades:['DOL']});
+ h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});
+ await h.call('internal-roles/list');
+ const payload={suscriptor_id:'A',rol:'VENDEDOR',activo:true,comision_porcentaje:5,comision_supervision_porcentaje:0,supervisor_id:'B',ciudades:['BAL']};
+ const before=h.writes.length;
+ const refused=await h.call('commercial/personnel',{},true,payload);
+ assert.equal(refused.status,400);assert.equal(h.writes.length,before);
+ const accepted=await h.call('commercial/personnel',{},true,{...payload,ciudades:['DOL']});
+ assert.equal(accepted.status,200);assert.equal(h.writes.length,before+1);
+ const deniedShrink=await h.call('commercial/personnel',{},true,{suscriptor_id:'B',rol:'SUPERVISOR',activo:true,comision_porcentaje:3,comision_supervision_porcentaje:1,supervisor_id:'',ciudades:['BAL']});
+ assert.equal(deniedShrink.status,400);assert.equal(h.writes.length,before+1);
+});

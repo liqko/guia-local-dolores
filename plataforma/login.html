@@ -4,7 +4,7 @@
 <script src="/plataforma/apariencia.js"></script>
 
 <script src="/plataforma/panel-administrativo155.js?v=159"></script>
-<script defer src="/plataforma/equipo-anunciante159.js?v=219"></script>
+<script defer src="/plataforma/equipo-anunciante159.js?v=219-125"></script>
 <script src="/plataforma/publicidad-reglas147.js?v=147"></script>
 <script src="/plataforma/publicacion-pedidos.js?v=145"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
@@ -8121,7 +8121,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
           else mostrarPanel('no-autorizado');
           return;
         }
+        const oldTeam=contexto.relacion_autorizacion?.facultades_accion;
         contexto.relacion_autorizacion={...contexto.relacion_autorizacion,...rel};
+        if(['equipo.consultar','equipo.asignar'].some(key=>(!Array.isArray(oldTeam)||oldTeam.includes(key))!==(!Array.isArray(rel.facultades_accion)||rel.facultades_accion.includes(key))))montarEquipo155();
         window.updateDashboardModulesFromData?.({administracion:contexto.administracion||{}});
         aplicarFuncionalidadesConfiguradas198();
       }catch(error){
@@ -8932,6 +8934,11 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     }
   }
 
+  function montarEquipo155(){
+    const rel=sesion?.relacion_autorizacion,actions=rel?.facultades_accion;
+    if(!sesion)return;
+    window.GLD_EQUIPO159?.mount({aid:sesion.id,role:rel?.rol,administrativo:!!window.GLD_ADMIN_PANEL155,canConsult:!Array.isArray(actions)||actions.includes('equipo.consultar'),canAssign:!Array.isArray(actions)||actions.includes('equipo.asignar'),base:WORKER_ORIGIN,headers:()=>gldAuthHeaders_()});
+  }
   async function mostrarPanelDashboard(){
     document.getElementById('logout-btn').hidden=!window.GLD_ADMIN_PANEL155;
     if(!sesion || !sesion.id){ mostrarPanel('login'); return false; }
@@ -8967,7 +8974,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     // Cada pestaña consulta sus datos recién al abrirse.
     mostrarPanel('dashboard');
     aplicarFuncionalidadesConfiguradas198();
-    window.GLD_EQUIPO159?.mount({aid:sesion.id,role:sesion.relacion_autorizacion?.rol,administrativo:!!window.GLD_ADMIN_PANEL155,base:WORKER_ORIGIN,headers:()=>gldAuthHeaders_()});
+    montarEquipo155();
     // Las notificaciones y las revisiones se consultan al entrar en su vista,
     // no al cargar cada anunciante. La acción Actualizar sigue forzando lectura.
     if(!window.GLD_ADMIN_PANEL155)window.GLD_NOTIFICATIONS102?.reset();
