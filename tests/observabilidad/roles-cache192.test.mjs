@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155};').toString('base64'));
 function setup(t,implementation=worker){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
@@ -414,7 +414,7 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  test('PR125: perfiles nuevos sin concesiones implícitas; protección superior y jurisdicción de Empleo',async t=>{
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});const initial=(await h.call('roles')).body;
  assert.deepEqual(initial.roles.LIDER_TERRITORIAL,[]);assert.deepEqual(initial.roles.ASESOR_COMERCIAL,[]);
- assert.deepEqual(initial.asignables.LIDER_TERRITORIAL,['Territorio.consultar']);
+ assert.deepEqual(new Set(initial.asignables.LIDER_TERRITORIAL),new Set(['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales']));
  const result=await h.call('access',{},true,{suscriptor_id:'A',perfil:'SUPERADMIN',activo:true,ciudades:['DOL'],acciones:[]});assert.equal(result.status,403);
  assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL']}),true);
  assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL','BAL']}),false);
@@ -428,3 +428,28 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  const check=async kind=>{const url=new URL('https://ensayo.invalid/superadmin/listados?tipo='+kind);return worker.roleGate155({path:url.pathname,env:h.env,request:new Request(url,{headers:{Authorization:'Bearer '+token}})});};
  assert.equal(await check('empleo'),null);assert.equal((await check('moderadores')).status,403);
  });
+
+test('PR125: restricciones por acción y jurisdicción completa, sin escalada de facultades',async t=>{
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ const policy=(await h.call('roles')).body, grants=['Eventos.pausar','Actividades.eliminar','Publicidad.pausar','Promociones.eliminar','Anunciantes.suspender'];
+ const changed=await h.call('roles',{},true,{roles:{...policy.roles,ADMINISTRADOR:[...policy.roles.ADMINISTRADOR,...grants]},revision:policy.revision});assert.equal(changed.status,200);
+ assert.equal((await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:grants})).status,200);
+ const auth={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:grants}};
+ const token=await worker.issue2(h.env,{...auth,sv:0,access_revision:h.rows.superadmins.get('A').access_revision,role_revision:changed.body.revision});
+ const check=async (collection,action)=>{const url=new URL('https://ensayo.invalid/superadmin/publications/recent');return worker.roleGate155({path:url.pathname,env:h.env,request:new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token},body:JSON.stringify({collection,action,id:'X'})})});};
+ for(const [collection,action] of [['eventos','pausar'],['actividades','eliminar'],['publicidades','pausar'],['promos','eliminar'],['anunciantes','retirar']])assert.equal(await check(collection,action),null);
+ for(const [collection,action] of [['eventos','eliminar'],['eventos','retirar'],['anunciantes','eliminar'],['promos','bloquear'],['publicidades','levantar_restriccion']])assert.equal((await check(collection,action)).status,403);
+ assert.equal(worker.publicationRecentScope155(auth,{ciudad_id:'DOL'},'eventos',[{ciudad_id:'DOL'}]),true);
+ assert.equal(worker.publicationRecentScope155(auth,{ciudad_id:'DOL'},'eventos',[{ciudad_id:'BAL'}]),false);
+ assert.equal(worker.publicationRecentScope155(auth,{ciudad_id:'VIRTUAL',alcance_publicacion:{modo:'TODAS'}},'eventos',[]),false);
+ assert.equal(worker.publicationRecentScope155(auth,{contenido_adulto:true,ciudad_id:'DOL'},'promos',[]),false);
+ assert.equal(worker.publicationRecentScope155(auth,{},'publicidades',[]),false);
+ assert.equal(worker.publicationRecentScope155(auth,{},'publicidades',[{ciudad_id:'DOL'}]),true);
+ assert.equal(worker.publicationRecentVisible155(auth,{collection:'eventos',ciudades:['DOL','BAL']}),false);
+ assert.deepEqual(worker.publicationRecentActions155(auth,'eventos'),['pausar']);
+ const leader={rol:'ADMIN_LOCAL',perfil:'LIDER_TERRITORIAL',permisos:{acciones:['Personal.asignar asesores comerciales','Personal.asignar administradores']}};
+ assert.equal(worker.roleCanAssign155(leader,'ASESOR_COMERCIAL'),true);
+ assert.equal(worker.roleCanAssign155(leader,'ADMINISTRADOR'),false);
+ assert.equal(worker.roleCanAssign155(leader,'VENDEDOR'),false);
+ assert.equal(worker.roleCanAssign155(leader,'SUPERADMIN'),false);
+});

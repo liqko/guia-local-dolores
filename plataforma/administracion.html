@@ -331,7 +331,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
   <p class="muted">Buscá personas que ya tienen asignado un rol de Moderador, Supervisor o Vendedor. Seleccioná un resultado para consultar o modificar su asignación.</p>
   <div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
    <label>Nombre o correo<input id="ghRolesListaNombre188" oninput="ghRolesFiltrar188()" placeholder="Filtrar por persona"></label>
-   <label>Rol<select id="ghRolesListaRol188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="ADMINISTRADOR">Administrador</option><option value="MODERADOR">Moderador</option><option value="SUPERVISOR">Líder Territorial</option><option value="VENDEDOR">Asesor Comercial</option></select></label>
+   <label>Rol<select id="ghRolesListaRol188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="ADMINISTRADOR">Administrador</option><option value="LIDER_TERRITORIAL">Líder Territorial (Gran Hermano)</option><option value="ASESOR_COMERCIAL">Asesor Comercial (Gran Hermano)</option><option value="MODERADOR">Moderador (histórico)</option><option value="SUPERVISOR">Líder Territorial (comercial)</option><option value="VENDEDOR">Asesor Comercial (comercial)</option></select></label>
    <label>Estado<select id="ghRolesListaEstado188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="ACTIVO">Activo</option><option value="PAUSADO">Pausado</option></select></label>
    <label>País<select id="ghRolesListaPais188" onchange="ghRolesProvincia188();ghRolesFiltrar188()"><option value="">Todos los países</option></select></label>
    <label>Provincia<select id="ghRolesListaProvincia188" onchange="ghRolesCiudad188();ghRolesFiltrar188()"><option value="">Todas las provincias</option></select></label>
@@ -1079,7 +1079,7 @@ function ghRolesFiltrar188(){
    const btn=document.createElement('button');btn.type='button';btn.className='sec';btn.style.margin='4px';
    btn.textContent='Administrar '+r.rol+' · '+(r.activo?'Activo':'Pausado');
    btn.onclick=async()=>{
-    if(r.rol!=='ADMINISTRADOR'){ghRolesAbrirListado190({suscriptor_id:r.suscriptor_id,nombre:r.nombre,mail:r.mail},r.rol);return;}
+    if(!['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'].includes(r.rol)){ghRolesAbrirListado190({suscriptor_id:r.suscriptor_id,nombre:r.nombre,mail:r.mail},r.rol);return;}
     ghGoView('configuracion');await ghSelectConfig('roles_internos');
     const form=document.getElementById('ghAsignacion155');
     if(form){form.elements.sid.value=r.suscriptor_id;form.requestSubmit();}
@@ -4471,10 +4471,10 @@ function ghRolesLabel183(key){return ({
  'Actividades.aprobar':'Aprobar actividades','Actividades.rechazar':'Rechazar actividades',
  'Anunciantes.aprobar':'Aprobar anunciantes','Anunciantes.rechazar':'Rechazar anunciantes',
  'Anunciantes.modificar':'Revisar modificaciones de anunciantes','Publicidad.aprobar':'Aprobar publicidad','Publicidad.rechazar':'Rechazar publicidad','Promociones.aprobar':'Aprobar promociones','Promociones.rechazar':'Rechazar promociones',
- 'Personal.asignar moderadores':'Asignar moderadores','Personal.asignar vendedores':'Asignar vendedores'
+ 'Personal.asignar moderadores':'Asignar moderadores (histórico)','Personal.asignar vendedores':'Asignar vendedores (histórico)','Personal.asignar líderes territoriales':'Asignar líderes territoriales','Personal.asignar asesores comerciales':'Asignar asesores comerciales'
 })[key]||key;}
 function ghCanAssignRoles155(){
- return GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||['Personal.asignar moderadores','Personal.asignar vendedores','Personal.asignar administradores'].some(action=>
+ return GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||['Personal.asignar moderadores','Personal.asignar vendedores','Personal.asignar administradores','Personal.asignar líderes territoriales','Personal.asignar asesores comerciales'].some(action=>
   GH_ADMIN_ACCESS.permisos?.acciones?.includes(action));
 }
 async function ghRolesCargar183(force=false){
@@ -4575,9 +4575,8 @@ function ghRolesAsignacion155(host,policy,principal){
    const [result,territory]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
    if(fields.sid.value.trim()!==requested)return;
    assignment=result.personal;revision=result.revision;
-   const profiles=principal?(policy.perfiles||[]).filter(role=>Array.isArray(policy.asignables[role])):
-    ['ADMINISTRADOR','MODERADOR','VENDEDOR'].filter(role=>GH_ADMIN_ACCESS.permisos?.acciones?.includes(
-     role==='ADMINISTRADOR'?'Personal.asignar administradores':role==='MODERADOR'?'Personal.asignar moderadores':'Personal.asignar vendedores'));
+   const authorizedProfiles=Array.isArray(policy.perfiles_asignables)?policy.perfiles_asignables:[];
+   const profiles=authorizedProfiles.filter(role=>Array.isArray(policy.asignables[role])&&((policy.perfiles||[]).includes(role)||assignment?.perfil===role));
    if(assignment&&!profiles.includes(assignment.perfil))profiles.push(assignment.perfil);
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(({ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'})[role]||role,role)));
    fields.perfil.value=assignment?.perfil||profiles[0];
@@ -4588,7 +4587,8 @@ function ghRolesAsignacion155(host,policy,principal){
      return new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),id,false,(assignment?.ciudades||[]).includes(id));
     }));
    renderActions(assignment?.acciones||[]);sid=requested;panel.hidden=false;status.textContent='';
-   save.hidden=!ghCanAssignRoles155()||!!assignment&&!principal&&!profiles.includes(assignment.perfil);
+   save.hidden=result.editable!==true||!ghCanAssignRoles155()||!!assignment&&!authorizedProfiles.includes(assignment.perfil);
+   for(const control of panel.querySelectorAll('input,select'))control.disabled=save.hidden;
   }catch(e){if(fields.sid.value.trim()===requested)status.textContent=String(e.message||e);}
  };
  save.onclick=async()=>{
@@ -4741,10 +4741,11 @@ async function ghPublicacionesV77(){
    for(const x of j.results||[])items.set(x.collection+':'+x.id,x);offset=j.next_offset;
   }while(offset!==null&&offset!==undefined);
   const rows=[...items.values()];count.textContent='('+rows.length+')';
-  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+(x.ciudades||[]).map(id=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:id})).join(' / ')+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details><button onclick="ghRetirarPublicacionV77(\''+esc(x.collection)+'\',\''+esc(x.id)+'\')">Retirar publicación</button></div>').join('')||'<p>No hay publicaciones recientes.</p>';
+  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+(x.ciudades||[]).map(id=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:id})).join(' / ')+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details>'+(Array.isArray(x.acciones_administrativas)?x.acciones_administrativas:['retirar']).map(action=>'<button data-recent-action="'+esc(action)+'" data-recent-collection="'+esc(x.collection)+'" data-recent-id="'+esc(x.id)+'">'+esc(({retirar:'Retirar publicación',pausar:'Pausar publicación',eliminar:'Eliminar publicación'})[action]||action)+'</button>').join('')+'</div>').join('')||'<p>No hay publicaciones recientes.</p>';
+  for(const button of box.querySelectorAll('[data-recent-action]'))button.onclick=()=>ghRetirarPublicacionV77(button.dataset.recentCollection,button.dataset.recentId,button.dataset.recentAction);
  }catch(e){count.textContent='(sin comprobar)';box.textContent=e.message;}informarAltura();
 }
-async function ghRetirarPublicacionV77(collection,id){if(!confirm('¿Retirar esta publicación de la vista pública?'))return;try{const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publications/recent',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({collection,id,action:'retirar'})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);alert('Publicación retirada.');}catch(e){alert(e.message);}}
+async function ghRetirarPublicacionV77(collection,id,action='retirar'){const labels={retirar:'retirar',pausar:'pausar',eliminar:'eliminar definitivamente'};if(!Object.hasOwn(labels,action)||!confirm('¿Querés '+labels[action]+' esta publicación?'))return;try{const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publications/recent',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({collection,id,action})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);alert('Operación confirmada.');await ghPublicacionesV77();}catch(e){alert(e.message);}}
 
 </script>
 
