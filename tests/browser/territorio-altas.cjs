@@ -174,6 +174,15 @@ async function run() {
     assert.equal(backend.counts['kv.get']||0,0);
     assert.equal(backend.counts['kv.put']||0,0);
     assert.equal(backend.counts['firestore.PATCH']||0,0);
+    // Prepare the real private authority outside the ordinary request.
+    // Historical Workers retain their original contract.
+    if(source.includes("kind:'prepare-authorization'")){
+      const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+      const prepared=await actor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-authorization'})}));
+      const result=await prepared.json();
+      assert.equal(prepared.status,200,JSON.stringify(result));
+      assert.equal(result.value?.ready,true);
+    }
     backend.reset();
     for(const post of posts.slice(0,2)){
       for(const options of [{auth:false},{role:'ADMIN_LOCAL'}]){
@@ -183,6 +192,7 @@ async function run() {
     }
     assert(!backend.all.some(call=>call.service==='do'&&call.detail==='territory-actions-v138'));
     assert.equal(backend.counts['firestore.PATCH']||0,0);
+    assert.equal(backend.counts['firestore.GET']||0,0,'Una denegación no consulta Firestore');
     const invalid=await backend.call(worker.default,posts[1].path,{method:'POST',body:{item:{...posts[1].item,pais_id:'INEXISTENTE'}},role:'SUPERADMIN'});
     assert.equal(invalid.status,400);
     assert.equal(backend.counts['firestore.PATCH']||0,0);

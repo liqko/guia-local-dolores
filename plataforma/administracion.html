@@ -291,7 +291,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
   <div id="ghRolesPersona188" hidden>
    <h3 id="ghRolesNombre188"></h3><div id="ghRolesActuales190" class="muted" role="status"></div>
    <p class="muted">Marcá todos los roles que querés asignar, configurá sus permisos y guardá todo junto. Los roles existentes se cargan automáticamente.</p>
-   <select id="ghRolesTipo188" hidden aria-hidden="true"><option value="MODERADOR">Moderador</option><option value="SUPERVISOR">Supervisor</option><option value="VENDEDOR">Vendedor</option></select>
+   <select id="ghRolesTipo188" hidden aria-hidden="true"><option value="MODERADOR">Moderador</option><option value="SUPERVISOR">Líder Territorial</option><option value="VENDEDOR">Asesor Comercial</option></select>
   </div>
   <div id="ghRolesEdicionAsignacion190"></div>
  </div>
@@ -301,7 +301,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
   <div id="ghComercialEditor186" hidden>
    <h3 id="ghComercialPersona186"></h3>
    <p id="ghComercialId186" class="muted"></p>
-   <label>Rol comercial seleccionado<select id="ghComercialRol186" disabled><option value="VENDEDOR">Vendedor</option><option value="SUPERVISOR">Supervisor</option></select></label>
+   <label>Rol comercial seleccionado<select id="ghComercialRol186" disabled><option value="VENDEDOR">Asesor Comercial</option><option value="SUPERVISOR">Líder Territorial</option></select></label>
    <label class="gh-mod-check" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="ghComercialActivo186"><span>Asignación comercial activa</span></label>
    <fieldset class="item"><legend><strong>Comisiones individuales</strong></legend>
     <label>Comisión por venta (%)<input type="number" min="0" max="100" step="0.01" id="ghComercialComision186"></label>
@@ -331,7 +331,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
   <p class="muted">Buscá personas que ya tienen asignado un rol de Moderador, Supervisor o Vendedor. Seleccioná un resultado para consultar o modificar su asignación.</p>
   <div class="toolbar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
    <label>Nombre o correo<input id="ghRolesListaNombre188" oninput="ghRolesFiltrar188()" placeholder="Filtrar por persona"></label>
-   <label>Rol<select id="ghRolesListaRol188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="MODERADOR">Moderador</option><option value="SUPERVISOR">Supervisor</option><option value="VENDEDOR">Vendedor</option></select></label>
+   <label>Rol<select id="ghRolesListaRol188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="ADMINISTRADOR">Administrador</option><option value="LIDER_TERRITORIAL">Líder Territorial (Gran Hermano)</option><option value="ASESOR_COMERCIAL">Asesor Comercial (Gran Hermano)</option><option value="MODERADOR">Moderador (histórico)</option><option value="SUPERVISOR">Líder Territorial (comercial)</option><option value="VENDEDOR">Asesor Comercial (comercial)</option></select></label>
    <label>Estado<select id="ghRolesListaEstado188" onchange="ghRolesFiltrar188()"><option value="">Todos</option><option value="ACTIVO">Activo</option><option value="PAUSADO">Pausado</option></select></label>
    <label>País<select id="ghRolesListaPais188" onchange="ghRolesProvincia188();ghRolesFiltrar188()"><option value="">Todos los países</option></select></label>
    <label>Provincia<select id="ghRolesListaProvincia188" onchange="ghRolesCiudad188();ghRolesFiltrar188()"><option value="">Todas las provincias</option></select></label>
@@ -345,8 +345,8 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
    <label>Rol que querés administrar
     <select id="ghRolesTipoListado190" onchange="ghRolesSeleccionarListado190()">
      <option value="MODERADOR">Moderador</option>
-     <option value="SUPERVISOR">Supervisor</option>
-     <option value="VENDEDOR">Vendedor</option>
+     <option value="SUPERVISOR">Líder Territorial</option>
+     <option value="VENDEDOR">Asesor Comercial</option>
     </select>
    </label>
   </div>
@@ -653,11 +653,41 @@ async function ghAdminRequestRaw143(path,data={},method='GET'){
     });
   }
 
+  const requestedToken=TOKEN;
   const r=await fetch(url,opts);
   const j=await r.json();
-  if(!r.ok||!j.success) throw new Error(j.message||j.error||'Error');
+  if(r.status===401&&requestedToken&&TOKEN===requestedToken)ghCerrarSesionRevocada155(j.message);
+  if(!r.ok||!j.success) throw Object.assign(new Error(j.message||j.error||'Error'),{status:r.status});
+  if(opts.method==='POST'&&j.updated!==false&&j.actualizados!==0&&(/\/superadmin\/(?:roles|access|internal-roles\/bulk|commercial\/personnel|advertisers\/[^/]+\/responsables)$/.test(new URL(url,location.href).pathname)))ghCanalPermisos155?.postMessage('cambio-confirmado');
   return j;
 }
+
+const ghCanalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChannel('gld-permisos-confirmados155'):null;
+function ghCerrarSesionRevocada155(message){
+  ghPermissionSignal155?.stop();
+  TOKEN='';GH_ADMIN_ACCESS={};
+  localStorage.removeItem('gld_superadmin_token');
+  window.dispatchEvent(new Event('gld-diagnostics-logout'));
+  window.gldConsumoAdminV68?.('');
+  document.getElementById('app').style.display='none';
+  document.getElementById('login').style.display='block';
+  document.getElementById('loginMsg').textContent=message||'Los permisos cambiaron. Volvé a ingresar.';
+}
+
+let ghPermisosEnCurso155=null;
+const ghPermissionSignal155=window.gldPermissionSignal155?.({kind:'admin',token:()=>TOKEN,active:()=>!!TOKEN&&GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&document.getElementById('app').style.display!=='none',enabled:()=>window.GLD_ADMIN_WORKER_INFO195?.permission_signal155===true,refresh:async()=>{if(ghPermisosEnCurso155)await ghPermisosEnCurso155;return ghRevalidarSesion155(true);}});
+function ghRevalidarSesion155(desdeAviso=false){
+  if((!desdeAviso&&document.hidden)||!TOKEN||GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||document.getElementById('app').style.display==='none')return;
+  if(ghPermisosEnCurso155)return ghPermisosEnCurso155;
+  // La ruta y la autoridad vigentes ya deniegan revisiones revocadas.
+  ghPermisosEnCurso155=ghAdminRequestRaw143('/roles').catch(error=>{
+    if(error.status!==401&&TOKEN)document.getElementById('ghSesionConexionEstado').textContent='No se pudo comprobar la vigencia de los permisos.';
+  }).finally(()=>{ghPermisosEnCurso155=null;});
+  return ghPermisosEnCurso155;
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)ghRevalidarSesion155();});
+window.addEventListener('focus',()=>ghRevalidarSesion155());
+if(ghCanalPermisos155)ghCanalPermisos155.onmessage=event=>{if(event.data==='cambio-confirmado'&&!ghPermissionSignal155?.connected())ghRevalidarSesion155(true);};
 
 
 let GH_EDIT_BASE=null;
@@ -691,6 +721,8 @@ let GH_ADMIN_ACCESS={},GH_MOD_SELECTED='',GH_MOD_CITIES=[];
 function ghAccessV72(){
  try{const value=TOKEN.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(value))));}catch(e){return {};}
 }
+const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
+let GH_CATALOG_READ_TOKEN155='';const GH_CATALOG_READ_CACHE155=new Map();
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
  const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
@@ -698,9 +730,19 @@ function ghApplyAccessV72(){
  const ventasConfig=document.getElementById('ghVentaConfigTab');
  if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
 
- const perms=GH_ADMIN_ACCESS.permisos?.moderacion;
- const allowed={inicio:true,promos:!local,publicidad:!local,eventos:!local||!perms||perms.EVENTO,actividades:!local||!perms||perms.ACTIVIDAD,anunciantes:!local||!perms||perms.ANUNCIANTE,suscriptores:!local,efemerides:!local,farmacias:true,empleo:!local||!perms||perms.EMPLEO,soporte:!local,configuracion:!local,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
+ const grants=GH_ADMIN_ACCESS.permisos?.acciones||[];
+ const review=area=>grants.some(key=>[area+'.consultar',area+'.aprobar',area+'.rechazar'].includes(key));
+ const promoReview=document.getElementById('promosRevisionArea');
+ if(promoReview)for(const section of promoReview.parentElement.children){
+   if(section!==promoReview&&section.tagName!=='H2')section.hidden=local;
+ }
+ document.getElementById('publicidadesRevisionArea').hidden=local&&!review('Publicidad');
+ const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
+ const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
+ document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
+ const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local?'none':'';
  if(local)document.getElementById('anuFicha').classList.add('hidden');
 }
@@ -1045,7 +1087,12 @@ function ghRolesFiltrar188(){
   for(const r of matches){
    const btn=document.createElement('button');btn.type='button';btn.className='sec';btn.style.margin='4px';
    btn.textContent='Administrar '+r.rol+' · '+(r.activo?'Activo':'Pausado');
-   btn.onclick=()=>ghRolesAbrirListado190({suscriptor_id:r.suscriptor_id,nombre:r.nombre,mail:r.mail},r.rol);
+   btn.onclick=async()=>{
+    if(!['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'].includes(r.rol)){ghRolesAbrirListado190({suscriptor_id:r.suscriptor_id,nombre:r.nombre,mail:r.mail},r.rol);return;}
+    ghGoView('configuracion');await ghSelectConfig('roles_internos');
+    const form=document.getElementById('ghAsignacion155');
+    if(form){form.elements.sid.value=r.suscriptor_id;form.requestSubmit();}
+   };
    article.append(btn);
   }
   host.append(article);
@@ -1316,6 +1363,7 @@ async function abrirApp(prefetched=null){
     window.gldConsumoAdminV68?.(TOKEN);
     document.getElementById('login').style.display='none';
     document.getElementById('app').style.display='block';
+    ghPermissionSignal155?.connect();
     ghMostrarIndicadoresInicio195(j.resumen);
     GH_CITY_STATS={}; // La copia de ingreso ya contiene el resumen publicado.
 
@@ -1326,10 +1374,7 @@ async function abrirApp(prefetched=null){
     document.getElementById('ghSesionConexionEstado').removeAttribute('data-atrasada');
     window.gldConsumoAdminV68?.('');
     if(e.status===401||e.status===403){
-      TOKEN='';localStorage.removeItem('gld_superadmin_token');
-      document.getElementById('login').style.display='block';
-      document.getElementById('app').style.display='none';
-      document.getElementById('loginMsg').textContent=e.message||'La sesión ya no es válida.';
+      ghCerrarSesionRevocada155(e.message||'La sesión ya no es válida.');
     }else{
       document.getElementById('login').style.display='none';
       document.getElementById('app').style.display='block';
@@ -1343,6 +1388,7 @@ async function abrirApp(prefetched=null){
 }
 
 async function resolverPendiente(tipo,id,decision){
+  if(!ghPuedeResolver155(tipo,decision,'pendiente'))return;
   if(GH_RESOLVING) return;
   if(!confirm(decision==='APROBAR'?'¿Aprobar este contenido?':'¿Rechazar este contenido?')) return;
   try{
@@ -1459,7 +1505,7 @@ function ghRenderEvento(x,pending,kind){
   const cls=pending?'pending':'publicado';
   const id=ghEventId(x);
   let acc='<div class="actions"><button onclick="ghToggleDetalle(this)">Ver completo</button>';
-  if(pending){acc+='<button onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'RECHAZAR\')">Rechazar</button>';}
+  if(pending){acc+=''+(ghPuedeResolver155(x.tipo||'EVENTO','APROBAR','pendiente')?'<button onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'APROBAR\')">Aprobar</button>':'')+''+(ghPuedeResolver155(x.tipo||'EVENTO','RECHAZAR','pendiente')?'<button class="sec" onclick="resolverPendiente(\''+esc(x.tipo||'EVENTO')+'\',\''+esc(id)+'\',\'RECHAZAR\')">Rechazar</button>':'')+'';}
   acc+='</div>';
   return '<details class="item '+cls+' gh-record" data-city="'+esc(ghCityId(x))+'" data-state="'+state+'" data-search="'+esc(ghEventSearch(x))+'"><summary><b>'+esc(ghEventName(x))+'</b> <span class="badge '+(kind==='FREE'?'free':'vip')+'">'+kind+'</span> <span class="badge '+(pending?'pending':'publicado')+'">'+state+'</span></summary><div class="gh-record-body"><div class="muted">'+(x.ciudad_id?window.GLD_CIUDAD_ETIQUETA.markup(window.GLD_CIUDAD_ETIQUETA.fromRecord(x)):esc(x.ciudad_visible||'Sin ciudad'))+' · '+esc(x.fecha_desde||'Sin fecha')+'</div>'+acc+'<div class="detailbox">'+ghDetalleEvento(x)+'</div></div></details>';
 }
@@ -1542,7 +1588,7 @@ function ghRenderAnunciantesPendientes(){
     const crear=String(x.modo||'').toUpperCase()==='CREAR'; const d=x.detalle||{};
     const opts=niveles.map(n=>{const v=String(n.numero??n.nivel_id??n.id);return '<option value="'+esc(v)+'"'+(v==='3'?' selected':'')+'>'+esc(GLD_CLASSIFICATION.levelLabel(n))+'</option>';}).join('')||'<option value="3">Nivel 3</option>';
     const nivel=crear?'<label>Nivel al aprobar</label><select data-anu-nivel="'+esc(x.id||'')+'">'+opts+'</select>':'';
-    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(crear?(x.ciudad_id||'Sin ciudad'):'Anuncio completo')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions"><button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button><button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button></div></div>';
+    return '<div class="item pending"><b>'+esc(crear?'ALTA NUEVA':'RECLAMO')+' · '+esc(x.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(crear?(x.ciudad_id||'Sin ciudad'):'Anuncio completo')+' · Suscriptor '+esc(x.suscriptor_id||'')+'</div><div class="detailbox" style="display:block"><div>'+esc(d.actividad||'')+'</div><div>'+esc(d.direccion||'')+'</div><div>'+esc(d.whatsapp||d.mail||'')+'</div><div>'+esc(d.descripcion||'')+'</div></div>'+nivel+'<div class="actions">'+(ghPuedeResolver155('ANUNCIANTE','APROBAR','pendiente')?'<button onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'APROBAR\')">Aprobar</button>':'')+''+(ghPuedeResolver155('ANUNCIANTE','RECHAZAR','pendiente')?'<button class="sec" onclick="resolverPendiente(\'ANUNCIANTE\',\''+esc(x.id||'')+'\',\'RECHAZAR\')">Rechazar</button>':'')+'</div></div>';
   }).join('')||'<div class="success">No hay altas ni reclamos pendientes.</div>';
   window.GH_DIRECTORY_LOCAL102?.(box,'altas',GH_PENDING_ADVERTISERS.map(x=>x.id).join(','),ghRenderAnunciantesPendientes);
 }
@@ -1728,9 +1774,8 @@ async function ghFarmaciasConsultar(){
  box.textContent='Consultando ciclos y turnos...';
  try{
   // Misma fuente pública ya preparada que utiliza la Carcasa: una consulta por ciudad.
-  const r=await fetch(TERRITORY_API_ORIGIN+'/farmacias?action=ciclo&ciudad_id='+encodeURIComponent(city));
-  const j=await r.json();
-  if(!r.ok||!j.success)throw Error(j.message||'No se pudieron consultar los ciclos.');
+  const j=await ghAdminRequest_('/farmacias',{ciudad_id:city});
+  if(!j.success)throw Error(j.message||'No se pudieron consultar los ciclos.');
   const cycles=Array.isArray(j.ciclos)?j.ciclos:[];
   box.replaceChildren();
   const heading=document.createElement('h3');
@@ -1827,16 +1872,20 @@ function ghGoView(name,{pendingOnly=false}={}){
   if(name==='actividades') ghRenderTodo();
   if(name==='empleo'){const frame=document.getElementById('empleoAdminFrame');if(!frame.src)frame.src='./empleo.html?modo=admin';}
   if(name==='farmacias'){
-    const sel=document.getElementById('ghFarmaciaCiudad');
-    if(sel){const prev=sel.value;sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');sel.value=prev;}
-    if(!GH_CITIES.length)ghCargarCiudades().then(()=>{const p=document.getElementById('ghFarmaciaCiudad');p.innerHTML='<option value="">Seleccioná una ciudad</option>'+GH_CITIES.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');});
+    const fill=()=>{
+     const sel=document.getElementById('ghFarmaciaCiudad');if(!sel)return;
+     const prior=sel.value,rows=GH_CITIES.filter(x=>GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||(GH_ADMIN_ACCESS.ciudades||[]).includes(String(x.ciudad_id||x.id)));
+     sel.innerHTML='<option value="">Seleccioná una ciudad</option>'+rows.map(x=>'<option value="'+esc(x.ciudad_id||x.id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(x)+'>'+esc(ghCiudadEtiqueta(x))+'</option>').join('');
+     if(rows.some(x=>String(x.ciudad_id||x.id)===prior))sel.value=prior;
+    };
+    fill();if(!GH_CITIES.length)ghCargarCiudades().then(fill);
   }
   if(name==='ventas'){
     ghVentasSelect172('calculadora');
     ghVentasCargar172();
   }
   if(name==='publicidad')ghPublicidadLoad101();
-  if(name==='promos'){if(!GH_CITIES.length)ghCargarCiudades().then(()=>window.ghPromosLoadV91());else window.ghPromosLoadV91();}
+  if(name==='promos'){if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL')ghRenderReviewQueues();else if(!GH_CITIES.length)ghCargarCiudades().then(()=>window.ghPromosLoadV91());else window.ghPromosLoadV91();}
   if(name==='ciudades'){
     ghCargarCiudades().then(ghRenderCiudades);
   }
@@ -1964,7 +2013,11 @@ async function buscarSus(){
     const tipo=document.getElementById('susTipo').value,city=document.getElementById('susCiudad').value;
     if(tipo&&!city){box.textContent='Elegí la ciudad para filtrar residentes o visitantes.';return;}
     const j=await api('buscar_suscriptores',{q:document.getElementById('qSus').value,tipo,ciudad_id:city});
-    const lista=j.results||[];
+    const lista=j.results||[],local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
+    if(local){
+     box.innerHTML=lista.map(s=>'<div class="item"><b>'+esc(s.nombre||'(sin nombre)')+'</b><div class="muted">'+esc(s.suscriptor_id)+'</div><div>'+Object.entries(s.vinculos_ciudades||{}).map(([city,link])=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:city})+' · '+esc(link.condicion||'Sin confirmar')).join(' / ')+'</div></div>').join('')||'<div class="muted">Sin resultados</div>';
+     return;
+    }
     box.innerHTML=lista.map(s=>`
       <div class="result" data-sid="${esc(s.suscriptor_id)}">
         <b>${esc(s.nombre||'(sin nombre)')}</b>
@@ -2013,6 +2066,7 @@ async function buscarAnu(){
 }
 
 async function detalleSus(id){
+  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL')return;
   document.getElementById('susListado').classList.add('hidden');document.getElementById('susFicha').classList.remove('hidden');
   const box=document.getElementById('detalleSuscriptor');box.textContent='Cargando...';
   try{const j=await api('detalle_suscriptor',{suscriptor_id:id});const x=j.suscriptor||{};const datos=[['Nombre',x.nombre],['Mail',x.mail],['ID',x.suscriptor_id||id],['Teléfono',x.telefono||x.whatsapp],['Residencia actual',x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.label(x.residencia_declarada):'Sin confirmar'],['Ciudad donde nació',x.ciudad_natal],['Ciudad que consulta',(x.ciudad_predeterminada_id||x.ciudad_id)?ghCiudadEtiqueta({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):''],['Vínculos por ciudad',Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>ghCiudadEtiqueta({ciudad_id:city})+': '+(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / ')],['Fecha de nacimiento declarada',x.fecha_nacimiento],['Estado',x.activo===false?'Inactivo':x.activo===true?'Activo':x.estado]].filter(function(p){return String(p[1]??'').trim();});box.innerHTML='<h2>'+esc(x.nombre||'Suscriptor')+'</h2>'+datos.map(function(p){return '<div class="kv"><b>'+esc(p[0])+'</b><span>'+(p[0]==='Residencia actual'&&x.residencia_declarada?window.GLD_CIUDAD_ETIQUETA.markup(x.residencia_declarada):p[0]==='Ciudad que consulta'&&(x.ciudad_predeterminada_id||x.ciudad_id)?window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:x.ciudad_predeterminada_id||x.ciudad_id}):p[0]==='Vínculos por ciudad'?Object.entries(x.vinculos_ciudades||{}).map(([city,link])=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:city})+': '+esc(link.condicion==='RESIDENTE'?'Residente':link.condicion==='VISITANTE_TURISTA'?'Visitante / turista':'Sin confirmar')).join(' / '):esc(p[1]))+'</span></div>';}).join('');informarAltura();}catch(e){box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
@@ -3463,6 +3517,17 @@ async function ghEliminarNivel(id){
 }
 async function ghCargarCatalogo(def){
  const box=document.getElementById(def.box);if(!box)return;
+ if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&['segmentos','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','prestaciones'].includes(def.tipo)){
+  box.textContent='Consultando catálogo…';
+  try{
+   if(GH_CATALOG_READ_TOKEN155!==TOKEN){GH_CATALOG_READ_CACHE155.clear();GH_CATALOG_READ_TOKEN155=TOKEN;}
+   const requested=TOKEN;
+   let j=GH_CATALOG_READ_CACHE155.get(def.tipo);
+   if(!j){j=await api('listar_catalogo',{tipo:def.tipo});if(requested!==TOKEN)return;GH_CATALOG_READ_CACHE155.set(def.tipo,j);}
+   box.innerHTML='<p class="muted">Consulta sin edición.</p>'+((j.results||[]).map(row=>'<div class="item"><b>'+esc(GLD_CLASSIFICATION.name(row)||row[def.idField]||row.id)+'</b> · '+(GLD_CLASSIFICATION.active(row)?'Activo':'Inactivo')+'</div>').join('')||'<p>Sin registros.</p>');
+  }catch(e){box.textContent=e.message;}
+  return;
+ }
  // No reconstruir formularios ya abiertos: preserva los cambios sin guardar.
  if(Array.isArray(GH_CATALOG_CACHE[def.tipo])&&box.querySelector('.item'))return;
  box.innerHTML='<div class="muted">Cargando...</div>';
@@ -4435,8 +4500,12 @@ function ghRolesLabel183(key){return ({
  'Actividades.aprobar':'Aprobar actividades','Actividades.rechazar':'Rechazar actividades',
  'Anunciantes.aprobar':'Aprobar anunciantes','Anunciantes.rechazar':'Rechazar anunciantes',
  'Anunciantes.modificar':'Revisar modificaciones de anunciantes','Publicidad.aprobar':'Aprobar publicidad','Publicidad.rechazar':'Rechazar publicidad','Promociones.aprobar':'Aprobar promociones','Promociones.rechazar':'Rechazar promociones',
- 'Personal.asignar moderadores':'Asignar moderadores','Personal.asignar vendedores':'Asignar vendedores'
+ 'Personal.asignar moderadores':'Asignar moderadores (histórico)','Personal.asignar vendedores':'Asignar vendedores (histórico)','Personal.asignar líderes territoriales':'Asignar líderes territoriales','Personal.asignar asesores comerciales':'Asignar asesores comerciales'
 })[key]||key;}
+function ghCanAssignRoles155(){
+ return GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||['Personal.asignar moderadores','Personal.asignar vendedores','Personal.asignar administradores','Personal.asignar líderes territoriales','Personal.asignar asesores comerciales'].some(action=>
+  GH_ADMIN_ACCESS.permisos?.acciones?.includes(action));
+}
 async function ghRolesCargar183(force=false){
  const out=document.getElementById('ghRolesReglas183'),status=document.getElementById('ghRolesEstado183'),btn=document.getElementById('ghRolesGuardar183');
  if(!out||!status||!btn)return;
@@ -4445,51 +4514,189 @@ async function ghRolesCargar183(force=false){
  try{
   const data=await ghAdminRequest_('/roles');
   if(!data.roles||!Array.isArray(data.operativos))throw Error('El servidor no entregó el catálogo de permisos.');
-  GH_ROLES_PACK183={roles:data.roles,operativos:data.operativos};
-  const roles=[['MODERADOR','Moderador']];
-  const available=new Set(data.operativos);
-  out.innerHTML=roles.map(([id,label])=>{
-   const saved=new Set(data.roles[id]||[]);
-   const actions=id==='MODERADOR'?data.operativos.filter(x=>!x.startsWith('Personal.')):[];
-   return '<fieldset class="item" style="margin:10px 0"><legend><strong>'+esc(label)+'</strong></legend>'+
-    (actions.length?actions.map(k=>'<label class="gh-mod-check"><input type="checkbox" data-gh-rule-role183="'+esc(id)+'" data-gh-rule-action183="'+esc(k)+'" '+(saved.has(k)?'checked':'')+'><span>'+esc(ghRolesLabel183(k))+'</span></label>').join(''):'<p class="muted">Sin permisos operativos configurables.</p>')+
-    '<p class="muted">Solo se muestran acciones soportadas por el servidor. Habilitar una acción general no reemplaza la asignación por persona y ciudad.</p></fieldset>';
-  }).join('')+'<p class="muted"><strong>Supervisor y Vendedor:</strong> su asignación individual, comisiones y alcance geográfico se gestionan en Administración → Roles internos. No se muestran casillas de moderación para funciones comerciales, ni permisos que el servidor todavía no autoriza.</p><p class="muted"><strong>Moderación de contenidos:</strong> Publicidad, Promociones y modificaciones de anunciantes requieren habilitación general del rol y permiso individual, además de un territorio asignado. Empleo, contenido +18 y las decisiones de administración de fichas permanecen reservados a Gran Hermano.</p>';
+  if(!data.matriz||!data.asignables||typeof data.revision!=='string')throw Error('La matriz vigente todavía no está disponible.');
+  GH_ROLES_PACK183={roles:data.roles,advertiserRoles:data.advertiserRoles,advertiserActions:data.advertiserActions,revision:data.revision};
+  const labelsInternos={ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'};
+  const roles=[...(data.perfiles||[]),...(data.perfiles_historicos||[])].filter(role=>Array.isArray(data.asignables[role])).map(role=>[role,labelsInternos[role]||role]);
+  const catalog=data.catalogo;
+  if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
+  const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
+  const rows=Object.entries(catalog).flatMap(([group,actions])=>(Array.isArray(actions)?actions:[]).map(action=>{
+   const key=group+'.'+action;
+   const cells=roles.map(([id,label])=>{
+    const supported=data.asignables[id].includes(key);
+    if(!supported)return '<td>—</td>';
+    const saved=(data.roles[id]||[]).includes(key);
+    return '<td><input type="checkbox" aria-label="'+esc(label+' · '+ghRolesLabel183(key))+'" data-gh-rule-role183="'+esc(id)+'" data-gh-rule-action183="'+esc(key)+'" '+(saved?'checked ':'')+(canEdit?'':'disabled')+'></td>';
+   }).join('');
+   const classification=data.clasificacion?.[key];
+   const state=classification?.estado==='DELEGABLE'?'Delegable':classification?.estado==='RESERVADA'?'Reservada a Superadministración':classification?.estado==='INAPLICABLE'?'Inaplicable':'No acreditada';
+   return '<tr><th scope="row">'+esc(group+' · '+action)+'<div class="muted">'+esc(state)+'</div></th><td title="'+esc(classification?.motivo||'')+'">'+esc(classification?.motivo||'')+'</td>'+cells+'</tr>';
+  })).join('');
+  const summary=entries=>'<div style="overflow-x:auto"><table><thead><tr><th scope="col">Rol</th><th scope="col">Facultades</th><th scope="col">Quién asigna</th><th scope="col">Jurisdicción</th></tr></thead><tbody>'+
+   entries.map(row=>'<tr><th scope="row">'+esc(row.rol)+'</th><td>'+esc(row.facultades.join(', ')||'Según las reglas y la asignación individual')+'</td><td>'+esc(row.asignacion)+'</td><td>'+esc(row.jurisdiccion)+'</td></tr>').join('')+
+   '</tbody></table></div>';
+  const advertiserProfiles=['PROPIETARIO','ADMINISTRADOR','MANAGER'];
+  const advertiserSupported=data.advertiserSupported,advertiserRoles=data.advertiserRoles;
+  if(!advertiserSupported||!advertiserRoles)throw Error('No está disponible la definición de facultades de Anunciante.');
+  const labels={modificar_datos:'Modificar datos y sedes',empleo:'Empleo',promos:'Promociones',eventos:'Eventos VIP',eventos_free:'Eventos Free',actividades:'Actividades',publicidad:'Publicidad',turnos_farma:'Farmacias',efemerides:'Efemérides'};
+  const advertiserRows=[...new Set(advertiserProfiles.flatMap(role=>advertiserSupported[role]))].map(key=>{
+   const cells=advertiserProfiles.map(role=>{
+    if(!advertiserSupported[role].includes(key))return '<td>—</td>';
+    const locked=role==='PROPIETARIO'&&key==='modificar_datos';
+    return '<td><input type="checkbox" aria-label="'+esc(role+' · '+(labels[key]||key))+'" data-gh-advertiser-role155="'+esc(role)+'" data-gh-advertiser-action155="'+esc(key)+'" '+(advertiserRoles[role].includes(key)?'checked ':'')+(!canEdit||locked?'disabled':'')+'></td>';
+   }).join('');
+   return '<tr><th scope="row">'+esc(labels[key]||key)+'</th>'+cells+'</tr>';
+  }).join('');
+  const actionSupported=data.advertiserActionSupported,actionRoles=data.advertiserActions;
+  if(!actionSupported||!actionRoles||!Array.isArray(data.advertiserActionLocked))throw Error('No está disponible la matriz por acción.');
+  const actionRows=[...new Set(advertiserProfiles.flatMap(role=>actionSupported[role]))].map(key=>{
+   const [module,action]=key.split('.');
+   const label=(labels[module]||module)+' · '+action;
+   return '<tr><th scope="row">'+esc(label)+'</th>'+advertiserProfiles.map(role=>{
+    if(!actionSupported[role].includes(key))return '<td>—</td>';
+    const locked=role==='PROPIETARIO'&&data.advertiserActionLocked.includes(key);
+    return '<td><input type="checkbox" aria-label="'+esc(role+' · '+label)+'" data-gh-action-role155="'+esc(role)+'" data-gh-action-key155="'+esc(key)+'" '+(actionRoles[role].includes(key)?'checked ':'')+(!canEdit||locked?'disabled':'')+'></td>';
+   }).join('')+'</tr>';
+  }).join('');
+  out.innerHTML='<h4>Roles internos</h4>'+summary(data.matriz.internos)+
+   '<h4>Facultades por rol interno</h4><p class="muted">El guion indica que la facultad no se delega en ese rol. La clasificación proviene del servidor; una facultad no acreditada no se puede otorgar.</p>'+
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th><th scope="col">Alcance y motivo</th>'+roles.map(([,label])=>'<th scope="col">'+esc(label)+'</th>').join('')+'</tr></thead><tbody>'+rows+'</tbody></table></div>'+
+   '<h4>Roles de anunciantes</h4>'+summary(data.matriz.anunciantes)+
+   '<h4>Facultades por rol de Anunciante</h4><p class="muted">La facultad general limita el acceso de cada rol. Se mantiene la asignación individual y el plan del anunciante. La titularidad y las facultades esenciales del propietario no se modifican aquí.</p>'+
+   '<div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+advertiserRows+'</tbody></table></div>'+
+   '<h4>Acciones por funcionalidad</h4><p class="muted">Cada acción queda limitada por el módulo, la asignación individual y las reglas existentes de publicación.</p><div style="overflow-x:auto"><table><thead><tr><th scope="col">Funcionalidad y acción</th>'+advertiserProfiles.map(role=>'<th scope="col">'+esc(role)+'</th>').join('')+'</tr></thead><tbody>'+actionRows+'</tbody></table></div>';
+  if(ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar'))ghRolesAsignacion155(out,data,canEdit);
   btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
   status.textContent=btn.disabled?'Consulta disponible; solo Gran Hermano principal modifica reglas.':'Reglas actuales cargadas. Podés cambiar los permisos habilitados y guardarlos.';
  }catch(e){GH_ROLES_PACK183=null;out.textContent='No se pudieron cargar las reglas.';status.textContent=String(e.message||e);}
  informarAltura();
 }
+function ghRolesAsignacion155(host,policy,principal){
+ const form=document.createElement('form');
+ form.id='ghAsignacion155';
+ form.innerHTML='<h4>Asignación individual de Gran Hermano</h4>'+
+  '<label>ID del suscriptor<input name="sid" required></label> <button type="submit">Consultar asignación</button>'+
+  '<fieldset hidden><legend>Asignación y jurisdicción</legend><label>Rol<select name="perfil"></select></label>'+
+  '<label><input name="activo" type="checkbox"> Acceso habilitado</label>'+
+  '<label>Ciudades asignadas<select name="ciudades" multiple size="6"></select></label>'+
+  '<label data-leader hidden>ID del líder territorial<input name="lider_territorial_id"></label>'+
+  '<div data-actions></div><button type="button" data-save>Guardar asignación</button></fieldset><p role="status"></p>';
+ const fields=form.elements,panel=form.querySelector('fieldset'),status=form.querySelector('[role=status]');
+ const actions=form.querySelector('[data-actions]'),save=form.querySelector('[data-save]'),leader=form.querySelector('[data-leader]');
+ let assignment=null,sid='',revision='';
+ const leaderIsActor=()=>GH_ADMIN_ACCESS.perfil==='LIDER_TERRITORIAL';
+ const renderLeader=()=>{
+  const advisor=fields.perfil.value==='ASESOR_COMERCIAL';
+  leader.hidden=!advisor;
+  fields.lider_territorial_id.required=advisor&&fields.activo.checked;
+  if(advisor&&leaderIsActor())fields.lider_territorial_id.value=GH_ADMIN_ACCESS.sid||'';
+  fields.lider_territorial_id.readOnly=leaderIsActor();
+ };
+ host.append(form);
+ const renderActions=selected=>{
+  const role=fields.perfil.value;
+  const allowed=(policy.asignables[role]||[]).filter(action=>(policy.roles[role]||[]).includes(action)&&
+   (principal||GH_ADMIN_ACCESS.permisos?.acciones?.includes(action)));
+  actions.replaceChildren();
+  for(const action of allowed){
+   const label=document.createElement('label'),input=document.createElement('input');
+   input.type='checkbox';input.value=action;input.checked=selected.includes(action);
+   label.append(input,' '+ghRolesLabel183(action));actions.append(label);
+  }
+ };
+ fields.sid.oninput=()=>{panel.hidden=true;sid='';};
+ fields.perfil.onchange=()=>{renderActions([...actions.querySelectorAll(':checked')].map(input=>input.value));renderLeader();};
+ fields.activo.onchange=renderLeader;
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const requested=fields.sid.value.trim();
+  panel.hidden=true;sid='';status.textContent='Consultando asignación…';
+  try{
+   const [result,territory]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
+   if(fields.sid.value.trim()!==requested)return;
+   assignment=result.personal;revision=result.revision;
+   const authorizedProfiles=(policy.perfiles_asignables||[]).filter(role=>
+    (policy.perfiles||[]).includes(role)||assignment?.perfil===role);
+   const profiles=authorizedProfiles.filter(role=>Array.isArray(policy.asignables[role])&&((policy.perfiles||[]).includes(role)||assignment?.perfil===role));
+   if(assignment&&!profiles.includes(assignment.perfil))profiles.push(assignment.perfil);
+   fields.perfil.replaceChildren(...profiles.map(role=>new Option(({ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'})[role]||role,role)));
+   fields.perfil.value=assignment?.perfil||profiles[0];
+   fields.activo.checked=assignment?.activo===true;
+   fields.lider_territorial_id.value=assignment?.lider_territorial_id||'';
+   renderLeader();
+   fields.ciudades.replaceChildren(...(territory.ciudades||[]).filter(city=>principal||
+    (GH_ADMIN_ACCESS.ciudades||[]).includes(String(city.ciudad_id||city.id))).map(city=>{
+     const id=String(city.ciudad_id||city.id);
+     return new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),id,false,(assignment?.ciudades||[]).includes(id));
+    }));
+   renderActions(assignment?.acciones||[]);sid=requested;panel.hidden=false;status.textContent='';
+   save.hidden=!authorizedProfiles.length||result.editable!==true||!ghCanAssignRoles155()||!!assignment&&!authorizedProfiles.includes(assignment.perfil);
+   for(const control of panel.querySelectorAll('input,select'))control.disabled=save.hidden;
+  }catch(e){if(fields.sid.value.trim()===requested)status.textContent=String(e.message||e);}
+ };
+ save.onclick=async()=>{
+  if(!sid||sid!==fields.sid.value.trim()||panel.hidden||save.hidden||save.disabled)return;
+  if(!form.reportValidity())return;
+  const target=sid,personal={perfil:fields.perfil.value,activo:fields.activo.checked,lider_territorial_id:fields.perfil.value==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
+   ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll(':checked')].map(input=>input.value)};
+  const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
+  if(assignment&&assignment.perfil===personal.perfil&&assignment.activo===personal.activo&&(assignment.lider_territorial_id||'')===personal.lider_territorial_id&&
+    equal(assignment.ciudades,personal.ciudades)&&equal(assignment.acciones,personal.acciones)){
+   status.textContent='No hay cambios para guardar.';return;
+  }
+  save.disabled=true;
+  try{
+   const result=await ghAdminRequest_('/access',{suscriptor_id:target,revision,...personal},'POST');
+   if(sid!==target)return;
+   assignment=result.personal;revision=result.revision;status.textContent=result.message||'Asignación confirmada.';
+  }catch(e){if(sid===target)status.textContent=String(e.message||e);}
+  finally{save.disabled=false;}
+ };
+}
 async function ghRolesGuardar183(){
  const status=document.getElementById('ghRolesEstado183'),btn=document.getElementById('ghRolesGuardar183');
  if(!GH_ROLES_PACK183||GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
  const roles=structuredClone(GH_ROLES_PACK183.roles);
- for(const role of ['MODERADOR','VENDEDOR']){
+ for(const role of Object.keys(roles)){
   const old=Array.isArray(roles[role])?roles[role]:[];
   const changed=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]:checked')].map(x=>x.dataset.ghRuleAction183));
   const editable=new Set([...document.querySelectorAll('[data-gh-rule-role183="'+role+'"]')].map(x=>x.dataset.ghRuleAction183));
   roles[role]=[...old.filter(x=>!editable.has(x)),...changed];
  }
+ const advertiserRoles=structuredClone(GH_ROLES_PACK183.advertiserRoles);
+ for(const role of Object.keys(advertiserRoles)){
+  const inputs=[...document.querySelectorAll('[data-gh-advertiser-role155="'+role+'"]')];
+  const editable=new Set(inputs.filter(input=>!input.disabled).map(input=>input.dataset.ghAdvertiserAction155));
+  advertiserRoles[role]=[...advertiserRoles[role].filter(key=>!editable.has(key)),...inputs.filter(input=>!input.disabled&&input.checked).map(input=>input.dataset.ghAdvertiserAction155)];
+ }
+ const advertiserActions=structuredClone(GH_ROLES_PACK183.advertiserActions);
+ for(const role of Object.keys(advertiserActions)){
+  const inputs=[...document.querySelectorAll('[data-gh-action-role155="'+role+'"]')].filter(input=>!input.disabled);
+  const editable=new Set(inputs.map(input=>input.dataset.ghActionKey155));
+  advertiserActions[role]=[...advertiserActions[role].filter(key=>!editable.has(key)),...inputs.filter(input=>input.checked).map(input=>input.dataset.ghActionKey155)];
+ }
+ const same=(next,old)=>Object.keys(next).every(role=>Array.isArray(old[role])&&next[role].length===old[role].length&&next[role].every(key=>old[role].includes(key)));
+ if(same(roles,GH_ROLES_PACK183.roles)&&same(advertiserRoles,GH_ROLES_PACK183.advertiserRoles)&&same(advertiserActions,GH_ROLES_PACK183.advertiserActions)){status.textContent='No hay cambios para guardar.';return;}
  btn.disabled=true;status.textContent='Comprobando reglas antes de guardar…';
  try{
-  const latest=await ghAdminRequest_('/roles');
-  if(JSON.stringify(latest.roles)!==JSON.stringify(GH_ROLES_PACK183.roles))throw Error('Las reglas cambiaron en otra sesión. Actualizá antes de guardar.');
-  const result=await ghAdminRequest_('/roles',{roles},'POST');
+  const result=await ghAdminRequest_('/roles',{roles,advertiserRoles,advertiserActions,revision:GH_ROLES_PACK183.revision},'POST');
   if(!result.success)throw Error('El servidor no confirmó el guardado.');
-  GH_ROLES_PACK183.roles=result.roles;
+  GH_ROLES_PACK183={roles:result.roles,advertiserRoles:result.advertiserRoles,advertiserActions:result.advertiserActions,revision:result.revision};
   status.textContent='Reglas guardadas. El acceso de cada persona sigue sujeto a su asignación individual y a los permisos operativos del servidor.';
  }catch(e){status.textContent='No se confirmaron los cambios: '+String(e.message||e);}
  finally{btn.disabled=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';}
 }
 
 function ghSelectConfig(name){
+  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!(GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&GH_CATALOG_READ155.has(name)))name='roles_internos';
   if(name==='resumen_planes')name='funcionalidades';
   if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
   ghNavWrite({cfg:name});
   document.querySelectorAll('#cfgTabs [data-cfg]').forEach(x=>x.classList.toggle('active',x.dataset.cfg===name));
   document.querySelectorAll('[data-cfgpane]').forEach(x=>x.classList.toggle('hidden',x.getAttribute('data-cfgpane')!==name));
   if(name==='terminos')ghCargarTerminos();
-  else if(name==='roles_internos')ghRolesCargar183();
+  else if(name==='roles_internos')return ghRolesCargar183();
   else if(name==='nodos')ghCargarNodos();
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
   else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',terminos_busqueda:'cfgTerminosBusqueda',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
@@ -4579,10 +4786,11 @@ async function ghPublicacionesV77(){
    for(const x of j.results||[])items.set(x.collection+':'+x.id,x);offset=j.next_offset;
   }while(offset!==null&&offset!==undefined);
   const rows=[...items.values()];count.textContent='('+rows.length+')';
-  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+(x.ciudades||[]).map(id=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:id})).join(' / ')+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details><button onclick="ghRetirarPublicacionV77(\''+esc(x.collection)+'\',\''+esc(x.id)+'\')">Retirar publicación</button></div>').join('')||'<p>No hay publicaciones recientes.</p>';
+  box.innerHTML=rows.map(x=>'<div class="item"><b>'+esc(x.tipo)+' · '+esc(x.nombre)+'</b><p>'+esc(x.fecha)+' · '+(x.ciudades||[]).map(id=>window.GLD_CIUDAD_ETIQUETA.markup({ciudad_id:id})).join(' / ')+' · ID '+esc(x.id)+'</p><details><summary>Ver publicación</summary><pre>'+esc(JSON.stringify(x.publicacion,null,2))+'</pre></details>'+(Array.isArray(x.acciones_administrativas)?x.acciones_administrativas:['retirar']).map(action=>'<button data-recent-action="'+esc(action)+'" data-recent-collection="'+esc(x.collection)+'" data-recent-id="'+esc(x.id)+'">'+esc(({retirar:'Retirar publicación',pausar:'Pausar publicación',eliminar:'Eliminar publicación'})[action]||action)+'</button>').join('')+'</div>').join('')||'<p>No hay publicaciones recientes.</p>';
+  for(const button of box.querySelectorAll('[data-recent-action]'))button.onclick=()=>ghRetirarPublicacionV77(button.dataset.recentCollection,button.dataset.recentId,button.dataset.recentAction);
  }catch(e){count.textContent='(sin comprobar)';box.textContent=e.message;}informarAltura();
 }
-async function ghRetirarPublicacionV77(collection,id){if(!confirm('¿Retirar esta publicación de la vista pública?'))return;try{const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publications/recent',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({collection,id,action:'retirar'})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);alert('Publicación retirada.');}catch(e){alert(e.message);}}
+async function ghRetirarPublicacionV77(collection,id,action='retirar'){const labels={retirar:'retirar',pausar:'pausar',eliminar:'eliminar definitivamente'};if(!Object.hasOwn(labels,action)||!confirm('¿Querés '+labels[action]+' esta publicación?'))return;try{const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publications/recent',{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({collection,id,action})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message);alert('Operación confirmada.');await ghPublicacionesV77();}catch(e){alert(e.message);}}
 
 </script>
 
@@ -4612,9 +4820,16 @@ function ghGoPending(tipo){
  const id=tipo==='EVENTO_FREE'?'eventosFreeArea':tipo==='EVENTO'?'eventosVipArea':tipo==='ACTIVIDAD'?'actividadesAdminList':tipo==='EMPLEO'?'empleoRevisionArea':tipo==='PROMO'?'promosRevisionArea':tipo==='PUBLICIDAD'?'publicidadesRevisionArea':tipo==='SOLICITUD'?'anunciantesSolicitudesArea':'anunciantesRevisionArea';
  document.getElementById(id)?.scrollIntoView({behavior:'auto',block:'start'});informarAltura();
 }
+function ghPuedeResolver155(tipo,decision,source){
+ if(GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL')return true;
+ if(source==='adulto')return false;
+ const area={EVENTO:'Eventos',ACTIVIDAD:'Actividades',ANUNCIANTE:'Anunciantes',PROMO:'Promociones',PUBLICIDAD:'Publicidad',EMPLEO:'Empleo'}[tipo];
+ const key=tipo==='ANUNCIANTE'&&source==='normal'?'Anunciantes.modificar':area+'.'+decision.toLowerCase();
+ return !!area&&GH_ADMIN_ACCESS.permisos?.acciones?.includes(key);
+}
 function ghReviewCard(x){
  const tipo=x.tipo,id=x.id;
- const action=(source,title,decision)=>'<button onclick="ghResolverRevisionUnificada(\''+source+'\',\''+esc(tipo)+'\',\''+esc(id)+'\',\''+decision+'\')">'+title+'</button>';
+ const action=(source,title,decision)=>!ghPuedeResolver155(tipo,decision,source)?'':'<button onclick="ghResolverRevisionUnificada(\''+source+'\',\''+esc(tipo)+'\',\''+esc(id)+'\',\''+decision+'\')">'+title+'</button>';
  let actions='';
  if(x.adulto)actions+=action('adulto','Aprobar clasificación +18','APROBAR')+action('adulto','Rechazar clasificación +18','RECHAZAR');
  if(x.normal&&(!x.adulto||String(x.motivo_revision||'').trim()))actions+=action('normal','Aprobar publicación','APROBAR')+action('normal','Rechazar publicación','RECHAZAR');
@@ -4664,6 +4879,7 @@ function ghAplicarRevisionResuelta_(tipo,id,decision,result){
 }
 
 async function ghResolverRevisionUnificada(source,tipo,id,decision){
+ if(!ghPuedeResolver155(tipo,decision,source))return;
  if(!confirm(decision==='APROBAR'?'¿Aprobar este contenido?':'¿Rechazar este contenido?'))return;
  const path=source==='adulto'?'/superadmin/adult-review':['EVENTO','ACTIVIDAD'].includes(tipo)?'/superadmin/moderation/resolve':'/superadmin/publications/blocked';
  try{const r=await fetch(TERRITORY_API_ORIGIN+path,{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({tipo:source==='adulto'&&tipo==='ANUNCIANTE'?'ANUNCIO':tipo,id,decision})}),j=await r.json();if(!r.ok||!j.success)throw new Error(j.message||'No se pudo resolver.');ghAplicarRevisionResuelta_(tipo,id,decision,j);if(tipo==='PROMO')window.ghPromosLoadV91?.(true);if(tipo==='EMPLEO'){const f=document.getElementById('empleoAdminFrame');if(f.src)f.contentWindow.location.reload();}}catch(e){alert(e.message);}

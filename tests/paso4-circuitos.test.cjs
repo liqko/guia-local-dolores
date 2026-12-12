@@ -615,30 +615,40 @@ test('P4-0006: verificación compacta aplica la máscara y no guarda contenido p
  assert.deepEqual(saved,[]);
 });
 
-test('P4-0025: la base de relaciones omite la revisión sin perder bajas de deltas',async()=>{
- const base=worker.slice(worker.indexOf('  async function revision(key)'),worker.indexOf('  async function relationRows('));
- const reader=worker.slice(worker.indexOf('  const advertiserRelationKey104='),worker.indexOf('  async function relationOwners('));
- assert(base&&reader);
- const key='gh:advertiser-relations:v104:A';
- const stored=new Map([
-  [key+':initial',JSON.stringify({version:46,data:[{id:'A-1'},{id:'A-2'}]})],
-  [key+':delta:A-1',JSON.stringify({id:'A-1',deleted:true})],
-  [key+':delta:A-3',JSON.stringify({id:'A-3',data:{id:'A-3'}})]
- ]);
- async function run(code){
-  const calls=[];
-  const kv={async get(k){calls.push(['get',k]);return stored.get(k);},
-   async list({prefix}){calls.push(['list',prefix]);return {keys:[...stored.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}};
-  const read=Function('kv','text','db','remember','dirty',base+code+';return cachedAdvertiserRelations104;')(
-   kv,v=>String(v??''),{queryEqual(){assert.fail('La base caliente no requiere Firestore');}},(_c,rows)=>rows,new Set());
-  return {rows:await read('A'),calls};
- }
- const before=await run(reader.replace("read(key,'initial')","read(key)"));
- const after=await run(reader);
- assert.deepEqual(after.rows,[{id:'A-2'},{id:'A-3'}]);
- assert.deepEqual(after.rows,before.rows);
- assert.deepEqual(before.calls,[['get',key+':revision'],...after.calls]);
- assert.equal(after.calls.filter(([op])=>op==='list').length,1);
+test('P4-0025: revisión fuente autoritativa, una clave caliente y bajas aun con KV atrasado',async()=>{
+ const api=await import('data:text/javascript;base64,'+Buffer.from(worker+'\nexport {withPrivateCacheV46,requestDb119,ownershipSnapshot155};').toString('base64'));
+ const key='gh:advertiser-relations:v104:A:initial',historical='gh:advertiser-relations:v104:A:delta:R0';
+ let fence={doc:{id:'A',revision_titularidad:'V1'},updateTime:'T1'};
+ let rows=[{id:'R1',anunciante_id:'A',suscriptor_id:'S1',activo:true}];
+ const stored=new Map([[key,JSON.stringify({version:46,data:[{id:'R0',anunciante_id:'A',suscriptor_id:'S0',activo:true}]})],[historical,JSON.stringify({id:'R0',data:{id:'R0',suscriptor_id:'S0',activo:true},deleted:false})]]);
+ const trace=[],source=[];let changeDuringRead=false;
+ const env={GLD_CACHE_KV:{
+  async get(k){trace.push(['get',k]);return stored.get(k)??null;},
+  async put(k,v){trace.push(['put',k]);stored.set(k,v);},
+  async delete(k){trace.push(['delete',k]);stored.delete(k);},
+  async list({prefix}){assert.fail('No debe listar deltas: '+prefix);}
+ }};
+ const raw={
+  async getVersioned(c,id){source.push(['getVersioned',c,id]);return structuredClone(fence);},
+  async queryEqual(c,f,v,limit){source.push(['query',c,f,v,limit]);if(changeDuringRead)fence={doc:{id:'A',revision_titularidad:'V3'},updateTime:'T3'};return structuredClone(rows);}
+ };
+ const fresh=()=>api.withPrivateCacheV46(api.requestDb119(raw,{}),env);
+ const read=async db=>(await api.ownershipSnapshot155(db,'A')).rows;
+ assert.deepEqual(await read(fresh()),rows);
+ assert.deepEqual(trace,[['get',key],['put',key]]);
+ assert.deepEqual(source,[['getVersioned','anunciantes_administracion','A'],['query','suscriptor_anunciante','anunciante_id','A',501],['getVersioned','anunciantes_administracion','A']]);
+ const old=stored.get(key);trace.length=source.length=0;
+ const sameRequest=fresh();assert.deepEqual(await read(sameRequest),rows);assert.deepEqual(await read(sameRequest),rows);
+ assert.deepEqual(trace,[['get',key]]);assert.deepEqual(source,[['getVersioned','anunciantes_administracion','A']]);
+ trace.length=source.length=0;
+ assert.deepEqual(await read(fresh()),rows);assert.deepEqual(await read(fresh()),rows);
+ assert.deepEqual(trace,[['get',key],['get',key]]);
+ assert.deepEqual(source,[['getVersioned','anunciantes_administracion','A'],['getVersioned','anunciantes_administracion','A']]);
+ fence={doc:{id:'A',revision_titularidad:'V2'},updateTime:'T2'};rows=[];stored.set(key,old);trace.length=source.length=0;
+ assert.deepEqual(await read(fresh()),[]);
+ assert.deepEqual(trace,[['get',key],['put',key]]);assert.equal(JSON.parse(stored.get(key)).relation_revision,'V2');
+ stored.set(key,old);changeDuringRead=true;trace.length=0;
+ await assert.rejects(read(fresh()),{status:409});assert.deepEqual(trace,[['get',key]]);
 });
 
 test('P4-0035-T08: Favoritos devuelve 401 ante una sesión denegada',async()=>{
@@ -789,4 +799,22 @@ test('P4-0006: Guía y Publicidad no abren otro circuito público ante fallo de 
  assert.deepEqual(guideRow.results,[{anunciante_id:'A',bloqueado18:true}]);
  assert.deepEqual(adsRow,{success:true,distribucion:{habilitado:true},publicidades:[{publicidad_id:'P'}]});
  for(const [spec,value] of fixtures)t.diagnostic(spec.field+': '+Buffer.byteLength(JSON.stringify(value))+' → '+Buffer.byteLength(JSON.stringify(compact(value,spec)))+' B');
+});
+
+
+test('P4-0035-T05: cambio de ciudad confirmado, reintento sin segunda escritura y CAS',async()=>{
+ const start=worker.indexOf('async function updateSubscriberCityV2(');
+ const end=worker.indexOf('/** @param {GLDSubscriberMutation231}',start);
+ assert(start>=0&&end>start);
+ const update=Function('session','text46','truthy4','httpError','publicProfile',worker.slice(start,end)+';return updateSubscriberCityV2;')(async()=>({sid:'S'}),v=>String(v??'').trim(),v=>v===true,(m,status)=>Object.assign(Error(m),{status}),s=>({ciudad_predeterminada_id:s.ciudad_predeterminada_id}));
+ let row={id:'S',activo:true,ciudad_predeterminada_id:'A'},revision='r1',lost=true,reads=0,writes=0,cacheReads=0;
+ const db={async getVersioned(c,id){assert.equal(c,'suscriptores');assert.equal(id,'S');reads++;return {doc:{...row},updateTime:revision};},async patch(c,id,p,options){assert.equal(c,'suscriptores');assert.equal(id,'S');assert.equal(options.mustExist,true);assert.equal(options.updateTime,revision);writes++;row={...row,...p};revision='r2';if(lost){lost=false;throw Error('respuesta perdida');}return {...row};}};
+ const cache={async get(key){assert.equal(key,'territorio:public:v1');cacheReads++;return {ciudades:[{id:'A'},{id:'B'}]};}};
+ const run=city=>update({env:{},request:{},db,cache,body:{ciudad_id:city}});
+ assert.equal((await run('A')).updated,false);assert.equal(writes,0);
+ await assert.rejects(run('B'),/respuesta perdida/);assert.equal(row.ciudad_predeterminada_id,'B');assert.equal(writes,1);
+ const recovered=await run('B');assert.equal(recovered.updated,false);assert.equal(recovered.suscriptor.ciudad_predeterminada_id,'B');assert.equal(writes,1);
+ assert.equal(reads,3);assert.equal(cacheReads,3);
+ assert.equal((await run('A')).updated,true);assert.equal(writes,2);
+ await assert.rejects(run('X'),/no existe/);assert.equal(writes,2);
 });

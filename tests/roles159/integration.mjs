@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace} from '../guia/sqlite-namespace.mjs';
+import {sqliteNamespace,prepareRelationsFixture192} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -10,7 +10,7 @@ const env={SERVER_SECRET:'test-only',FIREBASE_PROJECT_ID:'test',FIREBASE_CLIENT_
 function seed(c,id,data){rows.set(c+'/'+id,{id,...data});}
 function encode(v){if(v===null)return {nullValue:null};if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};if(typeof v==='object')return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,encode(v)]))}};if(typeof v==='boolean')return {booleanValue:v};if(typeof v==='number')return {integerValue:String(v)};return {stringValue:String(v)};}
 function decode(v){if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields).map(([k,v])=>[k,decode(v)]));if('arrayValue'in v)return v.arrayValue.values.map(decode);if('nullValue'in v)return null;return v.stringValue??v.booleanValue??Number(v.integerValue);}
-function doc(c,id,data){return {updateTime:data._version||'2026-10-12T12:00:00.000000Z',name:'projects/test/databases/(default)/documents/'+c+'/'+id,fields:Object.fromEntries(Object.entries(data).filter(([k])=>k!=='id').map(([k,v])=>[k,encode(v)]))};}
+function doc(c,id,data){return {updateTime:data._version||'2026-10-12T12:00:00.000000Z',name:'projects/test/databases/(default)/documents/'+c+'/'+id,fields:Object.fromEntries(Object.entries(data).filter(([k])=>k!=='id'&&k!=='_version').map(([k,v])=>[k,encode(v)]))};}
 seed('suscriptores','S',{nombre:'Propietario de prueba',mail:'persona@test.invalid',clave:'test-password',activo:true,email_verificado:true,tipo_usuario:'RESIDENTE',ciudad_origen_otro:'Córdoba'});
 seed('suscriptor_anunciante','R',{suscriptor_id:'S',anunciante_id:'A',anunciante_nombre:'Comercio',rol:'PROPIETARIO',permisos:'TURNOS_FARMA,PROMOS,EVENTOS,EVENTOS_FREE,ACTIVIDADES,EFEMERIDES',activo:true});
 seed('anunciantes_administracion','A',{funcionalidades:'PUBLICIDAD,FARMACIAS',turnos_farma:'*',funcionalidades_config:{PUBLICIDAD:{activas_max:3,guardadas_max:6,cambios_activos_por_dia_max:5}}});
@@ -54,7 +54,16 @@ values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'C
 values.set('catalogs:commerce:v1',JSON.stringify({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]}));
 let token='';
 async function call(path,body){calls.length=0;const make=()=>new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})});let r=await worker.fetch(make(),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0);await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(make(),env);}return {r,j:await r.json(),calls:[...calls]};}
-env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
+const namespace=sqliteNamespace(env,GldPublicCache119);
+env.GLD_PUBLIC_CACHE={...namespace,get(name){
+ const actor=namespace.get(name);
+ if(name!=='city-book-shared-v1')return actor;
+ return {async fetch(request){
+  const body=await request.clone().json();
+  if(body.op==='city-book-territory232')return Response.json({cutoff:Date.UTC(2026,11,10,4),data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'D',ciudad_visible:'DOLORES'}]}});
+  return actor.fetch(request);
+ }};
+}};
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
 globalThis.__circuitCapture=r=>reports.push(structuredClone(r));
 for(const method of Object.keys(physical)){const original=env.GLD_CACHE_KV[method].bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV[method]=async(...args)=>{physical[method]++;return original(...args);};}
@@ -88,6 +97,7 @@ try{
  // Real implementation with an isolated Firestore/KV/DO fixture: never production data.
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
+ await prepareRelationsFixture192(env);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
  values.set('admin:index:advertisers:v2',JSON.stringify({results:[{id:'A',nombre:'Comercio',aprobado:true,ciudad_ids:['D'],secret:'NO_PUBLICAR'}]}));
@@ -158,7 +168,49 @@ try{
  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],revision:rel.revision})).j;
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/empleo/panel?anunciante_id=A');await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
- const lastManager=ownerToken;ownerToken=initialOwner;
+ ownerToken=initialOwner;
+ for(const allowed of [true,false,true]){
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,permisos:['EMPLEO'],permisos_accion:allowed?['empleo.consultar']:[],revision:rel.revision})).j;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const panel=await assertStatus('owner','/empleo/panel?anunciante_id=A',undefined,allowed?200:403);
+  if(allowed)assert.deepEqual(panel.j.acciones,['consultar']);
+  for(const action of ['guardar','renovar','pausar','eliminar']){
+   const denied=await assertStatus('owner','/empleo',{anunciante_id:'A',action,payload:{}},403);
+   assert(!denied.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)));
+  }
+  ownerToken=initialOwner;
+ }
+ // PR125: persistencia efectiva de Evento VIP delegado y revocación exclusiva de eventos.crear.
+ {
+  values.set('admin:catalogs:v2',JSON.stringify({version:2,moderacion_18:[],eventos_categorias:[{categoria_id:'CAT-EV',nombre:'Música',activo:true}]}));
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar','eventos.crear'],activo:true,revision:rel.revision})).j;
+  const vipManagerTok=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  ownerToken=vipManagerTok;
+  const vipBody={action:'createVipEvent',advertiserId:'A',operation_id:'44444444-4444-4444-8444-444444444444',payload:{nombre_evento:'Recital Delegado VIP',categoria_id:'CAT-EV',descripcion:'Evento creado por Manager con facultad eventos.crear',ciudad_id:'D',ciudad_ids:['D'],lugar:'Plaza Principal',fecha_desde:'2027-01-15',hora_inicio:'20:00',programacion:[{fecha:'2027-01-15',hora_inicio:'20:00',ciudad_id:'D',lugar:'Plaza Principal',direccion:'Plaza Principal 100'}]}};
+  const createdVip=await ok('owner','/events-new',vipBody);
+  const vipId=String(createdVip.j.evento_id||createdVip.j.evento?.evento_id||createdVip.j.id||'');
+  assert.ok(vipId,'createVipEvent debe devolver identificador del evento');
+  const persistedVip=rows.get('eventos/'+vipId);
+  assert.ok(persistedVip,'Evento VIP debe quedar persistido en eventos/'+vipId);
+  assert.equal(persistedVip.nombre_evento,'Recital Delegado VIP');
+  assert.equal(persistedVip.anunciante_id,'A');
+  const eventsCountAfterCreate=[...rows.keys()].filter(k=>k.startsWith('eventos/')).length;
+  // Revoca exclusivamente eventos.crear (mantiene EVENTOS y eventos.consultar).
+  ownerToken=initialOwner;
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar'],activo:true,revision:rel.revision})).j;
+  // El token anterior queda rechazado (401) sin escribir.
+  ownerToken=vipManagerTok;
+  const staleVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'55555555-5555-4555-8555-555555555555'},401);
+  assert(!staleVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'token revocado no escribe');
+  // Nuevo login con eventos.crear revocado: nueva creación devuelve 403 y no genera registros.
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const deniedVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'66666666-6666-4666-8666-666666666666'},403);
+  assert(!deniedVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'403 sin eventos.crear no escribe');
+  assert.equal([...rows.keys()].filter(k=>k.startsWith('eventos/')).length,eventsCountAfterCreate,'403 sin eventos.crear no crea registros');
+  ownerToken=initialOwner;
+  console.log('PASS PR125: persistencia efectiva de Evento VIP delegado ('+vipId+'), revocación exclusiva de eventos.crear, rechazo de token previo y 403 sin registros tras reingreso.');
+ }
+ const lastManager=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
  await assertStatus('admin','/superadmin/subscribers/S/reset-access',{nueva_clave:'NO_CAMBIAR',revision:'old'},404);
@@ -216,7 +268,7 @@ try{
  await ok('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:newClaim.j.solicitud_id,decision:'APROBAR',verificacion:'Titularidad confirmada mediante documentación comercial presentada'});
  assert.deepEqual(activeOwners().map(x=>x.suscriptor_id),['X']);assert.equal(rows.get('solicitudes_anunciante/'+newClaim.j.solicitud_id).estado,'APROBADA');
  assert.deepEqual((await ok('admin','/superadmin/advertisers/A')).j.propietarios.map(x=>x.suscriptor_id),['X']);
- {const op='0b5c2a52-7f8e-4c1d-9a3b-1234567890ab',aid='ADV-0B5C2A527F8E4C1D',body={operacion_id:op,nombre:'Alta GH',ciudad_id:'D',suscriptor_id:'X',actividad:'Ferretería'};
+ if(!process.argv.includes('--solo-vinculos')){const op='0b5c2a52-7f8e-4c1d-9a3b-1234567890ab',aid='ADV-0B5C2A527F8E4C1D',body={operacion_id:op,nombre:'Alta GH',ciudad_id:'D',suscriptor_id:'X',actividad:'Ferretería'};
   await assertStatus('owner','/superadmin/advertisers/create',body,401);
   await assertStatus('admin','/superadmin/advertisers/create',{...body,nombre:''},400);
   await assertStatus('admin','/superadmin/advertisers/create',{...body,operacion_id:'1'},400);
@@ -278,7 +330,7 @@ try{
    const badDays=await as('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:0}});assert.notEqual(badDays.r.status,200,'días inválidos rechazados');
    const okCat=await assertStatus('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:45}},200);assert.equal(okCat.j.success,true);
    assert.equal(rows.get('niveles_anunciante/3').vigencia_con_titular_dias,45);
-   const hoy=new Date(Date.now()-3*3600e3).toISOString().slice(0,10),commercial=async(nivel,status=200)=>{const d=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);return assertStatus('admin','/superadmin/advertisers/'+aid+'/commercial',{revision_comercial:d.j.revision_comercial,nivel},status);};
+   const hoy=new Date(Date.now()-3*3600e3).toISOString().slice(0,10),commercial=async(nivel,status=200)=>{await env.GLD_PUBLIC_CACHE.runAlarms();const d=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);return assertStatus('admin','/superadmin/advertisers/'+aid+'/commercial',{revision_comercial:d.j.revision_comercial,nivel},status);};
    cat([{nivel_id:'3',numero:3},{nivel_id:'5',numero:5}]);adm().vigencia_hasta='2027-01-15';
    await commercial('5');assert.equal(adm().nivel,'5');assert.equal(adm().vigencia_hasta,'2027-01-15','nivel por contratación: conserva la vigencia otorgada');assert.equal(adm().contratacion_actual,undefined,'cambiar de nivel no crea contrataciones');
    await commercial('3');assert.equal(adm().vigencia_desde,hoy);assert.equal(adm().vigencia_regla.origen,'CAMBIO_NIVEL');const vLevel=adm().vigencia_hasta;
@@ -336,6 +388,6 @@ try{
    console.log('PASS Unidad 6: vinculación directa de usuario verificado, rechazo de inexistente, inactivo y sin verificar, vinculación posterior a la verificación, transferencia con titular único, sin cuentas ficticias.');}
   console.log('PASS Unidad 4: alta desde GH con o sin titular, nivel 3 por defecto, ficha GH y Abrir panel inmediatos, permisos, validación e idempotencia.');}
  console.log('PASS Unidad 1 end-to-end: search, transfer, stale confirmation, sessions, durable GH detail, delegation suspension and ratification, zero owners, independent GH access and verified claim.');
- fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/roles159-local.json',JSON.stringify({entorno:'LOCAL_SIMULADO_NO_FACTURACION',version:'159',fecha:new Date().toISOString(),requests:reports.map(r=>({event:r.event,path:r.path,action:r.action,status:r.status,request_id:r.request_id,firestore:r.totals,kv:r.kv,sql:r.public_store119||null,consumption:r.consumption||null}))},null,2));
+ if(!process.argv.includes('--solo-vinculos')){fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/roles159-local.json',JSON.stringify({entorno:'LOCAL_SIMULADO_NO_FACTURACION',version:'159',fecha:new Date().toISOString(),requests:reports.map(r=>({event:r.event,path:r.path,action:r.action,status:r.status,request_id:r.request_id,firestore:r.totals,kv:r.kv,sql:r.public_store119||null,consumption:r.consumption||null}))},null,2));}
  console.log('PASS administrative panel: read/save web, advertiser scope, expiry, revocation, account isolation; owner-only delegation, exact-email lookup, manager restrictions, explicit empty admin permissions, revocation, protected proprietor, no GH password reset; verified claim context.');
 }finally{globalThis.fetch=original;}

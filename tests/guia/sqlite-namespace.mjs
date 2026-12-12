@@ -18,3 +18,12 @@ export function sqliteNamespace(env,Actor=GldPublicCache119){
  }
  return {counts,set fail(value){fail=value;},set failSql(value){failSql=value;},idFromName:key=>key,get(key){if(!actors.has(key)){const created=create();states.set(key,created.state);actors.set(key,created.actor);}return {async fetch(request){counts.calls++;return actors.get(key).fetch(request);}};},async runAlarms(){for(const [key,state]of states)if(await state.storage.getAlarm()!==null){await state.storage.deleteAlarm();await actors.get(key).alarm();}},evict(key){if(states.has(key))actors.set(key,new Actor(states.get(key),env));},async stored(key,slot){return structuredClone(await states.get(key)?.storage.get(slot));},async job(key){return (await states.get(key)?.storage.get('guide-intent-v132'))?.pending||undefined;}};
 }
+
+// Explicit authority preparation for integration fixtures, separate from login.
+export async function prepareRelationsFixture192(env){
+ const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+ const response=await actor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-relations'})}));
+ const result=await response.json();
+ if(!response.ok||result.value?.ready!==true)throw Error('Autoridad de vínculos de ensayo no preparada: '+JSON.stringify(result));
+ return result.value;
+}
