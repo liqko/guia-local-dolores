@@ -244,6 +244,43 @@ const report=[];
      assert.equal(await checkEdit(previous),active&&allowed?200:403);
     }
     console.log('PASS PR125: Equipo, búsqueda y ciclo de edición con autorización individual');
+    h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});
+    await api.roleActor192(h.env,{kind:'prepare-authorization'});
+    const matrix=(await h.call('roles')).body;
+    const allowed=matrix.asignables.ADMINISTRADOR;
+    assert.equal((await h.call('roles',{},true,{roles:{...matrix.roles,ADMINISTRADOR:allowed},revision:matrix.revision})).status,200);
+    const p=await contexts[0].newPage();
+    await p.exposeFunction('ghAdminRequest_',async(path,data={},method='GET')=>{
+     const r=await h.call(path.slice(1),method==='GET'?data:{},true,method==='GET'?null:data);
+     if(r.status!==200)throw Error(JSON.stringify(r.body));return r.body;});
+    await p.setContent('<section id="ghRolesReglas183"></section><div id="ghRolesEstado183"></div><button id="ghRolesGuardar183">Guardar</button>');
+    await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};window.GLD_CATALOGO_TERRITORIAL={load:async()=>({ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]})};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
+    await p.evaluate(()=>ghRolesCargar183());
+    assert.equal(allowed.length,43);
+    const keys=await p.locator('[data-gh-rule-role183="ADMINISTRADOR"]').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
+    assert.deepEqual(keys.sort(),[...allowed].sort());
+    const all=await p.locator('[data-gh-rule-role183]').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
+    assert.equal(all.filter(x=>matrix.clasificacion[x].estado!=='DELEGABLE').length,0);
+     const result=await p.evaluate(async actions=>{
+     const f=document.querySelector('#ghAsignacion155'),inputs=f.elements;
+     inputs.sid.value='B';
+     const read=()=>f.onsubmit({preventDefault(){}});
+     await read();
+      for(const action of actions){
+      const checks=[...f.querySelectorAll('[data-actions] input')];
+      if(!checks.some(c=>c.value===action))throw Error('sin acción '+action+' '+f.innerText.slice(-180));
+      checks.forEach(c=>c.checked=c.value===action);
+      inputs.activo.checked=true;inputs.ciudades.value='DOL';
+      await f.querySelector('[data-save]').onclick();
+      await read();
+      const current=[...f.querySelectorAll('[data-actions] input:checked')];
+      if(current.length!==1||current[0].value!==action)throw Error(action+': '+f.innerText.slice(-150));
+     }
+     return actions.length;
+    },allowed);
+    assert.equal(result,43);
+    report.push({name:'Matriz individual GH con autoridad SQLite',result:'PASS',acciones:result});
+    console.log('PASS PR125: matriz GH, 43 asignaciones individuales recuperadas, 27 no delegables sin controles');
     cleanup.forEach(fn=>fn());
    }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }
