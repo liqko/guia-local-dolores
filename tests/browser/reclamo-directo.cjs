@@ -84,24 +84,43 @@ const report=[];
    await p.locator('#panel-login.active').waitFor();
    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
   });
-  // Two browser contexts receive an invalidation without focus or timer (transport simulated).
+  // Two independent Chromium contexts exercise a real local WebSocket upgrade.
+  // The local wire fixture does not represent Cloudflare billing or deployment.
   {
+   const http=require('node:http'),{createHash}=require('node:crypto'),connections=[],counts={connections:0,messages:0};
+   const server=http.createServer((req,res)=>{res.writeHead(404).end();});
+   server.on('upgrade',(req,socket)=>{
+    const protocols=String(req.headers['sec-websocket-protocol']||'').split(',').map(x=>x.trim());
+    if(req.url!=='/permissions/signal'||protocols.length!==4||protocols[0]!=='gld-permissions155'||!['account','roles'].includes(protocols[2])){socket.destroy();return;}
+    socket.on('error',()=>{});socket.on('data',()=>{});
+    const key=createHash('sha1').update(req.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '+key+'\r\nSec-WebSocket-Protocol: gld-permissions155\r\n\r\n');
+    connections.push({socket,scope:protocols[2],token:protocols[3]});counts.connections++;
+   });
+   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
    const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
    try{
     const pages=await Promise.all(contexts.map(context=>context.newPage()));
-    const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8');
-    for(const page of pages){
+    const script=fs.readFileSync(path.join(root,'plataforma/sesion-persistente.js'),'utf8').replace('https://login.liqkoargentina.workers.dev','ws://127.0.0.1:'+server.address().port);
+    for(const [index,page] of pages.entries()){
      await page.goto('about:blank');
-     await page.evaluate(()=>{window.testSignals=[];window.testRefresh=0;window.WebSocket=class extends EventTarget{constructor(url,protocols){super();this.url=url;this.protocols=protocols;this.readyState=0;window.testSignals.push(this);queueMicrotask(()=>{this.readyState=1;this.dispatchEvent(new Event('open'));});}close(){this.readyState=3;this.dispatchEvent(new Event('close'));}};});
      await page.addScriptTag({content:script});
-     await page.evaluate(()=>{window.testPermissionHandle=window.gldPermissionSignal155({kind:'subscriber',token:()=> 'fixture-token',active:()=>true,enabled:()=>true,refresh:async()=>{window.testRefresh++;}});window.testPermissionHandle.connect();});
+     await page.evaluate(index=>{window.testRefresh=0;window.testPermissionHandle=window.gldPermissionSignal155({kind:'subscriber',token:()=> 'fixture-'+index,active:()=>true,enabled:()=>true,refresh:async()=>{window.testRefresh++;}});window.testPermissionHandle.connect();},index);
      await page.waitForFunction(()=>window.testRefresh===1);
-     assert.equal(await page.evaluate(()=>window.testSignals.length),2);
     }
-    await Promise.all(pages.map(page=>page.evaluate(()=>window.testSignals[1].dispatchEvent(new MessageEvent('message',{data:'revalidate'})))));
-    for(const page of pages){await page.waitForFunction(()=>window.testRefresh===2);await page.waitForTimeout(100);assert.equal(await page.evaluate(()=>window.testRefresh),2);await page.evaluate(()=>window.testPermissionHandle.dispose());}
-    console.log('PASS PR125: invalidación entre contextos sin foco ni sondeo');
-   }finally{await Promise.all(contexts.map(context=>context.close()));}
+    assert.equal(counts.connections,4);
+    const notify=()=>{for(const c of connections.filter(c=>c.scope==='roles'&&!c.socket.destroyed)){const message=Buffer.from('revalidate');c.socket.write(Buffer.concat([Buffer.from([0x81,message.length]),message]));counts.messages++;}};
+    for(let i=2;i<=4;i++){notify();for(const page of pages)await page.waitForFunction(n=>window.testRefresh===n,i);}
+    connections.find(c=>c.scope==='roles'&&c.token==='fixture-0').socket.destroy();
+    await pages[0].waitForFunction(()=>window.testRefresh===5);
+    assert.equal(counts.connections,5);
+    notify();await pages[0].waitForFunction(()=>window.testRefresh===6);await pages[1].waitForFunction(()=>window.testRefresh===5);
+    assert.equal(counts.messages,8);
+    for(const page of pages)await page.evaluate(()=>window.testPermissionHandle.dispose());
+    await pages[0].waitForTimeout(650);
+    assert.equal(counts.connections,5);
+    console.log('PASS PR125: WebSocket local real, dos contextos, reconexión sin foco; '+JSON.stringify({...counts,revalidations:[6,5]}));
+   }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }
   // Chromium ejecuta las funciones reales de Gran Hermano, aisladas de la carga de catálogos.
   {

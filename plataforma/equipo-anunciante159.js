@@ -70,7 +70,7 @@
    const body={suscriptor_id:chosen.person.suscriptor_id,rol:document.getElementById('equipo-rol159').value,activo:document.getElementById('equipo-activo159').checked,permisos:split([...document.querySelectorAll('#equipo-funciones159 input:checked')].map(x=>x.value)),revision:chosen.row?.revision||revisionNew};
    const options=actionOptions(),chosenActions=[...document.querySelectorAll('#equipo-acciones159 input:checked')].map(x=>x.value).sort();
    const oldActions=Array.isArray(chosen.row?.permisos_accion)?[...chosen.row.permisos_accion].sort():options;
-   if(actionCatalog&&(Array.isArray(chosen.row?.permisos_accion)||JSON.stringify(chosenActions)!==JSON.stringify(options)))body.permisos_accion=chosenActions;
+   if(actionCatalog&&(!chosen.row||Array.isArray(chosen.row?.permisos_accion)||JSON.stringify(chosenActions)!==JSON.stringify(options)))body.permisos_accion=chosenActions;
    if(body.activo&&body.rol==='MANAGER'&&!body.permisos.length){status.textContent='Seleccioná al menos una función para el manager.';return;}
    if(chosen.row?.permisos_definidos===true&&body.rol===role(chosen.row.rol)&&body.activo===chosen.row.activo&&JSON.stringify(body.permisos)===JSON.stringify(split(chosen.row.permisos))&&(!actionCatalog||JSON.stringify(chosenActions)===JSON.stringify(oldActions))){status.textContent='No hay cambios para guardar.';return;}
    submit.disabled=true;status.textContent='Guardando…';

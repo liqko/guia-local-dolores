@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155};').toString('base64'));
 function setup(t,implementation=worker){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
@@ -392,4 +392,20 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  const before=h.calls.length;assert.equal((await invoke('account')).status,204);assert.equal((await invoke('roles')).status,204);
  assert.deepEqual(connections,['private-access-v201:A','internal-role-directory-v192']);assert.equal(h.calls.length,before);
  assert.equal((await invoke('account',token+'x')).status,401);assert.equal(connections.length,2);
+ });
+
+ test('PR125: la delegación individual se limita a módulo y acción de la matriz general',async t=>{
+ const h=setup(t);await h.sourceDb.prepareRelationshipAuthority192();
+ const initial=(await h.call('roles')).body;
+ const roles=structuredClone(initial.advertiserRoles),actions=structuredClone(initial.advertiserActions);
+ roles.MANAGER=roles.MANAGER.filter(key=>key!=='promos');
+ actions.MANAGER=actions.MANAGER.filter(key=>key!=='eventos.eliminar');
+ assert.equal((await h.call('roles',{},true,{roles:initial.roles,advertiserRoles:roles,advertiserActions:actions,revision:initial.revision})).status,200);
+ const policy=await worker.roleActor192(h.env,{kind:'read-role-policy'});
+ assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).includes('eventos.eliminar'),false);
+ assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).includes('eventos.editar'),true);
+ assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).some(key=>key.startsWith('promos.')),false);
+ const before=h.writes.length;
+ await assert.rejects(()=>worker.roleActor192(h.env,{kind:'commitPatches',entries:[{collection:'suscriptor_anunciante',id:'R',patch:{suscriptor_id:'A',anunciante_id:'NEGOCIO',rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.eliminar']},options:{mustNotExist:true}}]}),error=>error.status===403);
+ assert.equal(h.writes.length,before);
  });

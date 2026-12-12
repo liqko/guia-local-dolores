@@ -18,8 +18,13 @@
  };
  // The shared signed-session client subscribes only while an authenticated panel is open.
  window.gldPermissionSignal155=function({kind,token,active,refresh,enabled}){
-  const channels=new Map();let identity='',running=false,dirty=false,closed=false,opening=null;
-  const stop=()=>{identity='';opening=null;const sockets=[...channels.values()];channels.clear();for(const socket of sockets)try{socket.close();}catch{}};
+  const channels=new Map();let identity='',running=false,dirty=false,closed=false,opening=null,retryTimer=null,retries=0;
+  const stop=()=>{identity='';opening=null;dirty=false;retries=0;if(retryTimer!==null)clearTimeout(retryTimer);retryTimer=null;const sockets=[...channels.values()];channels.clear();for(const socket of sockets)try{socket.close();}catch{}};
+  // Reconnect only after an established channel is interrupted, with a bounded
+  // burst of retries. There is no polling or heartbeat.
+  const retry=()=>{if(retryTimer!==null||closed||!enabled()||!active()||retries>=3)return;
+   const expected=identity;retryTimer=setTimeout(()=>{retryTimer=null;if(identity!==expected||!active()||closed)return;retries++;connect();},500*2**retries);
+  };
   const connected=()=>['account','roles'].every(scope=>channels.get(scope)?.readyState===1);
   const signal=()=>{if(closed||!active())return;dirty=true;if(running)return;running=true;
    (async()=>{try{while(dirty&&!closed&&active()){dirty=false;await refresh();}}finally{running=false;}})().catch(()=>{});
@@ -34,16 +39,21 @@
     try{
      const socket=new WebSocket(origin.replace(/^https:/,'wss:')+'/permissions/signal',['gld-permissions155',kind,scope,current]);
      channels.set(scope,socket);
+     let openedAt=0;
+     socket.addEventListener('open',()=>{openedAt=Date.now();},{once:true});
      created.push(new Promise(resolve=>{
       socket.addEventListener('open',()=>resolve(true),{once:true});socket.addEventListener('error',()=>resolve(false),{once:true});socket.addEventListener('close',()=>resolve(false),{once:true});
      }));
      socket.addEventListener('message',event=>{if(channels.get(scope)===socket&&event.data==='revalidate')signal();});
-     socket.addEventListener('close',()=>{if(channels.get(scope)===socket)channels.delete(scope);});
+     socket.addEventListener('close',()=>{if(channels.get(scope)!==socket)return;channels.delete(scope);
+      if(openedAt&&Date.now()-openedAt>=30000)retries=0;
+      if(openedAt||retries>0)retry();
+     });
     }catch{}
    }
    if(created.length){const pending=Promise.all(created);opening=pending;pending.then(opened=>{if(opening===pending&&identity===current){opening=null;if(opened.some(Boolean))signal();}});}
   };
-  const visible=()=>{if(!document.hidden)connect();};
+  const visible=()=>{if(!document.hidden){retries=0;connect();}};
   window.addEventListener('focus',visible);window.addEventListener('online',visible);
   document.addEventListener('visibilitychange',visible);window.addEventListener('pagehide',stop);
   return {connect,stop,connected,dispose(){closed=true;stop();window.removeEventListener('focus',visible);window.removeEventListener('online',visible);document.removeEventListener('visibilitychange',visible);window.removeEventListener('pagehide',stop);}};

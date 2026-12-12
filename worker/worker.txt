@@ -3832,6 +3832,8 @@ async function issueSession(/** @type {GLDRecord228} */ env, payload) {
 /** @param {Request} request2 */
 async function verifySubscriberSession(/** @type {GLDRecord228} */ env,request2){return GLD_BUSINESS143.trusted(env,request2,'subscriber')||await GLD_ACTIONS138.authenticate(env,request2,verifySubscriberSessionRaw143,'subscriber'); }
 /** @param {Request} request2 */
+/** @type {WeakMap<Request,Awaited<ReturnType<typeof rolePolicy155>>>} */
+const verifiedAdvertiserRolePolicy155=new WeakMap();
 async function verifySubscriberSessionRaw143(/** @type {GLDRecord228} */ env, request2) {
   const auth = text27(request2.headers.get("Authorization"));
   if (!auth.toLowerCase().startsWith("bearer ")) return { ok: false, message: "Sesión requerida" };
@@ -3855,6 +3857,7 @@ async function verifySubscriberSessionRaw143(/** @type {GLDRecord228} */ env, re
   // individual grants. Old sessions cannot bypass a changed general policy.
   if(authRows.length){
     const policy=await rolePolicy155(env),caps=advertiserRoleCaps155(policy),actions=advertiserActionCaps155(policy);
+    verifiedAdvertiserRolePolicy155.set(request2,policy);
     p.auth=authRows.map((/** @type {GLDRecord228} */ rel)=>applyAdvertiserRoleCaps155(rel,caps,actions));
   }
   if(p.persistent !== true) SESSION_RENEWALS_V87.set(request2,{kind:"subscriber",token:await issueSession(env,p)});
@@ -10995,6 +10998,16 @@ class PrivateRoles192 {
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
   if(!refs.length&&!body.revoke)throw Error('La operación no corresponde al almacén privado');
   const revoke=new Set(body.revoke?.sids||[]);
+  if(body.kind==='commitPatches')for(const entry of body.entries){
+   // Explicit individual grants must still fit the CURRENT general policy at
+   // the serialized authority, before revoking any session or writing source.
+   const patch=entry.patch;
+   if(entry.collection!=='suscriptor_anunciante'||!patch||patch.activo!==true||patch.permisos_definidos!==true||!Array.isArray(patch.permisos_accion))continue;
+   const role=roleName159(patch.rol);
+   if(!['ADMINISTRADOR','MANAGER'].includes(role))continue;
+   const allowed=delegableActions155(role,normalizeDelegatedPermissions155(patch.permisos),this.readRolePolicy155());
+   if(patch.permisos_accion.some((/** @type {unknown} */ key)=>typeof key!=='string'||!allowed.includes(key)))throw httpError('La facultad individual supera la matriz vigente de Gran Hermano.',403);
+  }
   if(body.kind==='commitPatches'&&body.revoke)for(const entry of body.entries){
    if(entry.collection!=='anunciantes_administracion'||!entry.options?.updateTime||!entry.before||
       !Object.hasOwn(entry.patch||{},'revision_titularidad'))continue;
@@ -11772,9 +11785,12 @@ function applyAdvertiserRoleCaps155(relation,caps,actions){
  return {...relation,facultades_rol:caps[role]||[],facultades_accion:effective};
 }
 /** @param {string} role @param {string[]} modules */
-function delegableActions155(role,modules){
+function delegableActions155(role,modules,/** @type {GLDRecord228|undefined} */ policy=undefined){
+ const allowedModules=policy?advertiserRoleCaps155(policy)[role]||[]:null;
+ const allowedActions=policy?advertiserActionCaps155(policy)[role]||[]:null;
  return (ADVERTISER_ACTION_DEFAULT155[role]||[]).filter(key=>{
   const module=key.split('.')[0];
+  if(allowedModules&&!allowedModules.includes(module)||allowedActions&&!allowedActions.includes(key))return false;
   const aliases=module==='modificar_datos'?['MODIFICAR_DATOS']:ADVERTISER_MODULES155[module]||[];
   return aliases.some((/** @type {string} */ permission)=>modules.includes(permission));
  });
@@ -18604,6 +18620,11 @@ async function ownerTeamRoute159(ctx){
  if(path==='/commerce/team/responsables'){
   if(request.method!=='POST')throw httpError('Método no permitido.',405);
   if(!['ADMINISTRADOR','MANAGER'].includes(String(body.rol||'')))throw httpError('Elegí administrador o manager.',400);
+  if(body.activo===true&&Array.isArray(body.permisos_accion)){
+   const policy=verifiedAdvertiserRolePolicy155.get(request)||await rolePolicy155(env);
+   const allowed=delegableActions155(String(body.rol),normalizeDelegatedPermissions155(body.permisos),policy);
+   if(body.permisos_accion.some((/** @type {unknown} */ key)=>typeof key!=='string'||!allowed.includes(key)))throw httpError('La facultad individual supera la matriz vigente de Gran Hermano.',403);
+  }
   return json(await saveAdvertiserRelation155({db,env,auth:{sid:session.sid,owner:true},aid,body}));
  }
  if(request.method!=='GET')throw httpError('Método no permitido.',405);
@@ -18612,8 +18633,8 @@ async function ownerTeamRoute159(ctx){
  const owners=activeOwners155(relations);
  if(owners.length!==1||String(owners[0].suscriptor_id)!==String(session.sid))throw httpError('La titularidad no está vigente o requiere revisión.',409);
  const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(String(row.suscriptor_id)),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
- const admin=fence.doc;
- return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),acciones_por_rol:Object.fromEntries(['ADMINISTRADOR','MANAGER'].map(role=>[role,Object.fromEntries([...Object.values(ADVERTISER_MODULES155).flat(),'MODIFICAR_DATOS'].map(permission=>[permission,delegableActions155(role,[permission])]))])),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
+ const admin=fence.doc,policy=verifiedAdvertiserRolePolicy155.get(request)||await rolePolicy155(env);
+ return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),acciones_por_rol:Object.fromEntries(['ADMINISTRADOR','MANAGER'].map(role=>[role,Object.fromEntries([...Object.values(ADVERTISER_MODULES155).flat(),'MODIFICAR_DATOS'].map(permission=>[permission,delegableActions155(role,[permission],policy)]))])),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
 }
 export { publicFeatures191, publicSchema191, PUBLIC_FEATURES191, syncEmpleo109, publicityWindow191 };
 
