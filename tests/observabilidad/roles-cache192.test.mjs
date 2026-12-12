@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
@@ -1068,11 +1068,18 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
 
 test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad habilitada y rechazo inferior)',async t=>{
  const h=setup(t);
- for(const col of ['ciudades','segmentos','anunciantes_sedes','relaciones_anunciante','solicitudes_soporte','solicitudes_soporte_mensajes','eventos','evento_programacion','precios_comerciales','precios_historial']){
+ for(const col of ['ciudades','segmentos','anunciantes_sedes','relaciones_anunciante','solicitudes_soporte','solicitudes_soporte_mensajes','eventos','evento_programacion','actividades','actividad_horarios','publicidades','publicidad_segmentacion','publicidad_media','publicidad_estado','promos','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_turnos','empleos','precios_comerciales','precios_historial']){
   if(!h.rows[col])h.rows[col]=new Map();
  }
  h.rows.anunciantes.set('AN-RES',{id:'AN-RES',anunciante_id:'AN-RES',nombre:'Comercio Reservado',ciudad_id:'DOL',ciudad_ids:['DOL'],segmento_id:'SEG-1'});
- h.rows.anunciantes_administracion.set('AN-RES',{id:'AN-RES',anunciante_id:'AN-RES',nivel:'3',aprobado:true,funcionalidades:'EVENTOS,ACTIVIDADES,PUBLICIDAD,PROMOS',funcionalidades_config:{}});
+ h.rows.anunciantes_administracion.set('AN-RES',{id:'AN-RES',anunciante_id:'AN-RES',nivel:'4',aprobado:true,funcionalidades:'EVENTOS,ACTIVIDADES,PUBLICIDAD,PROMOS,TURNOS_FARMA,EMPLEO',funcionalidades_config:{TURNOS_FARMA:{ciudades:['DOL']},PUBLICIDAD:{permite_imagen:true,activas_max:2,ubicaciones_max:5,categorias_max:5,ciudades_max:5}}});
+ h.rows.eventos.set('EV-MOD',{id:'EV-MOD',evento_id:'EV-MOD',anunciante_id:'AN-RES',nivel:'VIP',nombre_evento:'Evento Original',categoria_id:'CAT-EV',ciudad_id:'DOL',ciudad_ids:['DOL'],lugar:'Plaza',fecha_desde:'2027-01-15',hora_inicio:'20:00',estado_moderacion:'APROBADO'});
+ h.rows.actividades.set('AC-MOD',{id:'AC-MOD',actividad_id:'AC-MOD',anunciante_id:'AN-RES',nombre:'Actividad Original',categoria_id:'CAT-AC',ciudad_id:'DOL',ciudad_ids:['DOL'],direccion:'Calle 1',estado_moderacion:'APROBADO'});
+ h.rows.publicidades.set('PU-MOD',{id:'PU-MOD',publicidad_id:'PU-MOD',anunciante_id:'AN-RES',titulo:'Publicidad Original',ciudad_id:'DOL',ciudad_ids:['DOL'],activa:true,estado_moderacion:'APROBADO'});
+ h.rows.promos.set('PR-MOD',{id:'PR-MOD',promo_id:'PR-MOD',anunciante_id:'AN-RES',promo:'Promo Original',ciudad_id:'DOL',ciudad_ids:['DOL'],pausado:false,estado_moderacion:'APROBADO'});
+ h.rows.anunciantes_sedes.set('SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',anunciante_id:'AN-RES',ciudad_id:'DOL',nombre:'Farmacia Central',direccion:'Mitre 100',activo:true});
+ h.rows.farmacias_ciclos.set('CIC-MOD',{id:'CIC-MOD',ciclo_id:'CIC-MOD',anunciante_id:'AN-RES',ciudad_id:'DOL',nombre:'Ciclo Original',fecha_inicio:'2027-01-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true});
+ h.rows.empleos.set('EMP-MOD',{id:'EMP-MOD',empleo_id:'EMP-MOD',anunciante_id:'AN-RES',origen:'ANUNCIANTE',puesto:'Vendedor Original',descripcion:'Descripción inicial',ciudad_id:'DOL',ciudad_ids:['DOL'],estado:'ACTIVO',estado_moderacion:'APROBADO'});
  h.rows.solicitudes_soporte.set('SUP-REC',{id:'SUP-REC',solicitud_id:'SUP-REC',tipo:'RECUPERACION',estado:'PENDIENTE',suscriptor_id:'B',detalle:'Solicitud histórica de acceso',creado_en:'2026-12-10T10:00:00Z'});
  h.rows.solicitudes_soporte.set('SUP-1',{id:'SUP-1',solicitud_id:'SUP-1',tipo:'SOPORTE',estado:'PENDIENTE',suscriptor_id:'B',detalle:'Consulta histórica de soporte',creado_en:'2026-12-11T10:00:00Z'});
  h.rows.eventos.set('EV-18-A',{id:'EV-18-A',evento_id:'EV-18-A',nombre_evento:'Evento +18 A',ciudad_id:'DOL',ciudad_ids:['DOL'],contenido_adulto:true,revision_adulto:'PENDIENTE',estado_moderacion:'PENDIENTE'});
@@ -1082,8 +1089,9 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  const kvStore=new Map([
   ['territorio:admin:v1',JSON.stringify({paises:[{pais_id:'ARG',nombre:'Argentina',activo:true}],provincias:[{provincia_id:'BA',pais_id:'ARG',nombre:'Buenos Aires',activa:true}],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores',pais_id:'ARG',provincia_id:'BA',activa:true}]})],
   ['territorio:public:v1',JSON.stringify({paises:[{pais_id:'ARG',nombre:'Argentina'}],provincias:[{provincia_id:'BA',pais_id:'ARG',nombre:'Buenos Aires'}],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores',pais_id:'ARG',provincia_id:'BA'}]})],
-  ['admin:catalogs:v2',JSON.stringify({version:2,segmentos:[{segmento_id:'SEG-1',nombre:'Comercio',activo:true}],categorias:[],actividades_clave:[],acciones:[],eventos_categorias:[],actividades_categorias:[],prestaciones:[]})],
-  ['catalogs:commerce:v1',JSON.stringify({version:1,segmentos:[{segmento_id:'SEG-1',nombre:'Comercio',activo:true}],niveles_anunciante:[{nivel_id:'3',numero:3,vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:30,vigencia_sin_titular_modo:'PERMANENTE'}]})],
+  ['admin:catalogs:v2',JSON.stringify({version:2,moderacion_18:[],segmentos:[{segmento_id:'SEG-1',nombre:'Comercio',activo:true}],categorias:[],actividades_clave:[],acciones:[],eventos_categorias:[{categoria_id:'CAT-EV',nombre:'Música',activo:true}],actividades_categorias:[{categoria_id:'CAT-AC',nombre:'Deportes',activo:true}],prestaciones:[]})],
+  ['catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT-PU',ubicacion_id:'U',nombre:'Destacado'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]})],
+  ['catalogs:commerce:v1',JSON.stringify({version:1,segmentos:[{segmento_id:'SEG-1',nombre:'Comercio',activo:true}],niveles_anunciante:[{nivel_id:'3',numero:3,vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:30,vigencia_sin_titular_modo:'PERMANENTE'},{nivel_id:'4',numero:4,vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:90,vigencia_sin_titular_modo:'DIAS',vigencia_sin_titular_dias:90}]})],
   ['catalogs:prices:v1',JSON.stringify({version:1,moneda:'ARS',niveles:{'3':{mensual:1000}}})]
  ]);
  const origKv=h.env.GLD_CACHE_KV;
@@ -1098,6 +1106,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
+   if(body.op==='city-book-territory232')return Response.json({cutoff,data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores'}]}});
    if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[],admin:{inbox:{blocked:[],moderation:{},adult:[{tipo:'EVENTO',id:'EV-18-A',ciudad_id:'DOL',contenido_adulto:true,revision_adulto:'PENDIENTE'}]}}}})
    return Response.json({value:{preparado:true,corte:cutoff}});
   }};
@@ -1205,36 +1214,67 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  assert.equal(h.rows.solicitudes_soporte.get('SUP-REC')?.estado,'CERRADA');
  covered.add('Suscriptores.gestionar solicitudes');
 
- // 5) Edición superior de Eventos, Actividades, Publicidad, Promociones y Empleo (5) + Farmacias.modificar (1)
+ // 5) Edición superior efectiva de Eventos, Actividades, Publicidad, Promociones, Farmacias y Empleo (6)
  await assertDenied('/superadmin/advertisers/AN-RES/panel-access','POST',{});
  const panelRes=await dispatch('/superadmin/advertisers/AN-RES/panel-access','POST',superTok,{});
  assert.equal(panelRes.status,200,JSON.stringify(panelRes.body));
  assert.ok(panelRes.body.token);
- const panelChecks=[
-  ['Eventos.modificar','/events-new',{action:'updateVipEvent',advertiserId:'AN-RES',payload:{evento_id:'EV-1'}}],
-  ['Actividades.modificar','/actividades',{action:'guardar',advertiserId:'AN-RES',payload:{actividad_id:'AC-1'}}],
-  ['Publicidad.modificar','/publicidad',{action:'guardar',advertiserId:'AN-RES',payload:{publicidad_id:'PU-1'}}],
-  ['Promociones.modificar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-1',titulo:'Promo Editada'}}],
-  ['Farmacias.modificar','/farmacias',{action:'guardar',advertiserId:'AN-RES',payload:{ciclo_id:'CIC-1'}}]
- ];
- for(const [faculty,path,body] of panelChecks){
+ const runPanel=async(path,body,tok)=>{
   const url=new URL('https://ensayo.invalid'+path);
-  const reqOk=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+panelRes.body.token,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  assert.equal(await worker.advertiserActionGate155({env:h.env,url,path,request:reqOk}),null,faculty+' con admin_panel');
-  const reqOther=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+panelRes.body.token,'Content-Type':'application/json'},body:JSON.stringify({...body,advertiserId:'OTRO'})});
-  assert.equal((await worker.advertiserActionGate155({env:h.env,url,path,request:reqOther}))?.status,403,faculty+' otro anunciante');
-  const reqLocal=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+localTok,'Content-Type':'application/json'},body:JSON.stringify(body)});
-  assert.equal((await worker.advertiserActionGate155({env:h.env,url,path,request:reqLocal}))?.status,401,faculty+' con ADMIN_LOCAL');
+  const request=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})});
+  const ctx={url,request,path:url.pathname,env:h.env,db:{...h.sourceDb,publicationContext:{rules:[],version:'2026-10-11',accepted_at:'2026-12-12T10:00:00Z'}},cache:cachePort,report:{operations:{}}};
+  try{
+   if(path!=='/empleo'){
+    const gate=await worker.advertiserActionGate155(ctx);if(gate)return {status:gate.status,body:await gate.json().catch(()=>null)};
+   }
+   const res=path==='/empleo'?await worker.routeEmpleo109(ctx):await worker.routePanelV15(ctx);
+   if(!res)throw new Error('Ruta de panel sin manejador: '+path);
+   return {status:res.status,body:await res.json().catch(()=>null)};
+  }catch(error){return {status:error.status||500,body:{message:error.message}};}
+ };
+ const panelModChecks=[
+  ['Eventos.modificar','/events-new',{action:'updateVipEvent',advertiserId:'AN-RES',payload:{evento_id:'EV-MOD',nombre_evento:'Evento Editado Superior',categoria_id:'CAT-EV',ciudad_id:'DOL',ciudad_ids:['DOL'],lugar:'Plaza Editada',direccion:'Plaza 100',fecha_desde:'2027-01-15',hora_inicio:'21:00'}},()=>assert.equal(h.rows.eventos.get('EV-MOD')?.nombre_evento,'Evento Editado Superior')],
+  ['Actividades.modificar','/actividades',{action:'guardar',advertiserId:'AN-RES',payload:{actividad_id:'AC-MOD',nombre:'Actividad Editada Superior',categoria:'Deportes',categoria_id:'CAT-AC',ciudad_id:'DOL',ciudad_ids:['DOL'],direccion:'Calle 2',horarios:[{dia:'LUNES',hora_inicio:'10:00',hora_fin:'11:00',ciudad_id:'DOL',lugar_texto:'Club Central',direccion:'Calle 2'}]}},()=>assert.equal(h.rows.actividades.get('AC-MOD')?.nombre,'Actividad Editada Superior')],
+  ['Publicidad.modificar','/publicidad',{action:'guardar',advertiserId:'AN-RES',payload:{publicidad_id:'PU-MOD',titulo:'Publicidad Editada Superior',formato:'IMAGEN',media:[{url:'https://ejemplo.invalid/banner.jpg'}],ciudades:['DOL'],ubicaciones:['U'],categorias:['U:CAT-PU']}},()=>assert.equal(h.rows.publicidades.get('PU-MOD')?.titulo,'Publicidad Editada Superior')],
+  ['Promociones.modificar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-MOD',promo:'Promo Editada Superior',ciudad_id:'DOL',ciudad_ids:['DOL']}},()=>assert.equal(h.rows.promos.get('PR-MOD')?.promo,'Promo Editada Superior')],
+  ['Farmacias.modificar','/farmacias',{action:'guardar_ciclo',advertiserId:'AN-RES',payload:{ciclo_id:'CIC-MOD',ciudad_id:'DOL',fecha_inicio:'2027-01-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',anunciante_id:'AN-RES',orden:1}]}},()=>assert.equal(h.rows.farmacias_ciclos.get('CIC-MOD')?.hora_inicio,'09:00')]
+ ];
+ for(const [faculty,path,body,verifyPersisted] of panelModChecks){
+  const beforeOther=h.writes.length;
+  const rOther=await runPanel(path,{...body,advertiserId:'OTRO'},panelRes.body.token);
+  assert.ok([401,403].includes(rOther.status),faculty+' otro anunciante obtuvo '+rOther.status+': '+JSON.stringify(rOther.body));
+  assert.equal(h.writes.length,beforeOther,faculty+' otro anunciante sin escrituras');
+  const beforeLocal=h.writes.length;
+  const rLocal=await runPanel(path,body,localTok);
+  assert.ok([401,403].includes(rLocal.status),faculty+' con ADMIN_LOCAL obtuvo '+rLocal.status+': '+JSON.stringify(rLocal.body));
+  assert.equal(h.writes.length,beforeLocal,faculty+' con ADMIN_LOCAL sin escrituras');
+  const rOk=await runPanel(path,body,panelRes.body.token);
+  assert.equal(rOk.status,200,faculty+' modificación superior: '+JSON.stringify(rOk.body));
+  verifyPersisted();
   covered.add(faculty);
  }
- // Empleo.modificar vía panel superior acotado al anunciante autorizado
- const empPayload=JSON.parse(Buffer.from(panelRes.body.token.split('.')[0],'base64url').toString('utf8'));
- const empOkReq=new Request('https://ensayo.invalid/empleo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'editar',anunciante_id:'AN-RES',empleo_id:'EMP-1'})});
- assert.equal((await worker.verifyAdminPanel155(h.env,empOkReq,empPayload)).ok,true,'Empleo.modificar con admin_panel');
- const empOtherReq=new Request('https://ensayo.invalid/empleo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'editar',anunciante_id:'OTRO',empleo_id:'EMP-1'})});
- assert.equal((await worker.verifyAdminPanel155(h.env,empOtherReq,empPayload)).ok,false,'Empleo.modificar otro anunciante');
- assert.equal((await worker.verifyAdminPanel155(h.env,empOkReq,{...empPayload,admin_role:'ADMIN_LOCAL'})).ok,false,'Empleo.modificar con ADMIN_LOCAL');
- covered.add('Empleo.modificar');
+ // Empleo.modificar: alta inicial y modificación efectiva vía panel superior, más rechazos sin escrituras
+ {
+  const empBase={nombre:'Comercio Reservado',tipo:'OFREZCO',area:'Comercio y ventas',puesto:'Vendedor Original',descripcion:'Descripción inicial',modalidad:'PRESENCIAL',disponibilidad:'A_CONVENIR',ciudad_id:'DOL',ciudad_ids:['DOL'],contacto:{whatsapp:'5492245000000'},contacto_publico:true};
+  const empSeed=await runPanel('/empleo',{action:'guardar',anunciante_id:'AN-RES',payload:empBase},panelRes.body.token);
+  assert.equal(empSeed.status,200,'Empleo.modificar semilla: '+JSON.stringify(empSeed.body));
+  const empRecordId=empSeed.body.publicacion.record_id;
+  assert.equal(h.rows.empleos.get(empRecordId)?.puesto,'Vendedor Original');
+  const empEditBody={action:'guardar',anunciante_id:'AN-RES',payload:{...empBase,puesto:'Vendedor Editado Superior',descripcion:'Descripción editada'}};
+  const beforeOther=h.writes.length;
+  const rOther=await runPanel('/empleo',{...empEditBody,anunciante_id:'OTRO'},panelRes.body.token);
+  assert.ok([401,403].includes(rOther.status),'Empleo.modificar otro anunciante obtuvo '+rOther.status);
+  assert.equal(h.writes.length,beforeOther,'Empleo.modificar otro anunciante sin escrituras');
+  const beforeLocal=h.writes.length;
+  const rLocal=await runPanel('/empleo',empEditBody,localTok);
+  assert.ok([401,403].includes(rLocal.status),'Empleo.modificar con ADMIN_LOCAL obtuvo '+rLocal.status);
+  assert.equal(h.writes.length,beforeLocal,'Empleo.modificar con ADMIN_LOCAL sin escrituras');
+  const rOk=await runPanel('/empleo',empEditBody,panelRes.body.token);
+  assert.equal(rOk.status,200,'Empleo.modificar modificación superior: '+JSON.stringify(rOk.body));
+  assert.equal(h.rows.empleos.get(empRecordId)?.puesto,'Vendedor Editado Superior');
+  assert.equal(h.rows.empleos.get(empRecordId)?.ediciones,1);
+  covered.add('Empleo.modificar');
+ }
 
  // 6) Farmacias.configurar (1): configuración comercial del anunciante
  const revCom=await worker.commercialRevisionInternal(h.rows.anunciantes_administracion.get('AN-RES'));
@@ -1297,12 +1337,17 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  await assertDenied('/superadmin/roles','POST',{roles:{},revision:'x'});
  await assertDenied('/superadmin/roles','POST',{roles:{},revision:'x'},superTok);
  const curRoles=await dispatch('/superadmin/roles','GET',principalTok);
- const cfgPost=await dispatch('/superadmin/roles','POST',principalTok,{roles:curRoles.body.roles,revision:curRoles.body.revision});
+ const nextRoles={...curRoles.body.roles,MODERADOR:['Eventos.consultar']};
+ const cfgPost=await dispatch('/superadmin/roles','POST',principalTok,{roles:nextRoles,revision:curRoles.body.revision});
  assert.equal(cfgPost.status,200,JSON.stringify(cfgPost.body));
+ assert.notEqual(cfgPost.body.revision,curRoles.body.revision,'Configuración.modificar debe generar nueva revisión');
+ const afterRoles=await dispatch('/superadmin/roles','GET',principalTok);
+ assert.deepEqual(afterRoles.body.roles.MODERADOR,['Eventos.consultar']);
+ const localTokAfterCfg=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:allDelegable},access_revision:h.rows.superadmins.get('A').access_revision,role_revision:cfgPost.body.revision,sv:0});
  covered.add('Configuración.modificar');
 
  // 10) Auditoría (1): consultar (diagnósticos privados exclusivos de SUPERADMIN_PRINCIPAL)
- await assertDenied('/superadmin/diagnostics/session','POST',{});
+ await assertDenied('/superadmin/diagnostics/session','POST',{},localTokAfterCfg);
  await assertDenied('/superadmin/diagnostics/session','POST',{},superTok);
  const diag=await dispatch('/superadmin/diagnostics/session','POST',principalTok,{});
  assert.equal(diag.status,200,JSON.stringify(diag.body));
