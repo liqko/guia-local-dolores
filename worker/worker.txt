@@ -10984,14 +10984,14 @@ class PrivateRoles192 {
    const old=this.readAdminAssignment155(body.sid),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
    if(await wholeRevisionInternal(old||{})!==body.expected||(policy.revision||'')!==body.roleRevision)
     throw httpError('La asignación o las facultades cambiaron. Volvé a abrir la ficha.',409);
-   const next=body.patch,profile=String(next.perfil||''),actions=assignedRoleActions155(next.permisos||{}),cities=adminCityIdsV71(next.ciudades),leaderId=String(next.lider_territorial_id||'');
+   const next=body.patch,profile=String(next.perfil||''),actions=assignedRoleActions155(/** @type {GLDRecord228} */ (next.permisos||{})),cities=adminCityIdsV71(next.ciudades),leaderId=String(next.lider_territorial_id||'');
    if(body.assigner){
     const current=this.readAdminAssignment155(body.assigner.sid);
     const effective=current?assignedRoleActions155(current.permisos||{}).filter(action=>roleActions155(policy,String(current.perfil||'MODERADOR')).includes(action)):[];
     const authority=current?{...current,permisos:{acciones:effective}}:null;
     if(!authority||authority.activo!==true||String(authority.access_revision||'')!==body.assigner.accessRevision||
        !roleCanAssign155(authority,profile)||old&&!roleCanAssign155(authority,String(old.perfil||'MODERADOR'))||
-       [...actions,...assignedRoleActions155(old?.permisos||{})].some(action=>!effective.includes(action))||
+       [...actions,...(old?assignedRoleActions155(old.permisos||{}):[])].some(action=>!effective.includes(action))||
        [...cities,...adminCityIdsV71(old?.ciudades)].some(city=>!adminCityIdsV71(authority.ciudades).includes(city)))
       throw httpError('Las facultades de quien asigna cambiaron o no cubren esta operación.',403);
     if(authority.perfil==='LIDER_TERRITORIAL'&&(leaderId!==body.assigner.sid||old&&String(old.lider_territorial_id||'')!==body.assigner.sid))
