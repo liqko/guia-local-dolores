@@ -73,7 +73,7 @@ const report=[];
    await p.waitForFunction(()=>document.getElementById('tab-eventos-free').style.display!=='none');
    assert.equal(c.filter(x=>x.action==='session').length,before+2);
    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),'FIXTURE-TOKEN');
-   await p.locator('#tab-eventos-free').click();
+   await openAdvertiser(p,{tab:'#tab-eventos-free'});
    await p.locator('#eventos-free-panel:not(.hidden-panel)').waitFor();
    assert(!await p.locator('#evf-guardar').isVisible());
    setActions(['modificar_datos.consultar','modificar_datos.editar','eventos_free.consultar','eventos_free.crear']);

@@ -376,6 +376,8 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  assert.equal(refused.status,400);assert.equal(h.writes.length,before);
  const accepted=await h.call('commercial/personnel',{},true,{...payload,ciudades:['DOL']});
  assert.equal(accepted.status,200);assert.equal(h.writes.length,before+1);
+ const unchanged=await h.call('commercial/personnel',{},true,{...payload,ciudades:['DOL']});
+ assert.equal(unchanged.status,200);assert.equal(unchanged.body.updated,false);assert.equal(h.writes.length,before+1);
  const deniedShrink=await h.call('commercial/personnel',{},true,{suscriptor_id:'B',rol:'SUPERVISOR',activo:true,comision_porcentaje:3,comision_supervision_porcentaje:1,supervisor_id:'',ciudades:['BAL']});
  assert.equal(deniedShrink.status,400);assert.equal(h.writes.length,before+1);
 });

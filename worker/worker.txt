@@ -11136,7 +11136,9 @@ async function gldRolesGuardarConjunto191(ctx,auth,read){
    if(activo&&!state.active)throw Error('No se pueden activar roles de un suscriptor deshabilitado.');
    if(role==='MODERADOR'){
     const permisos=Object.fromEntries(['EVENTO','ACTIVIDAD','ANUNCIANTE','ANUNCIANTE_MODIFICACION','PUBLICIDAD','PROMO'].map(k=>[k,data.permisos?.moderacion?.[k]===true]));
+    if(existing?.data?.perfil==='ADMINISTRADOR'||Array.isArray(existing?.data?.permisos?.acciones))throw Error('Modificá esta asignación desde Definición de roles, con sus facultades individuales.');
     if(activo&&(!ciudades.length||!Object.values(permisos).some(Boolean)))throw Error('Moderador activo requiere ciudades y permisos.');
+    if(existing&&existing.data.activo===activo&&sameValueV1(adminCityIdsV71(existing.data.ciudades).sort(),[...ciudades].sort())&&Object.entries(permisos).every(([key,value])=>(existing.data.permisos?.moderacion?.[key]===true)===value))continue;
     entries.push({collection:'superadmins',id:existing?.key||sid,patch:{suscriptor_id:sid,rol:'ADMIN_LOCAL',activo,ciudades,permisos:{...(existing?.data?.permisos||{}),moderacion:permisos},access_revision:revision,actualizado_en:now,actualizado_por:auth.sid},options:existing?{mustExist:true}:{mustNotExist:true}});
    }else{
     const n=Number(data.comision_porcentaje),k=Number(data.comision_supervision_porcentaje||0);
@@ -11151,7 +11153,9 @@ async function gldRolesGuardarConjunto191(ctx,auth,read){
      if(activo)commercialJurisdiction155(m.data,ciudades);
     }
     if(role==='SUPERVISOR'&&existing){const team=await gldVendedores190(read,sid);if(!activo&&team.some(x=>x.activo===true))throw Error('Reasigná vendedores activos antes de pausar al Supervisor.');if(activo&&JSON.stringify(adminCityIdsV71(existing.data.ciudades).sort())!==JSON.stringify([...ciudades].sort()))for(const member of team.filter(x=>x.activo===true))commercialJurisdiction155({ciudades},adminCityIdsV71(member.ciudades));}
-    entries.push({collection:'personal_comercial',id:existing?.key||gldKeyCom190(sid,role),patch:{suscriptor_id:sid,rol:role,activo,ciudades,comision_porcentaje:n,comision_supervision_porcentaje:role==='SUPERVISOR'?k:0,supervisor_id:manager,actualizado_en:now,actualizado_por:auth.sid},options:existing?{mustExist:true}:{mustNotExist:true}});
+    const commercial={suscriptor_id:sid,rol:role,activo,ciudades,comision_porcentaje:n,comision_supervision_porcentaje:role==='SUPERVISOR'?k:0,supervisor_id:manager};
+    if(existing&&Object.entries(commercial).every(([key,value])=>sameValueV1(key==='ciudades'?adminCityIdsV71(existing.data.ciudades).sort():existing.data[key],key==='ciudades'?[...ciudades].sort():value)))continue;
+    entries.push({collection:'personal_comercial',id:existing?.key||gldKeyCom190(sid,role),patch:{...commercial,actualizado_en:now,actualizado_por:auth.sid},options:existing?{mustExist:true}:{mustNotExist:true}});
    }
   }
  }catch(e){return json({success:false,message:errorMessage227(e)},400);}
@@ -11232,6 +11236,7 @@ async function rolesInternosRoute188(ctx){
   const updated={suscriptor_id:sid,rol,activo,comision_porcentaje:n,
    comision_supervision_porcentaje:rol==='SUPERVISOR'?k:0,supervisor_id:rol==='VENDEDOR'?supervisor:'',
    ciudades:cities,actualizado_por:auth.sid,actualizado_en:new Date().toISOString()};
+  if(current&&Object.entries(updated).every(([key,value])=>['actualizado_por','actualizado_en'].includes(key)||sameValueV1(key==='ciudades'?adminCityIdsV71(current.data.ciudades).sort():current.data[key],key==='ciudades'?[...cities].sort():value)))return json({success:true,personal:current.data,rol,updated:false,firestore_writes:0});
   const saved=await db.patch('personal_comercial',current?.key||gldKeyCom190(sid,rol),updated);
   await revokeSubscriberSessions(env,sid);
   return json({success:true,personal:saved,rol,firestore_writes:1});
@@ -11901,7 +11906,9 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const territory=await cache.get("territorio:public:v1")||{};
  const known=new Set((territory.ciudades||[]).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||x.id)));
  if(ciudades.some(x=>!known.has(x)))return json({success:false,message:"Ciudad no autorizada."},400);
- if(!await read.get("suscriptores",sid))return json({success:false,message:"No existe el suscriptor."},404);
+ const subscriber=await read.get("suscriptores",sid);
+  if(!subscriber)return json({success:false,message:"No existe el suscriptor."},404);
+  if(activo&&!subscriberEligible155(subscriber))return json({success:false,message:"No se puede activar un rol de un suscriptor deshabilitado."},409);
  const moderation=roleModeration155(actions);
  const revision=crypto.randomUUID();
  const saved=await roleActor192(env,{kind:'write-admin-assignment',sid,expected,roleRevision:policy.revision||'',
@@ -18463,7 +18470,7 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  const currentDoc=current.doc;
  const actionOptions=delegableActions155(role,perms),requested=body.permisos_accion;
  if(requested!==undefined&&(!Array.isArray(requested)||requested.some(key=>typeof key!=='string'||!actionOptions.includes(key))))throw httpError('No se puede delegar una acción fuera de las funciones autorizadas.',400);
- const individual=requested!==undefined?[...new Set(requested)].sort():Array.isArray(currentDoc?.permisos_accion)?currentDoc.permisos_accion.filter((/** @type {string} */ key)=>actionOptions.includes(key)).sort():undefined;
+ const individual=Array.isArray(requested)?[...new Set(requested)].sort():Array.isArray(currentDoc?.permisos_accion)?currentDoc.permisos_accion.filter((/** @type {string} */ key)=>actionOptions.includes(key)).sort():undefined;
  const nextWithActions={...next,...(individual!==undefined?{permisos_accion:individual}:{})};
  if(currentDoc&&!currentDoc.delegacion_corte232&&Object.entries(nextWithActions).every(([k,v])=>sameValueV1(currentDoc[k],v)))return {success:true,updated:false,relacion:publicRelation155({...current.doc,id}),revision:await wholeRevisionInternal(current.doc)};
  // Explicitly authorized private roles do not wait for the public city-book cut.
