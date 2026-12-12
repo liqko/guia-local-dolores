@@ -4566,10 +4566,19 @@ function ghRolesAsignacion155(host,policy,principal){
   '<fieldset hidden><legend>Asignación y jurisdicción</legend><label>Rol<select name="perfil"></select></label>'+
   '<label><input name="activo" type="checkbox"> Acceso habilitado</label>'+
   '<label>Ciudades asignadas<select name="ciudades" multiple size="6"></select></label>'+
+  '<label data-leader hidden>ID del líder territorial<input name="lider_territorial_id"></label>'+
   '<div data-actions></div><button type="button" data-save>Guardar asignación</button></fieldset><p role="status"></p>';
  const fields=form.elements,panel=form.querySelector('fieldset'),status=form.querySelector('[role=status]');
- const actions=form.querySelector('[data-actions]'),save=form.querySelector('[data-save]');
+ const actions=form.querySelector('[data-actions]'),save=form.querySelector('[data-save]'),leader=form.querySelector('[data-leader]');
  let assignment=null,sid='',revision='';
+ const leaderIsActor=()=>GH_ADMIN_ACCESS.perfil==='LIDER_TERRITORIAL';
+ const renderLeader=()=>{
+  const advisor=fields.perfil.value==='ASESOR_COMERCIAL';
+  leader.hidden=!advisor;
+  fields.lider_territorial_id.required=advisor&&fields.activo.checked;
+  if(advisor&&leaderIsActor())fields.lider_territorial_id.value=GH_ADMIN_ACCESS.sid||'';
+  fields.lider_territorial_id.readOnly=leaderIsActor();
+ };
  host.append(form);
  const renderActions=selected=>{
   const role=fields.perfil.value;
@@ -4583,7 +4592,8 @@ function ghRolesAsignacion155(host,policy,principal){
   }
  };
  fields.sid.oninput=()=>{panel.hidden=true;sid='';};
- fields.perfil.onchange=()=>renderActions([...actions.querySelectorAll(':checked')].map(input=>input.value));
+ fields.perfil.onchange=()=>{renderActions([...actions.querySelectorAll(':checked')].map(input=>input.value));renderLeader();};
+ fields.activo.onchange=renderLeader;
  form.onsubmit=async event=>{
   event.preventDefault();
   const requested=fields.sid.value.trim();
@@ -4598,6 +4608,8 @@ function ghRolesAsignacion155(host,policy,principal){
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(({ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial',MODERADOR:'Moderador (histórico)',VENDEDOR:'Vendedor GH (histórico)'})[role]||role,role)));
    fields.perfil.value=assignment?.perfil||profiles[0];
    fields.activo.checked=assignment?.activo===true;
+   fields.lider_territorial_id.value=assignment?.lider_territorial_id||'';
+   renderLeader();
    fields.ciudades.replaceChildren(...(territory.ciudades||[]).filter(city=>principal||
     (GH_ADMIN_ACCESS.ciudades||[]).includes(String(city.ciudad_id||city.id))).map(city=>{
      const id=String(city.ciudad_id||city.id);
@@ -4610,10 +4622,11 @@ function ghRolesAsignacion155(host,policy,principal){
  };
  save.onclick=async()=>{
   if(!sid||sid!==fields.sid.value.trim()||panel.hidden||save.hidden)return;
-  const target=sid,personal={perfil:fields.perfil.value,activo:fields.activo.checked,
+  if(!form.reportValidity())return;
+  const target=sid,personal={perfil:fields.perfil.value,activo:fields.activo.checked,lider_territorial_id:fields.perfil.value==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
    ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll(':checked')].map(input=>input.value)};
   const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
-  if(assignment&&assignment.perfil===personal.perfil&&assignment.activo===personal.activo&&
+  if(assignment&&assignment.perfil===personal.perfil&&assignment.activo===personal.activo&&(assignment.lider_territorial_id||'')===personal.lider_territorial_id&&
     equal(assignment.ciudades,personal.ciudades)&&equal(assignment.acciones,personal.acciones)){
    status.textContent='No hay cambios para guardar.';return;
   }

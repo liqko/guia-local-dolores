@@ -504,3 +504,30 @@ test('PR125: clasificación explícita y consultas sin exposición de datos priv
  assert.equal(await check('/superadmin/subscribers/search'),null);
  assert.equal((await check('/superadmin/subscribers/P')).status,403);
 });
+
+test('PR125: dependencia interna del asesor y control serializado de jurisdicción del líder',async t=>{
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ for(const id of ['B','C','D'])h.rows.suscriptores.set(id,{id,suscriptor_id:id,activo:true});
+ const initial=(await h.call('roles')).body;
+ const assignLeader='Personal.asignar líderes territoriales',assignAdvisor='Personal.asignar asesores comerciales',consult='Territorio.consultar';
+ const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,assignLeader,assignAdvisor,consult],LIDER_TERRITORIAL:[assignAdvisor,consult],ASESOR_COMERCIAL:[consult]},revision:initial.revision});
+ assert.equal(changed.status,200);
+ const admin={suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:[assignLeader,assignAdvisor,consult]};
+ assert.equal((await h.call('access',{},true,admin)).status,200);
+ const claim=(row)=>({sid:row.suscriptor_id,rol:'ADMIN_LOCAL',perfil:row.perfil,ciudades:row.ciudades,permisos:{acciones:row.acciones},access_revision:h.rows.superadmins.get(row.suscriptor_id).access_revision,role_revision:changed.body.revision});
+ const leader={suscriptor_id:'B',perfil:'LIDER_TERRITORIAL',activo:true,ciudades:['DOL'],acciones:[assignAdvisor,consult]};
+ assert.equal((await h.call('access',{},true,leader,claim(admin))).status,200);
+ const advisor={suscriptor_id:'C',perfil:'ASESOR_COMERCIAL',activo:true,ciudades:['DOL'],acciones:[consult],lider_territorial_id:'B'};
+ assert.equal((await h.call('access',{},true,{...advisor,lider_territorial_id:''})).status,400);
+ assert.equal((await h.call('access',{},true,{...advisor,ciudades:['BAL']})).status,403);
+ assert.equal((await h.call('access',{},true,advisor,claim(leader))).status,200);
+ assert.equal(h.rows.superadmins.get('C').lider_territorial_id,'B');
+ assert.equal((await h.call('access',{suscriptor_id:'C'},true,null,claim(leader))).body.personal.lider_territorial_id,'B');
+ assert.equal((await h.call('access',{},true,{...advisor,suscriptor_id:'D',lider_territorial_id:'A'},claim(leader))).status,403);
+ const count=h.writes.length;
+ assert.equal((await h.call('access',{},true,{...leader,activo:false})).status,409);
+ assert.equal((await h.call('access',{},true,{...leader,acciones:[assignAdvisor]})).status,409);
+ assert.equal(h.writes.length,count);
+ assert.equal((await h.call('access',{},true,{...advisor,activo:false},claim(leader))).status,200);
+ assert.equal((await h.call('access',{},true,{...leader,activo:false})).status,200);
+});
