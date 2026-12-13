@@ -1,3 +1,8 @@
+## 13/12/2026 — #141/#155: recuperación SEO publicada
+
+- Ejecución manual 49136216537, trabajo 151150980714: recover_seo aprobado; activación Hosting versión 36b6bb6964f16a01; demás trabajos omitidos. Sin corte territorial.
+- Contracontrol público independiente activado por commit 85d3a47b; resultado pendiente. Sitemap Search Console leído 12/12: 484 descubiertas; indexación informe 06/12: 26 indexadas, 152 excluidas (todas las URL conocidas, no solo sitemap). Rendimiento 06–11/12: 297 impresiones, 5 clics, posición 10,2. No atribuir al despliegue posterior.
+
 ## 13/12/2026 — #141/#155: delimitación SEO y transferencia a P4-0006-T01
 
 - Límites y diagnóstico de la prueba Carcasa/módulos: commits `b3d2c53c` y `d7203450` ya en main, sin retirar aserciones. Validación efectiva pendiente. P4-0006-T01 es responsable de la causa funcional y del contracontrol transversal.
