@@ -208,3 +208,17 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
  const shell=await readFile('plataforma/carcasa.html','utf8');
  assert.match(shell,/url:'\.\/anunciantes',label:'Guía'/);
  });
+
+test('cobertura comercial conserva rutas y reúne variantes en categorías',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-variants-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
+ const rows=[{anunciante_id:'r',nombre:'Local R',categorias:[{nombre:'Gastronomía'}],actividad:'Restaurant'},{anunciante_id:'p',nombre:'Local P',categorias:['Gastronomía'],actividad:'Pizzería'}];
+ await generarSeoPublico(root,{edition:{cities,manifest:{A:{key:'QQ',revision:1}}},catalog:{terminos:[{tipo:'actividad',nombre:'Restaurant',sinonimos:'restaurante,restaurantes'},{tipo:'actividad',nombre:'Pizzería',sinonimos:'pizzerías'}]},readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ const base=join(root,'seo/dolores-bue-arg');
+ const category=await readFile(join(base,'categorias/gastronomia/index.html'),'utf8');
+ assert.match(category,/actividades-clave\/restaurant\//);assert.match(category,/actividades-clave\/pizzeria\//);assert.match(category,/restaurantes/i);assert.match(category,/pizzerías/i);assert.match(category,/Local R/);assert.match(category,/Local P/);
+ const activity=await readFile(join(base,'actividades-clave/restaurant/index.html'),'utf8');
+ assert.match(activity,/restaurantes/i);assert.doesNotMatch(activity,/Local P/);
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+ assert.equal((xml.match(/actividades-clave\/restaurant\//g)||[]).length,1);
+});

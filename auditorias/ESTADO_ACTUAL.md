@@ -4,6 +4,35 @@
 - Permisos comerciales de consulta, cálculo y modificación diferenciados; esta última sólo es delegable al Administrador. Consulta de anunciantes proyectada por ciudades antes de paginar. Sin circuito nuevo de contratación, cálculo ni WhatsApp. Rutas de asignación históricas deshabilitadas; persistencia histórica y consumidores restantes aún requieren contraste antes de retirar datos. No se eliminaron suscriptores ni registros productivos.
 - Comprobado: análisis sintáctico de scripts HTML, Equipo y Worker (sin exportaciones para análisis local); 15 aserciones aisladas de coexistencia, revocación, jurisdicción y permisos comerciales, con normalización territorial simulada. Pruebas adicionales en roles-cache192.test.mjs aún sin ejecución. Los casos históricos que ejercitan rutas retiradas requieren conciliación con el nuevo contrato; no se declara aprobación integral. Pendientes diagnóstico completo, pruebas de integración, consumo y recorrido real escritorio/móvil con sesiones de cada perfil. No fusionar ni instalar ni publicar hasta resolver los controles y obtener autorización.
 
+## 13/12/2026 — #155: ampliación comercial publicada
+
+- Candidato 6af1e8c4: 6/6 pruebas aprobadas en 49173221963. Integrado en main mediante 12deb104 y e3e23c1d, sin PR nuevo. #158 cerrado.
+- recover_seo 49175524090, trabajo 151276035725 aprobado a las 19:57 ART; Hosting 9ba32cecc05f4bd9 activado, demás trabajos omitidos. Pendiente contraste público de enlaces, equivalencias y recuento por categoría/actividad de la nueva edición. No confundir publicación con cobertura exhaustiva acreditada.
+
+## 13/12/2026 — #141/#155: cierre del control técnico productivo
+
+- Recuperación publicada: ejecución 49136216537, Hosting 36b6bb6964f16a01. Contracontrol 49170357401, trabajo 151259479152, 19:07 ART: 496 URL vigentes y únicas (12 más que la referencia histórica de 484), 301 fichas; cero incidencias HTTP, destino final, canónica, noindex, título o iframe estático en páginas SEO. /descubrir excluido únicamente del control de iframe. Cero duplicados de título, descripción y hash de contenido entre fichas. Evidencia: https://github.com/liqko/guia-local-dolores/actions/runs/49170357401/artifacts/16699901631 .
+- Cierre técnico del alcance publicado y comprobado; el control no verifica robots.txt, duplicación semántica general ni posicionamiento. No se acredita un defecto productivo dentro de los controles ejecutados. No se repite ni republica. Indexación Google independiente.
+- PR #158 cerrado sin integrar; candidato 17f0833d conservado como trabajo no validado de cobertura de variantes comerciales, fuera de este cierre. No se acredita cobertura exhaustiva de consultas comerciales mediante el control de sitemap.
+
+## 13/12/2026 — P4-0006-T01 · Control de Carcasa aprobado en Actions
+
+- Rama p4-0006-t01-carcasa sobre main 4c5e2beb. [Candidato 9cddb509](https://github.com/liqko/guia-local-dolores/commit/9cddb509) limita la medición a marcos con documento, contabiliza los pendientes y conserva los límites de espera. El ensayo reproduce las rutas sin extensión y la actualización desde el esquema legado.
+- [Actions 49169933432](https://github.com/liqko/guia-local-dolores/actions/runs/49169933432) aprobó integridad, 3/3 pruebas y candidato. [Actions 49170016646](https://github.com/liqko/guia-local-dolores/actions/runs/49170016646) aprobó el control público sin despliegue, 53/53 pruebas y candidato genérico con migración por delta. Mismos archivos de prueba, sin excepción TLS. El ajuste temporal de CI de 552338fd se retiró.
+- Dolores sin sesión, 22:04 UTC. El registro público muestra un marco pendiente al abrir y al recargar, una entrega inicial y una confirmación unchanged sin nuevo paquete, cero índices y cero transferencia observada de inmutables en recarga. Bytes Hosting parciales. El ensayo aislado cubrió Guía, Eventos, Actividades, Promociones, Empleo, Farmacias y Efemérides. Sin extrapolar facturación.
+- Bloqueo cerrado e integrado en main mediante 633868800074bed4afad5f8043508d49465ec537 (f271015c sobre 00e45264). #157 puede reanudarse. Worker 247 y producción intactos. Contracontrol del publicador en la próxima publicación ordinaria. Se conservan los límites de 240 s del control público y 6 min del paso de Hosting. Reversión funcional mediante revert de 9cddb509.
+
+## 13/12/2026 — #141/#155: recuperación SEO publicada
+
+- Ejecución manual 49136216537, trabajo 151150980714: recover_seo aprobado; activación Hosting versión 36b6bb6964f16a01; demás trabajos omitidos. Sin corte territorial.
+- Contracontrol público independiente activado por commit 85d3a47b; aprobado en 49170357401 (véase cierre posterior). Sitemap Search Console leído 12/12: 484 descubiertas; indexación informe 06/12: 26 indexadas, 152 excluidas (todas las URL conocidas, no solo sitemap). Rendimiento 06–11/12: 297 impresiones, 5 clics, posición 10,2. No atribuir al despliegue posterior.
+
+## 13/12/2026 — #141/#155: delimitación SEO y transferencia a P4-0006-T01
+
+- Límites y diagnóstico de la prueba Carcasa/módulos: commits `b3d2c53c` y `d7203450` ya en main, sin retirar aserciones. Validación efectiva pendiente. P4-0006-T01 es responsable de la causa funcional y del contracontrol transversal.
+- Rama temporal `diagnostico-huellas-territoriales-155`: corrección preliminar `8a28bf9a` sustituida por los cambios de main; no fusionar esa versión. Workflow diagnóstico `b2730097` reservado como evidencia y comprobación de SEO; sin integración pendiente.
+- #141/#155: recuperar exclusivamente mediante `recover_seo` del publicador existente, sin corte territorial ni republicación de plataforma. Pendientes ejecución confirmada, 484 URL, sitemap, canónicas e iframes. No intervenir sobre Worker ni causa funcional de Carcasa.
+
 ## 13/12/2026 — Tags internos: corrección aislada de exposición pública
 
 - Incidencia: `plataforma/anunciantes.html` contenía una salida visible condicionada por `tags_habilitados`; su blob era idéntico antes y después de #125. El generador SEO también los imprimía en la ficha y descripciones de anunciantes. Activación temporal no acreditada.
