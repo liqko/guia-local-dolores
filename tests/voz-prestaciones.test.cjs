@@ -349,3 +349,11 @@ test('catálogos: corte, seed y edición serializan las dos copias con escritore
  assert.equal(counts.get-before.get,4);assert.equal(counts.list,before.list);assert.equal(counts.put,before.put);assert.equal(counts.del,before.del);
  assert.match(worker,/if\(body\.op==='city-book-catalog-action245'\)return await this\.catalogAction245\(body\)/);
 });
+
+// Los tags se conservan para coincidencias, nunca para contenido visible de las fichas.
+test('guía: los tags internos no se muestran en tarjetas ni fichas públicas',()=>{
+ const source=fs.readFileSync('plataforma/anunciantes.html','utf8');
+ assert.doesNotMatch(source,/class=["']tags-ficha["']/);
+ assert.doesNotMatch(source,/permisoNivel_\([^\n]*['"]tags_habilitados['"]/);
+ assert.match(source,/textoTags\(item\.tags\)/);
+});
