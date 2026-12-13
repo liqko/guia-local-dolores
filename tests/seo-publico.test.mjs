@@ -140,6 +140,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.match(directory,/href="https:\/\/guialocal\.ar\/seo\/dolores-bue-arg\//);
   assert.match(city,/comercios-y-servicios\//);
   assert.match(guide,/Local 64/);
+  assert.doesNotMatch(guide,/Carne premium|Cortes especiales/);
   assert(!guide.includes('<details'));
   assert.doesNotMatch(guide,/<iframe\b/i);
   assert.match(xml,/actividades-clave\/carniceria\//);
@@ -147,7 +148,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   const hash=createHash('sha256').update('carniceria').digest('hex');
   const path=base+'/anunciantes/'+hash;
   assert.match(category,/Carne fresca/);
-  assert.match(category,/Carne premium/);
+  assert.doesNotMatch(category,/Carne premium|Cortes especiales/);
   assert.match(category,/Tarjetas de crédito/);
   assert.doesNotMatch(category,/Otra ciudad/);
   assert(category.includes('href="https://guialocal.ar/'+path+'/'));
@@ -157,8 +158,7 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.match(individual,/anunciante_id=carniceria/);
   for(const page of [directory,city,guide,category,individual])assert.doesNotMatch(page,/<iframe\b/i);
   assert.match(individual,/Carne fresca/);
-  assert.match(individual,/Carne premium/);
-  assert.match(individual,/Cortes especiales/);
+  assert.doesNotMatch(individual,/Carne premium|Cortes especiales|Etiquetas:/);
   assert.match(individual,/Tarjetas de crédito/);
   assert(xml.includes('/prestaciones/tarjetas-de-credito/'));
   assert(!xml.includes('/prestaciones/prestacion-otra-ciudad/'));
