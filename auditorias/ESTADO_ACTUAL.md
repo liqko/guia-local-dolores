@@ -1,3 +1,8 @@
+## 13/12/2026 — #155: ampliación comercial publicada
+
+- Candidato 6af1e8c4: 6/6 pruebas aprobadas en 49173221963. Integrado en main mediante 12deb104 y e3e23c1d, sin PR nuevo. #158 cerrado.
+- recover_seo 49175524090, trabajo 151276035725 aprobado a las 19:57 ART; Hosting 9ba32cecc05f4bd9 activado, demás trabajos omitidos. Pendiente contraste público de enlaces, equivalencias y recuento por categoría/actividad de la nueva edición. No confundir publicación con cobertura exhaustiva acreditada.
+
 ## 13/12/2026 — #141/#155: cierre del control técnico productivo
 
 - Recuperación publicada: ejecución 49136216537, Hosting 36b6bb6964f16a01. Contracontrol 49170357401, trabajo 151259479152, 19:07 ART: 496 URL vigentes y únicas (12 más que la referencia histórica de 484), 301 fichas; cero incidencias HTTP, destino final, canónica, noindex, título o iframe estático en páginas SEO. /descubrir excluido únicamente del control de iframe. Cero duplicados de título, descripción y hash de contenido entre fichas. Evidencia: https://github.com/liqko/guia-local-dolores/actions/runs/49170357401/artifacts/16699901631 .
