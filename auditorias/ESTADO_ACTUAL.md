@@ -1,3 +1,9 @@
+## 13/12/2026 — #141/#155: delimitación SEO y transferencia a P4-0006-T01
+
+- Límites y diagnóstico de la prueba Carcasa/módulos: commits `b3d2c53c` y `d7203450` ya en main, sin retirar aserciones. Validación efectiva pendiente. P4-0006-T01 es responsable de la causa funcional y del contracontrol transversal.
+- Rama temporal `diagnostico-huellas-territoriales-155`: corrección preliminar `8a28bf9a` sustituida por los cambios de main; no fusionar esa versión. Workflow diagnóstico `b2730097` reservado como evidencia y comprobación de SEO; sin integración pendiente.
+- #141/#155: recuperar exclusivamente mediante `recover_seo` del publicador existente, sin corte territorial ni republicación de plataforma. Pendientes ejecución confirmada, 484 URL, sitemap, canónicas e iframes. No intervenir sobre Worker ni causa funcional de Carcasa.
+
 ## 13/12/2026 — Tags internos: corrección aislada de exposición pública
 
 - Incidencia: `plataforma/anunciantes.html` contenía una salida visible condicionada por `tags_habilitados`; su blob era idéntico antes y después de #125. El generador SEO también los imprimía en la ficha y descripciones de anunciantes. Activación temporal no acreditada.
