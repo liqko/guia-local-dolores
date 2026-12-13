@@ -1,3 +1,8 @@
+## 13/12/2026 — Tags internos: corrección aislada de exposición pública
+
+- Incidencia: `plataforma/anunciantes.html` contenía una salida visible condicionada por `tags_habilitados`; su blob era idéntico antes y después de #125. El generador SEO también los imprimía en la ficha y descripciones de anunciantes. Activación temporal no acreditada.
+- Candidato sobre `8c9e27f3`: se elimina únicamente la visualización pública de tags de anunciantes y se corrigen las etiquetas de configuración. Se conserva el parámetro de habilitación de búsqueda, el dato, la búsqueda interna y los filtros temáticos. Worker 247 intacto. Pruebas negativas en `tests/voz-prestaciones.test.cjs` (control Usuario previo a Hosting) y `tests/seo-publico.test.mjs`; pendientes resultados automáticos. SEO publicado requiere regeneración por el circuito existente, no un nuevo publicador. Sin integración ni publicación.
+
 ## 12/12/2026 — #125: integrado y Worker 247 instalado; publicación en curso
 
 - Candidato `dc1d796935bcd81af923cfb8f9b9b2e97992777a` (sólo numeración 247 sobre `23d8edeb`), cinco controles automáticos aprobados. Integración `4feaeaa96e66ad3a148e2acbcff1e26c22fccef2`, PR #125 fusionado sin conflictos. `main/worker/worker.txt` blob `3cbef925b0263cf0d214714b9cec06ee317a618a`.
