@@ -79,7 +79,13 @@ const searchVariants=name=>{
   const plural=/[aeiouáéó]$/i.test(w)?w+'s':/z$/i.test(w)?w.slice(0,-1)+'ces':/[rlnd]$/i.test(w)?w+'es':w;
   return unique([w,plural]);
 };
-const searchLabels=(row,city,projection)=>unique([...commercialLabels(row,city),...projection(row).tags,...projection(row).prestaciones].flatMap(searchVariants));
+const equivalentGroups=[
+ ['restaurante','restaurantes','restaurant','restaurants','restorán','restoranes'],
+ ['pizzería','pizzerías'],['parrilla','parrillas'],['cafetería','cafeterías'],
+ ['hotel','hoteles'],['farmacia','farmacias'],['carnicería','carnicerías']
+];
+const equivalents=name=>equivalentGroups.find(group=>group.some(term=>slug(term)===slug(name)))||searchVariants(name);
+const searchLabels=(row,city,projection)=>unique([...commercialLabels(row,city),...projection(row).prestaciones].flatMap(equivalents));
 const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 // Ruta estable incluso cuando cambia el nombre. Solo se utiliza el identificador de la copia pública.
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
@@ -231,8 +237,8 @@ export async function generarSeoPublico(hostingDir,options={}){
           const key=slug(name);
           if(!key||slugs.has(key)||rows.length<1)continue;
           slugs.add(key);
-          const terms=searchVariants(name);
-          const title=terms[terms.length-1]+' en '+town+' | Guía Local';
+          const terms=equivalents(name);
+          const title=searchVariants(name).at(-1)+' en '+town+' | Guía Local';
           const description=terms.join(' / ')+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
           await add(folder+'/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
             '</p>'+safeRows(rows,label,base,projection,city)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
