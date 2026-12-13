@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
  const h=setup(t);
@@ -383,7 +383,7 @@ test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin 
  test('PR125: perfiles nuevos sin concesiones implícitas; protección superior y jurisdicción de Empleo',async t=>{
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});const initial=(await h.call('roles')).body;
  assert.deepEqual(initial.roles.LIDER_TERRITORIAL,[]);assert.deepEqual(initial.roles.ASESOR_COMERCIAL,[]);
- assert.deepEqual(new Set(initial.asignables.LIDER_TERRITORIAL),new Set(['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales']));
+ assert.deepEqual(new Set(initial.asignables.LIDER_TERRITORIAL),new Set(['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular']));
  const result=await h.call('access',{},true,{suscriptor_id:'A',perfil:'SUPERADMIN',activo:true,ciudades:['DOL'],acciones:[]});assert.equal(result.status,403);
  assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL']}),true);
  assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL','BAL']}),false);
@@ -1359,4 +1359,39 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  // Cobertura exacta 26/26 contra ROLE_RESERVED155.
  assert.deepEqual([...covered].sort(),Object.keys(worker.ROLE_RESERVED155).sort());
  assert.equal(covered.size,26);
+});
+
+// La asignación se guarda en la autoridad existente y cada sesión conserva su propio alcance.
+test('Corrección #125: coexistencia de roles, comisiones y revocación independiente',async t=>{
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ const initial=(await h.call('roles')).body;
+ const action='Territorio.consultar';
+ const rules={...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,action],LIDER_TERRITORIAL:[action]};
+ const changed=await h.call('roles',{},true,{roles:rules,revision:initial.revision});assert.equal(changed.status,200);
+ const admin={suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:[action]};
+ const leader={suscriptor_id:'A',perfil:'LIDER_TERRITORIAL',activo:true,ciudades:['BAL'],acciones:[action],comision_porcentaje:7,comision_supervision_porcentaje:2};
+ assert.equal((await h.call('access',{},true,admin)).status,200);
+ assert.equal((await h.call('access',{},true,leader)).status,200);
+ const read=await h.call('access',{suscriptor_id:'A'});assert.equal(read.status,200);
+ const entries=Object.fromEntries(read.body.asignaciones.map(row=>[row.perfil,row]));
+ assert.deepEqual(entries.ADMINISTRADOR.ciudades,['DOL']);assert.deepEqual(entries.LIDER_TERRITORIAL.ciudades,['BAL']);
+ assert.equal(entries.LIDER_TERRITORIAL.comision_porcentaje,7);assert.equal(entries.LIDER_TERRITORIAL.comision_supervision_porcentaje,2);
+ assert.equal((await h.call('access',{},true,{...leader,activo:false,acciones:[]})).status,200);
+ const after=(await h.call('access',{suscriptor_id:'A'})).body.asignaciones;
+ assert.equal(after.find(row=>row.perfil==='ADMINISTRADOR').activo,true);
+ assert.equal(after.find(row=>row.perfil==='LIDER_TERRITORIAL').activo,false);
+ assert.equal(h.rows.superadmins.get('A').activo,true);
+});
+test('Corrección #125: comercial consulta y calcula sin modificación ni contratación',()=>{
+ for(const perfil of ['LIDER_TERRITORIAL','ASESOR_COMERCIAL']){
+  const auth={rol:'ADMIN_LOCAL',perfil,permisos:{acciones:['Comercial.consultar','Comercial.calcular','Comercial.modificar']}};
+  for(const path of ['/superadmin/catalogs/prices','/superadmin/catalogs/niveles_anunciante','/superadmin/catalogs/functional-settings']){
+   assert.equal(worker.delegatedCommercial155(auth,path,'GET'),true);assert.equal(worker.delegatedCommercial155(auth,path,'POST'),false);
+  }
+  assert.equal(worker.delegatedCommercial155(auth,'/superadmin/sales/quote','POST'),true);
+  assert.equal(worker.delegatedCommercial155(auth,'/superadmin/sales/contracts/close','POST'),false);
+ }
+ const admin={rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',permisos:{acciones:['Comercial.consultar']}};
+ assert.equal(worker.commercialPermission155(admin,'modificar'),false);
+ assert.equal(worker.commercialPermission155({...admin,permisos:{acciones:['Comercial.modificar']}},'modificar'),true);
 });
