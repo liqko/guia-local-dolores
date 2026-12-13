@@ -98,7 +98,7 @@ async function fromLive(p){
     }
     if(p==='/descubrir')p='/plataforma/carcasa.html';
     if(p==='/descubrir-sw.js')p='/plataforma/descubrir-sw.js';
-    if(p==='/plataforma/empleo')p='/plataforma/empleo.html';
+    if(/^\/plataforma\/[a-z_-]+$/i.test(p))p+='.html';
     let body,type;
     if(!generic&&(p==='/plataforma/territorio-cache.js'||p.startsWith('/plataforma/paquetes-ciudad/'))){
      ({body,type}=await fromLive(p));
@@ -142,9 +142,14 @@ async function fromLive(p){
    mark(action+' mediciones');await page.waitForTimeout(1800);await bounded(action+' solicitudes',()=>Promise.all(pending));
    const worker=rows.filter(r=>new URL(r.url).hostname==='login.liqkoargentina.workers.dev'||protocol&&new URL(r.url).pathname===distributionPath);
    const hosting=rows.filter(r=>new URL(r.url).origin===origin&&!(protocol&&new URL(r.url).pathname===distributionPath));
-   const timings=[];
-   for(const frame of page.frames())try{timings.push(...await frame.evaluate(()=>[...performance.getEntriesByType('resource'),...performance.getEntriesByType('navigation')].map(e=>({url:e.name,start:performance.timeOrigin+e.startTime,transfer:e.transferSize,encoded:e.encodedBodySize,decoded:e.decodedBodySize,type:e.entryType}))));}catch{}
-   const step={action,at:new Date().toISOString(),workerRequests:worker.length,workerPaths:worker.map(r=>new URL(r.url).pathname),hostingRequests:hosting.length,hostingBodyBytesObserved:hosting.reduce((n,r)=>n+(r.bodyBytes||0),0),hostingBodyBytesUnknown:hosting.filter(r=>r.bodyBytes==null).length,timings,rows,errors:[...errors]};
+   const timings=[];let uncommittedFrames=0;
+   for(const frame of page.frames()){
+    // Un marco adjunto sin navegación confirmada aún no tiene contexto JS.
+    // Su solicitud sigue en rows. about:blank sí es un documento evaluable.
+    if(!frame.url()){uncommittedFrames++;continue;}
+    timings.push(...await bounded(action+' performance '+frame.url(),()=>frame.evaluate(()=>[...performance.getEntriesByType('resource'),...performance.getEntriesByType('navigation')].map(e=>({url:e.name,start:performance.timeOrigin+e.startTime,transfer:e.transferSize,encoded:e.encodedBodySize,decoded:e.decodedBodySize,type:e.entryType})))));
+   }
+   const step={action,uncommittedFrames,at:new Date().toISOString(),workerRequests:worker.length,workerPaths:worker.map(r=>new URL(r.url).pathname),hostingRequests:hosting.length,hostingBodyBytesObserved:hosting.reduce((n,r)=>n+(r.bodyBytes||0),0),hostingBodyBytesUnknown:hosting.filter(r=>r.bodyBytes==null).length,timings,rows,errors:[...errors]};
    step.cityBookRequests=classifyBooks(rows);report.steps.push(step);console.log(JSON.stringify({...step,rows:undefined,timings:undefined}));rows=[];pending=[];errors=[];
    return step;
   }
@@ -158,7 +163,7 @@ async function fromLive(p){
   mark('primera apertura Carcasa');await page.goto(origin+'/descubrir'+query,{waitUntil:'load',timeout:60000});
   const book=await guideReady();report.revision=book.revision;
   const first=await finish('carcasa: primera apertura sin copia');
-  if(protocol){assert.equal(first.cityBookRequests.confirmed,1);assert.equal(first.cityBookRequests.packages,1);assert.equal(first.cityBookRequests.index,0);}
+  if(protocol||mode==='public'){assert.equal(first.cityBookRequests.confirmed,1);assert.equal(first.cityBookRequests.packages,1);assert.equal(first.cityBookRequests.index,0);}
   if(generic)assert.equal(first.workerRequests,protocol?1:0,'Carcasa obtiene Efemérides del libro');
   const assetBoundary=physicalAssets.length;
   mark('recarga Carcasa');await page.reload({waitUntil:'load'});await guideReady();
@@ -167,7 +172,7 @@ async function fromLive(p){
    assert(!reload.workerPaths.includes('/'),'Sin consulta de versión al Worker');
    assert.equal(reload.cityBookRequests.packages,0,'Sin nuevo paquete');
    assert(reload.cityBookRequests.index<=1,'Máximo una consulta de índice por recarga; P4-0006-T01: objetivo económico pendiente, cero consultas redundantes');
-   if(protocol){assert.equal(reload.cityBookRequests.confirmed,1,'Una confirmación por recarga');assert.equal(reload.cityBookRequests.unchanged,1);assert.equal(reload.cityBookRequests.index,0);}
+   if(protocol||mode==='public'){assert.equal(reload.cityBookRequests.confirmed,1,'Una confirmación por recarga');assert.equal(reload.cityBookRequests.unchanged,1);assert.equal(reload.cityBookRequests.index,0);}
    report.pendingEconomic={id:'P4-0006-T01',targetIndexRequests:0,observed:reload.cityBookRequests.index,closed:reload.cityBookRequests.index===0};
    assert(!reload.rows.some(r=>new URL(r.url).searchParams.has('_v')),'Sin URL aleatoria');
    assert(reload.timings.some(r=>r.url.includes('/plataforma/assets/app/')),'Recursos con revisión en URL');
@@ -329,10 +334,12 @@ async function fromLive(p){
    report.legacyUpgrade={requests:1,delta:true,modules:Object.keys(updated.modules).length};
    await upgrade.close();
   }
+ }catch(error){
+  report.checkpoint=checkpoint;throw error;
  }finally{
   try{await bounded('cerrar Chromium',()=>browser.close(),15000);}finally{server?.closeAllConnections();server?.close();if(stage)await rm(stage,{recursive:true,force:true});}
   report.finished=new Date().toISOString();
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/carcasa-eventos-'+mode+'.json',JSON.stringify(report,null,2));
  }
-})().then(()=>{clearTimeout(watchdog);},e=>{report.failure=String(e);report.checkpoint=checkpoint;fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync(reportPath,JSON.stringify(report,null,2));console.error(checkpoint,e);clearTimeout(watchdog);process.exit(1);});
+})().then(()=>{clearTimeout(watchdog);},e=>{report.failure=String(e);report.checkpoint??=checkpoint;fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync(reportPath,JSON.stringify(report,null,2));console.error(report.checkpoint,e);clearTimeout(watchdog);process.exit(1);});
