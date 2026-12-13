@@ -81,7 +81,7 @@ const safeRows = (items,caption,base,projection,city) => {
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
     const visible=projection(x);
-    const desc=unique([...commercialLabels(x,city),visible.description,...visible.tags,...visible.prestaciones]).join(' · ');
+    const desc=unique([...commercialLabels(x,city),visible.description,...visible.prestaciones]).join(' · ');
     return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
   }).join('')+'</ul>';
 };
@@ -165,7 +165,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         const title=name+' en '+town+' | Guía Local';
         const categories= commercialLabels(row,city);
         const visible=projection(row);
-        const description=unique([name+' en '+place,...categories,visible.description,...visible.tags]).join(' · ').slice(0,160);
+        const description=unique([name+' en '+place,...categories,visible.description]).join(' · ').slice(0,160);
         // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
         
         const details=unique([...textoPublicacion(row,['actividad']),visible.description]);
@@ -173,7 +173,6 @@ export async function generarSeoPublico(hostingDir,options={}){
         const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+
           (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
           details.map(v=>'<p>'+escapeHtml(v)+'</p>').join('')+
-          (visible.tags.length?'<p>Etiquetas: '+escapeHtml(visible.tags.join(' · '))+'</p>':'')+
           (visible.prestaciones.length?'<p>Prestaciones: '+escapeHtml(visible.prestaciones.join(' · '))+'</p>':'')+
           '<p><a href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
         await write(path+'/index.html',html({title,description,canonical,body,
