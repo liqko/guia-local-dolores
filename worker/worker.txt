@@ -11016,7 +11016,7 @@ class PrivateRoles192 {
    if(body.assigner){
     const currentRow=this.readAdminAssignment155(body.assigner.sid),current=roleAssignment155(currentRow,String(body.assigner.perfil||currentRow?.perfil||''));
     const effective=current?assignedRoleActions155(current.permisos||{}).filter(action=>roleActions155(policy,String(current.perfil||'')).includes(action)):[];
-    const authority=current?{...current,permisos:{acciones:effective}}:null;
+    const authority=current?/** @type {GLDRecord228} */ ({...current,permisos:{acciones:effective}}):null;
     if(!authority||authority.activo!==true||String(authority.access_revision||'')!==body.assigner.accessRevision||
        !roleCanAssign155(authority,profile)||old&&!roleCanAssign155(authority,String(old.perfil||'MODERADOR'))||
        [...actions,...(old?assignedRoleActions155(old.permisos||{}):[])].some(action=>!effective.includes(action))||
@@ -11751,10 +11751,10 @@ function roleAssignments155(row){
  if(!ROLE_CANONICAL155.includes(perfil))return {};
  return {[perfil]:{activo:row.activo===true,ciudades:adminCityIdsV71(row.ciudades),permisos:row.permisos||{},lider_territorial_id:String(row.lider_territorial_id||''),comision_porcentaje:Number(row.comision_porcentaje)||0,comision_supervision_porcentaje:Number(row.comision_supervision_porcentaje)||0}};
 }
-/** @param {GLDRecord228|null|undefined} row @param {string} perfil */
+/** @param {GLDRecord228|null|undefined} row @param {string} perfil @returns {GLDRecord228|null} */
 function roleAssignment155(row,perfil){
  const entry=roleAssignments155(row)[perfil];
- return entry?{...row,...entry,perfil}:null;
+ return entry?/** @type {GLDRecord228} */ ({...row,...entry,perfil}):null;
 }
 /** @param {GLDRecord228} row */
 function roleAssignmentView155(row){
@@ -12066,7 +12066,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const editable=editableProfiles.includes(perfil);
  if(request.method==="GET"){
   if(old&&!visible.some(row=>row.perfil===perfil))return json({success:false,message:"La asignación queda fuera de tus facultades o jurisdicción."},403);
-  if(!principal&&!old&&!editable&&!visible.length)return json({success:false,message:"No autorizado."},403);
+  if(!principal&&!visible.length&&!editableProfiles.length)return json({success:false,message:"No autorizado."},403);
   return json({success:true,revision:expected,editable,perfiles_editables:editableProfiles,personal:old?roleAssignmentView155(old):null,asignaciones:visible.map(roleAssignmentView155)});
  }
  if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
