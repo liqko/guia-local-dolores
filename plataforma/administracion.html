@@ -608,12 +608,18 @@ function ghAccessV72(){
 }
 const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
 let GH_CATALOG_READ_TOKEN155='';const GH_CATALOG_READ_CACHE155=new Map();
+function ghCommercialPermission125(action){
+ const auth=GH_ADMIN_ACCESS,grants=auth.permisos?.acciones||[];
+ if(auth.rol!=='ADMIN_LOCAL')return ['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(auth.rol);
+ if(action==='modificar')return auth.perfil==='ADMINISTRADOR'&&grants.includes('Comercial.modificar');
+ return grants.includes('Comercial.'+action)||(action==='consultar'&&(grants.includes('Comercial.calcular')||ghCommercialPermission125('modificar')));
+}
 function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
  const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
  ghUrgencia235Preparar();
  const ventasConfig=document.getElementById('ghVentaConfigTab');
- if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
+ if(ventasConfig){const authorized=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||local&&ghCommercialPermission125('modificar');ventasConfig.hidden=!authorized;ventasConfig.style.display=authorized?'':'none';}
 
  const grants=GH_ADMIN_ACCESS.permisos?.acciones||[];
  const review=area=>grants.some(key=>[area+'.consultar',area+'.aprobar',area+'.rechazar'].includes(key));
@@ -625,10 +631,12 @@ function ghApplyAccessV72(){
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
- const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local,pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
- document.getElementById('anuListado').style.display=local?'none':'';
+ document.getElementById('anuListado').style.display=local&&!grants.includes('Anunciantes.consultar')?'none':'';
+ document.querySelectorAll('#ghVentasTabs [data-venta-tab="calculadora"]').forEach(el=>el.hidden=!ghCommercialPermission125('calcular'));
+ if(local){document.querySelectorAll('[name="ghCotizarModo185"][value="contratacion"],#ghCotizarTelefono185').forEach(el=>{el.disabled=true;el.closest('label').hidden=true;});document.querySelectorAll('[onclick="ghCotizarEnviar185()"],[onclick="ghCotizarCopiar171()"]').forEach(el=>el.hidden=true);}
  if(local)document.getElementById('anuFicha').classList.add('hidden');
 }
 const GH_INTERNAL_LABELS183={ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial'};
@@ -1413,7 +1421,8 @@ function ghGoView(name,{pendingOnly=false}={}){
     if(!GH_CITIES.length)ghCargarCiudades();
     if(!(GH_CATALOG_CACHE.niveles_anunciante||[]).length) ghCargarCatalogo(GH_CATALOGOS.find(x=>x.tipo==='niveles_anunciante')).then(ghRenderAnunciantesPendientes);
     const box=document.getElementById('resAnu');
-    if(!pendingOnly&&GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL')buscarAnu();
+    if(!pendingOnly&&(GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Anunciantes.consultar')))buscarAnu();
+    if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'){const restrict=()=>{const select=document.getElementById('anuCiudad'),ids=GH_ADMIN_ACCESS.ciudades||[];if(select)for(const o of Array.from(select.options))if(o.value&&!ids.includes(o.value))o.remove();};restrict();if(!GH_CITIES.length)ghCargarCiudades().then(restrict);}
   }
   if(name==='recientes'&&!document.getElementById('ghRecientesV77').children.length)ghPublicacionesV77();
   if(name==='suscriptores'){
@@ -1564,7 +1573,7 @@ async function buscarAnu(){
   const q=document.getElementById('qAnu').value.trim();
   const ciudad=String(document.getElementById('anuCiudad').value||'');
   const box=document.getElementById('resAnu');
-  if(!q&&!ciudad){box.textContent='Escribí un nombre o elegí una ciudad para buscar.';return;}
+  if(!q&&!ciudad&&GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'){box.textContent='Escribí un nombre o elegí una ciudad para buscar.';return;}
   box.innerHTML='Buscando...';
   try{
     const j=await api('buscar_anunciantes',{q,ciudad_id:ciudad,limit:250});
@@ -1578,7 +1587,7 @@ async function buscarAnu(){
     `).join('') || '<div class="muted">Sin resultados</div>';
 
     box.querySelectorAll('[data-aid]').forEach(el=>{
-      el.onclick=()=>detalleAnu(el.dataset.aid);
+      if(GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL')el.onclick=()=>detalleAnu(el.dataset.aid);
     });
   }catch(e){if(seq!==GH_ANU_SEARCH_SEQ)return;box.innerHTML='<p class="error">'+esc(e.message)+'</p>'}
 }
@@ -3531,6 +3540,7 @@ function ghLeerPrecioCampo162(selector,visibleSelector,discountSelector,textSele
  return {importe:v===''?null:Number(v),publico:checkbox.checked,descuento_porcentaje:d===''?null:Number(d),descuento_texto:t};
 }
 async function ghGuardarTodosPrecios162(){
+ if(!ghCommercialPermission125('modificar'))return;
  const boton=document.getElementById('ghGuardarTodosPrecios162');
  const status=document.getElementById('ghTodosPreciosStatus162');
  if(!boton||!status||!GH_PRECIOS_ESTADO162){if(status)status.textContent='Cargá primero los importes vigentes.';return;}
@@ -3596,7 +3606,7 @@ function ghCotizarDesvincular185(){
  ghCotizarModo185();
 }
 function ghCotizarModo185(){
- const close=document.querySelector('[name="ghCotizarModo185"]:checked')?.value==='contratacion';
+ const close=GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'&&document.querySelector('[name="ghCotizarModo185"]:checked')?.value==='contratacion';
  const b=document.getElementById('ghCotizarCerrar185'),st=document.getElementById('ghCotizarModoEstado185');
  if(b){b.hidden=!close;b.disabled=!close||!GH_COTIZA_CIERRE185||!document.getElementById('ghCotizarAnuncianteId')?.value;}
  if(st)st.textContent=close?'Seleccioná un anunciante existente. La venta confirmada habilitará lo contratado en su ficha.':'Podés enviar esta propuesta por WhatsApp, aunque el interesado aún no esté registrado.';
@@ -3626,7 +3636,8 @@ async function ghCotizarCerrar185(){
 let GH_COTIZACION_BUSQUEDA171=0;
 function ghVentasSelect172(tab){
  const valid=['calculadora','niveles','funcionalidades','valores','configuracion_comercial'];
- if(tab==='configuracion_comercial'&&GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')tab='calculadora';
+ if(tab==='configuracion_comercial'&&!(GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'||GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&ghCommercialPermission125('modificar')))tab='niveles';
+ if(tab==='calculadora'&&!ghCommercialPermission125('calcular'))tab='niveles';
  if(tab==='configuracion_comercial')ghCoefCargar173();
  if(!valid.includes(tab))tab='calculadora';
  document.querySelectorAll('#ghVentasTabs [data-venta-tab]').forEach(el=>{const active=el.dataset.ventaTab===tab;el.classList.toggle('active',active);el.setAttribute('aria-current',active?'page':'false')});
@@ -3728,7 +3739,7 @@ async function ghCoefCargar173(force=false){
 }
 async function ghCoefGuardar173(){
  const status=document.getElementById('ghCoefEstado173'),btn=document.getElementById('ghCoefGuardar173');
- if(!GH_COEF_PACK173||GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
+ if(!GH_COEF_PACK173||!ghCommercialPermission125('modificar'))return;
  const levels={};
  try{
   for(let n=1;n<=6;n++){
@@ -3756,7 +3767,7 @@ async function ghCoefGuardar173(){
 function ghCotizarRecalcular171(){
  clearTimeout(GH_COTIZA_TIMER173);
  const host=document.getElementById('ghCotizarResultado'),level=document.getElementById('ghCotizarNivel')?.value||'';
- if(!host)return;
+ if(!host||!ghCommercialPermission125('calcular'))return;
  ghCotizarActualizarPermisos189();
  const values={};
  let count=0;
@@ -3900,8 +3911,10 @@ async function ghCargarResumenNiveles(){
   ghAdRender176();
   ghCotizarAdicionalesArmar181();
   ghRenderResumenFuncionesVentas();
-  if(button)button.disabled=false;
-  if(status)status.textContent='Editá los importes y guardalos juntos.';
+  const canEdit=ghCommercialPermission125('modificar');
+  if(button)button.disabled=!canEdit;
+  if(!canEdit)document.querySelectorAll('#ghVentasValores input,#ghVentasValores select,#ghVentasValores textarea,#ghVentasValores button').forEach(el=>{el.disabled=true;if(el.tagName==='BUTTON')el.hidden=true;});
+  if(status)status.textContent=canEdit?'Editá los importes y guardalos juntos.':'Valores vigentes · Solo consulta.';
  }catch(error){
   if(status)status.textContent='No se pudieron cargar los importes: '+String(error.message||error);
   if(button)button.disabled=true;
@@ -4051,7 +4064,7 @@ function ghRolesAsignacion155(host,policy,principal){
   const target=sid,role=fields.perfil.value,assignment=assignments.get(role);
   if(revoking&&(!assignment?.activo||!confirm('¿Revocar el acceso de '+GH_INTERNAL_LABELS183[role]+'? Se conservarán los demás roles.')))return;
   if(!revoking&&!form.reportValidity())return;
-  const personal=revoking?{...assignment,activo:false}:{perfil:role,activo:fields.activo.checked,lider_territorial_id:role==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
+  const personal=revoking?{...assignment,activo:false,acciones:[]}:{perfil:role,activo:fields.activo.checked,lider_territorial_id:role==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
    ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll('[data-gh-role-item183]:checked')].map(input=>input.value),
    comision_porcentaje:role==='ADMINISTRADOR'?0:Number(fields.comision_porcentaje.value),comision_supervision_porcentaje:role==='LIDER_TERRITORIAL'?Number(fields.comision_supervision_porcentaje.value):0};
   const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
