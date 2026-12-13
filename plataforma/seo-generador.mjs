@@ -49,7 +49,7 @@ const sedeLabels=(row,key,city)=>labels(citySedes(row,city).map(s=>s[key]));
 // Solo las reglas del catálogo público; jamás copiar sus otros datos a páginas SEO.
 const seoCatalog=data=>{
   if(data?.success!==true||!Array.isArray(data.niveles_anunciante)||!Array.isArray(data.prestaciones)||!data.niveles_anunciante.some(r=>classification.active(r)&&classification.levelNumber(r)!==null))throw Error('Catálogo público SEO inválido');
-  return {niveles:data.niveles_anunciante.filter(r=>classification.active(r)&&classification.levelNumber(r)!==null),prestaciones:data.prestaciones.filter(classification.active)};
+  return {niveles:data.niveles_anunciante.filter(r=>classification.active(r)&&classification.levelNumber(r)!==null),prestaciones:data.prestaciones.filter(classification.active),terminos:Array.isArray(data.terminos_busqueda)?data.terminos_busqueda.filter(classification.active):[]};
 };
 const commercialProjection=(row,city,catalog)=>{
   const rule=classification.findLevel(catalog?.niveles,row.nivel);
@@ -71,21 +71,16 @@ const commercialProjection=(row,city,catalog)=>{
   return {description,tags,prestaciones};
 };
 const commercialLabels=(row,city)=>labels([row.categorias,row.segmento,row.actividad,row.actividades_clave,...sedeLabels(row,'actividades',city),...sedeLabels(row,'acciones',city),...sedeLabels(row,'nodos',city)]);
-// Variantes de búsqueda en la misma página, sin duplicar URLs ni inventar oferta.
-const searchVariants=name=>{
-  const words=String(name).trim().split(/\s+/);
-  if(words.length!==1)return [name];
-  const w=words[0];
-  const plural=/[aeiouáéó]$/i.test(w)?w+'s':/z$/i.test(w)?w.slice(0,-1)+'ces':/[rlnd]$/i.test(w)?w+'es':w;
-  return unique([w,plural]);
-};
-const equivalentGroups=[
- ['restaurante','restaurantes','restaurant','restaurants','restorán','restoranes'],
- ['pizzería','pizzerías'],['parrilla','parrillas'],['cafetería','cafeterías'],
- ['hotel','hoteles'],['farmacia','farmacias'],['carnicería','carnicerías']
+const seoDimensions=[
+ ['categorias','Categoría',(row,city)=>labels([row.categorias])],
+ ['segmentos','Segmento',(row,city)=>labels([row.segmento])],
+ ['actividades-clave','Actividad',(row,city)=>labels([row.actividad,row.actividades_clave,...sedeLabels(row,'actividades',city)])],
+ ['acciones','Acción',(row,city)=>labels([row.acciones,...sedeLabels(row,'acciones',city)])],
+ ['nodos','Nodo',(row,city)=>labels([row.nodos,...sedeLabels(row,'nodos',city)])],
+ ['prestaciones','Prestación',(row,city,projection)=>projection(row).prestaciones]
 ];
-const equivalents=name=>equivalentGroups.find(group=>group.some(term=>slug(term)===slug(name)))||searchVariants(name);
-const searchLabels=(row,city,projection)=>unique([...commercialLabels(row,city),...projection(row).prestaciones].flatMap(equivalents));
+const termTypes={categorias:'categoria',segmentos:'segmento','actividades-clave':'actividad',acciones:'accion',nodos:'nodo',prestaciones:'prestacion'};
+const seoAliases=(name,folder,catalog)=>unique([name,...(catalog?.terminos||[]).filter(t=>t.activo!==false&&t.tipo===termTypes[folder]&&slug(t.nombre)===slug(name)).flatMap(t=>String(t.sinonimos||'').split(',').map(v=>v.trim()))]);
 const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 // Ruta estable incluso cuando cambia el nombre. Solo se utiliza el identificador de la copia pública.
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
@@ -96,7 +91,7 @@ const safeRows = (items,caption,base,projection,city) => {
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
     const visible=projection(x);
-    const desc=unique([...searchLabels(x,city,projection),visible.description]).join(' · ');
+    const desc=unique([...commercialLabels(x,city),visible.description,...visible.prestaciones]).join(' · ');
     return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
   }).join('')+'</ul>';
 };
@@ -178,7 +173,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         written.add(id);
         const path=advertiserPath(base,row),canonical=ORIGIN+'/'+path+'/';
         const title=name+' en '+town+' | Guía Local';
-        const categories= searchLabels(row,city,projection);
+        const categories= commercialLabels(row,city);
         const visible=projection(row);
         const description=unique([name+' en '+place,...categories,visible.description]).join(' · ').slice(0,160);
         // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
@@ -197,52 +192,26 @@ export async function generarSeoPublico(hostingDir,options={}){
       const description='Comercios, profesionales y servicios en '+place+': '+guide.length+' anuncios publicados en Guía Local.';
       await add('comercios-y-servicios',title,description,'<h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p>'+
         safeRows(guide,'Anunciante',base,projection,city)+'<p><a href="'+appLink(city)+'">Ver buscador completo de Guía Local</a></p>');
-      const groups=new Map();
-      for(const row of guide){
-        for(const category of labels([row.categorias])){
-          const key=String(category).trim();
-          if(!key)continue;
-          if(!groups.has(key))groups.set(key,[]);
-          groups.get(key).push(row);
-        }
-      }
-      const slugs=new Set();
-      for(const [category,rows] of groups){
-        const catSlug=slug(category);
-        if(!catSlug||slugs.has(catSlug)||rows.length<1)continue;
-        slugs.add(catSlug);
-        const t=category+' en '+town+' | Guía Local';
-        const d=category+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
-        await add('categorias/'+catSlug,t,d,'<h1>'+escapeHtml(category+' en '+town)+'</h1><p>'+escapeHtml(d)+'</p>'+
-          '<p>Actividades y servicios: '+escapeHtml(unique(rows.flatMap(row=>searchLabels(row,city,projection))).join(' · '))+'</p>'+safeRows(rows,category,base,projection,city)+'<p><a href="'+appLink(city)+'">Abrir Guía Local</a></p>');
-      }
-      // Reutilizar las mismas clasificaciones públicas que usa el buscador.
-      const dimensions=[
-        ['segmentos', 'Segmento', row=>labels([row.segmento])],
-        ['actividades-clave', 'Actividad', row=>labels([row.actividad,row.actividades_clave,...sedeLabels(row,'actividades',city)])],
-        ['acciones', 'Acción', row=>labels([row.acciones,...sedeLabels(row,'acciones',city)])],
-        ['nodos', 'Nodo', row=>labels([row.nodos,...sedeLabels(row,'nodos',city)])],
-        ['prestaciones','Prestación',row=>projection(row).prestaciones]
-      ];
-      for(const [folder,label,getValues] of dimensions){
+      const dimensions=seoDimensions.map(([folder,label,getValues])=>{
         const groups=new Map();
-        for(const row of guide)for(const value of getValues(row)){
-          const name=typeof value==='string'?value.trim():String(value?.nombre||value?.descripcion||'').trim();
-          if(!name)continue;
-          if(!groups.has(name))groups.set(name,[]);
-          groups.get(name).push(row);
+        for(const row of guide)for(const name of getValues(row,city,projection)){
+          const key=slug(name);if(!key)continue;
+          if(!groups.has(key))groups.set(key,{name,rows:new Set(),terms:new Set()});
+          const group=groups.get(key);group.rows.add(row);
+          for(const term of seoAliases(name,folder,options.catalog))group.terms.add(term);
         }
-        const slugs=new Set();
-        for(const [name,rows] of groups){
-          const key=slug(name);
-          if(!key||slugs.has(key)||rows.length<1)continue;
-          slugs.add(key);
-          const terms=equivalents(name);
-          const title=searchVariants(name).at(-1)+' en '+town+' | Guía Local';
-          const description=terms.join(' / ')+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
-          await add(folder+'/'+key,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+
-            '</p>'+safeRows(rows,label,base,projection,city)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
-        }
+        return {folder,label,groups};
+      });
+      for(const {folder,label,groups} of dimensions)for(const [key,group] of groups){
+        const rows=[...group.rows],name=group.name;
+        const title=name+' en '+town+' | Guía Local';
+        const description=name+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
+        const aliases=[...group.terms].filter(term=>term!==name);
+        const related=folder==='categorias'?dimensions.filter(d=>d.folder!=='categorias').map(d=>{
+          const links=[...d.groups].filter(([,g])=>rows.some(row=>g.rows.has(row))).map(([k,g])=>link(base+'/'+d.folder+'/'+k,[...g.terms].join(' / ')));
+          return links.length?'<h3>'+escapeHtml(d.label)+'</h3><ul>'+links.join('')+'</ul>':'';
+        }).join(''):'';
+        await add(folder+'/'+key,title,description,(aliases.length?'<p>También conocido como: '+escapeHtml(aliases.join(' · '))+'</p>':'')+related+safeRows(rows,label,base,projection,city)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
       }
       const temas=[
         ['turismo-lgbt','Turismo LGBT',/\b(lgbt|lgbti|lgbtq|diversidad sexual)\b/i],
