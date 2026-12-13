@@ -9699,9 +9699,14 @@ async function routeAdminV7(ctx) {
 // reconstruccion/worker/modules/superadmin-directorio-v2.js
 var text78 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 /** @param {{cache:GLDCachePort228,url:URL}} options */
-async function adminSearchAdvertisersV2({ cache, url }) {
+async function adminSearchAdvertisersV2({ cache, url, auth }) {
+  const delegated=auth?.rol==='ADMIN_LOCAL',cities=delegated?adminCityIdsV71(auth.ciudades):[];
+  if(delegated&&(!auth.permisos?.acciones?.includes('Anunciantes.consultar')||!cities.length||url.searchParams.get('ciudad_id')&&!cities.includes(String(url.searchParams.get('ciudad_id')))))throw httpError('Consulta fuera de tus facultades o jurisdicción.',403);
+  const packet=delegated?await cache.get(ADMIN_ADVERTISERS_KEY):null;
+  if(delegated&&!Array.isArray(packet?.results))throw httpError('El listado de anunciantes todavía no está preparado.',503);
+  const scoped=delegated?{...packet,results:packet.results.flatMap((/** @type {GLDRecord228} */ row)=>{const ciudad_ids=adminCityIdsV71(row.ciudad_ids).filter(city=>cities.includes(city));return ciudad_ids.length?[{id:row.id,nombre:row.nombre,nivel:row.nivel,ciudad_ids,search:norm6([row.id,row.nombre].join(' '))}]:[];})}:null;
   return searchAdvertisersV2({
-    cache,
+    cache:delegated?{...cache,get:key=>key===ADMIN_ADVERTISERS_KEY?Promise.resolve(scoped):cache.get(key)}:cache,
     q: text78(url.searchParams.get("q")),
     cityId: text78(url.searchParams.get("ciudad_id")),
     limit: Number(url.searchParams.get("limit") || 100),
@@ -9784,7 +9789,7 @@ async function routeAdminV8(ctx) {
   if (path === "/superadmin/advertisers/search" && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    return json(await adminSearchAdvertisersV2({ cache, url }));
+    return json(await adminSearchAdvertisersV2({ cache, url, auth }));
   }
   let m = path.match(/^\/superadmin\/advertisers\/([^/]+)$/);
   if (m && request2.method === "GET") {
@@ -10220,11 +10225,13 @@ async function gldRutaPreciosAdmin162(ctx){
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
-  const packet=await gldLeerPrecios162({cache,db,reconstruir:true});
+  if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
+  const packet=auth.rol==='ADMIN_LOCAL'?await cache.get(GLD_PRECIOS_CLAVE162):await gldLeerPrecios162({cache,db,reconstruir:true});
+  if(!packet?.precios)throw httpError('Catálogo comercial todavía no preparado.',503);
   return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183,source:'kv'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
- if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
+ if(!canManageCatalogs(auth)&&!commercialPermission155(auth,'modificar'))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
  try{body=await objectBody227(request);}catch(_){return json({success:false,message:'JSON inválido'},400);}
  let next;
@@ -10437,11 +10444,13 @@ async function gldFuncEndpoint166(ctx){
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
-  const p=await gldFuncPacket166(cache,db,true);
+  if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
+  const p=auth.rol==='ADMIN_LOCAL'?await cache.get(GLD_FUNC_KEY166):await gldFuncPacket166(cache,db,true);
+  if(!p?.reglas)throw httpError('Catálogo comercial todavía no preparado.',503);
   return json({success:true,revision:p.revision,reglas:p.reglas,source:'kv'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no admitido'},405);
- if(!canManageCatalogs(auth))return json({success:false,message:'Permiso insuficiente'},403);
+ if(!canManageCatalogs(auth)&&!commercialPermission155(auth,'modificar'))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
  try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
  let reglas;
@@ -10549,7 +10558,7 @@ async function gldCoefAdmin173(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  const principal=String(auth.rol||'')==='SUPERADMIN_PRINCIPAL';
  if(path==='/superadmin/sales/coefficients'){
-  if(!principal)return json({success:false,message:'Solo Gran Hermano principal administra coeficientes.'},403);
+  if(!principal&&!(auth.rol==='ADMIN_LOCAL'&&commercialPermission155(auth,'modificar')))return json({success:false,message:'Permiso insuficiente'},403);
   if(request.method==='GET')return json({success:true,...await gldCoefRead173({cache,db,rebuild:true})});
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
@@ -10566,7 +10575,7 @@ async function gldCoefAdmin173(ctx){
  }
  if(path!=='/superadmin/sales/quote')return json({success:false,message:'Ruta inexistente'},404);
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
- if(!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(String(auth.rol||'')))
+ if(!commercialPermission155(auth,'calcular'))
   return json({success:false,message:'Acceso comercial no habilitado'},403);
  let body;try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
  const level=body?.nivel===''?null:Number(body?.nivel);
@@ -10596,9 +10605,10 @@ async function gldCoefAdmin173(ctx){
     Object.values(extras).some(q=>!Number.isSafeInteger(q)||q<0||q>1000))
   return json({success:false,message:'Cantidades de adicionales inválidas'},400);
  const [prices,coeff]=await Promise.all([
-  gldLeerPrecios162({cache,db,reconstruir:true}),
-  gldCoefRead173({cache,db,rebuild:true})
+  auth.rol==='ADMIN_LOCAL'?cache.get(GLD_PRECIOS_CLAVE162):gldLeerPrecios162({cache,db,reconstruir:true}),
+  auth.rol==='ADMIN_LOCAL'?cache.get(GLD_COEF_KEY173):gldCoefRead173({cache,db,rebuild:true})
  ]);
+ if(!prices?.precios||!coeff?.levels)throw httpError('Catálogo comercial todavía no preparado.',503);
  const p=gldPreciosNormalizar162(prices.precios);
  let subtotal=0;
  /** @type {{nombre:string,cantidad:number,importe:number|null}[]} */
@@ -11293,84 +11303,8 @@ async function rolesInternosRoute188(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(auth.rol!=='SUPERADMIN_PRINCIPAL'&&!(path==='/superadmin/internal-roles/list'&&request.method==='GET'&&auth.permisos?.acciones?.includes('Personal.consultar')))return json({success:false,message:'No autorizado para consultar roles internos.'},403);
  if(['/superadmin/commercial/personnel','/superadmin/internal-roles/bulk','/superadmin/internal-roles/person'].includes(path))return json({success:false,message:'Utilizá Administración → Roles internos.'},410);
- let read;
- if(path==='/superadmin/internal-roles/bulk')return gldRolesGuardarConjunto191(ctx,auth,read);
- if(path==='/superadmin/commercial/personnel'){
-  const body=request.method==='POST'?await objectBody227(request,true):null;
-  const sid=String(body?.suscriptor_id||url.searchParams.get('suscriptor_id')||'').trim();
-  const requestedRole=String(body?.rol||url.searchParams.get('rol')||'VENDEDOR').toUpperCase();
-  const rol=requestedRole==='LIDER_TERRITORIAL'?'SUPERVISOR':requestedRole==='ASESOR_COMERCIAL'?'VENDEDOR':requestedRole;
-  if(!sid||sid.length>180||sid.includes('/'))return json({success:false,message:'Suscriptor inválido.'},400);
-  if(!GLD_ROLES_COM190.includes(rol))return json({success:false,message:'Rol comercial inválido.'},400);
-  read=await rolesRead192(ctx,sid);
-  const current=await gldLeerCom190(read,sid,rol);
-  if(request.method==='GET'){
-   const [v,s,state]=await Promise.all([gldLeerCom190(read,sid,'VENDEDOR'),gldLeerCom190(read,sid,'SUPERVISOR'),gldComEstado190(env,read,sid)]);
-   const team=rol==='SUPERVISOR'?await gldVendedores190(read,sid):[];
-   return json({success:true,personal:current?.data||null,roles:{VENDEDOR:v?.data||null,SUPERVISOR:s?.data||null},
-    suscriptor_activo:state.active,team:team.map(x=>({suscriptor_id:x.suscriptor_id,activo:x.activo===true,rol:x.rol}))});
-  }
-  if(request.method==='DELETE'){
-   if(sid===auth.sid)return json({success:false,message:'No se modifica la cuenta principal.'},403);
-   if(!current)return json({success:false,message:'Ese rol no está asignado.'},404);
-   if(rol==='SUPERVISOR'&&(await gldVendedores190(read,sid)).length)
-    return json({success:false,message:'Antes de eliminar al supervisor, reasigná o quitá a sus vendedores.'},409);
-   await db.delete('personal_comercial',current.key);
-   await revokeSubscriberSessions(env,sid);
-   return json({success:true,deleted:true,rol,message:'Rol eliminado. El suscriptor y los demás roles permanecen.'});
-  }
-  if(request.method!=='POST')return json({success:false,message:'Método no permitido.'},405);
-  if(sid===auth.sid)return json({success:false,message:'La cuenta principal no se modifica desde personal comercial.'},403);
-  const state=await gldComEstado190(env,read,sid);
-  if(!state.sub)return json({success:false,message:'El suscriptor no existe.'},404);
-  const activo=body.activo===true,supervisor=String(body.supervisor_id||'').trim();
-  const cities=Array.isArray(body.ciudades)?[...new Set(body.ciudades.map(String))]:[];
-  if(activo&&!state.active)return json({success:false,message:'No se puede activar el rol de un suscriptor deshabilitado.'},409);
-  const n=Number(body.comision_porcentaje),k=Number(body.comision_supervision_porcentaje);
-  if(!Number.isFinite(n)||!Number.isFinite(k)||n<0||n>100||k<0||k>100||
-   Math.abs(Math.round(n*100)-n*100)>1e-7||Math.abs(Math.round(k*100)-k*100)>1e-7)
-   return json({success:false,message:'Las comisiones deben estar entre 0 y 100, con hasta dos decimales.'},400);
-  if(rol==='SUPERVISOR'&&supervisor)return json({success:false,message:'Un supervisor no se asigna a otro supervisor.'},400);
-  if(rol==='VENDEDOR'&&k!==0)return json({success:false,message:'La comisión de supervisión corresponde solo a supervisores.'},400);
-  if(supervisor){
-   if(supervisor===sid)return json({success:false,message:'No podés supervisarte a vos mismo.'},400);
-   const manager=await gldLeerCom190(read,supervisor,'SUPERVISOR');
-   const managerState=await gldComEstado190(env,read,supervisor);
-   if(!manager?.data||manager.data.activo!==true||!managerState.active)
-    return json({success:false,message:'Seleccioná un supervisor activo.'},400);
-   if(activo)commercialJurisdiction155(manager.data,cities);
-  }
-  if(rol==='SUPERVISOR'&&current){
-   const team=await gldVendedores190(read,sid);
-   if(!activo&&team.some(x=>x.activo===true))return json({success:false,message:'Reasigná los vendedores activos antes de pausar a su supervisor.'},409);
-   if(activo&&JSON.stringify(adminCityIdsV71(current.data.ciudades).sort())!==JSON.stringify([...cities].sort()))for(const member of team.filter(x=>x.activo===true))commercialJurisdiction155({ciudades:cities},adminCityIdsV71(member.ciudades));
-  }
-  if(cities.length>500)return json({success:false,message:'Demasiadas ciudades.'},400);
-  const territory=await cache.get('territorio:public:v1')||{};
-  const allowed=new Set((territory.ciudades||[]).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||x.id)));
-  if(cities.some(x=>!allowed.has(x)))return json({success:false,message:'Ciudad no registrada en el catálogo vigente.'},400);
-  const updated={suscriptor_id:sid,rol,activo,comision_porcentaje:n,
-   comision_supervision_porcentaje:rol==='SUPERVISOR'?k:0,supervisor_id:rol==='VENDEDOR'?supervisor:'',
-   ciudades:cities,actualizado_por:auth.sid,actualizado_en:new Date().toISOString()};
-  if(current&&Object.entries(updated).every(([key,value])=>['actualizado_por','actualizado_en'].includes(key)||sameValueV1(key==='ciudades'?adminCityIdsV71(current.data.ciudades).sort():current.data[key],key==='ciudades'?[...cities].sort():value)))return json({success:true,personal:current.data,rol,updated:false,firestore_writes:0});
-  const saved=await db.patch('personal_comercial',current?.key||gldKeyCom190(sid,rol),updated);
-  await revokeSubscriberSessions(env,sid);
-  return json({success:true,personal:saved,rol,firestore_writes:1});
- }
- if(request.method!=='GET')return json({success:false,message:'Método no permitido.'},405);
- if(path==='/superadmin/internal-roles/person'){
-  const sid=String(url.searchParams.get('suscriptor_id')||'').trim();
-  if(!sid||sid.length>180||sid.includes('/'))return json({success:false,message:'Suscriptor inválido.'},400);
-  read=await rolesRead192(ctx,sid);
-  const [mod,v,s,state]=await Promise.all([
-   read.get('superadmins',sid),gldLeerCom190(read,sid,'VENDEDOR'),gldLeerCom190(read,sid,'SUPERVISOR'),gldComEstado190(env,read,sid)]);
-  const roles=[];
-  if(mod?.rol==='ADMIN_LOCAL')roles.push({rol:mod.perfil||'MODERADOR',activo:mod.activo===true&&state.active});
-  if(v)roles.push({rol:'VENDEDOR',activo:v.data.activo===true&&state.active});
-  if(s)roles.push({rol:'SUPERVISOR',activo:s.data.activo===true&&state.active});
-  return json({success:true,roles,suscriptor_activo:state.active});
- }
- read=await rolesRead192(ctx);
+ if(request.method!=='GET')return json({success:false,message:'Método no permitido'},405);
+ const read=await rolesRead192(ctx);
  const moderators=await read.listCollection('superadmins');
  const mapped=moderators.flatMap(row=>ROLE_CANONICAL155.map(perfil=>roleAssignment155(row,perfil)).filter(assignment=>assignment&&roleAssignmentVisible155(auth,assignment)).map(assignment=>({suscriptor_id:String(assignment.suscriptor_id||assignment.id||''),rol:String(assignment.perfil),activo:assignment.activo===true,ciudades:adminCityIdsV71(assignment.ciudades),lider_territorial_id:String(assignment.lider_territorial_id||'')})));
  if(mapped.length>600)return json({success:false,message:'El listado supera el tamaño permitido; necesitaremos paginación.'},409);
@@ -11404,7 +11338,7 @@ async function routeAdminV9(ctx) {
   if (m && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    if(auth.rol==='ADMIN_LOCAL'&&(!delegatedCatalogRead155(path)||!auth.permisos?.acciones?.includes('Catálogos.consultar'))&&decodeURIComponent(m[1])!=='niveles_anunciante')return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
+    if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&(!delegatedCatalogRead155(path)||!auth.permisos?.acciones?.includes('Catálogos.consultar')))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
     return json(await listAdminCatalogV2({
       cache,
       tipo: decodeURIComponent(m[1]),
@@ -11414,7 +11348,7 @@ async function routeAdminV9(ctx) {
   if (m && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    if (!canManageCatalogs(auth)) return json({ success: false, message: "Permiso insuficiente." }, 403);
+    if (!canManageCatalogs(auth)&&!delegatedCommercial155(auth,path,"POST")) return json({ success: false, message: "Permiso insuficiente." }, 403);
     const body=await objectBody227(request2);
     if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed}));
     if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items}));
