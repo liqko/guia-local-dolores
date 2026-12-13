@@ -1,3 +1,10 @@
+## 13/12/2026 — P4-0006-T01 · Control de Carcasa aprobado en Actions
+
+- Rama p4-0006-t01-carcasa sobre main 4c5e2beb. [Candidato 9cddb509](https://github.com/liqko/guia-local-dolores/commit/9cddb509) limita la medición a marcos con documento, contabiliza los pendientes y conserva los límites de espera. El ensayo reproduce las rutas sin extensión y la actualización desde el esquema legado.
+- [Actions 49169933432](https://github.com/liqko/guia-local-dolores/actions/runs/49169933432) aprobó integridad, 3/3 pruebas y candidato. [Actions 49170016646](https://github.com/liqko/guia-local-dolores/actions/runs/49170016646) aprobó el control público sin despliegue, 53/53 pruebas y candidato genérico con migración por delta. Mismos archivos de prueba, sin excepción TLS. El ajuste temporal de CI de 552338fd se retiró.
+- Dolores sin sesión, 22:04 UTC. El registro público muestra un marco pendiente al abrir y al recargar, una entrega inicial y una confirmación unchanged sin nuevo paquete, cero índices y cero transferencia observada de inmutables en recarga. Bytes Hosting parciales. El ensayo aislado cubrió Guía, Eventos, Actividades, Promociones, Empleo, Farmacias y Efemérides. Sin extrapolar facturación.
+- Pendiente autorización de integración. Sin instalación ni publicación. Se conservan los límites de 240 s del control público y 6 min del paso de Hosting. Reversión funcional mediante revert de 9cddb509.
+
 ## 13/12/2026 — #141/#155: recuperación SEO publicada
 
 - Ejecución manual 49136216537, trabajo 151150980714: recover_seo aprobado; activación Hosting versión 36b6bb6964f16a01; demás trabajos omitidos. Sin corte territorial.
