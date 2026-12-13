@@ -10936,7 +10936,9 @@ class PrivateRoles192 {
      ROLE_POLICY_KEYS155.some(role=>policy.roles[role]!==undefined&&!Array.isArray(policy.roles[role]))))
    throw httpError('La definición de roles es inválida.',503);
   // Preserve historical permissions. New profiles start without grants.
-  return policy?{...policy,roles:{...ROLE_DEFAULT155,...policy.roles}}:{roles:ROLE_DEFAULT155,revision:''};
+  const merged={...ROLE_DEFAULT155,...(policy?.roles||{})};
+  const roles=Object.fromEntries(ROLE_POLICY_KEYS155.map(role=>[role,roleGrants155(merged[role]).filter(action=>roleSupports155(role,action))]));
+  return policy?{...policy,roles}:{roles,revision:''};
  }
  /** @param {GLDSourceDb228} db */
  async prepareAuthorization155(db,env=this.env){
@@ -11737,8 +11739,8 @@ function filterAdminPendingV71(result,auth) {
 
 
 const ROLE_CATALOG155={"Territorio":["consultar","crear","modificar","habilitar","deshabilitar"],"Catálogos":["consultar","crear","modificar","eliminar"],"Anunciantes":["consultar","crear","modificar","aprobar","rechazar","suspender","eliminar"],"Suscriptores":["consultar","modificar","gestionar solicitudes"],"Eventos":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Actividades":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Publicidad":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Promociones":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Empleo":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Contenido +18":["consultar","aprobar","rechazar"],"Soporte":["consultar","atender","resolver","cerrar"],"Farmacias":["consultar","configurar","modificar"],"Efemérides":["consultar","administrar"],"Personal":["consultar","asignar moderadores","asignar vendedores","asignar administradores","asignar líderes territoriales","asignar asesores comerciales"],"Configuración":["consultar","modificar"],"Auditoría":["consultar"],"Comercial":["consultar","calcular","modificar"]};
-const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar","Catálogos.consultar","Suscriptores.consultar","Farmacias.consultar","Comercial.consultar","Comercial.calcular","Comercial.modificar"]);
-const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar moderadores","Personal.asignar vendedores"],"MODERADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"VENDEDOR":[]};
+const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar","Catálogos.consultar","Suscriptores.consultar","Farmacias.consultar","Comercial.consultar","Comercial.calcular","Comercial.modificar"]);
+const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"MODERADOR":[],"VENDEDOR":[]};
 const ROLE_SET155=["SUPERADMIN","ADMINISTRADOR","LIDER_TERRITORIAL","ASESOR_COMERCIAL"];
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
 const ROLE_CANONICAL155=ROLE_SET155.filter(role=>role!=='SUPERADMIN');
@@ -11804,7 +11806,9 @@ const ROLE_RESERVED155=/** @type {Record<string,string>} */ ({
  'Auditoría.consultar':'Diagnósticos privados y capacidades reservadas a la cuenta principal.'
 });
 const ROLE_INAPPLICABLE155=/** @type {Record<string,string>} */ ({
- 'Suscriptores.modificar':'Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta.'
+ 'Suscriptores.modificar':'Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta.',
+ 'Personal.asignar moderadores':'Perfil retirado. La moderación se asigna por facultad al Administrador.',
+ 'Personal.asignar vendedores':'Perfil retirado. La gestión comercial se asigna al Asesor Comercial.'
 });
 /** @returns {Record<string,{estado:string,motivo:string}>} */
 function roleActionStatus155(){
@@ -12000,7 +12004,7 @@ function roleActions155(policy,role){
 }
 /** @param {string} role @param {string} action */
 function roleSupports155(role,action){
- if(!ROLE_POLICY_KEYS155.includes(role)||!ROLE_SUPPORTED155.has(action)||role==='VENDEDOR')return false;
+ if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
  if(role==='LIDER_TERRITORIAL')return ['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(role==='ASESOR_COMERCIAL')return ['Territorio.consultar','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(action.startsWith('Comercial.'))return role==='ADMINISTRADOR';
