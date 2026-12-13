@@ -10822,7 +10822,7 @@ function roleProjection192(/** @type {string} */ c,row){
  return Object.fromEntries(['id','suscriptor_id','nombre','mail','activo'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
 }
 /**
- * @typedef {{kind:'snapshot',sid?:unknown}
+ * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
  * | {kind:'prepare-relations'}
  * | {kind:'prepare-authorization'}
@@ -11058,8 +11058,8 @@ class PrivateRoles192 {
    return row;
   }
   if(body.kind==='snapshot'){
-   const moderators=await this.directory('superadmins',db),commerce=await this.directory('personal_comercial',db);
-   const ids=body.sid?[String(body.sid)]:[...new Set([...moderators.filter(x=>x.rol==='ADMIN_LOCAL'),...commerce.filter(x=>GLD_ROLES_COM190.includes(x.rol))].map(x=>String(x.suscriptor_id||x.id||'')).filter(Boolean))];
+   const moderators=await this.directory('superadmins',db),commerce=body.canonical?[]:await this.directory('personal_comercial',db);
+   const ids=body.sid?[String(body.sid)]:[...new Set([...moderators.filter(x=>x.rol==='ADMIN_LOCAL'&&(!body.canonical||Object.keys(roleAssignments155(x)).length>0)),...commerce.filter(x=>GLD_ROLES_COM190.includes(x.rol))].map(x=>String(x.suscriptor_id||x.id||'')).filter(Boolean))];
    const subscribers=Object.create(null);for(const sid of ids)subscribers[sid]=await this.subscriber(sid,db);
    return {moderators,commerce,subscribers};
   }
@@ -11159,8 +11159,8 @@ function roleSourceDb192(db,/** @type {GLDActorEnvironment231} */ env){return {.
  commitPatches:(/** @type {GLDSourceMutation231[]} */ entries,revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>entries.some(e=>ROLE_SOURCE192.has(e.collection))||revoke?roleActor192(env,{kind:'commitPatches',entries,revoke}):db.commitPatches(entries)
 };}
 /** @param {{env:GLDActorEnvironment231,db:GLDCommerceDb231}} ctx */
-async function rolesRead192(ctx,sid=''){
- const snapshot=await roleActor192(ctx.env,{kind:'snapshot',sid}),base=ctx.db.panelReadDb?ctx.db.panelReadDb():ctx.db;
+async function rolesRead192(ctx,sid='',canonical=false){
+ const snapshot=await roleActor192(ctx.env,{kind:'snapshot',sid,canonical}),base=ctx.db.panelReadDb?ctx.db.panelReadDb():ctx.db;
  /** @type {Record<string,GLDFirestoreRow231[]>} */
  const lists={superadmins:snapshot.moderators,personal_comercial:snapshot.commerce};
  /** @param {string} c */
@@ -11304,7 +11304,7 @@ async function rolesInternosRoute188(ctx){
  if(auth.rol!=='SUPERADMIN_PRINCIPAL'&&!(path==='/superadmin/internal-roles/list'&&request.method==='GET'&&auth.permisos?.acciones?.includes('Personal.consultar')))return json({success:false,message:'No autorizado para consultar roles internos.'},403);
  if(['/superadmin/commercial/personnel','/superadmin/internal-roles/bulk','/superadmin/internal-roles/person'].includes(path))return json({success:false,message:'Utilizá Administración → Roles internos.'},410);
  if(request.method!=='GET')return json({success:false,message:'Método no permitido'},405);
- const read=await rolesRead192(ctx);
+ const read=await rolesRead192(ctx,'',true);
  const moderators=await read.listCollection('superadmins');
  const mapped=moderators.flatMap(row=>ROLE_CANONICAL155.map(perfil=>roleAssignment155(row,perfil)).filter(assignment=>assignment&&roleAssignmentVisible155(auth,assignment)).map(assignment=>({suscriptor_id:String(assignment.suscriptor_id||assignment.id||''),rol:String(assignment.perfil),activo:assignment.activo===true,ciudades:adminCityIdsV71(assignment.ciudades),lider_territorial_id:String(assignment.lider_territorial_id||'')})));
  if(mapped.length>600)return json({success:false,message:'El listado supera el tamaño permitido; necesitaremos paginación.'},409);
@@ -12014,7 +12014,7 @@ function roleSupports155(role,action){
 function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
 /** @typedef {GLDRecord228 & {permisos?:{acciones?:string[]}}} GLDAdministrativeActions231 */
 function roleCanAssign155(/** @type {GLDAdministrativeActions231} */ auth,/** @type {string} */ role){
- if(!ROLE_POLICY_KEYS155.includes(role))return false;
+ if(!ROLE_CANONICAL155.includes(role))return false;
  if(auth.rol==="SUPERADMIN_PRINCIPAL")return true;
  const a=auth.permisos?.acciones||[];
  /** @type {Record<string,string>} */
@@ -12066,7 +12066,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const editable=editableProfiles.includes(perfil);
  if(request.method==="GET"){
   if(old&&!visible.some(row=>row.perfil===perfil))return json({success:false,message:"La asignación queda fuera de tus facultades o jurisdicción."},403);
-  if(!principal&&!visible.length&&!editableProfiles.length)return json({success:false,message:"No autorizado."},403);
+  if(!principal&&!visible.length&&!editableProfiles.length&&(!canConsult||oldRow))return json({success:false,message:"No autorizado."},403);
   return json({success:true,revision:expected,editable,perfiles_editables:editableProfiles,personal:old?roleAssignmentView155(old):null,asignaciones:visible.map(roleAssignmentView155)});
  }
  if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
@@ -12093,7 +12093,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const territory=await cache.get("territorio:public:v1")||{};
  const known=new Set((territory.ciudades||[]).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||x.id)));
  if(ciudades.some(x=>!known.has(x)))return json({success:false,message:"Ciudad no autorizada."},400);
- const subscriber=await read.get("suscriptores",sid);
+ const subscriber=await roleActor192(env,{kind:"subscriber",sid});
  if(!subscriber)return json({success:false,message:"No existe el suscriptor."},404);
  if(activo&&!subscriberEligible155(subscriber))return json({success:false,message:"No se puede activar un rol de un suscriptor deshabilitado."},409);
  const revision=crypto.randomUUID();
