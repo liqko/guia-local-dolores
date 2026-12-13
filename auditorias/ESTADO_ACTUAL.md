@@ -1,3 +1,9 @@
+## 13/12/2026 — #141/#155: cierre del control técnico productivo
+
+- Recuperación publicada: ejecución 49136216537, Hosting 36b6bb6964f16a01. Contracontrol 49170357401, trabajo 151259479152, 19:07 ART: 496 URL vigentes y únicas (12 más que la referencia histórica de 484), 301 fichas; cero incidencias HTTP, destino final, canónica, noindex, título o iframe estático en páginas SEO. /descubrir excluido únicamente del control de iframe. Cero duplicados de título, descripción y hash de contenido entre fichas. Evidencia: https://github.com/liqko/guia-local-dolores/actions/runs/49170357401/artifacts/16699901631 .
+- Cierre técnico del alcance publicado y comprobado; el control no verifica robots.txt, duplicación semántica general ni posicionamiento. No se acredita un defecto productivo dentro de los controles ejecutados. No se repite ni republica. Indexación Google independiente.
+- PR #158 cerrado sin integrar; candidato 17f0833d conservado como trabajo no validado de cobertura de variantes comerciales, fuera de este cierre. No se acredita cobertura exhaustiva de consultas comerciales mediante el control de sitemap.
+
 ## 13/12/2026 — P4-0006-T01 · Control de Carcasa aprobado en Actions
 
 - Rama p4-0006-t01-carcasa sobre main 4c5e2beb. [Candidato 9cddb509](https://github.com/liqko/guia-local-dolores/commit/9cddb509) limita la medición a marcos con documento, contabiliza los pendientes y conserva los límites de espera. El ensayo reproduce las rutas sin extensión y la actualización desde el esquema legado.
@@ -8,7 +14,7 @@
 ## 13/12/2026 — #141/#155: recuperación SEO publicada
 
 - Ejecución manual 49136216537, trabajo 151150980714: recover_seo aprobado; activación Hosting versión 36b6bb6964f16a01; demás trabajos omitidos. Sin corte territorial.
-- Contracontrol público independiente activado por commit 85d3a47b; resultado pendiente. Sitemap Search Console leído 12/12: 484 descubiertas; indexación informe 06/12: 26 indexadas, 152 excluidas (todas las URL conocidas, no solo sitemap). Rendimiento 06–11/12: 297 impresiones, 5 clics, posición 10,2. No atribuir al despliegue posterior.
+- Contracontrol público independiente activado por commit 85d3a47b; aprobado en 49170357401 (véase cierre posterior). Sitemap Search Console leído 12/12: 484 descubiertas; indexación informe 06/12: 26 indexadas, 152 excluidas (todas las URL conocidas, no solo sitemap). Rendimiento 06–11/12: 297 impresiones, 5 clics, posición 10,2. No atribuir al despliegue posterior.
 
 ## 13/12/2026 — #141/#155: delimitación SEO y transferencia a P4-0006-T01
 
