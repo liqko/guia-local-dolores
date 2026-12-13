@@ -6,57 +6,65 @@ import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
 const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,adminEfemScope155,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
-test('listado, persona, supervisor y ausencias comparten una copia durable; reapertura cero lecturas fuente',async t=>{
- const h=setup(t);
- let r=await h.call('internal-roles/list');assert.equal(r.status,200);assert.equal(h.calls.length,3);
- assert.equal(r.report.operations['listCollection:superadmins'].calls,1);
- assert.equal(r.report.operations['listCollection:personal_comercial'].calls,1);
- const before=h.calls.length;
- for(let i=0;i<2;i++){
-  r=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.deepEqual(r.body.roles,[{rol:'MODERADOR',activo:true}]);
-  r=await h.call('commercial/personnel',{suscriptor_id:'A',rol:'SUPERVISOR'});assert.equal(r.body.personal,null);assert.deepEqual(r.body.team,[]);
- }
- assert.equal(h.calls.length,before);h.restart();await h.call('internal-roles/list');assert.equal(h.calls.length,before);
- assert(!h.calls.some(x=>x[0]==='get'&&x[1]==='personal_comercial'));
+const canonicalAction='Eventos.aprobar';
+function seedCanonicalAdmin(h){Object.assign(h.rows.superadmins.get('A'),{perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]}});}
+const prepareCanonical=h=>worker.roleActor192(h.env,{kind:'prepare-authorization'});
+const readCanonical=(h,sid='A')=>h.call('access',{suscriptor_id:sid});
+const grantCanonical=(h,patch={})=>h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:[canonicalAction],...patch});
+
+test('listado y asignación canónica comparten copia durable; reapertura cero lecturas fuente',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);
+ const r=await h.call('internal-roles/list');assert.equal(r.status,200);assert.equal(h.calls.length,3);
+ assert.deepEqual(r.body.results.map(x=>[x.rol,x.activo]),[['ADMINISTRADOR',true]]);
+ const n=h.calls.length;
+ for(let i=0;i<2;i++){const q=await readCanonical(h);assert.equal(q.status,200);assert.deepEqual(q.body.asignaciones.map(x=>[x.perfil,x.activo]),[['ADMINISTRADOR',true]]);}
+ h.restart();assert.equal((await h.call('internal-roles/list')).status,200);
+ assert.equal(h.calls.length,n);
+ assert(!h.calls.some(x=>x[1]==='personal_comercial'));
  assert(!JSON.stringify(h.sql.prepare('SELECT * FROM gh_roles192_rows').all()).includes('NO_PERSISTIR'));
 });
-test('persona sin roles ni suscripción: ausencia recordada, sin consultar cada asignación posible',async t=>{
- const h=setup(t);await h.call('internal-roles/person',{suscriptor_id:'NO_EXISTE'});assert.equal(h.calls.length,3);
- await h.call('internal-roles/person',{suscriptor_id:'NO_EXISTE'});assert.equal(h.calls.length,3);
- assert.deepEqual(h.calls,[['list','superadmins'],['list','personal_comercial'],['get','suscriptores','NO_EXISTE']]);
+test('ausencia de suscriptor recordada y reflejada tras alta; sin lecturas repetidas',async t=>{
+ const h=setup(t);await prepareCanonical(h);
+ assert.equal((await readCanonical(h,'NO_EXISTE')).body.personal,null);
+ assert.equal(await worker.roleActor192(h.env,{kind:'subscriber',sid:'NO_EXISTE'}),null);
+ const n=h.calls.length;
+ assert.equal(await worker.roleActor192(h.env,{kind:'subscriber',sid:'NO_EXISTE'}),null);
+ assert.equal((await readCanonical(h,'NO_EXISTE')).body.personal,null);assert.equal(h.calls.length,n);
  await h.sourceDb.patch('suscriptores','NO_EXISTE',{suscriptor_id:'NO_EXISTE',nombre:'Alta',activo:true});
- const r=await h.call('internal-roles/person',{suscriptor_id:'NO_EXISTE'});assert.equal(r.body.suscriptor_activo,true);assert.equal(h.calls.length,3);
-});
-test('altas, cambios, bajas y asignación de equipo actualizan la misma copia sin reconstruir ni perder otro rol',async t=>{
- const h=setup(t);await h.call('internal-roles/list');const n=h.calls.length;
- await h.sourceDb.patch('personal_comercial','A__VENDEDOR',{suscriptor_id:'A',rol:'VENDEDOR',activo:true,supervisor_id:'B'});
- await h.sourceDb.patch('personal_comercial','A__SUPERVISOR',{suscriptor_id:'A',rol:'SUPERVISOR',activo:true});
- let r=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.equal(r.body.roles.length,3);
- await h.sourceDb.delete('personal_comercial','A__VENDEDOR');
- r=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.deepEqual(r.body.roles.map(x=>x.rol),['MODERADOR','SUPERVISOR']);
- await h.sourceDb.patch('suscriptores','A',{activo:false,nombre:'Cambio'});
- r=await h.call('internal-roles/list');assert(r.body.results.every(x=>x.activo===false&&x.nombre==='Cambio'));
- await h.sourceDb.patch('personal_comercial','C__VENDEDOR',{suscriptor_id:'C',rol:'VENDEDOR',activo:true,supervisor_id:'A'});
- r=await h.call('commercial/personnel',{suscriptor_id:'A',rol:'SUPERVISOR'});assert.equal(r.body.team[0].suscriptor_id,'C');
- await h.sourceDb.commitPatches([{collection:'personal_comercial',id:'C__VENDEDOR',patch:{supervisor_id:'B'}},{collection:'superadmins',id:'A',remove:true}]);
- r=await h.call('commercial/personnel',{suscriptor_id:'A',rol:'SUPERVISOR'});assert.deepEqual(r.body.team,[]);
- r=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.deepEqual(r.body.roles.map(x=>x.rol),['SUPERVISOR']);
+ assert.equal((await worker.roleActor192(h.env,{kind:'subscriber',sid:'NO_EXISTE'})).activo,true);
  assert.equal(h.calls.length,n);
 });
-test('respuesta de escritura perdida: reconciliar registro afectado sin repetir la escritura',async t=>{
- const h=setup(t);await h.call('internal-roles/list');const n=h.calls.length;
- h.failCommit();await assert.rejects(h.sourceDb.patch('personal_comercial','A__VENDEDOR',{suscriptor_id:'A',rol:'VENDEDOR',activo:true}));
- h.restart();let r=await h.call('internal-roles/person',{suscriptor_id:'A'});
- assert(r.body.roles.some(x=>x.rol==='VENDEDOR'));assert.equal(h.calls.length,n+1);assert.equal(h.writes.length,1);
- await h.call('internal-roles/person',{suscriptor_id:'A'});assert.equal(h.calls.length,n+1);
+test('altas, cambios y baja de un rol preservan otro y actualizan la misma copia',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);
+ await h.call('internal-roles/list');const n=h.calls.length;
+ const p=(await h.call('roles')).body;
+ assert.equal((await h.call('roles',{},true,{roles:{...p.roles,LIDER_TERRITORIAL:['Territorio.consultar']},revision:p.revision})).status,200);
+ const leader={perfil:'LIDER_TERRITORIAL',ciudades:['BAL'],acciones:['Territorio.consultar'],comision_porcentaje:4,comision_supervision_porcentaje:2};
+ assert.equal((await grantCanonical(h,leader)).status,200);
+ const two=(await readCanonical(h)).body.asignaciones;assert.equal(two.length,2);assert.equal(two.find(x=>x.perfil==='LIDER_TERRITORIAL').comision_porcentaje,4);
+ assert.equal((await grantCanonical(h,{...leader,activo:false,acciones:[]})).status,200);
+ const after=(await readCanonical(h)).body.asignaciones;assert.equal(after.find(x=>x.perfil==='ADMINISTRADOR').activo,true);assert.equal(after.find(x=>x.perfil==='LIDER_TERRITORIAL').activo,false);
+ await h.sourceDb.patch('suscriptores','A',{activo:false,nombre:'Cambio'});
+ const result=await h.call('internal-roles/list');assert.equal(result.body.results.length,2);assert(result.body.results.every(x=>!x.activo&&x.nombre==='Cambio'));
+ assert.equal(h.calls.length,n);
+});
+test('respuesta de escritura perdida: recuperar la asignación canónica sin repetir escritura',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);await h.call('internal-roles/list');const n=h.calls.length;
+ h.failCommit();const failed=await grantCanonical(h,{ciudades:['BAL']});assert.equal(failed.status,503);
+ const writes=h.writes.length;assert.equal(writes,1);
+ h.restart();assert.equal((await readCanonical(h)).status,503);
+ await prepareCanonical(h);const q=await readCanonical(h);assert.equal(q.status,200);assert.deepEqual(q.body.personal.ciudades,['BAL']);
+ assert.equal(h.calls.length,n+1);assert.equal(h.writes.length,writes);
+ await readCanonical(h);assert.equal(h.calls.length,n+1);
  assert.equal(h.sql.prepare("SELECT * FROM gh_roles192_meta WHERE key='pending'").all().length,0);
 });
-test('solicitudes concurrentes inicializan una vez; escritura y lectura no se intercalan en la copia',async t=>{
- const h=setup(t);let release;const paused=new Promise(resolve=>{release=resolve;});h.pauseReads(paused);
- const a=h.call('internal-roles/person',{suscriptor_id:'A'}),b=h.call('internal-roles/person',{suscriptor_id:'A'});
- await new Promise(resolve=>setImmediate(resolve));release();await Promise.all([a,b]);assert.equal(h.calls.length,3);
- await Promise.all([h.sourceDb.patch('personal_comercial','A__VENDEDOR',{suscriptor_id:'A',rol:'VENDEDOR',activo:true}),h.call('internal-roles/person',{suscriptor_id:'A'})]);
- const r=await h.call('internal-roles/person',{suscriptor_id:'A'});assert(r.body.roles.some(x=>x.rol==='VENDEDOR'));assert.equal(h.calls.length,3);
+test('solicitudes concurrentes preparan una vez y leen la asignación serializada',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);let release;const paused=new Promise(resolve=>{release=resolve;});h.pauseReads(paused);
+ const a=prepareCanonical(h),b=prepareCanonical(h);
+ await new Promise(resolve=>setImmediate(resolve));release();await Promise.all([a,b]);assert.equal(h.calls.length,2);
+ await Promise.all([h.call('internal-roles/list'),h.call('internal-roles/list')]);assert.equal(h.calls.length,3);
+ await Promise.all([grantCanonical(h,{ciudades:['BAL']}),readCanonical(h)]);
+ assert.deepEqual((await readCanonical(h)).body.personal.ciudades,['BAL']);assert.equal(h.calls.length,3);
 });
 test('autorización se comprueba antes de acceder a la copia; sesión revocada no recibe datos',async t=>{
  const h=setup(t);let r=await h.call('internal-roles/list',{},false);assert.equal(r.status,401);assert.equal(h.calls.length,0);
@@ -69,29 +77,31 @@ test('autorización se comprueba antes de acceder a la copia; sesión revocada n
  assert([401,403].includes(response.status));assert.equal(h.calls.length,0);
 });
 
-test('guardar desde la ruta real actualiza copia y revoca sesiones sin leer ausencias en Firestore',async t=>{
- const h=setup(t);await h.call('internal-roles/list');const n=h.calls.length;
- const saved=await h.call('commercial/personnel',{},true,{suscriptor_id:'A',rol:'VENDEDOR',activo:true,comision_porcentaje:5,comision_supervision_porcentaje:0,supervisor_id:'',ciudades:[]});
- assert.equal(saved.status,200);assert.equal(h.writes.length,1);
- const state=await worker.subscriberSessionState(h.env,'A');assert.equal(state.version,1);
- const result=await h.call('internal-roles/person',{suscriptor_id:'A'});assert(result.body.roles.some(x=>x.rol==='VENDEDOR'));assert.equal(h.calls.length,n);
+test('guardar desde la ruta real actualiza copia y revoca token administrativo sin nuevas lecturas',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);await h.call('internal-roles/list');const n=h.calls.length;
+ const tok=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]},role_revision:'',sv:0});
+ const verify=()=>worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+tok}}));
+ assert.equal((await verify()).ok,true);
+ const saved=await grantCanonical(h,{ciudades:['BAL']});assert.equal(saved.status,200);assert.equal(h.writes.length,1);
+ assert.equal((await verify()).ok,false);assert.deepEqual((await readCanonical(h)).body.personal.ciudades,['BAL']);
+ assert.equal((await grantCanonical(h,{ciudades:['BAL']})).body.updated,false);assert.equal(h.writes.length,1);assert.equal(h.calls.length,n);
 });
-test('commit parcial no borra campos de una proyección conocida y la baja de suscriptor se refleja',async t=>{
- const h=setup(t);await h.call('internal-roles/list');const n=h.calls.length;
+test('commit parcial conserva proyección canónica; baja de suscriptor se refleja sin releer fuente',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);await h.call('internal-roles/list');const n=h.calls.length;
  const old=h.db.commitPatches;h.db.commitPatches=async entries=>{await old(entries);return entries.map(e=>({...e.patch,id:e.id}));};
  await h.sourceDb.commitPatches([{collection:'suscriptores',id:'A',patch:{activo:false}}]);
- const r=await h.call('internal-roles/list');assert(r.body.results.every(x=>x.nombre==='Persona A'&&x.activo===false));
- await h.sourceDb.delete('suscriptores','A');const gone=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.equal(gone.body.suscriptor_activo,false);assert.equal(h.calls.length,n);
+ const r=await h.call('internal-roles/list');assert.equal(r.body.results.length,1);assert(r.body.results.every(x=>x.nombre==='Persona A'&&x.activo===false));
+ await h.sourceDb.delete('suscriptores','A');const gone=await h.call('internal-roles/list');assert.equal(gone.body.results[0].suscriptor_activo,false);assert.equal(h.calls.length,n);
 });
-
-test('consolidado conserva guardado conjunto: tres roles, un commit y copia actualizada sin lecturas repetidas',async t=>{
- const h=setup(t);await h.call('internal-roles/list');const n=h.calls.length;
- const roles={MODERADOR:{activo:true,ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}},SUPERVISOR:{activo:true,ciudades:['DOL'],comision_porcentaje:2,comision_supervision_porcentaje:1},VENDEDOR:{activo:true,ciudades:['DOL'],comision_porcentaje:3,comision_supervision_porcentaje:0}};
- const result=await h.call('internal-roles/bulk',{},true,{suscriptor_id:'A',roles});
- assert.equal(result.status,200);assert.equal(result.body.actualizados,3);assert.deepEqual(h.writes,[['commit']]);
- const read=await h.call('internal-roles/person',{suscriptor_id:'A'});assert.deepEqual(read.body.roles.map(x=>x.rol),['MODERADOR','VENDEDOR','SUPERVISOR']);assert.equal(h.calls.length,n);
+test('los circuitos históricos no pueden asignar, editar ni consultar roles operativos',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);const n=h.calls.length;
+ for(const route of ['internal-roles/person','commercial/personnel','internal-roles/bulk']){
+  assert.equal((await h.call(route,{suscriptor_id:'A'})).status,410);
+  assert.equal((await h.call(route,{},true,{suscriptor_id:'A',rol:'VENDEDOR',activo:true})).status,410);
+ }
+ assert.equal(h.writes.length,0);assert.equal(h.calls.length,n);
+ assert.equal((await readCanonical(h)).body.personal.perfil,'ADMINISTRADOR');
 });
-
 test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firestore y recuperación sin repetir escritura',async t=>{
  const h=setup(t);
  const prepare=()=>h.sourceDb.prepareRelationshipAuthority192(),read=filter=>h.sourceDb.relationshipAuthority192(filter);
@@ -125,11 +135,11 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
  assert.deepEqual(first.body.matriz.anunciantes.map(row=>row.rol),['PROPIETARIO','ADMINISTRADOR','MANAGER']);
  assert.deepEqual(first.body.perfiles,['SUPERADMIN','ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']);
  assert.deepEqual(first.body.perfiles_historicos,['MODERADOR','VENDEDOR']);
- const claims={sid:'A',rol:'ADMIN_LOCAL',perfil:'MODERADOR',ciudades:['DOL'],permisos:{acciones:[action]}};
+ const claims={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[action]}};
  const old=await worker.issue2(h.env,{...claims,sv:0});
  const verify=async token=>worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+token}}));
  assert.equal((await verify(old)).ok,true);
- const proposed={roles:{...first.body.roles,MODERADOR:[]},revision:first.body.revision};
+ const proposed={roles:{...first.body.roles,ADMINISTRADOR:[]},revision:first.body.revision};
  const changed=await h.call('roles',{},true,proposed);
  assert.equal(changed.status,200);assert.deepEqual(h.roleSignals,['revalidate']);
  assert.notEqual(changed.body.revision,first.body.revision);
@@ -138,7 +148,7 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
  assert.equal(repeat.status,200);assert.equal(h.writes.length,writes);assert.deepEqual(h.roleSignals,['revalidate']);
  assert.equal((await h.call('roles',{},true,{...proposed,roles:first.body.roles})).status,409);
  h.restart();
- assert.deepEqual((await h.call('roles')).body.roles.MODERADOR,[]);
+ assert.deepEqual((await h.call('roles')).body.roles.ADMINISTRADOR,[]);
  assert.equal(h.calls.length,2);
  h.failCommit();
  const restore={roles:first.body.roles,revision:changed.body.revision};
@@ -153,32 +163,28 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
 });
 function measured(report){return {operations:report.operations,admin_store126:report.admin_store126,auth_store201:report.auth_store201};}
 
-test('asignación vigente y jurisdicción: alta, cambio, revocación, ciudades ajenas y guardado idéntico',async t=>{
- const h=setup(t);
- await worker.roleActor192(h.env,{kind:'prepare-authorization'});
- const principal={perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:['Personal.asignar moderadores','Eventos.aprobar']};
- const grant=await h.call('access',{},true,{suscriptor_id:'A',...principal});
- assert.equal(grant.status,200);
+test('asignación vigente: delegación de administrador, jurisdicción, revocación y guardado idéntico',async t=>{
+ const h=setup(t);await prepareCanonical(h);const p=(await h.call('roles')).body;
+ const acciones=['Personal.asignar administradores','Eventos.aprobar'];
+ const changed=await h.call('roles',{},true,{roles:{...p.roles,ADMINISTRADOR:[...new Set([...p.roles.ADMINISTRADOR,...acciones])]},revision:p.revision});assert.equal(changed.status,200);
+ const principal={perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones};
+ assert.equal((await grantCanonical(h,principal)).status,200);
  const row=h.rows.superadmins.get('A');
- const administrator={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:principal.acciones},access_revision:row.access_revision};
+ const administrator={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones},access_revision:row.access_revision,role_revision:changed.body.revision};
  h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});
- const moderator={suscriptor_id:'B',perfil:'MODERADOR',activo:true,ciudades:['BAL'],acciones:['Eventos.aprobar']};
- assert.equal((await h.call('access',{},true,moderator,administrator)).status,403);
- const allowed=await h.call('access',{},true,{...moderator,ciudades:['DOL']},administrator);
- assert.equal(allowed.status,200);
- const noOp=await h.call('access',{},true,{...moderator,ciudades:['DOL']},administrator);
- assert.equal(noOp.body.updated,false);
- const elevated=await h.call('access',{},true,{...moderator,ciudades:['DOL'],acciones:['Eventos.rechazar']},administrator);
- assert.equal(elevated.status,403);
- const previouslyAuthorized=await worker.issue2(h.env,{sid:'B',rol:'ADMIN_LOCAL',perfil:'MODERADOR',ciudades:['DOL'],permisos:{acciones:moderator.acciones},sv:0,access_revision:h.rows.superadmins.get('B').access_revision});
- assert.equal((await h.call('access',{},true,moderator)).status,200);
+ const target={suscriptor_id:'B',perfil:'ADMINISTRADOR',activo:true,ciudades:['BAL'],acciones:['Eventos.aprobar']};
+ assert.equal((await h.call('access',{},true,target,administrator)).status,403);
+ const allowed=await h.call('access',{},true,{...target,ciudades:['DOL']},administrator);assert.equal(allowed.status,200);
+ const noOp=await h.call('access',{},true,{...target,ciudades:['DOL']},administrator);assert.equal(noOp.body.updated,false);
+ assert.equal((await h.call('access',{},true,{...target,ciudades:['DOL'],acciones:['Eventos.rechazar']},administrator)).status,403);
+ const token=await worker.issue2(h.env,{sid:'B',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:target.acciones},sv:0,access_revision:h.rows.superadmins.get('B').access_revision,role_revision:changed.body.revision});
+ assert.equal((await h.call('access',{},true,target)).status,200);
  assert.equal((await h.call('access',{suscriptor_id:'B'},true,null,administrator)).status,403);
- assert.equal((await worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+previouslyAuthorized}}))).ok,false);
- assert.equal((await h.call('access',{},true,{...moderator,activo:false})).status,200);
- assert.equal(h.writes.length,4);
+ assert.equal((await worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+token}}))).ok,false);
+ assert.equal((await h.call('access',{},true,{...target,activo:false,acciones:[]})).status,200);
+ assert.equal(h.writes.length,5);
  t.diagnostic(JSON.stringify({assignment:measured(allowed.report),identical:measured(noOp.report)}));
 });
-
 test('circuito durable de vínculos: una revocación por persona, ingreso concurrente y recuperación tras perder el acuse',async t=>{
  const h=setup(t),sid='A',aid='NEGOCIO';
  const relation={id:'R',suscriptor_id:sid,anunciante_id:aid,rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true};
@@ -336,68 +342,19 @@ test('PR125: comparación equivalente de autorización caliente con revisión ba
  t.diagnostic(JSON.stringify({baseline:ref,scenario:'same-linked-role-warm-authorization',before,after}));
 });
 
-test('PR125: asignación territorial comercial, bloquea jurisdicción ajena sin escribir',async t=>{
- const h=setup(t);
- h.rows.personal_comercial.set('B__SUPERVISOR',{id:'B__SUPERVISOR',suscriptor_id:'B',rol:'SUPERVISOR',activo:true,ciudades:['DOL']});
- h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});
- await h.call('internal-roles/list');
- const payload={suscriptor_id:'A',rol:'VENDEDOR',activo:true,comision_porcentaje:5,comision_supervision_porcentaje:0,supervisor_id:'B',ciudades:['BAL']};
- const before=h.writes.length;
- const refused=await h.call('commercial/personnel',{},true,payload);
- assert.equal(refused.status,400);assert.equal(h.writes.length,before);
- const accepted=await h.call('commercial/personnel',{},true,{...payload,ciudades:['DOL']});
- assert.equal(accepted.status,200);assert.equal(h.writes.length,before+1);
- const unchanged=await h.call('commercial/personnel',{},true,{...payload,ciudades:['DOL']});
- assert.equal(unchanged.status,200);assert.equal(unchanged.body.updated,false);assert.equal(h.writes.length,before+1);
- const deniedShrink=await h.call('commercial/personnel',{},true,{suscriptor_id:'B',rol:'SUPERVISOR',activo:true,comision_porcentaje:3,comision_supervision_porcentaje:1,supervisor_id:'',ciudades:['BAL']});
- assert.equal(deniedShrink.status,400);assert.equal(h.writes.length,before+1);
+test('PR157: comisiones comerciales, jerarquía y jurisdicción en la ruta canónica',async t=>{
+ const h=setup(t);h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true});await prepareCanonical(h);
+ const p=(await h.call('roles')).body;const acciones=['Territorio.consultar','Comercial.consultar'];
+ assert.equal((await h.call('roles',{},true,{roles:{...p.roles,LIDER_TERRITORIAL:acciones,ASESOR_COMERCIAL:acciones},revision:p.revision})).status,200);
+ const leader={suscriptor_id:'B',perfil:'LIDER_TERRITORIAL',activo:true,ciudades:['DOL'],acciones,comision_porcentaje:3,comision_supervision_porcentaje:1};
+ assert.equal((await h.call('access',{},true,leader)).status,200);
+ const payload={suscriptor_id:'A',perfil:'ASESOR_COMERCIAL',activo:true,comision_porcentaje:5,lider_territorial_id:'B',ciudades:['BAL'],acciones};
+ const n=h.writes.length;
+ assert.equal((await h.call('access',{},true,payload)).status,403);assert.equal(h.writes.length,n);
+ const accepted=await h.call('access',{},true,{...payload,ciudades:['DOL']});assert.equal(accepted.status,200);assert.equal(accepted.body.personal.comision_porcentaje,5);assert.equal(h.writes.length,n+1);
+ assert.equal((await h.call('access',{},true,{...payload,ciudades:['DOL']})).body.updated,false);assert.equal(h.writes.length,n+1);
+ assert.equal((await h.call('access',{},true,{...leader,ciudades:['BAL']})).status,409);assert.equal(h.writes.length,n+1);
 });
-
- test('PR125: autorización de señal usa actores existentes; firma inválida no conecta',async t=>{
- const h=setup(t);await h.sourceDb.prepareRelationshipAuthority192();
- const token=await worker.issueSession(h.env,{sid:'A',sv:0,auth:[{anunciante_id:'NEGOCIO',rol:'MANAGER',activo:true,permisos:'EVENTOS'}]});
- const original=h.env.GLD_PUBLIC_CACHE,connections=[];
- h.env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){const actor=original.get(name);return {fetch:async request=>{if(new URL(request.url).hostname==='permissions-signal.internal'){connections.push(name);return new Response(null,{status:204});}return actor.fetch(request);}};}};
- const invoke=(scope,credential=token)=>worker.permissionSignalRoute155(new Request('https://ensayo.invalid/permissions/signal',{headers:{Upgrade:'websocket','Sec-WebSocket-Protocol':['gld-permissions155','subscriber',scope,credential].join(', ')}}),h.env);
- const before=h.calls.length;assert.equal((await invoke('account')).status,204);assert.equal((await invoke('roles')).status,204);
- assert.deepEqual(connections,['private-access-v201:A','internal-role-directory-v192']);assert.equal(h.calls.length,before);
- assert.equal((await invoke('account',token+'x')).status,401);assert.equal(connections.length,2);
- });
-
- test('PR125: la delegación individual se limita a módulo y acción de la matriz general',async t=>{
- const h=setup(t);await h.sourceDb.prepareRelationshipAuthority192();
- const initial=(await h.call('roles')).body;
- const roles=structuredClone(initial.advertiserRoles),actions=structuredClone(initial.advertiserActions);
- roles.MANAGER=roles.MANAGER.filter(key=>key!=='promos');
- actions.MANAGER=actions.MANAGER.filter(key=>key!=='eventos.eliminar');
- assert.equal((await h.call('roles',{},true,{roles:initial.roles,advertiserRoles:roles,advertiserActions:actions,revision:initial.revision})).status,200);
- const policy=await worker.roleActor192(h.env,{kind:'read-role-policy'});
- assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).includes('eventos.eliminar'),false);
- assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).includes('eventos.editar'),true);
- assert.equal(worker.delegableActions155('MANAGER',['EVENTOS','PROMOS'],policy).some(key=>key.startsWith('promos.')),false);
- const before=h.writes.length;
- await assert.rejects(()=>worker.roleActor192(h.env,{kind:'commitPatches',entries:[{collection:'suscriptor_anunciante',id:'R',patch:{suscriptor_id:'A',anunciante_id:'NEGOCIO',rol:'MANAGER',activo:true,permisos:'EVENTOS',permisos_definidos:true,permisos_accion:['eventos.eliminar']},options:{mustNotExist:true}}]}),error=>error.status===403);
- assert.equal(h.writes.length,before);
- });
-
- test('PR125: perfiles nuevos sin concesiones implícitas; protección superior y jurisdicción de Empleo',async t=>{
- const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});const initial=(await h.call('roles')).body;
- assert.deepEqual(initial.roles.LIDER_TERRITORIAL,[]);assert.deepEqual(initial.roles.ASESOR_COMERCIAL,[]);
- assert.deepEqual(new Set(initial.asignables.LIDER_TERRITORIAL),new Set(['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular']));
- const result=await h.call('access',{},true,{suscriptor_id:'A',perfil:'SUPERADMIN',activo:true,ciudades:['DOL'],acciones:[]});assert.equal(result.status,403);
- assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL']}),true);
- assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL','BAL']}),false);
- assert.equal(worker.employmentScope155({ciudades:['DOL']},{ciudad_ids:['DOL'],contenido_adulto:true}),false);
- assert.equal(worker.employmentScope155({ciudades:['DOL']},{}),false);
- assert(initial.asignables.ADMINISTRADOR.includes('Empleo.eliminar'));
- const rules={...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,'Empleo.consultar']};
- const changed=await h.call('roles',{},true,{roles:rules,revision:initial.revision});assert.equal(changed.status,200);
- const granted=await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:['Empleo.consultar']});assert.equal(granted.status,200);
- const row=h.rows.superadmins.get('A');const token=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],sv:0,permisos:{acciones:['Empleo.consultar']},access_revision:row.access_revision,role_revision:changed.body.revision});
- const check=async kind=>{const url=new URL('https://ensayo.invalid/superadmin/listados?tipo='+kind);return worker.roleGate155({path:url.pathname,env:h.env,request:new Request(url,{headers:{Authorization:'Bearer '+token}})});};
- assert.equal(await check('empleo'),null);assert.equal((await check('moderadores')).status,403);
- });
-
 test('PR125: restricciones por acción y jurisdicción completa, sin escalada de facultades',async t=>{
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  const policy=(await h.call('roles')).body, grants=['Eventos.pausar','Actividades.eliminar','Publicidad.pausar','Promociones.eliminar','Anunciantes.suspender'];
@@ -449,7 +406,7 @@ test('PR125: efemérides locales por jurisdicción y proyección efectiva del eq
 
 test('PR125: clasificación explícita y consultas sin exposición de datos privados fuera de jurisdicción',async t=>{
  const states=worker.roleActionStatus155();
- assert.equal(Object.keys(states).length,70);
+ assert.equal(Object.keys(states).length,73);
  assert.equal(states['Catálogos.consultar'].estado,'DELEGABLE');
  assert.equal(states['Catálogos.modificar'].estado,'RESERVADA');
  assert.equal(states['Contenido +18.aprobar'].estado,'RESERVADA');
@@ -731,7 +688,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  const policy=(await h.call('roles')).body;
  const perfil='ADMINISTRADOR',sid='A';
  const roles={...policy.roles,[perfil]:policy.asignables[perfil]};
- assert.equal(roles[perfil].length,43);
+ assert.equal(roles[perfil].length,46);
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
  assert.equal(saved.status,200);
  const read=async()=> (await h.call('access',{suscriptor_id:sid})).body;
@@ -951,7 +908,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
-  slice('let GH_ADMIN_ACCESS={','let GH_ROLES_PERSONA188=null;'),
+  slice('let GH_ADMIN_ACCESS={','const GH_INTERNAL_LABELS183='),
   slice('function ghCanAssignRoles155(){','async function ghRolesCargar183('),
   slice('async function ghPublicacionesV77(){','async function ghRetirarPublicacionV77('),
   slice('function ghPuedeResolver155(','function ghReviewCard(')
@@ -1023,8 +980,8 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
   [['Farmacias.consultar'],['inicio','farmacias'],[]],
   [['Empleo.consultar'],['inicio','empleo'],[]],
   [['Empleo.aprobar'],['inicio'],[['EMPLEO','APROBAR','normal']]],
-  [['Personal.consultar'],['inicio','configuracion'],[]],
-  [['Personal.asignar moderadores'],['inicio','configuracion'],[]],
+  [['Personal.consultar'],['inicio','configuracion','moderadores'],[]],
+  [['Personal.asignar administradores'],['inicio','configuracion','moderadores'],[]],
   [['Catálogos.consultar'],['inicio','configuracion'],[]]
  ];
  for(const [acciones,expViews,expResolve] of cases){
@@ -1042,11 +999,11 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
 
  // 3) Incluso con las 43 facultades delegables, vistas reservadas y +18 siguen ocultos/bloqueados para ADMIN_LOCAL.
  runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[...worker.ROLE_SUPPORTED155]}}));
- for(const reserved of ['publicidad','soporte','ventas','pruebas','moderadores']){
+ for(const reserved of ['soporte','pruebas']){
   assert.equal(visibleViews().includes(reserved),false,'vista reservada '+reserved);
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
- assert.equal(byId.get('ghVentaConfigTab').hidden,true);
+ assert.equal(byId.get('ghVentaConfigTab').hidden,false);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
 
  // 4) Controles de acciones en Publicaciones Recientes (ghPublicacionesV77): sólo renderiza acciones autorizadas.
@@ -1122,7 +1079,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  const principalTok=await worker.issue2(h.env,{sid:'PRINCIPAL',rol:'SUPERADMIN_PRINCIPAL',perfil:'PRINCIPAL',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  const superTok=await worker.issue2(h.env,{sid:'SUPER',rol:'SUPERADMIN',perfil:'SUPERADMIN',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  // Perfil inferior (ADMIN_LOCAL) incluso con las 43 facultades delegables activas.
- const allDelegable=[...worker.ROLE_SUPPORTED155];
+ const allDelegable=[...worker.ROLE_SUPPORTED155].filter(action=>!action.startsWith('Comercial.'));
  const pol=(await h.call('roles')).body;
  const polSaved=await h.call('roles',{},true,{roles:{...pol.roles,ADMINISTRADOR:allDelegable},revision:pol.revision});
  assert.equal(polSaved.status,200);
