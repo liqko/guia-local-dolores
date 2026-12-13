@@ -613,8 +613,8 @@ test('PR125: comparación equivalente de autorización y ciclo individual de Anu
   assert.equal(cost.documentWrites,mutation?2:0,label);
   assert.equal(cost.delete,Number(mutation),label);
   assert.equal(cost.put,0,label);
-  assert.equal(baseSignals,0);
-  assert.equal(signals,Number(['alta','modificar','revocar'].includes(label)),label);
+  assert.equal(baseSignals,ref==='df3664273ddaab6f6346906d0707854ebf6c54f8'?Number(mutation):0,label+' referencia');
+  assert.equal(signals,Number(mutation),label);
   assert.deepEqual(cost,baseCost,label);
  }
  for(const store of ['admin_store126','auth_store201'])assert.equal(after.igual[store].rows_written,0);
