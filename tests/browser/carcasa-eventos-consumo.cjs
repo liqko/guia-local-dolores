@@ -22,7 +22,27 @@ const classifyBooks=rows=>{
 let fixture,protocol=false,protocolBook,protocolDelta;
 const physicalAssets=[];
 const {validBook}=require('../../plataforma/paquete-ciudad.js');
-const report={mode,started:new Date().toISOString(),scope:'Carcasa y Eventos públicos sin sesión, Chrome aislado, service worker habilitado. No mide autenticación ni facturación.',steps:[]};
+const report={mode,started:new Date().toISOString(),scope:'Carcasa, módulos y consumos públicos sin sesión, Chrome aislado, service worker habilitado. No mide autenticación ni facturación.',steps:[]};
+let checkpoint='inicio';
+const mark=name=>{checkpoint=name;console.log('[Carcasa, módulos y consumos] '+name);};
+const reportPath='test-results/carcasa-eventos-'+mode+'.json';
+const fs=require('node:fs');
+const watchdog=setTimeout(()=>{
+ report.failure='Tiempo máximo excedido: '+checkpoint;
+ report.finished=new Date().toISOString();
+ fs.mkdirSync('test-results',{recursive:true});
+ fs.writeFileSync(reportPath,JSON.stringify(report,null,2));
+ console.error(report.failure);process.exit(1);
+},mode==='public'?240000:480000);
+async function bounded(name,fn,ms=30000){
+ mark(name);let timer;
+ try{return await Promise.race([Promise.resolve().then(fn),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout: '+name)),ms);})]);}
+ finally{clearTimeout(timer);}
+}
+async function newContext(browser,options){
+ const ctx=await bounded('crear contexto',()=>browser.newContext(options));
+ ctx.setDefaultTimeout(20000);ctx.setDefaultNavigationTimeout(60000);return ctx;
+}
 const remote=new Map();
 async function fromLive(p){
  if(!remote.has(p))remote.set(p,(async()=>{
@@ -95,10 +115,10 @@ async function fromLive(p){
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   origin='http://127.0.0.1:'+server.address().port;
  }
- const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
+ mark('iniciar Chromium');const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
 
  try{
-  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'allow'});
+  const context=await newContext(browser,{viewport:{width:390,height:844},serviceWorkers:'allow'});
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
@@ -119,7 +139,7 @@ async function fromLive(p){
   context.on('requestfailed',r=>rows.push({url:r.url(),method:r.method(),failed:r.failure()?.errorText}));
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
   async function finish(action){
-   await page.waitForTimeout(1800);await Promise.all(pending);
+   mark(action+' mediciones');await page.waitForTimeout(1800);await bounded(action+' solicitudes',()=>Promise.all(pending));
    const worker=rows.filter(r=>new URL(r.url).hostname==='login.liqkoargentina.workers.dev'||protocol&&new URL(r.url).pathname===distributionPath);
    const hosting=rows.filter(r=>new URL(r.url).origin===origin&&!(protocol&&new URL(r.url).pathname===distributionPath));
    const timings=[];
@@ -130,18 +150,18 @@ async function fromLive(p){
   }
   async function guideReady(){
    await page.frameLocator('#moduloCentralFrame').locator('#contenedor').waitFor({state:'attached',timeout:30000});
-   await page.waitForFunction(()=>window.GLD_PAQUETE_CIUDAD?.get);
-   const book=await page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY);
+   mark('esperar lector de ciudad');await page.waitForFunction(()=>window.GLD_PAQUETE_CIUDAD?.get);
+   const book=await bounded('obtener libro de ciudad',()=>page.evaluate(city=>window.GLD_PAQUETE_CIUDAD.get(city),CITY));
    assert(book?.modules?.events?.success===true,'Libro real de Dolores');
    return book;
   }
-  await page.goto(origin+'/descubrir'+query,{waitUntil:'load',timeout:60000});
+  mark('primera apertura Carcasa');await page.goto(origin+'/descubrir'+query,{waitUntil:'load',timeout:60000});
   const book=await guideReady();report.revision=book.revision;
   const first=await finish('carcasa: primera apertura sin copia');
   if(protocol){assert.equal(first.cityBookRequests.confirmed,1);assert.equal(first.cityBookRequests.packages,1);assert.equal(first.cityBookRequests.index,0);}
   if(generic)assert.equal(first.workerRequests,protocol?1:0,'Carcasa obtiene Efemérides del libro');
   const assetBoundary=physicalAssets.length;
-  await page.reload({waitUntil:'load'});await guideReady();
+  mark('recarga Carcasa');await page.reload({waitUntil:'load'});await guideReady();
   const reload=await finish('carcasa: recarga con copia vigente');
   if(mode!=='baseline'){
    assert(!reload.workerPaths.includes('/'),'Sin consulta de versión al Worker');
@@ -159,14 +179,14 @@ async function fromLive(p){
   }
   // No se fabrican credenciales. Se comprueba la barrera y después se navega al
   // documento público dentro del marco para comprobar su lectura compartida.
-  await page.locator('#modulosMenu').evaluate(el=>el.open=true);
+  mark('barrera de acceso Eventos');await page.locator('#modulosMenu').evaluate(el=>el.open=true);
   await page.locator('#moduloEventos').click();
   await page.locator('#gldSubscriberOverlay.activo').waitFor({timeout:5000});
   assert.equal(await page.locator('#moduloCentralFrame').getAttribute('data-modulo'),'guia');
   await page.locator('#gldSubscriberClose').click();
   const frame=page.frames().find(f=>f.parentFrame()===page.mainFrame()&&f.url().includes('anunciantes'));
   assert(frame,'Marco público de Guía');
-  await frame.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
+  mark('navegar módulo público');await frame.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await frame.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'),{timeout:20000});
   const count=await frame.evaluate(()=>eventosData.length);report.eventsShown=count;
   const events=await finish('eventos: abrir documento público en carcasa (sin login sintético)');
@@ -181,16 +201,16 @@ async function fromLive(p){
   const options=await frame.locator('#categoryFilter option').evaluateAll(o=>o.map(x=>x.value).filter(Boolean));
   if(options.length){await frame.locator('#categoryFilter').selectOption(options[0]);await frame.locator('#categoryFilter').selectOption('');}
   const filters=await finish('eventos: buscar y filtrar');assert.equal(filters.workerRequests,0);
-  await frame.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
+  mark('navegar módulo público');await frame.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await frame.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
   const again=await finish('eventos: volver a abrir');
   if(mode!=='baseline')assert(!again.workerPaths.includes('/events-new'));
   if(generic){
    assert.equal(again.workerRequests,0);
-   await frame.goto(origin+'/plataforma/actividades.html'+query,{waitUntil:'load'});
+   mark('navegar módulo público');await frame.goto(origin+'/plataforma/actividades.html'+query,{waitUntil:'load'});
    await frame.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
    assert.equal((await finish('actividades: datos y publicidad del libro')).workerRequests,0);
-   await frame.goto(origin+'/plataforma/empleo.html'+query,{waitUntil:'load'});
+   mark('navegar módulo público');await frame.goto(origin+'/plataforma/empleo.html'+query,{waitUntil:'load'});
    await frame.waitForFunction(()=>!!document.querySelector('#public-list')?.textContent.trim()&&!document.querySelector('#public-list').textContent.includes('Cargando'));
    assert.equal((await finish('empleo: abrir listado público')).workerRequests,0);
    await frame.locator('#f-q').fill('administración');await frame.locator('#buscar').click();
@@ -218,8 +238,8 @@ async function fromLive(p){
    await context.setOffline(false);
   }
   // Apertura directa con almacenamiento vacío, fuera de la carcasa.
-  await context.close();
-  const direct=await browser.newContext({serviceWorkers:'block'});const dp=await direct.newPage();
+  await bounded('cerrar contexto principal',()=>context.close(),10000);
+  const direct=await newContext(browser,{serviceWorkers:'block'});const dp=await direct.newPage();
   let eventReads=0,books=0;
   const directBookPaths=[];
   direct.on('request',r=>{
@@ -252,13 +272,13 @@ async function fromLive(p){
    assert.equal(eventReads,readsBefore,'Búsqueda y categoría no consultan Eventos');
    report.historical.filtersWithoutEventRequests=true;
   }
-  await direct.close();
+  await bounded('cerrar contexto directo',()=>direct.close(),10000);
   if(protocol){
    // Misma garantía de la apertura directa de Eventos, extendida a cada documento.
    const pages=[['Guía','anunciantes.html','#contenedor'],['Promociones','promos.html','#search'],['Actividades','actividades.html','#search'],['Empleo','empleo.html','#public-list'],['Farmacias','farma_turnos.html','#list']];
    report.directModules=[];
    for(const [name,file,selector] of pages){
-    const ctx=await browser.newContext({serviceWorkers:'block'});
+    const ctx=await newContext(browser,{serviceWorkers:'block'});
     const observed=[];ctx.on('request',r=>observed.push(new URL(r.url()).pathname));
     const pg=await ctx.newPage();await pg.goto(origin+'/plataforma/'+file+query,{waitUntil:'load',timeout:60000});
     await pg.locator(selector).waitFor({state:'attached'});
@@ -298,7 +318,7 @@ async function fromLive(p){
    assert(Object.values(book.schema||{}).some(spec=>spec.family==='ads'),'Publicidad publicada');
   }
   if(generic){
-   const upgrade=await browser.newContext({serviceWorkers:'block'});const up=await upgrade.newPage();let fetched=[];
+   const upgrade=await newContext(browser,{serviceWorkers:'block'});const up=await upgrade.newPage();let fetched=[];
    upgrade.on('request',r=>{if(isBookPath(new URL(r.url()).pathname))fetched.push(r.url());});
    await up.goto(origin+'/plataforma/offline.html');
    await up.evaluate(book=>new Promise((resolve,reject)=>{const req=indexedDB.open('gld-paquetes-ciudad',1);req.onupgradeneeded=()=>req.result.createObjectStore('ciudades',{keyPath:'city'});req.onsuccess=()=>{const db=req.result,tx=db.transaction('ciudades','readwrite');tx.objectStore('ciudades').put(book);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=reject;};req.onerror=reject;}),protocol?{...fixture.old,confirmedCutoff:protocolBook.confirmedCutoff,stale:false,hasVetoes:false,validator:'a'.repeat(64)}:fixture.old);
@@ -310,9 +330,9 @@ async function fromLive(p){
    await upgrade.close();
   }
  }finally{
-  await browser.close();server?.close();if(stage)await rm(stage,{recursive:true,force:true});
+  try{await bounded('cerrar Chromium',()=>browser.close(),15000);}finally{server?.closeAllConnections();server?.close();if(stage)await rm(stage,{recursive:true,force:true});}
   report.finished=new Date().toISOString();
   await mkdir('test-results',{recursive:true});
   await writeFile('test-results/carcasa-eventos-'+mode+'.json',JSON.stringify(report,null,2));
  }
-})().catch(e=>{console.error(e);process.exitCode=1;});
+})().then(()=>{clearTimeout(watchdog);},e=>{report.failure=String(e);report.checkpoint=checkpoint;fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync(reportPath,JSON.stringify(report,null,2));console.error(checkpoint,e);clearTimeout(watchdog);process.exit(1);});
