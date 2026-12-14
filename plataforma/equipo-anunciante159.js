@@ -33,7 +33,7 @@
   area.replaceChildren();
   if(!actionCatalog){area.append(el('p','No se pudo consultar el catálogo de facultades.'));return;}
   const order=key=>{const action=key.split('.')[1];return action==='eliminar'?100:action==='consultar'?0:action==='crear'?1:action==='editar'?2:action==='publicar'?3:4;};
-  for(const module of [...new Set([...functions,...(r==='ADMINISTRADOR'?['MODIFICAR_DATOS']:[])])].filter(x=>x!=='MODIFICAR_DATOS'||r==='ADMINISTRADOR')){
+  for(const module of [...new Set([...functions,'MODIFICAR_DATOS'])]){
    const keys=[...(actionCatalog[r]?.[module]||[])].sort((a,b)=>order(a)-order(b));if(!keys.length)continue;
    const fieldset=el('fieldset'),name=labels[module]||module,legend=el('legend',name),all=el('input'),allLabel=el('label');
    all.type='checkbox';all.setAttribute('aria-label',name+' · Todas');allLabel.append(all,document.createTextNode(' Todas'));fieldset.append(legend,allLabel);
@@ -58,7 +58,7 @@
   document.getElementById('equipo-resultado159').textContent='';
  }
  function render(){
-  const root=box();root.innerHTML='<p>Solo el propietario asigna estos permisos. El Administrador de Anuncio puede usar las funciones que le otorgues. El Manager no puede modificar la información del anuncio. Ninguno puede borrar el anunciante ni delegar permisos.</p><div id="equipo-lista159"></div><label>Correo electrónico de la persona registrada<input id="equipo-buscar159" type="email" autocomplete="off"></label><button id="equipo-boton-buscar159" type="button">Buscar usuario</button><div id="equipo-busqueda159" role="status"></div><form id="equipo-form159" hidden><p id="equipo-persona159"></p><label>Rol<select id="equipo-rol159"><option value="ADMINISTRADOR">Administrador de Anuncio</option><option value="MANAGER">Manager</option></select></label><fieldset><legend>Funciones autorizadas</legend><div id="equipo-funciones159" class="checks vertical-checks"></div></fieldset><label><input id="equipo-activo159" type="checkbox" checked> Acceso habilitado</label><button type="submit">Guardar permisos</button><button id="equipo-cancelar159" type="button" class="secondary">Cancelar</button><p id="equipo-resultado159" role="status"></p></form>';
+  const root=box();root.innerHTML='<p>Solo el propietario asigna estos permisos. El Administrador de Anuncio y el Manager pueden usar las facultades que les otorgues. Ninguno puede borrar el anunciante ni delegar permisos.</p><div id="equipo-lista159"></div><label>Correo electrónico de la persona registrada<input id="equipo-buscar159" type="email" autocomplete="off"></label><button id="equipo-boton-buscar159" type="button">Buscar usuario</button><div id="equipo-busqueda159" role="status"></div><form id="equipo-form159" hidden><p id="equipo-persona159"></p><label>Rol<select id="equipo-rol159"><option value="ADMINISTRADOR">Administrador de Anuncio</option><option value="MANAGER">Manager</option></select></label><fieldset><legend>Funciones autorizadas</legend><div id="equipo-funciones159" class="checks vertical-checks"></div></fieldset><label><input id="equipo-activo159" type="checkbox" checked> Acceso habilitado</label><button type="submit">Guardar permisos</button><button id="equipo-cancelar159" type="button" class="secondary">Cancelar</button><p id="equipo-resultado159" role="status"></p></form>';
   renderList();
   if(context.canAssign===false){
    const search=document.getElementById('equipo-buscar159');search.closest('label').hidden=true;document.getElementById('equipo-boton-buscar159').hidden=true;document.getElementById('equipo-form159').hidden=true;return;

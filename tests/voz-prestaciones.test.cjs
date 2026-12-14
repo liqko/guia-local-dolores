@@ -275,7 +275,7 @@ test('catálogo comercial: preparación reutiliza fuentes existentes y no confun
 test('catálogo comercial: productor completo, recuperación del corte sin nuevas reglas y reutilización',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)+1));
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function searchTermsProjection245(', '/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function searchTermsProjection245(', '/** @param {GLDSyncPorts231 & {items:GLDRecord228[],grant?:GLDCatalogGrant250}} options */')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
  const cutoff=Date.parse('2026-12-11T04:00:00.000Z'),limit='2026-12-11T04:00:00.000000000Z';
  const terms=[{id:'a',termino_id:'a',nombre:'Carne',activo:true},{id:'b',termino_id:'b',nombre:'Retirado',activo:false}];
  const base={segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[],otro:'conservar'};
