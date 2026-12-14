@@ -5,10 +5,17 @@
  function imageUrl(value){
   const raw=String(value??'').trim();if(!raw)return '';
   let parsed;try{parsed=new URL(raw);}catch{return raw;}
-  if(!['https:','http:'].includes(parsed.protocol)||!['drive.google.com','docs.google.com'].includes(parsed.hostname.toLowerCase()))return raw;
+  if(!['https:','http:'].includes(parsed.protocol))return raw;
+  // Alias constatado en el paquete público: logo-nuevo-ar.png de Guía Local.
+  // El publicador sustituye la ruta por la versión institucional inmutable.
+  const brandId='1q04mtX9xZEa3Q9o9y1gLLAkdIvSs-XpB';
+  const brandLogo=()=>new URL('/plataforma/assets/marca/logo-nuevo-ar.webp',root.location?.origin||'https://guialocal.ar').href;
+  if(parsed.hostname==='lh3.googleusercontent.com'&&new RegExp('^/d/'+brandId+'(?:=s[0-9]+)?$').test(parsed.pathname))return brandLogo();
+  if(!['drive.google.com','docs.google.com'].includes(parsed.hostname.toLowerCase()))return raw;
   const match=parsed.pathname.match(/^\/file\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)(?:\/|$)/);
   const id=match?.[1]||(['/', '/open','/uc','/thumbnail'].includes(parsed.pathname)?parsed.searchParams.get('id'):'');
   if(!id||!/^[A-Za-z0-9_-]+$/.test(id))return raw;
+  if(id===brandId)return brandLogo();
   return 'https://lh3.googleusercontent.com/d/'+id;
  }
  /** @param {unknown} value @returns {string} */

@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 249             ║
-// ║          VERSIÓN 249 · ROLES Y FACULTADES                             ║
+// ║                GUÍA LOCAL DOLORES · WORKER 250             ║
+// ║          VERSIÓN 250 · ROLES Y FACULTADES                             ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '249';
+const WORKER_VERSION = '250';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -3956,8 +3956,11 @@ function sessionAllows(session2, advertiserId, moduleName, { write = false } = {
   if(session2.admin_panel)return text27(session2.aid)===aid;
   if(!activeSessionRelation155(rel))return false;
   if(Array.isArray(rel.facultades_rol)&&!rel.facultades_rol.includes(moduleName))return false;
-  if (write && moduleName === "modificar_datos" && role === "MANAGER") return false;
-  if (moduleName === "modificar_datos") return role === "PROPIETARIO" || role === "ADMINISTRADOR" && (rel.permisos_definidos!==true || text27(rel.permisos).split(/[;,|\n]/).some(x=>x.trim().toUpperCase()==="MODIFICAR_DATOS"));
+  if (moduleName === "modificar_datos") {
+    const assigned=text27(rel.permisos).split(/[;,|\n]/).some(x=>x.trim().toUpperCase()==="MODIFICAR_DATOS");
+    return role==="PROPIETARIO"||role==="ADMINISTRADOR"&&(rel.permisos_definidos!==true||assigned)||
+      role==="MANAGER"&&rel.permisos_definidos===true&&assigned&&Array.isArray(rel.permisos_accion)&&rel.permisos_accion.some(key=>String(key).startsWith('modificar_datos.'));
+  }
   if(role==="PROPIETARIO")return activeSessionRelation155(rel);
   if(moduleName==="empleo"&&rel.permisos_definidos!==true)return role==="ADMINISTRADOR";
   if(moduleName==="publicidad"&&role==="ADMINISTRADOR"&&rel.permisos_definidos!==true)return rel.activo!==false;
@@ -10937,7 +10940,7 @@ class PrivateRoles192 {
    throw httpError('La definición de roles es inválida.',503);
   // Preserve historical permissions. New profiles start without grants.
   const merged={...ROLE_DEFAULT155,...(policy?.roles||{})};
-  const roles=Object.fromEntries(ROLE_POLICY_KEYS155.map(role=>[role,roleGrants155(merged[role]).filter(action=>roleSupports155(role,action))]));
+  const roles=Object.fromEntries(ROLE_POLICY_KEYS155.map(role=>[role,roleGrants155(merged[role]).filter(action=>policy?.version===250?roleSupports155(role,action):roleSupportsLegacy249(role,action))]));
   return policy?{...policy,roles}:{roles,revision:''};
  }
  /** @param {GLDSourceDb228} db */
@@ -10996,7 +10999,7 @@ class PrivateRoles192 {
       throw httpError('La nueva matriz excede las facultades de un líder con asesores activos. Reasigná los afectados antes de guardar.',409);
     }
    }
-   const policy={id:ROLE_POLICY_ID155,version:155,roles:body.roles,advertiserRoles,advertiserActions,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
+   const policy={id:ROLE_POLICY_ID155,version:250,roles:body.roles,advertiserRoles,advertiserActions,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
    this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending:role-policy','1');
    try{
     await db.patch('configuracion',ROLE_POLICY_ID155,policy);
@@ -11746,7 +11749,14 @@ function filterAdminPendingV71(result,auth) {
 
 
 const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"MODERADOR":[],"VENDEDOR":[]};
-const ROLE_SET155=["SUPERADMIN","ADMINISTRADOR","LIDER_TERRITORIAL","ASESOR_COMERCIAL"];
+/** @type {Record<string,{nombre:string,asignar:string,asignadores:string[]}>} */
+const ROLE_PROFILES250={
+ SUPERADMIN:{nombre:'Administrador General',asignar:'',asignadores:[]},
+ ADMINISTRADOR:{nombre:'Administrador de Plataforma',asignar:'asignar administradores',asignadores:['ADMINISTRADOR']},
+ LIDER_TERRITORIAL:{nombre:'Líder Territorial',asignar:'asignar líderes territoriales',asignadores:['ADMINISTRADOR']},
+ ASESOR_COMERCIAL:{nombre:'Asesor Comercial',asignar:'asignar asesores comerciales',asignadores:['ADMINISTRADOR','LIDER_TERRITORIAL']}
+};
+const ROLE_SET155=Object.keys(ROLE_PROFILES250);
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
 const ROLE_CANONICAL155=ROLE_SET155.filter(role=>role!=='SUPERADMIN');
 /** @param {GLDRecord228|null|undefined} row */
@@ -11761,7 +11771,10 @@ function roleAssignments155(row){
 /** @param {GLDRecord228|null|undefined} row @param {string} perfil @returns {(GLDRecord228 & {permisos?:GLDRecord228})|null} */
 function roleAssignment155(row,perfil){
  const entry=roleAssignments155(row)[perfil];
- return entry?/** @type {GLDRecord228 & {permisos?:GLDRecord228}} */ ({...row,...entry,perfil}):null;
+ if(!entry)return null;
+ const perms=/** @type {GLDRecord228} */ (entry.permisos||{});
+ const actions=assignedRoleActions155(perms).filter(action=>perms.version_facultades===250?roleSupports155(perfil,action):roleSupportsLegacy249(perfil,action));
+ return /** @type {GLDRecord228 & {permisos?:GLDRecord228}} */ ({...row,...entry,perfil,permisos:{...perms,acciones:actions,moderacion:roleModeration155(actions)}});
 }
 /** @param {GLDRecord228} row */
 function roleAssignmentView155(row){
@@ -11824,7 +11837,7 @@ function advertiserRolePolicy155(value){
  const input=/** @type {Record<string,unknown>} */ (value);
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==ADVERTISER_ROLE_KEYS155.length)throw httpError('Matriz de anunciantes inválida.',400);
  return Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>{
-  const list=input[role],allowed=ADVERTISER_ROLE_DEFAULT155[role];
+  const list=input[role],allowed=ADVERTISER_ROLE_SUPPORTED250[role];
   if(!Array.isArray(list)||list.some(key=>typeof key!=='string'||!allowed.includes(key)))throw httpError('Facultad de anunciante no admitida.',400);
   if(role==='PROPIETARIO'&&!list.includes('modificar_datos'))throw httpError('La edición de datos del propietario es una facultad esencial protegida.',400);
   return [role,[...new Set(list)].sort()];
@@ -11841,7 +11854,7 @@ function advertiserActionPolicy155(value){
  return Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>{
   const raw=input[role];
   const list=role==='PROPIETARIO'&&Array.isArray(raw)?[...raw,'modificar_datos.eliminar anuncio propio']:raw;
-  if(!Array.isArray(list)||list.some(key=>typeof key!=='string'||!ADVERTISER_ACTION_DEFAULT155[role].includes(key)))throw httpError('Acción de anunciante no admitida.',400);
+  if(!Array.isArray(list)||list.some(key=>typeof key!=='string'||!ADVERTISER_ACTION_SUPPORTED250[role].includes(key)))throw httpError('Acción de anunciante no admitida.',400);
   if(role==='PROPIETARIO'&&ADVERTISER_ACTION_LOCKED155.some(key=>!list.includes(key)))throw httpError('La facultad esencial del propietario está protegida.',400);
   return [role,[...new Set(list)].sort()];
  }));
@@ -11866,7 +11879,7 @@ function delegableActions155(role,modules,/** @type {GLDRecord228|undefined} */ 
  const roleCaps=policy?advertiserRoleCaps155(policy):null,actionCaps=policy?advertiserActionCaps155(policy):null;
  const allowedModules=roleCaps?roleCaps[role]||[]:null;
  const allowedActions=actionCaps?actionCaps[role]||[]:null;
- return (ADVERTISER_ACTION_DEFAULT155[role]||[]).filter(key=>{
+ return (ADVERTISER_ACTION_SUPPORTED250[role]||[]).filter(key=>{
   const module=key.split('.')[0];
   if(allowedModules&&!allowedModules.includes(module)||allowedActions&&!allowedActions.includes(key)||role!=='PROPIETARIO'&&roleCaps&&actionCaps&&(!roleCaps.PROPIETARIO.includes(module)||!actionCaps.PROPIETARIO.includes(key)))return false;
   const aliases=module==='modificar_datos'?['MODIFICAR_DATOS']:ADVERTISER_MODULES155[module]||[];
@@ -11949,13 +11962,13 @@ function canManageCalendar249(auth){
 function roleMatrix155(){
  return {
   internos:[
-   {rol:'SUPERADMIN',facultades:[...ROLE_KNOWN155].filter(key=>!Object.hasOwn(ROLE_INAPPLICABLE155,key)),asignacion:'Cuenta superior protegida',jurisdiccion:'Plataforma'},
-   ...ROLE_CANONICAL155.map(rol=>({rol,...(rol==='ADMINISTRADOR'?{nombre:'Administrador de Plataforma'}:{}),facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:rol==='ASESOR_COMERCIAL'?'Gran Hermano principal, administrador o líder territorial autorizado':'Gran Hermano principal o administrador autorizado',jurisdiccion:'Ciudades asignadas'}))
+   {rol:'SUPERADMIN',nombre:ROLE_PROFILES250.SUPERADMIN.nombre,facultades:[...ROLE_KNOWN155].filter(key=>!Object.hasOwn(ROLE_INAPPLICABLE155,key)),asignacion:'Cuenta superior protegida',jurisdiccion:'Plataforma'},
+   ...ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre,facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:rol==='ASESOR_COMERCIAL'?'Gran Hermano principal, administrador o líder territorial autorizado':'Gran Hermano principal o administrador autorizado',jurisdiccion:'Ciudades asignadas'}))
   ],
   anunciantes:[
-   {rol:'PROPIETARIO',facultades:ADVERTISER_ACTION_DEFAULT155.PROPIETARIO,asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
-   {rol:'ADMINISTRADOR',nombre:'Administrador de Anuncio',facultades:ADVERTISER_ACTION_DEFAULT155.ADMINISTRADOR,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'},
-   {rol:'MANAGER',facultades:ADVERTISER_ACTION_DEFAULT155.MANAGER,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'}
+   {rol:'PROPIETARIO',facultades:ADVERTISER_ACTION_SUPPORTED250.PROPIETARIO,asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
+   {rol:'ADMINISTRADOR',nombre:'Administrador de Anuncio',facultades:ADVERTISER_ACTION_SUPPORTED250.ADMINISTRADOR,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'},
+   {rol:'MANAGER',facultades:ADVERTISER_ACTION_SUPPORTED250.MANAGER,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'}
   ]
  };
 }
@@ -11981,12 +11994,20 @@ function roleActions155(policy,role){
  return roleGrants155(policy.roles[role]).filter(action=>roleSupports155(role,action));
 }
 /** @param {string} role @param {string} action */
-function roleSupports155(role,action){
+function roleSupportsLegacy249(role,action){
  if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
  if(role==='LIDER_TERRITORIAL')return ['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(role==='ASESOR_COMERCIAL')return ['Territorio.consultar','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(action.startsWith('Comercial.'))return role==='ADMINISTRADOR';
  return role==='ADMINISTRADOR'||!action.startsWith('Personal.');
+}
+/** @param {string} role @param {string} action */
+function roleSupports155(role,action){
+ if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
+ // Jerarquía y mutación comercial global conservan la protección vigente.
+ if(action==='Comercial.modificar')return role==='ADMINISTRADOR';
+ if(action.startsWith('Personal.asignar '))return ROLE_CANONICAL155.some(target=>'Personal.'+ROLE_PROFILES250[target].asignar===action&&ROLE_PROFILES250[target].asignadores.includes(role));
+ return true;
 }
 /** @param {unknown} v */
 function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).flatMap(x=>x==='Efemérides.administrar'?['crear','editar','activar','desactivar','eliminar'].map(a=>'Efemérides.'+a):[x]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
@@ -11996,9 +12017,8 @@ function roleCanAssign155(/** @type {GLDAdministrativeActions231} */ auth,/** @t
  if(auth.rol==="SUPERADMIN_PRINCIPAL")return true;
  const a=auth.permisos?.acciones||[];
  /** @type {Record<string,string>} */
- const grants={ADMINISTRADOR:"Personal.asignar administradores",MODERADOR:"Personal.asignar moderadores",VENDEDOR:"Personal.asignar vendedores",LIDER_TERRITORIAL:"Personal.asignar líderes territoriales",ASESOR_COMERCIAL:"Personal.asignar asesores comerciales"};
- const action=grants[role];
- return !!action&&a.includes(action)&&(auth.perfil==="ADMINISTRADOR"||auth.perfil==="LIDER_TERRITORIAL"&&role==="ASESOR_COMERCIAL");
+ const profile=ROLE_PROFILES250[role];
+ return !!profile?.asignar&&profile.asignadores.includes(String(auth.perfil||''))&&a.includes('Personal.'+profile.asignar);
 }
 /** @param {GLDSyncPorts231 & {db:GLDCommerceDb231,path:string,request:Request,env:GLDRecord228,url:URL}} options */
 async function roleRoutes155({path,request,env,db,cache,url}){
@@ -12010,7 +12030,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
   if(request.method==="GET"){
    const policy=await rolePolicy155(env);
    return json({success:true,catalogo:ROLE_CATALOG155,roles:policy.roles,revision:policy.revision||'',operativos:[...ROLE_SUPPORTED155],
-    clasificacion:roleActionStatus155(),perfiles:ROLE_SET155,perfiles_historicos:ROLE_HISTORICAL155,perfiles_asignables:ROLE_POLICY_KEYS155.filter(role=>roleCanAssign155(auth,role)),asignables:Object.fromEntries(ROLE_POLICY_KEYS155.map(role=>[role,[...ROLE_SUPPORTED155].filter(action=>roleSupports155(role,action))])),matriz:roleMatrix155(),advertiserRoles:advertiserRoleCaps155(policy),advertiserSupported:ADVERTISER_ROLE_DEFAULT155,advertiserActions:advertiserActionCaps155(policy),advertiserActionSupported:ADVERTISER_ACTION_DEFAULT155,advertiserActionLocked:ADVERTISER_ACTION_LOCKED155});
+    clasificacion:roleActionStatus155(),perfiles:ROLE_SET155,perfiles_historicos:ROLE_HISTORICAL155,perfiles_asignables:ROLE_POLICY_KEYS155.filter(role=>roleCanAssign155(auth,role)),asignables:Object.fromEntries(ROLE_POLICY_KEYS155.map(role=>[role,[...ROLE_SUPPORTED155].filter(action=>roleSupports155(role,action))])),matriz:roleMatrix155(),advertiserRoles:advertiserRoleCaps155(policy),advertiserSupported:ADVERTISER_ROLE_SUPPORTED250,advertiserActions:advertiserActionCaps155(policy),advertiserActionSupported:ADVERTISER_ACTION_SUPPORTED250,advertiserActionLocked:ADVERTISER_ACTION_LOCKED155});
   }
   if(!principal)return json({success:false,message:"Solo la cuenta principal puede cambiar los roles."},403);
   if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
@@ -12077,7 +12097,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const revision=crypto.randomUUID();
  const saved=await roleActor192(env,{kind:'write-admin-assignment',sid,expected,roleRevision:policy.revision||'',
   ...(!principal?{assigner:{sid:auth.sid,accessRevision:String(auth.access_revision||''),perfil:String(auth.perfil||'')}}:{}),
-  patch:{suscriptor_id:sid,rol:"ADMIN_LOCAL",perfil,activo,ciudades,lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k,permisos:{...(old?.permisos||{}),moderacion:roleModeration155(actions),acciones:actions},
+  patch:{suscriptor_id:sid,rol:"ADMIN_LOCAL",perfil,activo,ciudades,lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k,permisos:{...(old?.permisos||{}),version_facultades:250,moderacion:roleModeration155(actions),acciones:actions},
    access_revision:revision,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid}});
  const nextVisible=ROLE_CANONICAL155.map(role=>roleAssignment155(saved,role)).filter(row=>row&&roleAssignmentVisible155(auth,row)&&(principal||roleCanAssign155(auth,String(row.perfil))));
  return json({success:true,message:"Permisos guardados. La persona debe volver a iniciar sesion.",revision:await wholeRevisionInternal(saved),personal,asignaciones:nextVisible.map(roleAssignmentView155)});
@@ -16584,7 +16604,7 @@ const internalFeatures249=[
  {"area":"Personal",
    "acciones":{"consultar":"delegable","asignar moderadores":{"inaplicable":"Perfil retirado. La moderación se asigna por facultad al Administrador."},
     "asignar vendedores":{"inaplicable":"Perfil retirado. La gestión comercial se asigna al Asesor Comercial."},
-    "asignar administradores":"delegable","asignar líderes territoriales":"delegable","asignar asesores comerciales":"delegable"}},
+    ...Object.fromEntries(ROLE_CANONICAL155.map(role=>[ROLE_PROFILES250[role].asignar,'delegable']))}},
  {"area":"Configuración",
    "acciones":{"consultar":{"reservada":"Configuración privada global, precios y reglas de plataforma."},
     "modificar":{"reservada":"Reglas globales y autoridad de permisos."}}},
@@ -16615,8 +16635,11 @@ const panels249=features249.flatMap(f=>Object.entries(f.panel));
 const ADVERTISER_MODULES155=Object.fromEntries(panels249.filter(([name])=>name!=='modificar_datos').map(([name,panel])=>[name,panel.aliases]));
 const ADVERTISER_ACTIONS155=Object.fromEntries(panels249.map(([name,panel])=>[name,Object.keys(panel.acciones)]));
 const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
-const ADVERTISER_ROLE_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...Object.keys(ADVERTISER_MODULES155),...(role==='MANAGER'?[]:['modificar_datos'])].sort()]));
-const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...ADVERTISER_ROLE_DEFAULT155[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)),...(role==='PROPIETARIO'?['equipo.consultar','equipo.asignar','modificar_datos.eliminar anuncio propio']:[])].sort()]));
+// Catálogo común; el techo permitido se separa de los permisos por defecto.
+const ADVERTISER_ROLE_SUPPORTED250=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,Object.keys(ADVERTISER_ACTIONS155).sort()]));
+const ADVERTISER_ACTION_SUPPORTED250=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...ADVERTISER_ROLE_SUPPORTED250[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)),...(role==='PROPIETARIO'?['equipo.consultar','equipo.asignar','modificar_datos.eliminar anuncio propio']:[])].sort()]));
+const ADVERTISER_ROLE_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,ADVERTISER_ROLE_SUPPORTED250[role].filter(module=>role==='PROPIETARIO'||(role!=='MANAGER'||module!=='modificar_datos')&&panels249.some(([name,panel])=>name===module&&Object.values(panel.acciones).some(version=>version<=249)))]));
+const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,ADVERTISER_ACTION_SUPPORTED250[role].filter(key=>role==='PROPIETARIO'||ADVERTISER_ROLE_DEFAULT155[role].includes(key.split('.')[0])&&panels249.some(([name,panel])=>name===key.split('.')[0]&&panel.acciones[key.split('.')[1]]<=249))]));
 
 const inheritedActions249=new Set(panels249.flatMap(([module,panel])=>Object.entries(panel.acciones)
  .filter(([,version])=>version<=248).map(([key])=>module+'.'+key)));
@@ -18876,8 +18899,8 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  if(body.revision!==await wholeRevisionInternal(current.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
  const normalize=normalizeDelegatedPermissions155;
  const allowed=teamFeatures249(admin),perms=role==='PROPIETARIO'?[]:normalize(body.permisos);
- if(role==='MANAGER'&&perms.includes('MODIFICAR_DATOS'))throw httpError('El manager no puede modificar la información del anuncio.',403);
- if(role==='ADMINISTRADOR')allowed.push('MODIFICAR_DATOS');
+ if(role==='MANAGER'&&perms.includes('MODIFICAR_DATOS')&&(!Array.isArray(body.permisos_accion)||!body.permisos_accion.some(key=>String(key).startsWith('modificar_datos.'))))throw httpError('La facultad sobre datos del anuncio requiere una asignación individual explícita.',403);
+ if(role==='ADMINISTRADOR'||role==='MANAGER')allowed.push('MODIFICAR_DATOS');
  if(role==='MANAGER'&&body.activo&&!perms.length)throw httpError('Seleccioná al menos una función para el manager.',400);
  if(perms.some(x=>!allowed.includes(x)))throw httpError('Solo se pueden delegar funciones disponibles para este anunciante.',400);
  const next={suscriptor_id:sid,anunciante_id:aid,anunciante_nombre:String(advertiser.nombre||aid),rol:role,permisos:perms.join(', '),permisos_definidos:role!=='PROPIETARIO',activo:body.activo};

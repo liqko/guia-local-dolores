@@ -1433,7 +1433,7 @@ test('157: el registro exige acciones efectivas para los siete roles, incluso al
    const key=module+'.'+verb;
    assert.ok(seen.has(key),'Falta operación para '+key);
    for(const {rol,facultades} of anunciantes){
-    if(rol==='MANAGER'&&module==='modificar_datos')continue;
+    if(rol==='MANAGER'&&module==='modificar_datos')continue; // El techo común exige alta explícita; el valor por defecto no concede datos al Manager.
     assert.ok(facultades.includes(key),key);
     const relation={rol,activo:true,anunciante_id:'A',permisos_definidos:true,permisos:spec.aliases[0]};
     const check=list=>{
@@ -1455,4 +1455,23 @@ test('157: el registro exige acciones efectivas para los siete roles, incluso al
   const auth=future.applyAdvertiserRoleCaps155({rol,activo:true,anunciante_id:'A',permisos:'PRUEBA'},future.ADVERTISER_ROLE_DEFAULT155,future.ADVERTISER_ACTION_DEFAULT155);
   assert.ok(!auth.facultades_accion.includes('prueba.consultar'));
  }
+});
+
+test('250: ampliación del catálogo no concede facultades a delegados existentes; Manager requiere asignación explícita',async()=>{
+ const impl=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {roleSupports155,roleSupportsLegacy249,roleAssignment155,ADVERTISER_ACTION_SUPPORTED250,ADVERTISER_ROLE_SUPPORTED250,ADVERTISER_ACTION_DEFAULT155,ADVERTISER_ROLE_DEFAULT155,applyAdvertiserRoleCaps155,advertiserActionAllowed155};').toString('base64'));
+ const key='Eventos.aprobar';
+ assert.equal(impl.roleSupports155('LIDER_TERRITORIAL',key),true);
+ assert.equal(impl.roleSupportsLegacy249('LIDER_TERRITORIAL',key),false);
+ const old={rol:'ADMIN_LOCAL',perfil:'LIDER_TERRITORIAL',activo:true,ciudades:['DOL'],permisos:{acciones:[key]}};
+ assert.deepEqual(impl.roleAssignment155(old,'LIDER_TERRITORIAL').permisos.acciones,[]);
+ assert.deepEqual(impl.roleAssignment155({...old,permisos:{version_facultades:250,acciones:[key]}},'LIDER_TERRITORIAL').permisos.acciones,[key]);
+ const action='modificar_datos.editar';
+ assert.ok(impl.ADVERTISER_ACTION_SUPPORTED250.MANAGER.includes(action));
+ assert.ok(!impl.ADVERTISER_ACTION_DEFAULT155.MANAGER.includes(action));
+ assert.ok(!impl.ADVERTISER_ACTION_SUPPORTED250.MANAGER.includes('modificar_datos.eliminar anuncio propio'));
+ const row={rol:'MANAGER',activo:true,anunciante_id:'A',permisos:'MODIFICAR_DATOS',permisos_definidos:true};
+ const roles=impl.ADVERTISER_ROLE_SUPPORTED250,actions=impl.ADVERTISER_ACTION_SUPPORTED250;
+ const can=rel=>impl.advertiserActionAllowed155({ok:true,auth:[impl.applyAdvertiserRoleCaps155(rel,roles,actions)]},'A','modificar_datos',['editar']);
+ assert.equal(can(row),false);assert.equal(can({...row,permisos_accion:[]}),false);
+ assert.equal(can({...row,permisos_accion:[action]}),true);
 });

@@ -72,7 +72,16 @@
             remember(unavailablePreviews,img.src,true);
             stats.requested++;img.src=original;return;
           }
+          const fallback=img.dataset.gldImageFallback;
+          delete img.dataset.gldImageFallback;
+          if(fallback&&img.isConnected&&fallback!==img.src){
+            stats.requested++;img.src=fallback;return;
+          }
           finished=true;noteFailure(img);
+          if(img.dataset.gldImageFailure==='hide')img.style.display='none';
+          else if(img.dataset.gldImageFailure==='next'){
+            img.hidden=true;if(img.nextElementSibling)img.nextElementSibling.hidden=false;
+          }
         });
       }
       stats.deferred++;
@@ -91,8 +100,26 @@
     pending.set(url,promise);
     try{return await promise;}finally{if(pending.get(url)===promise)pending.delete(url);}
   }
+  function sources(value,kind){
+    const original=global.GLD_MEDIA.imageUrl(value);
+    return {original,preview:global.GLD_MEDIA.previewUrl(original,kind)};
+  }
+  function attributes(url,original){
+    return 'decoding="async" data-gld-image-src="'+escape(url)+'"'+(original&&original!==url?' data-gld-image-original="'+escape(original)+'"':'');
+  }
+  function attributesFor(value,kind){
+    const {original,preview}=sources(value,kind);
+    return attributes(preview,original);
+  }
+  function prepare(img,value,kind,fallback){
+    const {original,preview}=sources(value,kind);
+    img.decoding='async';
+    img.dataset.gldImageSrc=preview;
+    if(preview!==original)img.dataset.gldImageOriginal=original;
+    if(fallback)img.dataset.gldImageFallback=global.GLD_MEDIA.imageUrl(fallback);
+  }
   global.GLD_CARD_IMAGES={
-    attributes:(url,original)=>'decoding="async" data-gld-image-src="'+escape(url)+'"'+(original&&original!==url?' data-gld-image-original="'+escape(original)+'"':''),
+    attributes,attributesFor,prepare,
     refresh,resolve,defer,
     snapshot:()=>({...stats,errors:[...failures.values()]}),
     // A re-render must not retain detached images through the observer.

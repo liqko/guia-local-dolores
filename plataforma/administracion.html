@@ -3987,20 +3987,23 @@ async function ghRolesCargar183(force=false){
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
   const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
   const labels={modificar_datos:'Datos y sedes',empleo:'Empleo',promos:'Promociones',eventos:'Eventos VIP',eventos_free:'Eventos Free',actividades:'Actividades',publicidad:'Publicidad',turnos_farma:'Farmacias',efemerides:'Efemérides',equipo:'Equipo'};
-  const internalProfiles=[['SUPERADMIN','Administrador General'],['ADMINISTRADOR','Administrador de Plataforma'],['LIDER_TERRITORIAL','Líder Territorial'],['ASESOR_COMERCIAL','Asesor Comercial']];
+  const internalProfiles=data.matriz.internos.map(row=>[row.rol,row.nombre||row.rol]);
+  for(const [role,label] of internalProfiles)if(role!=='SUPERADMIN')GH_INTERNAL_LABELS183[role]=label;
   const advertiserProfiles=[['PROPIETARIO','Propietario'],['ADMINISTRADOR','Administrador de Anuncio'],['MANAGER','Manager']];
   if(!data.advertiserSupported||!data.advertiserRoles||!data.advertiserActionSupported||!data.advertiserActions||!Array.isArray(data.advertiserActionLocked))throw Error('No está disponible la matriz de Anunciante.');
   const roleBlock=(label,groups)=>'<details class="item"><summary><strong>'+esc(label)+'</strong></summary>'+groups+'</details>';
   const internal=internalProfiles.map(([role,label])=>{
    const general=role==='SUPERADMIN';
-   const keys=(general?Object.entries(catalog).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>data.clasificacion?.[key]?.estado!=='INAPLICABLE'):data.asignables[role]||[]).filter(key=>!['Personal.asignar moderadores','Personal.asignar vendedores'].includes(key));
+   const keys=Object.entries(catalog).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>data.clasificacion?.[key]?.estado!=='INAPLICABLE');
+   const allowed=new Set(data.asignables[role]||[]);
    const selected=general?keys:data.roles[role]||[];
-   return roleBlock(label,ghRoleActionGroups183(keys,selected,{},key=>'data-gh-rule-role183="'+esc(role)+'" data-gh-rule-action183="'+esc(key)+'"',()=>general||!canEdit));
+   return roleBlock(label,ghRoleActionGroups183(keys,selected,{},key=>'data-gh-rule-role183="'+esc(role)+'" data-gh-rule-action183="'+esc(key)+'"',key=>general||!canEdit||!allowed.has(key)));
   }).join('');
   const advertiser=advertiserProfiles.map(([role,label])=>{
-   const keys=data.advertiserActionSupported[role]||[];
+   const keys=[...new Set(Object.values(data.advertiserActionSupported).flat())];
+   const allowed=new Set(data.advertiserActionSupported[role]||[]);
    const selected=(data.advertiserActions[role]||[]).filter(key=>key.startsWith('equipo.')||(data.advertiserRoles[role]||[]).includes(key.split('.')[0]));
-   return roleBlock(label,ghRoleActionGroups183(keys,selected,labels,key=>'data-gh-action-role155="'+esc(role)+'" data-gh-action-key155="'+esc(key)+'"',key=>!canEdit||role==='PROPIETARIO'&&data.advertiserActionLocked.includes(key)));
+   return roleBlock(label,ghRoleActionGroups183(keys,selected,labels,key=>'data-gh-action-role155="'+esc(role)+'" data-gh-action-key155="'+esc(key)+'"',key=>!canEdit||!allowed.has(key)||role==='PROPIETARIO'&&data.advertiserActionLocked.includes(key)));
   }).join('');
   out.innerHTML='<h3>Roles internos de la plataforma</h3>'+internal+'<h3>Roles de Anunciante</h3>'+advertiser;
   ghRoleBindGroups183(out);
@@ -4066,7 +4069,8 @@ function ghRolesAsignacion155(host,policy,principal){
    if(current!==seq||fields.sid.value.trim()!==requested)return;
    assignments=new Map((result.asignaciones||[result.personal].filter(Boolean)).map(row=>[row.perfil,row]));revision=result.revision;
    editable=new Set(result.perfiles_editables||((policy.perfiles_asignables||[]).filter(role=>GH_INTERNAL_LABELS183[role]&&result.editable===true)));
-   const profiles=Object.keys(GH_INTERNAL_LABELS183).filter(role=>assignments.has(role)||editable.has(role));
+   for(const row of policy.matriz.internos)if(row.rol!=='SUPERADMIN')GH_INTERNAL_LABELS183[row.rol]=row.nombre||row.rol;
+   const profiles=policy.matriz.internos.map(row=>row.rol).filter(role=>role!=='SUPERADMIN'&&(assignments.has(role)||editable.has(role)));
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(GH_INTERNAL_LABELS183[role]+(assignments.has(role)?' · '+(assignments.get(role).activo?'Activo':'Pausado'):' · Sin asignar'),role)));
    fields.perfil.value=profiles.includes(result.personal?.perfil)?result.personal.perfil:profiles[0]||'';
    fields.ciudades.replaceChildren(...(territory.ciudades||[]).filter(city=>principal||(GH_ADMIN_ACCESS.ciudades||[]).includes(String(city.ciudad_id||city.id))).map(city=>new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),String(city.ciudad_id||city.id))));
