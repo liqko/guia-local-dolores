@@ -1612,18 +1612,25 @@ test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de
  const tokModOnly=await makeTok(['Farmacias.modificar']);
  const noDeact=await run('POST','/superadmin/farmacias',tokModOnly,{action:'modificar',ciudad_id:'DOL',payload:{ciclo_id:cycleId,ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:false,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true}]}});
  assert.equal(noDeact.status,403);
- // 5. Modificación válida de horario y participantes
+ // 5. Modificación válida de horario y participantes (sin doble lectura de farmacias_ciclos)
+ const cycleGetsBefore=h.calls.filter(c=>String(c).includes('farmacias_ciclos')).length;
  const edited=await run('POST','/superadmin/farmacias',tokModOnly,{action:'modificar',ciudad_id:'DOL',payload:{ciclo_id:cycleId,ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'09:30',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true},{sede_id:'SEDE-F2',orden:2,activo:true}]}});
  assert.equal(edited.status,200,JSON.stringify(edited.body));
  assert.equal(h.rows.farmacias_ciclos.get(cycleId)?.hora_inicio,'09:30');
- // 6. Desactivar y recuperar desde consulta incluir_inactivos=1
+ const cycleGetsAfter=h.calls.filter(c=>String(c).includes('farmacias_ciclos')).length;
+ assert.equal(cycleGetsAfter-cycleGetsBefore,1,'La edición delegada debe leer el ciclo una sola vez');
+ // 6. Desactivar y recuperar desde consulta incluir_inactivos=1 (reutilizando relaciones preparadas en caché)
  const tokFull=await makeTok(actions);
  const deact=await run('POST','/superadmin/farmacias',tokFull,{action:'desactivar',ciudad_id:'DOL',ciclo_id:cycleId});
  assert.equal(deact.status,200);assert.equal(deact.body.activo,false);
+ const callsBeforeRec=h.calls.length;
  const withInactive=await run('GET','/superadmin/farmacias?ciudad_id=DOL&incluir_inactivos=1',tokFull);
  assert.equal(withInactive.status,200);
+ const recCalls=h.calls.slice(callsBeforeRec);
+ assert.equal(recCalls.filter(c=>c.includes('farmacias_ciclo_sedes')||c.includes('anunciantes_sedes')).length,0,'Recuperar ciclos inactivos con relaciones preparadas no debe releer sedes ni participantes en Firestore');
  assert.ok(withInactive.body.ciclos_inactivos.some(c=>c.ciclo_id===cycleId),'Ciclo inactivo debe aparecer para recuperación');
  assert.ok(Array.isArray(withInactive.body.farmacias),'Catálogo de farmacias disponible para edición');
+ t.diagnostic(JSON.stringify({farmacias_routine_firestore_reads:0,farmacias_edit_cycle_reads:cycleGetsAfter-cycleGetsBefore,farmacias_inactive_recovery_firestore_calls:recCalls.length}));
  const react=await run('POST','/superadmin/farmacias',tokFull,{action:'activar',ciudad_id:'DOL',ciclo_id:cycleId});
  assert.equal(react.status,200);assert.equal(react.body.activo,true);
  // 7. Jurisdicción ajena siempre rechazada

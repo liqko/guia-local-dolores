@@ -30,7 +30,7 @@ const WORKER_VERSION = '250';
 /** @typedef {{db:GLDCommerceDb231,cache:GLDCachePort228,advertiserId:string,body:GLDRecord228}} GLDCommerceWrite231 */
 /** @typedef {GLDCommerceWrite231 & {body:GLDRecord228 & {payload?:GLDRecord228|null}}} GLDModuleWrite231 */
 /** @typedef {GLDModuleWrite231 & {permisos:GLDEfemerideScope228}} GLDEfemWrite231 */
-/** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[],adminMode?:boolean,expectedUpdateTime?:string}} GLDFarmWrite231 */
+/** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[],adminMode?:boolean,expectedUpdateTime?:string,currentDoc?:GLDRecord228|null}} GLDFarmWrite231 */
 /** @typedef {{relationshipAuthority192?:(filter:{sid?:string,aid?:string})=>Promise<{rows:GLDRecord228[],administration:Record<string,GLDRecord228|null>,advertiserRoles?:Record<string,string[]>,advertiserActions?:Record<string,string[]>}>,prepareRelationshipAuthority192?:()=>Promise<unknown>}} GLDRelationshipAuthority192 */
 /** @typedef {GLDCommerceDb231 & GLDRelationshipAuthority192 & {prepareNewAdvertiserPanels116?:(aid:string)=>Promise<void>,prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}} GLDOwnershipDb231 */
 /** @typedef {GLDModuleWrite231 & {config?:GLDRecord228}} GLDPublicityWrite231 */
@@ -8658,10 +8658,10 @@ var {farmSaveCycleV3} = (() => {
 const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 /** @param {GLDFarmWrite231} options */
-async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adminMode=false,expectedUpdateTime=""}){
+async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adminMode=false,expectedUpdateTime="",currentDoc}){
   const payload=body&&body.payload&&typeof body.payload==="object"?body.payload:body||{};
   let id=text(payload.ciclo_id);
-  const current=id?await db.get("farmacias_ciclos",id):null;
+  const current=currentDoc!==undefined?currentDoc:(id?await db.get("farmacias_ciclos",id):null);
   if(id&&!current)throw new Error("Ciclo no encontrado.");
 
   if(!adminMode&&current&&text(current.anunciante_id)&&text(current.anunciante_id)!==text(advertiserId)){
@@ -14024,7 +14024,7 @@ async function saveFarmCycleAdmin250({db,cache},body,cities,operation,actions,to
   const stateOp=payload.activo?'activar':'desactivar';
   if(!top&&!actions.includes('Farmacias.'+stateOp))throw httpError('No tenés facultad para '+stateOp+' el ciclo.',403);
  }
- return json(await farmSaveCycleV3({db,cache,advertiserId:String(doc.anunciante_id||''),body:{payload:{...payload,ciclo_id:id,ciudad_id:city}},allowedCityIds:cities,adminMode:true,expectedUpdateTime:updateTime}));
+ return json(await farmSaveCycleV3({db,cache,advertiserId:String(doc.anunciante_id||''),body:{payload:{...payload,ciclo_id:id,ciudad_id:city}},allowedCityIds:cities,adminMode:true,expectedUpdateTime:updateTime,currentDoc:doc}));
 }
 /** @param {Parameters<typeof routeCityDistribution232>[0] & Pick<GLDPrivateRoute231,'db'|'cache'>} ctx */
 async function routeFarmAdmin155(ctx){
@@ -14053,12 +14053,24 @@ async function routeFarmAdmin155(ctx){
  const response=await (Number(WORKER_VERSION)>=232?routeCityDistribution232(read):routePublicV12(read));
  if(ctx.url.searchParams.get('incluir_inactivos')!=='1')return response;
  const base=await response.json().catch(()=>({}));
+ const baseById=new Map((Array.isArray(base.ciclos)?base.ciclos:[]).map(c=>[String(c.ciclo_id||c.id||''),c]));
+ const sedeMemo=new Map();
+ for(const c of baseById.values())for(const s of Array.isArray(c.sedes)?c.sedes:[]){const sid=String(s.sede_id||s.id||'');if(sid)sedeMemo.set(sid,s);}
  const allRows=await ctx.db.queryEqual('farmacias_ciclos','ciudad_id',city,500);
  const hydrated=await Promise.all(allRows.map(async row=>{
   const id=String(row.ciclo_id||row.id||'');
+  const cachedBase=baseById.get(id);
+  if(cachedBase&&String(cachedBase.actualizado||'')===String(row.actualizado||'')&&Array.isArray(cachedBase.participantes)&&Array.isArray(cachedBase.sedes)){
+   return {...row,ciclo_id:id,participantes:cachedBase.participantes,sedes:cachedBase.sedes};
+  }
   const prepared=await getPreparedRelationsV1({cache:ctx.cache,type:'farm',id,current:row,load:async()=>{
    const participantes=await ctx.db.queryEqual('farmacias_ciclo_sedes','ciclo_id',id,500);
-   const sedes=(await Promise.all([...new Set(participantes.map(p=>String(p.sede_id||'')).filter(Boolean))].map(sid=>ctx.db.get('anunciantes_sedes',sid)))).filter(Boolean);
+   const sedes=(await Promise.all([...new Set(participantes.map(p=>String(p.sede_id||'')).filter(Boolean))].map(async sid=>{
+    if(sedeMemo.has(sid))return sedeMemo.get(sid);
+    const loaded=await ctx.db.get('anunciantes_sedes',sid);
+    if(loaded)sedeMemo.set(sid,loaded);
+    return loaded;
+   }))).filter(Boolean);
    return {participantes,sedes};
   }});
   return {...row,ciclo_id:id,participantes:Array.isArray(prepared?.participantes)?prepared.participantes:[],sedes:Array.isArray(prepared?.sedes)?prepared.sedes:[]};

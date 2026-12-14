@@ -1367,19 +1367,19 @@ function ghFarmaciaForm250(host,city,cycle,pharmacies){
    const result=await ghAdminRequest_('/farmacias',{action:isEdit?'modificar':'crear',ciudad_id:city,payload},'POST');
    if(!result.success)throw Error(result.message||'No se confirmó el guardado.');
    status.textContent='Ciclo guardado. La edición pública se actualiza en el próximo corte.';
-   await ghFarmaciasConsultar();
+   await ghFarmaciasConsultar(true);
   }catch(err){save.disabled=false;status.textContent=String(err.message||err);}
  };
  host.appendChild(form);informarAltura();
 }
-async function ghFarmaciasConsultar(){
+async function ghFarmaciasConsultar(includeInactive=false){
  const city=document.getElementById('ghFarmaciaCiudad')?.value;
  const box=document.getElementById('ghFarmaciasResultado');
  if(!box||!city){if(box)box.textContent='Seleccioná una ciudad.';return;}
  box.textContent='Consultando ciclos y turnos...';
  try{
   const canManage=['crear','modificar','activar','desactivar','eliminar'].some(op=>ghFarmaciaCan250(op));
-  const params=canManage?{ciudad_id:city,incluir_inactivos:'1'}:{ciudad_id:city};
+  const params=includeInactive&&canManage?{ciudad_id:city,incluir_inactivos:'1'}:{ciudad_id:city};
   const j=await ghAdminRequest_('/farmacias',params);
   if(!j.success)throw Error(j.message||'No se pudieron consultar los ciclos.');
   const cycles=Array.isArray(j.ciclos)?j.ciclos:[];
@@ -1388,11 +1388,25 @@ async function ghFarmaciasConsultar(){
   const pharmacies=Array.isArray(j.farmacias)?j.farmacias:[];
   box.replaceChildren();
   const formHost=document.createElement('div');
-  if(ghFarmaciaCan250('crear')){
+  if(canManage){
+   const note=document.createElement('p');note.className='muted';
+   note.textContent='Configuración operativa de ciclos (fechas, horarios, duración, simultaneidad y rotación). La habilitación comercial en anunciantes permanece reservada a la administración superior.';
+   box.appendChild(note);
    const bar=document.createElement('div');bar.className='toolbar';
-   const addBtn=document.createElement('button');addBtn.type='button';addBtn.textContent='+ Crear ciclo';
-   addBtn.onclick=()=>ghFarmaciaForm250(formHost,city,null,pharmacies);
-   bar.appendChild(addBtn);box.appendChild(bar);
+   if(ghFarmaciaCan250('crear')){
+    const addBtn=document.createElement('button');addBtn.type='button';addBtn.textContent='+ Crear ciclo';
+    addBtn.onclick=async()=>{
+     if(!includeInactive){await ghFarmaciasConsultar(true);return;}
+     ghFarmaciaForm250(formHost,city,null,pharmacies);
+    };
+    bar.appendChild(addBtn);
+   }
+   if(!includeInactive){
+    const recBtn=document.createElement('button');recBtn.type='button';recBtn.className='sec';recBtn.textContent='Ver ciclos inactivos / gestionar';
+    recBtn.onclick=()=>ghFarmaciasConsultar(true);
+    bar.appendChild(recBtn);
+   }
+   if(bar.children.length)box.appendChild(bar);
   }
   box.appendChild(formHost);
   const heading=document.createElement('h3');
