@@ -9905,9 +9905,9 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
 function mandatoryAssistanceDog234(row){
  return String(row.prestacion_id||row.id||'')==='perros_asistencia'||/\bperros? (?:de (?:asistencia|guia)|guia)\b/.test(String(row.nombre||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase());
 }
-/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
-async function savePrestacionesBatch234({db,cache,items}){
- if(cache.catalogAction245)return cache.catalogAction245('prestaciones',{items});
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[],grant?:GLDCatalogGrant250}} options */
+async function savePrestacionesBatch234({db,cache,items,grant}){
+ if(cache.catalogAction245)return cache.catalogAction245('prestaciones',{items,grant});
  if(!Array.isArray(items))throw httpError('Cambios inválidos.',400);
  const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
  const admin=adminRaw||{version:2},modulePacket=moduleRaw||{};
@@ -9922,6 +9922,7 @@ async function savePrestacionesBatch234({db,cache,items}){
   if(remove&&!old)throw httpError('Prestación inexistente.',409);
   const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo};
   if(!remove&&(typeof next.nombre!=='string'||!next.nombre.trim()||next.nombre.length>90||typeof next.icono!=='string'||!/^[a-z0-9-]{0,60}$/.test(next.icono)||typeof next.activo!=='boolean'||mandatoryAssistanceDog234(next)||old?.eliminado===true))throw httpError('Prestación inválida o retirada.',400);
+  requireCatalogMutation250(grant,'prestaciones',old,next);
   if(!Object.keys(changedFieldsV1(old,next)).length)continue;
   // El formulario envía los valores que vio, no sólo los nuevos. Un cambio
   // ajeno anterior a esta solicitud no se sobrescribe por tener la última revisión.
@@ -10015,9 +10016,10 @@ async function invalidateSearchTerms245(cache,admin){
  await cache.put(ADMIN_KEY2,pending);
  return pending;
 }
-/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */
-async function seedSearchTerms234({db,cache,items}){
- if(cache.catalogAction245)return cache.catalogAction245('seed-terms',{items});
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[],grant?:GLDCatalogGrant250}} options */
+async function seedSearchTerms234({db,cache,items,grant}){
+ if(cache.catalogAction245)return cache.catalogAction245('seed-terms',{items,grant});
+ if(grant&&!grant.acciones.includes('Catálogos/terminos_busqueda.crear'))throw httpError('No tenés permiso para crear términos.',403);
  if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
  let admin=await cache.get(ADMIN_KEY2)||{version:2};const commerce=await cache.get(KEYS.commerce)||{};
  const source=searchTermsProjection245(await db.listCollection('terminos_busqueda')).full;
@@ -10046,9 +10048,9 @@ async function seedSearchTerms234({db,cache,items}){
  return {success:true,results:projected.full,added:saved.length,seeded:true,seed_processed:items.length};
 }
 
-/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string}} options */
-async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
-  if(cache.catalogAction245)return cache.catalogAction245('save',{tipo,item,cityId});
+/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string,grant?:GLDCatalogGrant250}} options */
+async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",grant }) {
+  if(cache.catalogAction245)return cache.catalogAction245('save',{tipo,item,cityId,grant});
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
   if (!def) throw new Error("Catálogo no reconocido.");
   if (!item || typeof item !== "object") throw new Error("Item inválido.");
@@ -10061,6 +10063,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   let termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null,termReads=0;
   if(termCommerce&&!termProjection){termProjection=searchTermsProjection245(await db.listCollection('terminos_busqueda'));termReads=termProjection.full.length;}
   const current = (termProjection?.full || admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  requireCatalogMutation250(grant,t,current,payload);
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
    if(typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>90)throw Error('Nombre de prestación inválido.');
@@ -11351,25 +11354,27 @@ async function routeAdminV9(ctx) {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&!catalogReadAllowed250(auth,path))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
-    return json(await listAdminCatalogV2({
-      cache,
-      tipo: decodeURIComponent(m[1]),
-      cityId: text80(url.searchParams.get("ciudad_id"))
-    }));
+    const type=decodeURIComponent(m[1]),cityId=text80(url.searchParams.get("ciudad_id"));
+    if(type==='nodos'&&auth.rol==='ADMIN_LOCAL'&&cityId&&!auth.ciudades.includes(cityId))return json({success:false,message:'Ciudad fuera de tu jurisdicción.'},403);
+    const result=await listAdminCatalogV2({cache,tipo:type,cityId});
+    if(type==='nodos'&&auth.rol==='ADMIN_LOCAL')result.results=(result.results||[]).filter(row=>auth.ciudades.includes(String(row.ciudad_id||'')));
+    return json(result);
   }
   if (m && request2.method === "POST") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    if (!canManageCatalogs(auth)&&!delegatedCommercial155(auth,path,"POST")) return json({ success: false, message: "Permiso insuficiente." }, 403);
+    const superior=canManageCatalogs(auth),commercial=delegatedCommercial155(auth,path,"POST");
+    if(!superior&&!commercial&&!catalogWriteAllowed250(auth,path))return json({success:false,message:"Permiso insuficiente."},403);
+    const grant=superior||commercial?undefined:{acciones:auth.permisos?.acciones||[],ciudades:adminCityIdsV71(auth.ciudades)};
     const body=await objectBody227(request2);
-    if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed}));
-    if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items}));
+    if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed,grant}));
+    if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items,grant}));
     return json(await saveAdminCatalogV2({
       db,
       cache,
       tipo: decodeURIComponent(m[1]),
       item: body && body.item && typeof body.item === "object" ? body.item : body,
-      cityId: text80(body.ciudad_id || url.searchParams.get("ciudad_id"))
+      cityId: text80(body.ciudad_id || url.searchParams.get("ciudad_id")),grant
     }));
   }
   return routeAdminV8(ctx);
@@ -11799,7 +11804,7 @@ function roleActionStatus155(){
 }
 // Only non-sensitive classification catalogs are available to territorial readers.
 // Private prices, word moderation rules, general settings and nodes are excluded.
-const ROLE_CATALOG_READ155=new Set(Object.entries(defs).filter(([,def])=>Reflect.get(def,'delegarConsulta')===true).map(([name])=>name));
+const ROLE_CATALOG_READ155=new Set(Object.keys(defs));
 const LEGACY_CATALOG_READ250=Object.entries(defs).filter(([,def])=>Reflect.get(def,'consultaHeredada249')===true).map(([name])=>'Catálogos/'+name+'.consultar');
 /** @param {string} path */
 function delegatedCatalogRead155(path){
@@ -11811,6 +11816,29 @@ function catalogReadAllowed250(auth,path){
  if(!delegatedCatalogRead155(path))return false;
  const type=path.split('/').pop();
  return !!auth.permisos?.acciones?.includes('Catálogos/'+type+'.consultar');
+}
+/** @typedef {{acciones:string[],ciudades:string[]}} GLDCatalogGrant250 */
+/** @param {GLDAdministrativeActions231} auth @param {string} path */
+function catalogWriteAllowed250(auth,path){
+ if(!delegatedCatalogRead155(path))return false;
+ const type=path.split('/').pop();
+ return ['crear','modificar','eliminar'].some(action=>auth.permisos?.acciones?.includes('Catálogos/'+type+'.'+action));
+}
+/** @param {GLDCatalogGrant250|undefined} grant @param {string} type @param {GLDRecord228|null|undefined} current @param {GLDRecord228} next */
+function requireCatalogMutation250(grant,type,current,next){
+ if(!grant)return;
+ if(type==='nodos'){
+  const city=String(next.ciudad_id??current?.ciudad_id??'');
+  if(!city||!grant.ciudades.includes(city)||current&&!grant.ciudades.includes(String(current.ciudad_id||'')))throw httpError('Nodo fuera de tu jurisdicción.',403);
+ }
+ const remove=next.eliminado===true||current&&active3(current)&&!active3({...current,...next});
+ if(remove&&!current)throw httpError('No existe el registro que se quiere eliminar.',409);
+ const operation=remove?'eliminar':current?'modificar':'crear';
+ const allowed=(/** @type {string} */ op)=>grant.acciones.includes('Catálogos/'+type+'.'+op);
+ if(!allowed(operation))throw httpError('No tenés facultad para '+operation+' este catálogo.',403);
+ // Deleting cannot be used to edit unrelated fields in the same request.
+ if(remove&&Object.keys(changedFieldsV1(current,next)).some(key=>!['id',defs[type]?.idField,'activo','activa','eliminado','actualizado','actualizado_en'].includes(key))&&!allowed('modificar'))
+  throw httpError('La baja incluye una modificación no autorizada.',403);
 }
 /** @param {GLDAdministrativeActions231} auth @param {string} action */
 function commercialPermission155(auth,action){
@@ -12004,6 +12032,7 @@ function roleActions155(policy,role){
 function roleSupportsLegacy249(role,action){
  if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
  if(action.startsWith('Catálogos/'))return role==='ADMINISTRADOR'&&LEGACY_CATALOG_READ250.includes(action);
+ if(action==='Farmacias.activar'||action==='Farmacias.desactivar')return false;
  if(role==='LIDER_TERRITORIAL')return ['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(role==='ASESOR_COMERCIAL')return ['Territorio.consultar','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(action.startsWith('Comercial.'))return role==='ADMINISTRADOR';
@@ -12162,11 +12191,12 @@ async function roleGate155({path,request,env}){
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
  if(delegatedCommercial155(auth,path,request.method))return null;
  if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
- if(request.method==='GET'&&catalogReadAllowed250(auth,path))return null;
+ if(request.method==='GET'&&catalogReadAllowed250(auth,path)||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
  if(path==='/superadmin/farmacias'){
   const actions=auth.permisos?.acciones||[];
-  if(request.method==='GET'&&actions.includes('Farmacias.consultar')||['GET','POST'].includes(request.method)&&actions.includes('Farmacias.eliminar'))return null;
+  if(request.method==='GET'&&['consultar','eliminar','activar','desactivar'].some(action=>actions.includes('Farmacias.'+action)))return null;
+  if(request.method==='POST'&&['eliminar','activar','desactivar'].some(action=>actions.includes('Farmacias.'+action)))return null;
  }
  if(request.method==="GET"&&path==="/superadmin/listados"&&new URL(request.url).searchParams.get("tipo")==="empleo"&&auth.permisos?.acciones?.includes("Empleo.consultar"))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&ROLE_POLICY_KEYS155.some(role=>roleCanAssign155(auth,role)))return null;
@@ -13881,7 +13911,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
 }
 /** @param {GLDAdministrativeActions231} auth @param {string} city */
 function farmAdminAllowed155(auth,city){
- return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar')&&adminCityIdsV71(auth.ciudades).includes(city));
+ return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar'||key==='Farmacias.activar'||key==='Farmacias.desactivar')&&adminCityIdsV71(auth.ciudades).includes(city));
 }
 /**
  * @param {Pick<GLDPrivateRoute231,'db'|'cache'>} ctx
@@ -13910,6 +13940,20 @@ async function deleteFarmCycle249({db,cache},body,cities,aid){
  await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:null});
  return json({success:true,ciclo_id:id,eliminado:true});
 }
+/** @param {Pick<GLDPrivateRoute231,'db'|'cache'>} ctx @param {GLDRecord228} body @param {string[]} cities @param {boolean} active */
+async function setFarmActive250({db,cache},body,cities,active){
+ const id=String(body.ciclo_id||'').trim(),city=String(body.ciudad_id||'').trim();
+ if(!id||id.includes('/')||!city)throw httpError('Indicá ciclo y ciudad.',400);
+ if(!cities.includes(city))throw httpError('Ciudad fuera de tu jurisdicción.',403);
+ const {doc,updateTime}=await db.getVersioned('farmacias_ciclos',id);
+ if(!doc)throw httpError('Ciclo inexistente.',404);
+ if(String(doc.ciudad_id)!==city)throw httpError('Ciclo fuera de tu jurisdicción.',403);
+ if(!updateTime)throw httpError('Falta revisión del ciclo.',409);
+ if(active3(doc)===active)return json({success:true,ciclo_id:id,activo:active,updated:false});
+ const saved=await db.patch('farmacias_ciclos',id,{activo:active,actualizado:new Date().toISOString()},{mustExist:true,updateTime});
+ await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:saved});
+ return json({success:true,ciclo_id:id,activo:active,updated:true});
+}
 /** @param {Parameters<typeof routeCityDistribution232>[0] & Pick<GLDPrivateRoute231,'db'|'cache'>} ctx */
 async function routeFarmAdmin155(ctx){
  if(ctx.path!=='/superadmin/farmacias')return null;
@@ -13918,10 +13962,13 @@ async function routeFarmAdmin155(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(ctx.request.method==='POST'){
   const body=await GLD_ACTIONS138.readJson(ctx.request);
-  if(body.action!=='eliminar')throw httpError('Acción de Farmacias inválida.',400);
+  const operation=String(body.action||'');
+  if(!['eliminar','activar','desactivar'].includes(operation))throw httpError('Acción de Farmacias inválida.',400);
   const top=isTopAdmin2(auth);
-  if(!top&&(auth.rol!=='ADMIN_LOCAL'||!auth.permisos?.acciones?.includes('Farmacias.eliminar')))throw httpError('No podés eliminar ciclos.',403);
-  return deleteFarmCycle249(ctx,body,top?[String(body.ciudad_id||'')]:adminCityIdsV71(auth.ciudades));
+  if(!top&&(auth.rol!=='ADMIN_LOCAL'||!auth.permisos?.acciones?.includes('Farmacias.'+operation)))throw httpError('No tenés esta facultad de Farmacias.',403);
+  const cities=top?[String(body.ciudad_id||'')]:adminCityIdsV71(auth.ciudades);
+  if(operation==='eliminar')return deleteFarmCycle249(ctx,body,cities);
+  return setFarmActive250(ctx,body,cities,operation==='activar');
  }
  const city=String(ctx.url.searchParams.get('ciudad_id')||'').trim();
  if(!farmAdminAllowed155(auth,city))return json({success:false,message:'Farmacias fuera de tu jurisdicción o sin facultad de consulta.'},403);
@@ -14116,7 +14163,7 @@ async function routeModeratorsV72(ctx){
     if(delegatedCommercial155(auth,path,request.method))return null;
     if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
     if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
-    if(request.method==='GET'&&catalogReadAllowed250(auth,path))return null;
+    if(request.method==='GET'&&catalogReadAllowed250(auth,path)||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
     if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
     if(path==="/superadmin/catalogs/niveles_anunciante"&&request.method==="GET")return null;
     if(!["/superadmin/moderation/pending","/superadmin/moderation/resolve"].includes(path))return json({success:false,message:"El acceso de moderador está limitado a las publicaciones y ciudades asignadas."},403);
@@ -16482,9 +16529,9 @@ class GldPublicCache119 {
     const source=observeDbV41(createDb(scoped),report),db=requestDb119(source,report);
     switch(body.action){
      case 'rebuild':value=await rebuildCatalogs({db,cache});adminCatalog245=await raw.get(ADMIN_KEY2);break;
-     case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items});break;
-     case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items});break;
-     case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId});break;
+     case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items,grant:input.grant});break;
+     case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items,grant:input.grant});break;
+     case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId,grant:input.grant});break;
      case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas});value={status:response.status,data:await response.json()};break;}
      default:throw httpError('Acción de catálogo inválida.',400);
     }
@@ -16564,7 +16611,7 @@ const PUBLIC_FEATURES191 = {
     "ruta":"/publicidad"},
   rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
  pharmacy:{permisos:{"area":"Farmacias",
-   "acciones":{"consultar":"delegable","eliminar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."},
+   "acciones":{"consultar":"delegable","eliminar":"delegable","activar":"delegable","desactivar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."},
     "modificar":{"reservada":"Edición de ciclos mediante el panel del anunciante habilitado o acceso superior, con las ciudades autorizadas."}},
    "panel":{"turnos_farma":{"aliases":["TURNOS_FARMA","FARMACIAS","FARMACIA","FARMACIAS TURNO","FARMACIAS DE TURNO"],
    "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":249}}},
@@ -16597,10 +16644,7 @@ const internalFeatures249=[
  ...Object.keys(defs).map(type=>({
   area:'Catálogos/'+type,
   acciones:/** @type {RoleArea249['acciones']} */ ({
-   consultar:ROLE_CATALOG_READ155.has(type)?'delegable':{reservada:'Catálogo global o sensible; conserva su autoridad vigente.'},
-   crear:{reservada:'Catálogo compartido por todas las ciudades.'},
-   modificar:{reservada:'Catálogo compartido por todas las ciudades.'},
-   eliminar:{reservada:'Catálogo compartido por todas las ciudades.'}
+   consultar:'delegable',crear:'delegable',modificar:'delegable',eliminar:'delegable'
   })
  })),
  {"area":"Suscriptores",
