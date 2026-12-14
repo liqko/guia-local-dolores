@@ -9941,6 +9941,7 @@ async function savePrestacionesBatch234({db,cache,items,grant}){
   const versions=db.getVersionedMany?await db.getVersionedMany('prestaciones',ids):await Promise.all(ids.map(id=>db.getVersioned('prestaciones',id)));
   for(let j=0;j<group.length;j++){
    const {id,old,next}=group[j],v=versions[j],before=v.doc||null;
+   requireCatalogMutation250(grant,'prestaciones',before,next);
    if(before&&!v.updateTime)throw httpError('Falta la revisión del registro.',503);
    const normalized=before&&(mandatoryAssistanceDog234(before)||before.eliminado===true?{...before,activo:false}:before);
    if(before&&!Object.keys(changedFieldsV1(before,next)).length){confirmed.set(id,before);continue;}
@@ -10062,7 +10063,14 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",grant }) 
   const termCommerce=t==='terminos_busqueda'?await cache.get(KEYS.commerce)||{}:null;
   let termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null,termReads=0;
   if(termCommerce&&!termProjection){termProjection=searchTermsProjection245(await db.listCollection('terminos_busqueda'));termReads=termProjection.full.length;}
-  const current = (termProjection?.full || admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  let current = (termProjection?.full || admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  // A grant for creating records must never turn into an upsert.
+  let version='';
+  if(grant&&current){
+   const authoritative=await db.getVersioned(def.collection,id4);
+   if(!authoritative.doc||!authoritative.updateTime)throw httpError('El catálogo cambió. Actualizá la vista.',409);
+   current=authoritative.doc;version=authoritative.updateTime;
+  }
   requireCatalogMutation250(grant,t,current,payload);
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
@@ -10100,7 +10108,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",grant }) 
    return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: termReads };
   }
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
-  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, newDocument: !current });
+  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, newDocument: !current,...(grant?(current?{updateTime:version}:{mustNotExist:true}):{}) });
   if(termCommerce&&termProjection){
    await persistSearchTerms245(cache,admin,termCommerce,searchTermsProjection245(upsert4(termProjection.full,def.idField,saved)));
    return {success:true,tipo:t,item:saved,firestore_writes:1,firestore_reads:termReads};
@@ -11353,7 +11361,7 @@ async function routeAdminV9(ctx) {
   if (m && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&!catalogReadAllowed250(auth,path))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
+    if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&!catalogRequestRead250(auth,path,url))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
     const type=decodeURIComponent(m[1]),cityId=text80(url.searchParams.get("ciudad_id"));
     if(type==='nodos'&&auth.rol==='ADMIN_LOCAL'&&cityId&&!auth.ciudades.includes(cityId))return json({success:false,message:'Ciudad fuera de tu jurisdicción.'},403);
     const result=await listAdminCatalogV2({cache,tipo:type,cityId});
@@ -11499,6 +11507,7 @@ async function superadminDashboardV2({ cache }) {
 /** @param {Parameters<typeof routeAdminV9>[0] & {db:Parameters<typeof superadminLoginV2>[0]['db']}} ctx */
 async function routeAdminV10(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
+  if(path==='/superadmin/session/login'&&request2.method==='GET')return json({success:true,perfiles:ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre}))});
   if (path === "/superadmin/session/login" && request2.method === "POST") {
     const body=await objectBody227(request2);
     const out2 = await superadminLoginV2({ env, db, body });
@@ -11817,6 +11826,12 @@ function catalogReadAllowed250(auth,path){
  const type=path.split('/').pop();
  return !!auth.permisos?.acciones?.includes('Catálogos/'+type+'.consultar');
 }
+/** @param {GLDAdministrativeActions231} auth @param {string} path @param {URL} url */
+function catalogRequestRead250(auth,path,url){
+ if(catalogReadAllowed250(auth,path))return true;
+ const operation=url.searchParams.get('operacion');
+ return delegatedCatalogRead155(path)&&['modificar','eliminar'].includes(operation||'')&&!!auth.permisos?.acciones?.includes('Catálogos/'+path.split('/').pop()+'.'+operation);
+}
 /** @typedef {{acciones:string[],ciudades:string[]}} GLDCatalogGrant250 */
 /** @param {GLDAdministrativeActions231} auth @param {string} path */
 function catalogWriteAllowed250(auth,path){
@@ -11852,7 +11867,10 @@ function delegatedCommercial155(auth,path,method){
  if(auth.rol!=='ADMIN_LOCAL')return false;
  if(path==='/superadmin/sales/quote')return method==='POST'&&commercialPermission155(auth,'calcular');
  if(path==='/superadmin/sales/coefficients')return ['GET','POST'].includes(method)&&commercialPermission155(auth,'modificar');
- if(['/superadmin/catalogs/niveles_anunciante','/superadmin/catalogs/functional-settings','/superadmin/catalogs/prices','/superadmin/catalogs/funcionalidades'].includes(path))
+ if(['/superadmin/catalogs/functional-settings','/superadmin/catalogs/prices'].includes(path))
+  return method==='GET'?commercialPermission155(auth,'consultar'):method==='POST'&&commercialPermission155(auth,'modificar');
+ // Preserve actual legacy commercial grants until the assignment is explicitly edited.
+ if(auth.permisos?.version_facultades!==250&&['/superadmin/catalogs/niveles_anunciante','/superadmin/catalogs/funcionalidades'].includes(path))
   return method==='GET'?commercialPermission155(auth,'consultar'):method==='POST'&&commercialPermission155(auth,'modificar');
  return false;
 }
@@ -11945,6 +11963,11 @@ function advertiserActionRoute155(path,method,action,body){
   return null;
  }
  const modules=panelRoutes249.get(path);
+ const declared=features249.find(f=>f.ruta===path);
+ for(const [name,panel] of Object.entries(declared?.panel||{})){
+  const rules=Reflect.get(panel,'rutas');
+  if(rules&&Object.hasOwn(rules,method+' '+action))return {module:name,actions:rules[method+' '+action]};
+ }
  const module=path==='/events-new'?modules?.find(name=>name.endsWith('_free')===action.includes('free')):modules?.[0];
  if(module==='empleo'){
   if(method==='GET')return {module,actions:['consultar']};
@@ -11981,7 +12004,12 @@ async function advertiserActionGate155({path,request,url,env}){
  const body=request.method==='POST'?await GLD_ACTIONS138.readJson(request):{};
  const action=actionOf4(url,body);
  const rule=advertiserActionRoute155(path,request.method,action,body);
- if(!rule)return null;
+ if(!rule){
+  const registered=features249.find(f=>f.ruta===path);
+  if(Object.values(registered?.panel||{}).some(panel=>Reflect.get(panel,'rutas'))&&aidOf4(url,body))
+   return json({success:false,message:'Operación privada sin permiso registrado.'},403);
+  return null;
+ }
  if(rule.actions.some(key=>!ADVERTISER_ACTIONS155[rule.module]?.includes(key)))throw httpError("Acción sin permiso registrado.",403);
  const aid=aidOf4(url,body);if(!aid)return null;
  const session=await verifySubscriberSession(env,request);
@@ -12186,12 +12214,19 @@ async function roleGate155({path,request,env}){
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  const perfil=auth.perfil||claimed;
  if(!ROLE_POLICY_KEYS155.includes(perfil))return json({success:false,message:"Perfil no autorizado."},403);
+ const declared=features249.find(f=>Reflect.get(f,'rutaAdmin')===path);
+ if(declared){
+  const body=request.method==='GET'?{}:await GLD_ACTIONS138.readJson(request);
+  const op=String(body.action||new URL(request.url).searchParams.get('action')||'');
+  const action=Reflect.get(declared,'rutasAdmin')?.[request.method+' '+op];
+  return typeof action==='string'&&auth.permisos?.acciones?.includes(declared.area+'.'+action)?null:json({success:false,message:'No tenés esta facultad.'},403);
+ }
  if(request.method==="GET"&&["/superadmin/roles","/superadmin/access","/superadmin/dashboard"].includes(path))return null;
  if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
  if(delegatedCommercial155(auth,path,request.method))return null;
  if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
- if(request.method==='GET'&&catalogReadAllowed250(auth,path)||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
+ if(request.method==='GET'&&catalogRequestRead250(auth,path,new URL(request.url))||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
  if(path==='/superadmin/farmacias'){
   const actions=auth.permisos?.acciones||[];
@@ -13950,8 +13985,15 @@ async function setFarmActive250({db,cache},body,cities,active){
  if(String(doc.ciudad_id)!==city)throw httpError('Ciclo fuera de tu jurisdicción.',403);
  if(!updateTime)throw httpError('Falta revisión del ciclo.',409);
  if(active3(doc)===active)return json({success:true,ciclo_id:id,activo:active,updated:false});
+ const prepared=await getPreparedRelationsV1({cache,type:'farm',id,current:doc,load:async()=>{
+  const participantes=await db.queryEqual('farmacias_ciclo_sedes','ciclo_id',id,500);
+  const sedes=(await Promise.all([...new Set(participantes.map(row=>String(row.sede_id||'')).filter(Boolean))].map(sid=>db.get('anunciantes_sedes',sid)))).filter(Boolean);
+  return {participantes,sedes};
+ }});
+ if(!Array.isArray(prepared?.participantes)||!Array.isArray(prepared?.sedes))throw httpError('No se pudieron confirmar las farmacias participantes.',409);
+ if(active&&(!prepared.participantes.length||Number(doc.farmacias_por_turno||1)>prepared.participantes.length))throw httpError('El ciclo no tiene participantes suficientes.',409);
  const saved=await db.patch('farmacias_ciclos',id,{activo:active,actualizado:new Date().toISOString()},{mustExist:true,updateTime});
- await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:saved});
+ await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:saved,participantes:prepared.participantes,sedes:prepared.sedes});
  return json({success:true,ciclo_id:id,activo:active,updated:true});
 }
 /** @param {Parameters<typeof routeCityDistribution232>[0] & Pick<GLDPrivateRoute231,'db'|'cache'>} ctx */
@@ -14163,7 +14205,7 @@ async function routeModeratorsV72(ctx){
     if(delegatedCommercial155(auth,path,request.method))return null;
     if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
     if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
-    if(request.method==='GET'&&catalogReadAllowed250(auth,path)||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
+    if(request.method==='GET'&&catalogRequestRead250(auth,path,new URL(request.url))||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
     if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
     if(path==="/superadmin/catalogs/niveles_anunciante"&&request.method==="GET")return null;
     if(!["/superadmin/moderation/pending","/superadmin/moderation/resolve"].includes(path))return json({success:false,message:"El acceso de moderador está limitado a las publicaciones y ciudades asignadas."},403);

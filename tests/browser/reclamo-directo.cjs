@@ -297,7 +297,7 @@ const report=[];
     await p.setContent('<section id="ghRolesReglas183"></section><div id="ghRolesEstado183"></div><button id="ghRolesGuardar183">Guardar</button><div id="ghRolesIndividual183"></div>');
     await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};window.GLD_CATALOGO_TERRITORIAL={load:async()=>({ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]})};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('const GH_INTERNAL_LABELS183='),html.indexOf('let GH_ROLE_SEARCH183='))+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
     await p.evaluate(async()=>{await ghRolesCargar183();await ghRolesCargarAsignacion183();});
-    assert.equal(allowed.length,55);
+    assert.equal(allowed.length,106);
     const expectedCatalog=Object.entries(matrix.catalogo).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>matrix.clasificacion[key].estado!=='INAPLICABLE').sort();
     for(const role of matrix.matriz.internos.map(row=>row.rol)){
      const selector='[data-gh-rule-role183="'+role+'"]';
@@ -354,7 +354,7 @@ const report=[];
      await p.evaluate(async()=>{GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};await ghRolesCargar183(true);});
     }
     report.push({name:'Matriz individual GH con autoridad SQLite',result:'PASS',acciones:result,viewports:[390,1280],roles:7});
-    console.log('PASS PR157: matriz GH, 55 asignaciones individuales y siete definiciones en móvil/escritorio');
+    console.log('PASS PR157: matriz GH, 106 asignaciones individuales y siete definiciones en móvil/escritorio');
     cleanup.forEach(fn=>fn());
    }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }

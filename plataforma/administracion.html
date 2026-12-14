@@ -606,13 +606,17 @@ let GH_ADMIN_ACCESS={};
 function ghAccessV72(){
  try{const value=TOKEN.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(value))));}catch(e){return {};}
 }
-const GH_CATALOG_TAB155={actividades:'actividades_clave',cat_eventos:'eventos_categorias',cat_actividades:'actividades_categorias'};
+const GH_CATALOG_TAB155={actividades:'actividades_clave',cat_eventos:'eventos_categorias',cat_actividades:'actividades_categorias',niveles:'niveles_anunciante',adultos:'moderacion_18'};
 const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
-function ghCatalogRead250(type){
- const grants=GH_ADMIN_ACCESS.permisos?.acciones||[];
- return grants.includes('Catálogos/'+(GH_CATALOG_TAB155[type]||type)+'.consultar')||
-  grants.includes('Catálogos.consultar')&&(GH_CATALOG_READ155.has(type)||Object.entries(GH_CATALOG_TAB155).some(([tab,id])=>id===type&&GH_CATALOG_READ155.has(tab)));
+function ghCatalogCan250(type,action){
+ if(GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL')return true;
+ const grants=GH_ADMIN_ACCESS.permisos?.acciones||[],id=GH_CATALOG_TAB155[type]||type;
+ if(grants.includes('Catálogos/'+id+'.'+action))return true;
+ if(action==='consultar'&&grants.includes('Catálogos.consultar')&&(GH_CATALOG_READ155.has(type)||Object.entries(GH_CATALOG_TAB155).some(([tab,id])=>id===type&&GH_CATALOG_READ155.has(tab))))return true;
+ if(GH_ADMIN_ACCESS.permisos?.version_facultades!==250&&['niveles_anunciante','funcionalidades'].includes(id))return grants.includes('Comercial.'+(action==='consultar'?'consultar':'modificar'))||grants.includes('Comercial.modificar');
+ return false;
 }
+function ghCatalogRead250(type){return ['consultar','crear','modificar','eliminar'].some(action=>ghCatalogCan250(type,action));}
 let GH_CATALOG_READ_TOKEN155='';const GH_CATALOG_READ_CACHE155=new Map();
 function ghCommercialPermission125(action){
  const auth=GH_ADMIN_ACCESS,grants=auth.permisos?.acciones||[];
@@ -635,9 +639,9 @@ function ghApplyAccessV72(){
  }
  document.getElementById('publicidadesRevisionArea').hidden=local&&!review('Publicidad');
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
- const catalogs=grants.some(key=>key.startsWith('Catálogos/')&&key.endsWith('.consultar'))||grants.includes('Catálogos.consultar');
+ const catalogs=grants.some(key=>key.startsWith('Catálogos/'))||grants.includes('Catálogos.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!ghCatalogRead250(button.dataset.cfg);});
- const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key.startsWith('Farmacias.')),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local&&!grants.includes('Anunciantes.consultar')?'none':'';
@@ -728,6 +732,16 @@ async function ghResolverSoporteV73(id,estado,nota,button){
  try{await ghAdminRequest_('/support/resolve',{solicitud_id:id,estado,nota},'POST');await ghCargarSoporteV73();}catch(e){document.getElementById('ghSoporteResumen').textContent=e.message;button.disabled=false;}
 }
 
+document.getElementById('ghLoginPerfil125')?.addEventListener('focus',async function(){
+ if(this.dataset.cargado==='true')return;
+ try{
+  const response=await fetch(TERRITORY_API_ORIGIN+'/superadmin/session/login'),data=await response.json();
+  if(!response.ok||!Array.isArray(data.perfiles))return;
+  const selected=this.value;
+  this.replaceChildren(new Option('Automático',''),...data.perfiles.map(row=>new Option(row.nombre,row.rol)));
+  this.value=selected;this.dataset.cargado='true';
+ }catch(_){}
+});
 async function login(){
   const msg=document.getElementById('loginMsg');
   const btn=document.getElementById('btnLogin');
@@ -1360,6 +1374,20 @@ async function ghFarmaciasConsultar(){
      }catch(error){remove.disabled=false;alert(error.message);}
     };
     details.appendChild(remove);
+   }
+   const stateAction=cycle.activo===false?'activar':'desactivar';
+   if(cycle.ciclo_id&&(['SUPERADMIN','SUPERADMIN_PRINCIPAL'].includes(GH_ADMIN_ACCESS.rol)||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.'+stateAction))){
+    const change=document.createElement('button');change.type='button';change.textContent=stateAction==='activar'?'Activar ciclo':'Desactivar ciclo';
+    change.onclick=async()=>{
+     if(!confirm('¿'+change.textContent+'?'))return;change.disabled=true;
+     try{
+      const result=await ghAdminRequest_('/farmacias',{action:stateAction,ciclo_id:cycle.ciclo_id,ciudad_id:city},'POST');
+      if(!result.success)throw Error('No se confirmó el cambio.');
+      info.textContent='Estado confirmado: '+(result.activo?'Activo':'Inactivo')+'. La edición pública se actualiza según el corte.';
+      cycle.activo=result.activo;change.remove();
+     }catch(e){change.disabled=false;alert(e.message);}
+    };
+    details.appendChild(change);
    }
   });
  }catch(e){box.textContent=e.message||'Error consultando Farmacias.';}
@@ -2923,9 +2951,10 @@ async function ghGuardarFunciones166(){
  }catch(e){msg.textContent='No se guardó: '+String(e.message||e)}
  finally{btn.disabled=false}
 }
+function ghCatalogControl250(type,action){return ghCatalogCan250(type,action)?'':' disabled hidden';}
 function ghRenderCatalogo(def,rows){
  const box=document.getElementById(def.box);if(!box)return;
- if(def.tipo==='funcionalidades'){ghRenderFuncionesUnificadas166(box,rows||[]);return;}
+ if(def.tipo==='funcionalidades'&&GH_ADMIN_ACCESS.rol!=='ADMIN_LOCAL'){ghRenderFuncionesUnificadas166(box,rows||[]);return;}
  const listado=def.tipo==='niveles_anunciante'?[...(rows||[])].filter(x=>String(x.nivel_id||x.id||'')!==GH_CARGA_GENERAL_ID&&x.eliminado!==true).sort((a,b)=>Number(b.prioridad??b.orden??0)-Number(a.prioridad??a.orden??0)): (rows||[]);
  if(def.tipo==='actividades_categorias'){
   const visible=listado.filter(row=>row.eliminado!==true);
@@ -2933,12 +2962,12 @@ function ghRenderCatalogo(def,rows){
     const id=String(row[def.idField]||row.id||'');
     const nombre=GLD_CLASSIFICATION.name(row)||String(row.descripcion||row.categoria||row.denominacion||id);
     const activo=GLD_CLASSIFICATION.active(row);
-    return '<div class="item" data-actividad-cat-row="'+esc(id)+'"><div class="formgrid"><label>Nombre<input data-actividad-cat-nombre value="'+esc(nombre)+'"></label><label>ID<input disabled value="'+esc(id)+'"></label></div>'+
-      '<label><input type="checkbox" data-actividad-cat-activo '+(activo?'checked':'')+'> Activa</label>'+
-      '<button type="button" class="secondary" data-actividad-cat-delete onclick="ghMarcarEliminarCategoriaActividad(this)">Eliminar</button></div>';
+    return '<div class="item" data-actividad-cat-row="'+esc(id)+'"><div class="formgrid"><label>Nombre<input data-actividad-cat-nombre '+(ghCatalogCan250(def.tipo,'modificar')?'':'disabled')+' value="'+esc(nombre)+'"></label><label>ID<input disabled value="'+esc(id)+'"></label></div>'+
+      '<label><input type="checkbox" data-actividad-cat-activo '+(activo?'checked':'')+' '+(ghCatalogCan250(def.tipo,activo?'eliminar':'modificar')?'':'disabled')+'> Activa</label>'+
+      '<button type="button" class="secondary" data-actividad-cat-delete onclick="ghMarcarEliminarCategoriaActividad(this)"'+ghCatalogControl250(def.tipo,'eliminar')+'>Eliminar</button></div>';
   }).join('');
   box.innerHTML='<p class="muted">Editá, agregá o quitá categorías. Se guardarán solamente los cambios.</p>'+
-    '<div class="toolbar"><button type="button" onclick="ghNuevaCategoriaActividad()">+ Agregar categoría</button></div>'+
+    '<div class="toolbar"><button type="button" onclick="ghNuevaCategoriaActividad()"'+ghCatalogControl250(def.tipo,'crear')+'>+ Agregar categoría</button></div>'+
     '<div id="ghActividadesCategoriasItems">'+items+'</div>'+
     '<div class="toolbar"><button type="button" id="ghActividadesCategoriasGuardar" onclick="ghGuardarCategoriasActividades()">Guardar cambios</button><span id="ghActividadesCategoriasEstado" role="status"></span></div>';
   return;
@@ -2946,10 +2975,10 @@ function ghRenderCatalogo(def,rows){
  if(def.tipo==='terminos_busqueda'){ghRenderTerminosBusqueda_(box,listado);return;}
  if(def.tipo==='prestaciones'){ghRenderPrestaciones_(box,listado);return;}
  if(def.tipo!=='niveles_anunciante'){
-  const items=listado.map(x=>{const id=String(x[def.idField]||x.id||''),nombre=GLD_CLASSIFICATION.name(x),activo=GLD_CLASSIFICATION.active(x);
-   return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'"></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label><button onclick="ghGuardarCatalogo(\''+def.tipo+'\',\''+esc(id)+'\')">Guardar</button></details>';
+  const items=listado.filter(x=>x.eliminado!==true).map(x=>{const id=String(x[def.idField]||x.id||''),nombre=GLD_CLASSIFICATION.name(x),activo=GLD_CLASSIFICATION.active(x);
+   return '<details class="item"><summary><b>'+esc(nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary><div class="formgrid"><label>Nombre<input data-cat-nombre="'+esc(id)+'" value="'+esc(nombre)+'" '+(ghCatalogCan250(def.tipo,'modificar')?'':'disabled')+'></label><label>ID<input disabled value="'+esc(id)+'"></label></div><label><input type="checkbox" data-cat-activo="'+esc(id)+'" '+(activo?'checked':'')+' '+(ghCatalogCan250(def.tipo,activo?'eliminar':'modificar')?'':'disabled')+'> Activo</label><button onclick="ghGuardarCatalogo(\''+def.tipo+'\',\''+esc(id)+'\')"'+ghCatalogControl250(def.tipo,'modificar')+'>Guardar</button><button type="button" onclick="ghEliminarCatalogo250(\''+def.tipo+'\',\''+esc(id)+'\')"'+ghCatalogControl250(def.tipo,'eliminar')+'>Eliminar</button></details>';
   }).join('');
-  box.innerHTML='<div class="toolbar"><button onclick="ghNuevoCatalogo(\''+def.tipo+'\')">+ Agregar</button></div>'+items;return;
+  box.innerHTML='<div class="toolbar"><button onclick="ghNuevoCatalogo(\''+def.tipo+'\')"'+ghCatalogControl250(def.tipo,'crear')+'>+ Agregar</button></div>'+items;return;
  }
  box.innerHTML='<div class="toolbar"><button onclick="ghNuevoCatalogo(\'niveles_anunciante\')">+ Agregar nivel</button></div>'+
  listado.map(x=>{const id=String(x.nivel_id||x.id||''),nivel=GLD_CLASSIFICATION.levelNumber(x),nombre=GLD_CLASSIFICATION.name(x),activo=GLD_CLASSIFICATION.active(x);
@@ -3065,14 +3094,19 @@ async function ghEliminarNivel(id){
 }
 async function ghCargarCatalogo(def){
  const box=document.getElementById(def.box);if(!box)return;
- if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&ghCatalogRead250(def.tipo)){
+ if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'){
+  if(!ghCatalogRead250(def.tipo)){box.textContent='Catálogo no autorizado.';return;}
   box.textContent='Consultando catálogo…';
   try{
    if(GH_CATALOG_READ_TOKEN155!==TOKEN){GH_CATALOG_READ_CACHE155.clear();GH_CATALOG_READ_TOKEN155=TOKEN;}
    const requested=TOKEN;
-   let j=GH_CATALOG_READ_CACHE155.get(def.tipo);
-   if(!j){j=await api('listar_catalogo',{tipo:def.tipo});if(requested!==TOKEN)return;GH_CATALOG_READ_CACHE155.set(def.tipo,j);}
-   box.innerHTML='<p class="muted">Consulta sin edición.</p>'+((j.results||[]).map(row=>'<div class="item"><b>'+esc(GLD_CLASSIFICATION.name(row)||row[def.idField]||row.id)+'</b> · '+(GLD_CLASSIFICATION.active(row)?'Activo':'Inactivo')+'</div>').join('')||'<p>Sin registros.</p>');
+   const purpose=ghCatalogCan250(def.tipo,'consultar')?'consultar':ghCatalogCan250(def.tipo,'modificar')?'modificar':ghCatalogCan250(def.tipo,'eliminar')?'eliminar':'crear';
+   if(!GH_CATALOG_READ_CACHE155.has(def.tipo)){
+    const j=purpose==='crear'?{results:[]}:await api('listar_catalogo',{tipo:def.tipo,operacion:purpose});if(requested!==TOKEN)return;
+    GH_CATALOG_CACHE[def.tipo]=j.results||[];GH_CATALOG_READ_CACHE155.set(def.tipo,true);
+   }
+   if(['crear','modificar','eliminar'].some(action=>ghCatalogCan250(def.tipo,action)))ghRenderCatalogo(def,GH_CATALOG_CACHE[def.tipo]);
+   else box.innerHTML='<p class="muted">Consulta sin edición.</p>'+((GH_CATALOG_CACHE[def.tipo]||[]).map(row=>'<div class="item"><b>'+esc(GLD_CLASSIFICATION.name(row)||row[def.idField]||row.id)+'</b> · '+(GLD_CLASSIFICATION.active(row)?'Activo':'Inactivo')+'</div>').join('')||'<p>Sin registros.</p>');
   }catch(e){box.textContent=e.message;}
   return;
  }
@@ -3210,7 +3244,18 @@ async function ghGuardarPrestaciones_(){
   document.getElementById('ghPrestacionesEstado').textContent='Cambios guardados.';
  }catch(e){status.textContent=String(e.message||e);}finally{button.disabled=false;}
 }
+async function ghEliminarCatalogo250(tipo,id){
+ if(!ghCatalogCan250(tipo,'eliminar')||!confirm('¿Eliminar este registro del catálogo?'))return;
+ const def=GH_CATALOGOS.find(row=>row.tipo===tipo);if(!def)return;
+ try{
+  const result=await api('guardar_catalogo',{tipo,item:{[def.idField]:id,activo:false,eliminado:true}},'POST');
+  if(!result.success)throw Error('No se confirmó la baja.');
+  GH_CATALOG_CACHE[tipo]=(GH_CATALOG_CACHE[tipo]||[]).map(row=>String(row[def.idField]||row.id)===id?{...row,activo:false,eliminado:true}:row);
+  ghRenderCatalogo(def,GH_CATALOG_CACHE[tipo]);
+ }catch(e){alert(e.message);}
+}
 function ghNuevoCatalogo(tipo){
+  if(!ghCatalogCan250(tipo,'crear'))return;
   const def=GH_CATALOGOS.find(x=>x.tipo===tipo);if(!def)return;
   const box=document.getElementById(def.box);const id=ghCatalogoIdNuevo(tipo);
   const nivelExtra=tipo==='niveles_anunciante'?'<label>Número<input type="number" min="1" data-cat-numero="'+esc(id)+'" value="7"></label><label>Orden / prioridad<input type="number" min="0" data-cat-orden="'+esc(id)+'" value="0"></label>':'';
@@ -3324,6 +3369,8 @@ async function ghGuardarCatalogo(tipo,id,draft){
     if(!previous||activo!==GLD_CLASSIFICATION.active(previous))item.activo=activo;
     if(tipo==='niveles_anunciante'&&previous){const no=document.querySelector('[data-cat-numero="'+CSS.escape(id)+'"]'),po=document.querySelector('[data-cat-orden="'+CSS.escape(id)+'"]');const numero=Number(no?.value),prioridad=Number(po?.value);if(!Number.isSafeInteger(numero)||numero<1||!Number.isSafeInteger(prioridad)||prioridad<0)throw Error('Número u orden de prioridad inválido.');if(numero!==Number(previous.numero??GLD_CLASSIFICATION.levelNumber(previous)))item.numero=numero;if(prioridad!==Number(previous.prioridad??previous.orden??0)){item.prioridad=prioridad;item.orden=prioridad;}}
     if(tipo==='niveles_anunciante'&&!previous){item.numero=Number((document.querySelector('[data-cat-numero="'+CSS.escape(id)+'"]')||{}).value);item.prioridad=Number((document.querySelector('[data-cat-orden="'+CSS.escape(id)+'"]')||{}).value);item.orden=item.prioridad;}
+    const action=previous?(GLD_CLASSIFICATION.active(previous)&&!activo?'eliminar':'modificar'):'crear';
+    if(!ghCatalogCan250(tipo,action))throw Error('No tenés esta facultad del catálogo.');
     const result=await api('guardar_catalogo',{tipo,item},'POST');
     if(!result.success)throw Error('No se confirmó el guardado.');
     const updated={...(previous||{}),...item};
