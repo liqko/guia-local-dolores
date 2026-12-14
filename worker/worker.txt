@@ -9922,7 +9922,7 @@ async function savePrestacionesBatch234({db,cache,items,grant}){
   if(remove&&!old)throw httpError('Prestación inexistente.',409);
   const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo};
   if(!remove&&(typeof next.nombre!=='string'||!next.nombre.trim()||next.nombre.length>90||typeof next.icono!=='string'||!/^[a-z0-9-]{0,60}$/.test(next.icono)||typeof next.activo!=='boolean'||mandatoryAssistanceDog234(next)||old?.eliminado===true))throw httpError('Prestación inválida o retirada.',400);
-  requireCatalogMutation250(grant,'prestaciones',old,next);
+  if(grant)requireCatalogMutation250(grant,'prestaciones',old,next);
   if(!Object.keys(changedFieldsV1(old,next)).length)continue;
   // El formulario envía los valores que vio, no sólo los nuevos. Un cambio
   // ajeno anterior a esta solicitud no se sobrescribe por tener la última revisión.
@@ -9941,7 +9941,7 @@ async function savePrestacionesBatch234({db,cache,items,grant}){
   const versions=db.getVersionedMany?await db.getVersionedMany('prestaciones',ids):await Promise.all(ids.map(id=>db.getVersioned('prestaciones',id)));
   for(let j=0;j<group.length;j++){
    const {id,old,next}=group[j],v=versions[j],before=v.doc||null;
-   requireCatalogMutation250(grant,'prestaciones',before,next);
+   if(grant)requireCatalogMutation250(grant,'prestaciones',before,next);
    if(before&&!v.updateTime)throw httpError('Falta la revisión del registro.',503);
    const normalized=before&&(mandatoryAssistanceDog234(before)||before.eliminado===true?{...before,activo:false}:before);
    if(before&&!Object.keys(changedFieldsV1(before,next)).length){confirmed.set(id,before);continue;}
@@ -10071,15 +10071,16 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",grant }) 
    if(!authoritative.doc||!authoritative.updateTime)throw httpError('El catálogo cambió. Actualizá la vista.',409);
    current=authoritative.doc;version=authoritative.updateTime;
   }
-  requireCatalogMutation250(grant,t,current,payload);
+  if(grant)requireCatalogMutation250(grant,t,current,payload);
+  const candidate={...current,...payload};
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
-   if(typeof payload.nombre!=='string'||!payload.nombre.trim()||payload.nombre.length>90)throw Error('Nombre de prestación inválido.');
-   if(payload.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(payload.icono))throw Error('Ícono inválido.');
-   if(mandatoryAssistanceDog234(payload)&&payload.activo!==false)throw Error('La admisión de perros de asistencia no es una prestación opcional.');
+   if(typeof candidate.nombre!=='string'||!candidate.nombre.trim()||candidate.nombre.length>90)throw Error('Nombre de prestación inválido.');
+   if(candidate.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(candidate.icono))throw Error('Ícono inválido.');
+   if(mandatoryAssistanceDog234(candidate)&&candidate.activo!==false)throw Error('La admisión de perros de asistencia no es una prestación opcional.');
  }
   if(t==='terminos_busqueda'){
-    const {nombre,tipo:kind,sinonimos,relacionados,referencia_id,activo}=payload;
+    const {nombre,tipo:kind,sinonimos,relacionados,referencia_id,activo}=candidate;
     if(!/^[a-z0-9_-]{1,80}$/.test(id4)||typeof nombre!=='string'||!nombre.trim()||nombre.length>100)throw Error('Término inválido.');
     if(!['producto','servicio','categoria','actividad','prestacion'].includes(String(kind)))throw Error('Tipo de término inválido.');
     for(const value of [sinonimos,relacionados])if(value!==undefined&&(typeof value!=='string'||value.length>500))throw Error('Lista de términos inválida.');
@@ -12078,7 +12079,7 @@ function roleSupports155(role,action){
 }
 /** @param {unknown} v */
 function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).flatMap(x=>x==='Catálogos.consultar'?LEGACY_CATALOG_READ250:x==='Efemérides.administrar'?['crear','editar','activar','desactivar','eliminar'].map(a=>'Efemérides.'+a):[x]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
-/** @typedef {GLDRecord228 & {permisos?:{acciones?:string[]}}} GLDAdministrativeActions231 */
+/** @typedef {GLDRecord228 & {permisos?:{acciones?:string[],version_facultades?:number}}} GLDAdministrativeActions231 */
 function roleCanAssign155(/** @type {GLDAdministrativeActions231} */ auth,/** @type {string} */ role){
  if(!ROLE_CANONICAL155.includes(role))return false;
  if(auth.rol==="SUPERADMIN_PRINCIPAL")return true;
