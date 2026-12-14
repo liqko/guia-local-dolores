@@ -1,3 +1,10 @@
+## 14/12/2026 — #160: Worker 250, corrección parcial no instalable
+
+- Base main `13392cd65b904335c240e3a0d3228e5c6c823b6a`, Worker 249 oficial intacto. Exclusividad #160; sin integración ni publicación. Candidatos `abcc04cd553dc5a2d3b0d7e7ef9903f03b21512c` y `cd8f79db6dbdd77e1cf7a5e42e56370f75bf5c5c`.
+- Implementado: catálogo visual común, límites históricos sin alta automática, configuración de Manager sobre datos con asignación explícita, registro de perfiles derivado y consultas de catálogo individualizadas. Las mutaciones globales conservan su reserva superior y la jerarquía vigente. Pruebas de incorporación simulada de funcionalidad, catálogo y perfil aprobadas en contrato parcial; no acreditan circuito completo.
+- Diagnósticos 49386630456 y puerta 49386630571 aprobados; contrato 49386630489 fallido por cobertura antigua de catálogo reservado e integral 49386630426 fallido por expectativas anteriores de matriz. Se ajustan únicamente pruebas afectadas: comparación del catálogo visible con las facultades realmente habilitables, conservación de los 26 recorridos históricos y comprobación de rechazo por catálogo reservado. Nueva ejecución pendiente; no afirmar aprobación.
+- Pendientes bloqueantes: desagregación y ejecución de todas las operaciones de Farmacias, mutaciones individuales de catálogos con su autoridad efectiva, correspondencia completa Worker/interfaz y verificación de consumos. No instalar, no fusionar ni cerrar #160. No se escribieron datos productivos.
+
 ## 14/12/2026 — #159 / #128: publicación comprobada, cierre funcional parcial
 
 - Publicador [49378824404](https://github.com/liqko/guia-local-dolores/actions/runs/49378824404) completado con éxito; control de seguridad, activación Hosting `65e0f1c4102d7b9a`, prueba productiva Carcasa/Eventos y regeneración SEO aprobados. Worker 249 preservado. Contrato postfusión 49378824458 aprobado.

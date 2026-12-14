@@ -1185,19 +1185,19 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  const cCreate=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios',activo:true});
  assert.equal(cCreate.status,200,JSON.stringify(cCreate.body));
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.nombre,'Servicios');
- covered.add('Catálogos.crear');
+ covered.add('Catálogos/segmentos.crear');
 
  await assertDenied('/superadmin/catalogs/segmentos','POST',{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:true});
  const cMod=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:true});
  assert.equal(cMod.status,200);
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.nombre,'Servicios Editado');
- covered.add('Catálogos.modificar');
+ covered.add('Catálogos/segmentos.modificar');
 
  await assertDenied('/superadmin/catalogs/segmentos','POST',{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:false});
  const cDel=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:false});
  assert.equal(cDel.status,200);
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.activo,false);
- covered.add('Catálogos.eliminar');
+ covered.add('Catálogos/segmentos.eliminar');
 
  // 3) Anunciantes (1): crear
  const advOp='11111111-1111-4111-8111-111111111111';
@@ -1365,9 +1365,19 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  assert.equal(diagVal.status,200);
  covered.add('Auditoría.consultar');
 
- // Cobertura exacta 26/26 contra ROLE_RESERVED155.
- assert.deepEqual([...covered].sort(),Object.keys(worker.ROLE_RESERVED155).sort());
+ // Conservar los 26 recorridos históricos completos; comprobar por separado
+ // la prohibición efectiva de cada nueva facultad reservada de catálogo.
+ const reserved=Object.keys(worker.ROLE_RESERVED155);
+ assert.deepEqual([...covered].sort(),reserved.filter(key=>!key.startsWith('Catálogos/')||key.startsWith('Catálogos/segmentos.')).sort());
  assert.equal(covered.size,26);
+ const deniedCatalog=new Set();
+ for(const key of reserved.filter(key=>key.startsWith('Catálogos/'))){
+  const [catalog,operation]=key.slice('Catálogos/'.length).split('.');
+  const path='/superadmin/catalogs/'+catalog;
+  await assertDenied(path,operation==='consultar'?'GET':'POST',operation==='consultar'?null:{id:'NO-AUTORIZADO',activo:operation!=='eliminar'},localTokAfterCfg);
+  deniedCatalog.add(key);
+ }
+ assert.deepEqual([...deniedCatalog].sort(),reserved.filter(key=>key.startsWith('Catálogos/')).sort());
 });
 
 // La asignación se guarda en la autoridad existente y cada sesión conserva su propio alcance.
