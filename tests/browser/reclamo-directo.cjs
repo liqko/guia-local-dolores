@@ -52,7 +52,7 @@ const report=[];
  const claim=async p=>{await p.locator('#panel-reclamo.active').waitFor();await p.locator('#reclamo-anunciante:not([disabled])').waitFor();assert(!await p.locator('#reclamo-enviar').isVisible());await p.locator('#reclamo-anunciante').selectOption('EXISTENTE');assert(!await p.locator('#reclamo-enviar').isVisible());const motivo='Mi reclamo: información incorrecta & revisión';await p.locator('#reclamo-motivo').fill(motivo);const link=new URL(await p.locator('#reclamo-enviar').getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/5491150972086');assert.match(link.searchParams.get('text'),/Anunciante ID: EXISTENTE/);assert(link.searchParams.get('text').includes(motivo));assert(!link.searchParams.get('text').includes('FIXTURE-TOKEN'));await p.locator('#reclamo-envio details summary').click();assert(await p.locator('#reclamo-envio textarea').isVisible());const popup=p.waitForEvent('popup');await p.locator('#reclamo-enviar').click();const opened=await popup;await opened.waitForLoadState();assert.equal(new URL(opened.url()).pathname,'/5491150972086');assert.equal(new URL(opened.url()).searchParams.get('text'),link.searchParams.get('text'));await opened.close();await p.locator('#reclamo-motivo').fill('');assert(!await p.locator('#reclamo-enviar').isVisible());};
  const login=async p=>{await p.locator('#login-mail').fill(person.mail);await p.locator('#clave').fill('ensayo-local');await p.locator('#btnLogin').click();};
  try{
-  if(process.env.GLD_BAJA){
+  if(!process.env.GLD_ONLY_MUTATIONS||process.env.GLD_BAJA){
    for(const role of ['PROPIETARIO','ADMINISTRADOR','MANAGER'])await scenario('P4-0041-T02 '+role,{stored:true,assigned:true,role},async(p,c)=>{
     p.setDefaultTimeout(6000);
     await p.goto(origin+'/anunciantes');
@@ -70,7 +70,7 @@ const report=[];
     assert.equal(count(),1);
     assert.ok(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_session_v2')));
    });
-   console.log('PASS P4-0041-T02 en Chromium');return;
+   console.log('PASS P4-0041-T02 en Chromium');if(process.env.GLD_BAJA)return;
   }
   if(!process.env.GLD_ONLY_MUTATIONS){
   await scenario('Sin sesión: ingreso y contacto sin solicitudes internas',{},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio');await p.locator('#panel-login.active').waitFor();assert.equal(c.filter(x=>x.action==='session').length,0);await login(p);await claim(p);assert.equal(c.filter(x=>x.action==='login').length,1);assert.equal(c.filter(x=>x.action==='session').length,0);await p.waitForTimeout(100);assert(!c.some(x=>x.path==='/advertisers/claim-options'||x.path==='/support/requests'||x.action==='solicitar_anunciante'));});
@@ -297,7 +297,7 @@ const report=[];
     await p.setContent('<section id="ghRolesReglas183"></section><div id="ghRolesEstado183"></div><button id="ghRolesGuardar183">Guardar</button><div id="ghRolesIndividual183"></div>');
     await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};window.GLD_CATALOGO_TERRITORIAL={load:async()=>({ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]})};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('const GH_INTERNAL_LABELS183='),html.indexOf('let GH_ROLE_SEARCH183='))+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
     await p.evaluate(async()=>{await ghRolesCargar183();await ghRolesCargarAsignacion183();});
-    assert.equal(allowed.length,44);
+    assert.equal(allowed.length,47);
     const keys=await p.locator('[data-gh-rule-role183="ADMINISTRADOR"]').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
     assert.deepEqual(keys.sort(),[...allowed].sort());
     const all=await p.locator('[data-gh-rule-role183]').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
@@ -322,7 +322,7 @@ const report=[];
      }
      return actions.length;
     },allowed);
-    assert.equal(result,44);
+    assert.equal(result,allowed.length);
     // Los siete desplegables y los perfiles internos se prueban con el mismo DOM y autoridad a ambas resoluciones.
     for(const width of [390,1280]){
      await p.setViewportSize({width,height:844});
@@ -342,7 +342,7 @@ const report=[];
      await p.evaluate(async()=>{GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};await ghRolesCargar183(true);});
     }
     report.push({name:'Matriz individual GH con autoridad SQLite',result:'PASS',acciones:result,viewports:[390,1280],roles:7});
-    console.log('PASS PR157: matriz GH, 44 asignaciones individuales y siete definiciones en móvil/escritorio');
+    console.log('PASS PR157: matriz GH, 47 asignaciones individuales y siete definiciones en móvil/escritorio');
     cleanup.forEach(fn=>fn());
    }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }

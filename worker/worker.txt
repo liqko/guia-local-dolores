@@ -18903,10 +18903,27 @@ async function deleteOwnListing249({db,cache,env,request}){
   if(entries.length+snapshot.rows.length+1>500)throw httpError('La baja excede el límite de escritura atómica.',409);
   await commitOwnership155({db,aid,sid,actor:sid,active:false,snapshot,extra:entries});
  }
+ // La reconstrucción de una ficha ya retirada puede no producir tarjetas.
+ // En ese caso todavía puede quedar una edición anterior en la ciudad.
+ const base=await cache.get(guideAdvertiserKey(aid));
+ const cities=new Set(adminCityIdsV71(root.doc.ciudad_ids));
+ if(root.doc.ciudad_id)cities.add(String(root.doc.ciudad_id));
+ for(const city of adminCityIdsV71(base?.ciudades))cities.add(city);
+ if(!base?.cards?.length){
+  for(const sede of await db.queryEqual('anunciantes_sedes','anunciante_id',aid,500)){
+   if(sede.ciudad_id)cities.add(String(sede.ciudad_id));
+  }
+ }
  // Repetir la proyección tras una interrupción no vuelve a escribir la baja.
  for(const {collection,id,before,patch} of entries){
   const doc={...before,...patch};
   await setPublicationAuthority({db,cache,collection,id,version:{doc,updateTime:undefined},auth:{sid},state:'ELIMINADA'});
+ }
+ for(const city of cities){
+  const key=guideCityKey2(city),packet=await cache.get(key);
+  if(!Array.isArray(packet?.anunciantes))continue;
+  const remaining=packet.anunciantes.filter((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id||row.id)!==aid);
+  if(remaining.length!==packet.anunciantes.length)await cache.put(key,{...packet,anunciantes:remaining,updated_at:new Date().toISOString()});
  }
  if(body.recuperar===true)return json({success:true,eliminado:aid});
  // La baja revoca el token anterior. Renovar solo tras nuestra propia

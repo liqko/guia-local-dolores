@@ -98,6 +98,12 @@ try{
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
  if(process.argv.includes('--baja-propia')){
+  const guide=JSON.parse(values.get('guide:city:v1:D'));
+  guide.anunciantes.push({...guide.anunciantes[0],id:'B',nombre:'Otro',sedes:[{sede_id:'SED-B',ciudad_id:'D',estado:'ACTIVA'}]});
+  seed('anunciantes_sedes','SED-B',{anunciante_id:'B',ciudad_id:'D',sede_id:'SED-B'});
+  values.set('guide:city:v1:D',JSON.stringify(guide));
+  rows.get('publicidades/P').estado='ACTIVA';
+  values.set('publicity:contract:v101:A',JSON.stringify({habilitada:true,activas_max:1,ciudades_sin_limite:true,categorias_sin_limite:true,permite_imagen:true,nivel:6,reglas_version:147}));
   seed('anunciantes','B',{anunciante_id:'B',nombre:'Otro'});
   seed('anunciantes_administracion','B',{nivel:4,aprobado:true});
   seed('suscriptor_anunciante','B-S',{suscriptor_id:'S',anunciante_id:'B',rol:'MANAGER',activo:true});
@@ -123,9 +129,50 @@ try{
   await assertStatus('owner',path,body,401);
   ownerToken=initialOwner;
   assert.equal(rows.get('anunciantes/A').administracion_publicacion,undefined);
+  const {source}=await import('../observabilidad/worker-source.mjs');
+  const {coordinatedCities119}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {coordinatedCities119};').toString('base64'));
+  const readPublic=async()=>{
+   const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+   const guide=JSON.parse(await store.get('guide:city:v1:D'));
+   const ads=JSON.parse(await store.get('publicity:city:v2:D'));
+   return [guide.anunciantes.map(r=>r.id),ads.publicidades.map(r=>r.id)];
+  };
+  const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+  await store.get('guide:city:v1:D');
+  await store.put('guide:city:v1:D',values.get('guide:city:v1:D'));
+  await store.get('publicity:city:v2:D');
+  await store.put('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),nivel:6,cta_tipo:'FICHA_ANUNCIANTE',media:[],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_id:'GENERAL'}]}]}));
+  assert.deepEqual(await readPublic(),[['A','B'],['P']]);
+
+  const key='publication:recent:latest:v77:anunciantes:A';
+  if(process.argv.includes('--interrumpir')){
+   const write=env.GLD_CACHE_KV.put;
+   let interrupted=false;
+   env.GLD_CACHE_KV.put=async(k,...args)=>{
+    if(k===key){interrupted=true;throw Error('Interrupción de proyección simulada');}
+    return write(k,...args);
+   };
+   const failure=await as('owner',path,body);
+   assert.equal(interrupted,true);
+   assert.ok(failure.r.status>=400);
+   env.GLD_CACHE_KV.put=write;
+   const version=rows.get('anunciantes/A')._version;
+   assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+   assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+   assert.ok(!values.has(key));
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+   await ok('owner',path,{...body,recuperar:true});
+   assert.equal(rows.get('anunciantes/A')._version,version);
+   assert.ok(values.has(key));
+   assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+   assert.deepEqual(await readPublic(),[['B'],[]]);
+   console.log('PASS recuperación tras interrupción de KV');
+   process.exit(0);
+  }
   const before={...physical};
   const result=await ok('owner',path,body);
   console.log('KV baja',Object.fromEntries(Object.keys(before).map(k=>[k,physical[k]-before[k]])));
+  assert.deepEqual(await readPublic(),[['B'],[]]);
   assert.deepEqual(result.j.anunciantes.map(r=>r.anunciante_id),['B']);
   for(const id of ['M','D'])assert.equal(rows.get('suscriptor_anunciante/A-'+id).activo,false);
   assert.equal(rows.get('suscriptor_anunciante/B-S').activo,true);
@@ -137,7 +184,6 @@ try{
   assert.equal(rows.get('publicidades/P').administracion_publicacion.estado,'ELIMINADA');
   assert.deepEqual(rows.get('suscriptores/S'),subscriber);
   console.log('Baja',result.calls.map(c=>c.op).join(','));
-  const key='publication:recent:latest:v77:anunciantes:A';
   values.delete(key);
   const version=rows.get('anunciantes/A')._version;
   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
