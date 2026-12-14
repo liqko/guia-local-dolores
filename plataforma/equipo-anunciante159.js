@@ -38,7 +38,7 @@
    const fieldset=el('fieldset'),name=labels[module]||module,legend=el('legend',name),all=el('input'),allLabel=el('label');
    all.type='checkbox';all.setAttribute('aria-label',name+' · Todas');allLabel.append(all,document.createTextNode(' Todas'));fieldset.append(legend,allLabel);
    const inputs=[];
-   for(const key of keys){const action=key.split('.')[1],label=el('label'),input=el('input'),title=action.charAt(0).toUpperCase()+action.slice(1);
+   for(const key of keys){const action=key.split('.')[1],label=el('label'),input=el('input'),title=key==='modificar_datos.eliminar'?'Eliminar sede':key==='modificar_datos.publicar'?'Cambiar actividad del anuncio':action.charAt(0).toUpperCase()+action.slice(1);
     input.type='checkbox';input.value=key;input.dataset.action='true';input.dataset.module=module;input.checked=chosen.has(key);input.setAttribute('aria-label',name+' · '+title);
     label.append(input,document.createTextNode(' '+title));fieldset.append(label);inputs.push(input);}
    const sync=()=>{all.checked=inputs.every(input=>input.checked);all.indeterminate=!all.checked&&inputs.some(input=>input.checked);};

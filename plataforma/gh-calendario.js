@@ -56,10 +56,10 @@ function territory(){
 const endpoint='/superadmin/ephemerides/upcoming';
 let editId='',saving=false;
 const field=name=>el('ghEfem'+name);
-const canManage=()=>!!edition&&edition._token===TOKEN&&edition.puede_administrar!==false;
+const canManage=action=>(!action||!edition?.acciones||edition.acciones.includes(action))&&!!edition&&edition._token===TOKEN&&edition.puede_administrar!==false;
 function applyScope(){
  const types=edition.tipos_administrables||['GENERAL','PROVINCIAL','LOCAL'];
- field('Add').hidden=!canManage();
+ field('Add').hidden=!canManage('crear');
  for(const option of field('Scope').options){option.hidden=!types.includes(option.value);option.disabled=option.hidden;}
  if(!types.includes(field('Scope').value))field('Scope').value=types[0]||'LOCAL';
  if(!canManage())field('Editor').hidden=true;
@@ -87,7 +87,7 @@ function edit(row={}){
  field('Editor').hidden=false;field('Name').focus();window.informarAltura?.();
 }
 async function mutate(action,payload){
- if(saving||!canManage())return;
+ if(saving||!canManage(action==='guardar'?(editId?'editar':'crear'):action))return;
  saving=true;field('Notice').textContent='Guardando…';
  try{
   const response=await fetch(TERRITORY_API_ORIGIN+endpoint,{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({action,...payload})});
@@ -132,7 +132,12 @@ function render(){
   const label=document.createElement('div');label.className='muted';label.textContent=String(row.tipo||'')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.ciudad||place.provincia||place.nombre||''):'');
   const desc=document.createElement('p');desc.textContent=String(row.descripcion||'');const controls=document.createElement('div');controls.className='toolbar';
   const rid=id(row,'efemeride_id');
-  if(rid&&canManage()){controls.append(actionButton('Editar',()=>edit(row)),actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(row.activo===false?'activar':'desactivar',{efemeride_id:rid})),actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));}
+  if(rid){
+   if(canManage('editar'))controls.append(actionButton('Editar',()=>edit(row)));
+   const toggle=row.activo===false?'activar':'desactivar';
+   if(canManage(toggle))controls.append(actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(toggle,{efemeride_id:rid})));
+   if(canManage('eliminar'))controls.append(actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));
+  }
   item.append(title,label,desc,controls);box.append(item);
  }
  if(!result.length){const p=document.createElement('p');p.textContent='No hay efemérides para los filtros seleccionados.';box.append(p);}

@@ -36,6 +36,10 @@ const report=[];
     }
     if(u.pathname==='/territory/public')data={success:true,paises:[{pais_id:'ARG',nombre:'Argentina'}],provincias:[{provincia_id:'BUE',nombre:'Buenos Aires',pais_id:'ARG'}],ciudades:[{ciudad_id:'DOL',nombre:'Dolores',provincia_id:'BUE'}]};
     if(u.pathname==='/publication/confirmed'){const city=u.searchParams.get('ciudad_id');data={city,revision:1,confirmedCutoff:1000,validator:'a'.repeat(64),hasVetoes:false,stale:false,modules:Object.fromEntries(Object.entries(require(path.join(root,'plataforma','paquete-ciudad.js')).lists).map(([name,[field]])=>[name,{success:true,[field]:[]}]))};data.modules.guide.results=[{anunciante_id:'EXISTENTE',nombre:'Anuncio existente'},{anunciante_id:'OTRO',nombre:'Anuncio existente'}];}
+    if(u.pathname==='/commerce/delete-own'){
+     assert.equal(role,'PROPIETARIO');assert.equal(body.confirmar,'A');assert.equal(body.advertiserId,'A');
+     data={success:true,eliminado:'A',token:'RENOVADO',anunciantes:[]};
+    }
     if(u.pathname==='/advertiser/terms')data={success:true,aceptada:true,version:'2026-10-11',aceptacion:{usuario_id:person.suscriptor_id,version:'2026-10-11'}};
     if(u.pathname==='/events-new'&&action==='getFreeEventsPanelData')data={success:true,funcionalidades:{eventos_free:true},eventos_free:[],eventos_free_cant:3,eventos_free_limites:{altas_mensuales_max:3,activas_max:3,guardadas_max:6,usados:0},advertiser:{id:'A',nombre:'Anunciante de ensayo'},categorias:[],ciudades:[]};
     return route.fulfill({status:code,json:data,headers:{'Access-Control-Allow-Origin':'*'}});
@@ -48,6 +52,26 @@ const report=[];
  const claim=async p=>{await p.locator('#panel-reclamo.active').waitFor();await p.locator('#reclamo-anunciante:not([disabled])').waitFor();assert(!await p.locator('#reclamo-enviar').isVisible());await p.locator('#reclamo-anunciante').selectOption('EXISTENTE');assert(!await p.locator('#reclamo-enviar').isVisible());const motivo='Mi reclamo: información incorrecta & revisión';await p.locator('#reclamo-motivo').fill(motivo);const link=new URL(await p.locator('#reclamo-enviar').getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/5491150972086');assert.match(link.searchParams.get('text'),/Anunciante ID: EXISTENTE/);assert(link.searchParams.get('text').includes(motivo));assert(!link.searchParams.get('text').includes('FIXTURE-TOKEN'));await p.locator('#reclamo-envio details summary').click();assert(await p.locator('#reclamo-envio textarea').isVisible());const popup=p.waitForEvent('popup');await p.locator('#reclamo-enviar').click();const opened=await popup;await opened.waitForLoadState();assert.equal(new URL(opened.url()).pathname,'/5491150972086');assert.equal(new URL(opened.url()).searchParams.get('text'),link.searchParams.get('text'));await opened.close();await p.locator('#reclamo-motivo').fill('');assert(!await p.locator('#reclamo-enviar').isVisible());};
  const login=async p=>{await p.locator('#login-mail').fill(person.mail);await p.locator('#clave').fill('ensayo-local');await p.locator('#btnLogin').click();};
  try{
+  if(process.env.GLD_BAJA){
+   for(const role of ['PROPIETARIO','ADMINISTRADOR','MANAGER'])await scenario('P4-0041-T02 '+role,{stored:true,assigned:true,role},async(p,c)=>{
+    p.setDefaultTimeout(6000);
+    await p.goto(origin+'/anunciantes');
+    await openAdvertiser(p,{timeout:5000});
+    await p.locator('#dashboard-cuenta').evaluate(node=>node.open=true);
+    const button=p.locator('#btn-eliminar-anunciante'),count=()=>c.filter(x=>x.path==='/commerce/delete-own').length;
+    assert.equal(await button.isVisible(),role==='PROPIETARIO');
+    if(role!=='PROPIETARIO'){await button.evaluate(node=>node.click());assert.equal(count(),0);return;}
+    p.removeAllListeners('dialog');
+    p.once('dialog',dialog=>dialog.dismiss());
+    await button.click();assert.equal(count(),0);
+    p.once('dialog',dialog=>dialog.accept());
+    await button.click();
+    await p.locator('#panel-no-autorizado.active').waitFor();
+    assert.equal(count(),1);
+    assert.ok(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_session_v2')));
+   });
+   console.log('PASS P4-0041-T02 en Chromium');return;
+  }
   if(!process.env.GLD_ONLY_MUTATIONS){
   await scenario('Sin sesión: ingreso y contacto sin solicitudes internas',{},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio');await p.locator('#panel-login.active').waitFor();assert.equal(c.filter(x=>x.action==='session').length,0);await login(p);await claim(p);assert.equal(c.filter(x=>x.action==='login').length,1);assert.equal(c.filter(x=>x.action==='session').length,0);await p.waitForTimeout(100);assert(!c.some(x=>x.path==='/advertisers/claim-options'||x.path==='/support/requests'||x.action==='solicitar_anunciante'));});
   await scenario('Sesión guardada válida sin anunciante',{stored:true},async(p,c)=>{await p.goto(origin+'/reclamar-anuncio/');await claim(p);assert.equal(c.filter(x=>x.action==='session').length,1);});

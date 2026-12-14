@@ -97,16 +97,63 @@ try{
  // Real implementation with an isolated Firestore/KV/DO fixture: never production data.
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
+ if(process.argv.includes('--baja-propia')){
+  seed('anunciantes','B',{anunciante_id:'B',nombre:'Otro'});
+  seed('anunciantes_administracion','B',{nivel:4,aprobado:true});
+  seed('suscriptor_anunciante','B-S',{suscriptor_id:'S',anunciante_id:'B',rol:'MANAGER',activo:true});
+  for(const [id,rol] of [['M','MANAGER'],['D','ADMINISTRADOR']]){
+   seed('suscriptores',id,{mail:id+'@test.invalid',clave:'test-password',activo:true,email_verificado:true});
+   seed('suscriptor_anunciante','A-'+id,{suscriptor_id:id,anunciante_id:'A',rol,activo:true});
+  }
+ }
  await prepareRelationsFixture192(env);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
+ if(process.argv.includes('--baja-propia')){
+  const path='/commerce/delete-own',body={advertiserId:'A',confirmar:'A'};
+  const subscriber=structuredClone(rows.get('suscriptores/S'));
+  await assertStatus('owner',path,{...body,recuperar:true},409);
+  await assertStatus('owner',path,{...body,confirmar:'B'},400);
+  await assertStatus('owner',path,{advertiserId:'B',confirmar:'B'},403);
+  for(const id of ['M','D']){
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:id+'@test.invalid',clave:'test-password'})).j.token;
+   await assertStatus('owner',path,body,403);
+  }
+  ownerToken=(await ok('admin','/superadmin/advertisers/A/panel-access',{})).j.token;
+  await assertStatus('owner',path,body,401);
+  ownerToken=initialOwner;
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion,undefined);
+  const before={...physical};
+  const result=await ok('owner',path,body);
+  console.log('KV baja',Object.fromEntries(Object.keys(before).map(k=>[k,physical[k]-before[k]])));
+  assert.deepEqual(result.j.anunciantes.map(r=>r.anunciante_id),['B']);
+  for(const id of ['M','D'])assert.equal(rows.get('suscriptor_anunciante/A-'+id).activo,false);
+  assert.equal(rows.get('suscriptor_anunciante/B-S').activo,true);
+  assert.equal(rows.get('anunciantes/B').administracion_publicacion,undefined);
+  assert.equal(result.j.eliminado,'A');
+  assert.ok(result.j.token,'renovar cuenta');ownerToken=result.j.token;await ok('owner','/suscriptores',{action:'session'});
+  assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+  assert.equal(rows.get('publicidades/P').administracion_publicacion.estado,'ELIMINADA');
+  assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+  console.log('Baja',result.calls.map(c=>c.op).join(','));
+  const key='publication:recent:latest:v77:anunciantes:A';
+  values.delete(key);
+  const version=rows.get('anunciantes/A')._version;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+  await ok('owner',path,{...body,recuperar:true});
+  assert.equal(rows.get('anunciantes/A')._version,version);
+  assert.ok(values.has(key));
+  console.log('PASS baja y recuperación');
+  process.exit(0);
+ }
  values.set('admin:index:advertisers:v2',JSON.stringify({results:[{id:'A',nombre:'Comercio',aprobado:true,ciudad_ids:['D'],secret:'NO_PUBLICAR'}]}));
  const claimOptions=await assertStatus('owner','/advertisers/claim-options?q=Comercio',undefined,410);assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
  await assertStatus('public','/advertisers/claim-options',undefined,410);
  let grant=await ok('admin','/superadmin/advertisers/A/panel-access',{});
  const capability=grant.j.token;assert(!capability.includes('test-password'));assert.equal(grant.j.relacion.anunciante_id,'A');
  await assertStatus('public','/superadmin/advertisers/A/panel-access',{},401);
- ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
+ ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['D'],permisos:{acciones:[]},access_revision:'',role_revision:'',sv:0,persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
  ownerToken=capability;
  await ok('owner','/empleo/panel?anunciante_id=A');
  await assertStatus('owner','/empleo/panel',undefined,401);
