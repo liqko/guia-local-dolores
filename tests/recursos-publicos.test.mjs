@@ -36,6 +36,31 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
    const page=await readFile(join(stage,path),'utf8');
    assert.deepEqual(page.match(/<link\b[^>]*\brel=["'](?:shortcut )?icon["'][^>]*>/gi),['<link rel="icon" type="image/webp" href="'+first.files[logo]+'">'],path);
   }
+  const ecosystem=await readFile(join(stage,'plataforma/nosotros.html'),'utf8');
+  assert(!ecosystem.includes('data:image/webp;base64,'));
+  for(const [name,size] of [['ecosistema-acp-media.webp',28410],['ecosistema-acp-contenidos.webp',16902],['logo-nuevo-ar.webp',28958]]){
+   const original='/plataforma/assets/marca/'+name;
+   const versioned=first.files[original];
+   assert(versioned,name);
+   assert.equal(ecosystem.split('src="'+versioned+'"').length-1,2,name);
+   const source=await readFile(join(stage,original));
+   assert.equal(source.length,size,name);
+   assert.deepEqual(await readFile(join(stage,versioned)),source,name);
+  }
+  const imageHelper=first.files['/plataforma/imagenes-publicas.js'];
+  const cardLoader=first.files['/plataforma/tarjetas-imagenes.js'];
+  assert(imageHelper&&cardLoader);
+  const media=await readFile(join(stage,imageHelper),'utf8');
+  assert(media.includes("new URL('"+first.files[logo]+"'"));
+  for(const name of ['eventos','actividades','promos','farma_turnos','anunciantes']){
+   const page=await readFile(join(stage,'plataforma',name+'.html'),'utf8');
+   assert(page.includes('src="'+imageHelper+'"'),name+' normalización');
+   assert(page.includes('src="'+cardLoader+'"'),name+' carga compartida');
+  }
+  for(const name of ['login','administracion','carcasa']){
+   const page=await readFile(join(stage,'plataforma',name+'.html'),'utf8');
+   assert(page.includes('src="'+imageHelper+'"'),name+' normalización');
+  }
   const component=first.files['/plataforma/marca-global.js'];
   const brand=await readFile(join(stage,component),'utf8');
   assert(!/\bfetch\s*\(|DOMParser|gldPieCss|pie-componente\.txt/.test(brand),'No debe descargar otro documento');
@@ -78,6 +103,7 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   assert.equal(changedLogo.files[fondo],first.files[fondo]);
   assert.equal(changedLogo.files['/plataforma/assets/marca/pie-acp-media.png'],first.files['/plataforma/assets/marca/pie-acp-media.png']);
   assert.notEqual(changedLogo.files['/plataforma/marca-global.js'],component);
+  assert.notEqual(changedLogo.files['/plataforma/imagenes-publicas.js'],imageHelper);
   await writeFile(sourceLogo,saved);
   await reset();
   await writeFile(join(stage,'plataforma/territorio-cache.js'),'window.GLD_CATALOGO_TERRITORIAL={revision:2};');

@@ -10,6 +10,7 @@
 <script defer src="/plataforma/analytics-ga4.js?v=1"></script>
 <script src="/plataforma/publicidad-distribucion.js?v=194"></script>
 <script src="/plataforma/imagenes-publicas.js?v=89"></script>
+<script src="/plataforma/tarjetas-imagenes.js?v=145"></script>
 <script src="/plataforma/sesion-persistente.js?v=87"></script>
 <script src="/plataforma/consumo-v44.js?v=87"></script>
 
@@ -776,7 +777,7 @@ return u.toString();
 
   function getImages(a){
     return ['img1','img2','img3','img4','img5']
-      .map(k=>safeUrl(a && a[k]))
+      .map(k=>safeUrl(GLD_MEDIA.imageUrl(a && a[k])))
       .filter(Boolean);
   }
 
@@ -787,7 +788,7 @@ return u.toString();
     return `<div class="gallery" data-gallery="${index}">
       <img class="gallery-main" src="${escapeHtml(imgs[0])}" alt="${escapeHtml(a.nombre || 'Actividad')}" loading="lazy" data-full="${escapeHtml(imgs[0])}">
       ${imgs.length>1 ? `<div class="gallery-thumbs">${imgs.map((src,i)=>
-        `<img class="gallery-thumb ${i===0?'active':''}" src="${escapeHtml(src)}" alt="" loading="lazy" data-src="${escapeHtml(src)}">`
+        `<img class="gallery-thumb ${i===0?'active':''}" ${GLD_CARD_IMAGES.attributesFor(src,'gallery')} alt="" data-src="${escapeHtml(src)}">`
       ).join('')}</div>` : ''}
     </div>`;
   }
@@ -877,8 +878,8 @@ return u.toString();
   function renderCard(a,index){
  if(a.bloqueado18) return window.GLD_ADULT.card();
     const publisherName=String(a.anunciante_nombre||a.nombre_anunciante||a.organizador||'').trim();
-    const logo = safeUrl(a.logo_anunciante||a.logo_organizador);
-    const catLogo = safeUrl(a.logo_categoria);
+    const logo = safeUrl(GLD_MEDIA.imageUrl(a.logo_anunciante||a.logo_organizador));
+    const catLogo = safeUrl(GLD_MEDIA.imageUrl(a.logo_categoria));
     const ins = String(a.inscripcion || '').trim();
     const insUrl = safeUrl(ins);
 
@@ -886,7 +887,7 @@ return u.toString();
       <div class="card-head">
         <div class="organizer">
           
-          ${logo ? `<img class="organizer-logo" src="${escapeHtml(logo)}" alt="${escapeHtml(publisherName)}" loading="lazy">` : ''}
+          ${logo ? `<img class="organizer-logo" ${GLD_CARD_IMAGES.attributesFor(logo,'logo')} alt="${escapeHtml(publisherName)}">` : ''}
           <span class="organizer-name">${escapeHtml(publisherName)}</span>
         </div>
       </div>
@@ -896,7 +897,7 @@ return u.toString();
 
         ${a.categoria ? `<div class="category-group">
           <span class="category-chip">
-            ${catLogo ? `<img class="category-logo" src="${escapeHtml(catLogo)}" alt="">` : '<i class="ri-price-tag-3-line"></i>'}
+            ${catLogo ? `<img class="category-logo" ${GLD_CARD_IMAGES.attributesFor(catLogo,'insignia')} alt="">` : '<i class="ri-price-tag-3-line"></i>'}
             ${escapeHtml(a.categoria)}
           </span>
         </div>` : ''}
@@ -919,6 +920,7 @@ return u.toString();
 
     const cont = document.getElementById('activities');
     if(!cont) return;
+    GLD_CARD_IMAGES.reset();
 
     if(!total){
       cont.innerHTML = '<div class="empty">No encontramos actividades para los filtros seleccionados.</div>';
@@ -947,6 +949,7 @@ return u.toString();
     if(!publicidadContexto.constrained&&slice.length<=cada&&bannerSeq[0])parts.push(renderBanner(bannerSeq[0],'final-corto'));
     if(publicidadDistribucion194.habilitado)parts.push(window.GLD_PUBLICIDAD.exceptionalHtml(banners,bannerSeq,publicidadContexto));
     cont.innerHTML = parts.join('');
+    GLD_CARD_IMAGES.refresh(cont);
 
     bindGalleries();
     initActivityBanners();

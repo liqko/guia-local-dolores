@@ -202,6 +202,36 @@ async function fromLive(p){
    const ids=new Set(book.modules.events.events.map(e=>String(e.evento_id||e.id)));
    assert((await frame.evaluate(()=>eventosData.map(e=>String(e.evento_id||e.id)))).every(id=>ids.has(id)),'Fichas de la publicación real');
   }
+  // P4-0036-T01: medir renderizado de las imágenes reales de Eventos en
+  // el mismo navegador aislado, incluyendo carga diferida y recuperaciones.
+  if(candidate&&process.env.GLD_IMAGE_AUDIT==='1'){
+   const images=frame.locator('#events img');
+   const results=[];
+   for(let i=0,n=await images.count();i<n;i++){
+    const img=images.nth(i);
+    if(!await img.isVisible())continue;
+    await img.scrollIntoViewIfNeeded({timeout:5000});
+    const data=await img.evaluate(async el=>{
+     const start=Date.now();
+     while(Date.now()-start<8000&&(!el.currentSrc||!el.complete))await new Promise(r=>setTimeout(r,50));
+     return {source:el.currentSrc||el.getAttribute('src')||el.dataset.gldImageSrc||'',kind:el.className,complete:el.complete,loaded:el.naturalWidth>0,width:el.naturalWidth,height:el.naturalHeight};
+    });
+    results.push(data);
+   }
+   report.imageAudit={rendered:results.length,loaded:results.filter(x=>x.loaded).length,failed:results.filter(x=>!x.loaded),images:results};
+   const imageStep=await finish('eventos: visualización y consumo de imágenes de la edición real');
+   const imageRows=[...events.rows,...imageStep.rows].filter(x=>x.resource==='image');
+   report.imageAudit.network={requestsObserved:imageRows.length,bodyBytesObserved:imageRows.reduce((sum,x)=>sum+(x.bodyBytes||0),0),unknownSizes:imageRows.filter(x=>x.bodyBytes==null).length};
+   const legacy='1q04mtX9xZEa3Q9o9y1gLLAkdIvSs-XpB';
+   const registered=book.modules.events.events.some(e=>String(e.logo_organizador||'').includes(legacy));
+   const visible=await frame.locator('.free-shared-logo').count();
+   if(registered&&visible){
+    const brand=results.filter(x=>String(x.kind).includes('free-shared-logo')&&x.source.includes('-logo-nuevo-ar.webp'));
+    assert(brand.length>0&&brand.every(x=>x.loaded),'Logo institucional Free debe cargar desde recurso canónico');
+    assert(!imageRows.some(x=>x.url.includes(legacy)),'No volver a descargar el logo obsoleto');
+   }
+   console.log('P4-0036-T01 imágenes reales',JSON.stringify(report.imageAudit));
+  }
   await frame.locator('#search').fill('Dolores');await frame.locator('#search').fill('');
   const options=await frame.locator('#categoryFilter option').evaluateAll(o=>o.map(x=>x.value).filter(Boolean));
   if(options.length){await frame.locator('#categoryFilter').selectOption(options[0]);await frame.locator('#categoryFilter').selectOption('');}
