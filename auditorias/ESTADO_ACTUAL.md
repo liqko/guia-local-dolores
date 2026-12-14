@@ -1,4 +1,15 @@
-## 14/12/2026 — #160: Worker 250 completo, probado y listo para instalar (sin desplegar)
+## 14/12/2026 — #160: Worker 250 integrado, publicado y verificado parcialmente en producción
+
+- Integración autorizada en `main`: PR #160 fusionado y cerrado en commit `96a3a0a9a50e9ae502f781d027e6956ed045e56a` (sin conflictos concurrentes; `worker/worker.txt` blob `28e19dc612c752d03c2a15f93da2d2b269c94382` intacto).
+- Publicación oficial completada en GitHub Actions sobre `96a3a0a9`: `Deploy to Firebase Hosting on merge` ([49418557169](https://github.com/liqko/guia-local-dolores/actions/runs/49418557169)) aprobado, versión Hosting activada `sites/anunciantes-guialocal/versions/d507369264c12952` (anterior `65e0f1c4102d7b9a`, 10 solicitudes Hosting, 265.753 bytes subidos, coordinador DO 13 filas leídas / 5 escritas; SEO vigente conservado); `Contrato transversal` (`49418556987`) y `Worker - diagnósticos` (`49418557002`) aprobados.
+- Verificación productiva acreditada sin credenciales administrativas:
+  - Worker instalado en Cloudflare (`https://login.liqkoargentina.workers.dev`): responde `x-gld-worker-version: 250`.
+  - Hosting activo (`https://anunciantes-guialocal.web.app/plataforma/administracion`): HTTP 200 (822.355 bytes) con `ghFarmaciaForm250`, `ghCatalogCan250`, `ghCatalogControl250`, `ghCanAssignRoles155` y `Ver ciclos inactivos / gestionar`.
+  - Seguridad sin sesión en rutas modificadas (`/superadmin/farmacias`, `/superadmin/catalogos`, `/superadmin/roles`): HTTP 401 con 0 lecturas Firestore, 0 KV, 0 DO y 1 solicitud Worker.
+  - Consumo real medido en producción — `GET /farmacias?action=ciclo&ciudad_id=DOL (BUE - ARG)` (`request_id: b5bf5fac-3eb1-417f-99c5-68414a7ed9bf`): HTTP 200 (8.507 bytes, `x-gld-source: confirmed-publication`), Firestore 0 lecturas/escrituras/borrados, KV 0, Worker 1, DO `public_store` 2 llamadas / 17 filas SQL leídas / 0 escritas (`city-book-archive-read232`: 16; `city-book-veto-read235`: 1). `GET /publication/confirmed`: HTTP 200, Firestore 0, KV 0, Worker 1, DO `public_store` 1 llamada / 2 filas leídas / 0 escritas. CPU, duración DO GB-s y almacenamiento persistente: no expuestos en cabecera HTTP (`INCOMPLETO`).
+- Bloqueo externo verificable: el entorno y GitHub Actions no cuentan con credenciales de sesión de Gran Hermano, por lo que las pruebas autenticadas en vivo y consumos productivos autenticados de mutaciones de Farmacias (`incluir_inactivos=1`, alta/edición/desactivación), CRUD de los 5 catálogos especializados y asignación/revocación de roles quedan pendientes de comprobación autenticada por el titular en Producción.
+
+## 14/12/2026 — #160: Worker 250 completo, probado y listo para instalar (histórico previo al despliegue)
 
 - Base main `13392cd65b904335c240e3a0d3228e5c6c823b6a`, Worker 249 oficial intacto en `main`. Rama exclusiva `candidato-157-125`, PR #160; candidato probado `991882791c8c3e47de62650e97cc8fce94799f73`, Worker 250 blob `28e19dc612c752d03c2a15f93da2d2b269c94382`. Sin integración, sin instalación en Cloudflare y sin publicación en Hosting.
 - Implementado en Worker (`worker/worker.txt`) y Gran Hermano (`plataforma/administracion.html`):
