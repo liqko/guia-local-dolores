@@ -16,7 +16,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Panel de administración general · Guía Local</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2712%27 fill=%27%23006699%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-family=%27Arial%27 font-weight=%27bold%27 font-size=%2728%27 fill=%27white%27%3EGL%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp">
   <style>
     .gh-access155 label{display:block}.gh-access155 button{display:block;width:100%;margin:10px 0}.gh-access155 .vertical-checks{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
     *{box-sizing:border-box}
@@ -131,7 +131,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
     <p>Ingresá con tu cuenta de Suscriptor habilitada para administración.</p>
     <input id="mail" type="email" placeholder="Mail">
     <input id="clave" type="password" placeholder="Contraseña">
-    <label>Rol de acceso<select id="ghLoginPerfil125"><option value="">Automático</option><option value="ADMINISTRADOR">Administrador</option><option value="LIDER_TERRITORIAL">Líder Territorial</option><option value="ASESOR_COMERCIAL">Asesor Comercial</option></select></label>
+    <label>Rol de acceso<select id="ghLoginPerfil125"><option value="">Automático</option><option value="ADMINISTRADOR">Administrador de Plataforma</option><option value="LIDER_TERRITORIAL">Líder Territorial</option><option value="ASESOR_COMERCIAL">Asesor Comercial</option></select></label>
     <button id="btnLogin">Ingresar</button>
     
     <div id="loginMsg"></div>
@@ -631,7 +631,7 @@ function ghApplyAccessV72(){
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
  const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
  document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
- const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>['Efemérides.consultar','Efemérides.administrar'].includes(action)),farmacias:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.consultar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local&&!grants.includes('Anunciantes.consultar')?'none':'';
@@ -639,7 +639,7 @@ function ghApplyAccessV72(){
  if(local){document.querySelectorAll('[name="ghCotizarModo185"][value="contratacion"],#ghCotizarTelefono185').forEach(el=>{el.disabled=true;el.closest('label').hidden=true;});document.querySelectorAll('[onclick="ghCotizarEnviar185()"],[onclick="ghCotizarCopiar171()"]').forEach(el=>el.hidden=true);}
  if(local)document.getElementById('anuFicha').classList.add('hidden');
 }
-const GH_INTERNAL_LABELS183={ADMINISTRADOR:'Administrador',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial'};
+const GH_INTERNAL_LABELS183={ADMINISTRADOR:'Administrador de Plataforma',LIDER_TERRITORIAL:'Líder Territorial',ASESOR_COMERCIAL:'Asesor Comercial'};
 let GH_ROLE_SEARCH183=0;
 async function ghRolesAbrirPersona183(row){
  const form=await ghRolesCargarAsignacion183();
@@ -1340,6 +1340,21 @@ async function ghFarmaciasConsultar(){
    });
    if(!list.children.length){const li=document.createElement('li');li.textContent='Sin farmacias participantes.';list.appendChild(li);}
    details.append(summary,info,list);box.appendChild(details);
+   if(cycle.ciclo_id&&(['SUPERADMIN','SUPERADMIN_PRINCIPAL'].includes(GH_ADMIN_ACCESS.rol)||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Farmacias.eliminar'))){
+    const remove=document.createElement('button');
+    remove.type='button';remove.textContent='Eliminar ciclo';
+    remove.onclick=async()=>{
+     if(!confirm('¿Eliminar el ciclo de turnos de '+city+' iniciado el '+cycle.fecha_inicio+'? Se conservan las farmacias y las sedes.'))return;
+     remove.disabled=true;
+     try{
+      const result=await ghAdminRequest_('/farmacias',{action:'eliminar',ciclo_id:cycle.ciclo_id,ciudad_id:city},'POST');
+      if(!result.eliminado)throw Error(result.message||'No se pudo eliminar el ciclo.');
+      details.replaceChildren('Ciclo eliminado. Los turnos publicados se actualizarán en el próximo corte.');
+      details.open=true;
+     }catch(error){remove.disabled=false;alert(error.message);}
+    };
+    details.appendChild(remove);
+   }
   });
  }catch(e){box.textContent=e.message||'Error consultando Farmacias.';}
  informarAltura();
@@ -3946,7 +3961,7 @@ function ghRoleActionGroups183(keys,selected,labels,attributes,locked){
   const name=labels[group]||group;
   return '<fieldset class="item" data-gh-role-group183><legend><strong>'+esc(name)+'</strong></legend>'+
    '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-gh-role-all183 '+(actions.every(locked)?'disabled':'')+'> Todas</label>'+
-   actions.map(key=>{const action=key.split('.').slice(1).join('.');const label=action.charAt(0).toUpperCase()+action.slice(1);return '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-gh-role-item183 '+attributes(key)+' '+(selected.includes(key)?'checked ':'')+(locked(key)?'disabled':'')+' aria-label="'+esc(name+' · '+label)+'"> '+esc(label)+'</label>';}).join('')+'</fieldset>';
+   actions.map(key=>{const action=key.split('.').slice(1).join('.');const label=key==='modificar_datos.eliminar'?'Eliminar sede':key==='modificar_datos.publicar'?'Cambiar actividad del anuncio':action.charAt(0).toUpperCase()+action.slice(1);return '<label style="display:flex;align-items:center;gap:8px"><input type="checkbox" data-gh-role-item183 '+attributes(key)+' '+(selected.includes(key)?'checked ':'')+(locked(key)?'disabled':'')+' aria-label="'+esc(name+' · '+label)+'"> '+esc(label)+'</label>';}).join('')+'</fieldset>';
  }).join('');
 }
 function ghRoleBindGroups183(host){
@@ -3972,8 +3987,8 @@ async function ghRolesCargar183(force=false){
   if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw Error('El servidor no entregó las funcionalidades.');
   const canEdit=GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
   const labels={modificar_datos:'Datos y sedes',empleo:'Empleo',promos:'Promociones',eventos:'Eventos VIP',eventos_free:'Eventos Free',actividades:'Actividades',publicidad:'Publicidad',turnos_farma:'Farmacias',efemerides:'Efemérides',equipo:'Equipo'};
-  const internalProfiles=[['SUPERADMIN','Administrador General'],['ADMINISTRADOR','Administrador'],['LIDER_TERRITORIAL','Líder Territorial'],['ASESOR_COMERCIAL','Asesor Comercial']];
-  const advertiserProfiles=[['PROPIETARIO','Propietario'],['ADMINISTRADOR','Administrador'],['MANAGER','Manager']];
+  const internalProfiles=[['SUPERADMIN','Administrador General'],['ADMINISTRADOR','Administrador de Plataforma'],['LIDER_TERRITORIAL','Líder Territorial'],['ASESOR_COMERCIAL','Asesor Comercial']];
+  const advertiserProfiles=[['PROPIETARIO','Propietario'],['ADMINISTRADOR','Administrador de Anuncio'],['MANAGER','Manager']];
   if(!data.advertiserSupported||!data.advertiserRoles||!data.advertiserActionSupported||!data.advertiserActions||!Array.isArray(data.advertiserActionLocked))throw Error('No está disponible la matriz de Anunciante.');
   const roleBlock=(label,groups)=>'<details class="item"><summary><strong>'+esc(label)+'</strong></summary>'+groups+'</details>';
   const internal=internalProfiles.map(([role,label])=>{

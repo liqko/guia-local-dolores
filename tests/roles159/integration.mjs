@@ -97,16 +97,132 @@ try{
  // Real implementation with an isolated Firestore/KV/DO fixture: never production data.
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
+ if(process.argv.includes('--eliminar-ciclo')){
+  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'TURNOS_FARMA',turnos_farma:'D'});
+  for(const [id,aid,city] of [['F','A','D'],['G','B','D'],['H','A','X']]){
+   seed('farmacias_ciclos',id,{ciclo_id:id,anunciante_id:aid,ciudad_id:city,activo:true});
+   seed('farmacias_ciclo_sedes',id+'__SED',{ciclo_id:id,sede_id:'SED'});
+  }
+  await prepareRelationsFixture192(env);
+  const session=keys=>sign({sid:'M',typ:'GLD_SUBSCRIBER',persistent:true,sv:0,auth:[{rol:'MANAGER',anunciante_id:'A',activo:true,permisos_definidos:true,permisos:'TURNOS_FARMA',permisos_accion:keys}]});
+  const remove=(ciclo_id,status,ciudad_id='D')=>assertStatus('owner','/farmacias',{action:'eliminar',advertiserId:'A',ciclo_id,ciudad_id},status);
+  for(const keys of [undefined,[],['turnos_farma.editar']]){
+   ownerToken=session(keys);
+   await remove('F',403);
+  }
+  ownerToken=session(['turnos_farma.eliminar']);
+  await remove('G',403);
+  await remove('H',403);
+  await remove('H',403,'X');
+  assert.equal((await remove('F',200)).j.eliminado,true);
+  assert(!rows.has('farmacias_ciclos/F')&&!rows.has('farmacias_ciclo_sedes/F__SED'));
+  assert(rows.has('anunciantes_sedes/SED')&&rows.has('farmacias_ciclos/G')&&rows.has('farmacias_ciclos/H'));
+  console.log('PASS #160 baja expresa del ciclo y aislamiento de ciudad, anunciante y sedes');
+  process.exit(0);
+ }
+ if(process.argv.includes('--baja-propia')){
+  const guide=JSON.parse(values.get('guide:city:v1:D'));
+  guide.anunciantes.push({...guide.anunciantes[0],id:'B',nombre:'Otro',sedes:[{sede_id:'SED-B',ciudad_id:'D',estado:'ACTIVA'}]});
+  seed('anunciantes_sedes','SED-B',{anunciante_id:'B',ciudad_id:'D',sede_id:'SED-B'});
+  values.set('guide:city:v1:D',JSON.stringify(guide));
+  rows.get('publicidades/P').estado='ACTIVA';
+  values.set('publicity:contract:v101:A',JSON.stringify({habilitada:true,activas_max:1,ciudades_sin_limite:true,categorias_sin_limite:true,permite_imagen:true,nivel:6,reglas_version:147}));
+  seed('anunciantes','B',{anunciante_id:'B',nombre:'Otro'});
+  seed('anunciantes_administracion','B',{nivel:4,aprobado:true});
+  seed('suscriptor_anunciante','B-S',{suscriptor_id:'S',anunciante_id:'B',rol:'MANAGER',activo:true});
+  for(const [id,rol] of [['M','MANAGER'],['D','ADMINISTRADOR']]){
+   seed('suscriptores',id,{mail:id+'@test.invalid',clave:'test-password',activo:true,email_verificado:true});
+   seed('suscriptor_anunciante','A-'+id,{suscriptor_id:id,anunciante_id:'A',rol,activo:true});
+  }
+ }
  await prepareRelationsFixture192(env);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
+ if(process.argv.includes('--baja-propia')){
+  const path='/commerce/delete-own',body={advertiserId:'A',confirmar:'A'};
+  const subscriber=structuredClone(rows.get('suscriptores/S'));
+  await assertStatus('owner',path,{...body,recuperar:true},409);
+  await assertStatus('owner',path,{...body,confirmar:'B'},400);
+  await assertStatus('owner',path,{advertiserId:'B',confirmar:'B'},403);
+  for(const id of ['M','D']){
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:id+'@test.invalid',clave:'test-password'})).j.token;
+   await assertStatus('owner',path,body,403);
+  }
+  ownerToken=(await ok('admin','/superadmin/advertisers/A/panel-access',{})).j.token;
+  await assertStatus('owner',path,body,401);
+  ownerToken=initialOwner;
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion,undefined);
+  const {source}=await import('../observabilidad/worker-source.mjs');
+  const {coordinatedCities119}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {coordinatedCities119};').toString('base64'));
+  const readPublic=async()=>{
+   const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+   const guide=JSON.parse(await store.get('guide:city:v1:D'));
+   const ads=JSON.parse(await store.get('publicity:city:v2:D'));
+   return [guide.anunciantes.map(r=>r.id),ads.publicidades.map(r=>r.id)];
+  };
+  const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+  await store.get('guide:city:v1:D');
+  await store.put('guide:city:v1:D',values.get('guide:city:v1:D'));
+  await store.get('publicity:city:v2:D');
+  await store.put('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),nivel:6,cta_tipo:'FICHA_ANUNCIANTE',media:[],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_id:'GENERAL'}]}]}));
+  assert.deepEqual(await readPublic(),[['A','B'],['P']]);
+
+  const key='publication:recent:latest:v77:anunciantes:A';
+  if(process.argv.includes('--interrumpir')){
+   const write=env.GLD_CACHE_KV.put;
+   let interrupted=false;
+   env.GLD_CACHE_KV.put=async(k,...args)=>{
+    if(k===key){interrupted=true;throw Error('Interrupción de proyección simulada');}
+    return write(k,...args);
+   };
+   const failure=await as('owner',path,body);
+   assert.equal(interrupted,true);
+   assert.ok(failure.r.status>=400);
+   env.GLD_CACHE_KV.put=write;
+   const version=rows.get('anunciantes/A')._version;
+   assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+   assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+   assert.ok(!values.has(key));
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+   await ok('owner',path,{...body,recuperar:true});
+   assert.equal(rows.get('anunciantes/A')._version,version);
+   assert.ok(values.has(key));
+   assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+   assert.deepEqual(await readPublic(),[['B'],[]]);
+   console.log('PASS recuperación tras interrupción de KV');
+   process.exit(0);
+  }
+  const before={...physical};
+  const result=await ok('owner',path,body);
+  console.log('KV baja',Object.fromEntries(Object.keys(before).map(k=>[k,physical[k]-before[k]])));
+  assert.deepEqual(await readPublic(),[['B'],[]]);
+  assert.deepEqual(result.j.anunciantes.map(r=>r.anunciante_id),['B']);
+  for(const id of ['M','D'])assert.equal(rows.get('suscriptor_anunciante/A-'+id).activo,false);
+  assert.equal(rows.get('suscriptor_anunciante/B-S').activo,true);
+  assert.equal(rows.get('anunciantes/B').administracion_publicacion,undefined);
+  assert.equal(result.j.eliminado,'A');
+  assert.ok(result.j.token,'renovar cuenta');ownerToken=result.j.token;await ok('owner','/suscriptores',{action:'session'});
+  assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+  assert.equal(rows.get('publicidades/P').administracion_publicacion.estado,'ELIMINADA');
+  assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+  console.log('Baja',result.calls.map(c=>c.op).join(','));
+  values.delete(key);
+  const version=rows.get('anunciantes/A')._version;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+  await ok('owner',path,{...body,recuperar:true});
+  assert.equal(rows.get('anunciantes/A')._version,version);
+  assert.ok(values.has(key));
+  console.log('PASS baja y recuperación');
+  process.exit(0);
+ }
  values.set('admin:index:advertisers:v2',JSON.stringify({results:[{id:'A',nombre:'Comercio',aprobado:true,ciudad_ids:['D'],secret:'NO_PUBLICAR'}]}));
  const claimOptions=await assertStatus('owner','/advertisers/claim-options?q=Comercio',undefined,410);assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
  await assertStatus('public','/advertisers/claim-options',undefined,410);
  let grant=await ok('admin','/superadmin/advertisers/A/panel-access',{});
  const capability=grant.j.token;assert(!capability.includes('test-password'));assert.equal(grant.j.relacion.anunciante_id,'A');
  await assertStatus('public','/superadmin/advertisers/A/panel-access',{},401);
- ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
+ ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['D'],permisos:{acciones:[]},access_revision:'',role_revision:'',sv:0,persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
  ownerToken=capability;
  await ok('owner','/empleo/panel?anunciante_id=A');
  await assertStatus('owner','/empleo/panel',undefined,401);

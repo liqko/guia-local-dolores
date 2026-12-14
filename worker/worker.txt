@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 248             ║
-// ║          VERSIÓN 248 · ROLES Y FACULTADES                             ║
+// ║                GUÍA LOCAL DOLORES · WORKER 249             ║
+// ║          VERSIÓN 249 · ROLES Y FACULTADES                             ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '248';
+const WORKER_VERSION = '249';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -3944,16 +3944,7 @@ async function subscriberSession({ env, request: request2 }) {
     persistent: s.persistent === true
   };
 }
-const ADVERTISER_MODULES155 = {
-    empleo: ["EMPLEO"],
-    promos: ["PROMOS"],
-    eventos: ["EVENTOS"],
-    eventos_free: ["EVENTOS_FREE", "EV_FREE", "EVFREE"],
-    actividades: ["ACTIVIDADES"],
-    publicidad: ["PUBLICIDAD"],
-    turnos_farma: ["TURNOS_FARMA", "FARMACIAS", "FARMACIA"],
-    efemerides: ["EFEMERIDES", "EF LOCAL", "EF GENERAL", "EF_LOCAL", "EF_GENERAL"]
-};
+
 /** @param {{ok?:boolean,auth?:GLDRecord228[],admin_panel?:boolean,aid?:unknown}|null|undefined} session2 @param {GLDCommonPorts228['advertiserId']} advertiserId @param {string} moduleName */
 function sessionAllows(session2, advertiserId, moduleName, { write = false } = {}) {
   if (!session2 || !session2.ok) return false;
@@ -5676,7 +5667,7 @@ function aidOf2(url, b = {}) {
 function farmFeatureEnabled(admin){
   // Mismos nombres históricos que habilitan la pestaña del panel.
   const normalize=(/** @type {unknown} */ v)=>String(v??"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
-  const aliases=new Set(["TURNOSFARMA","FARMACIA","FARMACIAS","FARMACIASTURNO","FARMACIASDETURNO"]);
+  const aliases=new Set(ADVERTISER_MODULES155.turnos_farma.map(normalize));
   const configured=admin?.funcionalidades;
   const raw=Array.isArray(configured)?configured:String(configured??"").trim().split(/[;,|\n]/);
   if(raw.some((/** @type {unknown} */ v)=>aliases.has(normalize(v))))return true;
@@ -8686,6 +8677,7 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
   if(!id)id="FAR-"+crypto.randomUUID();
 
   const previousCity=text(current&&current.ciudad_id);
+  if(previousCity&&!allowedCityIds.includes(previousCity))throw httpError("El ciclo pertenece a otra jurisdicción.",403);
   const hasParts=Array.isArray(payload.participantes);
   const load=async()=>{
     const participantes=await db.queryEqual("farmacias_ciclo_sedes","ciclo_id",id,500);
@@ -8808,13 +8800,21 @@ async function routePanelV15(ctx) {
     const clone = request2.clone();
     const body = await bodyOf13(clone);
     const action = actionOf9(url, body);
-    if (action === "guardar_ciclo") {
+    if (action === "guardar_ciclo" || action === "eliminar") {
       const aid = aidOf9(url, body);
       if (!aid) return json({ success: false, message: "Falta advertiserId" }, 400);
       const s = await verifySubscriberSession(env, request2);
       if (!s.ok) return json({ success: false, message: s.message }, 401);
       if (!sessionAllows(s, aid, "turnos_farma", { write: true })) {
         return json({ success: false, message: "No tenés permiso para modificar Farmacias de turno." }, 403);
+      }
+      if(action==='eliminar'){
+        if(!advertiserActionAllowed155(s,aid,'turnos_farma',['eliminar']))throw httpError('No podés eliminar ciclos.',403);
+        const reader=db.panelReadDb?db.panelReadDb():db;
+        const admin=await reader.get('anunciantes_administracion',aid);
+        if(!admin||!farmFeatureEnabled(admin))throw httpError('Farmacias de turno no habilitado.',403);
+        const cities=await farmCityScope232(admin,cache,env);
+        return deleteFarmCycle249(ctx,body,cities.map((/** @type {GLDRecord228} */ city)=>String(city.ciudad_id||city.id)),aid);
       }
       return json(await farmSaveCycleV3({
         db,
@@ -10833,7 +10833,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'read-relations',sid?:string,aid?:string}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
- * | {kind:'commitPatches',entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
+ * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
  */
 class PrivateRoles192 {
  /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void}}} state @param {GLDActorEnvironment231} env @param {(() => GLDSourceDb228)|null} [sourceFactory] */
@@ -11071,6 +11071,13 @@ class PrivateRoles192 {
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
   if(!refs.length&&!body.revoke)throw Error('La operación no corresponde al almacén privado');
   const revoke=new Set(body.revoke?.sids||[]);
+  // JSON between Worker and role actor drops symbol keys. Restore only
+  // server-authorized, versioned withdrawals from the ownership transaction.
+  if(body.kind==='commitPatches')for(const index of body.authorizedRetirements||[]){
+   const entry=body.entries[index],authority=retirement249(entry?.patch);
+   if(!entry?.options?.updateTime||!PUBLICATION_COLLECTIONS.has(entry.collection)||authority?.estado!=='ELIMINADA'||!authority.baja_propia||Object.keys(entry.patch||{}).length!==1)throw httpError('Baja no autorizada.',403);
+   entry.options[PUBLICATION_AUTHORITY_WRITE]=true;
+  }
   if(body.kind==='commitPatches')for(const entry of body.entries){
    // Explicit individual grants must still fit the CURRENT general policy at
    // the serialized authority, before revoking any session or writing source.
@@ -11158,7 +11165,7 @@ function roleSourceDb192(db,/** @type {GLDActorEnvironment231} */ env){return {.
  prepareRelationshipAuthority192:()=>roleActor192(env,{kind:'prepare-relations'}),
  patch:(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={},revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>ROLE_SOURCE192.has(c)||revoke?roleActor192(env,{kind:'patch',collection:c,id,patch,options,revoke}):db.patch(c,id,patch,options),
  delete:(/** @type {string} */ c,/** @type {string} */ id,options={},revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>ROLE_SOURCE192.has(c)||revoke?roleActor192(env,{kind:'delete',collection:c,id,options,revoke}):db.delete(c,id,options),
- commitPatches:(/** @type {GLDSourceMutation231[]} */ entries,revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>entries.some(e=>ROLE_SOURCE192.has(e.collection))||revoke?roleActor192(env,{kind:'commitPatches',entries,revoke}):db.commitPatches(entries)
+ commitPatches:(/** @type {GLDSourceMutation231[]} */ entries,revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>entries.some(e=>ROLE_SOURCE192.has(e.collection))||revoke?roleActor192(env,{kind:'commitPatches',entries,revoke,authorizedRetirements:entries.flatMap((e,i)=>e.options?.[PUBLICATION_AUTHORITY_WRITE]===true?[i]:[])}):db.commitPatches(entries)
 };}
 /** @param {{env:GLDActorEnvironment231,db:GLDCommerceDb231}} ctx */
 async function rolesRead192(ctx,sid='',canonical=false){
@@ -11738,8 +11745,6 @@ function filterAdminPendingV71(result,auth) {
 }
 
 
-const ROLE_CATALOG155={"Territorio":["consultar","crear","modificar","habilitar","deshabilitar"],"Catálogos":["consultar","crear","modificar","eliminar"],"Anunciantes":["consultar","crear","modificar","aprobar","rechazar","suspender","eliminar"],"Suscriptores":["consultar","modificar","gestionar solicitudes"],"Eventos":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Actividades":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Publicidad":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Promociones":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Empleo":["consultar","aprobar","rechazar","modificar","pausar","eliminar"],"Contenido +18":["consultar","aprobar","rechazar"],"Soporte":["consultar","atender","resolver","cerrar"],"Farmacias":["consultar","configurar","modificar"],"Efemérides":["consultar","administrar"],"Personal":["consultar","asignar moderadores","asignar vendedores","asignar administradores","asignar líderes territoriales","asignar asesores comerciales"],"Configuración":["consultar","modificar"],"Auditoría":["consultar"],"Comercial":["consultar","calcular","modificar"]};
-const ROLE_SUPPORTED155=new Set(["Empleo.consultar","Empleo.aprobar","Empleo.rechazar","Empleo.pausar","Empleo.eliminar","Territorio.consultar","Personal.consultar","Personal.asignar administradores","Eventos.consultar","Actividades.consultar","Anunciantes.consultar","Publicidad.consultar","Promociones.consultar","Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar","Personal.asignar líderes territoriales","Personal.asignar asesores comerciales","Anunciantes.suspender","Anunciantes.eliminar","Eventos.pausar","Eventos.eliminar","Actividades.pausar","Actividades.eliminar","Publicidad.pausar","Publicidad.eliminar","Promociones.pausar","Promociones.eliminar","Efemérides.consultar","Efemérides.administrar","Catálogos.consultar","Suscriptores.consultar","Farmacias.consultar","Comercial.consultar","Comercial.calcular","Comercial.modificar"]);
 const ROLE_DEFAULT155={"LIDER_TERRITORIAL":[],"ASESOR_COMERCIAL":[],"ADMINISTRADOR":["Eventos.aprobar","Eventos.rechazar","Actividades.aprobar","Actividades.rechazar","Anunciantes.aprobar","Anunciantes.rechazar","Anunciantes.modificar","Publicidad.aprobar","Publicidad.rechazar","Promociones.aprobar","Promociones.rechazar"],"MODERADOR":[],"VENDEDOR":[]};
 const ROLE_SET155=["SUPERADMIN","ADMINISTRADOR","LIDER_TERRITORIAL","ASESOR_COMERCIAL"];
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
@@ -11775,41 +11780,6 @@ function roleAssignmentVisible155(auth,row){
  return adminCityIdsV71(row.ciudades).every(city=>adminCityIdsV71(auth.ciudades).includes(city));
 }
 const ROLE_POLICY_KEYS155=[...ROLE_SET155.filter(role=>role!=="SUPERADMIN"),...ROLE_HISTORICAL155];
-const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
-// Global mutations and sensitive account operations retain their existing superior authority.
-const ROLE_RESERVED155=/** @type {Record<string,string>} */ ({
- 'Territorio.crear':'Alta de jurisdicciones en la autoridad territorial global.',
- 'Territorio.modificar':'Puede alterar identidades y distribución de la edición territorial.',
- 'Territorio.habilitar':'Activación global de una jurisdicción y su publicación.',
- 'Territorio.deshabilitar':'Desactivación global de una jurisdicción y su publicación.',
- 'Catálogos.crear':'Catálogo compartido por todas las ciudades.',
- 'Catálogos.modificar':'Catálogo compartido por todas las ciudades.',
- 'Catálogos.eliminar':'Catálogo compartido por todas las ciudades.',
- 'Anunciantes.crear':'Alta administrativa con titularidad, nivel y habilitaciones comerciales.',
- 'Suscriptores.gestionar solicitudes':'Historial de soporte y resolución de casos existentes reservados; nueva recepción interna sustituida por WhatsApp.',
- 'Eventos.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
- 'Actividades.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
- 'Publicidad.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante, con restricciones comerciales.',
- 'Promociones.modificar':'Edición por titular o acceso administrativo superior al panel del anunciante.',
- 'Empleo.modificar':'Edición de publicaciones de anunciantes mediante su panel o acceso superior; publicaciones personales a cargo de su titular.',
- 'Farmacias.configurar':'Habilitación y ámbito comercial en la administración superior del anunciante.',
- 'Farmacias.modificar':'Edición de ciclos mediante el panel del anunciante habilitado o acceso superior, con las ciudades autorizadas.' ,
- 'Contenido +18.consultar':'Cola de revisión reservada y datos sensibles.',
- 'Contenido +18.aprobar':'Revisión de contenido reservada.',
- 'Contenido +18.rechazar':'Revisión de contenido reservada.',
- 'Soporte.consultar':'Historial y revisiones sin jurisdicción territorial verificable.',
- 'Soporte.atender':'Conversación histórica y recuperación de cuentas sin jurisdicción verificable.',
- 'Soporte.resolver':'Puede afectar revisiones definitivas y recuperación de cuentas.',
- 'Soporte.cerrar':'Cierre de expedientes históricos sin jurisdicción territorial verificable.',
- 'Configuración.consultar':'Configuración privada global, precios y reglas de plataforma.',
- 'Configuración.modificar':'Reglas globales y autoridad de permisos.',
- 'Auditoría.consultar':'Diagnósticos privados y capacidades reservadas a la cuenta principal.'
-});
-const ROLE_INAPPLICABLE155=/** @type {Record<string,string>} */ ({
- 'Suscriptores.modificar':'Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta.',
- 'Personal.asignar moderadores':'Perfil retirado. La moderación se asigna por facultad al Administrador.',
- 'Personal.asignar vendedores':'Perfil retirado. La gestión comercial se asigna al Asesor Comercial.'
-});
 /** @returns {Record<string,{estado:string,motivo:string}>} */
 function roleActionStatus155(){
  return Object.fromEntries([...ROLE_KNOWN155].map(action=>[action,ROLE_SUPPORTED155.has(action)?{estado:'DELEGABLE',motivo:'Sujeta al perfil, asignación y ámbito autorizado.'}:Object.hasOwn(ROLE_RESERVED155,action)?{estado:'RESERVADA',motivo:ROLE_RESERVED155[action]}:Object.hasOwn(ROLE_INAPPLICABLE155,action)?{estado:'INAPLICABLE',motivo:ROLE_INAPPLICABLE155[action]}:{estado:'NO_ACREDITADA',motivo:'Falta verificar el circuito vigente.'}]));
@@ -11849,7 +11819,6 @@ function scopedSubscriberRow155(row,cities){
  return {suscriptor_id:sid,id:sid,nombre,activo:row.activo,vinculos_ciudades:selected,search:norm6([sid,nombre].join(' '))};
 }
 const ADVERTISER_ROLE_KEYS155=['PROPIETARIO','ADMINISTRADOR','MANAGER'];
-const ADVERTISER_ROLE_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...Object.keys(ADVERTISER_MODULES155),...(role==='MANAGER'?[]:['modificar_datos'])].sort()]));
 /** @param {unknown} value */
 function advertiserRolePolicy155(value){
  const input=/** @type {Record<string,unknown>} */ (value);
@@ -11864,15 +11833,14 @@ function advertiserRolePolicy155(value){
 /** @param {GLDRecord228} policy */
 function advertiserRoleCaps155(policy){return policy.advertiserRoles===undefined?ADVERTISER_ROLE_DEFAULT155:advertiserRolePolicy155(policy.advertiserRoles);}
 // Acciones de rutas existentes; no extienden la delegación ni la jurisdicción.
-const ADVERTISER_ACTIONS155=Object.fromEntries([...Object.keys(ADVERTISER_MODULES155),'modificar_datos'].map(module=>[module,module==='turnos_farma'?['consultar','crear','editar']:['consultar','crear','editar','eliminar','publicar']]));
-const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...ADVERTISER_ROLE_DEFAULT155[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)),...(role==='PROPIETARIO'?['equipo.consultar','equipo.asignar']:[])].sort()]));
-const ADVERTISER_ACTION_LOCKED155=['modificar_datos.consultar','modificar_datos.editar'];
+const ADVERTISER_ACTION_LOCKED155=['modificar_datos.eliminar anuncio propio','modificar_datos.consultar','modificar_datos.editar'];
 /** @param {unknown} value */
 function advertiserActionPolicy155(value){
  const input=/** @type {Record<string,unknown>} */ (value);
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==ADVERTISER_ROLE_KEYS155.length)throw httpError('Matriz de acciones inválida.',400);
  return Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>{
-  const list=input[role];
+  const raw=input[role];
+  const list=role==='PROPIETARIO'&&Array.isArray(raw)?[...raw,'modificar_datos.eliminar anuncio propio']:raw;
   if(!Array.isArray(list)||list.some(key=>typeof key!=='string'||!ADVERTISER_ACTION_DEFAULT155[role].includes(key)))throw httpError('Acción de anunciante no admitida.',400);
   if(role==='PROPIETARIO'&&ADVERTISER_ACTION_LOCKED155.some(key=>!list.includes(key)))throw httpError('La facultad esencial del propietario está protegida.',400);
   return [role,[...new Set(list)].sort()];
@@ -11885,7 +11853,7 @@ function applyAdvertiserRoleCaps155(relation,caps,actions){
  const role=roleName159(relation.rol),individual=relation.permisos_accion;
  const base={...relation,facultades_rol:caps[role]||[]};
  const effective=(actions[role]||[]).filter(key=>{
-  if(!(role==='PROPIETARIO'||individual===undefined||individual===null||Array.isArray(individual)&&individual.includes(key)))return false;
+  if(!(role==='PROPIETARIO'||individual==null&&inheritedActions249.has(key)||Array.isArray(individual)&&individual.includes(key)))return false;
   const [module,action]=key.split('.');
   if(module==='equipo')return role==='PROPIETARIO'&&activeSessionRelation155(relation);
   if(role!=='PROPIETARIO'&&caps.PROPIETARIO&&actions.PROPIETARIO&&(!caps.PROPIETARIO.includes(module)||!actions.PROPIETARIO.includes(key)))return false;
@@ -11928,7 +11896,13 @@ function advertiserActionRoute155(path,method,action,body){
   }
   return null;
  }
- const module=path==='/events-new'?(action.includes('free')?'eventos_free':'eventos'):({'/promos':'promos','/actividades':'actividades','/publicidad':'publicidad','/farmacias':'turnos_farma','/efemerides':'efemerides'})[path];
+ const modules=panelRoutes249.get(path);
+ const module=path==='/events-new'?modules?.find(name=>name.endsWith('_free')===action.includes('free')):modules?.[0];
+ if(module==='empleo'){
+  if(method==='GET')return {module,actions:['consultar']};
+  if(method==='POST'&&['guardar','renovar','pausar','eliminar'].includes(action))return {module,actions:[action==='eliminar'?'eliminar':action==='guardar'?(body.existing?'editar':'crear'):'publicar']};
+  return null;
+ }
  if(!module||method==='GET'&&!['/actividades','/publicidad'].includes(path)||!['GET','POST'].includes(method))return null;
  if(['getpaneldata','paneldata','bootstrap','listar','listar_admin','list','getpromos','geteventospanel','getfreeeventspaneldata','getvipevents','getfreeevents','checkfreeeventduplicates'].includes(action))return {module,actions:['consultar']};
  if(method!=='POST')return null;
@@ -11955,11 +11929,12 @@ function advertiserActionRoute155(path,method,action,body){
 }
 /** @param {{path:string,request:Request,url:URL,env:GLDRecord228}} ctx */
 async function advertiserActionGate155({path,request,url,env}){
- if(!['/commerce','/events-new','/promos','/actividades','/publicidad','/farmacias','/efemerides'].includes(path)||!['GET','POST'].includes(request.method))return null;
+ if(!panelRoutes249.has(path)||path==='/empleo'||!['GET','POST'].includes(request.method))return null;
  const body=request.method==='POST'?await GLD_ACTIONS138.readJson(request):{};
  const action=actionOf4(url,body);
  const rule=advertiserActionRoute155(path,request.method,action,body);
  if(!rule)return null;
+ if(rule.actions.some(key=>!ADVERTISER_ACTIONS155[rule.module]?.includes(key)))throw httpError("Acción sin permiso registrado.",403);
  const aid=aidOf4(url,body);if(!aid)return null;
  const session=await verifySubscriberSession(env,request);
  if(!session.ok)return json({success:false,message:session.message},401);
@@ -11967,17 +11942,20 @@ async function advertiserActionGate155({path,request,url,env}){
  return null;
 }
 
+/** @param {GLDAdministrativeActions231} auth */
+function canManageCalendar249(auth){
+ return roleGrants155(auth.permisos?.acciones).some(key=>key.startsWith('Efemérides.')&&key!=='Efemérides.consultar');
+}
 function roleMatrix155(){
- const modules=Object.values(ADVERTISER_MODULES155).map(([permission])=>permission);
  return {
   internos:[
-   {rol:'SUPERADMIN',facultades:['Administrar la plataforma y asignar roles'],asignacion:'Cuenta superior protegida',jurisdiccion:'Plataforma'},
-   ...ROLE_CANONICAL155.map(rol=>({rol,facultades:[],asignacion:rol==='ASESOR_COMERCIAL'?'Gran Hermano principal, administrador o líder territorial autorizado':'Gran Hermano principal o administrador autorizado',jurisdiccion:'Ciudades asignadas'}))
+   {rol:'SUPERADMIN',facultades:[...ROLE_KNOWN155].filter(key=>!Object.hasOwn(ROLE_INAPPLICABLE155,key)),asignacion:'Cuenta superior protegida',jurisdiccion:'Plataforma'},
+   ...ROLE_CANONICAL155.map(rol=>({rol,...(rol==='ADMINISTRADOR'?{nombre:'Administrador de Plataforma'}:{}),facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:rol==='ASESOR_COMERCIAL'?'Gran Hermano principal, administrador o líder territorial autorizado':'Gran Hermano principal o administrador autorizado',jurisdiccion:'Ciudades asignadas'}))
   ],
   anunciantes:[
-   {rol:'PROPIETARIO',facultades:['Modificar datos','Delegar y revocar permisos del equipo',...modules],asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
-   {rol:'ADMINISTRADOR',facultades:['Modificar datos si está delegado',...modules],asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'},
-   {rol:'MANAGER',facultades:modules,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'}
+   {rol:'PROPIETARIO',facultades:ADVERTISER_ACTION_DEFAULT155.PROPIETARIO,asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
+   {rol:'ADMINISTRADOR',nombre:'Administrador de Anuncio',facultades:ADVERTISER_ACTION_DEFAULT155.ADMINISTRADOR,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'},
+   {rol:'MANAGER',facultades:ADVERTISER_ACTION_DEFAULT155.MANAGER,asignacion:'Propietario',jurisdiccion:'Anunciante y funciones delegadas'}
   ]
  };
 }
@@ -12011,7 +11989,7 @@ function roleSupports155(role,action){
  return role==='ADMINISTRADOR'||!action.startsWith('Personal.');
 }
 /** @param {unknown} v */
-function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
+function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).flatMap(x=>x==='Efemérides.administrar'?['crear','editar','activar','desactivar','eliminar'].map(a=>'Efemérides.'+a):[x]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
 /** @typedef {GLDRecord228 & {permisos?:{acciones?:string[]}}} GLDAdministrativeActions231 */
 function roleCanAssign155(/** @type {GLDAdministrativeActions231} */ auth,/** @type {string} */ role){
  if(!ROLE_CANONICAL155.includes(role))return false;
@@ -12157,12 +12135,15 @@ async function roleGate155({path,request,env}){
  if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
  if(request.method==='GET'&&delegatedCatalogRead155(path)&&auth.permisos?.acciones?.includes('Catálogos.consultar'))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
- if(request.method==='GET'&&path==='/superadmin/farmacias'&&auth.permisos?.acciones?.includes('Farmacias.consultar'))return null;
+ if(path==='/superadmin/farmacias'){
+  const actions=auth.permisos?.acciones||[];
+  if(request.method==='GET'&&actions.includes('Farmacias.consultar')||['GET','POST'].includes(request.method)&&actions.includes('Farmacias.eliminar'))return null;
+ }
  if(request.method==="GET"&&path==="/superadmin/listados"&&new URL(request.url).searchParams.get("tipo")==="empleo"&&auth.permisos?.acciones?.includes("Empleo.consultar"))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&ROLE_POLICY_KEYS155.some(role=>roleCanAssign155(auth,role)))return null;
  if(path==='/superadmin/ephemerides/upcoming'){
-  if(request.method==='GET'&&(auth.permisos?.acciones?.includes('Efemérides.consultar')||auth.permisos?.acciones?.includes('Efemérides.administrar')))return null;
-  if(request.method==='POST'&&auth.permisos?.acciones?.includes('Efemérides.administrar'))return null;
+  if(request.method==='GET'&&(auth.permisos?.acciones?.includes('Efemérides.consultar')||canManageCalendar249(auth)))return null;
+  if(request.method==='POST'&&canManageCalendar249(auth))return null;
   return json({success:false,message:'No tenés esta facultad de Efemérides.'},403);
  }
  if(path==='/superadmin/publications/recent'){
@@ -13871,14 +13852,48 @@ async function routeCityDistribution232(ctx,read=fetch,load){
 }
 /** @param {GLDAdministrativeActions231} auth @param {string} city */
 function farmAdminAllowed155(auth,city){
- return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Farmacias.consultar')&&adminCityIdsV71(auth.ciudades).includes(city));
+ return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar')&&adminCityIdsV71(auth.ciudades).includes(city));
 }
-/** @param {Parameters<typeof routeCityDistribution232>[0]} ctx */
+/**
+ * @param {Pick<GLDPrivateRoute231,'db'|'cache'>} ctx
+ * @param {GLDRecord228} body
+ * @param {string[]} cities
+ * @param {string} [aid]
+ */
+async function deleteFarmCycle249({db,cache},body,cities,aid){
+ const id=String(body.ciclo_id||'').trim(),city=String(body.ciudad_id||'').trim();
+ if(!id||id.includes('/')||!city)throw httpError('Indicá el ciclo y la ciudad.',400);
+ if(!cities.includes(city))throw httpError('Ciudad fuera de tu jurisdicción.',403);
+ const {doc,updateTime}=await db.getVersioned('farmacias_ciclos',id);
+ if(!doc)throw httpError('El ciclo ya no existe.',404);
+ if(String(doc.ciudad_id)!==city||aid!==undefined&&String(doc.anunciante_id||'')!==aid)throw httpError('No podés eliminar este ciclo.',403);
+ const links=await db.queryEqual('farmacias_ciclo_sedes','ciclo_id',id,500);
+ if(!updateTime||links.length>=500)throw httpError('No se puede confirmar la baja completa del ciclo.',409);
+ const ids=links.map(row=>String(row.id||''));
+ if(ids.some(key=>!key||key.includes('/')))throw httpError('Vínculo de sede inválido.',409);
+ const versions=ids.length&&db.getVersionedMany?await db.getVersionedMany('farmacias_ciclo_sedes',ids):await Promise.all(ids.map(key=>db.getVersioned('farmacias_ciclo_sedes',key)));
+ const entries=ids.map((key,index)=>{
+  const current=versions[index];
+  if(!current?.updateTime||current.doc?.ciclo_id!==id)throw httpError('Cambió una sede del ciclo. Actualizá la vista.',409);
+  return {collection:'farmacias_ciclo_sedes',id:key,before:current.doc,remove:true,options:{updateTime:current.updateTime}};
+ });
+ await db.commitPatches([...entries,{collection:'farmacias_ciclos',id,before:doc,remove:true,options:{updateTime}}]);
+ await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:null});
+ return json({success:true,ciclo_id:id,eliminado:true});
+}
+/** @param {Parameters<typeof routeCityDistribution232>[0] & Pick<GLDPrivateRoute231,'db'|'cache'>} ctx */
 async function routeFarmAdmin155(ctx){
  if(ctx.path!=='/superadmin/farmacias')return null;
- if(ctx.request.method!=='GET')return json({success:false,message:'Método no permitido.'},405);
+ if(!['GET','POST'].includes(ctx.request.method))return json({success:false,message:'Método no permitido.'},405);
  const auth=await verifyAdmin(ctx.env,ctx.request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
+ if(ctx.request.method==='POST'){
+  const body=await GLD_ACTIONS138.readJson(ctx.request);
+  if(body.action!=='eliminar')throw httpError('Acción de Farmacias inválida.',400);
+  const top=isTopAdmin2(auth);
+  if(!top&&(auth.rol!=='ADMIN_LOCAL'||!auth.permisos?.acciones?.includes('Farmacias.eliminar')))throw httpError('No podés eliminar ciclos.',403);
+  return deleteFarmCycle249(ctx,body,top?[String(body.ciudad_id||'')]:adminCityIdsV71(auth.ciudades));
+ }
  const city=String(ctx.url.searchParams.get('ciudad_id')||'').trim();
  if(!farmAdminAllowed155(auth,city))return json({success:false,message:'Farmacias fuera de tu jurisdicción o sin facultad de consulta.'},403);
  // Same confirmed city edition and veto authority as the existing public reader.
@@ -14991,7 +15006,7 @@ async function routeCalendarV83(ctx){
  const {path,request,env,db,cache,url}=ctx;
  if(!['/superadmin/birthdays','/superadmin/birthdays/prepare','/superadmin/ephemerides/upcoming'].includes(path))return null;
  const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Acceso administrativo requerido'},401);
- const top=isTopAdmin2(auth),manage=top||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Efemérides.administrar');
+ const top=isTopAdmin2(auth),manage=top||auth.rol==='ADMIN_LOCAL'&&canManageCalendar249(auth);
  const consult=manage||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.includes('Efemérides.consultar');
  if(!top&&(path!=='/superadmin/ephemerides/upcoming'||request.method==='GET'&&!consult||request.method==='POST'&&!manage||!['GET','POST'].includes(request.method)))return json({success:false,message:'Facultad administrativa no autorizada.'},403);
  if(path==='/superadmin/birthdays'&&request.method==='GET')return json({success:true,...await birthdaySummaryV83(env,cache)});
@@ -15000,6 +15015,16 @@ async function routeCalendarV83(ctx){
  }
  if(path==='/superadmin/ephemerides/upcoming'&&request.method==='POST'){
   const body=await objectBody227(request),action=String(body.action||'').toLowerCase();
+  const payload=body.payload&&typeof body.payload==='object'?body.payload:body;
+  const operation=action==='guardar'?(text65(payload.efemeride_id||payload.id)?'editar':'crear'):action;
+  if(!top){
+   const grants=roleGrants155(auth.permisos?.acciones);
+   if(!grants.includes('Efemérides.'+operation))throw httpError('Operación de calendario no autorizada.',403);
+   if(action==='guardar'){
+    if(operation==='crear'&&!grants.includes('Efemérides.activar'))payload.activo=false;
+    if(operation==='editar'&&Object.hasOwn(payload,'activo')&&!grants.includes('Efemérides.'+(bool17(payload.activo)?'activar':'desactivar')))throw httpError('Cambio de estado no autorizado.',403);
+   }
+  }
   const permisos=adminEfemScope155(auth);
   const id=String(body.efemeride_id||'').trim();
   if(action==='guardar')return json(await efemSaveV3({db,cache,advertiserId:String(auth.sid),body,permisos}));
@@ -15021,7 +15046,7 @@ async function routeCalendarV83(ctx){
    const countries=new Set([...cities,...selected].map((/** @type {GLDRecord228} */ place)=>String(place.pais_id||'')));
    return {ciudades:cities,provincias:selected,paises:territory.paises.filter((/** @type {GLDRecord228} */ country)=>countries.has(String(country.pais_id||country.id)))};
   })();
-  return json({success:true,corte:snapshot.cutoff,efemerides:snapshot.efemerides.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),inactivas:snapshot.inactivas.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),territorio:scoped,...(top?{}:{puede_administrar:!!manage,tipos_administrables:['LOCAL']})},200,{'Cache-Control':'private, no-store','X-GLD-Publication-Cutoff':String(snapshot.cutoff)});
+  return json({success:true,corte:snapshot.cutoff,efemerides:snapshot.efemerides.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),inactivas:snapshot.inactivas.filter((/** @type {GLDRecord228} */ row)=>adminEfemVisible155(auth,row)),territorio:scoped,...(top?{}:{acciones:roleGrants155(auth.permisos?.acciones).filter(key=>key.startsWith("Efemérides.")).map(key=>key.split(".")[1]),puede_administrar:!!manage,tipos_administrables:['LOCAL']})},200,{'Cache-Control':'private, no-store','X-GLD-Publication-Cutoff':String(snapshot.cutoff)});
  }
 
  return json({success:false,message:'Método inválido.'},405);
@@ -15306,7 +15331,7 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  let body={};if(request.method==='POST'){try{body=await request.clone().json();if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Solicitud inválida.');}catch{throw httpError('Solicitud inválida.',400);}}
  const aid=String(body.anunciante_id||url.searchParams.get('anunciante_id')||''),owner=await empOwner109(ctx,aid);
  if(path==='/empleo/panel'&&request.method==='GET'){
-  if(aid&&!advertiserActionAllowed155(owner.session,aid,'empleo',['consultar']))throw httpError('No tenés permiso para consultar Empleo.',403);
+  if(aid&&!advertiserActionAllowed155(owner.session,aid,'empleo',advertiserActionRoute155('/empleo','GET','',{})?.actions||['consultar']))throw httpError('No tenés permiso para consultar Empleo.',403);
   const hit=await cache.get('employment:record:v109:'+owner.record);let row=hit?.row||null;
   if(!hit){row=await db.get('empleos',owner.record);await cache.put('employment:record:v109:'+owner.record,{row});}
   let matches=[];if(row&&!row.eliminado&&Date.parse(row.hasta)>Date.now()&&!row.pausado){const packets=await Promise.all(row.ciudad_ids.map((/** @type {any} */ c)=>empCityRows109(cache,env,c)));const pool=[...new Map(packets.flat().map((/** @type {any} */ r)=>[r.empleo_id,r])).values()];matches=pool.map((/** @type {any} */ r)=>({...r,coincidencia:empMatch109(row,r)})).filter((/** @type {any} */ r)=>r.coincidencia>0).sort((/** @type {any} */ a,/** @type {any} */ b)=>b.coincidencia-a.coincidencia).slice(0,30);}
@@ -15323,7 +15348,8 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  const empleoAdmin170=owner.aid?await db.get('anunciantes_administracion',owner.aid):null;
  const empleoCfg170=empleoAdmin170?.funcionalidades_config?.EMPLEO||{};
  if(!['guardar','renovar','pausar','eliminar'].includes(action))throw httpError('Acción inválida.',400);
- if(aid&&!advertiserActionAllowed155(owner.session,aid,'empleo',[action==='eliminar'?'eliminar':action==='pausar'||action==='renovar'?'publicar':current?'editar':'crear']))throw httpError('No tenés permiso para esta acción de Empleo.',403);
+ const employmentRule=advertiserActionRoute155('/empleo','POST',action,{existing:!!current});
+ if(aid&&(!employmentRule||!advertiserActionAllowed155(owner.session,aid,'empleo',employmentRule.actions)))throw httpError('No tenés permiso para esta acción de Empleo.',403);
  if(current?.revision_definitiva&&action!=='eliminar'&&!(action==='renovar'&&Date.parse(current.hasta)<=now))throw httpError('Esta publicación quedó bloqueada definitivamente.',403);
  let next;
  if(action==='pausar'||action==='eliminar'){
@@ -16471,15 +16497,144 @@ GldPublicCache119.prototype.privateFavoritesProjection=async function(/** @type 
 // Cada funcionalidad declara su proyección pública y su almacén; no se añade un caso al transporte.
 /** @type {Record<string,any>} */
 const PUBLIC_FEATURES191 = {
- guide:{rebuild:rebuildGuideAllV2,validity:true,store:{prefix:'guide:city:v1:',module:'guide',field:'anunciantes',id:'anunciante_id',collection:'anunciantes'},path:'/guide',query:{compact:'1'},field:'results',id:'anunciante_id',metadata:[]},
- events:{rebuild:rebuildEventsAllV2,store:{prefix:'events:city:v2:',module:'events',field:'events',id:'evento_id',collection:'eventos'},path:'/events-new',field:'events',id:'evento_id',metadata:[],virtual:true,watchShared:['territory']},
- promos:{rebuild:rebuildPromosAll,store:{prefix:'promos:city:v1:',module:'promos',field:'promos',id:'promo_id',collection:'promos'},path:'/promos',field:'promos',id:'promo_id',metadata:[]},
- activities:{rebuild:rebuildActivitiesAllV2,store:{prefix:'activities:city:v2:',module:'activities',field:'actividades',id:'actividad_id',collection:'actividades'},path:'/actividades',query:{action:'publicas'},field:'actividades',id:'actividad_id',metadata:[],virtual:true,watchShared:['activities'],window:{from:'vigente_desde',until:'vigente_hasta'},sharedKeys:[{prefix:'guide:advertiser:v2:'},{prefix:'panel:record:v53:anunciantes:'}],validity:true},
- ads:{rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
- pharmacy:{rebuild:rebuildFarmAllV2,store:{prefix:'farmacias:city:v2:',module:'farmacias',field:'ciclos',id:'ciclo_id',collection:'farmacias_ciclos'},path:'/farmacias',query:{action:'ciclo'},field:'ciclos',id:'ciclo_id',metadata:['version','updated_at','ciudad_id','sede_contact_revision'],emptyStatus:503,watch:['guide'],prepareCut:prepareFarmCut234},
- ephemerides:{rebuild:rebuildEfemeridesAllV3,store:{prefix:'efemerides:city:v2:',module:'efemerides',field:'efemerides',id:'efemeride_id',collection:'efemerides_bis'},field:'efemerides',id:'efemeride_id',metadata:[],project:async(/** @type {{cache:GLDCachePort228,city:string}} */ {cache,city})=>({success:true,efemerides:(await getEfemCityV2({cache,cityId:city})).efemerides||[]})},
- employment:{rebuild:rebuildEmployment191,store:{prefix:'employment:city:v1:',module:'employment',field:'rows',id:'empleo_id',collection:'empleos',sourceId:empRecord109,legacyMigration:true,bootstrapOnce:true},field:'rows',id:'empleo_id',metadata:['areas','ciudad_id'],window:{until:'hasta'},validity:true,project:async(/** @type {{cache:Pick<GLDCachePort228,'get'>,city:string,cutoff:number}} */ {cache,city,cutoff})=>({success:true,ciudad_id:city,areas:EMP_AREAS109,rows:((await cache.get('employment:city:v1:'+city))?.rows||[]).filter((/** @type {unknown} */ row)=>empLive109(row,cutoff)).map(empPublic109)})}
+ guide:{permisos:{"area":"Anunciantes",
+   "acciones":{"consultar":"delegable","crear":{"reservada":"Alta administrativa con titularidad, nivel y habilitaciones comerciales."},
+    "modificar":"delegable","aprobar":"delegable","rechazar":"delegable","suspender":"delegable","eliminar":"delegable"},
+   "panel":{"modificar_datos":{"aliases":["MODIFICAR_DATOS"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/commerce"},
+  rebuild:rebuildGuideAllV2,validity:true,store:{prefix:'guide:city:v1:',module:'guide',field:'anunciantes',id:'anunciante_id',collection:'anunciantes'},path:'/guide',query:{compact:'1'},field:'results',id:'anunciante_id',metadata:[]},
+ events:{permisos:{"area":"Eventos",
+   "acciones":{"consultar":"delegable","aprobar":"delegable","rechazar":"delegable","modificar":{"reservada":"Edición por titular o acceso administrativo superior al panel del anunciante."},
+    "pausar":"delegable","eliminar":"delegable"},
+   "panel":{"eventos":{"aliases":["EVENTOS"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}},
+    "eventos_free":{"aliases":["EVENTOS_FREE","EV_FREE","EVFREE"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/events-new"},
+  rebuild:rebuildEventsAllV2,store:{prefix:'events:city:v2:',module:'events',field:'events',id:'evento_id',collection:'eventos'},path:'/events-new',field:'events',id:'evento_id',metadata:[],virtual:true,watchShared:['territory']},
+ promos:{permisos:{"area":"Promociones",
+   "acciones":{"consultar":"delegable","aprobar":"delegable","rechazar":"delegable","modificar":{"reservada":"Edición por titular o acceso administrativo superior al panel del anunciante."},
+    "pausar":"delegable","eliminar":"delegable"},
+   "panel":{"promos":{"aliases":["PROMOS"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/promos"},
+  rebuild:rebuildPromosAll,store:{prefix:'promos:city:v1:',module:'promos',field:'promos',id:'promo_id',collection:'promos'},path:'/promos',field:'promos',id:'promo_id',metadata:[]},
+ activities:{permisos:{"area":"Actividades",
+   "acciones":{"consultar":"delegable","aprobar":"delegable","rechazar":"delegable","modificar":{"reservada":"Edición por titular o acceso administrativo superior al panel del anunciante."},
+    "pausar":"delegable","eliminar":"delegable"},
+   "panel":{"actividades":{"aliases":["ACTIVIDADES"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/actividades"},
+  rebuild:rebuildActivitiesAllV2,store:{prefix:'activities:city:v2:',module:'activities',field:'actividades',id:'actividad_id',collection:'actividades'},path:'/actividades',query:{action:'publicas'},field:'actividades',id:'actividad_id',metadata:[],virtual:true,watchShared:['activities'],window:{from:'vigente_desde',until:'vigente_hasta'},sharedKeys:[{prefix:'guide:advertiser:v2:'},{prefix:'panel:record:v53:anunciantes:'}],validity:true},
+ ads:{permisos:{"area":"Publicidad",
+   "acciones":{"consultar":"delegable","aprobar":"delegable","rechazar":"delegable","modificar":{"reservada":"Edición por titular o acceso administrativo superior al panel del anunciante, con restricciones comerciales."},
+    "pausar":"delegable","eliminar":"delegable"},
+   "panel":{"publicidad":{"aliases":["PUBLICIDAD","PUBLI"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/publicidad"},
+  rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
+ pharmacy:{permisos:{"area":"Farmacias",
+   "acciones":{"consultar":"delegable","eliminar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."},
+    "modificar":{"reservada":"Edición de ciclos mediante el panel del anunciante habilitado o acceso superior, con las ciudades autorizadas."}},
+   "panel":{"turnos_farma":{"aliases":["TURNOS_FARMA","FARMACIAS","FARMACIA","FARMACIAS TURNO","FARMACIAS DE TURNO"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":249}}},
+    "ruta":"/farmacias"},
+  rebuild:rebuildFarmAllV2,store:{prefix:'farmacias:city:v2:',module:'farmacias',field:'ciclos',id:'ciclo_id',collection:'farmacias_ciclos'},path:'/farmacias',query:{action:'ciclo'},field:'ciclos',id:'ciclo_id',metadata:['version','updated_at','ciudad_id','sede_contact_revision'],emptyStatus:503,watch:['guide'],prepareCut:prepareFarmCut234},
+ ephemerides:{permisos:{"area":"Efemérides",
+   "acciones":{"consultar":"delegable","crear":"delegable","editar":"delegable","activar":"delegable","desactivar":"delegable","eliminar":"delegable"},
+   "panel":{"efemerides":{"aliases":["EFEMERIDES","EF LOCAL","EF GENERAL","EF_LOCAL","EF_GENERAL","EF PROVINCIAL","EF_PROVINCIAL","EFEMERIDES_GENERAL","EFEMERIDES_GRL","EFEMERIDES_LOCAL","EFEMERIDES_PROVINCIAL"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/efemerides"},
+  rebuild:rebuildEfemeridesAllV3,store:{prefix:'efemerides:city:v2:',module:'efemerides',field:'efemerides',id:'efemeride_id',collection:'efemerides_bis'},field:'efemerides',id:'efemeride_id',metadata:[],project:async(/** @type {{cache:GLDCachePort228,city:string}} */ {cache,city})=>({success:true,efemerides:(await getEfemCityV2({cache,cityId:city})).efemerides||[]})},
+ employment:{permisos:{"area":"Empleo",
+   "acciones":{"consultar":"delegable","aprobar":"delegable","rechazar":"delegable","modificar":{"reservada":"Edición de publicaciones de anunciantes mediante su panel o acceso superior; publicaciones personales a cargo de su titular."},
+    "pausar":"delegable","eliminar":"delegable"},
+   "panel":{"empleo":{"aliases":["EMPLEO"],
+   "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
+    "ruta":"/empleo"},
+  rebuild:rebuildEmployment191,store:{prefix:'employment:city:v1:',module:'employment',field:'rows',id:'empleo_id',collection:'empleos',sourceId:empRecord109,legacyMigration:true,bootstrapOnce:true},field:'rows',id:'empleo_id',metadata:['areas','ciudad_id'],window:{until:'hasta'},validity:true,project:async(/** @type {{cache:Pick<GLDCachePort228,'get'>,city:string,cutoff:number}} */ {cache,city,cutoff})=>({success:true,ciudad_id:city,areas:EMP_AREAS109,rows:((await cache.get('employment:city:v1:'+city))?.rows||[]).filter((/** @type {unknown} */ row)=>empLive109(row,cutoff)).map(empPublic109)})}
 };
+
+// Las acciones de cada función pública viajan con su definición de distribución.
+// Solo las operaciones sin edición pública se declaran aquí.
+/** @type {RoleArea249[]} */
+const internalFeatures249=[
+ {"area":"Territorio",
+   "acciones":{"consultar":"delegable","crear":{"reservada":"Alta de jurisdicciones en la autoridad territorial global."},
+    "modificar":{"reservada":"Puede alterar identidades y distribución de la edición territorial."},
+    "habilitar":{"reservada":"Activación global de una jurisdicción y su publicación."},
+    "deshabilitar":{"reservada":"Desactivación global de una jurisdicción y su publicación."}}},
+ {"area":"Catálogos",
+   "acciones":{"consultar":"delegable","crear":{"reservada":"Catálogo compartido por todas las ciudades."},
+    "modificar":{"reservada":"Catálogo compartido por todas las ciudades."},
+    "eliminar":{"reservada":"Catálogo compartido por todas las ciudades."}}},
+ {"area":"Suscriptores",
+   "acciones":{"consultar":"delegable","modificar":{"inaplicable":"Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta."},
+    "gestionar solicitudes":{"reservada":"Historial de soporte y resolución de casos existentes reservados; nueva recepción interna sustituida por WhatsApp."}}},
+ {"area":"Contenido +18",
+   "acciones":{"consultar":{"reservada":"Cola de revisión reservada y datos sensibles."},
+    "aprobar":{"reservada":"Revisión de contenido reservada."},
+    "rechazar":{"reservada":"Revisión de contenido reservada."}}},
+ {"area":"Soporte",
+   "acciones":{"consultar":{"reservada":"Historial y revisiones sin jurisdicción territorial verificable."},
+    "atender":{"reservada":"Conversación histórica y recuperación de cuentas sin jurisdicción verificable."},
+    "resolver":{"reservada":"Puede afectar revisiones definitivas y recuperación de cuentas."},
+    "cerrar":{"reservada":"Cierre de expedientes históricos sin jurisdicción territorial verificable."}}},
+ {"area":"Personal",
+   "acciones":{"consultar":"delegable","asignar moderadores":{"inaplicable":"Perfil retirado. La moderación se asigna por facultad al Administrador."},
+    "asignar vendedores":{"inaplicable":"Perfil retirado. La gestión comercial se asigna al Asesor Comercial."},
+    "asignar administradores":"delegable","asignar líderes territoriales":"delegable","asignar asesores comerciales":"delegable"}},
+ {"area":"Configuración",
+   "acciones":{"consultar":{"reservada":"Configuración privada global, precios y reglas de plataforma."},
+    "modificar":{"reservada":"Reglas globales y autoridad de permisos."}}},
+ {"area":"Auditoría",
+   "acciones":{"consultar":{"reservada":"Diagnósticos privados y capacidades reservadas a la cuenta principal."}}},
+ {"area":"Comercial",
+   "acciones":{"consultar":"delegable","calcular":"delegable","modificar":"delegable"}}
+];
+// La versión de incorporación limita el alcance de permisos históricos sin lista individual.
+/** @typedef {{area:string,acciones:Record<string,'delegable'|{reservada?:string,inaplicable?:string}>}} RoleArea249 */
+/** @type {(RoleArea249 & {ruta:string,panel:Record<string,{aliases:string[],acciones:Record<string,number>}>})[]} */
+const features249=Object.entries(PUBLIC_FEATURES191).map(([key,f])=>{
+ if(!f.permisos?.panel||!f.permisos.acciones)throw Error('Función sin permisos: '+key);
+ return f.permisos;
+});
+const areas249=[...features249,...internalFeatures249];
+/** @param {'reservada'|'inaplicable'} type */
+function actionReasons249(type){
+ return Object.fromEntries(areas249.flatMap(f=>Object.entries(f.acciones).flatMap(([key,access])=>
+  access!=='delegable'&&access[type]?[[f.area+'.'+key,access[type]]]:[])));
+}
+const ROLE_RESERVED155=actionReasons249('reservada');
+const ROLE_INAPPLICABLE155=actionReasons249('inaplicable');
+const panelRoutes249=new Map(features249.map(f=>[f.ruta,Object.keys(f.panel)]));
+const ROLE_CATALOG155=Object.fromEntries(areas249.map(f=>[f.area,Object.keys(f.acciones)]));
+const ROLE_SUPPORTED155=new Set(areas249.flatMap(f=>Object.entries(f.acciones).filter(([,mode])=>mode==='delegable').map(([action])=>f.area+'.'+action)));
+const panels249=features249.flatMap(f=>Object.entries(f.panel));
+const ADVERTISER_MODULES155=Object.fromEntries(panels249.filter(([name])=>name!=='modificar_datos').map(([name,panel])=>[name,panel.aliases]));
+const ADVERTISER_ACTIONS155=Object.fromEntries(panels249.map(([name,panel])=>[name,Object.keys(panel.acciones)]));
+const ROLE_KNOWN155=new Set(Object.entries(ROLE_CATALOG155).flatMap(([g,v])=>v.map(x=>g+"."+x)));
+const ADVERTISER_ROLE_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...Object.keys(ADVERTISER_MODULES155),...(role==='MANAGER'?[]:['modificar_datos'])].sort()]));
+const ADVERTISER_ACTION_DEFAULT155=Object.fromEntries(ADVERTISER_ROLE_KEYS155.map(role=>[role,[...ADVERTISER_ROLE_DEFAULT155[role].flatMap(module=>ADVERTISER_ACTIONS155[module].map(action=>module+'.'+action)),...(role==='PROPIETARIO'?['equipo.consultar','equipo.asignar','modificar_datos.eliminar anuncio propio']:[])].sort()]));
+
+const inheritedActions249=new Set(panels249.flatMap(([module,panel])=>Object.entries(panel.acciones)
+ .filter(([,version])=>version<=248).map(([key])=>module+'.'+key)));
+function validatePermissions249(){
+ if(panelRoutes249.size!==features249.length||features249.some(f=>!f.ruta||!Object.keys(f.panel).length))throw Error('Función sin ruta o panel');
+ for(const id of Object.keys(GLD_FUNC_DEFAULT166))if(!panels249.some(([,p])=>p.aliases.includes(id)))throw Error('Funcionalidad sin permisos: '+id);
+ if(new Set(areas249.map(f=>f.area)).size!==areas249.length||new Set(panels249.map(([name])=>name)).size!==panels249.length)throw Error('Área de permisos duplicada');
+ const status=roleActionStatus155();
+ for(const f of areas249){
+  if(!f.area||!Object.keys(f.acciones).length)throw Error('Función sin acciones');
+  for(const action of Object.keys(f.acciones)){
+   const key=f.area+'.'+action;
+   if(status[key].estado==='NO_ACREDITADA'||ROLE_SUPPORTED155.has(key)&&!ROLE_CANONICAL155.some(role=>roleSupports155(role,key)))throw Error('Sin permiso efectivo: '+key);
+  }
+ }
+ for(const [name,panel] of panels249)if(!panel.aliases.length||!Object.keys(panel.acciones).length||Object.values(panel.acciones).some(v=>!Number.isSafeInteger(v)||v<1))throw Error('Panel sin permisos: '+name);
+}
+validatePermissions249();
 /** @param {Pick<GLDCachePort228,'get'>} cache */
 async function publicFeatures191(cache){
  const features={...PUBLIC_FEATURES191};
@@ -18708,7 +18863,7 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  const [subscriber,advertiser,snapshot]=await Promise.all([body.activo?db.get('suscriptores',sid):Promise.resolve(null),db.get('anunciantes',aid),ownershipSnapshot155(db,aid)]);
  const {fence:delegationFence,rows:relations}=snapshot,admin=delegationFence.doc;
  if(auth.owner){const owners=activeOwners155(relations);if(owners.length!==1||String(owners[0].suscriptor_id)!==String(auth.sid))throw httpError('La titularidad cambió. Volvé a iniciar sesión.',403);}
- if((body.activo&&!subscriberEligible155(subscriber))||!advertiser)throw httpError('Usuario o anunciante inexistente o inactivo.',404);
+ if((body.activo&&!subscriberEligible155(subscriber))||!advertiser||publicationAuthority(advertiser)==='ELIMINADA')throw httpError('Usuario o anunciante inexistente o inactivo.',404);
  const matches=relations.filter((/** @type {GLDRecord228} */ r)=>String(r.suscriptor_id)===sid);
  if(matches.length>1)throw httpError('Hay vínculos duplicados para este usuario. Requieren revisión antes de cambiar permisos.',409);
  const previous=matches[0];
@@ -18720,7 +18875,7 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  if(auth.owner&&roleName159(current.doc?.rol)==='PROPIETARIO'&&truthy(current.doc?.activo))throw httpError('No se puede modificar la titularidad desde la delegación.',403);
  if(body.revision!==await wholeRevisionInternal(current.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
  const normalize=normalizeDelegatedPermissions155;
- const allowed=normalize(admin?.funcionalidades).concat(['PUBLICIDAD','EMPLEO']),perms=role==='PROPIETARIO'?[]:normalize(body.permisos);
+ const allowed=teamFeatures249(admin),perms=role==='PROPIETARIO'?[]:normalize(body.permisos);
  if(role==='MANAGER'&&perms.includes('MODIFICAR_DATOS'))throw httpError('El manager no puede modificar la información del anuncio.',403);
  if(role==='ADMINISTRADOR')allowed.push('MODIFICAR_DATOS');
  if(role==='MANAGER'&&body.activo&&!perms.length)throw httpError('Seleccioná al menos una función para el manager.',400);
@@ -18748,9 +18903,88 @@ async function findSubscriberForRelation155(cache,query){
  if(matches.length>1)throw httpError('El correo corresponde a varios registros. Requiere revisión.',409);
  return {success:true,results:matches.map((/** @type {GLDRecord228} */ r)=>({suscriptor_id:String(r.suscriptor_id||r.id),nombre:String(r.nombre||''),mail:String(r.mail||'')}))};
 }
+/** @param {GLDRecord228|undefined} row */
+function retirement249(row){
+ const value=row?.administracion_publicacion;
+ return value&&typeof value==='object'&&!Array.isArray(value)?/** @type {GLDRecord228} */ (value):{};
+}
+/** @param {GLDPrivateRoute231} ctx */
+async function deleteOwnListing249({db,cache,env,request}){
+ if(request.method!=='POST')throw httpError('Método no permitido.',405);
+ const session=await verifySubscriberSession(env,request);
+ if(!session.ok||session.admin_panel)throw httpError('Ingresá con tu cuenta personal.',403);
+ const body=await GLD_ACTIONS138.readJson(request),aid=String(body.advertiserId||'').trim(),sid=String(session.sid);
+ if(!aid||aid.includes('/')||body.confirmar!==aid||!session.sid)throw httpError('Confirmá el anuncio que querés eliminar.',400);
+ const root=await db.getVersioned('anunciantes',aid);
+ const denied=()=>httpError('Solo el propietario puede eliminar su anuncio.',403);
+ if(!root.doc||!root.updateTime)throw denied();
+ const prior=retirement249(root.doc);
+ const replay=publicationAuthority(root.doc)==='ELIMINADA';
+ // Una recuperación iniciada al volver a ingresar jamás inicia una baja.
+ if(body.recuperar===true&&!replay)throw httpError('No existe una baja confirmada.',409);
+ if(replay&&(prior?.por!==sid||!prior?.baja_propia))throw denied();
+ const authority=replay?prior:{estado:'ELIMINADA',por:sid,baja_propia:crypto.randomUUID(),actualizado:new Date().toISOString()};
+ if(!replay&&!session.auth?.some((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id)===aid&&roleName159(row.rol)==='PROPIETARIO'&&activeSessionRelation155(row)))throw denied();
+ const snapshot=replay?null:await ownershipSnapshot155(db,aid);
+ if(snapshot){
+  const owners=activeOwners155(snapshot.rows);
+  if(owners.length!==1||String(owners[0].suscriptor_id)!==sid)throw denied();
+ }
+ const entries=[{collection:'anunciantes',id:aid,before:root.doc,patch:{administracion_publicacion:authority},options:{updateTime:root.updateTime,[PUBLICATION_AUTHORITY_WRITE]:true}}];
+ for(const collection of PUBLICATION_COLLECTIONS){
+  if(collection==='anunciantes')continue;
+  const rows=await db.queryEqual(collection,'anunciante_id',aid,501);
+  if(rows.length>500)throw httpError('La baja supera el límite de la operación segura.',409);
+  for(const row of rows){
+   const id=String(row.id||'');
+   if(!id||id.includes('/'))throw httpError('Dependencia sin identificación.',409);
+   const {doc,updateTime}=await db.getVersioned(collection,id);
+   if(!doc||!updateTime||String(doc.anunciante_id)!==aid)throw httpError('Cambió una publicación. Reintentá.',409);
+   if(replay?retirement249(doc).baja_propia!==authority.baja_propia:publicationAuthority(doc)==='ELIMINADA')continue;
+   entries.push({collection,id,before:doc,patch:{administracion_publicacion:authority},options:{updateTime,[PUBLICATION_AUTHORITY_WRITE]:true}});
+  }
+ }
+ if(snapshot){
+  if(entries.length+snapshot.rows.length+1>500)throw httpError('La baja excede el límite de escritura atómica.',409);
+  await commitOwnership155({db,aid,sid,actor:sid,active:false,snapshot,extra:entries});
+ }
+ // La reconstrucción de una ficha ya retirada puede no producir tarjetas.
+ // En ese caso todavía puede quedar una edición anterior en la ciudad.
+ const base=await cache.get(guideAdvertiserKey(aid));
+ const cities=new Set(adminCityIdsV71(root.doc.ciudad_ids));
+ if(root.doc.ciudad_id)cities.add(String(root.doc.ciudad_id));
+ for(const city of adminCityIdsV71(base?.ciudades))cities.add(city);
+ if(!base?.cards?.length){
+  for(const sede of await db.queryEqual('anunciantes_sedes','anunciante_id',aid,500)){
+   if(sede.ciudad_id)cities.add(String(sede.ciudad_id));
+  }
+ }
+ // Repetir la proyección tras una interrupción no vuelve a escribir la baja.
+ for(const {collection,id,before,patch} of entries){
+  const doc={...before,...patch};
+  await setPublicationAuthority({db,cache,collection,id,version:{doc,updateTime:undefined},auth:{sid},state:'ELIMINADA'});
+ }
+ for(const city of cities){
+  const key=guideCityKey2(city),packet=await cache.get(key);
+  if(!Array.isArray(packet?.anunciantes))continue;
+  const remaining=packet.anunciantes.filter((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id||row.id)!==aid);
+  if(remaining.length!==packet.anunciantes.length)await cache.put(key,{...packet,anunciantes:remaining,updated_at:new Date().toISOString()});
+ }
+ if(body.recuperar===true)return json({success:true,eliminado:aid});
+ // La baja revoca el token anterior. Renovar solo tras nuestra propia
+ // revocación y reconstruir las demás relaciones desde la autoridad vigente.
+ const state=await subscriberSessionState(env,sid);
+ if(state.deleted||Number(state.version||0)!==Number(session.sv||0)+(replay?0:1))return json({success:true,eliminado:aid});
+ const profile=await db.cachedSubscriberProjection(sid);
+ if(!profile)return json({success:true,eliminado:aid});
+ const refreshed=await subscriberLoginV2.finish({env,db,sus:{...profile,suscriptor_id:sid}});
+ if(!refreshed.success||!refreshed.token||Number((await subscriberSessionState(env,sid)).version)!==Number(state.version))return json({success:true,eliminado:aid});
+ return json({success:true,eliminado:aid,token:refreshed.token,anunciantes:refreshed.anunciantes},200,{'Cache-Control':'private, no-store'});
+}
 /** @param {GLDPrivateRoute231} ctx */
 async function routeAdvertiserAccess155(ctx){
  const {path,request,env,db,cache}=ctx;
+ if(path==='/commerce/delete-own')return deleteOwnListing249(ctx);
  const team=await ownerTeamRoute159(ctx);if(team)return team;
  if(path==='/advertisers/claim-options')return json({success:false,message:'Los reclamos de titularidad se atienden por WhatsApp. Actualizá la aplicación.'},410);
 
@@ -18799,6 +19033,12 @@ async function ownershipFields155(db,{fence,rows},knownOwners=[]){
   revision_vinculo_nuevo:await wholeRevisionInternal({})
  };
 }
+/** @param {GLDRecord228|null|undefined} admin */
+function teamFeatures249(admin){
+ const modules=normalizeDelegatedPermissions155(admin?.funcionalidades);
+ if(farmFeatureEnabled(admin)&&!modules.some(id=>ADVERTISER_MODULES155.turnos_farma.includes(id)))modules.push('TURNOS_FARMA');
+ return [...new Set([...modules,'PUBLICIDAD','EMPLEO'])];
+}
 /** @param {GLDPrivateRoute231} ctx */
 async function ownerTeamRoute159(ctx){
  const {path,request,env,db,cache,url}=ctx;
@@ -18827,7 +19067,7 @@ async function ownerTeamRoute159(ctx){
  if(owners.length!==1||String(owners[0].suscriptor_id)!==String(session.sid))throw httpError('La titularidad no está vigente o requiere revisión.',409);
  const rows=await Promise.all(relations.map(async row=>({...publicRelation155(row),persona:contactSummary159(row.suscriptor_id===undefined?null:await db.cachedSubscriberProjection(String(row.suscriptor_id)),row.suscriptor_id),revision:await wholeRevisionInternal(row)})));
  const admin=fence.doc,policy=verifiedAdvertiserRolePolicy155.get(request)||await rolePolicy155(env);
- return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),acciones_por_rol:Object.fromEntries(['ADMINISTRADOR','MANAGER'].map(role=>[role,Object.fromEntries([...Object.values(ADVERTISER_MODULES155).flat(),'MODIFICAR_DATOS'].map(permission=>[permission,delegableActions155(role,[permission],policy)]))])),funcionalidades:[...new Set((Array.isArray(admin?.funcionalidades)?admin.funcionalidades:String(admin?.funcionalidades||'').split(/[;,|\n]/)).concat(['PUBLICIDAD','EMPLEO']).map((/** @type {unknown} */ x)=>String(x).trim().toUpperCase()).filter(Boolean))]});
+ return json({success:true,results:rows,revision_nueva:await wholeRevisionInternal({}),acciones_por_rol:Object.fromEntries(['ADMINISTRADOR','MANAGER'].map(role=>[role,Object.fromEntries([...Object.values(ADVERTISER_MODULES155).flat(),'MODIFICAR_DATOS'].map(permission=>[permission,delegableActions155(role,[permission],policy)]))])),funcionalidades:teamFeatures249(admin)});
 }
 export { publicFeatures191, publicSchema191, PUBLIC_FEATURES191, syncEmpleo109, publicityWindow191 };
 

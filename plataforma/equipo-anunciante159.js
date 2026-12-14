@@ -17,7 +17,7 @@
  function renderList(){
   const list=document.getElementById('equipo-lista159');list.replaceChildren();
   for(const row of rows){
-   const card=el('div');card.className='card';const name=el('p',personText(row.persona));card.append(name,el('p',(role(row.rol)==='PROPIETARIO'?'Propietario':role(row.rol)==='ADMINISTRADOR'?'Administrador':'Manager')+' · '+(row.activo?'Habilitado':'Deshabilitado')));
+   const card=el('div');card.className='card';const name=el('p',personText(row.persona));card.append(name,el('p',(role(row.rol)==='PROPIETARIO'?'Propietario':role(row.rol)==='ADMINISTRADOR'?'Administrador de Anuncio':'Manager')+' · '+(row.activo?'Habilitado':'Deshabilitado')));
    if(context?.canAssign!==false&&(role(row.rol)!=='PROPIETARIO'||!row.activo)){const edit=el('button','Editar permisos');edit.type='button';edit.onclick=()=>select(row.persona,row);card.append(edit);}list.append(card);
   }
   if(!rows.length)list.append(el('p','No hay personas vinculadas.'));
@@ -38,7 +38,7 @@
    const fieldset=el('fieldset'),name=labels[module]||module,legend=el('legend',name),all=el('input'),allLabel=el('label');
    all.type='checkbox';all.setAttribute('aria-label',name+' · Todas');allLabel.append(all,document.createTextNode(' Todas'));fieldset.append(legend,allLabel);
    const inputs=[];
-   for(const key of keys){const action=key.split('.')[1],label=el('label'),input=el('input'),title=action.charAt(0).toUpperCase()+action.slice(1);
+   for(const key of keys){const action=key.split('.')[1],label=el('label'),input=el('input'),title=key==='modificar_datos.eliminar'?'Eliminar sede':key==='modificar_datos.publicar'?'Cambiar actividad del anuncio':action.charAt(0).toUpperCase()+action.slice(1);
     input.type='checkbox';input.value=key;input.dataset.action='true';input.dataset.module=module;input.checked=chosen.has(key);input.setAttribute('aria-label',name+' · '+title);
     label.append(input,document.createTextNode(' '+title));fieldset.append(label);inputs.push(input);}
    const sync=()=>{all.checked=inputs.every(input=>input.checked);all.indeterminate=!all.checked&&inputs.some(input=>input.checked);};
@@ -54,11 +54,11 @@
   document.getElementById('equipo-activo159').checked=row?row.activo:true;
   const granted=new Set(split(row?.permisos));if(row&&role(row.rol)==='ADMINISTRADOR'&&row.permisos_definidos!==true)granted.add('MODIFICAR_DATOS');
   const allowed=actionOptions([...granted]);
-  renderActions(Array.isArray(row?.permisos_accion)?row.permisos_accion.filter(key=>allowed.includes(key)):allowed);
+  renderActions(Array.isArray(row?.permisos_accion)?row.permisos_accion.filter(key=>allowed.includes(key)):allowed.filter(key=>key!=='turnos_farma.eliminar'));
   document.getElementById('equipo-resultado159').textContent='';
  }
  function render(){
-  const root=box();root.innerHTML='<p>Solo el propietario asigna estos permisos. El administrador puede usar las funciones que le otorgues; el manager no puede modificar la información del anuncio. Ninguno puede borrar el anunciante ni delegar permisos.</p><div id="equipo-lista159"></div><label>Correo electrónico de la persona registrada<input id="equipo-buscar159" type="email" autocomplete="off"></label><button id="equipo-boton-buscar159" type="button">Buscar usuario</button><div id="equipo-busqueda159" role="status"></div><form id="equipo-form159" hidden><p id="equipo-persona159"></p><label>Rol<select id="equipo-rol159"><option value="ADMINISTRADOR">Administrador</option><option value="MANAGER">Manager</option></select></label><fieldset><legend>Funciones autorizadas</legend><div id="equipo-funciones159" class="checks vertical-checks"></div></fieldset><label><input id="equipo-activo159" type="checkbox" checked> Acceso habilitado</label><button type="submit">Guardar permisos</button><button id="equipo-cancelar159" type="button" class="secondary">Cancelar</button><p id="equipo-resultado159" role="status"></p></form>';
+  const root=box();root.innerHTML='<p>Solo el propietario asigna estos permisos. El Administrador de Anuncio puede usar las funciones que le otorgues. El Manager no puede modificar la información del anuncio. Ninguno puede borrar el anunciante ni delegar permisos.</p><div id="equipo-lista159"></div><label>Correo electrónico de la persona registrada<input id="equipo-buscar159" type="email" autocomplete="off"></label><button id="equipo-boton-buscar159" type="button">Buscar usuario</button><div id="equipo-busqueda159" role="status"></div><form id="equipo-form159" hidden><p id="equipo-persona159"></p><label>Rol<select id="equipo-rol159"><option value="ADMINISTRADOR">Administrador de Anuncio</option><option value="MANAGER">Manager</option></select></label><fieldset><legend>Funciones autorizadas</legend><div id="equipo-funciones159" class="checks vertical-checks"></div></fieldset><label><input id="equipo-activo159" type="checkbox" checked> Acceso habilitado</label><button type="submit">Guardar permisos</button><button id="equipo-cancelar159" type="button" class="secondary">Cancelar</button><p id="equipo-resultado159" role="status"></p></form>';
   renderList();
   if(context.canAssign===false){
    const search=document.getElementById('equipo-buscar159');search.closest('label').hidden=true;document.getElementById('equipo-boton-buscar159').hidden=true;document.getElementById('equipo-form159').hidden=true;return;
