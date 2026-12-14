@@ -1,3 +1,7 @@
+## 14/12/2026 — #152: conciliación del favicon institucional
+
+- Se conserva el candidato `b268bd76` y se concilia con main `ab33aac7`; se mantienen las correcciones posteriores de SEO #155 y las interfaces #157. #159 (continuación #128) comparte únicamente este registro en su diferencia actual; se preserva su intervención independiente. Se reutiliza `logo-nuevo-ar.webp` con bandera argentina y el versionador existente; sin cambios de Worker, imágenes originales ni datos. Los controles del candidato conciliado, publicación y verificación visual productiva quedan pendientes. Integración y publicación autorizadas por el titular condicionadas a controles aprobados.
+
 ## 14/12/2026 — #157: integración definitiva; comprobación productiva pendiente
 
 - Titular confirmó instalación del Worker 248. Contraste independiente de https://login.liqkoargentina.workers.dev/__version: versión 248 activa. Worker oficial intacto, blob `f3ef80d2cb8f266991c65211394ce768ef9c97d4`.
