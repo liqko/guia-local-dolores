@@ -9847,17 +9847,17 @@ var text79 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var defs = {
   publicidad_ubicaciones:{collection:"publicidad_ubicaciones",idField:"ubicacion_id",moduleKey:KEYS.publicidad,moduleField:"ubicaciones"},
   publicidad_categorias:{collection:"publicidad_categorias",idField:"categoria_key",moduleKey:KEYS.publicidad,moduleField:"categorias"},
-  segmentos: { collection: "segmentos", idField: "segmento_id", moduleKey: KEYS.commerce, moduleField: "segmentos" },
+  segmentos: { delegarConsulta:true, consultaHeredada249:true, collection: "segmentos", idField: "segmento_id", moduleKey: KEYS.commerce, moduleField: "segmentos" },
   niveles_anunciante: { collection: "niveles_anunciante", idField: "nivel_id", moduleKey: KEYS.commerce, moduleField: "niveles_anunciante" },
   terminos_busqueda: { collection: "terminos_busqueda", idField: "termino_id", moduleKey: KEYS.commerce, moduleField: "terminos_busqueda" },
-  prestaciones: { collection: "prestaciones", idField: "prestacion_id", moduleKey: KEYS.commerce, moduleField: "prestaciones" },
+  prestaciones: { delegarConsulta:true, consultaHeredada249:true, collection: "prestaciones", idField: "prestacion_id", moduleKey: KEYS.commerce, moduleField: "prestaciones" },
   funcionalidades: { collection: "funcionalidades", idField: "funcionalidad_id", moduleKey: KEYS.commerce, moduleField: "funcionalidades" },
-  categorias: { collection: "categorias", idField: "categoria_id", moduleKey: KEYS.commerce, moduleField: "categorias" },
-  actividades_clave: { collection: "actividades_clave", idField: "actividad_id", moduleKey: KEYS.commerce, moduleField: "actividades_clave" },
-  acciones: { collection: "acciones", idField: "accion_id", moduleKey: KEYS.commerce, moduleField: "acciones" },
+  categorias: { delegarConsulta:true, consultaHeredada249:true, collection: "categorias", idField: "categoria_id", moduleKey: KEYS.commerce, moduleField: "categorias" },
+  actividades_clave: { delegarConsulta:true, consultaHeredada249:true, collection: "actividades_clave", idField: "actividad_id", moduleKey: KEYS.commerce, moduleField: "actividades_clave" },
+  acciones: { delegarConsulta:true, consultaHeredada249:true, collection: "acciones", idField: "accion_id", moduleKey: KEYS.commerce, moduleField: "acciones" },
   nodos: { collection: "nodos", idField: "nodo_id", moduleKey: KEYS.commerce, moduleField: "nodos" },
-  eventos_categorias: { collection: "eventos_categorias", idField: "categoria_id", moduleKey: KEYS.eventos, moduleField: "categorias" },
-  actividades_categorias: { collection: "actividades_categorias", idField: "categoria_id", moduleKey: KEYS.actividades, moduleField: "categorias" },
+  eventos_categorias: { delegarConsulta:true, consultaHeredada249:true, collection: "eventos_categorias", idField: "categoria_id", moduleKey: KEYS.eventos, moduleField: "categorias" },
+  actividades_categorias: { delegarConsulta:true, consultaHeredada249:true, collection: "actividades_categorias", idField: "categoria_id", moduleKey: KEYS.actividades, moduleField: "categorias" },
   moderacion_18: { collection: "eventos_moderacion_palabras", idField: "regla_id", moduleKey: "", moduleField: "" }
 };
 /** @param {GLDActiveRecord228} x */
@@ -11350,7 +11350,7 @@ async function routeAdminV9(ctx) {
   if (m && request2.method === "GET") {
     const auth = await verifyAdmin(env, request2);
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
-    if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&(!delegatedCatalogRead155(path)||!auth.permisos?.acciones?.includes('Catálogos.consultar')))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
+    if(auth.rol==='ADMIN_LOCAL'&&!delegatedCommercial155(auth,path,'GET')&&!catalogReadAllowed250(auth,path))return json({success:false,message:'Catálogo fuera de tus facultades.'},403);
     return json(await listAdminCatalogV2({
       cache,
       tipo: decodeURIComponent(m[1]),
@@ -11799,11 +11799,18 @@ function roleActionStatus155(){
 }
 // Only non-sensitive classification catalogs are available to territorial readers.
 // Private prices, word moderation rules, general settings and nodes are excluded.
-const ROLE_CATALOG_READ155=new Set(['segmentos','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','prestaciones']);
+const ROLE_CATALOG_READ155=new Set(Object.entries(defs).filter(([,def])=>Reflect.get(def,'delegarConsulta')===true).map(([name])=>name));
+const LEGACY_CATALOG_READ250=Object.entries(defs).filter(([,def])=>Reflect.get(def,'consultaHeredada249')===true).map(([name])=>'Catálogos/'+name+'.consultar');
 /** @param {string} path */
 function delegatedCatalogRead155(path){
- const match=path.match(/^\/superadmin\/catalogs\/([a-z_]+)$/);
+ const match=path.match(/^\/superadmin\/catalogs\/([a-z_0-9]+)$/);
  return !!match&&ROLE_CATALOG_READ155.has(match[1]);
+}
+/** @param {GLDAdministrativeActions231} auth @param {string} path */
+function catalogReadAllowed250(auth,path){
+ if(!delegatedCatalogRead155(path))return false;
+ const type=path.split('/').pop();
+ return !!auth.permisos?.acciones?.includes('Catálogos/'+type+'.consultar');
 }
 /** @param {GLDAdministrativeActions231} auth @param {string} action */
 function commercialPermission155(auth,action){
@@ -11996,6 +12003,7 @@ function roleActions155(policy,role){
 /** @param {string} role @param {string} action */
 function roleSupportsLegacy249(role,action){
  if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
+ if(action.startsWith('Catálogos/'))return role==='ADMINISTRADOR'&&LEGACY_CATALOG_READ250.includes(action);
  if(role==='LIDER_TERRITORIAL')return ['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(role==='ASESOR_COMERCIAL')return ['Territorio.consultar','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(action.startsWith('Comercial.'))return role==='ADMINISTRADOR';
@@ -12003,20 +12011,21 @@ function roleSupportsLegacy249(role,action){
 }
 /** @param {string} role @param {string} action */
 function roleSupports155(role,action){
- if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
+ if(!ROLE_CANONICAL155.includes(role))return false;
+ if(action==='Catálogos.consultar')return LEGACY_CATALOG_READ250.every(key=>roleSupports155(role,key));
+ if(!ROLE_SUPPORTED155.has(action))return false;
  // Jerarquía y mutación comercial global conservan la protección vigente.
  if(action==='Comercial.modificar')return role==='ADMINISTRADOR';
  if(action.startsWith('Personal.asignar '))return ROLE_CANONICAL155.some(target=>'Personal.'+ROLE_PROFILES250[target].asignar===action&&ROLE_PROFILES250[target].asignadores.includes(role));
  return true;
 }
 /** @param {unknown} v */
-function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).flatMap(x=>x==='Efemérides.administrar'?['crear','editar','activar','desactivar','eliminar'].map(a=>'Efemérides.'+a):[x]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
+function roleGrants155(v){return [...new Set((Array.isArray(v)?v:[]).flatMap(x=>x==='Catálogos.consultar'?LEGACY_CATALOG_READ250:x==='Efemérides.administrar'?['crear','editar','activar','desactivar','eliminar'].map(a=>'Efemérides.'+a):[x]).filter(x=>typeof x==="string"&&ROLE_KNOWN155.has(x)))];}
 /** @typedef {GLDRecord228 & {permisos?:{acciones?:string[]}}} GLDAdministrativeActions231 */
 function roleCanAssign155(/** @type {GLDAdministrativeActions231} */ auth,/** @type {string} */ role){
  if(!ROLE_CANONICAL155.includes(role))return false;
  if(auth.rol==="SUPERADMIN_PRINCIPAL")return true;
  const a=auth.permisos?.acciones||[];
- /** @type {Record<string,string>} */
  const profile=ROLE_PROFILES250[role];
  return !!profile?.asignar&&profile.asignadores.includes(String(auth.perfil||''))&&a.includes('Personal.'+profile.asignar);
 }
@@ -12153,7 +12162,7 @@ async function roleGate155({path,request,env}){
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
  if(delegatedCommercial155(auth,path,request.method))return null;
  if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
- if(request.method==='GET'&&delegatedCatalogRead155(path)&&auth.permisos?.acciones?.includes('Catálogos.consultar'))return null;
+ if(request.method==='GET'&&catalogReadAllowed250(auth,path))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
  if(path==='/superadmin/farmacias'){
   const actions=auth.permisos?.acciones||[];
@@ -14107,7 +14116,7 @@ async function routeModeratorsV72(ctx){
     if(delegatedCommercial155(auth,path,request.method))return null;
     if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
     if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
-    if(request.method==='GET'&&delegatedCatalogRead155(path)&&auth.permisos?.acciones?.includes('Catálogos.consultar'))return null;
+    if(request.method==='GET'&&catalogReadAllowed250(auth,path))return null;
     if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
     if(path==="/superadmin/catalogs/niveles_anunciante"&&request.method==="GET")return null;
     if(!["/superadmin/moderation/pending","/superadmin/moderation/resolve"].includes(path))return json({success:false,message:"El acceso de moderador está limitado a las publicaciones y ciudades asignadas."},403);
@@ -16585,10 +16594,15 @@ const internalFeatures249=[
     "modificar":{"reservada":"Puede alterar identidades y distribución de la edición territorial."},
     "habilitar":{"reservada":"Activación global de una jurisdicción y su publicación."},
     "deshabilitar":{"reservada":"Desactivación global de una jurisdicción y su publicación."}}},
- {"area":"Catálogos",
-   "acciones":{"consultar":"delegable","crear":{"reservada":"Catálogo compartido por todas las ciudades."},
-    "modificar":{"reservada":"Catálogo compartido por todas las ciudades."},
-    "eliminar":{"reservada":"Catálogo compartido por todas las ciudades."}}},
+ ...Object.keys(defs).map(type=>({
+  area:'Catálogos/'+type,
+  acciones:/** @type {RoleArea249['acciones']} */ ({
+   consultar:ROLE_CATALOG_READ155.has(type)?'delegable':{reservada:'Catálogo global o sensible; conserva su autoridad vigente.'},
+   crear:{reservada:'Catálogo compartido por todas las ciudades.'},
+   modificar:{reservada:'Catálogo compartido por todas las ciudades.'},
+   eliminar:{reservada:'Catálogo compartido por todas las ciudades.'}
+  })
+ })),
  {"area":"Suscriptores",
    "acciones":{"consultar":"delegable","modificar":{"inaplicable":"Edición del perfil desde la cuenta del titular. Se retiró la recuperación administrativa de acceso; no se restablece una mutación directa de la cuenta."},
     "gestionar solicitudes":{"reservada":"Historial de soporte y resolución de casos existentes reservados; nueva recepción interna sustituida por WhatsApp."}}},

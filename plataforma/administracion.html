@@ -606,7 +606,13 @@ let GH_ADMIN_ACCESS={};
 function ghAccessV72(){
  try{const value=TOKEN.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(decodeURIComponent(escape(atob(value))));}catch(e){return {};}
 }
+const GH_CATALOG_TAB155={actividades:'actividades_clave',cat_eventos:'eventos_categorias',cat_actividades:'actividades_categorias'};
 const GH_CATALOG_READ155=new Set(['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones']);
+function ghCatalogRead250(type){
+ const grants=GH_ADMIN_ACCESS.permisos?.acciones||[];
+ return grants.includes('Catálogos/'+(GH_CATALOG_TAB155[type]||type)+'.consultar')||
+  grants.includes('Catálogos.consultar')&&(GH_CATALOG_READ155.has(type)||Object.entries(GH_CATALOG_TAB155).some(([tab,id])=>id===type&&GH_CATALOG_READ155.has(tab)));
+}
 let GH_CATALOG_READ_TOKEN155='';const GH_CATALOG_READ_CACHE155=new Map();
 function ghCommercialPermission125(action){
  const auth=GH_ADMIN_ACCESS,grants=auth.permisos?.acciones||[];
@@ -629,8 +635,8 @@ function ghApplyAccessV72(){
  }
  document.getElementById('publicidadesRevisionArea').hidden=local&&!review('Publicidad');
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
- const catalogs=GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar');
- document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!(catalogs&&GH_CATALOG_READ155.has(button.dataset.cfg));});
+ const catalogs=grants.some(key=>key.startsWith('Catálogos/')&&key.endsWith('.consultar'))||grants.includes('Catálogos.consultar');
+ document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!ghCatalogRead250(button.dataset.cfg);});
  const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar'),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
@@ -3059,7 +3065,7 @@ async function ghEliminarNivel(id){
 }
 async function ghCargarCatalogo(def){
  const box=document.getElementById(def.box);if(!box)return;
- if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&['segmentos','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','prestaciones'].includes(def.tipo)){
+ if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&ghCatalogRead250(def.tipo)){
   box.textContent='Consultando catálogo…';
   try{
    if(GH_CATALOG_READ_TOKEN155!==TOKEN){GH_CATALOG_READ_CACHE155.clear();GH_CATALOG_READ_TOKEN155=TOKEN;}
@@ -4137,7 +4143,7 @@ async function ghRolesGuardar183(){
 }
 
 function ghSelectConfig(name){
-  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!(GH_ADMIN_ACCESS.permisos?.acciones?.includes('Catálogos.consultar')&&GH_CATALOG_READ155.has(name)))name='roles_internos';
+  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!ghCatalogRead250(name))name='roles_internos';
   if(name==='resumen_planes')name='funcionalidades';
   if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
   ghNavWrite({cfg:name});
