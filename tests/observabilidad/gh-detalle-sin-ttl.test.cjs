@@ -15,7 +15,7 @@ function setup(existingStore=null){
  const ctx={GldPublicCache119,Response,JSON,String,Date,Error,Object,Array,Number,Math,
   crypto:{randomUUID:()=> 'test-uuid'},console:{log(){}},
   requestCache121:env=>env,observeKv117:env=>env,
-  roleSourceDb192:db=>db,requestDb119:db=>db,observeDbV41:db=>db,createDb:()=>({}),
+  roleSourceDb192:db=>({...db,prepareRelationshipAuthority192:async()=>{calls.authority=(calls.authority||0)+1;}}),requestDb119:db=>db,observeDbV41:db=>db,createDb:()=>({}),
   withPrivateCacheV46:db=>db,withAuthCacheV58:db=>db,
   withPanelCacheV48:db=>({...db,flushLoginCache:async()=>{}}),
   consumption136:()=>({}),finishObservationV42:r=>r,
@@ -46,14 +46,14 @@ async function prepare(actor){const absent=await operation(actor,'gh-detail-read
 test('GH no prepara en la lectura; su alarma confirma una copia y la lectura de 24h no la reconstruye',async()=>{
  const {actor,calls,store}=setup();
  const absent=await operation(actor,'gh-detail-read204',503);
- assert.equal(absent.code,'COMMERCE_COPY_PREPARING');assert.equal(calls.build,0);assert.equal(calls.insert,0);
+ assert.equal(absent.code,'COMMERCE_COPY_PREPARING');assert.equal(calls.build,0);assert.equal(calls.insert,0);assert.equal(calls.authority,undefined);
  assert.equal(store.get('commerce-preparation209').adminDetail,true);
  await actor.runCommercePreparation209();
  const first=await operation(actor);
  const clock=Date.now;
  try{Date.now=()=>clock()+86400000;const next=await operation(actor);assert.equal(next.detail.revision,first.detail.revision);}
  finally{Date.now=clock;}
- assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.select,3);
+ assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.authority,1);assert.equal(calls.select,3);
 });
 test('GH vuelve a abrir tras reiniciarse el actor sin reconstruir ni escribir datos',async()=>{
  const first=setup();await prepare(first.actor);

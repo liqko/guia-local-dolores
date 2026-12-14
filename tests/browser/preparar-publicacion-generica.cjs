@@ -6,7 +6,11 @@ module.exports=async function prepare(stage,fromLive,city){
  const {prepareCityBooks}=await import('../../scripts/preparar-paquete-ciudad.mjs');
  const publication=JSON.parse((await fromLive('/plataforma/paquetes-ciudad/publicacion.json')).body);
  const entry=publication.manifest[city];
- const old=JSON.parse((await fromLive('/plataforma/paquetes-ciudad/'+entry.key+'/completo-'+entry.revision+'.json')).body);
+ const current=JSON.parse((await fromLive('/plataforma/paquetes-ciudad/'+entry.key+'/completo-'+entry.revision+'.json')).body);
+ // El libro vigente ya puede incluir todas las altas. Proyectar la copia
+ // anterior al esquema legado para ensayar una migración efectiva sin inventar filas.
+ const old={...current,modules:Object.fromEntries(Object.keys(legacySchema()).map(name=>[name,current.modules[name]]))};
+ delete old.schema;
  const counts={workerRequests:0};
  async function api(path){counts.workerRequests++;const r=await fetch('https://login.liqkoargentina.workers.dev'+path,{signal:AbortSignal.timeout(30000)});if(!r.ok)throw Error('Fuente de ensayo '+path+' HTTP '+r.status);const j=await r.json();if(j.success!==true)throw Error('Fuente pública incompleta');return j;}
  const qs=encodeURIComponent(city);
@@ -15,7 +19,7 @@ module.exports=async function prepare(stage,fromLive,city){
  ]);
  const jobs=[];let page=1;
  while(true){const j=await api('/empleo/publicas?ciudad_id='+qs+'&pagina='+page++);jobs.push(...j.rows);if(jobs.length>=j.total)break;if(page>1000||!j.rows.length)throw Error('Paginación de ensayo incompleta');}
- const schema={...(old.schema||legacySchema()),
+ const schema={...(current.schema||legacySchema()),
   ephemerides:{field:'efemerides',id:'efemeride_id',metadata:[]},
   employment:{field:'rows',id:'empleo_id',metadata:['ciudad_id','areas'],window:{until:'hasta'}},
   ads_eventos:{field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'EVENTOS',window:{from:'public_from',until:'public_until'}},

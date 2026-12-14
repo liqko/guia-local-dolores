@@ -92,7 +92,8 @@ test('genera SEO y sitemap por ciudad desde copia pública sin consultar APIs', 
     const html=await readFile(join(root,'seo','dolores-bue-arg','farmacias-de-turno','index.html'),'utf8');
     assert.match(html,/<title>Farmacias de turno en Dolores/);
     assert.match(html,/rel="canonical"/);
-    assert.match(html,/<iframe[^>]*class="seo-app"/);
+    assert.doesNotMatch(html,/<iframe\b/i);
+    assert.match(html,/<a href="https:\/\/guialocal\.ar\/descubrir\?/);
     assert.match(html,/seo_destino=farmacias/);
     assert.match(html,/ciudad_id=ciudad1/);
     const eventos=await readFile(join(root,'seo','dolores-bue-arg','eventos','index.html'),'utf8');
@@ -139,14 +140,15 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.match(directory,/href="https:\/\/guialocal\.ar\/seo\/dolores-bue-arg\//);
   assert.match(city,/comercios-y-servicios\//);
   assert.match(guide,/Local 64/);
+  assert.doesNotMatch(guide,/Carne premium|Cortes especiales/);
   assert(!guide.includes('<details'));
-  assert(guide.indexOf('Local 64')<guide.indexOf('<iframe'));
+  assert.doesNotMatch(guide,/<iframe\b/i);
   assert.match(xml,/actividades-clave\/carniceria\//);
   const category=await file(base+'/actividades-clave/carniceria');
   const hash=createHash('sha256').update('carniceria').digest('hex');
   const path=base+'/anunciantes/'+hash;
   assert.match(category,/Carne fresca/);
-  assert.match(category,/Carne premium/);
+  assert.doesNotMatch(category,/Carne premium|Cortes especiales/);
   assert.match(category,/Tarjetas de crédito/);
   assert.doesNotMatch(category,/Otra ciudad/);
   assert(category.includes('href="https://guialocal.ar/'+path+'/'));
@@ -154,9 +156,9 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   const individual=await file(path);
   assert.match(individual,/<title>Carnicería Especial en Dolores/);
   assert.match(individual,/anunciante_id=carniceria/);
+  for(const page of [directory,city,guide,category,individual])assert.doesNotMatch(page,/<iframe\b/i);
   assert.match(individual,/Carne fresca/);
-  assert.match(individual,/Carne premium/);
-  assert.match(individual,/Cortes especiales/);
+  assert.doesNotMatch(individual,/Carne premium|Cortes especiales|Etiquetas:/);
   assert.match(individual,/Tarjetas de crédito/);
   assert(xml.includes('/prestaciones/tarjetas-de-credito/'));
   assert(!xml.includes('/prestaciones/prestacion-otra-ciudad/'));
@@ -189,4 +191,34 @@ test('SEO enlaza todo el directorio, fichas por nombre y rubros únicos, sin exp
   assert.doesNotMatch(await file(base+'/comercios-y-servicios'),/Carne fresca|Carne premium|Tarjetas de crédito/);
   assert.doesNotMatch(await file(base+'/actividades-clave/carniceria'),/Carne fresca|Carne premium|Tarjetas de crédito/);
   assert.doesNotMatch(await readFile(join(root,'sitemap.xml'),'utf8'),/prestaciones\/tarjetas-de-credito/);
+});
+
+ test('la publicidad ausente o averiada no impide construir resultados comerciales',async()=>{
+ const source=await readFile('plataforma/anunciantes.html','utf8');
+ const helper=source.match(/function publicidadSegura_\(method,fallback,\.\.\.args\)\{[^\n]+/)[0];
+ const sequence=source.match(/function buildBannerSequence\(slots\)\{[^\n]+/)[0];
+ const window={};
+ const api=new Function('window','banners','publicidadContexto',helper+'\n'+sequence+'\nreturn {publicidadSegura_,buildBannerSequence};')(window,[],{});
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ window.GLD_PUBLICIDAD={sequence(){throw Error('fallo publicitario');}};
+ assert.deepEqual(api.buildBannerSequence(2),[]);
+ assert.equal(api.publicidadSegura_('render',''), '');
+ window.GLD_PUBLICIDAD={sequence(){return ['banner'];}};
+ assert.deepEqual(api.buildBannerSequence(2),['banner']);
+ const shell=await readFile('plataforma/carcasa.html','utf8');
+ assert.match(shell,/url:'\.\/anunciantes',label:'Guía'/);
+ });
+
+test('cobertura comercial conserva rutas y reúne variantes en categorías',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-variants-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
+ const rows=[{anunciante_id:'r',nombre:'Local R',categorias:[{nombre:'Gastronomía'}],actividad:'Restaurant'},{anunciante_id:'p',nombre:'Local P',categorias:['Gastronomía'],actividad:'Pizzería'}];
+ await generarSeoPublico(root,{edition:{cities,manifest:{A:{key:'QQ',revision:1}}},catalog:{terminos:[{tipo:'actividad',nombre:'Restaurant',sinonimos:'restaurante,restaurantes'},{tipo:'actividad',nombre:'Pizzería',sinonimos:'pizzerías'}]},readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ const base=join(root,'seo/dolores-bue-arg');
+ const category=await readFile(join(base,'categorias/gastronomia/index.html'),'utf8');
+ assert.match(category,/actividades-clave\/restaurant\//);assert.match(category,/actividades-clave\/pizzeria\//);assert.match(category,/restaurantes/i);assert.match(category,/pizzerías/i);assert.match(category,/Local R/);assert.match(category,/Local P/);
+ const activity=await readFile(join(base,'actividades-clave/restaurant/index.html'),'utf8');
+ assert.match(activity,/restaurantes/i);assert.doesNotMatch(activity,/Local P/);
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+ assert.equal((xml.match(/actividades-clave\/restaurant\//g)||[]).length,1);
 });

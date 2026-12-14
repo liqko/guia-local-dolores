@@ -56,6 +56,14 @@ function territory(){
 const endpoint='/superadmin/ephemerides/upcoming';
 let editId='',saving=false;
 const field=name=>el('ghEfem'+name);
+const canManage=()=>!!edition&&edition._token===TOKEN&&edition.puede_administrar!==false;
+function applyScope(){
+ const types=edition.tipos_administrables||['GENERAL','PROVINCIAL','LOCAL'];
+ field('Add').hidden=!canManage();
+ for(const option of field('Scope').options){option.hidden=!types.includes(option.value);option.disabled=option.hidden;}
+ if(!types.includes(field('Scope').value))field('Scope').value=types[0]||'LOCAL';
+ if(!canManage())field('Editor').hidden=true;
+}
 function editorTerritory(){
  const t=edition.territorio,scope=field('Scope').value;
  selectRows(field('Country'),t.paises,'pais_id','pais','Seleccioná');
@@ -69,8 +77,9 @@ function editorTerritory(){
  field('Weekday').closest('label').hidden=field('DateType').value!=='MOVIL';
 }
 function edit(row={}){
+ if(!canManage())return;
  editId=id(row,'efemeride_id');const t=edition.territorio;
- field('Scope').value=row.tipo||'GENERAL';field('Name').value=row.nombre||'';field('Description').value=row.descripcion||'';field('Image').value=row.imagen||'';
+ field('Scope').value=row.tipo||edition.tipos_administrables?.[0]||'GENERAL';field('Name').value=row.nombre||'';field('Description').value=row.descripcion||'';field('Image').value=row.imagen||'';
  field('DateType').value=row.tipo_fecha||'FIJA';field('Month').value=String(row.mes||Number(localDay().slice(5,7)));field('Day').value=String(row.dia||1);field('Week').value=String(row.semana_mes||1);
  const weekday=normalize(row.dia_semana||'LUNES');field('Weekday').value=weekdays.includes(weekday)?weekday:weekdays[Number(weekday)]||'LUNES';
  const c=t.ciudades.find(c=>id(c,'ciudad_id')===String(row.ciudad_id||'')),province=String(c?.provincia_id||row.provincia_id||''),p=t.provincias.find(p=>id(p,'provincia_id')===province);
@@ -78,7 +87,7 @@ function edit(row={}){
  field('Editor').hidden=false;field('Name').focus();window.informarAltura?.();
 }
 async function mutate(action,payload){
- if(saving)return;
+ if(saving||!canManage())return;
  saving=true;field('Notice').textContent='Guardando…';
  try{
   const response=await fetch(TERRITORY_API_ORIGIN+endpoint,{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({action,...payload})});
@@ -100,7 +109,8 @@ function save(){
 }
 function actionButton(label,fn){const b=document.createElement('button');b.type='button';b.className='sec';b.textContent=label;b.addEventListener('click',fn);return b;}
 function render(){
- if(!edition)return;
+ if(!edition||edition._token!==TOKEN)return;
+ applyScope();
  const t=edition.territorio, country=el('ghEphemeridesCountry').value,province=el('ghEphemeridesProvince').value,city=el('ghEphemeridesCity').value,scope=el('ghEphemeridesScope').value,search=normalize(el('ghEphemeridesSearch').value);
  const cityMap=new Map(t.ciudades.map(c=>[id(c,'ciudad_id'),c])),provinceMap=new Map(t.provincias.map(p=>[id(p,'provincia_id'),p]));
  const selectedCity=cityMap.get(city),selectedProvince=province||String(selectedCity?.provincia_id||'');
@@ -122,7 +132,7 @@ function render(){
   const label=document.createElement('div');label.className='muted';label.textContent=String(row.tipo||'')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.ciudad||place.provincia||place.nombre||''):'');
   const desc=document.createElement('p');desc.textContent=String(row.descripcion||'');const controls=document.createElement('div');controls.className='toolbar';
   const rid=id(row,'efemeride_id');
-  if(rid){controls.append(actionButton('Editar',()=>edit(row)),actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(row.activo===false?'activar':'desactivar',{efemeride_id:rid})),actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));}
+  if(rid&&canManage()){controls.append(actionButton('Editar',()=>edit(row)),actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(row.activo===false?'activar':'desactivar',{efemeride_id:rid})),actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));}
   item.append(title,label,desc,controls);box.append(item);
  }
  if(!result.length){const p=document.createElement('p');p.textContent='No hay efemérides para los filtros seleccionados.';box.append(p);}
@@ -141,12 +151,14 @@ window.ghCalendarOpenV83=async function(){
   field('Editor').addEventListener('submit',event=>{event.preventDefault();save();});
   for(const key of ['Scope','Country','Province','DateType'])field(key).addEventListener('change',editorTerritory);
  }
- if(edition&&edition._day===localDay()){render();return;}
- edition=null;period=String(Number(localDay().slice(5,7)));box.textContent='Consultando efemérides…';
+ if(edition&&edition._day===localDay()&&edition._token===TOKEN){render();return;}
+ edition=null;field('Editor').hidden=true;field('Add').hidden=true;period=String(Number(localDay().slice(5,7)));box.textContent='Consultando efemérides…';
+ const requestedToken=TOKEN;
  loading=(async()=>{try{
   const data=await get('/superadmin/ephemerides/upcoming',true);
   if(!Array.isArray(data.efemerides)||!['paises','provincias','ciudades'].every(k=>Array.isArray(data.territorio?.[k])))throw new Error('El catálogo anual confirmado todavía no está disponible.');
-  edition={...data,_day:localDay()};territory();render();
+  if(TOKEN!==requestedToken)return;
+  edition={...data,_day:localDay(),_token:requestedToken};territory();render();
  }catch(e){box.textContent=e.message;}finally{loading=null;window.informarAltura?.();}})();
  return loading;
 };

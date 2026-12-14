@@ -4,22 +4,15 @@ const login=fs.readFileSync('plataforma/login.html','utf8');
 const worker=fs.readFileSync('worker/worker.txt','utf8');
 const external=fs.readFileSync('plataforma/publicidad-panel147.js','utf8');
 const cut=(from,to)=>{const x=login.indexOf(from),y=login.indexOf(to,x);assert(x>=0&&y>x,from);return login.slice(x,y)};
-test('reclamar: formulario propio transmite un solo POST con el ID y sin ciudad',async()=>{
- const code=cut('async function enviarSolicitudAnunciante_(){','\nfunction parseLevel(');
- const fields={'alta-anunciante-modo':'RECLAMAR','alta-anunciante-ciudad':'OTRA','alta-reclamo-ciudad':'DOL','alta-reclamo-id155':'A1','alta-reclamo-motivo155':'Tengo documentación que acredita la titularidad.'};
- const btn={disabled:false},calls=[],panels=[];
- const ctx={sesionSuscriptor:{suscriptor_id:'S1'},gldSubscriberToken:'token',
- comercios:[{id:'A1',nombre:'Prueba',ciudad_id:'PRINCIPAL',ciudad_ids:['PRINCIPAL','DOL']}],
- whatsappContextoCuenta_:()=>({mail:'',whatsapp:''}),
- document:{getElementById:id=>id==='btnEnviarAltaAnunciante'?btn:{value:fields[id]||''}},
- apiSuscriptores_:async p=>{calls.push(p);return{success:true,message:'Enviado'};},
- mostrarPanel:x=>panels.push(x),alert:()=>{}};
- vm.createContext(ctx);vm.runInContext(code+'\nthis.run=enviarSolicitudAnunciante_',ctx);
- await ctx.run();assert.equal(calls.length,1);assert.equal(calls[0].action,'solicitar_anunciante');
- assert.equal(calls[0].modo,'RECLAMAR');assert.equal(calls[0].anunciante_id,'A1');
- assert(!Object.hasOwn(calls[0],'ciudad'));
- assert.deepEqual(panels,['seleccionar-anunciante']);assert.equal(btn.disabled,false);
- fields['alta-reclamo-id155']='NO_ELEGIDO';await ctx.run();assert.equal(calls.length,1);
+test('reclamar: conserva selección y composición sin POST interno',()=>{
+ const code=cut('function abrirSolicitudAnunciante_(modo){','async function cargarAltaCompleta_(){');
+ const calls=[],ctx={sesionSuscriptor:{suscriptor_id:'S1'},gldSubscriberToken:'token',abrirReclamo_:()=>calls.push('open'),apiSuscriptores_:()=>calls.push('POST'),fetch:()=>calls.push('fetch')};
+ vm.createContext(ctx);vm.runInContext(code+'\nthis.run=abrirSolicitudAnunciante_',ctx);
+ assert.equal(ctx.run('RECLAMAR'),true);assert.deepEqual(calls,['open']);
+ const compose=cut('function actualizarReclamo_(){','function vaciarReclamoAnunciantes_(){');
+ const fields={anunciante:{value:'A',disabled:false},motivo:{value:'texto & á'},enviar:{removeAttribute(){}},envio:{},ciudad:{selectedOptions:[{textContent:'Dolores'}]}};
+ const sent=[],c={reclamoEl_:id=>fields[id],reclamoFilas_:new Map([['A',{nombre:'Comercio'}]]),reclamoVigente_:()=>true,reclamoCuenta_:{id:'S1',token:'SECRET'},window:{GLD_CONTACTO:{bind:(_link,m)=>sent.push(m)}}};
+ vm.createContext(c);vm.runInContext(compose+'\nthis.run=actualizarReclamo_',c);assert.equal(c.run(),true);assert.match(sent[0],/Anunciante ID: A/);assert.match(sent[0],/Motivo: texto & á/);assert(!sent[0].includes('SECRET'));fields.motivo.value='';assert.equal(c.run(),false);assert.equal(fields.envio.hidden,true);
 });
 test('solicitud compartida: POST /suscriptores una sola vez',async()=>{
  const code=cut('async function apiSuscriptores_(payload){','/* ====================== INIT ====================== */');
@@ -47,32 +40,17 @@ test('tags: si falta el perfil lo carga una vez',async()=>{
  assert.equal(reads,1);assert.equal(result.value,'verde, local');assert.equal(btn.disabled,false);
 });
 
-test('Worker reclama el anuncio completo sin consultar sedes',async()=>{
+test('Worker rechaza un reclamo legado sin crear documentos ni consultar sedes',async()=>{
  const start=worker.indexOf(" if(path!=='/suscriptores'||request.method!=='POST')return null;",worker.indexOf('async function routePublicationsV77'));
  const end=worker.indexOf(" if(String(body.modo).toUpperCase()!=='CREAR')",start);
  assert(start>0&&end>start);
- let reads=0,queries=0;
- const writes=[];
- const actionsStart=worker.indexOf('var GLD_ACTIONS138 = (() => {');
- const actionsEnd=worker.indexOf('\n})();',actionsStart);
- const bodyStart=worker.indexOf('function httpError(');
- const bodyEnd=worker.indexOf('function errorMessage227(',bodyStart);
- assert(actionsStart>=0&&actionsEnd>actionsStart&&bodyStart>=0&&bodyEnd>bodyStart);
- const runtime=worker.slice(actionsStart,actionsEnd+'\n})();'.length)+'\n'+worker.slice(bodyStart,bodyEnd)+'\n';
- const run=new Function('verifySubscriberSession','publicationErrorV77','json','text','active3','PUBLICATION_TERMS_V77',
-  runtime+'return async ({path,request,db,env})=>{'+worker.slice(start,end)+'}')(
-  async()=>({ok:true,sid:'S1'}),m=>{throw Error(m);},x=>x,x=>String(x??'').trim(),x=>x.activo!==false,'v1');
- const db={get:async()=>{reads++;return {nombre:'Anuncio',ciudad_id:'PRINCIPAL'};},
-  queryEqual:async()=>{queries++;return [{ciudad_id:'DOL',activo:true},{ciudad_id:'INACTIVA',activo:false}];},
-  patch:async(c,id,row)=>writes.push({c,id,row})};
- const submit=ciudad=>run({path:'/suscriptores',db,request:new Request('https://fixture.invalid/suscriptores',{method:'POST',
-  body:JSON.stringify({action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A1',motivo:'Tengo documentación que acredita el vínculo.',ciudad})})});
- assert.equal((await submit(undefined)).success,true);
- assert.equal(queries,0);
- assert.equal(reads,1);
- assert.equal(writes.length,1);
- assert.equal(writes[0].row.anunciante_id,'A1');
- assert(!Object.hasOwn(writes[0].row,'ciudad_id'));
+ let reads=0,writes=0,auth=0;
+ const run=new Function('GLD_ACTIONS138','verifySubscriberSession','json',
+  'return async ({path,request,db,env})=>{'+worker.slice(start,end)+'}')(
+  {readJson:request=>request.json()},async()=>{auth++;return {ok:true,sid:'S1'};},(body,status)=>({body,status}));
+ const db={get:async()=>{reads++;},queryEqual:async()=>{reads++;},patch:async()=>{writes++;}};
+ const result=await run({path:'/suscriptores',db,request:new Request('https://fixture.invalid/suscriptores',{method:'POST',body:JSON.stringify({action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A1',motivo:'Tengo documentación que acredita el vínculo.'})})});
+ assert.equal(result.status,410);assert.equal(result.body.success,false);assert.equal(reads,0);assert.equal(writes,0);
 });
 function commerceFixture(max=1){
  const slice=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)));
@@ -119,33 +97,10 @@ test('alta y edición aplican el mismo límite vigente de redes compartidas',asy
  assert.match(worker,/const creation=await prepareAdvertiserCreation\(\{body:\{\.\.\.body,ciudad:body\.ciudad\?\?body\.ciudad_id\},cache,aid,now,level\}\)/);
 });
 
-test('buscar por nombre devuelve sedes y distingue anuncios homónimos desde el índice',async()=>{
- const start=worker.indexOf(" if(path==='/advertisers/claim-options'){");
- const end=worker.indexOf('\n let match=',start);
- const confirmedReads=[];
- const territory={success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'D',nombre:'Dolores'},{ciudad_id:'M',nombre:'Maipú'}]};
- const version=worker.match(/(?:const|let|var)\s+WORKER_VERSION\s*=\s*['"](\d+)['"]/);
- assert(version,'Versión interna del Worker');
- const run=new Function('verifySubscriberSession','json','norm6','ADMIN_ADVERTISERS_KEY','WORKER_VERSION','readConfirmedTerritory232',
-  'return async ({path,request,env,cache,url:ctxUrl})=>{const ctx={url:ctxUrl};'+worker.slice(start,end)+'}')(
-  async()=>({ok:true}),x=>x,x=>x.toLowerCase().normalize('NFD').replace(/\p{M}/gu,''),'index',version[1],async env=>{confirmedReads.push(env);return {data:territory};});
- const gets=[];
- const cache={async get(key){
-  gets.push(key);
-  if(key==='index')return {results:[
-   {id:'A1',nombre:'Café',sedes_reclamo:[{nombre:'Centro',ciudad_id:'D'},{nombre:'Norte',ciudad_id:'M'}]},
-   {id:'A2',nombre:'Café',ciudad_ids:['M']},
-   {id:'CAFE',nombre:'Otro anuncio',ciudad_ids:['D']},
-   {id:'A3',nombre:'Café',aprobado:false}
-  ]};
-  return territory;
- }};
- const url=new URL('https://fixture.invalid/advertisers/claim-options?q=cafe');
- const result=await run({path:url.pathname,url,request:new Request(url),cache});
- assert.deepEqual(result.results,[
-  {id:'A1',nombre:'Café',sedes:[{nombre:'Centro',ciudad_id:'D',ciudad:'Dolores'},{nombre:'Norte',ciudad_id:'M',ciudad:'Maipú'}]},
-  {id:'A2',nombre:'Café',sedes:[{nombre:'',ciudad_id:'M',ciudad:'Maipú'}]}
- ]);
- assert.deepEqual(gets,Number(version[1])>=232?['index']:['index','territorio:public:v1']);
- assert.equal(confirmedReads.length,Number(version[1])>=232?1:0);
+test('buscador de reclamos retirado: no expone índice ni lee almacenamiento',async()=>{
+ const start=worker.indexOf(" if(path==='/advertisers/claim-options')"),end=worker.indexOf('\n let match=',start);
+ assert(start>0&&end>start);
+ let reads=0;const run=new Function('json','return async ({path,cache})=>{'+worker.slice(start,end)+'}')((body,status)=>({body,status}));
+ const result=await run({path:'/advertisers/claim-options',cache:{get:async()=>{reads++;}}});
+ assert.equal(result.status,410);assert.equal(result.body.success,false);assert.equal(reads,0);assert.doesNotMatch(worker,/sedes_reclamo:/);
 });
