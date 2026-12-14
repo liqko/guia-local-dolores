@@ -61,6 +61,32 @@ function env(withObserver=true){
  assert.equal(media.GLD_MEDIA.imageUrl('https://drive.google.com/file/d/ABC-123/view'),drive);
  assert(media.GLD_MEDIA.isDirectImage('https://drive.google.com/file/d/ABC-123/view'));
  assert.equal(media.GLD_MEDIA.imageAttr('https://drive.google.com/open?id=ABC-123'),drive);
+ // P4-0036-T01: mismas direcciones de visualización en módulos, sin tocar enlaces ni datos guardados.
+ const eventSource=fs.readFileSync('plataforma/eventos.html','utf8');
+ const activities=fs.readFileSync('plataforma/actividades.html','utf8');
+ const promos=fs.readFileSync('plataforma/promos.html','utf8');
+ const shell=fs.readFileSync('plataforma/carcasa.html','utf8');
+ const pharmacies=fs.readFileSync('plataforma/farma_turnos.html','utf8');
+ assert(!eventSource.includes('driveToImgSrc'));
+ assert(eventSource.includes("const sharedLogo = safeUrl(GLD_MEDIA.imageUrl(ev && ev.logo_organizador ? ev.logo_organizador : ''))"));
+ assert(eventSource.includes("const lo = safeUrl(GLD_MEDIA.imageUrl(ev && ev.logo_organizador ? ev.logo_organizador : ''))"));
+ assert(eventSource.includes('safeUrl(GLD_MEDIA.imageUrl(u0))'));
+ assert(eventSource.includes('safeUrl(GLD_MEDIA.imageUrl(logo))'));
+ assert(eventSource.includes('safeUrl(GLD_MEDIA.imageUrl(s.trim()))'));
+ assert(eventSource.includes('img.src = GLD_MEDIA.imageUrl(posterUrl)'));
+ assert(activities.includes('safeUrl(GLD_MEDIA.imageUrl(a && a[k]))'));
+ assert(activities.includes('safeUrl(GLD_MEDIA.imageUrl(a.logo_anunciante||a.logo_organizador))'));
+ assert(activities.includes('safeUrl(GLD_MEDIA.imageUrl(a.logo_categoria))'));
+ for(const field of ['logoCat','com.logo_categoria','com.logo1','com.logo','com.img'])assert(promos.includes('safeUrl(GLD_MEDIA.imageUrl('+field+'))'));
+ assert(!shell.includes('efemDriveImageUrl'));
+ assert(shell.indexOf('imagenes-publicas.js')<shell.indexOf('GLD_MEDIA.imageUrl('));
+ assert(shell.includes("GLD_MEDIA.imageUrl(r&&r.imagen||'')"));
+ assert(pharmacies.includes('safeUrl(GLD_MEDIA.imageUrl(t.logo))'));
+ assert(pharmacies.includes('safeUrl(GLD_MEDIA.imageUrl(banner.poster))'));
+ for(const source of ['https://drive.google.com/thumbnail?id=ABC-123','https://drive.google.com/uc?export=view&id=ABC-123','https://docs.google.com/file/d/ABC-123/view'])assert.equal(media.GLD_MEDIA.imageUrl(source),drive);
+ for(const source of ['https://example.com/a.png?id=ABC-123','https://example.com/d/ABC-123','https://res.cloudinary.com/dw3oovvb1/image/upload/v1234/photo.png'])assert.equal(media.GLD_MEDIA.imageUrl(source),source);
+ console.log('PASS normalización compartida de referencias públicas y preservación de orígenes ajenos a Drive');
+
  assert(html.includes('const original=GLD_MEDIA.imageUrl(url)'));
  const form=fs.readFileSync('plataforma/commerce-form.js','utf8');
  assert.equal((form.match(/<img src="\$\{GLD_MEDIA\.imageAttr\(/g)||[]).length,3);
