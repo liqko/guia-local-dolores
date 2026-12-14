@@ -1011,7 +1011,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
         <summary>Gestión de cuenta</summary>
         <div class="dashboard-top-actions">
           <button id="btn-cambiar-contrasena-dashboard" class="secondary" type="button" hidden>CAMBIAR CONTRASEÑA</button>
-          <button id="btn-eliminar-anunciante" class="btn-danger" type="button" style="margin-bottom:0;display:none">Borrar anunciante</button>
+          <button id="btn-eliminar-anunciante" class="btn-danger" type="button" style="margin-bottom:0;display:none">Eliminar mi anuncio</button>
           <button id="btnTerminosAnunciante" class="secondary" type="button">Términos y condiciones</button>
           
           <button class="secondary dashboard-support-link" type="button" onclick="abrirSoporte_()">Soporte</button>
@@ -1532,6 +1532,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
             <div class="module-form-actions">
               <button id="farma-preview-btn" class="secondary" type="button">Vista previa del ciclo</button>
               <button id="farma-save" class="primary" type="button">Guardar ciclo</button>
+              <button id="farma-delete" class="btn-danger" type="button" hidden>Eliminar ciclo</button>
             </div>
 
             
@@ -5702,6 +5703,7 @@ function farmaciasBeginEditSession_(){
 }
 
 async function loadFarmaCityData(){
+  document.getElementById('farma-delete').hidden=true;
   const ciudadId=String(document.getElementById('farma-ciudad')?.value||'').trim();
 
   if(!ciudadId){
@@ -5729,6 +5731,7 @@ async function loadFarmaCityData(){
     : [];
 
   const c=farmaState.ciclo;
+  document.getElementById('farma-delete').hidden=!cicloId;
   document.getElementById('farma-fecha-inicio').value=c&&c.fecha_inicio?toDateInputValue(c.fecha_inicio):'';
   document.getElementById('farma-hora-inicio').value=c&&c.hora_inicio?toTimeInputValue(c.hora_inicio):'00:00';
   document.getElementById('farma-duracion').value=c&&c.duracion_horas?String(c.duracion_horas):'24';
@@ -8051,7 +8054,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
     if(window.GLD_ADMIN_PANEL155)return true;
     if(Array.isArray(rel.facultades_rol)&&!rel.facultades_rol.includes(modulo))return false;
-    if(Array.isArray(rel.facultades_accion)&&!rel.facultades_accion.includes(modulo+'.consultar'))return false;
+    if(Array.isArray(rel.facultades_accion))return rel.facultades_accion.includes(modulo+'.consultar');
     if(rol==='PROPIETARIO')return true;
     if(modulo==='empleo'&&rel.permisos_definidos!==true)return rol==='ADMINISTRADOR';
     if(modulo==='publicidad'&&rol==='ADMINISTRADOR'&&rel.permisos_definidos!==true)return true;
@@ -8116,6 +8119,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if(!relacionPermiteAccion155('modificar_datos','crear'))selectors.push('.btn-agregar-sede','.btn-duplicar-sede');
     if(!relacionPermiteAccion155('modificar_datos','eliminar'))selectors.push('.commerce-sede-card:has(input[name="sede_id"][value]:not([value=""])) .btn-eliminar-sede');
     if(!relacionPermiteAccion155('modificar_datos','publicar'))selectors.push('#btnDesactivarAnuncio','#btnReactivarAnuncio','#btnRenovarAnuncio');
+    if(!relacionPermiteAccion155('turnos_farma','eliminar'))selectors.push('#farma-delete');
     const draft=document.getElementById('efem-borrador');
     if(draft){
       draft.disabled=!relacionPermiteAccion155('efemerides','publicar');
@@ -8148,7 +8152,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   window.gldActualizarAcciones155=actualizarAccionesPanel155;
   window.gldRelacionPuedeEliminarAnunciante=function(){
     const rel=sesion&&sesion.relacion_autorizacion ? sesion.relacion_autorizacion : null;
-    return !!rel && esPropietarioRelacion_(rel);
+    return !window.GLD_ADMIN_PANEL155 && !!rel && esPropietarioRelacion_(rel);
   };
 
   async function obtenerAutorizaciones_(){
@@ -8228,7 +8232,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
       btn.type='button';
       btn.className='gld-account-button gld-account-blue';
       const nombre=nombreAnuncianteRelacion_(rel);
-      const rol=String(rel.rol||'').trim();
+      const rol=esAdminRelacion_(rel)?'Administrador de Anuncio':String(rel.rol||'').trim();
       btn.textContent=nombre+(rol?` — ${rol}`:'');
       btn.addEventListener('click',()=>seleccionarAnunciante_(rel));
       lista.appendChild(btn);
@@ -8714,6 +8718,24 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
   document.getElementById('farma-preview-btn')?.addEventListener('click', renderFarmaPreview);
   document.getElementById('farma-simultaneas')?.addEventListener('input', renderFarmaPreview);
 
+  document.getElementById('farma-delete')?.addEventListener('click',async event=>{
+    const cycle=farmaState.ciclo,button=event.currentTarget,context=sesion;
+    if(button.disabled||!cycle?.ciclo_id||!relacionPermiteAccion155('turnos_farma','eliminar'))return;
+    if(!confirm('¿Eliminar el ciclo de turnos iniciado el '+cycle.fecha_inicio+'? Se conservan las farmacias y las sedes.'))return;
+    button.disabled=true;
+    try{
+      const res=await farmacias_post({action:'eliminar',ciclo_id:cycle.ciclo_id,ciudad_id:cycle.ciudad_id});
+      if(sesion!==context)return;
+      if(!res.json?.eliminado)throw Error(res.json?.message||'No se pudo eliminar el ciclo.');
+      farmaState.ciclos=farmaState.ciclos.filter(c=>c.ciclo_id!==cycle.ciclo_id);
+      farmaState.participantesTodos=(farmaState.participantesTodos||[]).filter(p=>p.ciclo_id!==cycle.ciclo_id);
+      gldEditEnd_('farmacias');
+      await loadFarmaCityData();
+      setMsg('farma-msg','ok','Ciclo eliminado.');
+    }catch(error){setMsg('farma-msg','err',error.message);}
+    finally{button.disabled=false;}
+  });
+
   document.getElementById('farma-save')?.addEventListener('click', async ()=>{
     if(!sesion || !sesion.id){ alert('No logueado'); return; }
 
@@ -9181,6 +9203,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       gldPanelStorage.setItem(SUSCRIPTOR_AUTHS_KEY,JSON.stringify(autorizacionesAnunciante));
       guardarSesionSuscriptor_(data.suscriptor);
       limpiarContextoAnunciante_();
+      await recuperarBaja249();
       await abrirCuentaAutorizada_({autoAbrir:false,autorizacionesVerificadas:true});
     }catch(err){
       hideGlobalBlocking_();
@@ -9193,12 +9216,47 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     }
   };
 
-  document.getElementById('btn-eliminar-anunciante')?.addEventListener('click',()=>{
-    if(typeof window.gldRelacionPuedeEliminarAnunciante!=='function' ||
-       !window.gldRelacionPuedeEliminarAnunciante()){
-      return;
+  function bajaPendiente249(){
+    return 'gld-baja-pendiente-'+sesionSuscriptor.suscriptor_id;
+  }
+  async function solicitarBaja249(aid,recuperar){
+    const response=await fetch(WORKER_COMMERCE_URL+'/delete-own',{method:'POST',headers:gldAuthHeaders_({'Content-Type':'application/json'}),body:JSON.stringify({advertiserId:aid,confirmar:aid,recuperar})});
+    const result=await response.json();
+    if(!response.ok||result.eliminado!==aid)throw Error(result.message||'No se pudo confirmar la baja.');
+    return result;
+  }
+  async function recuperarBaja249(){
+    const key=bajaPendiente249(),aid=gldPanelStorage.getItem(key);
+    if(!aid)return;
+    if(!autorizacionesAnunciante.some(row=>String(row.anunciante_id)===aid)){
+      try{await solicitarBaja249(aid,true);}
+      catch{alert('Queda pendiente verificar la baja del anuncio '+aid+'. Se reintentará al ingresar.');return;}
     }
-    alert('La eliminación definitiva del anunciante requiere conectar la acción correspondiente en el backend /commerce.');
+    gldPanelStorage.removeItem(key);
+  }
+
+  document.getElementById('btn-eliminar-anunciante')?.addEventListener('click',async event=>{
+    const button=event.currentTarget,context=sesion;
+    const aid=String(context?.relacion_autorizacion?.anunciante_id||'');
+    if(button.disabled||!aid||window.GLD_ADMIN_PANEL155||!window.gldRelacionPuedeEliminarAnunciante())return;
+    if(!confirm('¿Eliminar definitivamente el anuncio '+(context.nombre||aid)+' ('+aid+'), sus publicaciones y los accesos del equipo? Tu suscripción personal y tus otros anuncios se conservan.'))return;
+    button.disabled=true;
+    const key=bajaPendiente249();
+    permissionSignal155?.stop();
+    try{
+      gldPanelStorage.setItem(key,aid);
+      const result=await solicitarBaja249(aid,false);
+      gldPanelStorage.removeItem(key);
+      if(sesion!==context)return;
+      limpiarContextoAnunciante_();
+      if(!result.token){cerrarSesionCompleta_();alert('El anuncio se eliminó. Volvé a ingresar con tu cuenta personal.');return;}
+      gldSubscriberToken=result.token;
+      gldPanelStorage.setItem(SUSCRIPTOR_TOKEN_KEY,result.token);
+      autorizacionesAnunciante=result.anunciantes.filter(row=>String(row.anunciante_id)!==aid);
+      gldPanelStorage.setItem(SUSCRIPTOR_AUTHS_KEY,JSON.stringify(autorizacionesAnunciante));
+      await abrirCuentaAutorizada_({autoAbrir:false,autorizacionesVerificadas:true});
+    }catch(error){if(sesion===context)permissionSignal155?.connect();alert(error.message||'Volvé a ingresar para verificar la eliminación.');}
+    finally{button.disabled=false;}
   });
 
   document.getElementById('logout-btn').addEventListener('click', cerrarSesionCompleta_);
