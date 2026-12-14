@@ -1,3 +1,9 @@
+## 14/12/2026 — #128 / P4-0036-T01: reapertura funcional y corrección transversal en curso
+
+- El titular revoca el cierre funcional por imágenes rotas en producción (especialmente Eventos Free). #128 fusionado en `e25bed5080891ef7b69024e0562059d0e5ffb131`; única continuación en `fix/p4-0036-t01-transversal`, base main `ab33aac795c943c57e4ba9f7024212f652bc67a6`. Worker 248, blob oficial `f3ef80d2cb8f266991c65211394ce768ef9c97d4`, no intervenido.
+- Primer cambio funcional `cbda56455789c4b9df290dc5a7742f642b6b5a65`: Eventos Free/VIP, organizadores, categorías, partners, galerías y póster; Actividades, Promociones, Efemérides de Carcasa y Farmacias reutilizan `GLD_MEDIA.imageUrl`. Se retiran normalizadores locales de Drive de Eventos y Carcasa. Conserva URL de originales, condiciones Free/VIP, publicidad y reglas comerciales. Regresión ampliada en prueba existente de tarjetas; ejecución y resultados aún no acreditados.
+- Estado: avance parcial, NO candidato definitivo. Pendientes cotejo exhaustivo de todas las imágenes y referencias de las tres interfaces, recuperación/carga y referencias productivas obsoletas, navegador autenticado, medición comparable de solicitudes y bytes, controles obligatorios. No se acredita resolución del logo productivo denunciado. Sin merge, instalación, publicación ni cierre. Continuar exclusivamente en la misma rama/PR.
+
 ## 14/12/2026 — #157: integración definitiva; comprobación productiva pendiente
 
 - Titular confirmó instalación del Worker 248. Contraste independiente de https://login.liqkoargentina.workers.dev/__version: versión 248 activa. Worker oficial intacto, blob `f3ef80d2cb8f266991c65211394ce768ef9c97d4`.
