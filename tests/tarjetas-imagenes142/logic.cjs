@@ -85,6 +85,9 @@ function env(withObserver=true){
  assert(pharmacies.includes('safeUrl(GLD_MEDIA.imageUrl(banner.poster))'));
  for(const source of ['https://drive.google.com/thumbnail?id=ABC-123','https://drive.google.com/uc?export=view&id=ABC-123','https://docs.google.com/file/d/ABC-123/view'])assert.equal(media.GLD_MEDIA.imageUrl(source),drive);
  for(const source of ['https://example.com/a.png?id=ABC-123','https://example.com/d/ABC-123','https://res.cloudinary.com/dw3oovvb1/image/upload/v1234/photo.png'])assert.equal(media.GLD_MEDIA.imageUrl(source),source);
+ const institutionalId='1q04mtX9xZEa3Q9o9y1gLLAkdIvSs-XpB';
+ for(const url of ['https://drive.google.com/file/d/'+institutionalId+'/view?usp=sharing','https://lh3.googleusercontent.com/d/'+institutionalId,'https://lh3.googleusercontent.com/d/'+institutionalId+'=s320'])assert.equal(media.GLD_MEDIA.imageUrl(url),'https://guialocal.ar/plataforma/assets/marca/logo-nuevo-ar.webp');
+ assert.equal(media.GLD_MEDIA.imageUrl('https://example.com/d/'+institutionalId),'https://example.com/d/'+institutionalId);
  console.log('PASS normalización compartida de referencias públicas y preservación de orígenes ajenos a Drive');
 
  assert(html.includes('const original=GLD_MEDIA.imageUrl(url)'));
