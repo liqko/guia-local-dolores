@@ -30,7 +30,7 @@ const WORKER_VERSION = '250';
 /** @typedef {{db:GLDCommerceDb231,cache:GLDCachePort228,advertiserId:string,body:GLDRecord228}} GLDCommerceWrite231 */
 /** @typedef {GLDCommerceWrite231 & {body:GLDRecord228 & {payload?:GLDRecord228|null}}} GLDModuleWrite231 */
 /** @typedef {GLDModuleWrite231 & {permisos:GLDEfemerideScope228}} GLDEfemWrite231 */
-/** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[]}} GLDFarmWrite231 */
+/** @typedef {Omit<GLDModuleWrite231,'db'> & {db:GLDCommerceDb231 & {prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>},allowedCityIds?:string[],adminMode?:boolean,expectedUpdateTime?:string}} GLDFarmWrite231 */
 /** @typedef {{relationshipAuthority192?:(filter:{sid?:string,aid?:string})=>Promise<{rows:GLDRecord228[],administration:Record<string,GLDRecord228|null>,advertiserRoles?:Record<string,string[]>,advertiserActions?:Record<string,string[]>}>,prepareRelationshipAuthority192?:()=>Promise<unknown>}} GLDRelationshipAuthority192 */
 /** @typedef {GLDCommerceDb231 & GLDRelationshipAuthority192 & {prepareNewAdvertiserPanels116?:(aid:string)=>Promise<void>,prepareNewPanelList?:(collection:string,field:string,value:unknown)=>Promise<void>}} GLDOwnershipDb231 */
 /** @typedef {GLDModuleWrite231 & {config?:GLDRecord228}} GLDPublicityWrite231 */
@@ -5586,7 +5586,7 @@ return {publicidadPanelDataV2};
 })();
 
 // reconstruccion/worker/modules/farmacias-panel-v3.js
-var {farmaciasPanelDataV3} = (() => {
+var {farmaciasPanelDataV3,pharmacyCatalog} = (() => {
 /**
  * FARMACIAS PANEL V3
  * Sin scans globales: ciclos se consultan por anunciante_id.
@@ -5650,7 +5650,7 @@ async function farmaciasPanelDataV3({db,cache,env,advertiserId,featureAllowed}){
   };
 }
 
-return {farmaciasPanelDataV3};
+return {farmaciasPanelDataV3,pharmacyCatalog};
 })();
 
 var text40 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -8658,13 +8658,13 @@ var {farmSaveCycleV3} = (() => {
 const text=(/** @type {unknown} */ v)=>String(v??"").trim();
 
 /** @param {GLDFarmWrite231} options */
-async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
+async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adminMode=false,expectedUpdateTime=""}){
   const payload=body&&body.payload&&typeof body.payload==="object"?body.payload:body||{};
   let id=text(payload.ciclo_id);
   const current=id?await db.get("farmacias_ciclos",id):null;
   if(id&&!current)throw new Error("Ciclo no encontrado.");
 
-  if(current&&text(current.anunciante_id)&&text(current.anunciante_id)!==text(advertiserId)){
+  if(!adminMode&&current&&text(current.anunciante_id)&&text(current.anunciante_id)!==text(advertiserId)){
     throw new Error("El ciclo no pertenece al anunciante.");
   }
 
@@ -8745,7 +8745,7 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
 
   const doc={
     ciclo_id:id,
-    anunciante_id:advertiserId,
+    anunciante_id:current?text(current.anunciante_id||advertiserId):text(advertiserId),
     ciudad_id:city,
     fecha_inicio:text(merged.fecha_inicio),
     hora_inicio:text(merged.hora_inicio),
@@ -8758,7 +8758,7 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[]}){
   const fields=Object.keys(payload).filter(k=>!["id","ciclo_id","anunciante_id","participantes"].includes(k));
   if(!current&&db.prepareNewPanelList)await db.prepareNewPanelList('farmacias_ciclo_sedes','ciclo_id',id);
   const patch=changedFieldsV1(current,doc,{touch:participantsChanged,fields:current?fields:null});
-  const saved=Object.keys(patch).length?await db.patch("farmacias_ciclos",id,patch,{mustExist:!!current,newDocument:!current}):current;
+  const saved=Object.keys(patch).length?await db.patch("farmacias_ciclos",id,patch,{mustExist:!!current,newDocument:!current,...(expectedUpdateTime?{updateTime:expectedUpdateTime}:{})}):current;
 
   if(!Object.keys(patch).length&&!participantsChanged)return{success:true,ciclo_id:id,ciclo:{...saved,participantes,sedes},updated:false};
   await syncFarmCyclePreparedV2({
@@ -12027,7 +12027,7 @@ function roleMatrix155(){
  return {
   internos:[
    {rol:'SUPERADMIN',nombre:ROLE_PROFILES250.SUPERADMIN.nombre,facultades:[...ROLE_KNOWN155].filter(key=>!Object.hasOwn(ROLE_INAPPLICABLE155,key)),asignacion:'Cuenta superior protegida',jurisdiccion:'Plataforma'},
-   ...ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre,facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:rol==='ASESOR_COMERCIAL'?'Gran Hermano principal, administrador o líder territorial autorizado':'Gran Hermano principal o administrador autorizado',jurisdiccion:'Ciudades asignadas'}))
+   ...ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre,facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:ROLE_PROFILES250[rol].asignadores.length>1?'Gran Hermano principal, '+ROLE_PROFILES250[rol].asignadores.map(r=>ROLE_PROFILES250[r]?.nombre?.toLowerCase()||r).join(' o ')+' autorizado':'Gran Hermano principal o '+(ROLE_PROFILES250[ROLE_PROFILES250[rol].asignadores[0]]?.nombre?.toLowerCase()||'administrador')+' autorizado',jurisdiccion:'Ciudades asignadas'}))
   ],
   anunciantes:[
    {rol:'PROPIETARIO',facultades:ADVERTISER_ACTION_SUPPORTED250.PROPIETARIO,asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
@@ -12061,7 +12061,7 @@ function roleActions155(policy,role){
 function roleSupportsLegacy249(role,action){
  if(!ROLE_CANONICAL155.includes(role)||!ROLE_SUPPORTED155.has(action))return false;
  if(action.startsWith('Catálogos/'))return role==='ADMINISTRADOR'&&LEGACY_CATALOG_READ250.includes(action);
- if(action==='Farmacias.activar'||action==='Farmacias.desactivar')return false;
+ if(['Farmacias.crear','Farmacias.modificar','Farmacias.activar','Farmacias.desactivar'].includes(action))return false;
  if(role==='LIDER_TERRITORIAL')return ['Territorio.consultar','Personal.consultar','Personal.asignar asesores comerciales','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(role==='ASESOR_COMERCIAL')return ['Territorio.consultar','Anunciantes.consultar','Comercial.consultar','Comercial.calcular'].includes(action);
  if(action.startsWith('Comercial.'))return role==='ADMINISTRADOR';
@@ -12207,6 +12207,18 @@ function publicationRecentScope155(auth,row,collection,related){
  const scope=new Set(adminCityIdsV71(auth.ciudades));
  return cities.length>0&&cities.every(city=>!!city&&city!=='VIRTUAL'&&scope.has(city));
 }
+/** @param {GLDAdministrativeActions231} auth @param {string} path @param {Request} request @returns {Promise<'allow'|'deny'|null>} */
+async function declaredAdminRoute250(auth,path,request){
+ const declared=areas249.find(f=>Reflect.get(f,'rutaAdmin')===path);
+ if(!declared)return null;
+ const body=request.method==='GET'?{}:await GLD_ACTIONS138.readJson(request);
+ const op=String(body.action||new URL(request.url).searchParams.get('action')||'');
+ const routes=Reflect.get(declared,'rutasAdmin');
+ const rule=routes?.[request.method+' '+op]??routes?.[request.method];
+ const actions=auth.permisos?.acciones||[];
+ const ok=typeof rule==='string'?actions.includes(declared.area+'.'+rule):Array.isArray(rule)&&rule.some(key=>actions.includes(declared.area+'.'+key));
+ return ok?'allow':'deny';
+}
 /** @param {{path:string,request:Request,env:GLDRecord228,cache:GLDCachePort228}} options */
 async function roleGate155({path,request,env}){
  if(!path.startsWith("/superadmin/")||path==="/superadmin/session/login")return null;
@@ -12215,13 +12227,8 @@ async function roleGate155({path,request,env}){
  const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);
  const perfil=auth.perfil||claimed;
  if(!ROLE_POLICY_KEYS155.includes(perfil))return json({success:false,message:"Perfil no autorizado."},403);
- const declared=features249.find(f=>Reflect.get(f,'rutaAdmin')===path);
- if(declared){
-  const body=request.method==='GET'?{}:await GLD_ACTIONS138.readJson(request);
-  const op=String(body.action||new URL(request.url).searchParams.get('action')||'');
-  const action=Reflect.get(declared,'rutasAdmin')?.[request.method+' '+op];
-  return typeof action==='string'&&auth.permisos?.acciones?.includes(declared.area+'.'+action)?null:json({success:false,message:'No tenés esta facultad.'},403);
- }
+ const declared=await declaredAdminRoute250(auth,path,request);
+ if(declared)return declared==='allow'?null:json({success:false,message:'No tenés esta facultad.'},403);
  if(request.method==="GET"&&["/superadmin/roles","/superadmin/access","/superadmin/dashboard"].includes(path))return null;
  if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
  if(request.method==="GET"&&path==="/superadmin/territory"&&auth.permisos?.acciones?.includes("Territorio.consultar"))return null;
@@ -12229,11 +12236,6 @@ async function roleGate155({path,request,env}){
  if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
  if(request.method==='GET'&&catalogRequestRead250(auth,path,new URL(request.url))||request.method==='POST'&&catalogWriteAllowed250(auth,path))return null;
  if(request.method==='GET'&&path==='/superadmin/subscribers/search'&&auth.permisos?.acciones?.includes('Suscriptores.consultar'))return null;
- if(path==='/superadmin/farmacias'){
-  const actions=auth.permisos?.acciones||[];
-  if(request.method==='GET'&&['consultar','eliminar','activar','desactivar'].some(action=>actions.includes('Farmacias.'+action)))return null;
-  if(request.method==='POST'&&['eliminar','activar','desactivar'].some(action=>actions.includes('Farmacias.'+action)))return null;
- }
  if(request.method==="GET"&&path==="/superadmin/listados"&&new URL(request.url).searchParams.get("tipo")==="empleo"&&auth.permisos?.acciones?.includes("Empleo.consultar"))return null;
  if(path==="/superadmin/access"&&request.method==="POST"&&ROLE_POLICY_KEYS155.some(role=>roleCanAssign155(auth,role)))return null;
  if(path==='/superadmin/ephemerides/upcoming'){
@@ -13947,7 +13949,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
 }
 /** @param {GLDAdministrativeActions231} auth @param {string} city */
 function farmAdminAllowed155(auth,city){
- return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&auth.permisos?.acciones?.some(key=>key==='Farmacias.consultar'||key==='Farmacias.eliminar'||key==='Farmacias.activar'||key==='Farmacias.desactivar')&&adminCityIdsV71(auth.ciudades).includes(city));
+ return !!city&&(isTopAdmin2(auth)||auth.rol==='ADMIN_LOCAL'&&['consultar','crear','modificar','eliminar','activar','desactivar'].some(op=>auth.permisos?.acciones?.includes('Farmacias.'+op))&&adminCityIdsV71(auth.ciudades).includes(city));
 }
 /**
  * @param {Pick<GLDPrivateRoute231,'db'|'cache'>} ctx
@@ -13997,6 +13999,33 @@ async function setFarmActive250({db,cache},body,cities,active){
  await syncFarmCyclePreparedV2({cache,cycleId:id,current:doc,next:saved,participantes:prepared.participantes,sedes:prepared.sedes});
  return json({success:true,ciclo_id:id,activo:active,updated:true});
 }
+/** @param {Pick<GLDPrivateRoute231,'db'|'cache'>} ctx @param {GLDRecord228} body @param {string[]} cities @param {'crear'|'modificar'} operation @param {string[]} actions @param {boolean} top */
+async function saveFarmCycleAdmin250({db,cache},body,cities,operation,actions,top){
+ const payload=body&&body.payload&&typeof body.payload==='object'?/** @type {GLDRecord228} */ (body.payload):body||{};
+ const id=String(payload.ciclo_id||body.ciclo_id||'').trim();
+ if(operation==='crear'){
+  if(id){
+   if(id.includes('/'))throw httpError('Identificador de ciclo inválido.',400);
+   if(await db.get('farmacias_ciclos',id))throw httpError('El ciclo ya existe.',409);
+  }
+  const city=String(payload.ciudad_id||body.ciudad_id||'').trim();
+  if(!city)throw httpError('Falta ciudad.',400);
+  if(!cities.includes(city))throw httpError('Ciudad fuera de tu jurisdicción.',403);
+  return json(await farmSaveCycleV3({db,cache,advertiserId:String(payload.anunciante_id||'').trim(),body:{payload:{...payload,ciudad_id:city,ciclo_id:''}},allowedCityIds:cities,adminMode:true}));
+ }
+ if(!id||id.includes('/'))throw httpError('Indicá el ciclo a modificar.',400);
+ const {doc,updateTime}=await db.getVersioned('farmacias_ciclos',id);
+ if(!doc)throw httpError('Ciclo inexistente.',404);
+ if(!cities.includes(String(doc.ciudad_id||'')))throw httpError('Ciclo fuera de tu jurisdicción.',403);
+ if(!updateTime)throw httpError('Falta revisión del ciclo.',409);
+ const city=String(payload.ciudad_id??doc.ciudad_id??'').trim();
+ if(!city||!cities.includes(city))throw httpError('Ciudad fuera de tu jurisdicción.',403);
+ if(payload.activo!==undefined&&Boolean(payload.activo)!==active3(doc)){
+  const stateOp=payload.activo?'activar':'desactivar';
+  if(!top&&!actions.includes('Farmacias.'+stateOp))throw httpError('No tenés facultad para '+stateOp+' el ciclo.',403);
+ }
+ return json(await farmSaveCycleV3({db,cache,advertiserId:String(doc.anunciante_id||''),body:{payload:{...payload,ciclo_id:id,ciudad_id:city}},allowedCityIds:cities,adminMode:true,expectedUpdateTime:updateTime}));
+}
 /** @param {Parameters<typeof routeCityDistribution232>[0] & Pick<GLDPrivateRoute231,'db'|'cache'>} ctx */
 async function routeFarmAdmin155(ctx){
  if(ctx.path!=='/superadmin/farmacias')return null;
@@ -14006,19 +14035,40 @@ async function routeFarmAdmin155(ctx){
  if(ctx.request.method==='POST'){
   const body=await GLD_ACTIONS138.readJson(ctx.request);
   const operation=String(body.action||'');
-  if(!['eliminar','activar','desactivar'].includes(operation))throw httpError('Acción de Farmacias inválida.',400);
-  const top=isTopAdmin2(auth);
-  if(!top&&(auth.rol!=='ADMIN_LOCAL'||!auth.permisos?.acciones?.includes('Farmacias.'+operation)))throw httpError('No tenés esta facultad de Farmacias.',403);
-  const cities=top?[String(body.ciudad_id||'')]:adminCityIdsV71(auth.ciudades);
+  if(!['crear','modificar','eliminar','activar','desactivar'].includes(operation))throw httpError('Acción de Farmacias inválida.',400);
+  const top=isTopAdmin2(auth),actions=auth.permisos?.acciones||[];
+  if(!top&&(auth.rol!=='ADMIN_LOCAL'||!actions.includes('Farmacias.'+operation)))throw httpError('No tenés esta facultad de Farmacias.',403);
+  const payload=body&&body.payload&&typeof body.payload==='object'?/** @type {GLDRecord228} */ (body.payload):{};
+  const targetCity=String(payload.ciudad_id||body.ciudad_id||'').trim();
+  const cities=top?[targetCity].filter(Boolean):adminCityIdsV71(auth.ciudades);
   if(operation==='eliminar')return deleteFarmCycle249(ctx,body,cities);
-  return setFarmActive250(ctx,body,cities,operation==='activar');
+  if(operation==='activar'||operation==='desactivar')return setFarmActive250(ctx,body,cities,operation==='activar');
+  return saveFarmCycleAdmin250(ctx,body,cities,/** @type {'crear'|'modificar'} */ (operation),actions,top);
  }
  const city=String(ctx.url.searchParams.get('ciudad_id')||'').trim();
  if(!farmAdminAllowed155(auth,city))return json({success:false,message:'Farmacias fuera de tu jurisdicción o sin facultad de consulta.'},403);
  // Same confirmed city edition and veto authority as the existing public reader.
  const url=new URL(ctx.url);url.pathname='/farmacias';url.search='';url.searchParams.set('action','ciclo');url.searchParams.set('ciudad_id',city);
  const read={...ctx,path:'/farmacias',url};
- return Number(WORKER_VERSION)>=232?routeCityDistribution232(read):routePublicV12(read);
+ const response=await (Number(WORKER_VERSION)>=232?routeCityDistribution232(read):routePublicV12(read));
+ if(ctx.url.searchParams.get('incluir_inactivos')!=='1')return response;
+ const base=await response.json().catch(()=>({}));
+ const allRows=await ctx.db.queryEqual('farmacias_ciclos','ciudad_id',city,500);
+ const hydrated=await Promise.all(allRows.map(async row=>{
+  const id=String(row.ciclo_id||row.id||'');
+  const prepared=await getPreparedRelationsV1({cache:ctx.cache,type:'farm',id,current:row,load:async()=>{
+   const participantes=await ctx.db.queryEqual('farmacias_ciclo_sedes','ciclo_id',id,500);
+   const sedes=(await Promise.all([...new Set(participantes.map(p=>String(p.sede_id||'')).filter(Boolean))].map(sid=>ctx.db.get('anunciantes_sedes',sid)))).filter(Boolean);
+   return {participantes,sedes};
+  }});
+  return {...row,ciclo_id:id,participantes:Array.isArray(prepared?.participantes)?prepared.participantes:[],sedes:Array.isArray(prepared?.sedes)?prepared.sedes:[]};
+ }));
+ const ciclos_inactivos=sortTurnos2(hydrated.filter(row=>active3(row)===false));
+ const ciclos_gestion=sortTurnos2(hydrated);
+ const canEdit=isTopAdmin2(auth)||['crear','modificar'].some(op=>auth.permisos?.acciones?.includes('Farmacias.'+op));
+ const farmacias=canEdit?await pharmacyCatalog(ctx.cache,[city],ciclos_gestion):undefined;
+ const out=response.ok?{...base,ciclos_inactivos,ciclos_gestion,...(farmacias?{farmacias}:{})}:{success:true,ciudad_id:city,ciclos:[],edicion_publica_disponible:false,ciclos_inactivos,ciclos_gestion,...(farmacias?{farmacias}:{})};
+ return json(out,200);
 }
 /** @param {GLDPrivateRoute231} ctx */
 async function routeAdult(ctx){
@@ -14203,6 +14253,9 @@ async function routeModeratorsV72(ctx){
       const territory=await cache.get("territorio:public:v1")||{};
       return json({success:true,...territory,ciudades:(territory.ciudades||[]).filter((/** @type {GLDRecord228} */ c)=>auth.ciudades.includes(String(c.ciudad_id||c.id)))});
     }
+    const declared=await declaredAdminRoute250(auth,path,request);
+    if(declared==='allow')return null;
+    if(declared==='deny')return json({success:false,message:'No tenés esta facultad.'},403);
     if(delegatedCommercial155(auth,path,request.method))return null;
     if(request.method==='GET'&&path==='/superadmin/advertisers/search'&&auth.permisos?.acciones?.includes('Anunciantes.consultar'))return null;
     if(request.method==='GET'&&path==='/superadmin/internal-roles/list'&&auth.permisos?.acciones?.includes('Personal.consultar'))return null;
@@ -16654,8 +16707,9 @@ const PUBLIC_FEATURES191 = {
     "ruta":"/publicidad"},
   rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
  pharmacy:{permisos:{"area":"Farmacias",
-   "acciones":{"consultar":"delegable","eliminar":"delegable","activar":"delegable","desactivar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."},
-    "modificar":{"reservada":"Edición de ciclos mediante el panel del anunciante habilitado o acceso superior, con las ciudades autorizadas."}},
+   "acciones":{"consultar":"delegable","crear":"delegable","modificar":"delegable","eliminar":"delegable","activar":"delegable","desactivar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."}},
+   "rutaAdmin":"/superadmin/farmacias",
+   "rutasAdmin":{"GET ":["consultar","crear","modificar","activar","desactivar","eliminar"],"POST crear":"crear","POST modificar":"modificar","POST activar":"activar","POST desactivar":"desactivar","POST eliminar":"eliminar"},
    "panel":{"turnos_farma":{"aliases":["TURNOS_FARMA","FARMACIAS","FARMACIA","FARMACIAS TURNO","FARMACIAS DE TURNO"],
    "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":249}}},
     "ruta":"/farmacias"},

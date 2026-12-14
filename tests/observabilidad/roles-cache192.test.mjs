@@ -406,7 +406,7 @@ test('PR125: efemérides locales por jurisdicción y proyección efectiva del eq
 
 test('PR125: clasificación explícita y consultas sin exposición de datos privados fuera de jurisdicción',async t=>{
  const states=worker.roleActionStatus155();
- assert.equal(Object.keys(states).length,78-4+14*4+2);
+ assert.equal(Object.keys(states).length,78-4+14*4+3);
  assert.equal(states['Catálogos/prestaciones.consultar'].estado,'DELEGABLE');
  assert.equal(states['Catálogos/prestaciones.modificar'].estado,'DELEGABLE');
  assert.equal(states['Contenido +18.aprobar'].estado,'RESERVADA');
@@ -695,7 +695,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  kvStore.set('catalogs:planes-prices:v1',JSON.stringify({revision:1,precios:prices}));
  kvStore.set('admin:commercial-coefficients:v173',JSON.stringify({revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true}));
  const roles={...policy.roles,[perfil]:policy.asignables[perfil]};
- assert.equal(roles[perfil].length,106);
+ assert.equal(roles[perfil].length,108);
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
  assert.equal(saved.status,200);
  const read=async()=> (await h.call('access',{suscriptor_id:sid})).body;
@@ -779,12 +779,19 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
     return {path,body:{item:verb==='modificar'?{...row,nombre:'Edición '+catalog}:verb==='eliminar'?{...row,activo:false,eliminado:true}:row},id:key};
    }
    if(area==='Suscriptores')return {path:'/superadmin/subscribers/search'+(city==='BAL'?'?ciudad_id=BAL':''),id};
-   if(area==='Farmacias'&&['eliminar','activar','desactivar'].includes(verb)){
+   if(area==='Farmacias'&&['crear','modificar','eliminar','activar','desactivar'].includes(verb)){
     h.rows.farmacias_ciclos??=new Map();
     h.rows.farmacias_ciclo_sedes??=new Map();
+    h.rows.anunciantes_sedes.set('S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city,activo:true});
+    if(verb==='crear'){
+     const newId='CIC-NEW-'+city+'-'+Math.random().toString(36).slice(2,6);
+     return {path:'/superadmin/farmacias',body:{action:'crear',ciudad_id:city,payload:{ciclo_id:newId,ciudad_id:city,fecha_inicio:'2027-02-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id:newId};
+    }
     h.rows.farmacias_ciclos.set(id,{id,ciclo_id:id,ciudad_id:city,anunciante_id:'AN-BASE',activo:verb!=='activar',fecha_inicio:'2027-01-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1});
     h.rows.farmacias_ciclo_sedes.set(id,{id,ciclo_id:id,sede_id:'S-'+city,orden:1});
-    h.rows.anunciantes_sedes.set('S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city});
+    if(verb==='modificar'){
+     return {path:'/superadmin/farmacias',body:{action:'modificar',ciudad_id:city,payload:{ciclo_id:id,ciudad_id:city,fecha_inicio:'2027-01-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id};
+    }
     return {path:'/superadmin/farmacias',body:{action:verb,ciudad_id:city,ciclo_id:id},id};
    }
    if(area==='Farmacias')return {path:'/superadmin/farmacias?ciudad_id='+city,id};
@@ -861,7 +868,13 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    }
   }else if(area==='Farmacias'){
    if(verb==='consultar')assert.equal(ok.body.ciclos[0].ciclo_id,'CIC-DOL');
-   else{
+   else if(verb==='crear'||verb==='modificar'){
+    assert.equal(ok.body.success,true,action);
+    const saved=h.rows.farmacias_ciclos.get(ok.body.ciclo_id);
+    assert.ok(saved,action);
+    assert.equal(saved.ciudad_id,'DOL');
+    if(verb==='modificar')assert.equal(saved.hora_inicio,'09:00');
+   }else{
     assert.equal(ok.body.activo,verb==='activar');
     assert.equal(h.rows.farmacias_ciclos.get(ok.id).activo,verb==='activar');
     assert.equal(h.rows.farmacias_ciclo_sedes.get(ok.id).sede_id,'S-DOL');
@@ -1278,8 +1291,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
   ['Eventos.modificar','/events-new',{action:'updateVipEvent',advertiserId:'AN-RES',payload:{evento_id:'EV-MOD',nombre_evento:'Evento Editado Superior',categoria_id:'CAT-EV',ciudad_id:'DOL',ciudad_ids:['DOL'],lugar:'Plaza Editada',direccion:'Plaza 100',fecha_desde:'2027-01-15',hora_inicio:'21:00'}},()=>assert.equal(h.rows.eventos.get('EV-MOD')?.nombre_evento,'Evento Editado Superior')],
   ['Actividades.modificar','/actividades',{action:'guardar',advertiserId:'AN-RES',payload:{actividad_id:'AC-MOD',nombre:'Actividad Editada Superior',categoria:'Deportes',categoria_id:'CAT-AC',ciudad_id:'DOL',ciudad_ids:['DOL'],direccion:'Calle 2',horarios:[{dia:'LUNES',hora_inicio:'10:00',hora_fin:'11:00',ciudad_id:'DOL',lugar_texto:'Club Central',direccion:'Calle 2'}]}},()=>assert.equal(h.rows.actividades.get('AC-MOD')?.nombre,'Actividad Editada Superior')],
   ['Publicidad.modificar','/publicidad',{action:'guardar',advertiserId:'AN-RES',payload:{publicidad_id:'PU-MOD',titulo:'Publicidad Editada Superior',formato:'IMAGEN',media:[{url:'https://ejemplo.invalid/banner.jpg'}],ciudades:['DOL'],ubicaciones:['U'],categorias:['U:CAT-PU']}},()=>assert.equal(h.rows.publicidades.get('PU-MOD')?.titulo,'Publicidad Editada Superior')],
-  ['Promociones.modificar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-MOD',promo:'Promo Editada Superior',ciudad_id:'DOL',ciudad_ids:['DOL']}},()=>assert.equal(h.rows.promos.get('PR-MOD')?.promo,'Promo Editada Superior')],
-  ['Farmacias.modificar','/farmacias',{action:'guardar_ciclo',advertiserId:'AN-RES',payload:{ciclo_id:'CIC-MOD',ciudad_id:'DOL',fecha_inicio:'2027-01-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',anunciante_id:'AN-RES',orden:1}]}},()=>assert.equal(h.rows.farmacias_ciclos.get('CIC-MOD')?.hora_inicio,'09:00')]
+  ['Promociones.modificar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-MOD',promo:'Promo Editada Superior',ciudad_id:'DOL',ciudad_ids:['DOL']}},()=>assert.equal(h.rows.promos.get('PR-MOD')?.promo,'Promo Editada Superior')]
  ];
  for(const [faculty,path,body,verifyPersisted] of panelModChecks){
   const beforeOther=h.writes.length;
@@ -1402,7 +1414,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  // lacking catalog grants; the granular positive/negative circuit is above.
  const reserved=Object.keys(worker.ROLE_RESERVED155);
  assert.deepEqual([...covered].filter(key=>!key.startsWith('Catálogos/')).sort(),reserved.sort());
- assert.equal(covered.size,26);
+ assert.equal(covered.size,25);
 });
 
 // La asignación se guarda en la autoridad existente y cada sesión conserva su propio alcance.
@@ -1544,4 +1556,97 @@ test('250: clasificación de mutación y jurisdicción no se obtienen de la peti
  const path='/superadmin/catalogs/segmentos',auth={rol:'ADMIN_LOCAL',permisos:{acciones:['Catálogos/segmentos.modificar']}};
  assert.equal(impl.catalogRequestRead250(auth,path,new URL('https://ensayo.invalid'+path)),false);
  assert.equal(impl.catalogRequestRead250(auth,path,new URL('https://ensayo.invalid'+path+'?operacion=modificar')),true);
+});
+
+test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de inactivos) y consumo de consulta',async t=>{
+ const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ h.rows.farmacias_ciclos=new Map();h.rows.farmacias_ciclo_sedes=new Map();h.rows.anunciantes_sedes=new Map();
+ h.rows.anunciantes_sedes.set('SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Centro',activo:true});
+ h.rows.anunciantes_sedes.set('SEDE-F2',{id:'SEDE-F2',sede_id:'SEDE-F2',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Sur',activo:true});
+ const origDo=h.env.GLD_PUBLIC_CACHE;
+ h.env.GLD_PUBLIC_CACHE={...origDo,get(name){
+  if(name.startsWith('public-city-v119:farmacias:city:v2:'))return {fetch:async()=>Response.json({rows:[]})};
+  if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
+  return {async fetch(request){
+   const body=await request.clone().json();
+   if(body.op==='city-book-archive-read232')return Response.json({checkpoint:{cutoff:Date.now()},revision:1,book:{modules:{pharmacy:{success:true,ciudad_id:body.city,ciclos:[]}}},vetoDeps:{pharmacy:{rows:[]}}});
+   return Response.json({error:'unexpected op '+body.op},{status:400});
+  }};
+ }};
+ const kv=new Map(),cache={get:async k=>kv.has(k)?JSON.parse(kv.get(k)):null,put:async(k,v)=>kv.set(k,JSON.stringify(v)),del:async k=>kv.delete(k)};
+ const policy=(await h.call('roles')).body;
+ const actions=['Farmacias.consultar','Farmacias.crear','Farmacias.modificar','Farmacias.desactivar','Farmacias.activar'];
+ const saved=await h.call('roles',{},true,{roles:{...policy.roles,ADMINISTRADOR:[...new Set([...policy.roles.ADMINISTRADOR,...actions])]},revision:policy.revision});
+ assert.equal(saved.status,200);
+ const makeTok=async granted=>{
+  const acc=await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:granted});
+  assert.equal(acc.status,200);
+  return worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{version_facultades:250,acciones:granted},access_revision:h.rows.superadmins.get('A').access_revision,role_revision:saved.body.revision,sv:0});
+ };
+ const run=async(method,path,tok,body=null)=>{
+  const url=new URL('https://ensayo.invalid'+path);
+  const request=new Request(url,{method,headers:{Authorization:'Bearer '+tok,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined});
+  const ctx={path:url.pathname,url,request,env:h.env,db:h.db,cache,report:{operations:{}}};
+  try{
+   const gate=await worker.roleGate155(ctx);if(gate)return {status:gate.status,body:await gate.json()};
+   const res=await worker.routeFarmAdmin155(ctx);
+   return {status:res.status,body:await res.json()};
+  }catch(err){return {status:err.status||500,body:{message:err.message}};}
+ };
+ const tokAll=await makeTok(actions);
+ // 1. Consulta rutinaria sin incluir_inactivos: 0 lecturas a Firestore.
+ const readsBefore=h.calls.length;
+ const pubRead=await run('GET','/superadmin/farmacias?ciudad_id=DOL',tokAll);
+ assert.equal(pubRead.status,200,JSON.stringify(pubRead.body));
+ assert.equal(h.calls.length,readsBefore,'Consulta ordinaria de Farmacias no debe leer Firestore');
+ // 2. Alta delegada (crear)
+ const created=await run('POST','/superadmin/farmacias',tokAll,{action:'crear',ciudad_id:'DOL',payload:{ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true}]}});
+ assert.equal(created.status,200,JSON.stringify(created.body));
+ const cycleId=created.body.ciclo_id;
+ assert.ok(cycleId);
+ assert.equal(h.rows.farmacias_ciclos.get(cycleId)?.hora_inicio,'08:00');
+ // 3. Duplicado en crear rechazado con 409 (no upsert silencioso)
+ const dup=await run('POST','/superadmin/farmacias',tokAll,{action:'crear',ciudad_id:'DOL',payload:{ciclo_id:cycleId,ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'10:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true}]}});
+ assert.equal(dup.status,409);
+ // 4. Modificación sin permiso de desactivar no puede cambiar activo a false
+ const tokModOnly=await makeTok(['Farmacias.modificar']);
+ const noDeact=await run('POST','/superadmin/farmacias',tokModOnly,{action:'modificar',ciudad_id:'DOL',payload:{ciclo_id:cycleId,ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:false,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true}]}});
+ assert.equal(noDeact.status,403);
+ // 5. Modificación válida de horario y participantes
+ const edited=await run('POST','/superadmin/farmacias',tokModOnly,{action:'modificar',ciudad_id:'DOL',payload:{ciclo_id:cycleId,ciudad_id:'DOL',fecha_inicio:'2027-03-01',hora_inicio:'09:30',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'SEDE-F1',orden:1,activo:true},{sede_id:'SEDE-F2',orden:2,activo:true}]}});
+ assert.equal(edited.status,200,JSON.stringify(edited.body));
+ assert.equal(h.rows.farmacias_ciclos.get(cycleId)?.hora_inicio,'09:30');
+ // 6. Desactivar y recuperar desde consulta incluir_inactivos=1
+ const tokFull=await makeTok(actions);
+ const deact=await run('POST','/superadmin/farmacias',tokFull,{action:'desactivar',ciudad_id:'DOL',ciclo_id:cycleId});
+ assert.equal(deact.status,200);assert.equal(deact.body.activo,false);
+ const withInactive=await run('GET','/superadmin/farmacias?ciudad_id=DOL&incluir_inactivos=1',tokFull);
+ assert.equal(withInactive.status,200);
+ assert.ok(withInactive.body.ciclos_inactivos.some(c=>c.ciclo_id===cycleId),'Ciclo inactivo debe aparecer para recuperación');
+ assert.ok(Array.isArray(withInactive.body.farmacias),'Catálogo de farmacias disponible para edición');
+ const react=await run('POST','/superadmin/farmacias',tokFull,{action:'activar',ciudad_id:'DOL',ciclo_id:cycleId});
+ assert.equal(react.status,200);assert.equal(react.body.activo,true);
+ // 7. Jurisdicción ajena siempre rechazada
+ const foreign=await run('GET','/superadmin/farmacias?ciudad_id=BAL&incluir_inactivos=1',tokFull);
+ assert.equal(foreign.status,403);
+});
+
+test('250: ruteo administrativo declarativo y correspondencia de interfaz GH (Farmacias, catálogos especializados y roles)',async()=>{
+ const code=source.replace('const internalFeatures249=[','const internalFeatures249=[\n {area:"ModuloNuevo",acciones:{consultar:"delegable",crear:"delegable"},rutaAdmin:"/superadmin/modulo-nuevo",rutasAdmin:{"GET ":"consultar","POST crear":"crear"}},');
+ const impl=await import('data:text/javascript;base64,'+Buffer.from(code+'\nexport {declaredAdminRoute250,roleMatrix155};').toString('base64'));
+ assert.ok(impl.roleMatrix155().internos[0].facultades.includes('ModuloNuevo.crear'));
+ const reqGet=new Request('https://ensayo.invalid/superadmin/modulo-nuevo',{method:'GET'});
+ const reqPost=new Request('https://ensayo.invalid/superadmin/modulo-nuevo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'crear'})});
+ assert.equal(await impl.declaredAdminRoute250({permisos:{acciones:['ModuloNuevo.consultar']}},'/superadmin/modulo-nuevo',reqGet),'allow');
+ assert.equal(await impl.declaredAdminRoute250({permisos:{acciones:['ModuloNuevo.consultar']}},'/superadmin/modulo-nuevo',reqPost),'deny');
+ assert.equal(await impl.declaredAdminRoute250({permisos:{acciones:['ModuloNuevo.crear']}},'/superadmin/modulo-nuevo',reqPost),'allow');
+ const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ assert.ok(html.includes("ghCatalogControl250('niveles_anunciante','crear')"));
+ assert.ok(html.includes("ghCatalogControl250('niveles_anunciante','eliminar')"));
+ assert.ok(html.includes("ghCatalogControl250('prestaciones','crear')"));
+ assert.ok(html.includes("ghCatalogControl250('terminos_busqueda','crear')"));
+ assert.ok(html.includes("ghCatalogCan250('nodos','crear')"));
+ assert.ok(html.includes('function ghFarmaciaForm250('));
+ assert.ok(html.includes("incluir_inactivos:'1'"));
+ assert.ok(html.includes("action.startsWith('Personal.asignar ')"));
 });
