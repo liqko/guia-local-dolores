@@ -406,7 +406,7 @@ test('PR125: efemérides locales por jurisdicción y proyección efectiva del eq
 
 test('PR125: clasificación explícita y consultas sin exposición de datos privados fuera de jurisdicción',async t=>{
  const states=worker.roleActionStatus155();
- assert.equal(Object.keys(states).length,77);
+ assert.equal(Object.keys(states).length,78);
  assert.equal(states['Catálogos.consultar'].estado,'DELEGABLE');
  assert.equal(states['Catálogos.modificar'].estado,'RESERVADA');
  assert.equal(states['Contenido +18.aprobar'].estado,'RESERVADA');
@@ -693,7 +693,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  kvStore.set('catalogs:planes-prices:v1',JSON.stringify({revision:1,precios:prices}));
  kvStore.set('admin:commercial-coefficients:v173',JSON.stringify({revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true}));
  const roles={...policy.roles,[perfil]:policy.asignables[perfil]};
- assert.equal(roles[perfil].length,47);
+ assert.equal(roles[perfil].length,49);
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
  assert.equal(saved.status,200);
  const read=async()=> (await h.call('access',{suscriptor_id:sid})).body;
@@ -764,6 +764,13 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(area==='Territorio')return {path:'/superadmin/territory',id};
    if(area==='Catálogos')return {path:'/superadmin/catalogs/segmentos',id};
    if(area==='Suscriptores')return {path:'/superadmin/subscribers/search'+(city==='BAL'?'?ciudad_id=BAL':''),id};
+   if(area==='Farmacias'&&verb==='eliminar'){
+    h.rows.farmacias_ciclos??=new Map();
+    h.rows.farmacias_ciclo_sedes??=new Map();
+    h.rows.farmacias_ciclos.set(id,{id,ciclo_id:id,ciudad_id:city,anunciante_id:'AN-BASE'});
+    h.rows.farmacias_ciclo_sedes.set(id,{id,ciclo_id:id,sede_id:'S'});
+    return {path:'/superadmin/farmacias',body:{action:'eliminar',ciudad_id:city,ciclo_id:id},id};
+   }
    if(area==='Farmacias')return {path:'/superadmin/farmacias?ciudad_id='+city,id};
    if(area==='Empleo')return {path:'/superadmin/listados?tipo=empleo',id};
    if(area==='Personal'&&verb==='consultar')return {path:'/superadmin/access?suscriptor_id=B',id};
@@ -819,6 +826,12 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   }else if(area==='Suscriptores'){
    assert.deepEqual(ok.body.results.map(r=>r.suscriptor_id),['SUB-DOL']);
    assert(!JSON.stringify(ok.body.results).includes('privado.invalid'));
+  }else if(area==='Farmacias'&&verb==='eliminar'){
+   assert.equal(ok.body.eliminado,true);
+   for(const key of ['farmacias_ciclos','farmacias_ciclo_sedes']){
+    assert.equal(h.rows[key].has(ok.id),false);
+    assert.equal(h.rows[key].has('ITEM-BAL'),true);
+   }
   }else if(area==='Farmacias'){
    assert.equal(ok.body.ciclos[0].ciclo_id,'CIC-DOL');
   }else if(area==='Empleo'&&verb==='consultar'){
@@ -891,6 +904,7 @@ test('PR125: cada operación compuesta exige todas sus acciones antes de ejecuta
   ['/actividades','guardar',{payload:{actividad_id:'A'}},'actividades',['editar']],
   ['/publicidad','guardar',{publicidad_id:'P'},'publicidad',['crear']],
   ['/publicidad','actualizar_activos',{publicidad_ids:['P']},'publicidad',['publicar']],
+  ['/farmacias','eliminar',{ciclo_id:'C',ciudad_id:'DOL'},'turnos_farma',['eliminar']],
   ['/farmacias','guardar_ciclo',{payload:{}},'turnos_farma',['crear']],
   ['/farmacias','guardar_ciclo',{payload:{ciclo_id:'C'}},'turnos_farma',['editar']],
   ['/efemerides','guardar',{payload:{}},'efemerides',['crear','publicar']],
@@ -1005,6 +1019,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
   [['Efemérides.consultar'],['inicio','efemerides'],[]],
   [['Efemérides.administrar'],['inicio','efemerides'],[]],
   [['Farmacias.consultar'],['inicio','farmacias'],[]],
+  [['Farmacias.eliminar'],['inicio','farmacias'],[]],
   [['Empleo.consultar'],['inicio','empleo'],[]],
   [['Empleo.aprobar'],['inicio'],[['EMPLEO','APROBAR','normal']]],
   [['Personal.consultar'],['inicio','configuracion','moderadores'],[]],
@@ -1050,7 +1065,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),true);
 });
 
-test('PR125: circuitos operativos de las 27 facultades reservadas (autoridad habilitada y rechazo inferior)',async t=>{
+test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad habilitada y rechazo inferior)',async t=>{
  const h=setup(t);
  for(const col of ['ciudades','segmentos','anunciantes_sedes','relaciones_anunciante','solicitudes_soporte','solicitudes_soporte_mensajes','eventos','evento_programacion','actividades','actividad_horarios','publicidades','publicidad_segmentacion','publicidad_media','publicidad_estado','promos','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_turnos','empleos','precios_comerciales','precios_historial']){
   if(!h.rows[col])h.rows[col]=new Map();
@@ -1188,11 +1203,11 @@ test('PR125: circuitos operativos de las 27 facultades reservadas (autoridad hab
  assert.ok(h.rows.anunciantes.get(aCreate.body.anunciante_id));
  covered.add('Anunciantes.crear');
  const removal={collection:'anunciantes',id:aCreate.body.anunciante_id,action:'eliminar'};
- await assertDenied('/superadmin/publications/recent','POST',removal);
+ const withoutDelete=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:allDelegable.filter(x=>x!=='Anunciantes.eliminar')},access_revision:h.rows.superadmins.get('A').access_revision,role_revision:polSaved.body.revision,sv:0});
+ await assertDenied('/superadmin/publications/recent','POST',removal,withoutDelete);
  const removed=await dispatch('/superadmin/publications/recent','POST',superTok,removal);
  assert.equal(removed.status,200,JSON.stringify(removed.body));
  assert.equal(h.rows.anunciantes.get(removal.id).administracion_publicacion.estado,'ELIMINADA');
- covered.add('Anunciantes.eliminar');
 
  // 4) Suscriptores (1): gestionar solicitudes (y verificación de que reset-access retirado no se reconstruye)
  await assertDenied('/superadmin/support/resolve','POST',{solicitud_id:'SUP-REC',estado:'CERRADA',nota:'Atendida'});
@@ -1346,9 +1361,9 @@ test('PR125: circuitos operativos de las 27 facultades reservadas (autoridad hab
  assert.equal(diagVal.status,200);
  covered.add('Auditoría.consultar');
 
- // Cobertura exacta 27/27 contra ROLE_RESERVED155.
+ // Cobertura exacta 26/26 contra ROLE_RESERVED155.
  assert.deepEqual([...covered].sort(),Object.keys(worker.ROLE_RESERVED155).sort());
- assert.equal(covered.size,27);
+ assert.equal(covered.size,26);
 });
 
 // La asignación se guarda en la autoridad existente y cada sesión conserva su propio alcance.

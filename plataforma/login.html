@@ -1532,6 +1532,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
             <div class="module-form-actions">
               <button id="farma-preview-btn" class="secondary" type="button">Vista previa del ciclo</button>
               <button id="farma-save" class="primary" type="button">Guardar ciclo</button>
+              <button id="farma-delete" class="btn-danger" type="button" hidden>Eliminar ciclo</button>
             </div>
 
             
@@ -5702,6 +5703,7 @@ function farmaciasBeginEditSession_(){
 }
 
 async function loadFarmaCityData(){
+  document.getElementById('farma-delete').hidden=true;
   const ciudadId=String(document.getElementById('farma-ciudad')?.value||'').trim();
 
   if(!ciudadId){
@@ -5729,6 +5731,7 @@ async function loadFarmaCityData(){
     : [];
 
   const c=farmaState.ciclo;
+  document.getElementById('farma-delete').hidden=!cicloId;
   document.getElementById('farma-fecha-inicio').value=c&&c.fecha_inicio?toDateInputValue(c.fecha_inicio):'';
   document.getElementById('farma-hora-inicio').value=c&&c.hora_inicio?toTimeInputValue(c.hora_inicio):'00:00';
   document.getElementById('farma-duracion').value=c&&c.duracion_horas?String(c.duracion_horas):'24';
@@ -8116,6 +8119,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if(!relacionPermiteAccion155('modificar_datos','crear'))selectors.push('.btn-agregar-sede','.btn-duplicar-sede');
     if(!relacionPermiteAccion155('modificar_datos','eliminar'))selectors.push('.commerce-sede-card:has(input[name="sede_id"][value]:not([value=""])) .btn-eliminar-sede');
     if(!relacionPermiteAccion155('modificar_datos','publicar'))selectors.push('#btnDesactivarAnuncio','#btnReactivarAnuncio','#btnRenovarAnuncio');
+    if(!relacionPermiteAccion155('turnos_farma','eliminar'))selectors.push('#farma-delete');
     const draft=document.getElementById('efem-borrador');
     if(draft){
       draft.disabled=!relacionPermiteAccion155('efemerides','publicar');
@@ -8228,7 +8232,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
       btn.type='button';
       btn.className='gld-account-button gld-account-blue';
       const nombre=nombreAnuncianteRelacion_(rel);
-      const rol=String(rel.rol||'').trim();
+      const rol=esAdminRelacion_(rel)?'Administrador de Anuncio':String(rel.rol||'').trim();
       btn.textContent=nombre+(rol?` — ${rol}`:'');
       btn.addEventListener('click',()=>seleccionarAnunciante_(rel));
       lista.appendChild(btn);
@@ -8713,6 +8717,24 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
   });
   document.getElementById('farma-preview-btn')?.addEventListener('click', renderFarmaPreview);
   document.getElementById('farma-simultaneas')?.addEventListener('input', renderFarmaPreview);
+
+  document.getElementById('farma-delete')?.addEventListener('click',async event=>{
+    const cycle=farmaState.ciclo,button=event.currentTarget,context=sesion;
+    if(button.disabled||!cycle?.ciclo_id||!relacionPermiteAccion155('turnos_farma','eliminar'))return;
+    if(!confirm('¿Eliminar el ciclo de turnos iniciado el '+cycle.fecha_inicio+'? Se conservan las farmacias y las sedes.'))return;
+    button.disabled=true;
+    try{
+      const res=await farmacias_post({action:'eliminar',ciclo_id:cycle.ciclo_id,ciudad_id:cycle.ciudad_id});
+      if(sesion!==context)return;
+      if(!res.json?.eliminado)throw Error(res.json?.message||'No se pudo eliminar el ciclo.');
+      farmaState.ciclos=farmaState.ciclos.filter(c=>c.ciclo_id!==cycle.ciclo_id);
+      farmaState.participantesTodos=(farmaState.participantesTodos||[]).filter(p=>p.ciclo_id!==cycle.ciclo_id);
+      gldEditEnd_('farmacias');
+      await loadFarmaCityData();
+      setMsg('farma-msg','ok','Ciclo eliminado.');
+    }catch(error){setMsg('farma-msg','err',error.message);}
+    finally{button.disabled=false;}
+  });
 
   document.getElementById('farma-save')?.addEventListener('click', async ()=>{
     if(!sesion || !sesion.id){ alert('No logueado'); return; }

@@ -97,6 +97,29 @@ try{
  // Real implementation with an isolated Firestore/KV/DO fixture: never production data.
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
+ if(process.argv.includes('--eliminar-ciclo')){
+  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'TURNOS_FARMA',turnos_farma:'D'});
+  for(const [id,aid,city] of [['F','A','D'],['G','B','D'],['H','A','X']]){
+   seed('farmacias_ciclos',id,{ciclo_id:id,anunciante_id:aid,ciudad_id:city,activo:true});
+   seed('farmacias_ciclo_sedes',id+'__SED',{ciclo_id:id,sede_id:'SED'});
+  }
+  await prepareRelationsFixture192(env);
+  const session=keys=>sign({sid:'M',typ:'GLD_SUBSCRIBER',persistent:true,sv:0,auth:[{rol:'MANAGER',anunciante_id:'A',activo:true,permisos_definidos:true,permisos:'TURNOS_FARMA',permisos_accion:keys}]});
+  const remove=(ciclo_id,status,ciudad_id='D')=>assertStatus('owner','/farmacias',{action:'eliminar',advertiserId:'A',ciclo_id,ciudad_id},status);
+  for(const keys of [undefined,[],['turnos_farma.editar']]){
+   ownerToken=session(keys);
+   await remove('F',403);
+  }
+  ownerToken=session(['turnos_farma.eliminar']);
+  await remove('G',403);
+  await remove('H',403);
+  await remove('H',403,'X');
+  assert.equal((await remove('F',200)).j.eliminado,true);
+  assert(!rows.has('farmacias_ciclos/F')&&!rows.has('farmacias_ciclo_sedes/F__SED'));
+  assert(rows.has('anunciantes_sedes/SED')&&rows.has('farmacias_ciclos/G')&&rows.has('farmacias_ciclos/H'));
+  console.log('PASS #160 baja expresa del ciclo y aislamiento de ciudad, anunciante y sedes');
+  process.exit(0);
+ }
  if(process.argv.includes('--baja-propia')){
   const guide=JSON.parse(values.get('guide:city:v1:D'));
   guide.anunciantes.push({...guide.anunciantes[0],id:'B',nombre:'Otro',sedes:[{sede_id:'SED-B',ciudad_id:'D',estado:'ACTIVA'}]});
