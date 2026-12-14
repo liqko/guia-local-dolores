@@ -26,6 +26,20 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   }
   assert((await readFile(join(stage,first.files[logo]))).length===28958);
   assert((await readFile(join(stage,first.files[fondo]))).length<(await readFile(join(stage,'plataforma/assets/marca/fondo-ciudad.jpg'))).length);
+  const imageHelper=first.files['/plataforma/imagenes-publicas.js'];
+  const cardLoader=first.files['/plataforma/tarjetas-imagenes.js'];
+  assert(imageHelper&&cardLoader);
+  const media=await readFile(join(stage,imageHelper),'utf8');
+  assert(media.includes("new URL('"+first.files[logo]+"'"));
+  for(const name of ['eventos','actividades','promos','farma_turnos','anunciantes']){
+   const page=await readFile(join(stage,'plataforma',name+'.html'),'utf8');
+   assert(page.includes('src="'+imageHelper+'"'),name+' normalización');
+   assert(page.includes('src="'+cardLoader+'"'),name+' carga compartida');
+  }
+  for(const name of ['login','administracion','carcasa']){
+   const page=await readFile(join(stage,'plataforma',name+'.html'),'utf8');
+   assert(page.includes('src="'+imageHelper+'"'),name+' normalización');
+  }
   const component=first.files['/plataforma/marca-global.js'];
   const brand=await readFile(join(stage,component),'utf8');
   assert(!/\bfetch\s*\(|DOMParser|gldPieCss|pie-componente\.txt/.test(brand),'No debe descargar otro documento');
@@ -68,6 +82,7 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   assert.equal(changedLogo.files[fondo],first.files[fondo]);
   assert.equal(changedLogo.files['/plataforma/assets/marca/pie-acp-media.png'],first.files['/plataforma/assets/marca/pie-acp-media.png']);
   assert.notEqual(changedLogo.files['/plataforma/marca-global.js'],component);
+  assert.notEqual(changedLogo.files['/plataforma/imagenes-publicas.js'],imageHelper);
   await writeFile(sourceLogo,saved);
   await reset();
   await writeFile(join(stage,'plataforma/territorio-cache.js'),'window.GLD_CATALOGO_TERRITORIAL={revision:2};');
