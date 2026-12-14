@@ -24,6 +24,8 @@ export async function versionarRecursos(stage){
  const fondo=await publish(brand+'fondo-ciudad.webp');
  files.set(brand+'fondo-ciudad.jpg',fondo);
  for(const name of ['pie-acp-media.png','pie-whatsapp.svg','pie-maildotru.svg','pie-facebook.svg','pie-instagram.svg','pie-telegram.svg'])await publish(brand+name);
+ // Las dos marcas del ecosistema conservan exactamente los WebP ya embebidos.
+ for(const name of ['ecosistema-acp-media.webp','ecosistema-acp-contenidos.webp'])await publish(brand+name);
  const brandScript='/plataforma/marca-global.js';
  let brandSource=await readFile(join(stage,brandScript),'utf8');
  for(const [original,replacement] of files)brandSource=brandSource.replaceAll(original,replacement);
@@ -57,7 +59,7 @@ export async function versionarRecursos(stage){
  for(const page of await readdir(join(stage,'plataforma'))){
   if(!page.endsWith('.html'))continue;
   const file=join(stage,'plataforma',page),html=await readFile(file,'utf8');
-  const next=html.replace(brandTag,tag=>tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,'').replace(/\bsrc=(["'])[^"']+\1/,'src="'+brandUrl+'"'));
+  const next=html.replace(brandTag,tag=>tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,'').replace(/\bsrc=(["'])[^"']+\1/,'src="'+brandUrl+'"')).replace(/(\bsrc=["'])((?:\/plataforma\/assets\/marca\/)[^"']+)(["'])/gi,(all,a,source,b)=>files.has(source)?a+files.get(source)+b:all);
   if(next!==html)await writeFile(file,next);
  }
  // El mismo motor visual debe tener una única URL inmutable, también en

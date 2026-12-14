@@ -26,6 +26,17 @@ test('Recursos publicados: revisión por contenido, imágenes intactas y actuali
   }
   assert((await readFile(join(stage,first.files[logo]))).length===28958);
   assert((await readFile(join(stage,first.files[fondo]))).length<(await readFile(join(stage,'plataforma/assets/marca/fondo-ciudad.jpg'))).length);
+  const ecosystem=await readFile(join(stage,'plataforma/nosotros.html'),'utf8');
+  assert(!ecosystem.includes('data:image/webp;base64,'));
+  for(const [name,size] of [['ecosistema-acp-media.webp',28410],['ecosistema-acp-contenidos.webp',16902],['logo-nuevo-ar.webp',28958]]){
+   const original='/plataforma/assets/marca/'+name;
+   const versioned=first.files[original];
+   assert(versioned,name);
+   assert.equal(ecosystem.split('src="'+versioned+'"').length-1,2,name);
+   const source=await readFile(join(stage,original));
+   assert.equal(source.length,size,name);
+   assert.deepEqual(await readFile(join(stage,versioned)),source,name);
+  }
   const imageHelper=first.files['/plataforma/imagenes-publicas.js'];
   const cardLoader=first.files['/plataforma/tarjetas-imagenes.js'];
   assert(imageHelper&&cardLoader);
