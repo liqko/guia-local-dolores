@@ -93,7 +93,7 @@ const WORKER_VERSION = '254';
 /** @typedef {GLDReport228 & {event:string,worker_version:string,request_id:string,started_at:string,path:string,method:string,status:number}} GLDHttpReport228 */
 /** @typedef {{importe:number|null,publico:boolean,descuento_porcentaje:number|null,descuento_texto:string}} GLDPriceRow228 */
 /** @typedef {{nombre:string,descripcion:string,asociacion_tipo:'nivel'|'funcionalidad',asociacion_id:string,niveles_habilitados?:number[],importe:number|null,descuento_porcentaje:number|null,descuento_texto:string,modalidad_cobro:string,activo:boolean}} GLDAdditionalPrice228 */
-/** @typedef {{niveles:Record<string,GLDPriceRow228>,funcionalidades:Record<string,GLDPriceRow228>,adicionales:Record<string,GLDAdditionalPrice228>}} GLDPriceCatalog228 */
+/** @typedef {{niveles:Record<string,GLDPriceRow228>,funcionalidades:Record<string,GLDPriceRow228>,texto_comercial:{titulo:string,contenido:string}[],adicionales:Record<string,GLDAdditionalPrice228>}} GLDPriceCatalog228 */
 
 
 /** @typedef {{modulo?:unknown,ubicacion_id?:unknown,nombre_visible?:unknown,nombre?:unknown}} GLDAdSection228 */
@@ -2664,7 +2664,7 @@ async function routePublicV5(ctx) {
       for(const field of GLD_FUNC_NUMERIC_FIELDS168[id])
         if(Number.isSafeInteger(rule[field]))publicRules[id][field]=rule[field];
     }
-    return publicJson({...catalogo,precios:gldPreciosPublicos162(precios),precios_detalle:publicDetails,funcionalidades_parametros:publicRules,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183});
+    return publicJson({...catalogo,precios:gldPreciosPublicos162(normalizados),precios_detalle:publicDetails,funcionalidades_parametros:publicRules,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183});
   }
   return routePublicV4(ctx);
 }
@@ -9055,7 +9055,9 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
   const changedAd246=!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246);
   if(enabledAd246&&institutionalAdvertising246(effectiveAd246.nivel)!==institutionalAdvertising246(commercialSource.doc.nivel))throw httpError('Deshabilitá Publicidad antes del cambio de nivel.',409);
   if(enabledAd246&&newAd246.modalidad==='CAMPANIA'&&!institutionalAdvertising246(effectiveAd246.nivel))throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
-  if(enabledAd246&&changedAd246&&![1,2,5,6].includes(Number(effectiveAd246.nivel)))throw httpError('Publicidad sólo admite niveles 5/6 o campañas autorizadas de niveles 1/2.',403);
+  const legacyReduction=featureEnabled2(commercialSource.doc,'PUBLICIDAD')&&Number(effectiveAd246.nivel)===Number(commercialSource.doc.nivel)&&
+   Number(newAd246.activas_max)<=Number(oldAd246.activas_max)&&GLD_BUSINESS143.equal({...oldAd246,activas_max:newAd246.activas_max},newAd246);
+  if(enabledAd246&&changedAd246&&!legacyReduction&&![1,2,5,6].includes(Number(effectiveAd246.nivel)))throw httpError('Publicidad sólo admite niveles 5/6 o campañas autorizadas de niveles 1/2.',403);
   if(institutionalAdvertising246(effectiveAd246.nivel)&&enabledAd246&&changedAd246){
    if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA')throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
    if(!adminPatch.funcionalidades_config?.PUBLICIDAD)throw httpError('Confirmá la autorización individual de campaña.',400);
@@ -9985,11 +9987,23 @@ var GLD_PRECIOS_FUNC162=['eventos_free','eventos_vip','actividades','promociones
 // Cobertura publicitaria habilitada en la plataforma: Guia incluida, Eventos y Actividades adicionales.
 // Nuevos destinos deben habilitarse en esta unica fuente, nunca duplicarse en calculadoras.
 const GLD_COBERTURA_DESTINOS183=[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'}];
+// Semilla de GH-06 para catálogos previos a 254. Una lista vacía guardada es intencional.
+const commercialSeed254=[{"titulo":"1. Presentación","contenido":"La publicidad de Guía Local permite promocionar productos, servicios y actividades mediante espacios publicitarios que se presentan en distintas secciones de la plataforma.\n\nSu distribución considera el nivel del anunciante, la relevancia de las búsquedas, la cobertura contratada y la disponibilidad publicitaria.\n\nLa contratación no garantiza una ubicación fija ni una cantidad determinada de visualizaciones."},{"titulo":"2. Anunciantes habilitados","contenido":"La publicidad está disponible para anunciantes de los niveles **5 y 6**.\n\nExcepcionalmente, podrán autorizarse campañas de anunciantes de los niveles **1 (organismos gubernamentales) y 2 (entidades y organizaciones)**, cuando tengan una finalidad comunitaria o de interés público.\n\nEstas excepciones comprenden:\n\n- Campañas públicas de prevención, salud, educación, seguridad o concientización, excluyendo la propaganda política, partidaria o de gestión gubernamental.\n- Campañas solidarias, colectas, iniciativas comunitarias y actividades de beneficio social promovidas por entidades y organizaciones.\n- Acciones vinculadas directamente con los fines sociales de organizaciones cuya actividad principal tenga ese carácter.\n\nLa condición de entidad u organización sin fines de lucro no habilita automáticamente la promoción de sus actividades habituales de carácter comercial o recaudatorio."},{"titulo":"3. Formatos publicitarios","contenido":"Se ofrecen tres formatos independientes, con valores comerciales diferenciados.\n\n**Imagen individual**\n\nUna imagen publicitaria que participa de un carrusel compartido con publicidad de otros anunciantes, con un máximo de tres participantes y una pieza por anunciante.\n\n**Carrusel propio**\n\nUna pieza publicitaria compuesta por un mínimo de 3 y un máximo de 5 imágenes de un mismo anunciante.\n\n**Short**\n\nUna pieza audiovisual en formato vertical, presentada mediante un enlace a YouTube Shorts.\n\nLos formatos podrán contratarse individualmente o combinarse de acuerdo con las necesidades de cada anunciante."},{"titulo":"4. Unidades publicitarias","contenido":"Cada unidad publicitaria representa una participación en el sistema de distribución y puede corresponder a cualquiera de los formatos habilitados.\n\nLos anunciantes podrán contratar una o varias unidades publicitarias, de uno o diferentes formatos.\n\nLa cantidad de unidades publicitarias que puede contratar cada anunciante está sujeta a las condiciones comerciales y a la disponibilidad de los espacios publicitarios en las ciudades seleccionadas.\n\nGuía Local establece límites de contratación para mantener una distribución equilibrada y garantizar oportunidades de participación a distintos anunciantes.\n\nLa contratación de varias unidades incrementa la participación relativa del anunciante en la distribución, de acuerdo con las reglas de relevancia, prioridad y rotación, pero no garantiza ubicaciones fijas, apariciones consecutivas ni una cantidad determinada de impresiones."},{"titulo":"5. Disponibilidad publicitaria","contenido":"La cantidad de espacios publicitarios disponibles en cada ciudad se determina en función del volumen de anunciantes publicados y de las condiciones de presentación de cada sección.\n\nLa capacidad publicitaria se calcula considerando los espacios de exhibición disponibles y las unidades contratadas, evitando contrataciones superiores a la disponibilidad.\n\nCuando se alcanza el cupo disponible, se suspenden nuevas contrataciones y podrá habilitarse una lista de espera."},{"titulo":"6. Distribución de la publicidad","contenido":"**Navegación general**\n\nAl recorrer la Guía sin realizar una búsqueda específica, la publicidad comercial se distribuye prioritariamente según el nivel del anunciante:\n\n1. Nivel 6.\n2. Nivel 5.\n\nDentro de cada nivel, las piezas publicitarias participan de una rotación automática que modifica su orden de presentación.\n\nLas campañas comunitarias o de interés público excepcionalmente autorizadas para los niveles 1 y 2 se intercalan en esta distribución mediante un mecanismo de rotación, sin quedar relegadas al final de la publicidad comercial.\n\nSu participación no implica posiciones fijas ni altera la prioridad de los anuncios directamente relacionados con las búsquedas.\n\nLa contratación de varias unidades incrementa la participación del anunciante, pero no le otorga una secuencia exclusiva de posiciones. La distribución se mantiene a lo largo de las páginas de navegación.\n\n**Búsquedas específicas**\n\nCuando el usuario realiza una búsqueda, tienen prioridad los espacios publicitarios directamente relacionados con el producto, servicio o actividad buscados, independientemente del nivel del anunciante.\n\nPor ejemplo, ante una búsqueda de carnicerías, la publicidad contratada por un anunciante de ese rubro tendrá prioridad frente a espacios publicitarios de Nivel 6 de actividades no relacionadas.\n\n**Categorías relacionadas**\n\nCuando no existan espacios publicitarios directamente coincidentes, se presentarán aquellos vinculados con la categoría correspondiente.\n\nPor ejemplo, una búsqueda de carnicerías podrá incorporar publicidad relacionada con alimentos y bebidas.\n\n**Publicidad Nivel 6 en búsquedas**\n\nLos anunciantes de Nivel 6 mantienen presencia publicitaria durante las búsquedas específicas, aun cuando sus actividades no correspondan al rubro consultado.\n\nCuando la cantidad de tarjetas de anunciantes sea suficiente, su publicidad se presentará conforme a la distribución habitual.\n\nCuando resulte insuficiente, se utilizará un **carrusel publicitario excepcional que reunirá a todos los anunciantes de Nivel 6 con publicidad activa y habilitada**, sin límite de participantes.\n\nCada anunciante participará con **una única pieza publicitaria**, independientemente de la cantidad de unidades que tenga contratadas.\n\nEste carrusel excepcional no está sujeto al límite de tres participantes establecido para el carrusel publicitario compartido y no desplaza la publicidad directamente relacionada con la búsqueda."},{"titulo":"7. Rotación general","contenido":"Los espacios publicitarios de un mismo nivel y grado de relevancia participan de un sistema de rotación que modifica su orden de presentación.\n\nEste mecanismo forma parte de la distribución habitual y no requiere contratar servicios adicionales."},{"titulo":"8. Adicionales","contenido":"La contratación básica comprende la exhibición publicitaria en la Guía de la ciudad seleccionada.\n\nLos anunciantes podrán incorporar los siguientes servicios adicionales, según su nivel:\n\n**Rotación automática de creatividades — Nivel 6**\n\nPermite alternar diferentes piezas dentro de una misma unidad publicitaria contratada.\n\n- Imagen individual: entre 2 y 3 imágenes.\n- Carrusel propio: entre 2 y 3 carruseles completos, de 3 a 5 imágenes cada uno.\n\nLa rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas.\n\n**Cobertura por funcionalidades**\n\nPermite ampliar la exhibición publicitaria a las secciones Eventos y Actividades.\n\nCada funcionalidad adicional se contrata de manera independiente.\n\n**Cobertura geográfica — Nivel 6**\n\nPermite ampliar la exhibición publicitaria a otras ciudades incorporadas a Guía Local.\n\nLa cobertura podrá contratarse mediante:\n\n- Selección individual de ciudades.\n- Cobertura regional, mediante ciudades ubicadas dentro de un radio geográfico determinado.\n- Cobertura provincial, comprendiendo las ciudades disponibles de una provincia.\n- Cobertura nacional, comprendiendo las ciudades disponibles del país.\n\nLas coberturas regionales, provinciales y nacionales se calculan exclusivamente sobre las ciudades incorporadas a la plataforma.\n\nLos importes y las condiciones comerciales dependerán de la cantidad de ciudades seleccionadas y de los beneficios aplicables a cada contratación.\n\nLa relevancia por búsqueda o categoría forma parte de la distribución publicitaria habitual y no constituye un adicional."},{"titulo":"9. Condiciones comerciales","contenido":"Los formatos de imagen individual, carrusel propio y Short tienen valores independientes.\n\nEl importe de cada contratación se determina según:\n\n- Formato y cantidad de unidades publicitarias.\n- Adicionales seleccionados.\n- Cobertura geográfica y funcionalidades contratadas.\n- Vigencia y condiciones comerciales aplicables.\n\nLas piezas publicitarias deben cumplir las condiciones de publicación y contar con las autorizaciones correspondientes.\n\nLa disponibilidad de publicidad depende de la capacidad existente en cada ciudad y de los espacios habilitados en las diferentes secciones.\n\nGuía Local administra la distribución conforme a estas condiciones, procurando una participación equilibrada entre anunciantes y una presentación pertinente para los usuarios."}];
+/** @param {unknown} raw */
+function commercialSections254(raw=undefined){
+ if(raw===undefined)return structuredClone(commercialSeed254);
+ if(!Array.isArray(raw))throw Error('Los apartados comerciales deben ser una lista.');
+ return raw.map(row=>{
+  if(!row||typeof row.titulo!=='string'||typeof row.contenido!=='string'||!row.titulo.trim()||!row.contenido.trim()||
+    Object.keys(row).some(k=>k!=='titulo'&&k!=='contenido'))throw Error('Completá título y contenido de cada apartado comercial.');
+  return {titulo:row.titulo.trim(),contenido:row.contenido.trim()};
+ });
+}
 /** @param {unknown} input */
 function gldPreciosNormalizar162(input,strict=false){
- const src=/** @type {{niveles?:Record<string,GLDRecord228>,funcionalidades?:Record<string,GLDRecord228>,adicionales?:Record<string,GLDRecord228>}} */ (input&&typeof input==='object'&&!Array.isArray(input)?input:{});
+ const src=/** @type {{texto_comercial?:unknown,niveles?:Record<string,GLDRecord228>,funcionalidades?:Record<string,GLDRecord228>,adicionales?:Record<string,GLDRecord228>}} */ (input&&typeof input==='object'&&!Array.isArray(input)?input:{});
  /** @type {GLDPriceCatalog228} */
- const result={niveles:{},funcionalidades:{},adicionales:{}};
+ const result={niveles:{},funcionalidades:{},adicionales:{},texto_comercial:commercialSections254(src.texto_comercial)};
  /** @param {{importe?:unknown,publico?:unknown,descuento_porcentaje?:unknown,descuento_texto?:unknown}|null|undefined} item @returns {GLDPriceRow228} */
  function row(item){
   if(strict&&(!item||typeof item!=='object'||Array.isArray(item)))throw Error('Falta la configuración de un importe.');
@@ -10062,14 +10076,25 @@ async function gldLeerPrecios162({cache,db,reconstruir=false}){
  await cache.put(GLD_PRECIOS_CLAVE162,recovered);
  return recovered;
 }
-/** @param {GLDRecord228|null|undefined} packet */
-function gldPreciosPublicos162(packet){
- /** @type {{niveles:Record<string,number|null>,funcionalidades:Record<string,number|null>}} */
- const result={niveles:{},funcionalidades:{}};
- const p=gldPreciosNormalizar162(packet?.precios);
+/** @param {GLDPriceCatalog228} p */
+function gldPreciosPublicos162(p){
+ /** @type {{niveles:Record<string,number|null>,funcionalidades:Record<string,number|null>,texto_comercial:GLDPriceCatalog228['texto_comercial']}} */
+ const result={niveles:{},funcionalidades:{},texto_comercial:p.texto_comercial};
  for(const key of Object.keys(p.niveles))if(p.niveles[key].publico)result.niveles[key]=p.niveles[key].importe;
  for(const key of Object.keys(p.funcionalidades))if(p.funcionalidades[key].publico)result.funcionalidades[key]=p.funcionalidades[key].importe;
  return result;
+}
+/**
+ * @param {GLDSourceDb228} db @param {string} collection @param {string} id
+ * @param {GLDRecord228} packet @param {Awaited<ReturnType<GLDSourceDb228['getVersioned']>>} version
+ */
+async function commercialPatch254(db,collection,id,packet,version){
+ try{
+  await db.patch(collection,id,packet,version.updateTime?{updateTime:version.updateTime}:{mustNotExist:true});
+ }catch(error){
+  if(!/ALREADY_EXISTS|FAILED_PRECONDITION|409|412/.test(errorMessage227(error)))throw error;
+  throw httpError('La configuración cambió durante el guardado. Recargá la edición.',409);
+ }
 }
 /** @param {GLDAdminRoute231} ctx */
 async function gldRutaPreciosAdmin162(ctx){
@@ -10079,9 +10104,10 @@ async function gldRutaPreciosAdmin162(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
-  const packet=auth.rol==='ADMIN_LOCAL'?await cache.get(GLD_PRECIOS_CLAVE162):await gldLeerPrecios162({cache,db,reconstruir:true});
-  if(!packet?.precios)throw httpError('Catálogo comercial todavía no preparado.',503);
-  return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183,source:'kv'});
+  const fixed=await ghConfirmedFixed195(env);
+  const packet=fixed.precios;
+  if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
+  return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -10089,14 +10115,17 @@ async function gldRutaPreciosAdmin162(ctx){
  try{body=await objectBody227(request);}catch(_){return json({success:false,message:'JSON inválido'},400);}
  let next;
  try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
- const current=await gldLeerPrecios162({cache,db,reconstruir:true});
+ const version=await db.getVersioned('planes_precios','CATALOGO');
+ const current={revision:version.doc?.revision??0,precios:gldPreciosNormalizar162(version.doc?.precios)};
+ if(!Object.hasOwn(body.precios,'texto_comercial'))next.texto_comercial=current.precios.texto_comercial;
+ if(new TextEncoder().encode(JSON.stringify(next)).length>800000)return json({success:false,message:'Catálogo comercial demasiado extenso.'},400);
  if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
   return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
  if(JSON.stringify(current.precios)===JSON.stringify(next))
   return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0});
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};
  // Un único PATCH Firestore sobre un único documento, independientemente de los 11 importes.
- await db.patch('planes_precios','CATALOGO',packet,{});
+ await commercialPatch254(db,'planes_precios','CATALOGO',packet,version);
  await cache.put(GLD_PRECIOS_CLAVE162,packet);
  await cache.del(GH_FIXED_PACKET_KEY169);
  return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:1});
@@ -10298,9 +10327,9 @@ async function gldFuncEndpoint166(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
-  const p=auth.rol==='ADMIN_LOCAL'?await cache.get(GLD_FUNC_KEY166):await gldFuncPacket166(cache,db,true);
+  const p=(await ghConfirmedFixed195(env)).reglas;
   if(!p?.reglas)throw httpError('Catálogo comercial todavía no preparado.',503);
-  return json({success:true,revision:p.revision,reglas:p.reglas,source:'kv'});
+  return json({success:true,revision:p.revision,reglas:p.reglas,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no admitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -10348,6 +10377,7 @@ const GH_FIXED_CATALOGS169=['prestaciones','terminos_busqueda','segmentos','nive
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:GLDSourceDb228}} options */
 async function ghFixedPacket169({cache,db}){
  const hot=await cache.get(GH_FIXED_PACKET_KEY169);
+ if(!hot&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
  if(hot?.version===169&&hot.catalogos&&hot.reglas&&hot.precios)return {...hot,vigencias:advertiserValidityRules155(hot.catalogos.niveles_anunciante)};
  const [entries,func,prices]=await Promise.all([
   Promise.all(GH_FIXED_CATALOGS169.map(async tipo=>[tipo,(await listAdminCatalogV2({cache,tipo})).results||[]])),
@@ -10360,12 +10390,13 @@ async function ghFixedPacket169({cache,db}){
 }
 /** @param {GLDAdminRoute231} ctx */
 async function ghFixedEndpoint169(ctx){
- const {request,env,cache,db}=ctx;
+ const {request,env}=ctx;
  if(request.method!=='GET')return json({success:false,message:'Metodo no permitido'},405);
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
- const packet=await ghFixedPacket169({cache,db});
- return json({success:true,...packet,source:'kv',dynamic_included:false});
+ if(!isTopAdmin2(auth))return json({success:false,message:'Acceso de superadministración requerido.'},403);
+ const packet=ghFixedForRole195(await ghConfirmedFixed195(env),auth);
+ return json({success:true,...packet,source:'private-daily',dynamic_included:false});
 }
 
 var text80 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -10394,43 +10425,52 @@ function gldCoefNormalize173(raw){
  }
  return levels;
 }
-/** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>,rebuild?:boolean}} options */
-async function gldCoefRead173({cache,db,rebuild=false}){
+/** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>}} options */
+async function gldCoefRead173({cache,db}){
  const found=await cache.get(GLD_COEF_KEY173);
  if(found&&found.levels)return found;
- if(!rebuild)return {revision:0,levels:gldCoefNormalize173(null),configured:false};
  const saved=await db.get('configuracion_plataforma','COEFICIENTES_COMERCIALES');
  const normalized={revision:isQuotaInteger231(saved?.revision)?saved.revision:0,levels:gldCoefNormalize173(saved?.levels),configured:!!saved?.levels};
  await cache.put(GLD_COEF_KEY173,normalized);
  return normalized;
 }
 /** @param {GLDAdminRoute231} ctx */
-async function gldCoefAdmin173(ctx,closing=false){
+async function gldCoefAdmin173(ctx){
  const {path,request,env,cache,db}=ctx;
  const auth=await verifyAdmin(env,request);
  if(!auth.ok)return json({success:false,message:auth.message},401);
  const principal=String(auth.rol||'')==='SUPERADMIN_PRINCIPAL';
  if(path==='/superadmin/sales/coefficients'){
-  if(!principal)return json({success:false,message:'Permiso insuficiente'},403);
-  if(request.method==='GET')return json({success:true,...await gldCoefRead173({cache,db,rebuild:true})});
+  if(!principal)return json({success:false,message:'Solo Gran Hermano principal administra coeficientes.'},403);
+  if(request.method==='GET'){
+   const fixed=await ghConfirmedFixed195(env);
+   const coef=fixed.coeficientes;
+   if(!coef?.levels||!Number.isSafeInteger(coef.revision))throw httpError('Los coeficientes no están incluidos en la edición privada confirmada.',503);
+   return json({success:true,...coef,source:'private-daily'});
+  }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
   let levels;try{levels=gldCoefNormalize173(payload?.levels)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
-  const prev=await gldCoefRead173({cache,db,rebuild:true});
+  const version=await db.getVersioned('configuracion_plataforma','COEFICIENTES_COMERCIALES');
+  const prev={revision:version.doc?.revision??0,levels:gldCoefNormalize173(version.doc?.levels)};
   if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
    return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
   if(JSON.stringify(levels)===JSON.stringify(prev.levels))
    return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
   const next={revision:prev.revision+1,levels,configured:true,actualizado_en:new Date().toISOString()};
-  await db.patch('configuracion_plataforma','COEFICIENTES_COMERCIALES',next,{});
+  await commercialPatch254(db,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,version);
   await cache.put(GLD_COEF_KEY173,next);
   return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
  }
  if(path!=='/superadmin/sales/quote')return json({success:false,message:'Ruta inexistente'},404);
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
- if(!commercialPermission155(auth,closing?'contratar':'calcular'))
+ if(!commercialPermission155(auth,'calcular'))
   return json({success:false,message:'Acceso comercial no habilitado'},403);
  let body;try{body=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
+ return commercialQuote254(env,body);
+}
+/** @param {GLDActorEnvironment231} env @param {Awaited<ReturnType<typeof objectBody227>>} body */
+async function commercialQuote254(env,body){
  const level=body?.nivel===''?null:Number(body?.nivel);
  if(level!==null&&(!Number.isSafeInteger(level)||level<1||level>6))
   return json({success:false,message:'Nivel inválido'},400);
@@ -10449,7 +10489,11 @@ async function gldCoefAdmin173(ctx,closing=false){
  const destinosCobertura=body?.cobertura_funcionalidades??{};
  if(!destinosCobertura||typeof destinosCobertura!=='object'||Array.isArray(destinosCobertura))
   return json({success:false,message:'Coberturas por funcionalidad inválidas'},400);
- const destinosValidos=new Set(GLD_COBERTURA_DESTINOS183.map(x=>x.id));
+ const fixed=await ghConfirmedFixed195(env);
+ /** @type {typeof GLD_COBERTURA_DESTINOS183} */
+ const destinations=fixed.cobertura_publicidad_destinos;
+ if(!Array.isArray(destinations))throw httpError('Faltan destinos comerciales confirmados.',503);
+ const destinosValidos=new Set(destinations.map(x=>x.id));
  for(const [id,selected] of Object.entries(destinosCobertura))
   if(!/^AD_[A-Z0-9_]{6,55}$/.test(id)||!Array.isArray(selected)||selected.length>destinosValidos.size||
      new Set(selected).size!==selected.length||selected.some(x=>!destinosValidos.has(x)))
@@ -10458,12 +10502,9 @@ async function gldCoefAdmin173(ctx,closing=false){
  if(!extras||typeof extras!=='object'||Array.isArray(extras)||Object.keys(extras).length>150||
     Object.values(extras).some(q=>!Number.isSafeInteger(q)||q<0||q>1000))
   return json({success:false,message:'Cantidades de adicionales inválidas'},400);
- const [prices,coeff]=await Promise.all([
-  auth.rol==='ADMIN_LOCAL'?cache.get(GLD_PRECIOS_CLAVE162):gldLeerPrecios162({cache,db,reconstruir:true}),
-  auth.rol==='ADMIN_LOCAL'?cache.get(GLD_COEF_KEY173):gldCoefRead173({cache,db,rebuild:true})
- ]);
- if(!prices?.precios||!coeff?.levels)throw httpError('Catálogo comercial todavía no preparado.',503);
- const p=gldPreciosNormalizar162(prices.precios);
+ const {precios:prices,coeficientes:coeff}=fixed;
+ if(!prices?.precios||!coeff?.levels||!Number.isSafeInteger(prices.revision)||!Number.isSafeInteger(coeff.revision))throw httpError('Catálogo comercial todavía no preparado.',503);
+ const p=prices.precios;
  let subtotal=0;
  let rotation=false;
  /** @type {{nombre:string,cantidad:number,importe:number|null}[]} */
@@ -10511,7 +10552,7 @@ async function gldCoefAdmin173(ctx,closing=false){
    if(Array.isArray(extra.niveles_habilitados)&&(level===null||!extra.niveles_habilitados.includes(level)))
     throw Error('La cobertura adicional no está habilitada para el nivel seleccionado.');
    if(!allowedFormats.some(k=>formats[k]>0))throw Error('Para ampliar cobertura tenés que contratar un formato publicitario.');
-   const names=selected.map((/** @type {string} */ id)=>{const destination=GLD_COBERTURA_DESTINOS183.find(x=>x.id===id);if(!destination)throw Error('Destinos de cobertura inválidos');return destination.nombre;});
+   const names=selected.map((/** @type {string} */ id)=>{const destination=destinations.find(x=>x.id===id);if(!destination)throw Error('Destinos de cobertura inválidos');return destination.nombre;});
    pushRow('Cobertura · '+names.join(' y ')+((extra.descuento_porcentaje??0)>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,selected.length);
   }
  }catch(e){return json({success:false,message:errorMessage227(e)},400)}
@@ -10522,7 +10563,7 @@ async function gldCoefAdmin173(ctx,closing=false){
  const ready=level===null||count===0||percentage!==null;
  const final=!incomplete&&ready?Math.round(subtotal*(100-percentage)/100):null;
  return json({success:true,subtotal:incomplete?null:subtotal,total:final,descuento_aplicado:final!==null?subtotal-final:null,
-  rotacion_creatividades:rotation,configuracion_pendiente:!ready,precios_pendientes:incomplete,revision_comercial:coeff.revision,detalle:rows});
+  rotacion_creatividades:rotation,configuracion_pendiente:!ready,precios_pendientes:incomplete,revision_comercial:coeff.revision,revision_precios:prices.revision,detalle:rows});
 }
 
 
@@ -10557,12 +10598,6 @@ async function gldCerrarContrato185(ctx){
  const quoteBody={nivel:String(body.nivel),funcionalidades:body.funcionalidades,
   formatos_publicidad:body.formatos_publicidad,adicionales:body.adicionales,
   cobertura_funcionalidades:body.cobertura_funcionalidades};
- const quoteRequest=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify(quoteBody)});
- const quoteResponse=await gldCoefAdmin173({...ctx,path:'/superadmin/sales/quote',request:quoteRequest},true);
- const calculated=await quoteResponse.json();
- if(!quoteResponse.ok||calculated.success!==true)return json(calculated,quoteResponse.status);
- if(calculated.precios_pendientes||calculated.configuracion_pendiente||!Number.isSafeInteger(calculated.total))
-  return json({success:false,message:'No hay un precio final autorizado para cerrar esta combinación.'},409);
  const version=await db.getVersioned('anunciantes_administracion',aid);
  const previous=version.doc;
  if(!previous)return json({success:false,message:'El anunciante no tiene ficha de administración. Abrí su ficha antes de contratar.'},404);
@@ -10573,6 +10608,11 @@ async function gldCerrarContrato185(ctx){
   return json({success:true,updated:false,contratacion:previous.contratacion_actual,importe:previous.contratacion_actual.importe,firestore_writes:0});
  if(body.revision_comercial&&body.revision_comercial!==await commercialRevisionInternal(previous))
   return json({success:false,message:'La ficha del anunciante cambió. Recargala antes de cerrar.',conflicto:true},409);
+ const quoteResponse=await commercialQuote254(env,quoteBody);
+ const calculated=await quoteResponse.json();
+ if(!quoteResponse.ok||calculated.success!==true)return json(calculated,quoteResponse.status);
+ if(calculated.precios_pendientes||calculated.configuracion_pendiente||!Number.isSafeInteger(calculated.total))
+  return json({success:false,message:'No hay un precio final autorizado para cerrar esta combinación.'},409);
  const units=quoteBody.funcionalidades||{},formats=quoteBody.formatos_publicidad||{},all=Object.values(formats).reduce((a,b)=>a+(Number(b)||0),0);
  const purchased={EVENTOS:Number(units.eventos_vip||0),ACTIVIDADES:Number(units.actividades||0),PROMOS:Number(units.promociones||0),PUBLICIDAD:all};
  const overrides=administrativeOverrides198(previous);
@@ -10650,7 +10690,7 @@ async function gldCerrarContrato185(ctx){
   cobertura_funcionalidades:{...(quoteBody.cobertura_funcionalidades||{})},
   subtotal:calculated.subtotal,importe:calculated.total,detalle:calculated.detalle,
   descuento_aplicado:calculated.descuento_aplicado,
-  revision_tarifaria:calculated.revision_comercial,
+  revision_tarifaria:calculated.revision_comercial,revision_precios:calculated.revision_precios,
   cerrado_en:new Date().toISOString(),cerrado_por:auth.sid,estado:'CONFIRMADA'};
  const patch={nivel:effectiveLevel,funcionalidades:enabled,funcionalidades_config:settings,
   asignaciones_administrativas:overrides,
@@ -14859,10 +14899,10 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   await Promise.all([cache.put('territorio:admin:v1',adminTerritory),cache.put('territorio:public:v1',publicTerritory)]);
  }
  if(!Array.isArray(advertiserIndex?.results)){await rebuildAdminIndexesV2({db,cache});advertiserIndex=await cache.get(ADMIN_ADVERTISERS_KEY);}
- if(!await cache.get(GH_FIXED_PACKET_KEY169)&&!await cache.get(ADMIN_KEY2))await rebuildCatalogs({db,cache});
- const [inbox,fixed,territory,territory_public,advertisers,recent]=await Promise.all([
+ const [inbox,fixed,territory,territory_public,advertisers,recent,coeficientes]=await Promise.all([
   prepareInbox195({db},top),ghFixedPacket169({cache,db}),cache.get('territorio:admin:v1'),cache.get('territorio:public:v1'),cache.get(ADMIN_ADVERTISERS_KEY),
   Number(WORKER_VERSION)>=232?recentPublicationsAtCut232(scoped,cache,cityBookBoundary(cityBookDay(Date.now())),0,true):null,
+  gldCoefRead173({cache,db})
  ]);
  if(!territory||!Array.isArray(territory.ciudades)||!Array.isArray(advertisers?.results))throw httpError('Los índices privados del ingreso no están preparados.',503);
  // Scope proofs are computed during publication. Missing proof never grants access.
@@ -14875,7 +14915,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   if(row.tipo==='ANUNCIANTE'&&row.scope195&&row.scope195.length===0&&row.ciudad_id)row.scope195=[String(row.ciudad_id)];
  }
  const publicCounts=await dailyPublicCounts218(env,report,territory_public);
- return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed,territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
+ return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed:{...fixed,precios:{...fixed.precios,precios:gldPreciosNormalizar162(fixed.precios.precios)},coeficientes,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183},territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
 }
 /** @param {{preparado?:boolean,pendiente_corte?:boolean,admin?:{inbox?:Awaited<ReturnType<typeof prepareInbox195>>}}|null|undefined} packet @param {GLDAdministrativeActions231} auth */
 async function dailyInboxForAuth195(packet,auth){
@@ -14900,6 +14940,17 @@ function availablePrivateEdition232(read){
  return read?.preparado?read:Number(WORKER_VERSION)>=232&&read?.ultimo
   ?{...(/** @type {GLDRecord228} */ (read.ultimo)),pendiente_corte:true}:read;
 }
+/** @param {GLDActorEnvironment231} env */
+async function ghConfirmedFixed195(env){
+ const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
+ if(!packet?.preparado||packet.admin?.fixed?.version!==169)throw httpError('La edición privada confirmada de configuración no está disponible.',503);
+ return packet.admin.fixed;
+}
+/** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
+function ghFixedForRole195(fixed,auth){
+ const {coeficientes,...visible}=fixed;
+ return auth.rol==='SUPERADMIN_PRINCIPAL'?fixed:visible;
+}
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);
  const top=isTopAdmin2(auth),read=await dailySubscribers195(env,top?'read-dashboard':'read');
@@ -14916,7 +14967,7 @@ async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @
  const fallback=top&&!useConfirmedOnly&&!confirmed&&GH_PUBLISHED_GROUPS219.every(key=>Object.hasOwn(privateCounts,key));
  const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:fallback?privateCounts:{})}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
  const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null,...(confirmed.recoveredAt===undefined?{}:{publicaciones_recuperado_en:confirmed.recoveredAt})}:fallback?{publicaciones_corte:null,publicaciones_origen:'copia_diaria',publicaciones_preparado_en:packet.preparado_en,publicaciones_corte_copia:packet.corte}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
- return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1,permission_signal155:true},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:packet.admin.fixed}:{})}});
+ return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1,permission_signal155:true},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:ghFixedForRole195(packet.admin.fixed,auth)}:{})}});
 }
 // Private subscriber editions share the existing 01:00 publication coordinator.
 // Public city books never receive these rows, their names or dates of birth.
