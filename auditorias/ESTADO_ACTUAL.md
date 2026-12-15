@@ -1,3 +1,9 @@
+## 15/12/2026 — #161: integración autorizada, publicación en curso
+
+- Titular confirma instalación del Worker 251 y autoriza integración y publicación. [PR #161](https://github.com/liqko/guia-local-dolores/pull/161) fusionado y cerrado en `3656b922589709dc33dc2ec21dc91d958216f716`; main sin divergencia respecto de la base aprobada. Worker blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` idéntico al candidato; versión activa 251 comprobada en `/__version` de Cloudflare. Sin cambios adicionales al Worker.
+- Se conservan los seis controles aprobados del candidato; contrato transversal postfusión [49572767215](https://github.com/liqko/guia-local-dolores/actions/runs/49572767215) aprobado. Publicador oficial [49572767255](https://github.com/liqko/guia-local-dolores/actions/runs/49572767255) en ejecución de su control obligatorio previo; activación de Hosting todavía no acreditada. No se ordenaron repeticiones manuales de pruebas.
+- Opera conectado y Gran Hermano abierto; pantalla de acceso informa credenciales incorrectas, sin sesión administrativa acreditada. Pendiente verificar la nueva navegación y Efemérides única con los cuatro ámbitos después de la activación, con sesión válida. Sin mutaciones productivas de prueba ni consumos reales autenticados medidos. No declarar cierre funcional hasta acreditar esos extremos.
+
 ## 15/12/2026 — #161: Efemérides unificadas, Worker 251 candidato aprobado en CI
 
 - Continuidad exclusiva de `e3081c25` en `candidato-efemerides-gran-hermano`; código y pruebas finales `b7e29507b81582e966043aa74d7329457143778e`, Worker blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae`. [PR #161 en borrador](https://github.com/liqko/guia-local-dolores/pull/161). Sin fusión, instalación ni publicación autorizadas; main conserva Worker 250.
