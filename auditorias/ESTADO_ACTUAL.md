@@ -1,3 +1,9 @@
+## 15/12/2026 — #161: integrado y publicado; verificación productiva
+
+- PR #161 fusionado y cerrado en `3656b922589709dc33dc2ec21dc91d958216f716`. Worker 251 activo en Cloudflare y blob aprobado `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` intacto en main; sin cambios adicionales.
+- [Publicación oficial 49572767255](https://github.com/liqko/guia-local-dolores/actions/runs/49572767255) completada con éxito: control previo, despliegue Hosting `2b0dffddb632f7e7`, navegador público y regeneración SEO (edición activa final `8f0ecd486411cc2f`). Contrato postfusión 49572767215 aprobado. Sin reejecuciones manuales de pruebas aprobadas.
+- Verificación autenticada en Opera tras recarga: Configuración de plataforma y Soporte anterior visibles como pestañas principales, Administración y demás accesos principales conservados; copia diaria 15/12 visible. Pendiente constatación directa de pantalla de Efemérides y los cuatro ámbitos en sesión autenticada; los controles del candidato verifican el contrato unificado. Sin mutaciones productivas de ensayo ni medición autenticada de consumos. No confundir publicación comprobada con verificación exhaustiva de cada operación.
+
 ## 15/12/2026 — #161: integración autorizada, publicación en curso
 
 - Titular confirma instalación del Worker 251 y autoriza integración y publicación. [PR #161](https://github.com/liqko/guia-local-dolores/pull/161) fusionado y cerrado en `3656b922589709dc33dc2ec21dc91d958216f716`; main sin divergencia respecto de la base aprobada. Worker blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` idéntico al candidato; versión activa 251 comprobada en `/__version` de Cloudflare. Sin cambios adicionales al Worker.
