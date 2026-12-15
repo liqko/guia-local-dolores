@@ -2680,7 +2680,7 @@ async function rebuildCatalogs({ db, cache }) {
   const panelFunctionRules210=await gldFuncPacket166(cache,db,true);
   const terms=searchTermsProjection245(terminosBusqueda);
   await Promise.all([
-    cache.put(KEYS.commerce, { updated_at: now, panel_function_rules210:panelFunctionRules210, segmentos: onlyActive(segmentos), categorias: onlyActive(categorias), actividades_clave: onlyActive(actividades), acciones: onlyActive(acciones), nodos: onlyActive(nodos), funcionalidades: onlyActive(efemCatalog251(funcionalidades)), niveles_anunciante: onlyActive(niveles), prestaciones:gldPrestacionesCatalogo200(prestaciones), terminos_busqueda:terms.active,terminos_busqueda_preparado:true }),
+    cache.put(KEYS.commerce, { updated_at: now, panel_function_rules210:panelFunctionRules210, segmentos: onlyActive(segmentos), categorias: onlyActive(categorias), actividades_clave: onlyActive(actividades), acciones: onlyActive(acciones), nodos: onlyActive(nodos), funcionalidades: onlyActive(efemCatalog251(funcionalidades,panelFunctionRules210.reglas.EFEMERIDES)), niveles_anunciante: onlyActive(niveles), prestaciones:gldPrestacionesCatalogo200(prestaciones), terminos_busqueda:terms.active,terminos_busqueda_preparado:true }),
     cache.put(KEYS.promos, { updated_at: now, categorias: onlyActive(promosCategorias) }),
     cache.put(KEYS.eventos, { updated_at: now, categorias: onlyActive(eventosCategorias), lugares: onlyActive(lugares), partners: [] }),
     cache.put(KEYS.actividades, { updated_at: now, categorias: onlyActive(actividadesCategorias), lugares: onlyActive(lugares) }),
@@ -2693,7 +2693,7 @@ async function rebuildCatalogs({ db, cache }) {
       prestaciones:gldPrestacionesCatalogo200(prestaciones),
       terminos_busqueda:terms.full,
       terminos_busqueda_preparado:true,
-      funcionalidades:efemCatalog251(funcionalidades),
+      funcionalidades:efemCatalog251(funcionalidades,panelFunctionRules210.reglas.EFEMERIDES),
       categorias,
       actividades_clave: actividades,
       acciones,
@@ -5207,11 +5207,11 @@ const EFEM_LEGACY251={EFEMERIDES_GRL:'GENERAL',EFEMERIDES_GENERAL:'GENERAL','EF 
 function efemFeatureKey251(/** @type {unknown} */ v){let s=String(v??'').trim();try{s=decodeURIComponent(s);}catch{}return s.toUpperCase();}
 function isEfemFeature251(/** @type {unknown} */ v){const key=efemFeatureKey251(v);return key==='EFEMERIDES'||Object.hasOwn(EFEM_LEGACY251,key);}
 /** @param {GLDRecord228[]|null|undefined} rows */
-function efemCatalog251(rows){
+function efemCatalog251(rows,/** @type {GLDRecord228|undefined} */ rule=undefined){
  const list=rows||[],previous=list.filter(row=>isEfemFeature251(row.funcionalidad_id||row.id));
- if(!previous.length)return list;
+ if(!previous.length&&!rule)return list;
  const canonical=previous.find(row=>efemFeatureKey251(row.funcionalidad_id||row.id)==='EFEMERIDES');
- const row={...(canonical||previous[0]),id:'EFEMERIDES',funcionalidad_id:'EFEMERIDES',nombre:canonical?.nombre||'Efemérides',activo:canonical?active2(canonical):previous.some(active2)};
+ const row={...(canonical||previous[0]),id:'EFEMERIDES',funcionalidad_id:'EFEMERIDES',nombre:rule?.nombre||canonical?.nombre||'Efemérides',activo:rule?active2(rule):canonical?active2(canonical):previous.some(active2)};
  return [...list.filter(row=>!isEfemFeature251(row.funcionalidad_id||row.id)),row];
 }
 /** @param {GLDEfemPermissionAdmin231|null|undefined} admin */
@@ -19128,7 +19128,8 @@ async function ownershipFields155(db,{fence,rows},knownOwners=[]){
 }
 /** @param {GLDRecord228|null|undefined} admin */
 function teamFeatures249(admin){
- const modules=normalizeDelegatedPermissions155(admin?.funcionalidades);
+ const modules=normalizeDelegatedPermissions155(admin?.funcionalidades).filter(id=>!isEfemFeature251(id));
+ if(efemContract251(admin).habilitada)modules.push('EFEMERIDES');
  if(farmFeatureEnabled(admin)&&!modules.some(id=>ADVERTISER_MODULES155.turnos_farma.includes(id)))modules.push('TURNOS_FARMA');
  return [...new Set([...modules,'PUBLICIDAD','EMPLEO'])];
 }
