@@ -29,20 +29,11 @@ window.ghBirthdayPrepareV83=window.ghBirthdayRefreshV83;
 let edition=null,period=String(Number(localDay().slice(5,7))),loading=null,connected=false;
 const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
 const id=(row,field)=>String(row?.[field]||row?.id||'');
-const days=(start,n)=>Array.from({length:n},(_,i)=>new Date(Date.parse(start+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
 const weekdays=['DOMINGO','LUNES','MARTES','MIERCOLES','JUEVES','VIERNES','SABADO'];
-function matches(row,day){
- const d=new Date(day+'T00:00:00Z'),m=d.getUTCMonth()+1,n=d.getUTCDate();
- if(Number(row.mes)!==m)return false;
- if(normalize(row.tipo_fecha)==='FIJA')return Number(row.dia)===n;
- if(normalize(row.tipo_fecha)!=='MOVIL')return false;
- const weekday=normalize(row.dia_semana),week=normalize(row.semana_mes);
- if((weekdays.includes(weekday)?weekdays.indexOf(weekday):weekday===''?-1:Number(weekday))!==d.getUTCDay())return false;
- return week==='ULTIMA'?new Date(d.getTime()+7*86400000).getUTCMonth()!==d.getUTCMonth():Number(week)===Math.floor((n-1)/7)+1;
-}
+const calendar=()=>window.GLDEphemeridesCalendar;
 function selectRows(select,rows,field,name,empty){
  const prior=select.value;select.replaceChildren(new Option(empty,''));
- for(const row of rows){const value=id(row,field);if(value)select.add(new Option(String(row[name+'_visible']||row[name]||row.nombre||value),value));}
+ for(const option of calendar().territoryOptions(rows,row=>id(row,field),row=>row[name+'_visible']||row[name]||row.nombre||'Territorio sin nombre'))select.add(new Option(option.label,option.id));
  if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
 }
 function territory(){
@@ -114,7 +105,8 @@ function render(){
  const t=edition.territorio, country=el('ghEphemeridesCountry').value,province=el('ghEphemeridesProvince').value,city=el('ghEphemeridesCity').value,scope=el('ghEphemeridesScope').value,search=normalize(el('ghEphemeridesSearch').value);
  const cityMap=new Map(t.ciudades.map(c=>[id(c,'ciudad_id'),c])),provinceMap=new Map(t.provincias.map(p=>[id(p,'provincia_id'),p])),countryMap=new Map(t.paises.map(p=>[id(p,'pais_id'),p]));
  const selectedCity=cityMap.get(city),selectedProvince=province||String(selectedCity?.provincia_id||''),selectedCountry=country||String(selectedCity?.pais_id||provinceMap.get(selectedProvince)?.pais_id||'');
- const today=localDay(),year=today.slice(0,4),annual=days(year+'-01-01',Math.round((Date.UTC(Number(year)+1,0,1)-Date.UTC(Number(year),0,1))/86400000)),range=period==='upcoming'?days(today,30):period==='year'?annual:annual.filter(d=>Number(d.slice(5,7))===Number(period));
+ const {range:calendarRange,matchesDay:matches,scopeColors,scopeNames}=calendar();
+ const range=calendarRange(period,localDay());
  const result=[];
  for(const row of edition.efemerides){
   const tipo=normalize(row.tipo),rcity=cityMap.get(String(row.ciudad_id||'')),rp=String(row.provincia_id||rcity?.provincia_id||''),rpa=String(tipo==='NACIONAL'?row.pais_id||'':rcity?.pais_id||provinceMap.get(rp)?.pais_id||'');
@@ -127,9 +119,9 @@ function render(){
  const box=el('ghEphemeridesList');box.replaceChildren();
  const p=document.createElement('p');p.textContent=dateLabel(range[0])+' al '+dateLabel(range.at(-1))+' · '+result.length+' efemérides';box.append(p);
  for(const {day,row,place} of result){
-  const item=document.createElement('div');item.className='item';
-  const title=document.createElement('strong');title.textContent=dateLabel(day)+' · '+String(row.nombre||'');
-  const label=document.createElement('div');label.className='muted';label.textContent=String(row.tipo||'')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.pais_visible||place.ciudad||place.provincia||place.pais||place.nombre||''):'');
+  const item=document.createElement('div');item.className='item';item.style.borderInlineStart='4px solid '+(scopeColors[normalize(row.tipo)]||'transparent');item.style.paddingInlineStart='10px';
+  const title=document.createElement('div');title.textContent=dateLabel(day)+' · '+String(row.nombre||'');
+  const label=document.createElement('div');label.className='muted';label.textContent=(scopeNames[normalize(row.tipo)]||'Ámbito sin informar')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.pais_visible||place.ciudad||place.provincia||place.pais||place.nombre||''):'');
   const desc=document.createElement('p');desc.textContent=String(row.descripcion||'');const controls=document.createElement('div');controls.className='toolbar';
   const rid=id(row,'efemeride_id');
   if(rid){

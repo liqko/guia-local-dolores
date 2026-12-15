@@ -28,6 +28,7 @@ const groups = {
   navegador: [
     ['Dictado: seis montajes reales, DOM, recuperación y solicitudes en navegador aislado','node',['tests/browser/voz-busqueda.cjs']],
     ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs']],
+    ['Efemérides: configuración, calendario, filtros y editor adaptable','node',['tests/browser/efemerides-interfaces.cjs']],
     ['Imágenes fallidas en tarjetas de Usuario','node',['tests/browser/tarjetas-imagenes-fallidas.cjs']],
     ['Tarjetas y acciones de Eventos VIP','node',['tests/browser/eventos-vip-tarjetas.cjs']],
     ['Ingreso y reclamo desde Anunciante en navegador aislado','node',['tests/browser/reclamo-directo.cjs']],
