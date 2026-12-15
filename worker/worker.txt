@@ -5206,6 +5206,8 @@ async function requirePanel(/** @type {GLDRecord228 & {__gldRequestReport119?:GL
 const EFEM_LEGACY251={EFEMERIDES_GRL:'GENERAL',EFEMERIDES_GENERAL:'GENERAL','EF GENERAL':'GENERAL',EF_GENERAL:'GENERAL',EFEMERIDES_PROVINCIAL:'PROVINCIAL','EF PROVINCIAL':'PROVINCIAL',EF_PROVINCIAL:'PROVINCIAL',EFEMERIDES_LOCAL:'LOCAL','EF LOCAL':'LOCAL',EF_LOCAL:'LOCAL'};
 function efemFeatureKey251(/** @type {unknown} */ v){let s=String(v??'').trim();try{s=decodeURIComponent(s);}catch{}return s.toUpperCase();}
 function isEfemFeature251(/** @type {unknown} */ v){const key=efemFeatureKey251(v);return key==='EFEMERIDES'||Object.hasOwn(EFEM_LEGACY251,key);}
+/** @param {unknown} value */
+function efemDelegatedModules251(value){return [...new Set(normalizeDelegatedPermissions155(value).map(id=>isEfemFeature251(id)?'EFEMERIDES':id))].sort();}
 /** @param {GLDRecord228[]|null|undefined} rows */
 function efemCatalog251(rows,/** @type {GLDRecord228|undefined} */ rule=undefined){
  const list=rows||[],previous=list.filter(row=>isEfemFeature251(row.funcionalidad_id||row.id));
@@ -18759,7 +18761,7 @@ async function ownershipSnapshot155(db,aid,{write=true}={}){
  return {fence,rows};
 }
 /** @param {GLDRecord228} row */
-function publicRelation155(row){return {id:String(row.id||row.relacion_id||row.suscriptor_anunciante_id||''),suscriptor_id:String(row.suscriptor_id||''),anunciante_id:String(row.anunciante_id||''),rol:String(row.rol||''),permisos:String(row.permisos||''),permisos_definidos:row.permisos_definidos===true,...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),activo:truthy(row.activo)};}
+function publicRelation155(row){return {id:String(row.id||row.relacion_id||row.suscriptor_anunciante_id||''),suscriptor_id:String(row.suscriptor_id||''),anunciante_id:String(row.anunciante_id||''),rol:String(row.rol||''),permisos:efemDelegatedModules251(row.permisos).join(', '),permisos_definidos:row.permisos_definidos===true,...(Array.isArray(row.permisos_accion)?{permisos_accion:row.permisos_accion}:{}),activo:truthy(row.activo)};}
 /**
 * @param {GLDRecord228|null|undefined} row
  * @returns {row is GLDRecord228}
@@ -18967,8 +18969,7 @@ async function saveAdvertiserRelation155({db,env,auth,aid,body,cache=undefined})
  if(current.doc&&(String(current.doc.suscriptor_id)!==sid||String(current.doc.anunciante_id)!==aid))throw httpError('El vínculo no corresponde a esta persona y anunciante.',409);
  if(auth.owner&&roleName159(current.doc?.rol)==='PROPIETARIO'&&truthy(current.doc?.activo))throw httpError('No se puede modificar la titularidad desde la delegación.',403);
  if(body.revision!==await wholeRevisionInternal(current.doc||{}))throw httpError('Los permisos cambiaron. Volvé a abrir la ficha.',409);
- const normalize=normalizeDelegatedPermissions155;
- const allowed=teamFeatures249(admin),perms=role==='PROPIETARIO'?[]:normalize(body.permisos);
+ const allowed=teamFeatures249(admin),perms=role==='PROPIETARIO'?[]:efemDelegatedModules251(body.permisos);
  if(role==='MANAGER'&&perms.includes('MODIFICAR_DATOS')&&(!Array.isArray(body.permisos_accion)||!body.permisos_accion.some(key=>String(key).startsWith('modificar_datos.'))))throw httpError('La facultad sobre datos del anuncio requiere una asignación individual explícita.',403);
  if(role==='ADMINISTRADOR'||role==='MANAGER')allowed.push('MODIFICAR_DATOS');
  if(role==='MANAGER'&&body.activo&&!perms.length)throw httpError('Seleccioná al menos una función para el manager.',400);
