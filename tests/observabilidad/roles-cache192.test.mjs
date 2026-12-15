@@ -672,7 +672,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
-   if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[{suscriptor_id:'SUB-DOL',nombre:'Ana DOL',mail:'ana@privado.invalid',activo:true,vinculos_ciudades:{DOL:{condicion:'RESIDENTE'}}},{suscriptor_id:'SUB-BAL',nombre:'Luis BAL',mail:'luis@privado.invalid',activo:true,vinculos_ciudades:{BAL:{condicion:'RESIDENTE'}}}],admin:{recent:recentRows}}});
+   if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[{suscriptor_id:'SUB-DOL',nombre:'Ana DOL',mail:'ana@privado.invalid',activo:true,vinculos_ciudades:{DOL:{condicion:'RESIDENTE'}}},{suscriptor_id:'SUB-BAL',nombre:'Luis BAL',mail:'luis@privado.invalid',activo:true,vinculos_ciudades:{BAL:{condicion:'RESIDENTE'}}}],admin:{recent:recentRows,fixed}}});
    if(body.op==='city-book-ephemerides239')return Response.json({cutoff,efemerides:[{efemeride_id:'EFE-DOL',titulo:'Local DOL',tipo:'LOCAL',ciudad_id:'DOL',mes:5,dia:25,activo:true},{efemeride_id:'EFE-BAL',titulo:'Local BAL',tipo:'LOCAL',ciudad_id:'BAL',mes:5,dia:26,activo:true},{efemeride_id:'EFE-PROV',titulo:'Provincial',tipo:'PROVINCIAL',provincia_id:'BA',mes:5,dia:27,activo:true}],inactivas:[],territorio:{paises:[{pais_id:'ARG'}],provincias:[{provincia_id:'BA',pais_id:'ARG'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'BAL',provincia_id:'BA',pais_id:'ARG'}]}});
    if(body.op==='city-book-archive-read232')return Response.json({checkpoint:{cutoff},revision:1,book:{modules:{pharmacy:{success:true,ciudad_id:body.city,ciclos:[{ciclo_id:'CIC-'+body.city,ciudad_id:body.city,nombre:'Turno '+body.city}]}}},vetoDeps:{pharmacy:{rows:[{ciclo_id:'CIC-'+body.city,ciudad_id:body.city}]}}});
    return Response.json({error:'unexpected op '+body.op},{status:400});
@@ -690,8 +690,8 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  const priceRow={importe:1000,publico:false,descuento_porcentaje:0,descuento_texto:''};
  const prices={niveles:Object.fromEntries([1,2,3,4,5,6].map(n=>[n,{...priceRow}])),funcionalidades:Object.fromEntries(['eventos_free','eventos_vip','actividades','promociones','publicidad_imagen','publicidad_carrusel','publicidad_short'].map(k=>[k,{...priceRow}])),adicionales:{}};
  h.rows.planes_precios=new Map();
- kvStore.set('catalogs:planes-prices:v1',JSON.stringify({revision:1,precios:prices}));
- kvStore.set('admin:commercial-coefficients:v173',JSON.stringify({revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true}));
+ const fixed={version:169,precios:{revision:1,precios:prices},reglas:{revision:0,reglas:{}},
+  coeficientes:{revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true},cobertura_publicidad_destinos:[]};
  const roles={...policy.roles,[perfil]:policy.asignables[perfil],LIDER_TERRITORIAL:['Personal.modificar','Personal.revocar']};
  assert.deepEqual([...roles[perfil]].sort(),[...worker.ROLE_SUPPORTED155].sort());
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
@@ -1223,7 +1223,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
   return {async fetch(request){
    const body=await request.clone().json();
    if(body.op==='city-book-territory232')return Response.json({cutoff,data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'DOL',ciudad_visible:'Dolores'}]}});
-   if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[],admin:{inbox:{blocked:[],moderation:{},adult:[{tipo:'EVENTO',id:'EV-18-A',ciudad_id:'DOL',contenido_adulto:true,revision_adulto:'PENDIENTE'}]}}}})
+   if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[],admin:{fixed:{version:169,precios:{revision:0,precios:{}},reglas:{revision:0,reglas:{}},coeficientes:{revision:0,levels:{},configured:false},cobertura_publicidad_destinos:[]},inbox:{blocked:[],moderation:{},adult:[{tipo:'EVENTO',id:'EV-18-A',ciudad_id:'DOL',contenido_adulto:true,revision_adulto:'PENDIENTE'}]}}}})
    return Response.json({value:{preparado:true,corte:cutoff}});
   }};
  }};
