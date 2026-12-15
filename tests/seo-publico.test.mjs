@@ -257,3 +257,17 @@ test('SEO multiciudad resuelve IDs y equivalencias sin términos, conserva alias
  const individual=await file('dolores','anunciantes/'+createHash('sha256').update('a').digest('hex'));
  assert.match(individual,/categorias\/farmacias\//);assert.match(individual,/acciones\/accesible\//);assert.doesNotMatch(individual,/CAT026|CAT999/);
 });
+
+test('actividades acreditadas por nombres y actividad compuesta; etiquetas cortadas no crean páginas',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-real-regression-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}],manifest={A:{key:'QQ',revision:1}};
+ const catalog={terminos:[],clasificaciones:{categorias:[{categoria_id:'CAT010',nombre:'Gastronomía'},{categoria_id:'CAT002',nombre:'Alimentos'}]},niveles:[{nivel_id:'5',tags_habilitados:true,tags_max:15}],prestaciones:[]};
+ const rows=[{id:'bar',nombre:'Bar A',actividad:'Gastronomía, Bar/Restó',categoria_ids:['CAT010']},{id:'r',nombre:'RESTAURANTE 1817',categoria_ids:['CAT010']},{id:'b',nombre:'TANO RESTO BAR',categoria_ids:['CAT010']},{id:'unknown',nombre:'Local C',categoria_ids:['CAT010']},{id:'other',nombre:'RESTAURANTE D',categoria_ids:['CAT002']},{id:'tags',nombre:'Comercio E',nivel:5,tags:'Pan fresco, depilación',categoria_ids:['CAT002']}];
+ await generarSeoPublico(root,{edition:{cities,manifest},catalog,readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8'),base=join(root,'seo/dolores-bue-arg');
+ const rest=[...xml.matchAll(/\/actividades-clave\/(restaurante|resto)\//g)];
+ assert.equal(rest.length,1);
+ const page=await readFile(join(base,'actividades-clave',rest[0][1],'index.html'),'utf8');
+ assert.match(page,/RESTAURANTE 1817/);assert.match(page,/TANO RESTO BAR/);assert.match(page,/Bar A/);assert.doesNotMatch(page,/Local C|RESTAURANTE D/);
+ assert.match(xml,/categorias\/gastronomia\//);assert.match(xml,/productos-y-servicios\/pan-fresco\//);assert.doesNotMatch(xml,/productos-y-servicios\/dep\//);
+});

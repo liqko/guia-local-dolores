@@ -101,13 +101,23 @@ const seoCatalog=data=>{
   if(data?.success!==true||!Array.isArray(data.niveles_anunciante)||!Array.isArray(data.prestaciones)||!data.niveles_anunciante.some(r=>classification.active(r)&&classification.levelNumber(r)!==null))throw Error('Catálogo público SEO inválido');
   return {niveles:data.niveles_anunciante.filter(r=>classification.active(r)&&classification.levelNumber(r)!==null),prestaciones:data.prestaciones.filter(classification.active),terminos:Array.isArray(data.terminos_busqueda)?data.terminos_busqueda.filter(classification.active):[],clasificaciones:Object.fromEntries(Object.keys(catalogFields).map(k=>[k,Array.isArray(data[k])?data[k]:[]]))};
 };
+// No convertir en palabras clave fragmentos cortados por el límite comercial.
+const completeTags=(value,max)=>{
+  const raw=String(value||'');
+  let visible=raw.slice(0,max);
+  if(raw.length>max&&!/^\s*(?:[;,|#]|$)/.test(raw.slice(max))&&!/[;,|#]\s*$/.test(visible)){
+    const last=Math.max(...[';',',','|','#'].map(separator=>visible.lastIndexOf(separator)));
+    visible=last>=0?visible.slice(0,last):'';
+  }
+  return unique(visible.split(/[;,|#]+/).map(v=>v.trim()));
+};
 const commercialProjection=(row,city,catalog)=>{
   const rule=classification.findLevel(catalog?.niveles,row.nivel);
   if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[]};
   const allowed=k=>classification.flag(rule[k])===true;
   const limits=classification.rules(rule,row.nivel);
   const description=allowed('descripcion_habilitada')?String(row.descripcion||'').slice(0,limits.descripcion_max).trim():'';
-  const tags=allowed('tags_habilitados')?unique(String(row.tags||'').slice(0,limits.tags_max).split(/[;,|#]+/).map(v=>v.trim())):[];
+  const tags=allowed('tags_habilitados')?completeTags(row.tags,limits.tags_max):[];
   const max=Number(rule.sedes_publicadas_max);
   const all=citySedes(row,city);
   const sedes=Number.isSafeInteger(max)&&max>0?all.slice(0,max):all;
@@ -122,7 +132,7 @@ const commercialProjection=(row,city,catalog)=>{
 };
 const commercialLabels=(row,dimensions)=>unique(dimensions.filter(d=>d.folder!=='productos-y-servicios'&&d.folder!=='prestaciones').flatMap(d=>d.values.get(row)||[]));
 const seoDimensions=[
- ['categorias','Categoría','categorias',(r,c)=>[r.categorias,r.categoria_id,r.categorias_ids]],
+ ['categorias','Categoría','categorias',(r,c)=>[r.categorias,r.categoria_id,r.categoria_ids,r.categorias_ids]],
  ['segmentos','Segmento','segmentos',(r,c)=>[r.segmento,r.segmento_id]],
  ['actividades-clave','Actividad','actividades_clave',(r,c)=>[r.actividad,r.actividades_clave,r.actividad_id,...sedeValues(r,'actividades',c)]],
  ['acciones','Acción','acciones',(r,c)=>[r.acciones,...sedeValues(r,'acciones',c)]],
@@ -137,7 +147,7 @@ const termTypes={categorias:['categoria'],segmentos:['segmento'],'actividades-cl
 const equivalentKey=name=>{
   const k=slug(name);
   return k.split('-').map(w=>{
-    if(/^restaurants?$|^restaurantes?$/.test(w))return 'restaurante';
+    if(/^(?:restaurants?|restaurantes?|restos?)$/.test(w))return 'restaurante';
     if(/ces$/.test(w)&&w.length>4)return w.slice(0,-3)+'z';
     if(/[aeiou]s$/.test(w)&&w.length>4&&!/is$|us$/.test(w))return w.slice(0,-1);
     if(/[lnr]es$/.test(w)&&w.length>5)return w.slice(0,-2);
@@ -146,7 +156,7 @@ const equivalentKey=name=>{
 };
 const aliasesFor=name=>{
   const key=equivalentKey(name);
-  if(key==='restaurante')return ['restaurante','restaurantes','restaurant','restaurants'];
+  if(key==='restaurante')return ['restaurante','restaurantes','restaurant','restaurants','restó'];
   if(!key.includes('-')&&/[aeou]$/.test(key)&&key.length>4)return [key,key+'s'];
   return [];
 };
@@ -157,6 +167,46 @@ const seoTerm=(name,folder,catalog)=>{
 const seoAliases=(name,folder,catalog)=>{
   const term=seoTerm(name,folder,catalog);
   return unique([name,term?.nombre,...String(term?.sinonimos||'').split(/[,;]+/).map(v=>v.trim()),...aliasesFor(name)]).filter(v=>!codeOnly(v));
+};
+// Los nombres públicos pueden contener una actividad explícita aunque el campo actividad
+// esté vacío. Usar sólo vocabulario acreditado por otras fichas de la misma categoría,
+// nunca atribuir a todos los miembros de una categoría una actividad concreta.
+const commercialActivities=(guide,city,indexes)=>{
+  const categories=new Map(),explicit=new Map(),vocabulary=new Map();
+  for(const row of guide){
+    const cats=resolveLabels([row.categorias,row.categoria_id,row.categoria_ids,row.categorias_ids],'categorias',indexes);
+    categories.set(row,cats);
+    const raw=resolveLabels([row.actividad],'actividades_clave',indexes);
+    const labels=unique([...raw,...raw.flatMap(v=>v.split(/[,;/]|\s+-\s+|\.\s+/).map(v=>v.trim()).filter(v=>v.length>2&&!codeOnly(v)))]);
+    explicit.set(row,labels);
+    for(const cat of cats){
+      const key=slug(cat);
+      if(!vocabulary.has(key))vocabulary.set(key,new Map());
+      const dict=vocabulary.get(key);
+      for(const label of labels){
+        const word=slug(label);
+        if(word.length<3||word.includes('-'))continue;
+        const eq=equivalentKey(word);
+        if(!dict.has(eq))dict.set(eq,label);
+      }
+    }
+  }
+  return new Map(guide.map(row=>{
+    const labels=explicit.get(row),words=slug(advertiserName(row)).split('-');
+    const observed=new Set(labels.map(equivalentKey));
+    for(const cat of categories.get(row)){
+      const dict=vocabulary.get(slug(cat));
+      if(!dict)continue;
+      for(const word of words){
+        const eq=equivalentKey(word),label=dict.get(eq);
+        if(!label||observed.has(eq))continue;
+        // Conservar la denominación expresamente usada por el nombre publicado.
+        const literal=eq==='restaurante'&&/^restaurantes?$/.test(word)?'Restaurante':label;
+        labels.push(literal);observed.add(eq);
+      }
+    }
+    return [row,labels];
+  }));
 };
 const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 // Ruta estable incluso cuando cambia el nombre. Solo se utiliza el identificador de la copia pública.
@@ -251,13 +301,14 @@ export async function generarSeoPublico(hostingDir,options={}){
     const base='seo/'+citySlug;
     const guide=list(book,'guide').filter(row=>readable(row)&&advertiserName(row));
     const indexes=labelIndex(options.catalog,city);
+    const activities=commercialActivities(guide,city,indexes);
     const projections=new Map(guide.map(row=>[row,commercialProjection(row,city,options.catalog)]));
     const projection=row=>projections.get(row);
     const dimensions=seoDimensions.map(([folder,label,field,getValues])=>{
       const groups=new Map(),values=new Map();
       for(const row of guide){
         const raw=getValues(row,city,projection);
-        const names=field?resolveLabels(raw,field,indexes):unique(raw);
+        const names=field?unique([...resolveLabels(raw,field,indexes),...(folder==='actividades-clave'?activities.get(row):[])]):unique(raw);
         values.set(row,names);
         for(const name of names){
           const term=seoTerm(name,folder,options.catalog);
