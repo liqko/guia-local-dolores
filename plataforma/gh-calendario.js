@@ -30,10 +30,10 @@ let edition=null,period=String(Number(localDay().slice(5,7))),loading=null,conne
 const normalize=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().trim();
 const id=(row,field)=>String(row?.[field]||row?.id||'');
 const weekdays=['DOMINGO','LUNES','MARTES','MIERCOLES','JUEVES','VIERNES','SABADO'];
-const {range:calendarRange,matchesDay:matches,scopeColors,scopeNames,territoryOptions}=window.GLDEphemeridesCalendar;
+const calendar=()=>window.GLDEphemeridesCalendar;
 function selectRows(select,rows,field,name,empty){
  const prior=select.value;select.replaceChildren(new Option(empty,''));
- for(const option of territoryOptions(rows,row=>id(row,field),row=>row[name+'_visible']||row[name]||row.nombre||'Territorio sin nombre'))select.add(new Option(option.label,option.id));
+ for(const option of calendar().territoryOptions(rows,row=>id(row,field),row=>row[name+'_visible']||row[name]||row.nombre||'Territorio sin nombre'))select.add(new Option(option.label,option.id));
  if(Array.from(select.options).some(o=>o.value===prior))select.value=prior;
 }
 function territory(){
@@ -105,6 +105,7 @@ function render(){
  const t=edition.territorio, country=el('ghEphemeridesCountry').value,province=el('ghEphemeridesProvince').value,city=el('ghEphemeridesCity').value,scope=el('ghEphemeridesScope').value,search=normalize(el('ghEphemeridesSearch').value);
  const cityMap=new Map(t.ciudades.map(c=>[id(c,'ciudad_id'),c])),provinceMap=new Map(t.provincias.map(p=>[id(p,'provincia_id'),p])),countryMap=new Map(t.paises.map(p=>[id(p,'pais_id'),p]));
  const selectedCity=cityMap.get(city),selectedProvince=province||String(selectedCity?.provincia_id||''),selectedCountry=country||String(selectedCity?.pais_id||provinceMap.get(selectedProvince)?.pais_id||'');
+ const {range:calendarRange,matchesDay:matches,scopeColors,scopeNames}=calendar();
  const range=calendarRange(period,localDay());
  const result=[];
  for(const row of edition.efemerides){
