@@ -12,5 +12,61 @@ rows=[ad('A','z',{tags:['zunga']}),ad('B','carne',{tags:['carne'],posiciones:50}
 assert(S(rows,4,{query:'zungas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='A'));
 assert(S(rows,4,{query:'camperas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='C'));
 assert.equal(new Set(S(rows,6,{query:'inexistente',constrained:true,categories:['X']}).map(x=>x.anunciante_id)).size>0,true);
-for(const file of ['plataforma/login.html','plataforma/granhermano.html','plataforma/eventos.html','plataforma/actividades.html','plataforma/promos.html'])for(const [,attrs,js]of fs.readFileSync(file,'utf8').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(attrs)&&!/type=["'](?:application\/ld\+json|module)/.test(attrs))new vm.Script(js,{filename:file});
+for(const file of ['plataforma/login.html','plataforma/administracion.html','plataforma/eventos.html','plataforma/actividades.html','plataforma/promos.html'])for(const [,attrs,js]of fs.readFileSync(file,'utf8').matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(attrs)&&!/type=["'](?:application\/ld\+json|module)/.test(attrs))new vm.Script(js,{filename:file});
 console.log('PASS contract validation; daily duration; tags and relevance; positions distinct from pieces; inline scripts');
+
+
+function gh150Checks(html,markdown,assert){
+ const range=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i+a.length);assert.ok(i>=0&&j>i,a);return html.slice(i,j);};
+ const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+ const make=(code,args,values,ret)=>new Function(...args,code+'\nreturn '+ret)(...values);
+ assert.ok(!/ghVentaConfigTab|configuracion_comercial/.test(html));
+ assert.ok(html.indexOf('id="ghCoefPanel173"')>html.indexOf('data-venta-pane="calculadora"')&&html.indexOf('id="ghCoefPanel173"')<html.indexOf('data-venta-pane="niveles"'));
+ const formats=make(range('function ghPublicidadFormats_(','function ghPublicidadFormatsChanged_('),['esc'],[esc],'ghPublicidadFormats_');
+ assert.ok(formats({},false).includes('Carrusel propio de 3 a 5 imágenes'));
+ for(const level of [1,2]){
+  const out=formats({},true);assert.ok(out.includes('permite_imagen')&&out.includes('permite_short')&&!out.includes('permite_carrusel'),'campaign '+level);
+ }
+ const level=make(range('function ghEsNivelCampania150(','function ghFunctionEditor_('),['GH_CATALOG_CACHE','GLD_CLASSIFICATION'],[{niveles_anunciante:[{id:'N1',numero:1},{id:'N2',numero:2},{id:'N6',numero:6}]},{ids:x=>[x.id],levelNumber:x=>x.numero}],'ghEsNivelCampania150');
+ assert.equal(level('N1'),true);assert.equal(level('N2'),true);assert.equal(level(1),true);assert.equal(level('N6'),false);
+ const ad=make(range('function ghEsAdPublicidad176(','function ghAdModo183('),['esc','ghCotizarNiveles189'],[esc,()=>[1,2,5,6]],'({row:ghAdRow176,price:ghAdPrecioRow176,levels:ghAdNivelesHtml190,quote:ghAdNivelesElegibles190})');
+ const rotation=ad.row('AD_ROTACION_TEST',{modalidad_cobro:'contratacion',niveles_habilitados:[6],activo:false});
+ assert.ok(rotation.includes('Por contratación · Sí/No · cargo único')&&rotation.includes('No admite Shorts')&&rotation.includes('Nivel 6 exclusivamente'));
+ assert.ok(!rotation.includes('data-ad-campo176="importe"'));
+ assert.ok(ad.price('AD_TEST01',{}).includes('data-ad-campo176="importe"')&&!ad.price('AD_TEST01',{}).includes('data-ad-campo176="nombre"'));
+ assert.ok(ad.levels('funcionalidad','publicidad',[2,6]).includes('Nivel 2 · histórico'));
+ assert.ok(!ad.levels('funcionalidad','publicidad').includes('Nivel 2'));
+ assert.equal(JSON.stringify(ad.quote('funcionalidad','publicidad')),JSON.stringify([1,2,5,6]));
+ const source=range('const GH_PUBLICIDAD_TEXTO_SEMILLA150=','function ghEsAdPublicidad176(');
+ const state={precios:{}},rows=[];
+ const document={getElementById:()=>({querySelectorAll:()=>rows})};
+ const editor=make(source,['GH_PRECIOS_ESTADO162','document','esc','ghCommercialPermission125'],[state,document,esc,()=>true],'({source:ghTextoComercialFuente150,read:ghTextoComercialLeer150})');
+ const seed=editor.source(),headings=[...markdown.matchAll(/^### (.+)$/gm)];
+ assert.equal(seed.length,headings.length);
+ for(let i=0;i<headings.length;i++){
+  assert.equal(seed[i].titulo,headings[i][1]);
+  assert.equal(seed[i].contenido,markdown.slice(headings[i].index+headings[i][0].length,headings[i+1]?.index??markdown.length).trim());
+ }
+ const row=x=>({querySelector:q=>({value:q.includes('titulo')?x.titulo:x.contenido})});
+ rows.push(...seed.map(row));
+ assert.equal(editor.read(),undefined);
+ rows.reverse();assert.throws(()=>editor.read(),/no admite guardar/);
+ state.precios.texto_comercial=seed;
+ assert.equal(editor.read()[0].titulo,seed[seed.length-1].titulo);
+ rows.pop();assert.equal(editor.read().length,seed.length-1);
+ const pub={nombre:'Cobertura',descripcion:'',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:100,descuento_porcentaje:null,descuento_texto:'',modalidad_cobro:'funcionalidad_destino',activo:true};
+ const historical={...pub,asociacion_tipo:'nivel',asociacion_id:'6'};
+ const prices={precios:{adicionales:{AD_TEST01:pub,AD_TEST02:historical}}};
+ const definition={dataset:{adicionalId176:'AD_TEST01'},querySelector:q=>field(q),querySelectorAll:()=>[{value:'5'},{value:'6'}]};
+ const price={dataset:{adicionalPrecio176:'AD_TEST01'},querySelector:q=>field(q)};
+ let mode='funcionalidad_destino',amount='100';
+ const field=q=>{const k=q.match(/data-ad-campo176="([^"]+)"/)?.[1];const values={nombre:'Cobertura',descripcion:'',importe:amount,descuento_porcentaje:'',descuento_texto:'',modalidad_cobro:mode};return k==='activo'?{checked:true}:Object.hasOwn(values,k)?{value:values[k]}:null;};
+ const dom={querySelectorAll:q=>q.includes('data-adicional-precio176')?[price]:[definition]};
+ const read=make(range('function ghAdLeer176(','function ghAdConfigAbrir176('),['GH_PRECIOS_ESTADO162','document','ghEsAdPublicidad176','ghAdNivelesPublicitarios150','structuredClone'],[prices,dom,x=>x.asociacion_id==='publicidad',()=>[5,6],x=>JSON.parse(JSON.stringify(x))],'ghAdLeer176');
+ assert.equal(JSON.stringify(read()),JSON.stringify(prices.precios.adicionales));
+ amount='200';assert.equal(read().AD_TEST01.importe,200);assert.equal(JSON.stringify(read().AD_TEST02),JSON.stringify(historical));
+ mode='contratacion';assert.throws(()=>read(),/cargo único/);
+}
+
+gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
+console.log('PASS GH #150: formatos, niveles, cargo único pendiente, valores separados, texto exacto y protección de datos históricos');
