@@ -1819,6 +1819,18 @@ function ghEfemModeChanged(input){
  const box=input.closest('.gh-efem-scope')?.querySelector('[data-gh-efem-picker]');
  if(box)box.hidden=input.value!=='some';
 }
+function ghEfemReadFields(cfg,issue){
+ const result={...cfg,ambitos:[]};
+ for(const [scope,name,key,all]of GH_EFEM_AMBITOS){
+  const mode=document.querySelector('[data-gh-efem-mode="'+scope+'"]')?.value||'off';
+  if(mode!=='off')result.ambitos.push(scope);
+  if(!key)continue;
+  result[all]=mode==='all';
+  result[key]=mode==='some'?[...document.querySelectorAll('[data-gh-efem-territory="'+key+'"]:checked')].map(o=>o.value):[];
+  if(mode==='some'&&!result[key].length&&document.querySelector('[data-anu-fun="EFEMERIDES"]')?.checked)issue('Seleccioná al menos un territorio para '+name.toLowerCase()+'.');
+ }
+ return result;
+}
 function ghFunctionEnabled_(d,adm){const keys=ghFunctionKeys_(adm.funcionalidades),aliases=[d.id,...d.aliases||[]];if(d.id==='EFEMERIDES')return adm.funcionalidades_config?.EFEMERIDES?keys.includes('EFEMERIDES'):ghEfemConfig(adm).ambitos.length>0||keys.includes('EFEMERIDES');return aliases.some(k=>keys.includes(k)||ghFunctionTruth_(adm[k.toLowerCase()]))||(d.id==='TURNOS_FARMA'&&String(adm.turnos_farma||'').trim()==='*');}
 function ghFunctionToggle_(input){
  const label=input.closest('.module-enable'),state=label.querySelector('[data-gh-enabled-state]');
@@ -2080,7 +2092,7 @@ function ghFunctionPayload_(validate=true){
  for(const d of GH_FUNCTION_DEFS)if(d.quota||d.id==='PUBLICIDAD')for(const key of [d.id,...d.aliases||[]])if(root[key]){delete root[key].guardadas;}
  for(const d of GH_FUNCTION_DEFS){let cfg={...(root[d.id]||(d.id==='TURNOS_FARMA'?root.FARMACIAS:undefined)||{})},changed=false;
   for(const input of document.querySelectorAll('[data-gh-limit="'+d.id+'"]')){const n=Number(input.value);if(input.value.trim()===''||!Number.isSafeInteger(n)||n<0){issue(d.id,'Indicá un número entero mayor o igual a cero en '+d.name+'.');continue;}cfg[input.dataset.ghField]=n;changed=true;}
-  if(d.id==='EFEMERIDES'){cfg.ambitos=[];for(const [scope,name,key,all]of GH_EFEM_AMBITOS){const mode=document.querySelector('[data-gh-efem-mode="'+scope+'"]')?.value||'off';if(mode!=='off')cfg.ambitos.push(scope);if(!key)continue;cfg[all]=mode==='all';cfg[key]=mode==='some'?[...document.querySelectorAll('[data-gh-efem-territory="'+key+'"]:checked')].map(o=>o.value):[];if(mode==='some'&&!cfg[key].length&&document.querySelector('[data-anu-fun="EFEMERIDES"]')?.checked)issue(d.id,'Seleccioná al menos un territorio para '+name.toLowerCase()+'.');}changed=true;}
+  if(d.id==='EFEMERIDES'){cfg=ghEfemReadFields(cfg,message=>issue(d.id,message));changed=true;}
   if(d.territory){const all=document.querySelector('[data-gh-all="'+d.id+'"]'),sel=document.querySelector('[data-gh-territory="'+d.id+'"]');cfg[d.all]=!!all?.checked;cfg[d.territory]=sel?[...sel.selectedOptions].map(o=>o.value):[];changed=true;if(d.id==='TURNOS_FARMA'&&document.querySelector('[data-anu-fun="TURNOS_FARMA"]')?.checked&&!cfg.todas_ciudades&&!cfg.ciudades.length)issue(d.id,'Seleccioná al menos una ciudad o «Todas las ciudades». Sin ciudades la cuenta no puede cargar turnos.');}
   if(d.id==='PUBLICIDAD'){if((!GH_AD_EDITED147||!document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked)&&GH_FUNCTION_CONFIG.PUBLICIDAD?.reglas_version!==147){if(GH_FUNCTION_CONFIG.PUBLICIDAD)root.PUBLICIDAD=structuredClone(GH_FUNCTION_CONFIG.PUBLICIDAD);else delete root.PUBLICIDAD;continue;}for(const box of document.querySelectorAll('[data-gh-picker]'))cfg[box.dataset.ghPicker]=ghContractValues_(box);for(const el of document.querySelectorAll('[data-gh-ad-flag]'))cfg[el.dataset.ghAdFlag]=el.checked;for(const el of document.querySelectorAll('[data-gh-ad-date]'))cfg[el.dataset.ghAdDate]=el.value;for(const el of document.querySelectorAll('[data-gh-ad-value]'))cfg[el.dataset.ghAdValue]=el.value;
    cfg.reglas_version=147;cfg.cobertura_tipo=document.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';
