@@ -1,3 +1,9 @@
+## 15/12/2026 — #166 integrado; publicación oficial iniciada
+
+- Titular autoriza integración y publicación tras aprobación de controles. [PR #166](https://github.com/liqko/guia-local-dolores/pull/166) fusionado y cerrado en `c7ca9943a04663b302846c40a9677d83491a2376`; candidato `245b073a4ff586f2a067e7783440ad4188162d10`, base `255a4f5242a0e98a94432bf2e54ed24191cefc57`. Worker 253 conserva blob `8186fab957de3f4b635a0cef09d23374adcc6854`.
+- Tres controles aplicables aprobados: [contrato 49642224538](https://github.com/liqko/guia-local-dolores/actions/runs/49642224538), [control integral 49642224852](https://github.com/liqko/guia-local-dolores/actions/runs/49642224852) (navegador 12/12, controles territoriales aprobados), [puerta 49642224584](https://github.com/liqko/guia-local-dolores/actions/runs/49642224584). Medición real de Carcasa/Eventos omitida por condiciones del flujo. Sin reejecución manual.
+- [Publicador oficial 49642796997](https://github.com/liqko/guia-local-dolores/actions/runs/49642796997) en control de seguridad previo; [contrato postfusión 49642796896](https://github.com/liqko/guia-local-dolores/actions/runs/49642796896) iniciado. Pendiente acreditar activación y verificar las tres operaciones en producción autenticada, sin eliminar registros reales. Sin medición de consumos productivos. Mantener intervención funcional abierta.
+
 ## 15/12/2026 — Gestión territorial: continuidad funcional #164, candidato sin publicar
 
 - Base main `255a4f5242a0e98a94432bf2e54ed24191cefc57`. Worker 253 blob `8186fab957de3f4b635a0cef09d23374adcc6854` intacto. Sin integración, publicación ni mutaciones productivas.
