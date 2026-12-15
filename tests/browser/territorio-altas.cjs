@@ -185,7 +185,7 @@ async function run() {
     }
     backend.reset();
     for(const post of posts.slice(0,2)){
-      for(const options of [{auth:false},{role:'ADMIN_LOCAL'}]){
+      for(const options of [{auth:false},{role:'ADMIN_LOCAL',...(source.includes('ROLE_CANONICAL155')?{headers:{Authorization:'Bearer '+session('ADMIN_LOCAL',{perfil:'ADMINISTRADOR',role_revision:'',permisos:{acciones:[]}})}}:{})}]){
         const denied=await backend.call(worker.default,post.path,{method:'POST',body:{item:post.item},...options});
         assert.equal(denied.status,options.auth===false?401:403);
       }

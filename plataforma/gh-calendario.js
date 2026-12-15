@@ -56,10 +56,10 @@ function territory(){
 const endpoint='/superadmin/ephemerides/upcoming';
 let editId='',saving=false;
 const field=name=>el('ghEfem'+name);
-const canManage=()=>!!edition&&edition._token===TOKEN&&edition.puede_administrar!==false;
+const canManage=action=>(!action||!edition?.acciones||edition.acciones.includes(action))&&!!edition&&edition._token===TOKEN&&edition.puede_administrar!==false;
 function applyScope(){
- const types=edition.tipos_administrables||['GENERAL','PROVINCIAL','LOCAL'];
- field('Add').hidden=!canManage();
+ const types=edition.tipos_administrables||['GENERAL','NACIONAL','PROVINCIAL','LOCAL'];
+ field('Add').hidden=!canManage('crear');
  for(const option of field('Scope').options){option.hidden=!types.includes(option.value);option.disabled=option.hidden;}
  if(!types.includes(field('Scope').value))field('Scope').value=types[0]||'LOCAL';
  if(!canManage())field('Editor').hidden=true;
@@ -70,7 +70,7 @@ function editorTerritory(){
  selectRows(field('Province'),t.provincias.filter(p=>String(p.pais_id)===field('Country').value),'provincia_id','provincia','Seleccioná');
  selectRows(field('City'),t.ciudades.filter(c=>String(c.provincia_id)===field('Province').value),'ciudad_id','ciudad','Seleccioná');
  field('Country').closest('label').hidden=scope==='GENERAL';
- field('Province').closest('label').hidden=scope==='GENERAL';
+ field('Province').closest('label').hidden=!['PROVINCIAL','LOCAL'].includes(scope);
  field('City').closest('label').hidden=scope!=='LOCAL';
  field('Day').closest('label').hidden=field('DateType').value!=='FIJA';
  field('Week').closest('label').hidden=field('DateType').value!=='MOVIL';
@@ -83,11 +83,11 @@ function edit(row={}){
  field('DateType').value=row.tipo_fecha||'FIJA';field('Month').value=String(row.mes||Number(localDay().slice(5,7)));field('Day').value=String(row.dia||1);field('Week').value=String(row.semana_mes||1);
  const weekday=normalize(row.dia_semana||'LUNES');field('Weekday').value=weekdays.includes(weekday)?weekday:weekdays[Number(weekday)]||'LUNES';
  const c=t.ciudades.find(c=>id(c,'ciudad_id')===String(row.ciudad_id||'')),province=String(c?.provincia_id||row.provincia_id||''),p=t.provincias.find(p=>id(p,'provincia_id')===province);
- editorTerritory();field('Country').value=String(c?.pais_id||p?.pais_id||'');editorTerritory();field('Province').value=province;editorTerritory();field('City').value=String(row.ciudad_id||'');editorTerritory();
+ editorTerritory();field('Country').value=String(row.tipo==='NACIONAL'?row.pais_id||'':c?.pais_id||p?.pais_id||'');editorTerritory();field('Province').value=province;editorTerritory();field('City').value=String(row.ciudad_id||'');editorTerritory();
  field('Editor').hidden=false;field('Name').focus();window.informarAltura?.();
 }
 async function mutate(action,payload){
- if(saving||!canManage())return;
+ if(saving||!canManage(action==='guardar'?(editId?'editar':'crear'):action))return;
  saving=true;field('Notice').textContent='Guardando…';
  try{
   const response=await fetch(TERRITORY_API_ORIGIN+endpoint,{method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify({action,...payload})});
@@ -102,9 +102,9 @@ async function mutate(action,payload){
 }
 function save(){
  const tipo=field('Scope').value,tipo_fecha=field('DateType').value;
- const payload={...(editId?{efemeride_id:editId}:{}),tipo,tipo_fecha,nombre:field('Name').value.trim(),descripcion:field('Description').value,imagen:field('Image').value,provincia_id:tipo==='PROVINCIAL'?field('Province').value:'',ciudad_id:tipo==='LOCAL'?field('City').value:'',mes:Number(field('Month').value)};
+ const payload={...(editId?{efemeride_id:editId}:{}),tipo,tipo_fecha,nombre:field('Name').value.trim(),descripcion:field('Description').value,imagen:field('Image').value,pais_id:tipo==='NACIONAL'?field('Country').value:'',provincia_id:tipo==='PROVINCIAL'?field('Province').value:'',ciudad_id:tipo==='LOCAL'?field('City').value:'',mes:Number(field('Month').value)};
  if(tipo_fecha==='FIJA')payload.dia=Number(field('Day').value);else{payload.semana_mes=field('Week').value==='ULTIMA'?'ULTIMA':Number(field('Week').value);payload.dia_semana=field('Weekday').value;}
- if(!payload.nombre||tipo==='PROVINCIAL'&&!payload.provincia_id||tipo==='LOCAL'&&!payload.ciudad_id){field('Notice').textContent='Completá el nombre y el ámbito territorial.';return;}
+ if(!payload.nombre||tipo==='NACIONAL'&&!payload.pais_id||tipo==='PROVINCIAL'&&!payload.provincia_id||tipo==='LOCAL'&&!payload.ciudad_id){field('Notice').textContent='Completá el nombre y el ámbito territorial.';return;}
  return mutate('guardar',{payload});
 }
 function actionButton(label,fn){const b=document.createElement('button');b.type='button';b.className='sec';b.textContent=label;b.addEventListener('click',fn);return b;}
@@ -112,15 +112,15 @@ function render(){
  if(!edition||edition._token!==TOKEN)return;
  applyScope();
  const t=edition.territorio, country=el('ghEphemeridesCountry').value,province=el('ghEphemeridesProvince').value,city=el('ghEphemeridesCity').value,scope=el('ghEphemeridesScope').value,search=normalize(el('ghEphemeridesSearch').value);
- const cityMap=new Map(t.ciudades.map(c=>[id(c,'ciudad_id'),c])),provinceMap=new Map(t.provincias.map(p=>[id(p,'provincia_id'),p]));
- const selectedCity=cityMap.get(city),selectedProvince=province||String(selectedCity?.provincia_id||'');
+ const cityMap=new Map(t.ciudades.map(c=>[id(c,'ciudad_id'),c])),provinceMap=new Map(t.provincias.map(p=>[id(p,'provincia_id'),p])),countryMap=new Map(t.paises.map(p=>[id(p,'pais_id'),p]));
+ const selectedCity=cityMap.get(city),selectedProvince=province||String(selectedCity?.provincia_id||''),selectedCountry=country||String(selectedCity?.pais_id||provinceMap.get(selectedProvince)?.pais_id||'');
  const today=localDay(),year=today.slice(0,4),annual=days(year+'-01-01',Math.round((Date.UTC(Number(year)+1,0,1)-Date.UTC(Number(year),0,1))/86400000)),range=period==='upcoming'?days(today,30):period==='year'?annual:annual.filter(d=>Number(d.slice(5,7))===Number(period));
  const result=[];
  for(const row of edition.efemerides){
-  const tipo=normalize(row.tipo),rcity=cityMap.get(String(row.ciudad_id||'')),rp=String(row.provincia_id||rcity?.provincia_id||''),rpa=String(rcity?.pais_id||provinceMap.get(rp)?.pais_id||'');
+  const tipo=normalize(row.tipo),rcity=cityMap.get(String(row.ciudad_id||'')),rp=String(row.provincia_id||rcity?.provincia_id||''),rpa=String(tipo==='NACIONAL'?row.pais_id||'':rcity?.pais_id||provinceMap.get(rp)?.pais_id||'');
   if(scope&&tipo!==scope||search&&!normalize([row.nombre,row.descripcion,Array.isArray(row.palabras_clave)?row.palabras_clave.join(' '):row.palabras_clave].join(' ')).includes(search))continue;
-  if(tipo!=='GENERAL'&&(country&&rpa!==country||selectedProvince&&rp!==selectedProvince||tipo==='LOCAL'&&city&&String(row.ciudad_id)!==city))continue;
-  for(const day of range)if(matches(row,day))result.push({day,row,place:tipo==='LOCAL'?rcity:tipo==='PROVINCIAL'?provinceMap.get(rp):null});
+  if(tipo!=='GENERAL'&&(selectedCountry&&rpa!==selectedCountry||['PROVINCIAL','LOCAL'].includes(tipo)&&selectedProvince&&rp!==selectedProvince||tipo==='LOCAL'&&city&&String(row.ciudad_id)!==city))continue;
+  for(const day of range)if(matches(row,day))result.push({day,row,place:tipo==='LOCAL'?rcity:tipo==='PROVINCIAL'?provinceMap.get(rp):tipo==='NACIONAL'?countryMap.get(rpa):null});
  }
  result.sort((a,b)=>a.day.localeCompare(b.day)||String(a.row.nombre||'').localeCompare(String(b.row.nombre||''),'es'));
  for(const b of el('ghEphemeridesPeriods').querySelectorAll('[data-period]')){const active=b.dataset.period===period;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}
@@ -129,10 +129,15 @@ function render(){
  for(const {day,row,place} of result){
   const item=document.createElement('div');item.className='item';
   const title=document.createElement('strong');title.textContent=dateLabel(day)+' · '+String(row.nombre||'');
-  const label=document.createElement('div');label.className='muted';label.textContent=String(row.tipo||'')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.ciudad||place.provincia||place.nombre||''):'');
+  const label=document.createElement('div');label.className='muted';label.textContent=String(row.tipo||'')+(place?' · '+String(place.ciudad_visible||place.provincia_visible||place.pais_visible||place.ciudad||place.provincia||place.pais||place.nombre||''):'');
   const desc=document.createElement('p');desc.textContent=String(row.descripcion||'');const controls=document.createElement('div');controls.className='toolbar';
   const rid=id(row,'efemeride_id');
-  if(rid&&canManage()){controls.append(actionButton('Editar',()=>edit(row)),actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(row.activo===false?'activar':'desactivar',{efemeride_id:rid})),actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));}
+  if(rid){
+   if(canManage('editar'))controls.append(actionButton('Editar',()=>edit(row)));
+   const toggle=row.activo===false?'activar':'desactivar';
+   if(canManage(toggle))controls.append(actionButton(row.activo===false?'Activar':'Desactivar',()=>mutate(toggle,{efemeride_id:rid})));
+   if(canManage('eliminar'))controls.append(actionButton('Eliminar',()=>{if(window.confirm('¿Eliminar esta efeméride?'))mutate('eliminar',{efemeride_id:rid});}));
+  }
   item.append(title,label,desc,controls);box.append(item);
  }
  if(!result.length){const p=document.createElement('p');p.textContent='No hay efemérides para los filtros seleccionados.';box.append(p);}
