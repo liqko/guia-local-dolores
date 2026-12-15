@@ -1,13 +1,13 @@
-const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES+'/playwright');
+const {chromium}=require(process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES?process.env.CODEX_PRIMARY_RUNTIME_NODE_MODULES+'/playwright':'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs');
 (async()=>{
  const path=require('node:path');const server=require('node:http').createServer((req,res)=>{const file=path.resolve('.','.'+new URL(req.url,'http://localhost').pathname);if(!file.startsWith(process.cwd()+'/')){res.writeHead(403).end();return;}try{res.setHeader('Content-Type',file.endsWith('.js')?'application/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));}catch{res.writeHead(404).end();}});await new Promise(r=>server.listen(8147,'127.0.0.1',r));
- const lambdaChrome=(await import(process.env.GLD_CHROMIUM_MODULE||'/workspace/scratch/5ce421d9d8f2/publicidad-browser-runtime/node_modules/@sparticuz/chromium/build/index.js')).default;
- const browser=await chromium.launch({headless:true,executablePath:await lambdaChrome.executablePath(),args:lambdaChrome.args});const results=[];const context=await browser.newContext();
+ const lambdaChrome=process.env.GLD_CHROME?null:(await import(process.env.GLD_CHROMIUM_MODULE||'/workspace/scratch/5ce421d9d8f2/publicidad-browser-runtime/node_modules/@sparticuz/chromium/build/index.js')).default;
+ const browser=await chromium.launch({headless:true,executablePath:process.env.GLD_CHROME||await lambdaChrome.executablePath(),args:lambdaChrome?.args||['--no-sandbox']});const results=[];const context=await browser.newContext();
  for(const width of [390,1280]){
   const page=await context.newPage();await page.setViewportSize({width,height:900});const requests=[];page.setDefaultTimeout(5000);
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
-  await page.goto('http://127.0.0.1:8147/plataforma/granhermano.html',{waitUntil:'domcontentloaded',timeout:20000});
+  await page.goto('http://127.0.0.1:8147/plataforma/administracion.html',{waitUntil:'domcontentloaded',timeout:20000});
   await page.evaluate(()=>{
    GH_CITIES=[{ciudad_id:'D',ciudad_visible:'Dolores',provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'},{ciudad_id:'C',ciudad_visible:'Castelli',provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'}];GH_PROVINCES=[];
    GH_CATALOG_CACHE.publicidad_ubicaciones=[{ubicacion_id:'U',modulo:'GUIA',nombre_visible:'Guía'},{ubicacion_id:'E',modulo:'EVENTOS',nombre_visible:'Eventos'},{ubicacion_id:'AC',modulo:'ACTIVIDADES',nombre_visible:'Actividades'},{ubicacion_id:'P',modulo:'PROMOCIONES',nombre_visible:'Promociones'}];
@@ -15,6 +15,48 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    document.getElementById('detalle').innerHTML=ghFunctionEditor_({nivel:5,funcionalidades:'PUBLICIDAD',funcionalidades_config:{PUBLICIDAD:{reglas_version:147,activas_max:5,posiciones:3,modalidad:'DIARIA',excepcion_motivo:'Circo',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14',ciudades_ids:['D'],ubicaciones_ids:['U','E']}}},[],{});
    ghMountProvincePickers_();
   });
+  if(process.argv.includes('--gh150')){
+   const result=await page.evaluate(async()=>{
+    GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
+    GH_AD_CAMPAIGN_SUPPORTED246=false;
+    ANUNCIANTE_CIUDADES=['D'];
+    const host=document.getElementById('detalle'),out=[];
+    for(const nivel of [1,2]){
+     host.innerHTML=ghFunctionEditor_({nivel,funcionalidades:'',funcionalidades_config:{}},[],{});
+     ghMountProvincePickers_();
+     const card=host.querySelector('[data-anu-fun="PUBLICIDAD"]').closest('.function-card');
+     const enabled=card.querySelector('[data-anu-fun="PUBLICIDAD"]');
+     const before=!enabled.checked&&!ghFunctionPayload_(false).PUBLICIDAD;
+     const formats=[...card.querySelectorAll('[data-gh-ad-flag]')].map(x=>x.dataset.ghAdFlag).sort();
+     enabled.checked=true;GH_AD_EDITED147=true;
+     let blocked=false;try{ghFunctionPayload_()}catch(e){blocked=card.querySelector('[data-gh-function-error]').textContent.includes('Worker instalado')}
+     out.push({nivel,before,formats,blocked,positions:card.querySelectorAll('[data-gh-field="posiciones"]').length});
+    }
+    const historical={nombre:'Histórico',asociacion_tipo:'nivel',asociacion_id:'5',importe:100};
+    GH_PRECIOS_ESTADO162={revision:1,precios:{niveles:{},funcionalidades:{},adicionales:{HIST:historical}}};
+    document.body.innerHTML='<div id="ghConfigAdicionales176"></div><div id="ghPreciosFuncionalidadesCampos"></div>';
+    ghRenderValoresFuncionalidades_();ghAdRender176();
+    const confirmed=JSON.stringify(ghAdLeer176())===JSON.stringify({HIST:historical});
+    ghAdicionalCrear176(true);
+    const rotation=document.querySelector('[data-adicional-id176]');
+    let rotationBlocked=false;try{ghAdLeer176()}catch(e){rotationBlocked=/Worker|contratación/i.test(e.message)}
+    rotation.querySelector('button').click();
+    const cancelled=JSON.stringify(ghAdLeer176())===JSON.stringify({HIST:historical});
+    const count=document.querySelectorAll('[data-gh-texto-apartado150]').length;
+    ghTextoComercialAgregar150();
+    const added=document.querySelectorAll('[data-gh-texto-apartado150]').length===count+1;
+    ghTextoComercialRestaurar150();
+    const restored=ghTextoComercialLeer150()===undefined;
+    GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
+    ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176(true);ghTextoComercialAgregar150();
+    const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
+    return {out,confirmed,rotationBlocked,cancelled,count,added,restored,readOnly,overflow:document.documentElement.scrollWidth>innerWidth+2};
+   });
+   for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
+   for(const key of ['confirmed','rotationBlocked','cancelled','added','restored','readOnly'])assert(result[key],key+' width '+width);
+   assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
+   results.push({width,GH150:'PASS',...result});await page.close();continue;
+  }
   await page.evaluate(()=>{const card=document.querySelector('[data-anu-fun="PUBLICIDAD"]').closest('.function-card');document.body.replaceChildren(card);});
   const gh=await page.evaluate(()=>{const cfg=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(cfg);return cfg;});
   assert.equal(gh.posiciones,3);assert.equal(gh.activas_max,5);assert.deepEqual(gh.ubicaciones_ids.sort(),['E','U']);assert.equal(await page.locator('[data-gh-ad-choice="ubicaciones_ids"][value="P"]').count(),0);
@@ -64,5 +106,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const over=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+2).map(x=>({id:x.id,tag:x.tagName,cls:x.className,right:x.getBoundingClientRect().right})).slice(0,8));if(over.length)console.log('OVER',over);assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),'Login horizontal overflow '+width);
   results.push({width,GH:'PASS',login:'PASS',tags:'PASS',linked:'PASS',overflow:false});
  }
- await browser.close();server.close();fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
+ await browser.close();server.close();if(!process.argv.includes('--gh150'))fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
 })().catch(e=>{console.error(e);process.exit(1)});
