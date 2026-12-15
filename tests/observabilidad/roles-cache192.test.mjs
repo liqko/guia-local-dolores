@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 const canonicalAction='Eventos.aprobar';
 function seedCanonicalAdmin(h){Object.assign(h.rows.superadmins.get('A'),{perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]}});}
@@ -1784,4 +1784,89 @@ for(const perfil of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'])tes
   }
  }
  assert.deepEqual(failures,[],JSON.stringify(failures));
+});
+
+const scope253=(paises=[],provincias=[],ciudades=[])=>({paises,provincias,ciudades});
+const territory253=()=>({
+ paises:[{pais_id:'ARG'},{pais_id:'CHI'},{pais_id:'URU'}],
+ provincias:[{provincia_id:'BUE',pais_id:'ARG'},{provincia_id:'RM',pais_id:'CHI'},{provincia_id:'MONTE',pais_id:'URU'}],
+ ciudades:[{ciudad_id:'DOL',provincia_id:'BUE',pais_id:'ARG'},{ciudad_id:'BAL',provincia_id:'BUE',pais_id:'ARG'},{ciudad_id:'SAN',provincia_id:'RM',pais_id:'CHI'},{ciudad_id:'MON',provincia_id:'MONTE',pais_id:'URU'}]
+});
+async function login253(h,sid,perfil){
+ const result=await worker.superadminLoginV2({env:h.env,db:{loginAccount:async()=>h.rows.suscriptores.get(sid),loginAdminBundle:async()=>({admin:h.rows.superadmins.get(sid),state:{version:0,deleted:false}})},body:{mail:sid+'@example.invalid',clave:'NO_PERSISTIR',perfil}});
+ assert.equal(result.success,true,JSON.stringify(result));return result;
+}
+const verify253=(h,token)=>worker.verifyAdminUncached138(h.env,new Request('https://ensayo.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+token}}));
+const claims253=login=>JSON.parse(Buffer.from(login.token.split('.')[0],'base64url').toString('utf8'));
+
+test('253: concesiones explícitas y dinámicas, ciudades y provincias futuras con sesión abierta; no ampliar históricos',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);const catalog=territory253();h.setTerritory(catalog);
+ h.rows.superadmins.get('A').ciudades=['DOL','BAL'];await prepareCanonical(h);
+ const historical=await login253(h,'A','ADMINISTRADOR');
+ catalog.ciudades.push({ciudad_id:'BUE_NUEVA',provincia_id:'BUE',pais_id:'ARG'});h.setTerritory(catalog);
+ assert.deepEqual((await verify253(h,historical.token)).ciudades.sort(),['BAL','DOL']);
+ const requested=scope253(['ARG'],['RM'],['MON']);
+ const assigned=await grantCanonical(h,{ciudades:['MON'],jurisdiccion:requested});
+ assert.equal(assigned.status,200,JSON.stringify(assigned.body));
+ assert.deepEqual(assigned.body.personal.jurisdiccion,requested);
+ const row=h.rows.superadmins.get('A').asignaciones_roles.ADMINISTRADOR;
+ assert.deepEqual(row.ciudades,['MON']);assert.deepEqual(row.jurisdiccion,{paises:['ARG'],provincias:['RM']});
+ assert.equal((await verify253(h,historical.token)).ok,false);
+ const dynamic=await login253(h,'A','ADMINISTRADOR');
+ assert.deepEqual(dynamic.admin.ciudades.sort(),['BAL','BUE_NUEVA','DOL','MON','SAN']);
+ const writes=h.writes.length,reads=h.calls.length;
+ catalog.provincias.push({provincia_id:'CBA',pais_id:'ARG'},{provincia_id:'BIO',pais_id:'CHI'});
+ catalog.ciudades.push({ciudad_id:'COR',provincia_id:'CBA',pais_id:'ARG'},{ciudad_id:'RM_NUEVA',provincia_id:'RM',pais_id:'CHI'},{ciudad_id:'BIO_NUEVA',provincia_id:'BIO',pais_id:'CHI'},{ciudad_id:'URU_NUEVA',provincia_id:'MONTE',pais_id:'URU'});
+ h.setTerritory(catalog);
+ const get=h.env.GLD_CACHE_KV.get;let catalogReads=0;h.env.GLD_CACHE_KV.get=async key=>{if(key==='territorio:public:v1')catalogReads++;return get(key);};
+ const expanded=await verify253(h,dynamic.token);assert.equal(expanded.ok,true);
+ assert.deepEqual(expanded.ciudades.sort(),['BAL','BUE_NUEVA','COR','DOL','MON','RM_NUEVA','SAN']);
+ assert.equal(catalogReads,1);assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
+ const reread=await readCanonical(h);assert.deepEqual(reread.body.personal.jurisdiccion,requested);
+ const unchanged=await grantCanonical(h,{ciudades:['MON'],jurisdiccion:requested});assert.equal(unchanged.body.updated,false);
+ assert.equal(h.writes.length,writes);
+ const forbidden=await grantCanonical(h,{ciudades:[],jurisdiccion:scope253(['NO_EXISTE'])});assert.equal(forbidden.status,400);
+ const revoked=await grantCanonical(h,{ciudades:['MON'],jurisdiccion:requested,activo:false,acciones:[]});assert.equal(revoked.status,200);
+ assert.equal((await verify253(h,dynamic.token)).ok,false);assert.equal((await h.call('roles')).status,200);
+});
+test('253: el alcance futuro delegado exige concesiones simbólicas suficientes y respeta al líder ante cambios de catálogo',async t=>{
+ const h=setup(t),catalog=territory253();h.setTerritory(catalog);
+ for(const sid of ['B','C','D'])h.rows.suscriptores.set(sid,{id:sid,suscriptor_id:sid,activo:true});
+ await prepareCanonical(h);
+ const initial=(await h.call('roles')).body,consult='Territorio.consultar',assignLeader='Personal.asignar líderes territoriales',assignAdvisor='Personal.asignar asesores comerciales';
+ const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,assignLeader,assignAdvisor,consult],LIDER_TERRITORIAL:[assignAdvisor,consult],ASESOR_COMERCIAL:[consult]},revision:initial.revision});
+ assert.equal(changed.status,200);
+ const admin={suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL','BAL'],acciones:[assignLeader,assignAdvisor,consult]};
+ assert.equal((await h.call('access',{},true,admin)).status,200);
+ const staticAdmin=await login253(h,'A','ADMINISTRADOR');
+ const leader={suscriptor_id:'B',perfil:'LIDER_TERRITORIAL',activo:true,ciudades:[],jurisdiccion:scope253(['ARG']),acciones:[assignAdvisor,consult]};
+ const before=h.writes.length;
+ assert.equal((await h.call('access',{},true,leader,claims253(staticAdmin))).status,403);
+ assert.equal(h.writes.length,before);
+ assert.equal((await h.call('access',{},true,{...admin,ciudades:[],jurisdiccion:scope253(['ARG'])})).status,200);
+ const dynamicAdmin=await login253(h,'A','ADMINISTRADOR');
+ assert.equal((await h.call('access',{},true,leader,claims253(dynamicAdmin))).status,200);
+ const dynamicLeader=await login253(h,'B','LIDER_TERRITORIAL');
+ const advisor={suscriptor_id:'C',perfil:'ASESOR_COMERCIAL',activo:true,ciudades:[],jurisdiccion:scope253([],['BUE']),acciones:[consult],lider_territorial_id:'B'};
+ assert.equal((await h.call('access',{},true,{...advisor,jurisdiccion:scope253([],['RM'])})).status,403);
+ assert.equal((await h.call('access',{},true,advisor,claims253(dynamicLeader))).status,200);
+ const session=await login253(h,'C','ASESOR_COMERCIAL');
+ assert.deepEqual(session.admin.ciudades.sort(),['BAL','DOL']);
+ assert.equal((await h.call('access',{},true,{...leader,ciudades:['DOL','BAL'],jurisdiccion:scope253([],[],['DOL','BAL'])})).status,409);
+ const reads=h.calls.length,writes=h.writes.length;
+ catalog.provincias.push({provincia_id:'CBA',pais_id:'ARG'});
+ catalog.ciudades.push({ciudad_id:'COR',provincia_id:'CBA',pais_id:'ARG'},{ciudad_id:'NUEVA',provincia_id:'BUE',pais_id:'ARG'});
+ h.setTerritory(catalog);
+ assert.deepEqual((await verify253(h,dynamicAdmin.token)).ciudades.sort(),['BAL','COR','DOL','NUEVA']);
+ assert.deepEqual((await verify253(h,dynamicLeader.token)).ciudades.sort(),['BAL','COR','DOL','NUEVA']);
+ assert.deepEqual((await verify253(h,session.token)).ciudades.sort(),['BAL','DOL','NUEVA']);
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
+ // A change of parent cannot leave an advisor with a province outside the leader's current country.
+ catalog.provincias.find(p=>p.provincia_id==='BUE').pais_id='CHI';
+ for(const city of catalog.ciudades)if(city.provincia_id==='BUE')city.pais_id='CHI';
+ h.setTerritory(catalog);
+ assert.equal((await verify253(h,session.token)).ok,false);
+ assert.deepEqual((await verify253(h,dynamicLeader.token)).ciudades,['COR']);
+ assert.equal((await h.call('access',{},true,{...advisor,activo:false,acciones:[]})).status,200);
+ assert.equal((await verify253(h,session.token)).ok,false);
 });

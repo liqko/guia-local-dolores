@@ -1633,7 +1633,9 @@ async function verifyAdminUncached138(/** @type {GLDRecord228} */ env, request2)
     const acciones=assignedRoleActions155(permisos).filter(action=>allowed.includes(action));
     permisos={...permisos,acciones,moderacion:roleModeration155(acciones)};
     if(perfil==='ASESOR_COMERCIAL'&&(!limits.advisor?.activo||!limits.leader?.activo))return {ok:false,message:'El equipo territorial ya no está autorizado.'};
+    if(roleDynamic253(p)&&!policy)return {ok:false,message:'La asignación territorial no está confirmada.'};
     ciudades=await roleSessionCities253(env,perfil==='ASESOR_COMERCIAL'?limits.advisor:p,limits.leader);
+    if(!ciudades.length&&(roleDynamic253(p)||perfil==='ASESOR_COMERCIAL'))return {ok:false,message:'No hay ciudades autorizadas en la jurisdicción vigente.'};
   }
   if(p.persistent !== true) SESSION_RENEWALS_V87.set(request2,{kind:"admin",token:await issue2(env,{...p,sv:Number(state.version||0)})});
   return { ok: true, sid: text2(p.sid), rol, access_revision:p.access_revision||"", ciudades, ...(roleDynamic253(p)?{jurisdiccion:roleScope253(p)}:{}), perfil, permisos,role_revision:p.role_revision||"" };
@@ -11121,7 +11123,7 @@ async function rolesInternosRoute188(ctx){
  const read=await rolesRead192(ctx,'',true);
  const moderators=await read.listCollection('superadmins');
  const assignments=moderators.flatMap(row=>ROLE_CANONICAL155.map(perfil=>roleAssignment155(row,perfil)).filter(Boolean));
- const territory=roleDynamic253(auth)||assignments.some(roleDynamic253)?await cache.get(PUBLIC_KEY)||{}:{};
+ const territory=roleDynamic253(auth)||isTopAdmin2(auth)&&assignments.some(roleDynamic253)?await cache.get(PUBLIC_KEY)||{}:{};
  const mapped=assignments.filter(assignment=>roleAssignmentVisible155(auth,assignment,territory)).map(assignment=>({suscriptor_id:String(assignment.suscriptor_id||assignment.id||''),rol:String(assignment.perfil),activo:assignment.activo===true,ciudades:roleCities253(assignment,territory),...(roleDynamic253(assignment)?{jurisdiccion:roleScope253(assignment)}:{}),lider_territorial_id:String(assignment.lider_territorial_id||'')}));
  if(mapped.length>600)return json({success:false,message:'El listado supera el tamaño permitido; necesitaremos paginación.'},409);
  const accounts=new Map();
@@ -11244,7 +11246,7 @@ async function superadminLoginV2({ env, db, body }) {
    const limits=await rolePolicy155(env,perfil155==='ASESOR_COMERCIAL'?sid:'');const allowed=roleActions155(limits,perfil155);
    if(perfil155==='ASESOR_COMERCIAL'&&(!limits.advisor?.activo||!limits.leader?.activo))return {success:false,message:'El equipo territorial no está autorizado.'};
    ciudades=await roleSessionCities253(env,admin,limits.leader);
-   if(!ciudades.length&&!roleDynamic253(admin))return {success:false,message:'El administrador local no tiene una ciudad asignada.'};
+   if(!ciudades.length)return {success:false,message:'El administrador local no tiene una ciudad autorizada en el catálogo vigente.'};
    roleRevision=limits.revision||'';
    const granted=assignedRoleActions155(perms155).filter(x=>allowed.includes(x));
    perms155={...perms155,acciones:granted,moderacion:roleModeration155(granted)};
@@ -11567,11 +11569,13 @@ function roleDynamic253(row){const scope=roleScope253(row);return scope.paises.l
 function roleScopeStorage253(row){const scope=roleScope253(row);return roleDynamic253(row)?{paises:scope.paises,provincias:scope.provincias}:null;}
 /** @param {GLDRecord228|null|undefined} row */
 function roleScopeIdentity253(row){const scope=roleScope253(row);return JSON.stringify([scope.paises.sort(),scope.provincias.sort(),scope.ciudades.sort()]);}
+const roleTerritoryIndexes253=new WeakMap();
 /** @param {GLDRecord228} territory */
 function roleTerritoryIndex253(territory){
- const ids=(/** @type {GLDRecord228[]} */ rows,/** @type {string} */ kind)=>new Map((rows||[]).filter(active).map(row=>[String(row[kind+'_id']||row.id||''),row]));
- const countries=ids(territory.paises,'pais'),provinces=ids(territory.provincias,'provincia'),cities=ids(territory.ciudades,'ciudad');
- return {countries,provinces,cities};
+ const cached=roleTerritoryIndexes253.get(territory);if(cached)return cached;
+ const ids=(/** @type {unknown} */ rows,/** @type {string} */ kind)=>new Map((Array.isArray(rows)?rows:[]).filter(row=>row&&typeof row==='object'&&active(row)).map(row=>[String(row[kind+'_id']||row.id||''),row]));
+ const index={countries:ids(territory.paises,'pais'),provinces:ids(territory.provincias,'provincia'),cities:ids(territory.ciudades,'ciudad')};
+ roleTerritoryIndexes253.set(territory,index);return index;
 }
 /** @param {GLDRecord228|null|undefined} row @param {GLDRecord228} territory */
 function roleCities253(row,territory){
@@ -11588,6 +11592,7 @@ function roleCities253(row,territory){
 /** @param {GLDRecord228|null|undefined} parent @param {GLDRecord228|null|undefined} child @param {GLDRecord228} territory */
 function roleContains253(parent,child,territory){
  const ceiling=roleScope253(parent),grant=roleScope253(child);
+ if(!ceiling.paises.length&&!ceiling.provincias.length)return !grant.paises.length&&!grant.provincias.length&&grant.ciudades.every(id=>ceiling.ciudades.includes(id));
  if(!grant.paises.every(id=>ceiling.paises.includes(id)))return false;
  const {provinces}=roleTerritoryIndex253(territory);
  if(!grant.provincias.every(id=>ceiling.provincias.includes(id)||ceiling.paises.includes(String(provinces.get(id)?.pais_id||''))))return false;
@@ -11949,7 +11954,7 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  const requested=String(body.perfil||url.searchParams.get('perfil')||'').toUpperCase();
  if(requested&&!ROLE_CANONICAL155.includes(requested))return json({success:false,message:"Rol no autorizado."},403);
  const rows=ROLE_CANONICAL155.map(role=>roleAssignment155(oldRow,role));
- let territory=(!principal&&(roleDynamic253(auth)||rows.some(roleDynamic253)))?await cache.get(PUBLIC_KEY)||{}:{};
+ let territory=!principal&&roleDynamic253(auth)?await cache.get(PUBLIC_KEY)||{}:{};
  const visible=rows.filter(row=>row&&roleAssignmentVisible155(auth,row,territory)&&(principal||canConsult||roleCanAssign155(auth,String(row.perfil))));
  const perfil=requested||String(visible[0]?.perfil||ROLE_CANONICAL155.find(role=>roleCanAssign155(auth,role))||'');
  const old=roleAssignment155(oldRow,perfil);
@@ -18703,6 +18708,7 @@ async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,/** @
  const action=String(body.action||body.accion||url.searchParams.get('action')||'').toLowerCase();
  if(!adminPanelRoute155(request,{action}))throw httpError('Esta sesión solo permite gestionar el panel del anunciante.',401);
  if(p.admin_role==='ADMIN_LOCAL'){
+  if(!ROLE_CANONICAL155.includes(String(p.perfil||'')))return {ok:false,message:'Volvé a abrir el panel para confirmar la jurisdicción vigente.'};
   const limits=await rolePolicy155(env,p.perfil==='ASESOR_COMERCIAL'?p.sid:'');
   if(!policy?.activo||!p.access_revision||policy.revision!==p.access_revision||!p.panelActions?.length||limits.revision!==p.role_revision)return {ok:false,message:'Acceso revocado. Volvé a abrir el panel.'};
   const ciudades=await roleSessionCities253(env,p.perfil==='ASESOR_COMERCIAL'?limits.advisor||{perfil:'ASESOR_COMERCIAL'}:p,limits.leader);
