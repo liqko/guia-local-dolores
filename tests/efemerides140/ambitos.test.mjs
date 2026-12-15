@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 const source=await readFile(new URL('../../worker/worker.txt',import.meta.url),'utf8');
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {efemPermisos,efemContract251,normalizeEfemCommercial251,efemCatalog251,canSee2,targetsFor,efemSaveV3,efemToggleV3,efemDeleteV3,rebuildEfemeridesAllV3,efemeridesPanelData};').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {efemPermisos,efemContract251,normalizeEfemCommercial251,efemCatalog251,canSee2,targetsFor,efemSaveV3,efemToggleV3,efemDeleteV3,rebuildEfemeridesAllV3,efemeridesPanelData,efemDelegatedModules251,publicRelation155,teamFeatures249};').toString('base64'));
 const territory={paises:[{pais_id:'AR'},{pais_id:'UY'}],provincias:[{provincia_id:'BA',pais_id:'AR'},{provincia_id:'MO',pais_id:'UY'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BA',pais_id:'AR'},{ciudad_id:'CAS',provincia_id:'BA'},{ciudad_id:'MVD',provincia_id:'MO',pais_id:'UY'}]};
 const national={tipo:'NACIONAL',pais_id:'AR'},local={tipo:'LOCAL',ciudad_id:'DOL'},prov={tipo:'PROVINCIAL',provincia_id:'BA'};
 const canonical=(ambitos,extra={})=>({funcionalidades:['EFEMERIDES'],funcionalidades_config:{EFEMERIDES:{ambitos,...extra}}});
@@ -77,4 +77,14 @@ test('calendario Usuario: reconoce los cuatro ámbitos y conserva las fechas his
  assert.equal(calendar.scope({}), 'GENERAL');
  assert.equal(calendar.matches({tipo:'NACIONAL',tipo_fecha:'FIJA',mes:5,dia:25},date),false);
  assert.equal(calendar.matches({...national,tipo_fecha:'FIJA',mes:5,dia:25,activo:false},date),false);
+});
+
+test('permisos de equipo históricos se presentan con una sola función sin cambiar otras concesiones',()=>{
+ const historic='EVENTOS, EFEMERIDES_LOCAL, EFEMERIDES_PROVINCIAL';
+ assert.deepEqual(w.efemDelegatedModules251(historic),['EFEMERIDES','EVENTOS']);
+ assert.equal(w.publicRelation155({permisos:historic}).permisos,'EFEMERIDES, EVENTOS');
+ assert.equal(w.publicRelation155({permisos:'PROMOS, EVENTOS'}).permisos,'PROMOS, EVENTOS');
+ const modules=w.teamFeatures249({funcionalidades:['EFEMERIDES_LOCAL','EFEMERIDES_PROVINCIAL','EVENTOS']});
+ assert.equal(modules.filter(x=>x.startsWith('EFEMERIDES')).length,1);
+ assert.ok(modules.includes('EFEMERIDES')&&modules.includes('EVENTOS'));
 });
