@@ -207,9 +207,19 @@ export async function generarSeoPublico(hostingDir,options={}){
   const {cities,manifest}=options.edition??parsePublished(await readFile(join(root,'territorio-cache.js'),'utf8'));
   const urls=[];
   // Reutilizar el sitemap de la edición activa, que ya se lee en el publicador.
-  const historical=new Map();
-  for(const match of String(options.previousSitemap||'').matchAll(/<loc>([^<]+)<\/loc>/g)){
-    let url;try{url=new URL(match[1]);}catch{continue;}
+  const historical=new Map(),aliasUrls=new Set();
+  const previousSitemap=String(options.previousSitemap||'');
+  const historicalUrls=[...previousSitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
+  // Los alias válidos permanecen entre cortes aunque no formen parte de <urlset>.
+  // Es metadato derivado del sitemap existente, no otra fuente ni otra solicitud.
+  const encoded=previousSitemap.match(/<!-- gld-seo-aliases ([A-Za-z0-9_-]+) -->/)?.[1];
+  if(encoded){
+    const prior=JSON.parse(Buffer.from(encoded,'base64url').toString('utf8'));
+    if(!Array.isArray(prior)||prior.some(v=>typeof v!=='string'))throw Error('Metadatos SEO de alias inválidos');
+    historicalUrls.push(...prior);
+  }
+  for(const value of historicalUrls){
+    let url;try{url=new URL(value);}catch{continue;}
     if(url.origin!==ORIGIN)continue;
     const parts=url.pathname.match(/^\/(seo\/[a-z0-9-]+)\/([a-z0-9-]+)\/([a-z0-9-]+)\/$/);
     if(!parts||codeOnly(parts[3]))continue;
@@ -221,7 +231,8 @@ export async function generarSeoPublico(hostingDir,options={}){
     const absolute=join(hostingDir,path);
     await mkdir(join(absolute,'..'),{recursive:true});
     await writeFile(absolute,content,'utf8');
-    if(index)urls.push(ORIGIN+'/'+path.replace(/\/index\.html$/,'/'));
+    const url=ORIGIN+'/'+path.replace(/\/index\.html$/,'/');
+    if(index)urls.push(url);else aliasUrls.add(url);
   };
   const used=new Set(),cityLinks=[];
   for(const city of cities){
@@ -387,6 +398,7 @@ export async function generarSeoPublico(hostingDir,options={}){
   const directoryTitle='Ciudades de Guía Local | Comercios, eventos y servicios';
   await write('seo/index.html','<!doctype html><html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+directoryTitle+'</title><meta name="robots" content="index,follow"><link rel="canonical" href="'+ORIGIN+'/seo/"></head><body><main><h1>Ciudades de Guía Local</h1><p>Consultá los comercios, servicios y publicaciones disponibles por ciudad.</p><ul>'+cityLinks.join('')+'</ul><p><a href="'+ORIGIN+'/">Inicio de Guía Local</a></p></main></body></html>');
   const xml='<?xml version="1.0" encoding="UTF-8"?>\n'+(options.fingerprint?'<!-- gld-seo-sha256 '+options.fingerprint+' -->\n':'')+
+    (aliasUrls.size?'<!-- gld-seo-aliases '+Buffer.from(JSON.stringify([...aliasUrls].sort())).toString('base64url')+' -->\n':'')+
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
     unique([ORIGIN+'/',ORIGIN+'/descubrir',...urls]).sort().map(url=>'  <url><loc>'+escapeHtml(url)+'</loc></url>').join('\n')+'\n</urlset>\n';
   await writeFile(join(hostingDir,'sitemap.xml'),xml,'utf8');

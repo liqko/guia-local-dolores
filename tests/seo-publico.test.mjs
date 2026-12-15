@@ -246,6 +246,11 @@ test('SEO multiciudad resuelve IDs y equivalencias sin términos, conserva alias
  assert.match(await file('dolores','actividades-clave/'+alias),/http-equiv="refresh"/);
  assert.match(await file('dolores','actividades-clave/restaurante'),/http-equiv="refresh"/);
  await assert.rejects(file('dolores','categorias/031'),{code:'ENOENT'});
+ const next=join(root,'next');
+ await generarSeoPublico(next,{edition:{cities,manifest},catalog,previousSitemap:xml,readBook:async path=>{const city=path.includes('/QQ/')?'A':'B';return JSON.stringify({city,revision:1,modules:{guide:{success:true,results:rows[city]}}});}});
+ assert.match(await readFile(join(next,'seo/dolores-bue-arg/actividades-clave/restaurante/index.html'),'utf8'),/http-equiv="refresh"/);
+ assert.doesNotMatch(await readFile(join(next,'sitemap.xml'),'utf8'),/loc>[^<]*\/actividades-clave\/restaurante\//);
+
  assert.match(await file('dolores','categorias/farmacias'),/Comercio A/);
  assert.doesNotMatch(await file('castelli','categorias/farmacias'),/Comercio A/);
  assert.match(await file('dolores','productos-y-servicios/comidas-preparadas'),/Comercio A/);
