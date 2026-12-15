@@ -102,8 +102,8 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 /* Grupos principales: colores claramente distintos, sin depender de la selección. */
 #ghTabs .gh-nav-principal .gh-main[data-gh-group="inicio"]{background:#174b72!important;border-color:#174b72!important;color:#fff!important}
 #ghTabs .gh-nav-principal .gh-main[data-gh-group="administracion"]{background:#356740!important;border-color:#356740!important;color:#fff!important}
-#ghTabs .gh-nav-principal .gh-main[data-gh-group="funcionalidades"]{background:#875623!important;border-color:#875623!important;color:#fff!important}
-#ghTabs .gh-nav-principal .gh-main[data-gh-group="especiales"]{background:#683c84!important;border-color:#683c84!important;color:#fff!important}
+#ghTabs .gh-nav-principal .gh-main[data-gh-group="configuracion"]{background:#875623!important;border-color:#875623!important;color:#fff!important}
+#ghTabs .gh-nav-principal .gh-main[data-gh-group="soporte"]{background:#683c84!important;border-color:#683c84!important;color:#fff!important}
 #ghTabs .gh-nav-principal .gh-main[data-gh-group="ventas"]{background:#a73850!important;border-color:#a73850!important;color:#fff!important}
 #ghTabs .gh-nav-principal .gh-main.active{outline:3px solid #152e3c!important;outline-offset:2px;box-shadow:0 3px 9px #152e3c55!important}
 #view-ventas .item>summary{cursor:pointer;padding:9px 0}
@@ -164,18 +164,18 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
     <div class="card"><nav id="ghTabs" aria-label="Navegación de Gran Hermano">
       <div class="tabs gh-nav-principal">
         <button type="button" class="tab gh-main active" data-view="inicio" data-gh-group="inicio">Inicio</button>
+        <button type="button" class="tab gh-main" data-view="configuracion" data-gh-group="configuracion" hidden>Configuración de plataforma</button>
         <button type="button" class="tab gh-main" data-gh-group="administracion" aria-expanded="false">Administración</button>
-        <button type="button" class="tab gh-main" data-gh-group="funcionalidades" aria-expanded="false">Funcionalidades</button>
-        <button type="button" class="tab gh-main" data-gh-group="especiales" aria-expanded="false">Funcionalidades especiales</button>
+        <button type="button" class="tab gh-main" id="tabSoporte" data-view="soporte" data-gh-group="soporte" hidden>Soporte anterior</button>
         <button type="button" class="tab gh-main" data-view="ventas" data-gh-group="ventas" aria-expanded="false">Resumen comercial y valores</button>
         <button type="button" class="tab gh-main" data-view="pruebas" data-gh-group="pruebas" hidden>Pruebas privadas</button>
       </div>
       <div class="tabs gh-subtabs" data-gh-submenu="administracion" hidden>
-        <button type="button" class="tab" data-view="configuracion">Configuración de plataforma</button>
         <button type="button" class="tab" data-view="anunciantes">Anunciantes</button>
-        <button type="button" class="tab" id="tabModeradores" data-view="moderadores" hidden>Roles internos</button>
-        <button type="button" class="tab" id="tabSoporte" data-view="soporte">Soporte anterior</button>
         <button type="button" class="tab" data-view="suscriptores">Suscriptores</button>
+        <button type="button" class="tab" id="tabModeradores" data-view="moderadores" hidden>Roles internos</button>
+        <button type="button" class="tab" data-gh-group="funcionalidades" aria-expanded="false">Funcionalidades</button>
+        <button type="button" class="tab" data-gh-group="especiales" aria-expanded="false">Funcionalidades especiales</button>
       </div>
       <div class="tabs gh-subtabs" data-gh-submenu="funcionalidades" hidden>
         <button type="button" class="tab" data-view="eventos">Eventos</button>
@@ -639,10 +639,12 @@ function ghApplyAccessV72(){
  }
  document.getElementById('publicidadesRevisionArea').hidden=local&&!review('Publicidad');
  const assignments=ghCanAssignRoles155()||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Personal.consultar');
- const catalogs=grants.some(key=>key.startsWith('Catálogos/'))||grants.includes('Catálogos.consultar');
- document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=local&&button.dataset.cfg!=='roles_internos'&&!ghCatalogRead250(button.dataset.cfg);});
- const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key.startsWith('Farmacias.')),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:!local,configuracion:!local||assignments||catalogs,ventas:!local||ghCommercialPermission125('consultar'),pruebas:GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL',moderadores:!local||assignments};
+ document.querySelectorAll('#cfgTabs [data-cfg]').forEach(button=>{button.hidden=!ghReservedViewAllowed('configuracion');});
+ const allowed={inicio:true,promos:!local||review('Promociones'),publicidad:!local,eventos:!local||review('Eventos'),actividades:!local||review('Actividades'),anunciantes:!local||review('Anunciantes')||review('Publicidad')||grants.includes('Anunciantes.modificar'),suscriptores:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Suscriptores.consultar'),efemerides:!local||GH_ADMIN_ACCESS.permisos?.acciones?.some(action=>action.startsWith('Efemérides.')),farmacias:!local||grants.some(key=>key.startsWith('Farmacias.')),empleo:!local||GH_ADMIN_ACCESS.permisos?.acciones?.includes('Empleo.consultar'),soporte:ghReservedViewAllowed('soporte'),configuracion:ghReservedViewAllowed('configuracion'),ventas:!local||ghCommercialPermission125('consultar'),pruebas:ghReservedViewAllowed('pruebas'),moderadores:!local||assignments};
  document.querySelectorAll('#ghTabs .tab[data-view]').forEach(b=>{b.hidden=!allowed[b.dataset.view];b.style.display=allowed[b.dataset.view]?'':'none';});
+ ghRefreshNavigationGroups();
+ document.getElementById('ghSupportJump').hidden=!allowed.soporte;
+ const activeView=document.querySelector('.view.active');if(activeView&&!ghReservedViewAllowed(activeView.id.replace(/^view-/,'')))ghGoView('inicio');
  const empleoReview=document.getElementById('empleoRevisionArea');if(empleoReview)empleoReview.hidden=local;
  document.getElementById('anuListado').style.display=local&&!grants.includes('Anunciantes.consultar')?'none':'';
  document.querySelectorAll('#ghVentasTabs [data-venta-tab="calculadora"]').forEach(el=>el.hidden=!ghCommercialPermission125('calcular'));
@@ -691,7 +693,7 @@ let GH_SUPPORT_ROWS=[];
 let GH_SUPPORT_ACTIVE_COUNT=null;
 async function ghCargarSoporteV73(prefetched=null){
  const card=document.getElementById('ghSoporteCard'),box=document.getElementById('ghSoporteLista');
- const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';card.style.display=local?'none':'';const supportTab=document.getElementById('tabSoporte');if(supportTab)supportTab.hidden=local;document.getElementById('ghSupportJump').hidden=local;if(local)return;
+ const allowed=ghReservedViewAllowed('soporte');card.style.display=allowed?'':'none';const supportTab=document.getElementById('tabSoporte');if(supportTab)supportTab.hidden=!allowed;document.getElementById('ghSupportJump').hidden=!allowed;if(!allowed)return;
  if(prefetched)document.getElementById('ghSoporteEstado').value='ABIERTAS';
  box.textContent='Cargando solicitudes...';
  try{const result=(prefetched&&document.getElementById('ghSoporteEstado').value==='ABIERTAS')?prefetched:await ghAdminRequest_('/support/requests',{estado:document.getElementById('ghSoporteEstado').value});GH_SUPPORT_ROWS=result.results||[];if(document.getElementById('ghSoporteEstado').value==='ABIERTAS'){GH_SUPPORT_ACTIVE_COUNT=GH_SUPPORT_ROWS.length;ghRenderRequestSummary();}
@@ -1499,34 +1501,55 @@ function ghNavWrite(update){
 }
 function ghRestaurarNavegacion(){
  const saved=ghNavRead(),selected=String(saved.view||'inicio'),tab=document.querySelector('#ghTabs .tab[data-view="'+selected+'"]');
- const allowed=tab&&!tab.hidden&&tab.style.display!=='none';
+ const allowed=ghReservedViewAllowed(selected)&&ghNavigationVisible(tab);
  ghGoView(allowed?selected:'inicio');
 }
 const GH_VIEW_GRUPOS={
- configuracion:'administracion',anunciantes:'administracion',moderadores:'administracion',soporte:'administracion',suscriptores:'administracion',
+ configuracion:'configuracion',anunciantes:'administracion',moderadores:'administracion',soporte:'soporte',suscriptores:'administracion',
  eventos:'funcionalidades',promos:'funcionalidades',publicidad:'funcionalidades',actividades:'funcionalidades',empleo:'funcionalidades',
  farmacias:'especiales',efemerides:'especiales',ventas:'ventas',pruebas:'pruebas'
 };
+const GH_ADMIN_SUBGROUPS=new Set(['funcionalidades','especiales']);
+function ghReservedViewAllowed(name){
+ const role=GH_ADMIN_ACCESS.rol;
+ if(name==='configuracion'||name==='soporte'||name==='ciudades')return ['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(role);
+ if(name==='pruebas')return role==='SUPERADMIN_PRINCIPAL';
+ return true;
+}
+function ghNavigationVisible(tab){return !!tab&&!tab.hidden&&tab.style.display!=='none';}
+function ghNavigationGroupEntries(group){
+ const submenu=document.querySelector('#ghTabs [data-gh-submenu="'+group+'"]');
+ return submenu?[...submenu.querySelectorAll('[data-view],[data-gh-group]')].filter(ghNavigationVisible):[];
+}
+function ghRefreshNavigationGroups(){
+ for(const group of GH_ADMIN_SUBGROUPS){
+  const tab=document.querySelector('#ghTabs [data-gh-group="'+group+'"]');
+  if(tab)tab.hidden=!ghNavigationGroupEntries(group).length;
+ }
+ const main=document.querySelector('#ghTabs .gh-main[data-gh-group="administracion"]');
+ if(main)main.hidden=!ghNavigationGroupEntries('administracion').length;
+}
 function ghGrupoNavegacion(name){
- const group=GH_VIEW_GRUPOS[name]||'inicio';
- document.querySelectorAll('#ghTabs [data-gh-submenu]').forEach(x=>{x.hidden=x.dataset.ghSubmenu!==group;});
- document.querySelectorAll('#ghTabs .gh-main').forEach(x=>{
-  const selected=x.dataset.ghGroup===group;
+ const group=GH_VIEW_GRUPOS[name]||'inicio',parent=GH_ADMIN_SUBGROUPS.has(group)?'administracion':group;
+ document.querySelectorAll('#ghTabs [data-gh-submenu]').forEach(x=>{x.hidden=x.dataset.ghSubmenu!==group&&x.dataset.ghSubmenu!==parent;});
+ document.querySelectorAll('#ghTabs [data-gh-group]').forEach(x=>{
+  const selected=x.classList.contains('gh-main')?x.dataset.ghGroup===parent:x.dataset.ghGroup===group;
   x.classList.toggle('active',selected);
-  x.setAttribute('aria-expanded',String(selected&&group!=='inicio'));
+  if(x.hasAttribute('aria-expanded'))x.setAttribute('aria-expanded',String(selected));
  });
 }
 function ghElegirGrupo(group){
- if(group==='inicio'){ghGoView('inicio');return;}
- if(group==='ventas'){ghGoView('ventas');return;}
- const submenu=document.querySelector('#ghTabs [data-gh-submenu="'+group+'"]');
- if(!submenu)return;
- const previous=ghNavRead().view;
- const current=submenu.querySelector('[data-view="'+previous+'"]');
- const first=[...submenu.querySelectorAll('[data-view]')].find(x=>!x.hidden&&x.style.display!=='none');
- ghGoView(current&&!current.hidden?previous:first?.dataset.view||'inicio');
+ if(['inicio','ventas','configuracion','soporte','pruebas'].includes(group)){ghGoView(group);return;}
+ const previous=ghNavRead().view,previousGroup=GH_VIEW_GRUPOS[previous];
+ const entries=ghNavigationGroupEntries(group);
+ if(!entries.length){ghGoView('inicio');return;}
+ const current=entries.find(x=>x.dataset.view===previous||x.dataset.ghGroup===previousGroup);
+ const first=current||entries[0];
+ if(first.dataset.ghGroup)ghElegirGrupo(first.dataset.ghGroup);
+ else ghGoView(first.dataset.view);
 }
 function ghGoView(name,{pendingOnly=false}={}){
+  if(!ghReservedViewAllowed(name))return;
   if(name==='ciudades'){ghGoView('configuracion');ghSelectConfig('territorio');return;}
   ghNavWrite({view:name});
   ghGrupoNavegacion(name);
@@ -4310,7 +4333,7 @@ async function ghRolesGuardar183(){
 }
 
 function ghSelectConfig(name){
-  if(GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!ghCatalogRead250(name))name='roles_internos';
+  if(!ghReservedViewAllowed('configuracion'))return;
   if(name==='resumen_planes')name='funcionalidades';
   if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
   ghNavWrite({cfg:name});
