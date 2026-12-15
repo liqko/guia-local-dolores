@@ -996,6 +996,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
   slice('let GH_ADMIN_ACCESS={','const GH_INTERNAL_LABELS183='),
+  slice('function ghReservedViewAllowed(','function ghGrupoNavegacion('),
   slice('function ghCanAssignRoles155(){','async function ghRolesCargar183('),
   slice('async function ghPublicacionesV77(){','async function ghRetirarPublicacionV77('),
   slice('function ghPuedeResolver155(','function ghReviewCard(')
@@ -1012,12 +1013,13 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const promoReview=mkEl({tagName:'DIV'});
  promoReview.parentElement={children:[mkEl({tagName:'H2'}),promoReview,promosExtra]};
  const byId=new Map([
-  ['ghSubscriberIdentities240',mkEl()],['ghVentaConfigTab',mkEl()],['promosRevisionArea',promoReview],
+  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghVentaConfigTab',mkEl()],['promosRevisionArea',promoReview],
   ['publicidadesRevisionArea',mkEl()],['empleoRevisionArea',mkEl()],['anuListado',mkEl()],['anuFicha',mkEl()],
   ['ghRecientesV77',mkEl()],['ghRecientesCantidad',mkEl()]
  ]);
  const document={
   getElementById:id=>byId.get(id)||null,
+  querySelector:()=>null,
   querySelectorAll:sel=>sel==='#ghTabs .tab[data-view]'?tabs:sel==='#cfgTabs [data-cfg]'?cfgs:[]
  };
  const encodeToken=payload=>Buffer.from(JSON.stringify(payload)).toString('base64url')+'.sig';
@@ -1025,6 +1027,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const runUi=new Function('document','atob','escape','TERRITORY_API_ORIGIN','fetch','esc','window','informarAltura',`
   let TOKEN='';
   const ghUrgencia235Preparar=()=>{};
+  const GH_ADMIN_SUBGROUPS=new Set(['funcionalidades','especiales']);
   ${src}
   return {
    apply(tok){TOKEN=tok;ghApplyAccessV72();return GH_ADMIN_ACCESS;},
@@ -1070,18 +1073,18 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
   [['Farmacias.desactivar'],['inicio','farmacias'],[]],
   [['Empleo.consultar'],['inicio','empleo'],[]],
   [['Empleo.aprobar'],['inicio'],[['EMPLEO','APROBAR','normal']]],
-  [['Personal.consultar'],['inicio','configuracion','moderadores'],[]],
-  [['Personal.asignar administradores'],['inicio','configuracion','moderadores'],[]],
-  [['Catálogos.consultar'],['inicio','configuracion'],[]],
-  [['Catálogos/prestaciones.consultar'],['inicio','configuracion'],[]]
+  [['Personal.consultar'],['inicio','moderadores'],[]],
+  [['Personal.asignar administradores'],['inicio','moderadores'],[]],
+  [['Catálogos.consultar'],['inicio'],[]],
+  [['Catálogos/prestaciones.consultar'],['inicio'],[]]
  ];
  for(const [acciones,expViews,expResolve] of cases){
   runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones}}));
   assert.deepEqual(visibleViews(),expViews,'vistas para '+acciones.join(','));
   if(acciones[0]==='Publicidad.aprobar')assert.equal(byId.get('publicidadesRevisionArea').hidden,false);
-  if(acciones[0]==='Catálogos/prestaciones.consultar')assert.deepEqual(visibleCfgs(),['prestaciones','roles_internos']);
+  if(acciones[0]==='Catálogos/prestaciones.consultar')assert.deepEqual(visibleCfgs(),[]);
   if(acciones[0]==='Catálogos.consultar'){
-   assert.deepEqual(visibleCfgs(),['segmentos','categorias','actividades','acciones','cat_eventos','cat_actividades','prestaciones','roles_internos']);
+   assert.deepEqual(visibleCfgs(),[]);
   }
   for(const [tipo,decision,source] of expResolve){
    assert.equal(runUi.puedeResolver(tipo,decision,source),true,[acciones,tipo,decision].join(' '));
@@ -1091,7 +1094,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
 
  // 3) Incluso con las 43 facultades delegables, vistas reservadas y +18 siguen ocultos/bloqueados para ADMIN_LOCAL.
  runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[...worker.ROLE_SUPPORTED155]}}));
- for(const reserved of ['soporte','pruebas']){
+ for(const reserved of ['soporte','pruebas','configuracion']){
   assert.equal(visibleViews().includes(reserved),false,'vista reservada '+reserved);
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
