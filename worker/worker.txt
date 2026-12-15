@@ -75,7 +75,7 @@ const WORKER_VERSION = '250';
 /** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
 /** @typedef {{FIREBASE_PROJECT_ID?:unknown,FIREBASE_CLIENT_EMAIL?:unknown,FIREBASE_PRIVATE_KEY?:unknown}} GLDFirestoreCredentials228 */
 /** @typedef {{FIREBASE_PROJECT_ID?:unknown}} GLDFirestoreProject228 */
-/** @typedef {GLDRecord228 & {reglas_version?:number,activas_max?:number,cantidad?:number,ubicaciones_ids?:string[],ciudades_ids?:string[],categorias_keys?:string[],ciudades_sin_limite?:boolean,categorias_sin_limite?:boolean,cobertura_tipo?:string,vigente_desde?:string,vigente_hasta?:string,todas_ciudades?:boolean,todas_provincias?:boolean,ciudades?:string[],provincias?:string[],sin_limites?:boolean}} GLDFeatureConfig228 */
+/** @typedef {GLDRecord228 & {reglas_version?:number,activas_max?:number,cantidad?:number,ubicaciones_ids?:string[],ciudades_ids?:string[],categorias_keys?:string[],ciudades_sin_limite?:boolean,categorias_sin_limite?:boolean,cobertura_tipo?:string,vigente_desde?:string,vigente_hasta?:string,todas_ciudades?:boolean,todas_provincias?:boolean,todos_paises?:boolean,paises?:string[],ambitos?:string[],ciudades?:string[],provincias?:string[],sin_limites?:boolean}} GLDFeatureConfig228 */
 /** @typedef {GLDRecord228 & {actualizado_en:string,actualizado_por:string,nivel?:string,subnivel?:string,aprobado?:boolean,verificado?:boolean,gold?:boolean,funcionalidades?:string[],publi?:boolean,funcionalidades_config?:Record<string,GLDFeatureConfig228>,turnos_farma?:string,farmacias_ciudades?:string[],efemerides_todas_ciudades?:boolean,efemerides_ciudades?:string[],efemerides_todas_provincias?:boolean,efemerides_provincias?:string[]}} GLDCommercialPatch228 */
 /** @typedef {GLDRecord228 & {nombre:string,activo:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
 /** @typedef {{efemeride_id:string,tipo:string,pais_id:string,provincia_id:string,ciudad_id:string,tipo_fecha:string,nombre:string,descripcion:string,imagen:string,activo:boolean,origen:string,mes?:number,dia?:number,semana_mes?:number|'ULTIMA',dia_semana?:string,actualizado_en?:string,creado_en?:string,creado_por?:string}} GLDEfemeride228 */
@@ -2428,38 +2428,6 @@ async function getPublicityCity({ cache, cityId }) {
 var text10 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var bool6 = (/** @type {unknown} */ v) => v === true || v === 1 || ["true", "1", "si", "sí", "x"].includes(text10(v).toLowerCase());
 var efemCityKey = (/** @type {unknown} */ cityId) => "efemerides:city:v1:" + text10(cityId);
-/** @param {GLDRecord228} e @param {string} city @param {GLDTerritoryCatalog231} territory */
-function matchesCity(e, city, territory) {
-  const tipo = text10(e.tipo).toUpperCase();
-  if (tipo === "GENERAL") return true;
-  if (tipo === "LOCAL") return text10(e.ciudad_id) === city;
-  if (tipo === "PROVINCIAL") {
-    const c = (territory.ciudades || []).find((/** @type {GLDRecord228} */ x) => text10(x.ciudad_id || x.id) === city) || {};
-    return text10(e.provincia_id) === text10(c.provincia_id);
-  }
-  return false;
-}
-/** @param {GLDSyncPorts231 & {efemerideId:unknown,previous?:GLDRecord228|null}} options */
-async function syncEfemeride({ db, cache, efemerideId, previous = null }) {
-  const id4 = text10(efemerideId), next = await db.get("efemerides_bis", id4), territory = await cache.get("territorio:public:v1") || {};
-  const targets = /* @__PURE__ */ new Set();
-  for (const e of [previous, next]) {
-    if(!e)continue;
-    const tipo = text10(e.tipo).toUpperCase();
-    if (tipo === "LOCAL" && text10(e.ciudad_id)) targets.add(text10(e.ciudad_id));
-    if (tipo === "PROVINCIAL") {
-      for (const c of territory.ciudades || []) if (text10(c.provincia_id) === text10(e.provincia_id)) targets.add(text10(c.ciudad_id || c.id));
-    }
-    if (tipo === "GENERAL") for (const c of territory.ciudades || []) targets.add(text10(c.ciudad_id || c.id));
-  }
-  for (const city of [...targets].filter(Boolean)) {
-    const key3 = efemCityKey(city), packet2 = await cache.get(key3) || { version: 1, ciudad_id: city, updated_at: "", efemerides: [] };
-    let rows = (packet2.efemerides || []).filter((/** @type {GLDRecord228} */ x) => text10(x.efemeride_id || x.id) !== id4);
-    if (next && (next.activo === void 0 || bool6(next.activo)) && matchesCity(next, city, territory)) rows.push(next);
-    await cache.put(key3, { version: 1, ciudad_id: city, updated_at: (/* @__PURE__ */ new Date()).toISOString(), efemerides: rows });
-  }
-  return { success: true, ciudades_actualizadas: [...targets] };
-}
 /** @param {GLDCityRead231} options */
 async function getEfemCity({ cache, cityId }) {
   const city = text10(cityId);
@@ -3189,39 +3157,35 @@ function efemEligibilityEntries239(rows){
 const EFEM_BOOK_VETO239='ephemerides:eligibility239';
 const EFEM_BOOK_CHAPTER239='/confirmed/ephemerides';
 
-/** @param {GLDRecord228|null|undefined} e @param {string} city @param {GLDTerritoryCatalog231} territory */
-function matchesCity2(e, city, territory) {
-  const scope=efemScope239(e);
+/** @param {string|null} scope @param {GLDRecord228} city @param {Map<string,string>} countries */
+function efemMatchesPlace251(scope,city,countries){
   if(scope==='GENERAL')return true;
-  if(scope==='LOCAL:'+city)return true;
-  const c=(territory.ciudades||[]).find((/** @type {GLDRecord228} */ x)=>text21(x.ciudad_id||x.id)===city);
-  if(!c)return false;
-  if(scope==='PROVINCIAL:'+text21(c.provincia_id))return true;
-  const province=(territory.provincias||[]).find((/** @type {GLDRecord228} */ p)=>text21(p.provincia_id||p.id)===text21(c.provincia_id));
-  const country=text21(c.pais_id||province?.pais_id);
-  return !!country&&scope==='NACIONAL:'+country;
+  const id=text21(city.ciudad_id||city.id),province=text21(city.provincia_id),country=text21(city.pais_id||countries.get(province));
+  return !!scope&&(!!id&&scope==='LOCAL:'+id||!!province&&scope==='PROVINCIAL:'+province||!!country&&scope==='NACIONAL:'+country);
 }
+/** @param {GLDTerritoryCatalog231} territory */
+function efemCountries251(territory){return new Map((territory.provincias||[]).map(p=>[text21(p.provincia_id||p.id),text21(p.pais_id)]));}
 /** @param {GLDRecord228|null|undefined} e @param {GLDTerritoryCatalog231} territory */
 function targetsFor(e, territory) {
-  const out=new Set();
-  if(!e)return out;
-  if(text21(e.tipo).toUpperCase()==='LOCAL'&&text21(e.ciudad_id))out.add(text21(e.ciudad_id));
-  else for(const c of territory.ciudades||[]){const city=text21(c.ciudad_id||c.id);if(city&&matchesCity2(e,city,territory))out.add(city);}
-  return out;
+ const scope=efemScope239(e);
+ if(!scope)return new Set();
+ if(scope.startsWith('LOCAL:'))return new Set([scope.slice(6)]);
+ const countries=efemCountries251(territory);
+ return new Set((territory.ciudades||[]).filter(c=>efemMatchesPlace251(scope,c,countries)).map(c=>text21(c.ciudad_id||c.id)).filter(Boolean));
 }
-/** @param {{cache:Pick<GLDCachePort228,'get'|'put'|'efemBookSync239'>,efemerideId:string,previous?:Record<string,unknown>|null,next?:Record<string,unknown>|null}} options */
-async function syncEfemeridePreparedV2({ cache, efemerideId, previous = /** @type {Record<string,unknown>|null} */ (null), next = /** @type {Record<string,unknown>|null} */ (null) }) {
+/** @param {{cache:Pick<GLDCachePort228,'get'|'put'|'efemBookSync239'>,efemerideId:string,previous?:Record<string,unknown>|null,next?:Record<string,unknown>|null,territory?:GLDTerritoryCatalog231|null}} options */
+async function syncEfemeridePreparedV2({ cache, efemerideId, previous = /** @type {Record<string,unknown>|null} */ (null), next = /** @type {Record<string,unknown>|null} */ (null),territory:preparedTerritory=null }) {
   const id4 = text21(efemerideId);
   if(cache.efemBookSync239&&!samePublicValueInternal(efemEligibility239(previous),efemEligibility239(next))){
     await cache.efemBookSync239({id:id4,entry:efemEligibility239(next)});
   }
-  const territory = await cache.get("territorio:public:v1") || {};
-  const targets = /* @__PURE__ */ new Set([...targetsFor(previous, territory), ...targetsFor(next, territory)]);
+  const territory = preparedTerritory||await cache.get("territorio:public:v1")||{};
+  const nextTargets=targetsFor(next,territory),targets=new Set([...targetsFor(previous,territory),...nextTargets]);
   for (const city of [...targets].filter(Boolean)) {
     const key3 = efemCityKeyV2(city);
     const packet2 = await cache.get(key3) || { version: 2, ciudad_id: city, updated_at: "", efemerides: [] };
     let rows = (packet2.efemerides || []).filter((/** @type {GLDRecord228} */ x) => text21(x.efemeride_id || x.id) !== id4);
-    if (next && (next.activo === void 0 || bool10(next.activo)) && matchesCity2(next, city, territory)) rows.push(next);
+    if (next && (next.activo === void 0 || bool10(next.activo)) && nextTargets.has(city)) rows.push(next);
     await cache.put(key3, { version: 2, ciudad_id: city, updated_at: (/* @__PURE__ */ new Date()).toISOString(), efemerides: rows });
   }
   return { success: true, ciudades_actualizadas: [...targets] };
@@ -3242,7 +3206,7 @@ async function rebuildEfemeridesAllV3({ db, cache }) {
   ]);
   if (!territory) throw new Error("Territorio público no inicializado.");
   const active4 = rows.filter((x) => x.activo === void 0 || bool10(x.activo));
-  const now = (/* @__PURE__ */ new Date()).toISOString(), writes = [];
+  const now = (/* @__PURE__ */ new Date()).toISOString(), writes = [],countries=efemCountries251(territory);
   for (const c of territory.ciudades || []) {
     const city = text21(c.ciudad_id || c.id);
     if (!city) continue;
@@ -3250,7 +3214,7 @@ async function rebuildEfemeridesAllV3({ db, cache }) {
       version: 2,
       ciudad_id: city,
       updated_at: now,
-      efemerides: active4.filter((e) => matchesCity2(e, city, territory))
+      efemerides: active4.filter(e=>efemMatchesPlace251(efemScope239(e),c,countries))
     }));
   }
   await Promise.all(writes);
@@ -8394,8 +8358,8 @@ function sanitize2(payload) {
     efemeride_id: text65(p.efemeride_id || p.id),
     tipo: text65(p.tipo).toUpperCase(),
     pais_id: text65(p.tipo).toUpperCase()==='NACIONAL'?text65(p.pais_id):'',
-    provincia_id: text65(p.provincia_id),
-    ciudad_id: text65(p.ciudad_id),
+    provincia_id: text65(p.tipo).toUpperCase()==='PROVINCIAL'?text65(p.provincia_id):'',
+    ciudad_id: text65(p.tipo).toUpperCase()==='LOCAL'?text65(p.ciudad_id):'',
     tipo_fecha: norm12(p.tipo_fecha),
     nombre: text65(p.nombre),
     descripcion: String(p.descripcion || ""),
@@ -8449,9 +8413,9 @@ function validate2(d) {
 function canSee2(row, p) {
   const tipo = text65(row.tipo).toUpperCase();
   if (tipo === "GENERAL") return !!p.efemerides_grl;
-  if (tipo === "NACIONAL") return !!row.pais_id&&!!p.efemerides_nacional&&(p.todos_paises||p.paises.includes(text65(row.pais_id)));
-  if (tipo === "PROVINCIAL") return !!p.efemerides_provincial && (p.todas_provincias || p.provincias.includes(text65(row.provincia_id)));
-  if (tipo === "LOCAL") return !!p.efemerides_local && (p.todas_ciudades || p.ciudades.includes(text65(row.ciudad_id)));
+  if (tipo === "NACIONAL") return !!row.pais_id&&!!p.efemerides_nacional&&(!!p.todos_paises||p.paises.includes(text65(row.pais_id)));
+  if (tipo === "PROVINCIAL") return !!row.provincia_id&&!!p.efemerides_provincial && (!!p.todas_provincias || p.provincias.includes(text65(row.provincia_id)));
+  if (tipo === "LOCAL") return !!row.ciudad_id&&!!p.efemerides_local && (!!p.todas_ciudades || p.ciudades.includes(text65(row.ciudad_id)));
   return false;
 }
 /** @param {GLDEfemWrite231} options */
@@ -8465,7 +8429,6 @@ async function efemSaveV3({ db, cache, advertiserId, body, permisos }) {
   const data = sanitize2(merged), err = validate2(data);
   if (err) throw new Error(err);
   if (!canSee2(data, permisos)) throw httpError("No autorizado para esta efeméride", 403);
-  if(data.tipo==='NACIONAL'){const territory=await cache.get("territorio:public:v1");if(!territory?.paises?.some((/** @type {GLDRecord228} */ p)=>text65(p.pais_id||p.id)===data.pais_id))throw httpError("País no habilitado.",400);}
   const id4 = reqId || "EFE-" + crypto.randomUUID();
   data.efemeride_id = id4;
   data.actualizado_en = (/* @__PURE__ */ new Date()).toISOString();
@@ -8478,11 +8441,16 @@ async function efemSaveV3({ db, cache, advertiserId, body, permisos }) {
   }
   const fields = Object.keys(payload).filter((k) => !["id", "efemeride_id", "creado_en", "creado_por"].includes(k));
   if (Object.prototype.hasOwnProperty.call(payload, "fecha")) fields.push("mes", "dia");
-  if(Object.hasOwn(payload,"tipo"))fields.push("pais_id");
+  if(Object.hasOwn(payload,"tipo")&&(!existing||text65(existing.tipo).toUpperCase()!==data.tipo))fields.push("pais_id","provincia_id","ciudad_id");
   const patch = changedFieldsV1(existing, data, { fields: existing ? fields : null });
   if(existing&&!Object.keys(patch).length)return {success:true,updated:false,efemeride:existing};
+  const territory=await cache.get("territorio:public:v1");
+  if(!territory)throw httpError("Catálogo territorial no disponible.",503);
+  const scopeFields=/** @type {Record<string,['paises'|'provincias'|'ciudades','pais_id'|'provincia_id'|'ciudad_id']>} */ ({NACIONAL:['paises','pais_id'],PROVINCIAL:['provincias','provincia_id'],LOCAL:['ciudades','ciudad_id']});
+  const target=scopeFields[data.tipo];
+  if(target&&!(territory[target[0]]||[]).some((/** @type {GLDRecord228} */ row)=>text65(row[target[1]]||row.id)===text65(data[target[1]])))throw httpError("Territorio no habilitado.",400);
   const saved = await db.patch("efemerides_bis", id4, patch, { mustExist: !!existing, newDocument: !existing });
-  await syncEfemeridePreparedV2({ cache, efemerideId: id4, previous: existing, next: saved });
+  await syncEfemeridePreparedV2({ cache, efemerideId: id4, previous: existing, next: saved,territory });
   return { success: true, efemeride: saved };
 }
 /** @param {GLDEfemMutation231 & {activo:unknown}} options */
@@ -9799,6 +9767,7 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   for(const x of [...moduleRows,...adminRows]){const id=text79(x[def.idField]||x.id);if(id)byId.set(id,{...byId.get(id),...x});}
   let rows=[...byId.values()];
   if(t==='prestaciones')rows=gldPrestacionesCatalogo200(rows);
+  if(t==='funcionalidades')rows=efemCatalog251(rows);
   if (t === "nodos" && text79(cityId)) {
     rows = rows.filter((x) => text79(x.ciudad_id) === text79(cityId));
   }
@@ -10390,13 +10359,13 @@ async function saveFunctionalSettings245({db,cache,body,reglas}){
  // Sólo actualizar las copias de catálogos cuando cambian nombres o estados.
  if(nombresCambiaron){
  const admin=await cache.get('admin:catalogs:v2')||{};
- const prior=Array.isArray(admin.funcionalidades)?admin.funcionalidades:[];
+ const prior=efemCatalog251(Array.isArray(admin.funcionalidades)?admin.funcionalidades:[]);
  const merged=new Map(prior.map((/** @type {GLDRecord228} */ row)=>[String(row.funcionalidad_id||row.id),row]));
  for(const [id,row]of Object.entries(reglas))merged.set(id,{...(merged.get(id)||{}),funcionalidad_id:id,nombre:row.nombre,activo:row.activo});
- await cache.put('admin:catalogs:v2',{...admin,funcionalidades:[...merged.values()]});
+ await cache.put('admin:catalogs:v2',{...admin,funcionalidades:efemCatalog251([...merged.values()])});
  const commerce=await cache.get(KEYS.commerce)||{};
  if(Array.isArray(commerce.funcionalidades)||Object.keys(commerce).length)
-  await cache.put(KEYS.commerce,{...commerce,funcionalidades:[...merged.values()],panel_function_rules210:next});
+  await cache.put(KEYS.commerce,{...commerce,funcionalidades:efemCatalog251([...merged.values()]),panel_function_rules210:next});
  }
  // Mantener la misma copia del formulario aun cuando sólo cambian cupos o límites.
  if(!nombresCambiaron){
