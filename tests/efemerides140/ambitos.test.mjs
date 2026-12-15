@@ -56,3 +56,25 @@ test('CRUD nacional, rechazo territorial, retirada y una sola lectura de catálo
  await w.efemToggleV3({...args,id,activo:true});assert.equal(cityRows('MVD').length,1);
  await w.efemDeleteV3({...args,id});assert.equal(cityRows('MVD').length,0);assert.equal(records.size,0);
 });
+
+test('reconstrucción de paquetes: mismos límites territoriales sin filas inactivas',async()=>{
+ const rows=[{efemeride_id:'G',tipo:'GENERAL'},{efemeride_id:'N',...national},{efemeride_id:'P',...prov},{efemeride_id:'L',...local},{efemeride_id:'X',...national,activo:false}];
+ const packets=new Map(),reads=[];
+ const db={listCollection:async name=>{reads.push(name);return rows}};
+ const cache={get:async key=>{reads.push(key);return territory;},put:async(key,value)=>packets.set(key,value)};
+ await w.rebuildEfemeridesAllV3({db,cache});
+ const ids=city=>packets.get('efemerides:city:v2:'+city).efemerides.map(r=>r.efemeride_id);
+ assert.deepEqual(ids('DOL'),['G','N','P','L']);assert.deepEqual(ids('CAS'),['G','N','P']);assert.deepEqual(ids('MVD'),['G']);
+ assert.deepEqual(reads,['efemerides_bis','territorio:public:v1']);
+});
+test('calendario Usuario: reconoce los cuatro ámbitos y conserva las fechas históricas',async()=>{
+ const script=await readFile(new URL('../../plataforma/efemerides-calendario.js',import.meta.url),'utf8'),context=vm.createContext({});
+ vm.runInContext(script,context);
+ const calendar=context.GLDEphemeridesCalendar,date=new Date(2026,4,25);
+ for(const row of [{tipo:'GENERAL'},national,prov,local]){
+  assert.equal(calendar.scope(row),row.tipo);assert.equal(calendar.matches({...row,tipo_fecha:'FIJA',mes:5,dia:25},date),true);
+ }
+ assert.equal(calendar.scope({}), 'GENERAL');
+ assert.equal(calendar.matches({tipo:'NACIONAL',tipo_fecha:'FIJA',mes:5,dia:25},date),false);
+ assert.equal(calendar.matches({...national,tipo_fecha:'FIJA',mes:5,dia:25,activo:false},date),false);
+});
