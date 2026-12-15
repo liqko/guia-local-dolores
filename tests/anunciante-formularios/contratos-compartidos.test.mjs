@@ -54,7 +54,9 @@ test('abrir un catálogo no hace escrituras KV aunque falte el parámetro genera
  const begin=worker.indexOf('async function getCommerceCatalogs(cache)');
  const end=worker.indexOf('async function getEventosCatalogs(cache)',begin);
  assert.ok(begin>=0&&end>begin);
- const getCommerceCatalogs=new Function('KEYS',worker.slice(begin,end)+'return getCommerceCatalogs;')({commerce:'catalogs:commerce:v1'});
+ const scopeStart=worker.indexOf('const EFEM_LEGACY251='),scopeEnd=worker.indexOf('/** @param {GLDEfemPermissionAdmin231',scopeStart);
+ assert.ok(scopeStart>=0&&scopeEnd>scopeStart);
+ const getCommerceCatalogs=new Function('KEYS','const active2=row=>row.activo!==false;'+worker.slice(scopeStart,scopeEnd)+worker.slice(begin,end)+'return getCommerceCatalogs;')({commerce:'catalogs:commerce:v1'});
  const operations=[];
  const cache={
   get:async key=>{
