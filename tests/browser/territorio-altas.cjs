@@ -305,6 +305,34 @@ async function run() {
       await save();
       assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
     }
+    if(!ref){
+      const before=posts.length;
+      await mode.selectOption('eliminar');
+      for(const width of [390,1024]){
+        await page.setViewportSize({width,height:844});
+        for(const [kind,label] of [['pais','país'],['provincia','provincia / región'],['ciudad','ciudad']]){
+          await type.selectOption(kind);
+          const remove=form.getByRole('button',{name:'Eliminar '+label,exact:true});
+          assert(await remove.isVisible());
+          assert(await remove.isDisabled());
+          await countrySelect.selectOption(country);
+          if(kind!=='pais')await provinceSelect.selectOption(region);
+          if(kind==='ciudad')await citySelect.selectOption(posts[2].item.ciudad_id);
+          assert(await remove.isEnabled());
+          assert.equal(await form.locator('input').count(),0);
+          assert.equal(await remove.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(198, 40, 40)');
+          page.once('dialog',dialog=>dialog.dismiss());
+          await remove.click();
+          assert.equal(posts.length,before,'Cancelar eliminación no envía solicitudes');
+          await form.getByRole('button',{name:'Cancelar'}).click();
+          assert(await remove.isDisabled());
+        }
+      }
+      await page.evaluate(()=>{GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghTerrFormulario();});
+      assert.equal(await form.locator('button').count(),0);
+      await page.evaluate(()=>{GH_ADMIN_ACCESS.rol='SUPERADMIN_PRINCIPAL';ghTerrFormulario();});
+      assert.equal(posts.length,before,'La disponibilidad de las tres bajas no modifica datos');
+    }
     const now=Math.floor((Date.now()-4*3600000)/86400000);
     const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
     async function changes(from,to){
