@@ -89,13 +89,14 @@ function setup({confirms=[],prompts=[],steps=[],select=true}={}){
  assert.equal(ctx.GH_CITIES[0].activa,true);
  assert.equal(alerts.length,0);
 }
-// Eliminación: suspensión, inventario y confirmación escrita; avanza por lotes hasta terminar.
+// La simulación bloquea cualquier dependencia sin ejecutar la baja.
 {
- const plan={status:200,body:{success:true,plan_id:'PLAN-1',inventario:{'eventos.ciudad_id':2},conservados:{'solicitudes_soporte.ciudad_id':1}}};
- const {ctx,calls,alerts,controls}=setup({prompts:['General Belgranno'],steps:[plan,{status:200,body:{success:true,pendiente:true,procesados:15}},{status:200,body:{success:true,eliminada:true}}]});
- await controls.ghCiudadEliminar.onclick();
- assert.deepEqual(calls.map(c=>c.opts.method+' '+c.url.replace('https://worker.test',''))
-  ,['PATCH /superadmin/cities/CITY-TEST','POST /superadmin/cities/CITY-TEST/eliminacion','POST /superadmin/cities/CITY-TEST/eliminacion','POST /superadmin/cities/CITY-TEST/eliminacion']);
+ const {ctx,calls,alerts,controls}=setup({steps:[{status:200,body:{success:true,plan_id:'PLAN-1',inventario:{'eventos.ciudad_id':2}}}]});
+ await controls.ghCiudadEliminar.onclick();assert.equal(calls.length,2);assert.match(alerts.at(-1),/eventos.ciudad_id/);assert.equal(ctx.GH_CITIES.length,1);
+}
+{
+ const {ctx,calls,alerts,controls}=setup({prompts:['General Belgranno'],steps:[{status:200,body:{success:true,plan_id:'PLAN-1',inventario:{}}},{status:200,body:{success:true,eliminada:true}}]});
+ await controls.ghCiudadEliminar.onclick();assert.equal(calls.length,3);
  assert.equal(JSON.parse(calls[1].opts.body).modo,'simular');
  assert.deepEqual(JSON.parse(calls[2].opts.body),{modo:'ejecutar',plan_id:'PLAN-1',confirmacion:'General Belgranno'});
  assert.equal(ctx.GH_CITIES.length,0);assert.match(alerts.at(-1),/Ciudad eliminada/);

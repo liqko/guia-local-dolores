@@ -218,7 +218,10 @@ const report=[];
     await gh.addScriptTag({content:script});
     await gh.addScriptTag({content:"window.GLD_ADMIN_WORKER_INFO195={permission_signal155:true};let TOKEN="+JSON.stringify(admin)+",GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL'};const API=location.origin+'/superadmin';\n"+html.slice(html.indexOf('async function ghAdminRequestRaw143('),html.indexOf('let GH_EDIT_BASE=null;'))+"\nghPermissionSignal155.connect();"});
     await gh.waitForFunction(()=>ghPermissionSignal155.connected());
-    assert.equal((await roles(admin)).status,200);
+    const own=await roles(admin);
+    assert.equal(own.status,200);
+    assert.deepEqual(await own.json(),{success:true,perfil:'ADMINISTRADOR',acciones:policy.roles.ADMINISTRADOR.filter(key=>key==='Eventos.aprobar')});
+    assert.equal((await roles(admin,{roles:policy.roles,revision:policy.revision})).status,403);
     await save(limited);
     await gh.locator('#login').waitFor({state:'visible'});
     assert.equal((await roles(admin)).status,401);
@@ -297,26 +300,26 @@ const report=[];
     await p.setContent('<section id="ghRolesReglas183"></section><div id="ghRolesEstado183"></div><button id="ghRolesGuardar183">Guardar</button><div id="ghRolesIndividual183"></div>');
     await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};window.GLD_CATALOGO_TERRITORIAL={load:async()=>({ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]})};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('const GH_INTERNAL_LABELS183='),html.indexOf('let GH_ROLE_SEARCH183='))+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
     await p.evaluate(async()=>{await ghRolesCargar183();await ghRolesCargarAsignacion183();});
-    assert.equal(allowed.length,108);
-    const expectedCatalog=Object.entries(matrix.catalogo).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>matrix.clasificacion[key].estado!=='INAPLICABLE').sort();
+    assert.deepEqual([...allowed].sort(),[...matrix.operativos].sort());
+    const expectedCatalog=Object.entries(matrix.catalogo).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>matrix.clasificacion[key].estado==='DELEGABLE').sort();
     for(const role of matrix.matriz.internos.map(row=>row.rol)){
      const selector='[data-gh-rule-role183="'+role+'"]';
      const keys=await p.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
      assert.deepEqual(keys.sort(),expectedCatalog,role);
      const enabled=await p.locator(selector+':enabled').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghRuleAction183));
-     assert.deepEqual(enabled.sort(),role==='SUPERADMIN'?[]:[...matrix.asignables[role]].sort(),role);
+     assert.deepEqual(enabled.sort(),[...matrix.asignables[role]].sort(),role);
     }
-    const expectedAdvertiser=[...new Set(Object.values(matrix.advertiserActionSupported).flat())].sort();
+
     for(const role of ['PROPIETARIO','ADMINISTRADOR','MANAGER']){
      const selector='[data-gh-action-role155="'+role+'"]';
      const keys=await p.locator(selector).evaluateAll(nodes=>nodes.map(n=>n.dataset.ghActionKey155));
-     assert.deepEqual(keys.sort(),expectedAdvertiser,role);
+     assert.deepEqual(keys.sort(),[...matrix.advertiserActionSupported[role]].sort(),role);
      const enabled=await p.locator(selector+':enabled').evaluateAll(nodes=>nodes.map(n=>n.dataset.ghActionKey155));
      assert.deepEqual(enabled.sort(),matrix.advertiserActionSupported[role].filter(key=>role!=='PROPIETARIO'||!matrix.advertiserActionLocked.includes(key)).sort(),role);
     }
     assert.equal(await p.locator('[data-gh-rule-role183="SUPERADMIN"]:enabled').count(),0);
     assert.equal(await p.locator('[data-gh-rule-role183="MODERADOR"],[data-gh-rule-role183="VENDEDOR"]').count(),0);
-    assert.equal(await p.locator('#ghRolesReglas183>details').count(),7);
+    assert.equal(await p.locator('#ghRolesReglas183>details').count(),6);
      const result=await p.evaluate(async actions=>{
      const f=document.querySelector('#ghAsignacion155'),inputs=f.elements;
      inputs.sid.value='B';
@@ -335,16 +338,16 @@ const report=[];
      return actions.length;
     },allowed);
     assert.equal(result,allowed.length);
-    // Los siete desplegables y los perfiles internos se prueban con el mismo DOM y autoridad a ambas resoluciones.
+    // Los seis desplegables y los perfiles internos se prueban con el mismo DOM y autoridad a ambas resoluciones.
     for(const width of [390,1280]){
      await p.setViewportSize({width,height:844});
-     const expected=['Administrador General','Administrador de Plataforma','Líder Territorial','Asesor Comercial','Propietario','Administrador de Anuncio','Manager'];
+     const expected=['Administrador de Plataforma','Líder Territorial','Asesor Comercial','Propietario','Administrador de Anuncio','Manager'];
      assert.deepEqual(await p.locator('#ghRolesReglas183>details>summary').allTextContents(),expected);
-     for(let index=0;index<7;index++){
+     for(let index=0;index<expected.length;index++){
       const details=p.locator('#ghRolesReglas183>details').nth(index);
-      await details.locator('summary').click();
-      assert(await details.locator('fieldset').first().isVisible());
-      await details.locator('summary').click();
+      await details.locator(':scope > summary').click();
+      assert(await details.locator('[data-gh-role-group183]').first().isVisible());
+      await details.locator(':scope > summary').click();
      }
      for(const perfil of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']){
       await p.evaluate(async perfil=>{GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',perfil,permisos:{acciones:[]}};await ghRolesCargar183(true);},perfil);
@@ -354,7 +357,7 @@ const report=[];
      await p.evaluate(async()=>{GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};await ghRolesCargar183(true);});
     }
     report.push({name:'Matriz individual GH con autoridad SQLite',result:'PASS',acciones:result,viewports:[390,1280],roles:7});
-    console.log('PASS PR157: matriz GH, 108 asignaciones individuales y siete definiciones en móvil/escritorio');
+    console.log('PASS PR157: matriz GH, asignaciones individuales y seis matrices en móvil/escritorio');
     cleanup.forEach(fn=>fn());
    }finally{for(const c of connections)c.socket.destroy();await Promise.all(contexts.map(context=>context.close()));await new Promise(resolve=>server.close(resolve));}
   }

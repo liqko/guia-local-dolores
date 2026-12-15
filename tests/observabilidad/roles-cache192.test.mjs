@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,delegatedCatalogRead155,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
 const canonicalAction='Eventos.aprobar';
 function seedCanonicalAdmin(h){Object.assign(h.rows.superadmins.get('A'),{perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]}});}
@@ -133,7 +133,7 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
  const first=await h.call('roles');
  assert.equal(first.status,200);
  assert.deepEqual(first.body.matriz.anunciantes.map(row=>row.rol),['PROPIETARIO','ADMINISTRADOR','MANAGER']);
- assert.deepEqual(first.body.perfiles,['SUPERADMIN','ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']);
+ assert.deepEqual(first.body.perfiles,['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']);
  assert.deepEqual(first.body.perfiles_historicos,['MODERADOR','VENDEDOR']);
  const claims={sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[action]}};
  const old=await worker.issue2(h.env,{...claims,sv:0});
@@ -406,32 +406,30 @@ test('PR125: efemérides locales por jurisdicción y proyección efectiva del eq
 
 test('PR125: clasificación explícita y consultas sin exposición de datos privados fuera de jurisdicción',async t=>{
  const states=worker.roleActionStatus155();
- assert.equal(Object.keys(states).length,78-4+14*4+3);
- assert.equal(states['Catálogos/prestaciones.consultar'].estado,'DELEGABLE');
- assert.equal(states['Catálogos/prestaciones.modificar'].estado,'DELEGABLE');
+ assert.equal(Object.keys(states).length,96);
+ assert.equal(states['Catálogos/prestaciones.consultar'],undefined);
+ assert.equal(states['Catálogos/prestaciones.modificar'],undefined);
  assert.equal(states['Contenido +18.aprobar'].estado,'RESERVADA');
- assert.equal(states['Empleo.modificar'].estado,'RESERVADA');
+ assert.equal(states['Empleo.editar'].estado,'DELEGABLE');
  assert.equal(states['Suscriptores.modificar'].estado,'INAPLICABLE');
  assert.equal(states['Farmacias.consultar'].estado,'DELEGABLE');
  assert.equal(Object.values(states).filter(x=>x.estado==='NO_ACREDITADA').length,0);
  assert.equal(worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:['Farmacias.consultar']}},'DOL'),true);
  assert.equal(worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:['Farmacias.consultar']}},'BAL'),false);
  assert.equal(!!worker.farmAdminAllowed155({rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:[]}},'DOL'),false);
- assert.equal(worker.delegatedCatalogRead155('/superadmin/catalogs/prestaciones'),true);
- for(const name of ['niveles_anunciante','moderacion_18','nodos'])assert.equal(worker.delegatedCatalogRead155('/superadmin/catalogs/'+name),true);
- for(const name of ['prices','functional-settings','rebuild-cache'])assert.equal(worker.delegatedCatalogRead155('/superadmin/catalogs/'+name),false);
+ for(const name of Object.keys(worker.defs))assert.equal(worker.ROLE_SUPPORTED155.has("Catálogos/"+name+".consultar"),false);
  const row={suscriptor_id:'P',nombre:'Persona',mail:'privado@example.invalid',whatsapp:'privado',fecha_nacimiento:'2000-01-01',vinculos_ciudades:{DOL:{condicion:'RESIDENTE',interno:'privado'},BAL:{condicion:'VISITANTE_TURISTA'}}};
  const scoped=worker.scopedSubscriberRow155(row,['DOL']);
  assert.deepEqual(scoped.vinculos_ciudades,{DOL:{condicion:'RESIDENTE'}});
  assert(!Object.hasOwn(scoped,'mail'));assert(!Object.hasOwn(scoped,'whatsapp'));assert(!Object.hasOwn(scoped,'fecha_nacimiento'));assert(!scoped.search.includes('privado'));
  assert.equal(worker.scopedSubscriberRow155(row,['OTRA']),null);
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
- const initial=(await h.call('roles')).body,actions=['Catálogos/prestaciones.consultar','Suscriptores.consultar','Farmacias.consultar'];
+ const initial=(await h.call('roles')).body,actions=['Suscriptores.consultar','Farmacias.consultar'];
  const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,...actions]},revision:initial.revision});assert.equal(changed.status,200);
  assert.equal((await h.call('access',{},true,{suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:actions})).status,200);
  const token=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:actions},sv:0,access_revision:h.rows.superadmins.get('A').access_revision,role_revision:changed.body.revision});
  const check=(path,method='GET')=>worker.roleGate155({path,env:h.env,request:new Request('https://ensayo.invalid'+path,{method,headers:{Authorization:'Bearer '+token}})});
- assert.equal(await check('/superadmin/catalogs/prestaciones'),null);
+ assert.equal((await check('/superadmin/catalogs/prestaciones')).status,403);
  assert.equal((await check('/superadmin/catalogs/segmentos')).status,403);
  assert.equal((await check('/superadmin/catalogs/prestaciones','POST')).status,403);
  assert.equal((await check('/superadmin/catalogs/prices')).status,403);
@@ -446,7 +444,7 @@ test('PR125: dependencia interna del asesor y control serializado de jurisdicci�
  for(const id of ['B','C','D'])h.rows.suscriptores.set(id,{id,suscriptor_id:id,activo:true});
  const initial=(await h.call('roles')).body;
  const assignLeader='Personal.asignar líderes territoriales',assignAdvisor='Personal.asignar asesores comerciales',consult='Territorio.consultar';
- const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,assignLeader,assignAdvisor,consult],LIDER_TERRITORIAL:[assignAdvisor,consult],ASESOR_COMERCIAL:[consult]},revision:initial.revision});
+ const changed=await h.call('roles',{},true,{roles:{...initial.roles,ADMINISTRADOR:[...initial.roles.ADMINISTRADOR,assignLeader,assignAdvisor,consult],LIDER_TERRITORIAL:[assignAdvisor,consult,'Personal.revocar'],ASESOR_COMERCIAL:[consult]},revision:initial.revision});
  assert.equal(changed.status,200);
  const admin={suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:['DOL'],acciones:[assignLeader,assignAdvisor,consult]};
  assert.equal((await h.call('access',{},true,admin)).status,200);
@@ -469,11 +467,11 @@ test('PR125: dependencia interna del asesor y control serializado de jurisdicci�
  const invalidPolicy={...current.roles,LIDER_TERRITORIAL:[assignAdvisor]};
  assert.equal((await h.call('roles',{},true,{roles:invalidPolicy,revision:current.revision})).status,409);
  assert.equal(h.writes.length,count);
- const replacement={...leader,suscriptor_id:'D'};
+ const replacement={...leader,suscriptor_id:'D',acciones:[...leader.acciones,'Personal.revocar']};
  assert.equal((await h.call('access',{},true,replacement)).status,200);
  assert.equal((await h.call('access',{},true,{...advisor,lider_territorial_id:'D'})).status,200);
  assert.equal((await h.call('access',{suscriptor_id:'C'},true,null,claim(leader))).status,403);
- assert.equal((await h.call('access',{},true,{...advisor,lider_territorial_id:'D',activo:false},claim(replacement))).status,200);
+ assert.equal((await h.call('access',{},true,{...advisor,lider_territorial_id:'D',activo:false,acciones:[]},claim(replacement))).status,200);
  assert.equal((await h.call('access',{},true,{...leader,activo:false})).status,200);
 });
 
@@ -694,8 +692,8 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  h.rows.planes_precios=new Map();
  kvStore.set('catalogs:planes-prices:v1',JSON.stringify({revision:1,precios:prices}));
  kvStore.set('admin:commercial-coefficients:v173',JSON.stringify({revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true}));
- const roles={...policy.roles,[perfil]:policy.asignables[perfil]};
- assert.equal(roles[perfil].length,108);
+ const roles={...policy.roles,[perfil]:policy.asignables[perfil],LIDER_TERRITORIAL:['Personal.modificar','Personal.revocar']};
+ assert.deepEqual([...roles[perfil]].sort(),[...worker.ROLE_SUPPORTED155].sort());
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
  assert.equal(saved.status,200);
  const read=async()=> (await h.call('access',{suscriptor_id:sid})).body;
@@ -704,7 +702,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  const assignRoleMap={'asignar administradores':'ADMINISTRADOR','asignar líderes territoriales':'LIDER_TERRITORIAL','asignar asesores comerciales':'ASESOR_COMERCIAL'};
  const dispatch=async ctx=>{
   const gate=await worker.roleGate155(ctx);if(gate)return gate;
-  for(const handler of [worker.routeFarmAdmin155,worker.routeEmpleo109,worker.routeDirectories102,worker.routeCalendarV83,worker.routePublicationsV77,worker.roleRoutes155,worker.routeModeratorsV72,worker.routeAdminV11]){
+  for(const handler of [worker.routeAdvertiserAccess155,worker.routeAdvertiserCreate155,worker.routeFarmAdmin155,worker.routeEmpleo109,worker.routeDirectories102,worker.routeCalendarV83,worker.routePublicationsV77,worker.roleRoutes155,worker.routeModeratorsV72,worker.routeAdminV11]){
    const res=await handler(ctx);
    if(res)return res;
   }
@@ -724,21 +722,30 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   const [area,verb]=action.split('.');
   const collection={Eventos:'eventos',Actividades:'actividades',Anunciantes:'anunciantes',Publicidad:'publicidades',Promociones:'promos'}[area];
   const tipo={Eventos:'EVENTO',Actividades:'ACTIVIDAD',Anunciantes:'ANUNCIANTE',Publicidad:'PUBLICIDAD',Promociones:'PROMO'}[area];
-  const employment=area==='Empleo'&&verb!=='consultar';
+  const editor=['Eventos','Actividades','Promociones','Publicidad','Empleo'].includes(area)&&['crear','editar'].includes(verb);
+  const employment=area==='Empleo'&&verb!=='consultar'&&!editor;
+  const personnel=area==='Personal'&&['modificar','revocar'].includes(verb);
+  if(personnel){
+   const target='PERSON-'+verb;
+   h.rows.suscriptores.set(target,{id:target,suscriptor_id:target,activo:true});
+   assert.equal((await h.call('access',{},true,{suscriptor_id:target,perfil:'LIDER_TERRITORIAL',ciudades:['DOL'],activo:true,acciones:[action]})).status,200);
+  }
   const targetRole=area==='Personal'&&verb!=='consultar'?assignRoleMap[verb]:null;
   const seedTarget=city=>{
    const id=(collection||'ITEM')+'-'+city;
    if(employment){
     const empId='EMP-'+(city==='DOL'?'A':'B').repeat(32);
     h.rows.empleos.set(empId,{id:empId,empleo_id:empId,ciudad_id:city,ciudad_ids:[city],estado_moderacion:'PENDIENTE'});
+    if(verb==='publicar')Object.assign(h.rows.empleos.get(empId),{estado_moderacion:'APROBADO',pausado:true,hasta:new Date(Date.now()+86400000).toISOString()});
     return empId;
    }
-   if(collection&&['pausar','eliminar','suspender'].includes(verb)){
+   if(collection&&['pausar','eliminar','suspender','publicar','restablecer'].includes(verb)){
     if(collection==='eventos'){h.rows.eventos.set(id,{id,evento_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ev '+city,estado:'PUBLICADO'});h.rows.evento_programacion.set('EP-'+city,{id:'EP-'+city,evento_id:id,ciudad_id:city});}
     if(collection==='actividades'){h.rows.actividades.set(id,{id,actividad_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ac '+city,estado:'ACTIVA'});h.rows.actividad_horarios.set('AH-'+city,{id:'AH-'+city,actividad_id:id,ciudad_id:city});}
     if(collection==='anunciantes'){h.rows.anunciantes.set(id,{id,anunciante_id:id,nombre:'An '+city,ciudad_id:city,ciudad_ids:[city]});h.rows.anunciantes_sedes.set('SD-'+city,{id:'SD-'+city,anunciante_id:id,ciudad_id:city,activo:true});}
     if(collection==='publicidades'){h.rows.publicidades.set(id,{id,publicidad_id:id,anunciante_id:'AN-BASE',titulo:'Pu '+city,estado:'ACTIVA'});h.rows.publicidad_segmentacion.set('SG-'+city,{id:'SG-'+city,publicidad_id:id,ciudad_id:city,activo:true});}
     if(collection==='promos'){h.rows.promos.set(id,{id,promo_id:id,anunciante_id:'AN-BASE',ciudad_id:city,promo:'Pr '+city,estado:'ACTIVA'});}
+    if(['publicar','restablecer'].includes(verb))h.rows[collection].get(id).administracion_publicacion={estado:verb==='publicar'?'PAUSADA':'SUSPENDIDA'};
     return id;
    }
    if(collection&&['aprobar','rechazar','modificar'].includes(verb)){
@@ -756,9 +763,28 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    return id;
   };
   const buildReq=(city='DOL')=>{
+   if(editor){
+    const id='AD-'+city;
+    h.rows.anunciantes.set(id,{id,nombre:'Comercio',ciudad_id:city});
+    h.rows.anunciantes_administracion.set(id,{id,nivel:'3',funcionalidades:'EVENTOS,PROMOS,ACTIVIDADES,PUBLICIDAD,EMPLEO'});
+    return {path:'/superadmin/advertisers/'+id+'/panel-access',body:{},id};
+   }
    const id=seedTarget(city);
    if(employment)return {path:'/empleo/admin',body:{action:verb,id},id};
+   if(verb.endsWith(' titularidad')){
+    const aid=verb.slice(0,3)+'-'+city,active=verb.startsWith('asignar');
+    h.rows.anunciantes.set(aid,{id:aid,nombre:'Anuncio',ciudad_id:city});
+    h.rows.anunciantes_administracion.set(aid,{id:aid,nivel:'3',revision_titularidad:'T1'});
+    if(!active)h.rows.suscriptor_anunciante.set('B__'+aid,{id:'B__'+aid,suscriptor_id:'B',anunciante_id:aid,rol:'PROPIETARIO',activo:true});
+    return {path:'/superadmin/advertisers/'+aid+'/responsables',body:{suscriptor_id:'B',rol:'PROPIETARIO',activo:active},id:aid};
+   }
+   if(area==='Anunciantes'&&verb==='crear')return {path:'/superadmin/advertisers/create',body:{operacion_id:'22222222-2222-4222-8222-222222222222',nombre:'Alta de prueba',ciudad_id:city},id};
    if(area==='Comercial'){
+    if(verb==='contratar'){
+     h.rows.anunciantes.set(id,{id,anunciante_id:id,nombre:'Comercio',ciudad_id:city});
+     h.rows.anunciantes_administracion.set(id,{id,nivel:'3'});
+     return {path:'/superadmin/sales/contracts/close',body:{operacion_id:'CT_12345678901234',anunciante_id:id,nivel:3,funcionalidades:{},formatos_publicidad:{},adicionales:{}},id};
+    }
     if(verb==='consultar')return {path:'/superadmin/catalogs/prices',id};
     if(verb==='calcular')return {path:'/superadmin/sales/quote',body:{nivel:3,funcionalidades:{},formatos_publicidad:{},adicionales:{}},id};
     if(verb==='modificar')return {path:'/superadmin/catalogs/prices',body:{revision:1,precios:{...prices,niveles:{...prices.niveles,'3':{...priceRow,importe:1500}}}},id};
@@ -777,6 +803,11 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
      kvStore.set('admin:catalogs:v2',JSON.stringify(packet));
     }
     return {path,body:{item:verb==='modificar'?{...row,nombre:'Edición '+catalog}:verb==='eliminar'?{...row,activo:false,eliminado:true}:row},id:key};
+   }
+   if(area==='Suscriptores'&&verb!=='consultar'){
+    h.rows.suscriptor_identidades??=new Map();h.rows.suscriptor_favoritos??=new Map();
+    h.rows.suscriptores.set(id,{id,suscriptor_id:id,vinculos_ciudades:{[city]:{}},activo:verb!=='restablecer',suspendido_gh:verb==='restablecer'});
+    return {path:'/superadmin/subscribers/status',id,body:{action:verb,suscriptor_id:id,confirmacion:id}};
    }
    if(area==='Suscriptores')return {path:'/superadmin/subscribers/search'+(city==='BAL'?'?ciudad_id=BAL':''),id};
    if(area==='Farmacias'&&['crear','modificar','eliminar','activar','desactivar'].includes(verb)){
@@ -797,6 +828,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(area==='Farmacias')return {path:'/superadmin/farmacias?ciudad_id='+city,id};
    if(area==='Empleo')return {path:'/superadmin/listados?tipo=empleo',id};
    if(area==='Personal'&&verb==='consultar')return {path:'/superadmin/access?suscriptor_id=B',id};
+   if(personnel)return {path:'/superadmin/access',body:{suscriptor_id:'PERSON-'+verb,perfil:'LIDER_TERRITORIAL',comision_porcentaje:verb==='modificar'?2:0,ciudades:[city],activo:verb!=='revocar',acciones:verb==='revocar'?[]:[action]},id};
    if(targetRole){
     const targetSid='B_'+targetRole;
     return {path:'/superadmin/access',body:{suscriptor_id:targetSid,perfil:targetRole,ciudades:[city],activo:false,acciones:[],...(targetRole==='ASESOR_COMERCIAL'?{lider_territorial_id:'L'}:{})},id:targetSid};
@@ -809,7 +841,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
     return {path,id,body:['crear','editar'].includes(verb)?{action:'guardar',payload:verb==='crear'?payload:{...payload,efemeride_id:id,nombre:'Edición'}}:{action:verb,efemeride_id:id}};
    }
    if(collection&&verb==='consultar')return {path:'/superadmin/publications/recent',id};
-   if(collection&&['pausar','eliminar','suspender'].includes(verb))return {path:'/superadmin/publications/recent',body:{collection,id,action:verb==='suspender'?'retirar':verb},id};
+   if(collection&&['pausar','eliminar','suspender','publicar','restablecer'].includes(verb))return {path:'/superadmin/publications/recent',body:{collection,id,action:verb==='suspender'?'retirar':['publicar','restablecer'].includes(verb)?'levantar_restriccion':verb},id};
    if(collection&&(verb==='modificar'||['PROMO','PUBLICIDAD'].includes(tipo)))return {path:'/superadmin/publications/blocked',body:{tipo,id,decision:verb==='rechazar'?'RECHAZAR':'APROBAR'},id};
    return {path:'/superadmin/moderation/resolve',body:{tipo,id,decision:verb==='rechazar'?'RECHAZAR':'APROBAR'},id};
   };
@@ -820,6 +852,12 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    const request=new Request(url,{method:spec.body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(spec.body?{'Content-Type':'application/json'}:{})},...(spec.body?{body:JSON.stringify(spec.body)}:{})});
    const ctx={url,request,path:url.pathname,env:h.env,db:h.sourceDb,cache:cachePort,report:{operations:{}}};
    try{
+    if(verb.endsWith(' titularidad')&&acciones.length&&city==='DOL'){
+     const lookup=new URL(url);lookup.searchParams.set('suscriptor_id','B');lookup.searchParams.set('operacion',verb.split(' ')[0]);
+     const check=await dispatch({...ctx,url:lookup,request:new Request(lookup,{headers:request.headers})});
+     const {revision,revision_titularidad}=await check.json();
+     ctx.request=new Request(url,{headers:request.headers,method:'POST',body:JSON.stringify({...spec.body,revision,revision_titularidad})});
+    }
     const res=await dispatch(ctx);
     return {status:res.status,body:await res.json().catch(()=>null),id:spec.id};
    }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},id:spec.id};}
@@ -829,7 +867,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   assert.equal((await invoke([])).status,403,action+' sin facultad');
   assert.equal(h.writes.length,n,action+' sin escrituras al rechazar sin facultad');
   // 2) Fuera de jurisdicción (BAL) en rutas con parámetro de ciudad o mutación: 403 y cero escrituras.
-  const hasExplicitOutOfScope=employment||!!targetRole||area==='Suscriptores'||area==='Farmacias'||area==='Catálogos/nodos'||(area==='Efemérides'&&verb!=='consultar')||(!!collection&&verb!=='consultar');
+  const hasExplicitOutOfScope=personnel||editor||verb.endsWith(' titularidad')||action==='Comercial.contratar'||action==='Anunciantes.crear'||employment||!!targetRole||area==='Suscriptores'||area==='Farmacias'||area==='Catálogos/nodos'||(area==='Efemérides'&&verb!=='consultar')||(!!collection&&verb!=='consultar');
   if(hasExplicitOutOfScope){
    const out=await invoke([action],'BAL');
    assert.equal(out.status,403,action+' fuera de jurisdicción');
@@ -838,7 +876,21 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   // 3) Con la facultad dentro de jurisdicción (DOL): 200 y efecto comprobable en respuesta o datos.
   const ok=await invoke([action],'DOL');
   assert.equal(ok.status,200,action+': '+JSON.stringify(ok.body));
-  if(area==='Comercial'){
+  if(editor){
+   const module={Eventos:'eventos',Actividades:'actividades',Publicidad:'publicidad',Promociones:'promos',Empleo:'empleo'}[area];
+   assert.ok(ok.body.relacion.facultades_accion.includes(module+'.'+verb),action);
+   const request=new Request('https://ensayo.invalid/commerce?action=permisos_panel&id='+ok.id,{headers:{Authorization:'Bearer '+ok.body.token}});
+   const session=await worker.verifySubscriberSessionRaw143(h.env,request);
+   assert.equal(session.ok,true,action+': '+session.message);
+   assert.equal(worker.advertiserActionAllowed155(session,ok.id,module,[verb]),true);
+   assert.equal(worker.advertiserActionAllowed155(session,ok.id,module,[verb==='crear'?'editar':'crear']),false);
+   assert.equal(worker.advertiserActionAllowed155(session,'OTRO',module,[verb]),false);
+  }else if(verb.endsWith(' titularidad')){
+   assert.equal(h.rows.suscriptor_anunciante.get('B__'+ok.id).activo,verb.startsWith('asignar'));
+  }else if(action==='Anunciantes.crear'){
+   assert.equal(h.rows.anunciantes.get(ok.body.anunciante_id).ciudad_id,'DOL');
+  }else if(area==='Comercial'){
+   if(verb==='contratar')assert.equal(h.rows.anunciantes_administracion.get(ok.id).contratacion_actual.importe,1000);
    if(verb==='consultar'){assert.equal(ok.body.precios.niveles['3'].importe,1000);assert.equal(h.writes.length,n);}
    if(verb==='calcular'){assert.equal(ok.body.total,1000);assert.equal(h.writes.length,n);}
    if(verb==='modificar'){assert.equal(h.rows.planes_precios.get('CATALOGO').precios.niveles['3'].importe,1500);assert.equal(h.writes.length,n+1);}
@@ -857,6 +909,10 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
     if(verb==='modificar')assert.equal(row.nombre,'Edición '+catalog);
     assert.equal(h.writes.length,n+1,action);
    }
+  }else if(area==='Suscriptores'&&verb!=='consultar'){
+   assert.equal(ok.body.action,verb);
+   if(verb==='eliminar')assert.equal(h.rows.suscriptores.has(ok.id),false);
+   else assert.equal(h.rows.suscriptores.get(ok.id).activo,verb==='restablecer');
   }else if(area==='Suscriptores'){
    assert.deepEqual(ok.body.results.map(r=>r.suscriptor_id),['SUB-DOL']);
    assert(!JSON.stringify(ok.body.results).includes('privado.invalid'));
@@ -887,6 +943,9 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    assert.equal(h.writes.length,n+1,action);
   }else if(area==='Personal'&&verb==='consultar'){
    assert.equal(ok.body.success,true);
+  }else if(personnel){
+   assert.equal(h.rows.superadmins.get('PERSON-'+verb).activo,verb!=='revocar');
+   if(verb==='modificar')assert.equal(h.rows.superadmins.get('PERSON-'+verb).comision_porcentaje,2);
   }else if(targetRole){
    const targetSid='B_'+targetRole;
    assert.equal(h.rows.superadmins.get(targetSid).perfil,targetRole,action);
@@ -910,8 +969,8 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   }else if(collection&&verb==='consultar'){
    assert.deepEqual(ok.body.results.map(r=>r.id),[recentRows.find(r=>r.collection===collection&&r.ciudad_id==='DOL').id],action);
    assert.deepEqual(ok.body.results[0].acciones_administrativas,[],action);
-  }else if(collection&&['pausar','eliminar','suspender'].includes(verb)){
-   const expectedState={suspender:'SUSPENDIDA',pausar:'PAUSADA',eliminar:'ELIMINADA'}[verb];
+  }else if(collection&&['pausar','eliminar','suspender','publicar','restablecer'].includes(verb)){
+   const expectedState={publicar:'LIBRE',restablecer:'LIBRE',suspender:'SUSPENDIDA',pausar:'PAUSADA',eliminar:'ELIMINADA'}[verb];
    assert.equal(h.rows[collection].get(ok.id).administracion_publicacion.estado,expectedState,action);
    assert.ok(h.writes.length>n,action);
   }else if(collection&&(verb==='modificar'||['PROMO','PUBLICIDAD'].includes(tipo))){
@@ -930,6 +989,10 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   assert.equal((await write([action])).body.updated,false);
   assert.equal((await write([],false)).status,200,action);
   current=await read();
+  if(editor){
+   const session=await worker.verifySubscriberSessionRaw143(h.env,new Request('https://ensayo.invalid/commerce?action=permisos_panel&id='+ok.id,{headers:{Authorization:'Bearer '+ok.body.token}}));
+   assert.equal(session.ok,false);
+  }
   assert.equal(current.personal.activo,false);
   assert.deepEqual(current.personal.acciones,[]);
  }
@@ -1072,7 +1135,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
   [['Farmacias.activar'],['inicio','farmacias'],[]],
   [['Farmacias.desactivar'],['inicio','farmacias'],[]],
   [['Empleo.consultar'],['inicio','empleo'],[]],
-  [['Empleo.aprobar'],['inicio'],[['EMPLEO','APROBAR','normal']]],
+  [['Empleo.aprobar'],['inicio','empleo'],[['EMPLEO','APROBAR','normal']]],
   [['Personal.consultar'],['inicio','moderadores'],[]],
   [['Personal.asignar administradores'],['inicio','moderadores'],[]],
   [['Catálogos.consultar'],['inicio'],[]],
@@ -1098,7 +1161,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
   assert.equal(visibleViews().includes(reserved),false,'vista reservada '+reserved);
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
- assert.equal(byId.get('ghVentaConfigTab').hidden,false);
+ assert.equal(byId.get('ghVentaConfigTab').hidden,true);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
 
  // 4) Controles de acciones en Publicaciones Recientes (ghPublicacionesV77): sólo renderiza acciones autorizadas.
@@ -1174,7 +1237,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  const principalTok=await worker.issue2(h.env,{sid:'PRINCIPAL',rol:'SUPERADMIN_PRINCIPAL',perfil:'PRINCIPAL',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  const superTok=await worker.issue2(h.env,{sid:'SUPER',rol:'SUPERADMIN',perfil:'SUPERADMIN',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  // Perfil inferior (ADMIN_LOCAL) incluso con las 43 facultades delegables activas.
- const allDelegable=[...worker.ROLE_SUPPORTED155].filter(action=>!action.startsWith('Comercial.')&&!action.startsWith('Catálogos/'));
+ const allDelegable=[...worker.ROLE_SUPPORTED155].filter(action=>!action.endsWith('.crear')&&!action.endsWith('.editar')&&action!=='Anunciantes.modificar'&&!action.startsWith('Comercial.')&&!action.startsWith('Catálogos/'));
  const pol=(await h.call('roles')).body;
  const polSaved=await h.call('roles',{},true,{roles:{...pol.roles,ADMINISTRADOR:allDelegable},revision:pol.revision});
  assert.equal(polSaved.status,200);
@@ -1206,44 +1269,44 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
 
  // 1) Territorio (4): crear, modificar, deshabilitar, habilitar
  await assertDenied('/superadmin/cities/create','POST',{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true});
- const tCreate=await dispatch('/superadmin/cities/create','POST',superTok,{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true});
+ const tCreate=await dispatch('/superadmin/cities/create','POST',principalTok,{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true});
  assert.equal(tCreate.status,200,JSON.stringify(tCreate.body));
  assert.equal(h.rows.ciudades.get('CAS')?.ciudad_visible,'Castelli');
  covered.add('Territorio.crear');
 
  await assertDenied('/superadmin/cities/CAS','PATCH',{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
- const tMod=await dispatch('/superadmin/cities/CAS','PATCH',superTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
+ const tMod=await dispatch('/superadmin/cities/CAS','PATCH',principalTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
  assert.equal(tMod.status,200);
  assert.equal(h.rows.ciudades.get('CAS')?.ciudad_visible,'Castelli Centro');
  covered.add('Territorio.modificar');
 
  await assertDenied('/superadmin/cities/CAS','PATCH',{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:false});
- const tDis=await dispatch('/superadmin/cities/CAS','PATCH',superTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:false});
+ const tDis=await dispatch('/superadmin/cities/CAS','PATCH',principalTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:false});
  assert.equal(tDis.status,200);
  assert.equal(h.rows.ciudades.get('CAS')?.activa,false);
  covered.add('Territorio.deshabilitar');
 
  await assertDenied('/superadmin/cities/CAS','PATCH',{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
- const tEn=await dispatch('/superadmin/cities/CAS','PATCH',superTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
+ const tEn=await dispatch('/superadmin/cities/CAS','PATCH',principalTok,{ciudad_visible:'Castelli Centro',pais_id:'ARG',provincia_id:'BA',activa:true});
  assert.equal(tEn.status,200);
  assert.equal(h.rows.ciudades.get('CAS')?.activa,true);
  covered.add('Territorio.habilitar');
 
  // 2) Catálogos (3): crear, modificar, eliminar (baja lógica)
  await assertDenied('/superadmin/catalogs/segmentos','POST',{segmento_id:'SEG-NEW',nombre:'Servicios',activo:true});
- const cCreate=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios',activo:true});
+ const cCreate=await dispatch('/superadmin/catalogs/segmentos','POST',principalTok,{segmento_id:'SEG-NEW',nombre:'Servicios',activo:true});
  assert.equal(cCreate.status,200,JSON.stringify(cCreate.body));
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.nombre,'Servicios');
  covered.add('Catálogos/segmentos.crear');
 
  await assertDenied('/superadmin/catalogs/segmentos','POST',{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:true});
- const cMod=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:true});
+ const cMod=await dispatch('/superadmin/catalogs/segmentos','POST',principalTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:true});
  assert.equal(cMod.status,200);
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.nombre,'Servicios Editado');
  covered.add('Catálogos/segmentos.modificar');
 
  await assertDenied('/superadmin/catalogs/segmentos','POST',{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:false});
- const cDel=await dispatch('/superadmin/catalogs/segmentos','POST',superTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:false});
+ const cDel=await dispatch('/superadmin/catalogs/segmentos','POST',principalTok,{segmento_id:'SEG-NEW',nombre:'Servicios Editado',activo:false});
  assert.equal(cDel.status,200);
  assert.equal(h.rows.segmentos.get('SEG-NEW')?.activo,false);
  covered.add('Catálogos/segmentos.eliminar');
@@ -1251,30 +1314,30 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  // 3) Anunciantes (1): crear
  const advOp='11111111-1111-4111-8111-111111111111';
  await assertDenied('/superadmin/advertisers/create','POST',{operacion_id:advOp,nombre:'Nuevo Comercio',ciudad_id:'DOL',nivel:'3',segmento_id:'SEG-1'});
- const aCreate=await dispatch('/superadmin/advertisers/create','POST',superTok,{operacion_id:advOp,nombre:'Nuevo Comercio',ciudad_id:'DOL',nivel:'3',segmento_id:'SEG-1'});
+ const aCreate=await dispatch('/superadmin/advertisers/create','POST',principalTok,{operacion_id:advOp,nombre:'Nuevo Comercio',ciudad_id:'DOL',nivel:'3',segmento_id:'SEG-1'});
  assert.equal(aCreate.status,200,JSON.stringify(aCreate.body));
  assert.ok(h.rows.anunciantes.get(aCreate.body.anunciante_id));
- covered.add('Anunciantes.crear');
+
  const removal={collection:'anunciantes',id:aCreate.body.anunciante_id,action:'eliminar'};
  const withoutDelete=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:allDelegable.filter(x=>x!=='Anunciantes.eliminar')},access_revision:h.rows.superadmins.get('A').access_revision,role_revision:polSaved.body.revision,sv:0});
  await assertDenied('/superadmin/publications/recent','POST',removal,withoutDelete);
- const removed=await dispatch('/superadmin/publications/recent','POST',superTok,removal);
+ const removed=await dispatch('/superadmin/publications/recent','POST',principalTok,removal);
  assert.equal(removed.status,200,JSON.stringify(removed.body));
  assert.equal(h.rows.anunciantes.get(removal.id).administracion_publicacion.estado,'ELIMINADA');
 
  // 4) Suscriptores (1): gestionar solicitudes (y verificación de que reset-access retirado no se reconstruye)
  await assertDenied('/superadmin/support/resolve','POST',{solicitud_id:'SUP-REC',estado:'CERRADA',nota:'Atendida'});
  await assertDenied('/superadmin/subscribers/B/reset-access','POST',{});
- const resetRetirado=await dispatch('/superadmin/subscribers/B/reset-access','POST',superTok,{});
+ const resetRetirado=await dispatch('/superadmin/subscribers/B/reset-access','POST',principalTok,{});
  assert.equal(resetRetirado.status,404);
- const sRec=await dispatch('/superadmin/support/resolve','POST',superTok,{solicitud_id:'SUP-REC',estado:'CERRADA',nota:'Caso histórico resuelto'});
+ const sRec=await dispatch('/superadmin/support/resolve','POST',principalTok,{solicitud_id:'SUP-REC',estado:'CERRADA',nota:'Caso histórico resuelto'});
  assert.equal(sRec.status,200,JSON.stringify(sRec.body));
  assert.equal(h.rows.solicitudes_soporte.get('SUP-REC')?.estado,'CERRADA');
  covered.add('Suscriptores.gestionar solicitudes');
 
  // 5) Edición superior efectiva de Eventos, Actividades, Publicidad, Promociones, Farmacias y Empleo (6)
  await assertDenied('/superadmin/advertisers/AN-RES/panel-access','POST',{});
- const panelRes=await dispatch('/superadmin/advertisers/AN-RES/panel-access','POST',superTok,{});
+ const panelRes=await dispatch('/superadmin/advertisers/AN-RES/panel-access','POST',principalTok,{});
  assert.equal(panelRes.status,200,JSON.stringify(panelRes.body));
  assert.ok(panelRes.body.token);
  const runPanel=async(path,body,tok)=>{
@@ -1291,10 +1354,10 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
   }catch(error){return {status:error.status||500,body:{message:error.message}};}
  };
  const panelModChecks=[
-  ['Eventos.modificar','/events-new',{action:'updateVipEvent',advertiserId:'AN-RES',payload:{evento_id:'EV-MOD',nombre_evento:'Evento Editado Superior',categoria_id:'CAT-EV',ciudad_id:'DOL',ciudad_ids:['DOL'],lugar:'Plaza Editada',direccion:'Plaza 100',fecha_desde:'2027-01-15',hora_inicio:'21:00'}},()=>assert.equal(h.rows.eventos.get('EV-MOD')?.nombre_evento,'Evento Editado Superior')],
-  ['Actividades.modificar','/actividades',{action:'guardar',advertiserId:'AN-RES',payload:{actividad_id:'AC-MOD',nombre:'Actividad Editada Superior',categoria:'Deportes',categoria_id:'CAT-AC',ciudad_id:'DOL',ciudad_ids:['DOL'],direccion:'Calle 2',horarios:[{dia:'LUNES',hora_inicio:'10:00',hora_fin:'11:00',ciudad_id:'DOL',lugar_texto:'Club Central',direccion:'Calle 2'}]}},()=>assert.equal(h.rows.actividades.get('AC-MOD')?.nombre,'Actividad Editada Superior')],
-  ['Publicidad.modificar','/publicidad',{action:'guardar',advertiserId:'AN-RES',payload:{publicidad_id:'PU-MOD',titulo:'Publicidad Editada Superior',formato:'IMAGEN',media:[{url:'https://ejemplo.invalid/banner.jpg'}],ciudades:['DOL'],ubicaciones:['U'],categorias:['U:CAT-PU']}},()=>assert.equal(h.rows.publicidades.get('PU-MOD')?.titulo,'Publicidad Editada Superior')],
-  ['Promociones.modificar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-MOD',promo:'Promo Editada Superior',ciudad_id:'DOL',ciudad_ids:['DOL']}},()=>assert.equal(h.rows.promos.get('PR-MOD')?.promo,'Promo Editada Superior')]
+  ['Eventos.editar','/events-new',{action:'updateVipEvent',advertiserId:'AN-RES',payload:{evento_id:'EV-MOD',nombre_evento:'Evento Editado Superior',categoria_id:'CAT-EV',ciudad_id:'DOL',ciudad_ids:['DOL'],lugar:'Plaza Editada',direccion:'Plaza 100',fecha_desde:'2027-01-15',hora_inicio:'21:00'}},()=>assert.equal(h.rows.eventos.get('EV-MOD')?.nombre_evento,'Evento Editado Superior')],
+  ['Actividades.editar','/actividades',{action:'guardar',advertiserId:'AN-RES',payload:{actividad_id:'AC-MOD',nombre:'Actividad Editada Superior',categoria:'Deportes',categoria_id:'CAT-AC',ciudad_id:'DOL',ciudad_ids:['DOL'],direccion:'Calle 2',horarios:[{dia:'LUNES',hora_inicio:'10:00',hora_fin:'11:00',ciudad_id:'DOL',lugar_texto:'Club Central',direccion:'Calle 2'}]}},()=>assert.equal(h.rows.actividades.get('AC-MOD')?.nombre,'Actividad Editada Superior')],
+  ['Publicidad.editar','/publicidad',{action:'guardar',advertiserId:'AN-RES',payload:{publicidad_id:'PU-MOD',titulo:'Publicidad Editada Superior',formato:'IMAGEN',media:[{url:'https://ejemplo.invalid/banner.jpg'}],ciudades:['DOL'],ubicaciones:['U'],categorias:['U:CAT-PU']}},()=>assert.equal(h.rows.publicidades.get('PU-MOD')?.titulo,'Publicidad Editada Superior')],
+  ['Promociones.editar','/promos',{action:'updatePromo',advertiserId:'AN-RES',payload:{promo_id:'PR-MOD',promo:'Promo Editada Superior',ciudad_id:'DOL',ciudad_ids:['DOL']}},()=>assert.equal(h.rows.promos.get('PR-MOD')?.promo,'Promo Editada Superior')]
  ];
  for(const [faculty,path,body,verifyPersisted] of panelModChecks){
   const beforeOther=h.writes.length;
@@ -1308,79 +1371,79 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
   const rOk=await runPanel(path,body,panelRes.body.token);
   assert.equal(rOk.status,200,faculty+' modificación superior: '+JSON.stringify(rOk.body));
   verifyPersisted();
-  covered.add(faculty);
+  assert.equal(worker.roleActionStatus155()[faculty].estado,'DELEGABLE');
  }
- // Empleo.modificar: alta inicial y modificación efectiva vía panel superior, más rechazos sin escrituras
+ // Empleo.editar: alta inicial y modificación efectiva vía panel superior, más rechazos sin escrituras
  {
   const empBase={nombre:'Comercio Reservado',tipo:'OFREZCO',area:'Comercio y ventas',puesto:'Vendedor Original',descripcion:'Descripción inicial',modalidad:'PRESENCIAL',disponibilidad:'A_CONVENIR',ciudad_id:'DOL',ciudad_ids:['DOL'],contacto:{whatsapp:'5492245000000'},contacto_publico:true};
   const empSeed=await runPanel('/empleo',{action:'guardar',anunciante_id:'AN-RES',payload:empBase},panelRes.body.token);
-  assert.equal(empSeed.status,200,'Empleo.modificar semilla: '+JSON.stringify(empSeed.body));
+  assert.equal(empSeed.status,200,'Empleo.editar semilla: '+JSON.stringify(empSeed.body));
   const empRecordId=empSeed.body.publicacion.record_id;
   assert.equal(h.rows.empleos.get(empRecordId)?.puesto,'Vendedor Original');
   const empEditBody={action:'guardar',anunciante_id:'AN-RES',payload:{...empBase,puesto:'Vendedor Editado Superior',descripcion:'Descripción editada'}};
   const beforeOther=h.writes.length;
   const rOther=await runPanel('/empleo',{...empEditBody,anunciante_id:'OTRO'},panelRes.body.token);
-  assert.ok([401,403].includes(rOther.status),'Empleo.modificar otro anunciante obtuvo '+rOther.status);
-  assert.equal(h.writes.length,beforeOther,'Empleo.modificar otro anunciante sin escrituras');
+  assert.ok([401,403].includes(rOther.status),'Empleo.editar otro anunciante obtuvo '+rOther.status);
+  assert.equal(h.writes.length,beforeOther,'Empleo.editar otro anunciante sin escrituras');
   const beforeLocal=h.writes.length;
   const rLocal=await runPanel('/empleo',empEditBody,localTok);
-  assert.ok([401,403].includes(rLocal.status),'Empleo.modificar con ADMIN_LOCAL obtuvo '+rLocal.status);
-  assert.equal(h.writes.length,beforeLocal,'Empleo.modificar con ADMIN_LOCAL sin escrituras');
+  assert.ok([401,403].includes(rLocal.status),'Empleo.editar con ADMIN_LOCAL obtuvo '+rLocal.status);
+  assert.equal(h.writes.length,beforeLocal,'Empleo.editar con ADMIN_LOCAL sin escrituras');
   const rOk=await runPanel('/empleo',empEditBody,panelRes.body.token);
-  assert.equal(rOk.status,200,'Empleo.modificar modificación superior: '+JSON.stringify(rOk.body));
+  assert.equal(rOk.status,200,'Empleo.editar modificación superior: '+JSON.stringify(rOk.body));
   assert.equal(h.rows.empleos.get(empRecordId)?.puesto,'Vendedor Editado Superior');
   assert.equal(h.rows.empleos.get(empRecordId)?.ediciones,1);
-  covered.add('Empleo.modificar');
+  assert.equal(worker.roleActionStatus155()['Empleo.editar'].estado,'DELEGABLE');
  }
 
  // 6) Farmacias.configurar (1): configuración comercial del anunciante
  const revCom=await worker.commercialRevisionInternal(h.rows.anunciantes_administracion.get('AN-RES'));
  await assertDenied('/superadmin/advertisers/AN-RES/save','POST',{commercial:{revision_comercial:revCom,funcionalidades:'EVENTOS,TURNOS_FARMA',funcionalidades_config:{TURNOS_FARMA:{ciudades:['DOL']}}}});
- const fCfg=await dispatch('/superadmin/advertisers/AN-RES/save','POST',superTok,{commercial:{revision_comercial:revCom,funcionalidades:'EVENTOS,TURNOS_FARMA',funcionalidades_config:{TURNOS_FARMA:{ciudades:['DOL']}}}});
+ const fCfg=await dispatch('/superadmin/advertisers/AN-RES/save','POST',principalTok,{commercial:{revision_comercial:revCom,funcionalidades:'EVENTOS,TURNOS_FARMA',funcionalidades_config:{TURNOS_FARMA:{ciudades:['DOL']}}}});
  assert.equal(fCfg.status,200,JSON.stringify(fCfg.body));
  assert.ok(String(h.rows.anunciantes_administracion.get('AN-RES')?.funcionalidades||'').includes('TURNOS_FARMA'));
  covered.add('Farmacias.configurar');
 
  // 7) Contenido +18 (3): consultar, aprobar, rechazar
  await assertDenied('/superadmin/adult-review','GET');
- const adList=await dispatch('/superadmin/adult-review','GET',superTok);
+ const adList=await dispatch('/superadmin/adult-review','GET',principalTok);
  assert.equal(adList.status,200,JSON.stringify(adList.body));
  assert.equal(adList.body.results[0].id,'EV-18-A');
  covered.add('Contenido +18.consultar');
 
  await assertDenied('/superadmin/adult-review','POST',{tipo:'EVENTO',id:'EV-18-A',decision:'APROBAR'});
- const adOk=await dispatch('/superadmin/adult-review','POST',superTok,{tipo:'EVENTO',id:'EV-18-A',decision:'APROBAR'});
+ const adOk=await dispatch('/superadmin/adult-review','POST',principalTok,{tipo:'EVENTO',id:'EV-18-A',decision:'APROBAR'});
  assert.equal(adOk.status,200,JSON.stringify(adOk.body));
  assert.equal(h.rows.eventos.get('EV-18-A')?.revision_adulto,'APROBADO');
  covered.add('Contenido +18.aprobar');
 
  await assertDenied('/superadmin/adult-review','POST',{tipo:'EVENTO',id:'EV-18-R',decision:'RECHAZAR'});
- const adRej=await dispatch('/superadmin/adult-review','POST',superTok,{tipo:'EVENTO',id:'EV-18-R',decision:'RECHAZAR'});
+ const adRej=await dispatch('/superadmin/adult-review','POST',principalTok,{tipo:'EVENTO',id:'EV-18-R',decision:'RECHAZAR'});
  assert.equal(adRej.status,200,JSON.stringify(adRej.body));
  assert.equal(h.rows.eventos.get('EV-18-R')?.revision_adulto,'RECHAZADO');
  covered.add('Contenido +18.rechazar');
 
  // 8) Soporte (4): consultar, atender, resolver, cerrar
  await assertDenied('/superadmin/support/requests?estado=ABIERTAS','GET');
- const supList=await dispatch('/superadmin/support/requests?estado=ABIERTAS','GET',superTok);
+ const supList=await dispatch('/superadmin/support/requests?estado=ABIERTAS','GET',principalTok);
  assert.equal(supList.status,200,JSON.stringify(supList.body));
  assert.ok(supList.body.results.some(r=>r.solicitud_id==='SUP-1'));
  covered.add('Soporte.consultar');
 
  await assertDenied('/superadmin/support/reply','POST',{solicitud_id:'SUP-1',texto:'Respuesta',request_key:'22222222-2222-4222-8222-222222222222'},localTok,[401,403]);
- const supReply=await dispatch('/superadmin/support/reply','POST',superTok,{solicitud_id:'SUP-1',texto:'En revisión',request_key:'22222222-2222-4222-8222-222222222222'});
+ const supReply=await dispatch('/superadmin/support/reply','POST',principalTok,{solicitud_id:'SUP-1',texto:'En revisión',request_key:'22222222-2222-4222-8222-222222222222'});
  assert.equal(supReply.status,200,JSON.stringify(supReply.body));
  assert.equal(h.rows.solicitudes_soporte_mensajes.size,1);
  covered.add('Soporte.atender');
 
  await assertDenied('/superadmin/support/resolve','POST',{solicitud_id:'SUP-1',estado:'EN_ATENCION',nota:'Tomado'});
- const supRes=await dispatch('/superadmin/support/resolve','POST',superTok,{solicitud_id:'SUP-1',estado:'EN_ATENCION',nota:'Tomado'});
+ const supRes=await dispatch('/superadmin/support/resolve','POST',principalTok,{solicitud_id:'SUP-1',estado:'EN_ATENCION',nota:'Tomado'});
  assert.equal(supRes.status,200,JSON.stringify(supRes.body));
  assert.equal(h.rows.solicitudes_soporte.get('SUP-1')?.estado,'EN_ATENCION');
  covered.add('Soporte.resolver');
 
  await assertDenied('/superadmin/support/resolve','POST',{solicitud_id:'SUP-1',estado:'CERRADA',nota:'Cerrado'});
- const supClose=await dispatch('/superadmin/support/resolve','POST',superTok,{solicitud_id:'SUP-1',estado:'CERRADA',nota:'Resuelto y cerrado'});
+ const supClose=await dispatch('/superadmin/support/resolve','POST',principalTok,{solicitud_id:'SUP-1',estado:'CERRADA',nota:'Resuelto y cerrado'});
  assert.equal(supClose.status,200,JSON.stringify(supClose.body));
  assert.equal(h.rows.solicitudes_soporte.get('SUP-1')?.estado,'CERRADA');
  covered.add('Soporte.cerrar');
@@ -1392,7 +1455,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  covered.add('Configuración.consultar');
 
  await assertDenied('/superadmin/roles','POST',{roles:{},revision:'x'});
- await assertDenied('/superadmin/roles','POST',{roles:{},revision:'x'},superTok);
+ await assertDenied('/superadmin/roles','POST',{roles:{},revision:'x'},superTok,[401]);
  const curRoles=await dispatch('/superadmin/roles','GET',principalTok);
  const nextRoles={...curRoles.body.roles,ADMINISTRADOR:['Eventos.consultar']};
  const cfgPost=await dispatch('/superadmin/roles','POST',principalTok,{roles:nextRoles,revision:curRoles.body.revision});
@@ -1405,7 +1468,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
 
  // 10) Auditoría (1): consultar (diagnósticos privados exclusivos de SUPERADMIN_PRINCIPAL)
  await assertDenied('/superadmin/diagnostics/session','POST',{},localTokAfterCfg);
- await assertDenied('/superadmin/diagnostics/session','POST',{},superTok);
+ await assertDenied('/superadmin/diagnostics/session','POST',{},superTok,[401]);
  const diag=await dispatch('/superadmin/diagnostics/session','POST',principalTok,{});
  assert.equal(diag.status,200,JSON.stringify(diag.body));
  assert.ok(diag.body.capability);
@@ -1413,11 +1476,11 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  assert.equal(diagVal.status,200);
  covered.add('Auditoría.consultar');
 
- // The three historical catalog operations remain tested here with an actor
- // lacking catalog grants; the granular positive/negative circuit is above.
+ await assertDenied('/superadmin/catalogs/prices','POST',{revision:1},localTokAfterCfg);
+ assert.equal(worker.commercialPermission155({rol:'SUPERADMIN_PRINCIPAL'},'modificar'),true);covered.add('Comercial.modificar');
  const reserved=Object.keys(worker.ROLE_RESERVED155);
  assert.deepEqual([...covered].filter(key=>!key.startsWith('Catálogos/')).sort(),reserved.sort());
- assert.equal(covered.size,25);
+ assert.equal(covered.size,reserved.length+3);
 });
 
 // La asignación se guarda en la autoridad existente y cada sesión conserva su propio alcance.
@@ -1445,24 +1508,24 @@ test('Corrección #125: comercial consulta y calcula sin modificación ni contra
  for(const perfil of ['LIDER_TERRITORIAL','ASESOR_COMERCIAL']){
   const auth={rol:'ADMIN_LOCAL',perfil,permisos:{acciones:['Comercial.consultar','Comercial.calcular','Comercial.modificar']}};
   for(const path of ['/superadmin/catalogs/prices','/superadmin/catalogs/niveles_anunciante','/superadmin/catalogs/functional-settings']){
-   assert.equal(worker.delegatedCommercial155(auth,path,'GET'),true);assert.equal(worker.delegatedCommercial155(auth,path,'POST'),false);
+   assert.equal(worker.delegatedCommercial155(auth,path,'GET'),!path.endsWith('niveles_anunciante'));assert.equal(worker.delegatedCommercial155(auth,path,'POST'),false);
   }
   assert.equal(worker.delegatedCommercial155(auth,'/superadmin/sales/quote','POST'),true);
   assert.equal(worker.delegatedCommercial155(auth,'/superadmin/sales/contracts/close','POST'),false);
  }
  const admin={rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',permisos:{acciones:['Comercial.consultar']}};
  assert.equal(worker.commercialPermission155(admin,'modificar'),false);
- assert.equal(worker.commercialPermission155({...admin,permisos:{acciones:['Comercial.modificar']}},'modificar'),true);
+ assert.equal(worker.commercialPermission155({...admin,permisos:{acciones:['Comercial.modificar']}},'modificar'),false);
 });
 
 test('157: el registro exige acciones efectivas para los siete roles, incluso al ampliarse',async()=>{
  const {internos,anunciantes}=worker.roleMatrix155();
- assert.equal(internos.length,4);
+ assert.equal(internos.length,3);
  assert.equal(anunciantes.length,3);
- const general=internos.find(row=>row.rol==='SUPERADMIN');
+ assert.ok(!internos.some(row=>row.rol.startsWith('SUPERADMIN')));
  for(const [key,spec] of Object.entries(worker.roleActionStatus155())){
-  assert.equal(general.facultades.includes(key),spec.estado!=='INAPLICABLE',key);
-  assert.equal(internos.slice(1).some(row=>row.facultades.includes(key)),spec.estado==='DELEGABLE',key);
+  assert.equal(worker.isTopAdmin2({rol:'SUPERADMIN_PRINCIPAL',permisos:{acciones:[]}}),true);
+  assert.equal(internos.some(row=>row.facultades.includes(key)),spec.estado==='DELEGABLE',key);
  }
  const remove='modificar_datos.eliminar anuncio propio';
  for(const row of anunciantes)assert.equal(row.facultades.includes(remove),row.rol==='PROPIETARIO');
@@ -1535,30 +1598,27 @@ test('250: un catálogo y un rol nuevos aparecen desde sus definiciones, sin oto
   .replace('const ROLE_PROFILES250={','const ROLE_PROFILES250={\n INSPECTOR:{nombre:"Inspector",asignar:"asignar inspectores",asignadores:["ADMINISTRADOR"]},');
  const impl=await import('data:text/javascript;base64,'+Buffer.from(code+'\nexport {roleMatrix155,roleGrants155,roleSupports155,roleCanAssign155,roleActionStatus155};').toString('base64'));
  const key='Catálogos/prueba_250.consultar';
- assert.ok(impl.roleMatrix155().internos[0].facultades.includes(key));
- assert.ok(impl.roleMatrix155().internos.find(row=>row.rol==='INSPECTOR').facultades.includes(key));
- assert.ok(impl.roleSupports155('INSPECTOR',key));
+ assert.ok(!impl.roleMatrix155().internos[0].facultades.includes(key));
+ assert.ok(!impl.roleMatrix155().internos.find(row=>row.rol==='INSPECTOR').facultades.includes(key));
+ assert.ok(!impl.roleSupports155('INSPECTOR',key));
  assert.ok(!impl.roleGrants155(['Catálogos.consultar']).includes(key));
- assert.equal(impl.roleActionStatus155()['Catálogos/prueba_250.modificar'].estado,'DELEGABLE');
+ assert.equal(impl.roleActionStatus155()['Catálogos/prueba_250.modificar'],undefined);
  assert.equal(impl.roleCanAssign155({rol:'SUPERADMIN_PRINCIPAL'},'INSPECTOR'),true);
  assert.equal(impl.roleCanAssign155({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',permisos:{acciones:[]}},'INSPECTOR'),false);
  assert.equal(impl.roleCanAssign155({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',permisos:{acciones:['Personal.asignar inspectores']}},'INSPECTOR'),true);
 });
 
-test('250: clasificación de mutación y jurisdicción no se obtienen de la petición del cliente',async()=>{
- const impl=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {requireCatalogMutation250,catalogRequestRead250,advertiserActionRoute155};').toString('base64'));
- const grant=(type,op)=>({acciones:['Catálogos/'+type+'.'+op],ciudades:['DOL']});
- const current={segmento_id:'SEG',nombre:'A',activo:true},next={segmento_id:'SEG',nombre:'B',activo:true};
- assert.doesNotThrow(()=>impl.requireCatalogMutation250(grant('segmentos','crear'),'segmentos',null,next));
- assert.throws(()=>impl.requireCatalogMutation250(grant('segmentos','crear'),'segmentos',current,next),e=>e.status===403);
- assert.doesNotThrow(()=>impl.requireCatalogMutation250(grant('segmentos','modificar'),'segmentos',current,next));
- assert.throws(()=>impl.requireCatalogMutation250(grant('segmentos','modificar'),'segmentos',current,{activo:false}),e=>e.status===403);
- assert.throws(()=>impl.requireCatalogMutation250(grant('segmentos','eliminar'),'segmentos',current,{nombre:'C',activo:false}),e=>e.status===403);
- assert.doesNotThrow(()=>impl.requireCatalogMutation250(grant('segmentos','eliminar'),'segmentos',current,{activo:false}));
- assert.throws(()=>impl.requireCatalogMutation250(grant('nodos','modificar'),'nodos',{ciudad_id:'BAL'},{ciudad_id:'DOL'}),e=>e.status===403);
- const path='/superadmin/catalogs/segmentos',auth={rol:'ADMIN_LOCAL',permisos:{acciones:['Catálogos/segmentos.modificar']}};
- assert.equal(impl.catalogRequestRead250(auth,path,new URL('https://ensayo.invalid'+path)),false);
- assert.equal(impl.catalogRequestRead250(auth,path,new URL('https://ensayo.invalid'+path+'?operacion=modificar')),true);
+test('252: deniega catálogos aunque la sesión anterior incluya facultades y el cliente declare otra operación',async t=>{
+ const h=setup(t);await prepareCanonical(h);
+ const saved=await grantCanonical(h);assert.equal(saved.status,200);
+ for(const type of Object.keys(worker.defs)){
+  const token=await worker.issue2(h.env,{sid:'A',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:['crear','consultar','modificar','eliminar'].map(op=>'Catálogos/'+type+'.'+op)},sv:0,access_revision:h.rows.superadmins.get('A').access_revision,role_revision:(await h.call('roles')).body.revision});
+  const path='/superadmin/catalogs/'+type;
+  for(const method of ['POST','GET']){
+   const request=new Request('https://ensayo.invalid'+path+'?operacion=modificar',{method,headers:{Authorization:'Bearer '+token}});
+   assert.equal((await worker.roleGate155({path,request,env:h.env})).status,403);
+  }
+ }
 });
 
 test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de inactivos) y consumo de consulta',async t=>{
@@ -1659,4 +1719,69 @@ test('250: ruteo administrativo declarativo y correspondencia de interfaz GH (Fa
  assert.ok(html.includes('function ghFarmaciaForm250('));
  assert.ok(html.includes("incluir_inactivos:'1'"));
  assert.ok(html.includes("action.startsWith('Personal.asignar ')"));
+});
+
+for(const perfil of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'])test('252 editores delegados y jurisdicción de origen y destino · '+perfil,async t=>{
+ const h=setup(t),{env,rows,sourceDb:db}=h;
+ await prepareCanonical(h);
+ const policy=(await h.call('roles')).body;
+ const routes=[
+  ['Eventos','/events-new','createvipevent','updatevipevent','eventos','evento_id','evento_programacion'],
+  ['Promociones','/promos','createpromo','updatepromo','promos','promo_id'],
+  ['Actividades','/actividades','guardar','guardar','actividades','actividad_id','actividad_horarios'],
+  ['Publicidad','/publicidad','guardar','guardar','publicidades','publicidad_id','publicidad_segmentacion'],
+  ['Empleo','/empleo','guardar','guardar','empleos','empleo_id']
+ ];
+ const grants=routes.flatMap(([area])=>[area+'.crear',area+'.editar']);
+ const saved=await h.call('roles',{},true,{roles:{...policy.roles,[perfil]:grants,LIDER_TERRITORIAL:grants},revision:policy.revision});
+ assert.equal(saved.status,200);
+ const assign=(sid,role,acciones)=>h.call('access',{},true,{suscriptor_id:sid,perfil:role,activo:true,ciudades:['DOL'],acciones,...(role==='ASESOR_COMERCIAL'?{lider_territorial_id:'B'}:{})});
+ rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',activo:true,nombre:'Líder'});
+ if(perfil==='ASESOR_COMERCIAL')assert.equal((await assign('B','LIDER_TERRITORIAL',grants)).status,200);
+ rows.anunciantes_sedes=new Map();
+ rows.anunciantes.set('AD',{id:'AD',ciudad_id:'DOL'});
+ rows.anunciantes_administracion.set('AD',{id:'AD',nivel:4,funcionalidades:'EVENTOS,PROMOS,ACTIVIDADES,PUBLICIDAD,EMPLEO'});
+ const cache={get:async()=>null,put:async()=>{}};
+ const failures=[];
+ for(const [area,path,create,edit,collection,field,relation] of routes){
+  for(const verb of ['crear','editar']){
+   const acciones=[area+'.'+verb];
+   const assigned=await assign('A',perfil,acciones);
+   assert.equal(assigned.status,200,JSON.stringify(assigned.body));
+   const admin=await worker.issue2(env,{sid:'A',rol:'ADMIN_LOCAL',perfil,ciudades:['DOL'],permisos:{acciones},access_revision:rows.superadmins.get('A').access_revision,role_revision:saved.body.revision,sv:0});
+   const url=new URL('https://ensayo.invalid/superadmin/advertisers/AD/panel-access');
+   const request=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+admin}});
+   const panel=await worker.routeAdvertiserAccess155({path:url.pathname,url,request,env,db,cache});
+   const {token,message}=await panel.json();assert.ok(token,message);
+   rows[collection]=new Map();
+   if(relation)rows[relation]=new Map();
+   const check=async(operation,city,expected,reason)=>{
+    const payload={ciudad_id:city,titulo:'Prueba',...(operation==='editar'?{[field]:'X'}:{})};
+    const body={action:operation==='editar'?edit:create,advertiserId:'AD',anunciante_id:'AD',payload};
+    const url=new URL('https://ensayo.invalid'+path);
+    const request=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+    let status;
+    try{
+     const ctx={path,url,request,env,db,cache};
+     if(path==='/empleo'){
+      const session=await worker.verifySubscriberSessionRaw143(env,request);
+      status=session.ok&&worker.advertiserActionAllowed155(session,'AD','empleo',[operation])?200:403;
+      if(status===200&&reason==='origen'){const owner=await worker.empOwner109(ctx,'AD');rows.empleos.set(owner.record,row);await worker.routeEmpleo109(ctx);}
+     }else status=(await worker.advertiserActionGate155(ctx))?.status||200;
+    }catch(e){status=e.status||String(e);}
+    if(status!==expected)failures.push([area,verb,reason,status]);
+   };
+   const row={anunciante_id:'AD',ciudad_id:'DOL',[field]:'X'};
+   rows[collection].set('X',row);
+   if(relation)rows[relation].set('R',{[field]:'X',ciudad_id:'DOL'});
+   await check(verb,'DOL',200,'permitido');
+   await check(verb,'BAL',403,'destino');
+   await check(verb==='crear'?'editar':'crear','DOL',403,'otra operación');
+   if(verb==='editar'){
+    if(relation)rows[relation].get('R').ciudad_id='BAL';else row.ciudad_id='BAL';
+    await check(verb,'DOL',403,'origen');
+   }
+  }
+ }
+ assert.deepEqual(failures,[],JSON.stringify(failures));
 });
