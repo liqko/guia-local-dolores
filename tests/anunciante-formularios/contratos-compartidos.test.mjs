@@ -54,7 +54,9 @@ test('abrir un catálogo no hace escrituras KV aunque falte el parámetro genera
  const begin=worker.indexOf('async function getCommerceCatalogs(cache)');
  const end=worker.indexOf('async function getEventosCatalogs(cache)',begin);
  assert.ok(begin>=0&&end>begin);
- const getCommerceCatalogs=new Function('KEYS',worker.slice(begin,end)+'return getCommerceCatalogs;')({commerce:'catalogs:commerce:v1'});
+ const scopeStart=worker.indexOf('const EFEM_LEGACY251='),scopeEnd=worker.indexOf('/** @param {GLDEfemPermissionAdmin231',scopeStart);
+ assert.ok(scopeStart>=0&&scopeEnd>scopeStart);
+ const getCommerceCatalogs=new Function('KEYS','const active2=row=>row.activo!==false;'+worker.slice(scopeStart,scopeEnd)+worker.slice(begin,end)+'return getCommerceCatalogs;')({commerce:'catalogs:commerce:v1'});
  const operations=[];
  const cache={
   get:async key=>{
@@ -67,4 +69,20 @@ test('abrir un catálogo no hace escrituras KV aunque falte el parámetro genera
  const response=await getCommerceCatalogs(cache);
  assert.ok(response.niveles_anunciante.some(row=>row.nivel_id==='CONFIG_GENERAL_ANUNCIANTES'));
  assert.ok(!operations.some(([op])=>op==='put'),'Leer una configuración no debe escribir KV');
+});
+
+test('acciones visibles de ficha, sedes y efemérides se actualizan con la autorización',()=>{
+ const start=html.indexOf('  function actualizarAccionesPanel155()');
+ const end=html.indexOf("  document.addEventListener('click'",start);
+ assert(start>0&&end>start);
+ const style={},draft={checked:false};
+ const document={getElementById:id=>id==='efem-borrador'?draft:style};
+ const render=new Function('document','relacionPermiteAccion155',
+  'const accionesControles155={},guardarAcciones155={};'+html.slice(start,end)+';actualizarAccionesPanel155();');
+ render(document,()=>false);
+ for(const selector of ['.btn-agregar-sede','.btn-duplicar-sede','.btn-eliminar-sede','#btnReactivarAnuncio','#btnDesactivarAnuncio','#btnRenovarAnuncio'])assert(style.textContent.includes(selector));
+ assert(draft.disabled&&draft.checked);
+ render(document,()=>true);
+ assert.equal(style.textContent,'');
+ assert.equal(draft.disabled,false);
 });

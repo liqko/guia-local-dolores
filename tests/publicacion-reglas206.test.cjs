@@ -167,10 +167,10 @@ test('no existe una ruta heredada duplicada de panel de Eventos y Publicidad',()
  assert.match(active,/publicidadPanelDataV2\(/);
 });
 
-test('alta completa conserva el circuito previo de reclamo y alta básica',()=>{
+test('alta completa conserva alta básica y retira recepción de reclamos sin borrar su resolución histórica',()=>{
  const route=worker.slice(worker.indexOf("if(body.action!=='solicitar_anunciante')"),worker.indexOf("const LEGACY_ADVERTISER_TERMS_V81",worker.indexOf("if(body.action!=='solicitar_anunciante')")));
  assert.match(route,/===['"]RECLAMAR['"]/);
- assert.match(route,/solicitudes_anunciante/);
+ assert.doesNotMatch(route,/db\.patch\('solicitudes_anunciante'/);assert.match(route,/RECLAMAR[^\n]*410/);assert.match(worker,/getVersioned\("solicitudes_anunciante"/);
  assert.match(route,/const submitted=Array\.isArray\(body\.sedes\)\?body\.sedes:null/);
  assert.match(route,/submitted\|\|\[\{ciudad_id:body\.ciudad/);
  assert.match(route,/await commitOwnership155\(\{[^\n]*creation\}/);

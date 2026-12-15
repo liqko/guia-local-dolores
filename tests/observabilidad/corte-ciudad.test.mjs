@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { prepareCityBooks } from '../../scripts/preparar-paquete-ciudad.mjs';
 import { aplicarCorte, ultimoCorte } from '../../scripts/aplicar-corte-paquetes-ciudad.mjs';
 import bookTools from '../../plataforma/paquete-ciudad.js';
-import {accessBinding201} from './access-fixture201.mjs';
+import {accessBinding201,setupRoles192} from './access-fixture201.mjs';
 
 import {source} from './worker-source.mjs';
 const candidateWorker = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
@@ -249,7 +249,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   // En el fixture, la llamada interna conserva los mismos contadores del Worker.
   const fixture=cloudflareAuthority?source.replace(publicRoute,
     "if(path==='/fixture/scheduled-cut')return await traced(await handleCityBookCut223({data:await request.json(),env,report}));"+publicRoute):source;
-  const { default:worker, exportCityBookCut, cityBookIdentity } = await import('data:text/javascript;base64,'+Buffer.from(fixture).toString('base64'));
+  const { default:worker, exportCityBookCut, cityBookIdentity, roleActor192 } = await import('data:text/javascript;base64,'+Buffer.from(fixture+'\nexport {roleActor192};').toString('base64'));
   const { publicarPaquetes } = await import('../../scripts/publicar-paquetes-ciudad.mjs');
   const { generateKeyPairSync, sign, createHmac } = await import('node:crypto');
   const { publicKey, privateKey } = generateKeyPairSync('rsa',{modulusLength:2048});
@@ -277,7 +277,10 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   const raw = new Map([['territorio:public:v1',{ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]}]]);
   const actors = new Map(),calls=[];
   const env={GLD_CITY_BOOK_CAPTURE:'1',GLD_CACHE_KV:{get:async key=>raw.has(key)?JSON.stringify(raw.get(key)):null,put:async(key,value)=>raw.set(key,JSON.parse(value)),list:async({prefix})=>({keys:[...raw.keys()].filter(name=>name.startsWith(prefix)).map(name=>({name})),list_complete:true})}};
+  const roles=setupRoles192(t,candidateWorker);
+  await roleActor192(roles.env,{kind:'prepare-authorization'});
   env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){
+    if(name==='internal-role-directory-v192')return roles.env.GLD_PUBLIC_CACHE.get(name);
     if(!actors.has(name)){
       const db=new DatabaseSync(':memory:');
       t.after(()=>db.close());
@@ -436,7 +439,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
   let initialLease,originalReleaseVersion;
   const secret='fixture-publicacion-expresa';
   const adminCall=(body,role='SUPERADMIN_PRINCIPAL')=>{
-    const payload=enc({sid:'principal-fixture',rol:role,persistent:true});
+    const payload=enc({sid:role==='ADMIN_LOCAL'?'delegado-fixture':'principal-fixture',rol:role,persistent:true,...(role==='ADMIN_LOCAL'?{perfil:'ADMINISTRADOR'}:{})});
     const sig=createHmac('sha256',secret).update(payload).digest('base64url');
     return worker.fetch(new Request('https://worker.invalid/superadmin/publication/exceptions',{
       method:body?'POST':'GET',headers:{Authorization:'Bearer '+payload+'.'+sig,'Content-Type':'application/json'},
@@ -468,7 +471,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
       method:'POST',headers:{Authorization:'Bearer '+urgentIdentity},body:JSON.stringify({op:'urgent',cutoff,scope})
     }),env);
     assert.equal((await attempt(requestScope)).status,403);
-    assert.equal((await adminCall({action:'autorizar',confirmar:true,scope,reason:'Validación',until:clock+300000},'SUPERADMIN')).status,403);
+    assert.equal((await adminCall({action:'autorizar',confirmar:true,scope,reason:'Validación',until:clock+300000},'SUPERADMIN')).status,401);
+    assert.equal((await adminCall({action:'autorizar',confirmar:true,scope,reason:'Validación',until:clock+300000},'ADMIN_LOCAL')).status,403);
     await authorize(scope);
     assert.equal((await attempt(requestScope.map(entry=>({...entry,ids:[...entry.ids,'fuera-de-alcance']})))).status,403);
   }
@@ -871,7 +875,8 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(issued.status,200,await issued.clone().text());
     const exception=(await issued.json()).current.id;
     const run=()=>adminCall({action:'ejecutar',confirmar:true,exception});
-    assert.equal((await adminCall({action:'ejecutar',confirmar:true,exception},'SUPERADMIN')).status,403);
+    assert.equal((await adminCall({action:'ejecutar',confirmar:true,exception},'SUPERADMIN')).status,401);
+    assert.equal((await adminCall({action:'ejecutar',confirmar:true,exception},'ADMIN_LOCAL')).status,403);
     assert.equal(releasePosts,0);
     calls.length=0;
     const uncertain=await run();

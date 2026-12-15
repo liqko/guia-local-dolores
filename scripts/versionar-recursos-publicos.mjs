@@ -4,6 +4,17 @@ import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
 import {join,basename} from 'node:path';
 import {pathToFileURL} from 'node:url';
 
+// Un único favicon para todas las entradas, incluido el HTML de error publicado.
+export async function prepararFavicons(stage,logo='/plataforma/assets/marca/logo-nuevo-ar.webp'){
+ const pages=(await readdir(join(stage,'plataforma'))).filter(p=>p.endsWith('.html')).map(p=>join(stage,'plataforma',p));
+ if((await readdir(stage)).includes('404.html'))pages.push(join(stage,'404.html'));
+ const tag='<link rel="icon" type="image/webp" href="'+logo+'">';
+ for(const file of pages){
+  const html=await readFile(file,'utf8');
+  const next=html.replace(/<head\b[^>]*>[\s\S]*?<\/head>/i,head=>head.replace(/<link\b[^>]*\brel\s*=\s*["'](?:shortcut )?icon["'][^>]*>/gi,'').replace(/<head\b[^>]*>/i,opening=>opening+tag));
+  if(next!==html)await writeFile(file,next);
+ }
+}
 export async function versionarRecursos(stage){
  const prefix='/plataforma/assets/app/';
  const files=new Map();
@@ -24,6 +35,8 @@ export async function versionarRecursos(stage){
  const fondo=await publish(brand+'fondo-ciudad.webp');
  files.set(brand+'fondo-ciudad.jpg',fondo);
  for(const name of ['pie-acp-media.png','pie-whatsapp.svg','pie-maildotru.svg','pie-facebook.svg','pie-instagram.svg','pie-telegram.svg'])await publish(brand+name);
+ // Las dos marcas del ecosistema conservan exactamente los WebP ya embebidos.
+ for(const name of ['ecosistema-acp-media.webp','ecosistema-acp-contenidos.webp'])await publish(brand+name);
  const brandScript='/plataforma/marca-global.js';
  let brandSource=await readFile(join(stage,brandScript),'utf8');
  for(const [original,replacement] of files)brandSource=brandSource.replaceAll(original,replacement);
@@ -57,7 +70,7 @@ export async function versionarRecursos(stage){
  for(const page of await readdir(join(stage,'plataforma'))){
   if(!page.endsWith('.html'))continue;
   const file=join(stage,'plataforma',page),html=await readFile(file,'utf8');
-  const next=html.replace(brandTag,tag=>tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,'').replace(/\bsrc=(["'])[^"']+\1/,'src="'+brandUrl+'"'));
+  const next=html.replace(brandTag,tag=>tag.replace(/\s+data-gld-(?:marca-css|pie-css|pie|logo|fondo)\s*=\s*(?:"[^"]*"|'[^']*')/gi,'').replace(/\bsrc=(["'])[^"']+\1/,'src="'+brandUrl+'"')).replace(/(\bsrc=["'])((?:\/plataforma\/assets\/marca\/)[^"']+)(["'])/gi,(all,a,source,b)=>files.has(source)?a+files.get(source)+b:all);
   if(next!==html)await writeFile(file,next);
  }
  // El mismo motor visual debe tener una única URL inmutable, también en
@@ -84,8 +97,11 @@ export async function versionarRecursos(stage){
   const html=await readFile(join(stage,'plataforma',page),'utf8');
   if(/\bsrc=["']\/plataforma\/assets\/app\/[a-f0-9]+-territorio-cache\.js/i.test(html))throw Error('Catálogo territorial inmovilizado: '+page);
  }
+ await prepararFavicons(stage,logo);
  return {pages,resources:files.size,files:Object.fromEntries(files)};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- console.log(JSON.stringify(await versionarRecursos(process.argv[2]||'hosting-public')));
+ const stage=process.argv[2]||'hosting-public';
+ if(process.argv.includes('--favicon-only'))await prepararFavicons(stage);
+ else console.log(JSON.stringify(await versionarRecursos(stage)));
 }

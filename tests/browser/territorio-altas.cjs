@@ -174,19 +174,29 @@ async function run() {
     assert.equal(backend.counts['kv.get']||0,0);
     assert.equal(backend.counts['kv.put']||0,0);
     assert.equal(backend.counts['firestore.PATCH']||0,0);
+    // Prepare the real private authority outside the ordinary request.
+    // Historical Workers retain their original contract.
+    if(source.includes("kind:'prepare-authorization'")){
+      const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+      const prepared=await actor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-authorization'})}));
+      const result=await prepared.json();
+      assert.equal(prepared.status,200,JSON.stringify(result));
+      assert.equal(result.value?.ready,true);
+    }
     backend.reset();
     for(const post of posts.slice(0,2)){
-      for(const options of [{auth:false},{role:'ADMIN_LOCAL'}]){
+      for(const options of [{auth:false},{role:'ADMIN_LOCAL',...(source.includes('ROLE_CANONICAL155')?{headers:{Authorization:'Bearer '+session('ADMIN_LOCAL',{perfil:'ADMINISTRADOR',role_revision:'',permisos:{acciones:[]}})}}:{})}]){
         const denied=await backend.call(worker.default,post.path,{method:'POST',body:{item:post.item},...options});
         assert.equal(denied.status,options.auth===false?401:403);
       }
     }
     assert(!backend.all.some(call=>call.service==='do'&&call.detail==='territory-actions-v138'));
     assert.equal(backend.counts['firestore.PATCH']||0,0);
-    const invalid=await backend.call(worker.default,posts[1].path,{method:'POST',body:{item:{...posts[1].item,pais_id:'INEXISTENTE'}},role:'SUPERADMIN'});
+    assert.equal(backend.counts['firestore.GET']||0,0,'Una denegación no consulta Firestore');
+    const invalid=await backend.call(worker.default,posts[1].path,{method:'POST',body:{item:{...posts[1].item,pais_id:'INEXISTENTE'}},role:'SUPERADMIN_PRINCIPAL'});
     assert.equal(invalid.status,400);
     assert.equal(backend.counts['firestore.PATCH']||0,0);
-    const admin=await backend.call(worker.default,'/superadmin/territory',{role:'SUPERADMIN'});
+    const admin=await backend.call(worker.default,'/superadmin/territory',{role:'SUPERADMIN_PRINCIPAL'});
     assert.equal(admin.status,200);
     assert(admin.result.paises.some(row=>row.pais_id===country));
     assert(admin.result.provincias.some(row=>row.provincia_id===region));
@@ -294,6 +304,63 @@ async function run() {
       assert.equal(await citySelect.inputValue(),posts[2].item.ciudad_id);
       await save();
       assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
+    }
+    if(!ref){
+      const before=posts.length;
+      await mode.selectOption('eliminar');
+      for(const width of [390,1024]){
+        await page.setViewportSize({width,height:844});
+        for(const [kind,label] of [['pais','país'],['provincia','provincia / región'],['ciudad','ciudad']]){
+          await type.selectOption(kind);
+          const remove=form.getByRole('button',{name:'Eliminar '+label,exact:true});
+          assert(await remove.isVisible());
+          assert(await remove.isDisabled());
+          await countrySelect.selectOption(country);
+          if(kind!=='pais')await provinceSelect.selectOption(region);
+          if(kind==='ciudad')await citySelect.selectOption(posts[2].item.ciudad_id);
+          assert(await remove.isEnabled());
+          assert.equal(await form.locator('input').count(),0);
+          assert.equal(await remove.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(198, 40, 40)');
+          page.once('dialog',dialog=>dialog.dismiss());
+          await remove.click();
+          assert.equal(posts.length,before,'Cancelar eliminación no envía solicitudes');
+          await form.getByRole('button',{name:'Cancelar'}).click();
+          assert(await remove.isDisabled());
+        }
+      }
+      await page.evaluate(()=>{GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghTerrFormulario();});
+      assert.equal(await form.locator('button').count(),0);
+      await page.evaluate(()=>{GH_ADMIN_ACCESS.rol='SUPERADMIN_PRINCIPAL';ghTerrFormulario();});
+      assert.equal(posts.length,before,'La disponibilidad de las tres bajas no modifica datos');
+      // El Worker real del fixture debe rechazar la baja de los dos padres vinculados.
+      const writes=backend.counts['firestore.PATCH']||0;
+      for(const [kind,id,label,name,path] of [
+        ['pais',country,'país','País actualizado','countries'],
+        ['provincia',region,'provincia / región','Provincia actualizada','provinces']
+      ]){
+        await type.selectOption(kind);
+        await countrySelect.selectOption(country);
+        if(kind==='provincia')await provinceSelect.selectOption(region);
+        let refusal='';
+        const handle=async dialog=>{
+          if(dialog.type()==='prompt')await dialog.accept(name);
+          else{refusal=dialog.message();await dialog.accept();}
+        };
+        page.on('dialog',handle);
+        const count=posts.length;
+        try{
+          await form.getByRole('button',{name:'Eliminar '+label,exact:true}).click();
+          await page.waitForFunction(()=>!document.getElementById('ghTerrEliminar').disabled);
+          assert.equal(posts.length,count+1);
+          assert.equal(posts.at(-1).method,'DELETE');
+          assert.equal(posts.at(-1).path,'/superadmin/'+path+'/'+id);
+          assert.match(refusal,/Vinculaciones pendientes/);
+        }finally{page.off('dialog',handle);}
+      }
+      assert.equal(backend.counts['firestore.PATCH']||0,writes);
+      assert(backend.docs.has('paises/'+country));
+      assert(backend.docs.has('provincias/'+region));
+
     }
     const now=Math.floor((Date.now()-4*3600000)/86400000);
     const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));

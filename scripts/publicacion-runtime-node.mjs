@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import * as io from 'node:fs/promises';
 import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import bookTools from '../plataforma/paquete-ciudad.js';
 import {createCutCore,createTerritoryCore,createPublisherCore,createHostingCore} from './publicacion-core.mjs';
@@ -14,9 +15,17 @@ export async function githubIdentity(read=fetch,observe) {
   const target = new URL(url);
   if (target.protocol !== 'https:') throw Error('URL de identidad inválida');
   target.searchParams.set('audience',audience);
-  const data = await publisher.readJson(read,target,{headers:{Authorization:'Bearer '+token},observe});
-  if (typeof data?.value !== 'string') throw Error('Identidad de publicación inválida');
-  return data.value;
+  for(let attempt=0;;attempt++){
+    let status;
+    try{
+      const data=await publisher.readJson(read,target,{headers:{Authorization:'Bearer '+token},observe,capture:({response})=>{status=response.status;}});
+      if(typeof data?.value!=='string')throw Error('Identidad de publicación inválida');
+      return data.value;
+    }catch(error){
+      if(attempt>=2||![502,503,504].includes(status))throw error;
+      await delay(1000*(2**attempt));
+    }
+  }
 }
 
 

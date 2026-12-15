@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 export const actorName='territory-actions-v138';
@@ -44,6 +45,13 @@ export function fixture(Actor,{cities=[],empty=false}={}){
   if(url.hostname!=='firestore.googleapis.com')throw Error('External network blocked: '+url.hostname);
   const relative=decodeURIComponent(url.pathname.split('/documents/')[1]||''),method=options.method||'GET';
   count('firestore',method,relative,typeof options.body==='string'?Buffer.byteLength(options.body):undefined);
+  if(method==='POST'&&url.pathname.endsWith('/documents:runQuery')){
+   const {from,where,limit}=JSON.parse(options.body).structuredQuery;
+   const filter=where.fieldFilter;
+   assert.equal(filter.op,'EQUAL');
+   return Response.json([...docs].filter(([key,doc])=>key.startsWith(from[0].collectionId+'/')&&
+    JSON.stringify(doc.fields[filter.field.fieldPath])===JSON.stringify(filter.value)).slice(0,limit).map(([,document])=>({document})));
+  }
   if(method==='PATCH'){
    const before=docs.get(relative),expected=url.searchParams.get('currentDocument.updateTime'),exists=url.searchParams.get('currentDocument.exists');
    if(expected&&expected!==before?.updateTime||exists==='false'&&before||exists==='true'&&!before)return Response.json({error:'conflict'},{status:412});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace} from '../guia/sqlite-namespace.mjs';
+import {sqliteNamespace,prepareRelationsFixture192} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -10,7 +10,7 @@ const env={SERVER_SECRET:'test-only',FIREBASE_PROJECT_ID:'test',FIREBASE_CLIENT_
 function seed(c,id,data){rows.set(c+'/'+id,{id,...data});}
 function encode(v){if(v===null)return {nullValue:null};if(Array.isArray(v))return {arrayValue:{values:v.map(encode)}};if(typeof v==='object')return {mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,encode(v)]))}};if(typeof v==='boolean')return {booleanValue:v};if(typeof v==='number')return {integerValue:String(v)};return {stringValue:String(v)};}
 function decode(v){if('mapValue'in v)return Object.fromEntries(Object.entries(v.mapValue.fields).map(([k,v])=>[k,decode(v)]));if('arrayValue'in v)return v.arrayValue.values.map(decode);if('nullValue'in v)return null;return v.stringValue??v.booleanValue??Number(v.integerValue);}
-function doc(c,id,data){return {updateTime:data._version||'2026-10-12T12:00:00.000000Z',name:'projects/test/databases/(default)/documents/'+c+'/'+id,fields:Object.fromEntries(Object.entries(data).filter(([k])=>k!=='id').map(([k,v])=>[k,encode(v)]))};}
+function doc(c,id,data){return {updateTime:data._version||'2026-10-12T12:00:00.000000Z',name:'projects/test/databases/(default)/documents/'+c+'/'+id,fields:Object.fromEntries(Object.entries(data).filter(([k])=>k!=='id'&&k!=='_version').map(([k,v])=>[k,encode(v)]))};}
 seed('suscriptores','S',{nombre:'Propietario de prueba',mail:'persona@test.invalid',clave:'test-password',activo:true,email_verificado:true,tipo_usuario:'RESIDENTE',ciudad_origen_otro:'Córdoba'});
 seed('suscriptor_anunciante','R',{suscriptor_id:'S',anunciante_id:'A',anunciante_nombre:'Comercio',rol:'PROPIETARIO',permisos:'TURNOS_FARMA,PROMOS,EVENTOS,EVENTOS_FREE,ACTIVIDADES,EFEMERIDES',activo:true});
 seed('anunciantes_administracion','A',{funcionalidades:'PUBLICIDAD,FARMACIAS',turnos_farma:'*',funcionalidades_config:{PUBLICIDAD:{activas_max:3,guardadas_max:6,cambios_activos_por_dia_max:5}}});
@@ -54,7 +54,16 @@ values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'C
 values.set('catalogs:commerce:v1',JSON.stringify({niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]}));
 let token='';
 async function call(path,body){calls.length=0;const make=()=>new Request('https://test.invalid'+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify({...body,declaracion_publicacion:{aceptada:true,version:'2026-10-11'}})}:{})});let r=await worker.fetch(make(),env);if(!body&&r.status===503&&(await r.clone().json()).code==='COMMERCE_COPY_PREPARING'){assert.equal(calls.length,0);await env.GLD_PUBLIC_CACHE.runAlarms();r=await worker.fetch(make(),env);}return {r,j:await r.json(),calls:[...calls]};}
-env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
+const namespace=sqliteNamespace(env,GldPublicCache119);
+env.GLD_PUBLIC_CACHE={...namespace,get(name){
+ const actor=namespace.get(name);
+ if(name!=='city-book-shared-v1')return actor;
+ return {async fetch(request){
+  const body=await request.clone().json();
+  if(body.op==='city-book-territory232')return Response.json({cutoff:Date.UTC(2026,11,10,4),data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'D',ciudad_visible:'DOLORES'}]}});
+  return actor.fetch(request);
+ }};
+}};
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
 globalThis.__circuitCapture=r=>reports.push(structuredClone(r));
 for(const method of Object.keys(physical)){const original=env.GLD_CACHE_KV[method].bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV[method]=async(...args)=>{physical[method]++;return original(...args);};}
@@ -88,15 +97,132 @@ try{
  // Real implementation with an isolated Firestore/KV/DO fixture: never production data.
  seed('suscriptores','M',{mail:'manager@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'EVENTOS,PROMOS'});
+ if(process.argv.includes('--eliminar-ciclo')){
+  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,funcionalidades:'TURNOS_FARMA',turnos_farma:'D'});
+  for(const [id,aid,city] of [['F','A','D'],['G','B','D'],['H','A','X']]){
+   seed('farmacias_ciclos',id,{ciclo_id:id,anunciante_id:aid,ciudad_id:city,activo:true});
+   seed('farmacias_ciclo_sedes',id+'__SED',{ciclo_id:id,sede_id:'SED'});
+  }
+  await prepareRelationsFixture192(env);
+  const session=keys=>sign({sid:'M',typ:'GLD_SUBSCRIBER',persistent:true,sv:0,auth:[{rol:'MANAGER',anunciante_id:'A',activo:true,permisos_definidos:true,permisos:'TURNOS_FARMA',permisos_accion:keys}]});
+  const remove=(ciclo_id,status,ciudad_id='D')=>assertStatus('owner','/farmacias',{action:'eliminar',advertiserId:'A',ciclo_id,ciudad_id},status);
+  for(const keys of [undefined,[],['turnos_farma.editar']]){
+   ownerToken=session(keys);
+   await remove('F',403);
+  }
+  ownerToken=session(['turnos_farma.eliminar']);
+  await remove('G',403);
+  await remove('H',403);
+  await remove('H',403,'X');
+  assert.equal((await remove('F',200)).j.eliminado,true);
+  assert(!rows.has('farmacias_ciclos/F')&&!rows.has('farmacias_ciclo_sedes/F__SED'));
+  assert(rows.has('anunciantes_sedes/SED')&&rows.has('farmacias_ciclos/G')&&rows.has('farmacias_ciclos/H'));
+  console.log('PASS #160 baja expresa del ciclo y aislamiento de ciudad, anunciante y sedes');
+  process.exit(0);
+ }
+ if(process.argv.includes('--baja-propia')){
+  const guide=JSON.parse(values.get('guide:city:v1:D'));
+  guide.anunciantes.push({...guide.anunciantes[0],id:'B',nombre:'Otro',sedes:[{sede_id:'SED-B',ciudad_id:'D',estado:'ACTIVA'}]});
+  seed('anunciantes_sedes','SED-B',{anunciante_id:'B',ciudad_id:'D',sede_id:'SED-B'});
+  values.set('guide:city:v1:D',JSON.stringify(guide));
+  rows.get('publicidades/P').estado='ACTIVA';
+  values.set('publicity:contract:v101:A',JSON.stringify({habilitada:true,activas_max:1,ciudades_sin_limite:true,categorias_sin_limite:true,permite_imagen:true,nivel:6,reglas_version:147}));
+  seed('anunciantes','B',{anunciante_id:'B',nombre:'Otro'});
+  seed('anunciantes_administracion','B',{nivel:4,aprobado:true});
+  seed('suscriptor_anunciante','B-S',{suscriptor_id:'S',anunciante_id:'B',rol:'MANAGER',activo:true});
+  for(const [id,rol] of [['M','MANAGER'],['D','ADMINISTRADOR']]){
+   seed('suscriptores',id,{mail:id+'@test.invalid',clave:'test-password',activo:true,email_verificado:true});
+   seed('suscriptor_anunciante','A-'+id,{suscriptor_id:id,anunciante_id:'A',rol,activo:true});
+  }
+ }
+ await prepareRelationsFixture192(env);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
+ if(process.argv.includes('--baja-propia')){
+  const path='/commerce/delete-own',body={advertiserId:'A',confirmar:'A'};
+  const subscriber=structuredClone(rows.get('suscriptores/S'));
+  await assertStatus('owner',path,{...body,recuperar:true},409);
+  await assertStatus('owner',path,{...body,confirmar:'B'},400);
+  await assertStatus('owner',path,{advertiserId:'B',confirmar:'B'},403);
+  for(const id of ['M','D']){
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:id+'@test.invalid',clave:'test-password'})).j.token;
+   await assertStatus('owner',path,body,403);
+  }
+  ownerToken=(await ok('admin','/superadmin/advertisers/A/panel-access',{})).j.token;
+  await assertStatus('owner',path,body,401);
+  ownerToken=initialOwner;
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion,undefined);
+  const {source}=await import('../observabilidad/worker-source.mjs');
+  const {coordinatedCities119}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {coordinatedCities119};').toString('base64'));
+  const readPublic=async()=>{
+   const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+   const guide=JSON.parse(await store.get('guide:city:v1:D'));
+   const ads=JSON.parse(await store.get('publicity:city:v2:D'));
+   return [guide.anunciantes.map(r=>r.id),ads.publicidades.map(r=>r.id)];
+  };
+  const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
+  await store.get('guide:city:v1:D');
+  await store.put('guide:city:v1:D',values.get('guide:city:v1:D'));
+  await store.get('publicity:city:v2:D');
+  await store.put('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),nivel:6,cta_tipo:'FICHA_ANUNCIANTE',media:[],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_id:'GENERAL'}]}]}));
+  assert.deepEqual(await readPublic(),[['A','B'],['P']]);
+
+  const key='publication:recent:latest:v77:anunciantes:A';
+  if(process.argv.includes('--interrumpir')){
+   const write=env.GLD_CACHE_KV.put;
+   let interrupted=false;
+   env.GLD_CACHE_KV.put=async(k,...args)=>{
+    if(k===key){interrupted=true;throw Error('Interrupción de proyección simulada');}
+    return write(k,...args);
+   };
+   const failure=await as('owner',path,body);
+   assert.equal(interrupted,true);
+   assert.ok(failure.r.status>=400);
+   env.GLD_CACHE_KV.put=write;
+   const version=rows.get('anunciantes/A')._version;
+   assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+   assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+   assert.ok(!values.has(key));
+   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+   await ok('owner',path,{...body,recuperar:true});
+   assert.equal(rows.get('anunciantes/A')._version,version);
+   assert.ok(values.has(key));
+   assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+   assert.deepEqual(await readPublic(),[['B'],[]]);
+   console.log('PASS recuperación tras interrupción de KV');
+   process.exit(0);
+  }
+  const before={...physical};
+  const result=await ok('owner',path,body);
+  console.log('KV baja',Object.fromEntries(Object.keys(before).map(k=>[k,physical[k]-before[k]])));
+  assert.deepEqual(await readPublic(),[['B'],[]]);
+  assert.deepEqual(result.j.anunciantes.map(r=>r.anunciante_id),['B']);
+  for(const id of ['M','D'])assert.equal(rows.get('suscriptor_anunciante/A-'+id).activo,false);
+  assert.equal(rows.get('suscriptor_anunciante/B-S').activo,true);
+  assert.equal(rows.get('anunciantes/B').administracion_publicacion,undefined);
+  assert.equal(result.j.eliminado,'A');
+  assert.ok(result.j.token,'renovar cuenta');ownerToken=result.j.token;await ok('owner','/suscriptores',{action:'session'});
+  assert.equal(rows.get('suscriptor_anunciante/R').activo,false);
+  assert.equal(rows.get('anunciantes/A').administracion_publicacion.estado,'ELIMINADA');
+  assert.equal(rows.get('publicidades/P').administracion_publicacion.estado,'ELIMINADA');
+  assert.deepEqual(rows.get('suscriptores/S'),subscriber);
+  console.log('Baja',result.calls.map(c=>c.op).join(','));
+  values.delete(key);
+  const version=rows.get('anunciantes/A')._version;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+  await ok('owner',path,{...body,recuperar:true});
+  assert.equal(rows.get('anunciantes/A')._version,version);
+  assert.ok(values.has(key));
+  console.log('PASS baja y recuperación');
+  process.exit(0);
+ }
  values.set('admin:index:advertisers:v2',JSON.stringify({results:[{id:'A',nombre:'Comercio',aprobado:true,ciudad_ids:['D'],secret:'NO_PUBLICAR'}]}));
- let claimOptions=await ok('owner','/advertisers/claim-options?q=Comercio');assert.equal(claimOptions.j.results[0].id,'A');assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
- await assertStatus('public','/advertisers/claim-options',undefined,401);
+ const claimOptions=await assertStatus('owner','/advertisers/claim-options?q=Comercio',undefined,410);assert(!JSON.stringify(claimOptions.j).includes('NO_PUBLICAR'));assert.equal(claimOptions.calls.length,0);
+ await assertStatus('public','/advertisers/claim-options',undefined,410);
  let grant=await ok('admin','/superadmin/advertisers/A/panel-access',{});
  const capability=grant.j.token;assert(!capability.includes('test-password'));assert.equal(grant.j.relacion.anunciante_id,'A');
  await assertStatus('public','/superadmin/advertisers/A/panel-access',{},401);
- ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
+ ownerToken=sign({sid:'LOCAL',rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['D'],permisos:{acciones:[]},access_revision:'',role_revision:'',sv:0,persistent:true});await assertStatus('owner','/superadmin/advertisers/A/panel-access',{},403);
  ownerToken=capability;
  await ok('owner','/empleo/panel?anunciante_id=A');
  await assertStatus('owner','/empleo/panel',undefined,401);
@@ -158,7 +284,49 @@ try{
  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],revision:rel.revision})).j;
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/empleo/panel?anunciante_id=A');await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,403);
- const lastManager=ownerToken;ownerToken=initialOwner;
+ ownerToken=initialOwner;
+ for(const allowed of [true,false,true]){
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,permisos:['EMPLEO'],permisos_accion:allowed?['empleo.consultar']:[],revision:rel.revision})).j;
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const panel=await assertStatus('owner','/empleo/panel?anunciante_id=A',undefined,allowed?200:403);
+  if(allowed)assert.deepEqual(panel.j.acciones,['consultar']);
+  for(const action of ['guardar','renovar','pausar','eliminar']){
+   const denied=await assertStatus('owner','/empleo',{anunciante_id:'A',action,payload:{}},403);
+   assert(!denied.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)));
+  }
+  ownerToken=initialOwner;
+ }
+ // PR125: persistencia efectiva de Evento VIP delegado y revocación exclusiva de eventos.crear.
+ {
+  values.set('admin:catalogs:v2',JSON.stringify({version:2,moderacion_18:[],eventos_categorias:[{categoria_id:'CAT-EV',nombre:'Música',activo:true}]}));
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar','eventos.crear'],activo:true,revision:rel.revision})).j;
+  const vipManagerTok=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  ownerToken=vipManagerTok;
+  const vipBody={action:'createVipEvent',advertiserId:'A',operation_id:'44444444-4444-4444-8444-444444444444',payload:{nombre_evento:'Recital Delegado VIP',categoria_id:'CAT-EV',descripcion:'Evento creado por Manager con facultad eventos.crear',ciudad_id:'D',ciudad_ids:['D'],lugar:'Plaza Principal',fecha_desde:'2027-01-15',hora_inicio:'20:00',programacion:[{fecha:'2027-01-15',hora_inicio:'20:00',ciudad_id:'D',lugar:'Plaza Principal',direccion:'Plaza Principal 100'}]}};
+  const createdVip=await ok('owner','/events-new',vipBody);
+  const vipId=String(createdVip.j.evento_id||createdVip.j.evento?.evento_id||createdVip.j.id||'');
+  assert.ok(vipId,'createVipEvent debe devolver identificador del evento');
+  const persistedVip=rows.get('eventos/'+vipId);
+  assert.ok(persistedVip,'Evento VIP debe quedar persistido en eventos/'+vipId);
+  assert.equal(persistedVip.nombre_evento,'Recital Delegado VIP');
+  assert.equal(persistedVip.anunciante_id,'A');
+  const eventsCountAfterCreate=[...rows.keys()].filter(k=>k.startsWith('eventos/')).length;
+  // Revoca exclusivamente eventos.crear (mantiene EVENTOS y eventos.consultar).
+  ownerToken=initialOwner;
+  rel=(await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EVENTOS'],permisos_accion:['eventos.consultar'],activo:true,revision:rel.revision})).j;
+  // El token anterior queda rechazado (401) sin escribir.
+  ownerToken=vipManagerTok;
+  const staleVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'55555555-5555-4555-8555-555555555555'},401);
+  assert(!staleVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'token revocado no escribe');
+  // Nuevo login con eventos.crear revocado: nueva creación devuelve 403 y no genera registros.
+  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
+  const deniedVip=await assertStatus('owner','/events-new',{...vipBody,operation_id:'66666666-6666-4666-8666-666666666666'},403);
+  assert(!deniedVip.calls.some(c=>['PATCH','DELETE','COMMIT'].includes(c.op)),'403 sin eventos.crear no escribe');
+  assert.equal([...rows.keys()].filter(k=>k.startsWith('eventos/')).length,eventsCountAfterCreate,'403 sin eventos.crear no crea registros');
+  ownerToken=initialOwner;
+  console.log('PASS PR125: persistencia efectiva de Evento VIP delegado ('+vipId+'), revocación exclusiva de eventos.crear, rechazo de token previo y 403 sin registros tras reingreso.');
+ }
+ const lastManager=(await ok('public','/suscriptores',{action:'login',mail:'manager@test.invalid',clave:'test-password'})).j.token;
  await ok('owner','/commerce/team/responsables',{...relationBody,rol:'MANAGER',permisos:['EMPLEO'],activo:false,revision:rel.revision});
  ownerToken=lastManager;await assertStatus('owner','/commerce?action=permisos_panel&advertiserId=A',undefined,401);
  await assertStatus('admin','/superadmin/subscribers/S/reset-access',{nueva_clave:'NO_CAMBIAR',revision:'old'},404);
@@ -166,8 +334,11 @@ try{
  let login=await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'});
  // Claim: must select an existing advertiser and explain how ownership can be verified.
  ownerToken=login.j.token;
- await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'corto'},400);
- const claim=await ok('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'});
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'corto'},410);
+ const countBefore=[...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length;
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'},410);
+ assert.equal([...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length,countBefore);
+ const claim={j:{solicitud_id:'LEGACY-CLAIM-S'}};seed('solicitudes_anunciante',claim.j.solicitud_id,{solicitud_id:claim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'S',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'}});
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).detalle.descripcion,'Soy titular y puedo acreditar la habilitación comercial');
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).estado,'PENDIENTE');
  await assertStatus('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:claim.j.solicitud_id,decision:'APROBAR'},400);
@@ -207,12 +378,13 @@ try{
  const activeOwners=()=>[...rows.values()].filter(r=>r.anunciante_id==='A'&&r.rol==='PROPIETARIO'&&r.activo===true);
  assert.equal(activeOwners().length,0);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
- const newClaim=await ok('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'});
+ await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'},410);
+ const newClaim={j:{solicitud_id:'LEGACY-CLAIM-X'}};seed('solicitudes_anunciante',newClaim.j.solicitud_id,{solicitud_id:newClaim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'X',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'}});
  assert.equal(activeOwners().length,0,'Enviar el reclamo no concede titularidad');
  await ok('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:newClaim.j.solicitud_id,decision:'APROBAR',verificacion:'Titularidad confirmada mediante documentación comercial presentada'});
  assert.deepEqual(activeOwners().map(x=>x.suscriptor_id),['X']);assert.equal(rows.get('solicitudes_anunciante/'+newClaim.j.solicitud_id).estado,'APROBADA');
  assert.deepEqual((await ok('admin','/superadmin/advertisers/A')).j.propietarios.map(x=>x.suscriptor_id),['X']);
- {const op='0b5c2a52-7f8e-4c1d-9a3b-1234567890ab',aid='ADV-0B5C2A527F8E4C1D',body={operacion_id:op,nombre:'Alta GH',ciudad_id:'D',suscriptor_id:'X',actividad:'Ferretería'};
+ if(!process.argv.includes('--solo-vinculos')){const op='0b5c2a52-7f8e-4c1d-9a3b-1234567890ab',aid='ADV-0B5C2A527F8E4C1D',body={operacion_id:op,nombre:'Alta GH',ciudad_id:'D',suscriptor_id:'X',actividad:'Ferretería'};
   await assertStatus('owner','/superadmin/advertisers/create',body,401);
   await assertStatus('admin','/superadmin/advertisers/create',{...body,nombre:''},400);
   await assertStatus('admin','/superadmin/advertisers/create',{...body,operacion_id:'1'},400);
@@ -274,7 +446,7 @@ try{
    const badDays=await as('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:0}});assert.notEqual(badDays.r.status,200,'días inválidos rechazados');
    const okCat=await assertStatus('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:45}},200);assert.equal(okCat.j.success,true);
    assert.equal(rows.get('niveles_anunciante/3').vigencia_con_titular_dias,45);
-   const hoy=new Date(Date.now()-3*3600e3).toISOString().slice(0,10),commercial=async(nivel,status=200)=>{const d=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);return assertStatus('admin','/superadmin/advertisers/'+aid+'/commercial',{revision_comercial:d.j.revision_comercial,nivel},status);};
+   const hoy=new Date(Date.now()-3*3600e3).toISOString().slice(0,10),commercial=async(nivel,status=200)=>{await env.GLD_PUBLIC_CACHE.runAlarms();const d=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);return assertStatus('admin','/superadmin/advertisers/'+aid+'/commercial',{revision_comercial:d.j.revision_comercial,nivel},status);};
    cat([{nivel_id:'3',numero:3},{nivel_id:'5',numero:5}]);adm().vigencia_hasta='2027-01-15';
    await commercial('5');assert.equal(adm().nivel,'5');assert.equal(adm().vigencia_hasta,'2027-01-15','nivel por contratación: conserva la vigencia otorgada');assert.equal(adm().contratacion_actual,undefined,'cambiar de nivel no crea contrataciones');
    await commercial('3');assert.equal(adm().vigencia_desde,hoy);assert.equal(adm().vigencia_regla.origen,'CAMBIO_NIVEL');const vLevel=adm().vigencia_hasta;
@@ -332,6 +504,6 @@ try{
    console.log('PASS Unidad 6: vinculación directa de usuario verificado, rechazo de inexistente, inactivo y sin verificar, vinculación posterior a la verificación, transferencia con titular único, sin cuentas ficticias.');}
   console.log('PASS Unidad 4: alta desde GH con o sin titular, nivel 3 por defecto, ficha GH y Abrir panel inmediatos, permisos, validación e idempotencia.');}
  console.log('PASS Unidad 1 end-to-end: search, transfer, stale confirmation, sessions, durable GH detail, delegation suspension and ratification, zero owners, independent GH access and verified claim.');
- fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/roles159-local.json',JSON.stringify({entorno:'LOCAL_SIMULADO_NO_FACTURACION',version:'159',fecha:new Date().toISOString(),requests:reports.map(r=>({event:r.event,path:r.path,action:r.action,status:r.status,request_id:r.request_id,firestore:r.totals,kv:r.kv,sql:r.public_store119||null,consumption:r.consumption||null}))},null,2));
+ if(!process.argv.includes('--solo-vinculos')){fs.mkdirSync('docs/evidencias',{recursive:true});fs.writeFileSync('docs/evidencias/roles159-local.json',JSON.stringify({entorno:'LOCAL_SIMULADO_NO_FACTURACION',version:'159',fecha:new Date().toISOString(),requests:reports.map(r=>({event:r.event,path:r.path,action:r.action,status:r.status,request_id:r.request_id,firestore:r.totals,kv:r.kv,sql:r.public_store119||null,consumption:r.consumption||null}))},null,2));}
  console.log('PASS administrative panel: read/save web, advertiser scope, expiry, revocation, account isolation; owner-only delegation, exact-email lookup, manager restrictions, explicit empty admin permissions, revocation, protected proprietor, no GH password reset; verified claim context.');
 }finally{globalThis.fetch=original;}

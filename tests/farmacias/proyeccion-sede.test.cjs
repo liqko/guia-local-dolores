@@ -45,12 +45,13 @@ test('la reproyección de un nombre conserva fecha y participantes y la lectura 
    belongs exclusively to the authorized cut; do not repair it on public reads. */
 const worker = require('node:fs').readFileSync(require('node:path').join(__dirname,'../../worker/worker.txt'),'utf8');
 function block(a,b){const i=worker.indexOf(a),j=worker.indexOf(b,i);assert(i>=0&&j>i,a);return worker.slice(i,j);}
-const registry=block('const PUBLIC_FEATURES191 = {','/** @param {Pick<GLDCachePort228,\'get\'>} cache */\nasync function publicFeatures191');
-const farmLine=registry.split('\n').find(row=>row.trim().startsWith('pharmacy:')).trim().replace(/,$/,'');
-const compile=new Function('rebuildFarmAllV2','adultPublic','hasPublicRestriction232','projectionRows228',
- block('const text24=','/** @param {GLDRecord228[]} rows */\nfunction sortTurnos2')+
- '\nreturn {prepareFarmCut234, spec:{'+farmLine+'}.pharmacy};');
-const {prepareFarmCut234,spec}=compile(()=>{},(v)=>structuredClone(v),v=>v?.bloqueado18===true,(p,k)=>p[k]);
+// Usar la definición exportada, independientemente del formato del registro.
+let spec, prepareFarmCut234;
+test.before(async()=>{
+ const {PUBLIC_FEATURES191}=await import('data:text/javascript;base64,'+Buffer.from(worker).toString('base64'));
+ spec=PUBLIC_FEATURES191.pharmacy;
+ prepareFarmCut234=spec.prepareCut;
+});
 const registryGuide={store:{prefix:'guide:city:v1:',module:'guide',field:'anunciantes',id:'anunciante_id'},field:'anunciantes',id:'anunciante_id'};
 const makeCycle=(id='C1')=>({ciclo_id:id,ciudad_id:'DOL',fecha_inicio:'2026-12-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S1',orden:1,activo:true}],sedes:[{sede_id:'S1',ciudad_id:'DOL',nombre_sede:'Centro',direccion:'Calle anterior',telefono:'1111',telefono2:'5555'}]});
 const guideAtCut={anunciantes:[{anunciante_id:'A',nombre:'Farmacia A',ciudad_id:'DOL',sedes:[{sede_id:'S1',ciudad_id:'DOL',nombre_sede:'Centro',direccion:'Calle nueva',telefono:'3333',telefono2:''}]}]};

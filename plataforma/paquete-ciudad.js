@@ -249,9 +249,39 @@
    * Único transporte ordinario de navegador. Hosting autónomo únicamente como histórico
    * si falta la copia local y la huella autorizada anterior coincide exactamente.
    * @preserve
-   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231,upgrade?:boolean)=>any,getProof?:(city:string)=>any,getHistorical?:(city:string)=>any,putHistorical?:(book:any)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
+   * @param {{storage:{get:(city:string)=>any,put:(book:GLDCityBook231)=>any,confirm?:(book:GLDCityBook231,upgrade?:boolean)=>any,getProof?:(city:string)=>any,getHistorical?:(city:string)=>any,putHistorical?:(book:any)=>any,getCommercial?:()=>any,putCommercial?:(catalog:any)=>any},fetchJson:(path:string,options?:RequestInit)=>Promise<any>,offline:()=>boolean,clock?:()=>number}} options
    */
   function confirmedClient({storage,fetchJson,offline,clock=()=>Date.now()}){
+    /** @type {any} */
+    let commercial=null;
+    const validCommercial=value=>typeof value?.revision==='string'&&/^[0-9a-f]{64}$/.test(value.revision)&&Number.isSafeInteger(value.cutoff)&&value.data?.success===true&&Array.isArray(value.data.terminos_busqueda);
+    /** @param {any} value */
+    async function validCommercialDigest(value){
+      if(!validCommercial(value))return false;
+      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value.data)))),b=>b.toString(16).padStart(2,'0')).join('');
+      return digest===value.revision;
+    }
+    async function currentCommercial(){
+      if(!commercial&&storage.getCommercial){try{const saved=await storage.getCommercial();if(await validCommercialDigest(saved))commercial=saved;}catch(_){}}
+      return commercial;
+    }
+    /** @param {any} payload @param {any} previous */
+    async function acceptCommercial(payload,previous){
+      const incoming=payload.commercial;
+      if(!incoming||incoming.cutoff!==payload.confirmedCutoff||payload.stale!==false)return null;
+      if(previous&&incoming.cutoff<previous.cutoff)return null;
+      if(incoming.data===undefined)return validCommercial(previous)&&previous.revision===incoming.revision?(previous.cutoff===incoming.cutoff?previous:{...previous,cutoff:incoming.cutoff}):null;
+      // Only accept the body with the exact digest confirmed in the city response.
+      return await validCommercialDigest(incoming)?incoming:null;
+    }
+    /** @param {any} payload @param {any} previous */
+    async function receiveCommercial(payload,previous){
+      const accepted=await acceptCommercial(payload,previous).catch(()=>null);
+      if(!accepted||commercial&&accepted.cutoff<commercial.cutoff)return null;
+      commercial=accepted;
+      if(accepted.revision!==previous?.revision&&storage.putCommercial){try{await storage.putCommercial(accepted);}catch(_){}}
+      return accepted.data;
+    }
     /** @type {Map<string,{day:number,retryAfter:number,request?:Promise<any>}>} */
     const checks=new Map();
     const unavailable=city=>({city,stale:true,modules:{},needsVerification:{}});
@@ -264,20 +294,25 @@
         if(validBook(candidate,city)&&candidate.stale===false&&typeof candidate.validator==='string'&&/^[a-f0-9]{64}$/.test(candidate.validator)&&Number.isSafeInteger(candidate.confirmedCutoff)&&typeof candidate.hasVetoes==='boolean')previous=candidate;
       }catch(_){}
       const base='https://login.liqkoargentina.workers.dev/publication/confirmed?ciudad_id='+encodeURIComponent(city)+'&known=';
-      const path=base+encodeURIComponent(previous?.validator??'')+(previous&&!previous.hasVetoes?'&from='+previous.revision:'');
+      const useCommercial=typeof storage.getCommercial==='function';
+      const localCommercial=useCommercial?await currentCommercial():null;
+      const catalogQuery=useCommercial?'&catalog_known='+encodeURIComponent(localCommercial?.revision??''):'';
+      const path=base+encodeURIComponent(previous?.validator??'')+(previous&&!previous.hasVetoes?'&from='+previous.revision:'')+catalogQuery;
       try{
-        const payload=await fetchJson(path,{cache:'no-store',credentials:'omit'});
+        let payload=await fetchJson(path,{cache:'no-store',credentials:'omit'});
         let next;
         try{next=acceptConfirmed(city,payload,previous);}
         catch(error){
           // Sólo un delta inválido requiere recuperar un completo; no repetir una consulta fallida.
           if(!payload?.delta)throw error;
-          next=acceptConfirmed(city,await fetchJson(base,{cache:'no-store',credentials:'omit'}),previous);
+          payload=await fetchJson(base+catalogQuery,{cache:'no-store',credentials:'omit'});
+          next=acceptConfirmed(city,payload,previous);
         }
         if(next!==previous||previous?.historicalProofMissing===true){try{
           if(previous&&next.modules===previous.modules&&storage.confirm)await storage.confirm(next,previous.historicalProofMissing===true);
           else await storage.put(next);
         }catch(_){}}
+        if(useCommercial)return {...next,commercialCatalog:await receiveCommercial(payload,localCommercial)};
         return next;
       }catch(error){
         entry.retryAfter=clock()+15000;
@@ -295,6 +330,9 @@
       }
     }
     return {
+      async commercialKnown(){return (await currentCommercial())?.revision??'';},
+      /** @param {any} payload */
+      async commercialFrom(payload){return receiveCommercial(payload,await currentCommercial());},
       /** @param {unknown} cityId */
       get(cityId){
         const city=String(cityId??'').trim();
@@ -607,6 +645,24 @@
           transaction.oncomplete=resolve;transaction.onabort=()=>reject(transaction.error);
         });
       },
+      async getCommercial(){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const request=db.transaction('ciudades').objectStore('ciudades').get(['commercial']);
+          request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+        });
+      },
+      /** @param {any} catalog */
+      async putCommercial(catalog){
+        const db=await database();
+        return new Promise((resolve,reject)=>{
+          const tx=db.transaction('ciudades','readwrite'),store=tx.objectStore('ciudades'),request=store.get(['commercial']);
+          request.onsuccess=()=>{
+            if(!request.result||request.result.cutoff<=catalog.cutoff)store.put({...catalog,city:['commercial']});
+          };
+          tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+        });
+      },
       /** @param {string} city */
       async getProof(city){
         const db=await database();
@@ -732,6 +788,8 @@
   if(doc)doc.addEventListener('DOMContentLoaded',historicalNotice,{once:true});
 
   Object.assign(root,{GLD_PAQUETE_CIUDAD:{
+    commercialKnown:books.commercialKnown,
+    commercialFrom:books.commercialFrom,
     /**
      * @preserve
      * @param {unknown} cityId

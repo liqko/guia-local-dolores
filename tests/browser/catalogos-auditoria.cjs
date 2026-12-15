@@ -68,6 +68,7 @@ async function run() {
     });
     await page.goto('https://fixture.invalid/');
     await page.addScriptTag({ content: `
+      const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
       const GH_CATALOGOS=[{tipo:'prestaciones',idField:'prestacion_id',box:'cfgPrestaciones'}];
       const GH_CATALOG_CACHE={prestaciones:[],niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES',carga_comercial_sedes_max:2}]};
       const GH_FIXED_PACKET169={catalogos:{}};
@@ -76,9 +77,10 @@ async function run() {
       async function api(action,data,method){
         return (await fetch('/'+action,{method,body:JSON.stringify(data)})).json();
       }
+      ${section('function ghCatalogCan250(', 'let GH_CATALOG_READ_TOKEN155=')}
       ${section('const GH_CARGA_GENERAL_ID=', '// Inventario de datos:')}
       ${section('function ghInfoAnuncianteCuposRender_', 'function ghCargaGeneralRender')}
-      ${section('function ghRenderCatalogo(def,rows)', 'const GH_REGLAS_OPCIONES=')}
+      ${section('function ghCatalogControl250(', 'const GH_REGLAS_OPCIONES=')}
       ${section('function ghPrestacionObligatoria_', 'function ghNodoTipoOptions')}
       async function ghAdminRequest_(path,data,method){return (await fetch(path,{method,body:JSON.stringify(data)})).json();}
       ghRenderCatalogo(GH_CATALOGOS[0], GH_CATALOG_CACHE.prestaciones);

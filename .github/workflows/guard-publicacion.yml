@@ -4,10 +4,17 @@ on:
     branches: [main]
     paths:
       - 'worker/worker.txt'
+      - 'plataforma/administracion.html'
+      - 'plataforma/gh-calendario.js'
+      - 'plataforma/login.html'
+      - 'plataforma/equipo-anunciante159.js'
+      - 'tests/observabilidad/roles-cache192.test.mjs'
+      - 'tests/roles159/integration.mjs'
       - 'plataforma/actividades.html'
       - 'plataforma/sesion-persistente.js'
       - 'tests/publicacion-reglas206.test.cjs'
       - 'tests/anunciante-formularios/**'
+      - 'tests/efemerides140/ambitos.test.mjs'
       - 'tests/guia/worker-instrumentado.mjs'
       - 'tests/guia/verify-panel-roles.mjs'
       - 'tests/guia/copia-persistente209.mjs'
@@ -16,10 +23,17 @@ on:
   pull_request:
     paths:
       - 'worker/worker.txt'
+      - 'plataforma/administracion.html'
+      - 'plataforma/gh-calendario.js'
+      - 'plataforma/login.html'
+      - 'plataforma/equipo-anunciante159.js'
+      - 'tests/observabilidad/roles-cache192.test.mjs'
+      - 'tests/roles159/integration.mjs'
       - 'plataforma/actividades.html'
       - 'plataforma/sesion-persistente.js'
       - 'tests/publicacion-reglas206.test.cjs'
       - 'tests/anunciante-formularios/**'
+      - 'tests/efemerides140/ambitos.test.mjs'
       - 'tests/guia/worker-instrumentado.mjs'
       - 'tests/guia/verify-panel-roles.mjs'
       - 'tests/guia/copia-persistente209.mjs'
@@ -40,6 +54,20 @@ jobs:
         run: |
           node --test tests/worker-unico.test.mjs
           node --check --input-type=module < worker/worker.txt
+      - name: Copias compartidas y permisos
+        run: node --test tests/efemerides140/ambitos.test.mjs tests/anunciante-formularios/*.test.mjs tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs
+      - name: Permisos efectivos y baja exclusiva del propietario
+        run: |
+          node tests/roles159/integration.mjs --solo-vinculos
+          node tests/roles159/integration.mjs --baja-propia
+          node tests/roles159/integration.mjs --baja-propia --interrumpir
+      - name: Comparación equivalente de permisos (autoridad caliente)
+        if: github.event_name == 'pull_request' && (github.event.pull_request.number == 125 || github.event.pull_request.number == 157)
+        env:
+          GLD_ROLE_BASE_REF: ${{ github.event.pull_request.number == 157 && 'df3664273ddaab6f6346906d0707854ebf6c54f8' || '91660fbdad37533a8dfd58d017ffcf9eaa2af734' }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$GLD_ROLE_BASE_REF"
+          node --test --test-name-pattern='comparación equivalente de autorización' tests/observabilidad/roles-cache192.test.mjs
       - name: Integridad autenticada del publicador y regresiones directamente afectadas
         run: node --test tests/publicacion-integridad238.test.mjs tests/hosting-reutilizacion.test.mjs tests/publicacion-selectiva.test.mjs tests/public-territory.test.mjs tests/seo-publico.test.mjs
       - name: Reglas y circuito de publicación
@@ -50,7 +78,5 @@ jobs:
         env:
           GLD_WORKER_SOURCE: ${{ github.workspace }}/worker/worker.txt
         run: node tests/guia/copia-persistente209.mjs
-      - name: Copias compartidas y permisos
-        run: node --test tests/anunciante-formularios/*.test.mjs tests/observabilidad/acceso-unificado201.test.mjs tests/observabilidad/roles-cache192.test.mjs
       - name: Roles y niveles entre anunciantes
         run: node tests/guia/verify-panel-roles.mjs

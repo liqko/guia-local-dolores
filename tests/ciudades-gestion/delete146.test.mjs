@@ -109,116 +109,46 @@ test('tres instancias: rol principal, ciudad suspendida, inventario vigente y no
  assert.equal((await x.call(EXEC(sim.body.plan_id))).body.code,'CITY_PLAN_REQUIRED','plan vencido');
  assert.deepEqual(x.log.writes,[],'ningún rechazo escribe en Firestore');assert.equal(x.job(),null);
 });
-test('eliminación integral: borra lo exclusivo, conserva y reproyecta lo de otras ciudades, cuentas e historial',async()=>{
- const x=setup();const sim=await x.call({modo:'simular'});
- const first=await x.call(EXEC(sim.body.plan_id));assert.equal(first.body.pendiente,true,'avanza por lotes');
- assert.equal(x.col('ciudades').get(CITY).eliminacion_en_curso,true,'el primer lote cerca la ciudad');
- const r=await runAll(x,sim.body.plan_id);assert.equal(r.status,200);assert.equal(r.body.eliminada,true);
- assert.deepEqual(x.ids('eventos'),['E2','E3','E4']);assert.equal(x.col('eventos').get('E2').ciudad_id,OTHER,'evento compartido cambia de ciudad de origen');
- assert.deepEqual(J(x.col('eventos').get('E3').programacion),[{ciudad_id:OTHER,fecha:'2026-12-02'}],'conserva sólo las funciones de otras ciudades');
- assert.deepEqual(x.ids('evento_programacion'),['P4','P5']);
- assert.deepEqual(x.ids('actividades'),['A2']);assert.equal(x.col('actividades').get('A2').ciudad_id,OTHER);assert.deepEqual(x.ids('actividad_horarios'),['H2']);
- assert.deepEqual(x.ids('promos'),['PR2']);
- assert.deepEqual(x.ids('publicidades'),['PU2']);assert.deepEqual(J(x.col('publicidades').get('PU2').segmentacion),[{ciudad_id:OTHER}]);
- assert.deepEqual(x.ids('publicidad_segmentacion'),[]);assert.deepEqual(x.ids('publicidad_media'),[]);assert.deepEqual(J(x.col('publicidad_estado').get('ANU-1').activas),[],'libera el cupo de la publicidad borrada');
- assert.deepEqual(x.ids('farmacias_ciclos'),[]);assert.deepEqual(x.ids('farmacias_ciclo_sedes'),[]);assert.deepEqual(x.ids('efemerides_bis'),[]);
- assert.deepEqual(x.ids('empleos'),['J1']);assert.deepEqual(J(x.col('empleos').get('J1')),{empleo_id:'J1',ciudad_id:OTHER,ciudad_ids:[OTHER]});
- assert.deepEqual(x.ids('lugares'),[]);assert.deepEqual(x.ids('anunciantes_sedes'),['SD-Y'],'conserva la sede de otra ciudad');
- assert.deepEqual(x.ids('anunciantes'),['ANU-1','ANU-2','ANU-3'],'ningún anunciante se borra');
- assert.equal(x.col('anunciantes').get('ANU-1').ciudad_id,OTHER);assert.equal(x.col('anunciantes').get('ANU-2').ciudad_id,'');assert.equal(x.col('anunciantes').get('ANU-2').ciudad_eliminada_id,CITY);
- assert.deepEqual(J(x.col('anunciantes').get('ANU-3').ciudad_ids),[OTHER]);
- assert.deepEqual(x.ids('suscriptores'),['U1','U2'],'las cuentas se conservan');assert.equal(x.col('suscriptores').get('U1').ciudad_predeterminada_id,'');assert.equal(x.col('suscriptores').get('U2').ciudad_origen_id,'');
- assert.deepEqual(x.ids('solicitudes_soporte'),['SS1']);assert.deepEqual(x.ids('solicitudes_anunciante'),['SA1']);
- const c=x.col('ciudades').get(CITY);assert.equal(c.eliminada,true);assert.equal(c.activa,false);
- for(const k of ['events:city:v2:','activities:city:v2:','publicity:city:v2:','guide:city:v1:','promos:city:v1:'])assert.equal(x.kv.has(k+CITY),false,'paquete retirado '+k);
- assert.equal(x.job(),null);assert.equal(x.plan(),null);
- const guide=x.log.synced.filter(s=>s[0]==='guide').map(s=>s[1]).sort();assert.deepEqual([...new Set(guide)],['ANU-1','ANU-2','ANU-3'],'reproyecta Guía de cada anunciante afectado');
- assert.equal(new Set(x.log.deletes).size,x.log.deletes.length,'ningún borrado se repite');assert.equal(x.log.rebuilds,1);
- const again=await x.call(EXEC(sim.body.plan_id));assert.equal(again.body.eliminada,true);assert.equal(again.body.registros_procesados,0);
+function emptyCity(options={}){
+ const x=setup({data:{ciudades:seed().ciudades},...options});
+ for(const key of x.kv.keys())if(!key.startsWith('territorio:'))x.kv.delete(key);
+ return x;
+}
+test('252: no hay cascadas ni cambios de historial, proyecciones o cuentas con dependencias',async()=>{
+ const x=setup(),before=structuredClone(x.store),pub=structuredClone(x.kv);
+ const sim=await x.call({modo:'simular'});
+ const result=await x.call(EXEC(sim.body.plan_id));
+ assert.equal(result.status,409);assert.equal(result.body.code,'CITY_DEPENDENCIES');
+ assert.deepEqual(new Map([...x.store].filter(([k,v])=>v.size||before.has(k))),before);assert.deepEqual(x.kv,pub);
+ assert.deepEqual(x.log.writes,[]);assert.deepEqual(x.log.synced,[]);
 });
-test('recuperación tras escribir Firestore: la intención durable completa la proyección sin repetir la escritura',async()=>{
- // Corte después de confirmar Firestore y antes de actualizar el paquete del evento.
- const x=setup({failOnce:(name,a)=>name==='event'&&a.current?.evento_id==='E1'});const sim=await x.call({modo:'simular'});
- const cut=await x.call(EXEC(sim.body.plan_id));assert.equal(cut.status,503);assert.equal(cut.body.pendiente,true);
- assert.equal(x.col('eventos').has('E1'),false,'Firestore ya confirmó la baja');
- assert.ok(x.kv.get('events:city:v2:'+CITY).events.some(e=>e.evento_id==='E1'),'la proyección quedó pendiente');
- const intent=x.job().intento;assert.equal(intent.id,'E1');assert.equal(intent.aplicado,true);assert.equal(intent.current.evento_id,'E1','la instantánea previa permite reproyectar');
- assert.equal(x.col('ciudades').get(CITY).eliminada,undefined,'la ciudad no se marca a mitad de camino');
- const deletes=x.log.deletes.length;
- await x.coord.alarm();
- assert.equal(x.job().intento,null,'la alarma del coordinador completa la unidad');assert.equal(x.log.deletes.length,deletes,'sin repetir la escritura confirmada');
- assert.ok(!x.kv.get('events:city:v2:'+CITY).events.some(e=>e.evento_id==='E1'),'proyección completada');
- assert.equal((await x.call({modo:'simular'})).body.code,'CITY_DELETION_IN_PROGRESS');assert.equal((await x.call(EXEC('otro'))).body.code,'CITY_DELETION_IN_PROGRESS');
- const r=await runAll(x,sim.body.plan_id);assert.equal(r.body.eliminada,true);assert.equal(new Set(x.log.deletes).size,x.log.deletes.length,'ningún borrado se repite');
- // Sin alarma: el reintento manual completa primero la unidad pendiente.
- const z=setup({failOnce:(name,a)=>name==='guide'&&a.advertiserId==='ANU-1'});const sz=await z.call({modo:'simular'});
- let cz;for(let i=0;i<20&&!(cz&&cz.status===503);i++)cz=await z.call(EXEC(sz.body.plan_id));assert.equal(cz.status,503);
- const pend=z.job().intento;assert.equal(pend.aplicado,true);const wz=z.log.writes.length;
- await z.call(EXEC(sz.body.plan_id));assert.ok(z.log.synced.filter(s=>s[0]==='guide'&&s[1]==='ANU-1').length>=1);
- assert.equal(z.log.writes.slice(wz).filter(v=>v.endsWith('/'+pend.id)).length,0,'el reintento no reescribe la unidad ya aplicada');
- assert.equal((await runAll(z,sz.body.plan_id)).body.eliminada,true);assert.equal(new Set(z.log.deletes).size,z.log.deletes.length);
- // Falla del catálogo al final: se conserva el avance y completarlo no reescribe datos.
- const y=setup({rebuildOk:false});const s2=await y.call({modo:'simular'});const fail=await runAll(y,s2.body.plan_id);assert.equal(fail.status,503);
+test('recuperación de proyección territorial sin repetir la baja',async()=>{
+ const y=emptyCity({rebuildOk:false});const s2=await y.call({modo:'simular'});const fail=await runAll(y,s2.body.plan_id);assert.equal(fail.status,503);
  assert.equal(y.col('ciudades').get(CITY).eliminada,true);assert.ok(y.job(),'falló el catálogo: se conserva el avance');
  const writes=y.log.writes.length;y.setRebuild(true);const ok=await y.call(EXEC(s2.body.plan_id));
  assert.equal(ok.body.eliminada,true);assert.equal(y.log.writes.length,writes,'completar el catálogo no reescribe datos');assert.equal(y.job(),null);
 });
-test('recuperación tras confirmar Firestore sin registrar «aplicado»: el reintento comprueba el estado y no repite escrituras',async()=>{
- const lose=['eventos/E1','empleos/J1','publicidades/PU1','suscriptores/U1','anunciantes/ANU-1'];
- const x=setup({loseAck:lose});const sim=await x.call({modo:'simular'});
- const seen=new Set();let r;
- for(let i=0;i<80;i++){
-  r=await x.call(EXEC(sim.body.plan_id));
-  if(r.status===503){const it=x.job().intento;assert.ok(it,'queda la intención durable');assert.equal(it.aplicado,undefined,'la marca no llegó a registrarse');seen.add(it.id);}
-  if(r.body.eliminada)break;
- }
- assert.deepEqual([...seen].sort(),['ANU-1','E1','J1','PU1','U1'],'se simularon las cinco pérdidas');
- // La escritura omitida conserva su invalidación de la ficha de Gran Hermano.
- for(const k of ['anunciantes/ANU-1','eventos/E1','empleos/J1'])assert.ok(x.log.invalid.includes(k),'se invalida '+k);
- // Cada escritura cuya respuesta se perdió figura una sola vez: el reintento la encontró hecha.
- for(const k of lose)assert.equal(x.log.writes.filter(v=>v.endsWith(' '+k)).length,1,'una sola escritura en '+k);
- assert.equal(r.body.eliminada,true);
- assert.equal(new Set(x.log.deletes).size,x.log.deletes.length,'ningún borrado se repite');
- for(const k of ['empleos/J1','suscriptores/U1','publicidad_estado/ANU-1'])assert.equal(x.log.writes.filter(v=>v.endsWith(' '+k)).length,1,'una sola escritura en '+k);
- assert.deepEqual(x.col('empleos').get('J1').ciudad_ids,[OTHER]);assert.equal(x.col('suscriptores').get('U1').ciudad_predeterminada_id,'');
- assert.ok(!x.kv.get('events:city:v2:'+CITY)?.events.some(e=>e.evento_id==='E1'),'la proyección del evento se completó');
- assert.ok(x.log.synced.some(s=>s[0]==='subscriber'&&s[1]==='U1'),'el directorio del suscriptor se reproyectó');
- assert.ok(x.col('eventos').has('E4'),'otras ciudades intactas');assert.ok(x.col('anunciantes_sedes').has('SD-Y'));
+test('respuesta perdida después de escribir el cerco y reintento sin borrar vinculaciones',async()=>{
+ const x=emptyCity({loseAck:['ciudades/'+CITY]}),sim=await x.call({modo:'simular'});
+ const plan=EXEC(sim.body.plan_id);assert.equal((await x.call(plan)).status,503);
+ assert.equal((await x.call(plan)).body.eliminada,true);
+ assert.deepEqual(x.log.deletes,[]);
 });
-// La alarma del coordinador también reintenta en modo de comprobación.
-test('recuperación por alarma tras confirmar Firestore sin «aplicado»: no repite la escritura',async()=>{
- const x=setup({loseAck:['eventos/E1']});const sim=await x.call({modo:'simular'});
- let r;for(let i=0;i<20&&!(r&&r.status===503);i++)r=await x.call(EXEC(sim.body.plan_id));
- assert.equal(r.status,503);const w=x.log.writes.length;
- await x.coord.alarm();
- assert.equal(x.job().intento,null);assert.deepEqual(x.log.writes.slice(w).filter(v=>/eventos\/E1$|evento_programacion\/P[12]$/.test(v)),[]);
- assert.ok(!x.kv.get('events:city:v2:'+CITY).events.some(e=>e.evento_id==='E1'));
+test('una alarma después de un corte no puede eliminar datos',async()=>{
+ const x=emptyCity({loseAck:['ciudades/'+CITY]}),sim=await x.call({modo:'simular'});
+ await x.call(EXEC(sim.body.plan_id));const writes=x.log.writes.length;
+ await x.coord.alarm();assert.equal(x.log.writes.length,writes);assert.deepEqual(x.log.deletes,[]);
 });
-test('concurrencia: solicitudes simultáneas reales sobre el coordinador se ejecutan de a una, sin escrituras duplicadas',async()=>{
- const x=setup();const sim=await x.call({modo:'simular'});
- let r;for(let i=0;i<40;i++){
-  const pair=await Promise.all([x.call(EXEC(sim.body.plan_id)),x.call(EXEC(sim.body.plan_id)),x.call(EXEC(sim.body.plan_id))]);
-  assert.ok(pair.every(p=>p.status===200),JSON.stringify(pair.map(p=>p.body)));r=pair.find(p=>p.body.eliminada);if(r)break;
- }
- assert.ok(r,'la eliminación termina');assert.equal(x.conc.max,1,'nunca hubo dos ejecuciones a la vez');
- assert.equal(new Set(x.log.deletes).size,x.log.deletes.length,'ningún borrado se repite');
- assert.deepEqual(x.ids('anunciantes_sedes'),['SD-Y']);assert.deepEqual(x.ids('eventos'),['E2','E3','E4']);
- // Control negativo: las mismas dos solicitudes sin el coordinador serializado se intercalan y duplican escrituras.
- const y=setup();const s2=await y.call({modo:'simular'});await y.call(EXEC(s2.body.plan_id));const before=y.log.writes.length;
- await Promise.all([y.direct(EXEC(s2.body.plan_id)),y.direct(EXEC(s2.body.plan_id))]);
- assert.equal(y.conc.max,2,'sin serialización hay superposición');
- const dup=y.log.writes.slice(before);assert.ok(new Set(dup).size<dup.length,'y la prueba detecta las escrituras duplicadas');
- // Segunda ciudad: no se inicia otra eliminación mientras una sigue en curso.
- const dz=seed();dz.ciudades.push({ciudad_id:'C-Z',ciudad_visible:'Z',activa:false});const o=setup({data:dz});const so=await o.call({modo:'simular'});await o.call(EXEC(so.body.plan_id));
- o.coord.cityStore146().put('plan:C-Z',{plan_id:'pz',creado:Date.now()});
- const other=await o.coord.fetch(null,{command:{path:'/superadmin/cities/C-Z/eliminacion',method:'POST',body:{modo:'ejecutar',plan_id:'pz',confirmacion:'Z'},auth:{ok:true,rol:'SUPERADMIN_PRINCIPAL',sid:'S1'},key:'',fingerprint:''}}).then(r=>r.json());
- assert.equal(other.result.code,'CITY_DELETION_IN_PROGRESS');assert.equal(other.result.ciudad_en_curso,CITY);
+test('concurrencia de bajas serializada, sin duplicar escrituras',async()=>{
+ const x=emptyCity(),sim=await x.call({modo:'simular'});
+ const result=await Promise.all([1,2].map(()=>x.call(EXEC(sim.body.plan_id))));
+ assert.equal(x.conc.max,1);assert.ok(result.every(r=>r.body.eliminada));
+ assert.equal(x.log.writes.length,2);assert.deepEqual(x.log.deletes,[]);
 });
-test('verificación final bajo el cerco: lo guardado antes de la marca vuelve a tratarse antes de la lápida',async()=>{
- let added=false;
- const y=setup({onSync:(name,a,col)=>{if(!added&&name==='guide'){added=true;col('promos').set('PR9',{promo_id:'PR9',ciudad_id:CITY});}}});
- const s2=await y.call({modo:'simular'});const r=await runAll(y,s2.body.plan_id);
- assert.equal(r.body.eliminada,true);assert.ok(added);assert.deepEqual(y.ids('promos'),['PR2']);assert.ok(y.log.synced.some(s=>s[0]==='promo'));
+test('una dependencia publicada impide la baja aun sin registros directos',async()=>{
+ const x=emptyCity();x.kv.set('events:city:v2:'+CITY,{events:[{evento_id:'E1'}]});
+ const sim=await x.call({modo:'simular'});
+ assert.equal((await x.call(EXEC(sim.body.plan_id))).status,409);assert.deepEqual(x.log.writes,[]);
 });
 // Cerco transaccional real de createDb: la escritura lee la ficha de la ciudad dentro de una transacción Firestore y confirma en la misma.
 function firestoreDb(){
@@ -249,7 +179,7 @@ function firestoreDb(){
   throw Error('fetch no simulado '+url);
  };
  const G={fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{}};
- const mod=Function('G','with(G){'+w.slice(start,end).replace('async function token(env) {','async function tokenReal(env) {')+'\nreturn {createDb,toFs,CITY_PURGE_WRITE146};}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
+ const mod=Function('G','with(G){'+w.slice(start,end).replace('async function token(env) {','async function tokenReal(env) {')+'\nreturn {createDb,toFs};}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
  const db=mod.createDb({FIREBASE_PROJECT_ID:'p'});
  const seedDoc=(c,id,v)=>put(name(c,id),Object.fromEntries(Object.entries(v).map(([k,x])=>[k,mod.toFs(x)])));
  const has=(c,id)=>docs.has(name(c,id));
@@ -277,7 +207,7 @@ test('cerco transaccional: ninguna escritura nueva en la ciudad entre la verific
  await f.db.commitPatches([{collection:'promos',id:'PR2',patch:{promo_id:'PR2',ciudad_id:OTHER},options:{mustNotExist:true}}]);assert.ok(f.has('promos','PR2'));
  const gets=f.log.batchGets;await f.db.patch('suscriptores','U1',{nombre:'Ana B'});assert.equal(f.log.batchGets,gets,'sin ciudad no agrega lecturas');
  // La propia eliminación sí escribe (sus escrituras nunca agregan la ciudad cercada).
- await f.db.commitPatches([{collection:'anunciantes',id:'ANU-2',patch:{anunciante_id:'ANU-2',ciudad_id:'',ciudad_eliminada_id:CITY},options:{[f.mod.CITY_PURGE_WRITE146]:true}}]);assert.ok(f.has('anunciantes','ANU-2'));
+ await f.db.commitPatches([{collection:'anunciantes',id:'ANU-2',patch:{anunciante_id:'ANU-2',ciudad_id:'',ciudad_eliminada_id:CITY},options:{}}]);assert.ok(f.has('anunciantes','ANU-2'));
  // Retirada: no puede volver a asignarse como ciudad principal; una lista antigua que aún la nombra sigue editable.
  f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false,eliminada:true,eliminacion_en_curso:true});
  await assert.rejects(f.db.patch('suscriptores','U1',{ciudad_origen_id:CITY}),e=>e.status===409);
@@ -294,7 +224,7 @@ test('ruta, lápida y catálogos',()=>{
 });
 
 test('inventario vencido: contenido agregado después de simular exige simular de nuevo, sin borrar nada',async()=>{
- const x=setup();const sim=await x.call({modo:'simular'});
+ const x=emptyCity();const sim=await x.call({modo:'simular'});
  x.col('eventos').set('E-NUEVO',{evento_id:'E-NUEVO',ciudad_id:CITY});
  const before=x.ids('eventos');
  const r=await x.call(EXEC(sim.body.plan_id));
@@ -302,7 +232,7 @@ test('inventario vencido: contenido agregado después de simular exige simular d
  assert.deepEqual(x.ids('eventos'),before,'no se borró nada');
  assert.equal(x.col('ciudades').get(CITY).eliminacion_en_curso,false,'se levanta el cerco');
  const again=await x.call({modo:'simular'});assert.equal(again.status,200);
- const done=await runAll(x,again.body.plan_id);assert.equal(done.status,200);assert.equal(x.ids('eventos').includes('E-NUEVO'),false,'el contenido nuevo se trata con el plan renovado');
+ const done=await runAll(x,again.body.plan_id);assert.equal(done.status,409);assert.equal(x.ids('eventos').includes('E-NUEVO'),true,'el contenido nuevo impide eliminar');
 });
 
 test('inventario vencido con los mismos totales: un registro modificado después de simular también exige simular de nuevo',async()=>{
@@ -310,5 +240,5 @@ test('inventario vencido con los mismos totales: un registro modificado después
  x.col('eventos').set('E1',{...x.col('eventos').get('E1'),titulo:'cambiado tras simular'});
  const before=x.ids('eventos');
  const r=await x.call(EXEC(sim.body.plan_id));
- assert.equal(r.status,409);assert.equal(r.body.code,'CITY_PLAN_STALE');assert.deepEqual(x.ids('eventos'),before);
+ assert.equal(r.status,409);assert.equal(r.body.code,'CITY_DEPENDENCIES');assert.deepEqual(x.ids('eventos'),before);
 });
