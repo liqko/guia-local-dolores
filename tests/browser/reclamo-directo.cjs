@@ -298,7 +298,7 @@ const report=[];
      const r=await h.call(path.slice(1),method==='GET'?data:{},true,method==='GET'?null:data);
      if(r.status!==200)throw Error(JSON.stringify(r.body));return r.body;});
     await p.setContent('<section id="ghRolesReglas183"></section><div id="ghRolesEstado183"></div><button id="ghRolesGuardar183">Guardar</button><div id="ghRolesIndividual183"></div>');
-    await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};window.GLD_CATALOGO_TERRITORIAL={load:async()=>({ciudades:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]})};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('const GH_INTERNAL_LABELS183='),html.indexOf('let GH_ROLE_SEARCH183='))+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
+    await p.addScriptTag({content:"let GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},GH_ROLES_PACK183=null;const esc=String,informarAltura=()=>{};let territoryLoads=0;window.GLD_CATALOGO_TERRITORIAL={load:async()=>{territoryLoads++;return {paises:[{pais_id:'ARG',nombre:'Argentina'},{pais_id:'CHI',nombre:'Chile'}],provincias:[{provincia_id:'BUE',pais_id:'ARG',nombre:'Buenos Aires'},{provincia_id:'CBA',pais_id:'ARG',nombre:'Córdoba'},{provincia_id:'RM',pais_id:'CHI',nombre:'Metropolitana'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BUE',nombre:'Dolores'},{ciudad_id:'BAL',provincia_id:'BUE',nombre:'Balcarce'},{ciudad_id:'COR',provincia_id:'CBA',nombre:'Córdoba'},{ciudad_id:'SAN',provincia_id:'RM',nombre:'Santiago'}]}}};window.GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_id};"+html.slice(html.indexOf('const GH_INTERNAL_LABELS183='),html.indexOf('let GH_ROLE_SEARCH183='))+html.slice(html.indexOf('function ghRolesLabel183('),html.indexOf('async function ghRolesGuardar183('))});
     await p.evaluate(async()=>{await ghRolesCargar183();await ghRolesCargarAsignacion183();});
     assert.deepEqual([...allowed].sort(),[...matrix.operativos].sort());
     const expectedCatalog=Object.entries(matrix.catalogo).flatMap(([group,actions])=>actions.map(action=>group+'.'+action)).filter(key=>matrix.clasificacion[key].estado==='DELEGABLE').sort();
@@ -325,19 +325,53 @@ const report=[];
      inputs.sid.value='B';
      const read=()=>f.onsubmit({preventDefault(){}});
      await read();
+     const check=(kind,id)=>f.querySelector('[data-role-territory-kind155="'+kind+'"][value="'+id+'"]');
+     const selected=()=>[...f.querySelectorAll('[data-role-territory-kind155="ciudad"]:checked')].map(n=>n.value).sort().join(',');
+     const before=territoryLoads;
+     for(const role of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']){
+      inputs.perfil.value=role;inputs.perfil.onchange();
+      if(f.querySelector('select[name="ciudades"]')||f.querySelector('[data-role-territory155]').contains(inputs.activo))throw Error('Selector obsoleto o acceso mezclado');
+      check('pais','ARG').click();
+      if(selected()!=='BAL,COR,DOL'||!check('provincia','BUE').checked)throw Error(role+' país completo');
+      check('ciudad','DOL').click();
+      if(!check('provincia','BUE').indeterminate||!check('pais','ARG').indeterminate)throw Error(role+' selección parcial');
+      check('provincia','BUE').click();
+      if(selected()!=='BAL,COR,DOL'||!check('pais','ARG').checked)throw Error(role+' provincia completa');
+      check('pais','CHI').click();
+      if(selected()!=='BAL,COR,DOL,SAN')throw Error(role+' países múltiples');
+      inputs.activo.click();
+      if(selected()!=='BAL,COR,DOL,SAN')throw Error(role+' acceso no debe cambiar jurisdicción');
+      check('pais','ARG').click();
+      if(selected()!=='SAN'||check('provincia','BUE').checked)throw Error(role+' desmarcar país');
+     }
+     if(territoryLoads!==before)throw Error('Selección territorial hizo una consulta adicional');
+     inputs.perfil.value='ADMINISTRADOR';inputs.perfil.onchange();
       for(const action of actions){
       const checks=[...f.querySelectorAll('[data-actions] input[data-gh-role-item183]')];
       if(!checks.some(c=>c.value===action))throw Error('sin acción '+action+' '+f.innerText.slice(-180));
       checks.forEach(c=>c.checked=c.value===action);
-      inputs.activo.checked=true;inputs.ciudades.value='DOL';
+      inputs.activo.checked=true;check('ciudad','DOL').checked=true;
       await f.querySelector('[data-save]').onclick();
       await read();
       const current=[...f.querySelectorAll('[data-actions] input[data-gh-role-item183]:checked')];
       if(current.length!==1||current[0].value!==action)throw Error(action+': '+f.innerText.slice(-150));
+      if(selected()!=='DOL'||!check('provincia','BUE').indeterminate||!check('pais','ARG').indeterminate)throw Error('No se restauró la jurisdicción guardada');
      }
      return actions.length;
     },allowed);
     assert.equal(result,allowed.length);
+    await p.evaluate(async matrix=>{
+     const host=document.createElement('div');document.body.append(host);
+     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:['Personal.modificar']}};
+     const f=ghRolesAsignacion155(host,matrix,false);f.elements.sid.value='B';await f.onsubmit({preventDefault(){}});
+     const leaves=[...f.querySelectorAll('[data-role-territory-kind155="ciudad"]')];
+     if(leaves.length!==1||leaves[0].value!=='DOL'||!leaves[0].checked)throw Error('Jurisdicción delegada o asignación existente incorrecta');
+     const country=f.querySelector('[data-role-territory-kind155="pais"]');
+     if(!country.checked||country.disabled)throw Error('Selección delegada no disponible');
+     country.click();country.click();
+     if(!leaves[0].checked)throw Error('País delegado no restauró su única ciudad autorizada');
+     host.remove();GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
+    },matrix);
     // Los seis desplegables y los perfiles internos se prueban con el mismo DOM y autoridad a ambas resoluciones.
     for(const width of [390,1280]){
      await p.setViewportSize({width,height:844});
