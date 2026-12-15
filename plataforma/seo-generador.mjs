@@ -212,8 +212,9 @@ export async function generarSeoPublico(hostingDir,options={}){
       const dimensions=seoDimensions.map(([folder,label,getValues])=>{
         const groups=new Map();
         for(const row of guide)for(const name of getValues(row,city,projection,options.catalog)){
-          const key=slug(name);if(!key)continue;
-          if(!groups.has(key))groups.set(key,{name,rows:new Set(),terms:new Set()});
+          const canonicalName=seoTerm(name,folder,options.catalog)?.nombre||name;
+          const key=slug(canonicalName);if(!key)continue;
+          if(!groups.has(key))groups.set(key,{name:canonicalName,rows:new Set(),terms:new Set()});
           const group=groups.get(key);group.rows.add(row);
           for(const term of seoAliases(name,folder,options.catalog))group.terms.add(term);
         }
@@ -269,10 +270,10 @@ export async function generarSeoPublico(hostingDir,options={}){
         (rows.length?publicacionesHtml(rows,family):'<p>Consultá en Guía Local las publicaciones disponibles para esta ciudad.</p>')+'<p><a href="'+appLink(city,{seo_destino:segment==='promociones'?'promos':segment})+'">Abrir '+escapeHtml(name)+' dentro de Guía Local</a></p>');
     }
     if(sections.length){
-      const cityTitle='Guía Local en '+town+' | Comercios, eventos y servicios';
+      const cityTitle=place+' | Comercios, eventos y servicios | Guía Local';
       const cityDesc='Descubrí lo que ofrece '+place+': comercios, servicios, actividades y más.';
       const canonical=ORIGIN+'/'+base+'/';
-      const body='<h1>'+escapeHtml('Guía Local en '+town)+'</h1><p>'+escapeHtml(cityDesc)+'</p><ul>'+
+      const body='<h1>'+escapeHtml(place)+'</h1><p>'+escapeHtml(cityDesc)+'</p>'+ (guide.length?'<h2>Comercios y servicios de '+escapeHtml(town)+'</h2>'+safeRows(guide,'Anunciante',base,projection,city,options.catalog):'')+'<ul>'+
         sections.map(s=>link(s.path,s.title.replace(' | Guía Local',''))).join('')+'</ul><p><a href="'+appLink(city)+'">Abrir la plataforma en '+escapeHtml(town)+'</a></p>';
       await write(base+'/index.html',html({title:cityTitle,description:cityDesc,canonical,body:back+body.replace(/<h1>/g,'<h2>').replace(/<\/h1>/g,'</h2>'),
         structured:{'@context':'https://schema.org','@type':'CollectionPage',name:cityTitle,url:canonical},destination:appLink(city)}));
