@@ -82,6 +82,7 @@ async function run() {
     await page.goto('https://fixture.invalid');
     await page.addScriptTag({content:readFileSync('plataforma/imagenes-publicas.js','utf8')});
     await page.addScriptTag({content:readFileSync('plataforma/tarjetas-imagenes.js','utf8')});
+    await page.addScriptTag({content:readFileSync('plataforma/efemerides-calendario.js','utf8')});
     await page.addScriptTag({ content: `
       ${section('plataforma/carcasa.html','function efemEsc(','let efemGeneration=')}
       ${section('plataforma/promos.html','function renderCards(','function toggleExtras(')}
@@ -90,10 +91,11 @@ async function run() {
       const buildCatLabel=()=>'', getWhatsAppForCom=()=>'', makeMapLink=()=>'';
       const initPromoBanners=()=>{}, renderPaginator=()=>{};
       document.querySelector('#efem').innerHTML=efemHoyCardHtml({
-        nombre:'Aniversario', descripcion:'Descripción histórica', imagen:'/efem.jpg'
+        tipo:'NACIONAL', pais_id:'AR', nombre:'Aniversario', descripcion:'Descripción histórica', imagen:'/efem.jpg'
       });
       renderCards([{anunciante:'Comercio',promo:'Oferta vigente',otros:'Información adicional',img:'/promo.jpg',logo:'/logo.jpg'}]);
     ` });
+    assert.equal(await page.locator('.efem-hoy-badge.nacional').textContent(),'NACIONAL');
     for (const selector of ['.efem-hoy-img','.promo-img-wrap','.logo-comercio']) {
       const locator = page.locator(selector);
       await locator.waitFor({ state:'attached' });
