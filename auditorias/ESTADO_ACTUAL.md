@@ -1,3 +1,9 @@
+## 15/12/2026 — #163: integración autorizada y publicación en ejecución
+
+- Titular autoriza integrar y publicar exclusivamente #163, manteniendo abierta la intervención funcional hasta conformidad autenticada de GH y Anunciante. PR fusionado en `39db90f9525629be2c0c0f82bec9d3402439ef11` sobre main `e3c425384849f0278825d5732ed34c5ee9cc84bd`; conciliación sin divergencia. Candidato funcional aprobado `c15195e303b738b9472e76f9b714e3c8f6da73a1`, asiento documental `3cad76ce891750052d07886cd8119e51956439c6`. Worker 251 conserva blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` en main después de la integración. No se ordenaron repeticiones de controles aprobados ni cambios de producción de datos.
+- [Contrato postintegración 49591231372](https://github.com/liqko/guia-local-dolores/actions/runs/49591231372) aprobado. [Publicador oficial 49591231256](https://github.com/liqko/guia-local-dolores/actions/runs/49591231256) ejecutando control obligatorio de seguridad previo al despliegue; activación aún no acreditada.
+- Opera conectado: GH conserva sesión autenticada, Anunciante abierto en pantalla de ingreso. La conexión permite navegar y leer árbol accesible, no accionar controles internos. Pendiente ingreso y apertura de Efemérides del anunciante autorizado y configuración de Efemérides en GH tras activar Hosting. No declarar cierre funcional P4-0046-T01, ni conformidad productiva ni consumo real hasta comprobar ambas pantallas.
+
 ## 15/12/2026 — #163 / continuidad #161: interfaces de Efemérides corregidas y probadas
 
 - [PR #163](https://github.com/liqko/guia-local-dolores/pull/163) en borrador, candidato funcional `c15195e303b738b9472e76f9b714e3c8f6da73a1`, base main `e3c425384849f0278825d5732ed34c5ee9cc84bd`, sin divergencia ni conflictos. Worker 251 blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` intacto; sin integración, publicación, reinstalación, cambios de autorizaciones/matriz ni mutaciones de datos productivos.
