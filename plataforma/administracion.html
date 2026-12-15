@@ -4361,15 +4361,56 @@ function ghRolesAsignacion155(host,policy,principal){
  form.id='ghAsignacion155';
  form.innerHTML='<h3 data-person></h3><input type="hidden" name="sid">'+
   '<fieldset hidden><legend>Asignación individual</legend><label>Rol<select name="perfil"></select></label>'+
-  '<label><input name="activo" type="checkbox"> Acceso habilitado</label>'+
-  '<label>Ciudades asignadas<select name="ciudades" multiple size="6"></select></label>'+
+  '<div><label style="display:flex;align-items:center;gap:8px"><input name="activo" type="checkbox"> Acceso habilitado</label></div>'+
+  '<fieldset><legend>Jurisdicción territorial</legend><p class="muted">Seleccioná países, provincias o ciudades. Los grupos incluyen únicamente sus ciudades autorizadas del catálogo vigente.</p><div data-role-territory155></div></fieldset>'+
   '<label data-leader hidden>ID del líder territorial<input name="lider_territorial_id"></label>'+
   '<label data-commission hidden>Comisión individual (%)<input type="number" min="0" max="100" step="0.01" name="comision_porcentaje"></label>'+
   '<label data-supervision hidden>Comisión por supervisión (%)<input type="number" min="0" max="100" step="0.01" name="comision_supervision_porcentaje"></label>'+
   '<div data-actions></div><button type="button" data-save>Guardar asignación</button> <button type="button" class="sec" data-revoke>Revocar acceso</button></fieldset><p role="status"></p>';
  const fields=form.elements,panel=form.querySelector('fieldset'),status=form.querySelector('[role=status]');
  const actions=form.querySelector('[data-actions]'),save=form.querySelector('[data-save]'),revoke=form.querySelector('[data-revoke]'),leader=form.querySelector('[data-leader]');
- let assignments=new Map(),editable=new Set(),sid='',revision='',seq=0;
+ let assignments=new Map(),editable=new Set(),sid='',revision='',seq=0,territory={};
+ const territoryBox=form.querySelector('[data-role-territory155]');
+ const renderTerritory=selected=>{
+  const saved=new Set((selected||[]).map(String)),scope=new Set((GH_ADMIN_ACCESS.ciudades||[]).map(String));
+  const allowed=id=>principal||scope.has(id),idOf=(row,kind)=>String(row?.[kind+'_id']||row?.id||'');
+  const countries=new Map((territory.paises||[]).map(row=>[idOf(row,'pais'),row]));
+  const provinces=new Map((territory.provincias||[]).map(row=>[idOf(row,'provincia'),row]));
+  const tree=new Map(),known=new Set(),groups=[];
+  territoryBox.replaceChildren();
+  const nameOf=(row,kind,fallback)=>String(row?.[kind+'_visible']||row?.[kind]||row?.nombre||fallback);
+  const groupNode=(parent,label,kind,id)=>{
+   const block=document.createElement('div');block.style.marginInlineStart=kind==='pais'?'0':'16px';
+   parent.append(block);
+   const input=checkbox(block,label,kind,id,false);
+   const children=document.createElement('div');block.append(children);
+   const group={input,children,leaves:[]};groups.push(group);
+   input.onchange=()=>{for(const leaf of group.leaves)if(!leaf.disabled)leaf.checked=input.checked;sync();};
+   return group;
+  };
+  const checkbox=(parent,label,kind,id,checked)=>{
+   const line=document.createElement('label');line.style.cssText='display:flex;align-items:flex-start;gap:8px;min-width:0;margin:6px 0;overflow-wrap:anywhere';
+   const input=document.createElement('input');input.type='checkbox';input.value=id;input.checked=checked;input.dataset.roleTerritoryKind155=kind;
+   const title=document.createElement('span');title.textContent=label;
+   line.append(input,title);parent.append(line);return input;
+  };
+  const sync=()=>{for(const {input,leaves} of groups){const n=leaves.filter(leaf=>leaf.checked).length;input.checked=leaves.length>0&&n===leaves.length;input.indeterminate=n>0&&n<leaves.length;}};
+  for(const city of territory.ciudades||[]){
+   const id=idOf(city,'ciudad');if(!id||known.has(id))continue;known.add(id);if(!allowed(id))continue;
+   const provinceId=String(city.provincia_id||''),province=provinces.get(provinceId),countryId=String(province?.pais_id||city.pais_id||''),country=countries.get(countryId);
+   if(!tree.has(countryId))tree.set(countryId,{group:groupNode(territoryBox,nameOf(country,'pais',city.pais_visible||countryId||'País sin informar'),'pais',countryId),provinces:new Map()});
+   const node=tree.get(countryId);
+   if(!node.provinces.has(provinceId))node.provinces.set(provinceId,groupNode(node.group.children,nameOf(province,'provincia',city.provincia_visible||provinceId||'Provincia sin informar'),'provincia',provinceId));
+   const branch=node.provinces.get(provinceId);
+   const leaf=checkbox(branch.children,nameOf(city,'ciudad',window.GLD_CIUDAD_ETIQUETA.label(city,territory)),'ciudad',id,saved.has(id));
+   leaf.parentElement.style.marginInlineStart='16px';leaf.onchange=sync;
+   node.group.leaves.push(leaf);branch.leaves.push(leaf);
+  }
+  for(const id of saved)if(!known.has(id)&&allowed(id))checkbox(territoryBox,'Asignación existente fuera del catálogo: '+id,'ciudad',id,true);
+  if(!territoryBox.children.length)territoryBox.textContent='No hay ciudades autorizadas disponibles.';
+  sync();
+ };
+ const selectedCities=()=>[...territoryBox.querySelectorAll('[data-role-territory-kind155="ciudad"]:checked')].map(input=>input.value);
  const leaderIsActor=()=>GH_ADMIN_ACCESS.perfil==='LIDER_TERRITORIAL';
  const renderFields=()=>{
   const role=fields.perfil.value,advisor=role==='ASESOR_COMERCIAL',commercial=advisor||role==='LIDER_TERRITORIAL';
@@ -4388,7 +4429,7 @@ function ghRolesAsignacion155(host,policy,principal){
   fields.lider_territorial_id.value=assignment?.lider_territorial_id||'';
   fields.comision_porcentaje.value=assignment?.comision_porcentaje??0;
   fields.comision_supervision_porcentaje.value=assignment?.comision_supervision_porcentaje??0;
-  for(const option of fields.ciudades.options)option.selected=(assignment?.ciudades||[]).includes(option.value);
+  renderTerritory(assignment?.ciudades);
   for(const control of panel.querySelectorAll('input,select'))control.disabled=control!==fields.perfil&&!canEdit;
   save.hidden=!canEdit;revoke.hidden=!editable.has(role)||!assignment?.activo||!principal&&!grants.includes('Personal.revocar');
   if(!principal&&assignment?.activo)fields.activo.disabled=true;
@@ -4404,7 +4445,7 @@ function ghRolesAsignacion155(host,policy,principal){
   const requested=fields.sid.value.trim(),current=++seq;
   panel.hidden=true;sid='';status.textContent='Consultando asignación…';
   try{
-   const [result,territory]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
+   const [result,catalog]=await Promise.all([ghAdminRequest_('/access',{suscriptor_id:requested}),window.GLD_CATALOGO_TERRITORIAL.load()]);
    if(current!==seq||fields.sid.value.trim()!==requested)return;
    assignments=new Map((result.asignaciones||[result.personal].filter(Boolean)).map(row=>[row.perfil,row]));revision=result.revision;
    editable=new Set(result.perfiles_editables||((policy.perfiles_asignables||[]).filter(role=>GH_INTERNAL_LABELS183[role]&&result.editable===true)));
@@ -4412,7 +4453,7 @@ function ghRolesAsignacion155(host,policy,principal){
    const profiles=policy.matriz.internos.map(row=>row.rol).filter(role=>assignments.has(role)||editable.has(role));
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(GH_INTERNAL_LABELS183[role]+(assignments.has(role)?' · '+(assignments.get(role).activo?'Activo':'Pausado'):' · Sin asignar'),role)));
    fields.perfil.value=profiles.includes(result.personal?.perfil)?result.personal.perfil:profiles[0]||'';
-   fields.ciudades.replaceChildren(...(territory.ciudades||[]).filter(city=>principal||(GH_ADMIN_ACCESS.ciudades||[]).includes(String(city.ciudad_id||city.id))).map(city=>new Option(window.GLD_CIUDAD_ETIQUETA.label(city,territory),String(city.ciudad_id||city.id))));
+   territory=catalog;
    if(!profiles.length){status.textContent='No hay asignaciones que puedas administrar.';return;}
    sid=requested;panel.hidden=false;status.textContent='';renderProfile();
   }catch(e){if(current===seq)status.textContent=String(e.message||e);}
@@ -4423,7 +4464,7 @@ function ghRolesAsignacion155(host,policy,principal){
   if(revoking&&(!assignment?.activo||!confirm('¿Revocar el acceso de '+GH_INTERNAL_LABELS183[role]+'? Se conservarán los demás roles.')))return;
   if(!revoking&&!form.reportValidity())return;
   const personal=revoking?{...assignment,activo:false,acciones:[]}:{perfil:role,activo:fields.activo.checked,lider_territorial_id:role==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
-   ciudades:[...fields.ciudades.selectedOptions].map(option=>option.value),acciones:[...actions.querySelectorAll('[data-gh-role-item183]:checked')].map(input=>input.value),
+   ciudades:selectedCities(),acciones:[...actions.querySelectorAll('[data-gh-role-item183]:checked')].map(input=>input.value),
    comision_porcentaje:role==='ADMINISTRADOR'?0:Number(fields.comision_porcentaje.value),comision_supervision_porcentaje:role==='LIDER_TERRITORIAL'?Number(fields.comision_supervision_porcentaje.value):0};
   const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
   if(assignment&&assignment.activo===personal.activo&&(assignment.lider_territorial_id||'')===personal.lider_territorial_id&&Number(assignment.comision_porcentaje||0)===personal.comision_porcentaje&&Number(assignment.comision_supervision_porcentaje||0)===personal.comision_supervision_porcentaje&&equal(assignment.ciudades,personal.ciudades)&&equal(assignment.acciones,personal.acciones)){
