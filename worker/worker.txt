@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 252             ║
-// ║          VERSIÓN 252 · ROLES                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 253             ║
+// ║          VERSIÓN 253 · JURISDICCIÓN                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '252';
+const WORKER_VERSION = '253';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -1623,18 +1623,20 @@ async function verifyAdminUncached138(/** @type {GLDRecord228} */ env, request2)
   const {policy,state}=await accessRecord201(env,p.sid);
   if(rol==='ADMIN_LOCAL' && policy && (!policy.activo || !p.access_revision || p.access_revision!==policy.revision))return {ok:false,message:"Los permisos cambiaron. Volvé a iniciar sesión."};
   if(state.deleted || Number(p.sv||0)!==Number(state.version||0)) return {ok:false,message:"Sesión cerrada. Volvé a ingresar."};
-  let perfil=p.perfil||'',permisos=p.permisos||{};
+  let perfil=p.perfil||'',permisos=p.permisos||{},ciudades=adminCityIdsV71(p.ciudades);
   if(rol==='ADMIN_LOCAL'){
     perfil=perfil||'MODERADOR';
     if(!ROLE_CANONICAL155.includes(perfil))return {ok:false,message:'El perfil histórico dejó de estar habilitado.'};
-    const limits=await rolePolicy155(env),allowed=roleActions155(limits,perfil);
+    const limits=await rolePolicy155(env,perfil==='ASESOR_COMERCIAL'?String(p.sid):''),allowed=roleActions155(limits,perfil);
     if((p.role_revision||'')!==(limits.revision||''))
       return {ok:false,message:"Cambiaron los permisos del rol. Volvé a iniciar sesión."};
     const acciones=assignedRoleActions155(permisos).filter(action=>allowed.includes(action));
     permisos={...permisos,acciones,moderacion:roleModeration155(acciones)};
+    if(perfil==='ASESOR_COMERCIAL'&&(!limits.advisor?.activo||!limits.leader?.activo))return {ok:false,message:'El equipo territorial ya no está autorizado.'};
+    ciudades=await roleSessionCities253(env,perfil==='ASESOR_COMERCIAL'?limits.advisor:p,limits.leader);
   }
   if(p.persistent !== true) SESSION_RENEWALS_V87.set(request2,{kind:"admin",token:await issue2(env,{...p,sv:Number(state.version||0)})});
-  return { ok: true, sid: text2(p.sid), rol, access_revision:p.access_revision||"", ciudades: adminCityIdsV71(p.ciudades), perfil, permisos,role_revision:p.role_revision||"" };
+  return { ok: true, sid: text2(p.sid), rol, access_revision:p.access_revision||"", ciudades, ...(roleDynamic253(p)?{jurisdiccion:roleScope253(p)}:{}), perfil, permisos,role_revision:p.role_revision||"" };
 }
 
 // reconstruccion/worker/modules/territory.js
@@ -10623,10 +10625,10 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'subscriber',sid?:unknown}
  * | {kind:'prepare-relations'}
  * | {kind:'prepare-authorization'}
- * | {kind:'read-role-policy'}
+ * | {kind:'read-role-policy',advisorSid?:string}
  * | {kind:'read-admin-assignment',sid:string}
  * | {kind:'write-role-policy',revision:string,roles:Record<string,string[]>,advertiserRoles?:Record<string,string[]>,advertiserActions?:Record<string,string[]>,sid:string}
- * | {kind:'write-admin-assignment',sid:string,expected:string,roleRevision:string,patch:GLDRecord228,assigner?:{sid:string,accessRevision:string,perfil?:string}}
+ * | {kind:'write-admin-assignment',sid:string,expected:string,roleRevision:string,patch:GLDRecord228,territory?:GLDRecord228,assigner?:{sid:string,accessRevision:string,perfil?:string}}
  * | {kind:'read-relations',sid?:string,aid?:string}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
@@ -10768,7 +10770,13 @@ class PrivateRoles192 {
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
   if(body.kind==='read-relations')return this.readRelations192(body);
-  if(body.kind==='read-role-policy')return this.readRolePolicy155();
+  if(body.kind==='read-role-policy'){
+   const policy=this.readRolePolicy155();
+   if(!body.advisorSid)return policy;
+   const advisor=roleAssignment155(this.readAdminAssignment155(body.advisorSid),'ASESOR_COMERCIAL');
+   const leader=advisor?.lider_territorial_id?roleAssignment155(this.readAdminAssignment155(String(advisor.lider_territorial_id)),'LIDER_TERRITORIAL'):null;
+   return {...policy,advisor,leader};
+  }
   if(body.kind==='read-admin-assignment')return this.readAdminAssignment155(body.sid);
   if(body.kind==='prepare-authorization')return this.prepareAuthorization155(db,env);
   if(body.kind==='write-role-policy'){
@@ -10811,7 +10819,7 @@ class PrivateRoles192 {
    if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')throw httpError('La cuenta superior está protegida.',403);
    if(await wholeRevisionInternal(oldRow||{})!==body.expected||(policy.revision||'')!==body.roleRevision)
     throw httpError('La asignación o las facultades cambiaron. Volvé a abrir la ficha.',409);
-   const next=body.patch,profile=String(next.perfil||''),actions=assignedRoleActions155(/** @type {GLDRecord228} */ (next.permisos||{})),cities=adminCityIdsV71(next.ciudades),leaderId=String(next.lider_territorial_id||'');
+   const next=body.patch,profile=String(next.perfil||''),actions=assignedRoleActions155(/** @type {GLDRecord228} */ (next.permisos||{})),territory=body.territory||{},leaderId=String(next.lider_territorial_id||'');
    if(body.assigner){
     const currentRow=this.readAdminAssignment155(body.assigner.sid),current=roleAssignment155(currentRow,String(body.assigner.perfil||currentRow?.perfil||''));
     const effective=current?assignedRoleActions155(current.permisos||{}).filter(action=>roleActions155(policy,String(current.perfil||'')).includes(action)):[];
@@ -10819,7 +10827,7 @@ class PrivateRoles192 {
     if(!authority||authority.activo!==true||String(authority.access_revision||'')!==body.assigner.accessRevision||
        !roleCanAssign155(authority,profile,old?.activo===true?next.activo===true?'modificar':'revocar':ROLE_PROFILES250[profile].asignar)||
        [...actions,...(old?assignedRoleActions155(old.permisos||{}):[])].some(action=>!effective.includes(action))||
-       [...cities,...adminCityIdsV71(old?.ciudades)].some(city=>!adminCityIdsV71(authority.ciudades).includes(city)))
+       !roleContains253(authority,next,territory)||!roleContains253(authority,old,territory))
       throw httpError('Las facultades de quien asigna cambiaron o no cubren esta operación.',403);
     if(authority.perfil==='LIDER_TERRITORIAL'&&(leaderId!==body.assigner.sid||old&&String(old.lider_territorial_id||'')!==body.assigner.sid))
       throw httpError('El asesor no pertenece al equipo del líder que asigna.',403);
@@ -10829,11 +10837,11 @@ class PrivateRoles192 {
     if(!leader||leader.rol!=='ADMIN_LOCAL'||leader.perfil!=='LIDER_TERRITORIAL'||leader.activo!==true)
      throw httpError('Seleccioná un líder territorial activo.',400);
     const leaderActions=assignedRoleActions155(leader.permisos||{}).filter(action=>roleActions155(policy,'LIDER_TERRITORIAL').includes(action));
-    if(cities.some(city=>!adminCityIdsV71(leader.ciudades).includes(city))||actions.some(action=>!leaderActions.includes(action)))
+    if(!roleContains253(leader,next,territory)||actions.some(action=>!leaderActions.includes(action)))
      throw httpError('Las facultades y ciudades del asesor deben estar incluidas en las del líder.',403);
     if(body.assigner){
      const assigner=roleAssignment155(this.readAdminAssignment155(body.assigner.sid),String(body.assigner.perfil||''));
-     if(assigner?.perfil!=='LIDER_TERRITORIAL'&&adminCityIdsV71(leader.ciudades).some(city=>!adminCityIdsV71(assigner?.ciudades).includes(city)))
+     if(assigner?.perfil!=='LIDER_TERRITORIAL'&&!roleContains253(assigner,leader,territory))
       throw httpError('El líder seleccionado excede tu jurisdicción.',403);
     }
    }else if(profile!=='ASESOR_COMERCIAL'&&leaderId)throw httpError('La dependencia territorial sólo corresponde a un asesor.',400);
@@ -10841,7 +10849,7 @@ class PrivateRoles192 {
     const dependents=this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND (json_extract(value,'$.lider_territorial_id')=? OR json_extract(value,'$.asignaciones_roles.ASESOR_COMERCIAL.lider_territorial_id')=?)",'superadmins',body.sid,body.sid).map(row=>roleAssignment155(JSON.parse(row.value),'ASESOR_COMERCIAL')).filter(row=>row?.activo===true&&row.lider_territorial_id===body.sid);
     for(const dependent of dependents){
      const childActions=assignedRoleActions155(dependent.permisos||{}).filter(action=>roleActions155(policy,'ASESOR_COMERCIAL').includes(action));
-     if(profile!=='LIDER_TERRITORIAL'||next.activo!==true||adminCityIdsV71(dependent.ciudades).some(city=>!cities.includes(city))||childActions.some(action=>!actions.includes(action)))
+     if(profile!=='LIDER_TERRITORIAL'||next.activo!==true||!roleContains253(next,dependent,territory)||childActions.some(action=>!actions.includes(action)))
       throw httpError('Reasigná o suspendé los asesores afectados antes de cambiar este líder.',409);
     }
    }
@@ -11112,7 +11120,9 @@ async function rolesInternosRoute188(ctx){
  if(request.method!=='GET')return json({success:false,message:'Método no permitido'},405);
  const read=await rolesRead192(ctx,'',true);
  const moderators=await read.listCollection('superadmins');
- const mapped=moderators.flatMap(row=>ROLE_CANONICAL155.map(perfil=>roleAssignment155(row,perfil)).filter(assignment=>assignment&&roleAssignmentVisible155(auth,assignment)).map(assignment=>({suscriptor_id:String(assignment.suscriptor_id||assignment.id||''),rol:String(assignment.perfil),activo:assignment.activo===true,ciudades:adminCityIdsV71(assignment.ciudades),lider_territorial_id:String(assignment.lider_territorial_id||'')})));
+ const assignments=moderators.flatMap(row=>ROLE_CANONICAL155.map(perfil=>roleAssignment155(row,perfil)).filter(Boolean));
+ const territory=roleDynamic253(auth)||assignments.some(roleDynamic253)?await cache.get(PUBLIC_KEY)||{}:{};
+ const mapped=assignments.filter(assignment=>roleAssignmentVisible155(auth,assignment,territory)).map(assignment=>({suscriptor_id:String(assignment.suscriptor_id||assignment.id||''),rol:String(assignment.perfil),activo:assignment.activo===true,ciudades:roleCities253(assignment,territory),...(roleDynamic253(assignment)?{jurisdiccion:roleScope253(assignment)}:{}),lider_territorial_id:String(assignment.lider_territorial_id||'')}));
  if(mapped.length>600)return json({success:false,message:'El listado supera el tamaño permitido; necesitaremos paginación.'},409);
  const accounts=new Map();
  const results=await Promise.all(mapped.map(async x=>{
@@ -11226,18 +11236,20 @@ async function superadminLoginV2({ env, db, body }) {
     return { success: false, message: "Esta cuenta no está habilitada para Gran Hermano" };
   }
   const nombre = text81(sus.nombre || admin.nombre);
-  const ciudades = adminCityIdsV71(admin.ciudades);
-  if (role === "ADMIN_LOCAL" && !ciudades.length) return {success:false,message:"El administrador local no tiene una ciudad asignada."};
+  let ciudades=adminCityIdsV71(admin.ciudades);
   if(sessionState.deleted)return {success:false,message:"Suscriptor no activo"};
   const perfil155=admin.perfil||(role==="ADMIN_LOCAL"?"MODERADOR":"");
   let perms155=admin.permisos||{},roleRevision='';
   if(role==='ADMIN_LOCAL'&&ROLE_POLICY_KEYS155.includes(perfil155)){
-   const limits=await rolePolicy155(env),allowed=roleActions155(limits,perfil155);
+   const limits=await rolePolicy155(env,perfil155==='ASESOR_COMERCIAL'?sid:'');const allowed=roleActions155(limits,perfil155);
+   if(perfil155==='ASESOR_COMERCIAL'&&(!limits.advisor?.activo||!limits.leader?.activo))return {success:false,message:'El equipo territorial no está autorizado.'};
+   ciudades=await roleSessionCities253(env,admin,limits.leader);
+   if(!ciudades.length&&!roleDynamic253(admin))return {success:false,message:'El administrador local no tiene una ciudad asignada.'};
    roleRevision=limits.revision||'';
    const granted=assignedRoleActions155(perms155).filter(x=>allowed.includes(x));
    perms155={...perms155,acciones:granted,moderacion:roleModeration155(granted)};
   }
-  const token2 = await issue2(env, { sid, sv:Number(sessionState.version||0), rol: role, nombre, mail: text81(sus.mail), ciudades, permisos:perms155, perfil:perfil155, role_revision:roleRevision, access_revision:admin.access_revision||"" });
+  const token2 = await issue2(env, { sid, sv:Number(sessionState.version||0), rol: role, nombre, mail: text81(sus.mail), ciudades,...(roleDynamic253(admin)?{jurisdiccion:roleScope253(admin)}:{}), permisos:perms155, perfil:perfil155, role_revision:roleRevision, access_revision:admin.access_revision||"" });
   return {
     success: true,
     token: token2,
@@ -11248,7 +11260,7 @@ async function superadminLoginV2({ env, db, body }) {
       mail: text81(sus.mail),
       rol: role,
       activo: true,
-      ciudades: Array.isArray(admin.ciudades) ? admin.ciudades : [],
+      ciudades,...(roleDynamic253(admin)?{jurisdiccion:roleScope253(admin)}:{}),
       perfil:perfil155,
       roles_disponibles:available,
       permisos:perms155
@@ -11543,6 +11555,76 @@ const ROLE_PROFILES250={
  ASESOR_COMERCIAL:{nombre:'Asesor Comercial',asignar:'asignar asesores comerciales',asignadores:['ADMINISTRADOR','LIDER_TERRITORIAL']}
 };
 const ROLE_HISTORICAL155=["MODERADOR","VENDEDOR"];
+/** @typedef {{paises:string[],provincias:string[],ciudades:string[]}} GLDRoleScope253 */
+/** @param {GLDRecord228|null|undefined} row @returns {GLDRoleScope253} */
+function roleScope253(row){
+ const scope=/** @type {GLDRecord228} */ (row?.jurisdiccion||{});
+ return {paises:adminCityIdsV71(scope.paises),provincias:adminCityIdsV71(scope.provincias),ciudades:adminCityIdsV71(scope.ciudades??row?.ciudades)};
+}
+/** @param {GLDRecord228|null|undefined} row */
+function roleDynamic253(row){const scope=roleScope253(row);return scope.paises.length>0||scope.provincias.length>0;}
+/** @param {GLDRecord228|null|undefined} row */
+function roleScopeStorage253(row){const scope=roleScope253(row);return roleDynamic253(row)?{paises:scope.paises,provincias:scope.provincias}:null;}
+/** @param {GLDRecord228|null|undefined} row */
+function roleScopeIdentity253(row){const scope=roleScope253(row);return JSON.stringify([scope.paises.sort(),scope.provincias.sort(),scope.ciudades.sort()]);}
+/** @param {GLDRecord228} territory */
+function roleTerritoryIndex253(territory){
+ const ids=(/** @type {GLDRecord228[]} */ rows,/** @type {string} */ kind)=>new Map((rows||[]).filter(active).map(row=>[String(row[kind+'_id']||row.id||''),row]));
+ const countries=ids(territory.paises,'pais'),provinces=ids(territory.provincias,'provincia'),cities=ids(territory.ciudades,'ciudad');
+ return {countries,provinces,cities};
+}
+/** @param {GLDRecord228|null|undefined} row @param {GLDRecord228} territory */
+function roleCities253(row,territory){
+ const scope=roleScope253(row);if(!roleDynamic253(row))return scope.ciudades;
+ const {countries,provinces,cities}=roleTerritoryIndex253(territory);
+ const result=new Set(scope.ciudades.filter(id=>cities.has(id)));
+ for(const [id,city] of cities){
+  const provinceId=String(city.provincia_id||''),province=provinces.get(provinceId),countryId=String(province?.pais_id||'');
+  if(!province||!countries.has(countryId)||city.pais_id&&String(city.pais_id)!==countryId)continue;
+  if(scope.paises.includes(countryId)||scope.provincias.includes(provinceId))result.add(id);
+ }
+ return [...result];
+}
+/** @param {GLDRecord228|null|undefined} parent @param {GLDRecord228|null|undefined} child @param {GLDRecord228} territory */
+function roleContains253(parent,child,territory){
+ const ceiling=roleScope253(parent),grant=roleScope253(child);
+ if(!grant.paises.every(id=>ceiling.paises.includes(id)))return false;
+ const {provinces}=roleTerritoryIndex253(territory);
+ if(!grant.provincias.every(id=>ceiling.provincias.includes(id)||ceiling.paises.includes(String(provinces.get(id)?.pais_id||''))))return false;
+ const cities=roleCities253(parent,territory);
+ return grant.ciudades.every(id=>cities.includes(id));
+}
+/** @param {GLDRecord228} body @param {GLDRecord228|null|undefined} old */
+function roleRequestedScope253(body,old){
+ if(body.jurisdiccion===undefined&&roleDynamic253(old)){
+  const current=roleScope253(old);
+  if(!sameValueV1(adminCityIdsV71(body.ciudades).sort(),current.ciudades.sort()))throw httpError('Actualizá la interfaz para modificar una jurisdicción dinámica.',409);
+  return current;
+ }
+ if(body.jurisdiccion===undefined)return roleScope253(body);
+ const input=body.jurisdiccion;
+ if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(key=>!['paises','provincias','ciudades'].includes(key))||
+    !['paises','provincias','ciudades'].every(key=>Array.isArray(input[key])&&input[key].every((/** @type {unknown} */ id)=>typeof id==='string'&&id.trim()===id&&id.length>0&&!id.includes('/'))))
+  throw httpError('Jurisdicción territorial inválida.',400);
+ return roleScope253({jurisdiccion:input});
+}
+/** @param {GLDRecord228} env */
+async function roleTerritory253(env){
+ const territory=await createCache(env).get(PUBLIC_KEY);
+ if(!territory||!['paises','provincias','ciudades'].every(key=>Array.isArray(territory[key])))throw httpError('El catálogo territorial no está confirmado.',503);
+ return territory;
+}
+/** @param {GLDRecord228} env @param {GLDRecord228} row @param {GLDRecord228|null|undefined} leader */
+async function roleSessionCities253(env,row,leader){
+ const dynamic=roleDynamic253(row)||roleDynamic253(leader);
+ const territory=dynamic?await roleTerritory253(env):{};
+ const cities=roleCities253(row,territory);
+ if(row.perfil!=='ASESOR_COMERCIAL')return cities;
+ if(!leader||leader.activo!==true)return [];
+ const ceiling=new Set(roleCities253(leader,territory));
+ return cities.filter(id=>ceiling.has(id));
+}
+
 const ROLE_CANONICAL155=Object.keys(ROLE_PROFILES250);
 /** @param {GLDRecord228|null|undefined} row */
 function roleAssignments155(row){
@@ -11551,7 +11633,7 @@ function roleAssignments155(row){
  if(raw&&typeof raw==='object'&&!Array.isArray(raw))return Object.fromEntries(ROLE_CANONICAL155.filter(role=>raw[role]&&typeof raw[role]==='object').map(role=>[role,raw[role]]));
  const perfil=String(row.perfil||'');
  if(!ROLE_CANONICAL155.includes(perfil))return {};
- return {[perfil]:{activo:row.activo===true,ciudades:adminCityIdsV71(row.ciudades),permisos:row.permisos||{},lider_territorial_id:String(row.lider_territorial_id||''),comision_porcentaje:Number(row.comision_porcentaje)||0,comision_supervision_porcentaje:Number(row.comision_supervision_porcentaje)||0}};
+ return {[perfil]:{activo:row.activo===true,ciudades:adminCityIdsV71(row.ciudades),jurisdiccion:row.jurisdiccion??null,permisos:row.permisos||{},lider_territorial_id:String(row.lider_territorial_id||''),comision_porcentaje:Number(row.comision_porcentaje)||0,comision_supervision_porcentaje:Number(row.comision_supervision_porcentaje)||0}};
 }
 /** @param {GLDRecord228|null|undefined} row @param {string} perfil @returns {(GLDRecord228 & {permisos?:GLDRecord228})|null} */
 function roleAssignment155(row,perfil){
@@ -11559,23 +11641,23 @@ function roleAssignment155(row,perfil){
  if(!entry)return null;
  const perms=/** @type {GLDRecord228} */ (entry.permisos||{});
  const actions=assignedRoleActions155(perms).filter(action=>perms.version_facultades===250?roleSupports155(perfil,action):roleSupportsLegacy249(perfil,action));
- return /** @type {GLDRecord228 & {permisos?:GLDRecord228}} */ ({...row,...entry,perfil,permisos:{...perms,acciones:actions,moderacion:roleModeration155(actions)}});
+ return /** @type {GLDRecord228 & {permisos?:GLDRecord228}} */ ({...row,...entry,jurisdiccion:entry.jurisdiccion??null,perfil,permisos:{...perms,acciones:actions,moderacion:roleModeration155(actions)}});
 }
 /** @param {GLDRecord228} row */
 function roleAssignmentView155(row){
- return {suscriptor_id:String(row.suscriptor_id||row.id||''),perfil:String(row.perfil||''),activo:row.activo===true,ciudades:adminCityIdsV71(row.ciudades),acciones:assignedRoleActions155(/** @type {GLDRecord228} */ (row.permisos||{})),lider_territorial_id:String(row.lider_territorial_id||''),comision_porcentaje:Number(row.comision_porcentaje)||0,comision_supervision_porcentaje:Number(row.comision_supervision_porcentaje)||0};
+ return {suscriptor_id:String(row.suscriptor_id||row.id||''),perfil:String(row.perfil||''),activo:row.activo===true,ciudades:roleScope253(row).ciudades,...(roleDynamic253(row)?{jurisdiccion:roleScope253(row)}:{}),acciones:assignedRoleActions155(/** @type {GLDRecord228} */ (row.permisos||{})),lider_territorial_id:String(row.lider_territorial_id||''),comision_porcentaje:Number(row.comision_porcentaje)||0,comision_supervision_porcentaje:Number(row.comision_supervision_porcentaje)||0};
 }
 /** @param {GLDRecord228|null|undefined} old @param {GLDRecord228} next */
 function mergeRoleAssignment155(old,next){
- const perfil=String(next.perfil),assignments={...roleAssignments155(old),[perfil]:{activo:next.activo===true,ciudades:adminCityIdsV71(next.ciudades),permisos:next.permisos||{},lider_territorial_id:String(next.lider_territorial_id||''),comision_porcentaje:Number(next.comision_porcentaje)||0,comision_supervision_porcentaje:Number(next.comision_supervision_porcentaje)||0}};
+ const perfil=String(next.perfil),assignments={...roleAssignments155(old),[perfil]:{activo:next.activo===true,ciudades:roleScope253(next).ciudades,jurisdiccion:roleScopeStorage253(next),permisos:next.permisos||{},lider_territorial_id:String(next.lider_territorial_id||''),comision_porcentaje:Number(next.comision_porcentaje)||0,comision_supervision_porcentaje:Number(next.comision_supervision_porcentaje)||0}};
  const preferred=ROLE_CANONICAL155.find(role=>assignments[role]?.activo===true)||ROLE_CANONICAL155.find(role=>assignments[role]);
  return {...next,...assignments[preferred],perfil:preferred,activo:ROLE_CANONICAL155.some(role=>assignments[role]?.activo===true),asignaciones_roles:assignments};
 }
 /** @param {GLDRecord228} auth @param {GLDRecord228} row */
-function roleAssignmentVisible155(auth,row){
+function roleAssignmentVisible155(auth,row,territory={}){
  if(auth.rol==='SUPERADMIN_PRINCIPAL')return true;
  if(auth.perfil==='LIDER_TERRITORIAL'&&(row.perfil!=='ASESOR_COMERCIAL'||String(row.lider_territorial_id||'')!==auth.sid))return false;
- return adminCityIdsV71(row.ciudades).every(city=>adminCityIdsV71(auth.ciudades).includes(city));
+ return roleContains253(auth,row,territory);
 }
 const ROLE_POLICY_KEYS155=[...ROLE_CANONICAL155,...ROLE_HISTORICAL155];
 /** @returns {Record<string,{estado:string,motivo:string}>} */
@@ -11774,7 +11856,7 @@ function roleMatrix155(){
  };
 }
 /** @param {GLDActorEnvironment231} env */
-async function rolePolicy155(env){return roleActor192(env,{kind:'read-role-policy'});}
+async function rolePolicy155(env,advisorSid=''){return roleActor192(env,{kind:'read-role-policy',...(advisorSid?{advisorSid}:{})});}
 const ROLE_MODERATION155={EVENTO:'Eventos',ACTIVIDAD:'Actividades',ANUNCIANTE:'Anunciantes',ANUNCIANTE_MODIFICACION:'Anunciantes.modificar',PUBLICIDAD:'Publicidad',PROMO:'Promociones'};
 /** @param {GLDRecord228} permissions */
 function assignedRoleActions155(permissions){
@@ -11866,16 +11948,18 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')return json({success:false,message:"La cuenta superior está protegida."},403);
  const requested=String(body.perfil||url.searchParams.get('perfil')||'').toUpperCase();
  if(requested&&!ROLE_CANONICAL155.includes(requested))return json({success:false,message:"Rol no autorizado."},403);
- const visible=ROLE_CANONICAL155.map(role=>roleAssignment155(oldRow,role)).filter(row=>row&&roleAssignmentVisible155(auth,row)&&(principal||canConsult||roleCanAssign155(auth,String(row.perfil))));
+ const rows=ROLE_CANONICAL155.map(role=>roleAssignment155(oldRow,role));
+ let territory=(!principal&&(roleDynamic253(auth)||rows.some(roleDynamic253)))?await cache.get(PUBLIC_KEY)||{}:{};
+ const visible=rows.filter(row=>row&&roleAssignmentVisible155(auth,row,territory)&&(principal||canConsult||roleCanAssign155(auth,String(row.perfil))));
  const perfil=requested||String(visible[0]?.perfil||ROLE_CANONICAL155.find(role=>roleCanAssign155(auth,role))||'');
- const old=roleAssignment155(oldRow,perfil),ownCities=adminCityIdsV71(auth.ciudades);
+ const old=roleAssignment155(oldRow,perfil);
  const expected=await wholeRevisionInternal(oldRow||{});
- const editableProfiles=ROLE_CANONICAL155.filter(role=>{const assignment=roleAssignment155(oldRow,role);return sid!==auth.sid&&roleCanAssign155(auth,role,assignment?.activo===true?'':ROLE_PROFILES250[role].asignar)&&(!assignment||roleAssignmentVisible155(auth,assignment)&&(principal||assignedRoleActions155(assignment.permisos||{}).every(action=>auth.permisos?.acciones?.includes(action))));});
+ const editableProfiles=ROLE_CANONICAL155.filter(role=>{const assignment=roleAssignment155(oldRow,role);return sid!==auth.sid&&roleCanAssign155(auth,role,assignment?.activo===true?'':ROLE_PROFILES250[role].asignar)&&(!assignment||roleAssignmentVisible155(auth,assignment,territory)&&(principal||assignedRoleActions155(assignment.permisos||{}).every(action=>auth.permisos?.acciones?.includes(action))));});
  const editable=editableProfiles.includes(perfil);
  if(request.method==="GET"){
   if(old&&!visible.some(row=>row.perfil===perfil))return json({success:false,message:"La asignación queda fuera de tus facultades o jurisdicción."},403);
   if(!principal&&!visible.length&&!editableProfiles.length&&(!canConsult||oldRow))return json({success:false,message:"No autorizado."},403);
-  return json({success:true,revision:expected,editable,perfiles_editables:editableProfiles,personal:old?roleAssignmentView155(old):null,asignaciones:visible.map(roleAssignmentView155)});
+  return json({success:true,revision:expected,editable,perfiles_editables:editableProfiles,personal:old?roleAssignmentView155(old):null,asignaciones:visible.map(roleAssignmentView155),...(principal?{}:{jurisdiccion_autorizada:roleScope253(auth),ciudades_autorizadas:auth.ciudades})});
  }
  if(request.method!=="POST")return json({success:false,message:"Metodo no permitido."},405);
  if(!requested||!editable)return json({success:false,message:"No autorizado para ese rol o asignación."},403);
@@ -11885,38 +11969,40 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  if(!principal&&(policy.revision||'')!==auth.role_revision)throw httpError('Cambiaron tus facultades. Volvé a iniciar sesión.',401);
  if(actions.some(x=>!caps.includes(x)||!ROLE_SUPPORTED155.has(x)))return json({success:false,message:"Los permisos elegidos superan el perfil o aun no estan operativos."},400);
  if(!principal&&actions.some(x=>!auth.permisos?.acciones?.includes(x)))return json({success:false,message:"No podes delegar permisos que no tenes."},403);
- const ciudades=adminCityIdsV71(body.ciudades),activo=body.activo===true;
+ const scope=roleRequestedScope253(body,old),ciudades=scope.ciudades,activo=body.activo===true;
+ const grant={ciudades,jurisdiccion:scope};
+ if(roleDynamic253(grant)&&!Object.keys(territory).length)territory=await cache.get(PUBLIC_KEY)||{};
  const leaderId=perfil==='ASESOR_COMERCIAL'?String(body.lider_territorial_id??old?.lider_territorial_id??(auth.perfil==='LIDER_TERRITORIAL'?auth.sid:'')).trim():'';
  if(leaderId.includes('/')||leaderId.length>180||leaderId===sid||perfil==='ASESOR_COMERCIAL'&&activo&&!leaderId)return json({success:false,message:'Indicá un líder territorial válido.'},400);
  if(!principal&&auth.perfil==='LIDER_TERRITORIAL'&&leaderId!==auth.sid)return json({success:false,message:'Sólo podés asignar asesores a tu equipo.'},403);
- if(!principal&&ciudades.some(city=>!ownCities.includes(city)))throw httpError('No podés asignar ciudades fuera de tu jurisdicción.',403);
- if(activo&&(!ciudades.length||!actions.length))return json({success:false,message:"Indica ciudades y permisos."},400);
+ if(!principal&&!roleContains253(auth,grant,territory))throw httpError('No podés asignar ciudades fuera de tu jurisdicción.',403);
+ if(activo&&(!(ciudades.length||scope.paises.length||scope.provincias.length)||!actions.length))return json({success:false,message:"Indica ciudades y permisos."},400);
  const n=perfil==='ADMINISTRADOR'?0:Number(body.comision_porcentaje??old?.comision_porcentaje??0),k=perfil==='LIDER_TERRITORIAL'?Number(body.comision_supervision_porcentaje??old?.comision_supervision_porcentaje??0):0;
  if([n,k].some(value=>!Number.isFinite(value)||value<0||value>100||Math.abs(Math.round(value*100)-value*100)>1e-7))return json({success:false,message:'Las comisiones deben estar entre 0 y 100, con hasta dos decimales.'},400);
- const personal={suscriptor_id:sid,perfil,activo,ciudades,acciones:actions,lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k};
+ const personal={suscriptor_id:sid,perfil,activo,ciudades,...(roleDynamic253(grant)?{jurisdiccion:scope}:{}),acciones:actions,lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k};
  if(old&&old.activo===activo&&String(old.lider_territorial_id||'')===leaderId&&Number(old.comision_porcentaje||0)===n&&Number(old.comision_supervision_porcentaje||0)===k&&
-    JSON.stringify(adminCityIdsV71(old.ciudades).sort())===JSON.stringify([...ciudades].sort())&&
+    roleScopeIdentity253(old)===roleScopeIdentity253(grant)&&
     JSON.stringify(roleGrants155(old.permisos?.acciones).sort())===JSON.stringify([...actions].sort()))
   return json({success:true,personal,revision:expected,updated:false,asignaciones:visible.map(roleAssignmentView155)});
  if(!principal){
   const operation=old?.activo===true?activo?'modificar':'revocar':ROLE_PROFILES250[perfil].asignar;
   if(!roleCanAssign155(auth,perfil,operation))throw httpError('No tenés permiso para esta operación de personal.',403);
-  if(operation==='revocar'&&(actions.length||JSON.stringify([...ciudades].sort())!==JSON.stringify(adminCityIdsV71(old?.ciudades).sort())||
+  if(operation==='revocar'&&(actions.length||roleScopeIdentity253(grant)!==roleScopeIdentity253(old)||
     leaderId!==String(old?.lider_territorial_id||'')||n!==Number(old?.comision_porcentaje||0)||k!==Number(old?.comision_supervision_porcentaje||0)))
    throw httpError('La revocación no permite modificar la asignación.',403);
  }
- const territory=await cache.get("territorio:public:v1")||{};
- const known=new Set((territory.ciudades||[]).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||x.id)));
- if(ciudades.some(x=>!known.has(x)))return json({success:false,message:"Ciudad no autorizada."},400);
+ if(!Object.keys(territory).length)territory=await cache.get(PUBLIC_KEY)||{};
+ const {countries,provinces,cities}=roleTerritoryIndex253(territory);
+ if(ciudades.some(x=>!cities.has(x))||scope.paises.some(id=>!countries.has(id))||scope.provincias.some(id=>!provinces.has(id)||!countries.has(String(provinces.get(id)?.pais_id||''))))return json({success:false,message:'Territorio no autorizado.'},400);
  const subscriber=await roleActor192(env,{kind:"subscriber",sid});
  if(!subscriber)return json({success:false,message:"No existe el suscriptor."},404);
  if(activo&&!subscriberEligible155(subscriber))return json({success:false,message:"No se puede activar un rol de un suscriptor deshabilitado."},409);
  const revision=crypto.randomUUID();
- const saved=await roleActor192(env,{kind:'write-admin-assignment',sid,expected,roleRevision:policy.revision||'',
+ const saved=await roleActor192(env,{kind:'write-admin-assignment',sid,expected,roleRevision:policy.revision||'',territory,
   ...(!principal?{assigner:{sid:auth.sid,accessRevision:String(auth.access_revision||''),perfil:String(auth.perfil||'')}}:{}),
-  patch:{suscriptor_id:sid,rol:"ADMIN_LOCAL",perfil,activo,ciudades,lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k,permisos:{...(old?.permisos||{}),version_facultades:250,moderacion:roleModeration155(actions),acciones:actions},
+  patch:{suscriptor_id:sid,rol:"ADMIN_LOCAL",perfil,activo,ciudades,jurisdiccion:roleScopeStorage253(grant),lider_territorial_id:leaderId,comision_porcentaje:n,comision_supervision_porcentaje:k,permisos:{...(old?.permisos||{}),version_facultades:250,moderacion:roleModeration155(actions),acciones:actions},
    access_revision:revision,actualizado_en:new Date().toISOString(),actualizado_por:auth.sid}});
- const nextVisible=ROLE_CANONICAL155.map(role=>roleAssignment155(saved,role)).filter(row=>row&&roleAssignmentVisible155(auth,row)&&(principal||roleCanAssign155(auth,String(row.perfil))));
+ const nextVisible=ROLE_CANONICAL155.map(role=>roleAssignment155(saved,role)).filter(row=>row&&roleAssignmentVisible155(auth,row,territory)&&(principal||roleCanAssign155(auth,String(row.perfil))));
  return json({success:true,message:"Permisos guardados. La persona debe volver a iniciar sesion.",revision:await wholeRevisionInternal(saved),personal,asignaciones:nextVisible.map(roleAssignmentView155)});
 }
 /** @param {Request} request */
@@ -18608,7 +18694,7 @@ function adminPanelRoute155(request,/** @type {{ action: string; }} */ p){
  return ['/commerce','/promos','/events-new','/actividades','/publicidad','/farmacias','/efemerides','/empleo','/empleo/panel'].includes(path)&&['GET','POST'].includes(request.method);
 }
 /** @param {Request} request */
-async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,/** @type {{sid:string,aid:string,exp:number,admin_role:string,sv?:unknown,access_revision?:unknown,nombre?:unknown,role_revision?:string,panelActions?:string[],ciudades?:string[]}} */ p){
+async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,/** @type {{sid:string,aid:string,exp:number,admin_role:string,sv?:unknown,access_revision?:unknown,nombre?:unknown,role_revision?:string,panelActions?:string[],ciudades?:string[],perfil?:string,jurisdiccion?:GLDRoleScope253}} */ p){
  if(!p.sid||!p.aid||!Number.isFinite(p.exp)||p.exp<=Date.now()||!['SUPERADMIN_PRINCIPAL','ADMIN_LOCAL'].includes(p.admin_role))return {ok:false,message:'El acceso administrativo venció. Volvé a abrir el panel desde Gran Hermano.'};
  const {state,policy}=await accessRecord201(env,p.sid);
  if(state.deleted||Number(p.sv||0)!==Number(state.version||0))return {ok:false,message:'El acceso administrativo fue revocado.'};
@@ -18617,8 +18703,10 @@ async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,/** @
  const action=String(body.action||body.accion||url.searchParams.get('action')||'').toLowerCase();
  if(!adminPanelRoute155(request,{action}))throw httpError('Esta sesión solo permite gestionar el panel del anunciante.',401);
  if(p.admin_role==='ADMIN_LOCAL'){
-  if(!policy?.activo||!p.access_revision||policy.revision!==p.access_revision||!p.panelActions?.length||!p.ciudades?.length||
-     (await rolePolicy155(env)).revision!==p.role_revision)return {ok:false,message:'Acceso revocado. Volvé a abrir el panel.'};
+  const limits=await rolePolicy155(env,p.perfil==='ASESOR_COMERCIAL'?p.sid:'');
+  if(!policy?.activo||!p.access_revision||policy.revision!==p.access_revision||!p.panelActions?.length||limits.revision!==p.role_revision)return {ok:false,message:'Acceso revocado. Volvé a abrir el panel.'};
+  const ciudades=await roleSessionCities253(env,p.perfil==='ASESOR_COMERCIAL'?limits.advisor||{perfil:'ASESOR_COMERCIAL'}:p,limits.leader);
+  if(!ciudades.length)return {ok:false,message:'La jurisdicción del panel ya no está autorizada.'};
   const employment=['/empleo','/empleo/panel'].includes(url.pathname);
   const aid=employment?String(body.anunciante_id||url.searchParams.get('anunciante_id')):aidOf4(url,body);
   if(aid!==p.aid)throw httpError('Anuncio fuera de la autorización.',403);
@@ -18626,9 +18714,9 @@ async function verifyAdminPanel155(/** @type {GLDRecord228} */ env,request,/** @
    const rule=advertiserActionRoute155(employment?'/empleo':url.pathname,request.method,actionOf4(url,body),body);
    if(!rule||!rule.actions.length||!rule.actions.every(op=>p.panelActions?.includes(rule.module+'.'+op)||
      employment&&action==='guardar'&&p.panelActions?.includes('empleo.editar')))throw httpError('Operación de panel no autorizada.',403);
-   if(request.method==='POST')checkPanelTerritory252(body,new Set(p.ciudades));
+   if(request.method==='POST')checkPanelTerritory252(body,new Set(ciudades));
   }
-  return {ok:true,sid:p.sid,admin_panel:true,admin_role:p.admin_role,ciudades:p.ciudades,aid:p.aid,exp:p.exp,auth:[{anunciante_id:p.aid,anunciante_nombre:p.nombre,rol:'ADMINISTRADOR',activo:true,...scopedPanel252(p.panelActions)}]};
+  return {ok:true,sid:p.sid,admin_panel:true,admin_role:p.admin_role,ciudades,aid:p.aid,exp:p.exp,auth:[{anunciante_id:p.aid,anunciante_nombre:p.nombre,rol:'ADMINISTRADOR',activo:true,...scopedPanel252(p.panelActions)}]};
  }
  return {ok:true,sid:p.sid,admin_panel:true,admin_role:p.admin_role,aid:p.aid,exp:p.exp,auth:[{anunciante_id:p.aid,anunciante_nombre:p.nombre,rol:'ADMINISTRADOR',permisos:ADMIN_PANEL_PERMISSIONS155,activo:true}]};
 }
@@ -19024,7 +19112,7 @@ async function routeAdvertiserAccess155(ctx){
   if(adultFlag(advertiser.contenido_adulto)||publicationAuthority(advertiser)==='ELIMINADA'||!auth.access_revision)throw httpError('Anuncio no disponible.',403);
   await requireAdvertiserScope252(auth,db,advertiser,id);
  }
- const payload={...(delegated?{panelActions,ciudades:auth.ciudades,role_revision:auth.role_revision}:{}),typ:'GLD_ADMIN_PANEL',sid:auth.sid,aid:id,nombre:String(advertiser.nombre||id),admin_role:auth.rol,access_revision:auth.access_revision,sv:Number(state.version||0),iat:Date.now(),exp:Date.now()+30*60*1000};
+ const payload={...(delegated?{panelActions,ciudades:auth.ciudades,role_revision:auth.role_revision,perfil:auth.perfil,...(roleDynamic253(auth)?{jurisdiccion:roleScope253(auth)}:{})}:{}),typ:'GLD_ADMIN_PANEL',sid:auth.sid,aid:id,nombre:String(advertiser.nombre||id),admin_role:auth.rol,access_revision:auth.access_revision,sv:Number(state.version||0),iat:Date.now(),exp:Date.now()+30*60*1000};
  const encoded=b64(JSON.stringify(payload));
  return json({success:true,token:encoded+'.'+await hmac(env,encoded),expires_at:payload.exp,administracion:admin||{},relacion:{anunciante_id:id,anunciante_nombre:payload.nombre,rol:'ADMINISTRADOR',permisos:ADMIN_PANEL_PERMISSIONS155,...(delegated?scopedPanel252(panelActions):{})}});
 }
