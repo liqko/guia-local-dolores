@@ -29,7 +29,7 @@ async function ghCheck(page,tag,dark){
  assert.equal(await page.locator('[data-gh-efem-picker="NACIONAL"]').isVisible(),false);
  await page.locator('[data-gh-efem-mode="NACIONAL"]').selectOption('some');
  assert.equal(await page.locator('[data-gh-efem-picker="NACIONAL"]').isVisible(),true);
- assert.deepEqual(await page.locator('[data-gh-efem-picker="NACIONAL"] label').allTextContents(),[' Argentina',' Chile (registro 1 de 2)',' Chile (registro 2 de 2)']);
+ assert.deepEqual((await page.locator('[data-gh-efem-picker="NACIONAL"] label').allTextContents()).map(x=>x.trim()),['Argentina','Chile (registro 1 de 2)','Chile (registro 2 de 2)']);
  await page.locator('[data-gh-efem-territory="paises"][value="CL1"]').check();
  await page.locator('[data-gh-efem-territory="paises"][value="CL2"]').check();
  await page.locator('[data-gh-efem-mode="LOCAL"]').selectOption('some');
@@ -76,12 +76,14 @@ async function anuCheck(page,tag,dark){
  mkdirSync('test-results',{recursive:true});
  const browser=await chromium.launch({headless:true,executablePath:process.env.GLD_CHROME||process.env.CHROME_PATH||undefined,args:['--no-sandbox']});
  try{
-  for(const [width,height,dark] of [[1280,900,false],[390,844,true]]){
-   const tag=width+(dark?'-oscuro':'-claro'),page=await browser.newPage({viewport:{width,height},colorScheme:dark?'dark':'light'});
-   const failures=[],network=[];page.on('pageerror',e=>failures.push(e.message));await page.route('**/*',route=>{network.push(route.request().url());return route.abort();});
-   await ghCheck(page,tag,dark);const baseline=network.length;await anuCheck(page,tag,dark);
-   assert.deepEqual(failures,[]);assert.equal(network.length,baseline,'No deben realizarse consultas durante filtros, períodos y edición local');
-   await page.close();
+  for(const [width,height,dark] of [[1280,900,false],[1280,900,true],[390,844,false],[390,844,true]]){
+   const tag=width+(dark?'-oscuro':'-claro');
+   for(const check of [ghCheck,anuCheck]){
+    const page=await browser.newPage({viewport:{width,height},colorScheme:dark?'dark':'light'});
+    const failures=[],network=[];page.on('pageerror',e=>failures.push(e.message));await page.route('**/*',route=>{if(['fetch','xhr'].includes(route.request().resourceType()))network.push(route.request().url());return route.abort();});
+    await check(page,tag,dark);assert.deepEqual(failures,[]);assert.deepEqual(network,[],'No deben realizarse consultas durante filtros, períodos y edición local');
+    await page.close();
+   }
    console.log('PASS GH y Anunciante '+tag+': ámbitos, fechas, filtros, editor, identidades territoriales y cero consultas.');
   }
  }finally{await browser.close();}
