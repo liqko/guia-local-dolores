@@ -1870,3 +1870,29 @@ test('253: el alcance futuro delegado exige concesiones simbólicas suficientes 
  assert.equal((await h.call('access',{},true,{...advisor,activo:false,acciones:[]})).status,200);
  assert.equal((await verify253(h,session.token)).ok,false);
 });
+
+test('253: panel delegado conserva autorización dinámica y permite revocar un territorio retirado',async t=>{
+ const h=setup(t),catalog=territory253();h.setTerritory(catalog);await prepareCanonical(h);
+ const p=(await h.call('roles')).body,action='Eventos.crear';
+ const policy=await h.call('roles',{},true,{roles:{...p.roles,ADMINISTRADOR:[...p.roles.ADMINISTRADOR,action]},revision:p.revision});assert.equal(policy.status,200);
+ const grant={suscriptor_id:'A',perfil:'ADMINISTRADOR',activo:true,ciudades:[],jurisdiccion:scope253(['ARG']),acciones:[action]};
+ assert.equal((await h.call('access',{},true,grant)).status,200);
+ const session=await login253(h,'A','ADMINISTRADOR');
+ h.rows.anunciantes_sedes=new Map();h.rows.anunciantes.set('AD',{id:'AD',ciudad_id:'DOL'});h.rows.anunciantes_administracion.set('AD',{id:'AD',nivel:4,funcionalidades:'EVENTOS'});
+ const url=new URL('https://ensayo.invalid/superadmin/advertisers/AD/panel-access');
+ const access=await worker.routeAdvertiserAccess155({path:url.pathname,url,request:new Request(url,{method:'POST',headers:{Authorization:'Bearer '+session.token}}),env:h.env,db:h.sourceDb,cache:{get:async()=>null,put:async()=>{}}});
+ assert.equal(access.status,200);const {token}=await access.json();assert.ok(token);
+ const check=async city=>{
+  const url=new URL('https://ensayo.invalid/events-new');
+  const request=new Request(url,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({action:'createvipevent',advertiserId:'AD',payload:{ciudad_id:city}})});
+  try{const v=await worker.verifySubscriberSessionRaw143(h.env,request);return v.ok?200:401;}catch(error){return error.status||String(error);}
+ };
+ assert.equal(await check('DOL'),200);assert.equal(await check('FUTURA'),403);
+ catalog.ciudades.push({ciudad_id:'FUTURA',provincia_id:'BUE',pais_id:'ARG'});h.setTerritory(catalog);
+ assert.equal(await check('FUTURA'),200);assert.equal(await check('SAN'),403);
+ catalog.paises=catalog.paises.filter(row=>row.pais_id!=='ARG');catalog.provincias=catalog.provincias.filter(row=>row.pais_id!=='ARG');catalog.ciudades=catalog.ciudades.filter(row=>row.pais_id!=='ARG');h.setTerritory(catalog);
+ assert.equal(await check('DOL'),401);assert.equal((await verify253(h,session.token)).ok,false);
+ const revoked=await h.call('access',{},true,{...grant,activo:false,acciones:[]});assert.equal(revoked.status,200,JSON.stringify(revoked.body));
+ assert.equal(h.rows.superadmins.get('A').asignaciones_roles.ADMINISTRADOR.activo,false);
+ assert.deepEqual(h.rows.superadmins.get('A').asignaciones_roles.ADMINISTRADOR.jurisdiccion,{paises:['ARG'],provincias:[]});
+});

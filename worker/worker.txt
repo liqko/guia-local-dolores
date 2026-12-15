@@ -11851,7 +11851,7 @@ function canManageCalendar249(auth){
 function roleMatrix155(){
  return {
   internos:[
-   ...ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre,facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:ROLE_PROFILES250[rol].asignadores.length>1?'Gran Hermano principal, '+ROLE_PROFILES250[rol].asignadores.map(r=>ROLE_PROFILES250[r]?.nombre?.toLowerCase()||r).join(' o ')+' autorizado':'Gran Hermano principal o '+(ROLE_PROFILES250[ROLE_PROFILES250[rol].asignadores[0]]?.nombre?.toLowerCase()||'administrador')+' autorizado',jurisdiccion:'Ciudades asignadas'}))
+   ...ROLE_CANONICAL155.map(rol=>({rol,nombre:ROLE_PROFILES250[rol].nombre,facultades:[...ROLE_SUPPORTED155].filter(key=>roleSupports155(rol,key)),asignacion:ROLE_PROFILES250[rol].asignadores.length>1?'Gran Hermano principal, '+ROLE_PROFILES250[rol].asignadores.map(r=>ROLE_PROFILES250[r]?.nombre?.toLowerCase()||r).join(' o ')+' autorizado':'Gran Hermano principal o '+(ROLE_PROFILES250[ROLE_PROFILES250[rol].asignadores[0]]?.nombre?.toLowerCase()||'administrador')+' autorizado',jurisdiccion:'Países, provincias y ciudades asignados'}))
   ],
   anunciantes:[
    {rol:'PROPIETARIO',facultades:ADVERTISER_ACTION_SUPPORTED250.PROPIETARIO,asignacion:'Gran Hermano con autoridad de titularidad',jurisdiccion:'Anunciante vinculado'},
@@ -11976,7 +11976,6 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  if(!principal&&actions.some(x=>!auth.permisos?.acciones?.includes(x)))return json({success:false,message:"No podes delegar permisos que no tenes."},403);
  const scope=roleRequestedScope253(body,old),ciudades=scope.ciudades,activo=body.activo===true;
  const grant={ciudades,jurisdiccion:scope};
- if(roleDynamic253(grant)&&!Object.keys(territory).length)territory=await cache.get(PUBLIC_KEY)||{};
  const leaderId=perfil==='ASESOR_COMERCIAL'?String(body.lider_territorial_id??old?.lider_territorial_id??(auth.perfil==='LIDER_TERRITORIAL'?auth.sid:'')).trim():'';
  if(leaderId.includes('/')||leaderId.length>180||leaderId===sid||perfil==='ASESOR_COMERCIAL'&&activo&&!leaderId)return json({success:false,message:'Indicá un líder territorial válido.'},400);
  if(!principal&&auth.perfil==='LIDER_TERRITORIAL'&&leaderId!==auth.sid)return json({success:false,message:'Sólo podés asignar asesores a tu equipo.'},403);
@@ -11998,7 +11997,9 @@ async function roleRoutes155({path,request,env,db,cache,url}){
  }
  if(!Object.keys(territory).length)territory=await cache.get(PUBLIC_KEY)||{};
  const {countries,provinces,cities}=roleTerritoryIndex253(territory);
- if(ciudades.some(x=>!cities.has(x))||scope.paises.some(id=>!countries.has(id))||scope.provincias.some(id=>!provinces.has(id)||!countries.has(String(provinces.get(id)?.pais_id||''))))return json({success:false,message:'Territorio no autorizado.'},400);
+ // A withdrawal must remain possible even when an assigned territory was removed.
+ const withdrawing=old?.activo===true&&!activo&&roleScopeIdentity253(old)===roleScopeIdentity253(grant);
+ if(!withdrawing&&(ciudades.some(x=>!cities.has(x))||scope.paises.some(id=>!countries.has(id))||scope.provincias.some(id=>!provinces.has(id)||!countries.has(String(provinces.get(id)?.pais_id||'')))))return json({success:false,message:'Territorio no autorizado.'},400);
  const subscriber=await roleActor192(env,{kind:"subscriber",sid});
  if(!subscriber)return json({success:false,message:"No existe el suscriptor."},404);
  if(activo&&!subscriberEligible155(subscriber))return json({success:false,message:"No se puede activar un rol de un suscriptor deshabilitado."},409);
