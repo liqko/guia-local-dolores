@@ -1981,11 +1981,11 @@ function ghAnuParamPayload202(root,issue){
  }
  return root;
 }
-function ghFunctionEditor_(adm,catalog,usage){
+function ghFunctionEditor_(adm,catalog,usage,efem){
  GH_AD_EDITED147=false;
  GH_FUNCTION_USAGE=usage||{};
  GH_FUNCTION_CONFIG=structuredClone(adm.funcionalidades_config||{});
- GH_FUNCTION_CONFIG.EFEMERIDES=ghEfemConfig(adm);
+ GH_FUNCTION_CONFIG.EFEMERIDES=structuredClone(efem?.config||ghEfemConfig(adm));
  for(const key of Object.keys(GH_FUNCTION_CONFIG))if(ghEfemAlias(key))delete GH_FUNCTION_CONFIG[key];
  const known=new Set(GH_FUNCTION_DEFS.flatMap(d=>[d.id,...d.aliases||[]]));
  GH_INFO_ANUNCIANTE_HIDDEN_IDS=ghFunctionKeys_(adm.funcionalidades).filter(ghInfoAnunciantePermission_);
@@ -1999,7 +1999,7 @@ function ghFunctionEditor_(adm,catalog,usage){
  }).sort((a,b)=>a.name.localeCompare(b.name,'es')).map(def=>{
   const record=(catalog||[]).find(x=>[def.id,...def.aliases||[]].includes(ghFunctionKey_(x.funcionalidad_id||x.id)));
   const rawName=GLD_CLASSIFICATION.name(record);const d={...def,name:ghFunctionDisplayName_(rawName&&!rawName.includes('%20')&&![def.id,...def.aliases||[]].includes(ghFunctionKey_(rawName))?rawName:def.name)};
-  const cfg=GH_FUNCTION_CONFIG[d.id]||Object.entries(GH_FUNCTION_CONFIG).find(([k])=>[d.id,...d.aliases||[]].includes(ghFunctionKey_(k)))?.[1]||{},on=ghFunctionEnabled_(d,adm);
+  const cfg=GH_FUNCTION_CONFIG[d.id]||Object.entries(GH_FUNCTION_CONFIG).find(([k])=>[d.id,...d.aliases||[]].includes(ghFunctionKey_(k)))?.[1]||{},on=d.id==='EFEMERIDES'&&efem?efem.habilitada===true:ghFunctionEnabled_(d,adm);
   let inputs='',contract='';
   if(d.id==='EFEMERIDES')inputs+=ghEfemFields(cfg);
   inputs+=ghAnuParamHtml202(d.id,cfg);
@@ -2175,7 +2175,7 @@ async function detalleAnu(id){
     const segActual=String(a.segmento_id||''); const segOpts='<option value="">Sin segmento</option>'+(segJ.results||[]).filter(x=>x.activo!==false).map(x=>{const v=String(x.segmento_id||x.id||'');return '<option value="'+esc(v)+'" '+(segActual===v?'selected':'')+'>'+esc(x.nombre||v)+'</option>';}).join('');
     const catsActual=new Set(Array.isArray(a.categoria_ids)?a.categoria_ids.map(String):[]);
     if(!GH_FUNC_GLOBAL166)try{await ghCargarFuncionesGlobal166();}catch(e){console.warn('No se cargaron los parámetros generales:',e);}
-    const funcs=ghFunctionEditor_(adm,funJ.results||[],j.uso_funcionalidades);
+    const funcs=ghFunctionEditor_(adm,funJ.results||[],j.uso_funcionalidades,j.efemerides_config);
     const actCat=actJ.results||[], accCat=accJ.results||[], nodoCat=nodoJ.results||[];
     const sedes=(j.sedes||[]).map(s=>ghSedeEditor_(s,actCat,accCat,nodoCat,a.redes_web_comunes,true)).join('');
     const contrato=adm.contratacion_actual;
