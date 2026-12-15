@@ -2100,11 +2100,15 @@ function ghAnuParamPayload202(root,issue){
  }
  return root;
 }
+function ghEsNivelCampania150(value){
+ const row=(GH_CATALOG_CACHE.niveles_anunciante||[]).find(x=>GLD_CLASSIFICATION.ids(x).map(String).includes(String(value)));
+ return [1,2].includes(row?GLD_CLASSIFICATION.levelNumber(row):Number(value));
+}
 function ghFunctionEditor_(adm,catalog,usage,efem){
  GH_AD_EDITED147=false;
  GH_FUNCTION_USAGE=usage||{};
  GH_FUNCTION_CONFIG=structuredClone(adm.funcionalidades_config||{});
- GH_AD_CAMPAIGN_FORM246=[1,2].includes(Number(adm.nivel));
+ GH_AD_CAMPAIGN_FORM246=ghEsNivelCampania150(adm.nivel);
  GH_FUNCTION_CONFIG.EFEMERIDES=structuredClone(efem?.config||ghEfemConfig(adm));
  for(const key of Object.keys(GH_FUNCTION_CONFIG))if(ghEfemAlias(key))delete GH_FUNCTION_CONFIG[key];
  const known=new Set(GH_FUNCTION_DEFS.flatMap(d=>[d.id,...d.aliases||[]]));
@@ -2203,7 +2207,7 @@ function ghFunctionPayload_(validate=true){
  ghAnuParamPayload202(root,issue);
  const campaignEnabled=document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked;
  const levelInput=document.getElementById('anuNivel');
- if(validate&&campaignEnabled&&levelInput&&GH_AD_CAMPAIGN_FORM246!==[1,2].includes(Number(levelInput.value)))issue('PUBLICIDAD','Guardá el cambio de nivel con Publicidad deshabilitada y volvé a abrir la ficha para autorizar la modalidad correspondiente.');
+ if(validate&&campaignEnabled&&levelInput&&GH_AD_CAMPAIGN_FORM246!==ghEsNivelCampania150(levelInput.value))issue('PUBLICIDAD','Guardá el cambio de nivel con Publicidad deshabilitada y volvé a abrir la ficha para autorizar la modalidad correspondiente.');
  if(validate&&campaignEnabled&&GH_AD_CAMPAIGN_FORM246&&GH_AD_EDITED147){
   const c=root.PUBLICIDAD||{};
   if(!GH_AD_CAMPAIGN_SUPPORTED246)issue('PUBLICIDAD','El Worker instalado todavía no admite campañas institucionales. No se guardó la autorización.');
@@ -3052,9 +3056,9 @@ function ghFuncReglasHtml166(id,config){
  const selected=Array.isArray(config.niveles_habilitados)?config.niveles_habilitados.map(Number):id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6];
  const subscribers=config.suscriptores_habilitados===true||config.suscriptores_habilitados===undefined&&['EVENTOS_FREE','EMPLEO'].includes(id);
  const levels='<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Niveles habilitados</legend><div style="display:flex;flex-wrap:wrap;gap:14px">'+
-  Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+'> '+n+'</label>';}).join('')+
+  Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<=2&&!selected.includes(n)?' disabled':'')+'> '+n+'</label>';}).join('')+
   '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>'+
-  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.</small></fieldset>';
+  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles 1 y 2 requieren autorización individual de campaña; no se habilitan por nivel.':'')+'</small></fieldset>';
  return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'')+'<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px;margin-top:12px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-exceptions="'+esc(id)+'" '+checked+'> Admite excepciones</label>';
 }
 function ghRenderFuncionesUnificadas166(box,rows){
@@ -3861,12 +3865,14 @@ function ghEsAdPublicidad176(row){return row?.asociacion_tipo==='funcionalidad'&
 function ghAdNivelesElegibles190(tipo,ref){
  if(tipo==='nivel')return [Number(ref)].filter(n=>Number.isInteger(n)&&n>=1&&n<=6);
  const map={eventos_vip:'EVENTOS',eventos_free:'EVENTOS_FREE',actividades:'ACTIVIDADES',promociones:'PROMOS',publicidad:'PUBLICIDAD'};
- return map[ref]?ghCotizarNiveles189(map[ref]):[];
+ const valid=map[ref]?ghCotizarNiveles189(map[ref]):[];
+ return ref==='publicidad'?valid.filter(n=>n===5||n===6):valid;
 }
 function ghAdNivelesHtml190(tipo,ref,seleccion){
  const valid=ghAdNivelesElegibles190(tipo,ref),active=Array.isArray(seleccion)?seleccion.map(Number):valid;
+ const visible=[...new Set([...valid,...active])].sort((a,b)=>a-b);
  return '<fieldset data-gh-ad-niveles190><legend>Niveles habilitados para este adicional</legend><div style="display:flex;flex-wrap:wrap;gap:12px">'+
- valid.map(n=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-gh-ad-nivel190="'+n+'" value="'+n+'" '+(active.includes(n)?'checked':'')+'> Nivel '+n+'</label>').join('')+
+ visible.map(n=>'<label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-gh-ad-nivel190="'+n+'" value="'+n+'" '+(active.includes(n)?'checked':'')+'> Nivel '+n+(!valid.includes(n)?' · histórico':'')+'</label>').join('')+
  '</div></fieldset>';
 }
 function ghAdRow176(id,row={}){
@@ -3903,7 +3909,7 @@ function ghAdRender176(){
  const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
  const all=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}),entries=all.filter(([,row])=>ghEsAdPublicidad176(row));
  cfg.innerHTML=entries.length?entries.map(([id,row])=>ghAdRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
- if(all.length!==entries.length)cfg.insertAdjacentHTML('beforeend','<p class="muted">Hay registros históricos de otros servicios. Se conservan sin modificación y no se ofrecen en nuevas cotizaciones de Gran Hermano.</p>');
+ if(all.length!==entries.length)cfg.insertAdjacentHTML('beforeend','<p class="muted">Hay registros históricos de otras asociaciones. Se conservan sin modificación; su tratamiento comercial queda para la etapa de cotización.</p>');
  prices.innerHTML=entries.length?entries.map(([id,row])=>ghAdPrecioRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
 }
 function ghAdicionalCrear176(rotation=false){
@@ -3941,11 +3947,14 @@ function ghAdLeer176(){
   if(d!==''&&(!/^\d+$/.test(d)||Number(d)>100))throw Error('El descuento de '+nombre+' debe ser entero entre 0 y 100%.');
   if(d!==''&&Number(d)>0&&(raw===''||Number(raw)===0))throw Error('El adicional '+nombre+' requiere importe positivo para aplicar un descuento.');
   if(t.length>120)throw Error('El texto del descuento de '+nombre+' supera 120 caracteres.');
-  const permitidos=ghAdNivelesElegibles190(tipo,asociacion);
-  const niveles=[...row.querySelectorAll('[data-gh-ad-nivel190]:checked')].map(x=>Number(x.value));
-  if(!niveles.length||niveles.some(n=>!permitidos.includes(n)))throw Error('Seleccioná niveles válidos para '+nombre);
-  result[id]={...(result[id]||{}),nombre,descripcion,asociacion_tipo:tipo,asociacion_id:asociacion,
-   niveles_habilitados:niveles,importe:raw===''?null:Number(raw),descuento_porcentaje:d===''?null:Number(d),descuento_texto:t,modalidad_cobro:field('modalidad_cobro')?.value||'unidad',activo:field('activo')?.checked===true};
+  const prior=result[id],permitidos=ghAdNivelesElegibles190(tipo,asociacion);
+  const niveles=[...row.querySelectorAll('[data-gh-ad-nivel190]:checked')].map(x=>Number(x.value)).sort((a,b)=>a-b);
+  const previousLevels=(Array.isArray(prior?.niveles_habilitados)?prior.niveles_habilitados:permitidos).slice().sort((a,b)=>a-b);
+  const mode=field('modalidad_cobro')?.value||'unidad',active=field('activo')?.checked===true;
+  const sameDefinition=prior&&nombre===prior.nombre&&descripcion===(prior.descripcion||'')&&mode===(prior.modalidad_cobro||'unidad')&&active===(prior.activo!==false)&&JSON.stringify(niveles)===JSON.stringify(previousLevels);
+  if(!sameDefinition&&(!niveles.length||niveles.some(n=>!permitidos.includes(n)&&!previousLevels.includes(n))))throw Error('Seleccioná niveles válidos para '+nombre);
+  const amounts={importe:raw===''?null:Number(raw),descuento_porcentaje:d===''?null:Number(d),descuento_texto:t};
+  result[id]=sameDefinition?{...prior,...amounts}:{...(prior||{}),nombre,descripcion,asociacion_tipo:tipo,asociacion_id:asociacion,niveles_habilitados:niveles,...amounts,modalidad_cobro:mode,activo:active};
  }
  return result;
 }
@@ -4018,6 +4027,7 @@ async function ghGuardarTodosPrecios162(){
   const j=await ghAdminRequest_('/catalogs/prices',{precios,revision:GH_PRECIOS_ESTADO162.revision},'POST');
   if(!j.success)throw Error('El servidor no confirmó el guardado.');
   GH_PRECIOS_ESTADO162={precios,revision:j.revision};
+  ghAdRender176();
   ghCotizarAdicionalesArmar181();
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.precios=GH_PRECIOS_ESTADO162;
   status.textContent=j.updated?'Guardado confirmado: una escritura Firestore y una actualización de caché.':'No hubo modificaciones; ninguna escritura.';
@@ -4649,6 +4659,7 @@ function ghSelectConfig(name){
   else if(name==='nodos')ghCargarNodos();
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
   else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',terminos_busqueda:'cfgTerminosBusqueda',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
+  if(name==='funcionalidades')ghAdConfigAbrir176();
   informarAltura();
 }
 document.getElementById('ghCotizarNombre').addEventListener('input',ghCotizarRecalcular171);
