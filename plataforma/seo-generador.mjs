@@ -55,9 +55,9 @@ const labelIndex=(catalog,city)=>{
     for(const row of catalog?.clasificaciones?.[field]||[]){
       const name=cleanLabel(row.nombre);
       if(!name||codeOnly(name))continue;
-      if(field==='nodos'&&row.ciudad_id&&String(row.ciudad_id)!==String(city.ciudad_id))continue;
+      const local=field!=='nodos'||!row.ciudad_id||String(row.ciudad_id)===String(city.ciudad_id);
       // Un identificador de otro catálogo no debe convertirse en una denominación comercial.
-      const value=classification.active(row)?name:null;
+      const value=classification.active(row)&&local?name:null;
       const keys=[row.id,row[prefix+'_id'],row.visible,row.nombre];
       for(const id of keys.slice(0,2)){
         const match=cleanName(id).match(/^(?:[a-z]{2,5}[-_ ]?)?(\d+)$/i);
@@ -81,7 +81,13 @@ const resolveLabels=(values,field,indexes)=>{
       if(index.has(key))return [index.get(key)];
       if(/^\d+$/.test(candidate)&&index.has(String(Number(candidate))))return [index.get(String(Number(candidate)))];
       if(codeOnly(candidate))continue;
-      if([...indexes].some(([k,other])=>k!==field&&other.has(key)&&codeOnly(candidate)))continue;
+      const prefixCode=candidate.match(/^((?:[a-z]{2,5}[-_ ]?)?\d+)\s*[-–:]\s*/i)?.[1];
+      if(prefixCode){
+        const id=slug(prefixCode);
+        if(index.has(id))return [index.get(id)];
+        if(/^\d+$/.test(prefixCode)&&index.has(String(Number(prefixCode))))return [index.get(String(Number(prefixCode)))];
+        continue;
+      }
       const name=cleanLabel(candidate);
       if(name&&!codeOnly(name))return [name];
     }
@@ -200,6 +206,17 @@ export async function generarSeoPublico(hostingDir,options={}){
   const root=join(hostingDir,'plataforma');
   const {cities,manifest}=options.edition??parsePublished(await readFile(join(root,'territorio-cache.js'),'utf8'));
   const urls=[];
+  // Reutilizar el sitemap de la edición activa, que ya se lee en el publicador.
+  const historical=new Map();
+  for(const match of String(options.previousSitemap||'').matchAll(/<loc>([^<]+)<\/loc>/g)){
+    let url;try{url=new URL(match[1]);}catch{continue;}
+    if(url.origin!==ORIGIN)continue;
+    const parts=url.pathname.match(/^\/(seo\/[a-z0-9-]+)\/([a-z0-9-]+)\/([a-z0-9-]+)\/$/);
+    if(!parts||codeOnly(parts[3]))continue;
+    const prefix=parts[1]+'/'+parts[2];
+    if(!historical.has(prefix))historical.set(prefix,new Set());
+    historical.get(prefix).add(parts[3]);
+  }
   const write=async (path,content,index=true) => {
     const absolute=join(hostingDir,path);
     await mkdir(join(absolute,'..'),{recursive:true});
@@ -246,15 +263,19 @@ export async function generarSeoPublico(hostingDir,options={}){
         }
       }
       // Conservar ruta de catálogo o variante histórica conocida; selección estable ante el orden del paquete.
-      const canonicalGroups=new Map();
+      const canonicalGroups=new Map(),byRow=new Map();
+      const previous=historical.get(base+'/'+folder)||new Set();
       for(const group of groups.values()){
         const preferred=seoTerm(group.name,folder,options.catalog)?.nombre;
         if(!preferred)group.name=[...group.names].sort((a,b)=>a.localeCompare(b,'es'))[0]||group.name;
         const pathKey=slug(group.name);
         if(!pathKey)continue;
+        const equivalence=new Set([...group.terms].map(equivalentKey));
+        for(const old of previous)if(equivalence.has(equivalentKey(old)))group.paths.add(old);
         canonicalGroups.set(pathKey,group);
+        for(const row of group.rows){if(!byRow.has(row))byRow.set(row,[]);byRow.get(row).push([pathKey,group]);}
       }
-      return {folder,label,groups:canonicalGroups,values};
+      return {folder,label,groups:canonicalGroups,values,byRow};
     });
     const sections=[];
     const back='<nav aria-label="Navegación territorial"><a href="'+ORIGIN+'/seo/">Todas las ciudades</a> · <a href="'+ORIGIN+'/'+base+'/">Guía Local en '+escapeHtml(town)+'</a></nav>';
@@ -283,7 +304,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         
         const details=unique([visible.description]);
         const destination=appLink(city,{anunciante_id:id});
-        const related=dimensions.filter(d=>d.folder!=='productos-y-servicios').flatMap(d=>[...d.groups].filter(([,g])=>g.rows.has(row)).map(([k,g])=>link(base+'/'+d.folder+'/'+k,g.name)));
+        const related=dimensions.filter(d=>d.folder!=='productos-y-servicios').flatMap(d=>(d.byRow.get(row)||[]).map(([k,g])=>link(base+'/'+d.folder+'/'+k,g.name)));
         const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+(related.length?'<ul>'+related.join('')+'</ul>':'')+
           (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
           details.map(v=>'<p>'+escapeHtml(v)+'</p>').join('')+
@@ -302,7 +323,8 @@ export async function generarSeoPublico(hostingDir,options={}){
         const description=name+' en '+place+': '+unique(rows.map(advertiserName)).join(', ').slice(0,120)+'.';
         const aliases=[...group.terms].filter(term=>term!==name);
         const related=folder==='categorias'?dimensions.filter(d=>d.folder!=='categorias'&&d.folder!=='productos-y-servicios').map(d=>{
-          const links=[...d.groups].filter(([,g])=>rows.some(row=>g.rows.has(row))).map(([k,g])=>link(base+'/'+d.folder+'/'+k,[...g.terms].join(' / ')));
+          const matches=new Map(rows.flatMap(row=>d.byRow.get(row)||[]));
+          const links=[...matches].map(([k,g])=>link(base+'/'+d.folder+'/'+k,[...g.terms].join(' / ')));
           return links.length?'<h3>'+escapeHtml(d.label)+'</h3><ul>'+links.join('')+'</ul>':'';
         }).join(''):'';
         await add(folder+'/'+key,title,description,(aliases.length?'<p>También conocido como: '+escapeHtml(aliases.join(' · '))+'</p>':'')+related+safeRows(rows,label,base,projection,dimensions)+'<p><a href="'+appLink(city)+'">Explorar en Guía Local</a></p>');
@@ -403,7 +425,7 @@ export async function prepararSeoInstalado(stage,{read=fetch,planPath}={}){
   const fileHash=text=>createHash('sha256').update(gzipSync(text)).digest('hex');
   if(!planPath)throw Error('Falta la huella de la edición vigente para publicar SEO');
   await mkdir(stage,{recursive:true});
-  const result=await generarSeoPublico(stage,{edition:{cities,manifest},catalog,fingerprint,readBook:async path=>(await get('/'+path)).text});
+  const result=await generarSeoPublico(stage,{edition:{cities,manifest},catalog,fingerprint,previousSitemap:sitemap.text,readBook:async path=>(await get('/'+path)).text});
   await writeFile(planPath,JSON.stringify({status:index.response.status,hash:fileHash(index.text),rawHash:createHash('sha256').update(index.text).digest('hex'),territoryHash:fileHash(territory.text),territoryRawHash:createHash('sha256').update(territory.text).digest('hex')}));
   return {changed:true,...result};
 }

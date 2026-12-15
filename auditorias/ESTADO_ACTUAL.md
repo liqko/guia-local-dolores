@@ -1,3 +1,9 @@
+## 15/12/2026 — #162: SEO multiciudad, candidato conciliado; validación pendiente
+
+- PR [#162](https://github.com/liqko/guia-local-dolores/pull/162) abierto, recuperado `8e5c0e92`; conciliación `4aaf0747` con main `e3c42538` (120 commits de atraso eliminados; sólo generador SEO y pruebas modificados). Worker 251 blob `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` preservado. [CI SEO 49575337893](https://github.com/liqko/guia-local-dolores/actions/runs/49575337893): 7/7 aprobadas sobre la conciliación; candidato ampliado posteriormente para conservar alias del sitemap activo y comprobar aislamiento territorial de nodos; requiere el CI afectado sobre la nueva revisión.
+- Resolución de códigos desde catálogo comercial público confirmado, agrupación de variantes por denominación y términos opcionales, enlaces de fichas a rubros y de ciudad a fichas, grupos de productos/servicios a partir de etiquetas comerciales autorizadas; se omiten módulos sin publicaciones. Alias nominales mediante redirección HTML inmediata y canonical al destino, excluidos del sitemap (no se modifica configuración Hosting). Mantener protección comercial, restricción de contenido, corte confirmado y lectura única de paquete por ciudad. Sin modificación Worker, sin acceso directo nuevo a Firestore; consumos productivos e indexación aún no medidos.
+- Pendientes: controles obligatorios de la revisión definitiva, autorización expresa de integración/publicación exclusivamente SEO, comprobación del sitemap, canónicas y cobertura con datos reales en producción y evolución de Search Console por ciudad y consulta comercial. No cerrar la intervención por un resultado de CI aislado.
+
 ## 15/12/2026 — #161: integrado y publicado; verificación productiva
 
 - PR #161 fusionado y cerrado en `3656b922589709dc33dc2ec21dc91d958216f716`. Worker 251 activo en Cloudflare y blob aprobado `6fd7b9e8407a6bbea89cbe0b4024c3599f85efae` intacto en main; sin cambios adicionales.

@@ -230,7 +230,7 @@ test('SEO multiciudad resuelve IDs y equivalencias sin términos, conserva alias
  const catalog={terminos:[],clasificaciones:{categorias:[{categoria_id:'CAT026',nombre:'Salud Humana'},{categoria_id:'CAT031',nombre:'Farmacias'},{categoria_id:'CAT010',nombre:'Gastronomía'}],acciones:[{accion_id:'ACC005',nombre:'Accesible'}]},niveles:[{nivel_id:'5',tags_habilitados:true,tags_max:300,descripcion_habilitada:true}],prestaciones:[]};
  const rows={A:[{anunciante_id:'a',nombre:'Comercio A',categorias:['031','CAT026','CAT999'],actividad:'Restaurant',nivel:5,tags:'Comidas preparadas',sedes:[{ciudad_id:'A',acciones:[{accion_id:'ACC005'}]}]},{anunciante_id:'b',nombre:'Comercio B',categorias:[{categoria_id:'CAT010'}],actividad:'Restaurantes'}],B:[{anunciante_id:'c',nombre:'Comercio C',categorias:['CAT031'],actividad:'Farmacia'}]};
  const reads=[];
- await generarSeoPublico(root,{edition:{cities,manifest},catalog,readBook:async path=>{reads.push(path);const city=path.includes('/QQ/')?'A':'B';return JSON.stringify({city,revision:1,modules:{guide:{success:true,results:rows[city]}}});}});
+ await generarSeoPublico(root,{edition:{cities,manifest},catalog,previousSitemap:'<urlset><url><loc>https://guialocal.ar/seo/dolores-bue-arg/actividades-clave/restaurante/</loc></url><url><loc>https://guialocal.ar/seo/dolores-bue-arg/categorias/031/</loc></url></urlset>',readBook:async path=>{reads.push(path);const city=path.includes('/QQ/')?'A':'B';return JSON.stringify({city,revision:1,modules:{guide:{success:true,results:rows[city]}}});}});
  const xml=await readFile(join(root,'sitemap.xml'),'utf8');
  const file=(city,path)=>readFile(join(root,'seo',city+'-bue-arg',path,'index.html'),'utf8');
  assert.equal(reads.length,2);
@@ -244,6 +244,8 @@ test('SEO multiciudad resuelve IDs y equivalencias sin términos, conserva alias
  const page=await file('dolores','actividades-clave/'+canonical);
  assert.match(page,/Comercio A/);assert.match(page,/Comercio B/);assert.doesNotMatch(page,/Comercio C|CAT026|CAT999/);
  assert.match(await file('dolores','actividades-clave/'+alias),/http-equiv="refresh"/);
+ assert.match(await file('dolores','actividades-clave/restaurante'),/http-equiv="refresh"/);
+ await assert.rejects(file('dolores','categorias/031'),{code:'ENOENT'});
  assert.match(await file('dolores','categorias/farmacias'),/Comercio A/);
  assert.doesNotMatch(await file('castelli','categorias/farmacias'),/Comercio A/);
  assert.match(await file('dolores','productos-y-servicios/comidas-preparadas'),/Comercio A/);
