@@ -4362,55 +4362,90 @@ function ghRolesAsignacion155(host,policy,principal){
  form.innerHTML='<h3 data-person></h3><input type="hidden" name="sid">'+
   '<fieldset hidden><legend>Asignación individual</legend><label>Rol<select name="perfil"></select></label>'+
   '<div><label style="display:flex;align-items:center;gap:8px"><input name="activo" type="checkbox"> Acceso habilitado</label></div>'+
-  '<fieldset><legend>Jurisdicción territorial</legend><p class="muted">Seleccioná países, provincias o ciudades. Los grupos incluyen únicamente sus ciudades autorizadas del catálogo vigente.</p><div data-role-territory155></div></fieldset>'+
+  '<fieldset><legend>Jurisdicción territorial</legend><p class="muted">Seleccioná países, provincias o ciudades. País y provincia incluyen sus territorios actuales y futuros. Las ciudades individuales no amplían automáticamente el ámbito.</p><div data-role-territory155></div></fieldset>'+
   '<label data-leader hidden>ID del líder territorial<input name="lider_territorial_id"></label>'+
   '<label data-commission hidden>Comisión individual (%)<input type="number" min="0" max="100" step="0.01" name="comision_porcentaje"></label>'+
   '<label data-supervision hidden>Comisión por supervisión (%)<input type="number" min="0" max="100" step="0.01" name="comision_supervision_porcentaje"></label>'+
   '<div data-actions></div><button type="button" data-save>Guardar asignación</button> <button type="button" class="sec" data-revoke>Revocar acceso</button></fieldset><p role="status"></p>';
  const fields=form.elements,panel=form.querySelector('fieldset'),status=form.querySelector('[role=status]');
  const actions=form.querySelector('[data-actions]'),save=form.querySelector('[data-save]'),revoke=form.querySelector('[data-revoke]'),leader=form.querySelector('[data-leader]');
- let assignments=new Map(),editable=new Set(),sid='',revision='',seq=0,territory={};
+ let assignments=new Map(),editable=new Set(),sid='',revision='',seq=0,territory={},authorized={},authorizedCities=new Set();
  const territoryBox=form.querySelector('[data-role-territory155]');
- const renderTerritory=selected=>{
-  const saved=new Set((selected||[]).map(String)),scope=new Set((GH_ADMIN_ACCESS.ciudades||[]).map(String));
-  const allowed=id=>principal||scope.has(id),idOf=(row,kind)=>String(row?.[kind+'_id']||row?.id||'');
+ let selected={paises:new Set(),provincias:new Set(),ciudades:new Set()};
+ const readScope=row=>({paises:new Set(row?.jurisdiccion?.paises||[]),provincias:new Set(row?.jurisdiccion?.provincias||[]),ciudades:new Set(row?.jurisdiccion?.ciudades||row?.ciudades||[])});
+ const scopeValue=()=>Object.fromEntries(Object.entries(selected).map(([key,ids])=>[key,[...ids]]));
+ const renderTerritory=(assignment,canEdit)=>{
+  selected=readScope(assignment);
+  const permitted=readScope({jurisdiccion:authorized});
+  const idOf=(row,kind)=>String(row?.[kind+'_id']||row?.id||''),nameOf=(row,kind,fallback)=>String(row?.[kind+'_visible']||row?.[kind]||row?.nombre||fallback);
   const countries=new Map((territory.paises||[]).map(row=>[idOf(row,'pais'),row]));
   const provinces=new Map((territory.provincias||[]).map(row=>[idOf(row,'provincia'),row]));
-  const tree=new Map(),known=new Set(),groups=[];
+  const cities=new Map((territory.ciudades||[]).map(row=>[idOf(row,'ciudad'),row]));
+  const nodes=[],keys={pais:'paises',provincia:'provincias',ciudad:'ciudades'};
+  const allowed=(kind,id,country)=>principal||(kind==='pais'?permitted.paises.has(id):kind==='provincia'?permitted.provincias.has(id)||permitted.paises.has(country):authorizedCities.has(id));
   territoryBox.replaceChildren();
-  const nameOf=(row,kind,fallback)=>String(row?.[kind+'_visible']||row?.[kind]||row?.nombre||fallback);
-  const groupNode=(parent,label,kind,id)=>{
-   const block=document.createElement('div');block.style.marginInlineStart=kind==='pais'?'0':'16px';
-   parent.append(block);
-   const input=checkbox(block,label,kind,id,false);
-   const children=document.createElement('div');block.append(children);
-   const group={input,children,leaves:[]};groups.push(group);
-   input.onchange=()=>{for(const leaf of group.leaves)if(!leaf.disabled)leaf.checked=input.checked;sync();};
-   return group;
-  };
-  const checkbox=(parent,label,kind,id,checked)=>{
+  const checkbox=(parent,label,kind,id,country='',province='')=>{
    const line=document.createElement('label');line.style.cssText='display:flex;align-items:flex-start;gap:8px;min-width:0;margin:6px 0;overflow-wrap:anywhere';
-   const input=document.createElement('input');input.type='checkbox';input.value=id;input.checked=checked;input.dataset.roleTerritoryKind155=kind;
+   const input=document.createElement('input');input.type='checkbox';input.value=id;input.dataset.roleTerritoryKind155=kind;
    const title=document.createElement('span');title.textContent=label;
-   line.append(input,title);parent.append(line);return input;
+   line.append(input,title);parent.append(line);
+   const node={input,kind,id,country,province,permitted:allowed(kind,id,country)};
+   nodes.push(node);
+   input.onchange=()=>{if(input.checked)selected[keys[kind]].add(id);else selected[keys[kind]].delete(id);sync();};
+   return node;
   };
-  const sync=()=>{for(const {input,leaves} of groups){const n=leaves.filter(leaf=>leaf.checked).length;input.checked=leaves.length>0&&n===leaves.length;input.indeterminate=n>0&&n<leaves.length;}};
-  for(const city of territory.ciudades||[]){
-   const id=idOf(city,'ciudad');if(!id||known.has(id))continue;known.add(id);if(!allowed(id))continue;
-   const provinceId=String(city.provincia_id||''),province=provinces.get(provinceId),countryId=String(province?.pais_id||city.pais_id||''),country=countries.get(countryId);
-   if(!tree.has(countryId))tree.set(countryId,{group:groupNode(territoryBox,nameOf(country,'pais',city.pais_visible||countryId||'País sin informar'),'pais',countryId),provinces:new Map()});
-   const node=tree.get(countryId);
-   if(!node.provinces.has(provinceId))node.provinces.set(provinceId,groupNode(node.group.children,nameOf(province,'provincia',city.provincia_visible||provinceId||'Provincia sin informar'),'provincia',provinceId));
-   const branch=node.provinces.get(provinceId);
-   const leaf=checkbox(branch.children,nameOf(city,'ciudad',window.GLD_CIUDAD_ETIQUETA.label(city,territory)),'ciudad',id,saved.has(id));
-   leaf.parentElement.style.marginInlineStart='16px';leaf.onchange=sync;
-   node.group.leaves.push(leaf);branch.leaves.push(leaf);
+  const sync=()=>{
+   for(const node of nodes){
+    const {input,kind,id,country,province}=node;
+    const explicit=selected[keys[kind]].has(id);
+    const inherited=kind!=='pais'&&selected.paises.has(country)||kind==='ciudad'&&selected.provincias.has(province);
+    const partial=kind==='pais'?nodes.some(n=>n.country===id&&n.kind!=='pais'&&selected[keys[n.kind]].has(n.id)):kind==='provincia'?nodes.some(n=>n.kind==='ciudad'&&n.province===id&&selected.ciudades.has(n.id)):false;
+    input.checked=explicit||inherited;
+    input.indeterminate=!input.checked&&partial;
+    input.disabled=!canEdit||inherited||!node.permitted&&!explicit;
+   }
+  };
+  const knownCountries=new Set(),knownProvinces=new Set(),knownCities=new Set();
+  const countryBlocks=new Map(),provinceBlocks=new Map();
+  const group=(parent,kind,id,label,country='',province='')=>{
+   const block=document.createElement('div');block.style.marginInlineStart=kind==='pais'?'0':'16px';parent.append(block);
+   checkbox(block,label,kind,id,country,province);
+   const children=document.createElement('div');block.append(children);return children;
+  };
+  const countryName=row=>nameOf(row,'pais',idOf(row,'pais'));
+  const counts=new Map();for(const row of countries.values()){const name=countryName(row);counts.set(name,(counts.get(name)||0)+1);}
+  const ensureCountry=id=>{
+   if(!countryBlocks.has(id)){
+    const row=countries.get(id),name=row?countryName(row):id||'País sin informar';
+    countryBlocks.set(id,group(territoryBox,'pais',id,name+(counts.get(name)>1?' · '+id:'')));
+    knownCountries.add(id);
+   }
+   return countryBlocks.get(id);
+  };
+  const ensureProvince=(id,country)=>{
+   if(!provinceBlocks.has(id)){
+    const row=provinces.get(id);
+    provinceBlocks.set(id,group(ensureCountry(country),'provincia',id,nameOf(row,'provincia',id||'Provincia sin informar'),country));
+    knownProvinces.add(id);
+   }
+   return provinceBlocks.get(id);
+  };
+  for(const [id] of countries)if(id&&(allowed('pais',id)||selected.paises.has(id)))ensureCountry(id);
+  for(const [id,row] of provinces){
+   const country=String(row.pais_id||'');
+   if(id&&country&&(allowed('provincia',id,country)||selected.provincias.has(id)))ensureProvince(id,country);
   }
-  for(const id of saved)if(!known.has(id)&&allowed(id))checkbox(territoryBox,'Asignación existente fuera del catálogo: '+id,'ciudad',id,true);
-  if(!territoryBox.children.length)territoryBox.textContent='No hay ciudades autorizadas disponibles.';
+  for(const [id,row] of cities){
+   if(!id||!allowed('ciudad',id)&&!selected.ciudades.has(id))continue;
+   const province=String(row.provincia_id||''),country=String(provinces.get(province)?.pais_id||row.pais_id||'');
+   const parent=province&&country?ensureProvince(province,country):territoryBox;
+   const node=checkbox(parent,nameOf(row,'ciudad',window.GLD_CIUDAD_ETIQUETA.label(row,territory)),'ciudad',id,country,province);
+   node.input.parentElement.style.marginInlineStart='16px';knownCities.add(id);
+  }
+  for(const [kind,known] of [['pais',knownCountries],['provincia',knownProvinces],['ciudad',knownCities]])for(const id of selected[keys[kind]])if(!known.has(id))checkbox(territoryBox,'Asignación existente fuera del catálogo: '+id,kind,id);
+  if(!territoryBox.children.length)territoryBox.textContent='No hay territorios autorizados disponibles.';
   sync();
  };
- const selectedCities=()=>[...territoryBox.querySelectorAll('[data-role-territory-kind155="ciudad"]:checked')].map(input=>input.value);
  const leaderIsActor=()=>GH_ADMIN_ACCESS.perfil==='LIDER_TERRITORIAL';
  const renderFields=()=>{
   const role=fields.perfil.value,advisor=role==='ASESOR_COMERCIAL',commercial=advisor||role==='LIDER_TERRITORIAL';
@@ -4429,8 +4464,8 @@ function ghRolesAsignacion155(host,policy,principal){
   fields.lider_territorial_id.value=assignment?.lider_territorial_id||'';
   fields.comision_porcentaje.value=assignment?.comision_porcentaje??0;
   fields.comision_supervision_porcentaje.value=assignment?.comision_supervision_porcentaje??0;
-  renderTerritory(assignment?.ciudades);
   for(const control of panel.querySelectorAll('input,select'))control.disabled=control!==fields.perfil&&!canEdit;
+  renderTerritory(assignment,canEdit);
   save.hidden=!canEdit;revoke.hidden=!editable.has(role)||!assignment?.activo||!principal&&!grants.includes('Personal.revocar');
   if(!principal&&assignment?.activo)fields.activo.disabled=true;
   const allowed=(policy.asignables[role]||[]).filter(action=>!['Personal.asignar moderadores','Personal.asignar vendedores'].includes(action)&&(policy.roles[role]||[]).includes(action)&&
@@ -4453,7 +4488,7 @@ function ghRolesAsignacion155(host,policy,principal){
    const profiles=policy.matriz.internos.map(row=>row.rol).filter(role=>assignments.has(role)||editable.has(role));
    fields.perfil.replaceChildren(...profiles.map(role=>new Option(GH_INTERNAL_LABELS183[role]+(assignments.has(role)?' · '+(assignments.get(role).activo?'Activo':'Pausado'):' · Sin asignar'),role)));
    fields.perfil.value=profiles.includes(result.personal?.perfil)?result.personal.perfil:profiles[0]||'';
-   territory=catalog;
+   territory=catalog;authorized=result.jurisdiccion_autorizada||GH_ADMIN_ACCESS.jurisdiccion||{ciudades:GH_ADMIN_ACCESS.ciudades||[]};authorizedCities=new Set(result.ciudades_autorizadas||GH_ADMIN_ACCESS.ciudades||[]);
    if(!profiles.length){status.textContent='No hay asignaciones que puedas administrar.';return;}
    sid=requested;panel.hidden=false;status.textContent='';renderProfile();
   }catch(e){if(current===seq)status.textContent=String(e.message||e);}
@@ -4464,10 +4499,11 @@ function ghRolesAsignacion155(host,policy,principal){
   if(revoking&&(!assignment?.activo||!confirm('¿Revocar el acceso de '+GH_INTERNAL_LABELS183[role]+'? Se conservarán los demás roles.')))return;
   if(!revoking&&!form.reportValidity())return;
   const personal=revoking?{...assignment,activo:false,acciones:[]}:{perfil:role,activo:fields.activo.checked,lider_territorial_id:role==='ASESOR_COMERCIAL'?fields.lider_territorial_id.value.trim():'',
-   ciudades:selectedCities(),acciones:[...actions.querySelectorAll('[data-gh-role-item183]:checked')].map(input=>input.value),
+   jurisdiccion:scopeValue(),ciudades:[...selected.ciudades],acciones:[...actions.querySelectorAll('[data-gh-role-item183]:checked')].map(input=>input.value),
    comision_porcentaje:role==='ADMINISTRADOR'?0:Number(fields.comision_porcentaje.value),comision_supervision_porcentaje:role==='LIDER_TERRITORIAL'?Number(fields.comision_supervision_porcentaje.value):0};
   const equal=(a,b)=>a.length===b.length&&a.every(x=>b.includes(x));
-  if(assignment&&assignment.activo===personal.activo&&(assignment.lider_territorial_id||'')===personal.lider_territorial_id&&Number(assignment.comision_porcentaje||0)===personal.comision_porcentaje&&Number(assignment.comision_supervision_porcentaje||0)===personal.comision_supervision_porcentaje&&equal(assignment.ciudades,personal.ciudades)&&equal(assignment.acciones,personal.acciones)){
+  const scopeEqual=(a,b)=>{const x=readScope(a),y=readScope(b);return Object.keys(x).every(key=>equal([...x[key]],[...y[key]]));};
+  if(assignment&&assignment.activo===personal.activo&&(assignment.lider_territorial_id||'')===personal.lider_territorial_id&&Number(assignment.comision_porcentaje||0)===personal.comision_porcentaje&&Number(assignment.comision_supervision_porcentaje||0)===personal.comision_supervision_porcentaje&&scopeEqual(assignment,personal)&&equal(assignment.acciones,personal.acciones)){
    status.textContent='No hay cambios para guardar.';return;
   }
   save.disabled=true;revoke.disabled=true;fields.perfil.disabled=true;
