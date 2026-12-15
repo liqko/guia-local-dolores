@@ -16,8 +16,8 @@ function fixture(territory={paises:[{pais_id:'AR',nombre:'Argentina'}],provincia
  };
  const ctx=vm.createContext(context);vm.runInContext(source,ctx);return {ctx,nodes,requests,alerts,get,async settle(){await Promise.resolve();await Promise.resolve();await Promise.resolve();}};
 }
-test('abrir Administración y Configuración/Territorio usa la edición del ingreso sin nuevas llamadas',async()=>{
- const h=fixture();h.ctx.ghElegirGrupo('administracion');await h.settle();h.ctx.ghGoView('configuracion');await h.settle();
+test('abrir Configuración/Territorio desde su pestaña principal usa la edición del ingreso sin nuevas llamadas',async()=>{
+ const h=fixture();h.ctx.ghElegirGrupo('configuracion');await h.settle();
  assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES.length,2);assert.match(h.get('ciuSelect').innerHTML,/Dolores/);assert.match(h.get('ciuSelect').innerHTML,/Chascomús/);
 });
 test('volver veinte veces reutiliza los datos; Actualizar fuerza una sola lectura',async()=>{
@@ -46,4 +46,26 @@ test('abrir formularios de país, provincia y ciudad no crea registros; cancelar
 });
 test('cancelar una desactivación no envía escrituras',async()=>{
  const h=fixture();await h.ctx.ghCargarCiudades();h.get('ciuSelect').value='DOL';await h.ctx.ghCambiarEstadoCiudad();assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES[0].activa,true);
+});
+
+test('las vistas se reubican sin duplicación y la administración contiene ambos grupos operativos',()=>{
+ const nav=block('<nav id="ghTabs"','</nav>');
+ const primary=nav.slice(0,nav.indexOf('data-gh-submenu="administracion"'));
+ for(const view of ['inicio','configuracion','soporte','ventas','pruebas'])assert.match(primary,new RegExp('data-view="'+view+'"'));
+ assert.doesNotMatch(primary,/data-gh-group="(?:funcionalidades|especiales)"/);
+ const administration=nav.slice(nav.indexOf('data-gh-submenu="administracion"'),nav.indexOf('data-gh-submenu="funcionalidades"'));
+ for(const view of ['anunciantes','suscriptores','moderadores'])assert.match(administration,new RegExp('data-view="'+view+'"'));
+ for(const group of ['funcionalidades','especiales'])assert.match(administration,new RegExp('data-gh-group="'+group+'"'));
+ for(const view of ['configuracion','soporte','pruebas','ventas','anunciantes','suscriptores','moderadores','eventos','promos','publicidad','actividades','empleo','farmacias','efemerides'])assert.equal([...nav.matchAll(new RegExp('data-view="'+view+'"','g'))].length,1);
+});
+test('las pantallas reservadas no se abren por navegación directa de un rol delegado',async()=>{
+ const h=fixture();h.ctx.GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Catálogos.consultar','Personal.consultar']}};
+ for(const view of ['configuracion','soporte','pruebas','ciudades']){
+  assert.equal(h.ctx.ghReservedViewAllowed(view),false);
+  h.ctx.ghGoView(view);
+ }
+ h.ctx.ghSelectConfig('territorio');await h.settle();
+ assert.equal(h.requests.length,0);assert.equal(h.ctx.GH_CITIES.length,0);
+ assert.equal(h.ctx.ghReservedViewAllowed('anunciantes'),true);
+ assert.equal(h.ctx.ghReservedViewAllowed('farmacias'),true);
 });
