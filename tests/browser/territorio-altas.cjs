@@ -332,6 +332,35 @@ async function run() {
       assert.equal(await form.locator('button').count(),0);
       await page.evaluate(()=>{GH_ADMIN_ACCESS.rol='SUPERADMIN_PRINCIPAL';ghTerrFormulario();});
       assert.equal(posts.length,before,'La disponibilidad de las tres bajas no modifica datos');
+      // El Worker real del fixture debe rechazar la baja de los dos padres vinculados.
+      const writes=backend.counts['firestore.PATCH']||0;
+      for(const [kind,id,label,name,path] of [
+        ['pais',country,'país','País actualizado','countries'],
+        ['provincia',region,'provincia / región','Provincia actualizada','provinces']
+      ]){
+        await type.selectOption(kind);
+        await countrySelect.selectOption(country);
+        if(kind==='provincia')await provinceSelect.selectOption(region);
+        let refusal='';
+        const handle=async dialog=>{
+          if(dialog.type()==='prompt')await dialog.accept(name);
+          else{refusal=dialog.message();await dialog.accept();}
+        };
+        page.on('dialog',handle);
+        const count=posts.length;
+        try{
+          await form.getByRole('button',{name:'Eliminar '+label,exact:true}).click();
+          await page.waitForFunction(()=>!document.getElementById('ghTerrEliminar').disabled);
+          assert.equal(posts.length,count+1);
+          assert.equal(posts.at(-1).method,'DELETE');
+          assert.equal(posts.at(-1).path,'/superadmin/'+path+'/'+id);
+          assert.match(refusal,/Vinculaciones pendientes/);
+        }finally{page.off('dialog',handle);}
+      }
+      assert.equal(backend.counts['firestore.PATCH']||0,writes);
+      assert(backend.docs.has('paises/'+country));
+      assert(backend.docs.has('provincias/'+region));
+
     }
     const now=Math.floor((Date.now()-4*3600000)/86400000);
     const actor=backend.env.GLD_PUBLIC_CACHE.get(backend.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
