@@ -14,20 +14,21 @@
   const m=Number(period);if(!Number.isInteger(m)||m<1||m>12)return [];
   return days(year+'-'+String(m).padStart(2,'0')+'-01',new Date(Date.UTC(year,m,0)).getUTCDate());
  }
- function matchesParts(row,year,month,day,weekday){
+ function matchesParts(row,year,month,day,weekday,management=false){
   const type=norm(row.tipo_fecha),legacy=String(row.fecha||'').match(/^(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?$/),iso=String(row.fecha||'').match(/^\d{4}-(\d{1,2})-(\d{1,2})/);
-  const m=Number(row.mes||(type==='FIJA'&&(legacy?.[2]||iso?.[1]))),d=Number(row.dia||(type==='FIJA'&&(legacy?.[1]||iso?.[2])));
+  const m=Number(row.mes||(management&&type==='FIJA'&&(legacy?.[2]||iso?.[1]))),d=Number(row.dia||(management&&type==='FIJA'&&(legacy?.[1]||iso?.[2])));
   if(m!==month)return false;
   if(type==='FIJA')return d===day;
   if(type!=='MOVIL')return false;
-  const names={DOMINGO:0,LUNES:1,MARTES:2,MIERCOLES:3,JUEVES:4,VIERNES:5,SABADO:6},raw=norm(row.dia_semana),wanted=Object.hasOwn(names,raw)?names[raw]:raw===''?-1:Number(raw);
+  const names={DOMINGO:0,LUNES:1,MARTES:2,MIERCOLES:3,JUEVES:4,VIERNES:5,SABADO:6},raw=norm(row.dia_semana),wanted=Object.hasOwn(names,raw)?names[raw]:raw===''&&management?-1:Number(raw);
   if(wanted!==weekday)return false;
   return norm(row.semana_mes)==='ULTIMA'?day+7>new Date(Date.UTC(year,month,0)).getUTCDate():Number(row.semana_mes)===Math.floor((day-1)/7)+1;
  }
  function matches(row,date){if(!scope(row)||scope(row)==='NACIONAL'&&!row.pais_id||row.activo===false)return false;return matchesParts(row,date.getFullYear(),date.getMonth()+1,date.getDate(),date.getDay());}
- function matchesDay(row,day){const d=new Date(day+'T00:00:00Z');return matchesParts(row,d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),d.getUTCDay());}
+ function matchesDay(row,day){const d=new Date(day+'T00:00:00Z');return matchesParts(row,d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate(),d.getUTCDay(),true);}
  function occurrences(rows,period,today=localDay()){
-  const result=[];for(const day of range(period,today))for(const row of rows)if(matchesDay(row,day))result.push({day,row});
+  const result=[],byMonth=new Map();for(const row of rows){const fixed=String(row.fecha||'').match(/^(\d{1,2})[/-](\d{1,2})(?:[/-]\d{2,4})?$/),iso=String(row.fecha||'').match(/^\d{4}-(\d{1,2})-(\d{1,2})/),month=Number(row.mes||fixed?.[2]||iso?.[1]);if(!byMonth.has(month))byMonth.set(month,[]);byMonth.get(month).push(row);}
+  for(const day of range(period,today))for(const row of byMonth.get(Number(day.slice(5,7)))||[])if(matchesDay(row,day))result.push({day,row});
   return result.sort((a,b)=>a.day.localeCompare(b.day)||String(a.row.nombre||'').localeCompare(String(b.row.nombre||''),'es'));
  }
  // Preserve distinct catalog identities, including homonymous records; only repeated IDs collapse.
