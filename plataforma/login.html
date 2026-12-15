@@ -1560,6 +1560,10 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
                 <select id="efem-tipo" data-no-searchable="true" disabled><option value="">Cargando permisos...</option></select>
               </div>
 
+              <div id="efem-pais-wrap" class="hidden">
+                <label>País <span class="req">*</span></label>
+                <select id="efem-pais" disabled><option value="">Cargando países...</option></select>
+              </div>
               <div id="efem-provincia-wrap" class="hidden">
                 <label>Provincia <span class="req">*</span></label>
                 <select id="efem-provincia" disabled><option value="">Cargando provincias...</option></select>
@@ -2014,12 +2018,12 @@ let farmaState = {
   ciclo:null,
   participantes:[]
 };
-let efemState = { permisos:null, ciudades:[], provincias:[], efemerides:[], loaded:false };
+let efemState = { permisos:null, paises:[], ciudades:[], provincias:[], efemerides:[], loaded:false };
 let actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
 let pubDraftRequestKey=crypto.randomUUID();
 let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[], categorias:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
 let editingEfemActive = null;
-let efemGroupsOpen = { GENERAL:true, PROVINCIAL:true, LOCAL:true };
+let efemGroupsOpen = { GENERAL:true, NACIONAL:true, PROVINCIAL:true, LOCAL:true };
 
 const {COMMERCE_DATA_FIELDS,COMMERCE_SEDE_FIELDS,COMMERCE_IMAGE_FIELDS}=GLD_COMMERCE_FORM;
 let currentCommerceSedes = [];
@@ -5046,6 +5050,7 @@ function efemUpdateConditionalFields(){
     .toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const movil=tf==='MOVIL';
 
+  document.getElementById('efem-pais-wrap')?.classList.toggle('hidden',tipo!=='NACIONAL');
   document.getElementById('efem-provincia-wrap')?.classList.toggle('hidden',tipo!=='PROVINCIAL');
   document.getElementById('efem-ciudad-wrap')?.classList.toggle('hidden',tipo!=='LOCAL');
   document.getElementById('efem-fecha-fija-wrap')?.classList.toggle('hidden',movil);
@@ -5060,6 +5065,7 @@ function efemRenderTipoOptions(){
   const p=efemState.permisos||{};
   const out=[];
   if(efemTruthy(p.efemerides_grl)) out.push('<option value="GENERAL">GENERAL</option>');
+  if(efemTruthy(p.efemerides_nacional)) out.push('<option value="NACIONAL">NACIONAL</option>');
   if(efemTruthy(p.efemerides_provincial)) out.push('<option value="PROVINCIAL">PROVINCIAL</option>');
   if(efemTruthy(p.efemerides_local)) out.push('<option value="LOCAL">LOCAL</option>');
   el.innerHTML=out.length?out.join(''):'<option value="">Sin opciones habilitadas</option>';
@@ -5067,6 +5073,11 @@ function efemRenderTipoOptions(){
   efemUpdateConditionalFields();
 }
 
+function efemRenderPaises(){
+ const el=document.getElementById('efem-pais');if(!el)return;
+ el.innerHTML='<option value="">Seleccioná el país</option>'+efemState.paises.map(p=>{const id=String(p.pais_id||p.id||'');return '<option value="'+htmlEscape(id)+'">'+htmlEscape(p.pais_visible||p.pais||p.nombre||id)+'</option>';}).join('');
+ el.disabled=!efemState.paises.length;
+}
 function efemRenderProvincias(){
   const el=document.getElementById('efem-provincia');
   if(!el) return;
@@ -5092,7 +5103,7 @@ function efemRenderCiudades(){
 }
 
 function efemClearForm(){
-  ['efem-id','efem-fija-dia','efem-fija-mes','efem-nombre','efem-descripcion','efem-imagen','efem-mes','efem-semana','efem-dia','efem-provincia','efem-ciudad']
+  ['efem-id','efem-fija-dia','efem-fija-mes','efem-nombre','efem-descripcion','efem-imagen','efem-mes','efem-semana','efem-dia','efem-pais','efem-provincia','efem-ciudad']
     .forEach(id=>{ const el=document.getElementById(id); if(el) el.value=''; });
   const borrador=document.getElementById('efem-borrador'); if(borrador) borrador.checked=borrador.disabled;
   const borradorWrap=document.getElementById('efem-borrador-wrap'); if(borradorWrap) borradorWrap.classList.remove('hidden');
@@ -5189,6 +5200,7 @@ function efemRenderList(){
       r.nombre,
       efemFechaLabel(r),
       r.tipo,
+      r.pais_id,
       r.provincia_id,
       r.ciudad_id,
       activo?'publicada activa':'pausada borrador'
@@ -5216,7 +5228,8 @@ function efemRenderList(){
     const fecha=efemFechaLabel(r);
     const provincia=(efemState.provincias||[]).find(p=>String(p.provincia_id||'')===String(r.provincia_id||''));
     const ciudad=(efemState.ciudades||[]).find(c=>String(c.ciudad_id||'')===String(r.ciudad_id||''));
-    const territorio=String(r.tipo||'').toUpperCase()==='PROVINCIAL'
+    const pais=(efemState.paises||[]).find(p=>String(p.pais_id||p.id||'')===String(r.pais_id||''));
+    const territorio=String(r.tipo||'').toUpperCase()==='NACIONAL'?String(pais?.pais_visible||pais?.pais||pais?.nombre||r.pais_id||''):String(r.tipo||'').toUpperCase()==='PROVINCIAL'
       ? String(provincia?.provincia||r.provincia_id||'')
       : (String(r.tipo||'').toUpperCase()==='LOCAL'
           ? String(ciudad?.ciudad||ciudad?.ciudad_visible||r.ciudad_id||'')
@@ -5236,24 +5249,12 @@ function efemRenderList(){
     </details>`;
   }).join('');
 
-  const generales=rows.filter(r=>String(r.tipo||'').trim().toUpperCase()==='GENERAL');
-  const provinciales=rows.filter(r=>String(r.tipo||'').trim().toUpperCase()==='PROVINCIAL');
-  const locales=rows.filter(r=>String(r.tipo||'').trim().toUpperCase()==='LOCAL');
-
-  box.innerHTML=`
-    <details class="efem-group" data-efem-group="GENERAL"${efemGroupsOpen.GENERAL?' open':''}>
-      <summary>Generales <span>${generales.length}</span></summary>
-      <div class="efem-group-body">${generales.length?renderRows(generales):'<div class="small-muted">No hay coincidencias en efemérides generales.</div>'}</div>
-    </details>
-    <details class="efem-group" data-efem-group="PROVINCIAL"${efemGroupsOpen.PROVINCIAL?' open':''}>
-      <summary>Provinciales <span>${provinciales.length}</span></summary>
-      <div class="efem-group-body">${provinciales.length?renderRows(provinciales):'<div class="small-muted">No hay coincidencias en efemérides provinciales.</div>'}</div>
-    </details>
-    <details class="efem-group" data-efem-group="LOCAL"${efemGroupsOpen.LOCAL?' open':''}>
-      <summary>Locales <span>${locales.length}</span></summary>
-      <div class="efem-group-body">${locales.length?renderRows(locales):'<div class="small-muted">No hay coincidencias en efemérides locales.</div>'}</div>
-    </details>`;
-
+  const groups=[['GENERAL','Generales'],['NACIONAL','Nacionales'],['PROVINCIAL','Provinciales'],['LOCAL','Locales']];
+  box.innerHTML=groups.map(([scope,label])=>{
+    const items=rows.filter(r=>String(r.tipo||'').trim().toUpperCase()===scope);
+    return '<details class="efem-group" data-efem-group="'+scope+'"'+(efemGroupsOpen[scope]?' open':'')+'><summary>'+label+' <span>'+items.length+'</span></summary><div class="efem-group-body">'+(items.length?renderRows(items):'<div class="small-muted">No hay coincidencias.</div>')+'</div></details>';
+  }).join('');
+ 
   box.querySelectorAll('[data-efem-group]').forEach(group=>{
     group.addEventListener('toggle',()=>{
       const key=group.dataset.efemGroup;
@@ -5274,12 +5275,13 @@ function efemRenderList(){
       }
       document.getElementById('efem-id').value=r.efemeride_id||'';
       document.getElementById('efem-tipo').value=r.tipo||'';
+      document.getElementById('efem-pais').value=r.pais_id||'';
       document.getElementById('efem-provincia').value=r.provincia_id||'';
       document.getElementById('efem-ciudad').value=r.ciudad_id||'';
       efemRenderTipoFechaOptions(
         String(r.tipo_fecha||'').toUpperCase().includes('MOV') ? 'MÓVIL' : 'FIJA'
       );
-      const md=efemMesDiaDesdeValor(r.fecha);
+      const md=Number(r.mes)&&Number(r.dia)?{mes:Number(r.mes),dia:Number(r.dia)}:efemMesDiaDesdeValor(r.fecha);
       document.getElementById('efem-fija-dia').value=md?String(md.dia):'';
       document.getElementById('efem-fija-mes').value=md?String(md.mes):'';
       document.getElementById('efem-mes').value=r.mes||'';
@@ -5407,19 +5409,18 @@ async function loadEfemeridesUI(preserveMessage=false){
       ? res.json.permisos
       : {};
 
-    efemState.permisos={
-      efemerides_local:efemTruthy(permisos.efemerides_local),
-      efemerides_grl:efemTruthy(permisos.efemerides_grl),
-      efemerides_provincial:efemTruthy(permisos.efemerides_provincial)
-    };
+    efemState.permisos=permisos;
     const territorio=await gldTerritoryPublic_();
-    efemState.ciudades=territorio.ciudades;
-    efemState.provincias=territorio.provincias;
+    const allowed=(rows,field,all,ids)=>rows.filter(row=>efemTruthy(permisos[all])||(Array.isArray(permisos[ids])?permisos[ids]:[]).map(String).includes(String(row[field]||row.id)));
+    efemState.paises=allowed(territorio.paises,'pais_id','todos_paises','paises');
+    efemState.ciudades=allowed(territorio.ciudades,'ciudad_id','todas_ciudades','ciudades');
+    efemState.provincias=allowed(territorio.provincias,'provincia_id','todas_provincias','provincias');
     efemState.efemerides=Array.isArray(res.json.efemerides)?res.json.efemerides:[];
     efemState.loaded=true;
 
     efemRenderTipoOptions();
     efemRenderTipoFechaOptions(document.getElementById('efem-tipo-fecha')?.value || 'FIJA');
+    efemRenderPaises();
     efemRenderProvincias();
     efemRenderCiudades();
     efemRenderList();
@@ -5455,13 +5456,15 @@ function buildEfemeridesPayloadFromForm_(){
   return {
     efemeride_id:String(document.getElementById('efem-id')?.value||'').trim(),
     tipo,
+    pais_id:tipo==='NACIONAL'?String(document.getElementById('efem-pais')?.value||'').trim():'',
     provincia_id:provinciaId,
     ciudad_id:ciudadId,
     tipo_fecha:tf,
     fecha:norm==='FIJA' && fijaDia && fijaMes
       ? `${String(fijaDia).padStart(2,'0')}/${String(fijaMes).padStart(2,'0')}`
       : '',
-    mes:norm==='MOVIL' ? String(document.getElementById('efem-mes')?.value||'').trim() : '',
+    mes:norm==='MOVIL' ? String(document.getElementById('efem-mes')?.value||'').trim() : Number(fijaMes),
+    dia:norm==='FIJA'?Number(fijaDia):null,
     semana_mes:norm==='MOVIL' ? String(document.getElementById('efem-semana')?.value||'').trim() : '',
     dia_semana:norm==='MOVIL' ? String(document.getElementById('efem-dia')?.value||'').trim() : '',
     nombre:String(document.getElementById('efem-nombre')?.value||'').trim(),
@@ -5479,6 +5482,7 @@ async function efemGuardar(){
   const norm=String(full.tipo_fecha||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
 
   if(!tipo){ setMsg('efem-msg','err','Elegí el tipo.'); return; }
+  if(tipo==='NACIONAL'&&!full.pais_id){ setMsg('efem-msg','err','Elegí el país.'); return; }
   if(tipo==='PROVINCIAL'&&!full.provincia_id){ setMsg('efem-msg','err','Elegí la provincia.'); return; }
   if(tipo==='LOCAL'&&!full.ciudad_id){ setMsg('efem-msg','err','Elegí la ciudad.'); return; }
   if(!full.nombre){ setMsg('efem-msg','err','Ingresá el nombre.'); return; }
@@ -8070,7 +8074,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
       actividades:['ACTIVIDADES'],
       publicidad:['PUBLICIDAD'],
       turnos_farma:['TURNOS_FARMA','FARMACIAS','FARMACIA'],
-      efemerides:['EFEMERIDES','EF LOCAL','EF GENERAL','EF_LOCAL','EF_GENERAL'],
+      efemerides:['EFEMERIDES','EF LOCAL','EF GENERAL','EF_LOCAL','EF_GENERAL','EF PROVINCIAL','EF_PROVINCIAL','EFEMERIDES_GENERAL','EFEMERIDES_GRL','EFEMERIDES_LOCAL','EFEMERIDES_PROVINCIAL'],
       menu:['MENU'],
       vouchers:['VOUCHERS'],
       entradas:['ENTRADAS'],
@@ -9404,7 +9408,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       eventos: ['eventos','evento','eventos_cant'],
       eventos_free: ['eventos_free','eventosfree','ev_free','evfree'],
       turnos_farma: ['turnos_farma','turnosfarma','farmacias_turno','farmaciasdeturno','farmacias'],
-      efemerides: ['efemerides','efemeride','efemerides_local','efemerides_grl','efemerides_provincial','efememerides_prov','ef_local','ef_general','ef_provincial'],
+      efemerides: ['efemerides','efemeride','efemerides_local','efemerides_grl','efemerides_general','efemerides_provincial','efememerides_prov','ef_local','ef_general','ef_provincial'],
       menu: ['menu','menus','carta'],
       vouchers: ['vouchers','voucher','beneficios','beneficio'],
       entradas: ['entradas','entrada'],
@@ -9549,7 +9553,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       evLists = { categorias:[], ciudades:[], lugaresPublicos:[], sedesEventos:[], lugares:[], lugaresTodos:[], partners:[] };
       promoState = { advertiser:null, sedes:[], ciudades:[], categorias:[], promos:[] };
       farmaState = { ciudades:[], farmacias:[], farmaciasTodas:[], ciclos:[], participantesTodos:[], ciclo:null, participantes:[] };
-      efemState = { permisos:null, ciudades:[], provincias:[], efemerides:[], loaded:false };
+      efemState = { permisos:null, paises:[], ciudades:[], provincias:[], efemerides:[], loaded:false };
       actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
       window.__lastPromos = [];
       window.__lastEvents = [];
