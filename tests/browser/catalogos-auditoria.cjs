@@ -77,7 +77,7 @@ async function run() {
       async function api(action,data,method){
         return (await fetch('/'+action,{method,body:JSON.stringify(data)})).json();
       }
-      ${section('const GH_CATALOG_TAB155=', 'let GH_CATALOG_READ_TOKEN155=')}
+      ${section('function ghCatalogCan250(', 'let GH_CATALOG_READ_TOKEN155=')}
       ${section('const GH_CARGA_GENERAL_ID=', '// Inventario de datos:')}
       ${section('function ghInfoAnuncianteCuposRender_', 'function ghCargaGeneralRender')}
       ${section('function ghCatalogControl250(', 'const GH_REGLAS_OPCIONES=')}

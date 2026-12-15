@@ -21,5 +21,5 @@ test('Worker: una sola ruta de alta, reutiliza commitOwnership155 y moderatedCre
  assert.match(body,/syncGuideAdvertiserV2\(\{db,cache,advertiserId:aid,confirmed\}\)/);
  assert.match(body,/syncAdvertiserIndexV2\(\{db,cache,advertiserId:aid,confirmed\}\)/);
  assert.match(w,/matches\.length!==1\)publicationErrorV77\('Seleccioná una ciudad válida/);
- assert.ok(body.includes('prepareAdvertiserCreation(')&&body.includes('commitOwnership155(')&&body.includes('isTopAdmin(auth)')&&body.includes('newAdvertiserLevel155('));
+ assert.ok(body.includes('prepareAdvertiserCreation(')&&body.includes('commitOwnership155(')&&body.includes('isTopAdmin2(auth)')&&body.includes('newAdvertiserLevel155('));
 });

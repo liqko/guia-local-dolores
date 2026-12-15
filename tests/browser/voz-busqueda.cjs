@@ -17,6 +17,7 @@ async function run(){
    page.on('pageerror',e=>errors.push(String(e)));
    await page.route('**/*',route=>{requests.push(route.request().url());return route.abort()});
    await page.clock.install();
+   await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now())+1000)); // Aislar el umbral de 1 ms del tiempo real de Playwright.
    await page.addInitScript(()=>{}); // No navegación ni acceso a servicios externos.
    await page.setContent('<main><input type="search" id="'+id+'">'+(confirm?'<button id="'+confirm+'">Buscar</button>':'')+'</main>');
    await page.evaluate(({id,confirm})=>{

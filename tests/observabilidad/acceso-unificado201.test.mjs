@@ -20,7 +20,7 @@ test('importe único de las tres claves antiguas; lectura única SQL después de
  h.env.GLD_PUBLIC_CACHE.restart();h.report.auth_store201=null;
  assert.deepEqual(await h.access('P'),first);assert.equal(h.gets.length,3);assert.deepEqual(h.report.auth_store201,{calls:1,rows_read:1,rows_written:0,failures:0});
 });
-for(const rol of ['SUPERADMIN_PRINCIPAL','SUPERADMIN','ADMIN_LOCAL'])test('sesión '+rol+': una lectura, sin excepción por identidad; revocación inmediata',async t=>{
+for(const rol of ['SUPERADMIN_PRINCIPAL','ADMIN_LOCAL'])test('sesión '+rol+': una lectura, sin excepción por identidad; revocación inmediata',async t=>{
  const h=setup(t),token=await h.token('P',rol);assert.equal((await w.verifyAdminUncached138(h.env,h.request(token))).ok,true);
  const reads=h.gets.length;h.report.auth_store201=null;assert.equal((await w.verifyAdminUncached138(h.env,h.request(token))).ok,true);assert.equal(h.gets.length,reads);assert.equal(h.report.auth_store201.rows_read,1);
  await w.revokeSubscriberSessions(h.env,'P');assert.equal((await w.verifyAdminUncached138(h.env,h.request(token))).ok,false);
@@ -29,7 +29,7 @@ test('firma falsa se rechaza sin leer el registro de acceso',async t=>{
  const h=setup(t),token=await h.token();const invalid=token.split('.')[0]+'.firma-invalida';assert.equal((await w.verifyAdminUncached138(h.env,h.request(invalid))).ok,false);assert.equal(h.gets.length,0);assert.equal(h.report.auth_store201,undefined);
 });
 test('permisos revocados, revisados y cuenta borrada se conservan al reiniciar',async t=>{
- const h=setup(t),old=await h.token();await h.access('P',{action:'policy',policy:{activo:false,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
+ const h=setup(t),old=await h.token('P','ADMIN_LOCAL');await h.access('P',{action:'policy',policy:{activo:false,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
  await h.access('P',{action:'policy',policy:{activo:true,revision:'r1'}});assert.equal((await w.verifyAdminUncached138(h.env,h.request(old))).ok,false);
  const fresh=await h.token('P','SUPERADMIN_PRINCIPAL',{access_revision:'r1'});
  // La habilitación persistida es efectiva antes de las 01:00, sin consultar publicación.
@@ -322,4 +322,14 @@ test('PR125: revocar una cuenta no invalida la sesión simultánea de otra',asyn
  await w.revokeSubscriberSessions(h.env,'A');
  assert.deepEqual(await verify(),[false,true]);
  assert.deepEqual(h.env.GLD_PUBLIC_CACHE.signals,[{name:'private-access-v201:A',message:'revalidate'}]);
+});
+
+test('252: el principal conserva la sesión ante cambios de matriz y el rol general retirado no obtiene autoridad',async t=>{
+ const h=setup(t),principal=await h.token(),legacy=await h.token('P','SUPERADMIN');
+ for(const activo of [false,true]){
+  await h.access('P',{action:'policy',policy:{activo,revision:'r252'}});
+  h.env.GLD_PUBLIC_CACHE.restart();
+  assert.equal((await w.verifyAdminUncached138(h.env,h.request(principal))).ok,true);
+  assert.equal((await w.verifyAdminUncached138(h.env,h.request(legacy))).ok,false);
+ }
 });

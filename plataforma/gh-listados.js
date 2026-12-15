@@ -30,7 +30,7 @@ async function runDirectoryAction(work){
 function node(tag,text,className){const n=document.createElement(tag);if(text)n.textContent=text;if(className)n.className=className;return n;}
 function button(text,fn,disabled=false){const b=node('button',text,'sec');b.type='button';b.disabled=disabled;b.onclick=fn;return b;}
 function appendPublicationAuthority(actions,collection,id,authority,onChanged){
- if(!['SUPERADMIN_PRINCIPAL','SUPERADMIN'].includes(GH_ADMIN_ACCESS.rol)||authority==='ELIMINADA')return;
+ if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL'||authority==='ELIMINADA')return;
  const items=authority==='LIBRE'
   ?[['pausar','Pausar administrativamente'],['bloquear','Bloquear'],['retirar','Suspender']]
   :[['levantar_restriccion','Levantar restricción']];

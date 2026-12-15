@@ -193,10 +193,10 @@ async function run() {
     assert(!backend.all.some(call=>call.service==='do'&&call.detail==='territory-actions-v138'));
     assert.equal(backend.counts['firestore.PATCH']||0,0);
     assert.equal(backend.counts['firestore.GET']||0,0,'Una denegación no consulta Firestore');
-    const invalid=await backend.call(worker.default,posts[1].path,{method:'POST',body:{item:{...posts[1].item,pais_id:'INEXISTENTE'}},role:'SUPERADMIN'});
+    const invalid=await backend.call(worker.default,posts[1].path,{method:'POST',body:{item:{...posts[1].item,pais_id:'INEXISTENTE'}},role:'SUPERADMIN_PRINCIPAL'});
     assert.equal(invalid.status,400);
     assert.equal(backend.counts['firestore.PATCH']||0,0);
-    const admin=await backend.call(worker.default,'/superadmin/territory',{role:'SUPERADMIN'});
+    const admin=await backend.call(worker.default,'/superadmin/territory',{role:'SUPERADMIN_PRINCIPAL'});
     assert.equal(admin.status,200);
     assert(admin.result.paises.some(row=>row.pais_id===country));
     assert(admin.result.provincias.some(row=>row.provincia_id===region));
