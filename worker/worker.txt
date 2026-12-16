@@ -8691,8 +8691,8 @@ function gldValidarParametrosIndividuales202(previous,next,globalRules){
   }
  }
 }
-/** @param {GLDAdvertiserAdmin231 & {payload:GLDRecord228}} options */
-async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, payload }) {
+/** @param {GLDAdvertiserAdmin231 & {payload:GLDRecord228,ctx:Pick<GLDAdminRoute231,"env"|"report">}} options */
+async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, payload, ctx }) {
   if (!isTopAdmin2(auth)) throw new Error("No tenés permiso para modificar la configuración comercial.");
   const aid = text72(advertiserId || payload && payload.anunciante_id || payload && payload.id);
   if (!aid) throw new Error("Falta anunciante_id.");
@@ -8852,13 +8852,16 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
       .some(key=>Object.hasOwn(adminPatch,key));
     if(commercialChanged)
       adminPatch.asignaciones_administrativas=captureAdministrativeChanges198(commercialSource.doc,adminPatch,auth);
-    const rightChanged=!GLD_BUSINESS143.equal(publicityContractV101(commercialSource.doc),publicityContractV101(effectiveAd246));
-    const inventory=rightChanged&&(Number(effectiveAd246.nivel)>=5||Number(commercialSource.doc.nivel)>=5)?await db.getVersioned('configuracion_plataforma',adInventory255):null;
-    const savedAdmin=inventory?.updateTime?await commitRights255(db,cache,inventory,aid,commercialSource,adminPatch):
-     await db.patch("anunciantes_administracion", aid, adminPatch, { mustExist: true,updateTime:commercialSource.updateTime });
-    if(inventory?.updateTime)firestoreWrites++;
-    nextCommercialRevision=await commercialRevisionInternal(savedAdmin);
     const contractBefore132=publicityContractV101(commercialSource.doc);
+    const proposed=publicityContractV101(effectiveAd246);
+    let savedAdmin;
+    if(!GLD_BUSINESS143.equal(contractBefore132,proposed)&&[contractBefore132,proposed].some(c=>c.habilitada&&!c.campania_institucional&&c.activas_max)){
+      const inventory=await db.getVersioned('configuracion_plataforma',adInventory255);
+      if(!inventory.updateTime||!Array.isArray(inventory.doc?.rights))throw httpError('Inventario publicitario aún no preparado.',503);
+      savedAdmin=await commitRights255(db,cache,inventory,aid,commercialSource,adminPatch,{ctx,auth});
+      firestoreWrites++;
+    }else savedAdmin=await db.patch("anunciantes_administracion",aid,adminPatch,{mustExist:true,updateTime:commercialSource.updateTime});
+    nextCommercialRevision=await commercialRevisionInternal(savedAdmin);
     const contractAfter132=publicityContractV101(savedAdmin);
     if(!sameCacheData129(contractBefore132,contractAfter132))await cache.put(CITY_BOOK_CONTRACT235+aid,contractAfter132);
     firestoreWrites++;
@@ -8899,7 +8902,7 @@ async function routeAdminV4(ctx) {
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     const body=await objectBody227(request2);
     return json(await updateAdvertiserCommercialV2({
-      db,
+      ctx,db,
       cache,
       auth,
       advertiserId: decodeURIComponent(m[1]),
@@ -10266,9 +10269,23 @@ async function prepareRights255(/** @type {any} */ db,/** @type {any} */ cache){
  const rights=admins.map((/** @type {any} */ a)=>({aid:String(a.anunciante_id||a.id),right:adRight255(a,catalog)})).filter((/** @type {any} */ r)=>r.right);
  await db.patch(collection,adInventory255,{rights},{mustNotExist:true});
 }
-async function commitRights255(/** @type {any} */ db,/** @type {any} */ cache,/** @type {any} */ ledger,/** @type {string} */ aid,/** @type {any} */ version,/** @type {any} */ patch){
-   const previous=version.doc;
-   const right=adRight255({...previous,...patch},await cache.get(KEYS.publicidad));
+async function commitRights255(/** @type {any} */ db,/** @type {any} */ cache,/** @type {any} */ ledger,/** @type {string} */ aid,/** @type {any} */ version,/** @type {any} */ patch,/** @type {{ctx:Pick<GLDAdminRoute231,'env'|'report'>,auth:GLDRecord228}|null} */ direct=null){
+   const previous=version.doc,catalog=await cache.get(KEYS.publicidad);
+   const right=adRight255({...previous,...patch},catalog);
+   if(direct&&right){
+    const prior=adRight255(previous,catalog);
+    const day=argentinaDay155();
+    // Una reducción conserva el cupo previo sólo donde ya estaba vigente.
+    const retained=prior&&(!prior.end||prior.end>=day)&&right.images<=prior.images&&right.own<=prior.own&&right.shorts<=prior.shorts&&right.legacy<=prior.legacy?prior:null;
+    /** @type {string[]} */
+    const sections=right.sections.length?[...new Set(/** @type {string[]} */ (right.sections))]:Object.keys(adModules255);
+    const expands=!retained||!right.cities.length&&retained.cities.length>0||
+      right.cities.some(city=>!covers255(retained.cities,city))||sections.some(section=>!covers255(retained.sections,section));
+    if(expands&&(!right.end||right.end>=day)){
+     const rows=await availability255(direct.ctx,{},direct.auth,await ghConfirmedFixed195(direct.ctx.env),ledger,aid,{right,sections,retained});
+     if(!rows.every(x=>x.disponible))throw httpError('No hay espacio disponible para toda la cobertura.',409);
+    }
+   }
    const rights=ledger.doc.rights.filter((/** @type {any} */ r)=>r.aid!==aid);
    if(right)rights.push({aid,right});
    const [saved]=await db.commitPatches([{collection:'anunciantes_administracion',id:aid,before:previous,patch,options:{updateTime:version.updateTime}},
@@ -10287,28 +10304,38 @@ function capacity255(/** @type {number} */ cards,/** @type {any} */ rule,/** @ty
  const after=pack([...others,demand]);
  return {tarjetas:cards,capacidad_dinamica:dynamic,capacidad:limit,...rule,...before,disponible:after.comprometidas<=limit};
 }
-async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/** @type {any} */ auth,/** @type {any} */ fixed,/** @type {any} */ ledger,aid=''){
- const cities=body.ciudades_ids,formats=body.formatos_publicidad||{};
- if(!Array.isArray(cities)||!cities.length||cities.some(c=>typeof c!=='string'||!c.trim())||new Set(cities).size!==cities.length)throw httpError('Elegí las ciudades de la publicidad sin repetirlas.',400);
+function covers255(/** @type {unknown[]} */ scope,/** @type {unknown} */ id){
+ return !scope.length||scope.includes(id);
+}
+async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/** @type {any} */ auth,/** @type {any} */ fixed,/** @type {any} */ ledger,aid='',/** @type {{right:NonNullable<ReturnType<typeof adRight255>>,sections:string[],retained:ReturnType<typeof adRight255>}|null} */ direct=null){
+ const formats=body.formatos_publicidad||{};
+ const allCities=direct&&!direct.right.cities.length;
+ const selected=direct?direct.right.cities:body.ciudades_ids;
+ if(!allCities&&(!Array.isArray(selected)||!selected.length||selected.some(c=>typeof c!=='string'||!c.trim())||new Set(selected).size!==selected.length))throw httpError('Elegí las ciudades de la publicidad sin repetirlas.',400);
  const edition=availablePrivateEdition232(await dailySubscribers195(ctx.env,'read'));
  const territory=edition?.admin?.territory_public?.ciudades;
  if(!Array.isArray(territory)||!Array.isArray(ledger.doc?.rights))throw httpError('Disponibilidad aún no preparada para esta edición.',503);
  const allowed=new Set(territory.map(c=>String(c.ciudad_id||c.id)));
+ const cities=allCities?[...allowed]:selected;
+ if(!cities.length)throw httpError('Sin ciudades confirmadas para calcular disponibilidad.',503);
  if(cities.some(c=>!allowed.has(c)||auth.rol==='ADMIN_LOCAL'&&!adminCityIdsV71(auth.ciudades).includes(c)))throw httpError('Ciudad fuera de la cobertura autorizada.',403);
- const sections=body.accion==='disponibilidad'&&isTopAdmin2(auth)&&body.seccion?[body.seccion]:['GUIA',...Object.values(body.cobertura_funcionalidades||{}).flat()];
+ const sections=direct?direct.sections:body.accion==='disponibilidad'&&isTopAdmin2(auth)&&body.seccion?[body.seccion]:['GUIA',...Object.values(body.cobertura_funcionalidades||{}).flat()];
  if(new Set(sections).size!==sections.length||sections.some(k=>!Object.hasOwn(adModules255,String(k))))throw httpError('Destinos repetidos o no habilitados.',400);
- const demand={images:formats.publicidad_imagen||0,own:formats.publicidad_carrusel||0,shorts:formats.publicidad_short||0,legacy:0};
- const output=[],day=new Date(Date.now()-10800000).toISOString().slice(0,10);
+ const demand=direct?.right||{images:formats.publicidad_imagen||0,own:formats.publicidad_carrusel||0,shorts:formats.publicidad_short||0,legacy:0};
+ const output=[],day=argentinaDay155();
  for(const city of cities){
-  const stored=await loadConfirmedCityBook232(ctx.env,city,ctx.report,fetch,sections.map(k=>adModules255[k][0]));
+  const prior=direct?.retained;
+  const requested=prior&&covers255(prior.cities,city)?sections.filter(k=>!covers255(prior.sections,k)):sections;
+  if(!requested.length)continue;
+  const stored=await loadConfirmedCityBook232(ctx.env,city,ctx.report,fetch,requested.map(k=>adModules255[k][0]));
   const book=/** @type {any} */ (stored.book);
   const current=confirmedVetoAuthority235(ctx.env,ctx.report,city,book,/** @type {any} */ (stored).vetoDeps,Date.now());
-  for(const section of sections){
+  for(const section of requested){
    const [name,field,id]=adModules255[section],packet=book.modules?.[name];
    if(!packet?.success||!Array.isArray(packet[field]))throw httpError('Sin tarjetas confirmadas para calcular disponibilidad.',503);
    const published=projectionRows228(packet,field);
    const cards=published.length?retainAuthorizedRows232(published,await current(name),id).length:0;
-   const rights=ledger.doc.rights.filter((/** @type {any} */ {right:r})=>(!r.end||r.end>=day)&&(!r.cities.length||r.cities.includes(city))&&(!r.sections.length||r.sections.includes(section)));
+   const rights=ledger.doc.rights.filter((/** @type {any} */ {right:r})=>(!r.end||r.end>=day)&&covers255(r.cities,city)&&covers255(r.sections,section));
    output.push({ciudad_id:city,seccion:section,...capacity255(cards,distribution255(fixed.reglas?.reglas?.PUBLICIDAD?.distribucion,section,city),rights,demand,aid)});
   }
  }
@@ -17733,7 +17760,7 @@ async function routeAtomicAdvertiserInternal(ctx){
    const output={success:true,updated:false,anunciante_id:aid};
    if(body.commercial&&Object.keys(body.commercial).length){
     if(Object.hasOwn(body.commercial,'segmento_id'))throw httpError('El segmento debe guardarse con los datos de la ficha.',400);
-    const r=await updateAdvertiserCommercialV2({db:stagedDb,cache:stagedCache,auth,advertiserId:aid,payload:body.commercial});output.updated||=r.updated;output.revision_comercial=r.revision_comercial;
+    const r=await updateAdvertiserCommercialV2({ctx,db:stagedDb,cache:stagedCache,auth,advertiserId:aid,payload:body.commercial});output.updated||=r.updated;output.revision_comercial=r.revision_comercial;
    }
    if(body.profile&&Object.keys(body.profile).length){const r=await updateAdvertiserProfileV2({db:stagedDb,cache:stagedCache,auth,advertiserId:aid,payload:body.profile});output.updated||=r.updated;output.revision_perfil=r.revision_perfil;}
    if(body.sedes?.length){const r=await updateAdvertiserSedeRelationsV2({db:stagedDb,cache:stagedCache,auth,advertiserId:aid,sedes:body.sedes});output.updated||=r.updated;output.revision_sedes=r.revision_sedes;}
