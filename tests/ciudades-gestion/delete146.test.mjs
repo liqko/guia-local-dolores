@@ -218,7 +218,11 @@ test('ruta, lápida y catálogos',()=>{
  assert.match(w,/if\(purge146\?\.kind==='city-delete'\)return this\.cityDelete146\(command,purge146\.id,res\);/);
  assert.ok(!/deleteCity146\(|lease_hasta|territorio:baja146/.test(w),'sin bloqueo ni avance en KV');
  assert.match(w,/const transaction146=await cityFence146\(entries\);/);
- assert.match(w,/const prior146 = await db\.get\(C\.ciudades, id4\);\n  if \(prior146\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);assert.match(w,/prior146\?\.eliminacion_en_curso === true\) return json\(\{ success: false, code: "CITY_DELETION_IN_PROGRESS"/);
+ const saveCity=w.slice(w.indexOf('async function saveCity('),w.indexOf('async function rebuildTerritory('));
+ assert.match(saveCity,/const prior146 = await db\.get\(C\.ciudades, id4\);[\s\S]*?if \(prior146\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);
+ assert.match(saveCity,/prior146\?\.eliminacion_en_curso === true\) return json\(\{ success: false, code: "CITY_DELETION_IN_PROGRESS"/);
+ const read=saveCity.indexOf('const prior146 = await db.get(C.ciudades, id4)'),retired=saveCity.indexOf('code: "CITY_ID_RETIRED"'),deleting=saveCity.indexOf('code: "CITY_DELETION_IN_PROGRESS"'),resolve=saveCity.indexOf('await cityCoordinatePatch259('),write=saveCity.indexOf('await db.patch(C.ciudades, id4');
+ assert.ok(read>=0&&read<retired&&retired<deleting&&deleting<resolve&&resolve<write,'Ambas prohibiciones se verifican antes de geocodificar o escribir');
  assert.equal((w.match(/db\.listCollection\(C\.ciudades\)\.then\(\(?\s*(?:\/\*\* @type \{[^}\r\n]+\} \*\/\s*)?rows\)? ?=> ?rows\.filter\(\(?\s*(?:\/\*\* @type \{[^}\r\n]+\} \*\/\s*)?c\)? ?=> ?c\.eliminada ?!== ?true\)\)/g)||[]).length,2);
  const v=w.match(/WORKER_VERSION = '(\d+)'/)[1];assert.match(w.slice(0,400),new RegExp('WORKER '+v));assert.match(w.slice(0,400),new RegExp('VERSIÓN '+v));
 });

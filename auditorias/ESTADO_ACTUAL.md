@@ -1,3 +1,8 @@
+## 16/12/2026 — #172 · Segundo bloqueo de publicación identificado · ABIERTA
+
+- [Publicación 49932544528](https://github.com/liqko/guia-local-dolores/actions/runs/49932544528) falló antes de desplegar: fixture territorial anterior corregido; 81 pruebas aprobadas y una fallida en `delete146.test.mjs`. La expresión regular exigía que la comprobación de lápida siguiera inmediatamente a la lectura; Worker 259 conserva ambas prohibiciones antes de geocodificar y escribir, con validación de identidad intermedia. Se adapta esa comprobación al núcleo real y se añade aserción de orden lectura→lápida→eliminación en curso→resolución→escritura. Comprobación estática afectada aprobada sobre Worker instalado, sin modificarlo.
+- Se explicita exclusión VIRTUAL en el texto del control territorial. Recuperación selectiva de administración y ciudad-etiqueta sobre Hosting activo; sin cambios en Publicidad. El titular indica que ve la interfaz, pero la publicación oficial aún no está acreditada y la lectura del navegador no devuelve el botón. Pendiente confirmar despliegue, acción de completado y resultado productivo.
+
 ## 16/12/2026 — #172 · Recuperación de publicación territorial · ABIERTA
 
 - [Publicación 49930858210](https://github.com/liqko/guia-local-dolores/actions/runs/49930858210) falló antes de desplegar; seguridad previa aprobada. Causa: `tests/ciudades-gestion/run.mjs` no incluía el estado de concurrencia `GH_TERRITORY_PENDING` y simulaba reemplazo completo en lugar del PATCH parcial vigente. Adaptados exclusivamente fixture y comprobaciones de preservación de identidad/relaciones y bloqueo concurrente. Recorrido del test ejecutado satisfactoriamente mediante adaptador JS de VM; validación Node/CI pendiente.
