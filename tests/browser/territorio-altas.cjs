@@ -170,8 +170,8 @@ async function run() {
     if(!ref){
       const row=backend.docs.get('ciudades/'+posts[2].item.ciudad_id);
       assert.equal(geographicCalls,1,'Una sola consulta geográfica por alta');
-      assert.equal(row.latitud,-36.3);assert.equal(row.longitud,-57.6);
-      assert(!Object.hasOwn(row,'coordenadas_auto'));
+      assert.equal(row.fields.latitud.doubleValue,-36.3);assert.equal(row.fields.longitud.doubleValue,-57.6);
+      assert(!Object.hasOwn(row.fields,'coordenadas_auto'));
       for(const scope of ['admin','public']){const city=backend.packet(scope).ciudades.find(x=>x.ciudad_id===posts[2].item.ciudad_id);assert.equal(city.latitud,-36.3);assert.equal(city.longitud,-57.6);}
     }
     const markers=posts.map(post=>post.consumption.cloudflare.action_store.shared_marker_calls||0);
@@ -328,7 +328,7 @@ async function run() {
       await lat.fill('91');assert(await saveButton.isDisabled());
       await lat.fill('0');await lon.fill('');assert(await saveButton.isDisabled());
       await lon.fill('0');assert(await saveButton.isEnabled());await save();
-      assert.equal(backend.docs.get('ciudades/'+id).latitud,0);assert.equal(backend.docs.get('ciudades/'+id).longitud,0);
+      assert.equal(backend.docs.get('ciudades/'+id).fields.latitud.integerValue,'0');assert.equal(backend.docs.get('ciudades/'+id).fields.longitud.integerValue,'0');
       assert.equal(geographicCalls,1,'Corrección manual y cambios ordinarios no consultan el proveedor');
       const again=await backend.call(worker.default,'/superadmin/cities/'+id,{method:'PATCH',body:{item:{coordenadas_auto:true}}});
       assert.equal(again.status,200);assert.equal(again.result.updated,false);assert.equal(geographicCalls,1);
