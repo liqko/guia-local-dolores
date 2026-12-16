@@ -691,7 +691,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  const prices={niveles:Object.fromEntries([1,2,3,4,5,6].map(n=>[n,{...priceRow}])),funcionalidades:Object.fromEntries(['eventos_free','eventos_vip','actividades','promociones','publicidad_imagen','publicidad_carrusel','publicidad_short'].map(k=>[k,{...priceRow}])),adicionales:{}};
  h.rows.planes_precios=new Map();
  const fixed={version:169,precios:{revision:1,precios:prices},reglas:{revision:0,reglas:{}},
-  coeficientes:{revision:1,levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true},cobertura_publicidad_destinos:[]};
+  coeficientes:{revision:1,topes:{individual:0,cantidad:0,importe:0,total:0},levels:{'3':{'1':0,'2':0,'3':0,'4':0}},configured:true},cobertura_publicidad_destinos:[]};
  const roles={...policy.roles,[perfil]:policy.asignables[perfil],LIDER_TERRITORIAL:['Personal.modificar','Personal.revocar']};
  assert.deepEqual([...roles[perfil]].sort(),[...worker.ROLE_SUPPORTED155].sort());
  const saved=await h.call('roles',{},true,{roles,revision:policy.revision});
