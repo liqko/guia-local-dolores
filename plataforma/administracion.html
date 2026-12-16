@@ -370,7 +370,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 </div>
 <div class="cfgpane hidden" data-cfgpane="terminos_busqueda"><div class="card"><h3>Términos de búsqueda</h3><p class="muted">Catálogo ampliable de productos, servicios, categorías, actividades y prestaciones. Los sinónimos equivalen al término principal; los relacionados son sugerencias, no prestaciones ni productos confirmados. Los cambios públicos se incorporan al corte diario.</p><div id="cfgTerminosBusqueda"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
-<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button> <button type="button" class="sec" onclick="ghAdicionalCrear176(true)">+ Rotación de creatividades · Nivel 6</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
+<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
 <div class="cfgpane hidden" data-cfgpane="comercial">   <details class="item" id="ghCoefPanel173" hidden><summary><strong>Descuentos comerciales</strong></summary>
 <fieldset class="gh-commercial-section"><legend>Topes de descuento</legend>
 <p>Definí los cuatro máximos. El descuento final nunca puede superar el máximo total sobre el precio de lista, incluso sin descuento por importe. Los cuatro son obligatorios.</p>
@@ -3890,6 +3890,8 @@ function ghAdNivelesHtml190(tipo,ref,seleccion){
  '</div></fieldset>';
 }
 function ghAdRow176(id,row={}){
+ // Rectificación del adicional registrado: el guardado ordinario conserva su ID y valores.
+ if(id==='AD_E30E625EEAAF4AD2B911'&&row.modalidad_cobro!=='contratacion')row={...row,modalidad_cobro:'contratacion',niveles_habilitados:[6],descripcion:'Alterna de 2 a 3 imágenes individuales o de 2 a 3 carruseles propios completos de 3 a 5 imágenes. No incluye Shorts. Un cargo por contratación.'};
  const rotation=row.modalidad_cobro==='contratacion';
  return '<details class="item" open data-adicional-id176="'+esc(id)+'"><summary><strong>'+esc(row.nombre||'Nuevo adicional')+'</strong></summary>'+
  '<label>Nombre<input data-ad-campo176="nombre" maxlength="100" value="'+esc(row.nombre||'')+'" oninput="ghAdNombre176(this)"></label>'+
@@ -3926,17 +3928,15 @@ function ghAdRender176(){
  if(all.length!==entries.length)cfg.insertAdjacentHTML('beforeend','<p class="muted">Hay registros históricos de otras asociaciones. Se conservan sin modificación; su tratamiento comercial queda para la etapa de cotización.</p>');
  prices.innerHTML=entries.length?entries.map(([id,row])=>ghAdPrecioRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
 }
-function ghAdicionalCrear176(rotation=false){
+function ghAdicionalCrear176(){
  if(!ghCommercialPermission125('modificar'))return;
  if(!GH_PRECIOS_ESTADO162){alert('Primero hay que cargar los valores vigentes.');return;}
  const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
  if(!cfg.querySelector('[data-adicional-id176]'))cfg.querySelector('p')?.remove();
  if(!prices.querySelector('[data-adicional-precio176]'))prices.replaceChildren();
  const id='AD_'+(globalThis.crypto?.randomUUID?.().replace(/-/g,'').slice(0,20).toUpperCase()||String(Date.now())+'000000');
- if(rotation&&[...cfg.querySelectorAll('[data-ad-campo176="modalidad_cobro"]')].some(el=>el.value==='contratacion'))return;
- const draft=rotation?{nombre:'Rotación de creatividades',descripcion:'Alternancia de 2–3 imágenes o de 2–3 carruseles propios completos de 3–5 imágenes. Excluye Shorts.',niveles_habilitados:[6],modalidad_cobro:'contratacion',activo:false}:{};
- cfg.insertAdjacentHTML('beforeend',ghAdRow176(id,draft));
- prices.insertAdjacentHTML('beforeend',ghAdPrecioRow176(id,draft));
+ cfg.insertAdjacentHTML('beforeend',ghAdRow176(id));
+ prices.insertAdjacentHTML('beforeend',ghAdPrecioRow176(id));
  const cancel=document.createElement('button');cancel.type='button';cancel.className='sec';cancel.textContent='Cancelar nuevo adicional';cancel.addEventListener('click',()=>{cfg.querySelector('[data-adicional-id176="'+id+'"]')?.remove();prices.querySelector('[data-adicional-precio176="'+id+'"]')?.remove();});
  cfg.lastElementChild.append(cancel);
  cfg.lastElementChild?.querySelector('[data-ad-campo176="nombre"]')?.focus();
