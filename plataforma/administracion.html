@@ -373,17 +373,17 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button> <button type="button" class="sec" onclick="ghAdicionalCrear176(true)">+ Rotación de creatividades · Nivel 6</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
 <div class="cfgpane hidden" data-cfgpane="comercial">   <details class="item" id="ghCoefPanel173" hidden><summary><strong>Descuentos comerciales</strong></summary>
 <fieldset class="gh-commercial-section"><legend>Topes de descuento</legend>
-<p>Configurá los cuatro límites obligatorios. El total limita la suma de todos los descuentos sobre el precio de lista original, incluso si el descuento progresivo está deshabilitado. Sin los cuatro topes no se puede confirmar una nueva contratación.</p>
+<p>Definí los cuatro máximos. El descuento final nunca puede superar el máximo total sobre el precio de lista, incluso sin descuento por importe. Los cuatro son obligatorios.</p>
 <div class="formgrid">
 <label>Tope de descuento individual (%)<input id="ghTopeIndividual257" type="number" min="0" max="100" step="any" required></label>
 <label>Tope de descuento por cantidad (%)<input id="ghTopeCantidad257" type="number" min="0" max="100" step="any" required></label>
 <label>Tope de descuento por importe (%)<input id="ghTopeImporte257" type="number" min="0" max="100" step="any" required></label>
 <label>Tope de descuento total (%)<input id="ghTopeTotal257" type="number" min="0" max="100" step="any" required></label>
 </div></fieldset>
-<h3>Descuento por cantidad</h3><p>Para cada nivel, el descuento aumenta proporcionalmente desde 0 % al contratar una funcionalidad hasta el tope por cantidad al contratar todas las disponibles. Si hay una sola, corresponde 0 %. Sólo cuentan funcionalidades activas, contratables y con precio positivo. Publicidad cuenta una vez.</p><p>Tabla informativa de la edición privada confirmada. Las tasas no se editan individualmente; modificá el tope y guardá para la próxima edición.</p>
+<h3>Descuento por cantidad</h3><p>El descuento aumenta con la cantidad de funcionalidades contratadas. Una sola: 0 %. Todas las disponibles: máximo por cantidad. Sólo cuentan las activas, contratables y con precio positivo. Publicidad cuenta una vez.</p><p>La tabla se calcula automáticamente con el máximo guardado.</p>
 
     <div id="ghCoefMatriz173" style="overflow:auto">Abrí esta sección para consultar los descuentos vigentes.</div>
-<fieldset class="gh-commercial-section"><legend>Descuento por importe</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales. Las tasas no pueden superar el tope por importe. El tope total se aplica sobre el precio original de toda la contratación.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
+<fieldset class="gh-commercial-section"><legend>Descuento por importe</legend><p>Se aplica al valor de funcionalidades y adicionales después de los otros descuentos, sin incluir el nivel. Cada porcentaje debe respetar el máximo por importe.</p><p class="muted">Cada porcentaje se aplica sólo a la parte del importe que corresponde a su tramo.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
 <div id="tramos255"></div><button type="button" onclick="ghTramo255()">Agregar tramo</button></fieldset>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px">
       <button type="button" id="ghCoefGuardar173" onclick="ghCoefGuardar173()" disabled>Guardar descuentos</button>
@@ -4182,7 +4182,8 @@ async function ghRecuperarComercial256(button){
  try{
   await ghAdminRequest_('/publication/daily-recovery',{accion:'preparar_comercial',confirmar:true},'POST');
   GH_COEF_PACK173=null;
-   document.getElementById('ghRecuperarComercial256Estado').textContent='Solicitud completada. Consultá los descuentos desde Configuración comercial.';
+  if(GH_FIXED_PACKET169)delete GH_FIXED_PACKET169.coeficientes;
+  document.getElementById('ghRecuperarComercial256Estado').textContent='Recuperación solicitada. Consultá los descuentos desde Configuración comercial.';
  }catch(e){document.getElementById('ghRecuperarComercial256Estado').textContent=String(e.message||e)}
  finally{button.disabled=false}
 }
@@ -4238,7 +4239,7 @@ async function ghCoefGuardar173(){
  try{
   const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,topes,progresivo},'POST');
   GH_COEF_PACK173={revision:r.revision,topes,progresivo,configured:true};
-  status.textContent=r.updated?'Guardado para la próxima edición privada.':'Sin modificaciones.';
+  status.textContent=r.updated?'Guardado. Disponible en la próxima edición privada.':'Sin modificaciones.';
   ghCotizarRecalcular171();
  }catch(e){status.textContent='No se guardó: '+String(e.message||e);}
  finally{btn.disabled=false;}
