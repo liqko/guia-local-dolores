@@ -7,6 +7,12 @@
 - Dependencia Worker: `publicityContractV101` y `adRight255` todavía interpretan activas_max y posiciones y derechos históricos. Retirada definitiva del contrato legado y cambio de edición directa a unidades por formato requieren intervención explícitamente autorizada sobre servidor y controles correspondientes; conservar máximos individuales de campañas institucionales. No modificar Worker sin autorización.
 - Estado: candidato no integrado ni publicado. Aceptación funcional #150 abierta; pendientes CI obligatorio, comprobación de interfaz autenticada, edición privada y disponibilidad, y verificaciones productivas anteriores de Fuego Libre y Shorts. No incorporar otros pendientes.
 
+## 16/12/2026 — #169 · Instagram en Eventos, corrección independiente
+
+- [PR #169](https://github.com/liqko/guia-local-dolores/pull/169), rama `fix/eventos-instagram-responsive-20261216`, candidato `c669326e`. Causa localizada en `plataforma/eventos.html`: alturas fijas del iframe, con recorte observado en Free «Mi dibujo, tu juguete». El enlace proviene de `ev.instagram` en la edición pública de Eventos o lectura protegida +18 existente.
+- Se conserva el iframe, sandbox, carga diferida, bloqueo de interacción y desplegable Free. Ambos tipos comparten creación del marco, ancho adaptable y altura provisional proporcional; se acepta la medida real sólo del origen Instagram y del marco emisor. Sin Worker, nuevas consultas ni modificación de datos.
+- Sintaxis de scripts y simulación de mensajes válidos/inválidos y aislamiento aprobadas; regresión añadida al control existente. Pendiente ejecutar y acreditar CI, comprobar publicación real en navegador a distintas resoluciones y formatos Free/pagos, comprobar ausencia de recorte y scroll interno y medir consumo. Sin integración ni publicación. No reabrir #159.
+
 ## 16/12/2026 — #150 · Publicidad integrada / aceptación funcional ABIERTA
 
 - Titular autorizó integración y publicación del candidato `1ee6fa5efe93ca119d94dffe67c3691f1df16e60`, con siete controles obligatorios aprobados. Main `8f66b3d` íntegramente incorporado; fusión `4c71e1082548b96df2b09220c484486cae3e1d3a`, árbol idéntico al candidato al cotejo posterior. Worker activo 255 confirmado por respuesta HTTP 200 y encabezado de versión a las 11:13 ART; blob `bb87f32681c4d4463c6e014af375c464f534bd30` idéntico en candidato y main. No se modificó ni reinstaló el Worker.
