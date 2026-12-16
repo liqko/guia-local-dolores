@@ -135,7 +135,7 @@ test('257 · individual, cantidad, importe y total sobre lista original, incluso
  delete packet.coeficientes.topes.total;out=await quote();assert.equal(out.total,null);assert.equal(out.configuracion_pendiente,true);
  // También se impide cerrar sólo el nivel sin topes.
  const levelOnly=await (await w.commercialQuote254({},{nivel:6,funcionalidades:{}})).json();assert.equal(levelOnly.total,null);
- assert.equal(w.netPrice255(101,0,0,null,{...unlimited,total:5},101),96);
+ assert.equal(w.netPrice255(101,0,100,null,{...unlimited,total:5},101),96);
  assert.equal(w.netPrice255(100,100,90,null,{...unlimited,cantidad:10},100),90);
  assert.equal(w.netPrice255(100,100,0,{tramos:[{desde:0,tasa:90}]},{...unlimited,importe:10},100),90);
 });
