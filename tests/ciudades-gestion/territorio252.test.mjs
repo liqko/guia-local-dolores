@@ -29,3 +29,46 @@ test('252: dos países homónimos, baja sin cascadas y sincronización de ambos 
  assert.equal((await del('countries','CHL','Chile')).status,200);
  assert.equal(h.counts['firestore.DELETE']||0,0);
 });
+
+test('259: completar coordenadas históricas por la misma edición territorial, sin repetir consultas ni escrituras',async t=>{
+ const h=fixture(worker.GldPublicCache119,{cities:[city('DOL','Dolores'),{...city('SUSP','Dolores'),activa:false},city('DUDOSA','Ambigua')]});
+ const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original});
+ let geographicCalls=0;
+ globalThis.fetch=async(input,options)=>{
+  const url=new URL(typeof input==='string'?input:input.url||String(input));
+  if(url.hostname!=='apis.datos.gob.ar')return h.network(input,options);
+  geographicCalls++;
+  assert.equal(url.pathname,'/georef/api/v2.0/localidades');
+  assert.equal(url.searchParams.get('provincia'),'Provincia');
+  assert.equal(url.searchParams.get('exacto'),'true');
+  const name=url.searchParams.get('nombre');
+  return Response.json({total:name==='Ambigua'?2:1,localidades:[{nombre:name,provincia:{nombre:'Provincia'},centroide:{lat:-36.31,lon:-57.68}}]});
+ };
+ const call=(id,item,role='SUPERADMIN_PRINCIPAL')=>h.call(worker.default,'/superadmin/cities/'+id,{method:'PATCH',body:{item},role});
+ const missing=await call('DOL',{coordenadas_auto:true},'ADMIN_LOCAL');
+ assert.ok([401,403].includes(missing.status));assert.equal(geographicCalls,0);
+ const first=await call('DOL',{coordenadas_auto:true});
+ assert.equal(first.status,200,JSON.stringify(first.result));assert.equal(first.result.ciudad.latitud,-36.31);assert.equal(first.result.ciudad.longitud,-57.68);
+ assert.equal(first.result.ciudad.ciudad_id,'DOL');assert.equal(first.result.ciudad.provincia_id,'P');
+ assert.equal(h.docs.get('ciudades/DOL').fields.latitud.doubleValue,-36.31);
+ assert.equal(h.docs.get('ciudades/DOL').fields.longitud.doubleValue,-57.68);
+ assert(!Object.hasOwn(h.docs.get('ciudades/DOL').fields,'coordenadas_auto'));
+ assert.equal(h.packet().ciudades.find(c=>c.ciudad_id==='DOL').latitud,-36.31);
+ assert.equal(geographicCalls,1);
+ h.reset();
+ const repeat=await call('DOL',{coordenadas_auto:true});
+ assert.equal(repeat.status,200);assert.equal(repeat.result.updated,false);assert.equal(geographicCalls,1);
+ assert.equal(h.counts['firestore.PATCH']||0,0);assert.equal(h.counts['kv.put']||0,0);
+ const suspended=await call('SUSP',{coordenadas_auto:true});
+ assert.equal(suspended.status,200);assert.equal(suspended.result.ciudad.activa,false);assert(!h.packet().ciudades.some(c=>c.ciudad_id==='SUSP'));
+ h.reset();
+ const ambiguous=await call('DUDOSA',{coordenadas_auto:true});assert.equal(ambiguous.status,422);assert.equal(h.counts['firestore.PATCH']||0,0);
+ for(const bad of [{latitud:91,longitud:0},{latitud:0},{latitud:'0',longitud:0},{latitud:0,longitud:181}]){
+  assert.equal((await call('DOL',bad)).status,422);
+ }
+ assert.equal(h.counts['firestore.PATCH']||0,0);
+ assert.equal((await call('FALTANTE',{coordenadas_auto:true})).status,404);
+ assert.equal(geographicCalls,3);
+ const manual=await call('DOL',{latitud:0,longitud:0});assert.equal(manual.status,200);assert.equal(manual.result.ciudad.latitud,0);assert.equal(manual.result.ciudad.longitud,0);
+ assert.equal(h.packet().ciudades.find(c=>c.ciudad_id==='DOL').longitud,0);assert.equal(geographicCalls,3);
+});
