@@ -1,3 +1,8 @@
+## 16/12/2026 — #162: integración SEO autorizada
+
+- Candidato 4ea8fcd5, controles SEO 49592208626, puerta 49592208289 e integral 49592208422 aprobados. Integración selectiva en main mediante dbc657dc y fc006e7b, conservando modificaciones concurrentes; generador, pruebas y clasificación contrastados por blob. Worker sin cambios. Sin repetir controles aprobados.
+- Publicación exclusivamente mediante recover_seo sobre Hosting activo; ejecución pendiente de inicio. Mantener intervención abierta hasta comprobación productiva y evolución en Search Console.
+
 ## 15/12/2026 — #166 integrado; publicación oficial iniciada
 
 - Titular autoriza integración y publicación tras aprobación de controles. [PR #166](https://github.com/liqko/guia-local-dolores/pull/166) fusionado y cerrado en `c7ca9943a04663b302846c40a9677d83491a2376`; candidato `245b073a4ff586f2a067e7783440ad4188162d10`, base `255a4f5242a0e98a94432bf2e54ed24191cefc57`. Worker 253 conserva blob `8186fab957de3f4b635a0cef09d23374adcc6854`.
