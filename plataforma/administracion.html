@@ -337,7 +337,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
         <div id="ghTerrPaisWrap"><label for="ghTerrPais">País *</label><select id="ghTerrPais" required><option value="">Seleccioná un país</option></select></div>
         <div id="ghTerrProvWrap"><label for="ghTerrProv">Provincia / Estado / Región *</label><select id="ghTerrProv" required disabled><option value="">Seleccioná una provincia / región</option></select></div>
         <div id="ghTerrCityWrap" hidden><label for="ciuSelect">Ciudad / Partido *</label><select id="ciuSelect" required disabled><option value="">Seleccioná una ciudad</option></select></div>
-        <div id="territorioAlta"></div></div>
+        <div id="territorioAlta"></div></div><div class="item" id="ghTerrCoordCompletar" hidden><h3>Coordenadas de ciudades existentes</h3><p id="ghTerrCoordEstado" role="status" aria-live="polite"></p><button type="button" id="ghTerrCoordBuscar">Completar coordenadas faltantes</button><p class="muted">Georef (Argentina) y Wikidata (otros países). Las coordenadas guardadas no se vuelven a consultar. Los casos sin coincidencia inequívoca se corrigen en Editar ciudad.</p></div>
         <div id="ghTerrRecovery" role="status" aria-live="polite" hidden><p class="muted">No se pudo confirmar la operación. Actualizá el catálogo antes de repetirla.</p><button type="button" id="btnCiudadesRefresh">Actualizar catálogo</button></div></div></div>
        <div class="cfgpane hidden" data-cfgpane="roles_internos">
  <div class="card"><h2>Definición de roles</h2>
@@ -1188,6 +1188,7 @@ function ghRenderAnunciantesPendientes(){
 
 const GH_CITY_EDIT_PENDING=new Set();
 function ghTerrIdOf(tipo,row){return String(row?.[tipo+'_id']||row?.id||'');}
+function ghTerrCoordValid(row){return typeof row?.latitud==='number'&&Number.isFinite(row.latitud)&&row.latitud>=-90&&row.latitud<=90&&typeof row?.longitud==='number'&&Number.isFinite(row.longitud)&&row.longitud>=-180&&row.longitud<=180;}
 function ghTerrNombre(tipo,row){return String(row?.[tipo+'_visible']||row?.nombre||row?.[tipo]||ghTerrIdOf(tipo,row));}
 function ghTerrRows(tipo){return tipo==='pais'?GH_COUNTRIES:tipo==='provincia'?GH_PROVINCES:GH_CITIES;}
 function ghTerrSelected(tipo){const id=document.getElementById({pais:'ghTerrPais',provincia:'ghTerrProv',ciudad:'ciuSelect'}[tipo])?.value;return ghTerrRows(tipo).find(x=>ghTerrIdOf(tipo,x)===id);}
@@ -1253,6 +1254,9 @@ function ghRenderCiudades(selection={},refreshForm=false){
  document.getElementById('ghTerrProvWrap').hidden=!showProvince;
  document.getElementById('ghTerrCityWrap').hidden=!showCity;
  ghRenderBusquedaCiudades();ghRenderCiudadEdicion();
+ const coordBox=document.getElementById('ghTerrCoordCompletar'),coordButton=document.getElementById('ghTerrCoordBuscar'),coordStatus=document.getElementById('ghTerrCoordEstado');
+ const missing=GH_CITIES.filter(row=>ghTerrIdOf('ciudad',row)!=='VIRTUAL'&&!ghTerrCoordValid(row));
+ if(coordBox){coordBox.hidden=GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL';coordButton.disabled=!missing.length||GH_TERRITORY_PENDING.size>0||GH_CITY_EDIT_PENDING.size>0||!!GH_TERRITORY_PENDING195;coordButton.onclick=ghCompletarCoordenadas259;if(!GH_TERRITORY_PENDING.has('coordenadas259'))coordStatus.textContent=missing.length+' ciudades sin coordenadas válidas.';}
  if(!GH_TERRITORY_PENDING.size&&(refreshForm||!document.getElementById('territorioAlta').children.length||previous.some((v,i)=>v!==[country.value,prov.value,city.value][i])))ghTerrFormulario();
  informarAltura();
 }
@@ -1267,6 +1271,7 @@ function ghRenderCiudadEdicion(){
  if(!x){d.textContent='Seleccioná una ciudad para ver sus datos.';return;}
  const busy=GH_CITY_EDIT_PENDING.has(ghTerrIdOf('ciudad',x));
  d.innerHTML='<p><b>ID:</b> '+esc(ghTerrIdOf('ciudad',x))+' · '+esc(ghCiudadEtiqueta(x))+'</p><p><b>Estado:</b> '+(x.activa===false?'Desactivada':'Activa')+'</p>'+
+ '<p><b>Coordenadas:</b> '+(ghTerrCoordValid(x)?esc(String(x.latitud))+' / '+esc(String(x.longitud)):'Pendientes')+'</p>'+
  (GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL'?'<button type="button" id="ghCiudadActivar" '+(busy?'disabled':'')+'>'+(x.activa===false?'Activar ciudad':'Desactivar ciudad')+'</button>':'')+
  (GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL'?' <button type="button" id="ghCiudadEliminar" '+(busy?'disabled':'')+'>Eliminar ciudad</button>':'')+
  '<p id="ghCiudadEstadoEdicion" role="status"></p>'+
@@ -1277,14 +1282,14 @@ function ghRenderCiudadEdicion(){
 async function ghCambiarEstadoCiudad(){
  const x=ghTerrCiudadDetalle();
  const id=ghTerrIdOf('ciudad',x);
- if(!x||GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'||GH_TERRITORY_PENDING195||GH_CITY_EDIT_PENDING.has(id))return;
+ if(!x||GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'||GH_TERRITORY_PENDING195||GH_TERRITORY_PENDING.size||GH_CITY_EDIT_PENDING.has(id))return;
  const activa=x.activa===false;
  if(!confirm(activa?'¿Activar esta ciudad?':'¿Desactivar esta ciudad? Dejará de figurar como ciudad habilitada para el público.'))return;
  GH_CITY_EDIT_PENDING.add(id);ghRenderCiudadEdicion();
  try{
   const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/cities/'+encodeURIComponent(id),{
    method:'PATCH',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},
-   body:JSON.stringify({item:{...x,ciudad_id:id,activa}})
+   body:JSON.stringify({item:{ciudad_id:id,activa}})
   });
   const j=await r.json();
   if(!r.ok||!j.success||ghTerrIdOf('ciudad',j.ciudad)!==id||j.ciudad.activa!==activa)throw Error(j.message||'No se pudo confirmar el estado de la ciudad.');
@@ -1299,7 +1304,7 @@ async function ghCambiarEstadoCiudad(){
 
 async function ghEliminarCiudad146(id=GH_TERR_DETAIL_ID){
  const row=GH_CITIES.find(x=>ghTerrIdOf('ciudad',x)===id);
- if(!row||GH_TERRITORY_PENDING195||GH_CITY_EDIT_PENDING.has(id)||GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL')return;
+ if(!row||GH_TERRITORY_PENDING195||GH_TERRITORY_PENDING.size||GH_CITY_EDIT_PENDING.has(id)||GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL')return;
  const name=ghTerrNombre('ciudad',row);
  const api=body=>fetch(TERRITORY_API_ORIGIN+'/superadmin/cities/'+encodeURIComponent(id)+'/eliminacion',{
   method:'POST',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json'},body:JSON.stringify(body)
@@ -1661,8 +1666,14 @@ function ghTerrFormulario(){
  box.innerHTML='<label for="ghTerrNombreInput">'+(edit?'Corregir nombre':'Nombre de '+titulo)+' *</label><input id="ghTerrNombreInput" required data-terr-nombre="'+id+'" placeholder="Ingresá el nombre"'+(enabled?'':' disabled')+'><div class="toolbar"><button type="button" data-terr-guardar="'+id+'" disabled onclick="ghGuardarTerritorio(\''+tipo+'\',\''+id+'\','+(edit?'ghTerrSelected(\''+tipo+'\')':'null')+')">Guardar</button><button type="button" class="sec" data-terr-cancelar>Cancelar</button></div>';
  const input=box.querySelector('[data-terr-nombre]'),save=box.querySelector('[data-terr-guardar]');
  input.value=current?ghTerrNombre(tipo,current):'';
- const sync=()=>{save.disabled=input.disabled||!input.value.trim()||GH_TERRITORY_PENDING.size>0;};
- input.oninput=sync;sync();
+ if(tipo==='ciudad'){
+  const coord=document.createElement('div');
+  coord.innerHTML='<label for="ghTerrLat259">Latitud</label><input id="ghTerrLat259" type="number" min="-90" max="90" step="any" inputmode="decimal"'+(enabled?'':' disabled')+'><label for="ghTerrLon259">Longitud</label><input id="ghTerrLon259" type="number" min="-180" max="180" step="any" inputmode="decimal"'+(enabled?'':' disabled')+'><p class="muted">Dejá ambos campos vacíos para buscar automáticamente las coordenadas si todavía no están guardadas.</p>';
+  input.after(coord);
+  if(ghTerrCoordValid(current)){coord.querySelector('#ghTerrLat259').value=String(current.latitud);coord.querySelector('#ghTerrLon259').value=String(current.longitud);}
+ }
+ const sync=()=>{const lat=box.querySelector('#ghTerrLat259'),lon=box.querySelector('#ghTerrLon259');const pairOk=!lat||(!lat.validity.badInput&&!lon.validity.badInput&&((lat.value===''&&lon.value==='')||(lat.value!==''&&lon.value!==''&&lat.validity.valid&&lon.validity.valid&&ghTerrCoordValid({latitud:lat.valueAsNumber,longitud:lon.valueAsNumber}))));save.disabled=input.disabled||!input.value.trim()||!pairOk||GH_TERRITORY_PENDING.size>0;};
+ box.querySelectorAll('input').forEach(el=>{el.oninput=sync;});sync();
  box.querySelector('[data-terr-cancelar]').onclick=()=>ghTerrFormulario();
 }
 async function ghEliminarTerritorio(tipo,recordId){
@@ -1690,10 +1701,35 @@ async function ghEliminarTerritorio(tipo,recordId){
  finally{GH_TERRITORY_PENDING.delete(recordId);ghRenderCiudades({},true);}
 }
 const GH_TERRITORY_PENDING=new Set();
+async function ghCompletarCoordenadas259(){
+ if(GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'||GH_TERRITORY_PENDING195||GH_TERRITORY_PENDING.size||GH_CITY_EDIT_PENDING.size)return;
+ const missing=GH_CITIES.filter(row=>ghTerrIdOf('ciudad',row)!=='VIRTUAL'&&!ghTerrCoordValid(row));
+ if(!missing.length||!confirm('¿Completar las coordenadas faltantes de '+missing.length+' ciudades? Se guardarán únicamente las coincidencias inequívocas.'))return;
+ const status=document.getElementById('ghTerrCoordEstado'),controls=[...document.querySelectorAll('#territorioAlta input,#territorioAlta button,#ghTerrTipo,#ghTerrModo,#ghTerrPais,#ghTerrProv,#ciuSelect')],prior=controls.map(control=>[control,control.disabled]);
+ let completed=0;const pending=[];
+ GH_TERRITORY_PENDING.add('coordenadas259');controls.forEach(control=>control.disabled=true);ghRenderCiudades();
+ try{
+  for(const row of missing){
+   const id=ghTerrIdOf('ciudad',row);
+   status.textContent='Completando '+ghTerrNombre('ciudad',row)+' ('+(completed+pending.length+1)+' de '+missing.length+')…';
+   try{
+    const response=await fetch(TERRITORY_API_ORIGIN+'/superadmin/cities/'+encodeURIComponent(id),{method:'PATCH',headers:{Authorization:'Bearer '+TOKEN,'Content-Type':'application/json','Idempotency-Key':'territory-coordinate-'+crypto.randomUUID()},body:JSON.stringify({item:{coordenadas_auto:true}})});
+    const result=await response.json(),saved=result.ciudad;
+    if(!response.ok||!result.success||ghTerrIdOf('ciudad',saved)!==id||!ghTerrCoordValid(saved))throw Error(result.message||'No se confirmaron las coordenadas.');
+    GH_CITIES=GH_CITIES.map(city=>ghTerrIdOf('ciudad',city)===id?saved:city);window.GLD_CIUDAD_ETIQUETA.publish('ciudad',id,saved);completed++;
+   }catch(error){pending.push(ghTerrNombre('ciudad',row)+': '+error.message);}
+  }
+ }finally{
+  GH_TERRITORY_PENDING.delete('coordenadas259');prior.forEach(([control,disabled])=>control.disabled=disabled);
+  if(completed){ghInvalidarCatalogoPublicoCiudades();ghSincronizarTerritorio195();}
+  ghRenderCiudades({},true);
+  status.textContent=completed+' ciudades confirmadas. '+pending.length+' pendientes.'+(pending.length?' '+pending.join(' · '):'');
+ }
+}
 async function ghGuardarTerritorio(tipo,id,current=null){
   if(GH_ADMIN_ACCESS?.rol!=='SUPERADMIN_PRINCIPAL'||document.getElementById('ghTerrModo').value==='eliminar'||(document.getElementById('ghTerrModo').value==='editar'&&!current))return;
   const cityId=tipo==='ciudad'&&current?ghTerrIdOf(tipo,current):'';
-  if(GH_TERRITORY_PENDING195||GH_TERRITORY_PENDING.has(id)||(cityId&&GH_CITY_EDIT_PENDING.has(cityId)))return;
+  if(GH_TERRITORY_PENDING195||GH_TERRITORY_PENDING.size||(cityId&&GH_CITY_EDIT_PENDING.has(cityId)))return;
   const nombre=(document.querySelector('[data-terr-nombre="'+CSS.escape(id)+'"]')||{}).value||'';
   if(!nombre.trim()){alert('Falta el nombre.');return;}
   const kind={pais:'countries',provincia:'provinces',ciudad:'cities'}[tipo];
@@ -1709,10 +1745,13 @@ async function ghGuardarTerritorio(tipo,id,current=null){
     item.provincia_id=String(current?.provincia_id||ghTerrIdOf('provincia',ghTerrSelected('provincia')));
     if(!item.provincia_id||!GH_PROVINCES.some(p=>ghTerrIdOf('provincia',p)===item.provincia_id&&String(p.pais_id||'')===item.pais_id)){alert('Seleccioná una provincia / región perteneciente al país.');return;}
     Object.assign(item,{ciudad:item.nombre,ciudad_visible:item.nombre});
+    const lat=document.getElementById('ghTerrLat259'),lon=document.getElementById('ghTerrLon259');
+    if(lat.value===''&&lon.value===''){if(!ghTerrCoordValid(current))item.coordenadas_auto=true;}
+    else{const pair={latitud:lat.valueAsNumber,longitud:lon.valueAsNumber};if(!ghTerrCoordValid(pair)){alert('Ingresá ambas coordenadas válidas.');return;}Object.assign(item,pair);}
   }
   if(current&&item.nombre===ghTerrNombre(tipo,current)&&
     (tipo==='pais'||item.pais_id===(tipo==='ciudad'?ghTerrPaisId(current):String(current.pais_id||'')))&&
-    (tipo!=='ciudad'||item.provincia_id===String(current.provincia_id||''))){
+    (tipo!=='ciudad'||(item.provincia_id===String(current.provincia_id||'')&&!item.coordenadas_auto&&(!Object.hasOwn(item,'latitud')||item.latitud===current.latitud&&item.longitud===current.longitud)))){
     ghTerrFormulario();
     return;
   }

@@ -27,7 +27,7 @@ function applyChange(message){
  notify({...message,kind,id:key});
 }
 function publish(kind,key,row){
- const fields=[kind+'_id',kind+'_visible',kind,'nombre','pais_id','provincia_id','pais_codigo','activa','activo'];
+ const fields=[kind+'_id',kind+'_visible',kind,'nombre','pais_id','provincia_id','pais_codigo','activa','activo',...(kind==='ciudad'?['latitud','longitud']:[])];
  const safe=row===null?null:Object.fromEntries(fields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
  if(safe&&!safe[kind+'_id'])safe[kind+'_id']=key;
  const message={kind,id:key,row:safe,at:Math.max(Date.now(),authorityAt+1),serverAt:Date.parse?.(row?.actualizado_en)||0};

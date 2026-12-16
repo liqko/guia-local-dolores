@@ -1270,7 +1270,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
 
  // 1) Territorio (4): crear, modificar, deshabilitar, habilitar
  await assertDenied('/superadmin/cities/create','POST',{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true});
- const tCreate=await dispatch('/superadmin/cities/create','POST',principalTok,{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true});
+ const tCreate=await dispatch('/superadmin/cities/create','POST',principalTok,{ciudad_id:'CAS',ciudad_visible:'Castelli',pais_id:'ARG',provincia_id:'BA',activa:true,latitud:-36.09,longitud:-57.81});
  assert.equal(tCreate.status,200,JSON.stringify(tCreate.body));
  assert.equal(h.rows.ciudades.get('CAS')?.ciudad_visible,'Castelli');
  covered.add('Territorio.crear');
