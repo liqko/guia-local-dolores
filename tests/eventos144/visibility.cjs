@@ -24,3 +24,41 @@ for(const file of ['anunciantes.html','carcasa.html']){
 }
 for(const [,script]of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi))if(script.trim())new vm.Script(script);
 console.log('PASS: future virtual event visible; expired physical/virtual hidden; today and ongoing retained; other physical city excluded; both filters shared; advertiser cards agree; inline JavaScript parses.');
+
+{
+
+ // Instagram: ambas modalidades comparten iframe, sin navegación ni altura fija.
+ const attrs={};
+ const fakeFrame={style:{},setAttribute(k,v){attrs[k]=v;}};
+ const otherFrame={style:{},contentWindow:{}};
+ fakeFrame.contentWindow={};
+ const ig=vm.createContext({document:{createElement(tag){assert.equal(tag,'iframe');return fakeFrame;},querySelectorAll(sel){assert.equal(sel,'iframe.ig-embed-frame');return [fakeFrame,otherFrame];}}});
+ vm.runInContext(['createInstagramFrame','resizeInstagramFrame'].map(n=>fn(html,n)).join('\n'),ig);
+ assert.equal(ig.createInstagramFrame(),fakeFrame);
+ assert.equal(fakeFrame.loading,'lazy');
+ assert.equal(fakeFrame.tabIndex,-1);
+ assert.equal(attrs.sandbox,'allow-scripts allow-same-origin');
+ assert.equal(attrs.title,'Publicación de Instagram');
+ assert.match(fakeFrame.className,/ig-embed-frame/);
+ const send=(origin,source,data)=>ig.resizeInstagramFrame({origin,source,data});
+ const measure=height=>({type:'MEASURE',details:{height}});
+ for(const [origin,source,data] of [
+   ['https://example.org',fakeFrame.contentWindow,measure(900)],
+   ['https://www.instagram.com',{},measure(900)],
+   ['https://www.instagram.com',fakeFrame.contentWindow,'invalid'],
+   ['https://www.instagram.com',fakeFrame.contentWindow,measure(999999)],
+   ['https://www.instagram.com',fakeFrame.contentWindow,measure(-1)],
+   ['https://www.instagram.com',fakeFrame.contentWindow,measure('900')],
+   ['https://www.instagram.com',fakeFrame.contentWindow,{type:'OTHER',details:{height:900}}]
+ ])send(origin,source,data);
+ assert.equal(fakeFrame.style.height,undefined);
+ send('https://www.instagram.com',fakeFrame.contentWindow,JSON.stringify(measure(841.2)));
+ assert.equal(fakeFrame.style.height,'842px');
+ assert.equal(otherFrame.style.height,undefined);
+ send('https://www.instagram.com',fakeFrame.contentWindow,measure(540));
+ assert.equal(fakeFrame.style.height,'540px');
+ for(const name of ['mountInstagramEmbedNonClickable','mountFreeInstagramToggle'])assert.match(fn(html,name),/createInstagramFrame\(\)/);
+ assert.match(html,/\.free-instagram-panel \.ig-embed-frame,\.ig-embed-box \.ig-embed-frame\s*\{\s*height:auto;aspect-ratio:9\/20;pointer-events:none;/);
+ console.log('PASS: Instagram read-only shared frame, responsive fallback, validated height and frame isolation.');
+
+}
