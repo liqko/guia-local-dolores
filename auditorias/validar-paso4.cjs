@@ -31,7 +31,10 @@ const begin='<!-- CONTROL-OPERATIVO:INICIO -->',end='<!-- CONTROL-OPERATIVO:FIN 
 function readBoard(md){
  const a=md.indexOf(begin),b=md.indexOf(end);
  assert(a>=0&&b>a&&md.indexOf(begin,a+begin.length)<0&&md.indexOf(end,b+end.length)<0,'Tablero maestro ausente o duplicado');
- const list=md.slice(a+begin.length,b).split('\n').filter(l=>/^\| (P4-\d{4}-T\d{2}|GL-[A-Z0-9-]+) \|/.test(l)).map(l=>l.split('|').slice(1,-1).map(x=>x.trim()));
+ const lines=md.slice(a+begin.length,b).trim().split('\n');
+ assert.equal(lines[0],'| Identificador | Prioridad | Funcionalidad | Pendiente | Estado | Dependencias | Siguiente acción | Referencias |','Encabezado operativo inválido');
+ assert.equal(lines[1],'| --- | --- | --- | --- | --- | --- | --- | --- |','Separador operativo inválido');
+ const list=lines.slice(2).map(l=>{assert(/^\| (P4-\d{4}-T\d{2}|GL-[A-Z0-9-]+) \|.*\|$/.test(l),'Fila o ID operativo inválido: '+l.slice(0,100));return l.split('|').slice(1,-1).map(x=>x.trim());});
  assert(list.length>0,'Tablero vacío');
  assert.equal(new Set(list.map(x=>x[0])).size,list.length,'Identificador operativo duplicado');
  for(const row of list){assert.equal(row.length,8,'Fila mal formada: '+row[0]);assert(row.every(Boolean),'Campo operativo vacío: '+row[0]);assert(["Crítica","Alta","Media","Baja"].includes(row[1]),'Prioridad inválida: '+row[0]);assert(["Pendiente de implementación","En ejecución","Implementado, sin verificar","Probado","Pendiente de integración o publicación","Publicado, sin comprobación funcional","Bloqueado","Terminado y verificado en producción","No verificado","Cancelado con justificación"].includes(row[4]),'Estado inválido: '+row[0]);if(row[4]==="Cancelado con justificación")assert(/autoriz/i.test(row[5]+' '+row[6]+' '+row[7]),'Cancelación sin autorización: '+row[0]);}
@@ -44,14 +47,19 @@ const openRows=[...operative.values()].filter(x=>!terminal.includes(x[4]));
 const summary=master.slice(0,master.indexOf(begin));
 assert(summary.includes('Pendientes: **'+openRows.length+'**'),'Recuento de pendientes incorrecto');
 assert(summary.includes('terminados y verificados: **'+[...operative.values()].filter(x=>x[4]==="Terminado y verificado en producción").length+'**'),'Recuento de cierres incorrecto');
-for(const p of ["Crítica","Alta","Media","Baja"])assert(summary.includes(p+' '+openRows.filter(x=>x[1]===p).length),'Recuento de prioridad incorrecto: '+p);
-for(const s of ["Pendiente de implementación","En ejecución","Implementado, sin verificar","Probado","Pendiente de integración o publicación","Publicado, sin comprobación funcional","Bloqueado","No verificado"])assert(summary.includes(s+' '+openRows.filter(x=>x[4]===s).length),'Recuento de estado incorrecto: '+s);
+const priorityCounts=['Crítica','Alta','Media','Baja'].map(p=>p+' '+openRows.filter(x=>x[1]===p).length).join('; ');
+assert(summary.includes('Por prioridad: '+priorityCounts+'.'),'Recuento de prioridades incorrecto');
+const stateCounts=Object.keys(compatibility).filter(s=>!terminal.includes(s)).map(s=>s+' '+openRows.filter(x=>x[4]===s).length).join('; ');
+assert(summary.includes('Por estado abierto: '+stateCounts+'.'),'Recuento de estados incorrecto');
 const cp=require('node:child_process');
 if(process.env.GLD_AUDIT_BASE){
  const previous=cp.execFileSync('git',['show',process.env.GLD_AUDIT_BASE+':auditorias/ESTADO_ACTUAL.md'],{encoding:'utf8',cwd:root});
  if(previous.includes(begin))for(const id of readBoard(previous).keys())assert(operative.has(id),'Pendiente eliminado del registro: '+id);
 }
-const references=new Set([...operative.values()].flatMap(x=>[...x[7].matchAll(/https:\/\/github\.com\/liqko\/guia-local-dolores\/(?:issues|pull)\/(\d+)/g)].map(m=>Number(m[1]))));
+const refsFor=x=>[...x[7].matchAll(/https:\/\/github\.com\/liqko\/guia-local-dolores\/(issues|pull)\/(\d+)/g)].map(m=>[m[1],Number(m[2])]);
+const referencePairs=[...operative.values()].flatMap(refsFor);
+const references=new Set(referencePairs.map(x=>x[1]));
+const activeReferences=new Set(openRows.flatMap(refsFor).map(x=>x[1]));
 assert(references.has(167),'Falta #167');
 async function checkRemote(){
  if(!process.env.GITHUB_ACTIONS)return;
@@ -62,8 +70,8 @@ async function checkRemote(){
   assert(resp.ok,'No se pudo contrastar GitHub: '+resp.status);
   const items=await resp.json(); for(const i of items)seen.set(i.number,i);if(items.length<100)break;
  }
- for(const n of references)assert(seen.has(n),'Referencia GitHub inexistente: #'+n);
- for(const i of seen.values())if(i.state==='open')assert(references.has(i.number),'Issue/PR vigente no registrado: #'+i.number);
+ for(const [type,n] of referencePairs){assert(seen.has(n),'Referencia GitHub inexistente: #'+n);assert.equal(type,seen.get(n).pull_request?'pull':'issues','Tipo de referencia GitHub incorrecto: #'+n);}
+ for(const i of seen.values())if(i.state==='open')assert(activeReferences.has(i.number),'Issue/PR vigente no registrado como pendiente: #'+i.number);
  console.log('CONTROL_OPERATIVO_GITHUB_PASS '+seen.size);
 }
 

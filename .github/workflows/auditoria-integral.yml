@@ -11,6 +11,8 @@ on:
       - 'auditorias/**'
       - 'AGENTS.md'
       - '.github/workflows/auditoria-integral.yml'
+  issues:
+    types: [opened, reopened]
   workflow_dispatch:
 
 permissions:
@@ -31,10 +33,11 @@ jobs:
       - name: Comprobar registro único, continuidad y referencias GitHub
         env:
           GLD_GITHUB_TOKEN: ${{ github.token }}
-          GLD_AUDIT_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+          GLD_AUDIT_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
         run: node auditorias/validar-paso4.cjs
   protocolo:
-    if: ${{ !startsWith(github.ref, 'refs/heads/control/registro-maestro-') }}
+    if: ${{ github.event_name != 'issues' && !startsWith(github.ref, 'refs/heads/control/registro-maestro-') }}
+    needs: registro-operativo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -82,10 +85,6 @@ jobs:
         run: node --test tests/observabilidad/soporte-no-duplicar-consumos.test.cjs
       - name: Probar las dos conexiones reales de Anunciantes
         run: node --test tests/observabilidad/anunciantes-ramas-integradas.test.cjs
-      - name: Validar tablero único y contadores del Paso 4
-        env:
-          GLD_GITHUB_TOKEN: ${{ github.token }}
-        run: node auditorias/validar-paso4.cjs
       - name: Recuperar identificaciones originales de anexos Paso 3 sin declarar defectos
         run: python3 auditorias/inspeccionar-excepciones-paso3.py
       - name: Probar circuitos prioritarios Paso 4 y contratos de publicación
