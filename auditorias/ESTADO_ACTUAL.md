@@ -1,7 +1,7 @@
 ## 16/12/2026 — #150 · Worker 255 · Disponibilidad desde la ficha de Gran Hermano
 
-- Base `8104ca33`, main `8f66b3d` ya incorporado. El commit de este asiento identifica el candidato con blob `de5e380cc80e2c078bd527f5cc7672685360c471`. [PR #150 y evidencias](https://github.com/liqko/guia-local-dolores/pull/150).
-- Las dos vías de guardado de la ficha verifican ampliaciones con `availability255` antes de confirmar ficha e inventario con sus revisiones mediante `commitRights255`. Las reducciones dentro del alcance vigente no consultan libros de ciudad. Las campañas comunitarias autorizadas siguen fuera del cupo ordinario.
+- Base `8104ca33`, main `8f66b3d` ya incorporado. El commit de este asiento identifica el candidato con blob `d9febe1fec1e214c75888bfa9a8de5fa58e222c9`. [PR #150 y evidencias](https://github.com/liqko/guia-local-dolores/pull/150).
+- Las dos vías de guardado de la ficha verifican ampliaciones con `availability255` antes de confirmar ficha e inventario con sus revisiones mediante `commitRights255`. Las reducciones dentro del alcance vigente no consultan libros de ciudad. Antes de preparar el inventario solo se permiten bajas y reducciones puras. El ajuste sobre `2671958` conserva esas operaciones históricas del nivel 4. Las campañas comunitarias autorizadas siguen fuera del cupo ordinario.
 - Prueba puntual simulada sobre el Worker completo. Sin cupo, el original emitía dos escrituras y el candidato devuelve 409 sin escrituras. Con cupo confirma ambas juntas. Se comprobaron ampliación territorial y de sección, vencimiento, permisos, concurrencia, inventario ausente, reducción, guardado idéntico y campañas 1/2. Sin integración, instalación, publicación ni mediciones en producción.
 
 ## 16/12/2026 — #150 · Candidato integral de Publicidad
