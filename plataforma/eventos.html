@@ -332,7 +332,11 @@
       position:absolute;top:6px;right:8px;z-index:5;width:34px;height:34px;border:0;border-radius:50%;
       background:rgba(20,28,38,.82);color:#fff;font-size:1.25rem;font-weight:900;cursor:pointer;line-height:1;
     }
-    .free-instagram-panel .embed-iframe{height:clamp(380px,66vh,560px);}
+    /* Instagram: ancho legible y altura provisional proporcional; MEASURE aporta la altura real. */
+    .free-instagram-panel,.ig-embed-box{max-width:440px;margin-inline:auto;box-sizing:border-box;}
+    .free-instagram-panel .ig-embed-frame,.ig-embed-box .ig-embed-frame{
+      height:auto;aspect-ratio:9/20;pointer-events:none;
+    }
 
     .title-card{font-size:1.32rem;font-weight:700;color:#713b2d;
       margin:0;line-height:1.35;
@@ -1095,16 +1099,41 @@
       return `https://www.instagram.com/${m[2]}/${m[3]}/embed`;
     }
 
+    function createInstagramFrame(){
+      const frame = document.createElement('iframe');
+      frame.className = 'embed-iframe ig-embed-frame';
+      frame.loading = 'lazy';
+      frame.tabIndex = -1;
+      frame.setAttribute('sandbox','allow-scripts allow-same-origin');
+      frame.setAttribute('title','Publicación de Instagram');
+      return frame;
+    }
+
+    function resizeInstagramFrame(event){
+      if (event.origin !== 'https://www.instagram.com' || !event.source) return;
+      let data = event.data;
+      if (typeof data === 'string'){
+        try { data = JSON.parse(data); } catch(e){ return; }
+      }
+      if (data?.type !== 'MEASURE') return;
+      const height = data.details?.height;
+      if (!Number.isFinite(height) || height < 100 || height > 4096) return;
+      for (const frame of document.querySelectorAll('iframe.ig-embed-frame')){
+        if (frame.contentWindow === event.source){
+          frame.style.height = Math.ceil(height) + 'px';
+          break;
+        }
+      }
+    }
+    window.addEventListener('message',resizeInstagramFrame);
+
     function mountInstagramEmbedNonClickable(parentEl, instagramUrl){
       const embedUrl = normalizeInstagramUrlForEmbed(instagramUrl);
       if (!embedUrl) return null;
       const box = document.createElement('div');
       box.className = 'ig-embed-box';
-      const ifr = document.createElement('iframe');
-      ifr.className = 'embed-iframe';
+      const ifr = createInstagramFrame();
       ifr.src = embedUrl;
-      ifr.loading = 'lazy';
-      ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       const overlay = document.createElement('div');
       overlay.className = 'ig-embed-overlay';
       box.appendChild(ifr);
@@ -1131,11 +1160,7 @@
       close.setAttribute('aria-label','Cerrar publicación de Instagram');
       close.innerHTML = '&times;';
 
-      const ifr = document.createElement('iframe');
-      ifr.className = 'embed-iframe';
-      ifr.loading = 'lazy';
-      ifr.setAttribute('sandbox','allow-scripts allow-same-origin');
-      ifr.setAttribute('title','Publicación de Instagram');
+      const ifr = createInstagramFrame();
 
       const overlay = document.createElement('div');
       overlay.className = 'ig-embed-overlay';
