@@ -71,3 +71,26 @@ function gh150Checks(html,markdown,assert){
 
 gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
 console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, texto exacto y protección de datos históricos');
+
+{
+ const image=(aid,n=1)=>ad(aid,aid,{formato:'IMAGEN',posiciones:n,media:[{url:'a'},{url:'b'}]});
+ const pack=S([image('A'),image('B'),image('C')],1)[0];
+ assert.equal(pack.shared.length,3);
+ assert.equal(new Set(pack.shared.map(x=>x.anunciante_id)).size,3);
+ assert(pack.shared.every(x=>x.media_items.length===1));
+ const pool=[image('A',2),image('B'),image('C'),image('D'),ad('S','S',{formato:'SHORT',media:[{url:'short1'},{url:'short2'}]})];
+ const full=S(pool,12);
+ assert.deepEqual([...S(pool,5),...S(pool,7,{offset:5})],Array.from(full));
+ assert.deepEqual(Array.from(full.filter(x=>x.formato==='SHORT'),x=>x.media_items[0].url),['short1','short2','short1','short2']);
+ const rotation={...image('Z'),nivel:6,rotacion_creatividades:true};
+ assert.deepEqual(Array.from(S([rotation],2),x=>x.media_items[0].url),['a','b']);
+ const own={...rotation,formato:'CARRUSEL',media:[1,2].flatMap(conjunto=>[1,2,3].map(n=>({conjunto,url:conjunto+'-'+n})))};
+ assert.deepEqual(Array.from(S([own],2),x=>x.media_items.map(m=>m.url)),[['1-1','1-2','1-3'],['2-1','2-2','2-3']]);
+ const campaign=ad('P','P',{nivel:1,posiciones:0});
+ const paid=S([campaign,...pool],6);
+ assert.equal(paid.length,6);assert.equal(paid.filter(x=>x.community).length,1);
+ const placement=ctx.GLD_PUBLICIDAD.pageSlots(5,5,3);
+ assert.equal(placement.offset,1);assert.equal(placement.slots,2);assert.equal(placement.index(1),0);assert.equal(placement.index(4),1);
+ assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:true,permite_short:false,permite_carrusel:false}));
+ console.log('PASS publicidad 255 · composición, Shorts, rotación, campañas y continuidad');
+}

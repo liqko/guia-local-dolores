@@ -6,36 +6,6 @@
  const id=b=>String(b.publicidad_id||b.id||b.titulo||JSON.stringify(b));
  const level=b=>[4,5,6].includes(Number(b.nivel))?Number(b.nivel):4;
  function sequence(rows,slots,context={}){
-  if((rows||[]).some(b=>b.reglas_version===147))return sequence147(rows,slots,context);
-  slots=Math.max(0,Number(slots)||0);if(!slots)return [];
-  const query=normal(context.query),categories=new Set((context.categories||[]).map(normal)),advertisers=new Set((context.advertisers||[]).map(String));
-  const constrained=!!context.constrained;
-  const relevance=b=>{
-   if(!constrained)return 0;
-   const cats=[...(b.categoria_ids||[]),...(b.segmentacion||[]).flatMap(s=>[s.categoria_id,s.categoria_nombre].filter(Boolean))].map(normal);
-   const matchesCategory=cats.some(c=>categories.has(c));
-   const general=b.general===true||cats.some(c=>['*','general','todas','todos'].includes(c));
-   if(categories.size&&!matchesCategory)return general?2:99;
-   const tags=Array.isArray(b.tags)?b.tags:String(b.tags||'').split(/[,;\n\r]+/);
-   const matchesText=!!query&&normal([b.titulo,b.nombre_interno,...tags].join(' ')).includes(query);
-   if(matchesCategory)return matchesText||advertisers.has(String(b.anunciante_id))?0:1;
-   if(general)return 2;
-   if(matchesText||advertisers.has(String(b.anunciante_id)))return 0;
-   return 99;
-  };
-  const pool=[...new Map((rows||[]).filter(b=>relevance(b)<99).map(b=>[id(b),b])).values()];
-  pool.sort((a,b)=>relevance(a)-relevance(b)||level(b)-level(a)||hash(id(a))-hash(id(b)));
-  const page=Math.max(1,Number(context.page)||1),perPage=Math.max(slots,Number(context.slotsPerPage)||4);
-  const take=(group,n,offset)=>{const result=[];for(let i=0;i<Math.min(n,group.length);i++)result.push(group[(offset+i)%group.length]);return result;};
-  if(constrained)return take(pool,slots,(page-1)*perPage);
-  const premium=pool.filter(b=>level(b)===6),other=pool.filter(b=>level(b)!==6);
-  const reserve=premium.length?Math.min(2,slots,premium.length):0;
-  const result=take(premium,reserve,(page-1)*2);
-  result.push(...take(other,slots-result.length,(page-1)*Math.max(1,perPage-2)));
-  if(result.length<slots){const seen=new Set(result.map(id));result.push(...take(premium.filter(b=>!seen.has(id(b))),slots-result.length,(page-1)*2));}
-  return result;
- }
- function sequence147(rows,slots,context={}){
   slots=Math.max(0,Math.floor(Number(slots)||0));if(!slots)return [];
   const stem=v=>normal(v).split(/[^a-z0-9+]+/).filter(Boolean).map(t=>t.length>3?t.replace(/s$/,''):t);
   const query=stem(context.query),categories=new Set((context.categories||[]).map(normal)),advertisers=new Set((context.advertisers||[]).map(String));
@@ -49,49 +19,86 @@
   };
   const pool=[...new Map((rows||[]).map(b=>[id(b),b])).values()];
   if(!pool.length)return [];
-  const bands=context.constrained?[
-    pool.filter(b=>relevance(b)===0),
-    pool.filter(b=>relevance(b)===1),
-    pool.filter(b=>relevance(b)===2&&level(b)===6),
-    pool.filter(b=>relevance(b)===2&&level(b)!==6)
-  ]:[
-    pool.filter(b=>level(b)===6),
-    pool.filter(b=>level(b)===5),
-    pool.filter(b=>level(b)<5)
-  ];
-  const result=[];
-  for(const band of bands){
-   if(!band.length||result.length>=slots)continue;
-   // Primero se ofrece una participación por anunciante de esta banda.
-   // Las unidades extras influyen en la rotación y los espacios sobrantes,
-   // pero no ocupan en bloque el comienzo de la página.
-   const advertisers=new Set(band.map(b=>String(b.anunciante_id||id(b))));
-   const count=Math.min(slots-result.length,advertisers.size);
-   const assigned=wheel147(band,count,{...context,slotsPerPage:Math.max(count,Number(context.slotsPerPage)||count)});
-   result.push(...assigned);
+  const campaign=b=>[1,2].includes(Number(b.nivel))&&b.posiciones===0;
+  const ordinary=pool.filter(b=>!campaign(b));
+  const best=ordinary.reduce((n,b)=>Math.min(n,relevance(b)),2);
+  const selected=ordinary.filter(b=>relevance(b)===best);
+  const page=Math.max(1,Number(context.page)||1);
+  const offset=context.offset??(page-1)*(Number(context.slotsPerPage)||slots);
+  const result=wheel147(selected,slots,offset);
+  const community=pool.filter(b=>campaign(b)&&relevance(b)<=best);
+  if(community.length){
+   const extra=creative(community[(page-1)%community.length],Math.floor((page-1)/community.length));
+   if(!result.length)return [extra];
+   const before=result.findIndex(b=>level(b)<6);
+   const index=before<0?result.length-1:before;
+   result[index]={...result[index],community:extra,after:before<0};
   }
-  if(result.length<slots)result.push(...wheel147(pool,slots-result.length,{...context,slotsPerPage:Math.max(slots,Number(context.slotsPerPage)||slots)}));
   return result;
  }
- function wheel147(pool,slots,context){
-  if(!slots)return [];
-  // One advertiser owns its positions, regardless of the number of active pieces.
+ function creative(row,turn){
+  const media=Array.isArray(row.media_items)?row.media_items:row.media;
+  if(!Array.isArray(media)||!media.length)return row;
+  const rotate=level(row)===6&&row.rotacion_creatividades===true;
+  if(row.formato==='IMAGEN'||row.formato==='SHORT'){
+   const choices=[...new Map(media.map(m=>[m.url,m])).values()];
+   return {...row,media_items:[choices[rotate||row.formato==='SHORT'?turn%choices.length:0]]};
+  }
+  if(row.formato==='CARRUSEL'){
+   const groups=[...new Set(media.map(m=>m.conjunto||1))];
+   return {...row,media_items:media.filter(m=>(m.conjunto||1)===groups[rotate?turn%groups.length:0])};
+  }
+  return row;
+ }
+ function wheel147(pool,slots,offset){
+  if(!pool.length)return [];
   const groups=new Map();
-  for(const row of pool){const key=String(row.anunciante_id||id(row));if(!groups.has(key))groups.set(key,{key,weight:Math.max(1,Math.floor(Number(row.posiciones)||1)),level:level(row),pieces:[],credit:0,turns:0});groups.get(key).pieces.push(row);}
-  const advertisersPool=[...groups.values()].sort((a,b)=>b.level-a.level||hash(a.key)-hash(b.key));
-  for(const g of advertisersPool)g.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
-  const total=advertisersPool.reduce((n,g)=>n+g.weight,0),page=Math.max(1,Math.floor(Number(context.page)||1)),perPage=Math.max(slots,Math.floor(Number(context.slotsPerPage)||4));
-  const offset=(page-1)*perPage,result=[];
+  for(const b of pool){
+   const key=String(b.anunciante_id||id(b));
+   if(!groups.has(key))groups.set(key,{weight:Math.max(1,Math.floor(Number(b.posiciones)||1)),pieces:[],key});
+   groups.get(key).pieces.push(b);
+  }
+  const images=[],entries=[];
+  const add=(members,weight)=>entries.push({members,weight,credit:0,level:Math.max(...members.map(g=>level(g.pieces[0])))});
+  for(const group of groups.values()){
+   const pieces=group.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
+   const byFormat=new Map();
+   for(const b of pieces){
+    const key=b.formato||'';
+    if(!byFormat.has(key))byFormat.set(key,[]);
+    byFormat.get(key).push(b);
+   }
+   if(byFormat.size>group.weight){add([group],group.weight);continue;}
+   const allocation=pieces[0].formatos_publicidad;
+   const units=[...byFormat].map(([format,rows])=>({format,pieces:rows,weight:allocation?.['publicidad_'+format.toLowerCase()]||1}));
+   if(!allocation)for(let n=units.length;n<group.weight;n++)units[n%units.length].weight++;
+   for(const unit of units)if(unit.format==='IMAGEN')images.push(unit);else add([unit],unit.weight);
+  }
+  const count=Math.max(Math.ceil(images.reduce((n,g)=>n+g.weight,0)/3),...images.map(g=>g.weight));
+  const shared=Array.from({length:count},()=>[]);
+  let next=0;
+  for(const group of images.sort((a,b)=>b.weight-a.weight)){
+   for(let i=0;i<group.weight;i++)shared[next++%count].push(group);
+  }
+  for(const members of shared)add(members,1);
+  entries.sort((a,b)=>b.level-a.level||hash(id(a.members[0].pieces[0]))-hash(id(b.members[0].pieces[0])));
+  const total=entries.reduce((n,g)=>n+g.weight,0),result=[];
   for(let turn=0;turn<offset+slots;turn++){
-   if(turn&&turn%total===0){for(const lvl of [6,5,4]){const indices=advertisersPool.map((g,i)=>g.level===lvl?i:-1).filter(i=>i>=0);if(indices.length<2)continue;const ordered=indices.map(i=>advertisersPool[i]);ordered.push(ordered.shift());indices.forEach((index,i)=>advertisersPool[index]=ordered[i]);}}
-   let winner=advertisersPool[0];
-   for(const g of advertisersPool){g.credit+=g.weight;if(g.credit>winner.credit)winner=g;}
+   let winner=entries[0];
+   for(const g of entries){g.credit+=g.weight;if(g.credit>winner.credit)winner=g;}
    winner.credit-=total;
-   const piece=winner.pieces[winner.turns++%winner.pieces.length];if(turn>=offset)result.push(piece);
+   const pieces=winner.members.map(g=>{
+    const n=g.turns||0;g.turns=n+1;
+    if(turn>=offset)return creative(g.pieces[n%g.pieces.length],Math.floor(n/g.pieces.length));
+   });
+   if(turn>=offset)result.push(pieces.length>1?{...pieces[0],shared:pieces}:pieces[0]);
   }
   return result;
  }
-
+ function pageSlots(start,size,cada){
+  const offset=Math.floor(start/cada);
+  return {offset,slots:Math.floor((start+size)/cada)-offset,index:n=>(start+n)%cada===0?(start+n)/cada-offset-1:-1};
+ }
 function pubInternalDestination106(raw){
  const value=String(raw||'').trim();
  if(!value||/[\\\s]/.test(value))return '';
@@ -104,6 +111,12 @@ function pubInternalDestination106(raw){
  function safeUrl(raw){if(!String(raw||'').trim())return '';try{const u=new URL(raw,location.href);return ['https:','http:'].includes(u.protocol)?u.href:'';}catch{return '';}}
  function youtube(raw){try{const u=new URL(raw);if(!['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname))return '';const v=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed)\/([^/?]+)/)?.[1];return /^[\w-]{11}$/.test(v||'')?'https://www.youtube.com/embed/'+v+'?autoplay=0&mute=0&controls=1&fs=0&rel=0&playsinline=1':'';}catch{return '';}}
  function render(b,index){
+  if(b.community){
+   const {community,after,...paid}=b;
+   return (after?[paid,community]:[community,paid]).map(x=>render(x,index)).join('');
+  }
+  if(b.shared)return '<section aria-label="Publicidad compartida" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory">'+b.shared.map(x=>'<div style="flex:0 0 min(100%,360px);scroll-snap-align:start">'+render(x,index)+'</div>').join('')+'</section>';
+
   if(b.bloqueado18)return window.GLD_ADULT?.card()||'';
   const media=Array.isArray(b.media_items)?b.media_items:Array.isArray(b.media)?b.media:[],format=String(b.formato||'').toUpperCase();
   const fallback=b.img||typeof b.media==='string'&&b.media||'',first=media[0]?.url||fallback;
@@ -137,13 +150,13 @@ function pubInternalDestination106(raw){
    if(!unique.has(advertiser))unique.set(advertiser,b);
   }
   if(!unique.size)return [];
-  const shown=new Set((ordinary||[]).filter(b=>level(b)===6).map(b=>String(b.anunciante_id||id(b))));
+  const shown=new Set((ordinary||[]).flatMap(x=>x.shared||[x]).filter(b=>level(b)===6).map(b=>String(b.anunciante_id||id(b))));
   if([...unique.keys()].every(a=>shown.has(a)))return [];
-  return [...unique.entries()].sort((a,b)=>hash(a[0])-hash(b[0])).map(([,piece])=>piece);
+  return [...unique.entries()].filter(([a])=>!shown.has(a)).sort((a,b)=>hash(a[0])-hash(b[0])).map(([,piece])=>piece);
  }
  function exceptionalHtml(rows,ordinary,context){
   const pieces=exceptional(rows,ordinary,context);if(!pieces.length)return '';
-  const content=pieces.map((p,i)=>'<div style="flex:0 0 min(86vw,360px);scroll-snap-align:start">'+render(p,'excepcional-'+i)+'</div>').join('');
+  const content=pieces.map((p,i)=>'<div style="flex:0 0 min(86vw,360px);scroll-snap-align:start">'+render(creative(p,(context.page||1)-1),'excepcional-'+i)+'</div>').join('');
   return '<section class="gld-publicidad-excepcional" aria-label="Publicidad Nivel 6" style="width:100%;max-width:100%;margin:14px 0"><h3 style="font-size:1rem;margin:0 0 10px">Publicidad</h3><div role="region" aria-label="Carrusel de publicidad Nivel 6" tabindex="0" style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:5px 2px 12px">'+content+'</div></section>';
  }
  function init(){
@@ -153,5 +166,5 @@ function pubInternalDestination106(raw){
    if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting){seen=true;if(frame.getAttribute('src')==='about:blank')frame.src=src;}else if(seen)frame.src='about:blank';}},{threshold:0.01}).observe(frame);
   });
  }
- window.GLD_PUBLICIDAD={sequence,render,init,exceptional,exceptionalHtml};
+ window.GLD_PUBLICIDAD={sequence,pageSlots,render,init,exceptional,exceptionalHtml};
 })();

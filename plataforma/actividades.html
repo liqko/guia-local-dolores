@@ -932,8 +932,10 @@ return u.toString();
     const slice = actividadesFiltradas.slice(start,start+ITEMS_PER_PAGE);
     const query=String(document.getElementById('search')?.value||''),category=String(document.getElementById('categoryFilter')?.value||'');
     const cada=publicidadDistribucion194.cada_tarjetas||2;
-    publicidadContexto={page:currentPage,slotsPerPage:Math.max(0,Math.floor((ITEMS_PER_PAGE-1)/cada)),constrained:!!(query||category||filtroDeFicha),query,categories:actividadesFiltradas.flatMap(x=>[x.categoria_id,x.categoria].filter(Boolean)),advertisers:actividadesFiltradas.map(x=>String(x.anunciante_id||''))};
-    const slots=publicidadDistribucion194.habilitado?Math.max(0,Math.floor((slice.length-1)/cada)):0;
+    publicidadContexto={page:currentPage,constrained:!!(query||category||filtroDeFicha),query,categories:actividadesFiltradas.flatMap(x=>[x.categoria_id,x.categoria].filter(Boolean)),advertisers:actividadesFiltradas.map(x=>String(x.anunciante_id||''))};
+      const placement=window.GLD_PUBLICIDAD?.pageSlots?.((currentPage-1)*ITEMS_PER_PAGE,slice.length,cada);
+      publicidadContexto.offset=placement?.offset||0;
+      const slots=publicidadDistribucion194.habilitado?placement?.slots||0:0;
     const bannerSeq=publicidadDistribucion194.habilitado?buildBannerSequence(slots):[];
 
     const parts = [];
@@ -941,12 +943,11 @@ return u.toString();
     slice.forEach((a,i)=>{
       parts.push(renderCard(a,start+i));
       visibleCount++;
-      if(visibleCount % cada === 0 && i < slice.length - 1){
-        const banner = bannerSeq[(visibleCount/cada)-1];
+        if(placement&&placement.index(visibleCount)>=0){
+        const banner=bannerSeq[placement.index(visibleCount)];
         if(banner) parts.push(renderBanner(banner,`inter-${currentPage}-${visibleCount}`));
       }
     });
-    if(!publicidadContexto.constrained&&slice.length<=cada&&bannerSeq[0])parts.push(renderBanner(bannerSeq[0],'final-corto'));
     if(publicidadDistribucion194.habilitado)parts.push(window.GLD_PUBLICIDAD.exceptionalHtml(banners,bannerSeq,publicidadContexto));
     cont.innerHTML = parts.join('');
     GLD_CARD_IMAGES.refresh(cont);

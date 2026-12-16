@@ -1,3 +1,9 @@
+## 16/12/2026 — #150 · Candidato integral de Publicidad
+
+- Rama `fix/resumen-comercial-interfaz-20261210`, base `9a9482f6`, conciliación `4164733` con main `8f66b3d`. Worker 255 `90f1a80`, configuración y consulta `03bca1e`, Calculadora `1f1f7bb`. Este asiento acompaña el bloque Anunciante y Usuario y los ajustes de integración.
+- Simulaciones locales de capacidad, competencia por el último espacio, descuentos y espera. Chromium a 390 y 1280 px con datos ficticios, incluida edición histórica. Secuencias de imágenes, carruseles, Shorts, campañas y paginación sin escrituras. Diagnósticos del Worker sin errores. Evidencia remota y SHA de entrega en [#150](https://github.com/liqko/guia-local-dolores/pull/150).
+- Sin integración, instalación ni publicación. No se modificaron registros productivos. Falta comprobar el registro real de Fuego Libre y los dos enlaces de Shorts en producción. El inventario requiere preparación privada y libros confirmados. Tramos, tope y máximos manuales quedan sin valores predeterminados. Radio y #167 fuera de alcance.
+
 ## 16/12/2026 — #162: integración SEO autorizada
 
 - Candidato 4ea8fcd5, controles SEO 49592208626, puerta 49592208289 e integral 49592208422 aprobados. Integración selectiva en main mediante dbc657dc y fc006e7b, conservando modificaciones concurrentes; generador, pruebas y clasificación contrastados por blob. Worker sin cambios. Sin repetir controles aprobados.

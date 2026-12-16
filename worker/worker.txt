@@ -861,9 +861,10 @@ async function publicityCommitV101(/** @type {any} */ db,/** @type {any} */ cach
 }
 async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ data,/** @type {any} */ current,/** @type {any} */ cfg,/** @type {any} */ id){
  const old=current?.segmentacion||[];
- const [catalogs,territory]=await Promise.all([cfg.reglas_version===147||Array.isArray(data.ubicaciones)?cache.get(KEYS.publicidad):getPublicidadCatalogs(cache),cache.get('territorio:public:v1')]);
+ const sectionScope=cfg.reglas_version===147||Array.isArray(data.ubicaciones)||(!Array.isArray(data.categorias)&&old.length>0);
+ const [catalogs,territory]=await Promise.all([sectionScope?cache.get(KEYS.publicidad):getPublicidadCatalogs(cache),cache.get('territorio:public:v1')]);
  const locations150=catalogs?.ubicaciones||[];
- if(cfg.reglas_version===147||Array.isArray(data.ubicaciones)){
+ if(sectionScope){
    const cities=[...new Set((Array.isArray(data.ciudades)?data.ciudades:old.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id)).map(text).filter(Boolean))];
    const locations=[...new Set((Array.isArray(data.ubicaciones)?data.ubicaciones:old.map((/** @type {GLDRecord228} */ s)=>s.ubicacion_id)).map(text).filter(Boolean))];
    const availableCities=new Set((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ c)=>text(c.ciudad_id||c.id)));
@@ -918,7 +919,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  if(!adAllowed254(cfg,formato,current?.nivel??cfg.nivel))throw httpError('Formato o vigencia fuera de la contratación.',403);
  if(Object.hasOwn(data,'media')&&(!Array.isArray(data.media)||data.media.some((/** @type {unknown} */ m)=>!m||typeof m!=='object'||Array.isArray(m))))throw httpError('Lista de medios inválida.',400);
  const media=Array.isArray(data.media)?data.media.map((/** @type {any} */ m,/** @type {number} */ i)=>({publicidad_id:id,media_id:id+':'+i,...(m.conjunto!==undefined?{conjunto:m.conjunto}:{}),tipo_media:formato,url:text(m.url),poster:text(m.poster),orden:i+1,activo:true})):oldMedia;
- const min170=gldValorParticular168(general170,cfg,'carrusel_imagenes_min',3),max170=gldValorParticular168(general170,cfg,'carrusel_imagenes_max',5);
+ const min170=Math.max(3,gldValorParticular168(general170,cfg,'carrusel_imagenes_min',3)),max170=Math.min(5,gldValorParticular168(general170,cfg,'carrusel_imagenes_max',5));
  const mediaChanged=!current||current.formato!==formato||Array.isArray(data.media)&&!GLD_BUSINESS143.equal(publicityRelationsComparableV101(oldMedia),publicityRelationsComparableV101(media));
  if(mediaChanged){
   const groups=new Map();
@@ -2968,7 +2969,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     const url = text19(first.url);
     return {
       ...p,...publicityWindow191(p,contract,contentEnd191),nivel:contract?.nivel??p.nivel,posiciones:contract?.posiciones??1,reglas_version:contract?.reglas_version??101,
-      media,rotacion_creatividades:contract?.rotacion_creatividades===true&&p.formato!=='SHORT',
+      media,formatos_publicidad:contract?.formatos_publicidad,rotacion_creatividades:contract?.rotacion_creatividades===true&&p.formato!=='SHORT',
       segmentacion: seg,
       ...(sourceCategories150.length?{categoria_ids:sourceCategories150,busqueda147:{...p.busqueda147,categoria_ids:sourceCategories150}}:{}),
       ciudad_id: city,
@@ -10553,9 +10554,11 @@ async function gldCerrarContrato185(ctx){
   return json({success:false,message:'No hay un precio final autorizado para cerrar esta combinación.'},409);
  const units=quoteBody.funcionalidades||{},formats=quoteBody.formatos_publicidad||{},all=Object.values(formats).reduce((a,b)=>a+(Number(b)||0),0);
  const ledger=all||previous.contratacion_actual?.funcionalidades?.PUBLICIDAD?await db.getVersioned('configuracion_plataforma',adInventory255):null;
- if(all){
+ if(all||Object.hasOwn(body,'revision_precios')){
   if(body.revision_precios!==calculated.revision_precios||body.revision_tarifaria!==calculated.revision_comercial||body.revision_reglas!==calculated.revision_reglas)
    throw httpError('Actualizá el presupuesto antes de contratar.',409);
+ }
+ if(all){
   const availability=await availability255(ctx,body,auth,await ghConfirmedFixed195(env),ledger,aid);
   if(!availability.every(x=>x.disponible))return json({success:false,message:'No hay espacio disponible para toda la cobertura.',disponibilidad:availability,disponible:false},409);
  }
