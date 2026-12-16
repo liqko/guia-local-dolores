@@ -32,6 +32,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
      let blocked=false;try{ghFunctionPayload_()}catch(e){blocked=card.querySelector('[data-gh-function-error]').textContent.includes('Worker instalado')}
      out.push({nivel,before,formats,blocked,positions:card.querySelectorAll('[data-gh-field="posiciones"]').length});
     }
+    const catalogHost=document.getElementById('cfgFuncionalidades'),adPanel=document.getElementById('ghPublicidadAdicionalesCfg176');
+    GH_FUNC_GLOBAL166={reglas:{PUBLICIDAD:{activo:true,activas_max:5,guardadas_max:9}}};
+    ghRenderFuncionesUnificadas166(catalogHost,[]);
+    ghRenderFuncionesUnificadas166(catalogHost,[]);
+    const pub=catalogHost.querySelector('[data-func-item="PUBLICIDAD"]');
+    const publicidadMontada=!!pub?.open&&pub.contains(adPanel)&&!adPanel.hidden&&document.querySelectorAll('#ghPublicidadAdicionalesCfg176').length===1;
+    const guardadoEnSegmento=pub.contains(document.getElementById('ghGuardarPublicidad162'))&&document.getElementById('ghVentasValores').contains(document.getElementById('ghGuardarTodosPrecios162'));
     const historical={nombre:'Histórico',asociacion_tipo:'nivel',asociacion_id:'5',importe:100};
     GH_PRECIOS_ESTADO162={revision:1,precios:{texto_comercial:seed,niveles:{},funcionalidades:{},adicionales:{HIST:historical}}};
     document.body.innerHTML='<div id="ghPreciosPublicidad255"></div><div id="ghConfigAdicionales176"></div><div id="ghPreciosFuncionalidadesCampos"></div>';
@@ -50,10 +57,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176(true);ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
-    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,overflow:document.documentElement.scrollWidth>innerWidth+2};
+    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,overflow:document.documentElement.scrollWidth>innerWidth+2};
    },JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]));
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
-   for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly'])assert(result[key],key+' width '+width);
+   for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    results.push({width,GH150:'PASS',...result});await page.close();continue;
   }
