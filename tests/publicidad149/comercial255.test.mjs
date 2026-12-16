@@ -5,6 +5,7 @@ const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
 export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityBands256,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
+export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
 const unlimited={individual:100,cantidad:100,importe:100,total:100}; // Exclusivamente fixture de prueba.
 const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},levels:{6:{1:0}}},cobertura_publicidad_destinos:[]};
@@ -179,4 +180,14 @@ test('257 · el cierre recalcula con los mismos topes; sin topes bloquea y conse
  w.fixture255(packet,[]);assert.equal((await quote()).total,100);
  delete packet.coeficientes.topes.total;assert.equal((await quote()).total,null);assert.equal((await request(body)).status,409);assert.equal(writes,0);
  const replay=await (await request({...body,operacion_id:'CT_HISTORICA_123'})).json();assert.equal(replay.importe,123);assert.equal(replay.updated,false);assert.equal(writes,0);
+ packet.coeficientes.topes.total=5;packet.precios.precios.niveles[6].descuento_porcentaje=50;
+ const calculated=await quote();assert.equal(calculated.total,95);
+ w.closureFixture257();let saved;
+ db.patch=async(c,id,data,opts)=>{assert.equal(c,'anunciantes_administracion');assert.equal(id,aid);assert.equal(opts.updateTime,'v1');writes++;saved={...previous,...data};return saved;};
+ const closeBody={...body,revision_precios:calculated.revision_precios,revision_tarifaria:calculated.revision_comercial,revision_reglas:calculated.revision_reglas};
+ // La proyección y la vigencia se simulan, no el cálculo ni el cierre.
+ const close=async payload=>w.gldCerrarContrato185({path:'/superadmin/sales/contracts/close',request:new Request('https://test.invalid/',{method:'POST',body:JSON.stringify(payload),headers:{'content-type':'application/json'}}),env:{},db,cache:{put:async()=>{}}});
+ await assert.rejects(close({...closeBody,revision_tarifaria:4}),/Actualizá el presupuesto/);assert.equal(writes,0);
+ const result=await (await close(closeBody)).json();
+ assert.equal(result.success,true);assert.equal(result.importe,calculated.total);assert.equal(saved.contratacion_actual.importe,calculated.total);assert.equal(saved.contratacion_actual.descuento_aplicado,calculated.descuento_aplicado);assert.equal(writes,1);
 });
