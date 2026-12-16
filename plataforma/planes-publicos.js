@@ -103,6 +103,7 @@ function render(payload){
    ['publicidad','Publicidad','PUBLICIDAD'],
    ['empleo','Empleo','EMPLEO']
   ];
+  for(const s of payload.servicios_comerciales||[])if(!mapped.some(([, ,id])=>id===s.id))mapped.push([s.key,s.nombre,s.id]);
   priceBox.innerHTML=mapped.filter(([, ,id])=>rules[id]?.activo!==false).map(([key,title,id])=>{
    const rule=rules[id]||{};
    const detail='<p><strong>'+esc(nivelesFuncionalidad(id,rule))+'</strong></p>'+window.GLD_FUNCIONALIDADES_RESUMEN.detail(id,rule);

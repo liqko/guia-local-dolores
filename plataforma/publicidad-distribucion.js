@@ -68,8 +68,8 @@
     if(!byFormat.has(key))byFormat.set(key,[]);
     byFormat.get(key).push(b);
    }
-   if(byFormat.size>group.weight){add([group],group.weight);continue;}
    const allocation=pieces[0].formatos_publicidad;
+   if(!allocation&&byFormat.size>group.weight){add([group],group.weight);continue;}
    const units=[...byFormat].map(([format,rows])=>({format,pieces:rows,weight:allocation?.['publicidad_'+format.toLowerCase()]||1}));
    if(!allocation)for(let n=units.length;n<group.weight;n++)units[n%units.length].weight++;
    for(const unit of units)if(unit.format==='IMAGEN')images.push(unit);else add([unit],unit.weight);

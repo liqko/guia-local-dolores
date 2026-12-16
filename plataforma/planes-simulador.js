@@ -10,7 +10,6 @@ const send=document.getElementById('simEnviar');
 const reset=document.getElementById('simLimpiar');
 const labels=[['eventos_vip','Eventos VIP'],['actividades','Actividades'],['promociones','Promociones']];
 const publicityFormats=[['publicidad_imagen','Imagen individual','En carrusel compartido, hasta 3 piezas y una por anunciante'],['publicidad_carrusel','Carrusel propio','De 3 a 5 imágenes del mismo anunciante'],['publicidad_short','Short','Una pieza audiovisual en YouTube Shorts']];
-const ids={eventos_vip:'EVENTOS',actividades:'ACTIVIDADES',promociones:'PROMOS'};
 const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
 let packet=null;
 const functionalityIds={eventos_vip:'EVENTOS',actividades:'ACTIVIDADES',promociones:'PROMOS',publicidad_imagen:'PUBLICIDAD',publicidad_carrusel:'PUBLICIDAD',publicidad_short:'PUBLICIDAD'};
@@ -64,7 +63,7 @@ function quote(){
  for(const [key,label] of [...labels,...publicityFormats.map(([id,title])=>[id,'Publicidad · '+title])]){
   const el=additional.querySelector('[data-sim-key="'+key+'"]');
   const qty=Number(el?.value||0);
-  if(!Number.isSafeInteger(qty)||qty<0||qty>100){missing=true;continue;}
+  if(!Number.isSafeInteger(qty)||qty<0||(functionalityIds[key]!=='PUBLICIDAD'&&qty>100)){missing=true;continue;}
   if(!qty)continue;
   if(!n||!allowedLevels(functionalityIds[key]).includes(Number(n))){missing=true;continue;}
   const item=packet?.precios_detalle?.funcionalidades?.[key],value=cost(item);
@@ -115,6 +114,10 @@ function quote(){
 }
 function render(data){
  packet=data&&typeof data==='object'?data:null;
+ labels.splice(3);
+ for(const s of packet?.servicios_comerciales||[])if(s.id!=='PUBLICIDAD'&&!labels.some(([key])=>key===s.key)){
+  labels.push([s.key,s.nombre]);functionalityIds[s.key]=s.id;
+ }
  const current=select.value;
  select.replaceChildren();
  const blank=document.createElement('option');blank.value='';blank.textContent='Seleccioná un nivel';select.append(blank);
@@ -132,12 +135,12 @@ function render(data){
   const title=document.createElement('strong');title.textContent=label;info.append(title);
   if(description){const note=document.createElement('small');note.className='muted';note.style.display='block';note.textContent=description;info.append(note);}
   const availability=document.createElement('small');availability.className='muted';availability.dataset.simAvailability='';availability.style.display='block';availability.textContent=availabilityText(functionalityIds[key]);info.append(availability);
-  const input=document.createElement('input');input.type='number';input.min='0';input.max='100';input.step='1';input.value='0';input.dataset.simKey=key;
+  const input=document.createElement('input');input.type='number';input.min='0';if(functionalityIds[key]!=='PUBLICIDAD')input.max='100';input.step='1';input.value='0';input.dataset.simKey=key;
   input.setAttribute('aria-label','Cantidad de '+label);input.style.cssText='width:85px;padding:9px;border:1px solid #dae3e7;border-radius:8px;flex-shrink:0;';
   holder.append(info,input);parent.append(holder);
  }
  for(const [key,label] of labels){
-  if(packet?.funcionalidades_parametros?.[ids[key]]?.activo===false)continue;
+  if(packet?.funcionalidades_parametros?.[functionalityIds[key]]?.activo===false||packet?.precios_detalle?.funcionalidades?.[key]?.importe===0)continue;
   addQuantity(key,label,additional);
  }
  if(packet?.funcionalidades_parametros?.PUBLICIDAD?.activo!==false){

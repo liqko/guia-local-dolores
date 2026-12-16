@@ -1,3 +1,12 @@
+## 16/12/2026 — #168 · Continuidad de #150 · Worker 256 e interfaces
+
+- [PR #168](https://github.com/liqko/guia-local-dolores/pull/168) sobre `d149a444`. Se conservan los tres controles de origen. Conciliado main `2acf4ca1` con #169. Worker 255 de base `bb87f32681c4d4463c6e014af375c464f534bd30`. Candidato 256 en `worker/worker.txt`, blob `de606274727276847626f24ce6f2cdb5746383d0`.
+- Configuración comercial del principal por tramos de cantidad y valor. Se mantiene la lectura exacta anterior hasta confirmación explícita, sin convertir coeficientes. Con tramos nuevos se aplica descuento individual, cantidad de funcionalidades distintas con precio y beneficio marginal sobre funcionalidades y adicionales netos, con tope conjunto. Sin tramo aplicable queda pendiente el cierre. Reglas y precios alimentan los consumidores. Publicidad cuenta una vez.
+- La ficha y el cierre usan unidades por formato y control de disponibilidad con revisión conjunta del inventario. Se conservan históricos sin desglose, autorizaciones institucionales y límites operativos. Categorías internas para relevancia.
+- Recuperación explícita del principal por la ruta de recuperación diaria. Completa faltantes de la edición privada confirmada y prepara el inventario solo si falta. En simulación se enumeraron las fichas una vez y se creó un documento. La repetición verificó el inventario sin enumeración ni escritura SQL. Sin medición productiva.
+- Controles afectados por el cambio de contrato aprobados localmente. Editor sin diagnósticos, seis casos comerciales, ficha y cierre concurrente/idempotente, recuperación, lógica y navegador a 390 y 1280 px, nueve apartados y edición de tramos. Se completaron vigencia y cobertura de la simulación. CI del candidato en el PR.
+- Última instalación registrada 255. Sin integración en main, instalación, recuperación productiva ni publicación. Pendiente validación autenticada sobre el entorno real tras autorización.
+
 ## 16/12/2026 — #150 · Rectificación de configuración y presentación comercial · ABIERTA
 
 - Continuidad exclusiva de #150 sobre main `6f3dba37`; candidato de interfaz en `fix/150-presentacion-comercial-20261216`. Publicación selectiva anterior [49818686261](https://github.com/liqko/guia-local-dolores/actions/runs/49818686261) confirmada exitosa. Worker 255 sin cambios ni reinstalación.
