@@ -42,8 +42,8 @@ function summary(row){
 const publicDescriptions={
  logo_habilitado:'Identidad visual del anunciante.',
  descripcion_habilitada:'Texto de presentación del anunciante.',
- actividad_habilitada:'Actividad principal o aclaración del nombre para reconocer qué ofrece.',
- servicios_iconos_habilitados:'Íconos de servicios y prestaciones disponibles en cada sede (por ejemplo, Wi-Fi, delivery o reservas).',
+ actividad_habilitada:'Aclaración opcional del nombre del anunciante.',
+ servicios_iconos_habilitados:'Servicios y facilidades seleccionados del catálogo de la sede.',
  horarios_habilitados:'Horarios de atención correspondientes a cada sede.',
  direccion_habilitada:'Domicilio físico de cada sede.',
  mapa_habilitado:'Ubicación geográfica de cada sede, para encontrarla en el mapa.',
@@ -62,13 +62,13 @@ const publicDescriptions={
  imagenes_max:'Imágenes visibles de cada sede.',
  redes_visibles_max:'Perfiles sociales visibles de cada sede.',
  redes_enlaces_max:'Perfiles sociales de cada sede que pueden abrirse mediante enlace.',
- sedes_publicadas_max:'Cantidad de locales, sucursales, oficinas u otros puntos de atención que pueden mostrarse.',
+ sedes_publicadas_max:'Sucursales, oficinas, secretarías o puntos de atención.',
  contactos_visibles_max:'Cantidad de medios de contacto que pueden mostrarse en cada sede.',
  contacto_modo:'Regla para determinar qué datos de contacto se muestran en cada sede.'
 };
 const publicLabels={
- actividad_habilitada:'Actividad principal',
- servicios_iconos_habilitados:'Íconos de servicios por sede',
+ logo_habilitado:'Logo del anunciante',tags_habilitados:'Etiquetas',sedes_publicadas_max:'Sedes',actividad_habilitada:'Actividad',
+ servicios_iconos_habilitados:'Prestaciones',
  horarios_habilitados:'Horarios por sede',
  direccion_habilitada:'Dirección por sede',
  mapa_habilitado:'Mapa por sede',
@@ -107,7 +107,7 @@ function sections(row,general={}){
    if(key==='descripcion_habilitada'){
     const perGroup=positiveInt(general?.['carga_'+(number(row)<=2?'institucional':'comercial')+'_descripcion_max']);
     const limit=perGroup??positiveInt(general?.carga_descripcion_max);
-    if(limit!==null)description+=' Hasta '+limit+' caracteres.';
+    if(limit!==null)description='Hasta '+limit+' caracteres.';
    }
    if(key==='actividad_habilitada'){
     const max=positiveInt(general?.['carga_'+(number(row)<=2?'institucional':'comercial')+'_actividad_max']??general?.carga_actividad_max);
@@ -115,6 +115,11 @@ function sections(row,general={}){
    }
    if(key==='contactos_visibles_max'&&value==='0')value='Sin límite';
    if(key==='sedes_publicadas_max'&&value==='0')value='Sin límite configurado';
+   if(['telefono_habilitado','whatsapp_habilitado','mail_habilitado'].includes(key)){
+    if(!items.some(i=>i.key==='contacto'))items.push({key:'contacto',label:'Contacto',description:['telefono_habilitado','whatsapp_habilitado','mail_habilitado'].filter(k=>byKey.has(k)).map(k=>publicLabels[k].replace(' por sede','')).join(', '),value:''});
+    continue;
+   }
+   if(key==='sedes_publicadas_max'&&Number(value)>0)value='hasta '+value;
    items.push({key,label:publicLabels[key]||f.label,value,description});
   }
   if(items.length)output.push({key:group,title:group==='general'?'Información del anunciante':group==='sede'?'Información de cada sede':'Distintivos e insignias',items});

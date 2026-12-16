@@ -1874,12 +1874,12 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
 
 
             <section id="pub-alcance-tecnico" class="module-details" aria-labelledby="pub-coverage-title"><h4 id="pub-coverage-title">Cobertura de la pieza <span class="req" aria-label="obligatorio">*</span></h4><p class="small-muted">Elegí dónde mostrar esta pieza, dentro de lo contratado. La relevancia de la búsqueda se aplica antes de la prioridad por nivel.</p><div id="pub-cruces-preview" class="pub-coverage-summary" role="status" aria-live="polite"></div>
-<details class="pub-coverage-picker" open><summary>Ciudades <span id="pub-ciudades-count"></span></summary><div id="pub-provincias"></div><div id="pub-ciudades" class="pub-check-grid"></div>
+<details class="pub-coverage-picker" open><summary>Territorio <span id="pub-ciudades-count"></span></summary><div id="pub-provincias"></div><div id="pub-ciudades" class="pub-check-grid"></div>
               </details><details class="pub-coverage-picker"><summary>Secciones (funcionalidades) <span id="pub-secciones-count"></span></summary>
               <div id="pub-ubicaciones" class="pub-check-grid"></div>
-              </details><details id="pub-categorias-legacy" class="pub-coverage-picker"><summary>Categorías <span id="pub-categorias-count"></span></summary><div id="pub-categorias-grupos"></div><div id="pub-categorias" class="pub-check-grid"></div>
               </details>
             </section>
+<button type="button" id="pub-espera255" onclick="pubEspera255(this)">Consultar disponibilidad adicional</button><output id="pub-espera-estado255"></output>
 
             <div class="module-form-actions">
               <button id="pub-guardar" type="button" class="primary">Guardar pieza</button>
@@ -2027,7 +2027,7 @@ let farmaState = {
 let efemState = { permisos:null, paises:[], ciudades:[], provincias:[], efemerides:[], loaded:false };
 let actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
 let pubDraftRequestKey=crypto.randomUUID();
-let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[], categorias:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
+let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
 let editingEfemActive = null;
 let efemPeriod = String(Number(window.GLDEphemeridesCalendar.localDay().slice(5,7)));
 
@@ -4066,9 +4066,13 @@ function pubUiFormatos_(){
   const ops=[];
 
   if(cfg.permite_imagen) ops.push(['IMAGEN','Imagen']);
-  if(cfg.permite_carrusel) ops.push(['CARRUSEL','Carrusel de imágenes']);
+  const amounts=cfg.formatos_publicidad;
+  if(!cfg.campania_institucional&&cfg.permite_carrusel) ops.push(['CARRUSEL','Carrusel de imágenes']);
   if(cfg.permite_short) ops.push(['SHORT','YouTube Short']);
-
+  if(amounts)for(let i=ops.length-1;i>=0;i--){
+   const n=amounts['publicidad_'+ops[i][0].toLowerCase()];
+   if(!n)ops.splice(i,1);else ops[i][1]+=' · '+n+' unidad(es)';
+  }
   sel.innerHTML='<option value="">Seleccioná un formato</option>'+
     ops.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');
 
@@ -4094,7 +4098,7 @@ function pubUiMediaRow_(url='',poster=''){
     <button type="button" class="secondary pub-media-remove" style="margin-top:8px;width:auto">Quitar</button>`;
 
   row.querySelector('.pub-media-remove')
-    .addEventListener('click',()=>row.remove());
+    .addEventListener('click',()=>{row.remove();const add=document.getElementById('pub-add-media');if(add?.dataset.limit>1)add.style.display='';});
 
   return row;
 }
@@ -4115,24 +4119,25 @@ function pubUiMedia_(existing=[]){
     return;
   }
 
-  if(formato==='IMAGEN'){
-    help.textContent='Imagen vertical 9:16. Pegá la URL pública.';
-    box.appendChild(pubUiMediaRow_(existing[0]?.url||''));
-    return;
-  }
-
-  if(formato==='SHORT'){
-    help.textContent='YouTube Short vertical 9:16. Se reproducirá dentro de la plataforma.';
-    const row=pubUiMediaRow_(existing[0]?.url||'',existing[0]?.poster||'');
-    row.querySelector('.pub-poster-wrap').style.display='';
-    box.appendChild(row);
-    return;
-  }
-
-  help.textContent='Carrusel vertical 9:16. De 2 a 5 imágenes.';
-  const arr=(existing.length ? existing : [{},{}]).slice(0,5);
-  arr.forEach(m=>box.appendChild(pubUiMediaRow_(m.url||'',m.poster||'')));
-  add.style.display=arr.length<5?'':'none';
+  const rotation=publicidadState.config?.rotacion_creatividades===true&&formato!=='SHORT';
+  const carousel=formato==='CARRUSEL';
+  const limit=carousel?(rotation?15:5):rotation?3:1;
+  add.dataset.limit=String(limit);add.dataset.groups=rotation&&carousel?'1':'0';
+  help.textContent=carousel?'Carrusel propio de 3 a 5 imágenes por conjunto.':formato==='SHORT'?'YouTube Short vertical 9:16.':'Imagen vertical 9:16.';
+  if(rotation)help.textContent+=carousel?' Para rotar, completá dos o tres conjuntos.':' Podés alternar dos o tres imágenes.';
+  const arr=existing.length?existing:Array.from({length:carousel?3:1},()=>({}));
+  arr.forEach(m=>pubMediaAdd255(m));
+  add.style.display=arr.length<limit?'':'none';
+}
+function pubMediaAdd255(m={}){
+ const row=pubUiMediaRow_(m.url||'',m.poster||'');
+ if(document.getElementById('pub-formato').value==='SHORT')row.querySelector('.pub-poster-wrap').style.display='';
+ if(document.getElementById('pub-add-media').dataset.groups==='1'){
+  const select=document.createElement('select');select.className='pub-conjunto';
+  for(let n=1;n<=3;n++)select.add(new Option('Conjunto '+n,String(n)));
+  select.value=String(m.conjunto||1);row.prepend(select);
+ }
+ document.getElementById('pub-media-list').append(row);
 }
 
 function pubUiSeccionNombre117_(section){
@@ -4159,18 +4164,28 @@ function pubUiUbicaciones_(selected=[]){
     </label>
   `).join('') || '<div class="small-muted">No hay secciones publicitarias habilitadas.</div>';
 
-  box.querySelectorAll('input').forEach(cb=>{
-    cb.addEventListener('change',()=>{
-      if(!cb.checked)document.querySelectorAll('#pub-categorias input[data-ubicacion]').forEach(c=>{if(c.dataset.ubicacion===cb.value)c.checked=false;});
-      pubUiCategorias_();
-      pubUiCruces_();
-    });
-  });
+  box.onchange=pubUiCruces_;
 }
-
-function pubUiCityPlan118_(selected,ids,max,remove=false){
- const next=new Set(selected.map(String));for(const id of ids)remove?next.delete(String(id)):next.add(String(id));
- return {ids:[...next],exceeds:max>0&&next.size>max};
+async function pubEspera255(button){
+ const out=document.getElementById('pub-espera-estado255');
+ try{
+ const data=buildPublicidadPayloadFromForm_();
+ if(!data.formato||!data.ciudades.length||!data.ubicaciones.length)throw Error('Elegí formato, territorio y sección.');
+ const sections=publicidadState.ubicaciones.filter(x=>data.ubicaciones.includes(x.ubicacion_id)).map(x=>GLD_AD_RULES147.section(x).toUpperCase()).filter(x=>['EVENTOS','ACTIVIDADES'].includes(x));
+ const payload={advertiserId:sesion.id,ciudades_ids:data.ciudades,formatos_publicidad:{['publicidad_'+data.formato.toLowerCase()]:1},cobertura_funcionalidades:{destinos:[...new Set(sections)]}};
+ button.disabled=true;
+ const ask=async action=>{
+ const r=await postJson(WORKER_PUBLICIDAD_URL,{...payload,action,consentimiento:action==='espera'});
+ if(!r.json?.success)throw Error(r.json?.message||'No se pudo consultar disponibilidad.');
+ return r.json;
+ };
+ const r=await ask('disponibilidad');
+ if(r.disponibilidad.every(x=>x.disponible)){out.textContent='Hay espacio para una unidad adicional. Consultá las condiciones de contratación.';return;}
+ out.textContent='Sin disponibilidad para la cobertura solicitada.';
+ if(confirm('¿Solicitás ingresar a la lista de espera para una unidad adicional del formato seleccionado? No reserva ni contrata espacios.')){
+ await ask('espera');out.textContent='Solicitud registrada.';
+ }
+ }catch(e){out.textContent=e.message}finally{button.disabled=false}
 }
 function pubUiCiudades_(selected=[]){
  const box=document.getElementById('pub-ciudades'),host=document.getElementById('pub-provincias');if(!box||!host)return;
@@ -4179,154 +4194,54 @@ function pubUiCiudades_(selected=[]){
  const set=new Set(selected.map(String)),max=cfg.ciudades_sin_limite?0:Number(cfg.ciudades_max||0);
  const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const province=c=>String(c.pais_id||'')+':'+String(c.provincia_id||c.provincia||c.provincia_visible||'');
- const groups=new Map();for(const c of cities){if(c.provincia_id)groups.set(province(c),c);}
- box.innerHTML=cities.map(c=>'<label class="pub-check"><input type="checkbox" value="'+pubUiEsc_(c.ciudad_id)+'"'+(set.has(String(c.ciudad_id))?' checked':'')+'>'+window.GLD_CIUDAD_ETIQUETA.markup(c)+'</label>').join('')||'<p class="small-muted">No hay ciudades disponibles.</p>';
- host.innerHTML='<label>Cómo elegir las ciudades<select data-city-mode><option value="individual">Una por una</option><option value="province">Por provincia</option><option value="all">Todas las ciudades del catálogo</option></select></label><div data-city-province hidden><label>Provincia<select data-city-province-select><option value="">Seleccioná una provincia</option>'+
- [...groups].sort((a,b)=>window.GLD_CIUDAD_ETIQUETA.provinceLabel(a[1]).localeCompare(window.GLD_CIUDAD_ETIQUETA.provinceLabel(b[1]),'es')).map(([id,c])=>'<option value="'+pubUiEsc_(id)+'"'+window.GLD_CIUDAD_ETIQUETA.attrs(c,'provinceLabel')+'>'+pubUiEsc_(window.GLD_CIUDAD_ETIQUETA.provinceLabel(c))+'</option>').join('')+
- '</select></label><p>Elegí ciudades de la lista o agregá todas las de la provincia.</p><button type="button" class="secondary" data-city-add>Agregar todas las ciudades de esta provincia</button><button type="button" class="secondary" data-city-remove>Quitar las ciudades de esta provincia</button></div><label data-city-search-label>Buscar ciudad<input type="search" data-city-search placeholder="Escribí las primeras letras"></label><p data-city-message role="status" class="small-muted"></p>';
- const mode=host.querySelector('[data-city-mode]'),prov=host.querySelector('[data-city-province-select]'),search=host.querySelector('[data-city-search]'),message=host.querySelector('[data-city-message]');
- const rows=[...box.querySelectorAll('label')],inputs=[...box.querySelectorAll('input')];
- const current=()=>inputs.filter(c=>c.checked).map(c=>c.value);
- const apply=(ids,remove=false)=>{
-  const plan=pubUiCityPlan118_(current(),ids,max,remove);
-  if(plan.exceeds){message.textContent='Esta selección supera tu cupo de '+max+' ciudades. No se modificó la selección.';setMsg('publicidad-msg','err',message.textContent);return false;}
-  const wanted=new Set(plan.ids);inputs.forEach(c=>c.checked=wanted.has(c.value));
-  message.textContent='Ciudades seleccionadas: '+wanted.size+'. Guardá la publicidad para aplicar los cambios.';setMsg('publicidad-msg','ok','');pubUiCruces_();return true;
- };
- const filter=()=>{
-  const byProvince=mode.value==='province',all=mode.value==='all',q=norm(search.value);
-  host.querySelector('[data-city-province]').hidden=!byProvince;
-  host.querySelector('[data-city-search-label]').hidden=all;box.hidden=all;
-  rows.forEach((row,i)=>row.hidden=(byProvince&&(!prov.value||province(cities[i])!==prov.value))||!norm(cities[i].ciudad_visible).includes(q));
- };
- let previous='individual';
- mode.addEventListener('change',()=>{
-  if(mode.value==='all'&&!apply(cities.map(c=>String(c.ciudad_id))))mode.value=previous;
-  previous=mode.value;filter();
- });
- prov.addEventListener('change',filter);search.addEventListener('input',filter);
- const provinceBatch=remove=>{
-  if(!prov.value){message.textContent='Seleccioná una provincia.';return;}
-  apply(cities.filter(c=>province(c)===prov.value).map(c=>String(c.ciudad_id)),remove);
- };
- host.querySelector('[data-city-add]').addEventListener('click',()=>provinceBatch(false));
- host.querySelector('[data-city-remove]').addEventListener('click',()=>provinceBatch(true));
- inputs.forEach(cb=>cb.addEventListener('change',()=>{
-  if(max>0&&current().length>max){cb.checked=false;message.textContent='Podés elegir hasta '+max+' ciudades.';setMsg('publicidad-msg','err',message.textContent);}
-  else{message.textContent='Ciudades seleccionadas: '+current().length;setMsg('publicidad-msg','ok','');}
-  pubUiCruces_();
- }));
- filter();
- GLD_AD_RULES147.countryPicker({host,cities,selection:current,apply:ids=>apply(ids)});
-}
-
-function pubCategoryName115(row){
- const id=String(row.categoria_id||row.id||'');
- const values=[row.titulo,row.nombre_visible,row.categoria_visible,row.nombre,row.categoria];
- const name=values.find(v=>String(v||'').trim()&&String(v)!==id&&!/^CAT[-_]/i.test(String(v)));
- if(name)return String(name).trim();
- return String(values.find(v=>String(v||'').trim())||id).replace(/^CAT[-_]/i,'').replace(/[_-]+/g,' ').replace(/\b\p{L}/gu,c=>c.toLocaleUpperCase('es'));
-}
-function pubUiCategoryBatchPlan_(selected,group,max,remove=false){const next=new Set(selected.map(String));for(const key of group)remove?next.delete(String(key)):next.add(String(key));return {keys:[...next],exceeds:next.size>max,total:next.size};}
-function pubUiGruposCategorias_(cats,max){
- const host=document.getElementById('pub-categorias-grupos'),box=document.getElementById('pub-categorias');if(!host||!box)return;
- host.innerHTML='<label class="pub-check"><input type="checkbox" value="" data-pub-all-categories> Todas las categorías disponibles</label><p id="pub-categorias-grupo-msg" role="status" aria-live="polite"></p>';
- const allChoices=[...box.querySelectorAll('input[type="checkbox"]')];
- const apply=(keys,checked,notice=document.getElementById('pub-categorias-grupo-msg'))=>{
-  box.querySelectorAll('[data-group-message]').forEach(n=>{n.hidden=true;n.textContent='';});
-  const globalNotice=document.getElementById('pub-categorias-grupo-msg');globalNotice.textContent='';
-  const groupKeys=[...new Set(keys.map(String))],plan=pubUiCategoryBatchPlan_(pubUiSelected_('#pub-categorias'),groupKeys,max,!checked);
-  if(checked&&plan.exceeds){
-   notice.hidden=false;notice.textContent='No se pudo marcar todo: este grupo tiene '+groupKeys.length+' categorías. Con las otras que elegiste serían '+plan.total+' y tu cupo por publicidad es '+max+'. La selección anterior se conserva.';
-   refresh();return;
-  }
-  if(notice){notice.hidden=true;notice.textContent='';}
-  const wanted=new Set(plan.keys);allChoices.forEach(c=>{c.checked=wanted.has(String(c.value));c.indeterminate=false;});
-  if(checked){const sections=new Set(groupKeys.map(k=>k.split(':')[0]));document.querySelectorAll('#pub-ubicaciones input[type="checkbox"]').forEach(c=>{if(sections.has(c.value))c.checked=true;});}
-  pubUiCruces_();refresh();
- };
- const grouped=[];
- for(const section of publicidadState.ubicaciones||[]){
-  const key=String(section.ubicacion_id),inputs=allChoices.filter(c=>c.dataset.ubicacion===key&&c.value.split(':')[1]!=='GENERAL');if(!inputs.length)continue;
-  const title=pubUiSeccionNombre117_(section),details=document.createElement('details');details.className='pub-scope-group';details.style.cssText='border:1px solid #ccd5df;border-radius:10px;padding:12px;margin:10px 0';
-  details.innerHTML='<summary style="font-weight:800;font-size:1rem">Categorías de '+pubUiEsc_(title)+' <span data-count></span></summary><label class="pub-check"><input type="checkbox" value="" data-pub-group-all> Todas las categorías de '+pubUiEsc_(title)+'</label><p data-group-message role="alert" style="color:var(--gld-theme-warn,#b42318);font-weight:700" hidden></p><div data-group-list></div>';
-  inputs.forEach(c=>details.querySelector('[data-group-list]').appendChild(c.closest('label')));box.appendChild(details);
-  const toggle=details.querySelector('[data-pub-group-all]');toggle.onchange=()=>apply(inputs.map(c=>c.value),toggle.checked,details.querySelector('[data-group-message]'));grouped.push({inputs,toggle,details});
+ host.innerHTML='<label>Seleccionar por<select><option value="city">Ciudades</option><option value="province">Provincias</option><option value="country">Países</option></select></label><input type="search" placeholder="Buscar en el territorio autorizado"><label class="pub-check"><input type="checkbox"> Seleccionar todas las opciones autorizadas</label>';
+ const mode=host.querySelector('select'),search=host.querySelector('input'),all=host.querySelector('[type=checkbox]');
+ const ids=new Set(cities.map(c=>String(c.ciudad_id)));
+ for(const id of set)if(!ids.has(id))set.delete(id);
+ box.selectedCities=set;
+ function apply(keys,on){
+ const next=new Set(set);
+ for(const k of keys)on?next.add(k):next.delete(k);
+ if(max&&next.size>max)setMsg('publicidad-msg','err','Tu cobertura permite hasta '+max+' ciudades.');
+ else{set.clear();next.forEach(k=>set.add(k));}
+ draw();
  }
- allChoices.filter(c=>c.value.split(':')[1]==='GENERAL').forEach(c=>c.closest('label').hidden=true);
- const normal=allChoices.filter(c=>c.value.split(':')[1]!=='GENERAL'),all=host.querySelector('[data-pub-all-categories]');
- function refresh(){for(const g of grouped){const n=g.inputs.filter(c=>c.checked).length;g.toggle.checked=n===g.inputs.length;g.toggle.indeterminate=n>0&&n<g.inputs.length;g.details.querySelector('[data-count]').textContent=n+' / '+g.inputs.length;}const n=normal.filter(c=>c.checked).length;all.checked=normal.length>0&&n===normal.length;all.indeterminate=n>0&&n<normal.length;}
- all.onchange=()=>apply(normal.map(c=>c.value),all.checked);box.onchange=refresh;refresh();
+ function draw(){
+ const groups=new Map();
+ for(const c of cities){
+ const key=mode.value==='city'?String(c.ciudad_id):mode.value==='province'?province(c):String(c.pais_id||c.pais||'');
+ if(!key||mode.value==='province'&&key.endsWith(':'))continue;
+ const label=mode.value==='city'?GLD_CIUDAD_ETIQUETA.label(c):mode.value==='province'?GLD_CIUDAD_ETIQUETA.provinceLabel(c):c.pais_visible||c.pais||key;
+ if(!groups.has(key))groups.set(key,{label,ids:[]});
+ groups.get(key).ids.push(String(c.ciudad_id));
+ }
+ box.replaceChildren();
+ const available=[...groups.values()].flatMap(g=>g.ids);
+ all.checked=available.length>0&&available.every(k=>set.has(k));all.indeterminate=!all.checked&&available.some(k=>set.has(k));
+ all.onchange=()=>apply(available,all.checked);
+ for(const [key,g] of groups){
+ if(!norm(g.label).includes(norm(search.value)))continue;
+ const label=document.createElement('label'),input=document.createElement('input');
+ label.className='pub-check';input.type='checkbox';input.value=key;
+ input.checked=g.ids.every(k=>set.has(k));input.indeterminate=!input.checked&&g.ids.some(k=>set.has(k));
+ input.onchange=()=>apply(g.ids,input.checked);
+ label.append(input,g.label);box.append(label);
+ }
+ pubUiCruces_();
+ }
+ mode.onchange=()=>{search.value='';draw()};search.oninput=draw;draw();
 }
-function pubUiCategorias_(selected=[]){
-  const box=document.getElementById('pub-categorias');
-  if(!box) return;
-
-  const ubicaciones=new Set(pubUiSelected_('#pub-ubicaciones'));
-  const previo=new Set(
-    selected.length ? selected : pubUiSelected_('#pub-categorias')
-  );
-  const max=publicidadState.config?.categorias_sin_limite===true?Infinity:Math.max(0,Number(publicidadState.config?.categorias_max)||0);
-
-  const contratadas=publicidadState.config?.categorias_keys||[];
-  const seccionesPermitidas=new Set((publicidadState.ubicaciones||[]).filter(u=>!(publicidadState.config?.ubicaciones_ids||[]).length||publicidadState.config.ubicaciones_ids.includes(String(u.ubicacion_id))).map(u=>String(u.ubicacion_id)));
-  const todas=(publicidadState.categorias||[])
-    .filter(c=>seccionesPermitidas.has(String(c.ubicacion_id)))
-    .filter(c=>!c.categoria_heredada||previo.has(String(c.categoria_key))||contratadas.includes(String(c.categoria_key)))
-    .filter(c=>!contratadas.length||contratadas.includes(String(c.categoria_key)));
-  const cats=todas;
-
-
-  box.innerHTML=cats.map(c=>`
-    <label class="pub-check">
-      <input type="checkbox"
-        value="${pubUiEsc_(c.categoria_key)}"
-        data-ubicacion="${pubUiEsc_(c.ubicacion_id)}"
-        ${previo.has(c.categoria_key)?'checked':''}>
-      <span>
-        <strong>${pubUiEsc_(pubCategoryName115(c))}</strong>
-        
-      </span>
-    </label>
-  `).join('') || '<div class="small-muted">'+(ubicaciones.size?'No hay categorías habilitadas para las secciones elegidas. Consultá la cobertura contratada.':'No hay categorías habilitadas en la cobertura contratada.')+'</div>';
-
-  pubUiGruposCategorias_(cats,max);
-  box.querySelectorAll('input[data-ubicacion]').forEach(cb=>{
-    cb.addEventListener('change',()=>{
-      if(cb.checked)document.querySelectorAll('#pub-ubicaciones input[type="checkbox"]').forEach(c=>{if(c.value===cb.dataset.ubicacion)c.checked=true;});
-      if(pubUiSelected_('#pub-categorias').length>max){
-        cb.checked=false;
-        setMsg('publicidad-msg','err',`Podés elegir hasta ${max} categorías.`);
-      }else{
-        setMsg('publicidad-msg','ok','');
-      }
-      if(cb.checked){
-        const section=Array.from(document.querySelectorAll('#pub-ubicaciones input[type="checkbox"]')).find(input=>input.value===cb.dataset.ubicacion);
-        if(section)section.checked=true;
-      }
-      pubUiCruces_();
-    });
-  });
-}
-
 function pubUiCruces_(){
- const box=document.getElementById('pub-cruces-preview');if(!box)return;
- const selected=[['Ciudades','#pub-ciudades','pub-ciudades-count'],['Secciones (funcionalidades)','#pub-ubicaciones','pub-secciones-count'],...(publicidadState.config?.reglas_version===147?[]:[['Categorías','#pub-categorias','pub-categorias-count']])];
- box.innerHTML='<strong>Resumen de cobertura</strong>'+selected.map(([label,root,id])=>{
-  const inputs=Array.from(document.querySelectorAll(root+' input:checked:not([data-pub-group-all])'));
-  const count=document.getElementById(id);if(count)count.textContent='('+inputs.length+')';
-  const names=inputs.map(input=>input.closest('label')?.querySelector('strong')?.textContent||input.value);
-  return '<div><b>'+label+': '+inputs.length+'</b><span>'+pubUiEsc_(names.join(', ')||'Sin seleccionar')+'</span></div>';
- }).join('');
+ const cities=document.getElementById('pub-ciudades').selectedCities?.size||0,sections=pubUiSelected_('#pub-ubicaciones').length;
+ document.getElementById('pub-cruces-preview').textContent=cities+' ciudades · '+sections+' secciones';
 }
-
 function pubUiScopeSummary_(){
  const box=document.getElementById('pub-contratacion-resumen');if(!box)return;
  const cp=publicidadState.cupo||{},cfg=publicidadState.config||{},rows=publicidadState.publicidades||[];
  const active=Number(cp.activas||0),max=Number(cp.activas_max||0),saved=Number(cp.guardadas||0),library=GLD_CUPOS.guardado(max);
  const paused=rows.filter(p=>['PAUSADA','INACTIVA'].includes(String(p.estado||'').toUpperCase())).length;
  const formats=[cfg.permite_imagen?'Imagen':'',cfg.permite_carrusel?'Carrusel':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
- const detail=[['Posiciones contratadas',cfg.posiciones??1],['Modalidad',cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],...(cfg.reglas_version===147?[]:[['Categorías por pieza',cfg.categorias_sin_limite?'Todas las contratadas':cfg.categorias_max]]),['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)]];
+ const detail=[['Posiciones contratadas',cfg.posiciones??1],['Modalidad',cfg.campania_institucional?'Campaña comunitaria':cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)]];
  box.innerHTML='<p><strong>'+pubUiEsc_(cfg.posiciones??1)+' posición(es) contratada(s).</strong> Las piezas alternan el contenido en tus turnos; no aumentan por sí solas la presencia.</p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+Math.max(0,max-active)+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(value)+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+max+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
 }
 
@@ -4334,7 +4249,7 @@ function pubUiApplyAuthorizedScope_(seg=[]){
   const source=Array.isArray(seg)&&seg.length ? seg : [];
   pubUiUbicaciones_([...new Set(source.map(x=>x.ubicacion_id).filter(Boolean))]);
   pubUiCiudades_([...new Set(source.map(x=>x.ciudad_id).filter(Boolean))]);
-  pubUiCategorias_([...new Set(source.map(x=>x.categoria_key).filter(Boolean))]);
+
   pubUiCruces_();
   pubUiScopeSummary_(source);
 }
@@ -4388,6 +4303,7 @@ function buildPublicidadPayloadFromForm_(){
   const media=Array.from(
     document.querySelectorAll('#pub-media-list .pub-media-row')
   ).map(row=>({
+    ...(row.querySelector('.pub-conjunto')?{conjunto:Number(row.querySelector('.pub-conjunto').value)}:{}),
     url:String(row.querySelector('.pub-media-url')?.value||'').trim(),
     poster:String(row.querySelector('.pub-media-poster')?.value||'').trim()
   })).filter(x=>x.url);
@@ -4403,8 +4319,7 @@ function buildPublicidadPayloadFromForm_(){
     cta_texto:String(document.getElementById('pub-cta-texto')?.value||'').trim(),
     cta_tipo:String(document.getElementById('pub-cta-tipo')?.value||'').trim(),
     cta_destino:['MICROSITIO','WEB_EMBEBIDA'].includes(document.getElementById('pub-cta-tipo')?.value)?String(document.getElementById('pub-cta-destino')?.value||'').trim():'',
-    ciudades:pubUiSelected_('#pub-ciudades'),
-    categorias:pubUiSelected_('#pub-categorias'),
+    ciudades:[...document.getElementById('pub-ciudades').selectedCities],
     ubicaciones:pubUiSelected_('#pub-ubicaciones'),
     contenido_id:['EVENTO','ACTIVIDAD'].includes(document.getElementById('pub-cta-tipo')?.value)?document.getElementById('pub-contenido')?.value||'':''
   };
@@ -4691,7 +4606,6 @@ function pubUiLista_(){
   box.innerHTML=rows.map(p=>{
     const seg=p.segmentacion||[];
     const ciudades=new Set(seg.map(x=>x.ciudad_id)).size;
-    const categorias=new Set(seg.map(x=>x.categoria_key)).size;
     const authority=p.administracion_publicacion?.estado||'LIBRE';
     const cannotActivate=authority!=='LIBRE'&&p.estado!=='ACTIVA';
     const locked=['BLOQUEADA','SUSPENDIDA','ELIMINADA'].includes(authority);
@@ -4701,7 +4615,7 @@ function pubUiLista_(){
       <div class="record-collapse-body">
       <div class="record-id">ID: ${pubUiEsc_(p.publicidad_id||'SIN ID')}</div>
       <div class="small-muted">
-        ${pubUiEsc_(p.formato)} · ${pubUiEsc_(p.estado)} · ${ciudades} ciudad/es · ${categorias} categoría/s
+        ${pubUiEsc_(p.formato)} · ${pubUiEsc_(p.estado)} · ${ciudades} ciudad/es
       </div>
 
       <label class="pub-active-row ${p.estado==='ACTIVA'?'activa':''}">
@@ -4814,7 +4728,6 @@ async function loadPublicidadUI(force=false){
       cupo:data.cupo||null,
       cambios_activos:data.cambios_activos||null,
       ciudades:territorio.ciudades,
-      categorias:Array.isArray(data.categorias)?data.categorias:[],
       ubicaciones:Array.isArray(data.ubicaciones)?data.ubicaciones:[],
       prioridades:Array.isArray(data.prioridades)?data.prioridades:[],
       publicidades:Array.isArray(data.publicidades)?data.publicidades:[],
@@ -4822,7 +4735,7 @@ async function loadPublicidadUI(force=false){
     };
 
     publicidadState.reglas_version=data.publicidad_reglas_version||0;
-    document.getElementById('pub-categorias-legacy').hidden=publicidadState.config?.reglas_version===147;
+    document.getElementById('pub-espera255').hidden=!!publicidadState.config?.campania_institucional;
     pubUiFormatos_();
     pubUiReset_();
     pubUiLista_();
@@ -4874,13 +4787,13 @@ function initPublicidadUI_(){
       const box=document.getElementById('pub-media-list');
       if(!box) return;
       const total=box.querySelectorAll('.pub-media-row').length;
-      if(total>=5){
-        setMsg('publicidad-msg','err','El carrusel admite hasta 5 imágenes.');
+      if(total>=Number(add.dataset.limit)){
+        setMsg('publicidad-msg','err','Alcanzaste el máximo del formato.');
         add.style.display='none';
         return;
       }
-      box.appendChild(pubUiMediaRow_());
-      if(box.querySelectorAll('.pub-media-row').length>=5) add.style.display='none';
+      pubMediaAdd255();
+      if(box.querySelectorAll('.pub-media-row').length>=Number(add.dataset.limit)) add.style.display='none';
     });
     add.dataset.bound='1';
   }
@@ -4912,37 +4825,28 @@ function initPublicidadUI_(){
     save.addEventListener('click',async()=>{
       try{
         const fullPayload=buildPublicidadPayloadFromForm_();
-        const {formato,media,ciudades,categorias}=fullPayload;
+        const {formato,media,ciudades}=fullPayload;
 
         if(fullPayload.cta_tipo && !['FICHA_ANUNCIANTE','MICROSITIO','WEB_EMBEBIDA','EVENTO','ACTIVIDAD'].includes(fullPayload.cta_tipo))throw new Error('Elegí un destino válido.');
         if(['MICROSITIO','WEB_EMBEBIDA'].includes(fullPayload.cta_tipo)&&!pubInternalDestination106(fullPayload.cta_destino))throw new Error('El destino debe ser una página interna: https://www.guialocal.ar/tu-pagina.');
         if(!fullPayload.titulo) throw new Error('Completá el título de la publicidad.');
         if(!formato) throw new Error('Seleccioná el formato.');
 
-        if(formato==='IMAGEN' && media.length!==1){
-          throw new Error('Cargá una imagen.');
+        const editando=!!fullPayload.publicidad_id;
+        const payload=editando?Object.assign({publicidad_id:fullPayload.publicidad_id},gldEditPatch_('publicidad',buildPublicidadPayloadFromForm_,['publicidad_id'])):fullPayload;
+        if(!editando||payload.media||payload.formato){
+        const rotation=publicidadState.config.rotacion_creatividades===true;
+        if(formato==='IMAGEN'&&(!media.length||media.length>(rotation?3:1)))throw Error('Revisá la cantidad de imágenes.');
+        if(formato==='CARRUSEL'){
+         const sets=new Map();
+         for(const m of media)sets.set(m.conjunto||1,(sets.get(m.conjunto||1)||0)+1);
+         if(!sets.size||Math.max(...sets.keys())!==sets.size||[...sets.values()].some(n=>n<3||n>5))throw Error('Completá cada conjunto con 3 a 5 imágenes.');
         }
-
-        if(formato==='CARRUSEL' && (media.length<2 || media.length>5)){
-          throw new Error('El carrusel necesita entre 2 y 5 imágenes.');
-        }
-
-        if(formato==='SHORT' && media.length!==1){
-          throw new Error('Cargá un YouTube Short.');
+        if(formato==='SHORT'&&media.length!==1)throw Error('Cargá un YouTube Short.');
         }
 
         if(['EVENTO','ACTIVIDAD'].includes(fullPayload.cta_tipo)&&!fullPayload.contenido_id)throw new Error('Seleccioná el evento o actividad que abrirá la publicidad.');
-        if(!ciudades.length || (publicidadState.config?.reglas_version===147?!fullPayload.ubicaciones.length:!categorias.length)){
-          throw new Error(publicidadState.config?.reglas_version===147?'Seleccioná al menos una ciudad y una sección (funcionalidad).':'Seleccioná al menos una ciudad, una sección y una categoría.');
-        }
-
-        const editando=!!fullPayload.publicidad_id;
-        const payload=editando
-          ? Object.assign(
-              {publicidad_id:fullPayload.publicidad_id},
-              gldEditPatch_('publicidad',buildPublicidadPayloadFromForm_,['publicidad_id'])
-            )
-          : fullPayload;
+        if(!ciudades.length||!fullPayload.ubicaciones.length)throw Error('Seleccioná al menos una ciudad y una sección.');
 
         if(editando && Object.keys(payload).length===1){
           setMsg('publicidad-msg','ok','No hay cambios para guardar.');

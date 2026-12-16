@@ -2873,17 +2873,18 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function renderNormales(normales, cantidadDestacadas) {
           let html = '';
           const cada=publicidadDistribucion194.cada_tarjetas||2;
-          const slots=publicidadDistribucion194.habilitado&&normales.length+cantidadDestacadas>0?Math.max(0,Math.floor((normales.length-1)/cada)):0;
+      const placement=window.GLD_PUBLICIDAD?.pageSlots?.(publicidadContexto.start,normales.length,cada);
+      publicidadContexto.offset=placement?.offset||0;
+      const slots=publicidadDistribucion194.habilitado?placement?.slots||0:0;
           const bannerSeq=publicidadDistribucion194.habilitado?buildBannerSequence(slots):[];
           normales.forEach((item, idx) => {
             html += renderCard(item, `norm-${idx}`);
-            if ((idx + 1) % cada === 0 && (idx + 1) < normales.length) {
-              const slotIndex = Math.floor((idx + 1) / cada) - 1;
+        if(placement&&placement.index(idx+1)>=0){
+          const slotIndex=placement.index(idx+1);
               const banner = bannerSeq[slotIndex];
               if (banner) html += renderBanner(banner, `inter-${idx}`);
             }
           });
-          if(!publicidadContexto.constrained&&normales.length<=cada&&(normales.length||cantidadDestacadas)&&bannerSeq[0])html+=renderBanner(bannerSeq[0],'final-corto');
           if (normales.length === 0 && !cantidadDestacadas) html = cercaCheck.checked&&cercaPosicion ? `<div class="no-tags-msg gld-cerca-vacio">No encontramos establecimientos con ubicación registrada dentro de la distancia seleccionada. Puede haber comercios o servicios de esta categoría que todavía no cargaron su ubicación en Google Maps. Desactivá «Cerca de mí» para ver todos los resultados.</div>` : `<div class="no-tags-msg">No se encontraron resultados para tu búsqueda.</div>`;
           if(publicidadDistribucion194.habilitado)html+=publicidadSegura_('exceptionalHtml','',banners,bannerSeq,publicidadContexto);
           contenedor.innerHTML = html;
@@ -3368,7 +3369,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             return coincidentes.length===sedes.length&&sedes.length===(item.sedes||[]).length?item:{...item,sedes:coincidentes};
           }).filter(Boolean);
 
-          publicidadContexto={page:paginaActual,slotsPerPage:4,constrained:hayBusquedaEspecifica,query:qGlobal,
+          publicidadContexto={page:paginaActual,constrained:hayBusquedaEspecifica,query:qGlobal,
             categories:[...new Set(filtrados.flatMap(canonicalCategoriaIds))],advertisers:filtrados.map(x=>String(x.anunciante_id||x.id||x.id_comercio||''))};
           if(hayBusquedaEspecifica){
             // Búsquedas/filtros: niveles del 6 al 1.
@@ -3418,6 +3419,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if(!hayBusquedaEspecifica&&paginaActual===1)renderDestacadas(destacadasPermanentes);
           else if(fichaAbierta)destacadasBar.innerHTML='';
           else renderDestacadasCarrusel(getDestacadas(serviciosData));
+          publicidadContexto.start=paginaActual===1?0:hayBusquedaEspecifica?(paginaActual-1)*resultadosPorPagina:capacidadPrimera+(paginaActual-2)*resultadosPorPagina;
           renderNormales(normalesPaginadas,hayBusquedaEspecifica?0:destacadasPermanentes.length);
           window.GLD_CARD_IMAGES?.refresh(contenedor);
           window.GLD_CARD_IMAGES?.refresh(destacadasBar);
@@ -3470,7 +3472,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           media_items:Array.isArray(p.media)?p.media:[],
           cta:String(p.cta||p.cta_destino||''),
           cta_texto:String(p.cta_texto||''),
-          categoria_ids:[...new Set((p.segmentacion||[]).map(s=>String(s.categoria_id||'').trim()).filter(Boolean))]
+          categoria_ids:p.categoria_ids||[...new Set((p.segmentacion||[]).map(s=>String(s.categoria_id||'').trim()).filter(Boolean))]
         })).filter(p=>p.bloqueado18||p.media_items.length);
 
         // Un solo render: Nivel 6, resto de anunciantes, favoritos, acciones y publicidad aparecen juntos.
@@ -3517,7 +3519,7 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
             media_items:Array.isArray(p.media)?p.media:[],
             cta:String(p.cta||p.cta_destino||''),
             cta_texto:String(p.cta_texto||''),
-            categoria_ids:[...new Set((p.segmentacion||[]).map(s=>String(s.categoria_id||'').trim()).filter(Boolean))]
+            categoria_ids:p.categoria_ids||[...new Set((p.segmentacion||[]).map(s=>String(s.categoria_id||'').trim()).filter(Boolean))]
           })).filter(p=>p.bloqueado18||p.media_items.length);
 
           actualizarBotonesModulosVisibles();

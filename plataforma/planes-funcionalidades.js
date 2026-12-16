@@ -4,21 +4,24 @@ const names={EVENTOS_FREE:'Eventos Free',EVENTOS:'Eventos VIP',ACTIVIDADES:'Acti
 const fields={"EVENTOS_FREE":[["altas_mensuales_max","Eventos Free correspondientes a cada mes"],["activas_max","Eventos Free activos simultáneamente"],["guardadas_max","Eventos Free guardados (activos y pausados)"],["ediciones_dia_max","Ediciones por evento Free por día"],["ediciones_semana_max","Ediciones por evento Free por semana"],["ediciones_mes_max","Ediciones por evento Free por mes"],["cambios_estado_semana_max","Cambios de estado por evento Free por semana"],["nombre_evento_max","Título del evento: caracteres"],["descripcion_max","Descripción del evento: caracteres"],["imagenes_max","Imágenes por evento"],["enlaces_max","Enlaces para entradas, reservas o inscripciones"]],"EVENTOS":[["activas_max","Eventos VIP por paquete (activos simultáneamente)"],["guardadas_max","Eventos VIP guardados (activos y pausados)"],["ediciones_dia_max","Ediciones por evento VIP por día"],["ediciones_semana_max","Ediciones por evento VIP por semana"],["ediciones_mes_max","Ediciones por evento VIP por mes"],["cambios_estado_semana_max","Cambios de estado por evento VIP por semana"],["nombre_evento_max","Título del evento: caracteres"],["descripcion_max","Descripción del evento: caracteres"],["imagenes_max","Imágenes por evento"],["enlaces_max","Enlaces para entradas, reservas o inscripciones"]],"ACTIVIDADES":[["activas_max","Actividades por paquete (activas simultáneamente)"],["guardadas_max","Actividades guardadas (activas y pausadas)"],["ediciones_dia_max","Ediciones por actividad por día"],["ediciones_semana_max","Ediciones por actividad por semana"],["ediciones_mes_max","Ediciones por actividad por mes"],["cambios_estado_semana_max","Cambios de estado por actividad por semana"],["nombre_max","Nombre de la actividad: caracteres"],["descripcion_max","Descripción de la actividad: caracteres"],["imagenes_max","Imágenes por actividad"]],"PROMOS":[["activas_max","Promociones por paquete (activas simultáneamente)"],["guardadas_max","Promociones guardadas (activas y pausadas)"],["ediciones_dia_max","Ediciones por promoción por día"],["ediciones_semana_max","Ediciones por promoción por semana"],["ediciones_mes_max","Ediciones por promoción por mes"],["cambios_estado_semana_max","Cambios de estado por promoción por semana"],["titulo_max","Título o nombre de la promoción: caracteres"],["descripcion_max","Texto de la promoción: caracteres"],["condiciones_max","Condiciones y aclaraciones: caracteres"],["imagenes_max","Imágenes por promoción"]],"PUBLICIDAD":[["activas_max","Piezas activas (cupo histórico; composición por formato se determina en la contratación)"],["guardadas_max","Piezas guardadas (cupo histórico; sujeto a contratación y rotación)"],["ediciones_dia_max","Ediciones por pieza publicitaria por día"],["ediciones_semana_max","Ediciones por pieza publicitaria por semana"],["ediciones_mes_max","Ediciones por pieza publicitaria por mes"],["cambios_estado_semana_max","Cambios de estado por pieza publicitaria por semana"],["titulo_max","Título de la pieza: caracteres"],["descripcion_max","Descripción de la pieza: caracteres"],["cta_texto_max","Texto del botón de acción: caracteres"],["carrusel_imagenes_min","Carrusel del anunciante: mínimo de imágenes"],["carrusel_imagenes_max","Carrusel del anunciante: máximo de imágenes"]],"EMPLEO":[["ofertas_activas_max","Ofertas de empleo activas por anunciante"],["busquedas_activas_max","Búsquedas laborales activas por solicitante"],["guardadas_max","Ofertas guardadas (activas y pausadas)"],["ediciones_dia_max","Ediciones por publicación de empleo por día"],["ediciones_semana_max","Ediciones por publicación de empleo por semana"],["ediciones_mes_max","Ediciones por publicación de empleo por mes"],["cambios_estado_semana_max","Cambios de estado por publicación de empleo por semana"],["vigencia_dias","Vigencia de la publicación: días"],["titulo_max","Título de la publicación: caracteres"],["descripcion_max","Descripción de la publicación: caracteres"],["enlaces_max","Enlaces para postulación"]]};
 const keys=Object.keys(names);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function detail(id,rule){
+      const rows=(fields[id]||[]).filter(([key])=>Number.isSafeInteger(rule[key])).map(([key,label])=>{
+        const value=rule[key]===-1?'Ilimitado':String(rule[key]);
+        return '<li><strong>'+esc(label)+':</strong> '+esc(value)+'</li>';
+      });
+ return rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Consultá las condiciones particulares y los cupos de esta funcionalidad.</p>';
+}
 function render(data){
  const params=data&&typeof data==='object'?data:{};
  document.querySelectorAll('[data-gld-funcionalidades-resumen]').forEach(host=>{
    host.innerHTML=keys.map(id=>{
       const rule=params[id],title=names[id];
       if(!rule||rule.activo===false)return '';
-      const rows=(fields[id]||[]).filter(([key])=>Number.isSafeInteger(rule[key])).map(([key,label])=>{
-        const value=rule[key]===-1?'Ilimitado':String(rule[key]);
-        return '<li><strong>'+esc(label)+':</strong> '+esc(value)+'</li>';
-      });
       return '<section class="plan-module"><h3>'+esc(title)+'</h3>'+
-       (rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Consultá las condiciones particulares y los cupos de esta funcionalidad.</p>')+
+       detail(id,rule)+
        '<p class="muted">Los cupos específicos pueden variar según la contratación.</p></section>';
    }).join('')||'<p class="muted">Consultá las funcionalidades y condiciones disponibles.</p>';
  });
 }
-root.GLD_FUNCIONALIDADES_RESUMEN={render,fields};
+root.GLD_FUNCIONALIDADES_RESUMEN={render,fields,names,detail};
 })(globalThis);
