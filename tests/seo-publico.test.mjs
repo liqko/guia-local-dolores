@@ -222,3 +222,52 @@ test('cobertura comercial conserva rutas y reúne variantes en categorías',asyn
  const xml=await readFile(join(root,'sitemap.xml'),'utf8');
  assert.equal((xml.match(/actividades-clave\/restaurant\//g)||[]).length,1);
 });
+
+test('SEO multiciudad resuelve IDs y equivalencias sin términos, conserva alias nominales y no crea páginas vacías',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-multiciudad-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'},{ciudad_id:'B',ciudad_visible:'Castelli',provincia_id:'BUE',pais_id:'ARG'}];
+ const manifest={A:{key:'QQ',revision:1},B:{key:'Qg',revision:1}};
+ const catalog={terminos:[],clasificaciones:{categorias:[{categoria_id:'CAT026',nombre:'Salud Humana'},{categoria_id:'CAT031',nombre:'Farmacias'},{categoria_id:'CAT010',nombre:'Gastronomía'}],acciones:[{accion_id:'ACC005',nombre:'Accesible'}]},niveles:[{nivel_id:'5',tags_habilitados:true,tags_max:300,descripcion_habilitada:true}],prestaciones:[]};
+ const rows={A:[{anunciante_id:'a',nombre:'Comercio A',categorias:['031','CAT026','CAT999'],actividad:'Restaurant',nivel:5,tags:'Comidas preparadas',sedes:[{ciudad_id:'A',acciones:[{accion_id:'ACC005'}]}]},{anunciante_id:'b',nombre:'Comercio B',categorias:[{categoria_id:'CAT010'}],actividad:'Restaurantes'}],B:[{anunciante_id:'c',nombre:'Comercio C',categorias:['CAT031'],actividad:'Farmacia'}]};
+ const reads=[];
+ await generarSeoPublico(root,{edition:{cities,manifest},catalog,previousSitemap:'<urlset><url><loc>https://guialocal.ar/seo/dolores-bue-arg/actividades-clave/restaurante/</loc></url><url><loc>https://guialocal.ar/seo/dolores-bue-arg/categorias/031/</loc></url></urlset>',readBook:async path=>{reads.push(path);const city=path.includes('/QQ/')?'A':'B';return JSON.stringify({city,revision:1,modules:{guide:{success:true,results:rows[city]}}});}});
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+ const file=(city,path)=>readFile(join(root,'seo',city+'-bue-arg',path,'index.html'),'utf8');
+ assert.equal(reads.length,2);
+ assert.doesNotMatch(xml,/\/(?:031|cat026|cat999|eventos|promociones)\//i);
+ assert.match(xml,/dolores-bue-arg\/categorias\/salud-humana\//);
+ assert.match(xml,/castelli-bue-arg\/categorias\/farmacias\//);
+ const matches=[...xml.matchAll(/dolores-bue-arg\/actividades-clave\/(restaurant(?:es)?)\//g)];
+ assert.equal(matches.length,1);
+ const canonical=matches[0][1];
+ const alias=canonical==='restaurant'?'restaurantes':'restaurant';
+ const page=await file('dolores','actividades-clave/'+canonical);
+ assert.match(page,/Comercio A/);assert.match(page,/Comercio B/);assert.doesNotMatch(page,/Comercio C|CAT026|CAT999/);
+ assert.match(await file('dolores','actividades-clave/'+alias),/http-equiv="refresh"/);
+ assert.match(await file('dolores','actividades-clave/restaurante'),/http-equiv="refresh"/);
+ await assert.rejects(file('dolores','categorias/031'),{code:'ENOENT'});
+ const next=join(root,'next');
+ await generarSeoPublico(next,{edition:{cities,manifest},catalog,previousSitemap:xml,readBook:async path=>{const city=path.includes('/QQ/')?'A':'B';return JSON.stringify({city,revision:1,modules:{guide:{success:true,results:rows[city]}}});}});
+ assert.match(await readFile(join(next,'seo/dolores-bue-arg/actividades-clave/restaurante/index.html'),'utf8'),/http-equiv="refresh"/);
+ assert.doesNotMatch(await readFile(join(next,'sitemap.xml'),'utf8'),/loc>[^<]*\/actividades-clave\/restaurante\//);
+
+ assert.match(await file('dolores','categorias/farmacias'),/Comercio A/);
+ assert.doesNotMatch(await file('castelli','categorias/farmacias'),/Comercio A/);
+ assert.match(await file('dolores','productos-y-servicios/comidas-preparadas'),/Comercio A/);
+ const individual=await file('dolores','anunciantes/'+createHash('sha256').update('a').digest('hex'));
+ assert.match(individual,/categorias\/farmacias\//);assert.match(individual,/acciones\/accesible\//);assert.doesNotMatch(individual,/CAT026|CAT999/);
+});
+
+test('actividades acreditadas por nombres y actividad compuesta; etiquetas cortadas no crean páginas',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-real-regression-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}],manifest={A:{key:'QQ',revision:1}};
+ const catalog={terminos:[],clasificaciones:{categorias:[{categoria_id:'CAT010',nombre:'Gastronomía'},{categoria_id:'CAT002',nombre:'Alimentos'}]},niveles:[{nivel_id:'5',tags_habilitados:true,tags_max:15}],prestaciones:[]};
+ const rows=[{id:'bar',nombre:'Bar A',actividad:'Gastronomía, Bar/Restó',categoria_ids:['CAT010']},{id:'r',nombre:'RESTAURANTE 1817',categoria_ids:['CAT010']},{id:'b',nombre:'TANO RESTO BAR',categoria_ids:['CAT010']},{id:'unknown',nombre:'Local C',categoria_ids:['CAT010']},{id:'other',nombre:'RESTAURANTE D',categoria_ids:['CAT002']},{id:'tags',nombre:'Comercio E',nivel:5,tags:'Pan fresco, depilación',categoria_ids:['CAT002']}];
+ await generarSeoPublico(root,{edition:{cities,manifest},catalog,readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8'),base=join(root,'seo/dolores-bue-arg');
+ const rest=[...xml.matchAll(/\/actividades-clave\/(restaurante|resto)\//g)];
+ assert.equal(rest.length,1);
+ const page=await readFile(join(base,'actividades-clave',rest[0][1],'index.html'),'utf8');
+ assert.match(page,/RESTAURANTE 1817/);assert.match(page,/TANO RESTO BAR/);assert.match(page,/Bar A/);assert.doesNotMatch(page,/Local C|RESTAURANTE D/);
+ assert.match(xml,/categorias\/gastronomia\//);assert.match(xml,/productos-y-servicios\/pan-fresco\//);assert.doesNotMatch(xml,/productos-y-servicios\/dep\//);
+});
