@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 257             ║
-// ║          VERSIÓN 257 · PUBLICIDAD                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 259             ║
+// ║          VERSIÓN 259 · COORDENADAS TERRITORIALES                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '257';
+const WORKER_VERSION = '259';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -1736,6 +1736,54 @@ function remove(rows, idField, id4) {
 function sortCities(rows) {
   return [...rows || []].sort((a, b) => text3(a.ciudad_visible || a.nombre || a.ciudad).localeCompare(text3(b.ciudad_visible || b.nombre || b.ciudad), "es", { sensitivity: "base" }));
 }
+/** Coordenadas WGS84: sólo un par numérico completo, finito y dentro de rango. @param {GLDRecord228|null|undefined} row */
+function cityCoordinates259(row){
+ const lat=row?.latitud,lon=row?.longitud;
+ return typeof lat==='number'&&Number.isFinite(lat)&&lat>=-90&&lat<=90&&typeof lon==='number'&&Number.isFinite(lon)&&lon>=-180&&lon<=180?{latitud:lat,longitud:lon}:null;
+}
+/** @param {unknown} name */
+function geographicName259(name){return text3(name).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+/** @param {string} name @param {GLDRecord228} province @param {GLDRecord228} country */
+async function resolveCityCoordinates259(name,province,country){
+ const region=text3(province.provincia_visible||province.nombre||province.provincia),nation=text3(country.pais_visible||country.nombre||country.pais);
+ const code=text3(country.pais_codigo||country.codigo_pais||country.codigo||country.pais_id).toUpperCase();
+ if(!name||!region||(!nation&&!/^[A-Z]{2}$/.test(code)))return null;
+ const options={signal:AbortSignal.timeout(8000)};
+ if(['ARG','AR'].includes(code)||geographicName259(nation)==='argentina'){
+  const query=new URLSearchParams({nombre:name,provincia:region,exacto:'true',max:'2',campos:'nombre,provincia.nombre,centroide'});
+  const response=await fetch('https://apis.datos.gob.ar/georef/api/v2.0/localidades?'+query,options);
+  if(!response.ok)throw Error('Georef no está disponible.');
+  /** @type {any} */ const data=await response.json(),rows=data.localidades;
+  if(!Array.isArray(rows)||rows.length!==1||Number(data.total)!==1)return null;
+  const row=rows[0];
+  if(geographicName259(row.nombre)!==geographicName259(name)||geographicName259(row.provincia?.nombre)!==geographicName259(region))return null;
+  return cityCoordinates259({latitud:row.centroide?.lat,longitud:row.centroide?.lon});
+ }
+ // Wikidata CC0: identificación inequívoca por localidad habitada, país y división administrativa.
+ const labels=(/** @type {string} */ value)=>[...new Set([value,value.toLowerCase().replace(/(^|\s)\p{L}/gu,c=>c.toUpperCase())])].flatMap(v=>['es','en'].map(lang=>JSON.stringify(v)+'@'+lang)).join(' ');
+ const countryMatch=/^[A-Z]{2}$/.test(code)?'?country wdt:P297 '+JSON.stringify(code)+' .':'VALUES ?countryLabel { '+labels(nation)+' } ?country (rdfs:label|skos:altLabel) ?countryLabel .';
+ const query='SELECT DISTINCT ?city ?coord WHERE { VALUES ?cityLabel { '+labels(name)+' } ?city (rdfs:label|skos:altLabel) ?cityLabel; wdt:P17 ?country; wdt:P131+ ?region; wdt:P625 ?coord; wdt:P31/wdt:P279* wd:Q486972 . '+countryMatch+' VALUES ?regionLabel { '+labels(region)+' } ?region (rdfs:label|skos:altLabel) ?regionLabel; wdt:P17 ?country . } LIMIT 2';
+ const response=await fetch('https://query.wikidata.org/sparql',{...options,method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/sparql-results+json','User-Agent':'GuiaLocal/1.0 (https://github.com/liqko/guia-local-dolores)'},body:new URLSearchParams({query})});
+ if(!response.ok)throw Error('Wikidata no está disponible.');
+ /** @type {any} */ const data=await response.json(),rows=data.results?.bindings;
+ if(!Array.isArray(rows)||rows.length!==1)return null;
+ const match=String(rows[0].coord?.value||'').match(/^Point\((-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\)$/);
+ return match?cityCoordinates259({latitud:Number(match[2]),longitud:Number(match[1])}):null;
+}
+/** @param {GLDRecord228} item @param {GLDRecord228|null|undefined} prior @param {GLDRecord228} province @param {GLDRecord228} country @param {string} name @param {boolean} automatic */
+async function cityCoordinatePatch259(item,prior,province,country,name,automatic){
+ if(Object.hasOwn(item,'latitud')||Object.hasOwn(item,'longitud')){
+  const pair=cityCoordinates259(item);
+  if(!pair)throw Error('Ingresá una latitud entre -90 y 90 y una longitud entre -180 y 180, ambas numéricas.');
+  return pair;
+ }
+ const existing=cityCoordinates259(prior);
+ if(existing)return existing;
+ if(!automatic)return {};
+ const pair=await resolveCityCoordinates259(name,province,country);
+ if(!pair)throw Error('No se encontraron coordenadas inequívocas para esta ciudad, provincia y país. Ingresalas manualmente.');
+ return pair;
+}
 /** @param {GLDRecord228} row @param {{provincias?:GLDRecord228[],paises?:GLDRecord228[]}} admin */
 function publicCity(row, admin) {
   const prov = (admin.provincias || []).find((/** @type {GLDRecord228} */ x) => text3(x.provincia_id || x.id) === text3(row.provincia_id)) || {};
@@ -1748,7 +1796,8 @@ function publicCity(row, admin) {
     pais_id: text3(row.pais_id || prov.pais_id),
     pais_visible: text3(row.pais_visible || row.pais || pais.pais_visible || pais.nombre || pais.pais),
     pais_codigo: text3(row.pais_codigo || row.codigo_pais || pais.pais_codigo || pais.codigo_pais || pais.codigo),
-    activa: active(row)
+    activa: active(row),
+    ...(cityCoordinates259(row)||{})
   };
 }
 /** @param {Request} request2 */
@@ -1817,16 +1866,26 @@ async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) 
   const body = await GLD_ACTIONS138.readJson(request2);
   if(Object.hasOwn(body,'item')&&(!body.item||typeof body.item!=='object'||Array.isArray(body.item)))
     return json({success:false,message:'Registro territorial inválido.'},400);
-  const item = Object.hasOwn(body,'item') ? body.item : body;
+  const raw = Object.hasOwn(body,'item') ? body.item : body;
+  if(Object.hasOwn(raw,'coordenadas_auto')&&typeof raw.coordenadas_auto!=='boolean')return json({success:false,message:'Solicitud de coordenadas inválida.'},400);
+  const {coordenadas_auto,...item}=raw;
   const admin = packet(await cache.get(ADMIN_KEY));
-  const id4 = text3(idFromPath || item.ciudad_id || item.id), nombre = text3(item.ciudad_visible || item.nombre || item.ciudad), pais_id = text3(item.pais_id), provincia_id = text3(item.provincia_id);
+  const id4 = text3(idFromPath || item.ciudad_id || item.id);
+  if(!id4||id4.includes('/'))return json({success:false,message:'Identificador de ciudad inválido.'},400);
+  const prior146 = await db.get(C.ciudades, id4);
+  if(idFromPath&&!prior146)return json({success:false,message:'La ciudad no existe.'},404);
+  const nombre = text3(item.ciudad_visible || item.nombre || item.ciudad || prior146?.ciudad_visible || prior146?.nombre || prior146?.ciudad), pais_id = text3(item.pais_id || prior146?.pais_id), provincia_id = text3(item.provincia_id || prior146?.provincia_id);
   if (!id4 || !nombre || !pais_id || !provincia_id) return json({ success: false, message: "Faltan datos obligatorios de ciudad" }, 400);
   const prov = admin.provincias.find((/** @type {GLDRecord228} */ x) => text3(x.provincia_id || x.id) === provincia_id);
   if (!prov || text3(prov.pais_id) !== pais_id) return json({ success: false, message: "Provincia/país inválidos" }, 400);
-  const prior146 = await db.get(C.ciudades, id4);
   if (prior146?.eliminada === true) return json({ success: false, code: "CITY_ID_RETIRED", message: "Ese identificador perteneció a una ciudad eliminada; usá otro." }, 409);
   if (prior146?.eliminacion_en_curso === true) return json({ success: false, code: "CITY_DELETION_IN_PROGRESS", message: "La ciudad se está eliminando; no admite cambios." }, 409);
-  const saved = await db.patch(C.ciudades, id4, { ...item, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : true, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
+  const country=admin.paises.find(x=>text3(x.pais_id||x.id)===pais_id);
+  if(!country)return json({success:false,message:'País inexistente.'},400);
+  let coordinates;
+  try{coordinates=await cityCoordinatePatch259(item,prior146,prov,country,nombre,id4!=='VIRTUAL'&&(!prior146||coordenadas_auto===true));}
+  catch(error){return json({success:false,message:String(error?.message||'No se pudieron obtener las coordenadas. Ingresalas manualmente.')},422);}
+  const saved = await db.patch(C.ciudades, id4, { ...item, ...coordinates, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : prior146?.activa!==false, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
   const pub = packet(await cache.get(PUBLIC_KEY)), now = (/* @__PURE__ */ new Date()).toISOString();
   const nextAdmin = { ...admin, updated_at: now, ciudades: sortCities(upsert(admin.ciudades, "ciudad_id", saved)) };
   let ciudades = remove(pub.ciudades, "ciudad_id", id4);
