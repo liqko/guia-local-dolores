@@ -91,7 +91,41 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
    for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
-   results.push({width,GH150:'PASS',...result});await page.close();continue;
+   // Evidencia del candidato real con configuración aislada de prueba; ninguna escritura productiva.
+   await page.goto('http://127.0.0.1:8147/plataforma/administracion.html',{waitUntil:'domcontentloaded',timeout:20000});
+   const savedRules=await page.evaluate(async()=>{
+    GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};GH_FUNC_SAVE_READY170=true;
+    GH_FUNC_GLOBAL166={revision:8,reglas:{EVENTOS:{nombre:'Eventos VIP',activo:true,contratable:true,niveles_habilitados:[5,6]},EMPLEO:{nombre:'Empleo',activo:true,contratable:false,niveles_habilitados:[5,6]}}};
+    GH_CATALOG_CACHE.funcionalidades=[];
+    const host=document.getElementById('cfgFuncionalidades');
+    ghRenderFuncionesUnificadas166(host,[]);
+    const input={files:[{text:async()=>JSON.stringify([{id:'EVENTOS',activo:false,contratable:true,parametros:{}}])}],value:'x'};
+    await ghRestaurarFunciones170(input);
+    const event=host.querySelector('[data-func-item="EVENTOS"]');
+    const independent=!event.querySelector('[data-func-active]').checked&&event.querySelector('[data-func-contractable]').checked;
+    let saved;ghAdminRequest_=async(path,payload,method)=>{if(path!=='/catalogs/functional-settings'||method!=='POST')throw Error('Ruta inesperada');saved=structuredClone(payload);return {success:true,updated:true,revision:9};};
+    await ghGuardarFunciones166();
+    const valid=independent&&saved?.reglas.EVENTOS.contratable===true&&saved?.reglas.EVENTOS.activo===false&&saved?.reglas.EMPLEO.contratable===false&&saved?.reglas.EVENTOS.niveles_habilitados.join(',')==='5,6';
+    const eventAfter=host.querySelector('[data-func-item="EVENTOS"]'),job=host.querySelector('[data-func-item="EMPLEO"]');
+    const panel=document.createElement('section');panel.className='card';panel.innerHTML='<h2>Configuración de funcionalidades</h2>';panel.append(eventAfter,job);eventAfter.open=true;job.open=true;
+    // Mantener el panel de descuentos en el DOM para su captura posterior.
+    const discounts=document.getElementById('ghCoefPanel173');document.body.replaceChildren(panel,discounts);discounts.hidden=true;
+    return valid;
+   });
+   assert(savedRules,'Contratable independiente y guardado '+width);
+   fs.mkdirSync('test-results',{recursive:true});
+   await page.screenshot({path:'test-results/descuentos-funcionalidades-'+width+'.png',fullPage:true});
+   await page.evaluate(async()=>{
+    const panel=document.getElementById('ghCoefPanel173');
+    document.body.replaceChildren(panel);panel.hidden=false;panel.open=true;
+    GH_COEF_PACK173=null;GH_FIXED_PACKET169=null;
+    ghAdminRequest_=async()=>({success:true,revision:10,configured:true,topes:{individual:10,cantidad:15,importe:20,total:30},progresivo:{tramos:[{desde:1000,tasa:5}]},tabla_cantidad:Array.from({length:6},(_,i)=>({nivel:i+1,disponibles:i<4?0:i===4?2:4,tasas:i<4?[]:i===4?[0,15]:[0,5,10,15]}))});
+    await ghCoefCargar173(true);
+   });
+   assert.equal(await page.locator('#ghCoefMatriz173 tbody tr').count(),6);
+   assert((await page.locator('#ghCoefMatriz173').textContent()).includes('4 → 15 %'));
+   await page.screenshot({path:'test-results/descuentos-topes-'+width+'.png',fullPage:true});
+   results.push({width,GH150:'PASS',contratableGuardado:savedRules,...result});await page.close();continue;
   }
   await page.evaluate(()=>{const card=document.querySelector('[data-anu-fun="PUBLICIDAD"]').closest('.function-card');document.body.replaceChildren(card);});
   const gh=await page.evaluate(()=>{const cfg=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(cfg);return cfg;});

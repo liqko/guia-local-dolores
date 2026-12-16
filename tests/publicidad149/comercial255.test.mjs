@@ -199,3 +199,24 @@ test('258 · atributo independiente, exclusión especial y futuro explícito',()
  assert.equal(rules.EVENTOS.contratable,false);assert.equal(rules.NUEVA.contratable,true);assert.equal(rules.NUEVA.activo,false);assert.equal(rules.PUBLICIDAD.contratable,true);assert.equal(rules.EMPLEO.contratable,false);
  for(const id of ['EMPLEO','EVENTOS_FREE','TURNOS_FARMA','EFEMERIDES'])assert.throws(()=>w.gldFuncValidate166({[id]:{...row,contratable:true}}),/Contratable/);
 });
+
+test('258 · cotización real: cuatro elegibles producen 0, 5, 10, 15 por ciento',async()=>{
+ const packet=structuredClone(fixed),prices=packet.precios.precios;
+ packet.coeficientes={revision:8,topes:{individual:100,cantidad:15,importe:100,total:100},progresivo:null};
+ packet.reglas.reglas=Object.fromEntries(['EVENTOS','ACTIVIDADES','PROMOS','PUBLICIDAD'].map(id=>[id,{nombre:id,activo:true,contratable:true,niveles_habilitados:[6]}]));
+ prices.funcionalidades={eventos_vip:{importe:100},actividades:{importe:100},promociones:{importe:100},publicidad_imagen:{importe:100},publicidad_short:{importe:100}};
+ w.fixture255(packet,[]);
+ const quote=async (n,formatos={})=>(await w.commercialQuote254({},{nivel:6,funcionalidades:Object.fromEntries(['eventos_vip','actividades','promociones'].slice(0,n).map(k=>[k,1])),formatos_publicidad:formatos})).json();
+ assert.equal((await quote(1)).total,200);
+ assert.equal((await quote(2)).total,285);
+ assert.equal((await quote(3)).total,360);
+ assert.equal((await quote(3,{publicidad_imagen:1})).total,425);
+ assert.equal((await quote(3,{publicidad_imagen:1,publicidad_short:2})).total,595);
+ packet.coeficientes.topes.total=5;
+ assert.equal((await quote(3,{publicidad_imagen:1})).total,475);
+ packet.reglas.reglas.ACTIVIDADES.contratable=false;
+ packet.reglas.reglas.PROMOS.activo=false;
+ packet.reglas.reglas.PUBLICIDAD.niveles_habilitados=[5];
+ assert.deepEqual(w.quantityTable258(packet,15)[5],{nivel:6,disponibles:1,tasas:[0]});
+ assert.equal((await quote(1)).total,200);
+});
