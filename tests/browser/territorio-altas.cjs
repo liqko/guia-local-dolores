@@ -20,7 +20,18 @@ async function run() {
   const { fixture, session } = await import('../efemerides140/fixture.mjs');
   const backend = fixture(worker.GldPublicCache119);
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = backend.network;
+  let geographicCalls=0;
+  globalThis.fetch = async (input,options)=>{
+    const url=new URL(typeof input==='string'?input:input.url||String(input));
+    if(url.hostname==='query.wikidata.org'){
+      geographicCalls++;
+      assert.equal(options.method,'POST');
+      const q=options.body.get('query');
+      assert.match(q,/Ciudad de ensayo/);assert.match(q,/Provincia de ensayo/);assert.match(q,/País de ensayo/);
+      return Response.json({results:{bindings:[{city:{value:'https://www.wikidata.org/entity/Q999'},coord:{value:'Point(-57.6 -36.3)'}}]}});
+    }
+    return backend.network(input,options);
+  };
   const styles=html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
   assert(styles);
   const browser = await chromium.launch({ executablePath:process.env.GLD_CHROME, args:['--no-sandbox'] });
@@ -74,7 +85,7 @@ async function run() {
     await page.locator('#ghTerrNext').click();
     assert.equal(await results.locator('button').count(),4);
     await page.locator('#ghTerrPrev').click();
-    const name=form.locator('input'),saveButton=form.getByRole('button',{name:'Guardar'});
+    const name=form.locator('#ghTerrNombreInput'),saveButton=form.getByRole('button',{name:'Guardar'});
     const cancelButton=form.getByRole('button',{name:'Cancelar'});
     for(const width of [390,1024]){
       await page.setViewportSize({width,height:844});
@@ -93,7 +104,7 @@ async function run() {
     await provinceSelect.selectOption('BA');
     assert(await name.isEnabled());assert(await saveButton.isDisabled());
     await name.fill('   ');assert(await saveButton.isDisabled());
-    await form.locator('input').fill('Borrador independiente');
+    await form.locator('#ghTerrNombreInput').fill('Borrador independiente');
     assert(await saveButton.isEnabled());
     await search.fill('dólo');
     assert.equal(await results.locator('button').count(),2);
@@ -101,7 +112,7 @@ async function run() {
     assert.match(await page.locator('#ciudadDetalle').textContent(),/DOL-UY/);
     assert.equal(await countrySelect.inputValue(),'AR');
     assert.equal(await provinceSelect.inputValue(),'BA');
-    assert.equal(await form.locator('input').inputValue(),'Borrador independiente');
+    assert.equal(await form.locator('#ghTerrNombreInput').inputValue(),'Borrador independiente');
     await search.fill('uruguay');
     assert.match(await results.textContent(),/No hay ciudades/);
     await search.fill('colon');
@@ -133,17 +144,17 @@ async function run() {
     await type.selectOption('pais');
     assert(!(await countrySelect.isVisible()));
     assert(await name.isEnabled());assert(await saveButton.isDisabled());
-    await form.locator('input').fill('País de ensayo');
+    await form.locator('#ghTerrNombreInput').fill('País de ensayo');
     await form.getByRole('button',{name:'Cancelar'}).click();
-    assert.equal(await form.locator('input').inputValue(),'');
+    assert.equal(await form.locator('#ghTerrNombreInput').inputValue(),'');
     assert.equal(posts.length,0);
-    await form.locator('input').fill('País de ensayo');
+    await form.locator('#ghTerrNombreInput').fill('País de ensayo');
     await save();
     const country=posts[0].item.pais_id;
     await type.selectOption('provincia');
     assert(await name.isVisible());assert(await name.isDisabled());assert(await saveButton.isDisabled());
     await countrySelect.selectOption(country);
-    await form.locator('input').fill('Provincia de ensayo');
+    await form.locator('#ghTerrNombreInput').fill('Provincia de ensayo');
     await save();
     const region=posts[1].item.provincia_id;
     await type.selectOption('ciudad');
@@ -152,10 +163,17 @@ async function run() {
     assert.deepEqual(await provinceSelect.locator('option').evaluateAll(options=>options.map(option=>option.value)), ['',region]);
     assert(await name.isVisible());assert(await name.isDisabled());assert(await saveButton.isDisabled());
     await provinceSelect.selectOption(region);
-    await form.locator('input').fill('Ciudad de ensayo');
+    await form.locator('#ghTerrNombreInput').fill('Ciudad de ensayo');
     await save();
     assert.deepEqual(posts.map(post=>post.path), ['/superadmin/countries/create','/superadmin/provinces/create','/superadmin/cities/create']);
     assert.equal(posts[2].item.pais_id,country);
+    if(!ref){
+      const row=backend.docs.get('ciudades/'+posts[2].item.ciudad_id);
+      assert.equal(geographicCalls,1,'Una sola consulta geográfica por alta');
+      assert.equal(row.latitud,-36.3);assert.equal(row.longitud,-57.6);
+      assert(!Object.hasOwn(row,'coordenadas_auto'));
+      for(const scope of ['admin','public']){const city=backend.packet(scope).ciudades.find(x=>x.ciudad_id===posts[2].item.ciudad_id);assert.equal(city.latitud,-36.3);assert.equal(city.longitud,-57.6);}
+    }
     const markers=posts.map(post=>post.consumption.cloudflare.action_store.shared_marker_calls||0);
     assert.deepEqual(markers,[1,1,1]);
     for(const [collection,id] of [['paises',country],['provincias',region],['ciudades',posts[2].item.ciudad_id]]) {
@@ -281,7 +299,7 @@ async function run() {
           assert(await name.isDisabled());
           await citySelect.selectOption(id);
         }
-        await form.locator('input').fill(title);
+        await form.locator('#ghTerrNombreInput').fill(title);
         await save();
         assert.equal(posts.at(-1).method,'PATCH');
         assert.equal(posts.at(-1).item[field],id);
@@ -304,6 +322,16 @@ async function run() {
       assert.equal(await citySelect.inputValue(),posts[2].item.ciudad_id);
       await save();
       assert.equal(posts.length,before+3,'Guardar ciudad sin cambios no hace solicitudes');
+      const id=posts[2].item.ciudad_id;
+      const lat=form.locator('#ghTerrLat259'),lon=form.locator('#ghTerrLon259');
+      assert.equal(await lat.inputValue(),'-36.3');assert.equal(await lon.inputValue(),'-57.6');
+      await lat.fill('91');assert(await saveButton.isDisabled());
+      await lat.fill('0');await lon.fill('');assert(await saveButton.isDisabled());
+      await lon.fill('0');assert(await saveButton.isEnabled());await save();
+      assert.equal(backend.docs.get('ciudades/'+id).latitud,0);assert.equal(backend.docs.get('ciudades/'+id).longitud,0);
+      assert.equal(geographicCalls,1,'Corrección manual y cambios ordinarios no consultan el proveedor');
+      const again=await backend.call(worker.default,'/superadmin/cities/'+id,{method:'PATCH',body:{item:{coordenadas_auto:true}}});
+      assert.equal(again.status,200);assert.equal(again.result.updated,false);assert.equal(geographicCalls,1);
     }
     if(!ref){
       const before=posts.length;
