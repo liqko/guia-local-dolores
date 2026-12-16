@@ -1874,10 +1874,13 @@ async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) 
   if(!id4||id4.includes('/'))return json({success:false,message:'Identificador de ciudad inválido.'},400);
   const prior146 = await db.get(C.ciudades, id4);
   if(idFromPath&&!prior146)return json({success:false,message:'La ciudad no existe.'},404);
-  const nombre = text3(item.ciudad_visible || item.nombre || item.ciudad || prior146?.ciudad_visible || prior146?.nombre || prior146?.ciudad), pais_id = text3(item.pais_id || prior146?.pais_id), provincia_id = text3(item.provincia_id || prior146?.provincia_id);
-  if (!id4 || !nombre || !pais_id || !provincia_id) return json({ success: false, message: "Faltan datos obligatorios de ciudad" }, 400);
-  const prov = admin.provincias.find((/** @type {GLDRecord228} */ x) => text3(x.provincia_id || x.id) === provincia_id);
-  if (!prov || text3(prov.pais_id) !== pais_id) return json({ success: false, message: "Provincia/país inválidos" }, 400);
+  const hasName=['ciudad_visible','nombre','ciudad'].some(key=>Object.hasOwn(item,key));
+  const nombre=text3(hasName?(item.ciudad_visible||item.nombre||item.ciudad):(prior146?.ciudad_visible||prior146?.nombre||prior146?.ciudad));
+  const provincia_id=text3(Object.hasOwn(item,'provincia_id')?item.provincia_id:prior146?.provincia_id);
+  const prov=admin.provincias.find(x=>text3(x.provincia_id||x.id)===provincia_id);
+  const pais_id=text3(Object.hasOwn(item,'pais_id')?item.pais_id:(prior146?.pais_id||prov?.pais_id));
+  if(!nombre||!pais_id||!provincia_id)return json({success:false,message:'Faltan datos obligatorios de ciudad'},400);
+  if(!prov||text3(prov.pais_id)!==pais_id)return json({success:false,message:'Provincia/país inválidos'},400);
   if (prior146?.eliminada === true) return json({ success: false, code: "CITY_ID_RETIRED", message: "Ese identificador perteneció a una ciudad eliminada; usá otro." }, 409);
   if (prior146?.eliminacion_en_curso === true) return json({ success: false, code: "CITY_DELETION_IN_PROGRESS", message: "La ciudad se está eliminando; no admite cambios." }, 409);
   const country=admin.paises.find(x=>text3(x.pais_id||x.id)===pais_id);
@@ -1885,7 +1888,7 @@ async function saveCity({ env, request: request2, db, cache, idFromPath = "" }) 
   let coordinates;
   try{coordinates=await cityCoordinatePatch259(item,prior146,prov,country,nombre,id4!=='VIRTUAL'&&(!prior146||coordenadas_auto===true));}
   catch(error){return json({success:false,message:String(error?.message||'No se pudieron obtener las coordenadas. Ingresalas manualmente.')},422);}
-  const saved = await db.patch(C.ciudades, id4, { ...item, ...coordinates, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : prior146?.activa!==false, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
+  const saved = await db.patch(C.ciudades, id4, { ...item, ...coordinates, ciudad_id: id4, ciudad_visible: nombre, pais_id, provincia_id, activa: item.activa !== void 0 ? bool(item.activa) : (prior146?active(prior146):true), actualizado_en: (/* @__PURE__ */ new Date()).toISOString() });
   const pub = packet(await cache.get(PUBLIC_KEY)), now = (/* @__PURE__ */ new Date()).toISOString();
   const nextAdmin = { ...admin, updated_at: now, ciudades: sortCities(upsert(admin.ciudades, "ciudad_id", saved)) };
   let ciudades = remove(pub.ciudades, "ciudad_id", id4);
