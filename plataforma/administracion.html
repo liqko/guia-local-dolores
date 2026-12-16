@@ -18,6 +18,11 @@
   <title>Panel de administración general · Guía Local</title>
   <link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp">
   <style>
+#cfgFuncionalidades [data-func-item]>summary>b,#cfgPrestaciones [data-prestacion-row]>.gh-prestacion-titulo260{font-size:1.2rem;color:#2587c5;font-weight:700}
+#cfgFuncionalidades [data-func-item] input[type=checkbox],#cfgPrestaciones [data-prestacion-row] input[type=checkbox]{width:18px!important;height:18px!important;min-width:18px!important;flex:0 0 18px!important;margin:0!important;padding:0!important}
+#cfgFuncionalidades .gh-func-flags260{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+#cfgFuncionalidades [data-func-item] label:has(>input[type=checkbox]),#cfgPrestaciones [data-prestacion-row] label:has(>input[type=checkbox]){display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px!important;margin:0!important}
+
     .gh-efem-settings{display:flex;flex-direction:column;gap:10px;margin:8px 0;min-width:0}
     .gh-efem-scope{min-width:0;margin:0;padding:8px 12px;border:1px solid var(--gld-theme-border,#cfd8dc);border-inline-start:4px solid var(--efem-color);border-radius:8px}
     .gh-efem-scope legend{font-weight:500;padding:0 5px;color:var(--gld-theme-text,#263238)}
@@ -159,6 +164,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
         <span><button type="button" id="ghRecuperacion229Ver">Consultar estado</button> <button type="button" id="ghRecuperacion229Btn">Recuperar actualización pendiente</button></span>
       </div>
       <div id="ghRecuperacion229Estado" role="status" class="muted" style="margin-top:8px"></div>
+      <div class="toolbar"><button type="button" id="ghRecuperarComercial256Btn">Completar datos comerciales faltantes</button><span id="ghRecuperarComercial256Estado" role="status"></span></div>
     </div>
     <details id="ghUrgencia235" class="card" hidden>
       <summary><strong>Publicación urgente autorizada</strong></summary>
@@ -374,14 +380,14 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <label>Tope de descuento por importe (%)<input id="ghTopeImporte257" type="number" min="0" max="100" step="any" required></label>
 <label>Tope de descuento total (%)<input id="ghTopeTotal257" type="number" min="0" max="100" step="any" required></label>
 </div></fieldset>
-<h3>Descuento automático por cantidad de funcionalidades contratadas</h3><p>Para cada nivel, el descuento aumenta proporcionalmente desde 0 % al contratar una funcionalidad hasta el tope por cantidad al contratar todas las disponibles. Si hay una sola, corresponde 0 %. Sólo cuentan funcionalidades activas, contratables y con precio positivo. Publicidad cuenta una vez.</p><p>Tabla informativa de la edición privada confirmada. Las tasas no se editan individualmente; modificá el tope y guardá para la próxima edición.</p>
-<button type="button" onclick="ghRecuperarComercial256(this)">Completar coeficientes e inventario faltantes</button>
+<h3>Descuento por cantidad</h3><p>Para cada nivel, el descuento aumenta proporcionalmente desde 0 % al contratar una funcionalidad hasta el tope por cantidad al contratar todas las disponibles. Si hay una sola, corresponde 0 %. Sólo cuentan funcionalidades activas, contratables y con precio positivo. Publicidad cuenta una vez.</p><p>Tabla informativa de la edición privada confirmada. Las tasas no se editan individualmente; modificá el tope y guardá para la próxima edición.</p>
+
     <div id="ghCoefMatriz173" style="overflow:auto">Abrí esta sección para consultar los descuentos vigentes.</div>
-<fieldset class="gh-commercial-section"><legend>Descuento progresivo por valor contratado</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales. Las tasas no pueden superar el tope por importe. El tope total se aplica sobre el precio original de toda la contratación.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
+<fieldset class="gh-commercial-section"><legend>Descuento por importe</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales. Las tasas no pueden superar el tope por importe. El tope total se aplica sobre el precio original de toda la contratación.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
 <div id="tramos255"></div><button type="button" onclick="ghTramo255()">Agregar tramo</button></fieldset>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px">
       <button type="button" id="ghCoefGuardar173" onclick="ghCoefGuardar173()" disabled>Guardar descuentos</button>
-      <button type="button" class="sec" onclick="ghCoefCargar173(true)">Consultar edición vigente</button>
+      <button type="button" class="sec" onclick="ghCoefCargar173(true)">Consultar descuentos</button>
       <span id="ghCoefEstado173" role="status">Sin consultar.</span>
     </div>
    </details>
@@ -877,6 +883,7 @@ function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   box.hidden=!visible;if(!visible||box.dataset.listo)return;box.dataset.listo='1';
   document.getElementById('ghRecuperacion229Btn').addEventListener('click',()=>ghRecuperacion229(true));
   document.getElementById('ghRecuperacion229Ver').addEventListener('click',()=>ghRecuperacion229(false));
+  document.getElementById('ghRecuperarComercial256Btn').addEventListener('click',function(){ghRecuperarComercial256(this);});
   // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
   if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
 }
@@ -3069,14 +3076,14 @@ function ghFuncReglasHtml166(id,config){
  const parts=(GH_FUNC_FIELDS168[id]||[]).map(([field,label])=>ghFuncNum166(id,field,config[field],label));
  if(config.ediciones_max!==undefined&&config.ediciones_max!==null)parts.push('<input type="hidden" data-func-regla="'+esc(id)+'" data-func-key="ediciones_max" value="'+esc(config.ediciones_max)+'">');
  const base=parts.length?'<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Parámetros</legend><div style="display:grid;gap:12px">'+parts.join('')+'</div></fieldset>':'';
- const checked=config.admite_excepciones!==false?'checked':'';
+ 
  const selected=Array.isArray(config.niveles_habilitados)?config.niveles_habilitados.map(Number):id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6];
  const subscribers=config.suscriptores_habilitados===true||config.suscriptores_habilitados===undefined&&['EVENTOS_FREE','EMPLEO'].includes(id);
  const levels='<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Niveles habilitados</legend><div style="display:flex;flex-wrap:wrap;gap:14px">'+
   Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<=2&&!selected.includes(n)?' disabled':'')+'> '+n+'</label>';}).join('')+
   '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>'+
   '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles 1 y 2 requieren autorización individual de campaña; no se habilitan por nivel.':'')+'</small></fieldset>';
- return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'')+'<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px;margin-top:12px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-exceptions="'+esc(id)+'" '+checked+'> Admite excepciones</label>';
+ return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'');
 }
 function ghRenderFuncionesUnificadas166(box,rows){
  const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
@@ -3122,10 +3129,12 @@ function ghRenderFuncionesUnificadas166(box,rows){
   const params=ghFuncParametros166(id),canContract=eligible?.test(id)===true;
   return '<details class="item" data-func-item="'+esc(id)+'"'+(id==='PUBLICIDAD'?' open':'')+'><summary><b>'+esc(id==='PUBLICIDAD'?'Publicidad':nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary>'+
    '<div style="display:grid;gap:14px;margin-top:18px">'+
+   '<div class="gh-func-flags260">'+
+   '<label><input type="checkbox" data-func-active="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label>'+
+   '<label><input type="checkbox" data-func-contractable="'+esc(id)+'" '+(canContract&&(actual.contratable??policy.historicas.includes(id))?'checked':'')+(!canContract?' disabled':'')+'> Contratable</label>'+
+   '<label><input type="checkbox" data-func-exceptions="'+esc(id)+'" '+ (params.admite_excepciones!==false?'checked':'') +'> Admite excepciones</label>'+'</div>'+
    '<label>Nombre<input data-func-name="'+esc(id)+'" value="'+esc(nombre)+'"></label>'+
    '<label>ID del catálogo<input value="'+esc(x.legacy_id||id)+'" disabled></label>'+
-   '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-active="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label>'+
-   '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px" data-func-contractable="'+esc(id)+'" '+(canContract&&(actual.contratable??policy.historicas.includes(id))?'checked':'')+(!canContract?' disabled':'')+'> Contratable</label>'+
    ghFuncReglasHtml166(id,params)+'</div></details>';
  }).join('')+
  '<div class="card" style="margin-top:18px"><button type="button" id="ghGuardarFunciones166" onclick="ghGuardarFunciones166()" '+(!eligible||!GH_FUNC_SAVE_READY170?'disabled':'')+'>Guardar parámetros de funcionalidades</button> <span id="ghFuncEstado166" role="status">Se guardan sólo los cambios; las reglas generales comparten un documento y el catálogo conserva sus registros.</span></div>';
@@ -3516,7 +3525,7 @@ function ghFilaPrestacion_(row,nueva=false){
  const id=String(row.prestacion_id||row.id||''),activa=GLD_CLASSIFICATION.active(row);
  const dis=nueva||ghCatalogCan250('prestaciones','modificar')?'':' disabled';
  const disAct=nueva||ghCatalogCan250('prestaciones',activa?'eliminar':'modificar')?'':' disabled';
- return '<div class="item" data-prestacion-row="'+esc(id)+'"><div class="formgrid"><label>Nombre<input data-pr-nombre maxlength="90" value="'+esc(row.nombre||'')+'"'+dis+'></label><label>Ícono (Font Awesome)<input data-pr-icono maxlength="60" value="'+esc(row.icono||'')+'"'+dis+'></label></div><div class="checks"><label><input type="checkbox" data-pr-activa '+(activa?'checked':'')+disAct+'> Activa</label><button type="button" class="secondary" onclick="ghQuitarPrestacion_(this)"'+(nueva?'':ghCatalogControl250('prestaciones','eliminar'))+'>Eliminar</button><span data-pr-aviso></span></div></div>';
+ return '<div class="item" data-prestacion-row="'+esc(id)+'"><div class="gh-prestacion-titulo260">'+esc(row.nombre||'Nueva prestación')+'</div><div class="formgrid"><label>Nombre<input data-pr-nombre maxlength="90" value="'+esc(row.nombre||'')+'"'+dis+'></label><label>Ícono (Font Awesome)<input data-pr-icono maxlength="60" value="'+esc(row.icono||'')+'"'+dis+'></label></div><div class="checks"><label><input type="checkbox" data-pr-activa '+(activa?'checked':'')+disAct+'> Activa</label><button type="button" class="secondary" onclick="ghQuitarPrestacion_(this)"'+(nueva?'':ghCatalogControl250('prestaciones','eliminar'))+'>Eliminar</button><span data-pr-aviso></span></div></div>';
 }
 function ghRenderPrestaciones_(box,rows){
  const obligatorias=rows.filter(x=>ghPrestacionObligatoria_(x)&&!x.eliminado);
@@ -4172,19 +4181,20 @@ async function ghRecuperarComercial256(button){
  button.disabled=true;
  try{
   await ghAdminRequest_('/publication/daily-recovery',{accion:'preparar_comercial',confirmar:true},'POST');
-  await ghCoefCargar173(true);
- }catch(e){document.getElementById('ghCoefEstado173').textContent=e.message}
+  GH_COEF_PACK173=null;
+   document.getElementById('ghRecuperarComercial256Estado').textContent='Solicitud completada. Consultá los descuentos desde Configuración comercial.';
+ }catch(e){document.getElementById('ghRecuperarComercial256Estado').textContent=String(e.message||e)}
  finally{button.disabled=false}
 }
 function ghTramo255(row={}){
- document.getElementById('tramos255').insertAdjacentHTML('beforeend','<div class="toolbar"><label>Desde ($)<input type="number" min="0" step="1" required value="'+esc(row.desde??'')+'"></label><label>Tasa (%)<input type="number" step="any" min="0" max="100" required value="'+esc(row.tasa??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar</button></div>');
+ document.getElementById('tramos255').insertAdjacentHTML('beforeend','<div class="toolbar"><label>Desde ($)<input type="number" min="0" step="1" required value="'+esc(row.desde??'')+'"></label><label>Descuento (%)<input type="number" step="any" min="0" max="100" required value="'+esc(row.tasa??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar</button></div>');
 }
 async function ghCoefCargar173(force=false){
  if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
  const host=document.getElementById('ghCoefMatriz173'),status=document.getElementById('ghCoefEstado173'),save=document.getElementById('ghCoefGuardar173');
  if(!host||!status)return;
  if((GH_COEF_PACK173&&!force)||host.dataset.loading==='1')return;
- host.dataset.loading='1';status.textContent='Consultando coeficientes…';
+ host.dataset.loading='1';status.textContent='Consultando descuentos…';
  try{
   const confirmed=GH_FIXED_PACKET169?.coeficientes;
   const data=!force&&Number.isSafeInteger(confirmed?.revision)?confirmed:await ghAdminRequest_('/sales/coefficients');
@@ -4197,7 +4207,7 @@ async function ghCoefCargar173(force=false){
   const table=Array.isArray(data.tabla_cantidad)?data.tabla_cantidad:[];
   const fmt=new Intl.NumberFormat('es-AR',{maximumFractionDigits:4});
   host.innerHTML=table.length?'<table><thead><tr><th>Nivel</th><th>Disponibles</th><th>Cantidad → descuento</th></tr></thead><tbody>'+table.map(r=>'<tr><td>'+esc(r.nivel)+'</td><td>'+esc(r.disponibles)+'</td><td>'+esc(r.tasas.map((t,i)=>(i+1)+' → '+fmt.format(t)+' %').join(' · ')||'Sin funcionalidades contratables')+'</td></tr>').join('')+'</tbody></table>':'Confirmá el tope para consultar la tabla automática.';
-  status.textContent=data.configured?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
+  status.textContent=data.configured?'Descuentos vigentes.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
   save.disabled=false;
  }catch(e){
   GH_COEF_PACK173=null;host.textContent='No se pudo consultar la configuración.';
