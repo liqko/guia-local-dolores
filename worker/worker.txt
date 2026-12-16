@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 257             ║
-// ║          VERSIÓN 257 · PUBLICIDAD                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 258             ║
+// ║          VERSIÓN 258 · DESCUENTOS COMERCIALES                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '257';
+const WORKER_VERSION = '258';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -75,7 +75,7 @@ const WORKER_VERSION = '257';
 /** @typedef {{FIREBASE_PROJECT_ID?:unknown}} GLDFirestoreProject228 */
 /** @typedef {GLDRecord228 & {reglas_version?:number,activas_max?:number,cantidad?:number,ubicaciones_ids?:string[],ciudades_ids?:string[],categorias_keys?:string[],ciudades_sin_limite?:boolean,categorias_sin_limite?:boolean,cobertura_tipo?:string,vigente_desde?:string,vigente_hasta?:string,todas_ciudades?:boolean,todas_provincias?:boolean,todos_paises?:boolean,paises?:string[],ambitos?:string[],ciudades?:string[],provincias?:string[],sin_limites?:boolean}} GLDFeatureConfig228 */
 /** @typedef {GLDRecord228 & {actualizado_en:string,actualizado_por:string,nivel?:string,subnivel?:string,aprobado?:boolean,verificado?:boolean,gold?:boolean,funcionalidades?:string[],publi?:boolean,funcionalidades_config?:Record<string,GLDFeatureConfig228>,turnos_farma?:string,farmacias_ciudades?:string[],efemerides_todas_ciudades?:boolean,efemerides_ciudades?:string[],efemerides_todas_provincias?:boolean,efemerides_provincias?:string[]}} GLDCommercialPatch228 */
-/** @typedef {GLDRecord228 & {nombre:string,activo:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number,ciudades?:Record<string,unknown>}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
+/** @typedef {GLDRecord228 & {nombre:string,activo:boolean,contratable:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number,ciudades?:Record<string,unknown>}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
 /** @typedef {{efemeride_id:string,tipo:string,pais_id:string,provincia_id:string,ciudad_id:string,tipo_fecha:string,nombre:string,descripcion:string,imagen:string,activo:boolean,origen:string,mes?:number,dia?:number,semana_mes?:number|'ULTIMA',dia_semana?:string,actualizado_en?:string,creado_en?:string,creado_por?:string}} GLDEfemeride228 */
 /** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,subscriberId?:string,quotaReceiptOnly?:boolean,[PUBLICATION_AUTHORITY_WRITE]?:true}} GLDWriteOptions228 */
 /** @typedef {{revision?:number,reglas?:Record<string,GLDFunctionSettings231|undefined>}} GLDFreeRulesPacket228 */
@@ -2633,7 +2633,7 @@ async function routePublicV5(ctx) {
       for(const field of GLD_FUNC_NUMERIC_FIELDS168[id])
         if(Number.isSafeInteger(rule[field]))publicRules[id][field]=rule[field];
     }
-    const servicios_comerciales=services256(funciones?.reglas).filter(s=>serviceKeys256.has(s.id)||publicDetails.funcionalidades[s.key]?.importe>0);
+    const servicios_comerciales=services256(funciones?.reglas,normalizados).filter(s=>serviceKeys256.has(s.id)||publicDetails.funcionalidades[s.key]?.importe>0);
     const funcionalidades_parametros={...publicRules,...Object.fromEntries(servicios_comerciales.map(s=>[s.id,{...publicRules[s.id],activo:s.activo,niveles_habilitados:s.niveles}]))};
     return publicJson({...catalogo,precios:gldPreciosPublicos162(normalizados),precios_detalle:publicDetails,funcionalidades_parametros,servicios_comerciales,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183});
   }
@@ -9904,7 +9904,7 @@ async function gldRutaPreciosAdmin162(ctx){
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
   if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
-  return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas),reglas:fixed.reglas,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
+  return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas,packet.precios),reglas:fixed.reglas,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -10075,6 +10075,7 @@ function gldFuncValidate166(reglas){
   if(!/^[A-Z](?:[A-Z0-9_]|%20){1,50}$/.test(id)||!row||typeof row!=='object'||Array.isArray(row))throw Error('ID de funcionalidad inválido: '+id);
   const nombre=String(row.nombre??'').trim();
   if(!nombre||nombre.length>120||typeof row.activo!=='boolean')throw Error('Nombre o estado inválido en '+id);
+  if(row.contratable!==undefined&&(typeof row.contratable!=='boolean'||row.contratable&&!contractableId258(id)))throw Error('Contratable inválido en '+id);
   if(row.admite_excepciones!==undefined&&typeof row.admite_excepciones!=='boolean')throw Error('Admite excepciones debe ser Sí o No: '+id);
   const selected=row.niveles_habilitados;
   const defaults=id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6];
@@ -10084,7 +10085,7 @@ function gldFuncValidate166(reglas){
     selected.some(n=>!Number.isSafeInteger(n)||n<1||n>6)||
     new Set(selected).size!==selected.length))throw Error('Niveles habilitados inválidos en '+id);
   /** @type {GLDFunctionRule228} */
-  const out={nombre,activo:row.activo,admite_excepciones:row.admite_excepciones!==false,
+  const out={nombre,activo:row.activo,contratable:contractable258(id,row),admite_excepciones:row.admite_excepciones!==false,
     niveles_habilitados:selected===undefined?defaults:[...selected].sort((a,b)=>a-b),
     suscriptores_habilitados:row.suscriptores_habilitados===undefined?
       ['EVENTOS_FREE','EMPLEO'].includes(id):row.suscriptores_habilitados};
@@ -10148,6 +10149,9 @@ async function gldFuncEndpoint166(ctx){
 async function saveFunctionalSettings245({db,cache,body,reglas}){
  const old=await gldFuncPacket166(cache,db,true);
  if(!Number.isSafeInteger(body.revision)||body.revision!==old.revision)return json({success:false,message:'Configuración modificada en otra sesión. Volvé a cargar.',revision:old.revision},409);
+ // Un cliente anterior que no envía el atributo no revoca una habilitación confirmada.
+ const input=/** @type {Record<string,any>} */ (body.reglas);
+ for(const [id,row] of Object.entries(reglas))if(input?.[id]?.contratable===undefined&&old.reglas[id])row.contratable=contractable258(id,old.reglas[id]);
  if(JSON.stringify(old.reglas)===JSON.stringify(reglas))return json({success:true,updated:false,revision:old.revision,firestore_writes:0});
  const next={revision:old.revision+1,reglas,actualizado_en:new Date().toISOString()};
  const oldNames=Object.fromEntries(Object.entries(old.reglas).map(([id,row])=>[id,[row.nombre,row.activo]]));
@@ -10206,20 +10210,37 @@ async function ghFixedEndpoint169(ctx){
 var text80 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 
 /* Comercialización: coeficientes administrables, nunca incluidos en endpoints públicos.
-   Tramos por nivel y cantidad de funcionalidades distintas, sin Eventos Free.
+   Descuento proporcional por funcionalidades contratables distintas y nivel.
    Un solo documento y una sola escritura cuando cambia la configuración. */
 const GLD_COEF_KEY173='admin:commercial-coefficients:v173';
 // Sólo las claves históricas tienen una traducción distinta del ID de la regla.
 const serviceKeys256=new Map([['EVENTOS','eventos_vip'],['ACTIVIDADES','actividades'],['PROMOS','promociones'],['PUBLICIDAD','publicidad']]);
-function services256(/** @type {any} */ rules){
+function contractableId258(/** @type {string} */ id){
+ return /^[A-Z][A-Z0-9_]{1,50}$/.test(id)&&!(/^(?:EFEMERIDES|FARMACIAS?|TURNOS_FARMA|FUNCIONALIDADES_ESPECIALES)(?:_|$)/.test(id))&&!['EVENTOS_FREE','EV_FREE','EVFREE','EMPLEO','MODIFICAR','MODIFICAR_DATOS','INFORMACION_ANUNCIANTE','PUBLI','EVENTOS_VIP','PROMOCIONES','CONSTRUCTOR','GUIA'].includes(id)&&!id.startsWith('PUBLICIDAD_');
+}
+function contractable258(/** @type {string} */ id,/** @type {any} */ rule){
+ return contractableId258(id)&&(rule?.contratable===undefined?serviceKeys256.has(id):rule.contratable===true);
+}
+function services256(/** @type {any} */ rules,/** @type {any} */ prices=null){
  const entries=new Map(serviceKeys256);
- for(const id of Object.keys(rules||{})){
-  if(!/^[A-Z][A-Z0-9_]{1,50}$/.test(id)||['EVENTOS_FREE','EV_FREE','EVFREE','MODIFICAR','PUBLI','EVENTOS_VIP','PROMOCIONES','CONSTRUCTOR'].includes(id)||id.startsWith('PUBLICIDAD_'))continue;
-  if(!entries.has(id))entries.set(id,id.toLowerCase());
- }
+ for(const id of Object.keys(rules||{}))if(contractableId258(id)&&!entries.has(id))entries.set(id,id.toLowerCase());
  return [...entries].map(([id,key])=>{
-  const rule=rules?.[id];
-  return {id,key,nombre:String(rule?.nombre||id),activo:rule?.activo!==false,niveles:Array.isArray(rule?.niveles_habilitados)?rule.niveles_habilitados:[5,6]};
+  const rule=rules?.[id],activo=rule?.activo===true,contratable=contractable258(id,rule);
+  const niveles=Array.isArray(rule?.niveles_habilitados)?rule.niveles_habilitados:[5,6];
+  const paid=id==='PUBLICIDAD'?adFormats256.some(k=>prices?.funcionalidades?.[k]?.importe>0):prices?.funcionalidades?.[key]?.importe>0;
+  const niveles_contratables=activo&&contratable&&paid?niveles.filter((/** @type {number} */ n)=>id!=='PUBLICIDAD'||n===5||n===6):[];
+  return {id,key,nombre:String(rule?.nombre||id),activo,contratable,niveles,niveles_contratables};
+ });
+}
+function quantityRate258(/** @type {number} */ count,/** @type {number} */ available,/** @type {number} */ cap){
+ return available<=1||count<=1?0:cap*(Math.min(count,available)-1)/(available-1);
+}
+function quantityTable258(/** @type {any} */ fixed,/** @type {number|null} */ cap){
+ if(!validDiscountCap257(cap))return [];
+ const services=services256(fixed.reglas?.reglas,fixed.precios?.precios);
+ return Array.from({length:6},(_,i)=>{
+  const nivel=i+1,available=services.filter(s=>s.niveles_contratables.includes(nivel)).length;
+  return {nivel,disponibles:available,tasas:Array.from({length:available},(_,j)=>quantityRate258(j+1,available,cap))};
  });
 }
 const discountCapKeys257=['individual','cantidad','importe','total'];
@@ -10235,23 +10256,11 @@ function discountCaps257(/** @type {any} */ raw,required=false){
  return topes;
 }
 function discountCapsReady257(/** @type {any} */ topes){return discountCapKeys257.every(k=>validDiscountCap257(topes?.[k]));}
-function quantityBands256(/** @type {any} */ raw,/** @type {number|null} */ tope=null){
- if(!raw||typeof raw!=='object'||Array.isArray(raw)||!Object.keys(raw).length)throw Error('Definí los tramos de cantidad por nivel.');
- return Object.fromEntries(Object.entries(raw).map(([level,rows])=>{
-  if(!/^[1-6]$/.test(level)||!Array.isArray(rows)||!rows.length)throw Error('Revisá el nivel y sus tramos.');
-  let from=0,rate=0;
-  return [level,rows.map(r=>{
-   if(!Number.isSafeInteger(r?.desde)||r.desde<=from||typeof r.tasa!=='number'||!Number.isFinite(r.tasa)||r.tasa<rate||r.tasa>(tope??100)||Math.abs(Math.round(r.tasa*100)-r.tasa*100)>1e-7)
-    throw Error('Las cantidades deben crecer y las tasas no pueden disminuir ni superar el tope por cantidad (entre 0 y 100 %). Usá hasta dos decimales.');
-   from=r.desde;rate=r.tasa;return {desde:from,tasa:rate};
-  })];
- }));
-}
 function coefficientPacket256(/** @type {any} */ saved){
  const revision=isQuotaInteger231(saved?.revision)?saved.revision:0;
  const topes=discountCaps257(saved?.topes);
- if(!saved?.cantidad)return {revision,topes,cantidad:null,progresivo:null,configured:false};
- return {revision,topes,cantidad:quantityBands256(saved.cantidad,topes.cantidad),progresivo:progressive255(saved.progresivo,topes.importe),configured:true};
+ const configured=discountCapsReady257(topes)&&Object.hasOwn(saved||{},'progresivo');
+ return {revision,topes,progresivo:configured?progressive255(saved.progresivo,topes.importe):null,configured};
 }
 // La capacidad mide espacios de la edición, nunca impresiones.
 const adModules255={GUIA:['guide','results','anunciante_id'],EVENTOS:['events','events','evento_id'],ACTIVIDADES:['activities','actividades','actividad_id']};
@@ -10433,19 +10442,20 @@ async function gldCoefAdmin173(ctx){
    const fixed=await ghConfirmedFixed195(env);
    const coef=fixed.coeficientes;
    if(!coef||!Number.isSafeInteger(coef.revision))throw httpError('Los coeficientes no están incluidos en la edición privada confirmada.',503);
-   return json({success:true,...coefficientPacket256(coef),source:'private-daily'});
+   const packet=coefficientPacket256(coef);
+   return json({success:true,...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad),source:'private-daily'});
   }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
-  let cantidad,progresivo,topes;try{topes=discountCaps257(payload?.topes,true);cantidad=quantityBands256(payload?.cantidad,topes.cantidad);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
+  let progresivo,topes;try{if(Object.keys(payload).some(k=>!['revision','topes','progresivo'].includes(k)))throw Error('Configuración de descuentos no vigente.');topes=discountCaps257(payload?.topes,true);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
   const version=await db.getVersioned('configuracion_plataforma','COEFICIENTES_COMERCIALES');
   const prev=coefficientPacket256(version.doc);
   if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
    return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
   if(!Object.hasOwn(payload,'progresivo'))throw httpError('Confirmá explícitamente la regla por importe.',400);
-  if(prev.cantidad&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(cantidad,prev.cantidad)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
+  if(prev.configured&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
    return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
-  const next={revision:prev.revision+1,topes,cantidad,progresivo,configured:true,actualizado_en:new Date().toISOString()};
+  const next={revision:prev.revision+1,topes,progresivo,configured:true,actualizado_en:new Date().toISOString()};
   await commercialPatch254(db,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,version);
   await cache.put(GLD_COEF_KEY173,next);
   return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
@@ -10478,7 +10488,7 @@ async function commercialQuote254(env,body){
  const formats=body?.formatos_publicidad??{};
  const allowedFormats=adFormats256;
  const fixed=await ghConfirmedFixed195(env);
- const services=services256(fixed.reglas?.reglas);
+ const services=services256(fixed.reglas?.reglas,fixed.precios?.precios);
  if(!items||typeof items!=='object'||Array.isArray(items)||Object.keys(items).some(k=>!services.some(s=>s.key===k))||
     !formats||typeof formats!=='object'||Array.isArray(formats)||Object.keys(formats).some(k=>!allowedFormats.some(format=>format===k)))
   return json({success:false,message:'Prestaciones o formatos de Publicidad inválidos'},400);
@@ -10488,7 +10498,7 @@ async function commercialQuote254(env,body){
  if((items.publicidad??0)>0)return json({success:false,message:'Publicidad requiere elegir imagen individual, carrusel propio o Short.'},400);
  if(Object.values(formats).some(n=>!Number.isSafeInteger(n)||n<0)||!Number.isSafeInteger(formatTotal256(formats)))throw httpError('Unidades publicitarias inválidas.',400);
  const selected=services.filter(s=>s.id==='PUBLICIDAD'?formatTotal256(formats)>0:items[s.key]>0);
- if(selected.some(s=>!s.activo||!s.niveles.includes(level)))throw httpError('Funcionalidad no habilitada para el nivel elegido.',403);
+ if(selected.some(s=>!s.niveles_contratables.includes(level))||formatTotal256(formats)>0&&(!selected.some(s=>s.id==='PUBLICIDAD')||allowedFormats.some(k=>formats[k]>0&&!(fixed.precios?.precios?.funcionalidades?.[k]?.importe>0))))throw httpError('Funcionalidad no habilitada o sin precio positivo para el nivel elegido.',403);
  const destinosCobertura=body?.cobertura_funcionalidades??{};
  if(!destinosCobertura||typeof destinosCobertura!=='object'||Array.isArray(destinosCobertura))
   return json({success:false,message:'Coberturas por funcionalidad inválidas'},400);
@@ -10570,9 +10580,9 @@ async function commercialQuote254(env,body){
   }
  }catch(e){return json({success:false,message:errorMessage227(e)},400)}
  // Los tres formatos cuentan como una única funcionalidad para el coeficiente.
- const count=selected.filter(s=>s.id==='PUBLICIDAD'?allowedFormats.some(k=>formats[k]>0&&p.funcionalidades[k]?.importe>0):p.funcionalidades[s.key]?.importe>0).length;
- const percentage=!count?0:coeff.cantidad?.[String(level)]?.filter((/** @type {any} */ t)=>t.desde<=count).at(-1)?.tasa;
- const ready=capsReady&&!!coeff.cantidad&&validDiscountCap257(percentage);
+ const count=selected.length,available=services.filter(s=>s.niveles_contratables.includes(level)).length;
+ const percentage=quantityRate258(count,available,topes.cantidad??0);
+ const ready=capsReady&&coeff.configured;
  const final=!incomplete&&ready?netPrice255(subtotal,subtotal-levelNet,percentage,coeff.progresivo,topes,lista):null;
  return json({success:true,subtotal_lista:incomplete?null:lista,subtotal:incomplete?null:Math.round(subtotal),total:final,descuento_aplicado:final!==null?lista-final:null,revision_reglas:fixed.reglas?.revision,
   rotacion_creatividades:rotation,configuracion_pendiente:!ready,precios_pendientes:incomplete,revision_comercial:coeff.revision,revision_precios:prices.revision,detalle:rows});
@@ -14977,7 +14987,8 @@ async function ghConfirmedFixed195(env){
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
  const {coeficientes,...visible}=fixed;
- return {...visible,...(auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?{coeficientes:coefficientPacket256(coeficientes)}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas)};
+ const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
+ return {...visible,...(packet?{coeficientes:{...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad)}}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas,/** @type {GLDRecord228} */ (fixed.precios)?.precios)};
 }
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);

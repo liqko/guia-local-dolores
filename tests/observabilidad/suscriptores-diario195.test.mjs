@@ -67,7 +67,7 @@ test('alta o corrección durante el día se incorpora una sola vez en el corte s
 });
 test('primera migración usa índice privado preparado; las siguientes ediciones reutilizan fechas sin enumerarlo otra vez',async t=>{
  const h=setup(t,[{id:'A',nombre:'Ana'}]);h.raw.set('private:birthdays:ready:v91','{}');h.raw.set('private:birthdays:v91:11-12:A',JSON.stringify({fecha_nacimiento:'1990-11-12'}));
- const first=await h.publish();assert.equal(first.admin.fixed.coeficientes.revision,7);assert.equal(first.admin.fixed.coeficientes.cantidad,null);assert.equal(first.admin.fixed.coeficientes.configured,false);assert(!('levels' in first.admin.fixed.coeficientes));assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
+ const first=await h.publish();assert.equal(first.admin.fixed.coeficientes.revision,7);assert(!('cantidad' in first.admin.fixed.coeficientes));assert.equal(first.admin.fixed.coeficientes.configured,false);assert(!('levels' in first.admin.fixed.coeficientes));assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
  h.setClock(day+86400000+1000);await h.op('stage',day+86400000);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
 });
 test('cambio real alimenta el listado general; repetir sin cambios no vuelve a escribir índices ni toca el índice de cumpleaños',async t=>{
