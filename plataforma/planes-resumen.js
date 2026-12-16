@@ -19,7 +19,6 @@ const definitions=[
  ['gold_habilitado','Insignia Gold','flag'],
  ['insignias_actividades_habilitadas','Insignias de actividades','flag'],
  ['insignias_nodos_habilitadas','Insignias de nodos','flag'],
- ['adicionales_habilitados','Información adicional','flag'],
  ['tags_habilitados','Etiquetas','flag'],
  ['imagenes_max','Imágenes por sede','num'],
  ['redes_visibles_max','Redes sociales visibles','num'],
@@ -43,7 +42,7 @@ const publicDescriptions={
  logo_habilitado:'Identidad visual del anunciante.',
  descripcion_habilitada:'Texto de presentación del anunciante.',
  actividad_habilitada:'Aclaración opcional del nombre del anunciante.',
- servicios_iconos_habilitados:'Servicios y facilidades seleccionados del catálogo de la sede.',
+ servicios_iconos_habilitados:'Servicios, facilidades y características declaradas para cada sede mediante el catálogo de prestaciones de Guía Local.',
  horarios_habilitados:'Horarios de atención correspondientes a cada sede.',
  direccion_habilitada:'Domicilio físico de cada sede.',
  mapa_habilitado:'Ubicación geográfica de cada sede, para encontrarla en el mapa.',
@@ -57,7 +56,6 @@ const publicDescriptions={
  gold_habilitado:'Distintivo Gold del nivel premium (nivel 6).',
  insignias_actividades_habilitadas:'Insignias de acciones: identifican acciones o características específicas asociadas a la sede, según las opciones de la plataforma.',
  insignias_nodos_habilitadas:'Insignias de nodos: identifican espacios, complejos o agrupamientos territoriales a los que pertenece una sede.',
- adicionales_habilitados:'Información complementaria habilitada en la ficha.',
  tags_habilitados:'Etiquetas o palabras clave que ayudan a encontrar la ficha en búsquedas relacionadas.',
  imagenes_max:'Imágenes visibles de cada sede.',
  redes_visibles_max:'Perfiles sociales visibles de cada sede.',
@@ -84,13 +82,13 @@ const publicLabels={
  contactos_visibles_max:'Contactos por sede'
 };
 const groupKeys={
- general:['logo_habilitado','descripcion_habilitada','actividad_habilitada','adicionales_habilitados','tags_habilitados','favoritos_habilitados','compartir_habilitado'],
+ general:['logo_habilitado','descripcion_habilitada','actividad_habilitada','tags_habilitados','favoritos_habilitados','compartir_habilitado'],
  sede:['sedes_publicadas_max','servicios_iconos_habilitados','horarios_habilitados','direccion_habilitada','mapa_habilitado','telefono_habilitado','whatsapp_habilitado','mail_habilitado','web_habilitada','imagenes_max','redes_visibles_max','redes_enlaces_max','contactos_visibles_max','contacto_modo'],
  insignias:['verificado_habilitado','gold_habilitado','insignias_actividades_habilitadas','insignias_nodos_habilitadas']
 };
 function positiveInt(v){return v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;}
 function sections(row,general={}){
- const all=summary(row).filter(x=>x.enabled);
+ const all=summary(row).filter(x=>x.enabled||(['sedes_publicadas_max','contactos_visibles_max'].includes(x.key)&&x.value==='0'));
  const byKey=new Map(all.map(x=>[x.key,x]));
  // 'contacto_modo' y el máximo de descripción provienen de campos ya existentes.
  const mode=row?.contacto_modo;
@@ -114,7 +112,7 @@ function sections(row,general={}){
     if(max!==null)description+=' Hasta '+max+' caracteres.';
    }
    if(key==='contactos_visibles_max'&&value==='0')value='Sin límite';
-   if(key==='sedes_publicadas_max'&&value==='0')value='Sin límite configurado';
+   if(key==='sedes_publicadas_max'&&value==='0')value='Todas las sedes habilitadas';
    if(['telefono_habilitado','whatsapp_habilitado','mail_habilitado'].includes(key)){
     if(!items.some(i=>i.key==='contacto'))items.push({key:'contacto',label:'Contacto',description:['telefono_habilitado','whatsapp_habilitado','mail_habilitado'].filter(k=>byKey.has(k)).map(k=>publicLabels[k].replace(' por sede','')).join(', '),value:''});
     continue;
@@ -122,7 +120,7 @@ function sections(row,general={}){
    if(key==='sedes_publicadas_max'&&Number(value)>0)value='hasta '+value;
    items.push({key,label:publicLabels[key]||f.label,value,description});
   }
-  if(items.length)output.push({key:group,title:group==='general'?'Información del anunciante':group==='sede'?'Información de cada sede':'Distintivos e insignias',items});
+  output.push({key:group,title:group==='general'?'Información del anunciante':group==='sede'?'Información de cada sede':'Distintivos e insignias',items});
  }
  return output;
 }
@@ -131,11 +129,16 @@ const glossary=[
  {term:'Nodo',meaning:'Espacio, complejo o agrupamiento territorial al que puede pertenecer una sede, como un parque o centro comercial.'},
  {term:'Actividades clave',meaning:'Clasificaciones que describen las actividades principales realizadas en una sede y ayudan a relacionarla con las búsquedas de la guía.'},
  {term:'Acciones',meaning:'Características o acciones específicas identificadas mediante opciones de la plataforma. Cuando el nivel lo permite, pueden mostrarse sus insignias.'},
+ {term:'Prestaciones',meaning:'Servicios, facilidades o características de una sede seleccionados del catálogo vigente; no son un campo de texto libre ni una insignia.'},
+ {term:'Insignias',meaning:'Distintivos visuales que identifican acciones, nodos o condiciones reconocidas por Guía Local cuando las reglas del nivel permiten publicarlos.'},
  {term:'Etiquetas (tags)',meaning:'Palabras clave asociadas al anunciante que facilitan encontrarlo por búsquedas relacionadas; no cambian la actividad ni la categoría.'},
  {term:'Verificado',meaning:'Distintivo que señala que Guía Local realizó la verificación prevista para una ficha; no equivale a una garantía sobre cada servicio.'}
 ];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function renderGroups(groups){return groups.map(group=>'<section class="plan-benefit-group"><h4>'+esc(group.title)+'</h4><dl>'+group.items.map(item=>'<div class="benefit"><dt><strong>'+esc(item.label)+'</strong>'+(item.value?' · '+esc(item.value):'')+'</dt>'+(item.description?'<dd>'+esc(item.description)+'</dd>':'')+'</div>').join('')+'</dl></section>').join('');}
+function renderGlossary(entries=glossary){return entries.map(g=>'<article class="glossary-item"><h4>'+esc(g.term)+'</h4><p>'+esc(g.meaning)+'</p></article>').join('');}
 function name(row){return String(row?.titulo||row?.nombre||row?.label||'').trim();}
 function price(row){const v=row?.precio_publico_ars;return v!==null&&v!==undefined&&v!==''&&Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):null;}
 function publishPrice(row){return flag(row?.precio_visible_publico)===true&&price(row)!==null;}
-root.GLD_PLANES_RESUMEN={number,flag,active,summary,sections,glossary,name,price,publishPrice,definitions};
+root.GLD_PLANES_RESUMEN={number,flag,active,summary,sections,glossary,renderGroups,renderGlossary,name,price,publishPrice,definitions};
 })(globalThis);

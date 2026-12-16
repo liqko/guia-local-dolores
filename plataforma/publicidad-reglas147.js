@@ -12,8 +12,14 @@
  function date(value){try{return /^\d{4}-\d{2}-\d{2}$/.test(value||'')&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;}catch{return false;}}
  function validate(c){
   if(c.reglas_version!==147)return;
+  if(c.modalidad!=='CAMPANIA'&&c.formatos_publicidad!==undefined){
+   const f=c.formatos_publicidad;
+   if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).some(k=>!['publicidad_imagen','publicidad_carrusel','publicidad_short'].includes(k))||
+     Object.values(f).some(v=>!Number.isSafeInteger(v)||v<0)||!Object.values(f).some(v=>v>0)||!Number.isSafeInteger(Object.values(f).reduce((n,v)=>n+v,0)))throw Error('Indicá unidades enteras por formato.');
+  }else{
   if(c.modalidad==='CAMPANIA'?c.posiciones!==0:typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
   if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<(c.modalidad==='CAMPANIA'?1:0))throw Error('Indicá un máximo válido de piezas activas.');
+  }
   if(c.modalidad==='CAMPANIA'&&(c.permite_carrusel!==false||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_short)))throw Error('Autorizá imagen individual o Short, sin carrusel.');
   if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA'&&c.modalidad!=='CAMPANIA')throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
