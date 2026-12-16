@@ -374,8 +374,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <label>Tope de descuento por importe (%)<input id="ghTopeImporte257" type="number" min="0" max="100" step="any" required></label>
 <label>Tope de descuento total (%)<input id="ghTopeTotal257" type="number" min="0" max="100" step="any" required></label>
 </div></fieldset>
-<h3>Descuento por cantidad de funcionalidades contratadas</h3><p>Primero se aplican los descuentos individuales. Para cada nivel se usa el último tramo alcanzado por la cantidad de funcionalidades distintas con precio. Su tasa se aplica sobre el subtotal neto, incluido el nivel. Las gratuitas quedan fuera.</p><p>Ejemplo: Eventos VIP y varias unidades de Publicidad suman dos funcionalidades. Un formato adicional de Publicidad no cambia esa cantidad.</p>
-<p>Ingresá las cantidades en orden creciente y las tasas sin disminuciones. Si falta un tramo aplicable, la cotización queda pendiente. Confirmar reemplaza las condiciones anteriores en la próxima edición privada.</p>
+<h3>Descuento automático por cantidad de funcionalidades contratadas</h3><p>Para cada nivel, el descuento aumenta proporcionalmente desde 0 % al contratar una funcionalidad hasta el tope por cantidad al contratar todas las disponibles. Si hay una sola, corresponde 0 %. Sólo cuentan funcionalidades activas, contratables y con precio positivo. Publicidad cuenta una vez.</p><p>Tabla informativa de la edición privada confirmada. Las tasas no se editan individualmente; modificá el tope y guardá para la próxima edición.</p>
 <button type="button" onclick="ghRecuperarComercial256(this)">Completar coeficientes e inventario faltantes</button>
     <div id="ghCoefMatriz173" style="overflow:auto">Abrí esta sección para consultar los descuentos vigentes.</div>
 <fieldset class="gh-commercial-section"><legend>Descuento progresivo por valor contratado</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales. Las tasas no pueden superar el tope por importe. El tope total se aplica sobre el precio original de toda la contratación.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
@@ -482,8 +481,10 @@ async function ghRegularizarVigencias155(ejecutar){
   let j;do{j=await ghAdminRequest_('/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:GH_REG_PLAN155,lote:50},'POST');if(!j?.success)throw Error(j?.message||'No se pudo regularizar.');if(out)out.textContent='Procesados: '+j.procesados+' · Escrituras: '+j.escrituras+' · Pendientes: '+j.pendientes;}while(j.pendientes>0&&j.procesados>0);
  }catch(e){if(out)out.textContent=e?.message||'No se pudo completar.';}
 }
+let GH_SERVICIOS_ELEGIBLES258=[];
 function ghServicios256(services){
  if(!Array.isArray(services))return;
+ GH_SERVICIOS_ELEGIBLES258=services;
  GH_FUNCIONALIDADES_COMERCIALES.splice(1,Infinity,...services.map(s=>[s.key,GLD_FUNCIONALIDADES_RESUMEN.names[s.id]||s.nombre]));
  GH_PRECIOS_ESQUEMA162.splice(1,Infinity,...services.filter(s=>s.id!=='PUBLICIDAD').map(s=>s.key),'publicidad_imagen','publicidad_carrusel','publicidad_short');
  for(const s of services)GH_COTIZAR_FUNC_ID189[s.key]=s.id;
@@ -3078,7 +3079,8 @@ function ghFuncReglasHtml166(id,config){
  return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'')+'<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px;margin-top:12px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-exceptions="'+esc(id)+'" '+checked+'> Admite excepciones</label>';
 }
 function ghRenderFuncionesUnificadas166(box,rows){
- const value=GH_FUNC_GLOBAL166?.reglas||{};
+ const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
+ const eligible=typeof policy?.patron==='string'&&Array.isArray(policy.historicas)?new RegExp(policy.patron):null;
  GH_FUNC_BACKUP_APPLY170=Object.keys(GH_FUNC_BACKUP170).every(id=>value[id]?.ediciones_dia_max==null);
  const efemRows=rows.filter(row=>ghEfemAlias(row.funcionalidad_id||row.id)||ghFunctionKey_(row.funcionalidad_id||row.id)==='EFEMERIDES');
  const canonicalEfem=efemRows.find(row=>ghFunctionKey_(row.funcionalidad_id||row.id)==='EFEMERIDES');
@@ -3117,15 +3119,16 @@ function ghRenderFuncionesUnificadas166(box,rows){
  defs.map(x=>{
   const id=String(x.funcionalidad_id||x.id||'');
   const actual=value[id]||{},nombre=String(actual.nombre||GLD_CLASSIFICATION.name(x)||standard.find(([k])=>k===id)?.[1]||id).trim()||id,activo=actual.activo??GLD_CLASSIFICATION.active(x);
-  const params=ghFuncParametros166(id);
+  const params=ghFuncParametros166(id),canContract=eligible?.test(id)===true;
   return '<details class="item" data-func-item="'+esc(id)+'"'+(id==='PUBLICIDAD'?' open':'')+'><summary><b>'+esc(id==='PUBLICIDAD'?'Publicidad':nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary>'+
    '<div style="display:grid;gap:14px;margin-top:18px">'+
    '<label>Nombre<input data-func-name="'+esc(id)+'" value="'+esc(nombre)+'"></label>'+
    '<label>ID del catálogo<input value="'+esc(x.legacy_id||id)+'" disabled></label>'+
    '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-active="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label>'+
+   '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px" data-func-contractable="'+esc(id)+'" '+(canContract&&(actual.contratable??policy.historicas.includes(id))?'checked':'')+(!canContract?' disabled':'')+'> Contratable</label>'+
    ghFuncReglasHtml166(id,params)+'</div></details>';
  }).join('')+
- '<div class="card" style="margin-top:18px"><button type="button" id="ghGuardarFunciones166" onclick="ghGuardarFunciones166()" '+(!GH_FUNC_GLOBAL166||!GH_FUNC_SAVE_READY170?'disabled':'')+'>Guardar parámetros de funcionalidades</button> <span id="ghFuncEstado166" role="status">Se guardan sólo los cambios; las reglas generales comparten un documento y el catálogo conserva sus registros.</span></div>';
+ '<div class="card" style="margin-top:18px"><button type="button" id="ghGuardarFunciones166" onclick="ghGuardarFunciones166()" '+(!eligible||!GH_FUNC_SAVE_READY170?'disabled':'')+'>Guardar parámetros de funcionalidades</button> <span id="ghFuncEstado166" role="status">Se guardan sólo los cambios; las reglas generales comparten un documento y el catálogo conserva sus registros.</span></div>';
  if(adPanel)document.getElementById('ghPublicidadFallback176')?.append(adPanel);
  box.innerHTML=html;
  const adHost=box.querySelector('[data-gh-publicidad-adicionales-host176]');if(adHost&&adPanel){adHost.append(adPanel);adPanel.hidden=!ghCommercialPermission125('modificar');}
@@ -3147,7 +3150,7 @@ async function ghCargarFuncionesGlobal166(){
  if(GH_FUNC_GLOBAL166)return;
  const response=await ghAdminRequest_('/catalogs/functional-settings');
  if(!response?.success||!response?.reglas)throw Error('Falta el soporte del Worker para guardar reglas generales.');
- GH_FUNC_GLOBAL166={revision:response.revision,reglas:response.reglas};
+ GH_FUNC_GLOBAL166={revision:response.revision,reglas:response.reglas,contratacion:response.contratacion};
 }
 async function ghRestaurarFunciones170(input){
  const msg=document.getElementById('ghFuncEstado166');
@@ -3162,6 +3165,7 @@ async function ghRestaurarFunciones170(input){
    if(!el||!item.parametros||typeof item.parametros!=='object')continue;
    const name=el.querySelector('[data-func-name]');if(name&&typeof item.nombre==='string')name.value=item.nombre;
    const active=el.querySelector('[data-func-active]');if(active&&typeof item.activo==='boolean')active.checked=item.activo;
+   const contractable=el.querySelector('[data-func-contractable]');if(contractable&&!contractable.disabled&&typeof item.contratable==='boolean')contractable.checked=item.contratable;
    const exceptions=el.querySelector('[data-func-exceptions]');if(exceptions&&typeof item.admite_excepciones==='boolean')exceptions.checked=item.admite_excepciones;
    if(Array.isArray(item.niveles_habilitados))for(const cb of el.querySelectorAll('[data-func-nivel]'))cb.checked=item.niveles_habilitados.includes(Number(cb.value));
    const subscriber=el.querySelector('[data-func-suscriptores]');
@@ -3181,7 +3185,7 @@ async function ghRestaurarFunciones170(input){
  finally{input.value=''}
 }
 async function ghGuardarFunciones166(){
- if(!GH_FUNC_SAVE_READY170){alert('Esta configuración requiere la versión completa de servidor antes de guardar.');return;}
+ if(!GH_FUNC_SAVE_READY170||!GH_FUNC_GLOBAL166?.contratacion?.patron){alert('Esta configuración requiere la regla oficial de contratación del Worker antes de guardar.');return;}
  const btn=document.getElementById('ghGuardarFunciones166'),msg=document.getElementById('ghFuncEstado166');
  if(!GH_FUNC_GLOBAL166||!btn||!msg)return;
  let reglas={};
@@ -3194,7 +3198,7 @@ async function ghGuardarFunciones166(){
    if(niveles.some(n=>!Number.isInteger(n)||n<1||n>6)||new Set(niveles).size!==niveles.length)throw Error('Niveles inválidos en '+id);
    const subscriber=el.querySelector('[data-func-suscriptores]');
    if(!subscriber)throw Error('Falta autorización de suscriptores en '+id);
-   const item={nombre:String(nom?.value||'').trim()||originalName,activo:!!act?.checked,
+   const item={nombre:String(nom?.value||'').trim()||originalName,activo:!!act?.checked,contratable:!!el.querySelector('[data-func-contractable]:checked:not(:disabled)'),
      admite_excepciones:!!el.querySelector('[data-func-exceptions]')?.checked,
      niveles_habilitados:niveles,suscriptores_habilitados:subscriber.checked};
    for(const input of el.querySelectorAll('[data-func-regla]')){
@@ -3238,7 +3242,7 @@ async function ghGuardarFunciones166(){
  try{
   const result=await ghAdminRequest_('/catalogs/functional-settings',{revision:GH_FUNC_GLOBAL166.revision,reglas},'POST');
   if(!result?.success)throw Error('Guardado no confirmado');
-  GH_FUNC_GLOBAL166={revision:result.revision,reglas};
+  GH_FUNC_GLOBAL166={revision:result.revision,reglas,contratacion:GH_FUNC_GLOBAL166.contratacion};
   GH_FUNC_BACKUP_APPLY170=false;
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.reglas=GH_FUNC_GLOBAL166;
   // Catálogo separado físicamente: sólo se escriben las filas efectivamente modificadas.
@@ -4101,14 +4105,15 @@ function ghCotizarNiveles189(id){
  if(cfg.activo===false)return [];
  return Array.isArray(cfg.niveles_habilitados)?cfg.niveles_habilitados.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=6):(id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6]);
 }
+function ghCotizarElegibles258(id){return GH_SERVICIOS_ELEGIBLES258.find(s=>s.id===id)?.niveles_contratables||[];}
 function ghCotizarActualizarPermisos189(){
  const level=Number(document.getElementById('ghCotizarNivel')?.value||0);
  document.querySelectorAll('[data-gh-cotizar-cantidad],[data-gh-cotizar-formato]').forEach(field=>{
   const key=field.dataset.ghCotizarCantidad||field.dataset.ghCotizarFormato,id=GH_COTIZAR_FUNC_ID189[key];
-  const allowed=!!level&&(id!=='PUBLICIDAD'||[5,6].includes(level))&&ghCotizarNiveles189(id).includes(level);
+  const allowed=!!level&&ghCotizarElegibles258(id).includes(level)&&ghValorMonetario162(key,'funcionalidades').importe>0;
   field.disabled=!allowed;if(!allowed)field.value='0';
   const note=field.closest('label')?.querySelector('[data-gh-cotizar-niveles]');
-  if(note)note.textContent='Niveles habilitados: '+(ghCotizarNiveles189(id).join(', ')||'ninguno')+(level&&!allowed?' · No disponible para este nivel':'');
+  if(note)note.textContent='Niveles habilitados: '+(ghCotizarElegibles258(id).join(', ')||'ninguno')+(level&&!allowed?' · No disponible para este nivel':'');
  });
  for(const field of document.querySelectorAll('[data-gh-adicional181],[data-gh-cobertura183]')){
   const id=field.dataset.ghAdicional181||field.dataset.ghCobertura183,extra=GH_PRECIOS_ESTADO162?.precios?.adicionales?.[id];
@@ -4117,7 +4122,7 @@ function ghCotizarActualizarPermisos189(){
   field.disabled=!level||!allowed.includes(level)||extra.modalidad_cobro==='contratacion'&&(level!==6||![...document.querySelectorAll('[data-gh-cotizar-formato]')].some(f=>f.dataset.ghCotizarFormato!=='publicidad_short'&&Number(f.value)>0));
   if(field.disabled){if(field.type==='checkbox')field.checked=false;else field.value='0';}
  }
- const pub=!!level&&ghCotizarNiveles189('PUBLICIDAD').includes(level);
+ const pub=!!level&&ghCotizarElegibles258('PUBLICIDAD').includes(level);
  document.querySelectorAll('[data-gh-cobertura183]').forEach(field=>{field.disabled=field.disabled||!pub;if(field.disabled)field.checked=false;});
  const city=document.getElementById('ghCiudadVenta255');
  if(city){
@@ -4134,7 +4139,7 @@ function ghCotizarArmar171(){
  const prev=sel.value;
  sel.innerHTML='<option value="">Seleccionar nivel</option>'+Array.from({length:6},(_,i)=>'<option value="'+(i+1)+'">Nivel '+(i+1)+'</option>').join('');
  if(prev)sel.value=prev;
- const regular=GH_FUNCIONALIDADES_COMERCIALES.filter(([id])=>id!=='eventos_free'&&id!=='publicidad'&&ghCotizarNiveles189(GH_COTIZAR_FUNC_ID189[id]).length&&ghValorMonetario162(id,'funcionalidades').importe!==0).map(([id,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:160px">'+esc(label)+'</span><small class="muted" data-gh-cotizar-niveles></small><input type="number" min="0" max="1000" step="1" value="0" style="max-width:120px" data-gh-cotizar-cantidad="'+esc(id)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('');
+ const regular=GH_FUNCIONALIDADES_COMERCIALES.filter(([id])=>id!=='eventos_free'&&id!=='publicidad'&&ghCotizarElegibles258(GH_COTIZAR_FUNC_ID189[id]).length&&ghValorMonetario162(id,'funcionalidades').importe>0).map(([id,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:160px">'+esc(label)+'</span><small class="muted" data-gh-cotizar-niveles></small><input type="number" min="0" max="1000" step="1" value="0" style="max-width:120px" data-gh-cotizar-cantidad="'+esc(id)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('');
  const formats=[['publicidad_imagen','Imagen individual · carrusel compartido (máx. 3 piezas)'],['publicidad_carrusel','Carrusel propio · 3 a 5 imágenes'],['publicidad_short','Short']];
  host.innerHTML=regular+'<fieldset class="item"><legend><strong>Publicidad · formatos contratados</strong></legend>'+
  formats.map(([key,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:240px">'+esc(label)+'</span><input type="number" min="0" step="1" value="0" style="max-width:120px" data-gh-cotizar-formato="'+esc(key)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('')+'</fieldset>';
@@ -4171,9 +4176,8 @@ async function ghRecuperarComercial256(button){
  }catch(e){document.getElementById('ghCoefEstado173').textContent=e.message}
  finally{button.disabled=false}
 }
-function ghTramo255(row={},nivel=''){
- const target=document.getElementById(nivel?'cantidad256-'+nivel:'tramos255');
- target.insertAdjacentHTML('beforeend','<div class="toolbar"><label>Desde '+(nivel?'(cantidad)':'($)')+'<input type="number" min="'+(nivel?1:0)+'" step="1" required value="'+esc(row.desde??'')+'"></label><label>Tasa (%)<input type="number" step="any" min="0" max="100" required value="'+esc(row.tasa??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar</button></div>');
+function ghTramo255(row={}){
+ document.getElementById('tramos255').insertAdjacentHTML('beforeend','<div class="toolbar"><label>Desde ($)<input type="number" min="0" step="1" required value="'+esc(row.desde??'')+'"></label><label>Tasa (%)<input type="number" step="any" min="0" max="100" required value="'+esc(row.tasa??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar</button></div>');
 }
 async function ghCoefCargar173(force=false){
  if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
@@ -4186,14 +4190,14 @@ async function ghCoefCargar173(force=false){
   const data=!force&&Number.isSafeInteger(confirmed?.revision)?confirmed:await ghAdminRequest_('/sales/coefficients');
   if(!Number.isSafeInteger(data?.revision))throw Error('Los coeficientes no están incluidos en la edición privada confirmada.');
   GH_COEF_PACK173=data;
-  document.getElementById('proActivo255').checked=!!data.cantidad&&!!data.progresivo;
+  document.getElementById('proActivo255').checked=!!data.progresivo;
   for(const [key,id] of Object.entries(GH_TOPE_FIELDS257))document.getElementById(id).value=data.topes?.[key]??'';
   document.getElementById('tramos255').replaceChildren();
-  if(data.cantidad)data.progresivo?.tramos.forEach(t=>ghTramo255(t));
-  const levels=Array.from({length:6},(_,i)=>String(i+1));
-  host.innerHTML=levels.map(n=>'<fieldset><legend>Nivel '+n+'</legend><div id="cantidad256-'+n+'"></div><button type="button" onclick="ghTramo255({},'+n+')">Agregar tramo de cantidad</button></fieldset>').join('');
-  for(const n of levels)for(const t of data.cantidad?.[n]||[])ghTramo255(t,n);
-  status.textContent=!data.cantidad?'Definí los tramos vigentes y confirmá los cuatro topes antes de cerrar nuevas contrataciones.':Object.keys(GH_TOPE_FIELDS257).every(key=>typeof data.topes?.[key]==='number')?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
+  data.progresivo?.tramos.forEach(t=>ghTramo255(t));
+  const table=Array.isArray(data.tabla_cantidad)?data.tabla_cantidad:[];
+  const fmt=new Intl.NumberFormat('es-AR',{maximumFractionDigits:4});
+  host.innerHTML=table.length?'<table><thead><tr><th>Nivel</th><th>Disponibles</th><th>Cantidad → descuento</th></tr></thead><tbody>'+table.map(r=>'<tr><td>'+esc(r.nivel)+'</td><td>'+esc(r.disponibles)+'</td><td>'+esc(r.tasas.map((t,i)=>(i+1)+' → '+fmt.format(t)+' %').join(' · ')||'Sin funcionalidades contratables')+'</td></tr>').join('')+'</tbody></table>':'Confirmá el tope para consultar la tabla automática.';
+  status.textContent=data.configured?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
   save.disabled=false;
  }catch(e){
   GH_COEF_PACK173=null;host.textContent='No se pudo consultar la configuración.';
@@ -4210,22 +4214,20 @@ async function ghCoefGuardar173(){
   if(!desde.checkValidity()||!tasa.checkValidity())throw Error('Completá todos los campos del tramo.');
   return {desde:desde.valueAsNumber,tasa:tasa.valueAsNumber};
  });
- const cantidad={},topes={};let progresivo=null;
+ const topes={};let progresivo=null;
  try{
   for(const [key,id] of Object.entries(GH_TOPE_FIELDS257)){
    const field=document.getElementById(id);
    if(!field.checkValidity()||!Number.isFinite(field.valueAsNumber))throw Error('Completá los cuatro topes entre 0 y 100 %.');
    topes[key]=field.valueAsNumber;
   }
-  for(let n=1;n<=6;n++){const list=rows('#cantidad256-'+n);if(list.some(t=>t.tasa>topes.cantidad))throw Error('Un tramo supera el tope por cantidad.');if(list.length)cantidad[n]=list}
   if(document.getElementById('proActivo255').checked){const tramos=rows('#tramos255');if(tramos.some(t=>t.tasa>topes.importe))throw Error('Un tramo supera el tope por importe.');progresivo={tramos};}
  }catch(e){status.textContent=e.message;return}
- if(Object.keys(GH_TOPE_FIELDS257).every(k=>topes[k]===GH_COEF_PACK173.topes?.[k])&&JSON.stringify(cantidad)===JSON.stringify(GH_COEF_PACK173.cantidad)&&JSON.stringify(progresivo)===JSON.stringify(GH_COEF_PACK173.progresivo??null)){status.textContent='Sin modificaciones.';return}
- if(!GH_COEF_PACK173.cantidad&&!confirm('¿Reemplazar las condiciones históricas por los tramos ingresados? Los niveles sin tramo aplicable quedarán pendientes.'))return;
+ if(Object.keys(GH_TOPE_FIELDS257).every(k=>topes[k]===GH_COEF_PACK173.topes?.[k])&&JSON.stringify(progresivo)===JSON.stringify(GH_COEF_PACK173.progresivo??null)){status.textContent='Sin modificaciones.';return}
  btn.disabled=true;status.textContent='Guardando descuentos…';
  try{
-  const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,topes,cantidad,progresivo},'POST');
-  GH_COEF_PACK173={revision:r.revision,topes,cantidad,progresivo};
+  const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,topes,progresivo},'POST');
+  GH_COEF_PACK173={revision:r.revision,topes,progresivo,configured:true};
   status.textContent=r.updated?'Guardado para la próxima edición privada.':'Sin modificaciones.';
   ghCotizarRecalcular171();
  }catch(e){status.textContent='No se guardó: '+String(e.message||e);}
@@ -4245,7 +4247,7 @@ function ghCotizarRecalcular171(){
   if(!field)continue;
   const v=Number(field.value||0);
   if(!Number.isSafeInteger(v)||v<0||v>1000){host.textContent='Cantidad inválida para '+label;GH_COTIZACION171='';return;}
-  if(v>0&&!ghCotizarNiveles189(GH_COTIZAR_FUNC_ID189[key]).includes(Number(level))){host.textContent=label+' no está habilitado para el nivel '+level;GH_COTIZACION171='';return;}
+  if(v>0&&!ghCotizarElegibles258(GH_COTIZAR_FUNC_ID189[key]).includes(Number(level))){host.textContent=label+' no está habilitado para el nivel '+level;GH_COTIZACION171='';return;}
   values[key]=v;count+=v;
  }
  const formatos={};
@@ -4253,12 +4255,12 @@ function ghCotizarRecalcular171(){
   const field=document.querySelector('[data-gh-cotizar-formato="'+key+'"]');
   const v=Number(field?.value||0);
   if(!Number.isSafeInteger(v)||v<0){host.textContent='Cantidad inválida para '+label;GH_COTIZACION171='';return;}
-  if(v>0&&!ghCotizarNiveles189('PUBLICIDAD').includes(Number(level))){host.textContent='Publicidad no está habilitada para el nivel '+level;GH_COTIZACION171='';return;}
+  if(v>0&&!ghCotizarElegibles258('PUBLICIDAD').includes(Number(level))){host.textContent='Publicidad no está habilitada para el nivel '+level;GH_COTIZACION171='';return;}
   formatos[key]=v;count+=v;
  }
  const cobertura_funcionalidades={};
  for(const field of document.querySelectorAll('[data-gh-cobertura183]:checked')){
-  if(!ghCotizarNiveles189('PUBLICIDAD').includes(Number(level))){host.textContent='Publicidad no habilitada para este nivel';GH_COTIZACION171='';return;}
+  if(!ghCotizarElegibles258('PUBLICIDAD').includes(Number(level))){host.textContent='Publicidad no habilitada para este nivel';GH_COTIZACION171='';return;}
   const id=field.dataset.ghCobertura183;
   (cobertura_funcionalidades[id]??=[]).push(field.value);count++;
  }
