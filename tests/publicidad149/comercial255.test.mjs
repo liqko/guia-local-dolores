@@ -3,10 +3,12 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,quantityBands256,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityBands256,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
+export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
-const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,levels:{6:{1:0}}},cobertura_publicidad_destinos:[]};
+const unlimited={individual:100,cantidad:100,importe:100,total:100}; // Exclusivamente fixture de prueba.
+const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},cantidad:{6:[{desde:1,tasa:0}]},progresivo:null},cobertura_publicidad_destinos:[]};
 test('Frecuencia heredada, máximo explícito y tres anunciantes distintos',()=>{
  const dist={GUIA:{habilitado:true,cada_tarjetas:2,ciudades:w.exceptions255({D:{maximo:1},E:{cada_tarjetas:3}})}};
  assert.equal(w.distribution255(dist,'GUIA','E').cada_tarjetas,3);
@@ -22,15 +24,18 @@ test('Frecuencia heredada, máximo explícito y tres anunciantes distintos',()=>
 });
 test('Tramos marginales, cero, tope y coeficiente ausente',async()=>{
  const tramos=[{desde:0,tasa:0},{desde:100,tasa:20}];
- assert.throws(()=>w.progressive255({tramos:tramos.slice().reverse(),tope:30}));
- assert.throws(()=>w.progressive255({tramos:[{desde:1,tasa:10},{desde:2,tasa:5}],tope:20}));
- assert.equal(w.netPrice255(350,200,0,w.progressive255({tramos,tope:2})),343);
- w.fixture255(fixed,[]);
+ assert.throws(()=>w.progressive255({tramos:tramos.slice().reverse()},30));
+ assert.throws(()=>w.progressive255({tramos:[{desde:1,tasa:10},{desde:2,tasa:5}]},20));
+ assert.equal(w.netPrice255(350,200,0,w.progressive255({tramos},30),{...unlimited,total:2},350),343);
+ const packet=structuredClone(fixed);
+ w.fixture255(packet,[]);
  const quote=async()=> (await w.commercialQuote254({},{nivel:6,funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{AD_PRUEBA:1}})).json();
  assert.equal((await quote()).total,350);
- fixed.coeficientes.progresivo=w.progressive255({tramos,tope:30});
- assert.equal((await quote()).total,330);
- delete fixed.coeficientes.levels[6][1];assert.equal((await quote()).total,null);
+ packet.coeficientes.progresivo=w.progressive255({tramos},30);
+ assert.equal((await quote()).total,320);
+ packet.coeficientes.cantidad[6][0].desde=2;assert.equal((await quote()).total,null);
+ packet.coeficientes={revision:1,topes:{...unlimited},levels:{6:{1:0}}};
+ assert.equal((await quote()).total,null);assert.equal((await quote()).configuracion_pendiente,true);
 });
 test('Dos cierres sobre la misma revisión sólo comprometen una vez',async()=>{
  let revision='initial';
@@ -54,7 +59,7 @@ test('256 · tramos por nivel, funcionalidad nueva, Publicidad única y base mar
  const cantidad=w.quantityBands256({6:[{desde:1,tasa:0},{desde:2,tasa:10},{desde:3,tasa:25}]});
  for(const desde of [0,1,1.5])assert.throws(()=>w.quantityBands256({6:[{desde:1,tasa:0},{desde,tasa:10}]}));
  const packet=structuredClone(fixed);
- packet.coeficientes={revision:2,cantidad,progresivo:{tope:50,tramos:[{desde:100,tasa:20}]}};
+ packet.coeficientes={revision:2,topes:{...unlimited},cantidad,progresivo:{tramos:[{desde:100,tasa:20}]}};
  packet.reglas={reglas:{NUEVA:{nombre:'Nueva',niveles_habilitados:[6]},EVENTOS_FREE:{activo:true},GRATIS:{activo:true}}};
  Object.assign(packet.precios.precios.funcionalidades,{nueva:{importe:100,descuento_porcentaje:20},gratis:{importe:0},publicidad_short:{importe:50}});
  const visible=w.ghFixedForRole195(packet,{rol:'ADMIN_LOCAL'});
@@ -64,10 +69,10 @@ test('256 · tramos por nivel, funcionalidad nueva, Publicidad única y base mar
  const result=await (await w.commercialQuote254({},body)).json();
  // 100 de nivel + 160 de la nueva + 350 de Publicidad + 200 del adicional.
  assert.equal(result.subtotal,810);
- assert.equal(result.total,Math.round(810*.9-(710*.9-100)*.2));
+ assert.equal(result.total,Math.ceil(810*.9-(710*.9-100)*.2));
  assert(!('coeficientes' in result));
- packet.coeficientes.progresivo.tope=12;
- assert.equal((await (await w.commercialQuote254({},body)).json()).total,Math.round(810*.88));
+ packet.coeficientes.topes.total=12;
+ assert.equal((await (await w.commercialQuote254({},body)).json()).total,Math.ceil(850*.88));
  assert.equal((await w.commercialQuote254({},{...body,funcionalidades:{gratis:1}})).status,400);
  await assert.rejects(w.commercialQuote254({},{...body,nivel:5}),/habilitada/);
 });
@@ -95,4 +100,96 @@ test('256 · precios delegados, niveles autorizados y catálogo sin consultas de
  let reads=0;
  const catalog=await w.getPublicidadCatalogs({get:async()=>{reads++;return {ubicaciones:[{id:'U',modulo:'GUIA'}],categorias:[{id:'C'}]}}});
  assert.equal(reads,1);assert.equal(catalog.ubicaciones.length,1);assert.deepEqual(catalog.categorias,[]);
+});
+
+test('257 · cuatro topes obligatorios, tramos dentro del límite y lectura histórica sin defaults',()=>{
+ for(const invalid of [undefined,null,-1,101,'10',NaN,Infinity]){
+  assert.throws(()=>w.discountCaps257({...unlimited,individual:invalid},true));
+ }
+ assert.deepEqual(w.discountCaps257({individual:0,cantidad:0,importe:0,total:0},true),{individual:0,cantidad:0,importe:0,total:0});
+ const old={revision:7,levels:{6:{1:20}},progresivo:{tope:30,tramos:[{desde:0,tasa:25}]}};
+ const packet=w.coefficientPacket256(old);
+ assert.deepEqual(packet.topes,{individual:null,cantidad:null,importe:null,total:null});
+ assert.equal(packet.cantidad,null);assert.equal(packet.progresivo,null);assert.equal(packet.configured,false);assert(!('levels' in packet));assert.equal(old.progresivo.tope,30);
+ assert.throws(()=>w.quantityBands256({6:[{desde:1,tasa:11}]},10));
+ assert.throws(()=>w.progressive255({tramos:[{desde:0,tasa:11}]},10));
+ assert.deepEqual(w.quantityBands256({6:[{desde:1,tasa:0}]},0),{6:[{desde:1,tasa:0}]});
+ assert.deepEqual(w.progressive255({tramos:[{desde:0,tasa:0}]},0),{tramos:[{desde:0,tasa:0}]});
+});
+test('257 · individual, cantidad, importe y total sobre lista original, incluso sin progresivo',async()=>{
+ const packet=structuredClone(fixed),p=packet.precios.precios;
+ p.niveles[6].descuento_porcentaje=50;p.funcionalidades.publicidad_imagen.descuento_porcentaje=50;
+ p.adicionales.AD_PRUEBA.descuento_porcentaje=50;p.adicionales.AD_PRUEBA.descuento_texto='50% anterior';
+ packet.coeficientes={revision:4,topes:{individual:10,cantidad:20,importe:25,total:100},cantidad:{6:[{desde:1,tasa:20}]},progresivo:{tramos:[{desde:0,tasa:25}]}};
+ const body={nivel:6,funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{AD_PRUEBA:1}};
+ w.fixture255(packet,[]);
+ const quote=async()=> (await w.commercialQuote254({},body)).json();
+ let out=await quote();assert.equal(out.subtotal_lista,350);assert.equal(out.subtotal,315);
+ assert.deepEqual(out.detalle.map(x=>x.importe),[90,45,180]);assert(out.detalle[2].nombre.endsWith('descuento 10%'));
+ // 315 neto, cantidad 20% = 63, importe 25% de (225 * .8) = 45.
+ assert.equal(out.total,207);assert.equal(out.descuento_aplicado,143);
+ packet.coeficientes.topes.total=30;out=await quote();assert.equal(out.total,245);
+ packet.coeficientes.progresivo=null;packet.coeficientes.topes.total=25;out=await quote();assert.equal(out.total,263);assert.equal(out.descuento_aplicado,87);
+ packet.coeficientes.topes.total=0;assert.equal((await quote()).total,350);
+ packet.coeficientes.topes.total=100;packet.coeficientes.cantidad[6][0].tasa=0;packet.coeficientes.topes.cantidad=0;assert.equal((await quote()).total,315);
+ packet.coeficientes.topes.individual=0;assert.equal((await quote()).total,350);
+ packet.coeficientes.progresivo={tramos:[{desde:0,tasa:25}]};packet.coeficientes.topes.importe=25;assert.equal((await quote()).total,288);
+ packet.coeficientes.progresivo=null;
+ delete packet.coeficientes.topes.total;out=await quote();assert.equal(out.total,null);assert.equal(out.configuracion_pendiente,true);
+ // También se impide cerrar sólo el nivel sin topes.
+ const levelOnly=await (await w.commercialQuote254({},{nivel:6,funcionalidades:{}})).json();assert.equal(levelOnly.total,null);
+ assert.equal(w.netPrice255(101,0,100,null,{...unlimited,total:5},101),96);
+ assert.equal(w.netPrice255(100,100,90,null,{...unlimited,cantidad:10},100),90);
+ assert.equal(w.netPrice255(100,100,0,{tramos:[{desde:0,tasa:90}]},{...unlimited,importe:10},100),90);
+});
+test('257 · guardado y lectura en el mismo documento y key, revisiones y permisos',async()=>{
+ const path='/superadmin/sales/coefficients',actor={ok:true,rol:'SUPERADMIN_PRINCIPAL'};
+ w.actor256(actor);
+ let stored={revision:3,levels:{6:{1:10}},progresivo:{tope:20,tramos:[{desde:0,tasa:10}]}};let cached,reads=0,writes=0,cacheWrites=0;
+ const db={get:async(c,id)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');reads++;return stored;},
+ getVersioned:async(c,id)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');return {doc:stored,updateTime:'v'+stored.revision}},
+ patch:async(c,id,data,opts)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');assert.equal(opts.updateTime,'v'+stored.revision);stored=structuredClone(data);writes++;}};
+ const cache={get:async key=>{assert.equal(key,'admin:commercial-coefficients:v173');return cached;},put:async(key,value)=>{assert.equal(key,'admin:commercial-coefficients:v173');cached=structuredClone(value);cacheWrites++;}};
+ const read=()=>w.gldCoefRead173({db,cache});assert.equal((await read()).topes.total,null);await read();assert.equal(reads,1);
+ const request=(body,method='POST')=>w.gldCoefAdmin173({path,request:new Request('https://test.invalid'+path,{method,...(method==='POST'?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}),env:{},cache,db});
+ const payload={revision:3,topes:{individual:10,cantidad:20,importe:25,total:30},cantidad:{6:[{desde:1,tasa:20}]},progresivo:{tramos:[{desde:0,tasa:25}]}};
+ const oldFixed={...fixed,coeficientes:stored};w.fixture255(oldFixed,[]);
+ assert.deepEqual((await (await request(null,'GET')).json()).topes,{individual:null,cantidad:null,importe:null,total:null});
+ assert.equal((await request({...payload,topes:{...payload.topes,total:null}})).status,400);
+ assert.equal((await request({...payload,topes:{...payload.topes,cantidad:19}})).status,400);
+ assert.equal((await request({...payload,topes:{...payload.topes,importe:24}})).status,400);
+ assert.equal(writes,0);
+ assert.equal((await request(payload)).status,200);assert.equal(writes,1);assert.equal(stored.revision,4);assert.deepEqual(stored.topes,payload.topes);assert(!('tope' in stored.progresivo));
+ assert.equal((await read()).revision,4);assert.equal(reads,1);assert.equal(cacheWrites,2);
+ assert.equal((await request(payload)).status,409);
+ assert.equal((await (await request({...payload,revision:4})).json()).updated,false);assert.equal(writes,1);
+ // Hasta que se confirme una nueva edición, GET no presenta el borrador como vigente.
+ assert.equal((await (await request(null,'GET')).json()).revision,3);
+ w.fixture255({...fixed,coeficientes:await read()},[]);
+ assert.deepEqual((await (await request(null,'GET')).json()).topes,payload.topes);
+ w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.calcular','Comercial.contratar']}});
+ assert.equal((await request({...payload,revision:4})).status,403);assert.equal(writes,1);
+});
+test('257 · el cierre recalcula con los mismos topes; sin topes bloquea y conserva contratos históricos',async()=>{
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ const packet=structuredClone(fixed);packet.coeficientes={revision:5,cantidad:{6:[{desde:1,tasa:0}]},topes:{individual:10,cantidad:20,importe:25,total:30},progresivo:null};
+ const aid='A',op='CT_PRUEBA_TOPES_257',previous={nivel:6,funcionalidades:[],contratacion_actual:{operacion_id:'CT_HISTORICA_123',importe:123}};
+ let writes=0;
+ const db={getVersioned:async(c,id)=>({doc:previous,updateTime:'v1'}),get:async()=>({id:aid}),patch:async()=>{writes++;throw Error('No debe escribir una venta pendiente');}};
+ const request=body=>w.gldCerrarContrato185({path:'/superadmin/sales/contracts/close',request:new Request('https://test.invalid/',{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}}),env:{},db,cache:{}});
+ const body={anunciante_id:aid,operacion_id:op,nivel:6,funcionalidades:{},formatos_publicidad:{},adicionales:{}};
+ const quote=async()=> (await w.commercialQuote254({},body)).json();
+ w.fixture255(packet,[]);assert.equal((await quote()).total,100);
+ delete packet.coeficientes.topes.total;assert.equal((await quote()).total,null);assert.equal((await request(body)).status,409);assert.equal(writes,0);
+ const replay=await (await request({...body,operacion_id:'CT_HISTORICA_123'})).json();assert.equal(replay.importe,123);assert.equal(replay.updated,false);assert.equal(writes,0);
+ packet.coeficientes.topes.total=5;packet.precios.precios.niveles[6].descuento_porcentaje=50;
+ const calculated=await quote();assert.equal(calculated.total,95);
+ w.closureFixture257();let saved;
+ db.patch=async(c,id,data,opts)=>{assert.equal(c,'anunciantes_administracion');assert.equal(id,aid);assert.equal(opts.updateTime,'v1');writes++;saved={...previous,...data};return saved;};
+ const closeBody={...body,revision_precios:calculated.revision_precios,revision_tarifaria:calculated.revision_comercial,revision_reglas:calculated.revision_reglas};
+ // La proyección y la vigencia se simulan, no el cálculo ni el cierre.
+ const close=async payload=>w.gldCerrarContrato185({path:'/superadmin/sales/contracts/close',request:new Request('https://test.invalid/',{method:'POST',body:JSON.stringify(payload),headers:{'content-type':'application/json'}}),env:{},db,cache:{put:async()=>{}}});
+ await assert.rejects(close({...closeBody,revision_tarifaria:4}),/Actualizá el presupuesto/);assert.equal(writes,0);
+ const result=await (await close(closeBody)).json();
+ assert.equal(result.success,true);assert.equal(result.importe,calculated.total);assert.equal(saved.contratacion_actual.importe,calculated.total);assert.equal(saved.contratacion_actual.descuento_aplicado,calculated.descuento_aplicado);assert.equal(writes,1);
 });
