@@ -94,3 +94,24 @@ console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, t
  assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:true,permite_short:false,permite_carrusel:false}));
  console.log('PASS publicidad 255 · composición, Shorts, rotación, campañas y continuidad');
 }
+
+
+async function presentation150(read,assert){
+ const c={};for(const path of ['plataforma/planes-resumen.js','plataforma/planes-funcionalidades.js'])new Function('globalThis',read(path))(c);
+ const fmt=c.GLD_PLANES_RESUMEN,groups=fmt.sections({numero:6,servicios_iconos_habilitados:true,adicionales_habilitados:true,sedes_publicadas_max:0,contactos_visibles_max:0,logo_habilitado:true,gold_habilitado:true});
+ assert.equal(groups.map(x=>x.title).join('|'),'Información del anunciante|Información de cada sede|Distintivos e insignias');
+ const rendered=fmt.renderGroups(groups);assert(rendered.includes('<h4>Información de cada sede</h4>'));assert(rendered.includes('<strong>Prestaciones</strong>'));assert(!rendered.includes('Información adicional'));assert(rendered.includes('Todas las sedes habilitadas'));
+ const detail=c.GLD_FUNCIONALIDADES_RESUMEN.detail('PUBLICIDAD',{activas_max:123,guardadas_max:456,carrusel_imagenes_min:3,carrusel_imagenes_max:5});assert(!detail.includes('123')&&!detail.includes('456'));assert(detail.includes('Guía incluida'));
+ const h=read('plataforma/administracion.html'),range=(a,b)=>{const i=h.indexOf(a),j=h.indexOf(b,i+1);assert(i>=0&&j>i);return h.slice(i,j);};
+ assert(!range('function ghRenderResumenNiveles108','async function ghCargarResumenNiveles').includes('Parámetros generales de carga'));
+ const host={innerHTML:''},state={revision:7,precios:{niveles:{},funcionalidades:{eventos_vip:{importe:40}},adicionales:{ROT:{nombre:'Rotación',modalidad_cobro:'contratacion',importe:20},DEST:{nombre:'Cobertura',modalidad_cobro:'funcionalidad_destino',importe:30}},texto_comercial:[{titulo:'texto aprobado'}]}};
+ new Function('document','GH_PRECIOS_ESTADO162','GH_COBERTURA_DESTINOS183','esc',range('function ghCotizarAdicionalesArmar181','let GH_COTIZA_SEQ173')+';ghCotizarAdicionalesArmar181();')({getElementById:()=>host},state,[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'},{id:'PROMOCIONES',nombre:'Promociones'}],s=>String(s??''));
+ assert(host.innerHTML.includes('type="checkbox" value="1" data-gh-adicional181="ROT"'));assert(host.innerHTML.includes('checked disabled> Guía'));assert(!host.innerHTML.includes('Promociones'));
+ const sent=[],inputs=[],nodes=new Map(),doc={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}};
+ const save=new Function('document','GH_PRECIOS_ESTADO162','GH_PRECIOS_ESQUEMA162','ghCommercialPermission125','ghLeerPrecioCampo162','ghAdLeer176','ghTextoComercialLeer150','ghAdminRequest_','ghRenderResumenFuncionesVentas','ghRenderResumenNiveles108','ghAdRender176','GH_FIXED_PACKET169','structuredClone',range('const GH_PRECIOS_SEGMENTOS162','async function ghCargarPrecios162')+';return ghGuardarTodosPrecios162;')(doc,state,['eventos_vip','publicidad_imagen'],()=>true,(key)=>{inputs.push(key);return {importe:100};},()=>{throw Error('No leer borrador ajeno');},()=>{throw Error('No leer texto ajeno');},async(path,payload)=>{sent.push({path,payload});return {success:true,revision:8,updated:true};},()=>{},()=>{},()=>{},null,x=>JSON.parse(JSON.stringify(x)));
+ await save('niveles');assert.equal(sent.length,1,doc.getElementById('ghTodosPreciosStatus162').textContent);assert.equal(sent[0].payload.revision,7);assert.equal(sent[0].payload.precios.funcionalidades.eventos_vip.importe,40);assert.equal(sent[0].payload.precios.adicionales.ROT.importe,20);assert.equal(inputs.length,6);
+ await save('niveles');assert.equal(sent.length,1);
+ console.log('PASS #150 presentación compartida, contratación binaria, cobertura y guardado aislado sin escrituras redundantes');
+}
+
+presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.error(e);process.exitCode=1;});
