@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
-export {quantityBands256,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
+export function actor256(actor){verifyAdmin=async()=>actor}
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,quantityBands256,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 `).toString('base64'));
 const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,levels:{6:{1:0}}},cobertura_publicidad_destinos:[]};
@@ -79,4 +80,19 @@ test('256 · preparación única del inventario con desglose, derechos comprados
  for(let i=0;i<2;i++)await w.prepareRights255(db,{get:async()=>({})});
  assert.deepEqual([reads,writes,doc.rights.length],[1,1,2]);
  assert.deepEqual(doc.rights.map(x=>[x.right.images,x.right.shorts,x.right.legacy]),[[7,2,0],[0,0,3]]);
+});
+test('256 · precios delegados, niveles autorizados y catálogo sin consultas de categorías',async()=>{
+ const actor={ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.calcular']}};
+ w.actor256(actor);
+ w.fixture255({...fixed,reglas:{revision:1,reglas:{NUEVA:{nombre:'Nueva',niveles_habilitados:[4]}}}},[]);
+ const ctx={path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/'),env:{}};
+ const prices=await (await w.gldRutaPreciosAdmin162(ctx)).json();
+ assert.deepEqual(prices.servicios_comerciales.find(s=>s.key==='nueva').niveles,[4]);
+ assert(!('coeficientes' in prices));
+ assert.equal((await w.gldCoefAdmin173({...ctx,path:'/superadmin/sales/coefficients'})).status,403);
+ actor.permisos.acciones=[];
+ assert.equal((await w.gldRutaPreciosAdmin162(ctx)).status,403);
+ let reads=0;
+ const catalog=await w.getPublicidadCatalogs({get:async()=>{reads++;return {ubicaciones:[{id:'U',modulo:'GUIA'}],categorias:[{id:'C'}]}}});
+ assert.equal(reads,1);assert.equal(catalog.ubicaciones.length,1);assert.deepEqual(catalog.categorias,[]);
 });

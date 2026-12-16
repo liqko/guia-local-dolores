@@ -2476,10 +2476,12 @@ async function getEventosCatalogs(cache) {
 async function getActividadesCatalogs(cache) {
   return await cache.get(KEYS.actividades) || { categorias: [], lugares: [] };
 }
-async function getPublicidadCatalogs(/** @type {any} */ cache) {
-  const [packetRaw,guide,events,activities,promos]=await Promise.all([cache.get(KEYS.publicidad),cache.get(KEYS.commerce),cache.get(KEYS.eventos),cache.get(KEYS.actividades),cache.get(KEYS.promos)]);
+async function getPublicidadCatalogs(/** @type {any} */ cache,withCategories=false) {
+  const packetRaw=await cache.get(KEYS.publicidad);
   const packet=packetRaw||{categorias:[],ubicaciones:[],prioridades:[]};
   const ubicaciones=(packet.ubicaciones||[]).filter(active3).map((/** @type {any} */ u)=>({...u,ubicacion_id:text(u.ubicacion_id||u.id),nombre_visible:text(u.nombre_visible||u.nombre||u.modulo||u.ubicacion_id)}));
+  if(!withCategories)return {ubicaciones,prioridades:packet.prioridades||[],categorias:[]};
+  const [guide,events,activities,promos]=await Promise.all([cache.get(KEYS.commerce),cache.get(KEYS.eventos),cache.get(KEYS.actividades),cache.get(KEYS.promos)]);
   const sources={GUIA:guide,ANUNCIANTES:guide,COMERCIOS:guide,EVENTO:events,EVENTOS:events,ACTIVIDAD:activities,ACTIVIDADES:activities,PROMO:promos,PROMOS:promos,PROMOCIONES:promos};
   const native=new Map(),ready=new Set();
   for(const u of ubicaciones){
@@ -9526,7 +9528,7 @@ function sortRows(rows) {
 /** @param {{cache:GLDReadWriteCache231,tipo:string,cityId?:string}} options */
 async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
-  if(t==='publicidad_ubicaciones'||t==='publicidad_categorias'){const p=await getPublicidadCatalogs(cache);return {success:true,tipo:t,results:t==='publicidad_ubicaciones'?p.ubicaciones:p.categorias,source:'kv'};}
+  if(t==='publicidad_ubicaciones'||t==='publicidad_categorias'){const p=await getPublicidadCatalogs(cache,t==='publicidad_categorias');return {success:true,tipo:t,results:t==='publicidad_ubicaciones'?p.ubicaciones:p.categorias,source:'kv'};}
   if (!def) return { success: false, message: "Catálogo no reconocido." };
   const packet2 = await cache.get(ADMIN_KEY2) || {};
   const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
@@ -9902,7 +9904,7 @@ async function gldRutaPreciosAdmin162(ctx){
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
   if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
-  return json({success:true,revision:packet.revision,precios:packet.precios,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
+  return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas),reglas:fixed.reglas,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);

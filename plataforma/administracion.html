@@ -475,17 +475,18 @@ async function ghRegularizarVigencias155(ejecutar){
   let j;do{j=await ghAdminRequest_('/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:GH_REG_PLAN155,lote:50},'POST');if(!j?.success)throw Error(j?.message||'No se pudo regularizar.');if(out)out.textContent='Procesados: '+j.procesados+' · Escrituras: '+j.escrituras+' · Pendientes: '+j.pendientes;}while(j.pendientes>0&&j.procesados>0);
  }catch(e){if(out)out.textContent=e?.message||'No se pudo completar.';}
 }
+function ghServicios256(services){
+ if(!Array.isArray(services))return;
+ GH_FUNCIONALIDADES_COMERCIALES.splice(1,Infinity,...services.map(s=>[s.key,GLD_FUNCIONALIDADES_RESUMEN.names[s.id]||s.nombre]));
+ GH_PRECIOS_ESQUEMA162.splice(1,Infinity,...services.filter(s=>s.id!=='PUBLICIDAD').map(s=>s.key),'publicidad_imagen','publicidad_carrusel','publicidad_short');
+ for(const s of services)GH_COTIZAR_FUNC_ID189[s.key]=s.id;
+}
 function ghFixedApply195(j){
  GH_FIXED_PACKET169=j;
  GH_COBERTURA_DESTINOS183=j.cobertura_publicidad_destinos||[];
  for(const [tipo,rows]of Object.entries(j.catalogos||{}))if(Array.isArray(rows))GH_CATALOG_CACHE[tipo]=rows;
  GH_FUNC_GLOBAL166=j.reglas;if(j.precios?.precios)GH_PRECIOS_ESTADO162=j.precios;
- if(Array.isArray(j.servicios_comerciales)){
-  const services=j.servicios_comerciales;
-  GH_FUNCIONALIDADES_COMERCIALES.splice(1,Infinity,...services.map(s=>[s.key,GLD_FUNCIONALIDADES_RESUMEN.names[s.id]||s.nombre]));
-  GH_PRECIOS_ESQUEMA162.splice(1,Infinity,...services.filter(s=>s.id!=='PUBLICIDAD').map(s=>s.key),'publicidad_imagen','publicidad_carrusel','publicidad_short');
-  for(const s of services)GH_COTIZAR_FUNC_ID189[s.key]=s.id;
- }
+ ghServicios256(j.servicios_comerciales);
  if(j.vigencias)GH_VIGENCIAS155=j.vigencias;
 }
 function ghDailyApply195(j){
@@ -2326,7 +2327,7 @@ async function detalleAnu(id){
     const j=await api('detalle_anunciante',{anunciante_id:id});
     GH_AD_SUPPORTED147=j.publicidad_reglas_version===147;
     GH_AD_CAMPAIGN_SUPPORTED246=j.publicidad_campanias_version===1;
-    const catalogTypes=['niveles_anunciante','segmentos','categorias','funcionalidades','actividades_clave','acciones','nodos','publicidad_ubicaciones','publicidad_categorias'];
+    const catalogTypes=['niveles_anunciante','segmentos','categorias','funcionalidades','actividades_clave','acciones','nodos','publicidad_ubicaciones'];
     const catalogResults=await Promise.allSettled(catalogTypes.map(tipo=>api('listar_catalogo',{tipo})));
     const [nivJ,segJ,catJ,funJ,actJ,accJ,nodoJ]=catalogResults.map((r,i)=>r.status==='fulfilled'?r.value:{results:GH_CATALOG_CACHE[catalogTypes[i]]||[]});
     catalogResults.forEach((r,i)=>{if(r.status==='fulfilled')GH_CATALOG_CACHE[catalogTypes[i]]=r.value.results||[];});
@@ -3990,6 +3991,8 @@ async function ghCargarPrecios162(){
  if(!j.success||!j.precios||!Number.isSafeInteger(j.revision))
   throw Error('No se pudieron confirmar los precios guardados. No se habilita el guardado.');
  GH_PRECIOS_ESTADO162={precios:j.precios,revision:j.revision};
+ if(j.reglas?.reglas)GH_FUNC_GLOBAL166=j.reglas;
+ ghServicios256(j.servicios_comerciales);
  GH_COBERTURA_DESTINOS183=Array.isArray(j.cobertura_publicidad_destinos)?j.cobertura_publicidad_destinos:[];
 }
 let GH_COTIZACION171='';
