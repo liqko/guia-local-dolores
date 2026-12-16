@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 256             ║
-// ║          VERSIÓN 256 · PUBLICIDAD                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 257             ║
+// ║          VERSIÓN 257 · PUBLICIDAD                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '256';
+const WORKER_VERSION = '257';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -10222,23 +10222,40 @@ function services256(/** @type {any} */ rules){
   return {id,key,nombre:String(rule?.nombre||id),activo:rule?.activo!==false,niveles:Array.isArray(rule?.niveles_habilitados)?rule.niveles_habilitados:[5,6]};
  });
 }
-function quantityBands256(/** @type {any} */ raw){
+const discountCapKeys257=['individual','cantidad','importe','total'];
+/** @param {unknown} n @returns {n is number} */
+function validDiscountCap257(n){return typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=100;}
+function discountCaps257(/** @type {any} */ raw,required=false){
+ const topes={individual:null,cantidad:null,importe:null,total:null};
+ for(const key of discountCapKeys257){
+  const value=raw?.[key];
+  if(validDiscountCap257(value))topes[key]=value;
+  else if(required||value!=null)throw Error('Completá los cuatro topes de descuento entre 0 y 100 %. Revisá el tope '+key+'.');
+ }
+ return topes;
+}
+function discountCapsReady257(/** @type {any} */ topes){return discountCapKeys257.every(k=>validDiscountCap257(topes?.[k]));}
+function quantityBands256(/** @type {any} */ raw,/** @type {number|null} */ tope=null){
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||!Object.keys(raw).length)throw Error('Definí los tramos de cantidad por nivel.');
  return Object.fromEntries(Object.entries(raw).map(([level,rows])=>{
   if(!/^[1-6]$/.test(level)||!Array.isArray(rows)||!rows.length)throw Error('Revisá el nivel y sus tramos.');
   let from=0,rate=0;
   return [level,rows.map(r=>{
-   if(!Number.isSafeInteger(r?.desde)||r.desde<=from||typeof r.tasa!=='number'||!Number.isFinite(r.tasa)||r.tasa<rate||r.tasa>100||Math.abs(Math.round(r.tasa*100)-r.tasa*100)>1e-7)
-    throw Error('Las cantidades deben crecer y las tasas entre 0 y 100 no pueden disminuir. Usá hasta dos decimales.');
+   if(!Number.isSafeInteger(r?.desde)||r.desde<=from||typeof r.tasa!=='number'||!Number.isFinite(r.tasa)||r.tasa<rate||r.tasa>(tope??100)||Math.abs(Math.round(r.tasa*100)-r.tasa*100)>1e-7)
+    throw Error('Las cantidades deben crecer y las tasas no pueden disminuir ni superar el tope por cantidad (entre 0 y 100 %). Usá hasta dos decimales.');
    from=r.desde;rate=r.tasa;return {desde:from,tasa:rate};
   })];
  }));
 }
 function coefficientPacket256(/** @type {any} */ saved){
  const revision=isQuotaInteger231(saved?.revision)?saved.revision:0;
- if(saved?.cantidad)return {revision,cantidad:quantityBands256(saved.cantidad),progresivo:progressive255(saved.progresivo),configured:true};
- // Mantener la lectura exacta de las condiciones anteriores hasta su reemplazo explícito.
- return {revision,levels:saved?.levels||{},progresivo:progressive255(saved?.progresivo),configured:!!saved?.levels};
+ const topes=discountCaps257(saved?.topes);
+ const complete=discountCapsReady257(topes);
+ const current=progressive255(saved?.progresivo,complete?topes.importe:null);
+ // El antiguo tope sólo se conserva para consulta de condiciones anteriores; no se convierte ni se aplica a nuevas ventas.
+ const progresivo=current&&!complete&&validDiscountCap257(saved?.progresivo?.tope)?{...current,tope:saved.progresivo.tope}:current;
+ if(saved?.cantidad)return {revision,topes,cantidad:quantityBands256(saved.cantidad,complete?topes.cantidad:null),progresivo,configured:true};
+ return {revision,topes,levels:saved?.levels||{},progresivo,configured:!!saved?.levels};
 }
 // La capacidad mide espacios de la edición, nunca impresiones.
 const adModules255={GUIA:['guide','results','anunciante_id'],EVENTOS:['events','events','evento_id'],ACTIVIDADES:['activities','actividades','actividad_id']};
@@ -10258,23 +10275,24 @@ function exceptions255(/** @type {any} */ raw){
   return [city,{...(v.habilitado===undefined?{}:{habilitado:v.habilitado}),...(v.cada_tarjetas==null?{}:{cada_tarjetas:v.cada_tarjetas}),maximo:v.maximo??null}];
  }));
 }
-function progressive255(/** @type {any} */ raw){
+function progressive255(/** @type {any} */ raw,/** @type {number|null} */ tope=null){
  if(raw==null)return null;
- const rate=(/** @type {unknown} */ n)=>typeof n==='number'&&Number.isFinite(n)&&n>=0&&n<=100;
- if(!rate(raw.tope)||!Array.isArray(raw.tramos)||!raw.tramos.length)throw Error('Completá los tramos y el tope global.');
+ if(!Array.isArray(raw.tramos)||!raw.tramos.length)throw Error('Completá los tramos por importe.');
  let from=-1,percent=0;
  const tramos=raw.tramos.map((/** @type {any} */ r)=>{
-  if(!Number.isSafeInteger(r?.desde)||r.desde<=from||!rate(r.tasa)||r.tasa<percent)throw Error('Los umbrales deben aumentar y las tasas no pueden disminuir.');
+  if(!Number.isSafeInteger(r?.desde)||r.desde<=from||!validDiscountCap257(r.tasa)||r.tasa<percent||r.tasa>(tope??100))throw Error('Los umbrales deben aumentar y las tasas no pueden disminuir ni superar el tope por importe.');
   from=r.desde;percent=r.tasa;return {desde:from,tasa:percent};
  });
- return {tope:raw.tope,tramos};
+ return {tramos};
 }
-function netPrice255(/** @type {number} */ base,/** @type {number} */ additional,/** @type {number} */ rate,/** @type {any} */ config){
- if(!config)return Math.round(base*(100-rate)/100);
- const net=additional*(100-rate)/100;
- let benefit=base*rate/100;
- for(const [i,t] of config.tramos.entries())benefit+=Math.max(0,Math.min(net,config.tramos[i+1]?.desde??net)-t.desde)*t.tasa/100;
- return Math.round(base-Math.min(benefit,base*config.tope/100));
+function netPrice255(/** @type {number} */ base,/** @type {number} */ additional,/** @type {number} */ rate,/** @type {any} */ config,/** @type {any} */ topes,/** @type {number} */ original){
+ if(!discountCapsReady257(topes))throw Error('Faltan los cuatro topes comerciales.');
+ const quantityRate=Math.min(rate,topes.cantidad);
+ const net=additional*(100-quantityRate)/100;
+ let benefit=base*quantityRate/100;
+ if(config)for(const [i,t] of config.tramos.entries())benefit+=Math.max(0,Math.min(net,config.tramos[i+1]?.desde??net)-t.desde)*Math.min(t.tasa,topes.importe)/100;
+ // Redondeo monetario único hacia arriba: el peso entero no puede exceder ninguno de los descuentos aplicados.
+ return Math.min(original,Math.ceil(Math.max(base-benefit,original*(100-topes.total)/100)));
 }
 function adRight255(/** @type {any} */ admin,/** @type {any} */ catalog){
  const c=publicityContractV101(admin);
@@ -10401,7 +10419,7 @@ async function waitAd255(/** @type {any} */ ctx,/** @type {any} */ auth,/** @typ
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>}} options */
 async function gldCoefRead173({cache,db}){
  const found=await cache.get(GLD_COEF_KEY173);
- if(Number.isSafeInteger(found?.revision)&&(found.cantidad||found.levels))return found;
+ if(Number.isSafeInteger(found?.revision)&&(found.cantidad||found.levels))return coefficientPacket256(found);
  const saved=await db.get('configuracion_plataforma','COEFICIENTES_COMERCIALES');
  const normalized=coefficientPacket256(saved);
  await cache.put(GLD_COEF_KEY173,normalized);
@@ -10419,19 +10437,19 @@ async function gldCoefAdmin173(ctx){
    const fixed=await ghConfirmedFixed195(env);
    const coef=fixed.coeficientes;
    if(!coef||!Number.isSafeInteger(coef.revision))throw httpError('Los coeficientes no están incluidos en la edición privada confirmada.',503);
-   return json({success:true,...coef,source:'private-daily'});
+   return json({success:true,...coefficientPacket256(coef),source:'private-daily'});
   }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
-  let cantidad,progresivo;try{cantidad=quantityBands256(payload?.cantidad);progresivo=progressive255(payload?.progresivo)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
+  let cantidad,progresivo,topes;try{topes=discountCaps257(payload?.topes,true);cantidad=quantityBands256(payload?.cantidad,topes.cantidad);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
   const version=await db.getVersioned('configuracion_plataforma','COEFICIENTES_COMERCIALES');
   const prev=coefficientPacket256(version.doc);
   if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
    return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
   if(!Object.hasOwn(payload,'progresivo'))throw httpError('Confirmá explícitamente la regla por importe.',400);
-  if(prev.cantidad&&GLD_BUSINESS143.equal(cantidad,prev.cantidad)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
+  if(prev.cantidad&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(cantidad,prev.cantidad)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
    return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
-  const next={revision:prev.revision+1,cantidad,progresivo,configured:true,actualizado_en:new Date().toISOString()};
+  const next={revision:prev.revision+1,topes,cantidad,progresivo,configured:true,actualizado_en:new Date().toISOString()};
   await commercialPatch254(db,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,version);
   await cache.put(GLD_COEF_KEY173,next);
   return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
@@ -10491,8 +10509,9 @@ async function commercialQuote254(env,body){
  if(!extras||typeof extras!=='object'||Array.isArray(extras)||Object.keys(extras).length>150||
     Object.values(extras).some(q=>!Number.isSafeInteger(q)||q<0||q>1000))
   return json({success:false,message:'Cantidades de adicionales inválidas'},400);
- const {precios:prices,coeficientes:coeff}=fixed;
- if(!prices?.precios||!coeff||(!coeff.cantidad&&!coeff.levels)||!Number.isSafeInteger(prices.revision)||!Number.isSafeInteger(coeff.revision))throw httpError('Catálogo comercial todavía no preparado.',503);
+ const {precios:prices,coeficientes:storedCoeff}=fixed;
+ if(!prices?.precios||!storedCoeff||(!storedCoeff.cantidad&&!storedCoeff.levels)||!Number.isSafeInteger(prices.revision)||!Number.isSafeInteger(storedCoeff.revision))throw httpError('Catálogo comercial todavía no preparado.',503);
+ const coeff=coefficientPacket256(storedCoeff),topes=coeff.topes,capsReady=discountCapsReady257(topes);
  const p=prices.precios;
  let subtotal=0;
  let rotation=false,additional=0,levelNet=0,lista=0;
@@ -10500,11 +10519,14 @@ async function commercialQuote254(env,body){
  const rows=[];
  let incomplete=false;
  /** @param {string} name */
- function pushRow(name,/** @type {(GLDPriceRow228)|(GLDAdditionalPrice228)} */ price,quantity=1){
+ function pushRow(name,/** @type {(GLDPriceRow228)|(GLDAdditionalPrice228)} */ price,quantity=1,showDiscount=false){
   if(price?.importe===null||price?.importe===undefined){incomplete=true;rows.push({nombre:name,cantidad:quantity,importe:null});return}
-  const discount=price.descuento_porcentaje??0;
+  const nominal=price.descuento_porcentaje??0;
+  // Sin topes confirmados, mostrar sólo precio de lista provisional; nunca autorizar total.
+  const discount=capsReady?Math.min(nominal,topes.individual):0;
   lista+=price.importe*quantity;
-  const amount=coeff.progresivo?price.importe*quantity*(100-discount)/100:Math.round(price.importe*quantity*(100-discount)/100);
+  const amount=price.importe*quantity*(100-discount)/100;
+  if(showDiscount&&discount>0)name+=' · '+(discount===nominal&&price.descuento_texto?price.descuento_texto:'descuento '+discount+'%');
   if('modalidad_cobro' in price)additional+=amount;
   if(!Number.isSafeInteger(lista)||!Number.isFinite(amount)||amount<0)throw Error('Subtotal fuera de rango');
   subtotal+=amount;rows.push({nombre:name,cantidad:quantity,importe:amount});
@@ -10538,7 +10560,7 @@ async function commercialQuote254(env,body){
       extra.asociacion_id==='eventos_free'?false:items[extra.asociacion_id]>0;
     if(!applicable)throw Error('El adicional '+extra.nombre+' requiere contratar la funcionalidad asociada.');
    }
-   pushRow('Adicional · '+extra.nombre+((extra.descuento_porcentaje??0)>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,quantity);
+   pushRow('Adicional · '+extra.nombre,extra,quantity,true);
   }
   for(const [id,selected] of Object.entries(destinosCobertura)){
    if(!selected.length)continue;
@@ -10549,7 +10571,7 @@ async function commercialQuote254(env,body){
     throw Error('La cobertura adicional no está habilitada para el nivel seleccionado.');
    if(!allowedFormats.some(k=>formats[k]>0))throw Error('Para ampliar cobertura tenés que contratar un formato publicitario.');
    const names=selected.map((/** @type {string} */ id)=>{const destination=destinations.find(x=>x.id===id);if(!destination)throw Error('Destinos de cobertura inválidos');return destination.nombre;});
-   pushRow('Cobertura · '+names.join(' y ')+((extra.descuento_porcentaje??0)>0?(extra.descuento_texto?' · '+extra.descuento_texto:' · descuento '+extra.descuento_porcentaje+'%'):''),extra,selected.length);
+   pushRow('Cobertura · '+names.join(' y '),extra,selected.length,true);
   }
  }catch(e){return json({success:false,message:errorMessage227(e)},400)}
  // Los tres formatos cuentan como una única funcionalidad para el coeficiente.
@@ -10557,8 +10579,8 @@ async function commercialQuote254(env,body){
  const legacy=!coeff.cantidad;
  const percentage=!count?0:legacy?(selected.every(s=>serviceKeys256.has(s.id))?coeff.levels?.[String(level)]?.[String(count)]:null):
   coeff.cantidad[String(level)]?.filter((/** @type {any} */ t)=>t.desde<=count).at(-1)?.tasa;
- const ready=typeof percentage==='number'&&Number.isFinite(percentage)&&percentage>=0&&percentage<=100;
- const final=!incomplete&&ready?netPrice255(subtotal,legacy?additional:subtotal-levelNet,percentage,coeff.progresivo):null;
+ const ready=capsReady&&validDiscountCap257(percentage);
+ const final=!incomplete&&ready?netPrice255(subtotal,legacy?additional:subtotal-levelNet,percentage,coeff.progresivo,topes,lista):null;
  return json({success:true,subtotal_lista:incomplete?null:lista,subtotal:incomplete?null:Math.round(subtotal),total:final,descuento_aplicado:final!==null?lista-final:null,revision_reglas:fixed.reglas?.revision,
   rotacion_creatividades:rotation,configuracion_pendiente:!ready,precios_pendientes:incomplete,revision_comercial:coeff.revision,revision_precios:prices.revision,detalle:rows});
 }
