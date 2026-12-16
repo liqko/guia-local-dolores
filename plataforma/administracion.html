@@ -4144,8 +4144,8 @@ async function ghCoefCargar173(force=false){
  host.dataset.loading='1';status.textContent='Consultando coeficientes…';
  try{
   const confirmed=GH_FIXED_PACKET169?.coeficientes;
-  const data=!force&&(confirmed?.cantidad||confirmed?.levels)&&Number.isSafeInteger(confirmed.revision)?confirmed:await ghAdminRequest_('/sales/coefficients');
-  if(!(data?.cantidad||data?.levels)||!Number.isSafeInteger(data.revision))throw Error('Los coeficientes no están incluidos en la edición privada confirmada.');
+  const data=!force&&Number.isSafeInteger(confirmed?.revision)?confirmed:await ghAdminRequest_('/sales/coefficients');
+  if(!Number.isSafeInteger(data?.revision))throw Error('Los coeficientes no están incluidos en la edición privada confirmada.');
   GH_COEF_PACK173=data;
   document.getElementById('proActivo255').checked=!!data.cantidad&&!!data.progresivo;
   for(const [key,id] of Object.entries(GH_TOPE_FIELDS257))document.getElementById(id).value=data.topes?.[key]??'';
@@ -4154,12 +4154,7 @@ async function ghCoefCargar173(force=false){
   const levels=Array.from({length:6},(_,i)=>String(i+1));
   host.innerHTML=levels.map(n=>'<fieldset><legend>Nivel '+n+'</legend><div id="cantidad256-'+n+'"></div><button type="button" onclick="ghTramo255({},'+n+')">Agregar tramo de cantidad</button></fieldset>').join('');
   for(const n of levels)for(const t of data.cantidad?.[n]||[])ghTramo255(t,n);
-  if(!data.cantidad&&data.configured!==false){
-   const old=levels.map(n=>'Nivel '+n+': '+Object.entries(data.levels[n]||{}).filter(([,v])=>v!=null).map(([c,v])=>c+' → '+v+' %').join(', ')).join(' · ');
-   const extra=data.progresivo?' Adicionales anteriores, tope '+data.progresivo.tope+' %: '+data.progresivo.tramos.map(t=>'desde $'+t.desde+' → '+t.tasa+' %').join(', '):'';
-   host.insertAdjacentHTML('afterbegin','<p>Condiciones anteriores por cantidad exacta, solo para consulta. Ingresá explícitamente las nuevas tasas.</p><p>'+esc(old+extra)+'</p>');
-  }
-  status.textContent=Object.keys(GH_TOPE_FIELDS257).every(key=>typeof data.topes?.[key]==='number')?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
+  status.textContent=!data.cantidad?'Definí los tramos vigentes y confirmá los cuatro topes antes de cerrar nuevas contrataciones.':Object.keys(GH_TOPE_FIELDS257).every(key=>typeof data.topes?.[key]==='number')?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
   save.disabled=false;
  }catch(e){
   GH_COEF_PACK173=null;host.textContent='No se pudo consultar la configuración.';

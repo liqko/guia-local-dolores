@@ -40,7 +40,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     const publicidadMontada=!!pub?.open&&pub.contains(adPanel)&&!adPanel.hidden&&document.querySelectorAll('#ghPublicidadAdicionalesCfg176').length===1;
     const guardadoEnSegmento=pub.contains(document.getElementById('ghGuardarPublicidad162'))&&document.getElementById('ghVentasValores').contains(document.getElementById('ghGuardarTodosPrecios162'));
     // Contrato 257: sin valores inventados; guardado por la ruta existente y recarga de edición confirmada.
-    const coefRequests=[];const beforeCoef={revision:4,levels:{6:{1:10}},progresivo:{tope:30,tramos:[{desde:0,tasa:15}]}};
+    const coefRequests=[];const beforeCoef={revision:4,topes:{individual:null,cantidad:null,importe:null,total:null},cantidad:null,progresivo:null,configured:false};
     let coefConfirmed=structuredClone(beforeCoef);
     GH_COEF_PACK173=null;GH_FIXED_PACKET169=null;
     const prevRequest=ghAdminRequest_,prevRecalc=ghCotizarRecalcular171,prevConfirm=window.confirm;

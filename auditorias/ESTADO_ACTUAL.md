@@ -1,3 +1,8 @@
+## 16/12/2026 — #170 · Worker 257 · Depuración del cálculo comercial
+
+- Base candidato `068225326ddf29369b3469961e3a2140e0e3a209` y main `abae24c6b60204b08de6325909add3510a5fe7e9`. Se elimina físicamente la proyección de la matriz anterior, su rama de cálculo y base marginal alternativa, la lectura/proyección del antiguo tope, las referencias a la matriz en caché, cotización y recuperación, la acumulación de adicionales exclusiva del cálculo retirado y su visualización administrativa. Una sola cotización por tramos y cuatro topes; sin tramos confirmados no se autoriza un total nuevo, ni siquiera sólo nivel. Datos fuente históricos, key, documento, derechos, revisión y reintentos idempotentes conservados; ninguna mutación productiva. No se convierten porcentajes históricos.
+- Worker 257: 1618035 → 1617417 bytes UTF-8 (−618); 22417 → 22410 líneas de texto, contando segmento final. Versión sin incremento. Ajustes estrictamente dependientes en editor y fixtures comerciales/edición privada. Comprobación aislada de normalización histórica, conservación de datos, tope acumulado y progresivo deshabilitado sobre las funciones reales modificadas: aprobada. Controles afectados y obligatorios CI pendientes de resultado. Sin integración, instalación ni publicación; #150/#168 permanece abierto funcionalmente.
+
 ## 16/12/2026 — #150/#168 · Worker 257 candidato · Topes comerciales exclusivamente
 
 - Base main `abae24c6b60204b08de6325909add3510a5fe7e9`, Worker 256 oficial/instalado según último asiento (blob `e47f8499f34065f565c3808ba541deda7b668dc8`). Rama `fix/150-168-topes-descuentos-257`. Worker 257 en la única ruta `worker/worker.txt`, blob `fdc8fa08a6577f017aa73aa6d65ab875ab7fdac5`. Sin integración, instalación ni publicación.

@@ -10206,7 +10206,7 @@ async function ghFixedEndpoint169(ctx){
 var text80 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 
 /* Comercialización: coeficientes administrables, nunca incluidos en endpoints públicos.
-   Tabla por nivel y cantidad de funcionalidades ADICIONALES distintas, sin Eventos Free.
+   Tramos por nivel y cantidad de funcionalidades distintas, sin Eventos Free.
    Un solo documento y una sola escritura cuando cambia la configuración. */
 const GLD_COEF_KEY173='admin:commercial-coefficients:v173';
 // Sólo las claves históricas tienen una traducción distinta del ID de la regla.
@@ -10250,12 +10250,8 @@ function quantityBands256(/** @type {any} */ raw,/** @type {number|null} */ tope
 function coefficientPacket256(/** @type {any} */ saved){
  const revision=isQuotaInteger231(saved?.revision)?saved.revision:0;
  const topes=discountCaps257(saved?.topes);
- const complete=discountCapsReady257(topes);
- const current=progressive255(saved?.progresivo,complete?topes.importe:null);
- // El antiguo tope sólo se conserva para consulta de condiciones anteriores; no se convierte ni se aplica a nuevas ventas.
- const progresivo=current&&!complete&&validDiscountCap257(saved?.progresivo?.tope)?{...current,tope:saved.progresivo.tope}:current;
- if(saved?.cantidad)return {revision,topes,cantidad:quantityBands256(saved.cantidad,complete?topes.cantidad:null),progresivo,configured:true};
- return {revision,topes,levels:saved?.levels||{},progresivo,configured:!!saved?.levels};
+ if(!saved?.cantidad)return {revision,topes,cantidad:null,progresivo:null,configured:false};
+ return {revision,topes,cantidad:quantityBands256(saved.cantidad,topes.cantidad),progresivo:progressive255(saved.progresivo,topes.importe),configured:true};
 }
 // La capacidad mide espacios de la edición, nunca impresiones.
 const adModules255={GUIA:['guide','results','anunciante_id'],EVENTOS:['events','events','evento_id'],ACTIVIDADES:['activities','actividades','actividad_id']};
@@ -10419,7 +10415,7 @@ async function waitAd255(/** @type {any} */ ctx,/** @type {any} */ auth,/** @typ
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>}} options */
 async function gldCoefRead173({cache,db}){
  const found=await cache.get(GLD_COEF_KEY173);
- if(Number.isSafeInteger(found?.revision)&&(found.cantidad||found.levels))return coefficientPacket256(found);
+ if(Number.isSafeInteger(found?.revision))return coefficientPacket256(found);
  const saved=await db.get('configuracion_plataforma','COEFICIENTES_COMERCIALES');
  const normalized=coefficientPacket256(saved);
  await cache.put(GLD_COEF_KEY173,normalized);
@@ -10510,11 +10506,11 @@ async function commercialQuote254(env,body){
     Object.values(extras).some(q=>!Number.isSafeInteger(q)||q<0||q>1000))
   return json({success:false,message:'Cantidades de adicionales inválidas'},400);
  const {precios:prices,coeficientes:storedCoeff}=fixed;
- if(!prices?.precios||!storedCoeff||(!storedCoeff.cantidad&&!storedCoeff.levels)||!Number.isSafeInteger(prices.revision)||!Number.isSafeInteger(storedCoeff.revision))throw httpError('Catálogo comercial todavía no preparado.',503);
+ if(!prices?.precios||!storedCoeff||!Number.isSafeInteger(prices.revision)||!Number.isSafeInteger(storedCoeff.revision))throw httpError('Catálogo comercial todavía no preparado.',503);
  const coeff=coefficientPacket256(storedCoeff),topes=coeff.topes,capsReady=discountCapsReady257(topes);
  const p=prices.precios;
  let subtotal=0;
- let rotation=false,additional=0,levelNet=0,lista=0;
+ let rotation=false,levelNet=0,lista=0;
  /** @type {{nombre:string,cantidad:number,importe:number|null}[]} */
  const rows=[];
  let incomplete=false;
@@ -10527,7 +10523,6 @@ async function commercialQuote254(env,body){
   lista+=price.importe*quantity;
   const amount=price.importe*quantity*(100-discount)/100;
   if(showDiscount&&discount>0)name+=' · '+(discount===nominal&&price.descuento_texto?price.descuento_texto:'descuento '+discount+'%');
-  if('modalidad_cobro' in price)additional+=amount;
   if(!Number.isSafeInteger(lista)||!Number.isFinite(amount)||amount<0)throw Error('Subtotal fuera de rango');
   subtotal+=amount;rows.push({nombre:name,cantidad:quantity,importe:amount});
  }
@@ -10576,11 +10571,9 @@ async function commercialQuote254(env,body){
  }catch(e){return json({success:false,message:errorMessage227(e)},400)}
  // Los tres formatos cuentan como una única funcionalidad para el coeficiente.
  const count=selected.filter(s=>s.id==='PUBLICIDAD'?allowedFormats.some(k=>formats[k]>0&&p.funcionalidades[k]?.importe>0):p.funcionalidades[s.key]?.importe>0).length;
- const legacy=!coeff.cantidad;
- const percentage=!count?0:legacy?(selected.every(s=>serviceKeys256.has(s.id))?coeff.levels?.[String(level)]?.[String(count)]:null):
-  coeff.cantidad[String(level)]?.filter((/** @type {any} */ t)=>t.desde<=count).at(-1)?.tasa;
- const ready=capsReady&&validDiscountCap257(percentage);
- const final=!incomplete&&ready?netPrice255(subtotal,legacy?additional:subtotal-levelNet,percentage,coeff.progresivo,topes,lista):null;
+ const percentage=!count?0:coeff.cantidad?.[String(level)]?.filter((/** @type {any} */ t)=>t.desde<=count).at(-1)?.tasa;
+ const ready=capsReady&&!!coeff.cantidad&&validDiscountCap257(percentage);
+ const final=!incomplete&&ready?netPrice255(subtotal,subtotal-levelNet,percentage,coeff.progresivo,topes,lista):null;
  return json({success:true,subtotal_lista:incomplete?null:lista,subtotal:incomplete?null:Math.round(subtotal),total:final,descuento_aplicado:final!==null?lista-final:null,revision_reglas:fixed.reglas?.revision,
   rotacion_creatividades:rotation,configuracion_pendiente:!ready,precios_pendientes:incomplete,revision_comercial:coeff.revision,revision_precios:prices.revision,detalle:rows});
 }
@@ -14984,7 +14977,7 @@ async function ghConfirmedFixed195(env){
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
  const {coeficientes,...visible}=fixed;
- return {...(auth.rol==='SUPERADMIN_PRINCIPAL'?fixed:visible),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas)};
+ return {...visible,...(auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(coeficientes?.revision)?{coeficientes:coefficientPacket256(coeficientes)}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas)};
 }
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);
@@ -15064,7 +15057,7 @@ class PrivateDaily195 {
     if(!valid||row.published!==1)throw Error('Primero recuperá la edición privada del corte vigente.');
     const env=observeKv117(this.env,report),cache=createCache(env),db=observeDbV41(createDb(env),report);
     const fixed=valid.admin.fixed;
-    if(!Number.isSafeInteger(fixed.coeficientes?.revision)||!(fixed.coeficientes?.cantidad||fixed.coeficientes?.levels))
+    if(!Number.isSafeInteger(fixed.coeficientes?.revision))
      fixed.coeficientes=await gldCoefRead173({cache,db});
     fixed.cobertura_publicidad_destinos??=GLD_COBERTURA_DESTINOS183;
     const encoded=JSON.stringify(valid);

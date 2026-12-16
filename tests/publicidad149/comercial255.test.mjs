@@ -8,7 +8,7 @@ export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixe
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
 const unlimited={individual:100,cantidad:100,importe:100,total:100}; // Exclusivamente fixture de prueba.
-const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},levels:{6:{1:0}}},cobertura_publicidad_destinos:[]};
+const fixed={precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},cantidad:{6:[{desde:1,tasa:0}]},progresivo:null},cobertura_publicidad_destinos:[]};
 test('Frecuencia heredada, máximo explícito y tres anunciantes distintos',()=>{
  const dist={GUIA:{habilitado:true,cada_tarjetas:2,ciudades:w.exceptions255({D:{maximo:1},E:{cada_tarjetas:3}})}};
  assert.equal(w.distribution255(dist,'GUIA','E').cada_tarjetas,3);
@@ -32,8 +32,10 @@ test('Tramos marginales, cero, tope y coeficiente ausente',async()=>{
  const quote=async()=> (await w.commercialQuote254({},{nivel:6,funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{AD_PRUEBA:1}})).json();
  assert.equal((await quote()).total,350);
  packet.coeficientes.progresivo=w.progressive255({tramos},30);
- assert.equal((await quote()).total,330);
- delete packet.coeficientes.levels[6][1];assert.equal((await quote()).total,null);
+ assert.equal((await quote()).total,320);
+ packet.coeficientes.cantidad[6][0].desde=2;assert.equal((await quote()).total,null);
+ packet.coeficientes={revision:1,topes:{...unlimited},levels:{6:{1:0}}};
+ assert.equal((await quote()).total,null);assert.equal((await quote()).configuracion_pendiente,true);
 });
 test('Dos cierres sobre la misma revisión sólo comprometen una vez',async()=>{
  let revision='initial';
@@ -108,7 +110,7 @@ test('257 · cuatro topes obligatorios, tramos dentro del límite y lectura hist
  const old={revision:7,levels:{6:{1:20}},progresivo:{tope:30,tramos:[{desde:0,tasa:25}]}};
  const packet=w.coefficientPacket256(old);
  assert.deepEqual(packet.topes,{individual:null,cantidad:null,importe:null,total:null});
- assert.deepEqual(packet.levels,old.levels);assert.equal(packet.progresivo.tope,30);
+ assert.equal(packet.cantidad,null);assert.equal(packet.progresivo,null);assert.equal(packet.configured,false);assert(!('levels' in packet));assert.equal(old.progresivo.tope,30);
  assert.throws(()=>w.quantityBands256({6:[{desde:1,tasa:11}]},10));
  assert.throws(()=>w.progressive255({tramos:[{desde:0,tasa:11}]},10));
  assert.deepEqual(w.quantityBands256({6:[{desde:1,tasa:0}]},0),{6:[{desde:1,tasa:0}]});
