@@ -366,12 +366,19 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button> <button type="button" class="sec" onclick="ghAdicionalCrear176(true)">+ Rotación de creatividades · Nivel 6</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
 <div class="cfgpane hidden" data-cfgpane="comercial">   <details class="item" id="ghCoefPanel173" hidden><summary><strong>Descuentos comerciales</strong></summary>
+<fieldset class="gh-commercial-section"><legend>Topes de descuento</legend>
+<p>Configurá los cuatro límites obligatorios. El total limita la suma de todos los descuentos sobre el precio de lista original, incluso si el descuento progresivo está deshabilitado. Sin los cuatro topes no se puede confirmar una nueva contratación.</p>
+<div class="formgrid">
+<label>Tope de descuento individual (%)<input id="ghTopeIndividual257" type="number" min="0" max="100" step="any" required></label>
+<label>Tope de descuento por cantidad (%)<input id="ghTopeCantidad257" type="number" min="0" max="100" step="any" required></label>
+<label>Tope de descuento por importe (%)<input id="ghTopeImporte257" type="number" min="0" max="100" step="any" required></label>
+<label>Tope de descuento total (%)<input id="ghTopeTotal257" type="number" min="0" max="100" step="any" required></label>
+</div></fieldset>
 <h3>Descuento por cantidad de funcionalidades contratadas</h3><p>Primero se aplican los descuentos individuales. Para cada nivel se usa el último tramo alcanzado por la cantidad de funcionalidades distintas con precio. Su tasa se aplica sobre el subtotal neto, incluido el nivel. Las gratuitas quedan fuera.</p><p>Ejemplo: Eventos VIP y varias unidades de Publicidad suman dos funcionalidades. Un formato adicional de Publicidad no cambia esa cantidad.</p>
 <p>Ingresá las cantidades en orden creciente y las tasas sin disminuciones. Si falta un tramo aplicable, la cotización queda pendiente. Confirmar reemplaza las condiciones anteriores en la próxima edición privada.</p>
 <button type="button" onclick="ghRecuperarComercial256(this)">Completar coeficientes e inventario faltantes</button>
     <div id="ghCoefMatriz173" style="overflow:auto">Abrí esta sección para consultar los descuentos vigentes.</div>
-<fieldset class="gh-commercial-section"><legend>Descuento progresivo por valor contratado</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales y con un tope global conjunto para cantidad e importe sobre el subtotal después de descuentos individuales.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
-<label>Tope global (%)<input id="proTope255" type="number" min="0" max="100" step="any"></label>
+<fieldset class="gh-commercial-section"><legend>Descuento progresivo por valor contratado</legend><p>Se calcula sobre el importe neto de las funcionalidades y sus adicionales, sin el nivel, después de los descuentos anteriores, por tramos marginales. Las tasas no pueden superar el tope por importe. El tope total se aplica sobre el precio original de toda la contratación.</p><p class="muted">Ejemplo ilustrativo: cuando el importe supera un umbral, sólo la parte que lo excede utiliza la tasa del tramo siguiente; no se aplica esa tasa a toda la contratación.</p><label><input type="checkbox" id="proActivo255"> Habilitar descuento progresivo</label>
 <div id="tramos255"></div><button type="button" onclick="ghTramo255()">Agregar tramo</button></fieldset>
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:12px">
       <button type="button" id="ghCoefGuardar173" onclick="ghCoefGuardar173()" disabled>Guardar descuentos</button>
@@ -4115,6 +4122,7 @@ function ghCotizarAdicionalesArmar181(){
 let GH_COTIZA_SEQ173=0;
 let GH_COTIZA_TIMER173=0;
 let GH_COEF_PACK173=null;
+const GH_TOPE_FIELDS257={individual:'ghTopeIndividual257',cantidad:'ghTopeCantidad257',importe:'ghTopeImporte257',total:'ghTopeTotal257'};
 async function ghRecuperarComercial256(button){
  if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL'||!confirm('¿Completar los datos comerciales faltantes del corte vigente sin cambiar la publicación pública?'))return;
  button.disabled=true;
@@ -4140,7 +4148,7 @@ async function ghCoefCargar173(force=false){
   if(!(data?.cantidad||data?.levels)||!Number.isSafeInteger(data.revision))throw Error('Los coeficientes no están incluidos en la edición privada confirmada.');
   GH_COEF_PACK173=data;
   document.getElementById('proActivo255').checked=!!data.cantidad&&!!data.progresivo;
-  document.getElementById('proTope255').value=(data.cantidad&&data.progresivo?.tope)??'';
+  for(const [key,id] of Object.entries(GH_TOPE_FIELDS257))document.getElementById(id).value=data.topes?.[key]??'';
   document.getElementById('tramos255').replaceChildren();
   if(data.cantidad)data.progresivo?.tramos.forEach(t=>ghTramo255(t));
   const levels=Array.from({length:6},(_,i)=>String(i+1));
@@ -4151,7 +4159,7 @@ async function ghCoefCargar173(force=false){
    const extra=data.progresivo?' Adicionales anteriores, tope '+data.progresivo.tope+' %: '+data.progresivo.tramos.map(t=>'desde $'+t.desde+' → '+t.tasa+' %').join(', '):'';
    host.insertAdjacentHTML('afterbegin','<p>Condiciones anteriores por cantidad exacta, solo para consulta. Ingresá explícitamente las nuevas tasas.</p><p>'+esc(old+extra)+'</p>');
   }
-  status.textContent='Edición privada vigente consultada.';
+  status.textContent=Object.keys(GH_TOPE_FIELDS257).every(key=>typeof data.topes?.[key]==='number')?'Edición privada vigente consultada.':'Faltan topes obligatorios. No se pueden cerrar nuevas contrataciones hasta confirmar los cuatro límites.';
   save.disabled=false;
  }catch(e){
   GH_COEF_PACK173=null;host.textContent='No se pudo consultar la configuración.';
@@ -4168,17 +4176,22 @@ async function ghCoefGuardar173(){
   if(!desde.checkValidity()||!tasa.checkValidity())throw Error('Completá todos los campos del tramo.');
   return {desde:desde.valueAsNumber,tasa:tasa.valueAsNumber};
  });
- const cantidad={};let progresivo=null;
+ const cantidad={},topes={};let progresivo=null;
  try{
-  for(let n=1;n<=6;n++){const list=rows('#cantidad256-'+n);if(list.length)cantidad[n]=list}
-  if(document.getElementById('proActivo255').checked)progresivo={tope:document.getElementById('proTope255').valueAsNumber,tramos:rows('#tramos255')};
+  for(const [key,id] of Object.entries(GH_TOPE_FIELDS257)){
+   const field=document.getElementById(id);
+   if(!field.checkValidity()||!Number.isFinite(field.valueAsNumber))throw Error('Completá los cuatro topes entre 0 y 100 %.');
+   topes[key]=field.valueAsNumber;
+  }
+  for(let n=1;n<=6;n++){const list=rows('#cantidad256-'+n);if(list.some(t=>t.tasa>topes.cantidad))throw Error('Un tramo supera el tope por cantidad.');if(list.length)cantidad[n]=list}
+  if(document.getElementById('proActivo255').checked){const tramos=rows('#tramos255');if(tramos.some(t=>t.tasa>topes.importe))throw Error('Un tramo supera el tope por importe.');progresivo={tramos};}
  }catch(e){status.textContent=e.message;return}
- if(JSON.stringify(cantidad)===JSON.stringify(GH_COEF_PACK173.cantidad)&&JSON.stringify(progresivo)===JSON.stringify(GH_COEF_PACK173.progresivo??null)){status.textContent='Sin modificaciones.';return}
+ if(Object.keys(GH_TOPE_FIELDS257).every(k=>topes[k]===GH_COEF_PACK173.topes?.[k])&&JSON.stringify(cantidad)===JSON.stringify(GH_COEF_PACK173.cantidad)&&JSON.stringify(progresivo)===JSON.stringify(GH_COEF_PACK173.progresivo??null)){status.textContent='Sin modificaciones.';return}
  if(!GH_COEF_PACK173.cantidad&&!confirm('¿Reemplazar las condiciones históricas por los tramos ingresados? Los niveles sin tramo aplicable quedarán pendientes.'))return;
  btn.disabled=true;status.textContent='Guardando descuentos…';
  try{
-  const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,cantidad,progresivo},'POST');
-  GH_COEF_PACK173={revision:r.revision,cantidad,progresivo};
+  const r=await ghAdminRequest_('/sales/coefficients',{revision:GH_COEF_PACK173.revision,topes,cantidad,progresivo},'POST');
+  GH_COEF_PACK173={revision:r.revision,topes,cantidad,progresivo};
   status.textContent=r.updated?'Guardado para la próxima edición privada.':'Sin modificaciones.';
   ghCotizarRecalcular171();
  }catch(e){status.textContent='No se guardó: '+String(e.message||e);}
