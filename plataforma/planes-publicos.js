@@ -43,13 +43,6 @@ function resumenFuncionalidad(id,rule){
  }
  return 'Consultá las condiciones de esta funcionalidad';
 }
-function detalleFuncionalidad(id,rule){
- const fields=window.GLD_FUNCIONALIDADES_RESUMEN?.fields?.[id]||[];
- const rows=fields.filter(([key])=>Number.isSafeInteger(rule?.[key])).map(([key,label])=>{
-  const n=rule[key];return '<li><strong>'+esc(label)+':</strong> '+esc(n===-1?'Ilimitado':String(n))+'</li>';
- });
- return rows.length?'<ul>'+rows.join('')+'</ul>':'<p class="muted">Consultá las condiciones particulares de esta funcionalidad.</p>';
-}
 function nivelesFuncionalidad(id,rule){
  const levels=Array.isArray(rule?.niveles_habilitados)?rule.niveles_habilitados.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=6):(id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6]);
  return levels.length?'Habilitado para niveles '+levels.join(', '):'No habilitado para ningún nivel';
@@ -113,7 +106,7 @@ function render(payload){
   ];
   priceBox.innerHTML=mapped.filter(([, ,id])=>rules[id]?.activo!==false).map(([key,title,id])=>{
    const rule=rules[id]||{};
-   const detail='<p><strong>'+esc(nivelesFuncionalidad(id,rule))+'</strong></p>'+detalleFuncionalidad(id,rule);
+   const detail='<p><strong>'+esc(nivelesFuncionalidad(id,rule))+'</strong></p>'+window.GLD_FUNCIONALIDADES_RESUMEN.detail(id,rule);
    if(id==='PUBLICIDAD'){
     const formats=[
      ['publicidad_imagen','Imagen individual','Una imagen dentro de un carrusel compartido de hasta tres piezas, una por anunciante.'],
@@ -121,7 +114,7 @@ function render(payload){
      ['publicidad_short','Short','Una pieza audiovisual en formato YouTube Shorts.']
     ];
     const pricing=formats.map(([format,label,description])=>'<section class="plan-benefit-group"><h4>'+esc(label)+'</h4><p class="muted">'+esc(description)+'</p>'+priceHtml(configured[format])+'</section>').join('');
-    return cardFuncionalidad(title+' · '+nivelesFuncionalidad(id,rule),resumenFuncionalidad(id,rule),pricing,detail);
+    return cardFuncionalidad(title+' · '+nivelesFuncionalidad(id,rule),resumenFuncionalidad(id,rule),pricing,detail+(payload.precios?.texto_comercial?.length?'<p>La cobertura por radio aún no está disponible.</p>'+payload.precios.texto_comercial.map(x=>'<details><summary><strong>'+esc(x.titulo)+'</strong></summary><div style="white-space:pre-wrap">'+esc(x.contenido).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')+'</div></details>').join(''):''));
    }
    const price=id==='EVENTOS_FREE'?'<p class="plan-price">Gratuito</p>':priceHtml(configured[key]);
    return cardFuncionalidad(title+' · '+nivelesFuncionalidad(id,rule),resumenFuncionalidad(id,rule),price,detail);

@@ -21,7 +21,7 @@ function gh150Checks(html,markdown,assert){
  const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
  const make=(code,args,values,ret)=>new Function(...args,code+'\nreturn '+ret)(...values);
  assert.ok(!/ghVentaConfigTab|configuracion_comercial/.test(html));
- assert.ok(html.indexOf('id="ghCoefPanel173"')>html.indexOf('data-venta-pane="calculadora"')&&html.indexOf('id="ghCoefPanel173"')<html.indexOf('data-venta-pane="niveles"'));
+ assert.ok(html.indexOf('id="ghCoefPanel173"')>html.indexOf('data-cfgpane="comercial"')&&!html.includes('data-venta-tab="valores"'));
  const formats=make(range('function ghPublicidadFormats_(','function ghPublicidadFormatsChanged_('),['esc'],[esc],'ghPublicidadFormats_');
  assert.ok(formats({},false).includes('Carrusel propio de 3 a 5 imágenes'));
  for(const level of [1,2]){
@@ -37,10 +37,11 @@ function gh150Checks(html,markdown,assert){
  assert.ok(ad.levels('funcionalidad','publicidad',[2,6]).includes('Nivel 2 · histórico'));
  assert.ok(!ad.levels('funcionalidad','publicidad').includes('Nivel 2'));
  assert.equal(JSON.stringify(ad.quote('funcionalidad','publicidad')),JSON.stringify([1,2,5,6]));
- const source=range('const GH_PUBLICIDAD_TEXTO_SEMILLA150=','function ghEsAdPublicidad176(');
+ const source=range('function ghTextoComercialFuente150(','function ghEsAdPublicidad176(');
  const state={precios:{}},rows=[];
  const document={getElementById:()=>({querySelectorAll:()=>rows})};
  const editor=make(source,['GH_PRECIOS_ESTADO162','document','esc','ghCommercialPermission125'],[state,document,esc,()=>true],'({source:ghTextoComercialFuente150,read:ghTextoComercialLeer150})');
+ state.precios.texto_comercial=JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]);
  const seed=editor.source(),headings=[...markdown.matchAll(/^### (.+)$/gm)];
  assert.equal(seed.length,headings.length);
  for(let i=0;i<headings.length;i++){
@@ -49,8 +50,8 @@ function gh150Checks(html,markdown,assert){
  }
  const row=x=>({querySelector:q=>({value:q.includes('titulo')?x.titulo:x.contenido})});
  rows.push(...seed.map(row));
- assert.equal(editor.read(),undefined);
- rows.reverse();assert.throws(()=>editor.read(),/no admite guardar/);
+ assert.deepEqual(editor.read(),seed);delete state.precios.texto_comercial;
+ rows.reverse();assert.throws(()=>editor.read(),/Falta el catálogo/);
  state.precios.texto_comercial=seed;
  assert.equal(editor.read()[0].titulo,seed[seed.length-1].titulo);
  rows.pop();assert.equal(editor.read().length,seed.length-1);
@@ -65,8 +66,8 @@ function gh150Checks(html,markdown,assert){
  const read=make(range('function ghAdLeer176(','function ghAdConfigAbrir176('),['GH_PRECIOS_ESTADO162','document','ghEsAdPublicidad176','ghAdNivelesPublicitarios150','structuredClone'],[prices,dom,x=>x.asociacion_id==='publicidad',()=>[5,6],x=>JSON.parse(JSON.stringify(x))],'ghAdLeer176');
  assert.equal(JSON.stringify(read()),JSON.stringify(prices.precios.adicionales));
  amount='200';assert.equal(read().AD_TEST01.importe,200);assert.equal(JSON.stringify(read().AD_TEST02),JSON.stringify(historical));
- mode='contratacion';assert.throws(()=>read(),/cargo único/);
+ mode='contratacion';assert.deepEqual(read().AD_TEST01.niveles_habilitados,[6]);assert.equal(read().AD_TEST01.modalidad_cobro,mode);
 }
 
 gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
-console.log('PASS GH #150: formatos, niveles, cargo único pendiente, valores separados, texto exacto y protección de datos históricos');
+console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, texto exacto y protección de datos históricos');
