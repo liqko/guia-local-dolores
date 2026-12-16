@@ -26,22 +26,47 @@ for(let i=0;i<rows.length;i++){
  counts[r.estado]++;
 }
 const measured=rows.filter(r=>r.consumos.antes!==null&&r.consumos.despues!==null).length;
-const map={
- 'Total de intervenciones identificadas':rows.length,
- 'Pendientes de diagnóstico':counts.pendiente_diagnostico,
- 'Diagnosticadas':counts.diagnosticada,
- 'En corrección':counts.en_correccion,
- 'Corregidas y probadas localmente':counts.corregida_probada_local,
- 'Publicadas y verificadas':counts.publicada_verificada,
- 'Bloqueadas':counts.bloqueada,
- 'Mediciones comparativas completas':measured
-};
-const start=master.indexOf('## PASO 4 — CONTROL GENERAL');
-assert(start>=0,'Falta tablero del Paso 4 en registro maestro');
-const section=master.slice(start,start+3000);
-for(const [label,n] of Object.entries(map)){
- assert(section.includes(label+': '+n),label+' desactualizado: '+n);
+// El maestro es la autoridad. El historial no participa del control operativo.
+const begin='<!-- CONTROL-OPERATIVO:INICIO -->',end='<!-- CONTROL-OPERATIVO:FIN -->';
+function readBoard(md){
+ const a=md.indexOf(begin),b=md.indexOf(end);
+ assert(a>=0&&b>a&&md.indexOf(begin,a+begin.length)<0&&md.indexOf(end,b+end.length)<0,'Tablero maestro ausente o duplicado');
+ const list=md.slice(a+begin.length,b).split('\n').filter(l=>/^\| (P4-\d{4}-T\d{2}|GL-[A-Z0-9-]+) \|/.test(l)).map(l=>l.split('|').slice(1,-1).map(x=>x.trim()));
+ assert(list.length>0,'Tablero vacío');
+ assert.equal(new Set(list.map(x=>x[0])).size,list.length,'Identificador operativo duplicado');
+ for(const row of list){assert.equal(row.length,8,'Fila mal formada: '+row[0]);assert(row.every(Boolean),'Campo operativo vacío: '+row[0]);assert(["Crítica","Alta","Media","Baja"].includes(row[1]),'Prioridad inválida: '+row[0]);assert(["Pendiente de implementación","En ejecución","Implementado, sin verificar","Probado","Pendiente de integración o publicación","Publicado, sin comprobación funcional","Bloqueado","Terminado y verificado en producción","No verificado","Cancelado con justificación"].includes(row[4]),'Estado inválido: '+row[0]);if(row[4]==="Cancelado con justificación")assert(/autoriz/i.test(row[5]+' '+row[6]+' '+row[7]),'Cancelación sin autorización: '+row[0]);}
+ return new Map(list.map(x=>[x[0],x]));
 }
+const operative=readBoard(master);
+const compatibility={"Pendiente de implementación":"pendiente","En ejecución":"preparada","Implementado, sin verificar":"preparada","Probado":"probada_aislada","Pendiente de integración o publicación":"probada_aislada","Publicado, sin comprobación funcional":"probada_aislada","Bloqueado":"bloqueada","Terminado y verificado en producción":"terminada_verificada","No verificado":"pendiente","Cancelado con justificación":"pendiente"};
+const terminal=["Terminado y verificado en producción","Cancelado con justificación"];
+const openRows=[...operative.values()].filter(x=>!terminal.includes(x[4]));
+const summary=master.slice(0,master.indexOf(begin));
+assert(summary.includes('Pendientes: **'+openRows.length+'**'),'Recuento de pendientes incorrecto');
+assert(summary.includes('terminados y verificados: **'+[...operative.values()].filter(x=>x[4]==="Terminado y verificado en producción").length+'**'),'Recuento de cierres incorrecto');
+for(const p of ["Crítica","Alta","Media","Baja"])assert(summary.includes(p+' '+openRows.filter(x=>x[1]===p).length),'Recuento de prioridad incorrecto: '+p);
+for(const s of ["Pendiente de implementación","En ejecución","Implementado, sin verificar","Probado","Pendiente de integración o publicación","Publicado, sin comprobación funcional","Bloqueado","No verificado"])assert(summary.includes(s+' '+openRows.filter(x=>x[4]===s).length),'Recuento de estado incorrecto: '+s);
+const cp=require('node:child_process');
+if(process.env.GLD_AUDIT_BASE){
+ const previous=cp.execFileSync('git',['show',process.env.GLD_AUDIT_BASE+':auditorias/ESTADO_ACTUAL.md'],{encoding:'utf8',cwd:root});
+ if(previous.includes(begin))for(const id of readBoard(previous).keys())assert(operative.has(id),'Pendiente eliminado del registro: '+id);
+}
+const references=new Set([...operative.values()].flatMap(x=>[...x[7].matchAll(/https:\/\/github\.com\/liqko\/guia-local-dolores\/(?:issues|pull)\/(\d+)/g)].map(m=>Number(m[1]))));
+assert(references.has(167),'Falta #167');
+async function checkRemote(){
+ if(!process.env.GITHUB_ACTIONS)return;
+ assert(process.env.GLD_GITHUB_TOKEN&&process.env.GITHUB_REPOSITORY,'No hay credenciales de lectura para contrastar Issues/PR');
+ const seen=new Map();
+ for(let page=1;;page++){
+  const resp=await fetch('https://api.github.com/repos/'+process.env.GITHUB_REPOSITORY+'/issues?state=all&per_page=100&page='+page,{headers:{Authorization:'Bearer '+process.env.GLD_GITHUB_TOKEN,Accept:'application/vnd.github+json'}});
+  assert(resp.ok,'No se pudo contrastar GitHub: '+resp.status);
+  const items=await resp.json(); for(const i of items)seen.set(i.number,i);if(items.length<100)break;
+ }
+ for(const n of references)assert(seen.has(n),'Referencia GitHub inexistente: #'+n);
+ for(const i of seen.values())if(i.state==='open')assert(references.has(i.number),'Issue/PR vigente no registrado: #'+i.number);
+ console.log('CONTROL_OPERATIVO_GITHUB_PASS '+seen.size);
+}
+
 const cases=inv.hallazgos_historicos||[];
 assert(cases.length>0&&new Set(cases.map(x=>x.hallazgo)).size===cases.length,'Hallazgos históricos duplicados o vacíos');
 for(const h of cases){
@@ -74,6 +99,9 @@ for(const row of rows){
  }
 }
 // Ejecuciones técnicas: orden único, sin duplicar fichas en otro catálogo.
+for(const t of allTasks){assert(operative.has(t.id),'Tarea P4 ausente del maestro: '+t.id);assert.equal(t.estado,compatibility[operative.get(t.id)[4]],'Divergencia de estado P4: '+t.id);}
+for(const id of operative.keys())if(id.startsWith('P4-'))assert(tasksById.has(id),'Referencia P4 inexistente: '+id);
+for(const r of rows){const ts=r.tareas.map(t=>t.estado);const expected=ts.every(x=>x==='terminada_verificada')?'publicada_verificada':ts.every(x=>x==='bloqueada')?'bloqueada':ts.includes('preparada')?'en_correccion':ts.includes('probada_aislada')?'corregida_probada_local':'pendiente_diagnostico';assert.equal(r.estado,expected,'Divergencia de estado de intervención '+r.id);}
 const orden=inv.orden_ejecuciones;
 assert(Array.isArray(orden)&&orden.length===allTasks.length,'Total de ejecuciones distinto del total de tareas');
 assert.equal(new Set(orden).size,orden.length,'Numeración con tarea duplicada');
@@ -141,3 +169,5 @@ assert.equal(inv.estadisticas_cobertura.hallazgos_pendientes_cotejo_individual,b
 console.log('PASO4_TRAZABILIDAD_PASS '+JSON.stringify(board));
 
 console.log('PASO4_TABLERO_PASS '+JSON.stringify({total:rows.length,estados:counts,mediciones:measured,prioridades:rows.reduce((o,r)=>(o[r.prioridad]=(o[r.prioridad]||0)+1,o),{})}));
+
+checkRemote().then(()=>console.log('CONTROL_OPERATIVO_PASS '+JSON.stringify({filas:operative.size,pendientes:openRows.length}))).catch(e=>{console.error(e);process.exitCode=1;});

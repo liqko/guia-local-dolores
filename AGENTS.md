@@ -1,3 +1,11 @@
+## Control operativo único — instrucción vigente 16/12/2026
+
+- Toda intervención comienza consultando el tablero de `auditorias/ESTADO_ACTUAL.md` de main fresco y el candidato propio si existe; no usar listas de Issues, PR, P4, otros documentos ni chats como sistemas independientes de seguimiento.
+- Todo nuevo pendiente, incluso sin Issue/PR, se registra inmediatamente en el maestro con ID estable, prioridad, funcionalidad, descripción, estado comprobado, dependencias, siguiente acción y referencias. Cada PR/Issue vigente debe estar referenciado en una fila del tablero. Antes de terminar una intervención actualizar esa fila con evidencia identificable; no confundir código, pruebas, despliegue y aceptación.
+- Ninguna fila puede desaparecer: conservar ID al cerrar con evidencia de producción o cancelar con autorización y motivo explícitos. No declarar cierre por fusión, prueba aislada o ausencia de acceso. Los estados no verificables se registran como No verificado.
+- `auditorias/PASO4_INTERVENCIONES.json` conserva IDs, dependencias, correlativos, pruebas y evidencia; sus estados legados son una proyección de compatibilidad del maestro, no decisiones independientes. Modificar maestro y proyección en el mismo commit; preservar evidencia y datos técnicos. La rama anterior `ejecucion/paso-4-20261203` es histórica una vez integrada esta reorganización. No escribir nuevos traspasos allí ni abrir otro inventario.
+- El control existente `auditorias/validar-paso4.cjs` verifica IDs, estados, proyección, referencias vigentes y conservación de filas; CI consulta Issues/PR abiertos. Toda modificación de Worker/interfaz debe actualizar el maestro en el mismo candidato. No sustituir el historial con nuevas auditorías ni autorizar publicación por estas reglas.
+
 # Worker único — instrucción vigente del usuario, 06/12/2026
 
 - Consultar primero `auditorias/ESTADO_ACTUAL.md`.
@@ -12,11 +20,10 @@
 
 
 
-## Traspasos del Paso 4 — 06/12/2026
+## Traspasos del Paso 4 — regla sustituida el 16/12/2026
 
-- La fuente operativa única del Paso 4 es `auditorias/PASO4_INTERVENCIONES.json` en la rama `ejecucion/paso-4-20261203`, no la copia histórica de main.
-- Al iniciar y terminar cada intervención, consultar las tareas abiertas cuyo `traspaso.responsable` corresponda al ejecutor: codex, worker232, operativo, validaciones o direccion. Actualizar responsable, siguiente_accion, dependencia y referencia al entregar o bloquear una tarea. Conservar estados, evidencias y avances concurrentes; releer con SHA esperado antes de escribir.
-- No esperar una orden individual del usuario para recoger un traspaso registrado dentro del alcance autorizado. Si falta autorización, acceso o criterio, registrar el impedimento y continuar con tareas independientes. No se autoriza publicación ni cambios de producción por esta regla. Dirección Técnica resuelve asignaciones dudosas. El Worker oficial sigue siendo exclusivamente `main/worker/worker.txt`.
+- Consultar y actualizar el tablero del maestro. P4 conserva los datos técnicos y correlativos; responsable, dependencias y acción vigentes se registran en el maestro. La rama anterior no es autoridad.
+- Un ejecutor activo del Worker. Conservar autorización, evidencia y límites productivos.
 
 ## Referencia de incorporación y ejecución — 27/11/2026
 
@@ -37,7 +44,7 @@ Firestore es la fuente de registros modificables; un único Worker controla perm
 | [Paso 1: mapa dinámico](auditorias/transversal/MAPA_DINAMICO_PUNTO_1.md) | Entradas de interfaz, controles, condiciones, acciones dinámicas y excepciones. Consultar la fila afectada. |
 | [Paso 2: catálogo maestro](auditorias/transversal/CATALOGO_MAESTRO.md), [recorridos](auditorias/transversal/RECORRIDOS-PUNTO-2.md) | Identificar IDs AUD y árboles de acciones. El catálogo de 987 es un corte histórico; el definitivo de 989 se documenta en el control del Paso 3. No renumerar ni reconstruir por rutina. |
 | [Paso 3: control de cobertura](auditorias/transversal/CONTROL_PASO_3.md), [cadenas](auditorias/transversal/CADENAS_DEPENDENCIAS_PASO_3.md) | Dependencias, funciones sin consumidor acreditado y excepciones. La clasificación documental no acredita funcionamiento real. Consultar la cadena afectada y sus anexos cuando corresponda. |
-| [Paso 4: inventario único](auditorias/PASO4_INTERVENCIONES.json) | Seleccionar ID P4, tarea y número en orden_ejecuciones; conservar correlativos, evidencia, estado y pruebas. Leer sólo la intervención y dependencias necesarias; calcular totales desde el inventario vigente, no desde cifras históricas. |
+| [Paso 4: evidencia técnica](auditorias/PASO4_INTERVENCIONES.json) | Seleccionar ID P4, tarea y número en orden_ejecuciones; conservar correlativos, evidencia, estado y pruebas. Leer sólo la intervención y dependencias necesarias; calcular totales desde el inventario vigente, no desde cifras históricas. |
 | [Control de módulos](docs/CONTROL_MODULOS.md) | Criterios de cierre de cada recorrido y verificación económica. |
 
 E1: cobertura de recorridos; E2: operaciones comunes; E3: publicación pública; E4: copias privadas/sincronización; E5: integración de clientes y retiro de duplicaciones; E6: pruebas y consumos; E7: entrega integrada y reversión. Son entregables de ingeniería, no nuevas auditorías.
@@ -47,7 +54,7 @@ E1: cobertura de recorridos; E2: operaciones comunes; E3: publicación pública;
 1. Tomar la intervención autorizada y su siguiente acción comprobada; si se trata de desarrollo nuevo, identificar el contrato funcional aplicable y enlazarlo al inventario existente cuando corresponda.
 2. Cotejar únicamente el código vigente y los árboles/dependencias afectados. Reutilizar diagnósticos, resultados aprobados, pruebas y mecanismos compartidos. Resolver causas comunes en un solo cambio funcional completo, no una sucesión de parches por archivo o interfaz.
 3. Implementar y probar en la misma intervención con la puerta preventiva de la sección 5.1. No dedicar una sesión a inventariar nuevamente el proyecto ni repetir pruebas sin cambio que las afecte; los controles automáticos obligatorios de integración/publicación permanecen vigentes.
-4. Registrar evidencia, consumos, estado y siguiente acción en el inventario y estado maestro existentes; no crear otro informe de avance ni declarar cierres sin comprobación. El usuario autoriza publicación; cuando falte acceso productivo, registrar el bloqueo y continuar únicamente sobre trabajo independiente autorizado. No pedir ni almacenar credenciales en texto o en el repositorio.
+4. Registrar evidencia, consumos, estado y siguiente acción en el maestro y proyectar los datos técnicos necesarios en P4; no crear otro informe de avance ni declarar cierres sin comprobación. El usuario autoriza publicación; cuando falte acceso productivo, registrar el bloqueo y continuar únicamente sobre trabajo independiente autorizado. No pedir ni almacenar credenciales en texto o en el repositorio.
 
 ## Continuidad y comunicación — instrucción vigente del usuario, 12/11/2026
 
@@ -202,7 +209,7 @@ Si no hay evidencias suficientes, informar estado parcial en vez de presentar so
 - Usar siempre la misma tabla por componente/acción: Firestore lecturas, escrituras, eliminaciones; Cloudflare SQL filas leídas y escritas (borrados incluidos en escritas); Cloudflare KV lecturas, escrituras, eliminaciones y listados; solicitudes Worker, llamadas Durable Objects y CPU cuando se midan. No llamar a todas estas unidades indistintamente "consultas" o "lecturas".
 - KV y SQL son contadores separados y adicionales. No ocultar ninguno en un total genérico. Indicar unidad, servicio, cuota y período al calcular porcentajes. Un consumo no observado es "sin medir", nunca cero.
 - Vincular cada resultado a evidencia identificable: ruta/acción, versión, hora, contador y fuente. Diferenciar resultado observado de inferencia. No deducir el reparto de un total entre varias dependencias sin evidencia.
-- Mantener una lista persistente de acciones, hallazgos, cambios y comprobaciones en docs/estado-guia.json. Antes de cada entrega, cotejarla con el alcance; conservar lo abierto y no reiniciar pruebas ya aprobadas.
+- Conservar docs/estado-guia.json como evidencia histórica de acciones y comprobaciones; registrar el estado vigente en ESTADO_ACTUAL.md. Antes de cada entrega, cotejarla con el alcance; conservar lo abierto y no reiniciar pruebas ya aprobadas.
 - No declarar comprobación cerrada, ahorro confirmado o cobertura completa si falta algún componente del alcance. Una respuesta HTTP correcta no demuestra exactitud de datos ni recuperación persistente. Un despliegue por sí solo no prueba que la consulta medida ocurrió sin memoria temporal.
 - La recuperación persistente de Guía 135 sigue NO CONFIRMADA en producción: la recarga de 14:39:24 UTC tuvo /guide con cero filas leídas; /farmacias a las 14:39:23 UTC informó seis filas entre sus dependencias sin desglose. No presentar ese total como prueba aislada de Guía.
 - Las obligaciones de este contrato son del asistente. No pedir al usuario que recuerde el formato, detecte omisiones o repita pruebas por fallas del instrumento. Las reglas escritas no equivalen a un medidor implementado: distinguir ambos estados.

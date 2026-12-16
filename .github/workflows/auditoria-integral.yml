@@ -3,19 +3,38 @@ on:
   push:
     branches:
       - 'audit/**'
+      - 'control/registro-maestro-*'
   pull_request:
     paths:
       - 'worker/**'
       - 'plataforma/**'
       - 'auditorias/**'
+      - 'AGENTS.md'
       - '.github/workflows/auditoria-integral.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 jobs:
+  registro-operativo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Comprobar registro único, continuidad y referencias GitHub
+        env:
+          GLD_GITHUB_TOKEN: ${{ github.token }}
+          GLD_AUDIT_BASE: ${{ github.event.pull_request.base.sha || 'origin/main' }}
+        run: node auditorias/validar-paso4.cjs
   protocolo:
+    if: ${{ !startsWith(github.ref, 'refs/heads/control/registro-maestro-') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -64,6 +83,8 @@ jobs:
       - name: Probar las dos conexiones reales de Anunciantes
         run: node --test tests/observabilidad/anunciantes-ramas-integradas.test.cjs
       - name: Validar tablero único y contadores del Paso 4
+        env:
+          GLD_GITHUB_TOKEN: ${{ github.token }}
         run: node auditorias/validar-paso4.cjs
       - name: Recuperar identificaciones originales de anexos Paso 3 sin declarar defectos
         run: python3 auditorias/inspeccionar-excepciones-paso3.py

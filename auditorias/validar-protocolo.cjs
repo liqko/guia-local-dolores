@@ -64,7 +64,7 @@ if(code.length){
   registro_maestro:changes.includes('auditorias/ESTADO_ACTUAL.md'),
   intervencion_transversal:planChanged}));
  if(!changes.includes('auditorias/ESTADO_ACTUAL.md'))
-  console.warn('Registrar finalidad y resultado en ESTADO_ACTUAL.md; no bloquear un cambio independiente por una anotación administrativa.');
+  throw Error('Intervención de código sin actualización del registro maestro ESTADO_ACTUAL.md.');
 }
 // Mantener todas las comprobaciones de avance/cierre cuando se modifica la cola.
 // Los controles de seguridad, integridad de código, grafo y pruebas no se omiten.
