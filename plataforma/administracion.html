@@ -4079,7 +4079,7 @@ function ghCotizarEnviar185(){
 async function ghCotizarCerrar185(){
  const button=document.getElementById('ghCotizarCerrar185'),msg=document.getElementById('ghCotizarCierreEstado185');
  const aid=document.getElementById('ghCotizarAnuncianteId')?.value;
- if(!GH_COTIZA_CIERRE185||!aid){msg.textContent='Seleccioná un anunciante registrado y calculá un presupuesto válido.';return;}
+ if(!GH_COTIZA_CIERRE185||!aid||GH_COTIZA_CIERRE185.anunciante_id!==aid){msg.textContent='Seleccioná un anunciante registrado y calculá un presupuesto válido.';return;}
  if(!confirm('¿Confirmás la venta para este anunciante? Se habilitarán sus funcionalidades y cupos contratados.'))return;
  const op=GH_COTIZA_OPERACION185||(GH_COTIZA_OPERACION185='CT_'+crypto.randomUUID().replace(/-/g,''));
  button.disabled=true;msg.textContent='Registrando contratación…';
@@ -4133,6 +4133,13 @@ function ghCotizarActualizarPermisos189(){
  }
  const pub=!!level&&ghCotizarNiveles189('PUBLICIDAD').includes(level);
  document.querySelectorAll('[data-gh-cobertura183]').forEach(field=>{field.disabled=field.disabled||!pub;if(field.disabled)field.checked=false;});
+ const city=document.getElementById('ghCiudadVenta255');
+ if(city){
+ const hasAds=[...document.querySelectorAll('[data-gh-cotizar-formato]')].some(f=>Number(f.value)>0);
+ city.parentNode.hidden=!hasAds;
+ city.multiple=level===6;
+ for(const opt of city.options)if(opt.value&&GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL'&&!GH_ADMIN_ACCESS.ciudades?.includes(opt.value))opt.disabled=true;
+ }
 }
 function ghCotizarNivelCambio189(){ghCotizarActualizarPermisos189();ghCotizarRecalcular171();}
 function ghCotizarArmar171(){
@@ -4144,7 +4151,8 @@ function ghCotizarArmar171(){
  const regular=GH_FUNCIONALIDADES_COMERCIALES.filter(([id])=>id!=='eventos_free'&&id!=='publicidad').map(([id,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:160px">'+esc(label)+'</span><small class="muted" data-gh-cotizar-niveles></small><input type="number" min="0" max="1000" step="1" value="0" style="max-width:120px" data-gh-cotizar-cantidad="'+esc(id)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('');
  const formats=[['publicidad_imagen','Imagen individual · carrusel compartido (máx. 3 piezas)'],['publicidad_carrusel','Carrusel propio · 3 a 5 imágenes'],['publicidad_short','Short']];
  host.innerHTML=regular+'<fieldset class="item"><legend><strong>Publicidad · formatos contratados</strong></legend>'+
- formats.map(([key,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:240px">'+esc(label)+'</span><input type="number" min="0" max="1000" step="1" value="0" style="max-width:120px" data-gh-cotizar-formato="'+esc(key)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('')+'</fieldset>';
+ formats.map(([key,label])=>'<label style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="min-width:240px">'+esc(label)+'</span><input type="number" min="0" max="5" step="1" value="0" style="max-width:120px" data-gh-cotizar-formato="'+esc(key)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(label)+'"></label>').join('')+'</fieldset>';
+ host.insertAdjacentHTML('beforeend','<fieldset id="ghTerritorio255" hidden><legend>Ciudades de exhibición</legend><select id="ghCiudadVenta255" onchange="ghCotizarRecalcular171()">'+ghCiudadOpciones255()+'</select><small>Para varias ciudades seleccioná nivel 6 y usá Ctrl o Cmd para elegirlas.</small></fieldset>');
  ghCotizarAdicionalesArmar181();
  ghCotizarActualizarPermisos189();
  ghCotizarRecalcular171();
@@ -4154,10 +4162,11 @@ function ghCotizarAdicionalesArmar181(){
  const extras=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}).filter(([,x])=>x.activo!==false);
  const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
  host.innerHTML=extras.length?extras.map(([id,item])=>{
-  const p='<span style="flex:1;min-width:200px"><strong>'+esc(item.nombre)+'</strong><small style="display:block">'+esc(item.descripcion||'')+'</small><small>'+esc(item.importe===null||item.importe===undefined?'Importe pendiente de definir':ars(item.importe)+' por unidad'+(item.descuento_porcentaje>0?' · '+item.descuento_porcentaje+'% de descuento'+(item.descuento_texto?' · '+item.descuento_texto:''):''))+'</small></span>';
+  const p='<span style="flex:1;min-width:200px"><strong>'+esc(item.nombre)+'</strong><small style="display:block">'+esc(item.descripcion||'')+'</small><small>'+esc(item.importe===null||item.importe===undefined?'Importe pendiente de definir':ars(item.importe)+(item.modalidad_cobro==='contratacion'?' por contratación':' por unidad')+(item.descuento_porcentaje>0?' · '+item.descuento_porcentaje+'% de descuento'+(item.descuento_texto?' · '+item.descuento_texto:''):''))+'</small></span>';
+  if(item.modalidad_cobro==='contratacion')return '<label class="item">'+p+'<select data-gh-adicional181="'+esc(id)+'" onchange="ghCotizarRecalcular171()"><option value="0">No</option><option value="1">Sí</option></select></label>';
   if(item.modalidad_cobro==='funcionalidad_destino'){
    const options=GH_COBERTURA_DESTINOS183.map(dest=>'<label class="gh-mod-check"><input type="checkbox" data-gh-cobertura183="'+esc(id)+'" value="'+esc(dest.id)+'" onchange="ghCotizarRecalcular171()"><span>'+esc(dest.nombre)+'</span></label>').join('');
-   return '<fieldset class="item"><legend><strong>Cobertura publicitaria · por funcionalidad</strong></legend>'+p+'<p class="muted">Guía incluida. Seleccioná dónde mostrar la publicidad adicional:</p>'+(options||'<p class="muted">Instalá el Worker 183 para cargar los destinos permitidos.</p>')+'</fieldset>';
+   return '<fieldset class="item"><legend><strong>Cobertura publicitaria · por funcionalidad</strong></legend>'+p+'<p class="muted">Guía incluida. Seleccioná dónde mostrar la publicidad adicional:</p>'+(options||'<p class="muted">Sin destinos adicionales disponibles.</p>')+'</fieldset>';
   }
   return '<label class="item" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+p+'<input type="number" min="0" max="1000" step="1" value="0" style="max-width:110px" data-gh-adicional181="'+esc(id)+'" oninput="ghCotizarRecalcular171()" aria-label="Cantidad de '+esc(item.nombre)+'"></label>';
  }).join(''):'<p class="muted">No hay adicionales activos en el catálogo.</p>';
@@ -4232,6 +4241,8 @@ async function ghCoefGuardar173(){
 }
 function ghCotizarRecalcular171(){
  clearTimeout(GH_COTIZA_TIMER173);
+ const seq=++GH_COTIZA_SEQ173;
+ GH_COTIZACION171='';GH_COTIZA_CIERRE185=null;GH_COTIZA_OPERACION185=null;ghCotizarModo185();
  const host=document.getElementById('ghCotizarResultado'),level=document.getElementById('ghCotizarNivel')?.value||'';
  if(!host||!ghCommercialPermission125('calcular')&&!ghCommercialPermission125('contratar'))return;
  ghCotizarActualizarPermisos189();
@@ -4266,17 +4277,33 @@ function ghCotizarRecalcular171(){
  }
  if(!level&&!count){host.textContent='Elegí un nivel y los servicios para cotizar.';GH_COTIZACION171='';return;}
  if(!level&&count){host.textContent='Seleccioná un nivel para aplicar la tabla comercial.';GH_COTIZACION171='';return;}
- const seq=++GH_COTIZA_SEQ173;
- GH_COTIZACION171='';GH_COTIZA_CIERRE185=null;GH_COTIZA_OPERACION185=null;ghCotizarModo185();
+ const ads=Object.values(formatos).some(n=>n>0);
+ const ciudades_ids=ads?[...document.getElementById('ghCiudadVenta255').selectedOptions].filter(o=>o.value&&!o.disabled).map(o=>o.value):[];
+ if(ads&&!ciudades_ids.length){host.textContent='Elegí la cobertura territorial.';return;}
+ const request={nivel:level,funcionalidades:values,formatos_publicidad:formatos,adicionales,cobertura_funcionalidades,ciudades_ids,anunciante_id:document.getElementById('ghCotizarAnuncianteId').value};
  if(!ghCommercialPermission125('calcular')){
-  GH_COTIZA_CIERRE185={nivel:level,funcionalidades:values,formatos_publicidad:formatos,adicionales,cobertura_funcionalidades};
-  host.textContent='La contratación se valida al confirmar.';ghCotizarModo185();return;
+  if(!ads)GH_COTIZA_CIERRE185=request;
+  host.textContent=ads?'Se requiere autorización para consultar disponibilidad.':'La contratación se valida al confirmar.';ghCotizarModo185();return;
  }
  host.textContent='Calculando condiciones comerciales…';
  GH_COTIZA_TIMER173=setTimeout(async()=>{
   try{
-   const result=await ghAdminRequest_('/sales/quote',{nivel:level,funcionalidades:values,formatos_publicidad:formatos,adicionales,cobertura_funcionalidades},'POST');
+   const result=await ghAdminRequest_('/sales/quote',request,'POST');
    if(seq!==GH_COTIZA_SEQ173)return;
+   const coverage=(result.disponibilidad||[]).map(x=>x.ciudad_id+' · '+x.seccion+' · '+(x.disponible?'Disponible':'Sin cupo')+' · Espacios libres '+x.disponibles+' · Imágenes disponibles '+x.imagenes_disponibles);
+   if(result.disponible===false){
+    host.textContent=coverage.join(' / ');
+    const wait=document.createElement('button');wait.type='button';wait.textContent='Solicitar lista de espera';
+    wait.onclick=async()=>{
+     const contacto=document.getElementById('ghCotizarTelefono185').value.trim();
+     if(!contacto){alert('Completá el contacto para la solicitud.');return;}
+     if(!confirm('¿El interesado acepta ingresar en lista de espera sin reserva ni contratación?'))return;
+     wait.disabled=true;
+     try{await ghAdminRequest_('/sales/quote',{...request,accion:'espera',contacto,consentimiento:true},'POST');wait.textContent='Solicitud registrada';}
+     catch(e){wait.disabled=false;alert(e.message)}
+    };
+    host.append(wait);return;
+   }
    const name=document.getElementById('ghCotizarNombre')?.value.trim()||'Sin identificar';
    const id=document.getElementById('ghCotizarAnuncianteId')?.value||'';
    const headline='Presupuesto orientativo · '+name+(id?' (ID '+id+')':'');
@@ -4292,14 +4319,14 @@ function ghCotizarRecalcular171(){
    const details=(result.detalle||[]).map(x=>x.nombre+' × '+x.cantidad+': '+amount.format(x.importe));
    const discount='Beneficio del paquete: '+amount.format(result.descuento_aplicado);
    const total='Precio final: '+amount.format(result.total);
-   GH_COTIZACION171=[headline,...details,discount,total,'Presupuesto orientativo; no habilita prestaciones ni confirma la contratación.'].join('\n');
-   GH_COTIZA_CIERRE185={nivel:level,funcionalidades:{...values},formatos_publicidad:{...formatos},adicionales:{...adicionales},cobertura_funcionalidades:structuredClone(cobertura_funcionalidades)};
+   GH_COTIZACION171=[headline,...coverage,...details,discount,total,'Presupuesto orientativo; no habilita prestaciones ni confirma la contratación.'].join('\n');
+   GH_COTIZA_CIERRE185={...request,revision_tarifaria:result.revision_comercial,revision_reglas:result.revision_reglas,revision_precios:result.revision_precios};
    ghCotizarModo185();
-   host.innerHTML='<p><strong>'+esc(headline)+'</strong></p>'+details.map(x=>'<p>'+esc(x)+'</p>').join('')+
+   host.innerHTML='<p><strong>'+esc(headline)+'</strong></p>'+[...coverage,...details].map(x=>'<p>'+esc(x)+'</p>').join('')+
     '<p><strong>'+esc(discount)+'</strong></p><p><strong>'+esc(total)+'</strong></p>';
   }catch(e){
    if(seq!==GH_COTIZA_SEQ173)return;
-   host.textContent='No se pudo calcular el paquete: '+String(e.message||e)+'. La cotización requiere el Worker compatible con formatos de Publicidad.';
+   host.textContent='No se pudo calcular el paquete: '+String(e.message||e)+'. Revisá los datos del presupuesto.';
   }
  },350);
 }
