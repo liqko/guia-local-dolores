@@ -1,3 +1,9 @@
+## 16/12/2026 — #172 · Recuperación de publicación territorial · ABIERTA
+
+- [Publicación 49930858210](https://github.com/liqko/guia-local-dolores/actions/runs/49930858210) falló antes de desplegar; seguridad previa aprobada. Causa: `tests/ciudades-gestion/run.mjs` no incluía el estado de concurrencia `GH_TERRITORY_PENDING` y simulaba reemplazo completo en lugar del PATCH parcial vigente. Adaptados exclusivamente fixture y comprobaciones de preservación de identidad/relaciones y bloqueo concurrente. Recorrido del test ejecutado satisfactoriamente mediante adaptador JS de VM; validación Node/CI pendiente.
+- Se conserva la pestaña «Países, provincias y ciudades» y el botón «Completar coordenadas faltantes»; se vincula su explicación al botón mediante aria-describedby. Sin cambio de lógica de interfaz ni de Worker. Recuperación selectiva sobre Hosting activo, sólo administración y ciudad-etiqueta y derivados necesarios, mediante trailers oficiales. No se inicia corte ni se interviene Publicidad.
+- Pendiente confirmación de publicación y carga real de coordenadas, persistencia, catálogo y consumos; no cerrar aceptación.
+
 ## 16/12/2026 — #172 · Worker 259 instalado e integrado · aceptación funcional ABIERTA
 
 - Autorización expresa del titular. Worker `login` instalado en Cloudflare cotejado íntegramente con candidato `e9b3f90d3a2666887dd8ead25aa9cac3b66b90a3`, salvo un salto de línea final del empaquetado; blob oficial `42ed38abbefd77f9a649f3bfedda108406fcde8e`. Cuatro controles obligatorios de conciliación aprobados (diagnóstico 49928978932, contrato 49928978980, protocolo 49928979020 e integral 49928979084). [Fusión #172](https://github.com/liqko/guia-local-dolores/pull/172) `3792529eff89ec6e57089804c399de86d91d9ce5`, comparación postfusión: cero archivos diferentes respecto del candidato. No se modificó ni reinstaló el Worker ni se intervino Publicidad.

@@ -32,6 +32,7 @@ function setup({confirms=[],prompts=[],steps=[],select=true}={}){
   document:{getElementById:id=>controls[id]||null},
   GH_CITIES:[original],
   GH_TERRITORY_PENDING195:null,
+  GH_TERRITORY_PENDING:new Set(),
   GH_PROVINCES:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'}],
   GH_COUNTRIES:[{pais_id:'AR',nombre:'Argentina'}],
   GH_ADMIN_ACCESS:{rol:'SUPERADMIN_PRINCIPAL'},
@@ -45,7 +46,12 @@ function setup({confirms=[],prompts=[],steps=[],select=true}={}){
   prompt:()=>prompts.shift()??null,
   fetch:async(url,opts)=>{
    calls.push({url,opts});
-   if(opts.method==='PATCH')return {ok:true,json:async()=>({success:true,ciudad:JSON.parse(opts.body).item})};
+   if(opts.method==='PATCH'){
+    const patch=JSON.parse(opts.body).item;
+    const current=ctx.GH_CITIES.find(row=>row.ciudad_id===patch.ciudad_id);
+    assert(current,'La edición opera sobre la ciudad existente');
+    return {ok:true,json:async()=>({success:true,ciudad:{...current,...patch}})};
+   }
    const next=steps.shift();return {ok:next.status<400,json:async()=>next.body};
   },
   Set,Promise,Object,JSON,String,Error
@@ -80,14 +86,25 @@ function setup({confirms=[],prompts=[],steps=[],select=true}={}){
  assert.equal(calls.length,1,'Desactivar requiere un solo PATCH');
  assert.equal(calls[0].opts.method,'PATCH');
  const item=JSON.parse(calls[0].opts.body).item;
- assert.equal(item.ciudad_visible,'General Belgranno');
- assert.equal(item.provincia_id,'BA');
- assert.equal(item.pais_id,'AR');
+ assert.deepEqual(item,{ciudad_id:'CITY-TEST',activa:false},'El PATCH sólo modifica estado');
+ assert.equal(ctx.GH_CITIES[0].ciudad_visible,'General Belgranno');
+ assert.equal(ctx.GH_CITIES[0].provincia_id,'BA');
+ assert.equal(ctx.GH_CITIES[0].pais_id,'AR');
  assert.equal(ctx.GH_CITIES[0].activa,false);
  await controls.ghCiudadActivar.onclick();
  assert.equal(calls.length,2,'Reactivar requiere un solo PATCH');
  assert.equal(ctx.GH_CITIES[0].activa,true);
+ assert.equal(ctx.GH_CITIES[0].ciudad_visible,'General Belgranno');
+ assert.equal(ctx.GH_CITIES[0].provincia_id,'BA');
+ assert.equal(ctx.GH_CITIES[0].pais_id,'AR');
  assert.equal(alerts.length,0);
+}
+// La carga territorial en curso bloquea mutaciones simultáneas.
+{
+ const {ctx,calls}=setup();
+ ctx.GH_TERRITORY_PENDING.add('coordenadas259');
+ await ctx.ghCambiarEstadoCiudad();await ctx.ghEliminarCiudad146();
+ assert.equal(calls.length,0,'Sin mutaciones durante completado de coordenadas');
 }
 // La simulación bloquea cualquier dependencia sin ejecutar la baja.
 {
