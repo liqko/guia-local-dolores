@@ -3039,9 +3039,9 @@ function ghFuncReglasHtml166(id,config){
   '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles 1 y 2 requieren autorización individual de campaña; no se habilitan por nivel.':'')+'</small></fieldset>';
  return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'')+'<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px;margin-top:12px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-exceptions="'+esc(id)+'" '+checked+'> Admite excepciones</label>';
 }
-function ghContractableId258(id){return /^[A-Z][A-Z0-9_]{1,50}$/.test(id)&&!(/^(?:EFEMERIDES|FARMACIAS?|TURNOS_FARMA|FUNCIONALIDADES_ESPECIALES)(?:_|$)/.test(id))&&!['EVENTOS_FREE','EV_FREE','EVFREE','EMPLEO','MODIFICAR','MODIFICAR_DATOS','INFORMACION_ANUNCIANTE','PUBLI','EVENTOS_VIP','PROMOCIONES','PROMOCIONES_Y_DESCUENTOS','EF_GENERAL','EF_PROVINCIAL','EF_LOCAL','CONSTRUCTOR','GUIA'].includes(id)&&!id.startsWith('PUBLICIDAD_');}
 function ghRenderFuncionesUnificadas166(box,rows){
- const value=GH_FUNC_GLOBAL166?.reglas||{};
+ const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
+ const eligible=typeof policy?.patron==='string'&&Array.isArray(policy.historicas)?new RegExp(policy.patron):null;
  GH_FUNC_BACKUP_APPLY170=Object.keys(GH_FUNC_BACKUP170).every(id=>value[id]?.ediciones_dia_max==null);
  const efemRows=rows.filter(row=>ghEfemAlias(row.funcionalidad_id||row.id)||ghFunctionKey_(row.funcionalidad_id||row.id)==='EFEMERIDES');
  const canonicalEfem=efemRows.find(row=>ghFunctionKey_(row.funcionalidad_id||row.id)==='EFEMERIDES');
@@ -3080,16 +3080,16 @@ function ghRenderFuncionesUnificadas166(box,rows){
  defs.map(x=>{
   const id=String(x.funcionalidad_id||x.id||'');
   const actual=value[id]||{},nombre=String(actual.nombre||GLD_CLASSIFICATION.name(x)||standard.find(([k])=>k===id)?.[1]||id).trim()||id,activo=actual.activo??GLD_CLASSIFICATION.active(x);
-  const params=ghFuncParametros166(id);
+  const params=ghFuncParametros166(id),canContract=eligible?.test(id)===true;
   return '<details class="item" data-func-item="'+esc(id)+'"'+(id==='PUBLICIDAD'?' open':'')+'><summary><b>'+esc(id==='PUBLICIDAD'?'Publicidad':nombre||id)+'</b> · '+(activo?'Activo':'Inactivo')+'</summary>'+
    '<div style="display:grid;gap:14px;margin-top:18px">'+
    '<label>Nombre<input data-func-name="'+esc(id)+'" value="'+esc(nombre)+'"></label>'+
    '<label>ID del catálogo<input value="'+esc(x.legacy_id||id)+'" disabled></label>'+
    '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px!important;height:18px!important;min-width:18px!important;margin:0!important;flex:0 0 auto" data-func-active="'+esc(id)+'" '+(activo?'checked':'')+'> Activo</label>'+
-   '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px" data-func-contractable="'+esc(id)+'" '+(ghContractableId258(id)&&(actual.contratable??['EVENTOS','ACTIVIDADES','PROMOS','PUBLICIDAD'].includes(id))?'checked':'')+(!ghContractableId258(id)?' disabled':'')+'> Contratable</label>'+
+   '<label style="display:inline-flex!important;align-items:center!important;flex-direction:row!important;gap:8px"><input type="checkbox" style="width:18px" data-func-contractable="'+esc(id)+'" '+(canContract&&(actual.contratable??policy.historicas.includes(id))?'checked':'')+(!canContract?' disabled':'')+'> Contratable</label>'+
    ghFuncReglasHtml166(id,params)+'</div></details>';
  }).join('')+
- '<div class="card" style="margin-top:18px"><button type="button" id="ghGuardarFunciones166" onclick="ghGuardarFunciones166()" '+(!GH_FUNC_GLOBAL166||!GH_FUNC_SAVE_READY170?'disabled':'')+'>Guardar parámetros de funcionalidades</button> <span id="ghFuncEstado166" role="status">Se guardan sólo los cambios; las reglas generales comparten un documento y el catálogo conserva sus registros.</span></div>';
+ '<div class="card" style="margin-top:18px"><button type="button" id="ghGuardarFunciones166" onclick="ghGuardarFunciones166()" '+(!eligible||!GH_FUNC_SAVE_READY170?'disabled':'')+'>Guardar parámetros de funcionalidades</button> <span id="ghFuncEstado166" role="status">Se guardan sólo los cambios; las reglas generales comparten un documento y el catálogo conserva sus registros.</span></div>';
  if(adPanel)document.getElementById('ghPublicidadFallback176')?.append(adPanel);
  box.innerHTML=html;
  const adHost=box.querySelector('[data-gh-publicidad-adicionales-host176]');if(adHost&&adPanel){adHost.append(adPanel);adPanel.hidden=!ghCommercialPermission125('modificar');}
@@ -3111,7 +3111,7 @@ async function ghCargarFuncionesGlobal166(){
  if(GH_FUNC_GLOBAL166)return;
  const response=await ghAdminRequest_('/catalogs/functional-settings');
  if(!response?.success||!response?.reglas)throw Error('Falta el soporte del Worker para guardar reglas generales.');
- GH_FUNC_GLOBAL166={revision:response.revision,reglas:response.reglas};
+ GH_FUNC_GLOBAL166={revision:response.revision,reglas:response.reglas,contratacion:response.contratacion};
 }
 async function ghRestaurarFunciones170(input){
  const msg=document.getElementById('ghFuncEstado166');
@@ -3146,7 +3146,7 @@ async function ghRestaurarFunciones170(input){
  finally{input.value=''}
 }
 async function ghGuardarFunciones166(){
- if(!GH_FUNC_SAVE_READY170){alert('Esta configuración requiere la versión completa de servidor antes de guardar.');return;}
+ if(!GH_FUNC_SAVE_READY170||!GH_FUNC_GLOBAL166?.contratacion?.patron){alert('Esta configuración requiere la regla oficial de contratación del Worker antes de guardar.');return;}
  const btn=document.getElementById('ghGuardarFunciones166'),msg=document.getElementById('ghFuncEstado166');
  if(!GH_FUNC_GLOBAL166||!btn||!msg)return;
  let reglas={};
@@ -3159,7 +3159,7 @@ async function ghGuardarFunciones166(){
    if(niveles.some(n=>!Number.isInteger(n)||n<1||n>6)||new Set(niveles).size!==niveles.length)throw Error('Niveles inválidos en '+id);
    const subscriber=el.querySelector('[data-func-suscriptores]');
    if(!subscriber)throw Error('Falta autorización de suscriptores en '+id);
-   const item={nombre:String(nom?.value||'').trim()||originalName,activo:!!act?.checked,contratable:ghContractableId258(id)&&!!el.querySelector('[data-func-contractable]')?.checked,
+   const item={nombre:String(nom?.value||'').trim()||originalName,activo:!!act?.checked,contratable:!!el.querySelector('[data-func-contractable]:checked:not(:disabled)'),
      admite_excepciones:!!el.querySelector('[data-func-exceptions]')?.checked,
      niveles_habilitados:niveles,suscriptores_habilitados:subscriber.checked};
    for(const input of el.querySelectorAll('[data-func-regla]')){
@@ -3203,7 +3203,7 @@ async function ghGuardarFunciones166(){
  try{
   const result=await ghAdminRequest_('/catalogs/functional-settings',{revision:GH_FUNC_GLOBAL166.revision,reglas},'POST');
   if(!result?.success)throw Error('Guardado no confirmado');
-  GH_FUNC_GLOBAL166={revision:result.revision,reglas};
+  GH_FUNC_GLOBAL166={revision:result.revision,reglas,contratacion:GH_FUNC_GLOBAL166.contratacion};
   GH_FUNC_BACKUP_APPLY170=false;
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.reglas=GH_FUNC_GLOBAL166;
   // Catálogo separado físicamente: sólo se escriben las filas efectivamente modificadas.

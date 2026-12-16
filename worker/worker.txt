@@ -9904,7 +9904,7 @@ async function gldRutaPreciosAdmin162(ctx){
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
   if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
-  return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas,packet.precios),reglas:fixed.reglas,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
+  return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas,packet.precios),reglas:functionalRulesView258(fixed.reglas),cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -10129,7 +10129,7 @@ async function gldFuncEndpoint166(ctx){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
   const p=(await ghConfirmedFixed195(env)).reglas;
   if(!p?.reglas)throw httpError('Catálogo comercial todavía no preparado.',503);
-  return json({success:true,revision:p.revision,reglas:p.reglas,source:'private-daily'});
+  return json({success:true,...functionalRulesView258(p),source:'private-daily'});
  }
  if(request.method!=='POST')return json({success:false,message:'Método no admitido'},405);
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
@@ -10215,8 +10215,10 @@ var text80 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 const GLD_COEF_KEY173='admin:commercial-coefficients:v173';
 // Sólo las claves históricas tienen una traducción distinta del ID de la regla.
 const serviceKeys256=new Map([['EVENTOS','eventos_vip'],['ACTIVIDADES','actividades'],['PROMOS','promociones'],['PUBLICIDAD','publicidad']]);
-function contractableId258(/** @type {string} */ id){
- return /^[A-Z][A-Z0-9_]{1,50}$/.test(id)&&!(/^(?:EFEMERIDES|FARMACIAS?|TURNOS_FARMA|FUNCIONALIDADES_ESPECIALES)(?:_|$)/.test(id))&&!['EVENTOS_FREE','EV_FREE','EVFREE','EMPLEO','MODIFICAR','MODIFICAR_DATOS','INFORMACION_ANUNCIANTE','PUBLI','EVENTOS_VIP','PROMOCIONES','PROMOCIONES_Y_DESCUENTOS','EF_GENERAL','EF_PROVINCIAL','EF_LOCAL','CONSTRUCTOR','GUIA'].includes(id)&&!id.startsWith('PUBLICIDAD_');
+const contractablePattern258=/^(?!(?:EFEMERIDES|FARMACIAS?|TURNOS_FARMA|FUNCIONALIDADES_ESPECIALES|DISCOVERY|DESCUBRIR_CIUDAD)(?:_|$))(?!(?:EVENTOS_FREE|EV_FREE|EVFREE|EMPLEO|MODIFICAR|MODIFICAR_DATOS|INFORMACION_ANUNCIANTE|PUBLI|EVENTOS_VIP|PROMOCIONES|PROMOCIONES_Y_DESCUENTOS|EF_GENERAL|EF_PROVINCIAL|EF_LOCAL|CONSTRUCTOR|GUIA)$)(?!PUBLICIDAD_)[A-Z][A-Z0-9_]{1,50}$/;
+function contractableId258(/** @type {string} */ id){return contractablePattern258.test(id);}
+function functionalRulesView258(/** @type {any} */ packet){
+ return packet?{...packet,contratacion:{patron:contractablePattern258.source,historicas:[...serviceKeys256.keys()]}}:packet;
 }
 function contractable258(/** @type {string} */ id,/** @type {any} */ rule){
  return contractableId258(id)&&(rule?.contratable===undefined?serviceKeys256.has(id):rule.contratable===true);
@@ -14988,7 +14990,7 @@ async function ghConfirmedFixed195(env){
 function ghFixedForRole195(fixed,auth){
  const {coeficientes,...visible}=fixed;
  const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
- return {...visible,...(packet?{coeficientes:{...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad)}}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas,/** @type {GLDRecord228} */ (fixed.precios)?.precios)};
+ return {...visible,reglas:functionalRulesView258(fixed.reglas),...(packet?{coeficientes:{...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad)}}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas,/** @type {GLDRecord228} */ (fixed.precios)?.precios)};
 }
 async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @type {(GLDAdministrativeActions231 & {ciudades:string[]})|null|undefined} */ auth){
  if(!auth?.ok||!canModerate2(auth))return json({success:false,message:'Acceso administrativo requerido.'},403);

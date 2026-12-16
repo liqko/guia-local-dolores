@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -197,7 +197,7 @@ test('258 · atributo independiente, exclusión especial y futuro explícito',()
  const row={nombre:'Prueba',activo:true,niveles_habilitados:[5,6]};
  const rules=w.gldFuncValidate166({EVENTOS:{...row,contratable:false},NUEVA:{...row,contratable:true,activo:false},PUBLICIDAD:row,EMPLEO:row});
  assert.equal(rules.EVENTOS.contratable,false);assert.equal(rules.NUEVA.contratable,true);assert.equal(rules.NUEVA.activo,false);assert.equal(rules.PUBLICIDAD.contratable,true);assert.equal(rules.EMPLEO.contratable,false);
- for(const id of ['EMPLEO','EVENTOS_FREE','TURNOS_FARMA','EFEMERIDES'])assert.throws(()=>w.gldFuncValidate166({[id]:{...row,contratable:true}}),/Contratable/);
+ for(const id of ['EMPLEO','EVENTOS_FREE','TURNOS_FARMA','FARMACIAS','EFEMERIDES','DESCUBRIR_CIUDAD','DISCOVERY','GIFT%20CARDS'])assert.throws(()=>w.gldFuncValidate166({[id]:{...row,contratable:true}}),/Contratable/);
 });
 
 test('258 · cotización real: cuatro elegibles producen 0, 5, 10, 15 por ciento',async()=>{
@@ -219,4 +219,26 @@ test('258 · cotización real: cuatro elegibles producen 0, 5, 10, 15 por ciento
  packet.reglas.reglas.PUBLICIDAD.niveles_habilitados=[5];
  assert.deepEqual(w.quantityTable258(packet,15)[5],{nivel:6,disponibles:1,tasas:[0]});
  assert.equal((await quote(1)).total,200);
+});
+
+test('258 · política oficial compartida y exclusión de especiales reales aun con precio',async()=>{
+ const packet=structuredClone(fixed),row={nombre:'Prueba',activo:true,contratable:true,niveles_habilitados:[6]};
+ const ids=['DESCUBRIR_CIUDAD','DISCOVERY','FARMACIAS','TURNOS_FARMA','EFEMERIDES','EF_GENERAL','EVENTOS_FREE','EMPLEO','GIFT%20CARDS'];
+ for(const id of ids){packet.reglas.reglas[id]={...row};packet.precios.precios.funcionalidades[id.toLowerCase()]={importe:100};}
+ const projected=w.ghFixedForRole195(packet,{rol:'SUPERADMIN_PRINCIPAL'});
+ const policy=projected.reglas.contratacion,regex=new RegExp(policy.patron);
+ for(const id of [...ids,'EVENTOS','ACTIVIDADES','PROMOS','PUBLICIDAD','NUEVA','MENU'])assert.equal(regex.test(id),w.contractableId258(id),id);
+ assert.deepEqual(policy.historicas,['EVENTOS','ACTIVIDADES','PROMOS','PUBLICIDAD']);
+ assert(!('contratacion' in packet.reglas));
+ for(const id of ids){assert(!regex.test(id),id);assert(!projected.servicios_comerciales.some(s=>s.id===id),id);}
+ assert.deepEqual(w.quantityTable258(packet,15)[5],{nivel:6,disponibles:1,tasas:[0]});
+ w.fixture255(packet,[]);w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ const ctx={path:'/superadmin/catalogs/functional-settings',request:new Request('https://test.invalid/'),env:{}};
+ const rules=await (await w.gldFuncEndpoint166(ctx)).json();
+ const prices=await (await w.gldRutaPreciosAdmin162({...ctx,path:'/superadmin/catalogs/prices'})).json();
+ assert.deepEqual(rules.contratacion,policy);assert.deepEqual(prices.reglas.contratacion,policy);
+ for(const id of ['DESCUBRIR_CIUDAD','FARMACIAS','EFEMERIDES']){
+  const response=await w.commercialQuote254({},{nivel:6,funcionalidades:{[id.toLowerCase()]:1}});
+  assert.equal(response.status,400);
+ }
 });

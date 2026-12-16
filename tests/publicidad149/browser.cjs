@@ -16,7 +16,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    ghMountProvincePickers_();
   });
   if(process.argv.includes('--gh150')){
-   const result=await page.evaluate(async seed=>{
+   const policyWorker=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('worker/worker.txt','utf8')+'\nexport {functionalRulesView258};').toString('base64'));
+   const policy=policyWorker.functionalRulesView258({}).contratacion;
+   const result=await page.evaluate(async ({seed,policy})=>{
     GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
     GH_AD_CAMPAIGN_SUPPORTED246=false;
     ANUNCIANTE_CIUDADES=['D'];
@@ -33,7 +35,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
      out.push({nivel,before,formats,blocked,positions:card.querySelectorAll('[data-gh-field="posiciones"]').length});
     }
     const catalogHost=document.getElementById('cfgFuncionalidades'),adPanel=document.getElementById('ghPublicidadAdicionalesCfg176');
-    GH_FUNC_GLOBAL166={reglas:{PUBLICIDAD:{activo:true,activas_max:5,guardadas_max:9}}};
+    GH_FUNC_GLOBAL166={contratacion:policy,reglas:{PUBLICIDAD:{activo:true,activas_max:5,guardadas_max:9}}};
     ghRenderFuncionesUnificadas166(catalogHost,[]);
     ghRenderFuncionesUnificadas166(catalogHost,[]);
     const pub=catalogHost.querySelector('[data-func-item="PUBLICIDAD"]');
@@ -87,31 +89,34 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176(true);ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
     return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
-   },JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]));
+   },{seed:JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]),policy});
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
    for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    // Evidencia del candidato real con configuración aislada de prueba; ninguna escritura productiva.
    await page.goto('http://127.0.0.1:8147/plataforma/administracion.html',{waitUntil:'domcontentloaded',timeout:20000});
-   const savedRules=await page.evaluate(async()=>{
+   const savedRules=await page.evaluate(async policy=>{
     GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};GH_FUNC_SAVE_READY170=true;
-    GH_FUNC_GLOBAL166={revision:8,reglas:{EVENTOS:{nombre:'Eventos VIP',activo:true,contratable:true,niveles_habilitados:[5,6]},EMPLEO:{nombre:'Empleo',activo:true,contratable:false,niveles_habilitados:[5,6]}}};
-    GH_CATALOG_CACHE.funcionalidades=[];
+    GH_FUNC_GLOBAL166={revision:8,contratacion:policy,reglas:{EVENTOS:{nombre:'Eventos VIP',activo:true,contratable:true,niveles_habilitados:[5,6]},EMPLEO:{nombre:'Empleo',activo:true,contratable:false,niveles_habilitados:[5,6]}}};
+    GH_CATALOG_CACHE.funcionalidades=['DESCUBRIR_CIUDAD','FARMACIAS','NUEVA'].map(id=>({funcionalidad_id:id,nombre:id,activo:true}));
     const host=document.getElementById('cfgFuncionalidades');
-    ghRenderFuncionesUnificadas166(host,[]);
-    const input={files:[{text:async()=>JSON.stringify([{id:'EVENTOS',activo:false,contratable:true,parametros:{}}])}],value:'x'};
+    ghRenderFuncionesUnificadas166(host,GH_CATALOG_CACHE.funcionalidades);
+    const blocked=['DESCUBRIR_CIUDAD','FARMACIAS','EFEMERIDES','EMPLEO','EVENTOS_FREE'].every(id=>{const cb=host.querySelector('[data-func-item="'+id+'"] [data-func-contractable]');return cb?.disabled&&!cb.checked;});
+    const future=host.querySelector('[data-func-item="NUEVA"] [data-func-contractable]');
+    const futureEnabled=!future.disabled&&!future.checked;future.checked=true;
+    const input={files:[{text:async()=>JSON.stringify([{id:'EVENTOS',activo:false,contratable:true,parametros:{}},{id:'DESCUBRIR_CIUDAD',contratable:true,parametros:{}}])}],value:'x'};
     await ghRestaurarFunciones170(input);
     const event=host.querySelector('[data-func-item="EVENTOS"]');
     const independent=!event.querySelector('[data-func-active]').checked&&event.querySelector('[data-func-contractable]').checked;
     let saved;ghAdminRequest_=async(path,payload,method)=>{if(path!=='/catalogs/functional-settings'||method!=='POST')throw Error('Ruta inesperada');saved=structuredClone(payload);return {success:true,updated:true,revision:9};};
     await ghGuardarFunciones166();
-    const valid=independent&&saved?.reglas.EVENTOS.contratable===true&&saved?.reglas.EVENTOS.activo===false&&saved?.reglas.EMPLEO.contratable===false&&saved?.reglas.EVENTOS.niveles_habilitados.join(',')==='5,6';
+    const valid=blocked&&futureEnabled&&saved?.reglas.NUEVA.contratable===true&&saved?.reglas.DESCUBRIR_CIUDAD.contratable===false&&saved?.reglas.FARMACIAS.contratable===false&&GH_FUNC_GLOBAL166.contratacion===policy&&independent&&saved?.reglas.EVENTOS.contratable===true&&saved?.reglas.EVENTOS.activo===false&&saved?.reglas.EMPLEO.contratable===false&&saved?.reglas.EVENTOS.niveles_habilitados.join(',')==='5,6';
     const eventAfter=host.querySelector('[data-func-item="EVENTOS"]'),job=host.querySelector('[data-func-item="EMPLEO"]');
     const panel=document.createElement('section');panel.className='card';panel.innerHTML='<h2>Configuración de funcionalidades</h2>';panel.append(eventAfter,job);eventAfter.open=true;job.open=true;
     // Mantener el panel de descuentos en el DOM para su captura posterior.
     const discounts=document.getElementById('ghCoefPanel173');document.body.replaceChildren(panel,discounts);discounts.hidden=true;
     return valid;
-   });
+   },policy);
    assert(savedRules,'Contratable independiente y guardado '+width);
    fs.mkdirSync('test-results',{recursive:true});
    await page.screenshot({path:'test-results/descuentos-funcionalidades-'+width+'.png',fullPage:true});
