@@ -39,6 +39,35 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     const pub=catalogHost.querySelector('[data-func-item="PUBLICIDAD"]');
     const publicidadMontada=!!pub?.open&&pub.contains(adPanel)&&!adPanel.hidden&&document.querySelectorAll('#ghPublicidadAdicionalesCfg176').length===1;
     const guardadoEnSegmento=pub.contains(document.getElementById('ghGuardarPublicidad162'))&&document.getElementById('ghVentasValores').contains(document.getElementById('ghGuardarTodosPrecios162'));
+    // Contrato 257: sin valores inventados; guardado por la ruta existente y recarga de edición confirmada.
+    const coefRequests=[];const beforeCoef={revision:4,levels:{6:{1:10}},progresivo:{tope:30,tramos:[{desde:0,tasa:15}]}};
+    let coefConfirmed=structuredClone(beforeCoef);
+    GH_COEF_PACK173=null;GH_FIXED_PACKET169=null;
+    const prevRequest=ghAdminRequest_,prevRecalc=ghCotizarRecalcular171,prevConfirm=window.confirm;
+    ghCotizarRecalcular171=()=>{};window.confirm=()=>true;
+    ghAdminRequest_=async(path,payload,method)=>{
+     if(path!=='/sales/coefficients')throw Error('Solicitud ajena al control de topes');
+     if(method==='POST'){coefRequests.push(structuredClone(payload));return {revision:5,updated:true};}
+     return structuredClone(coefConfirmed);
+    };
+    await ghCoefCargar173(true);
+    const capFields=['individual','cantidad','importe','total'].map(k=>document.getElementById(GH_TOPE_FIELDS257[k]));
+    const capsBlank=capFields.every(el=>el.value===''&&el.required&&el.min==='0'&&el.max==='100')&&!document.getElementById('proTope255');
+    await ghCoefGuardar173();const emptyBlocked=coefRequests.length===0;
+    capFields.forEach((el,i)=>el.value=[10,20,25,30][i]);ghTramo255({desde:1,tasa:21},6);
+    await ghCoefGuardar173();const quantityBlocked=coefRequests.length===0;
+    document.querySelector('#cantidad256-6 input[step="any"]').value='20';document.getElementById('proActivo255').checked=true;
+    ghTramo255({desde:0,tasa:26});await ghCoefGuardar173();const amountBlocked=coefRequests.length===0;
+    document.querySelector('#tramos255 input[step="any"]').value='25';await ghCoefGuardar173();
+    const expectedCaps={individual:10,cantidad:20,importe:25,total:30},saved=coefRequests[0];
+    const capSaved=coefRequests.length===1&&saved.revision===4&&JSON.stringify(saved.topes)===JSON.stringify(expectedCaps)&&saved.cantidad[6][0].tasa===20&&saved.progresivo.tramos[0].tasa===25&&!('tope' in saved.progresivo);
+    coefConfirmed={...saved,revision:5};await ghCoefCargar173(true);
+    const capReloaded=capFields.map(el=>el.value).join(',')==='10,20,25,30';await ghCoefGuardar173();
+    const unchangedBlocked=coefRequests.length===1;
+    document.getElementById('proActivo255').checked=false;await ghCoefGuardar173();
+    const disabledStillCapped=coefRequests.length===2&&coefRequests[1].progresivo===null&&coefRequests[1].topes.total===30;
+    ghAdminRequest_=prevRequest;ghCotizarRecalcular171=prevRecalc;window.confirm=prevConfirm;
+    const caps257=capsBlank&&emptyBlocked&&quantityBlocked&&amountBlocked&&capSaved&&capReloaded&&unchangedBlocked&&disabledStillCapped;
     const historical={nombre:'Histórico',asociacion_tipo:'nivel',asociacion_id:'5',importe:100};
     GH_PRECIOS_ESTADO162={revision:1,precios:{texto_comercial:seed,niveles:{},funcionalidades:{},adicionales:{HIST:historical}}};
     document.body.innerHTML='<div id="ghPreciosPublicidad255"></div><div id="ghConfigAdicionales176"></div><div id="ghPreciosFuncionalidadesCampos"></div>';
@@ -57,10 +86,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176(true);ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
-    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,overflow:document.documentElement.scrollWidth>innerWidth+2};
+    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
    },JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]));
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
-   for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento'])assert(result[key],key+' width '+width);
+   for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    results.push({width,GH150:'PASS',...result});await page.close();continue;
   }
