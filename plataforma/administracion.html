@@ -364,7 +364,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 </div>
 <div class="cfgpane hidden" data-cfgpane="terminos_busqueda"><div class="card"><h3>Términos de búsqueda</h3><p class="muted">Catálogo ampliable de productos, servicios, categorías, actividades y prestaciones. Los sinónimos equivalen al término principal; los relacionados son sugerencias, no prestaciones ni productos confirmados. Los cambios públicos se incorporan al corte diario.</p><div id="cfgTerminosBusqueda"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
-<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button> <button type="button" class="sec" onclick="ghAdicionalCrear176(true)">+ Rotación de creatividades · Nivel 6</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"></div></details></div>
+<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button> <button type="button" class="sec" onclick="ghAdicionalCrear176(true)">+ Rotación de creatividades · Nivel 6</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
 <div class="cfgpane hidden" data-cfgpane="comercial">   <details class="item" id="ghCoefPanel173" hidden><summary><strong>Descuentos comerciales</strong></summary>
 <h3>Descuento por cantidad de funcionalidades contratadas</h3><p>Se aplica sobre el nivel y las funcionalidades base según la cantidad de funcionalidades distintas. Publicidad cuenta una sola vez, aunque se contraten varias unidades; Eventos Free no cuenta.</p><p class="muted">Ejemplo ilustrativo: Eventos VIP y Publicidad utilizan la columna de dos funcionalidades, aunque se contraten varias imágenes publicitarias. El porcentaje es el configurado por la administración.</p>
     <p class="muted">Dejá vacío un descuento que todavía no definiste. El vendedor no podrá presupuestar esa combinación como importe definitivo.</p>
@@ -2591,97 +2591,6 @@ function ghPrepararCargaGrupo_(grupo){
  }
  return item;
 }
-function ghNivelCamposV86(id,row={}){
- const nivel=GLD_CLASSIFICATION.levelNumber(row),rules=GLD_CLASSIFICATION.rules(row,nivel);
- const eid=esc(id),flag=GLD_CLASSIFICATION.flag;
- const input=(key,label,value,fallback,max)=>'<label>'+esc(label)+'<input type="number" min="0" step="1" '+(max!==undefined?'max="'+max+'" ':'')+
-  'data-cat-'+key+'="'+eid+'" value="'+esc(value??fallback??0)+'"></label>';
- const select=(key,label,value)=>{
-  const v=flag(value);
-  return '<label>'+esc(label)+'<select data-cat-'+key+'="'+eid+'">'+
-   '<option value="" '+(v===null?'selected':'')+'>Sin configurar (conservar regla actual)</option>'+
-   '<option value="true" '+(v===true?'selected':'')+'>Sí</option>'+
-   '<option value="false" '+(v===false?'selected':'')+'>No</option></select></label>';
- };
- const group=(title,body)=>'<div style="padding:12px;border:1px solid var(--gld-theme-border,#d4d4d8);border-radius:10px"><h4 style="margin:0 0 10px">'+esc(title)+'</h4><div class="formgrid">'+body+'</div></div>';
- const perm=(key,label)=>select('prest_'+key,label,row[key]);
- const maxImages=row.imagenes_max??rules.imagenes_max;
- const fields=[
-  group('Sedes y medios de contacto',input('sedes_publicadas_max','Máximo de sedes publicadas en este nivel (0 = sin límite configurado)',row.sedes_publicadas_max,nivel===3?1:0,10000)+
-    input('contactos_visibles_max','Máximo de medios de contacto visibles por tarjeta de sede (0 = sin límite)',row.contactos_visibles_max,nivel===3?1:0,20)+
-    '<small class="muted" style="grid-column:1/-1">Los límites regulan la publicación, no borran información cargada.</small>'+ (nivel===3?'<label style="grid-column:1/-1">Regla de contacto del nivel 3<select data-cat-contacto_modo="'+eid+'"><option value="direccion_o_alternativa" selected>Dirección física si existe; si no, elegir uno: teléfono, WhatsApp o red social</option></select></label><small class="muted" style="grid-column:1/-1">La dirección física tiene prioridad y no se suma a otro contacto. Si no existe, se publica solo una alternativa entre teléfono, WhatsApp o red social. Los permisos Sí indican opciones elegibles, no publicación simultánea.</small>':'')),
-  group('Logo',perm('logo_habilitado','Publicar logo')),
-  group('Descripción',perm('descripcion_habilitada','Publicar descripción')),
-  group('Información adicional',perm('adicionales_habilitados','Publicar información adicional')),
-  group('Tags',select('prest_tags_habilitados','Habilitar tags internos de búsqueda',row.tags_habilitados)),
-  group('Imágenes y galería',input('imgmax','Imágenes visibles por tarjeta de sede (0 = no mostrar)',maxImages,5,5)+
-    '<small class="muted" style="grid-column:1/-1">Esta cantidad se aplica a cada tarjeta de sede, no a la suma de todas las sedes. Los datos originales se conservan.</small>'),
-  group('Redes sociales',input('red_redes_visibles_max','Redes visibles por tarjeta de sede',row.redes_visibles_max,nivel===3||nivel===4?1:6,6)+
-    input('red_redes_enlaces_max','De esas redes por sede, cuántas tienen enlace',row.redes_enlaces_max,nivel===3?0:nivel===4?1:6,6)+
-    '<small class="muted" style="grid-column:1/-1">Los límites de visualización son por tarjeta de sede, no por anunciante. La cantidad enlazada no puede superar la visible.</small>'),
-  group('Contacto, dirección y sitio web',[
-    perm('direccion_habilitada','Publicar dirección física'),
-    perm('mapa_habilitado','Publicar enlace Ver en mapa'),
-    perm('telefono_habilitado','Publicar teléfono'),
-    perm('whatsapp_habilitado','Publicar WhatsApp'),
-    perm('mail_habilitado','Publicar correo electrónico'),
-    perm('web_habilitada','Publicar sitio web (acceso desde Guía Local)')
-  ].join('')),
-  group('Insignias de distinción',[
-    perm('verificado_habilitado','Mostrar insignia Verificado'),
-    perm('gold_habilitado','Mostrar insignia Gold')
-  ].join('')),
-  group('Insignias territoriales y de acciones',[
-    perm('insignias_actividades_habilitadas','Mostrar insignias de acciones'),
-    perm('insignias_nodos_habilitadas','Mostrar insignias de nodos')
-  ].join('')),
-  group('Acciones del usuario',[
-    perm('favoritos_habilitados','Botón Favoritos'),
-    perm('compartir_habilitado','Botón Compartir')
-  ].join(''))
- ].join('');
- return '<div class="card" style="margin-top:12px"><h4>Qué publica este nivel</h4>'+
-  '<p class="muted">Login conserva los datos del anunciante y de cada sede. Acá definís únicamente qué muestra la tarjeta según el nivel. Cambiar de nivel no borra datos.</p>'+
-  '<div style="display:grid;gap:12px">'+
-  fields+'</div>'+
-  '</div>';
-}
-function ghNivelPatchV86(previous,get){
- const patch={},number=get('numero'),order=get('orden');
- if(String(number??'').trim()===''||!Number.isSafeInteger(Number(number))||Number(number)<1)throw Error('Número de nivel inválido.');
- if(Number(number)!==Number(previous?.numero??GLD_CLASSIFICATION.levelNumber(previous)))patch.numero=Number(number);
- if(String(order??'').trim()!==''){
-  if(!Number.isSafeInteger(Number(order))||Number(order)<0)throw Error('Orden inválido.');
-  if(Number(order)!==Number(previous?.prioridad??previous?.orden??0)){patch.prioridad=Number(order);patch.orden=Number(order);}
- }
- const max=Number(get('imgmax'));
- if(!Number.isSafeInteger(max)||max<0||max>5)throw Error('La cantidad de imágenes publicadas debe estar entre 0 y 5.');
- if(max!==Number(previous?.imagenes_max??GLD_CLASSIFICATION.rules(previous,GLD_CLASSIFICATION.levelNumber(previous)).imagenes_max))patch.imagenes_max=max;
- // La galería y las imágenes son una sola prestación: preservar campos heredados sincronizados.
- if(GLD_CLASSIFICATION.flag(previous?.imagenes_habilitadas)!==(max>0))patch.imagenes_habilitadas=max>0;
- if(GLD_CLASSIFICATION.flag(previous?.galeria_habilitada)!==(max>0))patch.galeria_habilitada=max>0;
- const sedesMax=Number(get('sedes_publicadas_max')),contactosMax=Number(get('contactos_visibles_max'));
- if(!Number.isSafeInteger(sedesMax)||sedesMax<0||sedesMax>10000)throw Error('Cantidad de sedes publicadas inválida.');
- if(!Number.isSafeInteger(contactosMax)||contactosMax<0||contactosMax>20)throw Error('Cantidad de medios de contacto inválida.');
- const nivelActual=Number(number);
- if(nivelActual===3&&previous?.contacto_modo!=='direccion_o_alternativa')patch.contacto_modo='direccion_o_alternativa';
- if(sedesMax!==Number(previous?.sedes_publicadas_max??(nivelActual===3?1:0)))patch.sedes_publicadas_max=sedesMax;
- if(contactosMax!==Number(previous?.contactos_visibles_max??(nivelActual===3?1:0)))patch.contactos_visibles_max=contactosMax;
- const visible=Number(get('red_redes_visibles_max')),links=Number(get('red_redes_enlaces_max'));
- if(!Number.isSafeInteger(visible)||visible<0||visible>6||!Number.isSafeInteger(links)||links<0||links>visible)throw Error('Redes: hasta 6 visibles y enlaces no mayores que redes visibles.');
- if(visible!==Number(previous?.redes_visibles_max??(Number(number)===3||Number(number)===4?1:6)))patch.redes_visibles_max=visible;
- if(links!==Number(previous?.redes_enlaces_max??(Number(number)===3?0:Number(number)===4?1:6)))patch.redes_enlaces_max=links;
- for(const [key]of [['tags_habilitados'],...GH_NIVEL_PRESTACIONES.map(([k])=>[k]).filter(([k])=>k!=='galeria_habilitada')]){
-  const field='prest_'+key;
-  const raw=String(get(field)??'').trim();
-  const old=GLD_CLASSIFICATION.flag(previous?.[key]);
-  if(raw===''){if(previous?.[key]!==undefined&&previous?.[key]!==null&&previous?.[key]!=='')patch[key]=null;}
-  else if((raw==='true')!==old)patch[key]=raw==='true';
- }
- return patch;
-}
-
-
 /* Reglas globales de funcionalidades. Una solicitud de guardado y un documento Firestore. */
 let GH_FUNC_GLOBAL166=null;
 const GH_FUNC_DEFAULT166={
@@ -3066,7 +2975,9 @@ async function ghEspera255(id,estado){
  filter.onchange=()=>{for(const item of out.querySelectorAll('article'))item.hidden=!!filter.value&&!item.cities.includes(filter.value)};
  for(const x of r.results){
  const item=document.createElement('article');item.className='item';
- item.textContent=[x.fecha,x.anunciante_id,x.contacto,x.ciudades_ids,x.secciones,...Object.entries(x.formatos_publicidad).map(([k,n])=>k.replace('publicidad_','')+' '+n),x.estado].filter(Boolean).join(' · ');
+ const title=document.createElement('h4');title.textContent='Solicitud · '+String(x.estado||'');item.append(title);
+ const cityNames=(x.ciudades_ids||[]).map(id=>{const op=[...filter.options].find(o=>o.value===String(id));return op?.textContent||id;});
+ for(const [label,value] of [['Fecha',x.fecha],['Anunciante',x.anunciante_id],['Contacto',x.contacto],['Ciudades',cityNames.join(', ')],['Cobertura',(x.secciones||[]).join(', ')],['Formatos',Object.entries(x.formatos_publicidad||{}).map(([k,n])=>({'publicidad_imagen':'Imagen individual','publicidad_carrusel':'Carrusel propio','publicidad_short':'Short'}[k]||k)+': '+n).join(' · ')]]){if(!value)continue;const p=document.createElement('p'),strong=document.createElement('strong');strong.textContent=label+': ';p.append(strong,document.createTextNode(String(value)));item.append(p);}
  item.cities=x.ciudades_ids;
  if(x.estado==='PENDIENTE'){
  const check=document.createElement('button');check.type='button';check.textContent='Verificar cupo actual';
@@ -4014,24 +3925,25 @@ function ghLeerPrecioCampo162(selector,visibleSelector,discountSelector,textSele
  if(t.length>120)throw Error('El texto del descuento supera los 120 caracteres.');
  return {importe:v===''?null:Number(v),publico:checkbox.checked,descuento_porcentaje:d===''?null:Number(d),descuento_texto:t};
 }
-async function ghGuardarTodosPrecios162(){
- if(!ghCommercialPermission125('modificar'))return;
- const boton=document.getElementById('ghGuardarTodosPrecios162');
- const status=document.getElementById('ghTodosPreciosStatus162');
+const GH_PRECIOS_SEGMENTOS162={niveles:['ghGuardarTodosPrecios162','ghTodosPreciosStatus162'],funcionalidades:['ghGuardarFunc162','ghFuncStatus162'],publicidad:['ghGuardarPublicidad162','ghPublicidadStatus162']};
+let GH_PRECIOS_GUARDANDO162=false;
+function ghPreciosBotones162(disabled){for(const [id] of Object.values(GH_PRECIOS_SEGMENTOS162)){const b=document.getElementById(id);if(b)b.disabled=disabled||!ghCommercialPermission125('modificar');}}
+async function ghGuardarTodosPrecios162(segmento='niveles'){
+ if(!ghCommercialPermission125('modificar')||GH_PRECIOS_GUARDANDO162||!Object.hasOwn(GH_PRECIOS_SEGMENTOS162,segmento))return;
+ const [bid,sid]=GH_PRECIOS_SEGMENTOS162[segmento];const boton=document.getElementById(bid),status=document.getElementById(sid);
  if(!boton||!status||!GH_PRECIOS_ESTADO162){if(status)status.textContent='Cargá primero los importes vigentes.';return;}
  let precios;
  try{
-  precios={niveles:{},funcionalidades:{},adicionales:{}};
-  for(let n=1;n<=6;n++)precios.niveles[String(n)]=ghLeerPrecioCampo162(
+  precios=structuredClone(GH_PRECIOS_ESTADO162.precios||{});precios.niveles??={};precios.funcionalidades??={};precios.adicionales??={};
+  if(segmento==='niveles')for(let n=1;n<=6;n++)precios.niveles[String(n)]=ghLeerPrecioCampo162(
    '[data-precio-nivel-num="'+n+'"]','[data-precio-visible-num="'+n+'"]',
    '[data-precio-descuento-num="'+n+'"]','[data-precio-descuento-texto-num="'+n+'"]'
   );
-  for(const key of GH_PRECIOS_ESQUEMA162)precios.funcionalidades[key]=ghLeerPrecioCampo162(
+  if(segmento!=='niveles')for(const key of GH_PRECIOS_ESQUEMA162.filter(k=>k.startsWith('publicidad_')===(segmento==='publicidad')))precios.funcionalidades[key]=ghLeerPrecioCampo162(
    '[data-func-precio="'+key+'"]','[data-func-visible="'+key+'"]',
    '[data-func-descuento="'+key+'"]','[data-func-descuento-texto="'+key+'"]'
   );
-  precios.adicionales=ghAdLeer176();
-  const texto=ghTextoComercialLeer150();if(texto!==undefined)precios.texto_comercial=texto;
+  if(segmento==='publicidad'){precios.adicionales=ghAdLeer176();const texto=ghTextoComercialLeer150();if(texto!==undefined)precios.texto_comercial=texto;}
  }catch(e){status.textContent=String(e.message||e);return;}
  // Protección: una pantalla vacía o desactualizada no debe borrar importes
  // previamente cargados. La eliminación deliberada requiere una operación separada.
@@ -4055,17 +3967,17 @@ async function ghGuardarTodosPrecios162(){
  }
  const stable=value=>Array.isArray(value)?value.map(stable):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().filter(k=>value[k]!==undefined).map(k=>[k,stable(value[k])])):value;
  if(JSON.stringify(stable(precios))===JSON.stringify(stable(anteriores))){status.textContent='No hay modificaciones; no se envió ninguna escritura.';return;}
- boton.disabled=true;status.textContent='Guardando importes y descuentos en una sola operación…';
+ GH_PRECIOS_GUARDANDO162=true;ghPreciosBotones162(true);status.textContent='Guardando valores de este segmento en una sola operación…';
  try{
   const j=await ghAdminRequest_('/catalogs/prices',{precios,revision:GH_PRECIOS_ESTADO162.revision},'POST');
   if(!j.success)throw Error('El servidor no confirmó el guardado.');
   GH_PRECIOS_ESTADO162={precios,revision:j.revision};
-  ghRenderResumenFuncionesVentas();ghRenderResumenNiveles108();
-  ghAdRender176();
+  ghRenderResumenFuncionesVentas();ghRenderResumenNiveles108(false);
+  if(segmento==='publicidad')ghAdRender176();
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.precios=GH_PRECIOS_ESTADO162;
   status.textContent=j.updated?'Guardado confirmado: una escritura Firestore y una actualización de caché.':'No hubo modificaciones; ninguna escritura.';
  }catch(e){status.textContent='No se confirmó el guardado: '+String(e.message||e);}
- finally{boton.disabled=false;}
+ finally{GH_PRECIOS_GUARDANDO162=false;ghPreciosBotones162(false);}
 }
 async function ghCargarPrecios162(){
  if(GH_PRECIOS_ESTADO162?.precios&&Number.isSafeInteger(GH_PRECIOS_ESTADO162.revision))return;
@@ -4233,7 +4145,7 @@ async function ghCoefCargar173(force=false){
 }
 async function ghCoefGuardar173(){
  const status=document.getElementById('ghCoefEstado173'),btn=document.getElementById('ghCoefGuardar173');
- if(!GH_COEF_PACK173||!ghCommercialPermission125('modificar'))return;
+ if(GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL'||!GH_COEF_PACK173||!ghCommercialPermission125('modificar'))return;
  const levels={};
  try{
   for(let n=1;n<=6;n++){
@@ -4382,7 +4294,7 @@ function ghCotizarCopiar171(){
  if(navigator.clipboard?.writeText)navigator.clipboard.writeText(text).catch(()=>window.prompt('Copiá el presupuesto:',text));
  else window.prompt('Copiá el presupuesto:',text);
 }
-function ghRenderResumenNiveles108(){
+function ghRenderResumenNiveles108(renderEditors=true){
  const box=document.getElementById('ghResumenNiveles'),prices=document.getElementById('ghVentasPreciosNiveles');if(!box||!prices)return;
  const fmt=window.GLD_PLANES_RESUMEN;
  if(!fmt){box.textContent='No se pudo cargar el resumen de niveles.';return;}
@@ -4396,7 +4308,7 @@ function ghRenderResumenNiveles108(){
    '<p class="muted">'+(n<=2?'Institucional':'Comercial')+' · '+(row&&fmt.active(row)?'Activo':'Inactivo')+'</p>'+
    (groups.length?fmt.renderGroups(groups):'<p class="muted">Sin prestaciones configuradas.</p>')+'</details>';
  }).join('');
- prices.innerHTML=Array.from({length:6},(_,i)=>{
+ if(renderEditors)prices.innerHTML=Array.from({length:6},(_,i)=>{
   const n=i+1,info=ghValorMonetario162(n,'niveles');
   const row=rows.find(x=>fmt.number(x)===n);
   const commercialNames={3:'Comercial gratuito',4:'Comercial Nivel 4',5:'Comercial Nivel 5',6:'Comercial Black'};
@@ -4409,7 +4321,7 @@ function ghRenderResumenNiveles108(){
  }).join('');
  const gloss=document.getElementById('ghGlosarioNiveles');
  if(gloss)gloss.innerHTML=fmt.renderGlossary();
- ghRenderValoresFuncionalidades_();
+ if(renderEditors)ghRenderValoresFuncionalidades_();
  ghCotizarArmar171();
  informarAltura();
 }
@@ -4417,7 +4329,7 @@ async function ghCargarResumenNiveles(){
  const box=document.getElementById('ghResumenNiveles');if(!box)return;
  const status=document.getElementById('ghTodosPreciosStatus162');
  const button=document.getElementById('ghGuardarTodosPrecios162');
- if(button)button.disabled=true;
+ ghPreciosBotones162(true);
  if(status)status.textContent='Cargando importes vigentes…';
  try{
   if(GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL'&&!Array.isArray(GH_CATALOG_CACHE.niveles_anunciante)){
@@ -4430,12 +4342,12 @@ async function ghCargarResumenNiveles(){
   ghAdRender176();
   ghRenderResumenFuncionesVentas();
   const canEdit=ghCommercialPermission125('modificar');
-  if(button)button.disabled=!canEdit;
-  if(!canEdit)document.querySelectorAll('#ghVentasValores input,#ghVentasValores select,#ghVentasValores textarea,#ghVentasValores button,#ghPublicidadAdicionalesCfg176 input,#ghPublicidadAdicionalesCfg176 select,#ghPublicidadAdicionalesCfg176 textarea,#ghPublicidadAdicionalesCfg176 button').forEach(el=>{el.disabled=true;if(el.tagName==='BUTTON')el.hidden=true;});
-  if(status)status.textContent=canEdit?'Editá los importes y guardalos juntos.':'Valores vigentes · Solo consulta.';
+  ghPreciosBotones162(!canEdit);
+  if(!canEdit)document.querySelectorAll('#ghVentasValores input,#ghVentasValores select,#ghVentasValores textarea,#ghVentasValores button,#ghPublicidadAdicionalesCfg176 input,#ghPublicidadAdicionalesCfg176 select,#ghPublicidadAdicionalesCfg176 textarea,#ghPublicidadAdicionalesCfg176 button,#ghPreciosFuncionalidadesCampos input,#ghAdGuardarHost176 button').forEach(el=>{el.disabled=true;if(el.tagName==='BUTTON')el.hidden=true;});
+  for(const [,sid] of Object.values(GH_PRECIOS_SEGMENTOS162)){const st=document.getElementById(sid);if(st)st.textContent=canEdit?'Guardá los valores de este segmento.':'Valores vigentes · Solo consulta.';}
  }catch(error){
   if(status)status.textContent='No se pudieron cargar los importes: '+String(error.message||error);
-  if(button)button.disabled=true;
+  ghPreciosBotones162(true);
   GH_PRECIOS_ESTADO162=null;return false;
  }
 }
@@ -4729,7 +4641,6 @@ function ghSelectConfig(name){
   else if(name==='territorio')ghCargarCiudades().then(ghRenderCiudades);
   else {const def=GH_CATALOGOS.find(x=>x.box===({segmentos:'cfgSegmentos',niveles:'cfgNivelesAnunciante',prestaciones:'cfgPrestaciones',terminos_busqueda:'cfgTerminosBusqueda',funcionalidades:'cfgFuncionalidades',categorias:'cfgCategoriasAnunciantes',actividades:'cfgActividadesClave',acciones:'cfgAcciones',cat_eventos:'cfgCategoriasEventos',cat_actividades:'cfgCategoriasActividades',adultos:'cfgModeracion18'})[name]);if(def){const alreadyLoaded=name==='funcionalidades'&&Array.isArray(GH_CATALOG_CACHE.funcionalidades)&&GH_FUNC_GLOBAL166&&!!document.querySelector('#cfgFuncionalidades [data-func-item]');if(!alreadyLoaded)ghCargarCatalogo(def);}}
   if(['niveles','funcionalidades'].includes(name)){
-   document.getElementById(name==='niveles'?'ghVentasGuardarHost162':'ghAdGuardarHost176').append(document.getElementById('ghVentasGuardar162'));
    ghVentasCargar172();
   }
   informarAltura();
