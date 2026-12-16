@@ -8,7 +8,7 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
 const wa='https://wa.me/5491150972086?text='+encodeURIComponent('Hola, quisiera consultar los planes y servicios de Guía Local.');
 const gloss=document.getElementById('glosarioPlanes');
-if(gloss&&Array.isArray(fmt.glossary))gloss.innerHTML=fmt.glossary.map(g=>'<article class="glossary-item"><h3>'+esc(g.term)+'</h3><p>'+esc(g.meaning)+'</p></article>').join('');
+if(gloss&&Array.isArray(fmt.glossary))gloss.innerHTML=fmt.renderGlossary();
 function priceHtml(item){
  if(!item||!Number.isSafeInteger(item.importe)||item.importe<0)return '<p class="plan-price">Consultá condiciones</p>';
  const d=Number.isInteger(item.descuento_porcentaje)&&item.descuento_porcentaje>0&&item.descuento_porcentaje<=100?item.descuento_porcentaje:0;
@@ -79,9 +79,7 @@ function render(payload){
   const n=i+1,row=usable.find(r=>fmt.number(r)===n),active=row&&fmt.active(row);
   if(!row)return '<article class="plan"><h3>Nivel '+n+'</h3><p class="plan-price">Consultar condiciones</p><a class="plan-link" target="_blank" rel="noopener noreferrer" href="'+wa+'">Consultar este nivel</a></article>';
   const groups=fmt.sections(row,cfg);
-  const benefits=groups.map(group=>'<section class="plan-benefit-group"><h4>'+esc(group.title)+'</h4><dl>'+
-   group.items.map(item=>'<div class="benefit"><dt><strong>'+esc(item.label)+(item.value?': '+esc(item.value):'')+'</strong></dt>'+
-    (item.description?'<dd>'+esc(item.description)+'</dd>':'')+'</div>').join('')+'</dl></section>').join('');
+  const benefits=fmt.renderGroups(groups);
   return '<article class="plan"><div class="plan-head"><span class="index">0'+n+'</span><span class="type">'+(n<=2?'Institucional':'Comercial')+'</span></div>'+
   '<h3>Nivel '+n+'</h3>'+(fmt.name(row)?'<p class="plan-desc">'+esc(fmt.name(row))+'</p>':'')+
   (active?priceHtml(details.niveles?.[String(n)]):'<p class="plan-price">No disponible actualmente</p>')+
@@ -91,6 +89,7 @@ function render(payload){
  currentColumns=0;
  arrangePlans();
  if(window.GLD_FUNCIONALIDADES_RESUMEN?.render)window.GLD_FUNCIONALIDADES_RESUMEN.render(payload.funcionalidades_parametros);
+ const functionGloss=document.getElementById('glosarioFuncionalidades');if(functionGloss&&window.GLD_FUNCIONALIDADES_RESUMEN)functionGloss.innerHTML=fmt.renderGlossary(window.GLD_FUNCIONALIDADES_RESUMEN.glossary);
  if(window.GLD_SIMULADOR_PUBLICO?.render)window.GLD_SIMULADOR_PUBLICO.render(payload);
  const priceBox=document.getElementById('preciosFuncPublicos');
  if(priceBox){
