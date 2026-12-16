@@ -32,7 +32,7 @@ function updateAvailability(){
  });
  const pubAllowed=!!n&&allowedLevels('PUBLICIDAD').includes(n);
  additional.querySelectorAll('[data-sim-cobertura]').forEach(input=>{input.disabled=!pubAllowed;if(!pubAllowed)input.checked=false;});
- additional.querySelectorAll('[data-sim-extra]').forEach(input=>{input.disabled=!n;if(!n)input.value='0';});
+ additional.querySelectorAll('[data-sim-extra]').forEach(input=>{const rotation=input.type==='checkbox';const eligible=!!n&&(!rotation||n===6&&pubAllowed&&['publicidad_imagen','publicidad_carrusel'].some(k=>Number(additional.querySelector('[data-sim-key="'+k+'"]')?.value||0)>0));input.disabled=!eligible;if(!eligible){if(rotation)input.checked=false;else input.value='0';}});
 }
 const selectable=(p)=>p&&Number.isSafeInteger(p.importe)&&p.importe>=0;
 function cost(p){
@@ -56,7 +56,7 @@ function quote(){
  for(const [id,item] of Object.entries(addOns)){
   const field=additional.querySelector('[data-sim-extra="'+id+'"]');
   if(!field)continue;
-  const qty=Number(field.value||0);
+  const qty=field.type==='checkbox'?(field.checked&&!field.disabled?1:0):Number(field.value||0);
   if(!Number.isSafeInteger(qty)||qty<0||qty>100){missing=true;continue;}
   if(item.modalidad_cobro==='funcionalidad_destino')continue;
   if(qty>0)selectedExtras.push([id,item,qty]);
@@ -154,10 +154,10 @@ function render(data){
    if(item.modalidad_cobro==='funcionalidad_destino'){
     const block=document.createElement('div');block.className='sim-cobertura-opciones';
     const title=document.createElement('strong');title.textContent=item.nombre;block.append(title);
-    const description=document.createElement('p');description.className='muted';description.textContent='Guía incluida. Elegí las funcionalidades adicionales donde querés que aparezca tu publicidad.';block.append(description);
+    const description=document.createElement('p');description.className='muted';description.textContent='Elegí las funcionalidades adicionales donde querés que aparezca tu publicidad.';block.append(description);const included=document.createElement('label');const fixed=document.createElement('input');fixed.type='checkbox';fixed.checked=true;fixed.disabled=true;included.append(fixed,document.createTextNode(' Guía (incluida)'));block.append(included);
     const unit=document.createElement('small');unit.className='muted';unit.textContent=Number.isSafeInteger(item.importe)?'Precio por funcionalidad: '+ars(cost(item))+(item.descuento_porcentaje>0?' ('+(item.descuento_texto||item.descuento_porcentaje+'% de descuento')+')':''):'Precio a consultar';block.append(unit);
     const destinations=packet?.cobertura_publicidad_destinos||[];
-    for(const dest of destinations){
+    for(const dest of destinations.filter(d=>['EVENTOS','ACTIVIDADES'].includes(String(d.id).toUpperCase()))){
      const label=document.createElement('label');label.style.cssText='display:flex;align-items:center;gap:10px;margin:10px 0;padding:8px;border:1px solid #e1e8eb;border-radius:10px;';
      const check=document.createElement('input');check.type='checkbox';check.value=dest.id;check.dataset.simCobertura=key;check.setAttribute('aria-label','Cobertura publicitaria en '+dest.nombre);
      const span=document.createElement('span');span.textContent=dest.nombre;
@@ -171,8 +171,9 @@ function render(data){
    const title=document.createElement('strong');title.textContent=item.nombre;info.append(title);
    const description=document.createElement('small');description.className='muted';description.style.display='block';description.textContent=item.descripcion||'';info.append(description);
    const price=document.createElement('small');price.style.display='block';price.textContent=Number.isSafeInteger(item.importe)?(item.descuento_porcentaje>0?ars(cost(item))+' por unidad · '+item.descuento_porcentaje+'% de descuento'+(item.descuento_texto?' · '+item.descuento_texto:''):ars(item.importe)+' por unidad'):'Precio a consultar';info.append(price);
-   const input=document.createElement('input');input.type='number';input.min='0';input.max='100';input.step='1';input.value='0';input.dataset.simExtra=key;
-   input.setAttribute('aria-label','Cantidad de '+item.nombre);input.style.cssText='width:85px;padding:9px;border:1px solid #dae3e7;border-radius:8px;flex-shrink:0;';
+   const input=document.createElement('input');const rotation=item.modalidad_cobro==='contratacion';input.type=rotation?'checkbox':'number';input.min='0';input.max='100';input.step='1';input.value=rotation?'1':'0';input.dataset.simExtra=key;
+   if(rotation)price.textContent=Number.isSafeInteger(item.importe)?ars(cost(item))+' por contratación · cargo único':'Precio a consultar';
+   input.setAttribute('aria-label',rotation?'Contratar rotación automática (Sí/No)':'Cantidad de '+item.nombre);input.style.cssText='width:85px;padding:9px;border:1px solid #dae3e7;border-radius:8px;flex-shrink:0;';
    holder.append(info,input);group.append(holder);
   }
   additional.append(group);
@@ -184,8 +185,8 @@ function render(data){
  quote();
 }
 select.addEventListener('change',()=>{updateAvailability();quote();});
-additional.addEventListener('input',quote);
-reset.addEventListener('click',()=>{select.value='';additional.querySelectorAll('[data-sim-key],[data-sim-extra]').forEach(el=>el.value='0');additional.querySelectorAll('[data-sim-cobertura]').forEach(el=>el.checked=false);updateAvailability();quote();});
+additional.addEventListener('input',()=>{updateAvailability();quote();});
+reset.addEventListener('click',()=>{select.value='';additional.querySelectorAll('[data-sim-key],[data-sim-extra]').forEach(el=>{if(el.type==='checkbox')el.checked=false;else el.value='0';});additional.querySelectorAll('[data-sim-cobertura]').forEach(el=>el.checked=false);updateAvailability();quote();});
 window.GLD_SIMULADOR_PUBLICO={render};
 if(window.GLD_PLANES_PUBLIC_PACKET)render(window.GLD_PLANES_PUBLIC_PACKET);
 })();
