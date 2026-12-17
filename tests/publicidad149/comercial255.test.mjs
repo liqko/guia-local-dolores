@@ -342,3 +342,29 @@ test('261 · rectificación de la pieza comercial: ficha Fuego Libre, mismo cont
  profile={nombre:'Fuego Libre'};const plan=await(await call({confirmar:false})).json();assert.deepEqual(plan.publicidades,[id]);assert.equal(commits.length,0);
  const result=await(await call({confirmar:true,revision:plan.revision})).json();assert.deepEqual(result.rectificadas,[id]);assert.equal(result.renovaciones_consumidas,0);assert.deepEqual(piece,{...original,tipo_publicidad:'COMERCIAL'});assert.deepEqual(state,{...prior,tipos_publicidad:{[id]:'COMERCIAL'}});assert.equal(commits.length,1);
 });
+
+test('GH #175: rectificación autenticada, revisión explícita y confirmación limitada por titular',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const html=readFileSync('plataforma/administracion.html','utf8');
+ const fn=html.slice(html.indexOf('function ghRectificacion261Preparar(){'),html.indexOf('function ghUrgencia235Preparar(){'));
+ const button=()=>({disabled:false,addEventListener(event,handler){this.click=handler;}});
+ const review=button(),confirmButton=button(),status={textContent:''},id='PUB-BFDCB81B8DF4',owner='1ra4tst9',type='COMERCIAL',revision='a'.repeat(64),requests=[];
+ const row={dataset:{ghRectId:id,ghRectOwner:owner,ghRectType:type,ghRectCount:'1'},querySelector:key=>({'[data-gh-rect-preview]':review,'[data-gh-rect-confirm]':confirmButton,'[data-gh-rect-status]':status})[key]};
+ const box={dataset:{},querySelectorAll:()=>[row]},auth={rol:'ADMIN_LOCAL'},logout=[];
+ let invalid=true,denied=false;
+ const request=async(path,body,method)=>{requests.push({path,body,method});if(denied)throw Error('La ficha cambió');return body.confirmar?{success:true,rectificadas:[id],renovaciones_consumidas:0}:{success:true,confirmacion_requerida:true,anunciante_id:owner,tipo_publicidad:type,publicidades:invalid?['AJENA']:[id],revision,renovaciones_consumidas:0};};
+ const prepare=new Function('document','window','TOKEN','GH_ADMIN_ACCESS','ghAdminRequest_','crypto',fn+';return ghRectificacion261Preparar;')({getElementById:()=>box},{addEventListener:(event,cb)=>logout.push(cb)},'session-fixture',auth,request,{randomUUID:()=> '00000000-0000-4000-8000-000000000001'});
+ prepare();assert.equal(box.hidden,true);assert.equal(review.click,undefined);assert.equal(requests.length,0);
+ auth.rol='SUPERADMIN_PRINCIPAL';prepare();assert.equal(box.hidden,false);
+ await confirmButton.click();assert.equal(requests.length,0,'sin previsualización, ninguna escritura');
+ await review.click();assert.equal(confirmButton.disabled,true);assert.match(status.textContent,/alcance autorizado/);
+ invalid=false;await review.click();assert.equal(confirmButton.disabled,false);assert.match(status.textContent,new RegExp(id));
+ assert.deepEqual(requests.at(-1),{path:'/publicidad',method:'POST',body:{action:'rectificar_tipo',publicidad_id:id,tipo_publicidad:type,confirmar:false}});
+ denied=true;await confirmButton.click();assert.equal(confirmButton.disabled,true);assert.match(status.textContent,/No se acreditó/);
+ const last=requests.length;await confirmButton.click();assert.equal(requests.length,last,'revisión invalidada tras rechazo');
+ denied=false;await review.click();await confirmButton.click();
+ assert.deepEqual(requests.at(-1),{path:'/publicidad',method:'POST',body:{action:'rectificar_tipo',publicidad_id:id,tipo_publicidad:type,confirmar:true,revision,operation_id:'00000000-0000-4000-8000-000000000001'}});
+ assert.equal(confirmButton.disabled,true);assert.match(status.textContent,/Comprobá persistencia y publicación efectiva/);
+ await review.click();auth.rol='ADMIN_LOCAL';const before=requests.length;await confirmButton.click();assert.equal(requests.length,before);assert.equal(confirmButton.disabled,true);
+ auth.rol='SUPERADMIN_PRINCIPAL';await review.click();logout[0]();assert.equal(confirmButton.disabled,true);
+});
