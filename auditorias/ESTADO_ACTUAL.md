@@ -1,3 +1,9 @@
+## 17/12/2026 — #176 · continuidad parcial del candidato Worker 262 · ABIERTA
+
+- Base exacta `187194fbc0332e03efb5a59d3ee66d63e0bd2ebf`, rama `fix/publicidad-175-productiva-20261217`, PR borrador sin fusionar. Cinco workflows de base aprobados (50177605274, 50177605323, 50177605379, 50177605340, 50177605216); medición Carcasa/Eventos omitida (50177605207). No se solicitaron relanzamientos manuales.
+- Ajuste de ficha: se muestran y limitan formatos según política general, conservando derechos existentes y limitando ampliaciones fuera de política en los campos de unidades. La previsualización de rectificación exige coincidencia exacta de los cuatro IDs de campaña, además de titular y revisión. Regresión focalizada incorporada; ejecución del nuevo commit aún no acreditada. Worker sin modificación en este tramo, blob `2e77e6e763b903a48fb4f09df4d577b1cf109dfa`.
+- Pendientes: condiciones e indicadores por tipo en consumidores, selección y persistencia territorial por radio/combinada en ficha, rectificación oficial de adicionales y piezas, pruebas aisladas/navegador afectadas, consumos y eliminación del código temporal sólo cuando su finalidad esté comprobada. No hubo escrituras productivas ni integración, instalación o publicación autorizada. No declarar cierre ni candidato definitivo.
+
 ## 17/12/2026 — #175 · acceso oficial de rectificación desde Gran Hermano integrado · ABIERTA
 
 - Publicación selectiva anterior [50154002184](https://github.com/liqko/guia-local-dolores/actions/runs/50154002184): SUCCESS, control de seguridad y build_and_deploy aprobados. Worker 261, blob `2f54bd076685902557806b3c17cc90741f84b888` sin cambios.

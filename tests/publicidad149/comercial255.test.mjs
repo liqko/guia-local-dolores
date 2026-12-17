@@ -396,3 +396,20 @@ test('GH #175: rectificación autenticada, revisión explícita y confirmación 
  assert.equal(w.adTypedRules262(general,'COMERCIAL').titulo_max,80);assert.equal(w.adTypedRules262(general,'INTERES_PUBLICO').titulo_max,100);assert.equal(w.adTypedRules262(general,'COMERCIAL').cta_texto_max,40);assert.equal(general.titulo_max,100);
  assert.throws(()=>w.adGeneralTypes262({...policy,COMERCIAL:{...policy.COMERCIAL,parametros:{carrusel_imagenes_min:6}}}),/inválida/);
  });
+
+test('262: ficha limita formatos por política sin retirar derechos históricos',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const html=readFileSync('plataforma/administracion.html','utf8');
+ const fn=html.slice(html.indexOf('function ghPublicidadFormats_('),html.indexOf('function ghFunctionDisplayName_('));
+ const render=new Function('esc',fn+';return ghPublicidadFormats_;')(String);
+ const policy={habilitada:true,formatos:['SHORT']};
+ const commercial=render({formatos_publicidad:{publicidad_imagen:2,publicidad_short:1}},false,policy,true);
+ assert.match(commercial,/data-gh-unidades256="publicidad_imagen"[^>]*value="2" max="2"/);
+ assert.match(commercial,/data-gh-unidades256="publicidad_carrusel"[^>]*max="0" disabled/);
+ const fresh=render({},true,policy,false);
+ assert.match(fresh,/data-gh-ad-flag="permite_imagen"[^>]*disabled/);
+ assert.match(fresh,/data-gh-ad-flag="permite_short" checked/);
+ const historical=render({permite_imagen:true,permite_short:true,permite_carrusel:false},true,policy,true);
+ assert.match(historical,/data-gh-ad-flag="permite_imagen" checked/);
+ assert.doesNotMatch(historical,/data-gh-ad-flag="permite_imagen"[^>]*disabled/);
+});
