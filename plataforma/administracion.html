@@ -2059,7 +2059,7 @@ function ghMountProvincePickers_(){
  for(const host of document.querySelectorAll('[data-gh-provinces-for]')){const key=host.dataset.ghProvincesFor,sel=document.querySelector('[data-gh-territory="'+key+'"]');window.GLDCoberturaProvincia?.mount({host,ciudades:GH_CITIES,seleccion:()=>[...sel.selectedOptions].map(o=>o.value),aplicar:ids=>{const wanted=new Set(ids);[...sel.options].forEach(o=>o.selected=wanted.has(o.value));const all=document.querySelector('[data-gh-all="'+key+'"]');if(all)all.checked=false;informarAltura();},error:message=>alert(message)});}
 }
 function ghContractChanged_(input){
- GH_AD_EDITED147=true;
+ GH_AD_EDITED147=true;const typeField=input.closest('[data-gh-ad-type261]');if(typeField)typeField.dataset.dirty261='1';
  const box=input.closest('[data-gh-picker]'),all=box.querySelector('[data-gh-ad-any]'),choices=[...box.querySelectorAll('[data-gh-ad-choice]')];
  if(box.dataset.ghPicker==='categorias_keys'){if(input===all)choices.forEach(c=>c.checked=all.checked&&!c.value.endsWith(':GENERAL'));else if(input.hasAttribute('data-gh-ad-choice'))all.checked=false;choices.forEach(c=>c.disabled=false);}else for(const choice of choices)choice.disabled=all.checked;
  const count=choices.filter(c=>c.checked).length,field=box.dataset.ghPicker;
@@ -2184,7 +2184,7 @@ function ghAdFields261(type,cfg,checked,allowed,locations){
  fields+='<div class="quota-settings"><label>Inicio<input type="date" data-gh-ad-date="vigente_desde" value="'+esc(cfg.vigente_desde||'')+'"></label><label>Último día de publicación<input type="date" data-gh-ad-date="vigente_hasta" value="'+esc(cfg.vigente_hasta||'')+'"></label></div><label>'+(campaign?'Motivo y finalidad de la autorización':'Motivo de excepción por día')+'<textarea rows="4" maxlength="500" data-gh-ad-value="excepcion_motivo">'+esc(cfg.excepcion_motivo||'')+'</textarea></label>';
  fields+='<details><summary>Cobertura</summary>'+ghContractPicker_('ciudades_ids','Ciudades',GH_CITIES,'ciudad_id','ciudad_visible',scope)+ghContractPicker_('ubicaciones_ids','Secciones',locations,'ubicacion_id','nombre_visible',{...scope,ubicaciones_ids:(scope.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))})+'</details>';
  fields+=ghPublicidadFormats_(cfg,campaign);
- return '<fieldset data-gh-ad-type261="'+type+'" style="margin:12px 0;border:1px solid #45515a;padding:12px;border-radius:9px"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'</fieldset>';
+ return '<fieldset data-gh-ad-type261="'+type+'" data-enabled-initial261="'+(checked?'1':'0')+'" style="margin:12px 0;border:1px solid #45515a;padding:12px;border-radius:9px"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'</fieldset>';
 }
 function ghAdTypedPayload261(original,issue){
  const cfg=structuredClone(original||{}),previous=cfg.tipos_publicidad||{};
@@ -2195,6 +2195,10 @@ function ghAdTypedPayload261(original,issue){
   if(toggle.disabled)continue;
   const commercial=type==='COMERCIAL',on=toggle.checked;
   if(!on){if(commercial||previous[type])next[type]={...(previous[type]||{}),habilitada:false};continue;}
+  if(box.dataset.enabledInitial261==='1'&&box.dataset.dirty261!=='1'){
+   next[type]=commercial?{habilitada:true}:previous[type]||{...Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))),habilitada:true};
+   continue;
+  }
   let value=commercial?cfg:{...(previous[type]||{})};
   if(!commercial){delete value.formatos_publicidad;value.activas_max=box.querySelector('[data-gh-ad-max261]').valueAsNumber;}
   for(const picker of box.querySelectorAll('[data-gh-picker]'))value[picker.dataset.ghPicker]=ghContractValues_(picker);
@@ -2491,7 +2495,7 @@ async function detalleAnu(id){
       if(catalogResults[1].status==='rejected')document.getElementById('anuSegmento').disabled=true;
     }
     const advertisingCard=box.querySelector('[data-anu-fun="PUBLICIDAD"]')?.closest('.function-card');
-    advertisingCard?.addEventListener('input',()=>{GH_AD_EDITED147=true;});advertisingCard?.addEventListener('change',()=>{GH_AD_EDITED147=true;});
+    const adEdited261=e=>{GH_AD_EDITED147=true;const field=e.target.closest?.('[data-gh-ad-type261]');if(field)field.dataset.dirty261='1';};advertisingCard?.addEventListener('input',adEdited261);advertisingCard?.addEventListener('change',adEdited261);
     // Capturar la base sin bloquear la apertura por una configuración particular.
     GH_EDIT_BASE={...ghAdvertiserFormPayload_(false),revision_comercial:j.revision_comercial,revision_perfil:j.revision_perfil,revision_sedes:j.revision_sedes};
     informarAltura();
@@ -4937,7 +4941,7 @@ async function ghResolverRevisionUnificada(source,tipo,id,decision){
 }
 </script>
 <script src="/plataforma/gh-terminos.js"></script>
-<script src="/plataforma/publicidad-reglas147.js"></script>
+<script src="/plataforma/publicidad-reglas147.js?v=261"></script>
 <script src="/plataforma/gh-publicidad.js"></script>
 <script src="/plataforma/gh-listados.js?v=120"></script>
 <script>window.addEventListener('message',e=>{const f=document.getElementById('empleoAdminFrame');if(e.source===f?.contentWindow&&e.data?.tipo==='alturaIframeGLD'&&Number(e.data.altura)>0){f.style.height=Math.min(30000,Number(e.data.altura))+'px';informarAltura();}});</script><script src="/plataforma/empleo-enlaces.js"></script><script src="/plataforma/cobertura-provincia.js"></script></body>
