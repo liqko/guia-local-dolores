@@ -9,7 +9,7 @@ const detail=document.getElementById('simDetalle');
 const send=document.getElementById('simEnviar');
 const reset=document.getElementById('simLimpiar');
 const labels=[['eventos_vip','Eventos VIP'],['actividades','Actividades'],['promociones','Promociones']];
-const publicityFormats=[['publicidad_imagen','Imagen individual','En carrusel compartido, hasta 3 piezas y una por anunciante'],['publicidad_carrusel','Carrusel propio','De 3 a 5 imágenes del mismo anunciante'],['publicidad_short','Short','Una pieza audiovisual en YouTube Shorts']];
+const publicityFormats=[['publicidad_imagen','Carrusel compartido','Hasta 3 anunciantes, una imagen por anunciante'],['publicidad_carrusel','Carrusel propio','De 3 a 5 imágenes del mismo anunciante'],['publicidad_short','Short','Una pieza audiovisual en YouTube Shorts']];
 const ars=v=>new Intl.NumberFormat('es-AR',{style:'currency',currency:'ARS',maximumFractionDigits:0}).format(v);
 let packet=null;
 const functionalityIds={eventos_vip:'EVENTOS',actividades:'ACTIVIDADES',promociones:'PROMOS',publicidad_imagen:'PUBLICIDAD',publicidad_carrusel:'PUBLICIDAD',publicidad_short:'PUBLICIDAD'};
