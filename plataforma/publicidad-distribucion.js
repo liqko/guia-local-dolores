@@ -29,12 +29,20 @@
   // Cuando hay espacio suficiente en el conjunto de resultados, reservar participación
   // ordinaria de los Nivel 6 no coincidentes sin adelantarla a la publicidad pertinente.
   const available=Number(context.totalSlots);
-  const primaryUnits=wheel147(primary,1,0,true);
-  const secondaryUnits=wheel147(secondary,1,0,true);
-  const includeSecondary=secondaryUnits>0&&Number.isFinite(available)&&available>=primaryUnits+secondaryUnits;
-  const first=includeSecondary?Math.max(0,Math.min(slots,primaryUnits-offset)):slots;
-  const result=wheel147(primary,first,offset);
-  if(includeSecondary&&first<slots)result.push(...wheel147(secondary,slots-first,Math.max(0,offset-primaryUnits)));
+  let result;
+  if(secondary.length&&Number.isFinite(available)){
+   const primaryUnits=wheel147(primary,1,0,true),secondaryUnits=wheel147(secondary,1,0,true);
+   if(available>=primaryUnits+secondaryUnits){
+    // Una primera vuelta de pertinentes, luego una de Nivel 6 restante.
+    // Las vueltas posteriores recuperan el reparto ponderado de todos los elegibles.
+    const first=Math.max(0,Math.min(slots,primaryUnits-offset));
+    const second=Math.max(0,Math.min(slots-first,primaryUnits+secondaryUnits-Math.max(primaryUnits,offset)));
+    result=wheel147(primary,first,offset);
+    if(second)result.push(...wheel147(secondary,second,Math.max(0,offset-primaryUnits)));
+    if(first+second<slots)result.push(...wheel147([...primary,...secondary],slots-first-second,Math.max(0,offset-primaryUnits-secondaryUnits)));
+   }
+  }
+  if(!result)result=wheel147(primary,slots,offset);
   const community=pool.filter(b=>campaign(b)&&relevance(b)<=best);
   if(community.length){
    const extra=creative(community[(page-1)%community.length],Math.floor((page-1)/community.length));
@@ -96,7 +104,10 @@
   if(!slots)return result;
   for(let turn=0;turn<offset+slots;turn++){
    let winner=entries[0];
-   for(const g of entries){g.credit+=g.weight;if(g.credit>winner.credit)winner=g;}
+   for(const g of entries)g.credit+=g.weight;
+   // En cada vuelta completa empieza el nivel superior; los créditos conservan
+   // la participación ponderada y evitan una secuencia exclusiva por anunciante.
+   if(turn%total!==0)for(const g of entries)if(g.credit>winner.credit)winner=g;
    winner.credit-=total;
    const pieces=winner.members.map(g=>{
     const n=g.turns||0;g.turns=n+1;
