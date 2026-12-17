@@ -156,7 +156,7 @@ test('guía: destacado abre su ficha, volver restaura resultados y búsqueda aba
   catalogosGlobales:{terminosBusqueda:[{nombre:'Guerra',sinonimos:'comercio guerra',tipo:'servicio'}],prestaciones:[]},
   accionesSeleccionadas:()=>[],actividadesElegidas:new Set(),canonicalSegmentoIds:x=>x.segmentos||[],canonicalCategoriaIds:()=>[],sedesPublicables_:x=>x.sedes,
   textoGlobalItem:x=>x.nombre,cercaCheck,cercaPosicion:null,cercaRadio:{value:'2'},compararNivelesGuia:(a,b)=>b.nivel-a.nivel,
-  getDestacadas:xs=>xs.filter(x=>x.nivel===6),resultadosPorPagina:10,paginaActual:1,totalPaginas:1,publicidadContexto:{},paginationBar:{},
+  getDestacadas:xs=>xs.filter(x=>x.nivel===6),resultadosPorPagina:10,paginaActual:1,totalPaginas:1,publicidadContexto:{},publicidadDistribucion194:{cada_tarjetas:2},paginationBar:{},
   buildPaginationBar(){},renderDestacadas(){},renderDestacadasCarrusel(){},renderNormales(xs){observed.ids=xs.map(x=>x.id).join(',');observed.renders++},
   contenedor:{},destacadasBar,actualizarAccesosDirectos(){},setTimeout(){},scrollInicioResultados_(){},requestAnimationFrame(){},actualizarFlechas(){}
  };
