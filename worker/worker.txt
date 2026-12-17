@@ -817,6 +817,7 @@ function publicityContractV101(/** @type {any} */ admin){
  return {habilitada:featureEnabled2(admin,'PUBLICIDAD')&&authorized,reglas_version:c.reglas_version===147?147:101,campania_institucional:campaign,formatos_publicidad:formats,rotacion_creatividades:Number(admin?.nivel)===6&&sale?.rotacion_creatividades===true,posiciones:institutional?0:formats?n:count(c.posiciones,1),modalidad:campaign?'CAMPANIA':c.modalidad==='DIARIA'?'DIARIA':'TRIMESTRAL',cobertura_tipo:c.cobertura_tipo||'CIUDADES',excepcion_motivo:String(c.excepcion_motivo||''),activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,rectificaciones_por_pieza:1,
   ciudades_max:count(c.ciudades_max,1),ciudades_sin_limite:c.ciudades_sin_limite===true,
   ciudades_ids:list(c.ciudades_ids),ubicaciones_ids:list(c.ubicaciones_ids),
+   ...(Number(admin?.nivel)===6&&sale?.cobertura_geografica?{cobertura_geografica:sale.cobertura_geografica}:{}),
   permite_imagen:formats?units.publicidad_imagen>0:c.permite_imagen!==false,permite_carrusel:formats?units.publicidad_carrusel>0:!campaign&&c.permite_carrusel!==false,permite_short:formats?units.publicidad_short>0:c.permite_short!==false,
   vigente_desde:String(c.vigente_desde||''),vigente_hasta:String(c.vigente_hasta||''),
   nivel:Number(admin?.nivel)||4,prioridad_id:''};
@@ -838,11 +839,73 @@ function adCount254(/** @type {Map<string,number>} */ counts,/** @type {string} 
  if(total>=(c?.activas_max??Infinity)||n>=adLimit254(c,format))return false;
  counts.set(aid,total+1);counts.set(key,n+1);return true;
 }
-function adScope254(/** @type {any} */ c,/** @type {any} */ city,/** @type {any} */ place){
- return (!c?.ciudades_ids?.length||c.ciudades_ids.includes(city))&&(!c?.ubicaciones_ids?.length||c.ubicaciones_ids.includes(place));
+// Alcance geográfico sobre la edición territorial existente; sin geocodificación.
+/** @param {any} territory @returns {Map<string,any[]>} */
+function geoTerritory260(territory){
+ if(territory instanceof Map)return territory;
+ if(territory?.c)return new Map(Object.entries(territory.c));
+ const rows=Array.isArray(territory)?territory:territory?.ciudades;
+ return new Map((rows||[]).filter((/** @type {any} */ row)=>row.activa!==false).map((/** @type {any} */ row)=>{
+  const coord=cityCoordinates259(row);
+  return [String(row.ciudad_id||row.id),[String(row.provincia_id||''),String(row.pais_id||''),...(coord?[coord.latitud,coord.longitud]:[])]];
+ }));
 }
-function adSegmentsAllowed254(/** @type {any} */ cfg,/** @type {GLDRecord228[]} */ segments){
- return segments.length>0&&segments.every(s=>adScope254(cfg,s.ciudad_id,s.ubicacion_id));
+/** @param {any} scope */
+function geoScope260(scope){
+ if(scope==null)return null;
+ if(!scope||typeof scope!=='object'||Array.isArray(scope)||!['RADIO','PROVINCIA','PAIS'].includes(scope.tipo)||
+  typeof scope.ciudad_referencia!=='string'||!scope.ciudad_referencia.trim()||scope.ciudad_referencia==='VIRTUAL'||
+  Object.keys(scope).some(k=>!['tipo','ciudad_referencia',...(scope.tipo==='RADIO'?['radio_km']:[])].includes(k))||
+  scope.tipo==='RADIO'&&![100,200,300,500].includes(scope.radio_km))throw httpError('Elegí una cobertura territorial válida.',400);
+ return {tipo:scope.tipo,ciudad_referencia:scope.ciudad_referencia,...(scope.tipo==='RADIO'?{radio_km:scope.radio_km}:{})};
+}
+/** @param {any[]|undefined} row */
+function geoCoordinates260(row){return cityCoordinates259({latitud:row?.[2],longitud:row?.[3]});}
+/** @param {any} scope @param {string} id @param {Map<string,any[]>} map */
+function geoMatches260(scope,id,map){
+ if(id==='VIRTUAL')return false;
+ const ref=map.get(scope.ciudad_referencia),city=map.get(id);
+ if(!ref||!city)return false;
+ if(scope.tipo==='PROVINCIA')return !!ref[0]&&!!ref[1]&&city[0]===ref[0]&&city[1]===ref[1];
+ if(scope.tipo==='PAIS')return !!ref[1]&&city[1]===ref[1];
+ if(scope.tipo!=='RADIO'||![100,200,300,500].includes(scope.radio_km))return false;
+ const a=geoCoordinates260(ref),b=geoCoordinates260(city);
+ if(!a||!b)return false;
+ const rad=Math.PI/180,dlat=(b.latitud-a.latitud)*rad,dlon=(b.longitud-a.longitud)*rad;
+ const h=Math.sin(dlat/2)**2+Math.cos(a.latitud*rad)*Math.cos(b.latitud*rad)*Math.sin(dlon/2)**2;
+ return 6371.0088*2*Math.asin(Math.sqrt(Math.max(0,Math.min(1,h))))<=scope.radio_km;
+}
+/** @param {any} raw @param {any} territory */
+function geoCoverage260(raw,territory){
+ const scope=geoScope260(raw),map=geoTerritory260(territory);
+ if(!scope)throw httpError('Elegí una cobertura territorial.',400);
+ const ref=map.get(scope.ciudad_referencia);
+ if(!ref||scope.tipo==='RADIO'&&!geoCoordinates260(ref)||scope.tipo==='PROVINCIA'&&(!ref[0]||!ref[1])||scope.tipo==='PAIS'&&!ref[1])
+  throw httpError('La ciudad de referencia no tiene los datos territoriales necesarios.',409);
+ const cities=[...map.keys()].filter(id=>geoMatches260(scope,id,map)).sort();
+ const missing=scope.tipo==='RADIO'?[...map].filter(([id,row])=>id!=='VIRTUAL'&&!geoCoordinates260(row)).map(([id])=>id).sort():[];
+ return {scope,cities,missing};
+}
+/** @param {any} body @param {any} territory */
+function quoteCities260(body,territory){
+ const scope=geoScope260(body.cobertura_geografica),ids=body.ciudades_ids??[];
+ if(!Array.isArray(ids)||ids.some((/** @type {any} */ id)=>typeof id!=='string'||!id.trim())||new Set(ids).size!==ids.length)
+  throw httpError('Elegí las ciudades sin repetirlas.',400);
+ if((scope||ids.length>1)&&Number(body.nivel)!==6)throw httpError('La ampliación territorial requiere nivel 6.',403);
+ if(scope){
+  if(ids.length&&!(ids.length===1&&ids[0]===scope.ciudad_referencia))throw httpError('Elegí una sola ciudad de referencia.',400);
+  return geoCoverage260(scope,territory);
+ }
+ if(ids.length>1&&ids.includes('VIRTUAL'))throw httpError('VIRTUAL no admite ampliación geográfica.',400);
+ const map=geoTerritory260(territory);
+ if(territory&&ids.some((/** @type {string} */ id)=>!map.has(id)))throw httpError('Ciudad fuera del catálogo vigente.',400);
+ return {scope:null,cities:[...ids].sort(),missing:[]};
+}
+function adScope254(/** @type {any} */ c,/** @type {any} */ city,/** @type {any} */ place,/** @type {any} */ territory=null){
+ return (c?.cobertura_geografica?geoMatches260(c.cobertura_geografica,city,geoTerritory260(territory)):!c?.ciudades_ids?.length||c.ciudades_ids.includes(city))&&(!c?.ubicaciones_ids?.length||c.ubicaciones_ids.includes(place));
+}
+function adSegmentsAllowed254(/** @type {any} */ cfg,/** @type {GLDRecord228[]} */ segments,/** @type {any} */ territory=null){
+ return segments.length>0&&segments.every(s=>adScope254(cfg,s.ciudad_id,s.ubicacion_id,territory));
 }
 function publicityMonthV101(){return new Date(Date.now()-10800000).toISOString().slice(0,7);}
 function publicityUsageV101(/** @type {any} */ state,/** @type {any} */ cfg){
@@ -883,7 +946,8 @@ async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ da
    const availableCities=new Set((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ c)=>text(c.ciudad_id||c.id)));
    const availableLocations=new Set(locations150.filter((/** @type {GLDRecord228} */ u)=>active3(u)&&adRulesRoot228.GLD_AD_RULES147.section(u)).map((/** @type {GLDRecord228} */ u)=>text(u.ubicacion_id||u.id)));
    if(!cities.length||!locations.length)throw httpError('Seleccioná ciudades y secciones (funcionalidades).',400);
-   if(cities.some(c=>!availableCities.has(c)||cfg.ciudades_ids.length&&!cfg.ciudades_ids.includes(c)))throw httpError('La ciudad no está incluida en tu contratación.',403);
+   const geography=cfg.cobertura_geografica?geoTerritory260(territory):null;
+   if(cities.some(c=>!availableCities.has(c)||(cfg.cobertura_geografica?!geoMatches260(cfg.cobertura_geografica,c,geography):cfg.ciudades_ids.length&&!cfg.ciudades_ids.includes(c))))throw httpError('La ciudad no está incluida en tu contratación.',403);
    if(!cfg.ciudades_sin_limite&&cities.length>cfg.ciudades_max)throw httpError('Superaste las ciudades contratadas.',403);
    if(locations.some(l=>!availableLocations.has(l)||cfg.ubicaciones_ids.length&&!cfg.ubicaciones_ids.includes(l)))throw httpError('La sección (funcionalidad) no está incluida en tu contratación.',403);
    const segmentacion=cities.flatMap(city=>locations.flatMap(location=>{
@@ -1045,7 +1109,7 @@ async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertise
    if(Number(state.reactivaciones.filter((/** @type {any} */ x)=>x===id).length)>=1)throw httpError('Esta pieza ya fue reactivada este mes. Podés volver a cambiarla el próximo mes.',409);
    const segments=await getPreparedRelationsV1({cache,type:'publicity-seg',id,current:p,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)});
    preparedSegments.set(id,segments);
-   if(!adSegmentsAllowed254(cfg,segments))throw httpError('Cobertura fuera del contrato.',403);
+   if(!adSegmentsAllowed254(cfg,segments,cfg.cobertura_geografica?geoTerritory260(await cache.get(PUBLIC_KEY)):null))throw httpError('Cobertura fuera del contrato.',403);
    if(!state.ediciones[id])publicityRenewV101(state,id,cfg);
    state.reactivaciones.push(id);
   }
@@ -2998,6 +3062,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     (catalogs?.ubicaciones || []).filter((/** @type {GLDRecord228} */ u) => norm2(u.modulo) === norm2(mod)).map((/** @type {GLDRecord228} */ u) => text19(u.ubicacion_id || u.id)).filter(Boolean)
   );
   const contracts=new Map(),contractLimits=new Map(),linkedPackets147=new Map();
+  /** @type {Promise<Map<string,any[]>>|null} */ let geoTerritory=null;
  const section150=adRulesRoot228.GLD_AD_RULES147.section({modulo:mod});
   // Una pieza sin ubicación activa en este contexto nunca participa del cupo.
   // Descartarla antes de recuperar su contrato evita leer contratos ajenos al módulo.
@@ -3009,7 +3074,8 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     if(contract?.reglas_version!==147&&!valid(p,at))return null;
     contractLimits.set(aid,contract);
     if(!adAllowed254(contract,p.formato,p.nivel,at))return null;
-    const seg = (Array.isArray(p.segmentacion) ? p.segmentacion : []).filter(activeSeg2).filter((/** @type {GLDRecord228} */ s) => text19(s.ciudad_id) === city).filter((/** @type {GLDRecord228} */ s) => ubicaciones.has(text19(s.ubicacion_id))).filter((/** @type {GLDRecord228} */ s) => adScope254(contract,text19(s.ciudad_id),text19(s.ubicacion_id)));
+    const geography=contract?.cobertura_geografica?await (geoTerritory??=cache.get(PUBLIC_KEY).then(geoTerritory260)):null;
+    const seg = (Array.isArray(p.segmentacion) ? p.segmentacion : []).filter(activeSeg2).filter((/** @type {GLDRecord228} */ s) => text19(s.ciudad_id) === city).filter((/** @type {GLDRecord228} */ s) => ubicaciones.has(text19(s.ubicacion_id))).filter((/** @type {GLDRecord228} */ s) => adScope254(contract,text19(s.ciudad_id),text19(s.ubicacion_id),geography));
     if (!seg.length||!advertisingPlacementAllowed154(section150,p.cta_tipo,contract?.nivel??p.nivel)) return null;
     let sourceCategories150=[],contentEnd191;
     if(['EVENTO','ACTIVIDAD'].includes(p.cta_tipo)){
@@ -5221,6 +5287,8 @@ async function publicidadPanelDataV2({db,cache,advertiserId}){
   const admin=master?.advertiser?.administracion;
   if(!admin)return{success:false,message:"No existe la administración del anunciante."};
   const config=publicityContractV101(admin);
+  const territory=config.cobertura_geografica?geoTerritory260(await cache.get(PUBLIC_KEY)):null;
+  if(territory)config.ciudades_ids=[...territory.keys()].filter(id=>geoMatches260(config.cobertura_geografica,id,territory));
   if(!config.habilitada)return{success:false,message:'El anunciante no tiene PUBLICIDAD habilitada.'};
 
   /** @type {(GLDRecord228 & {media:unknown,segmentacion:unknown,estado_efectivo:string})[]} */
@@ -5231,7 +5299,7 @@ async function publicidadPanelDataV2({db,cache,advertiserId}){
       getPreparedRelationsV1({cache,type:"publicity-seg",id,current:p,load:()=>db.queryEqual("publicidad_segmentacion","publicidad_id",id,500)})
     ]);
     const state=directoryState102(p);
-    const eligible=adAllowed254(config,p.formato,p.nivel)&&adSegmentsAllowed254(config,segmentacion);
+    const eligible=adAllowed254(config,p.formato,p.nivel)&&adSegmentsAllowed254(config,segmentacion,territory);
     return{...p,media,segmentacion,estado_efectivo:state==='ACTIVA'&&!eligible?'PAUSADA':state};
   }));
 
@@ -13575,7 +13643,7 @@ function vetoDependencyFact235(key,value){
  const text=(/** @type {unknown} */ v)=>String(v??'').trim();
  if(key===PUBLIC_KEY){
   const territory=packet(source),provinces=new Map(territory.provincias.map((/** @type {GLDRecord228} */ row)=>[text(row.provincia_id||row.id),row]));
-  return {c:Object.fromEntries(territory.ciudades.map((/** @type {GLDRecord228} */ row)=>{const province=text(row.provincia_id);return [text(row.ciudad_id||row.id),[province,text(row.pais_id||provinces.get(province)?.pais_id)]];}).filter(([id])=>id))};
+  return {c:Object.fromEntries(territory.ciudades.map((/** @type {GLDRecord228} */ row)=>{const province=text(row.provincia_id);const coords=cityCoordinates259(row);return [text(row.ciudad_id||row.id),[province,text(row.pais_id||provinces.get(province)?.pais_id),...(coords?[coords.latitud,coords.longitud]:[])]];}).filter(([id])=>id))};
  }
  if(key===KEYS.publicidad){
   /** @type {Record<string,string[]>} */
@@ -13594,7 +13662,7 @@ function vetoDependencyKeys235(book,modules){
   // La parte virtual de un evento puede llegar fusionada con la local; el territorio se prepara con cualquier evento publicado.
   if(name==='events'&&Array.isArray(payload?.events)&&payload.events.length)keys.add(PUBLIC_KEY);
   if((name==='ads'||name.startsWith('ads_'))&&Array.isArray(payload?.publicidades)&&payload.publicidades.length){
-   keys.add(KEYS.publicidad);keys.add(GLD_FUNC_KEY166);
+   keys.add(KEYS.publicidad);keys.add(GLD_FUNC_KEY166);keys.add(PUBLIC_KEY);
    for(const row of /** @type {GLDRecord228[]} */ (payload.publicidades)){
     const aid=String(row?.anunciante_id??'').trim();
     if(aid)keys.add(CITY_BOOK_CONTRACT235+aid);
@@ -13656,7 +13724,8 @@ async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
   if(!contract&&ad.c147)continue;
   if(contract?.reglas_version!==147&&!valid({vigente_desde:ad.desde,vigente_hasta:ad.hasta},at))continue;
   if(!adAllowed254(contract,ad.formato,ad.nivel,at))continue;
-  const segs=local.filter(seg=>adScope254(contract,seg[0],seg[1]));
+  const geography=contract?.cobertura_geografica?geoTerritory260(deps[PUBLIC_KEY]):null;
+   const segs=local.filter(seg=>adScope254(contract,seg[0],seg[1],geography));
   if(!segs.length||!advertisingPlacementAllowed154(rules,String(ad.cta),contract?.nivel??ad.nivel))continue;
   if(ad.cta==='EVENTO'||ad.cta==='ACTIVIDAD'){
    const field=ad.cta==='EVENTO'?'evento_id':'actividad_id';
