@@ -2873,14 +2873,16 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
         function renderNormales(normales, cantidadDestacadas) {
           let html = '';
           const cada=publicidadDistribucion194.cada_tarjetas||2;
-      const placement=window.GLD_PUBLICIDAD?.pageSlots?.(publicidadContexto.start,normales.length,cada);
+      const eligible=normales.filter(item=>Number(item.nivel)!==6).length;
+      const placement=window.GLD_PUBLICIDAD?.pageSlots?.(publicidadContexto.start,eligible,cada);
       publicidadContexto.offset=placement?.offset||0;
       const slots=publicidadDistribucion194.habilitado?placement?.slots||0:0;
           const bannerSeq=publicidadDistribucion194.habilitado?buildBannerSequence(slots):[];
+          let eligibleCount=0;
           normales.forEach((item, idx) => {
             html += renderCard(item, `norm-${idx}`);
-        if(placement&&placement.index(idx+1)>=0){
-          const slotIndex=placement.index(idx+1);
+        if(Number(item.nivel)!==6&&placement&&placement.index(++eligibleCount)>=0){
+          const slotIndex=placement.index(eligibleCount);
               const banner = bannerSeq[slotIndex];
               if (banner) html += renderBanner(banner, `inter-${idx}`);
             }
@@ -3419,8 +3421,9 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           if(!hayBusquedaEspecifica&&paginaActual===1)renderDestacadas(destacadasPermanentes);
           else if(fichaAbierta)destacadasBar.innerHTML='';
           else renderDestacadasCarrusel(getDestacadas(serviciosData));
-          publicidadContexto.start=paginaActual===1?0:hayBusquedaEspecifica?(paginaActual-1)*resultadosPorPagina:capacidadPrimera+(paginaActual-2)*resultadosPorPagina;
-          publicidadContexto.totalSlots=Math.floor(filtrados.length/(publicidadDistribucion194.cada_tarjetas||2));
+          const pageStart=paginaActual===1?0:hayBusquedaEspecifica?(paginaActual-1)*resultadosPorPagina:capacidadPrimera+(paginaActual-2)*resultadosPorPagina;
+          publicidadContexto.start=resultadosBusqueda.slice(0,pageStart).filter(item=>Number(item.nivel)!==6).length;
+          publicidadContexto.totalSlots=Math.floor(resultadosBusqueda.filter(item=>Number(item.nivel)!==6).length/(publicidadDistribucion194.cada_tarjetas||2));
           renderNormales(normalesPaginadas,hayBusquedaEspecifica?0:destacadasPermanentes.length);
           window.GLD_CARD_IMAGES?.refresh(contenedor);
           window.GLD_CARD_IMAGES?.refresh(destacadasBar);
