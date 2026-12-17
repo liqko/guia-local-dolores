@@ -624,7 +624,7 @@ async function ghSaveAdvertiserDelta_(data){
  for(const [route,fields]of [['commercial',['nivel','subnivel','aprobado','verificado','gold','funcionalidades','funcionalidades_config']],['profile',['segmento_id']]]){
   const patch={};for(const k of fields)if(ghDifferent_(base[k],data[k]))patch[k]=data[k];
   if(!Object.keys(patch).length)continue;
-  if(route==='commercial'&&patch.funcionalidades_config&&data.funcionalidades.includes('PUBLICIDAD')&&patch.funcionalidades_config.PUBLICIDAD?.reglas_version===147){if(!GH_AD_SUPPORTED147)throw Error('Primero debe estar instalado el Worker de las nuevas reglas de Publicidad. No se guardó el cambio.');GLD_AD_RULES147.validate(patch.funcionalidades_config.PUBLICIDAD);}
+  if(route==='commercial'&&patch.funcionalidades_config&&data.funcionalidades.includes('PUBLICIDAD')&&patch.funcionalidades_config.PUBLICIDAD?.reglas_version===147){if(!GH_AD_SUPPORTED147)throw Error('Primero debe estar instalado el Worker de las nuevas reglas de Publicidad. No se guardó el cambio.');const cfg=patch.funcionalidades_config.PUBLICIDAD;if(cfg.tipos_publicidad){if(!GH_AD_TYPES_SUPPORTED261)throw Error('El Worker no admite autorizaciones por tipo.');for(const [type,grant]of Object.entries(cfg.tipos_publicidad))if(grant.habilitada)GLD_AD_RULES147.validate(type==='COMERCIAL'?cfg:grant);}else GLD_AD_RULES147.validate(cfg);}
   if(route==='commercial')patch.revision_comercial=base.revision_comercial;else patch.revision_perfil=base.revision_perfil;
   body[route]=patch;
  }
@@ -1940,7 +1940,7 @@ const GH_FUNCTION_DEFS=[
  {id:'TURNOS_FARMA',name:'Farmacias de turno',aliases:['FARMACIAS','TURNOS FARMA'],territory:'ciudades',all:'todas_ciudades'},
  {id:'EFEMERIDES',name:'Efemérides',aliases:['EFEMERIDES_GRL','EF GENERAL','EFEMERIDES_GENERAL','EF_GENERAL','EFEMERIDES_PROVINCIAL','EF PROVINCIAL','EF_PROVINCIAL','EFEMERIDES_LOCAL','EF LOCAL','EF_LOCAL']}
 ];
-let GH_FUNCTION_CONFIG={},GH_FUNCTION_EXTRA=[],GH_FUNCTION_USAGE={},GH_AD_EDITED147=false,GH_AD_SUPPORTED147=false,GH_AD_CAMPAIGN_SUPPORTED246=false,GH_AD_CAMPAIGN_FORM246=false;
+let GH_FUNCTION_CONFIG={},GH_FUNCTION_EXTRA=[],GH_FUNCTION_USAGE={},GH_AD_EDITED147=false,GH_AD_SUPPORTED147=false,GH_AD_TYPES_SUPPORTED261=false,GH_AD_OWNER261=false,GH_AD_HISTORICAL261='COMERCIAL';
 const GH_INFO_ANUNCIANTE_PERMISSION_IDS=new Set(['MODIFICAR','MODIFICAR_DATOS','INFORMACION_ANUNCIANTE','INFORMACIÓN DEL ANUNCIANTE']);
 let GH_INFO_ANUNCIANTE_HIDDEN_IDS=[];
 function ghInfoAnunciantePermission_(id){return GH_INFO_ANUNCIANTE_PERMISSION_IDS.has(ghFunctionKey_(id));}
@@ -2148,7 +2148,7 @@ function ghAnuParamHtml202(id,cfg,exclude=[]){
 function ghAnuParamPayload202(root,issue){
  for(const section of document.querySelectorAll('.gh-param-form202')){
   const id=section.dataset.ghParamFeature202,global=GH_FUNC_GLOBAL166?.reglas?.[id];
-  if(id==='PUBLICIDAD'&&GH_AD_CAMPAIGN_FORM246&&(!GH_AD_EDITED147||!document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked))continue;
+  if(id==='PUBLICIDAD'&&(!GH_AD_EDITED147||!document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked))continue;
   if(!global||global.admite_excepciones!==true)continue;
   const cfg={...(root[id]||{})};
   for(const input of section.querySelectorAll('[data-gh-param-value202]')){
@@ -2174,11 +2174,54 @@ function ghEsNivelCampania150(value){
  const row=(GH_CATALOG_CACHE.niveles_anunciante||[]).find(x=>GLD_CLASSIFICATION.ids(x).map(String).includes(String(value)));
  return [1,2].includes(row?GLD_CLASSIFICATION.levelNumber(row):Number(value));
 }
+const GH_AD_TYPES261={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campañas de interés público',INSTITUCIONAL_GUIA_LOCAL:'Institucional Guía Local'};
+function ghAdFields261(type,cfg,checked,allowed,locations){
+ const campaign=type!=='COMERCIAL',scope=Object.keys(cfg).length?cfg:{cobertura_tipo:'CIUDADES',ciudades_ids:ANUNCIANTE_CIUDADES.slice(0,1),ubicaciones_ids:locations.filter(x=>GLD_AD_RULES147.section(x)==='Guía').slice(0,1).map(x=>String(x.ubicacion_id||x.id))};
+ let fields='<label class="contract-choice"><input type="checkbox" data-gh-ad-enabled261 '+(checked?'checked':'')+(allowed?'':' disabled')+'> Habilitar '+esc(GH_AD_TYPES261[type])+'</label>';
+ if(!allowed)return '<fieldset data-gh-ad-type261="'+type+'"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'<p>Reservada exclusivamente a Guía Local.</p></fieldset>';
+ fields+=campaign?'<label>Máximo de piezas activas<input type="number" min="1" step="1" data-gh-ad-max261 value="'+esc(cfg.activas_max??'')+'"></label><p>No consume unidades comerciales.</p>':
+ '<label>Modalidad<select data-gh-ad-value="modalidad"><option value="TRIMESTRAL" '+(cfg.modalidad!=='DIARIA'?'selected':'')+'>Trimestral</option><option value="DIARIA" '+(cfg.modalidad==='DIARIA'?'selected':'')+'>Excepción · contratación por día</option></select></label>';
+ fields+='<div class="quota-settings"><label>Inicio<input type="date" data-gh-ad-date="vigente_desde" value="'+esc(cfg.vigente_desde||'')+'"></label><label>Último día de publicación<input type="date" data-gh-ad-date="vigente_hasta" value="'+esc(cfg.vigente_hasta||'')+'"></label></div><label>'+(campaign?'Motivo y finalidad de la autorización':'Motivo de excepción por día')+'<textarea rows="4" maxlength="500" data-gh-ad-value="excepcion_motivo">'+esc(cfg.excepcion_motivo||'')+'</textarea></label>';
+ fields+='<details><summary>Cobertura</summary>'+ghContractPicker_('ciudades_ids','Ciudades',GH_CITIES,'ciudad_id','ciudad_visible',scope)+ghContractPicker_('ubicaciones_ids','Secciones',locations,'ubicacion_id','nombre_visible',{...scope,ubicaciones_ids:(scope.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))})+'</details>';
+ fields+=ghPublicidadFormats_(cfg,campaign);
+ return '<fieldset data-gh-ad-type261="'+type+'" style="margin:12px 0;border:1px solid #45515a;padding:12px;border-radius:9px"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'</fieldset>';
+}
+function ghAdTypedPayload261(original,issue){
+ const cfg=structuredClone(original||{}),previous=cfg.tipos_publicidad||{};
+ const next={};
+ const locations=(GH_CATALOG_CACHE.publicidad_ubicaciones||[]).filter(x=>GLD_AD_RULES147.section(x));
+ for(const box of document.querySelectorAll('[data-gh-ad-type261]')){
+  const type=box.dataset.ghAdType261,toggle=box.querySelector('[data-gh-ad-enabled261]');
+  if(toggle.disabled)continue;
+  const commercial=type==='COMERCIAL',on=toggle.checked;
+  if(!on){if(commercial||previous[type])next[type]={...(previous[type]||{}),habilitada:false};continue;}
+  let value=commercial?cfg:{...(previous[type]||{})};
+  if(!commercial){delete value.formatos_publicidad;value.activas_max=box.querySelector('[data-gh-ad-max261]').valueAsNumber;}
+  for(const picker of box.querySelectorAll('[data-gh-picker]'))value[picker.dataset.ghPicker]=ghContractValues_(picker);
+  for(const el of box.querySelectorAll('[data-gh-ad-flag]'))value[el.dataset.ghAdFlag]=el.checked;
+  for(const el of box.querySelectorAll('[data-gh-ad-date]'))value[el.dataset.ghAdDate]=el.value;
+  for(const el of box.querySelectorAll('[data-gh-ad-value]'))value[el.dataset.ghAdValue]=el.value;
+  value.reglas_version=147;value.cobertura_tipo=box.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';value.ciudades_sin_limite=true;
+  if(box.querySelector('[data-gh-ad-any="ubicaciones_ids"]')?.checked)value.ubicaciones_ids=locations.map(x=>String(x.ubicacion_id||x.id));
+  value.ubicaciones_ids=(value.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===id));
+  if(commercial){
+   const fields=[...box.querySelectorAll('[data-gh-unidades256]')];
+   if(fields.some(el=>el.value!=='')){value.formatos_publicidad=Object.fromEntries(fields.map(el=>[el.dataset.ghUnidades256,el.value===''?0:el.valueAsNumber]));for(const k of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete value[k];}
+   else if(!value.activas_max)issue('PUBLICIDAD','Indicá las unidades comerciales por formato.');
+   delete value.cruces_max;delete value.cambios_activos_por_dia_max;
+   next[type]={habilitada:true};
+  }else{value.modalidad='CAMPANIA';value.posiciones=0;value.habilitada=true;next[type]=value;}
+  try{GLD_AD_RULES147.validate(value)}catch(e){issue('PUBLICIDAD',GH_AD_TYPES261[type]+': '+e.message);}
+ }
+ cfg.tipos_publicidad=next;cfg.tipo_historico=GH_AD_HISTORICAL261;
+ if(!Object.values(next).some(x=>x.habilitada))issue('PUBLICIDAD','Habilitá al menos un tipo de publicidad.');
+ return cfg;
+}
 function ghFunctionEditor_(adm,catalog,usage,efem){
  GH_AD_EDITED147=false;
  GH_FUNCTION_USAGE=usage||{};
  GH_FUNCTION_CONFIG=structuredClone(adm.funcionalidades_config||{});
- GH_AD_CAMPAIGN_FORM246=ghEsNivelCampania150(adm.nivel);
+ GH_AD_HISTORICAL261=GH_FUNCTION_CONFIG.PUBLICIDAD?.tipo_historico||(ghEsNivelCampania150(adm.nivel)&&GH_FUNCTION_CONFIG.PUBLICIDAD?.modalidad==='CAMPANIA'?'INTERES_PUBLICO':'COMERCIAL');
  GH_FUNCTION_CONFIG.EFEMERIDES=structuredClone(efem?.config||ghEfemConfig(adm));
  for(const key of Object.keys(GH_FUNCTION_CONFIG))if(ghEfemAlias(key))delete GH_FUNCTION_CONFIG[key];
  const known=new Set(GH_FUNCTION_DEFS.flatMap(d=>[d.id,...d.aliases||[]]));
@@ -2199,20 +2242,15 @@ function ghFunctionEditor_(adm,catalog,usage,efem){
   inputs+=ghAnuParamHtml202(d.id,cfg);
    if(d.id==='PUBLICIDAD'){
     const locations=(GH_CATALOG_CACHE.publicidad_ubicaciones||[]).filter(x=>GLD_AD_RULES147.section(x));
-    const scopeCfg=Object.keys(cfg).length?cfg:{...cfg,cobertura_tipo:'CIUDADES',ciudades_ids:ANUNCIANTE_CIUDADES.slice(0,1),ubicaciones_ids:locations.filter(x=>GLD_AD_RULES147.section(x)==='Guía').slice(0,1).map(x=>String(x.ubicacion_id||x.id))};
-    contract=GH_AD_CAMPAIGN_FORM246?'<section class="advertising-contract"><h5>Autorización excepcional de campaña</h5><p>Interés público o comunitario, sin propaganda política, partidaria o de gestión. No ocupa posiciones comerciales ni integra carruseles compartidos. Habilitá Publicidad únicamente para una campaña autorizada.</p>'+(!GH_AD_CAMPAIGN_SUPPORTED246?'<p class="notice">La configuración de nuevas campañas requiere soporte del Worker. No se habilitará ni guardará una campaña sin confirmación del servidor.</p>':'')+'</section>':'<section class="advertising-contract"><h5>Contratación de publicidad</h5><p>La disponibilidad se verifica al guardar las unidades por formato y cobertura.</p></section>';
-    if(GH_AD_CAMPAIGN_FORM246){
-     inputs+='<label>Máximo de piezas de campaña activas<input type="number" min="1" step="1" data-gh-limit="PUBLICIDAD" data-gh-field="activas_max" value="'+ghFunctionNumber_(cfg.activas_max,0)+'"></label><p class="muted">No corresponde a unidades comerciales contratadas.</p>';
-    }else{
-    inputs+='<label>Modalidad<select data-gh-ad-value="modalidad"><option value="TRIMESTRAL" '+(cfg.modalidad!=='DIARIA'?'selected':'')+'>Trimestral · pago anticipado</option><option value="DIARIA" '+(cfg.modalidad==='DIARIA'?'selected':'')+'>Excepción · contratación por día</option></select></label><p>La modalidad diaria se reserva para campañas temporales, eventos y actividades de duración limitada.</p>';
+    const types=cfg.tipos_publicidad;
+    const legacy=GH_AD_HISTORICAL261;
+    const commercialCfg={...cfg,formatos_publicidad:cfg.formatos_publicidad??adm.contratacion_actual?.formatos_publicidad};
+    contract='<section class="advertising-contract"><h5>Autorizaciones independientes</h5><p>Podés habilitar más de un tipo. Las condiciones económicas permanecen en Configuración Comercial.</p>'+(!GH_AD_TYPES_SUPPORTED261?'<p class="notice">El Worker instalado todavía no admite las nuevas autorizaciones.</p>':'')+'</section>';
+    for(const type of Object.keys(GH_AD_TYPES261)){
+     const old=type==='COMERCIAL'?commercialCfg:types?.[type]||(legacy===type&&!types?Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))):{});
+     const checked=types?types[type]?.habilitada===true:on&&legacy===type;
+     inputs+=ghAdFields261(type,old,checked,type!=='INSTITUCIONAL_GUIA_LOCAL'||GH_AD_OWNER261,locations);
     }
-    inputs+='<div class="quota-settings"><label>'+(GH_AD_CAMPAIGN_FORM246?'Inicio de autorización':'Inicio de contratación')+'<input type="date" data-gh-ad-date="vigente_desde" value="'+esc(cfg.vigente_desde||'')+'"></label><label>Último día de publicación<input type="date" data-gh-ad-date="vigente_hasta" value="'+esc(cfg.vigente_hasta||'')+'"></label></div><p>'+(GH_AD_CAMPAIGN_FORM246?'Las fechas delimitan la autorización de la campaña.':'Las fechas delimitan la publicación de las piezas de esta contratación. El trimestre comercial se acuerda con referencia al día 5.')+'</p><label>'+(GH_AD_CAMPAIGN_FORM246?'Motivo y finalidad de interés público o social':'Motivo de la excepción por día')+'<textarea rows="4" maxlength="500" data-gh-ad-value="excepcion_motivo">'+esc(cfg.excepcion_motivo||'')+'</textarea></label>';
-    inputs+='<details open><summary>Cobertura '+(GH_AD_CAMPAIGN_FORM246?'autorizada':'contratada')+'</summary><section class="contract-group"><h5>Ciudades</h5><p>Elegí las ciudades, agrupá por provincia o país, o autorizá todas las ciudades habilitadas.</p>';
-    inputs+=ghContractPicker_('ciudades_ids',GH_AD_CAMPAIGN_FORM246?'Ciudades autorizadas':'Ciudades contratadas',GH_CITIES,'ciudad_id','ciudad_visible',scopeCfg);
-    inputs+='</section><section class="contract-group"><h5>Secciones (funcionalidades)</h5><p>Guía, Eventos y Actividades. Promociones no lleva publicidad.</p>';
-    inputs+=ghContractPicker_('ubicaciones_ids',GH_AD_CAMPAIGN_FORM246?'Secciones (funcionalidades) autorizadas':'Secciones (funcionalidades) contratadas',locations,'ubicacion_id','nombre_visible',{...scopeCfg,ubicaciones_ids:(scopeCfg.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))});
-    inputs+='</section></details><p>La publicidad acompaña la búsqueda utilizando los datos del anunciante y los tags de la campaña. No se contratan categorías por separado.</p>';
-    inputs+=ghPublicidadFormats_({...cfg,formatos_publicidad:cfg.formatos_publicidad??adm.contratacion_actual?.formatos_publicidad},GH_AD_CAMPAIGN_FORM246);
    }
   if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+window.GLD_CIUDAD_ETIQUETA.attrs(r,d.territory==='ciudades'?'label':'provinceLabel')+'>'+esc(d.territory==='ciudades'?ghCiudadEtiqueta(r):window.GLD_CIUDAD_ETIQUETA.provinceLabel(r,{provincias:GH_PROVINCES,paises:GH_COUNTRIES}))+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}
   if(d.territory)inputs='<details><summary>Territorio habilitado</summary>'+inputs+'</details>';
@@ -2262,35 +2300,11 @@ function ghFunctionPayload_(validate=true){
   for(const input of document.querySelectorAll('[data-gh-limit="'+d.id+'"]')){const n=Number(input.value);if(input.value.trim()===''||!Number.isSafeInteger(n)||n<0){issue(d.id,'Indicá un número entero mayor o igual a cero en '+d.name+'.');continue;}cfg[input.dataset.ghField]=n;changed=true;}
   if(d.id==='EFEMERIDES'){cfg=ghEfemReadFields(cfg,message=>issue(d.id,message));changed=true;}
   if(d.territory){const all=document.querySelector('[data-gh-all="'+d.id+'"]'),sel=document.querySelector('[data-gh-territory="'+d.id+'"]');cfg[d.all]=!!all?.checked;cfg[d.territory]=sel?[...sel.selectedOptions].map(o=>o.value):[];changed=true;if(d.id==='TURNOS_FARMA'&&document.querySelector('[data-anu-fun="TURNOS_FARMA"]')?.checked&&!cfg.todas_ciudades&&!cfg.ciudades.length)issue(d.id,'Seleccioná al menos una ciudad o «Todas las ciudades». Sin ciudades la cuenta no puede cargar turnos.');}
-  if(d.id==='PUBLICIDAD'){for(const box of document.querySelectorAll('[data-gh-picker]'))cfg[box.dataset.ghPicker]=ghContractValues_(box);for(const el of document.querySelectorAll('[data-gh-ad-flag]'))cfg[el.dataset.ghAdFlag]=el.checked;for(const el of document.querySelectorAll('[data-gh-ad-date]'))cfg[el.dataset.ghAdDate]=el.value;for(const el of document.querySelectorAll('[data-gh-ad-value]'))cfg[el.dataset.ghAdValue]=el.value;
-   if(GH_AD_CAMPAIGN_FORM246){cfg.modalidad='CAMPANIA';cfg.posiciones=0;}
-   else{
-    const fields=[...document.querySelectorAll('[data-gh-unidades256]')];
-    if(fields.some(el=>el.value!=='')){
-     cfg.formatos_publicidad=Object.fromEntries(fields.map(el=>[el.dataset.ghUnidades256,el.value===''?0:el.valueAsNumber]));
-     for(const k of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete cfg[k];
-    }else if(!cfg.activas_max)issue(d.id,'Indicá las unidades contratadas por formato.');
-   }
-   cfg.reglas_version=147;cfg.cobertura_tipo=document.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';
-   cfg.ciudades_sin_limite=true;
-   const locations=(GH_CATALOG_CACHE.publicidad_ubicaciones||[]).filter(x=>GLD_AD_RULES147.section(x));
-   if(document.querySelector('[data-gh-ad-any="ubicaciones_ids"]')?.checked)cfg.ubicaciones_ids=locations.map(x=>String(x.ubicacion_id||x.id));
-   cfg.ubicaciones_ids=cfg.ubicaciones_ids.filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===id));
-
-   delete cfg.cruces_max;delete cfg.cambios_activos_por_dia_max;changed=true;}
+  if(d.id==='PUBLICIDAD'){cfg=ghAdTypedPayload261(cfg,issue);changed=true;}
   if(changed)root[d.id]=cfg;
  }
  ghAnuParamPayload202(root,issue);
- const campaignEnabled=document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked;
- const levelInput=document.getElementById('anuNivel');
- if(validate&&campaignEnabled&&levelInput&&GH_AD_CAMPAIGN_FORM246!==ghEsNivelCampania150(levelInput.value))issue('PUBLICIDAD','Guardá el cambio de nivel con Publicidad deshabilitada y volvé a abrir la ficha para autorizar la modalidad correspondiente.');
- if(validate&&campaignEnabled&&GH_AD_CAMPAIGN_FORM246&&GH_AD_EDITED147){
-  const c=root.PUBLICIDAD||{};
-  if(!GH_AD_CAMPAIGN_SUPPORTED246)issue('PUBLICIDAD','El Worker instalado todavía no admite campañas institucionales. No se guardó la autorización.');
-  else if(!Number.isSafeInteger(c.activas_max)||c.activas_max<1||(!c.permite_imagen&&!c.permite_carrusel&&!c.permite_short)||!c.excepcion_motivo?.trim()||!c.vigente_desde||!c.vigente_hasta||c.vigente_desde>c.vigente_hasta)issue('PUBLICIDAD','Indicá motivo, vigencia válida, máximo de piezas y autorizá imagen independiente, carrusel propio o Short.');
-  else try{GLD_AD_RULES147.validate(c)}catch(e){issue('PUBLICIDAD',e.message);}
- }
- if(validate&&campaignEnabled&&!GH_AD_CAMPAIGN_FORM246&&GH_AD_EDITED147)try{GLD_AD_RULES147.validate(root.PUBLICIDAD)}catch(e){issue('PUBLICIDAD',e.message);}
+ if(validate&&GH_AD_EDITED147&&document.querySelector('[data-anu-fun="PUBLICIDAD"]')?.checked&&!GH_AD_TYPES_SUPPORTED261)issue('PUBLICIDAD','Primero debe instalarse el Worker que admite las tres autorizaciones.');
  for(const card of document.querySelectorAll('#detalle .function-card')){
   const id=card.querySelector('[data-anu-fun]')?.dataset.anuFun;
   const messages=issues.filter(x=>x.id===id).map(x=>x.message);
@@ -2380,7 +2394,8 @@ async function detalleAnu(id){
     await ghCargarCiudades();
     const j=await api('detalle_anunciante',{anunciante_id:id});
     GH_AD_SUPPORTED147=j.publicidad_reglas_version===147;
-    GH_AD_CAMPAIGN_SUPPORTED246=j.publicidad_campanias_version===1;
+    GH_AD_TYPES_SUPPORTED261=j.publicidad_tipos_version===1;
+    GH_AD_OWNER261=j.publicidad_institucional_autorizable===true;
     const catalogTypes=['niveles_anunciante','segmentos','categorias','funcionalidades','actividades_clave','acciones','nodos','publicidad_ubicaciones'];
     const catalogResults=await Promise.allSettled(catalogTypes.map(tipo=>api('listar_catalogo',{tipo})));
     const [nivJ,segJ,catJ,funJ,actJ,accJ,nodoJ]=catalogResults.map((r,i)=>r.status==='fulfilled'?r.value:{results:GH_CATALOG_CACHE[catalogTypes[i]]||[]});
@@ -3082,8 +3097,8 @@ function ghFuncReglasHtml166(id,config){
  const levels='<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Niveles habilitados</legend><div style="display:flex;flex-wrap:wrap;gap:14px">'+
   Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<=2&&!selected.includes(n)?' disabled':'')+'> '+n+'</label>';}).join('')+
   '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>'+
-  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles 1 y 2 requieren autorización individual de campaña; no se habilitan por nivel.':'')+'</small></fieldset>';
- return levels+base+(id==='PUBLICIDAD'?ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'');
+  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles habilitados corresponden a publicidad comercial. Las campañas se autorizan individualmente.':'')+'</small></fieldset>';
+ return levels+base+(id==='PUBLICIDAD'?'<fieldset><legend>Tipos de publicidad</legend><p><strong>Publicidad comercial</strong>: carrusel compartido (hasta tres anunciantes, una imagen por anunciante), carrusel propio (3 a 5 imágenes), Shorts.</p><p><strong>Campañas de interés público</strong>: imagen individual independiente, carrusel propio, Shorts.</p><p><strong>Institucional Guía Local</strong>: exclusivamente Guía Local; imagen individual independiente, carrusel propio, Shorts.</p><p>Autorizaciones individuales coexistentes en la ficha; cupos separados. Configuración económica independiente.</p></fieldset>'+ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'');
 }
 function ghRenderFuncionesUnificadas166(box,rows){
  const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
