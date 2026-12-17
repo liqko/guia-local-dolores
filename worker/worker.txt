@@ -1092,6 +1092,10 @@ async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ da
    if(cities.some(c=>!availableCities.has(c)||(cfg.cobertura_geografica?!geoMatches260(cfg.cobertura_geografica,c,geography):cfg.ciudades_ids.length&&!cfg.ciudades_ids.includes(c))))throw httpError('La ciudad no está incluida en tu contratación.',403);
    if(!cfg.ciudades_sin_limite&&cities.length>cfg.ciudades_max)throw httpError('Superaste las ciudades contratadas.',403);
    if(locations.some(l=>!availableLocations.has(l)||cfg.ubicaciones_ids.length&&!cfg.ubicaciones_ids.includes(l)))throw httpError('La sección (funcionalidad) no está incluida en tu contratación.',403);
+   // Una edición que no cambia las dos selecciones conserva la matriz histórica, no crea cruces adicionales.
+   const priorCities=new Set(old.map((/** @type {any} */ s)=>text(s.ciudad_id)).filter(Boolean));
+   const priorLocations=new Set(old.map((/** @type {any} */ s)=>text(s.ubicacion_id)).filter(Boolean));
+   if(old.length&&cities.length===priorCities.size&&locations.length===priorLocations.size&&cities.every(c=>priorCities.has(c))&&locations.every(l=>priorLocations.has(l)))return {segmentacion:old,locations150};
    const segmentacion=cities.flatMap(city=>locations.flatMap(location=>{
     const prior=old.filter((/** @type {any} */ s)=>s.ciudad_id===city&&s.ubicacion_id===location);
     if(prior.length)return prior;
@@ -2389,8 +2393,8 @@ var revision = (/** @type {GLDRecord228|null|undefined} */ row) => text6(row?.ac
 async function getPreparedRelationsV1({ cache, type, id: id4, current, load }) {
   if(type==="event" && Number(current?.programacion_version)===2 && Array.isArray(current?.programacion))return current.programacion;
   if(type==="activity" && Number(current?.horarios_version)===2 && Array.isArray(current?.horarios))return current.horarios;
-  if(Number(current?.relaciones_version)===2&&type==='publicity-media')return current.media||[];
-  if(Number(current?.relaciones_version)===2&&type==='publicity-seg')return current.segmentacion||[];
+  if(Number(current?.relaciones_version)===2&&type==='publicity-media'&&Array.isArray(current?.media))return current.media;
+  if(Number(current?.relaciones_version)===2&&type==='publicity-seg'&&Array.isArray(current?.segmentacion))return current.segmentacion;
   const packet2 = await cache.get(key(type, id4));
   if (packet2 && packet2.revision === revision(current) && packet2.data) return packet2.data;
   return load();

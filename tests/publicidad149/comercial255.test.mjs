@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {adGeneralTypes262,adGeneralGrant262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {publicityScopeV101,adGeneralTypes262,adGeneralGrant262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -370,7 +370,7 @@ test('GH #175: rectificación autenticada, revisión explícita y confirmación 
 });
 
  test('262: política general por tipo, nivel y formato; derechos existentes no se reducen',()=>{
- const make=(levels,formats)=>({habilitada:true,niveles_habilitados:levels,formatos});
+ const make=(levels,formats)=>({habilitada:true,niveles_habilitados:levels,formatos:formats});
  const raw={COMERCIAL:make([5,6],['IMAGEN']),INTERES_PUBLICO:make([1,6],['SHORT']),INSTITUCIONAL_GUIA_LOCAL:make([6],['CARRUSEL'])};
  const policy=w.adGeneralTypes262(raw);assert.deepEqual(policy,raw);
  assert.throws(()=>w.adGeneralTypes262({...raw,COMERCIAL:make([1],['IMAGEN'])}),/inválida/);
@@ -381,4 +381,11 @@ test('GH #175: rectificación autenticada, revisión explícita y confirmación 
  assert.doesNotThrow(()=>w.adGeneralGrant262(policy,'INTERES_PUBLICO',6,{habilitada:true,nivel:6,activas_max:1,permite_short:true},null));
  const validated=w.gldFuncValidate166({PUBLICIDAD:{nombre:'Publicidad',activo:true,tipos_publicidad:raw}});
  assert.deepEqual(validated.PUBLICIDAD.tipos_publicidad,raw);assert.deepEqual(validated.PUBLICIDAD.niveles_habilitados,[5,6]);
+ });
+
+ test('262: conservar matriz histórica de cobertura sin crear cruces',async()=>{
+ const old=[{segmentacion_id:'s1',ciudad_id:'A',ubicacion_id:'GUIA',categoria_id:'X',activo:true},{segmentacion_id:'s2',ciudad_id:'B',ubicacion_id:'EVENTOS',categoria_id:'Y',activo:true}];
+ const cache={get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'A'},{ciudad_id:'B'}]}:{ubicaciones:[{ubicacion_id:'GUIA',activo:true},{ubicacion_id:'EVENTOS',activo:true}]}};
+ const cfg={ciudades_ids:['A','B'],ubicaciones_ids:['GUIA','EVENTOS'],ciudades_sin_limite:true};
+ const result=await w.publicityScopeV101(cache,{ciudades:['B','A'],ubicaciones:['EVENTOS','GUIA']},{segmentacion:old},cfg,'P');assert.deepEqual(result.segmentacion,old);
  });

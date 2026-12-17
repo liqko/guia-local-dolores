@@ -4084,7 +4084,7 @@ function pubDraftStart262(){pubDrafts262.clear();pubDraftActive262=pubDraftKey26
 
 function pubUiTypeOptions261(preferred='',locked=false){
  const root=publicidadState.config||{},sel=document.getElementById('pub-tipo261'),wrap=document.getElementById('pub-tipo-wrap261');if(!sel||!wrap)return;
- wrap.hidden=!root.tipos_publicidad;if(!root.tipos_publicidad)return;
+ wrap.hidden=false;if(!root.tipos_publicidad){const type=pubPieceType261({});sel.innerHTML='<option value="'+type+'">'+(pubTypeLabels261[type]||type)+'</option>';sel.value=type;sel.disabled=true;const wait=document.getElementById('pub-espera255');if(wait)wait.hidden=type!=='COMERCIAL';return;}
  const types=Object.keys(pubTypeLabels261).filter(t=>root.tipos_publicidad[t]?.habilitada);
  if(locked&&preferred&&!types.includes(preferred))types.push(preferred);
  sel.innerHTML='<option value="">Seleccioná un tipo</option>'+types.map(t=>'<option value="'+t+'">'+pubTypeLabels261[t]+'</option>').join('');
@@ -4548,7 +4548,7 @@ async function pubUiAplicarActivos_(){
       });
 
       if(res.status>=200 && res.status<300 && res.json && res.json.success){
-        if(Array.isArray(res.json.publicidades))publicidadState.publicidades=res.json.publicidades;
+        if(Array.isArray(res.json.publicidades))publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);
         pubUiSetActiveLocal_(ids,res.json.cambios_activos||publicidadState.cambios_activos);
 
         setMsg(
@@ -4601,12 +4601,16 @@ function pubUiRefreshLocal_(){
   if(publicidadState.cupos_por_tipo)for(const [t,q] of Object.entries(publicidadState.cupos_por_tipo)){const own=rows.filter(p=>pubPieceType261(p)===t);q.activas=own.filter(p=>String(p.estado).toUpperCase()==='ACTIVA').length;q.guardadas=own.length;}
   pubUiLista_();pubUiActivos_();pubUiSaveState261();
 }
+function pubUiMergeRows262(rows){
+ const previous=new Map((publicidadState.publicidades||[]).map(p=>[String(p.publicidad_id||p.id||''),p]));
+ return rows.map(row=>{const old=previous.get(String(row.publicidad_id||row.id||''));if(!old)return row;const next={...old,...row};for(const key of ['media','segmentacion'])if(!Array.isArray(row[key])&&Array.isArray(old[key]))next[key]=old[key];return next;});
+}
 function pubUiUpsertLocal_(publicidad){
   if(!publicidad)return;
   const id=String(publicidad.publicidad_id||publicidad.id||'').trim();
   if(!id)return;
   const rows=(publicidadState.publicidades||[]).filter(x=>String(x.publicidad_id||x.id||'').trim()!==id);
-  rows.push(publicidad);
+  rows.push(pubUiMergeRows262([publicidad])[0]);
   publicidadState.publicidades=rows;
   pubUiRefreshLocal_();
 }
@@ -4694,7 +4698,7 @@ function pubUiLista_(){
         if(action==='reanudar')ids.push(p.publicidad_id);
         await runDashboardAction(action==='pausar'?'Pausando publicidad…':'Reanudando publicidad…',async()=>{
           const res=await postJson(WORKER_PUBLICIDAD_URL,{action:'actualizar_activos',advertiserId:sesion.id,publicidad_ids:ids});
-          if(res.json?.success){if(res.json.publicidades)publicidadState.publicidades=res.json.publicidades;if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;pubUiRefreshLocal_();setMsg('publicidad-msg','ok',action==='pausar'?'Publicidad pausada.':'Publicidad reanudada.');}
+          if(res.json?.success){if(res.json.publicidades)publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;pubUiRefreshLocal_();setMsg('publicidad-msg','ok',action==='pausar'?'Publicidad pausada.':'Publicidad reanudada.');}
           else setMsg('publicidad-msg','err',res.json?.message||'No se pudo cambiar el estado.');
         });return;
       }
@@ -4765,6 +4769,7 @@ async function loadPublicidadUI(force=false){
     publicidadState={
       config:data.config||null,
       cupo:data.cupo||null,
+      cupos_por_tipo:data.cupos_por_tipo||null,
       cambios_activos:data.cambios_activos||null,
       ciudades:territorio.ciudades,
       ubicaciones:Array.isArray(data.ubicaciones)?data.ubicaciones:[],
