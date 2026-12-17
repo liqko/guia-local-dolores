@@ -271,8 +271,7 @@ test('260 · cobertura dinámica y cotización por ciudad adicional sin tarifas 
  packet.territorio_comercial260.push(city('F',.25));
  const next=await(await w.commercialQuote254({},body)).json();
  assert.equal(next.total,580);
- const denied=await w.commercialQuote254({},{...body,nivel:5});
- assert.equal(denied.status,400);
+ await assert.rejects(()=>w.commercialQuote254({},{...body,nivel:5}),/nivel 6/i);
  const short=await w.commercialQuote254({},{...body,formatos_publicidad:{publicidad_short:1}});
  assert.equal(short.status,400);
  const arbitrary=await w.commercialQuote254({},{...body,adicionales:{AD_GEOGRAFIA:1}});
