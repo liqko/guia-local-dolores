@@ -3166,6 +3166,7 @@ function ghPublicidadTiposHtml262(config,commercialLevels){
   return '<fieldset data-gh-general-ad262="'+type+'"><legend>'+esc(label)+'</legend><label><input type="checkbox" data-gh-general-ad-enabled262 '+(cfg.habilitada?'checked':'')+'> Habilitado</label>'+
   (commercial?commercialLevels:'<fieldset><legend>Niveles autorizados</legend>'+[1,2,3,4,5,6].map(n=>'<label><input type="checkbox" data-gh-general-ad-level262 value="'+n+'" '+(levels.includes(n)?'checked':'')+'> '+n+'</label>').join('')+'</fieldset>')+
   '<fieldset><legend>Formatos autorizados</legend>'+[['IMAGEN',commercial?'Carrusel compartido (hasta tres anunciantes, una imagen por anunciante)':'Imagen individual independiente'],['CARRUSEL','Carrusel propio (3 a 5 imágenes)'],['SHORT','Shorts']].map(([key,name])=>'<label><input type="checkbox" data-gh-general-ad-format262 value="'+key+'" '+(formats.includes(key)?'checked':'')+'> '+esc(name)+'</label>').join('')+'</fieldset>'+
+  '<fieldset><legend>Condiciones específicas (vacío: heredar regla común)</legend>'+GH_FUNC_FIELDS168.PUBLICIDAD.map(([key,title])=>'<label>'+esc(title)+'<input type="number" step="1" min="'+(key.startsWith('carrusel_imagenes_')?3:/^(ediciones_|cambios_estado_)/.test(key)?-1:0)+'" '+(key.startsWith('carrusel_imagenes_')?'max="5"':'max="100000"')+' data-gh-general-ad-param262="'+esc(key)+'" value="'+esc(cfg.parametros?.[key]??'')+'"></label>').join('')+'</fieldset>'+
   (type==='INSTITUCIONAL_GUIA_LOCAL'?'<p>Reservada exclusivamente a Guía Local.</p>':'')+'<p>Las autorizaciones y sus condiciones particulares se guardan en la ficha; los derechos anteriores se conservan.</p></fieldset>';
  }).join('');
 }
@@ -3316,7 +3317,7 @@ async function ghGuardarFunciones166(){
     item[key]=raw===''?null:Number(raw);
    }
    if(id==='PUBLICIDAD'){
-    item.tipos_publicidad=Object.fromEntries([...el.querySelectorAll('[data-gh-general-ad262]')].map(row=>{const type=row.dataset.ghGeneralAd262;return [type,{habilitada:row.querySelector('[data-gh-general-ad-enabled262]').checked,niveles_habilitados:type==='COMERCIAL'?niveles:[...row.querySelectorAll('[data-gh-general-ad-level262]:checked')].map(x=>Number(x.value)),formatos:[...row.querySelectorAll('[data-gh-general-ad-format262]:checked')].map(x=>x.value)}];}));
+    item.tipos_publicidad=Object.fromEntries([...el.querySelectorAll('[data-gh-general-ad262]')].map(row=>{const type=row.dataset.ghGeneralAd262;return [type,{habilitada:row.querySelector('[data-gh-general-ad-enabled262]').checked,niveles_habilitados:type==='COMERCIAL'?niveles:[...row.querySelectorAll('[data-gh-general-ad-level262]:checked')].map(x=>Number(x.value)),formatos:[...row.querySelectorAll('[data-gh-general-ad-format262]:checked')].map(x=>x.value),parametros:Object.fromEntries([...row.querySelectorAll('[data-gh-general-ad-param262]')].filter(x=>x.value!=='').map(x=>[x.dataset.ghGeneralAdParam262,x.valueAsNumber]))}];}));
     if(Object.keys(item.tipos_publicidad).length!==3||Object.values(item.tipos_publicidad).some(row=>row.habilitada&&(!row.niveles_habilitados.length||!row.formatos.length)))throw Error('Cada tipo habilitado requiere niveles y formatos.');
     const distribucion={};
     for(const row of el.querySelectorAll('[data-gh-pub-seccion194]')){

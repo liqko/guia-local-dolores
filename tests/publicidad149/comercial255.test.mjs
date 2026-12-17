@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {publicityScopeV101,adGeneralTypes262,adGeneralGrant262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -388,4 +388,11 @@ test('GH #175: rectificación autenticada, revisión explícita y confirmación 
  const cache={get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'A'},{ciudad_id:'B'}]}:{ubicaciones:[{ubicacion_id:'GUIA',activo:true},{ubicacion_id:'EVENTOS',activo:true}]}};
  const cfg={ciudades_ids:['A','B'],ubicaciones_ids:['GUIA','EVENTOS'],ciudades_sin_limite:true};
  const result=await w.publicityScopeV101(cache,{ciudades:['B','A'],ubicaciones:['EVENTOS','GUIA']},{segmentacion:old},cfg,'P');assert.deepEqual(result.segmentacion,old);
+ });
+
+ test('262: condiciones por tipo validadas y heredadas sin modificar los valores comunes',()=>{
+ const policy=w.adGeneralTypes262({COMERCIAL:{habilitada:true,niveles_habilitados:[6],formatos:['IMAGEN'],parametros:{titulo_max:80}},INTERES_PUBLICO:{habilitada:true,niveles_habilitados:[1],formatos:['SHORT']},INSTITUCIONAL_GUIA_LOCAL:{habilitada:true,niveles_habilitados:[6],formatos:['CARRUSEL']}});
+ const general={titulo_max:100,cta_texto_max:40,tipos_publicidad:policy};
+ assert.equal(w.adTypedRules262(general,'COMERCIAL').titulo_max,80);assert.equal(w.adTypedRules262(general,'INTERES_PUBLICO').titulo_max,100);assert.equal(w.adTypedRules262(general,'COMERCIAL').cta_texto_max,40);assert.equal(general.titulo_max,100);
+ assert.throws(()=>w.adGeneralTypes262({...policy,COMERCIAL:{...policy.COMERCIAL,parametros:{carrusel_imagenes_min:6}}}),/inválida/);
  });
