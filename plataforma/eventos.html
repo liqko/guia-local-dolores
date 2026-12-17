@@ -123,7 +123,8 @@
       width:100%;
       max-width:100%;
     }
-    .card:hover{transform:translateY(-4px);box-shadow:0 18px 44px rgba(28,43,78,0.12);}
+    .card:hover{box-shadow:0 18px 44px rgba(28,43,78,0.12);}
+    .card:hover:where(:not([data-gld-adult-event],[data-gld-adult-revealed])){transform:translateY(-4px);}
 
     .card-head{
       display:flex;
@@ -686,7 +687,7 @@
 <script defer src="/plataforma/busqueda-voz.js"></script>
 <script>document.addEventListener('DOMContentLoaded',()=>window.GLDVozBusqueda?.mount(document.getElementById('search'),{}));</script>
 </head>
-<body class="gld-modulo-preparando"><script src="/plataforma/contenido-adulto.js?v=92"></script>
+<body class="gld-modulo-preparando"><script src="/plataforma/contenido-adulto.js?v=20261217"></script>
   <div class="wrap" role="main">
     <div class="header">
       <img class="logo" src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23006699'/><stop offset='1' stop-color='%2358b59e'/></linearGradient></defs><rect x='8' y='8' width='80' height='80' rx='22' fill='url(%23g)'/><rect x='24' y='28' width='48' height='40' rx='10' fill='white' opacity='0.98'/><rect x='31' y='21' width='6' height='14' rx='3' fill='white'/><rect x='59' y='21' width='6' height='14' rx='3' fill='white'/><rect x='31' y='41' width='34' height='5' rx='2.5' fill='%23006699' opacity='0.9'/><rect x='31' y='52' width='22' height='5' rx='2.5' fill='%2358b59e' opacity='0.95'/></svg>" alt="logo">
@@ -1311,13 +1312,14 @@
     }
 
     function buildEventCardElement(ev, idx){
- if(ev.bloqueado18){const template=document.createElement("template");template.innerHTML=window.GLD_ADULT.card('evento');return template.content.firstElementChild;}
+ if(ev.bloqueado18){const template=document.createElement("template");template.innerHTML=window.GLD_ADULT.card('evento');const locked=template.content.firstElementChild;locked.dataset.gldAdultEvent=String(ev.evento_id||ev.id||'');locked.dataset.gldAdultIndex=String(idx);return locked;}
       const card = document.createElement('article');
       const nivelStr = (ev && ev.nivel) ? String(ev.nivel).toLowerCase() : '';
       const lvl = nivelStr.includes('vip') ? 'vip' : (nivelStr.includes('free') ? 'free' : '');
       card.className = `card event-card ${lvl}`;
       card.dataset.gldContent=String(ev.evento_id||ev.id||'');
       card.dataset.adultDecorated='1';
+      if(ev.contenido_adulto===true)card.dataset.gldAdultRevealed='1';
       const nivelMatch = nivelStr.match(/\b([1-6])\b/);
       if (lvl === 'vip' && nivelMatch) card.classList.add(`nivel-${nivelMatch[1]}`);
 
@@ -1966,6 +1968,38 @@
         clearTimeout(timer);
       }
     }
+
+    // La autorización sólo sustituye la tarjeta solicitada: no reinicia filtros,
+    // paginación, Carcasa ni publicidad. La respuesta protegida vive en memoria
+    // de esta instancia y únicamente se reutiliza con la misma concesión.
+    let protectedEvents=null;
+    async function revealAdultEvent(card,isCurrent){
+      const id=card.dataset.gldAdultEvent;
+      const identity=ev=>String(ev.evento_id||ev.id||'');
+      if(!id||!card.isConnected||!isCurrent())throw Error('Evento o autorización no vigente.');
+      if(!protectedEvents?.valid())protectedEvents=null;
+      let event=protectedEvents?.rows.find(ev=>identity(ev)===id&&!ev.bloqueado18);
+      if(!event){
+        const response=await fetchJsonConTimeout(eventsEndpointCiudad,8000);
+        if(!isCurrent()||!card.isConnected||response?.success===false)throw Error('Consulta protegida no vigente.');
+        const rows=Array.isArray(response)?response:(response?.data||response?.events);
+        if(!Array.isArray(rows))throw Error('Respuesta protegida inválida.');
+        event=rows.find(ev=>identity(ev)===id&&!ev.bloqueado18);
+        if(!event)throw Error('Evento no disponible.');
+        protectedEvents={rows,valid:isCurrent};
+      }
+      if(!isCurrent()||!card.isConnected||!eventMatchesCity(event,ciudadContexto.ciudad_id))throw Error('Evento no vigente.');
+      const row={...event,_isPast:isPastDate(getFechaDesdeRaw(event),getFechaHastaRaw(event))};
+      if(row._isPast)throw Error('Evento no vigente.');
+      const replacement=buildEventCardElement(row,Number(card.dataset.gldAdultIndex)||0);
+      if(!isCurrent()||!card.isConnected)throw Error('Evento o autorización no vigente.');
+      eventosData=eventosData.map(ev=>identity(ev)===id?row:ev);
+      eventosFiltrados=eventosFiltrados.map(ev=>identity(ev)===id?row:ev);
+      card.replaceWith(replacement);
+      GLD_CARD_IMAGES.refresh(replacement.parentElement);
+    }
+
+    window.GLD_ADULT.onReveal(revealAdultEvent);
 
     async function iniciarModuloEventos(){
       if(!ciudadContexto.ciudad_id){

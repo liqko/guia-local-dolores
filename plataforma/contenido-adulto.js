@@ -53,24 +53,44 @@
   }catch{}
   return null;
  }
- window.GLD_ADULT={hasGrant(){return Boolean(currentGrant());},open(){show();banner.querySelector('button').click();},card(tipo){return '<article class="card adult-locked gld-adult-surface" data-adult-decorated="1"><div class="gld-adult-eyebrow"><span class="gld-adult-badge">+18</span><span>ACCESO RESTRINGIDO</span></div><h3>'+ (tipo==='evento'?'Evento con contenido +18':tipo==='promo'?'Promoción con contenido +18':tipo==='empleo'?'Publicación de empleo con contenido +18':'Contenido para mayores de 18 años') +'</h3><p>Ingresá con tu cuenta personal y confirmá tu edad para visualizar esta publicación.</p><button class="gld-adult-button" type="button" onclick="window.GLD_ADULT.open()">Ingresar y visualizar</button></article>';}};
+ let revealHandler,requestedCard,pending=false;
+ window.GLD_ADULT={hasGrant(){return Boolean(currentGrant());},onReveal(handler){revealHandler=handler;},open(button){if(pending)return;requestedCard=button?.closest?.('[data-gld-adult-event]')||null;show();banner.querySelector('button').click();},card(tipo){return '<article class="card adult-locked gld-adult-surface" data-adult-decorated="1"><div class="gld-adult-eyebrow"><span class="gld-adult-badge">+18</span><span>ACCESO RESTRINGIDO</span></div><h3>'+ (tipo==='evento'?'Evento con contenido +18':tipo==='promo'?'Promoción con contenido +18':tipo==='empleo'?'Publicación de empleo con contenido +18':'Contenido para mayores de 18 años') +'</h3><p>Ingresá con tu cuenta personal y confirmá tu edad para visualizar esta publicación.</p><button class="gld-adult-button" type="button" onclick="window.GLD_ADULT.open(this)">Ingresar y visualizar</button></article>';}};
  let banner;
  function accountLink(datos){const a=document.createElement('a');a.href='https://guialocal.ar/suscriptores/?vista='+(datos?'mi-guia&seccion=datos':'login');a.target='_top';a.textContent=datos?'Completar mis datos':'Ingresar a mi cuenta personal';return a;}
  function show(){
   if(banner)return;banner=document.createElement('aside');banner.className='gld-adult-notice gld-adult-surface';
   banner.innerHTML='<div class="gld-adult-eyebrow"><span class="gld-adult-badge">+18</span><span>ACCESO RESTRINGIDO</span></div><h3>Confirmá el acceso al contenido +18</h3><p>Estas publicaciones requieren iniciar sesión, tener 18 años o más y confirmar que querés visualizarlas.</p><button class="gld-adult-button" type="button">Visualizar contenido +18</button><p role="status"></p>';
   banner.querySelector('button').onclick=async()=>{
+   if(pending)return;
    const token=localStorage.getItem('gld_suscriptor_token_v2'),status=banner.querySelector('[role=status]');
+   const card=requestedCard,localReveal=card&&revealHandler;
    if(!token){status.textContent='Iniciá sesión en tu cuenta personal y volvé a esta página. ';status.append(accountLink(false));return;}
-   if(!confirm('¿Querés visualizar contenido para mayores de 18 años?'))return;
-   try{const r=await nativeFetch(origin+'/adult/access',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({confirmar:true})}),j=await r.json();if(!j.success){status.textContent=(j.message||'No se pudo verificar el acceso.')+' ';if(j.code==='AGE_UNKNOWN')status.append(accountLink(true));else if(j.code==='LOGIN_REQUIRED')status.append(accountLink(false));return;}if(localStorage.getItem('gld_suscriptor_token_v2')!==token)return;sessionStorage.setItem(key,j.token);location.reload();}catch{status.textContent='No se pudo verificar el acceso. Reintentá.';}
+   let grant=localReveal?currentGrant():null;
+   if(!grant&&!confirm('¿Querés visualizar contenido para mayores de 18 años?'))return;
+   pending=true;
+   const button=banner.querySelector('button');button.disabled=true;
+   try{
+    if(!grant){
+     const r=await nativeFetch(origin+'/adult/access',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({confirmar:true})}),j=await r.json();
+     if(!j.success){status.textContent=(j.message||'No se pudo verificar el acceso.')+' ';if(j.code==='AGE_UNKNOWN')status.append(accountLink(true));else if(j.code==='LOGIN_REQUIRED')status.append(accountLink(false));return;}
+     if(localStorage.getItem('gld_suscriptor_token_v2')!==token)return;
+     sessionStorage.setItem(key,j.token);
+     grant=currentGrant();
+    }
+    if(!grant)throw Error('Autorización no vigente.');
+    if(localReveal){
+     const isCurrent=()=>{const now=currentGrant();return now?.token===grant.token&&now.subscriber===grant.subscriber;};
+     await localReveal(card,isCurrent);
+     banner.remove();banner=null;requestedCard=null;
+    }else location.reload(); // Compatibilidad de consumidores sin actualización localizada.
+   }catch{status.textContent='No se pudo visualizar el contenido. Reintentá.';}
+   finally{pending=false;button.disabled=false;}
   };document.body.append(banner);
  }
  window.fetch=async function(input,init){
   const u=new URL(input instanceof Request?input.url:String(input),location.href);
   if(u.origin===origin){const headers=new Headers(input instanceof Request?input.headers:undefined);new Headers(init?.headers).forEach((value,name)=>headers.set(name,value));const grant=currentGrant();if(grant){const {token,subscriber}=grant;const auth=headers.get('Authorization');if(!auth||auth==='Bearer '+subscriber){headers.set('X-GLD-Adult-Token',token);if(!auth)headers.set('Authorization','Bearer '+subscriber);}}init={...init,headers};}
-  const response=await nativeFetch(input,init);
-  return response;
+  return nativeFetch(input,init);
  };
  // The icon accompanies both locked and authorized cards, without exposing adult data.
  const decorate=()=>document.querySelectorAll('.card,.activity-card,[data-contenido-adulto="true"]').forEach(card=>{if(card.dataset.adultDecorated)return;if(card.dataset.contenidoAdulto==='true'||/\+18/.test(card.textContent)){card.dataset.adultDecorated='1';const badge=document.createElement('strong');badge.textContent='+18';badge.style.cssText='display:block;color:#8b0035;padding:8px';card.prepend(badge);}});
