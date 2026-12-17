@@ -1,3 +1,8 @@
+## 17/12/2026 — #176 · indicadores por tipo · avance parcial
+
+- Sobre `49f14f1ed56728f6a7c0545ad2696dd62ba45a76`: indicadores de ficha GH derivados de la lectura de piezas ya existente, con cupos por tipo, activas, guardadas, pausadas y pendientes; sin lecturas adicionales. Panel anunciante diferencia tipos autorizados, cupos y renovaciones, sin presentar cupos cero ficticios antes de seleccionar tipo. Se elimina duplicación del filtro histórico en el armado de ficha.
+- Pruebas aisladas de funciones con dependencias simuladas: clasificación histórica, exclusión de eliminación, pausa por tipo y presentación de renovación/ausencia de medición correctas. Regresión Node incorporada; ejecución CI y navegador pendientes. En el tramo anterior también se verificaron ocho aserciones aisladas de formatos y rechazo de conjunto de IDs incorrecto. No se ejecutó rectificación productiva ni publicación. Continúa pendiente selección territorial por radio en ficha y pieza, condiciones completas, rectificación de adicionales y pruebas integrales afectadas.
+
 ## 17/12/2026 — #176 · continuidad parcial del candidato Worker 262 · ABIERTA
 
 - Base exacta `187194fbc0332e03efb5a59d3ee66d63e0bd2ebf`, rama `fix/publicidad-175-productiva-20261217`, PR borrador sin fusionar. Cinco workflows de base aprobados (50177605274, 50177605323, 50177605379, 50177605340, 50177605216); medición Carcasa/Eventos omitida (50177605207). No se solicitaron relanzamientos manuales.

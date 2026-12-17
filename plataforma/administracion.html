@@ -2244,7 +2244,11 @@ function ghEsNivelCampania150(value){
  return [1,2].includes(row?GLD_CLASSIFICATION.levelNumber(row):Number(value));
 }
 const GH_AD_TYPES261={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campañas de interés público',INSTITUCIONAL_GUIA_LOCAL:'Institucional Guía Local'};
-function ghAdFields261(type,cfg,checked,allowed,locations,level){
+function ghAdUsage262(usage){
+ if(!usage||!usage.disponible)return '<p>Indicadores de piezas: sin medición disponible.</p>';
+ return '<p>Activas: '+esc(usage.activas)+' / '+esc(usage.activas_max)+' · Guardadas: '+esc(usage.guardadas)+' / '+esc(usage.guardadas_max)+' · Pausadas: '+esc(usage.pausadas)+' · Pendientes: '+esc(usage.pendientes)+'</p>';
+}
+function ghAdFields261(type,cfg,checked,allowed,locations,level,usage){
  const policy=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.tipos_publicidad?.[type];
  const permitted=!policy||policy.habilitada&&policy.niveles_habilitados.includes(Number(level));
  if(!checked&&allowed&&!permitted)return '<fieldset data-gh-ad-type261="'+type+'"><legend>'+esc(GH_AD_TYPES261[type])+'</legend><label><input type="checkbox" data-gh-ad-enabled261 disabled> No autorizado por la configuración general para este nivel</label></fieldset>';
@@ -2255,7 +2259,7 @@ function ghAdFields261(type,cfg,checked,allowed,locations,level){
  '<label>Modalidad<select data-gh-ad-value="modalidad"><option value="TRIMESTRAL" '+(cfg.modalidad!=='DIARIA'?'selected':'')+'>Trimestral</option><option value="DIARIA" '+(cfg.modalidad==='DIARIA'?'selected':'')+'>Excepción · contratación por día</option></select></label>';
  fields+='<div class="quota-settings"><label>Inicio<input type="date" data-gh-ad-date="vigente_desde" value="'+esc(cfg.vigente_desde||'')+'"></label><label>Último día de publicación<input type="date" data-gh-ad-date="vigente_hasta" value="'+esc(cfg.vigente_hasta||'')+'"></label></div><label>'+(campaign?'Motivo y finalidad de la autorización':'Motivo de excepción por día')+'<textarea rows="4" maxlength="500" data-gh-ad-value="excepcion_motivo">'+esc(cfg.excepcion_motivo||'')+'</textarea></label>';
  fields+='<details><summary>Cobertura</summary>'+(cfg.cobertura_geografica?'<p>Cobertura dinámica contratada: '+esc(cfg.cobertura_geografica.tipo)+' · '+esc(cfg.cobertura_geografica.ciudad_referencia)+(cfg.cobertura_geografica.radio_km?' · '+esc(cfg.cobertura_geografica.radio_km)+' km':'')+'. Se conserva la contratación vigente.</p>':'')+ghContractPicker_('ciudades_ids','Ciudades',GH_CITIES,'ciudad_id','ciudad_visible',scope)+ghContractPicker_('ubicaciones_ids','Secciones',locations,'ubicacion_id','nombre_visible',{...scope,ubicaciones_ids:(scope.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))})+'</details>';
- fields+=ghPublicidadFormats_(cfg,campaign,policy,checked);
+ fields+=ghAdUsage262(usage)+ghPublicidadFormats_(cfg,campaign,policy,checked);
  return '<fieldset data-gh-ad-type261="'+type+'" data-enabled-initial261="'+(checked?'1':'0')+'" style="margin:12px 0;border:1px solid #45515a;padding:12px;border-radius:9px"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'</fieldset>';
 }
 function ghAdTypedPayload261(original,issue){
@@ -2269,7 +2273,7 @@ function ghAdTypedPayload261(original,issue){
   const commercial=type==='COMERCIAL',on=toggle.checked;
   if(!on){if(commercial||previous[type])next[type]={...(previous[type]||{}),habilitada:false};continue;}
   if(box.dataset.enabledInitial261==='1'&&box.dataset.dirty261!=='1'){
-   next[type]=commercial?{habilitada:true}:previous[type]||{...Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))),habilitada:true};
+   next[type]=commercial?{habilitada:true}:previous[type]||{...legacy,habilitada:true};
    continue;
   }
   let value=commercial?cfg:{...(previous[type]||(!original?.tipos_publicidad&&GH_AD_HISTORICAL261===type?legacy:{}))};
@@ -2328,7 +2332,7 @@ function ghFunctionEditor_(adm,catalog,usage,efem){
     for(const type of Object.keys(GH_AD_TYPES261)){
      const old=type==='COMERCIAL'?commercialCfg:types?.[type]||(legacy===type&&!types?Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))):{});
      const checked=types?types[type]?.habilitada===true:on&&legacy===type;
-     inputs+=ghAdFields261(type,old,checked,type!=='INSTITUCIONAL_GUIA_LOCAL'||GH_AD_OWNER261,locations,adm.nivel);
+     inputs+=ghAdFields261(type,old,checked,type!=='INSTITUCIONAL_GUIA_LOCAL'||GH_AD_OWNER261,locations,adm.nivel,usage?.PUBLICIDAD?.por_tipo?.[type]);
     }
    }
   if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+window.GLD_CIUDAD_ETIQUETA.attrs(r,d.territory==='ciudades'?'label':'provinceLabel')+'>'+esc(d.territory==='ciudades'?ghCiudadEtiqueta(r):window.GLD_CIUDAD_ETIQUETA.provinceLabel(r,{provincias:GH_PROVINCES,paises:GH_COUNTRIES}))+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}

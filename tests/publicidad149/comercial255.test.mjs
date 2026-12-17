@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -412,4 +412,16 @@ test('262: ficha limita formatos por política sin retirar derechos históricos'
  const historical=render({permite_imagen:true,permite_short:true,permite_carrusel:false},true,policy,true);
  assert.match(historical,/data-gh-ad-flag="permite_imagen" checked/);
  assert.doesNotMatch(historical,/data-gh-ad-flag="permite_imagen"[^>]*disabled/);
+});
+
+test('262 · indicadores administrativos separados y ausencia de lectura sin falsear cero',()=>{
+ const root={tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true,activas_max:2,guardadas_max:4},INTERES_PUBLICO:{habilitada:true,activas_max:1,guardadas_max:2}}};
+ const rows=[{estado:'ACTIVA'},{tipo_publicidad:'INTERES_PUBLICO',estado:'INACTIVA'},{tipo_publicidad:'COMERCIAL',estado:'ELIMINADA',eliminado:true}];
+ const out=w.adAdministrativeUsage262(rows,root);
+ assert.equal(out.por_tipo.COMERCIAL.activas,1);
+ assert.equal(out.por_tipo.COMERCIAL.guardadas,1);
+ assert.equal(out.por_tipo.INTERES_PUBLICO.pausadas,1);
+ assert.equal(out.por_tipo.INTERES_PUBLICO.guardadas_max,2);
+ assert.equal(out.por_tipo.INSTITUCIONAL_GUIA_LOCAL.habilitada,false);
+ assert.equal(w.adAdministrativeUsage262(null,root).por_tipo.COMERCIAL.disponible,false);
 });
