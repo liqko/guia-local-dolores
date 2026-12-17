@@ -788,6 +788,7 @@ async function routeAdminPublicityV101(/** @type {any} */ ctx){
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
  const id=text(body.publicidad_id),action=text(body.action);
+ if(action==='rectificar_tipo')return rectifyPublicity261({db,cache,id,body});
  const states={pausar:'PAUSADA',eliminar:'ELIMINADA',bloquear:'BLOQUEADA',suspender:'SUSPENDIDA',levantar_restriccion:'LIBRE'};
  if(!id||!Object.hasOwn(states,action))return json({success:false,message:'Acción inválida.'},400);
  const version=await db.getVersioned('publicidades',id);
@@ -968,7 +969,7 @@ function publicityUsageV101(state,cfg){
  const used=adStateIds261(state,cfg,monthly.renovadas||[]).length,max=cfg.habilitada===false?0:cfg.activas_max;
  return {mes:publicityMonthV101(),usados:used,max,disponibles:Math.max(0,max-used)};
 }
-async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid,/** @type {GLDRecord228[]|undefined} */ existing=undefined){
+async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid,/** @type {GLDRecord228[]|undefined} */ existing=undefined,rollMonth=true){
  const version=await db.getVersioned('publicidad_estado',aid);
  let state=version.doc;
  if(!state){
@@ -983,7 +984,7 @@ async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid,/
   }
  }
  state=structuredClone(state);
- if(state.mes!==publicityMonthV101()){
+ if((rollMonth||!version.doc)&&state.mes!==publicityMonthV101()){
   Object.assign(state,{mes:publicityMonthV101(),renovadas:[],ediciones:{},reactivaciones:[]});
   if(state.tipos_publicidad)for(const id of Object.keys(state.tipos_publicidad))if(!state.guardadas.includes(id))delete state.tipos_publicidad[id];
  }
@@ -1000,6 +1001,82 @@ async function publicityCommitV101(/** @type {any} */ db,/** @type {any} */ cach
  await cache.put('publicity:usage:v101:'+aid,state);
  return rows.slice(1);
 }
+// Rectificación acotada a las piezas históricas identificadas en #175. No es un alta ni una nueva contratación.
+const AD_RECTIFICATION261=[
+ {aid:'1ra4tst9',format:'IMAGEN',type:'COMERCIAL',ids:['PUB-BFDCB81B8DF4'],profile:'fuego libre'},
+ {aid:AD_INSTITUTIONAL_OWNER261,format:'SHORT',type:'INTERES_PUBLICO',ids:['PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43','PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3','PUB-55d4ed9d-1346-4b91-a36f-a68462886549','PUB-2e170671-89ea-4bc6-a2be-98a15e478de4']}
+];
+/** @param {any} state @param {any} root @param {any[]} rows @param {string} target */
+function rectifyAdState261(state,root,rows,target){
+ const next=structuredClone(state),historical=root.tipo_historico||adGrantType261(root),ids=rows.map(p=>text(p.publicidad_id||p.id));
+ if(!Array.isArray(next.guardadas)||!Array.isArray(next.activas)||!Number.isSafeInteger(next.iniciales_usadas)||next.iniciales_usadas<0||new Set(ids).size!==ids.length)throw httpError('El estado histórico requiere conciliación previa.',409);
+ next.tipos_publicidad??={};
+ const moving=[];
+ for(const p of rows){
+  const id=text(p.publicidad_id||p.id),source=adPieceType261(root,p),tracked=next.tipos_publicidad[id];
+  if(!next.guardadas.includes(id)||next.activas.includes(id)!==(p.estado==='ACTIVA')||!source||tracked&&tracked!==source||p.tipo_publicidad&&source!==target)throw httpError('La identidad o clasificación histórica cambió. Revisá la biblioteca.',409);
+  if(source!==target){if(source!==historical||tracked)throw httpError('No se puede atribuir el consumo inicial de la pieza sin evidencia.',409);moving.push(id);}
+ }
+ if(moving.length){
+  // Los contadores iniciales históricos no tienen identidad por pieza. Sólo
+  // transferirlos si toda la cohorte histórica guardada está identificada.
+  const initial=next.iniciales_usadas,existing=next.iniciales_por_tipo?.[target]??0;
+  if(initial>moving.length||initial>0&&next.guardadas.some((/** @type {string} */ id)=>(next.tipos_publicidad[id]||historical)===historical&&!moving.includes(id))||!Number.isSafeInteger(existing)||existing<0)throw httpError('El consumo inicial histórico es ambiguo; no se modificaron derechos ni piezas.',409);
+  if(initial){next.iniciales_por_tipo??={};next.iniciales_por_tipo[target]=existing+initial;next.iniciales_usadas-=initial;}
+ }
+ for(const id of ids)next.tipos_publicidad[id]=target;
+ return next;
+}
+/** @param {{db:any,cache:any,id:string,body:any}} ctx */
+async function rectifyPublicity261({db,cache,id,body}){
+ const group=AD_RECTIFICATION261.find(g=>g.ids.includes(id));
+ if(!group||body.tipo_publicidad!==group.type||typeof body.confirmar!=='boolean')throw httpError('Rectificación no autorizada para esta pieza o tipo.',400);
+ const {aid,ids,type}=group;
+ const [profile,admin,versions,all]=await Promise.all([db.getVersioned('anunciantes',aid),db.getVersioned('anunciantes_administracion',aid),db.getVersionedMany('publicidades',ids),db.queryEqual('publicidades','anunciante_id',aid,500)]);
+ if(!profile.doc||!profile.updateTime||!admin.doc||!admin.updateTime||all.length>=500)throw httpError('Falta la revisión completa de la ficha o biblioteca.',409);
+ if(group.profile&&![profile.doc.nombre,profile.doc.nombre_comercial].some(v=>text(v).toLowerCase()===group.profile))throw httpError('La ficha no confirma la identidad de Fuego Libre.',409);
+ const own=all.filter((/** @type {any} */ p)=>publicationAuthority(p)!=='ELIMINADA'),root=publicityContractV101(admin.doc,aid),grant=adGrant261(root,type);
+ if(!grant?.habilitada)throw httpError('La ficha debe autorizar primero el tipo de publicidad, sin alterar los derechos existentes.',409);
+ const rows=versions.map((/** @type {any} */ v,/** @type {number} */ i)=>{
+  const p=v.doc;
+  if(!p||!v.updateTime||text(p.publicidad_id||p.id)!==ids[i]||text(p.anunciante_id)!==aid||p.formato!==group.format||!own.some((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===ids[i]))throw httpError('La identidad, el titular o el formato de una pieza no coincide.',409);
+  checkPublicationWrite({},p);return p;
+ });
+ const {state,options}=await publicityStateV101(db,aid,own,false),next=rectifyAdState261(state,root,rows,type);
+ const territory=grant.cobertura_geografica?geoTerritory260(await cache.get(PUBLIC_KEY)):null,relations=[];
+ for(const p of rows){
+  const pid=text(p.publicidad_id||p.id),stored=publicityWindow191(p,{reglas_version:101,vigente_desde:null,vigente_hasta:null},undefined),prior=adGrant261(root,adPieceType261(root,p)),window=publicityWindow191(p,grant,undefined);
+  const at=stored.public_from??window.public_from??Date.now();
+  if(!adAllowed254(grant,p.formato,p.nivel,at))throw httpError('La autorización no conserva el formato o vigencia de '+pid+'.',409);
+  if(adPieceType261(root,p)!==type){
+   const before=publicityWindow191(p,prior||{reglas_version:101,vigente_desde:null,vigente_hasta:null},undefined);
+   if(window.public_from!==(stored.public_from??before.public_from)||window.public_until!==(stored.public_until??before.public_until))throw httpError('La autorización debe conservar la vigencia exacta de '+pid+'.',409);
+  }
+  const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({cache,type:'publicity-media',id:pid,current:p,load:()=>db.queryEqual('publicidad_media','publicidad_id',pid,500)}),getPreparedRelationsV1({cache,type:'publicity-seg',id:pid,current:p,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',pid,500)})]);
+  if(!Array.isArray(media)||!media.length||!Array.isArray(segmentacion)||!adSegmentsAllowed254(grant,segmentacion.filter(activeSeg2),territory))throw httpError('La autorización no conserva medios o cobertura de '+pid+'.',409);
+  relations.push({media,segmentacion});
+ }
+ const library=next.guardadas.filter((/** @type {string} */ pid)=>(next.tipos_publicidad[pid]||root.tipo_historico||adGrantType261(root))===type),counts=new Map();
+ if(library.length>grant.guardadas_max)throw httpError('La autorización no conserva el cupo de biblioteca.',409);
+ for(const pid of next.activas.filter((/** @type {string} */ pid)=>library.includes(pid))){
+  const p=rows.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid)||own.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid);
+  if(!p||!adCount254(counts,aid,grant,p.formato))throw httpError('La autorización no conserva el cupo activo.',409);
+ }
+ const snapshot={aid,profile:profile.updateTime,admin:admin.updateTime,state:options.updateTime||null,pieces:versions.map((/** @type {any} */ v)=>v.updateTime),library:own.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p.tipo_publicidad||'',p.formato,p.estado]).sort((/** @type {any} */ a,/** @type {any} */ b)=>a[0].localeCompare(b[0]))};
+ const revision=await fieldRevisionInternal(snapshot,Object.keys(snapshot));
+ const result={success:true,revision,anunciante_id:aid,tipo_publicidad:type,publicidades:ids,renovaciones_consumidas:0};
+ if(!body.confirmar)return json({...result,confirmacion_requerida:true});
+ if(body.revision!==revision)throw httpError('La ficha o las piezas cambiaron después de la revisión. Volvé a confirmar.',409);
+ const changes=rows.flatMap((/** @type {any} */ p,/** @type {number} */ i)=>p.tipo_publicidad===type?[]:[{collection:'publicidades',id:ids[i],patch:{tipo_publicidad:type},before:p,options:{updateTime:versions[i].updateTime}}]);
+ if(!changes.length&&!options.mustNotExist&&GLD_BUSINESS143.equal(state,next))return json({...result,sin_cambios:true});
+ const saved=await publicityCommitV101(db,cache,aid,next,options,changes);
+ for(let i=0;i<changes.length;i++){
+  const c=changes[i],rel=relations[ids.indexOf(c.id)];
+  await syncPublicityPreparedV2({cache,publicityId:c.id,current:c.before,next:saved[i],media:rel.media,segmentacion:rel.segmentacion,previousCities:rel.segmentacion.map((/** @type {any} */ seg)=>seg.ciudad_id)});
+ }
+ return json({...result,rectificadas:changes.map((/** @type {any} */ c)=>c.id)});
+}
+
 async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ data,/** @type {any} */ current,/** @type {any} */ cfg,/** @type {any} */ id){
  const old=current?.segmentacion||[];
  const [catalogs,territory]=await Promise.all([cache.get(KEYS.publicidad),cache.get('territorio:public:v1')]);
@@ -18573,7 +18650,7 @@ var GLD_BUSINESS143=(()=>{
   if(!['/promos','/publicidad','/actividades','/superadmin/promos','/superadmin/publicidad','/superadmin/publications/recent','/superadmin/moderation/resolve','/superadmin/adult-review','/superadmin/publications/blocked'].includes(path))return null;
   const body=await GLD_ACTIONS138.readJson(request),action=String(body.action||body.accion||'').toLowerCase();
   const admin=path.startsWith('/superadmin/'),promo=path.endsWith('/promos'),activity=path==='/actividades';
-  const actions=admin?(promo?['pausar','reanudar','borrar','aprobar','rechazar']:['pausar','eliminar','bloquear','suspender','levantar_restriccion']):(promo?['createpromo','updatepromo','deletepromo']:activity?['guardar','eliminar','pausar','reanudar','renovar']:['guardar','actualizar_activos','eliminar']);
+  const actions=admin?(promo?['pausar','reanudar','borrar','aprobar','rechazar']:['pausar','eliminar','bloquear','suspender','levantar_restriccion',...(path==='/superadmin/publicidad'?['rectificar_tipo']:[])]):(promo?['createpromo','updatepromo','deletepromo']:activity?['guardar','eliminar','pausar','reanudar','renovar']:['guardar','actualizar_activos','eliminar']);
   const common=path==='/superadmin/publications/recent';
   const reviewKind=({ACTIVIDAD:'actividades',PROMO:'promos',PUBLICIDAD:'publicidades',ANUNCIO:'anunciantes',ANUNCIANTE:'anunciantes'})[String(body.tipo||'').toUpperCase()];
   const review=reviewKind&&(path==='/superadmin/moderation/resolve'&&reviewKind==='actividades'||['/superadmin/adult-review','/superadmin/publications/blocked'].includes(path));
@@ -18818,6 +18895,7 @@ GldPublicCache119.prototype.replayBusiness143=async function(/** @type {GLDBusin
    const [state,admin]=await Promise.all([db.get('publicidad_estado',command.aid),db.get('anunciantes_administracion',command.aid)]);
    Object.assign(result,{publicidad:saved[0]||null,publicidad_id:receipt.refs[0]?.id,cambios_activos:publicityUsageV101(state,publicityContractV101(admin||{},command.aid))});
    if(receipt.action==='actualizar_activos')Object.assign(result,{publicidades:await db.queryEqual('publicidades','anunciante_id',command.aid,500),sin_cambios:false,cambios:receipt.refs.length});
+   if(receipt.action==='rectificar_tipo')Object.assign(result,{rectificadas:receipt.refs.map(r=>r.id),renovaciones_consumidas:0});
   }
   report.status=200;const {totals}=finishObservationV42(report);report.consumption=consumption136(report);
   return json(result,200,{'X-GLD-Worker-Version':WORKER_VERSION,'X-GLD-Request-Id':report.request_id,'X-GLD-Read-Calls':String(totals.read_calls),'X-GLD-Write-Calls':'0','X-GLD-Delete-Calls':'0','X-GLD-Source':'business-replay','X-GLD-Consumption':encodeURIComponent(JSON.stringify(report.consumption))});

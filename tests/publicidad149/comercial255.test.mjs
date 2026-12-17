@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101};
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -295,4 +295,36 @@ test('261: tres autorizaciones, cupos y renovaciones sin interferencia comercial
  assert.deepEqual(w.adStateIds261(state,commercial,['C','P']),['C']);assert.deepEqual(w.adStateIds261(state,publico,['C','P']),['P']);
  w.publicityRenewV101(state,'P',publico);
  const usage=w.publicityUsageV101(state,root);assert.equal(usage.por_tipo.COMERCIAL.usados,1);assert.equal(usage.por_tipo.INTERES_PUBLICO.usados,1);assert.equal(usage.por_tipo.INSTITUCIONAL_GUIA_LOCAL.usados,0);
+});
+
+test('261 · rectificación oficial por titular: preserva IDs, medios, vigencias, cobertura y contadores; revisión, permisos e idempotencia',async()=>{
+ const owner='ANU-63f1cfcf-dfe8-4038-9747-5ca321069417',ids=['PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43','PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3','PUB-55d4ed9d-1346-4b91-a36f-a68462886549','PUB-2e170671-89ea-4bc6-a2be-98a15e478de4'];
+ const start='2026-01-01',end='2028-01-01',campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ubicaciones_ids:['GUIA'],vigente_desde:start,vigente_hasta:end,excepcion_motivo:'Interés público'};
+ const admin={nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:2},ciudades_sin_limite:true,tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true},INTERES_PUBLICO:campaign}}}};
+ const pieces=new Map(ids.map((id,i)=>[id,{publicidad_id:id,anunciante_id:owner,nivel:6,formato:'SHORT',titulo:'Campaña '+i,estado:'ACTIVA',aprobado:true,vigente_desde:start,vigente_hasta:end,relaciones_version:2,media:[{url:'https://youtu.be/12345678901'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'GUIA'}]}]));
+ const before=structuredClone([...pieces.values()]);
+ let state={anunciante_id:owner,mes:w.publicityMonthV101(),guardadas:[...ids],activas:[...ids],iniciales_usadas:4,renovadas:[ids[0]],ediciones:{[ids[0]]:1},reactivaciones:[ids[1]]},stateBefore=structuredClone(state),revision=1;
+ const commits=[],puts=[],copies=new Map();
+ const db={getVersioned:async(c,id)=>({doc:structuredClone(c==='anunciantes'?{nombre:'Guía Local'}:c==='anunciantes_administracion'?admin:c==='publicidad_estado'?state:pieces.get(id)),updateTime:String(revision)}),getVersionedMany:async(c,keys)=>Promise.all(keys.map(id=>db.getVersioned(c,id))),queryEqual:async(c,k,v)=>{assert.equal(c,'publicidades');assert.equal(v,owner);return structuredClone([...pieces.values()])},commitPatches:async entries=>{
+  commits.push(structuredClone(entries));
+  assert.equal(entries.length,5);assert.equal(entries[0].collection,'publicidad_estado');
+  assert(entries.every(e=>e.options.updateTime===String(revision)));
+  state=structuredClone(entries[0].patch);revision++;
+  return [state,...entries.slice(1).map(e=>{assert.deepEqual(e.patch,{tipo_publicidad:'INTERES_PUBLICO'});const next={...pieces.get(e.id),...e.patch};pieces.set(e.id,next);return next;})];
+ }};
+ const cache={get:async key=>copies.get(key),put:async(key,value)=>{puts.push(key);copies.set(key,structuredClone(value));}};
+ const call=(body)=>w.routeAdminPublicityV101({path:'/superadmin/publicidad',request:new Request('https://test.invalid/superadmin/publicidad',{method:'POST',body:JSON.stringify({action:'rectificar_tipo',publicidad_id:ids[0],tipo_publicidad:'INTERES_PUBLICO',...body})}),env:{},db,cache,url:new URL('https://test.invalid/superadmin/publicidad')});
+ w.actor256({ok:true,rol:'ADMIN_LOCAL'});
+ assert.equal((await call({confirmar:false})).status,403);
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ const plan=await(await call({confirmar:false})).json();assert(plan.confirmacion_requerida);assert.deepEqual(plan.publicidades,ids);assert.equal(commits.length,0);assert.equal(puts.length,0);
+ await assert.rejects(()=>call({confirmar:true,revision:'desactualizada'}),/cambiaron/);
+ await assert.rejects(()=>call({confirmar:false,tipo_publicidad:'INSTITUCIONAL_GUIA_LOCAL'}),/no autorizada/);
+ const saved=await(await call({confirmar:true,revision:plan.revision})).json();assert.deepEqual(saved.rectificadas,ids);assert.equal(saved.renovaciones_consumidas,0);assert.equal(commits.length,1);
+ assert.deepEqual([...pieces.values()],before.map(p=>({...p,tipo_publicidad:'INTERES_PUBLICO'})));
+ assert.deepEqual(state.guardadas,stateBefore.guardadas);assert.deepEqual(state.activas,stateBefore.activas);assert.deepEqual(state.renovadas,stateBefore.renovadas);assert.deepEqual(state.ediciones,stateBefore.ediciones);assert.deepEqual(state.reactivaciones,stateBefore.reactivaciones);assert.equal(state.iniciales_usadas,0);assert.equal(state.iniciales_por_tipo.INTERES_PUBLICO,4);
+ const second=await(await call({confirmar:false})).json();assert((await(await call({confirmar:true,revision:second.revision})).json()).sin_cambios);assert.equal(commits.length,1);
+ const root=w.publicityContractV101(admin,owner);
+ assert.throws(()=>w.rectifyAdState261({...stateBefore,guardadas:[...ids,'OTRA']},root,before,'INTERES_PUBLICO'),/ambiguo/);
+ const same=w.rectifyAdState261({guardadas:['F'],activas:['F'],iniciales_usadas:1,renovadas:[]},root,[{publicidad_id:'F',estado:'ACTIVA'}],'COMERCIAL');assert.equal(same.iniciales_usadas,1);assert.equal(same.tipos_publicidad.F,'COMERCIAL');
 });
