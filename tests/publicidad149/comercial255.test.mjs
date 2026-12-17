@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254};
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -241,4 +241,40 @@ test('258 · política oficial compartida y exclusión de especiales reales aun 
   const response=await w.commercialQuote254({},{nivel:6,funcionalidades:{[id.toLowerCase()]:1}});
   assert.equal(response.status,400);
  }
+});
+
+test('260 · cobertura dinámica y cotización por ciudad adicional sin tarifas nuevas',async()=>{
+ const city=(ciudad_id,longitud,provincia_id='BA',pais_id='AR')=>({ciudad_id,latitud:0,longitud,provincia_id,pais_id});
+ const territory=[city('D',0),city('C',.5),city('M',1.5),city('R',2.5),city('L',4),city('X',6,'OT','UY'),city('N',null),city('VIRTUAL',0)];
+ const scope=radio_km=>({tipo:'RADIO',ciudad_referencia:'D',radio_km});
+ const packet=structuredClone(fixed);packet.territorio_comercial260=territory;
+ packet.reglas.reglas.PUBLICIDAD.niveles_habilitados=[5,6];
+ packet.precios.precios.niveles[5]={importe:50};
+ packet.precios.precios.funcionalidades.publicidad_short={importe:80};
+ Object.assign(packet.precios.precios.adicionales,{
+  AD_GEOGRAFIA:{nombre:'Cobertura',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:40,modalidad_cobro:'ciudad_destino',niveles_habilitados:[6]},
+  AD_DESTINOS:{nombre:'Destinos',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:10,modalidad_cobro:'funcionalidad_destino',niveles_habilitados:[5,6]}
+ });
+ packet.cobertura_publicidad_destinos=[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'}];
+ w.fixture255(packet,[]);
+ const body={nivel:6,funcionalidades:{},formatos_publicidad:{publicidad_imagen:2,publicidad_short:1},adicionales:{AD_PRUEBA:1},ciudades_ids:['D'],cobertura_geografica:scope(100),cobertura_funcionalidades:{AD_DESTINOS:['EVENTOS','ACTIVIDADES']}};
+ const q=await(await w.commercialQuote254({},body)).json();
+ assert.equal(q.total,540);assert.equal(q.configuracion_pendiente,false);
+ for(const [km,count] of [[100,2],[200,3],[300,4],[500,5]]){
+  const x=await(await w.commercialQuote254({},{...body,cobertura_geografica:scope(km)})).json();
+  assert.equal(x.total,500+(count-1)*40);
+ }
+ const multiple=await(await w.commercialQuote254({},{...body,cobertura_geografica:undefined,ciudades_ids:['D','C','M']})).json();
+ assert.equal(multiple.total,580);
+ const future=await(await w.commercialQuote254({},{...body,cobertura_geografica:{tipo:'PROVINCIA',ciudad_referencia:'D'}})).json();
+ assert.equal(future.total,700);
+ packet.territorio_comercial260.push(city('F',.25));
+ const next=await(await w.commercialQuote254({},body)).json();
+ assert.equal(next.total,580);
+ const denied=await w.commercialQuote254({},{...body,nivel:5});
+ assert.equal(denied.status,400);
+ const short=await w.commercialQuote254({},{...body,formatos_publicidad:{publicidad_short:1}});
+ assert.equal(short.status,400);
+ const arbitrary=await w.commercialQuote254({},{...body,adicionales:{AD_GEOGRAFIA:1}});
+ assert.equal(arbitrary.status,400);
 });
