@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154};
+export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -276,4 +276,23 @@ test('260 · cobertura dinámica y cotización por ciudad adicional sin tarifas 
  assert.equal(short.status,400);
  const arbitrary=await w.commercialQuote254({},{...body,adicionales:{AD_GEOGRAFIA:1}});
  assert.equal(arbitrary.status,400);
+});
+
+test('261: tres autorizaciones, cupos y renovaciones sin interferencia comercial',()=>{
+ const campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ubicaciones_ids:['GUIA'],vigente_desde:'2026-01-01',vigente_hasta:'2028-01-01',excepcion_motivo:'Interés público'};
+ const admin={nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:2},ciudades_sin_limite:true,tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true},INTERES_PUBLICO:campaign,INSTITUCIONAL_GUIA_LOCAL:{...campaign,activas_max:1}}}}};
+ const root=w.publicityContractV101(admin,'ANU-63f1cfcf-dfe8-4038-9747-5ca321069417');
+ const commercial=w.adGrant261(root,'COMERCIAL'),publico=w.adGrant261(root,'INTERES_PUBLICO'),institucional=w.adGrant261(root,'INSTITUCIONAL_GUIA_LOCAL');
+ assert.equal(commercial.activas_max,2);assert.equal(publico.activas_max,4);assert.equal(institucional.activas_max,1);
+ assert.equal(publico.posiciones,0);assert.equal(institucional.posiciones,0);assert.equal(root.activas_max,7);
+ assert.equal(w.adGrant261(w.publicityContractV101(admin,'OTRO'),'INSTITUCIONAL_GUIA_LOCAL').habilitada,false);
+ const counts=new Map();
+ assert(w.adCount254(counts,'A',commercial,'IMAGEN'));assert(w.adCount254(counts,'A',commercial,'IMAGEN'));assert(!w.adCount254(counts,'A',commercial,'IMAGEN'));
+ for(let i=0;i<4;i++)assert(w.adCount254(counts,'A',publico,'SHORT'));
+ assert(!w.adCount254(counts,'A',publico,'SHORT'));assert(w.adCount254(counts,'A',institucional,'IMAGEN'));
+ const state={mes:w.publicityMonthV101(),iniciales_usadas:2,iniciales_por_tipo:{INTERES_PUBLICO:1},tipos_publicidad:{P:'INTERES_PUBLICO'},renovadas:['C']};
+ assert.equal(w.adInitial261(state,commercial),2);assert.equal(w.adInitial261(state,publico),1);
+ assert.deepEqual(w.adStateIds261(state,commercial,['C','P']),['C']);assert.deepEqual(w.adStateIds261(state,publico,['C','P']),['P']);
+ w.publicityRenewV101(state,'P',publico);
+ const usage=w.publicityUsageV101(state,root);assert.equal(usage.por_tipo.COMERCIAL.usados,1);assert.equal(usage.por_tipo.INTERES_PUBLICO.usados,1);assert.equal(usage.por_tipo.INSTITUCIONAL_GUIA_LOCAL.usados,0);
 });
