@@ -1060,6 +1060,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
   slice('let GH_ADMIN_ACCESS={','const GH_INTERNAL_LABELS183='),
+  slice('function ghRectificacion261Preparar(){','function ghUrgencia235Preparar(){'),
   slice('function ghReservedViewAllowed(','function ghGrupoNavegacion('),
   slice('function ghCanAssignRoles155(){','async function ghRolesCargar183('),
   slice('async function ghPublicacionesV77(){','async function ghRetirarPublicacionV77('),
@@ -1077,7 +1078,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const promoReview=mkEl({tagName:'DIV'});
  promoReview.parentElement={children:[mkEl({tagName:'H2'}),promoReview,promosExtra]};
  const byId=new Map([
-  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['promosRevisionArea',promoReview],
+  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['ghRectificacion261',mkEl()],['promosRevisionArea',promoReview],
   ['publicidadesRevisionArea',mkEl()],['empleoRevisionArea',mkEl()],['anuListado',mkEl()],['anuFicha',mkEl()],
   ['ghRecientesV77',mkEl()],['ghRecientesCantidad',mkEl()]
  ]);
@@ -1109,6 +1110,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),['inicio']);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
+ assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(byId.get('publicidadesRevisionArea').hidden,true);
  assert.equal(byId.get('empleoRevisionArea').hidden,true);
  assert.equal(byId.get('anuListado').style.display,'none');
@@ -1145,6 +1147,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  for(const [acciones,expViews,expResolve] of cases){
   runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones}}));
   assert.deepEqual(visibleViews(),expViews,'vistas para '+acciones.join(','));
+  assert.equal(byId.get('ghRectificacion261').hidden,true,'rectificación reservada: '+acciones.join(','));
   if(acciones[0]==='Publicidad.aprobar')assert.equal(byId.get('publicidadesRevisionArea').hidden,false);
   if(acciones[0]==='Catálogos/prestaciones.consultar')assert.deepEqual(visibleCfgs(),[]);
   if(acciones[0]==='Catálogos.consultar'){
@@ -1163,6 +1166,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
+ assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
 
  // 4) Controles de acciones en Publicaciones Recientes (ghPublicacionesV77): sólo renderiza acciones autorizadas.
@@ -1179,6 +1183,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),views);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,false);
  assert.equal(byId.get('ghCoefPanel173').hidden,false);
+ assert.equal(byId.get('ghRectificacion261').hidden,false);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),true);
 });
 
