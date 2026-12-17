@@ -279,7 +279,7 @@ test('260 · cobertura dinámica y cotización por ciudad adicional sin tarifas 
 });
 
 test('261: tres autorizaciones, cupos y renovaciones sin interferencia comercial',()=>{
- const campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ubicaciones_ids:['GUIA'],vigente_desde:'2026-01-01',vigente_hasta:'2028-01-01',excepcion_motivo:'Interés público'};
+ const campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ciudades_ids:[],ubicaciones_ids:['GUIA'],vigente_desde:'2026-01-01',vigente_hasta:'2028-01-01',excepcion_motivo:'Interés público'};
  const admin={nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:2},ciudades_sin_limite:true,tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true},INTERES_PUBLICO:campaign,INSTITUCIONAL_GUIA_LOCAL:{...campaign,activas_max:1}}}}};
  const root=w.publicityContractV101(admin,'ANU-63f1cfcf-dfe8-4038-9747-5ca321069417');
  const commercial=w.adGrant261(root,'COMERCIAL'),publico=w.adGrant261(root,'INTERES_PUBLICO'),institucional=w.adGrant261(root,'INSTITUCIONAL_GUIA_LOCAL');
@@ -299,7 +299,7 @@ test('261: tres autorizaciones, cupos y renovaciones sin interferencia comercial
 
 test('261 · rectificación oficial por titular: preserva IDs, medios, vigencias, cobertura y contadores; revisión, permisos e idempotencia',async()=>{
  const owner='ANU-63f1cfcf-dfe8-4038-9747-5ca321069417',ids=['PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43','PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3','PUB-55d4ed9d-1346-4b91-a36f-a68462886549','PUB-2e170671-89ea-4bc6-a2be-98a15e478de4'];
- const start='2026-01-01',end='2028-01-01',campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ubicaciones_ids:['GUIA'],vigente_desde:start,vigente_hasta:end,excepcion_motivo:'Interés público'};
+ const start='2026-01-01',end='2028-01-01',campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:4,permite_imagen:true,permite_carrusel:true,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ciudades_ids:[],ubicaciones_ids:['GUIA'],vigente_desde:start,vigente_hasta:end,excepcion_motivo:'Interés público'};
  const admin={nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:2},ciudades_sin_limite:true,tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true},INTERES_PUBLICO:campaign}}}};
  const pieces=new Map(ids.map((id,i)=>[id,{publicidad_id:id,anunciante_id:owner,nivel:6,formato:'SHORT',titulo:'Campaña '+i,estado:'ACTIVA',aprobado:true,vigente_desde:start,vigente_hasta:end,relaciones_version:2,media:[{url:'https://youtu.be/12345678901'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'GUIA'}]}]));
  const before=structuredClone([...pieces.values()]);
@@ -313,7 +313,7 @@ test('261 · rectificación oficial por titular: preserva IDs, medios, vigencias
   return [state,...entries.slice(1).map(e=>{assert.deepEqual(e.patch,{tipo_publicidad:'INTERES_PUBLICO'});const next={...pieces.get(e.id),...e.patch};pieces.set(e.id,next);return next;})];
  }};
  const cache={get:async key=>copies.get(key),put:async(key,value)=>{puts.push(key);copies.set(key,structuredClone(value));}};
- const call=(body)=>w.routeAdminPublicityV101({path:'/superadmin/publicidad',request:new Request('https://test.invalid/superadmin/publicidad',{method:'POST',body:JSON.stringify({action:'rectificar_tipo',publicidad_id:ids[0],tipo_publicidad:'INTERES_PUBLICO',...body})}),env:{},db,cache,url:new URL('https://test.invalid/superadmin/publicidad')});
+ const call=async(body)=>{try{return await w.routeAdminPublicityV101({path:'/superadmin/publicidad',request:new Request('https://test.invalid/superadmin/publicidad',{method:'POST',body:JSON.stringify({action:'rectificar_tipo',publicidad_id:ids[0],tipo_publicidad:'INTERES_PUBLICO',...body})}),env:{},db,cache,url:new URL('https://test.invalid/superadmin/publicidad')});}catch(e){throw Object.assign(new Error(e.message),{status:e.status});}};
  w.actor256({ok:true,rol:'ADMIN_LOCAL'});
  assert.equal((await call({confirmar:false})).status,403);
  w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
@@ -327,4 +327,18 @@ test('261 · rectificación oficial por titular: preserva IDs, medios, vigencias
  const root=w.publicityContractV101(admin,owner);
  assert.throws(()=>w.rectifyAdState261({...stateBefore,guardadas:[...ids,'OTRA']},root,before,'INTERES_PUBLICO'),/ambiguo/);
  const same=w.rectifyAdState261({guardadas:['F'],activas:['F'],iniciales_usadas:1,renovadas:[]},root,[{publicidad_id:'F',estado:'ACTIVA'}],'COMERCIAL');assert.equal(same.iniciales_usadas,1);assert.equal(same.tipos_publicidad.F,'COMERCIAL');
+});
+
+test('261 · rectificación de la pieza comercial: ficha Fuego Libre, mismo contrato, misma pieza',async()=>{
+ const aid='1ra4tst9',id='PUB-BFDCB81B8DF4',start='2026-01-01',end='2028-01-01';
+ const admin={nivel:5,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:1},cobertura_tipo:'CIUDADES',ciudades_ids:['D'],ubicaciones_ids:['GUIA'],vigente_desde:start,vigente_hasta:end}}};
+ let profile={nombre:'Otro anunciante'},piece={publicidad_id:id,anunciante_id:aid,nivel:5,formato:'IMAGEN',estado:'ACTIVA',aprobado:true,vigente_desde:start,vigente_hasta:end,relaciones_version:2,media:[{url:'https://test.invalid/imagen.png'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'GUIA'}]},state={mes:w.publicityMonthV101(),guardadas:[id],activas:[id],iniciales_usadas:1,renovadas:[],ediciones:{},reactivaciones:[]},revision=1;
+ const original=structuredClone(piece),prior=structuredClone(state),copies=new Map(),commits=[];
+ const db={getVersioned:async(c)=>({doc:structuredClone(c==='anunciantes'?profile:c==='anunciantes_administracion'?admin:c==='publicidad_estado'?state:piece),updateTime:String(revision)}),getVersionedMany:async(c,keys)=>Promise.all(keys.map(()=>db.getVersioned(c))),queryEqual:async(c,k,v)=>{assert.equal(c,'publicidades');assert.equal(v,aid);return [structuredClone(piece)];},commitPatches:async entries=>{commits.push(structuredClone(entries));assert.equal(entries.length,2);assert(entries.every(e=>e.options.updateTime===String(revision)));assert.deepEqual(entries[1].patch,{tipo_publicidad:'COMERCIAL'});state=structuredClone(entries[0].patch);piece={...piece,...entries[1].patch};revision++;return [state,piece];}};
+ const cache={get:async key=>copies.get(key),put:async(key,value)=>copies.set(key,structuredClone(value))};
+ const call=async(body)=>{try{return await w.routeAdminPublicityV101({path:'/superadmin/publicidad',request:new Request('https://test.invalid/superadmin/publicidad',{method:'POST',body:JSON.stringify({action:'rectificar_tipo',publicidad_id:id,tipo_publicidad:'COMERCIAL',...body})}),env:{},db,cache,url:new URL('https://test.invalid/superadmin/publicidad')});}catch(e){throw Object.assign(new Error(e.message),{status:e.status});}};
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ await assert.rejects(()=>call({confirmar:false}),/identidad de Fuego Libre/);assert.equal(commits.length,0);
+ profile={nombre:'Fuego Libre'};const plan=await(await call({confirmar:false})).json();assert.deepEqual(plan.publicidades,[id]);assert.equal(commits.length,0);
+ const result=await(await call({confirmar:true,revision:plan.revision})).json();assert.deepEqual(result.rectificadas,[id]);assert.equal(result.renovaciones_consumidas,0);assert.deepEqual(piece,{...original,tipo_publicidad:'COMERCIAL'});assert.deepEqual(state,{...prior,tipos_publicidad:{[id]:'COMERCIAL'}});assert.equal(commits.length,1);
 });

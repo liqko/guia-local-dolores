@@ -38,6 +38,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
      let blocked=false;try{ghFunctionPayload_()}catch(e){blocked=card.querySelector('[data-gh-function-error]').textContent.includes('debe instalarse el Worker')}
      out.push({nivel,before,formats,commercialFormats,labels,reserved,blocked,positions:campaign.querySelectorAll('[data-gh-field="posiciones"],[data-gh-unidades256]').length});
     }
+    GH_AD_TYPES_SUPPORTED261=true;GH_AD_OWNER261=true;
+    host.innerHTML=ghFunctionEditor_({nivel:6,funcionalidades:'PUBLICIDAD',funcionalidades_config:{}},[],{});
+    ghMountProvincePickers_();
+    const ownerInstitutional=host.querySelector('[data-gh-ad-type261="INSTITUCIONAL_GUIA_LOCAL"]');
+    const ownerFormats=[...ownerInstitutional.querySelectorAll('[data-gh-ad-flag]')].map(x=>x.dataset.ghAdFlag).sort();
+    const ownerInstitutionalAllowed=!ownerInstitutional.querySelector('[data-gh-ad-enabled261]').disabled&&ownerInstitutional.textContent.includes('Imagen individual independiente')&&ownerInstitutional.textContent.includes('Carrusel propio de 3 a 5 imágenes')&&!ownerInstitutional.querySelector('[data-gh-field="posiciones"],[data-gh-unidades256]');
     const catalogHost=document.getElementById('cfgFuncionalidades'),adPanel=document.getElementById('ghPublicidadAdicionalesCfg176');
     GH_FUNC_GLOBAL166={contratacion:policy,reglas:{PUBLICIDAD:{activo:true,activas_max:5,guardadas_max:9}}};
     ghRenderFuncionesUnificadas166(catalogHost,[]);
@@ -99,9 +105,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176();ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
-    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
+    return {out,ownerFormats,ownerInstitutionalAllowed,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
    },{seed:JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]),policy});
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_carrusel','permite_imagen','permite_short']);assert.deepEqual(row.commercialFormats,['publicidad_carrusel','publicidad_imagen','publicidad_short']);assert(row.labels);assert(row.reserved);assert(row.blocked);assert.equal(row.positions,0);}
+   assert.deepEqual(result.ownerFormats,['permite_carrusel','permite_imagen','permite_short']);assert(result.ownerInstitutionalAllowed,'titular institucional width '+width);
    for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    // Evidencia del candidato real con configuración aislada de prueba; ninguna escritura productiva.
