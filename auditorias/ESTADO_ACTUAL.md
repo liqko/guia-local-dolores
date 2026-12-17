@@ -1,3 +1,9 @@
+## 17/12/2026 — #175 · bloqueo de publicación detectado y corrección puntual integrada · ABIERTA
+
+- [Publicación 50153294396](https://github.com/liqko/guia-local-dolores/actions/runs/50153294396): FAILURE, antes de subir archivos. Control de seguridad previo SUCCESS. Falló el paso «Verificar integridad de las páginas antes de publicar», test `tests/farmacias/autorizacion-ciudades.test.cjs:70`, ReferenceError GH_AD_EDITED147 is not defined al evaluar ghFunctionPayload_ aislada con configuración de Farmacias.
+- Corrección mínima integrada en `f38c6571f2191e0cdac7c7bcb11d874627baebef`: en administración se evalúa primero si Publicidad está marcada y sólo después su estado de edición y compatibilidad; mismas condiciones de rechazo, sin alterar Worker, pruebas, Farmacias, comisiones ni #174. La publicación selectiva se solicita mediante trailers oficiales sobre Hosting activo para los nueve archivos de plataforma de #175; no relanzar manualmente controles aprobados. Resultado de nueva ejecución automática pendiente de acreditación. No interpretar integración como publicación.
+- Se mantienen los pendientes operativos y de consumo del asiento siguiente. No cerrar Publicidad.
+
 ## 17/12/2026 — #175 · Worker 261 instalado e integrado · aceptación funcional ABIERTA
 
 - Autorización expresa del titular para integrar, publicar interfaces, rectificar las cinco piezas por mecanismo oficial y comprobar producción. Cloudflare login: código completo cotejado con candidato `1c44dc9c6c01ce2fe96d701c82316c5d730ebe58`, blob `2f54bd076685902557806b3c17cc90741f84b888`; idéntico salvo salto de línea final del empaquetado (1.649.329/1.649.330 caracteres). No se modificó ni reinstaló Worker.
