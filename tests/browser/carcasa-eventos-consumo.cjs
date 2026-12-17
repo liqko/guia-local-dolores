@@ -352,6 +352,74 @@ async function fromLive(p){
    assert(book.modules.ephemerides?.success===true,'Efemérides publicada');
    assert(Object.values(book.schema||{}).some(spec=>spec.family==='ads'),'Publicidad publicada');
   }
+  if(candidate&&process.env.GLD_ADULT_NAV_AUDIT==='1'){
+   // Navegación real de la Carcasa candidata; consentimiento y respuesta del
+   // Worker simulados exclusivamente dentro del navegador, sin cuentas ni
+   // modificaciones productivas. Bloquear toda salida al Worker del fixture.
+   report.adultNavigation=[];
+   for(const width of [390,1280]){
+    const ctx=await newContext(browser,{viewport:{width,height:844},serviceWorkers:'block'});
+    try{
+     const pg=await ctx.newPage();
+     await pg.goto(origin+'/descubrir'+query,{waitUntil:'load'});
+     await pg.frameLocator('#moduloCentralFrame').locator('#contenedor').waitFor({state:'attached'});
+     const fr=pg.frames().find(f=>f.parentFrame()===pg.mainFrame()&&f.url().includes('anunciantes'));
+     assert(fr,'Marco real de la Carcasa candidata');
+     await fr.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
+     await fr.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'));
+     const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url')+'.fixture';
+     const subscriber=encode({typ:'GLD_SUBSCRIBER',sid:'browser-fixture',persistent:true});
+     const grant=encode({typ:'GLD_ADULT_ACCESS',sid:'browser-fixture',exp:Date.now()+60000});
+     const rows=await fr.evaluate(city=>{
+      const count=eventsPerPage+4;
+      const data=Array.from({length:count},(_,i)=>({evento_id:'fixture-'+i,ciudad_id:city,fecha_desde:'2099-12-31',categoria:'Fixture',contenido_adulto:true,nombre_evento:'Contenido revelado '+i,descripcion:'Prueba de navegación aislada'}));
+      eventosData=data.map(e=>({...e,nombre_evento:'Contenido +18',descripcion:'',bloqueado18:true}));
+      document.querySelector('#search').value='Contenido';
+      hydrateCategoryFilterFromEvents(eventosData);
+      document.querySelector('#categoryFilter').value='Fixture';
+      applyEventFilters();
+      renderEventos(eventosFiltrados,2);
+      return data;
+     },CITY);
+     const calls=[];
+     await ctx.route('https://login.liqkoargentina.workers.dev/**',async route=>{
+      const req=route.request(),p=new URL(req.url()).pathname;
+      const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'Authorization, Content-Type, X-GLD-Adult-Token','access-control-allow-methods':'POST, GET, OPTIONS'};
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      calls.push({path:p,method:req.method(),authorization:req.headers().authorization,adult:req.headers()['x-gld-adult-token']});
+      if(p==='/adult/access')return route.fulfill({status:200,headers,json:{success:true,token:grant}});
+      if(p==='/events-new')return route.fulfill({status:200,headers,json:{success:true,events:rows}});
+      return route.abort();
+     });
+     await fr.evaluate(s=>{sessionStorage.removeItem('gld_adult_access_v67');localStorage.setItem('gld_suscriptor_token_v2',s);},subscriber);
+     pg.on('dialog',d=>d.accept());
+     const locked=fr.locator('#events [data-gld-adult-event]').nth(1),id=await locked.getAttribute('data-gld-adult-event');
+     const trigger=locked.locator('button');
+     await pg.waitForTimeout(700);
+     await trigger.scrollIntoViewIfNeeded();
+     await pg.waitForTimeout(400);
+     const before=await locked.boundingBox();
+     assert(before,'Tarjeta protegida visible');
+     const snapshot=()=>fr.evaluate(()=>({page:currentPage,search:document.querySelector('#search').value,filter:document.querySelector('#categoryFilter').value,city:ciudadContexto.ciudad_id,timeOrigin:performance.timeOrigin,ids:eventosFiltrados.map(e=>e.evento_id)}));
+     const state=await snapshot(),scroll=await pg.evaluate(()=>window.scrollY);
+     await trigger.click();
+     const revealed=fr.locator('#events [data-gld-content="'+id+'"]');
+     await revealed.waitFor({state:'attached'});
+     await pg.waitForTimeout(500);
+     const after=await revealed.boundingBox();
+     assert(after,'Tarjeta revelada');
+     assert.deepEqual(await snapshot(),state,'No cambia documento, ciudad, página, búsqueda, filtro ni orden');
+     assert(Math.abs(after.y-before.y)<=2,'Posición visible de la tarjeta: '+before.y+' → '+after.y);
+     assert(Math.abs(await pg.evaluate(()=>window.scrollY)-scroll)<=2,'Sin desplazamiento de Carcasa');
+     assert.deepEqual(calls.map(c=>[c.path,c.method]),[['/adult/access','POST'],['/events-new','GET']]);
+     assert.equal(calls[0].authorization,'Bearer '+subscriber);
+     assert.equal(calls[1].authorization,'Bearer '+subscriber);
+     assert.equal(calls[1].adult,grant);
+     report.adultNavigation.push({width,page:state.page,deltaY:after.y-before.y,requests:calls.map(c=>({path:c.path,method:c.method})),simulatedAuthorization:true});
+     await fr.evaluate(()=>{localStorage.removeItem('gld_suscriptor_token_v2');sessionStorage.removeItem('gld_adult_access_v67');});
+    }finally{await ctx.close();}
+   }
+  }
   if(generic){
    const upgrade=await newContext(browser,{serviceWorkers:'block'});const up=await upgrade.newPage();let fetched=[];
    upgrade.on('request',r=>{if(isBookPath(new URL(r.url()).pathname))fetched.push(r.url());});
