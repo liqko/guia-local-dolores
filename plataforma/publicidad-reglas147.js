@@ -20,7 +20,7 @@
   if(c.modalidad==='CAMPANIA'?c.posiciones!==0:typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
   if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<(c.modalidad==='CAMPANIA'?1:0))throw Error('Indicá un máximo válido de piezas activas.');
   }
-  if(c.modalidad==='CAMPANIA'&&(c.permite_carrusel!==false||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_short)))throw Error('Autorizá imagen individual o Short, sin carrusel.');
+  if(c.modalidad==='CAMPANIA'&&(typeof c.permite_carrusel!=='boolean'||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_carrusel&&!c.permite_short)))throw Error('Autorizá al menos un formato: imagen independiente, carrusel propio o Short.');
   if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA'&&c.modalidad!=='CAMPANIA')throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
   if((c.modalidad==='DIARIA'||c.modalidad==='CAMPANIA')&&(typeof c.excepcion_motivo!=='string'||!c.excepcion_motivo.trim()))throw Error('Indicá el motivo de la autorización excepcional.');
