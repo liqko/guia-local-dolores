@@ -30,8 +30,23 @@ function updateAvailability(){
   if(note)note.textContent=availabilityText(id)+(n&&!permitted?' · No disponible para el nivel elegido':'');
  });
  const pubAllowed=!!n&&allowedLevels('PUBLICIDAD').includes(n);
- additional.querySelectorAll('[data-sim-cobertura]').forEach(input=>{input.disabled=!pubAllowed;if(!pubAllowed)input.checked=false;});
- additional.querySelectorAll('[data-sim-extra]').forEach(input=>{const rotation=input.type==='checkbox';const eligible=!!n&&(!rotation||n===6&&pubAllowed&&['publicidad_imagen','publicidad_carrusel'].some(k=>Number(additional.querySelector('[data-sim-key="'+k+'"]')?.value||0)>0));input.disabled=!eligible;if(!eligible){if(rotation)input.checked=false;else input.value='0';}});
+ const hasAds=pubAllowed&&publicityFormats.some(([key])=>Number(additional.querySelector('[data-sim-key="'+key+'"]')?.value||0)>0);
+ const extraCatalog=packet?.precios_detalle?.adicionales||{};
+ additional.querySelectorAll('[data-sim-cobertura]').forEach(input=>{const item=extraCatalog[input.dataset.simCobertura];const permitted=hasAds&&(!Array.isArray(item?.niveles_habilitados)||item.niveles_habilitados.includes(n));input.disabled=!permitted;if(!permitted)input.checked=false;});
+ additional.querySelectorAll('[data-sim-extra]').forEach(input=>{
+  const item=extraCatalog[input.dataset.simExtra],rotation=input.type==='checkbox';
+  const associated=item?.asociacion_tipo==='nivel'?String(n)===item.asociacion_id:item?.asociacion_id==='publicidad'?hasAds:Number(additional.querySelector('[data-sim-key="'+item?.asociacion_id+'"]')?.value||0)>0;
+  const eligible=!!n&&associated&&(!Array.isArray(item?.niveles_habilitados)||item.niveles_habilitados.includes(n))&&(!rotation||n===6&&['publicidad_imagen','publicidad_carrusel'].some(k=>Number(additional.querySelector('[data-sim-key="'+k+'"]')?.value||0)>0));
+  input.disabled=!eligible;if(!eligible){if(rotation)input.checked=false;else input.value='0';}
+ });
+ const area=additional.querySelector('[data-sim-territory]'),mode=additional.querySelector('[data-sim-geo-mode]'),city=additional.querySelector('[data-sim-city]'),radius=additional.querySelector('[data-sim-radius]');
+ if(area&&mode&&city&&radius){
+  area.hidden=!hasAds;area.disabled=!hasAds;mode.disabled=n!==6;mode.parentNode.hidden=n!==6;
+  if(n!==6)mode.value='CIUDADES';
+  const dynamic=n===6&&mode.value!=='CIUDADES';
+  city.multiple=n===6&&!dynamic;radius.parentNode.hidden=!dynamic||mode.value!=='RADIO';radius.disabled=radius.parentNode.hidden;
+  for(const op of city.options){op.disabled=dynamic&&op.value==='VIRTUAL';if(op.disabled)op.selected=false;}
+ }
 }
 const selectable=(p)=>p&&Number.isSafeInteger(p.importe)&&p.importe>=0;
 function cost(p){
@@ -57,7 +72,7 @@ function quote(){
   if(!field)continue;
   const qty=field.type==='checkbox'?(field.checked&&!field.disabled?1:0):Number(field.value||0);
   if(!Number.isSafeInteger(qty)||qty<0||qty>100){missing=true;continue;}
-  if(item.modalidad_cobro==='funcionalidad_destino')continue;
+  if(['funcionalidad_destino','ciudad_destino'].includes(item.modalidad_cobro))continue;
   if(qty>0)selectedExtras.push([id,item,qty]);
  }
  for(const [key,label] of [...labels,...publicityFormats.map(([id,title])=>[id,'Publicidad · '+title])]){
@@ -89,6 +104,28 @@ function quote(){
   const hasPublicity=publicityFormats.some(([format])=>Number(additional.querySelector('[data-sim-key="'+format+'"]')?.value||0)>0);
   if(!hasPublicity){missing=true;details.push('La cobertura adicional requiere contratar al menos un formato publicitario.');}
   units+=selected.length;
+ }
+ const territory=additional.querySelector('[data-sim-territory]');
+ if(territory&&!territory.hidden){
+  const mode=territory.querySelector('[data-sim-geo-mode]').value,city=territory.querySelector('[data-sim-city]');
+  const selected=[...city.selectedOptions].filter(o=>o.value&&!o.disabled);
+  const geo=Object.values(addOns).find(item=>item.modalidad_cobro==='ciudad_destino');
+  if(!selected.length){missing=true;details.push('Elegí la ciudad de exhibición.');}
+  else if(mode==='CIUDADES'){
+   const names=selected.map(o=>o.textContent).join(', ');lines.push('Ciudades de exhibición: '+names);details.push('Ciudades: '+names);
+   if(selected.length>1){
+    const value=cost(geo),count=selected.length-1;
+    if(value===null||selected.some(o=>o.value==='VIRTUAL')){missing=true;details.push('Cobertura geográfica: requiere cotización.');}
+    else{const amount=Math.round(geo.importe*count*(100-(geo.descuento_porcentaje||0))/100);total+=amount;details.push('Cobertura geográfica · '+count+' ciudades adicionales: '+ars(amount));}
+   }
+  }else{
+   const labels={RADIO:'Zona de '+territory.querySelector('[data-sim-radius]').value+' km',PROVINCIA:'Provincia completa',PAIS:'País completo'};
+   const description=labels[mode]+' · referencia '+selected[0].textContent;
+   lines.push('Cobertura geográfica: '+description);details.push(description);
+   if(cost(geo)!==null)details.push('Valor de lista por ciudad adicional: '+ars(cost(geo)));
+   // El Worker determina ciudades vigentes y cupos; no se emite un importe territorial paralelo.
+   missing=true;details.push('La cantidad de ciudades y el importe de la zona se confirman en la cotización comercial.');
+  }
  }
  for(const [id,item,qty] of selectedExtras){
   const value=cost(item);
@@ -150,10 +187,29 @@ function render(data){
   additional.append(group);
  }
  const extras=Object.entries(packet?.precios_detalle?.adicionales||{});
+ if(packet?.funcionalidades_parametros?.PUBLICIDAD?.activo!==false){
+  const area=document.createElement('fieldset');area.dataset.simTerritory='';area.hidden=true;area.disabled=true;
+  const legend=document.createElement('legend');legend.textContent='Cobertura territorial';area.append(legend);
+  const modeLabel=document.createElement('label');modeLabel.textContent='Tipo de cobertura ';
+  const mode=document.createElement('select');mode.dataset.simGeoMode='';
+  for(const [key,label] of [['CIUDADES','Una o varias ciudades'],['RADIO','Zona alrededor de una ciudad'],['PROVINCIA','Provincia completa'],['PAIS','País completo']])mode.add(new Option(label,key));
+  modeLabel.append(mode);area.append(modeLabel);
+  const cityLabel=document.createElement('label');cityLabel.textContent='Ciudad o referencia ';
+  const city=document.createElement('select');city.dataset.simCity='';city.add(new Option('Elegí ciudad',''));
+  const territory=window.GLD_CATALOGO_TERRITORIAL?.snapshot();
+  for(const row of territory?.ciudades||[]){if(row.activa===false)continue;const id=String(row.ciudad_id||row.id||'');if(!id)continue;const label=[row.ciudad_visible||row.nombre,row.provincia_visible,row.pais_visible].filter(Boolean).join(' · ');city.add(new Option(label||'Ciudad',id));}
+  cityLabel.append(city);area.append(cityLabel);
+  const radiusLabel=document.createElement('label');radiusLabel.textContent='Radio ';
+  const radius=document.createElement('select');radius.dataset.simRadius='';
+  for(const km of [100,200,300,500])radius.add(new Option(km+' km',String(km)));radiusLabel.append(radius);area.append(radiusLabel);
+  const note=document.createElement('p');note.className='muted';note.textContent='Guía incluida. El nivel 6 permite elegir varias ciudades o una zona. Las zonas comprenden futuras ciudades incorporadas.';area.append(note);
+  additional.append(area);
+ }
  if(extras.length){
   const group=document.createElement('fieldset');group.style.cssText='border:1px solid #dae3e7;border-radius:10px;margin:12px 0;padding:12px;min-width:0;';
   const legend=document.createElement('legend');legend.textContent='Adicionales opcionales';legend.style.fontWeight='800';group.append(legend);
   for(const [key,item] of extras){
+   if(item.modalidad_cobro==='ciudad_destino')continue;
    if(item.modalidad_cobro==='funcionalidad_destino'){
     const block=document.createElement('div');block.className='sim-cobertura-opciones';
     const title=document.createElement('strong');title.textContent=item.nombre;block.append(title);

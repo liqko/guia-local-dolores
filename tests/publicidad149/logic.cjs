@@ -115,3 +115,20 @@ async function presentation150(read,assert){
 }
 
 presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+ const D=ctx.GLD_PUBLICIDAD,short=(aid,id,nivel,tags=[])=>ad(aid,id,{nivel,formato:'SHORT',tags,media:[{url:'https://youtu.be/12345678901'}]});
+ const pool=[short('A','A1',6,['carne']),short('A','A2',6,['carne']),short('B','B1',6),short('C','C1',6),short('D','D1',5,['carne'])];
+ const small={constrained:true,query:'carne',totalSlots:1};
+ const ex=D.exceptional(pool,D.sequence(pool,1,small),small);
+ assert.deepEqual(Array.from(ex,x=>x.anunciante_id).sort(),['A','B','C']);
+ const large={...small,totalSlots:9},all=D.sequence(pool,9,large);
+ assert.equal(D.exceptional(pool,all.slice(0,2),large).length,0);
+ assert.equal(all.slice(0,2).every(x=>['A','D'].includes(x.anunciante_id)),true);
+ assert.deepEqual(Array.from(D.sequence(pool,3,{...large,offset:0}).concat(D.sequence(pool,6,{...large,offset:3})),x=>x.publicidad_id),Array.from(all,x=>x.publicidad_id));
+ const shorts=Array.from({length:4},(_,i)=>short('S','S'+i,6));
+ assert.equal(new Set(D.sequence(shorts,4,{}).map(x=>x.publicidad_id)).size,4);
+ const general=D.sequence([short('L5','5',5),short('L6','6',6)],2,{});
+ assert.equal(general[0].nivel,6);
+ console.log('PASS 260 · excepcional integral, suficiencia de búsqueda, continuidad, prioridad y secuencia de Shorts');
+}

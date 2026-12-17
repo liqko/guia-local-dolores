@@ -22,10 +22,27 @@
   const campaign=b=>[1,2].includes(Number(b.nivel))&&b.posiciones===0;
   const ordinary=pool.filter(b=>!campaign(b));
   const best=ordinary.reduce((n,b)=>Math.min(n,relevance(b)),2);
-  const selected=ordinary.filter(b=>relevance(b)===best);
+  const primary=ordinary.filter(b=>relevance(b)===best);
+  const secondary=context.constrained?ordinary.filter(b=>level(b)===6&&relevance(b)>best):[];
   const page=Math.max(1,Number(context.page)||1);
   const offset=context.offset??(page-1)*(Number(context.slotsPerPage)||slots);
-  const result=wheel147(selected,slots,offset);
+  // Cuando hay espacio suficiente en el conjunto de resultados, reservar participación
+  // ordinaria de los Nivel 6 no coincidentes sin adelantarla a la publicidad pertinente.
+  const available=Number(context.totalSlots);
+  let result;
+  if(secondary.length&&Number.isFinite(available)){
+   const primaryUnits=wheel147(primary,1,0,true),secondaryUnits=wheel147(secondary,1,0,true);
+   if(available>=primaryUnits+secondaryUnits){
+    // Una primera vuelta de pertinentes, luego una de Nivel 6 restante.
+    // Las vueltas posteriores recuperan el reparto ponderado de todos los elegibles.
+    const first=Math.max(0,Math.min(slots,primaryUnits-offset));
+    const second=Math.max(0,Math.min(slots-first,primaryUnits+secondaryUnits-Math.max(primaryUnits,offset)));
+    result=wheel147(primary,first,offset);
+    if(second)result.push(...wheel147(secondary,second,Math.max(0,offset-primaryUnits)));
+    if(first+second<slots)result.push(...wheel147([...primary,...secondary],slots-first-second,Math.max(0,offset-primaryUnits-secondaryUnits)));
+   }
+  }
+  if(!result)result=wheel147(primary,slots,offset);
   const community=pool.filter(b=>campaign(b)&&relevance(b)<=best);
   if(community.length){
    const extra=creative(community[(page-1)%community.length],Math.floor((page-1)/community.length));
@@ -50,8 +67,8 @@
   }
   return row;
  }
- function wheel147(pool,slots,offset){
-  if(!pool.length)return [];
+ function wheel147(pool,slots,offset,countOnly=false){
+  if(!pool.length)return countOnly?0:[];
   const groups=new Map();
   for(const b of pool){
    const key=String(b.anunciante_id||id(b));
@@ -83,9 +100,14 @@
   for(const members of shared)add(members,1);
   entries.sort((a,b)=>b.level-a.level||hash(id(a.members[0].pieces[0]))-hash(id(b.members[0].pieces[0])));
   const total=entries.reduce((n,g)=>n+g.weight,0),result=[];
+  if(countOnly)return total;
+  if(!slots)return result;
   for(let turn=0;turn<offset+slots;turn++){
    let winner=entries[0];
-   for(const g of entries){g.credit+=g.weight;if(g.credit>winner.credit)winner=g;}
+   for(const g of entries)g.credit+=g.weight;
+   // En cada vuelta completa empieza el nivel superior; los créditos conservan
+   // la participación ponderada y evitan una secuencia exclusiva por anunciante.
+   if(turn%total!==0)for(const g of entries)if(g.credit>winner.credit)winner=g;
    winner.credit-=total;
    const pieces=winner.members.map(g=>{
     const n=g.turns||0;g.turns=n+1;
@@ -147,12 +169,21 @@ function pubInternalDestination106(raw){
   for(const b of rows||[]){
    if(level(b)!==6||b.bloqueado18)continue;
    const advertiser=String(b.anunciante_id||id(b));
-   if(!unique.has(advertiser))unique.set(advertiser,b);
+   if(!unique.has(advertiser))unique.set(advertiser,[]);
+   unique.get(advertiser).push(b);
   }
   if(!unique.size)return [];
-  const shown=new Set((ordinary||[]).flatMap(x=>x.shared||[x]).filter(b=>level(b)===6).map(b=>String(b.anunciante_id||id(b))));
+  // La suficiencia corresponde a toda la búsqueda, no a una página aislada.
+  const allSlots=Number(context.totalSlots);
+  const rendered=Number.isFinite(allSlots)&&allSlots>ordinary.length?sequence(rows,allSlots,{...context,page:1,offset:0}):ordinary;
+  const shown=new Set((rendered||[]).flatMap(x=>x.shared||[x]).filter(b=>level(b)===6).map(b=>String(b.anunciante_id||id(b))));
   if([...unique.keys()].every(a=>shown.has(a)))return [];
-  return [...unique.entries()].filter(([a])=>!shown.has(a)).sort((a,b)=>hash(a[0])-hash(b[0])).map(([,piece])=>piece);
+  // Si falta cualquiera, el contrato exige TODOS los Nivel 6, una pieza por anunciante.
+  const turn=Math.max(0,(Number(context.page)||1)-1);
+  return [...unique.entries()].sort((a,b)=>hash(a[0])-hash(b[0])).map(([,pieces])=>{
+   pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
+   return pieces[turn%pieces.length];
+  });
  }
  function exceptionalHtml(rows,ordinary,context){
   const pieces=exceptional(rows,ordinary,context);if(!pieces.length)return '';
