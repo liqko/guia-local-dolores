@@ -1212,8 +1212,8 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  if(doc.estado==='ACTIVA'&&cfg.formatos_publicidad&&(!current||current.formato!==formato)){
   const others=adStateIds261(state,cfg,state.activas).filter((/** @type {string} */ key)=>key!==id);
   const rows=others.length?await db.queryEqual('publicidades','anunciante_id',aid,500):[];
-  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(row.publicidad_id||row.id)).length!==others.length)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
-  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(row.publicidad_id||row.id)&&row.formato===formato).length>=adLimit254(cfg,formato))throw httpError('Cupo del formato agotado.',409);
+  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(text(row.publicidad_id||row.id))).length!==others.length)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
+  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(text(row.publicidad_id||row.id))&&row.formato===formato).length>=adLimit254(cfg,formato))throw httpError('Cupo del formato agotado.',409);
  }
  if(current)doc.control_cambios170=gldControlEdicion170(current,general170,cfg,false);
  const now=new Date().toISOString();doc.creado=current?.creado||now;doc.actualizado=now;
@@ -9060,7 +9060,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     const adContract=adminPatch.funcionalidades_config.PUBLICIDAD;
     if(adContract){
      const old=commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
-     const types=adContract.tipos_publicidad;
+     const types=/** @type {Record<string,any>} */ (adContract.tipos_publicidad);
      const typed=types!==undefined;
      const level=Number(adminPatch.nivel??commercialSource.doc.nivel);
      const paid=commercialSource.doc.contratacion_actual?.estado==='CONFIRMADA'?/** @type {GLDRecord228} */ (commercialSource.doc.contratacion_actual).formatos_publicidad:null;
@@ -11049,7 +11049,7 @@ async function gldCerrarContrato185(ctx){
  const effectiveLevel=Object.hasOwn(overrides,'nivel')?String(overrides.nivel):String(body.nivel);
  if(all&&(calculated.cobertura_geografica||contractCities.length>1)&&Number(effectiveLevel)!==6)throw httpError('La cobertura territorial requiere nivel efectivo 6.',403);
  if(calculated.rotacion_creatividades&&Number(effectiveLevel)!==6)return json({success:false,message:'La rotación requiere nivel efectivo 6.'},403);
- if(all>0&&(settings.PUBLICIDAD?.modalidad==='CAMPANIA'||settings.PUBLICIDAD?.tipos_publicidad&&settings.PUBLICIDAD.tipos_publicidad.COMERCIAL?.habilitada!==true||![5,6].includes(Number(effectiveLevel))))return json({success:false,message:'El nivel efectivo no admite publicidad comercial.'},403);
+ if(all>0&&(settings.PUBLICIDAD?.modalidad==='CAMPANIA'||settings.PUBLICIDAD?.tipos_publicidad&&(/** @type {Record<string,any>} */ (settings.PUBLICIDAD.tipos_publicidad)).COMERCIAL?.habilitada!==true||![5,6].includes(Number(effectiveLevel))))return json({success:false,message:'El nivel efectivo no admite publicidad comercial.'},403);
  if(!settings.PUBLICIDAD?.tipos_publicidad&&featureEnabled2(previous,'PUBLICIDAD')&&institutionalAdvertising246(previous.nivel)!==institutionalAdvertising246(effectiveLevel))return json({success:false,message:'Revisá la autorización de Publicidad en la ficha antes de cambiar entre nivel institucional y comercial.'},409);
  const contracted={ciudades_ids:all?[...contractCities]:[],...(all&&calculated.cobertura_geografica?{cobertura_geografica:calculated.cobertura_geografica}:{}),rotacion_creatividades:calculated.rotacion_creatividades===true,operacion_id:op,anunciante_id:aid,nivel:String(body.nivel),funcionalidades:{...purchased},
   cantidades:{...units},formatos_publicidad:{...formats},adicionales:{...(quoteBody.adicionales||{})},
