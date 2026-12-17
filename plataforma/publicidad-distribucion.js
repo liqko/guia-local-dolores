@@ -5,6 +5,22 @@
  const hash=v=>{let n=2166136261;for(const c of seed+v)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0;};
  const id=b=>String(b.publicidad_id||b.id||b.titulo||JSON.stringify(b));
  const level=b=>[4,5,6].includes(Number(b.nivel))?Number(b.nivel):4;
+ const types={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campaña de interés público',INSTITUCIONAL_GUIA_LOCAL:'Institucional Guía Local'};
+ function kind(row){
+  const explicit=row.tipo_publicidad;
+  if(explicit!=null&&explicit!=='')return Object.hasOwn(types,explicit)?explicit:'';
+  return [1,2].includes(Number(row.nivel))&&row.posiciones===0?'INTERES_PUBLICO':'COMERCIAL';
+ }
+ function communitySequence(pool,slots,offset){
+  const campaigns=pool.filter(b=>kind(b)==='INTERES_PUBLICO').sort((a,b)=>hash(id(a))-hash(id(b)));
+  const institutional=pool.filter(b=>kind(b)==='INSTITUCIONAL_GUIA_LOCAL').sort((a,b)=>hash(id(a))-hash(id(b)));
+  const groups=[campaigns,institutional].filter(g=>g.length);
+  if(!groups.length)return [];
+  return Array.from({length:slots},(_,i)=>{
+   const n=offset+i,group=groups[n%groups.length],turn=Math.floor(n/groups.length);
+   return creative(group[turn%group.length],Math.floor(turn/group.length));
+  });
+ }
  function sequence(rows,slots,context={}){
   slots=Math.max(0,Math.floor(Number(slots)||0));if(!slots)return [];
   const stem=v=>normal(v).split(/[^a-z0-9+]+/).filter(Boolean).map(t=>t.length>3?t.replace(/s$/,''):t);
@@ -19,8 +35,7 @@
   };
   const pool=[...new Map((rows||[]).map(b=>[id(b),b])).values()];
   if(!pool.length)return [];
-  const campaign=b=>[1,2].includes(Number(b.nivel))&&b.posiciones===0;
-  const ordinary=pool.filter(b=>!campaign(b));
+  const ordinary=pool.filter(b=>kind(b)==='COMERCIAL');
   const best=ordinary.reduce((n,b)=>Math.min(n,relevance(b)),2);
   const primary=ordinary.filter(b=>relevance(b)===best);
   const secondary=context.constrained?ordinary.filter(b=>level(b)===6&&relevance(b)>best):[];
@@ -29,6 +44,7 @@
   // Cuando hay espacio suficiente en el conjunto de resultados, reservar participación
   // ordinaria de los Nivel 6 no coincidentes sin adelantarla a la publicidad pertinente.
   const available=Number(context.totalSlots);
+  if(!ordinary.length)return communitySequence(pool,slots,offset);
   let result;
   if(secondary.length&&Number.isFinite(available)){
    const primaryUnits=wheel147(primary,1,0,true),secondaryUnits=wheel147(secondary,1,0,true);
@@ -43,14 +59,9 @@
    }
   }
   if(!result)result=wheel147(primary,slots,offset);
-  const community=pool.filter(b=>campaign(b)&&relevance(b)<=best);
-  if(community.length){
-   const extra=creative(community[(page-1)%community.length],Math.floor((page-1)/community.length));
-   if(!result.length)return [extra];
-   const before=result.findIndex(b=>level(b)<6);
-   const index=before<0?result.length-1:before;
-   result[index]={...result[index],community:extra,after:before<0};
-  }
+  const extra=communitySequence(pool,Math.floor((offset+result.length)/2)-Math.floor(offset/2),Math.floor(offset/2));
+  let next=0;
+  result=result.map((row,i)=>(offset+i+1)%2===0&&extra[next]?{...row,community:extra[next++]}:row);
   return result;
  }
  function creative(row,turn){
@@ -134,12 +145,13 @@ function pubInternalDestination106(raw){
  function youtube(raw){try{const u=new URL(raw);if(!['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname))return '';const v=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed)\/([^/?]+)/)?.[1];return /^[\w-]{11}$/.test(v||'')?'https://www.youtube.com/embed/'+v+'?autoplay=0&mute=0&controls=1&fs=0&rel=0&playsinline=1':'';}catch{return '';}}
  function render(b,index){
   if(b.community){
-   const {community,after,...paid}=b;
-   return (after?[paid,community]:[community,paid]).map(x=>render(x,index)).join('');
+   const {community,...paid}=b;
+   return render(paid,index)+render(community,index);
   }
   if(b.shared)return '<section aria-label="Publicidad compartida" style="display:flex;overflow-x:auto;scroll-snap-type:x mandatory">'+b.shared.map(x=>'<div style="flex:0 0 min(100%,360px);scroll-snap-align:start">'+render(x,index)+'</div>').join('')+'</section>';
 
   if(b.bloqueado18)return window.GLD_ADULT?.card()||'';
+  const type=kind(b),heading=types[type];if(!heading)return '';
   const media=Array.isArray(b.media_items)?b.media_items:Array.isArray(b.media)?b.media:[],format=String(b.formato||'').toUpperCase();
   const fallback=b.img||typeof b.media==='string'&&b.media||'',first=media[0]?.url||fallback;
   let content='';
@@ -156,7 +168,7 @@ function pubInternalDestination106(raw){
   const ficha=b.cta_tipo==='FICHA_ANUNCIANTE'&&String(b.anunciante_id||'').trim();
   const linked=['EVENTO','ACTIVIDAD'].includes(b.cta_tipo)&&/^https:\/\/anunciantes-guialocal\.web\.app\/plataforma\/(?:eventos|actividades)\.html\?/.test(b.cta||'');
   const href=linked?b.cta:ficha?new URL('anunciantes.html?ciudad_id='+encodeURIComponent(b.ciudad_id||'')+'&anunciante_id='+encodeURIComponent(b.anunciante_id),location.href).href:pubInternalDestination106(b.cta||b.cta_destino||'');
-  return '<aside class="banner-tarjeta" data-gld-ad="'+esc(b.publicidad_id||b.id||'')+'" data-gld-advertiser="'+esc(b.anunciante_id||'')+'" data-contenido-adulto="'+(b.contenido_adulto===true)+'" aria-label="Publicidad"><small>Publicidad</small>'+content+(href?'<a class="cta-btn" href="'+esc(href)+'" target="'+(ficha?'_self':'_top')+'">'+esc(b.cta_texto||'Ver anunciante')+'</a>':'')+'</aside>';
+  return '<aside class="banner-tarjeta" data-gld-ad="'+esc(b.publicidad_id||b.id||'')+'" data-gld-advertiser="'+esc(b.anunciante_id||'')+'" data-contenido-adulto="'+(b.contenido_adulto===true)+'" data-tipo-publicidad="'+esc(type)+'" aria-label="'+esc(heading)+'"><small>'+esc(heading)+'</small>'+content+(href?'<a class="cta-btn" href="'+esc(href)+'" target="'+(ficha?'_self':'_top')+'">'+esc(b.cta_texto||'Ver anunciante')+'</a>':'')+'</aside>';
  }
  // CONTRATO DE EXPOSICIÓN PÚBLICA NIVEL 6 (titular, 06/12/2026; documento comercial A.1).
  // No es contratación ni el formato compartido de hasta 3 anunciantes/una imagen por anunciante.
@@ -167,7 +179,7 @@ function pubInternalDestination106(raw){
   if(!context.constrained)return [];
   const unique=new Map();
   for(const b of rows||[]){
-   if(level(b)!==6||b.bloqueado18)continue;
+   if(kind(b)!=='COMERCIAL'||level(b)!==6||b.bloqueado18)continue;
    const advertiser=String(b.anunciante_id||id(b));
    if(!unique.has(advertiser))unique.set(advertiser,[]);
    unique.get(advertiser).push(b);
@@ -176,7 +188,7 @@ function pubInternalDestination106(raw){
   // La suficiencia corresponde a toda la búsqueda, no a una página aislada.
   const allSlots=Number(context.totalSlots);
   const rendered=Number.isFinite(allSlots)&&allSlots>ordinary.length?sequence(rows,allSlots,{...context,page:1,offset:0}):ordinary;
-  const shown=new Set((rendered||[]).flatMap(x=>x.shared||[x]).filter(b=>level(b)===6).map(b=>String(b.anunciante_id||id(b))));
+  const shown=new Set((rendered||[]).flatMap(x=>x.shared||[x]).filter(b=>kind(b)==='COMERCIAL'&&level(b)===6).map(b=>String(b.anunciante_id||id(b))));
   if([...unique.keys()].every(a=>shown.has(a)))return [];
   // Si falta cualquiera, el contrato exige TODOS los Nivel 6, una pieza por anunciante.
   const turn=Math.max(0,(Number(context.page)||1)-1);
@@ -188,7 +200,7 @@ function pubInternalDestination106(raw){
  function exceptionalHtml(rows,ordinary,context){
   const pieces=exceptional(rows,ordinary,context);if(!pieces.length)return '';
   const content=pieces.map((p,i)=>'<div style="flex:0 0 min(86vw,360px);scroll-snap-align:start">'+render(creative(p,(context.page||1)-1),'excepcional-'+i)+'</div>').join('');
-  return '<section class="gld-publicidad-excepcional" aria-label="Publicidad Nivel 6" style="width:100%;max-width:100%;margin:14px 0"><h3 style="font-size:1rem;margin:0 0 10px">Publicidad</h3><div role="region" aria-label="Carrusel de publicidad Nivel 6" tabindex="0" style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:5px 2px 12px">'+content+'</div></section>';
+  return '<section class="gld-publicidad-excepcional" aria-label="Publicidad comercial Nivel 6" style="width:100%;max-width:100%;margin:14px 0"><h3 style="font-size:1rem;margin:0 0 10px">Publicidad comercial</h3><div role="region" aria-label="Carrusel de publicidad Nivel 6" tabindex="0" style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:5px 2px 12px">'+content+'</div></section>';
  }
  function init(){
   document.querySelectorAll('video[data-gld-publicidad-native]').forEach(video=>{if(video.dataset.wired)return;video.dataset.wired='1';if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(entries=>{for(const entry of entries)if(!entry.isIntersecting)video.pause();},{threshold:0.01}).observe(video);});

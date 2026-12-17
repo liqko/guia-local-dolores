@@ -25,7 +25,7 @@ function gh150Checks(html,markdown,assert){
  const formats=make(range('function ghPublicidadFormats_(','function ghPublicidadFormatsChanged_('),['esc'],[esc],'ghPublicidadFormats_');
  assert.ok(formats({},false).includes('Carrusel propio de 3 a 5 imágenes'));
  for(const level of [1,2]){
-  const out=formats({},true);assert.ok(out.includes('permite_imagen')&&out.includes('permite_short')&&!out.includes('permite_carrusel'),'campaign '+level);
+  const out=formats({},true);assert.ok(out.includes('permite_imagen')&&out.includes('permite_short')&&out.includes('permite_carrusel'),'campaign '+level);
  }
  const level=make(range('function ghEsNivelCampania150(','function ghFunctionEditor_('),['GH_CATALOG_CACHE','GLD_CLASSIFICATION'],[{niveles_anunciante:[{id:'N1',numero:1},{id:'N2',numero:2},{id:'N6',numero:6}]},{ids:x=>[x.id],levelNumber:x=>x.numero}],'ghEsNivelCampania150');
  assert.equal(level('N1'),true);assert.equal(level('N2'),true);assert.equal(level(1),true);assert.equal(level('N6'),false);
@@ -88,10 +88,12 @@ console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, t
  assert.deepEqual(Array.from(S([own],2),x=>x.media_items.map(m=>m.url)),[['1-1','1-2','1-3'],['2-1','2-2','2-3']]);
  const campaign=ad('P','P',{nivel:1,posiciones:0});
  const paid=S([campaign,...pool],6);
- assert.equal(paid.length,6);assert.equal(paid.filter(x=>x.community).length,1);
+ assert.equal(paid.length,6);assert.equal(paid.filter(x=>x.community).length,3);
  const placement=ctx.GLD_PUBLICIDAD.pageSlots(5,5,3);
  assert.equal(placement.offset,1);assert.equal(placement.slots,2);assert.equal(placement.index(1),0);assert.equal(placement.index(4),1);
  assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:true,permite_short:false,permite_carrusel:false}));
+ assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:false,permite_short:false,permite_carrusel:true}));
+ assert.throws(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:false,permite_short:false,permite_carrusel:false}));
  console.log('PASS publicidad 255 · composición, Shorts, rotación, campañas y continuidad');
 }
 
@@ -131,4 +133,22 @@ presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.err
  const general=D.sequence([short('L5','5',5),short('L6','6',6)],2,{});
  assert.equal(general[0].nivel,6);
  console.log('PASS 260 · excepcional integral, suficiencia de búsqueda, continuidad, prioridad y secuencia de Shorts');
+}
+
+{
+ const D=ctx.GLD_PUBLICIDAD;
+ const classified=(id,type,level=6)=>ad(type==='COMERCIAL'?id:'GL',id,{tipo_publicidad:type,nivel:level,posiciones:type==='COMERCIAL'?1:0,formato:'SHORT',media:[{url:'https://youtu.be/12345678901'}]});
+ const commercial=classified('F','COMERCIAL'),campaigns=[1,2,3,4].map(i=>classified('P'+i,'INTERES_PUBLICO')),institutionals=[1,2].map(i=>classified('I'+i,'INSTITUCIONAL_GUIA_LOCAL'));
+ const five=[commercial,...campaigns],rotation=D.sequence(five,8,{});
+ assert.equal(rotation.length,8);assert(rotation.every(x=>x.publicidad_id==='F'));
+ assert.deepEqual(Array.from(rotation,x=>!!x.community),[false,true,false,true,false,true,false,true]);
+ assert.equal(new Set(rotation.filter(x=>x.community).map(x=>x.community.publicidad_id)).size,4);
+ const rows=[...five,...institutionals],whole=D.sequence(rows,16,{});
+ assert.deepEqual(Array.from(whole.filter(x=>x.community),x=>x.community.tipo_publicidad),Array.from({length:8},(_,i)=>i%2?'INSTITUCIONAL_GUIA_LOCAL':'INTERES_PUBLICO'));
+ assert.deepEqual([...D.sequence(rows,5,{}),...D.sequence(rows,11,{offset:5})],Array.from(whole));
+ assert.equal(new Set(D.sequence(campaigns,4,{}).map(x=>x.publicidad_id)).size,4);
+ assert.deepEqual(Array.from(D.exceptional(rows,[],{constrained:true,totalSlots:0}),x=>x.publicidad_id),['F']);
+ for(const p of [commercial,campaigns[0],institutionals[0]])assert(D.render(p,0).includes({'COMERCIAL':'Publicidad comercial','INTERES_PUBLICO':'Campaña de interés público','INSTITUCIONAL_GUIA_LOCAL':'Institucional Guía Local'}[p.tipo_publicidad]));
+ assert(!D.sequence([classified('X','NO_AUTORIZADO')],3,{}).length);
+ console.log('PASS tres tipos: frecuencia, rotación de cinco piezas, continuidad, rótulos y excepcional exclusivo');
 }

@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 260             ║
-// ║          VERSIÓN 260 · PUBLICIDAD Y COBERTURA TERRITORIAL                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 261             ║
+// ║          VERSIÓN 261 · PUBLICIDAD Y COBERTURA TERRITORIAL                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '260';
+const WORKER_VERSION = '261';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -124,7 +124,7 @@ const adRulesRoot228=/** @type {typeof globalThis & {GLD_AD_RULES147:GLDAdRules2
   if(c.modalidad==='CAMPANIA'?c.posiciones!==0:typeof c.posiciones!=='number'||!Number.isSafeInteger(c.posiciones)||c.posiciones<1)throw Error(c.modalidad==='CAMPANIA'?'La campaña no ocupa posiciones comerciales.':'Indicá al menos una posición publicitaria.');
   if(typeof c.activas_max!=='number'||!Number.isSafeInteger(c.activas_max)||c.activas_max<(c.modalidad==='CAMPANIA'?1:0))throw Error('Indicá un máximo válido de piezas activas.');
   }
-  if(c.modalidad==='CAMPANIA'&&(c.permite_carrusel!==false||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_short)))throw Error('Autorizá imagen individual o Short, sin carrusel.');
+  if(c.modalidad==='CAMPANIA'&&(typeof c.permite_carrusel!=='boolean'||typeof c.permite_imagen!=='boolean'||typeof c.permite_short!=='boolean'||(!c.permite_imagen&&!c.permite_carrusel&&!c.permite_short)))throw Error('Autorizá al menos un formato: imagen independiente, carrusel propio o Short.');
   if(c.modalidad!=='TRIMESTRAL'&&c.modalidad!=='DIARIA'&&c.modalidad!=='CAMPANIA')throw Error('Elegí una modalidad publicitaria válida.');
   if(!date(c.vigente_desde)||!date(c.vigente_hasta)||c.vigente_hasta<c.vigente_desde)throw Error('Completá las fechas de inicio y fin de la contratación.');
   if((c.modalidad==='DIARIA'||c.modalidad==='CAMPANIA')&&(typeof c.excepcion_motivo!=='string'||!c.excepcion_motivo.trim()))throw Error('Indicá el motivo de la autorización excepcional.');
@@ -152,11 +152,11 @@ function advertisingEnd147(row,type){
 /** @param {unknown} level */
 function institutionalAdvertising246(level){return [1,2].includes(Number(level));}
 /** @param {string} section @param {string} type @param {unknown} level */
-function advertisingPlacementAllowed154(section,type,level,commercial=false){
+function advertisingPlacementAllowed154(section,type,level,commercial=false,community=false){
  const n=Number(level);
  if(type==='ACTIVIDAD'&&![4,5,6].includes(n))return false;
  if(type==='EVENTO'&&![5,6].includes(n))return false;
- if(institutionalAdvertising246(n)||commercial&&[5,6].includes(n))return ['Guía','Eventos','Actividades'].includes(section);
+ if(community||institutionalAdvertising246(n)||commercial&&[5,6].includes(n))return ['Guía','Eventos','Actividades'].includes(section);
  if(section==='Actividades')return type==='ACTIVIDAD'||n===6;
  if(section==='Eventos')return type==='EVENTO'||n===6;
  return section==='Guía';
@@ -788,6 +788,7 @@ async function routeAdminPublicityV101(/** @type {any} */ ctx){
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
  const id=text(body.publicidad_id),action=text(body.action);
+ if(action==='rectificar_tipo')return rectifyPublicity261({db,cache,id,body});
  const states={pausar:'PAUSADA',eliminar:'ELIMINADA',bloquear:'BLOQUEADA',suspender:'SUSPENDIDA',levantar_restriccion:'LIBRE'};
  if(!id||!Object.hasOwn(states,action))return json({success:false,message:'Acción inválida.'},400);
  const version=await db.getVersioned('publicidades',id);
@@ -801,27 +802,59 @@ const adFormats256=/** @type {const} */ (['publicidad_imagen','publicidad_carrus
 function formatTotal256(/** @type {any} */ f){
  return adFormats256.reduce((n,k)=>n+(f?.[k]||0),0);
 }
-function publicityContractV101(/** @type {any} */ admin){
- const c=admin?.funcionalidades_config?.PUBLICIDAD||admin?.funcionalidades_config?.PUBLI||{};
+// Identidad oficial contrastada en la ficha pública de Guía Local; nunca por nombre ni por pieza.
+const AD_INSTITUTIONAL_OWNER261='ANU-63f1cfcf-dfe8-4038-9747-5ca321069417';
+const AD_TYPES261=['COMERCIAL','INTERES_PUBLICO','INSTITUCIONAL_GUIA_LOCAL'];
+/** @param {any} c */
+function adGrantType261(c){return c?.tipo_publicidad||(c?.campania_institucional?'INTERES_PUBLICO':'COMERCIAL');}
+/** @param {any} root @param {any} row */
+function adPieceType261(root,row){
+ const t=row?.tipo_publicidad;
+ return t!=null&&t!==''?(AD_TYPES261.includes(t)?t:''):root?.tipo_historico||adGrantType261(root);
+}
+/** @param {any} root @param {string} type */
+function adGrant261(root,type){
+ if(!AD_TYPES261.includes(type))return null;
+ if(!root)return null;
+ return root.tipos_publicidad?root.tipos_publicidad[type]||null:adGrantType261(root)===type?root:null;
+}
+function publicityGrant261(/** @type {any} */ admin,/** @type {any} */ c,/** @type {string} */ type,enabled=true,aid=''){
  const count=(/** @type {any} */ v,f=0)=>v===undefined||v===null||v===''?f:Number.isSafeInteger(Number(v))&&Number(v)>=0?Number(v):0;
  const list=(/** @type {any} */ v)=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[;,\n]/)).map((/** @type {any} */ x)=>String(x).trim()).filter(Boolean))];
- const institutional=institutionalAdvertising246(admin?.nivel),campaign=institutional&&c.modalidad==='CAMPANIA'&&c.reglas_version===147;
- let authorized=campaign||!institutional&&Number(admin?.nivel)!==3&&c.modalidad!=='CAMPANIA';
+ const campaign=type!=='COMERCIAL';
+ let authorized=enabled&&(campaign?c.modalidad==='CAMPANIA'&&c.reglas_version===147&&(type!=='INSTITUCIONAL_GUIA_LOCAL'||aid===AD_INSTITUTIONAL_OWNER261):!institutionalAdvertising246(admin?.nivel)&&Number(admin?.nivel)!==3&&c.modalidad!=='CAMPANIA');
  if(campaign)try{adRulesRoot228.GLD_AD_RULES147.validate(c);}catch{authorized=false;}
- const sale=!institutional&&admin?.contratacion_actual?.estado==='CONFIRMADA'?admin.contratacion_actual:null;
+ const sale=!campaign&&admin?.contratacion_actual?.estado==='CONFIRMADA'?admin.contratacion_actual:null;
  // Sólo los registros anteriores sin desglose conservan el cupo agregado.
  const purchased=sale?.formatos_publicidad;
- const units=Object.fromEntries(adFormats256.map(k=>[k,Math.max(count(purchased?.[k]),institutional?0:count(c.formatos_publicidad?.[k]))]));
+ const units=Object.fromEntries(adFormats256.map(k=>[k,Math.max(count(purchased?.[k]),campaign?0:count(c.formatos_publicidad?.[k]))]));
  const formats=formatTotal256(units)?units:null;
  const n=!authorized?0:formats?formatTotal256(formats):count(c.activas_max??c.activas??admin?.publicidad_activas_max);
- return {habilitada:featureEnabled2(admin,'PUBLICIDAD')&&authorized,reglas_version:c.reglas_version===147?147:101,campania_institucional:campaign,formatos_publicidad:formats,rotacion_creatividades:Number(admin?.nivel)===6&&sale?.rotacion_creatividades===true,posiciones:institutional?0:formats?n:count(c.posiciones,1),modalidad:campaign?'CAMPANIA':c.modalidad==='DIARIA'?'DIARIA':'TRIMESTRAL',cobertura_tipo:c.cobertura_tipo||'CIUDADES',excepcion_motivo:String(c.excepcion_motivo||''),activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,rectificaciones_por_pieza:1,
+ return {habilitada:featureEnabled2(admin,'PUBLICIDAD')&&authorized,reglas_version:c.reglas_version===147?147:101,campania_institucional:campaign,formatos_publicidad:formats,rotacion_creatividades:Number(admin?.nivel)===6&&sale?.rotacion_creatividades===true,posiciones:campaign?0:formats?n:count(c.posiciones,1),modalidad:campaign?'CAMPANIA':c.modalidad==='DIARIA'?'DIARIA':'TRIMESTRAL',cobertura_tipo:c.cobertura_tipo||'CIUDADES',excepcion_motivo:String(c.excepcion_motivo||''),activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,rectificaciones_por_pieza:1,
   ciudades_max:count(c.ciudades_max,1),ciudades_sin_limite:c.ciudades_sin_limite===true,
   ciudades_ids:list(c.ciudades_ids),ubicaciones_ids:list(c.ubicaciones_ids),
    ...(Number(admin?.nivel)===6&&sale?.cobertura_geografica?{cobertura_geografica:sale.cobertura_geografica}:{}),
    ...(sale?.formatos_publicidad&&sale?.cobertura_funcionalidades?{cobertura_comercial:true}:{}),
-  permite_imagen:formats?units.publicidad_imagen>0:c.permite_imagen!==false,permite_carrusel:formats?units.publicidad_carrusel>0:!campaign&&c.permite_carrusel!==false,permite_short:formats?units.publicidad_short>0:c.permite_short!==false,
+  permite_imagen:formats?units.publicidad_imagen>0:c.permite_imagen!==false,permite_carrusel:formats?units.publicidad_carrusel>0:campaign?c.permite_carrusel===true:c.permite_carrusel!==false,permite_short:formats?units.publicidad_short>0:c.permite_short!==false,
   vigente_desde:String(c.vigente_desde||''),vigente_hasta:String(c.vigente_hasta||''),
   nivel:Number(admin?.nivel)||4,prioridad_id:''};
+}
+
+function publicityContractV101(/** @type {any} */ admin,aid=String(admin?.anunciante_id||admin?.id||'')){
+ const c=admin?.funcionalidades_config?.PUBLICIDAD||admin?.funcionalidades_config?.PUBLI||{};
+ const legacy=institutionalAdvertising246(admin?.nivel)&&c.modalidad==='CAMPANIA'&&c.reglas_version===147?'INTERES_PUBLICO':'COMERCIAL';
+ const historical=['COMERCIAL','INTERES_PUBLICO'].includes(c.tipo_historico)?c.tipo_historico:legacy;
+ if(!c.tipos_publicidad)return publicityGrant261(admin,c,legacy,true,aid);
+ /** @type {Record<string,any>} */ const grants={};
+ for(const type of AD_TYPES261){
+  const item=c.tipos_publicidad[type];if(!item)continue;
+  const source=type==='COMERCIAL'?c:item;
+  grants[type]={...publicityGrant261(admin,source,type,item.habilitada===true,aid),tipo_publicidad:type,tipo_historico:historical};
+ }
+ const enabled=Object.values(grants).filter(g=>g.habilitada);
+ const primary=grants.COMERCIAL||enabled[0]||publicityGrant261(admin,c,legacy,false,aid);
+ const n=enabled.reduce((sum,g)=>sum+g.activas_max,0);
+ return {...primary,habilitada:enabled.length>0,campania_institucional:!grants.COMERCIAL?.habilitada,activas_max:n,guardadas_max:n*2,renovaciones_mes_max:n,tipos_publicidad:grants,tipo_historico:historical};
 }
 
 function adLimit254(/** @type {any} */ c,/** @type {unknown} */ format){
@@ -831,14 +864,14 @@ function adLimit254(/** @type {any} */ c,/** @type {unknown} */ format){
 function adAllowed254(/** @type {any} */ c,/** @type {unknown} */ format,/** @type {unknown} */ level,at=Date.now()){
  if(!c)return !institutionalAdvertising246(level);
  if(level!=null&&institutionalAdvertising246(level)!==institutionalAdvertising246(c.nivel))return false;
- if(institutionalAdvertising246(c.nivel)&&(!c.campania_institucional||c.modalidad!=='CAMPANIA'||c.posiciones!==0||format==='CARRUSEL'))return false;
+ if(c.campania_institucional&&(c.modalidad!=='CAMPANIA'||c.posiciones!==0)||institutionalAdvertising246(c.nivel)&&!c.campania_institucional)return false;
  return c.habilitada===true&&c.activas_max>0&&(c.ciudades_sin_limite||c.ciudades_max>0)&&valid(c,at)&&
   ['IMAGEN','CARRUSEL','SHORT'].includes(String(format))&&c['permite_'+String(format).toLowerCase()]===true&&adLimit254(c,format)>0;
 }
 function adCount254(/** @type {Map<string,number>} */ counts,/** @type {string} */ aid,/** @type {any} */ c,/** @type {unknown} */ format){
- const key=JSON.stringify([aid,format]),total=counts.get(aid)||0,n=counts.get(key)||0;
+ const type=adGrantType261(c),group=JSON.stringify([aid,type]),key=JSON.stringify([aid,type,format]),total=counts.get(group)||0,n=counts.get(key)||0;
  if(total>=(c?.activas_max??Infinity)||n>=adLimit254(c,format))return false;
- counts.set(aid,total+1);counts.set(key,n+1);return true;
+ counts.set(group,total+1);counts.set(key,n+1);return true;
 }
 // Alcance geográfico sobre la edición territorial existente; sin geocodificación.
 /** @param {any} territory @returns {Map<string,any[]>} */
@@ -910,25 +943,56 @@ function adSegmentsAllowed254(/** @type {any} */ cfg,/** @type {GLDRecord228[]} 
  return segments.length>0&&segments.every(s=>adScope254(cfg,s.ciudad_id,s.ubicacion_id,territory));
 }
 function publicityMonthV101(){return new Date(Date.now()-10800000).toISOString().slice(0,7);}
-function publicityUsageV101(/** @type {any} */ state,/** @type {any} */ cfg){
- const monthly=state?.mes===publicityMonthV101()?state:{};
- return {mes:publicityMonthV101(),usados:(monthly.renovadas||[]).length,max:cfg.activas_max,
- disponibles:Math.max(0,cfg.activas_max-(monthly.renovadas||[]).length)};
+/** @param {any} state @param {any} cfg @param {string[]} ids */
+function adStateIds261(state,cfg,ids){
+ if(!cfg?.tipo_publicidad)return ids||[];
+ const legacy=cfg.tipo_historico||'COMERCIAL';
+ return (ids||[]).filter(id=>(state?.tipos_publicidad?.[id]||legacy)===cfg.tipo_publicidad);
 }
-async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid,/** @type {GLDRecord228[]|undefined} */ existing=undefined){
+/** @param {any} state @param {any} cfg */
+function adInitial261(state,cfg){
+ if(!cfg?.tipo_publicidad)return Number(state.iniciales_usadas||0);
+ return Number(state.iniciales_por_tipo?.[cfg.tipo_publicidad]||0)+(cfg.tipo_publicidad===cfg.tipo_historico?Number(state.iniciales_usadas||0):0);
+}
+/** @param {any} state @param {any} cfg @param {string} id */
+function adStateMark261(state,cfg,id){
+ if(cfg?.tipo_publicidad){state.tipos_publicidad??={};state.tipos_publicidad[id]=cfg.tipo_publicidad;}
+}
+/** @param {any} state @param {any} cfg */
+function publicityUsageV101(state,cfg){
+ const monthly=state?.mes===publicityMonthV101()?state:{};
+ if(cfg.tipos_publicidad){
+  const byType=Object.fromEntries(Object.entries(cfg.tipos_publicidad).map(([type,grant])=>[type,publicityUsageV101(state,grant)]));
+  const enabled=Object.values(byType);
+  return {mes:publicityMonthV101(),usados:enabled.reduce((n,x)=>n+x.usados,0),max:cfg.activas_max,disponibles:enabled.reduce((n,x)=>n+x.disponibles,0),por_tipo:byType};
+ }
+ const used=adStateIds261(state,cfg,monthly.renovadas||[]).length,max=cfg.habilitada===false?0:cfg.activas_max;
+ return {mes:publicityMonthV101(),usados:used,max,disponibles:Math.max(0,max-used)};
+}
+async function publicityStateV101(/** @type {any} */ db,/** @type {any} */ aid,/** @type {GLDRecord228[]|undefined} */ existing=undefined,rollMonth=true){
  const version=await db.getVersioned('publicidad_estado',aid);
  let state=version.doc;
  if(!state){
   const rows=existing??(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter((/** @type {GLDRecord228} */ row)=>publicationAuthority(row)!=='ELIMINADA');
   state={anunciante_id:aid,iniciales_usadas:rows.length,guardadas:rows.map((/** @type {any} */ p)=>String(p.publicidad_id||p.id)),activas:rows.filter((/** @type {any} */ p)=>p.estado==='ACTIVA').map((/** @type {any} */ p)=>String(p.publicidad_id||p.id))};
+  for(const row of rows){
+   if(!AD_TYPES261.includes(String(row.tipo_publicidad)))continue;
+   const type=String(row.tipo_publicidad);
+   state.tipos_publicidad??={};state.iniciales_por_tipo??={};
+   state.tipos_publicidad[String(row.publicidad_id||row.id)]=type;
+   state.iniciales_por_tipo[type]=(state.iniciales_por_tipo[type]||0)+1;state.iniciales_usadas--;
+  }
  }
  state=structuredClone(state);
- if(state.mes!==publicityMonthV101())Object.assign(state,{mes:publicityMonthV101(),renovadas:[],ediciones:{},reactivaciones:[]});
+ if((rollMonth||!version.doc)&&state.mes!==publicityMonthV101()){
+  Object.assign(state,{mes:publicityMonthV101(),renovadas:[],ediciones:{},reactivaciones:[]});
+  if(state.tipos_publicidad)for(const id of Object.keys(state.tipos_publicidad))if(!state.guardadas.includes(id))delete state.tipos_publicidad[id];
+ }
  return {state,options:version.updateTime?{updateTime:version.updateTime}:{mustNotExist:true}};
 }
 function publicityRenewV101(/** @type {any} */ state,/** @type {any} */ id,/** @type {any} */ cfg){
  if(!state.renovadas.includes(id)){
-  if(state.renovadas.length>=cfg.activas_max)throw httpError('Agotaste las renovaciones de este mes. El cupo se restablece el próximo mes calendario.',409);
+  if(adStateIds261(state,cfg,state.renovadas).length>=cfg.activas_max)throw httpError('Agotaste las renovaciones de este tipo para este mes.',409);
   state.renovadas.push(id);
  }
 }
@@ -937,6 +1001,82 @@ async function publicityCommitV101(/** @type {any} */ db,/** @type {any} */ cach
  await cache.put('publicity:usage:v101:'+aid,state);
  return rows.slice(1);
 }
+// Rectificación acotada a las piezas históricas identificadas en #175. No es un alta ni una nueva contratación.
+const AD_RECTIFICATION261=[
+ {aid:'1ra4tst9',format:'IMAGEN',type:'COMERCIAL',ids:['PUB-BFDCB81B8DF4'],profile:'fuego libre'},
+ {aid:AD_INSTITUTIONAL_OWNER261,format:'SHORT',type:'INTERES_PUBLICO',ids:['PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43','PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3','PUB-55d4ed9d-1346-4b91-a36f-a68462886549','PUB-2e170671-89ea-4bc6-a2be-98a15e478de4']}
+];
+/** @param {any} state @param {any} root @param {any[]} rows @param {string} target */
+function rectifyAdState261(state,root,rows,target){
+ const next=structuredClone(state),historical=root.tipo_historico||adGrantType261(root),ids=rows.map(p=>text(p.publicidad_id||p.id));
+ if(!Array.isArray(next.guardadas)||!Array.isArray(next.activas)||!Number.isSafeInteger(next.iniciales_usadas)||next.iniciales_usadas<0||new Set(ids).size!==ids.length)throw httpError('El estado histórico requiere conciliación previa.',409);
+ next.tipos_publicidad??={};
+ const moving=[];
+ for(const p of rows){
+  const id=text(p.publicidad_id||p.id),source=adPieceType261(root,p),tracked=next.tipos_publicidad[id];
+  if(!next.guardadas.includes(id)||next.activas.includes(id)!==(p.estado==='ACTIVA')||!source||tracked&&tracked!==source||p.tipo_publicidad&&source!==target)throw httpError('La identidad o clasificación histórica cambió. Revisá la biblioteca.',409);
+  if(source!==target){if(source!==historical||tracked)throw httpError('No se puede atribuir el consumo inicial de la pieza sin evidencia.',409);moving.push(id);}
+ }
+ if(moving.length){
+  // Los contadores iniciales históricos no tienen identidad por pieza. Sólo
+  // transferirlos si toda la cohorte histórica guardada está identificada.
+  const initial=next.iniciales_usadas,existing=next.iniciales_por_tipo?.[target]??0;
+  if(initial>moving.length||initial>0&&next.guardadas.some((/** @type {string} */ id)=>(next.tipos_publicidad[id]||historical)===historical&&!moving.includes(id))||!Number.isSafeInteger(existing)||existing<0)throw httpError('El consumo inicial histórico es ambiguo; no se modificaron derechos ni piezas.',409);
+  if(initial){next.iniciales_por_tipo??={};next.iniciales_por_tipo[target]=existing+initial;next.iniciales_usadas-=initial;}
+ }
+ for(const id of ids)next.tipos_publicidad[id]=target;
+ return next;
+}
+/** @param {{db:any,cache:any,id:string,body:any}} ctx */
+async function rectifyPublicity261({db,cache,id,body}){
+ const group=AD_RECTIFICATION261.find(g=>g.ids.includes(id));
+ if(!group||body.tipo_publicidad!==group.type||typeof body.confirmar!=='boolean')throw httpError('Rectificación no autorizada para esta pieza o tipo.',400);
+ const {aid,ids,type}=group;
+ const [profile,admin,versions,all]=await Promise.all([db.getVersioned('anunciantes',aid),db.getVersioned('anunciantes_administracion',aid),db.getVersionedMany('publicidades',ids),db.queryEqual('publicidades','anunciante_id',aid,500)]);
+ if(!profile.doc||!profile.updateTime||!admin.doc||!admin.updateTime||all.length>=500)throw httpError('Falta la revisión completa de la ficha o biblioteca.',409);
+ if(group.profile&&![profile.doc.nombre,profile.doc.nombre_comercial].some(v=>text(v).toLowerCase()===group.profile))throw httpError('La ficha no confirma la identidad de Fuego Libre.',409);
+ const own=all.filter((/** @type {any} */ p)=>publicationAuthority(p)!=='ELIMINADA'),root=publicityContractV101(admin.doc,aid),grant=adGrant261(root,type);
+ if(!grant?.habilitada)throw httpError('La ficha debe autorizar primero el tipo de publicidad, sin alterar los derechos existentes.',409);
+ const rows=versions.map((/** @type {any} */ v,/** @type {number} */ i)=>{
+  const p=v.doc;
+  if(!p||!v.updateTime||text(p.publicidad_id||p.id)!==ids[i]||text(p.anunciante_id)!==aid||p.formato!==group.format||!own.some((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===ids[i]))throw httpError('La identidad, el titular o el formato de una pieza no coincide.',409);
+  checkPublicationWrite({},p);return p;
+ });
+ const {state,options}=await publicityStateV101(db,aid,own,false),next=rectifyAdState261(state,root,rows,type);
+ const territory=grant.cobertura_geografica?geoTerritory260(await cache.get(PUBLIC_KEY)):null,relations=[];
+ for(const p of rows){
+  const pid=text(p.publicidad_id||p.id),stored=publicityWindow191(p,{reglas_version:101,vigente_desde:null,vigente_hasta:null},undefined),prior=adGrant261(root,adPieceType261(root,p)),window=publicityWindow191(p,grant,undefined);
+  const at=stored.public_from??window.public_from??Date.now();
+  if(!adAllowed254(grant,p.formato,p.nivel,at))throw httpError('La autorización no conserva el formato o vigencia de '+pid+'.',409);
+  if(adPieceType261(root,p)!==type){
+   const before=publicityWindow191(p,prior||{reglas_version:101,vigente_desde:null,vigente_hasta:null},undefined);
+   if(window.public_from!==(stored.public_from??before.public_from)||window.public_until!==(stored.public_until??before.public_until))throw httpError('La autorización debe conservar la vigencia exacta de '+pid+'.',409);
+  }
+  const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({cache,type:'publicity-media',id:pid,current:p,load:()=>db.queryEqual('publicidad_media','publicidad_id',pid,500)}),getPreparedRelationsV1({cache,type:'publicity-seg',id:pid,current:p,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',pid,500)})]);
+  if(!Array.isArray(media)||!media.length||!Array.isArray(segmentacion)||!adSegmentsAllowed254(grant,segmentacion.filter(activeSeg2),territory))throw httpError('La autorización no conserva medios o cobertura de '+pid+'.',409);
+  relations.push({media,segmentacion});
+ }
+ const library=next.guardadas.filter((/** @type {string} */ pid)=>(next.tipos_publicidad[pid]||root.tipo_historico||adGrantType261(root))===type),counts=new Map();
+ if(library.length>grant.guardadas_max)throw httpError('La autorización no conserva el cupo de biblioteca.',409);
+ for(const pid of next.activas.filter((/** @type {string} */ pid)=>library.includes(pid))){
+  const p=rows.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid)||own.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid);
+  if(!p||!adCount254(counts,aid,grant,p.formato))throw httpError('La autorización no conserva el cupo activo.',409);
+ }
+ const snapshot={aid,profile:profile.updateTime,admin:admin.updateTime,state:options.updateTime||null,pieces:versions.map((/** @type {any} */ v)=>v.updateTime),library:own.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p.tipo_publicidad||'',p.formato,p.estado]).sort((/** @type {any} */ a,/** @type {any} */ b)=>a[0].localeCompare(b[0]))};
+ const revision=await fieldRevisionInternal(snapshot,Object.keys(snapshot));
+ const result={success:true,revision,anunciante_id:aid,tipo_publicidad:type,publicidades:ids,renovaciones_consumidas:0};
+ if(!body.confirmar)return json({...result,confirmacion_requerida:true});
+ if(body.revision!==revision)throw httpError('La ficha o las piezas cambiaron después de la revisión. Volvé a confirmar.',409);
+ const changes=rows.flatMap((/** @type {any} */ p,/** @type {number} */ i)=>p.tipo_publicidad===type?[]:[{collection:'publicidades',id:ids[i],patch:{tipo_publicidad:type},before:p,options:{updateTime:versions[i].updateTime}}]);
+ if(!changes.length&&!options.mustNotExist&&GLD_BUSINESS143.equal(state,next))return json({...result,sin_cambios:true});
+ const saved=await publicityCommitV101(db,cache,aid,next,options,changes);
+ for(let i=0;i<changes.length;i++){
+  const c=changes[i],rel=relations[ids.indexOf(c.id)];
+  await syncPublicityPreparedV2({cache,publicityId:c.id,current:c.before,next:saved[i],media:rel.media,segmentacion:rel.segmentacion,previousCities:rel.segmentacion.map((/** @type {any} */ seg)=>seg.ciudad_id)});
+ }
+ return json({...result,rectificadas:changes.map((/** @type {any} */ c)=>c.id)});
+}
+
 async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ data,/** @type {any} */ current,/** @type {any} */ cfg,/** @type {any} */ id){
  const old=current?.segmentacion||[];
  const [catalogs,territory]=await Promise.all([cache.get(KEYS.publicidad),cache.get('territorio:public:v1')]);
@@ -960,7 +1100,7 @@ async function publicityScopeV101(/** @type {any} */ cache,/** @type {any} */ da
    }));
    return {segmentacion,locations150};
 }
-async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserId:aid,body,config:cfg}){
+async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserId:aid,body,config:root}){
  const general170=gldFuncRules166(await gldFuncPacket166(cache,db,false),'PUBLICIDAD');
 
  const data=body?.payload||{},draft=/^[a-f0-9-]{36}$/i.test(String(body.request_key||''))?String(body.request_key):crypto.randomUUID(),id=text(data.publicidad_id)||'PUB-'+draft;
@@ -968,6 +1108,11 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  const current=version?.doc||null;
  if(data.publicidad_id&&!current)throw httpError('Publicidad no encontrada.',404);
  if(current&&text(current.anunciante_id)!==aid)throw httpError('La publicidad no pertenece al anunciante.',403);
+ const historical=adPieceType261(root,current),type=Object.hasOwn(data,'tipo_publicidad')?String(data.tipo_publicidad):historical;
+ if(current&&type!==historical)throw httpError('La clasificación de una pieza existente requiere rectificación administrativa.',403);
+ if(!current&&root.tipos_publicidad&&!Object.hasOwn(data,'tipo_publicidad'))throw httpError('Seleccioná el tipo de publicidad autorizado.',400);
+ const grant=adGrant261(root,type);if(!grant?.habilitada)throw httpError('Tipo de publicidad no autorizado.',403);
+ const cfg={...grant,excepcion_cupo:root.excepcion_cupo===true};
  checkPublicationWrite({},current);
  const oldSeg=current?await getPreparedRelationsV1({cache,type:'publicity-seg',id,current,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)}):[];
  const oldMedia=current?await getPreparedRelationsV1({cache,type:'publicity-media',id,current,load:()=>db.queryEqual('publicidad_media','publicidad_id',id,500)}):[];
@@ -991,14 +1136,14 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  if(mediaChanged)for(const m of media){let u;try{u=new URL(m.url);}catch{throw httpError('Ingresá un enlace válido para el contenido.',400);}if(!['https:','http:'].includes(u.protocol))throw httpError('El contenido debe usar un enlace http o https.',400);if(formato==='SHORT'){const vid=u.hostname==='youtu.be'?u.pathname.slice(1):u.searchParams.get('v')||u.pathname.match(/\/(?:shorts|embed)\/([^/?]+)/)?.[1];if(!['youtube.com','www.youtube.com','m.youtube.com','youtu.be'].includes(u.hostname)||!/^[A-Za-z0-9_-]{11}$/.test(vid||''))throw httpError('Ingresá un enlace de YouTube válido para el Short.',400);}}
  const {segmentacion,locations150}=await publicityScopeV101(cache,data,{segmentacion:oldSeg},cfg,id);
  const fields=['nombre_interno','titulo','cta_texto','cta_tipo','cta_destino','contenido_id'];
- const doc={...(current||{}),...(cfg.reglas_version===147?{contrato_version147:147}:{}),publicidad_id:id,anunciante_id:aid,formato,media:mediaChanged?media:oldMedia,segmentacion,relaciones_version:2,legacy_children:!!current&&(current.legacy_children===true||current.relaciones_version!==2),nivel:cfg.nivel};
+ const doc={...(current||{}),...(cfg.reglas_version===147?{contrato_version147:147}:{}),publicidad_id:id,anunciante_id:aid,...(root.tipos_publicidad||current?.tipo_publicidad?{tipo_publicidad:type}:{}),formato,media:mediaChanged?media:oldMedia,segmentacion,relaciones_version:2,legacy_children:!!current&&(current.legacy_children===true||current.relaciones_version!==2),nivel:cfg.nivel};
  for(const field of fields)doc[field]=text(data[field]??current?.[field]);
  for(const [field,value]of [['titulo',doc.titulo],['cta_texto',doc.cta_texto]]){
   const fieldKey=field==='titulo'?'titulo_max':'cta_texto_max',max=gldValorParticular168(general170,cfg,fieldKey,null);
   if(isQuotaInteger231(max)&&max>=0&&value.length>max)throw httpError('Supera el máximo de caracteres para '+field+'.',400);
  }
  const sections150=new Map(locations150.map((/** @type {GLDRecord228} */ row)=>[text(row.ubicacion_id||row.id),adRulesRoot228.GLD_AD_RULES147.section(row)]));
- if(segmentacion.some(row=>!advertisingPlacementAllowed154(sections150.get(row.ubicacion_id),doc.cta_tipo,cfg.nivel,cfg.cobertura_comercial===true)))throw httpError('Elegí una sección y un destino autorizados por tu contratación.',403);
+ if(segmentacion.some(row=>!advertisingPlacementAllowed154(sections150.get(row.ubicacion_id),doc.cta_tipo,cfg.nivel,cfg.cobertura_comercial===true,cfg.campania_institucional===true)))throw httpError('Elegí una sección y un destino autorizados por tu contratación.',403);
  let linkedContent147=null;
  if(!['EVENTO','ACTIVIDAD'].includes(doc.cta_tipo))doc.contenido_id='';
  if(!doc.cta_tipo){doc.cta_destino='';}
@@ -1041,7 +1186,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  const relationValue=publicityRelationsComparableV101;
  if(new TextEncoder().encode(JSON.stringify(doc)).byteLength>800000)throw httpError('La cobertura y el contenido son demasiado extensos para una sola pieza. Reducí la selección o distribuí la campaña entre varias piezas.',400);
  const same=current&&JSON.stringify(storedTags)===JSON.stringify(doc.tags)&&fields.every((/** @type {any} */ k)=>text(current[k])===doc[k])&&current.formato===formato&&adultFlag(current.contenido_adulto)===doc.contenido_adulto&&!mediaChanged&&JSON.stringify(relationValue(oldSeg))===JSON.stringify(relationValue(segmentacion));
- if(same)return {success:true,sin_cambios:true,publicidad_id:id,publicidad:{...current,media:oldMedia,segmentacion:oldSeg},cambios_activos:publicityUsageV101(await cache.get('publicity:usage:v101:'+aid),cfg)};
+ if(same)return {success:true,sin_cambios:true,publicidad_id:id,publicidad:{...current,media:oldMedia,segmentacion:oldSeg},cambios_activos:publicityUsageV101(await cache.get('publicity:usage:v101:'+aid),root)};
  if(cfg.reglas_version===147){
    const profile=await db.get('anunciantes',aid);
    const preparedProfile=await cache.get('guide:advertiser:v2:'+aid);
@@ -1049,12 +1194,13 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
    doc.busqueda147={texto:[profile?.nombre,profile?.actividad,profile?.descripcion,profile?.tags,relations,linkedContent147?.nombre_evento,linkedContent147?.nombre,linkedContent147?.descripcion,bool2(profile?.gayfriendly)?'LGBT LGBTQ LGBTQ+ gay friendly':'',bool2(profile?.pet)?'pet friendly mascotas':'',bool2(profile?.eco)?'eco friendly':''].filter(Boolean).join(' ').slice(0,14000),categoria_ids:Array.isArray(profile?.categoria_ids)?profile.categoria_ids:[]};
  }
  const stateInfo=await publicityStateV101(db,aid),state=stateInfo.state;
- if(!current&&state.guardadas.includes(id)){const existing=await db.get('publicidades',id);if(existing&&text(existing.anunciante_id)===aid)return {success:true,ya_registrada:true,publicidad_id:id,publicidad:existing,cambios_activos:publicityUsageV101(state,cfg)};throw httpError('La biblioteca cambió. Actualizá la lista.',409);}
+ if(!current&&state.guardadas.includes(id)){const existing=await db.get('publicidades',id);if(existing&&text(existing.anunciante_id)===aid)return {success:true,ya_registrada:true,publicidad_id:id,publicidad:existing,cambios_activos:publicityUsageV101(state,root)};throw httpError('La biblioteca cambió. Actualizá la lista.',409);}
+ adStateMark261(state,cfg,id);
  if(!current){
-  if(state.guardadas.length>=cfg.guardadas_max)throw httpError('Alcanzaste el cupo de biblioteca: el doble de tus publicidades activas.',409);
-  if(state.iniciales_usadas<cfg.activas_max)state.iniciales_usadas++;else publicityRenewV101(state,id,cfg);
+  if(adStateIds261(state,cfg,state.guardadas).length>=cfg.guardadas_max)throw httpError('Alcanzaste el cupo de biblioteca de este tipo.',409);
+  if(adInitial261(state,cfg)<cfg.activas_max){if(cfg.tipo_publicidad){state.iniciales_por_tipo??={};state.iniciales_por_tipo[type]=(state.iniciales_por_tipo[type]||0)+1;}else state.iniciales_usadas++;}else publicityRenewV101(state,id,cfg);
   state.guardadas.push(id);state.ediciones[id]=1;
-  doc.estado=state.activas.length<cfg.activas_max?'ACTIVA':'INACTIVA';
+  doc.estado=adStateIds261(state,cfg,state.activas).length<cfg.activas_max?'ACTIVA':'INACTIVA';
   if(doc.estado==='ACTIVA')state.activas.push(id);
  }else{
   const edits=Number(state.ediciones[id]||0);
@@ -1064,10 +1210,10 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
   state.ediciones[id]=edits+1;
  }
  if(doc.estado==='ACTIVA'&&cfg.formatos_publicidad&&(!current||current.formato!==formato)){
-  const others=state.activas.filter((/** @type {string} */ key)=>key!==id);
+  const others=adStateIds261(state,cfg,state.activas).filter((/** @type {string} */ key)=>key!==id);
   const rows=others.length?await db.queryEqual('publicidades','anunciante_id',aid,500):[];
-  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(row.publicidad_id||row.id)).length!==others.length)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
-  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(row.publicidad_id||row.id)&&row.formato===formato).length>=adLimit254(cfg,formato))throw httpError('Cupo del formato agotado.',409);
+  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(text(row.publicidad_id||row.id))).length!==others.length)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
+  if(rows.filter((/** @type {GLDRecord228} */ row)=>others.includes(text(row.publicidad_id||row.id))&&row.formato===formato).length>=adLimit254(cfg,formato))throw httpError('Cupo del formato agotado.',409);
  }
  if(current)doc.control_cambios170=gldControlEdicion170(current,general170,cfg,false);
  const now=new Date().toISOString();doc.creado=current?.creado||now;doc.actualizado=now;
@@ -1079,10 +1225,10 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  const [saved]=await publicityCommitV101(db,cache,aid,state,stateInfo.options,[{collection:'publicidades',id,patch:doc,before:current,options:current?{updateTime:version.updateTime}:{mustNotExist:true}}]);
  await syncPublicityPreparedV2({cache,publicityId:id,current,next:saved,media:doc.media,segmentacion,previousCities:[...new Set(oldSeg.map((/** @type {any} */ s)=>s.ciudad_id))]});
  if(gldPublicacionAdmisible206(saved)&&saved.estado_moderacion==='PUBLICADO'&&!saved.contenido_adulto){const item={collection:'publicidades',id,nombre:saved.titulo,ciudades:[...new Set(segmentacion.map(s=>s.ciudad_id))],anunciante_id:aid,fecha:now,publicacion:saved};await cache.put('publication:recent:v77:'+now.slice(0,10)+':publicidades:'+id,item,{expirationTtl:11*86400});await cache.put('publication:recent:latest:v77:publicidades:'+id,item,{expirationTtl:11*86400});}else await cache.put('publication:recent:latest:v77:publicidades:'+id,{retirado:true,collection:'publicidades',id},{expirationTtl:11*86400});
- return {success:true,publicidad_id:id,created:!current,updated:!!current,publicidad:saved,cambios_activos:publicityUsageV101(state,cfg)};
+ return {success:true,publicidad_id:id,created:!current,updated:!!current,publicidad:saved,cambios_activos:publicityUsageV101(state,root)};
 }
 async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertiserId:aid,ids,admin}){
- const cfg=publicityContractV101(admin);
+ const root=publicityContractV101(admin,aid);
  const selected=[...new Set((ids||[]).map(text).filter(Boolean))];
  const own=(await db.queryEqual('publicidades','anunciante_id',aid,500)).filter((/** @type {GLDRecord228} */ row)=>publicationAuthority(row)!=='ELIMINADA');
  const equal=(/** @type {any} */ a,/** @type {any} */ b)=>JSON.stringify([...a].sort())===JSON.stringify([...b].sort());
@@ -1091,11 +1237,10 @@ async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertise
  if(selected.some((/** @type {any} */ id)=>!state.guardadas.includes(id)))throw httpError('La publicidad no pertenece al anunciante.',403);
  const changedIds=[...new Set([...state.activas,...selected])].filter((/** @type {any} */ id)=>state.activas.includes(id)!==selected.includes(id));
  if(selected.some(id=>!state.activas.includes(id))){
-  if(selected.length>cfg.activas_max)throw httpError('Revisá el cupo de publicidades activas contratado.',409);
   const counts=new Map(),byId=new Map(own.map((/** @type {GLDRecord228} */ row)=>[text(row.publicidad_id||row.id),row]));
   for(const id of selected){
-   const p=byId.get(id);
-   if(!p||!adAllowed254(cfg,p.formato,p.nivel)||!adCount254(counts,aid,cfg,p.formato))throw httpError('Formato, cupo o vigencia no autorizado.',403);
+   const p=byId.get(id),grant=adGrant261(root,adPieceType261(root,p));
+   if(!p||!grant||!adAllowed254(grant,p.formato,p.nivel)||!adCount254(counts,aid,grant,p.formato))throw httpError('Tipo, formato, cupo o vigencia no autorizado.',403);
   }
  }
  const global170=gldFuncRules166(await gldFuncPacket166(cache,db,false),'PUBLICIDAD');
@@ -1104,10 +1249,11 @@ async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertise
  for(const id of changedIds){
   const version=await db.getVersioned('publicidades',id),p=version.doc;
   if(!p||text(p.anunciante_id)!==aid)throw httpError('La biblioteca cambió. Actualizá la lista.',409);
-  const active=selected.includes(id);
+  const active=selected.includes(id),cfg=adGrant261(root,adPieceType261(root,p))||root;
   if(active&&publicationAuthority(p)!=='LIBRE')throw httpError('La publicidad tiene una restricción de Gran Hermano.',403);
   checkPublicationWrite({},p);
   if(active){
+   adStateMark261(state,cfg,id);
    if(Number(state.reactivaciones.filter((/** @type {any} */ x)=>x===id).length)>=1)throw httpError('Esta pieza ya fue reactivada este mes. Podés volver a cambiarla el próximo mes.',409);
    const segments=await getPreparedRelationsV1({cache,type:'publicity-seg',id,current:p,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)});
    preparedSegments.set(id,segments);
@@ -1127,7 +1273,7 @@ async function publicityActiveMonthlyV101(/** @type {any} */ {db,cache,advertise
   await syncPublicityPreparedV2({cache,publicityId:id,current:p,next:saved[i],media,segmentacion,previousCities:segmentacion.map((/** @type {any} */ s)=>s.ciudad_id)});
  }
  const byId=new Map(saved.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p]));
- return {success:true,sin_cambios:false,cambios:saved.length,publicidades:own.map((/** @type {any} */ p)=>byId.get(text(p.publicidad_id||p.id))||p),cambios_activos:publicityUsageV101(state,cfg)};
+ return {success:true,sin_cambios:false,cambios:saved.length,publicidades:own.map((/** @type {any} */ p)=>byId.get(text(p.publicidad_id||p.id))||p),cambios_activos:publicityUsageV101(state,root)};
 }
 async function publicityDeleteMonthlyV101(/** @type {any} */ {db,cache,advertiserId:aid,publicityId:id}){
  const version=await db.getVersioned('publicidades',id),p=version.doc;
@@ -3071,14 +3217,14 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
   const contextual=candidates.filter((/** @type {GLDRecord228} */ p)=>(Array.isArray(p.segmentacion)?p.segmentacion:[]).some((/** @type {GLDRecord228} */ seg)=>activeSeg2(seg)&&text19(seg.ciudad_id)===city&&ubicaciones.has(text19(seg.ubicacion_id))));
   const rows = (await Promise.all(contextual.map(async (/** @type {GLDRecord228 & {anunciante_id:string,cta_tipo:string,contenido_id:string,busqueda147?:GLDRecord228}} */ p) => {
     const aid=text19(p.anunciante_id);if(!contracts.has(aid))contracts.set(aid,cache.get(CITY_BOOK_CONTRACT235+aid));
-    const contract=await contracts.get(aid);
-    if(!contract&&p.contrato_version147===147)return null;
+    const root=await contracts.get(aid),type=adPieceType261(root,p),contract=adGrant261(root,type);
+    if(root&&!contract||!root&&(p.contrato_version147===147||type!=='COMERCIAL'))return null;
     if(contract?.reglas_version!==147&&!valid(p,at))return null;
-    contractLimits.set(aid,contract);
+    contractLimits.set(text19(p.publicidad_id||p.id),contract);
     if(!adAllowed254(contract,p.formato,p.nivel,at))return null;
     const geography=contract?.cobertura_geografica?await (geoTerritory??=cache.get(PUBLIC_KEY).then(geoTerritory260)):null;
     const seg = (Array.isArray(p.segmentacion) ? p.segmentacion : []).filter(activeSeg2).filter((/** @type {GLDRecord228} */ s) => text19(s.ciudad_id) === city).filter((/** @type {GLDRecord228} */ s) => ubicaciones.has(text19(s.ubicacion_id))).filter((/** @type {GLDRecord228} */ s) => adScope254(contract,text19(s.ciudad_id),text19(s.ubicacion_id),geography));
-    if (!seg.length||!advertisingPlacementAllowed154(section150,p.cta_tipo,contract?.nivel??p.nivel,contract?.cobertura_comercial===true)) return null;
+    if (!seg.length||!advertisingPlacementAllowed154(section150,p.cta_tipo,contract?.nivel??p.nivel,contract?.cobertura_comercial===true,contract?.campania_institucional===true)) return null;
     let sourceCategories150=[],contentEnd191;
     if(['EVENTO','ACTIVIDAD'].includes(p.cta_tipo)){
       if(!linkedPackets147.has(p.cta_tipo))linkedPackets147.set(p.cta_tipo,advertisingLinkedRows147(cache,p.cta_tipo,city));
@@ -3092,7 +3238,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     const tipo = text19(first.tipo_media || p.formato).toUpperCase();
     const url = text19(first.url);
     return {
-      ...p,...publicityWindow191(p,contract,contentEnd191),nivel:contract?.nivel??p.nivel,posiciones:contract?.posiciones??1,reglas_version:contract?.reglas_version??101,
+      ...p,tipo_publicidad:type,...publicityWindow191(p,contract,contentEnd191),nivel:contract?.nivel??p.nivel,posiciones:contract?.posiciones??1,reglas_version:contract?.reglas_version??101,
       media,formatos_publicidad:contract?.formatos_publicidad,rotacion_creatividades:contract?.rotacion_creatividades===true&&p.formato!=='SHORT',
        ...(contract?.cobertura_geografica?{cobertura_dinamica:true}:{}),
       segmentacion: seg,
@@ -3105,7 +3251,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     };
   }))).filter(Boolean);
   const counts=new Map();
-  const capped=rows.filter(p=>{const aid=text19(p.anunciante_id);return adCount254(counts,aid,contractLimits.get(aid),p.formato);});
+  const capped=rows.filter(p=>{const aid=text19(p.anunciante_id);return adCount254(counts,aid,contractLimits.get(text19(p.publicidad_id||p.id)),p.formato);});
   return { success: true, ciudad_id: city, modulo: mod, categoria_id: cat, publicidades:capped };
 }
 
@@ -5289,9 +5435,10 @@ async function publicidadPanelDataV2({db,cache,advertiserId}){
   ]);
   const admin=master?.advertiser?.administracion;
   if(!admin)return{success:false,message:"No existe la administración del anunciante."};
-  const config=publicityContractV101(admin);
-  const territory=config.cobertura_geografica?geoTerritory260(await cache.get(PUBLIC_KEY)):null;
-  if(territory)config.ciudades_ids=[...territory.keys()].filter(id=>geoMatches260(config.cobertura_geografica,id,territory));
+  const config=publicityContractV101(admin,advertiserId);
+  const grants=config.tipos_publicidad?Object.values(config.tipos_publicidad):[config];
+  const territory=grants.some(g=>g.cobertura_geografica)?geoTerritory260(await cache.get(PUBLIC_KEY)):null;
+  if(territory)for(const g of [config,...grants])if(g.cobertura_geografica)g.ciudades_ids=[...territory.keys()].filter(id=>geoMatches260(g.cobertura_geografica,id,territory));
   if(!config.habilitada)return{success:false,message:'El anunciante no tiene PUBLICIDAD habilitada.'};
 
   /** @type {(GLDRecord228 & {media:unknown,segmentacion:unknown,estado_efectivo:string})[]} */
@@ -5302,8 +5449,9 @@ async function publicidadPanelDataV2({db,cache,advertiserId}){
       getPreparedRelationsV1({cache,type:"publicity-seg",id,current:p,load:()=>db.queryEqual("publicidad_segmentacion","publicidad_id",id,500)})
     ]);
     const state=directoryState102(p);
-    const eligible=adAllowed254(config,p.formato,p.nivel)&&adSegmentsAllowed254(config,segmentacion,territory);
-    return{...p,media,segmentacion,estado_efectivo:state==='ACTIVA'&&!eligible?'PAUSADA':state};
+    const type=adPieceType261(config,p),grant=adGrant261(config,type);
+    const eligible=!!grant&&adAllowed254(grant,p.formato,p.nivel)&&adSegmentsAllowed254(grant,segmentacion,territory);
+    return{...p,tipo_publicidad:type,media,segmentacion,estado_efectivo:state==='ACTIVA'&&!eligible?'PAUSADA':state};
   }));
 
   const usage=publicityUsageV101(await cache.get('publicity:usage:v101:'+advertiserId),config);
@@ -5312,7 +5460,8 @@ async function publicidadPanelDataV2({db,cache,advertiserId}){
   return{
     success:true,
     config,
-    publicidad_reglas_version:147,publicidad_campanias_version:1,
+    publicidad_reglas_version:147,publicidad_campanias_version:1,publicidad_tipos_version:1,
+    cupos_por_tipo:config.tipos_publicidad?Object.fromEntries(Object.entries(config.tipos_publicidad).map(([type,g])=>{const own=publicidades.filter(p=>p.tipo_publicidad===type);return [type,{activas:own.filter(p=>text(p.estado).toUpperCase()==='ACTIVA').length,activas_max:g.habilitada?g.activas_max:0,guardadas:own.length,guardadas_max:g.habilitada?g.guardadas_max:0}]})):undefined,
     cupo:{
       activas,
       activas_max:Number(config.activas_max||0),
@@ -6076,7 +6225,7 @@ async function advertiserDetailV2({ db, advertiserId }) {
   ]);
   const admin=ownership.fence.doc;
   if (!advertiser && !admin) return { success: false, message: "Anunciante no encontrado" };
-  return { success: true, publicidad_reglas_version:147,publicidad_campanias_version:1, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, ...await ownershipFields155(db,ownership), uso_funcionalidades: await advertiserUsageV62(db,aid) };
+  return { success: true, publicidad_reglas_version:147,publicidad_campanias_version:1,publicidad_tipos_version:1,publicidad_institucional_autorizable:aid===AD_INSTITUTIONAL_OWNER261, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, ...await ownershipFields155(db,ownership), uso_funcionalidades: await advertiserUsageV62(db,aid) };
 }
 /** @param {{db:Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'> & {subscriberRelations:(sid:string)=>Promise<GLDRecord228[]>},subscriberId:unknown}} options */
 async function subscriberDetailV2({ db, subscriberId }) {
@@ -8142,7 +8291,7 @@ async function routePanelV13(ctx) {
       if(action==='guardar'&&!featureEnabled2(currentAdmin,'PUBLICIDAD'))return json({success:false,message:'Publicidad no está habilitada para este anunciante.'},403);
       if (action === "guardar") {
         const admin = currentAdmin;
-        const cfg = {...publicityContractV101(admin || {}),excepcion_cupo:admin?.funcionalidades_config?.PUBLICIDAD?.excepcion_cupo===true};
+        const cfg = {...publicityContractV101(admin || {},aid),excepcion_cupo:admin?.funcionalidades_config?.PUBLICIDAD?.excepcion_cupo===true};
         return json(await publicitySaveMonthlyV101({
           db,
           cache,
@@ -8909,33 +9058,62 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
       for(const [key,value]of Object.entries(cfg))if(numeric.has(key)&&(typeof value!=='number'||!Number.isSafeInteger(value)||value< -1))throw Error('El límite '+name+' debe ser un número entero mayor o igual a -1.');
     }
     const adContract=adminPatch.funcionalidades_config.PUBLICIDAD;
-    if(adContract&&adContract.modalidad!=='CAMPANIA'){
-     const old= commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
-     const paid= commercialSource.doc.contratacion_actual?.estado==='CONFIRMADA'?/** @type {GLDRecord228} */ (commercialSource.doc.contratacion_actual).formatos_publicidad:null;
-     if(adContract.formatos_publicidad!==undefined){
-      if(adContract.reglas_version!==147)throw httpError('Revisá la vigencia y cobertura publicitaria.',400);
-      for(const key of adFormats256)if(Number(adContract.formatos_publicidad?.[key]||0)<Number(paid?.[key]||0))throw httpError('No se pueden reducir las unidades ya compradas de '+key+'.',409);
-      for(const key of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete adContract[key];
-     }else if(old.formatos_publicidad||Number(adContract.activas_max||0)>Number(old.activas_max||0)||Number(adContract.posiciones||0)>Number(old.posiciones||0))throw httpError('Para ampliar Publicidad indicá las unidades por formato.',400);
-    }
     if(adContract){
-      if(adContract.reglas_version===147){
-        try{adRulesRoot228.GLD_AD_RULES147.validate(adContract);}catch(e){throw httpError(errorMessage227(e),400);}
-        const catalogs=await cache.get(KEYS.publicidad)||{};
-        const locations=new Set((catalogs.ubicaciones||[]).filter((/** @type {GLDRecord228} */ u)=>adRulesRoot228.GLD_AD_RULES147.section(u)&&active3(u)).map((/** @type {GLDRecord228} */ u)=>String(u.ubicacion_id||u.id)));
-        if(!Array.isArray(adContract.ubicaciones_ids)||adContract.ubicaciones_ids.some(id=>!locations.has(id)))throw httpError('Publicidad sólo admite Guía, Eventos y Actividades habilitadas.',400);
-        if(adContract.cobertura_tipo==='CIUDADES'){
-          const territory=await cache.get('territorio:public:v1');
-          const cities=new Set((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id)));
-          if(!Array.isArray(adContract.ciudades_ids)||adContract.ciudades_ids.some(id=>!cities.has(id)))throw httpError('Seleccioná ciudades habilitadas.',400);
-        }else adContract.ciudades_ids=[];
-        adContract.ciudades_sin_limite=true;
+     const old=commercialSource.doc.funcionalidades_config?.PUBLICIDAD||{};
+     const types=/** @type {Record<string,any>} */ (adContract.tipos_publicidad);
+     const typed=types!==undefined;
+     const level=Number(adminPatch.nivel??commercialSource.doc.nivel);
+     const paid=commercialSource.doc.contratacion_actual?.estado==='CONFIRMADA'?/** @type {GLDRecord228} */ (commercialSource.doc.contratacion_actual).formatos_publicidad:null;
+     if(old.tipos_publicidad&&!typed)throw httpError('Conservá las autorizaciones de publicidad por tipo.',409);
+     /** @type {any[]} */ const configs=[];
+     if(typed){
+      if(!types||typeof types!=='object'||Array.isArray(types)||Object.keys(types).some(k=>!AD_TYPES261.includes(k)))throw httpError('Tipos de publicidad inválidos.',400);
+      const legacy=old.tipo_historico||(institutionalAdvertising246(commercialSource.doc.nivel)&&old.modalidad==='CAMPANIA'?'INTERES_PUBLICO':'COMERCIAL');
+      if(adContract.tipo_historico!==legacy)throw httpError('La clasificación histórica no se cambia desde la ficha.',409);
+      for(const [type,grant]of Object.entries(/** @type {Record<string,any>} */ (types))){
+       if(!grant||typeof grant!=='object'||Array.isArray(grant)||typeof grant.habilitada!=='boolean')throw httpError('Autorización inválida: '+type,400);
+       if(type==='COMERCIAL'){
+        if(Object.keys(grant).some(k=>k!=='habilitada'))throw httpError('Los derechos comerciales permanecen en la contratación existente.',400);
+        if(grant.habilitada&&![5,6].includes(level)&&!(level===4&&Number(commercialSource.doc.nivel)===4&&featureEnabled2(commercialSource.doc,'PUBLICIDAD')&&old.modalidad!=='CAMPANIA'))throw httpError('La publicidad comercial requiere nivel 5 o 6.',403);
+       }else{
+        if(type==='INSTITUCIONAL_GUIA_LOCAL'&&aid!==AD_INSTITUTIONAL_OWNER261)throw httpError('La publicidad institucional está reservada a Guía Local.',403);
+        if(Object.keys(grant).some(k=>!['habilitada','reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k)))throw httpError('La autorización no comercial no admite condiciones económicas ni rotación contratada.',400);
+        if(grant.habilitada){
+         if(grant.reglas_version!==147||grant.modalidad!=='CAMPANIA'||grant.posiciones!==0)throw httpError('La autorización no comercial no consume posiciones.',400);
+         configs.push(grant);
+        }
+       }
       }
-      for(const k of ['ciudades_sin_limite'])if(Object.hasOwn(adContract,k)&&typeof adContract[k]!=='boolean')throw httpError('Revisá los límites de cobertura de Publicidad.',400);
-      for(const k of ['activas_max','ciudades_max'])if(Object.hasOwn(adContract,k)&&(!Number.isSafeInteger(Number(adContract[k]))||Number(adContract[k])<0))throw httpError('Los cupos de Publicidad deben ser enteros mayores o iguales a cero.',400);
-      for(const k of ['ciudades_ids','ubicaciones_ids'])if(Object.hasOwn(adContract,k)&&(!Array.isArray(adContract[k])||adContract[k].some(v=>typeof v!=='string')))throw httpError('Revisá la cobertura contratada de Publicidad.',400);
-      for(const k of ['vigente_desde','vigente_hasta'])if(adContract[k]&&birthDateOnly_(adContract[k])!==adContract[k])throw httpError('Revisá las fechas de contratación de Publicidad.',400);
-      if(adContract.vigente_desde&&adContract.vigente_hasta&&adContract.vigente_desde>adContract.vigente_hasta)throw httpError('El fin de la contratación debe ser posterior al inicio.',400);
+      if(types.COMERCIAL?.habilitada)configs.push(adContract);
+     }else configs.push(adContract);
+     // El desglose y mínimo comercial se conservan aunque se habilite otro tipo.
+     if(adContract.modalidad!=='CAMPANIA'){
+      if(adContract.formatos_publicidad!==undefined){
+       if(adContract.reglas_version!==147)throw httpError('Revisá la vigencia y cobertura publicitaria.',400);
+       for(const key of adFormats256)if(Number(adContract.formatos_publicidad?.[key]||0)<Number(paid?.[key]||0))throw httpError('No se pueden reducir las unidades ya compradas de '+key+'.',409);
+       for(const key of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete adContract[key];
+      }else if(old.formatos_publicidad||Number(adContract.activas_max||0)>Number(old.activas_max||0)||Number(adContract.posiciones||0)>Number(old.posiciones||0))throw httpError('Para ampliar Publicidad indicá las unidades por formato.',400);
+     }else if(typed&&types.COMERCIAL?.habilitada)throw httpError('La autorización comercial requiere su propia contratación.',400);
+     if(typed&&paid&&Object.values(paid).some(n=>Number(n)>0)&&!adContract.formatos_publicidad)throw httpError('Conservá los derechos comerciales contratados.',409);
+     /** @type {Set<string>|null} */ let locations=null;
+     /** @type {Set<string>|null} */ let cities=null;
+     for(const cfg of configs){
+      if(cfg.reglas_version===147){
+       try{adRulesRoot228.GLD_AD_RULES147.validate(cfg);}catch(e){throw httpError(errorMessage227(e),400);}
+       if(!locations){const catalogs=await cache.get(KEYS.publicidad)||{};locations=new Set((catalogs.ubicaciones||[]).filter((/** @type {GLDRecord228} */ u)=>adRulesRoot228.GLD_AD_RULES147.section(u)&&active3(u)).map((/** @type {GLDRecord228} */ u)=>String(u.ubicacion_id||u.id)));}
+       if(!Array.isArray(cfg.ubicaciones_ids)||cfg.ubicaciones_ids.some(id=>!locations.has(id)))throw httpError('Publicidad sólo admite Guía, Eventos y Actividades habilitadas.',400);
+       if(cfg.cobertura_tipo==='CIUDADES'){
+        if(!cities){const territory=await cache.get('territorio:public:v1');cities=new Set((territory?.ciudades||[]).map((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id)));}
+        if(!Array.isArray(cfg.ciudades_ids)||cfg.ciudades_ids.some(id=>!cities.has(id)))throw httpError('Seleccioná ciudades habilitadas.',400);
+       }else cfg.ciudades_ids=[];
+       cfg.ciudades_sin_limite=true;
+      }
+      for(const k of ['ciudades_sin_limite'])if(Object.hasOwn(cfg,k)&&typeof cfg[k]!=='boolean')throw httpError('Revisá los límites de cobertura de Publicidad.',400);
+      for(const k of ['activas_max','ciudades_max'])if(Object.hasOwn(cfg,k)&&(!Number.isSafeInteger(Number(cfg[k]))||Number(cfg[k])<0))throw httpError('Los cupos de Publicidad deben ser enteros mayores o iguales a cero.',400);
+      for(const k of ['ciudades_ids','ubicaciones_ids'])if(Object.hasOwn(cfg,k)&&(!Array.isArray(cfg[k])||cfg[k].some(v=>typeof v!=='string')))throw httpError('Revisá la cobertura contratada de Publicidad.',400);
+      for(const k of ['vigente_desde','vigente_hasta'])if(cfg[k]&&birthDateOnly_(cfg[k])!==cfg[k])throw httpError('Revisá las fechas de contratación de Publicidad.',400);
+      if(cfg.vigente_desde&&cfg.vigente_hasta&&cfg.vigente_desde>cfg.vigente_hasta)throw httpError('El fin de la contratación debe ser posterior al inicio.',400);
+     }
     }
     const root=adminPatch.funcionalidades_config;
     if(root.EVENTOS_FREE&&Object.hasOwn(root.EVENTOS_FREE,"sin_limites")&&typeof root.EVENTOS_FREE.sin_limites!=="boolean")throw new Error("La excepción de Eventos Free debe ser una opción válida.");
@@ -8969,12 +9147,12 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
   const newAd246=effectiveAd246.funcionalidades_config?.PUBLICIDAD||{};
   const enabledAd246=featureEnabled2(effectiveAd246,'PUBLICIDAD');
   const changedAd246=!featureEnabled2(commercialSource.doc,'PUBLICIDAD')||Number(effectiveAd246.nivel)!==Number(commercialSource.doc.nivel)||!GLD_BUSINESS143.equal(oldAd246,newAd246);
-  if(enabledAd246&&institutionalAdvertising246(effectiveAd246.nivel)!==institutionalAdvertising246(commercialSource.doc.nivel))throw httpError('Deshabilitá Publicidad antes del cambio de nivel.',409);
-  if(enabledAd246&&newAd246.modalidad==='CAMPANIA'&&!institutionalAdvertising246(effectiveAd246.nivel))throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
+  if(!newAd246.tipos_publicidad&&enabledAd246&&institutionalAdvertising246(effectiveAd246.nivel)!==institutionalAdvertising246(commercialSource.doc.nivel))throw httpError('Deshabilitá Publicidad antes del cambio de nivel.',409);
+  if(!newAd246.tipos_publicidad&&enabledAd246&&newAd246.modalidad==='CAMPANIA'&&!institutionalAdvertising246(effectiveAd246.nivel))throw httpError('La modalidad campaña se reserva a niveles 1 y 2.',400);
   const legacyReduction=featureEnabled2(commercialSource.doc,'PUBLICIDAD')&&Number(effectiveAd246.nivel)===Number(commercialSource.doc.nivel)&&
    Number(newAd246.activas_max)<=Number(oldAd246.activas_max)&&GLD_BUSINESS143.equal({...oldAd246,activas_max:newAd246.activas_max},newAd246);
-  if(enabledAd246&&changedAd246&&!legacyReduction&&![1,2,5,6].includes(Number(effectiveAd246.nivel)))throw httpError('Publicidad sólo admite niveles 5/6 o campañas autorizadas de niveles 1/2.',403);
-  if(institutionalAdvertising246(effectiveAd246.nivel)&&enabledAd246&&changedAd246){
+  if(!newAd246.tipos_publicidad&&enabledAd246&&changedAd246&&!legacyReduction&&![1,2,5,6].includes(Number(effectiveAd246.nivel)))throw httpError('Publicidad sólo admite niveles 5/6 o campañas autorizadas de niveles 1/2.',403);
+  if(!newAd246.tipos_publicidad&&institutionalAdvertising246(effectiveAd246.nivel)&&enabledAd246&&changedAd246){
    if(newAd246.reglas_version!==147||newAd246.modalidad!=='CAMPANIA')throw httpError('Autorizá la campaña institucional en la ficha: motivo, vigencia, cobertura, formatos y máximo de piezas.',400);
    if(!adminPatch.funcionalidades_config?.PUBLICIDAD)throw httpError('Confirmá la autorización individual de campaña.',400);
   }
@@ -8987,20 +9165,22 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
       .some(key=>Object.hasOwn(adminPatch,key));
     if(commercialChanged)
       adminPatch.asignaciones_administrativas=captureAdministrativeChanges198(commercialSource.doc,adminPatch,auth);
-    const contractBefore132=publicityContractV101(commercialSource.doc);
-    const proposed=publicityContractV101(effectiveAd246);
+    const contractBefore132=publicityContractV101(commercialSource.doc,aid);
+    const proposed=publicityContractV101(effectiveAd246,aid);
     let inventory=null;
-    if(!GLD_BUSINESS143.equal(contractBefore132,proposed)&&[contractBefore132,proposed].some(c=>c.habilitada&&!c.campania_institucional&&c.activas_max)){
+    const commercialBefore=adGrant261(contractBefore132,'COMERCIAL'),commercialAfter=adGrant261(proposed,'COMERCIAL');
+    const commercialComparable=(/** @type {any} */ g)=>{if(!g)return null;const {tipo_publicidad,tipo_historico,...rest}=g;return rest;};
+    if(!GLD_BUSINESS143.equal(commercialComparable(commercialBefore),commercialComparable(commercialAfter))&&[commercialBefore,commercialAfter].some(g=>g?.habilitada&&g.activas_max)){
       inventory=await db.getVersioned('configuracion_plataforma',adInventory255);
       // Antes de la primera preparación sólo se pueden retirar o reducir derechos.
-      if(!inventory.doc&&(!proposed.habilitada||!proposed.activas_max||legacyReduction))inventory=null;
+      if(!inventory.doc&&(!commercialAfter?.habilitada||!commercialAfter.activas_max||legacyReduction))inventory=null;
       else if(!inventory.updateTime||!Array.isArray(inventory.doc?.rights))throw httpError('Inventario publicitario aún no preparado.',503);
     }
     const savedAdmin=inventory?await commitRights255(db,cache,inventory,aid,commercialSource,adminPatch,{ctx,auth}):
       await db.patch("anunciantes_administracion",aid,adminPatch,{mustExist:true,updateTime:commercialSource.updateTime});
     if(inventory)firestoreWrites++;
     nextCommercialRevision=await commercialRevisionInternal(savedAdmin);
-    const contractAfter132=publicityContractV101(savedAdmin);
+    const contractAfter132=publicityContractV101(savedAdmin,aid);
     if(!sameCacheData129(contractBefore132,contractAfter132))await cache.put(CITY_BOOK_CONTRACT235+aid,contractAfter132);
     firestoreWrites++;
     await Promise.all([
@@ -9914,7 +10094,7 @@ var GLD_PRECIOS_FUNC162=['eventos_free','eventos_vip','actividades','promociones
 // Nuevos destinos deben habilitarse en esta unica fuente, nunca duplicarse en calculadoras.
 const GLD_COBERTURA_DESTINOS183=[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'}];
 // Semilla de GH-06 para catálogos previos a 254. Una lista vacía guardada es intencional.
-const commercialSeed254=[{"titulo":"1. Presentación","contenido":"La publicidad de Guía Local permite promocionar productos, servicios y actividades mediante espacios publicitarios que se presentan en distintas secciones de la plataforma.\n\nSu distribución considera el nivel del anunciante, la relevancia de las búsquedas, la cobertura contratada y la disponibilidad publicitaria.\n\nLa contratación no garantiza una ubicación fija ni una cantidad determinada de visualizaciones."},{"titulo":"2. Anunciantes habilitados","contenido":"La publicidad está disponible para anunciantes de los niveles **5 y 6**.\n\nExcepcionalmente, podrán autorizarse campañas de anunciantes de los niveles **1 (organismos gubernamentales) y 2 (entidades y organizaciones)**, cuando tengan una finalidad comunitaria o de interés público.\n\nEstas excepciones comprenden:\n\n- Campañas públicas de prevención, salud, educación, seguridad o concientización, excluyendo la propaganda política, partidaria o de gestión gubernamental.\n- Campañas solidarias, colectas, iniciativas comunitarias y actividades de beneficio social promovidas por entidades y organizaciones.\n- Acciones vinculadas directamente con los fines sociales de organizaciones cuya actividad principal tenga ese carácter.\n\nLa condición de entidad u organización sin fines de lucro no habilita automáticamente la promoción de sus actividades habituales de carácter comercial o recaudatorio."},{"titulo":"3. Formatos publicitarios","contenido":"Se ofrecen tres formatos independientes, con valores comerciales diferenciados.\n\n**Imagen individual**\n\nUna imagen publicitaria que participa de un carrusel compartido con publicidad de otros anunciantes, con un máximo de tres participantes y una pieza por anunciante.\n\n**Carrusel propio**\n\nUna pieza publicitaria compuesta por un mínimo de 3 y un máximo de 5 imágenes de un mismo anunciante.\n\n**Short**\n\nUna pieza audiovisual en formato vertical, presentada mediante un enlace a YouTube Shorts.\n\nLos formatos podrán contratarse individualmente o combinarse de acuerdo con las necesidades de cada anunciante."},{"titulo":"4. Unidades publicitarias","contenido":"Cada unidad publicitaria representa una participación en el sistema de distribución y puede corresponder a cualquiera de los formatos habilitados.\n\nLos anunciantes podrán contratar una o varias unidades publicitarias, de uno o diferentes formatos.\n\nLa cantidad de unidades publicitarias que puede contratar cada anunciante está sujeta a las condiciones comerciales y a la disponibilidad de los espacios publicitarios en las ciudades seleccionadas.\n\nGuía Local establece límites de contratación para mantener una distribución equilibrada y garantizar oportunidades de participación a distintos anunciantes.\n\nLa contratación de varias unidades incrementa la participación relativa del anunciante en la distribución, de acuerdo con las reglas de relevancia, prioridad y rotación, pero no garantiza ubicaciones fijas, apariciones consecutivas ni una cantidad determinada de impresiones."},{"titulo":"5. Disponibilidad publicitaria","contenido":"La cantidad de espacios publicitarios disponibles en cada ciudad se determina en función del volumen de anunciantes publicados y de las condiciones de presentación de cada sección.\n\nLa capacidad publicitaria se calcula considerando los espacios de exhibición disponibles y las unidades contratadas, evitando contrataciones superiores a la disponibilidad.\n\nCuando se alcanza el cupo disponible, se suspenden nuevas contrataciones y podrá habilitarse una lista de espera."},{"titulo":"6. Distribución de la publicidad","contenido":"**Navegación general**\n\nAl recorrer la Guía sin realizar una búsqueda específica, la publicidad comercial se distribuye prioritariamente según el nivel del anunciante:\n\n1. Nivel 6.\n2. Nivel 5.\n\nDentro de cada nivel, las piezas publicitarias participan de una rotación automática que modifica su orden de presentación.\n\nLas campañas comunitarias o de interés público excepcionalmente autorizadas para los niveles 1 y 2 se intercalan en esta distribución mediante un mecanismo de rotación, sin quedar relegadas al final de la publicidad comercial.\n\nSu participación no implica posiciones fijas ni altera la prioridad de los anuncios directamente relacionados con las búsquedas.\n\nLa contratación de varias unidades incrementa la participación del anunciante, pero no le otorga una secuencia exclusiva de posiciones. La distribución se mantiene a lo largo de las páginas de navegación.\n\n**Búsquedas específicas**\n\nCuando el usuario realiza una búsqueda, tienen prioridad los espacios publicitarios directamente relacionados con el producto, servicio o actividad buscados, independientemente del nivel del anunciante.\n\nPor ejemplo, ante una búsqueda de carnicerías, la publicidad contratada por un anunciante de ese rubro tendrá prioridad frente a espacios publicitarios de Nivel 6 de actividades no relacionadas.\n\n**Categorías relacionadas**\n\nCuando no existan espacios publicitarios directamente coincidentes, se presentarán aquellos vinculados con la categoría correspondiente.\n\nPor ejemplo, una búsqueda de carnicerías podrá incorporar publicidad relacionada con alimentos y bebidas.\n\n**Publicidad Nivel 6 en búsquedas**\n\nLos anunciantes de Nivel 6 mantienen presencia publicitaria durante las búsquedas específicas, aun cuando sus actividades no correspondan al rubro consultado.\n\nCuando la cantidad de tarjetas de anunciantes sea suficiente, su publicidad se presentará conforme a la distribución habitual.\n\nCuando resulte insuficiente, se utilizará un **carrusel publicitario excepcional que reunirá a todos los anunciantes de Nivel 6 con publicidad activa y habilitada**, sin límite de participantes.\n\nCada anunciante participará con **una única pieza publicitaria**, independientemente de la cantidad de unidades que tenga contratadas.\n\nEste carrusel excepcional no está sujeto al límite de tres participantes establecido para el carrusel publicitario compartido y no desplaza la publicidad directamente relacionada con la búsqueda."},{"titulo":"7. Rotación general","contenido":"Los espacios publicitarios de un mismo nivel y grado de relevancia participan de un sistema de rotación que modifica su orden de presentación.\n\nEste mecanismo forma parte de la distribución habitual y no requiere contratar servicios adicionales."},{"titulo":"8. Adicionales","contenido":"La contratación básica comprende la exhibición publicitaria en la Guía de la ciudad seleccionada.\n\nLos anunciantes podrán incorporar los siguientes servicios adicionales, según su nivel:\n\n**Rotación automática de creatividades — Nivel 6**\n\nPermite alternar diferentes piezas dentro de una misma unidad publicitaria contratada.\n\n- Imagen individual: entre 2 y 3 imágenes.\n- Carrusel propio: entre 2 y 3 carruseles completos, de 3 a 5 imágenes cada uno.\n\nLa rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas.\n\n**Cobertura por funcionalidades**\n\nPermite ampliar la exhibición publicitaria a las secciones Eventos y Actividades.\n\nCada funcionalidad adicional se contrata de manera independiente.\n\n**Cobertura geográfica — Nivel 6**\n\nPermite ampliar la exhibición publicitaria a otras ciudades incorporadas a Guía Local.\n\nLa cobertura podrá contratarse mediante:\n\n- Selección individual de ciudades.\n- Cobertura regional, mediante ciudades ubicadas dentro de un radio geográfico determinado.\n- Cobertura provincial, comprendiendo las ciudades disponibles de una provincia.\n- Cobertura nacional, comprendiendo las ciudades disponibles del país.\n\nLas coberturas regionales, provinciales y nacionales se calculan exclusivamente sobre las ciudades incorporadas a la plataforma.\n\nLos importes y las condiciones comerciales dependerán de la cantidad de ciudades seleccionadas y de los beneficios aplicables a cada contratación.\n\nLa relevancia por búsqueda o categoría forma parte de la distribución publicitaria habitual y no constituye un adicional."},{"titulo":"9. Condiciones comerciales","contenido":"Los formatos de imagen individual, carrusel propio y Short tienen valores independientes.\n\nEl importe de cada contratación se determina según:\n\n- Formato y cantidad de unidades publicitarias.\n- Adicionales seleccionados.\n- Cobertura geográfica y funcionalidades contratadas.\n- Vigencia y condiciones comerciales aplicables.\n\nLas piezas publicitarias deben cumplir las condiciones de publicación y contar con las autorizaciones correspondientes.\n\nLa disponibilidad de publicidad depende de la capacidad existente en cada ciudad y de los espacios habilitados en las diferentes secciones.\n\nGuía Local administra la distribución conforme a estas condiciones, procurando una participación equilibrada entre anunciantes y una presentación pertinente para los usuarios."}];
+const commercialSeed254=[{"titulo":"1. Presentación","contenido":"La publicidad de Guía Local permite promocionar productos, servicios y actividades mediante espacios publicitarios que se presentan en distintas secciones de la plataforma.\n\nSu distribución considera el nivel del anunciante, la relevancia de las búsquedas, la cobertura contratada y la disponibilidad publicitaria.\n\nLa contratación no garantiza una ubicación fija ni una cantidad determinada de visualizaciones."},{"titulo":"2. Tipos de publicidad y autorizaciones","contenido":"**Publicidad comercial:** anunciantes de niveles 5 y 6 según las condiciones comerciales y los derechos históricos vigentes.\n\n**Campañas de interés público:** requieren autorización individual por su finalidad comunitaria o de interés público. Pueden coexistir con publicidad comercial; los niveles 1 y 2 conservan sus autorizaciones excepcionales.\n\n**Institucional Guía Local:** exclusivamente reservada a la identidad oficial de Guía Local, con autorización y formatos propios.\n\nLos tipos se habilitan individualmente en la ficha del anunciante. El tipo no determina si una prestación es paga, bonificada o gratuita: los valores, descuentos y condiciones económicas pertenecen a Configuración Comercial.\n\nEstas excepciones comprenden:\n\n- Campañas públicas de prevención, salud, educación, seguridad o concientización, excluyendo la propaganda política, partidaria o de gestión gubernamental.\n- Campañas solidarias, colectas, iniciativas comunitarias y actividades de beneficio social promovidas por entidades y organizaciones.\n- Acciones vinculadas directamente con los fines sociales de organizaciones cuya actividad principal tenga ese carácter.\n\nLa condición de entidad u organización sin fines de lucro no habilita automáticamente la promoción de sus actividades habituales de carácter comercial o recaudatorio."},{"titulo":"3. Formatos publicitarios","contenido":"Se ofrecen tres formatos independientes, con valores comerciales diferenciados.\n\n**Carrusel compartido (comercial)**\n\nUna imagen por anunciante en un carrusel de hasta tres anunciantes. Se conserva el identificador comercial de imagen individual, sus valores y derechos.\n\n**Carrusel propio**\n\nUna pieza publicitaria compuesta por un mínimo de 3 y un máximo de 5 imágenes de un mismo anunciante.\n\n**Short**\n\nUna pieza audiovisual en formato vertical, presentada mediante un enlace a YouTube Shorts.\n\nLos formatos comerciales podrán contratarse individualmente o combinarse de acuerdo con las necesidades de cada anunciante. Las campañas de interés público e Institucional Guía Local admiten imagen individual independiente, carrusel propio de 3 a 5 imágenes y Shorts. No participan en carruseles compartidos comerciales ni consumen sus unidades. Cada grupo tiene sus propias autorizaciones y cupos."},{"titulo":"4. Unidades publicitarias","contenido":"Cada unidad publicitaria representa una participación en el sistema de distribución y puede corresponder a cualquiera de los formatos habilitados.\n\nLos anunciantes podrán contratar una o varias unidades publicitarias, de uno o diferentes formatos.\n\nLa cantidad de unidades publicitarias que puede contratar cada anunciante está sujeta a las condiciones comerciales y a la disponibilidad de los espacios publicitarios en las ciudades seleccionadas.\n\nGuía Local establece límites de contratación para mantener una distribución equilibrada y garantizar oportunidades de participación a distintos anunciantes.\n\nLa contratación de varias unidades incrementa la participación relativa del anunciante en la distribución, de acuerdo con las reglas de relevancia, prioridad y rotación, pero no garantiza ubicaciones fijas, apariciones consecutivas ni una cantidad determinada de impresiones."},{"titulo":"5. Disponibilidad publicitaria","contenido":"La cantidad de espacios publicitarios disponibles en cada ciudad se determina en función del volumen de anunciantes publicados y de las condiciones de presentación de cada sección.\n\nLa capacidad publicitaria se calcula considerando los espacios de exhibición disponibles y las unidades contratadas, evitando contrataciones superiores a la disponibilidad.\n\nCuando se alcanza el cupo disponible, se suspenden nuevas contrataciones y podrá habilitarse una lista de espera."},{"titulo":"6. Distribución de la publicidad","contenido":"**Navegación general**\n\nAl recorrer la Guía sin realizar una búsqueda específica, la publicidad comercial se distribuye prioritariamente según el nivel del anunciante:\n\n1. Nivel 6.\n2. Nivel 5.\n\nDentro de cada nivel, las piezas publicitarias participan de una rotación automática que modifica su orden de presentación.\n\nCada dos espacios comerciales se agrega un espacio independiente debajo del segundo, alternando campañas de interés público e Institucional Guía Local. Si sólo hay piezas de uno de esos grupos, rota el grupo disponible. Cada grupo completa la vuelta de sus piezas antes de repetirlas. Si no hay publicidad comercial, se exhiben campañas e institucionales con la frecuencia general configurada, sin consumir cupos comerciales. La continuidad se mantiene entre páginas. No se inserta publicidad entre tarjetas de anunciantes Nivel 6.\n\nCada pieza lleva el encabezado «Publicidad comercial», «Campaña de interés público» o «Institucional Guía Local». La prioridad de los anuncios comerciales pertinentes se conserva.\n\nLa contratación de varias unidades incrementa la participación del anunciante, pero no le otorga una secuencia exclusiva de posiciones. La distribución se mantiene a lo largo de las páginas de navegación.\n\n**Búsquedas específicas**\n\nCuando el usuario realiza una búsqueda, tienen prioridad los espacios publicitarios directamente relacionados con el producto, servicio o actividad buscados, independientemente del nivel del anunciante.\n\nPor ejemplo, ante una búsqueda de carnicerías, la publicidad contratada por un anunciante de ese rubro tendrá prioridad frente a espacios publicitarios de Nivel 6 de actividades no relacionadas.\n\n**Categorías relacionadas**\n\nCuando no existan espacios publicitarios directamente coincidentes, se presentarán aquellos vinculados con la categoría correspondiente.\n\nPor ejemplo, una búsqueda de carnicerías podrá incorporar publicidad relacionada con alimentos y bebidas.\n\n**Publicidad Nivel 6 en búsquedas**\n\nLos anunciantes de Nivel 6 mantienen presencia publicitaria durante las búsquedas específicas, aun cuando sus actividades no correspondan al rubro consultado.\n\nCuando la cantidad de tarjetas de anunciantes sea suficiente, su publicidad se presentará conforme a la distribución habitual.\n\nCuando resulte insuficiente, se utilizará un **carrusel publicitario excepcional que reunirá a todos los anunciantes de Nivel 6 con publicidad comercial activa y habilitada**, sin límite de participantes.\n\nCada anunciante participará con **una única pieza publicitaria**, independientemente de la cantidad de unidades que tenga contratadas.\n\nEste carrusel excepcional es un mecanismo obligatorio de exhibición, no una modalidad de contratación ni el adicional de rotación automática. No está sujeto al límite de tres participantes del carrusel compartido, no admite campañas ni piezas institucionales y no desplaza la publicidad comercial pertinente."},{"titulo":"7. Rotación general","contenido":"Los espacios publicitarios de un mismo nivel y grado de relevancia participan de un sistema de rotación que modifica su orden de presentación.\n\nEste mecanismo forma parte de la distribución habitual y no requiere contratar servicios adicionales."},{"titulo":"8. Adicionales","contenido":"La contratación básica comprende la exhibición publicitaria en la Guía de la ciudad seleccionada.\n\nLos anunciantes podrán incorporar los siguientes servicios adicionales, según su nivel:\n\n**Rotación automática de creatividades — Nivel 6**\n\nPermite alternar diferentes piezas dentro de una misma unidad publicitaria contratada.\n\n- Carrusel compartido: alternancia de 2 a 3 imágenes individuales del mismo anunciante, una por aparición.\n- Carrusel propio: entre 2 y 3 carruseles completos, de 3 a 5 imágenes cada uno.\n\nLa rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas ni admite Shorts. No equivale al carrusel excepcional.\n\n**Cobertura por funcionalidades**\n\nPermite ampliar la exhibición publicitaria a las secciones Eventos y Actividades.\n\nCada funcionalidad adicional se contrata de manera independiente.\n\n**Cobertura geográfica — Nivel 6**\n\nPermite ampliar la exhibición publicitaria a otras ciudades incorporadas a Guía Local.\n\nLa cobertura podrá contratarse mediante:\n\n- Selección individual de ciudades.\n- Cobertura regional, mediante ciudades ubicadas dentro de un radio geográfico determinado.\n- Cobertura provincial, comprendiendo las ciudades disponibles de una provincia.\n- Cobertura nacional, comprendiendo las ciudades disponibles del país.\n\nLas coberturas regionales, provinciales y nacionales se calculan exclusivamente sobre las ciudades incorporadas a la plataforma.\n\nLos importes y las condiciones comerciales dependerán de la cantidad de ciudades seleccionadas y de los beneficios aplicables a cada contratación.\n\nLa relevancia por búsqueda o categoría forma parte de la distribución publicitaria habitual y no constituye un adicional."},{"titulo":"9. Condiciones comerciales","contenido":"Los formatos comerciales de carrusel compartido, carrusel propio y Short tienen valores independientes. El cambio de denominación no altera IDs, importes, descuentos ni derechos históricos.\n\nEl importe de cada contratación se determina según:\n\n- Formato y cantidad de unidades publicitarias.\n- Adicionales seleccionados.\n- Cobertura geográfica y funcionalidades contratadas.\n- Vigencia y condiciones comerciales aplicables.\n\nLas piezas publicitarias deben cumplir las condiciones de publicación y contar con las autorizaciones correspondientes.\n\nLa disponibilidad de publicidad depende de la capacidad existente en cada ciudad y de los espacios habilitados en las diferentes secciones.\n\nGuía Local administra la distribución conforme a estas condiciones, procurando una participación equilibrada entre anunciantes y una presentación pertinente para los usuarios."}];
 /** @param {unknown} raw */
 function commercialSections254(raw=undefined){
  if(raw===undefined)return structuredClone(commercialSeed254);
@@ -10436,8 +10616,8 @@ function netPrice255(/** @type {number} */ base,/** @type {number} */ additional
  return Math.min(original,Math.ceil(Math.max(base-benefit,original*(100-topes.total)/100)));
 }
 function adRight255(/** @type {any} */ admin,/** @type {any} */ catalog){
- const c=publicityContractV101(admin);
- if(!c.habilitada||c.campania_institucional||!c.activas_max)return null;
+ const c=adGrant261(publicityContractV101(admin),'COMERCIAL');
+ if(!c?.habilitada||!c.activas_max)return null;
  const sections=(catalog?.ubicaciones||[]).filter((/** @type {any} */ x)=>c.ubicaciones_ids.includes(String(x.ubicacion_id||x.id))).map((/** @type {any} */ x)=>norm2(adRulesRoot228.GLD_AD_RULES147.section(x)).toUpperCase()).filter(Boolean);
  const f=c.formatos_publicidad||{},images=f.publicidad_imagen||0,own=f.publicidad_carrusel||0,shorts=f.publicidad_short||0;
  return {cities:c.ciudades_ids,sections,images,own,shorts,legacy:Math.max(0,c.activas_max-images-own-shorts),end:c.vigente_hasta,...(c.cobertura_geografica?{scope:c.cobertura_geografica}:{})};
@@ -10869,8 +11049,8 @@ async function gldCerrarContrato185(ctx){
  const effectiveLevel=Object.hasOwn(overrides,'nivel')?String(overrides.nivel):String(body.nivel);
  if(all&&(calculated.cobertura_geografica||contractCities.length>1)&&Number(effectiveLevel)!==6)throw httpError('La cobertura territorial requiere nivel efectivo 6.',403);
  if(calculated.rotacion_creatividades&&Number(effectiveLevel)!==6)return json({success:false,message:'La rotación requiere nivel efectivo 6.'},403);
- if(all>0&&(settings.PUBLICIDAD?.modalidad==='CAMPANIA'||![5,6].includes(Number(effectiveLevel))))return json({success:false,message:'El nivel efectivo no admite publicidad comercial.'},403);
- if(featureEnabled2(previous,'PUBLICIDAD')&&institutionalAdvertising246(previous.nivel)!==institutionalAdvertising246(effectiveLevel))return json({success:false,message:'Revisá la autorización de Publicidad en la ficha antes de cambiar entre nivel institucional y comercial.'},409);
+ if(all>0&&(settings.PUBLICIDAD?.modalidad==='CAMPANIA'||settings.PUBLICIDAD?.tipos_publicidad&&(/** @type {Record<string,any>} */ (settings.PUBLICIDAD.tipos_publicidad)).COMERCIAL?.habilitada!==true||![5,6].includes(Number(effectiveLevel))))return json({success:false,message:'El nivel efectivo no admite publicidad comercial.'},403);
+ if(!settings.PUBLICIDAD?.tipos_publicidad&&featureEnabled2(previous,'PUBLICIDAD')&&institutionalAdvertising246(previous.nivel)!==institutionalAdvertising246(effectiveLevel))return json({success:false,message:'Revisá la autorización de Publicidad en la ficha antes de cambiar entre nivel institucional y comercial.'},409);
  const contracted={ciudades_ids:all?[...contractCities]:[],...(all&&calculated.cobertura_geografica?{cobertura_geografica:calculated.cobertura_geografica}:{}),rotacion_creatividades:calculated.rotacion_creatividades===true,operacion_id:op,anunciante_id:aid,nivel:String(body.nivel),funcionalidades:{...purchased},
   cantidades:{...units},formatos_publicidad:{...formats},adicionales:{...(quoteBody.adicionales||{})},
   cobertura_funcionalidades:{...(quoteBody.cobertura_funcionalidades||{})},
@@ -10903,7 +11083,7 @@ async function gldCerrarContrato185(ctx){
  // Mantener proyecciones existentes: reutilizar el mismo registro efectivo.
  await projectAdvertiserAdmin155({db,cache,aid,doc:saved||{...previous,...patch},extra:patch});
  await cache.put(CITY_BOOK_CONTRACT235+aid,
-  publicityContractV101(saved));
+  publicityContractV101(saved,aid));
  return json({success:true,updated:true,contratacion:contracted,importe:contracted.importe,
   revision_comercial:await commercialRevisionInternal(saved),firestore_writes:ledger?2:1});
 }
@@ -13594,7 +13774,7 @@ function retainAuthorizedParts235(row,parts){
  return [{...row,programacion:kept,...(dates.length?{fecha_desde:dates[0],fecha_hasta:dates.at(-1)}:{})}];
 }
 /** @typedef {Parameters<typeof projectCityBookRows>[0] & {id:string}} GLDPublicProjectionSpec235 */
-/** @typedef {{aid?:string,vip?:boolean,parts?:string[],scope?:GLDRecord228|null,from?:string|null,formato?:string,cta?:string,content?:string,nivel?:unknown,c147?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
+/** @typedef {{aid?:string,vip?:boolean,parts?:string[],scope?:GLDRecord228|null,from?:string|null,formato?:string,tipo_publicidad?:unknown,cta?:string,content?:string,nivel?:unknown,c147?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
 /** @typedef {[string,boolean,string|number|null]|[string,boolean,string|number|null,GLDVetoExtra235]} GLDVetoFact235 */
 /** @typedef {GLDRecord228 & {bloqueado18?:boolean,veto235?:GLDVetoExtra235}} GLDVetoRow235 */
 // Cada hecho es una identidad, una restricción +18, un límite de vigencia y las dependencias propias del registro.
@@ -13634,7 +13814,7 @@ function vetoFact235(def,row){
  }else if(def.module==='publicity'){
   if(!gldPublicacionAdmisible206(row)||text(row.estado).toUpperCase()!=='ACTIVA'||!bool9(row.aprobado))return null;
   const segments=/** @type {GLDRecord228[]} */ (Array.isArray(row.segmentacion)?row.segmentacion:[]);
-  extra={aid:text(row.anunciante_id),formato:text(row.formato),cta:text(row.cta_tipo),content:text(row.contenido_id),nivel:row.nivel??null,c147:row.contrato_version147===147,desde:row.vigente_desde??null,hasta:row.vigente_hasta??null,
+  extra={aid:text(row.anunciante_id),formato:text(row.formato),tipo_publicidad:row.tipo_publicidad??null,cta:text(row.cta_tipo),content:text(row.contenido_id),nivel:row.nivel??null,c147:row.contrato_version147===147,desde:row.vigente_desde??null,hasta:row.vigente_hasta??null,
    segs:segments.filter(activeSeg2).map(seg=>[text(seg.ciudad_id),text(seg.ubicacion_id),text(seg.categoria_id),text(seg.categoria_key)||text(seg.ubicacion_id)+':'+text(seg.categoria_id)])};
  }
  const safe=/** @type {GLDRecord228|null} */ (adultPublic(projected,false));
@@ -13741,13 +13921,13 @@ async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
   if(!ad?.aid)continue;
   const aid=ad.aid,local=(ad.segs||[]).filter(seg=>seg[0]===city&&places.has(seg[1]));
   if(!local.length||!Object.hasOwn(deps,CITY_BOOK_CONTRACT235+aid))continue;
-  const contract=deps[CITY_BOOK_CONTRACT235+aid];
-  if(!contract&&ad.c147)continue;
+  const root=deps[CITY_BOOK_CONTRACT235+aid],type=adPieceType261(root,ad),contract=adGrant261(root,type);
+  if(root&&!contract||!root&&(ad.c147||type!=='COMERCIAL'))continue;
   if(contract?.reglas_version!==147&&!valid({vigente_desde:ad.desde,vigente_hasta:ad.hasta},at))continue;
   if(!adAllowed254(contract,ad.formato,ad.nivel,at))continue;
   const geography=contract?.cobertura_geografica?geoTerritory260(deps[PUBLIC_KEY]):null;
    const segs=local.filter(seg=>adScope254(contract,seg[0],seg[1],geography));
-  if(!segs.length||!advertisingPlacementAllowed154(rules,String(ad.cta),contract?.nivel??ad.nivel,contract?.cobertura_comercial===true))continue;
+  if(!segs.length||!advertisingPlacementAllowed154(rules,String(ad.cta),contract?.nivel??ad.nivel,contract?.cobertura_comercial===true,contract?.campania_institucional===true))continue;
   if(ad.cta==='EVENTO'||ad.cta==='ACTIVIDAD'){
    const field=ad.cta==='EVENTO'?'evento_id':'actividad_id';
    const original=(await linked(ad.cta)).find(row=>row[field]===ad.content);
@@ -18470,7 +18650,7 @@ var GLD_BUSINESS143=(()=>{
   if(!['/promos','/publicidad','/actividades','/superadmin/promos','/superadmin/publicidad','/superadmin/publications/recent','/superadmin/moderation/resolve','/superadmin/adult-review','/superadmin/publications/blocked'].includes(path))return null;
   const body=await GLD_ACTIONS138.readJson(request),action=String(body.action||body.accion||'').toLowerCase();
   const admin=path.startsWith('/superadmin/'),promo=path.endsWith('/promos'),activity=path==='/actividades';
-  const actions=admin?(promo?['pausar','reanudar','borrar','aprobar','rechazar']:['pausar','eliminar','bloquear','suspender','levantar_restriccion']):(promo?['createpromo','updatepromo','deletepromo']:activity?['guardar','eliminar','pausar','reanudar','renovar']:['guardar','actualizar_activos','eliminar']);
+  const actions=admin?(promo?['pausar','reanudar','borrar','aprobar','rechazar']:['pausar','eliminar','bloquear','suspender','levantar_restriccion',...(path==='/superadmin/publicidad'?['rectificar_tipo']:[])]):(promo?['createpromo','updatepromo','deletepromo']:activity?['guardar','eliminar','pausar','reanudar','renovar']:['guardar','actualizar_activos','eliminar']);
   const common=path==='/superadmin/publications/recent';
   const reviewKind=({ACTIVIDAD:'actividades',PROMO:'promos',PUBLICIDAD:'publicidades',ANUNCIO:'anunciantes',ANUNCIANTE:'anunciantes'})[String(body.tipo||'').toUpperCase()];
   const review=reviewKind&&(path==='/superadmin/moderation/resolve'&&reviewKind==='actividades'||['/superadmin/adult-review','/superadmin/publications/blocked'].includes(path));
@@ -18538,7 +18718,7 @@ var GLD_BUSINESS143=(()=>{
  /** @param {Pick<GLDCommonPorts228,'aid'> & {db:Pick<GLDSourceDb228,'get'>,cache:Pick<GLDCachePort228,'get'|'put'>}} options */
  async function restoreContract({db,cache,aid}){
   const admin=await db.get('anunciantes_administracion',aid);if(!admin)return;
-  const next=publicityContractV101(admin),key=CITY_BOOK_CONTRACT235+aid;
+  const next=publicityContractV101(admin,aid),key=CITY_BOOK_CONTRACT235+aid;
   if(!equal(await cache.get(key),next))await cache.put(key,next);
  }
  return {dispatch,journal,equal,quotaError,restoreContract,trusted};
@@ -18713,8 +18893,9 @@ GldPublicCache119.prototype.replayBusiness143=async function(/** @type {GLDBusin
   else if(receipt.kind==='promos')Object.assign(result,{promo:saved[0]||null,promo_id:receipt.refs[0]?.id});
   else{
    const [state,admin]=await Promise.all([db.get('publicidad_estado',command.aid),db.get('anunciantes_administracion',command.aid)]);
-   Object.assign(result,{publicidad:saved[0]||null,publicidad_id:receipt.refs[0]?.id,cambios_activos:publicityUsageV101(state,publicityContractV101(admin||{}))});
+   Object.assign(result,{publicidad:saved[0]||null,publicidad_id:receipt.refs[0]?.id,cambios_activos:publicityUsageV101(state,publicityContractV101(admin||{},command.aid))});
    if(receipt.action==='actualizar_activos')Object.assign(result,{publicidades:await db.queryEqual('publicidades','anunciante_id',command.aid,500),sin_cambios:false,cambios:receipt.refs.length});
+   if(receipt.action==='rectificar_tipo')Object.assign(result,{rectificadas:receipt.refs.map(r=>r.id),renovaciones_consumidas:0});
   }
   report.status=200;const {totals}=finishObservationV42(report);report.consumption=consumption136(report);
   return json(result,200,{'X-GLD-Worker-Version':WORKER_VERSION,'X-GLD-Request-Id':report.request_id,'X-GLD-Read-Calls':String(totals.read_calls),'X-GLD-Write-Calls':'0','X-GLD-Delete-Calls':'0','X-GLD-Source':'business-replay','X-GLD-Consumption':encodeURIComponent(JSON.stringify(report.consumption))});

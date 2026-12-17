@@ -20,7 +20,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    const policy=policyWorker.functionalRulesView258({}).contratacion;
    const result=await page.evaluate(async ({seed,policy})=>{
     GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
-    GH_AD_CAMPAIGN_SUPPORTED246=false;
+    GH_AD_TYPES_SUPPORTED261=false;GH_AD_OWNER261=false;
     ANUNCIANTE_CIUDADES=['D'];
     const host=document.getElementById('detalle'),out=[];
     for(const nivel of [1,2]){
@@ -29,11 +29,21 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
      const card=host.querySelector('[data-anu-fun="PUBLICIDAD"]').closest('.function-card');
      const enabled=card.querySelector('[data-anu-fun="PUBLICIDAD"]');
      const before=!enabled.checked&&!ghFunctionPayload_(false).PUBLICIDAD;
-     const formats=[...card.querySelectorAll('[data-gh-ad-flag]')].map(x=>x.dataset.ghAdFlag).sort();
-     enabled.checked=true;GH_AD_EDITED147=true;
-     let blocked=false;try{ghFunctionPayload_()}catch(e){blocked=card.querySelector('[data-gh-function-error]').textContent.includes('Worker instalado')}
-     out.push({nivel,before,formats,blocked,positions:card.querySelectorAll('[data-gh-field="posiciones"]').length});
+     const campaign=card.querySelector('[data-gh-ad-type261="INTERES_PUBLICO"]'),commercial=card.querySelector('[data-gh-ad-type261="COMERCIAL"]'),institutional=card.querySelector('[data-gh-ad-type261="INSTITUCIONAL_GUIA_LOCAL"]');
+     const formats=[...campaign.querySelectorAll('[data-gh-ad-flag]')].map(x=>x.dataset.ghAdFlag).sort();
+     const commercialFormats=[...commercial.querySelectorAll('[data-gh-unidades256]')].map(x=>x.dataset.ghUnidades256).sort();
+     const labels=campaign.textContent.includes('Imagen individual independiente')&&campaign.textContent.includes('Carrusel propio de 3 a 5 imágenes')&&commercial.textContent.includes('Carrusel compartido')&&!commercial.textContent.includes('Imagen individual independiente');
+     const reserved=institutional.querySelector('[data-gh-ad-enabled261]').disabled&&!institutional.querySelector('[data-gh-ad-flag]');
+     enabled.checked=true;campaign.querySelector('[data-gh-ad-enabled261]').checked=true;GH_AD_EDITED147=true;
+     let blocked=false;try{ghFunctionPayload_()}catch(e){blocked=card.querySelector('[data-gh-function-error]').textContent.includes('debe instalarse el Worker')}
+     out.push({nivel,before,formats,commercialFormats,labels,reserved,blocked,positions:campaign.querySelectorAll('[data-gh-field="posiciones"],[data-gh-unidades256]').length});
     }
+    GH_AD_TYPES_SUPPORTED261=true;GH_AD_OWNER261=true;
+    host.innerHTML=ghFunctionEditor_({nivel:6,funcionalidades:'PUBLICIDAD',funcionalidades_config:{}},[],{});
+    ghMountProvincePickers_();
+    const ownerInstitutional=host.querySelector('[data-gh-ad-type261="INSTITUCIONAL_GUIA_LOCAL"]');
+    const ownerFormats=[...ownerInstitutional.querySelectorAll('[data-gh-ad-flag]')].map(x=>x.dataset.ghAdFlag).sort();
+    const ownerInstitutionalAllowed=!ownerInstitutional.querySelector('[data-gh-ad-enabled261]').disabled&&ownerInstitutional.textContent.includes('Imagen individual independiente')&&ownerInstitutional.textContent.includes('Carrusel propio de 3 a 5 imágenes')&&!ownerInstitutional.querySelector('[data-gh-field="posiciones"],[data-gh-unidades256]');
     const catalogHost=document.getElementById('cfgFuncionalidades'),adPanel=document.getElementById('ghPublicidadAdicionalesCfg176');
     GH_FUNC_GLOBAL166={contratacion:policy,reglas:{PUBLICIDAD:{activo:true,activas_max:5,guardadas_max:9}}};
     ghRenderFuncionesUnificadas166(catalogHost,[]);
@@ -95,9 +105,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176();ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
-    return {out,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
+    return {out,ownerFormats,ownerInstitutionalAllowed,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
    },{seed:JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]),policy});
-   for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_imagen','permite_short']);assert(row.blocked);assert.equal(row.positions,0);}
+   for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_carrusel','permite_imagen','permite_short']);assert.deepEqual(row.commercialFormats,['publicidad_carrusel','publicidad_imagen','publicidad_short']);assert(row.labels);assert(row.reserved);assert(row.blocked);assert.equal(row.positions,0);}
+   assert.deepEqual(result.ownerFormats,['permite_carrusel','permite_imagen','permite_short']);assert(result.ownerInstitutionalAllowed,'titular institucional width '+width);
    for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    // Evidencia del candidato real con configuración aislada de prueba; ninguna escritura productiva.
@@ -143,6 +154,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const gh=await page.evaluate(()=>{const cfg=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(cfg);return cfg;});
   assert.equal(gh.posiciones,3);assert.equal(gh.activas_max,5);assert.deepEqual(gh.ubicaciones_ids.sort(),['E','U']);assert.equal(await page.locator('[data-gh-ad-choice="ubicaciones_ids"][value="P"]').count(),0);
   await page.locator('[data-gh-unidades256="publicidad_imagen"]').fill('6');
+  await page.evaluate(()=>{GH_AD_TYPES_SUPPORTED261=true;ghContractChanged_(document.querySelector('[data-gh-ad-type261="COMERCIAL"] [data-gh-ad-any="ciudades_ids"]'));});
   assert.deepEqual(await page.evaluate(()=>{const c=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(c);return c.formatos_publicidad}),{publicidad_imagen:6,publicidad_carrusel:0,publicidad_short:0});
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2);assert(!overflow,'GH horizontal overflow '+width);
   await page.screenshot({path:'/tmp/publicidad147-gh-'+width+'.png',fullPage:true});
@@ -150,9 +162,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    ANUNCIANTE_CIUDADES=['D'];
    document.body.innerHTML=ghFunctionEditor_({nivel:5,funcionalidades:'',funcionalidades_config:{}},[],{});
    ghMountProvincePickers_();
-   const result={allCities:document.querySelector('[data-gh-ad-any="ciudades_ids"]').checked,cities:[...document.querySelectorAll('[data-gh-ad-choice="ciudades_ids"]:checked')].map(x=>x.value),locations:[...document.querySelectorAll('[data-gh-ad-choice="ubicaciones_ids"]:checked')].map(x=>x.value),legacyUntouched:!ghFunctionPayload_().PUBLICIDAD};
+   const commercial=document.querySelector('[data-gh-ad-type261="COMERCIAL"]');
+   const result={allCities:commercial.querySelector('[data-gh-ad-any="ciudades_ids"]').checked,cities:[...commercial.querySelectorAll('[data-gh-ad-choice="ciudades_ids"]:checked')].map(x=>x.value),locations:[...commercial.querySelectorAll('[data-gh-ad-choice="ubicaciones_ids"]:checked')].map(x=>x.value),legacyUntouched:!ghFunctionPayload_().PUBLICIDAD};
    document.querySelector('[data-anu-fun="PUBLICIDAD"]').checked=true;
-   document.querySelector('[data-gh-unidades256="publicidad_imagen"]').value='1';
+   commercial.querySelector('[data-gh-ad-enabled261]').checked=true;
+   commercial.querySelector('[data-gh-unidades256="publicidad_imagen"]').value='1';
    document.querySelector('[data-gh-ad-date="vigente_desde"]').value="2026-11-01";document.querySelector('[data-gh-ad-date="vigente_hasta"]').value="2026-11-14";
    ghContractChanged_(document.querySelector('[data-gh-ad-any="ciudades_ids"]'));
    result.version=ghFunctionPayload_().PUBLICIDAD.reglas_version;

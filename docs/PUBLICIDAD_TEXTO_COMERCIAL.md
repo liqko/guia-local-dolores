@@ -10,11 +10,15 @@ Su distribución considera el nivel del anunciante, la relevancia de las búsque
 
 La contratación no garantiza una ubicación fija ni una cantidad determinada de visualizaciones.
 
-### 2. Anunciantes habilitados
+### 2. Tipos de publicidad y autorizaciones
 
-La publicidad está disponible para anunciantes de los niveles **5 y 6**.
+**Publicidad comercial:** anunciantes de niveles 5 y 6 según las condiciones comerciales y los derechos históricos vigentes.
 
-Excepcionalmente, podrán autorizarse campañas de anunciantes de los niveles **1 (organismos gubernamentales) y 2 (entidades y organizaciones)**, cuando tengan una finalidad comunitaria o de interés público.
+**Campañas de interés público:** requieren autorización individual por su finalidad comunitaria o de interés público. Pueden coexistir con publicidad comercial; los niveles 1 y 2 conservan sus autorizaciones excepcionales.
+
+**Institucional Guía Local:** exclusivamente reservada a la identidad oficial de Guía Local, con autorización y formatos propios.
+
+Los tipos se habilitan individualmente en la ficha del anunciante. El tipo no determina si una prestación es paga, bonificada o gratuita: los valores, descuentos y condiciones económicas pertenecen a Configuración Comercial.
 
 Estas excepciones comprenden:
 
@@ -28,9 +32,9 @@ La condición de entidad u organización sin fines de lucro no habilita automát
 
 Se ofrecen tres formatos independientes, con valores comerciales diferenciados.
 
-**Imagen individual**
+**Carrusel compartido (comercial)**
 
-Una imagen publicitaria que participa de un carrusel compartido con publicidad de otros anunciantes, con un máximo de tres participantes y una pieza por anunciante.
+Una imagen por anunciante en un carrusel de hasta tres anunciantes. Se conserva el identificador comercial de imagen individual, sus valores y derechos.
 
 **Carrusel propio**
 
@@ -40,7 +44,7 @@ Una pieza publicitaria compuesta por un mínimo de 3 y un máximo de 5 imágenes
 
 Una pieza audiovisual en formato vertical, presentada mediante un enlace a YouTube Shorts.
 
-Los formatos podrán contratarse individualmente o combinarse de acuerdo con las necesidades de cada anunciante.
+Los formatos comerciales podrán contratarse individualmente o combinarse de acuerdo con las necesidades de cada anunciante. Las campañas de interés público e Institucional Guía Local admiten imagen individual independiente, carrusel propio de 3 a 5 imágenes y Shorts. No participan en carruseles compartidos comerciales ni consumen sus unidades. Cada grupo tiene sus propias autorizaciones y cupos.
 
 ### 4. Unidades publicitarias
 
@@ -73,9 +77,9 @@ Al recorrer la Guía sin realizar una búsqueda específica, la publicidad comer
 
 Dentro de cada nivel, las piezas publicitarias participan de una rotación automática que modifica su orden de presentación.
 
-Las campañas comunitarias o de interés público excepcionalmente autorizadas para los niveles 1 y 2 se intercalan en esta distribución mediante un mecanismo de rotación, sin quedar relegadas al final de la publicidad comercial.
+Cada dos espacios comerciales se agrega un espacio independiente debajo del segundo, alternando campañas de interés público e Institucional Guía Local. Si sólo hay piezas de uno de esos grupos, rota el grupo disponible. Cada grupo completa la vuelta de sus piezas antes de repetirlas. Si no hay publicidad comercial, se exhiben campañas e institucionales con la frecuencia general configurada, sin consumir cupos comerciales. La continuidad se mantiene entre páginas. No se inserta publicidad entre tarjetas de anunciantes Nivel 6.
 
-Su participación no implica posiciones fijas ni altera la prioridad de los anuncios directamente relacionados con las búsquedas.
+Cada pieza lleva el encabezado «Publicidad comercial», «Campaña de interés público» o «Institucional Guía Local». La prioridad de los anuncios comerciales pertinentes se conserva.
 
 La contratación de varias unidades incrementa la participación del anunciante, pero no le otorga una secuencia exclusiva de posiciones. La distribución se mantiene a lo largo de las páginas de navegación.
 
@@ -97,11 +101,11 @@ Los anunciantes de Nivel 6 mantienen presencia publicitaria durante las búsqued
 
 Cuando la cantidad de tarjetas de anunciantes sea suficiente, su publicidad se presentará conforme a la distribución habitual.
 
-Cuando resulte insuficiente, se utilizará un **carrusel publicitario excepcional que reunirá a todos los anunciantes de Nivel 6 con publicidad activa y habilitada**, sin límite de participantes.
+Cuando resulte insuficiente, se utilizará un **carrusel publicitario excepcional que reunirá a todos los anunciantes de Nivel 6 con publicidad comercial activa y habilitada**, sin límite de participantes.
 
 Cada anunciante participará con **una única pieza publicitaria**, independientemente de la cantidad de unidades que tenga contratadas.
 
-Este carrusel excepcional no está sujeto al límite de tres participantes establecido para el carrusel publicitario compartido y no desplaza la publicidad directamente relacionada con la búsqueda.
+Este carrusel excepcional es un mecanismo obligatorio de exhibición, no una modalidad de contratación ni el adicional de rotación automática. No está sujeto al límite de tres participantes del carrusel compartido, no admite campañas ni piezas institucionales y no desplaza la publicidad comercial pertinente.
 
 ### 7. Rotación general
 
@@ -119,10 +123,10 @@ Los anunciantes podrán incorporar los siguientes servicios adicionales, según 
 
 Permite alternar diferentes piezas dentro de una misma unidad publicitaria contratada.
 
-- Imagen individual: entre 2 y 3 imágenes.
+- Carrusel compartido: alternancia de 2 a 3 imágenes individuales del mismo anunciante, una por aparición.
 - Carrusel propio: entre 2 y 3 carruseles completos, de 3 a 5 imágenes cada uno.
 
-La rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas.
+La rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas ni admite Shorts. No equivale al carrusel excepcional.
 
 **Cobertura por funcionalidades**
 
@@ -149,7 +153,7 @@ La relevancia por búsqueda o categoría forma parte de la distribución publici
 
 ### 9. Condiciones comerciales
 
-Los formatos de imagen individual, carrusel propio y Short tienen valores independientes.
+Los formatos comerciales de carrusel compartido, carrusel propio y Short tienen valores independientes. El cambio de denominación no altera IDs, importes, descuentos ni derechos históricos.
 
 El importe de cada contratación se determina según:
 
