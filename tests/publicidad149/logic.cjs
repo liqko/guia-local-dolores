@@ -25,7 +25,7 @@ function gh150Checks(html,markdown,assert){
  const formats=make(range('function ghPublicidadFormats_(','function ghPublicidadFormatsChanged_('),['esc'],[esc],'ghPublicidadFormats_');
  assert.ok(formats({},false).includes('Carrusel propio de 3 a 5 imágenes'));
  for(const level of [1,2]){
-  const out=formats({},true);assert.ok(out.includes('permite_imagen')&&out.includes('permite_short')&&!out.includes('permite_carrusel'),'campaign '+level);
+  const out=formats({},true);assert.ok(out.includes('permite_imagen')&&out.includes('permite_short')&&out.includes('permite_carrusel'),'campaign '+level);
  }
  const level=make(range('function ghEsNivelCampania150(','function ghFunctionEditor_('),['GH_CATALOG_CACHE','GLD_CLASSIFICATION'],[{niveles_anunciante:[{id:'N1',numero:1},{id:'N2',numero:2},{id:'N6',numero:6}]},{ids:x=>[x.id],levelNumber:x=>x.numero}],'ghEsNivelCampania150');
  assert.equal(level('N1'),true);assert.equal(level('N2'),true);assert.equal(level(1),true);assert.equal(level('N6'),false);
@@ -92,6 +92,8 @@ console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, t
  const placement=ctx.GLD_PUBLICIDAD.pageSlots(5,5,3);
  assert.equal(placement.offset,1);assert.equal(placement.slots,2);assert.equal(placement.index(1),0);assert.equal(placement.index(4),1);
  assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:true,permite_short:false,permite_carrusel:false}));
+ assert.doesNotThrow(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:false,permite_short:false,permite_carrusel:true}));
+ assert.throws(()=>R.validate({...cfg,modalidad:'CAMPANIA',posiciones:0,permite_imagen:false,permite_short:false,permite_carrusel:false}));
  console.log('PASS publicidad 255 · composición, Shorts, rotación, campañas y continuidad');
 }
 
