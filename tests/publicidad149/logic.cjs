@@ -38,9 +38,9 @@ function gh150Checks(html,markdown,assert){
  assert.ok(!ad.levels('funcionalidad','publicidad').includes('Nivel 2'));
  assert.equal(JSON.stringify(ad.quote('funcionalidad','publicidad')),JSON.stringify([1,2,5,6]));
  const source=range('function ghTextoComercialFuente150(','function ghEsAdPublicidad176(');
- const state={precios:{}},rows=[];
- const document={getElementById:()=>({querySelectorAll:()=>rows})};
- const editor=make(source,['GH_PRECIOS_ESTADO162','document','esc','ghCommercialPermission125'],[state,document,esc,()=>true],'({source:ghTextoComercialFuente150,read:ghTextoComercialLeer150})');
+ const state={precios:{}},fieldContract={value:''};
+ const document={getElementById:id=>id==='ghTextoComercialDocumento265'?fieldContract:null};
+ const editor=make(source,['GH_PUBLICIDAD_EDICION265','document','esc','ghCommercialPermission125'],[state,document,esc,()=>true],'({source:ghTextoComercialFuente150,read:ghTextoComercialLeer150,encode:ghTextoComercialDocumento265})');
  state.precios.texto_comercial=JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]);
  const seed=editor.source(),headings=[...markdown.matchAll(/^### (.+)$/gm)];
  assert.equal(seed.length,headings.length);
@@ -48,13 +48,13 @@ function gh150Checks(html,markdown,assert){
   assert.equal(seed[i].titulo,headings[i][1]);
   assert.equal(seed[i].contenido,markdown.slice(headings[i].index+headings[i][0].length,headings[i+1]?.index??markdown.length).trim());
  }
- const row=x=>({querySelector:q=>({value:q.includes('titulo')?x.titulo:x.contenido})});
- rows.push(...seed.map(row));
+ fieldContract.value=editor.encode(seed);
  assert.deepEqual(editor.read(),seed);delete state.precios.texto_comercial;
- rows.reverse();assert.throws(()=>editor.read(),/Falta el catálogo/);
+ const reversed=seed.slice().reverse();fieldContract.value=editor.encode(reversed);assert.throws(()=>editor.read(),/Falta el contrato vigente/);
  state.precios.texto_comercial=seed;
  assert.equal(editor.read()[0].titulo,seed[seed.length-1].titulo);
- rows.pop();assert.equal(editor.read().length,seed.length-1);
+ fieldContract.value=editor.encode(reversed.slice(0,-1));assert.equal(editor.read().length,seed.length-1);
+ fieldContract.value='';assert.throws(()=>editor.read(),/No se permite vaciar el contrato/);
  const pub={nombre:'Cobertura',descripcion:'',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:100,descuento_porcentaje:null,descuento_texto:'',modalidad_cobro:'funcionalidad_destino',activo:true};
  const historical={...pub,asociacion_tipo:'nivel',asociacion_id:'6'};
  const prices={precios:{adicionales:{AD_TEST01:pub,AD_TEST02:historical}}};
@@ -63,7 +63,7 @@ function gh150Checks(html,markdown,assert){
  let mode='funcionalidad_destino',amount='100';
  const field=q=>{const k=q.match(/data-ad-campo176="([^"]+)"/)?.[1];const values={nombre:'Cobertura',descripcion:'',importe:amount,descuento_porcentaje:'',descuento_texto:'',modalidad_cobro:mode};return k==='activo'?{checked:true}:Object.hasOwn(values,k)?{value:values[k]}:null;};
  const dom={querySelectorAll:q=>q.includes('data-adicional-precio176')?[price]:[definition]};
- const read=make(range('function ghAdLeer176(','function ghAdConfigAbrir176('),['GH_PRECIOS_ESTADO162','document','ghEsAdPublicidad176','ghAdNivelesPublicitarios150','structuredClone'],[prices,dom,x=>x.asociacion_id==='publicidad',()=>[5,6],x=>JSON.parse(JSON.stringify(x))],'ghAdLeer176');
+ const read=make(range('function ghAdLeer176(','async function ghAdConfigAbrir176('),['GH_PUBLICIDAD_EDICION265','document','ghEsAdPublicidad176','ghAdNivelesPublicitarios150','structuredClone'],[prices,dom,x=>x.asociacion_id==='publicidad',()=>[5,6],x=>JSON.parse(JSON.stringify(x))],'ghAdLeer176');
  assert.equal(JSON.stringify(read()),JSON.stringify(prices.precios.adicionales));
  amount='200';assert.equal(read().AD_TEST01.importe,200);assert.equal(JSON.stringify(read().AD_TEST02),JSON.stringify(historical));
  mode='contratacion';assert.throws(()=>read(),/sin cambiar el importe ni el descuento/);amount='100';assert.deepEqual(read().AD_TEST01.niveles_habilitados,[6]);assert.equal(read().AD_TEST01.modalidad_cobro,mode);assert.equal(read().AD_TEST01.importe,100);
@@ -110,7 +110,7 @@ async function presentation150(read,assert){
  new Function('document','GH_PRECIOS_ESTADO162','GH_COBERTURA_DESTINOS183','esc',range('function ghCotizarAdicionalesArmar181','let GH_COTIZA_SEQ173')+';ghCotizarAdicionalesArmar181();')({getElementById:()=>host},state,[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'},{id:'PROMOCIONES',nombre:'Promociones'}],s=>String(s??''));
  assert(host.innerHTML.includes('type="checkbox" value="1" data-gh-adicional181="ROT"'));assert(host.innerHTML.includes('checked disabled> Guía'));assert(!host.innerHTML.includes('Promociones'));
  const sent=[],inputs=[],nodes=new Map(),doc={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}};
- const save=new Function('document','GH_PRECIOS_ESTADO162','GH_PRECIOS_ESQUEMA162','ghCommercialPermission125','ghLeerPrecioCampo162','ghAdLeer176','ghTextoComercialLeer150','ghAdminRequest_','ghRenderResumenFuncionesVentas','ghRenderResumenNiveles108','ghAdRender176','GH_FIXED_PACKET169','structuredClone',range('const GH_PRECIOS_SEGMENTOS162','async function ghCargarPrecios162')+';return ghGuardarTodosPrecios162;')(doc,state,['eventos_vip','publicidad_imagen'],()=>true,(key)=>{inputs.push(key);return {importe:100};},()=>{throw Error('No leer borrador ajeno');},()=>{throw Error('No leer texto ajeno');},async(path,payload)=>{sent.push({path,payload});return {success:true,revision:8,updated:true};},()=>{},()=>{},()=>{},null,x=>JSON.parse(JSON.stringify(x)));
+ const save=new Function('document','GH_PRECIOS_ESTADO162','GH_PRECIOS_ESQUEMA162','ghCommercialPermission125','ghLeerPrecioCampo162','ghAdLeer176','ghTextoComercialLeer150','ghAdminRequest_','ghRenderResumenFuncionesVentas','ghRenderResumenNiveles108','ghAdRender176','GH_FIXED_PACKET169','structuredClone','GH_PUBLICIDAD_EDICION265','GH_PUBLICIDAD_CARGANDO265',range('const GH_PRECIOS_SEGMENTOS162','async function ghCargarPrecios162')+';return ghGuardarTodosPrecios162;')(doc,state,['eventos_vip','publicidad_imagen'],()=>true,(key)=>{inputs.push(key);return {importe:100};},()=>{throw Error('No leer borrador ajeno');},()=>{throw Error('No leer texto ajeno');},async(path,payload)=>{sent.push({path,payload});return {success:true,revision:8,updated:true};},()=>{},()=>{},()=>{},null,x=>JSON.parse(JSON.stringify(x)),null,false);
  await save('niveles');assert.equal(sent.length,1,doc.getElementById('ghTodosPreciosStatus162').textContent);assert.equal(sent[0].payload.revision,7);assert.equal(sent[0].payload.precios.funcionalidades.eventos_vip.importe,40);assert.equal(sent[0].payload.precios.adicionales.ROT.importe,20);assert.equal(inputs.length,6);
  await save('niveles');assert.equal(sent.length,1);
  console.log('PASS #150 presentación compartida, contratación binaria, cobertura y guardado aislado sin escrituras redundantes');
