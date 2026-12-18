@@ -1062,7 +1062,7 @@ async function rectifyPublicity261({db,cache,id,body}){
   const p=rows.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid)||own.find((/** @type {any} */ x)=>text(x.publicidad_id||x.id)===pid);
   if(!p||!adCount254(counts,aid,grant,p.formato))throw httpError('La autorización no conserva el cupo activo.',409);
  }
- const snapshot={aid,profile:profile.updateTime,admin:admin.updateTime,state:options.updateTime||null,pieces:versions.map((/** @type {any} */ v)=>v.updateTime),library:own.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p.tipo_publicidad||'',p.formato,p.estado]).sort((/** @type {any} */ a,/** @type {any} */ b)=>a[0].localeCompare(b[0]))};
+ const snapshot={aid,profile:profile.updateTime,admin:admin.updateTime,state:options.updateTime||null,pieces:versions.map((/** @type {any} */ v)=>v.updateTime),relations,library:own.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p.tipo_publicidad||'',p.formato,p.estado]).sort((/** @type {any} */ a,/** @type {any} */ b)=>a[0].localeCompare(b[0]))};
  const revision=await fieldRevisionInternal(snapshot,Object.keys(snapshot));
  const result={success:true,revision,anunciante_id:aid,tipo_publicidad:type,publicidades:ids,renovaciones_consumidas:0};
  if(!body.confirmar)return json({...result,confirmacion_requerida:true});
@@ -2394,10 +2394,11 @@ var revision = (/** @type {GLDRecord228|null|undefined} */ row) => text6(row?.ac
 async function getPreparedRelationsV1({ cache, type, id: id4, current, load }) {
   if(type==="event" && Number(current?.programacion_version)===2 && Array.isArray(current?.programacion))return current.programacion;
   if(type==="activity" && Number(current?.horarios_version)===2 && Array.isArray(current?.horarios))return current.horarios;
-  if(Number(current?.relaciones_version)===2&&type==='publicity-media'&&Array.isArray(current?.media))return current.media;
-  if(Number(current?.relaciones_version)===2&&type==='publicity-seg'&&Array.isArray(current?.segmentacion))return current.segmentacion;
+  const publicity=type==='publicity-media'||type==='publicity-seg';
+  const embedded=type==='publicity-media'?current?.media:current?.segmentacion;
+  if(publicity&&Number(current?.relaciones_version)===2&&Array.isArray(embedded)&&embedded.length)return embedded;
   const packet2 = await cache.get(key(type, id4));
-  if (packet2 && packet2.revision === revision(current) && packet2.data) return packet2.data;
+  if (packet2 && packet2.revision === revision(current) && packet2.data&&(!publicity||Array.isArray(packet2.data)&&packet2.data.length)) return packet2.data;
   return load();
 }
 /**
@@ -2406,7 +2407,8 @@ async function getPreparedRelationsV1({ cache, type, id: id4, current, load }) {
 async function putPreparedRelationsV1({ cache, type, id: id4, next, data }) {
   if(type==='event'&&next&&Number(next.programacion_version)===2&&Array.isArray(next.programacion))return;
   if(type==='activity'&&next&&Number(next.horarios_version)===2&&Array.isArray(next.horarios))return;
-  if(['publicity-media','publicity-seg'].includes(type)&&Number(next?.relaciones_version)===2)return;
+  const embedded=type==='publicity-media'?next?.media:next?.segmentacion;
+  if(['publicity-media','publicity-seg'].includes(type)&&Number(next?.relaciones_version)===2&&Array.isArray(embedded)&&embedded.length)return;
   if(!next){
     if(!cache.get)throw Error('Falta lectura de la proyección preparada.');
     if(await cache.get(key(type,id4))){
@@ -10268,6 +10270,11 @@ async function gldRutaPreciosAdmin162(ctx){
  if(new TextEncoder().encode(JSON.stringify(next)).length>800000)return json({success:false,message:'Catálogo comercial demasiado extenso.'},400);
  if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
   return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
+ for(const [id,prior] of Object.entries(current.precios.adicionales)){
+  const proposed=next.adicionales[id];
+  if(!proposed)return json({success:false,message:'No se permite eliminar el adicional existente '+id+'.'},400);
+  if(prior.modalidad_cobro!==proposed.modalidad_cobro&&['contratacion','ciudad_destino','funcionalidad_destino'].includes(proposed.modalidad_cobro)&&['importe','descuento_porcentaje','descuento_texto'].some(k=>!GLD_BUSINESS143.equal(prior[k],proposed[k])))return json({success:false,message:'Rectificá la modalidad del adicional sin cambiar el importe ni el descuento: '+id+'.'},400);
+ }
  if(JSON.stringify(current.precios)===JSON.stringify(next))
   return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0});
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};

@@ -94,6 +94,9 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     mode.value='contratacion';ghAdModo183(mode);
     const edited=ghAdLeer176(),changed=edited[id];
     const rotationSaved=wasUnit&&Object.keys(edited).length===2&&changed.modalidad_cobro==='contratacion'&&changed.importe===75&&changed.descuento_porcentaje===10&&changed.descuento_texto==='Prueba'&&changed.niveles_habilitados.join(',')==='6';
+    const geo='AD_C9C054A269FB43F1857F';GH_PRECIOS_ESTADO162.precios.adicionales[geo]={...original,nombre:'Cobertura geográfica',importe:50};ghAdRender176();
+    const geoMode=document.querySelector('[data-adicional-id176="'+geo+'"] [data-ad-campo176="modalidad_cobro"]');geoMode.value='ciudad_destino';ghAdModo183(geoMode);
+    const geoEdited=ghAdLeer176()[geo];const geographicSaved=geoEdited.modalidad_cobro==='ciudad_destino'&&geoEdited.importe===50&&geoEdited.descuento_porcentaje===10&&geoEdited.niveles_habilitados.join(',')==='6';delete GH_PRECIOS_ESTADO162.precios.adicionales[geo];
     delete GH_PRECIOS_ESTADO162.precios.adicionales[id];ghAdRender176();
     ghAdicionalCrear176();document.querySelector('[data-adicional-id176] button').click();
     const cancelled=JSON.stringify(ghAdLeer176())===JSON.stringify({HIST:historical});
@@ -105,11 +108,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     GH_ADMIN_ACCESS={rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.consultar']}};
     ghRenderValoresFuncionalidades_();ghAdRender176();ghAdicionalCrear176();ghTextoComercialAgregar150();
     const readOnly=!document.querySelector('[data-adicional-id176]')&&[...document.querySelectorAll('[data-gh-texto-titulo150]')].every(x=>x.readOnly)&&document.querySelectorAll('[data-gh-texto-apartado150]').length===count;
-    return {out,ownerFormats,ownerInstitutionalAllowed,confirmed,rotationSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
+    return {out,ownerFormats,ownerInstitutionalAllowed,confirmed,rotationSaved,geographicSaved,cancelled,count,added,restored,readOnly,publicidadMontada,guardadoEnSegmento,caps257,overflow:document.documentElement.scrollWidth>innerWidth+2};
    },{seed:JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]),policy});
    for(const row of result.out){assert(row.before);assert.deepEqual(row.formats,['permite_carrusel','permite_imagen','permite_short']);assert.deepEqual(row.commercialFormats,['publicidad_carrusel','publicidad_imagen','publicidad_short']);assert(row.labels);assert(row.reserved);assert(row.blocked);assert.equal(row.positions,0);}
    assert.deepEqual(result.ownerFormats,['permite_carrusel','permite_imagen','permite_short']);assert(result.ownerInstitutionalAllowed,'titular institucional width '+width);
-   for(const key of ['confirmed','rotationSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
+   for(const key of ['confirmed','rotationSaved','geographicSaved','cancelled','added','restored','readOnly','publicidadMontada','guardadoEnSegmento','caps257'])assert(result[key],key+' width '+width);
    assert.equal(result.count,9);assert(!result.overflow,'GH horizontal overflow '+width);
    // Evidencia del candidato real con configuración aislada de prueba; ninguna escritura productiva.
    await page.goto('http://127.0.0.1:8147/plataforma/administracion.html',{waitUntil:'domcontentloaded',timeout:20000});

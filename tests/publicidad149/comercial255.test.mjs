@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -452,4 +452,34 @@ test('262 · condiciones efectivas por tipo y proyección de excepciones de la f
  assert.throws(()=>w.adValidateConditions262({titulo_max:-1}),/Condición/);
  const rows=Object.fromEntries(['COMERCIAL','INTERES_PUBLICO','INSTITUCIONAL_GUIA_LOCAL'].map(type=>[type,{habilitada:true,niveles_habilitados:[6],formatos:['CARRUSEL'],...(type==='INTERES_PUBLICO'?{parametros:{carrusel_imagenes_max:3}}:{})}]));
  assert.throws(()=>w.gldFuncValidate166({PUBLICIDAD:{nombre:'Publicidad',activo:true,carrusel_imagenes_min:5,carrusel_imagenes_max:5,tipos_publicidad:rows}}),/Rango de carrusel/);
+});
+
+test('262 · rectificación de adicionales por ruta oficial, revisión, preservación monetaria e idempotencia',async()=>{
+ const rot='AD_E30E625EEAAF4AD2B911',geo='AD_C9C054A269FB43F1857F',dest='AD_3A12D17019B54AEE86FA';
+ const make=(nombre,importe,modalidad_cobro='unidad')=>({nombre,descripcion:'Histórico',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',modalidad_cobro,niveles_habilitados:[6],importe,descuento_porcentaje:10,descuento_texto:'Vigente',activo:true});
+ let stored={revision:8,precios:w.gldPreciosNormalizar162({adicionales:{[rot]:make('Rotación automática',75),[geo]:make('Cobertura geográfica',50),[dest]:make('Cobertura por funcionalidad',25,'funcionalidad_destino')}})},writes=0,puts=0;
+ const original=structuredClone(stored.precios),next=structuredClone(original);
+ next.adicionales[rot].modalidad_cobro='contratacion';next.adicionales[geo].modalidad_cobro='ciudad_destino';
+ const db={getVersioned:async()=>({doc:structuredClone(stored),updateTime:'r'+stored.revision}),patch:async(c,id,packet,opt)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++;}};
+ const cache={put:async()=>{puts++;},del:async()=>{}};
+ const call=async(revision,precios=next)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices',{method:'POST',body:JSON.stringify({revision,precios})}),env:{},db,cache});
+ w.actor256({ok:true,rol:'ADMIN_LOCAL'});assert.equal((await call(8)).status,403);assert.equal(writes,0);
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});assert.equal((await call(7)).status,409);assert.equal(writes,0);
+ const wrong=structuredClone(next);wrong.adicionales[rot].importe=76;assert.equal((await call(8,wrong)).status,400);assert.equal(writes,0);
+ const saved=await(await call(8)).json();assert.equal(saved.updated,true);assert.equal(saved.revision,9);assert.equal(writes,1);assert.equal(puts,1);
+ for(const id of [rot,geo,dest])for(const key of ['importe','descuento_porcentaje','descuento_texto','nombre','descripcion','activo'])assert.deepEqual(stored.precios.adicionales[id][key],original.adicionales[id][key]);
+ assert.deepEqual(Object.keys(stored.precios.adicionales).sort(),[rot,geo,dest].sort());
+ assert.equal(stored.precios.adicionales[rot].modalidad_cobro,'contratacion');assert.equal(stored.precios.adicionales[geo].modalidad_cobro,'ciudad_destino');assert.deepEqual(stored.precios.adicionales[dest],original.adicionales[dest]);
+ assert.equal((await(await call(9)).json()).updated,false);assert.equal(writes,1);
+});
+
+test('262 · pieza histórica con relaciones incrustadas vacías recupera medios originales y reutiliza preparación',async()=>{
+ const copies=new Map(),id='PUB-BFDCB81B8DF4',piece={publicidad_id:id,relaciones_version:2,media:[],segmentacion:[],actualizado:'2026-12-17'};
+ const media=[{media_id:'MED-4159AA68A31E',url:'https://example.invalid/fuego.jpg'}];let reads=0,puts=0;
+ const cache={get:async key=>copies.get(key),put:async(key,value)=>{copies.set(key,value);puts++;}};
+ const call=()=>w.getPreparedRelationsV1({cache,type:'publicity-media',id,current:piece,load:async()=>{reads++;return media;}});
+ assert.deepEqual(await call(),media);assert.equal(reads,1);
+ await w.putPreparedRelationsV1({cache,type:'publicity-media',id,next:piece,data:media});assert.equal(puts,1);
+ assert.deepEqual(await call(),media);assert.equal(reads,1);
+ const embedded={...piece,media};assert.deepEqual(await w.getPreparedRelationsV1({cache,type:'publicity-media',id,current:embedded,load:async()=>{throw Error('Lectura innecesaria');}}),media);
 });

@@ -1,3 +1,9 @@
+## 18/12/2026 — #176 · mecanismo oficial de rectificación · candidato en validación
+
+- Se permite rectificar los adicionales originales desde el editor existente, por modalidad explícita, con ID visible y conservación obligatoria de importes y descuentos en la misma operación (validación interfaz y POST oficial con revisión). Sin normalización por ID ni nuevos registros. Agregadas pruebas de los dos IDs, permisos, revisión, idempotencia y conservación del adicional por destino.
+- Se completa recuperación de medios y segmentación cuando las relaciones migradas están vacías, desde proyección preparada vigente o fuente histórica; se permite almacenar preparación incompleta sin repetir lecturas después de recuperarla. Revisión de rectificación incorpora las relaciones, de forma que un cambio entre previsualización y confirmación invalida la revisión. Se preserva el actor de recuperación oficial y la reserva de Principal. Eliminadas dos propiedades publicitarias redundantes que habían quedado en la hidratación de Actividades. No se retiran controles temporales cuya finalidad productiva todavía no está cumplida.
+- Sintaxis focalizada comprobada. Controles automáticos y navegador del nuevo candidato pendientes. No se ejecutaron operaciones de rectificación productiva ni se integró, instaló o publicó.
+
 ## 18/12/2026 — #176 · condiciones operativas por tipo · candidato en validación
 
 - Sobre `9efc0e9e3af679a35c6504cef46bc99ace965dde`, cinco workflows SUCCESS (50312162971, 50312162952, 50312162966, 50312163023, 50312163126), Carcasa/Eventos omitido 50312163015. Sin relanzamientos manuales.
