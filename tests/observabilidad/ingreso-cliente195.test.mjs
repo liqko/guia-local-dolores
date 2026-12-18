@@ -76,3 +76,21 @@ test('navegación guardada no concede acceso a una pestaña revocada',async()=>{
  const h=setup(packet,{token:'sesion-ensayo',navigation:{view:'configuracion'},role:'ADMIN_LOCAL'});
  await h.context.abrirApp();assert.equal(h.nav.view,'inicio');assert.equal(h.calls.length,1);
 });
+
+test('navegación principal y subpestañas conservan el scroll y el estado sin operaciones adicionales',async()=>{
+ const h=setup(packet,{token:'sesion-ensayo',navigation:{view:'configuracion',cfg:'roles_internos'}});
+ const w=h.context.window;w.scrollY=320;
+ const scrolls=[];w.scrollTo=(options)=>{scrolls.push(options);w.scrollY=options.top;};
+ await h.context.abrirApp();
+ h.context.ghGoView('inicio');
+ h.context.ghGoView('configuracion');
+ h.context.ghSelectConfig('funcionalidades');
+ h.context.ghGoView('ventas');
+ h.context.ghVentasSelect172('niveles');
+ h.context.ghGoView('ventas');
+ h.context.ghGoView('inicio');
+ assert.deepEqual(scrolls,[]);
+ assert.equal(w.scrollY,320);
+ assert.deepEqual(h.nav,{view:'inicio',cfg:'funcionalidades',ventas:'niveles'});
+ assert.deepEqual(h.calls,['https://test.invalid/superadmin/dashboard']);
+});
