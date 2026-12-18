@@ -1571,6 +1571,11 @@ function createDb(env) {
     const options = entry.options || {};
     checkPublicationWrite(entry,null);
     if (options.mustNotExist||options.newDocument) return {...entry,before:null,options:{...options,mustNotExist:true}};
+    // Sólo el adaptador privado agrega esta prueba, después de verificar identidad y revisión.
+    if(entry.collection==='anunciantes'&&entry.profile267&&entry.before&&sourceStamp119(options.updateTime)){
+     checkPublicationWrite(entry,entry.before);
+     return entry;
+    }
     const key = entry.collection+'/'+entry.id;
     const doc = publicationVersions.has(key)?publicationVersions.get(key):await sourceDocument119(entry.collection,entry.id);
     const current = docToJs(doc,entry.id);
@@ -7602,7 +7607,7 @@ function gldConfiguracionPanel205(admin,packet){
  }));
 }
 /**
- * @typedef {{op:string,aid:unknown,changes?:{c:string,id:unknown,row?:GLDRecord228|null}[]}} GLDCommerceMasterCommand231
+ * @typedef {{op:string,aid:unknown,changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
  * @typedef {{success:false,advertiser?:undefined}|{success:true,advertiser:GLDRecord228 & {administracion?:GLDAdvertiserFeatures231,sedes?:GLDRecord228[],datos?:GLDRecord228}}} GLDCommerceMasterResponse231
  * @param {{db:Pick<GLDSourceDb228,'get'> & {commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>},cache:GLDCachePort228,advertiserId:unknown,includeCatalogs?:boolean}} options
  */
@@ -9760,7 +9765,7 @@ async function ghAdvertisingDetail263(raw,id,db){
 }
 /** @param {{id:string,env:GLDRecord228,report:GLDHttpReport228,db:Parameters<typeof advertiserDetailV2>[0]['db'] & Parameters<typeof ownershipSnapshot155>[0]}} options */
 async function adminAdvertiserDetailV2({id,env,report,db}){
- const raw=await ghDetailActor204(env,id,'gh-detail-read204',report);
+ const {source267,...raw}=await ghDetailActor204(env,id,'gh-detail-read204',report);
  // La capacidad del editor corresponde al código instalado, no a la fecha de la copia.
  const detail={...raw,efemerides_config:efemContract251(raw.administracion),
   ...await ghAdvertisingDetail263(raw,id,db)};
@@ -11833,7 +11838,7 @@ class PrivateRoles192 {
   try{
    const source=this.sourceFactory?this.sourceFactory():createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
-   return Response.json({value,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},invalidations});
+   return Response.json({value,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
   }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
   finally{release();}
  }
@@ -11857,13 +11862,33 @@ async function roleActor192(env,body){
    for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[key]+=Number(result.kv[key]||0);
   }
   if(result.source_versions)Object.assign(report.source_versions119??={},result.source_versions);
+  for(const [key,stamp] of Object.entries(result.profiles267||{}))profileStamp267(report,key,String(stamp));
  }
  if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status});
  if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
  return result.value;
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
-function ghSource267(db,env,commercial=false){
+function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
+ let detail;
+ const profile=async()=>{
+  if(!detail)detail=await ghDetailActor204(env,guideId,'gh-detail-read204',env.__gldRequestReport119);
+  return detail;
+ };
+ async function profileVersion(/** @type {string} */ c,/** @type {string} */ id){
+  const copy=await profile();
+  const doc=c==='anunciantes'?copy.anunciante:copy.sedes.find((/** @type {any} */ row)=>String(row.id||row.sede_id)===id);
+  const stamp=copy.source267?.[c+'/'+id];
+  if(!doc||!sourceStamp119(stamp)||String(c==='anunciantes'?doc.id||doc.anunciante_id:doc.anunciante_id)!==guideId)
+   throw httpError('La ficha privada requiere recuperar su revisión.',503);
+  return {doc,updateTime:stamp};
+ }
+ async function confirmed(/** @type {GLDSourceMutation231} */ entry){
+  if(!guideId||entry.collection!=='anunciantes'||entry.remove||entry.options?.mustNotExist)return entry;
+  const {doc,updateTime}=await profileVersion(entry.collection,entry.id);
+  if(entry.id!==guideId||entry.options?.updateTime!==updateTime)throw httpError('La ficha cambió durante la edición.',409);
+  return {...entry,before:doc,profile267:true};
+ }
  const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
  const advertisers=new Map();
  const advertiser=async(/** @type {string} */ aid)=>{
@@ -11877,9 +11902,24 @@ function ghSource267(db,env,commercial=false){
   return row;
  };
  return {...db,
-  getVersioned:(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id),
+  async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
+   if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return profileVersion(c,id);
+   return VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id);
+  },
+  async commitPatches(/** @type {GLDSourceMutation231[]} */ entries,/** @type {GLDRelationRevocation155|undefined} */ revoke=undefined){
+   return db.commitPatches(await Promise.all(entries.map(confirmed)),revoke);
+  },
+  async patch(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,/** @type {GLDWriteOptions228} */ options={},/** @type {GLDRelationRevocation155|undefined} */ revoke=undefined){
+   if(guideId&&c==='anunciantes'&&id===guideId){
+    const entry=await confirmed({collection:c,id,patch,options});
+    const [saved]=await db.commitPatches([entry],revoke);
+    return saved;
+   }
+   return db.patch(c,id,patch,options,revoke);
+  },
   async get(/** @type {string} */ c,/** @type {string} */ id){
    if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
+   if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return (await profileVersion(c,id)).doc;
    if(commercial&&c==='anunciantes')return (await advertiser(id))?.datos??null;
    return db.get(c,id);
   },
@@ -11888,6 +11928,7 @@ function ghSource267(db,env,commercial=false){
     const rows=await roleActor192(env,{kind:'read-relations',[field==='suscriptor_id'?'sid':'aid']:String(value)});
     return rows.rows.slice(0,limit);
    }
+   if(guideId&&c==='anunciantes_sedes'&&field==='anunciante_id'&&value===guideId)return (await profile()).sedes.slice(0,limit);
    if(commercial&&c==='anunciantes_sedes'&&field==='anunciante_id'){
     const row=await advertiser(String(value));
     if(!row||row.sedes.length>=500&&limit>500)throw httpError('La copia no acredita toda la jurisdicción.',403);
@@ -13882,7 +13923,7 @@ function withPanelCacheV48(db,env,report){
     const masterChanges=new Map();
     for(const change of directoryChanges102.values())if(GUIDE_SOURCE132.has(change.c)){
       const aids=change.c==='anunciantes_sedes'?[change.row?.anunciante_id,change.previousAdvertiser]:[change.id];
-      for(const aid of new Set(aids.filter(Boolean).map(String))){if(!masterChanges.has(aid))masterChanges.set(aid,[]);masterChanges.get(aid).push(change);}
+      for(const aid of new Set(aids.filter(Boolean).map(String))){if(!masterChanges.has(aid))masterChanges.set(aid,[]);masterChanges.get(aid).push({...change,stamp267:(change.c==='anunciantes'?exactProfile267.get(report):report?.source_versions119)?.[change.c+'/'+change.id]});}
     }
     for(const [aid,changes]of masterChanges)await commerceMasterActor209(env,report,{op:'commerce-master-update209',aid,changes});
     // Invalidar las fichas de GH después del guardado confirmado, no por reloj.
@@ -16476,10 +16517,19 @@ function sourceStamp119(value){
  const m=String(value||'').match(/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,9}))?Z$/);
  return m?m[1]+'.'+(m[2]||'').padEnd(9,'0')+'Z':'';
 }
+// El sello agregado del padre también cambia con una sede. No sirve como precondición del perfil.
+const exactProfile267=new WeakMap();
+/** @param {object} report @param {string} key @param {string} stamp */
+function profileStamp267(report,key,stamp){
+ let map=exactProfile267.get(report);
+ if(!map)exactProfile267.set(report,map=Object.create(null));
+ map[key]=stamp;
+}
 /** @param {GLDActorEnvironment231} env @param {string|number|boolean} collection @param {unknown} id @param {GLDRecord228|null|undefined} doc @param {unknown} stamp */
 function noteSource119(env,collection,id,doc,stamp){
  const report=env.__gldRequestReport119,s=sourceStamp119(stamp);if(!report||!s)return;
  const c=String(collection);
+ if(c==='anunciantes')profileStamp267(report,c+'/'+id,s);
  const stamps=report.source_versions119??={},parentsSeen=report.source_parents119??={};
  const put=(/** @type {string} */ key)=>{if(s>(stamps[key]||''))stamps[key]=s;};
  put(c+'/'+id);
@@ -17571,7 +17621,7 @@ class GldPublicCache119 {
  async process127(/** @type {Request} */ request){
   return (async()=>{
    this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
-   try{const body=await request.json();if(body.op==='city-book-catalog-action245')return await this.catalogAction245(body);if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-ephemerides239','city-book-efem-sync239','city-book-archive-read232','city-book-archive-catalog232','city-book-archive-catalog-transition232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232','city-book-veto-deps235','city-book-protected-save235','city-book-protected-read235'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204','gh-detail-prepare204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!['city-book-veto-read235','city-book-veto-prepare235'].includes(body.op)&&!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
+   try{const body=await request.json();if(body.op==='city-book-catalog-action245')return await this.catalogAction245(body);if(body.op==='private-favorites')return await this.privateFavoritesProjection(body);if(body.op==='private-access201'){if(!this.access201)this.access201=new AccessRecord201(this.state,this.env);return await this.access201.fetch(body);}if(body.op==='private-subscribers-daily195'){if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);return await this.privateDaily195.fetch(body);}if(body.op==='private-roles192'){if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);return await this.privateRoles192.fetch(body);}if(['city-book-mark-shared','city-book-shared-changes','city-book-checkpoint','city-book-commit','city-book-add-due','city-book-once','city-book-recovery-track','city-book-recovery-list','city-book-guard-urgent','city-book-territory232','city-book-ephemerides239','city-book-efem-sync239','city-book-archive-read232','city-book-archive-catalog232','city-book-archive-catalog-transition232','city-book-archive-missing232','city-book-archive-save232','city-book-archive-ready232','city-book-veto-deps235','city-book-protected-save235','city-book-protected-read235'].includes(body.op))return await this.respondCityBookShared232(body);if(body.op==='shared-action138'){if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.fetch(request,body);}if(body.op==='commerce-migration-start209')return await this.commerceMigrationStart209();if(['commerce-master-read209','commerce-master-update209','commerce-master-prepare209'].includes(body.op))return await this.commerceRequest209(body);if(['gh-detail-read204','gh-detail-invalidate204','gh-detail-prepare204'].includes(body.op))return await this.ghDetail204(body);if(body.op==='guide-save132')return await this.guideSave132(body);if(body.op==='business-save143')return await this.businessSave143(body);if(body.op==='business-status143')return await this.businessStatus143(body);if(body.op==='business-recover143'){await this.repairGuide132();await this.repairBusiness143(body.cutoff);return Response.json({success:true});}if(['pending-events-read','pending-events-invalidate'].includes(body.op))return Response.json({...await this.pending126(body.op),metrics:this.metrics});if(body.op==='migration-snapshot')return Response.json({...await this.moduleSnapshot125(body),metrics:this.metrics});if(['city-book-changes','city-book-read'].includes(body.op)){if(cityDefinition119(body.key)?.bootstrapOnce&&body.distributionRead!==true)await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}if(!body.privateSave267&&!['city-book-veto-read235','city-book-veto-prepare235'].includes(body.op)&&!(Number(WORKER_VERSION)>=232&&body.op==='get'&&body.distributionRead===true))await this.reconcileLegacy125(body.key);return Response.json({...await this.handle(body),metrics:this.metrics});}
    catch(error){this.cached=null;return Response.json({error:errorMessage227(error),metrics:this.metrics},{status:/conflict/i.test(String(error))?409:503});}
   })();
  }
@@ -18184,7 +18234,7 @@ async function handleCityBookCut223({data,env,report}){
  return json({...output,...(data.op!=='read'&&state.gh_summary?{gh_summary:state.gh_summary}:{})},200,{'Cache-Control':'no-store'});
 }
 /** @template {GLDRequestEnvironment231} E @param {E} env */
-function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=false,distributionRead=false){
+function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=false,distributionRead=false,privateSave267=false){
  const bindingActor=env.GLD_PUBLIC_CACHE;
  if(!bindingActor){report.public_cache_backend='legacy-kv';return env;}
  report.public_cache_backend='coordinated-sqlite';
@@ -18220,7 +18270,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
-  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,distributionRead})}));
+  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
@@ -18499,7 +18549,7 @@ function sameCacheData129(a,b){
  const left=/** @type {GLDRecord228} */ (a),right=/** @type {GLDRecord228} */ (b);
  const keys=Object.keys(left);return keys.length===Object.keys(right).length&&keys.every(k=>Object.hasOwn(right,k)&&sameCacheData129(left[k],right[k]));
 }
-/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228}} GLDSourceMutation231 */
+/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228,profile267?:boolean}} GLDSourceMutation231 */
 /** @param {GLDCommerceDb231} db @param {GLDCachePort228} cache @param {(db:GLDCommerceDb231,cache:GLDCachePort228)=>Promise<GLDRecord228>} operation */
 async function stageAdvertiserSaveInternal(db,cache,operation){
  const pending=new Map(),cacheChanges=new Map(),cacheReads=new Map();
@@ -18752,11 +18802,14 @@ async function routeAtomicAdvertiserInternal(ctx){
 
 /** @param {GLDRecord228|null|undefined} detail */
 function validGhDetail232(detail){return !!detail&&detail.success===true&&!!detail.anunciante&&Object.keys(detail.anunciante).length>0&&!!detail.administracion&&Object.keys(detail.administracion).length>0&&Object.hasOwn(detail,'revision_titularidad')&&Array.isArray(detail.sedes)&&Array.isArray(detail.relaciones);}
+GldPublicCache119.prototype.ensureDetail267=function(){
+ if(!this.ghDetailTable204){this.query('CREATE TABLE IF NOT EXISTS gh_advertiser_detail204(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.ghDetailTable204=true;}
+};
 GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} */ body){
  const aid=String(body.aid||'').trim();
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('Copia administrativa solicitada para otro anunciante.');
  this.guideAid132=aid;
- if(!this.ghDetailTable204){this.query('CREATE TABLE IF NOT EXISTS gh_advertiser_detail204(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.ghDetailTable204=true;}
+ this.ensureDetail267();
  const governed=Number(WORKER_VERSION)>=232;
  if(body.op==='gh-detail-invalidate204'){
   if(governed)await this.requestCommercePreparation209(aid,true);
@@ -18792,7 +18845,13 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
  const db=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(source,scoped),scoped),scoped,report);
  await source.prepareRelationshipAuthority192();
- const detail=await advertiserDetailV2({db,advertiserId:aid});
+ const prior=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
+ let previous;
+ try{previous=prior&&JSON.parse(prior.value);}catch{}
+ const prepared=validGhDetail232(previous)&&previous.source267;
+ const read=prepared?{...source,get:async()=>previous.anunciante,queryEqual:async()=>previous.sedes}:source;
+ const detail=await advertiserDetailV2({db:{...db,panelReadDb:()=>read},advertiserId:aid});
+ if(detail.success)Object.assign(detail,{source267:prepared||Object.fromEntries(Object.entries(report.source_versions119||{}).filter(([key])=>key.startsWith('anunciantes/')||key.startsWith('anunciantes_sedes/')))});
  await db.flushLoginCache();
  if(governed&&!validGhDetail232(detail))return Response.json({error:'No se obtuvo una ficha administrativa íntegra.',code:'COMMERCE_COPY_PREPARING',metrics:this.metrics},{status:503});
  if(detail?.success===true){
@@ -18813,7 +18872,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  let response=stored?JSON.parse(stored.value):null;
  if(body.op==='commerce-master-update209'){
   // Initialize a missing copy once; subsequent saves apply only confirmed rows.
-  if(!response)return this.commerceMaster209({...body,op:'commerce-master-prepare209'});
+  if(!response)response=await this.commerceMaster209({...body,op:'commerce-master-prepare209'});
   for(const change of body.changes||[]){
    const row=change.row;
    if(change.c==='anunciantes'&&String(change.id)===aid){
@@ -18827,6 +18886,32 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
     if(row&&String(row.anunciante_id)===aid)rows.set(String(row.sede_id||row.id),row);
     response.advertiser.sedes=[...rows.values()];
     response.advertiser.revision_sedes=Object.fromEntries(await Promise.all([...rows].map(async([id,row])=>[id,await wholeRevisionInternal(row)])));
+   }
+  }
+  if(response.success&&body.changes?.some(change=>change.c==='anunciantes'||change.c==='anunciantes_sedes')){
+   this.ensureDetail267();
+   const prior=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
+   if(prior){
+    const detail=JSON.parse(prior.value);
+    if(validGhDetail232(detail)&&detail.source267){
+     for(const change of body.changes){
+      const key=change.c+'/'+change.id;
+      if(change.c==='anunciantes'&&String(change.id)===aid&&change.row){
+       detail.anunciante=change.row;detail.revision_perfil=await fieldRevisionInternal(change.row,PROFILE_REVISION_FIELDS_INTERNAL);
+      }else if(change.c==='anunciantes_sedes'){
+       detail.sedes=detail.sedes.filter((/** @type {any} */ x)=>String(x.id||x.sede_id)!==String(change.id));
+       delete detail.revision_sedes[String(change.id)];
+       if(change.row&&String(change.row.anunciante_id)===aid){
+        detail.sedes.push(change.row);detail.revision_sedes[String(change.id)]=await fieldRevisionInternal(change.row,SEDE_REVISION_FIELDS_INTERNAL);
+       }
+      }else continue;
+      if(change.row&&sourceStamp119(change.stamp267))detail.source267[key]=change.stamp267;
+      else delete detail.source267[key];
+     }
+     detail.estado_publico=advertiserPublicState155(detail.administracion,detail.anunciante,detail.sedes);
+     const encoded=JSON.stringify(detail);
+     if(encoded!==prior.value)this.query('UPDATE gh_advertiser_detail204 SET value=? WHERE slot=1',encoded);
+    }
    }
   }
  }else if(body.op==='commerce-master-read209'){
@@ -19611,7 +19696,7 @@ var app_main_v35_default = {
       (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||['/publication/confirmed','/catalogs/public/guide','/superadmin/ephemerides/upcoming'].includes(clean(endpoint.pathname)));
     if(!distributionRead&&execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
     const completeEdition=distributionRead&&endpoint.pathname==='/publication/confirmed'&&endpoint.searchParams.has('ciudad_id');
-    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch||completeEdition,distributionRead);
+    env=coordinatedCities119(requestCache121(observeKv117(env,report),report,request.method==="GET"),report,visibilityBatch||completeEdition,distributionRead,!!env.__gldGuideActor132&&endpoint.pathname.startsWith('/superadmin/'));
     /** @type {{flushLoginCache?:()=>Promise<void>}|undefined} */
     let observedDb;
     let cacheFlushed=false;
@@ -19650,7 +19735,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
-      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/')):source;
+      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
@@ -19803,7 +19888,7 @@ function activeOwners155(rows){return rows.filter(r=>roleName159(r.rol)==='PROPI
 async function ownershipRevision155(/** @type {GLDRecord228[]} */ rows,admin){return wholeRevisionInternal({fence:String(admin?.revision_titularidad||''),owners:activeOwners155(rows).map(r=>[String(r.suscriptor_id||''),String(r.id||r.relacion_id||r.suscriptor_anunciante_id||'')]).sort((/** @type {unknown} */ a,/** @type {unknown} */ b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))});}
 /** @param {Pick<GLDSourceDb228,'getVersioned'|'queryEqual'> & GLDRelationshipAuthority192 & {cachedAdvertiserRelations104?:(aid:string,fence:{doc:GLDRecord228|null,updateTime?:string|null})=>Promise<GLDRecord228[]>}} db @param {GLDCommonPorts228['aid']} aid */
 async function ownershipSnapshot155(db,aid,{write=true}={}){
- if(typeof db.relationshipAuthority192==='function'&&!write){
+ if(!write&&typeof db.relationshipAuthority192==='function'){
   const prepared=await db.relationshipAuthority192({aid});
   const doc=prepared.administration[aid]||null;
   return {fence:{doc,updateTime:doc?'prepared':null},rows:prepared.rows};
