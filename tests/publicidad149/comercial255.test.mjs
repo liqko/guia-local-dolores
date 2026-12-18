@@ -3,11 +3,11 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
-const stamp267=revision=>new Date(Date.UTC(2026,11,18,0,0,revision)).toISOString();
+const stamp267=revision=>new Date(Date.UTC(2026,11,18,0,0,revision)).toISOString().replace('Z','000000Z');
 const unlimited={individual:100,cantidad:100,importe:100,total:100}; // Exclusivamente fixture de prueba.
 const fixed={reglas:{revision:1,reglas:{PUBLICIDAD:{activo:true,contratable:true,niveles_habilitados:[6]}}},precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},progresivo:null},cobertura_publicidad_destinos:[]};
 test('Frecuencia heredada, máximo explícito y tres anunciantes distintos',()=>{
@@ -37,23 +37,59 @@ test('Tramos marginales, cero, tope y coeficiente ausente',async()=>{
  packet.coeficientes={revision:1,levels:{6:{1:0}}};
  assert.equal((await quote()).total,null);assert.equal((await quote()).configuracion_pendiente,true);
 });
+async function coordinator267(){
+ const {DatabaseSync}=await import('node:sqlite');
+ const sql=new DatabaseSync(':memory:'),records=new Map(),report={source_versions119:{}};
+ const state={storage:{sql:{exec:(q,...args)=>sql.prepare(q).all(...args)},transactionSync(fn){sql.exec('BEGIN');try{fn();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}}};
+ const env={__gldRequestReport119:report}, actor=new w.PrivateRoles192(state,env);
+ const key='configuracion_plataforma/PUBLICIDAD_COMPROMISOS';
+ let revision=1,reads=0,writes=0;
+ report.source_versions119[key]=stamp267(revision);
+ const db={
+  get:async()=>{reads++;return {rights:[]}},
+  listCollection:async()=>{reads++;return [...records.values()]},
+  patch:async(c,id,row,opts)=>{
+   assert.equal(c,'publicidad_espera');
+   assert.deepEqual(opts,records.has(id)?{updateTime:report.source_versions119[c+'/'+id]}:{mustNotExist:true});
+   writes++;report.source_versions119[c+'/'+id]=stamp267(++revision);
+   records.set(id,{...records.get(id),...row,id});return records.get(id);
+  },
+  commitPatches:async entries=>{
+   assert.equal(entries.length,2);assert.equal(entries[0].options.updateTime,'profile');
+   assert.equal(entries[1].options.updateTime,report.source_versions119[key]);
+   writes+=2;report.source_versions119[key]=stamp267(++revision);return [entries[0].patch];
+  }
+ };
+ const cache={get:async()=>({}),catalogAction245:(action,input)=>w.privateCommerce267(actor,db,cache,report,action,input)};
+ await cache.catalogAction245('recover',{});
+ return {cache,db,commit:entries=>actor.execute({kind:'commitPatches',entries},db,env),records,sql,counts:()=>[reads,writes]};
+}
 test('Dos cierres sobre la misma revisión sólo comprometen una vez',async()=>{
- let revision='initial';
- const db={commitPatches:async entries=>{
-  assert.equal(entries.length,2);assert.equal(entries[0].options.updateTime,'profile');
-  if(entries[1].options.updateTime!==revision)throw Error('conflicto');
-  revision='saved';return [entries[0].patch];
- }};
- const close=aid=>w.commitRights255(db,{get:async()=>({})},{doc:{rights:[]},updateTime:'initial'},aid,{doc:{nivel:6},updateTime:'profile'},{funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{activas_max:1}}});
+ const {cache,commit,counts,sql}=await coordinator267();
+ const inventory=await cache.catalogAction245('inventory',{});
+ const close=aid=>w.commitRights255({commitPatches:commit},cache,inventory,aid,{doc:{nivel:6},updateTime:'profile'},{funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{activas_max:1}}});
  const r=await Promise.allSettled([close('A'),close('B')]);assert.deepEqual(r.map(x=>x.status),['fulfilled','rejected']);
+ assert.notEqual((await cache.catalogAction245('inventory',{})).updateTime,inventory.updateTime);
+ assert.deepEqual(counts(),[2,2]);sql.close();
 });
 test('Espera voluntaria sin reserva, sin duplicados y sin consulta ajena',async()=>{
  w.fixture255(fixed,[{disponible:false,seccion:'GUIA'}]);
- const records=new Map(),ctx={env:{},db:{getVersioned:async(c,id)=>({doc:records.get(id)}),patch:async(c,id,row)=>{assert.equal(c,'publicidad_espera');records.set(id,row)}}};
+ const ctx={env:{},...await coordinator267()}, {records,cache,counts,sql}=ctx;
  const body={accion:'espera',ciudades_ids:['D'],formatos_publicidad:{publicidad_short:1},contacto:'prueba@example.invalid'};
  await assert.rejects(w.waitAd255(ctx,{},body));assert.equal(records.size,0);
  for(let n=0;n<2;n++)await w.waitAd255(ctx,{},{...body,consentimiento:true});
  assert.equal(records.size,1);await assert.rejects(w.waitAd255(ctx,{},{accion:'listar_espera'}));
+ const [row]=await cache.catalogAction245('wait-list',{});
+ assert.equal(row.estado,'PENDIENTE');
+ for(const estado of ['ATENDIDA','ATENDIDA','CANCELADA'])await cache.catalogAction245('wait-update',{id:row.id,estado});
+ assert.equal((await cache.catalogAction245('wait-list',{}))[0].estado,'CANCELADA');
+ assert.deepEqual(counts(),[2,3]);
+ ctx.db.patch=async()=>{throw Error('interrupción')};
+ await assert.rejects(cache.catalogAction245('wait-update',{id:row.id,estado:'ATENDIDA'}),/interrupción/);
+ await assert.rejects(cache.catalogAction245('wait-list',{}),/recuperación/);
+ await cache.catalogAction245('recover',{});
+ assert.equal((await cache.catalogAction245('wait-list',{}))[0].estado,'CANCELADA');
+ assert.deepEqual(counts(),[4,3]);sql.close();
 });
 test('258 · proporción por nivel, funcionalidad nueva, Publicidad única y base marginal neta',async()=>{
  assert.deepEqual([1,2,3,4].map(n=>w.quantityRate258(n,4,15)),[0,5,10,15]);

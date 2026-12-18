@@ -9223,7 +9223,7 @@ async function updateAdvertiserCommercialV2({ db, cache, auth, advertiserId, pay
     const commercialBefore=adGrant261(contractBefore132,'COMERCIAL'),commercialAfter=adGrant261(proposed,'COMERCIAL');
     const commercialComparable=(/** @type {any} */ g)=>{if(!g)return null;const {tipo_publicidad,tipo_historico,...rest}=g;return rest;};
     if(!GLD_BUSINESS143.equal(commercialComparable(commercialBefore),commercialComparable(commercialAfter))&&[commercialBefore,commercialAfter].some(g=>g?.habilitada&&g.activas_max)){
-      inventory=await db.getVersioned('configuracion_plataforma',adInventory255);
+      inventory=await cache.catalogAction245('inventory',{});
       // Antes de la primera preparación sólo se pueden retirar o reducir derechos.
       if(!inventory.doc&&(!commercialAfter?.habilitada||!commercialAfter.activas_max||legacyReduction))inventory=null;
       else if(!inventory.updateTime||!Array.isArray(inventory.doc?.rights))throw httpError('Inventario publicitario aún no preparado.',503);
@@ -10901,14 +10901,71 @@ function adRight255(/** @type {any} */ admin,/** @type {any} */ catalog){
  const f=c.formatos_publicidad||{},images=f.publicidad_imagen||0,own=f.publicidad_carrusel||0,shorts=f.publicidad_short||0;
  return {cities:c.ciudades_ids,sections,images,own,shorts,legacy:Math.max(0,(c.activas_max===-1?c.posiciones:c.activas_max)-images-own-shorts),end:c.vigente_hasta,...(c.cobertura_geografica?{scope:c.cobertura_geografica}:{})};
 }
-// Inicialización única durante la preparación privada. Nunca enumerar fichas al cotizar.
+// Sólo la recuperación explícita puede reconstruir desde origen. Una fila por documento
+// en el coordinador compartido, fuera de los paquetes enviados al navegador.
+async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {any} */ db,/** @type {any} */ cache,/** @type {GLDReport228} */ report,/** @type {string} */ action,/** @type {any} */ input){
+ const query=actor.query.bind(actor),collection='configuracion_plataforma';
+ if(action==='recover')query('CREATE TABLE IF NOT EXISTS private_commerce267 (id TEXT PRIMARY KEY, value TEXT NOT NULL, stamp TEXT NOT NULL)');
+ const read=(/** @type {string} */ id)=>{
+  const row=query('SELECT value,stamp FROM private_commerce267 WHERE id=?',id)[0];
+  if(!row)return null;
+  if(!sourceStamp119(row.stamp))throw httpError('Operación comercial pendiente de recuperación.',503);
+  return {doc:JSON.parse(row.value),updateTime:row.stamp};
+ };
+ const store=(/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp)=>{
+  const revision=sourceStamp119(stamp);
+  if(!revision)throw httpError('Falta la revisión comercial confirmada.',503);
+  query('INSERT INTO private_commerce267(id,value,stamp) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp WHERE stamp<>excluded.stamp',id,JSON.stringify(doc),revision);
+ };
+ const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>report.source_versions119?.[c+'/'+id];
+ if(action==='recover'){
+  const inventory=await prepareRights255(db,cache);
+  const rows=await db.listCollection(adWait255);
+  const ids=new Set(rows.map((/** @type {any} */ row)=>row.id));
+  actor.state.storage.transactionSync(()=>{
+   store(adInventory255,inventory,stamp(collection,adInventory255));
+   for(const row of rows){
+    if(!/^[a-f0-9]{64}$/.test(row.id))throw httpError('Solicitud de espera inválida.',503);
+    store(row.id,row,stamp(adWait255,row.id));
+   }
+   for(const row of query('SELECT id FROM private_commerce267 WHERE id<>?',adInventory255))
+    if(!ids.has(row.id))query('DELETE FROM private_commerce267 WHERE id=?',row.id);
+  });
+  return {inventory:true,waiting:rows.length};
+ }
+ const inventory=read(adInventory255);
+ if(!Array.isArray(inventory?.doc?.rights))throw httpError('Recuperá la copia comercial privada.',503);
+ if(action==='inventory')return inventory;
+ if(action==='commit-rights'){
+  if(input.options?.updateTime!==inventory.updateTime)throw httpError('Cambió el inventario publicitario.',409);
+  query("UPDATE private_commerce267 SET stamp='' WHERE id=?",adInventory255);
+  return ()=>store(adInventory255,{rights:input.patch.rights},stamp(collection,adInventory255));
+ }
+ if(action==='wait-list')return query('SELECT value,stamp FROM private_commerce267 WHERE id<>?',adInventory255).map(row=>{
+  if(!sourceStamp119(row.stamp))throw httpError('Espera pendiente de recuperación.',503);
+  return JSON.parse(row.value);
+ });
+ const {id}=input;
+ if(!/^[a-f0-9]{64}$/.test(id))throw httpError('Solicitud inválida.',400);
+ const prior=read(id);
+ if(action==='wait-update'&&!prior)throw httpError('Solicitud inexistente.',404);
+ const estado=action==='wait-add'?'PENDIENTE':input.estado;
+ if(prior?.doc.estado===estado)return {updated:false};
+ if(action==='wait-add'&&input.revision!==inventory.updateTime)throw httpError('Actualizá la disponibilidad.',409);
+ const patch=action==='wait-add'?{...input.data,fecha:new Date().toISOString(),estado,consentimiento:true}:{estado};
+ query("INSERT INTO private_commerce267(id,value,stamp) VALUES(?,'{}','') ON CONFLICT(id) DO UPDATE SET stamp=''",id);
+ const saved=await db.patch(adWait255,id,patch,prior?{updateTime:prior.updateTime}:{mustNotExist:true});
+ store(id,{...prior?.doc,...saved,id},stamp(adWait255,id));
+ return {updated:true};
+}
+
 async function prepareRights255(/** @type {any} */ db,/** @type {any} */ cache){
  const collection='configuracion_plataforma';
  const existing=await db.get(collection,adInventory255);
- if(existing){if(!Array.isArray(existing.rights))throw Error('Inventario comercial inválido.');return;}
+ if(existing){if(!Array.isArray(existing.rights))throw Error('Inventario comercial inválido.');return existing;}
  const catalog=await cache.get(KEYS.publicidad),admins=await db.listCollection('anunciantes_administracion');
  const rights=admins.map((/** @type {any} */ a)=>({aid:String(a.anunciante_id||a.id),right:adRight255(a,catalog)})).filter((/** @type {any} */ r)=>r.right);
- await db.patch(collection,adInventory255,{rights},{mustNotExist:true});
+ return db.patch(collection,adInventory255,{rights},{mustNotExist:true});
 }
 async function commitRights255(/** @type {any} */ db,/** @type {any} */ cache,/** @type {any} */ ledger,/** @type {string} */ aid,/** @type {any} */ version,/** @type {any} */ patch,/** @type {{ctx:Pick<GLDAdminRoute231,'env'|'report'>,auth:GLDRecord228}|null} */ direct=null){
    const previous=version.doc,catalog=await cache.get(KEYS.publicidad);
@@ -10923,7 +10980,7 @@ async function commitRights255(/** @type {any} */ db,/** @type {any} */ cache,/*
     const expands=!retained||!GLD_BUSINESS143.equal(right.scope??null,retained.scope??null)||!right.cities.length&&retained.cities.length>0||
       right.cities.some(city=>!covers255(retained.cities,city))||sections.some(section=>!covers255(retained.sections,section));
     if(expands&&(!right.end||right.end>=day)){
-     const rows=await availability255(direct.ctx,{},direct.auth,await ghConfirmedFixed195(direct.ctx.env),ledger,aid,{right,sections,retained});
+     const rows=await availability255(direct.ctx,{},direct.auth,await ghConfirmedFixed195(direct.ctx.env,true),ledger,aid,{right,sections,retained});
      if(!rows.every(x=>x.disponible))throw httpError('No hay espacio disponible para toda la cobertura.',409);
     }
    }
@@ -10953,7 +11010,7 @@ async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/*
  const allCities=direct&&!direct.right.cities.length&&!direct.right.scope;
  const selected=direct?direct.right.cities:body.ciudades_ids;
  if(!allCities&&(!Array.isArray(selected)||!selected.length||selected.some(c=>typeof c!=='string'||!c.trim())||new Set(selected).size!==selected.length))throw httpError('Elegí las ciudades de la publicidad sin repetirlas.',400);
- const territory=fixed.territorio_comercial260??availablePrivateEdition232(await dailySubscribers195(ctx.env,'read'))?.admin?.territory_public?.ciudades;
+ const territory=fixed.territorio_comercial260;
  if(!Array.isArray(territory)||!Array.isArray(ledger.doc?.rights))throw httpError('Disponibilidad aún no preparada para esta edición.',503);
  const allowed=new Set(territory.map(c=>String(c.ciudad_id||c.id)));
  const scope=direct?direct.right.scope:body.cobertura_geografica;
@@ -10985,22 +11042,20 @@ async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/*
  return output;
 }
 async function waitAd255(/** @type {any} */ ctx,/** @type {any} */ auth,/** @type {any} */ body,owner=''){
- const {db,env}=ctx;
+ const {db,env,cache}=ctx;
  if(body.accion==='listar_espera'||body.accion==='estado_espera'){
   if(!isTopAdmin2(auth))throw httpError('Solo el principal gestiona la espera.',403);
-  if(body.accion==='listar_espera')return json({success:true,results:await db.listCollection(adWait255)});
+  if(body.accion==='listar_espera')return json({success:true,results:await cache.catalogAction245('wait-list',{})});
   const id=String(body.id||'');
   if(!/^[a-f0-9]{64}$/.test(id)||!['ATENDIDA','CANCELADA'].includes(body.estado))throw httpError('Solicitud inválida.',400);
-  const v=await db.getVersioned(adWait255,id);
-  if(!v.doc)throw httpError('Solicitud inexistente.',404);
-  if(v.doc.estado!==body.estado)await db.patch(adWait255,id,{estado:body.estado},{updateTime:v.updateTime});
+  await cache.catalogAction245('wait-update',{id,estado:body.estado});
   return json({success:true});
  }
  const f=body.formatos_publicidad||{},keys=adFormats256;
  if(Object.keys(f).some(k=>!keys.some(key=>key===k))||Object.values(f).some(n=>!isQuotaInteger231(n)||n<0)||!Number.isSafeInteger(formatTotal256(f)))throw httpError('Cantidades inválidas.',400);
  if(owner&&body.cobertura_geografica)throw httpError('La cobertura territorial se contrata mediante Gran Hermano.',403);
- const inventory=await db.getVersioned('configuracion_plataforma',adInventory255);
- const rows=await availability255(ctx,body,auth,await ghConfirmedFixed195(env),inventory,owner);
+ const inventory=await cache.catalogAction245('inventory',{});
+ const rows=await availability255(ctx,body,auth,await ghConfirmedFixed195(env,true),inventory,owner);
  if(body.accion==='disponibilidad')return json({success:true,disponibilidad:rows});
  if(body.accion!=='espera'||body.consentimiento!==true||!keys.some(k=>f[k]>0)||rows.every(x=>x.disponible))throw httpError('La espera requiere consentimiento y falta de espacio.',409);
  const aid=owner||String(body.anunciante_id||'').trim(),contact=String(body.contacto||'').trim();
@@ -11012,11 +11067,7 @@ async function waitAd255(/** @type {any} */ ctx,/** @type {any} */ auth,/** @typ
  }
  const data={anunciante_id:aid,contacto:contact,ciudades_ids:body.cobertura_geografica?[...new Set(rows.map(x=>x.ciudad_id))].sort():[...body.ciudades_ids].sort(),...(body.cobertura_geografica?{cobertura_geografica:geoScope260(body.cobertura_geografica)}:{}),secciones:[...new Set(rows.map(x=>x.seccion))].sort(),formatos_publicidad:Object.fromEntries(keys.map(k=>[k,f[k]||0]))};
  const id=await publicationBodyDigest232(JSON.stringify({...data,contacto:aid?'':contact.toLowerCase()}));
- const prev=await db.getVersioned(adWait255,id);
- if(prev.doc?.estado!=='PENDIENTE'){
-  try{await db.patch(adWait255,id,{...data,fecha:new Date().toISOString(),estado:'PENDIENTE',consentimiento:true},prev.updateTime?{updateTime:prev.updateTime}:{mustNotExist:true});}
-  catch(e){if((await db.get(adWait255,id))?.estado!=='PENDIENTE')throw e;}
- }
+ await cache.catalogAction245('wait-add',{id,data,revision:inventory.updateTime});
  return json({success:true});
 }
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>}} options */
@@ -11059,7 +11110,7 @@ async function gldCoefAdmin173(ctx){
  const response=await commercialQuote254(env,body,fixed);
  if(!response.ok||!Object.values(body.formatos_publicidad||{}).some(n=>Number(n)>0))return response;
  const data=await response.json();
- const ledger=await db.getVersioned('configuracion_plataforma',adInventory255);
+ const ledger=await cache.catalogAction245('inventory',{});
  const aid=String(body.anunciante_id||'').trim();
  if(aid&&!isTopAdmin2(auth)){
   const row=await db.get('anunciantes',aid);
@@ -11255,7 +11306,7 @@ async function gldCerrarContrato185(ctx){
  const contractCities=calculated.ciudades_confirmadas;
  if(all&&(!Array.isArray(contractCities)||!contractCities.length||contractCities.some(c=>auth.rol==='ADMIN_LOCAL'&&!adminCityIdsV71(auth.ciudades).includes(c))))throw httpError('Elegí las ciudades de la publicidad dentro de tu jurisdicción.',400);
  if(all&&(calculated.cobertura_geografica||contractCities.length>1)&&!GLD_BUSINESS143.equal(body.ciudades_confirmadas,contractCities))throw httpError('Cambió la cobertura territorial. Actualizá el presupuesto.',409);
- const ledger=all||previous.contratacion_actual?.funcionalidades?.PUBLICIDAD?await db.getVersioned('configuracion_plataforma',adInventory255):null;
+ const ledger=all||previous.contratacion_actual?.funcionalidades?.PUBLICIDAD?await cache.catalogAction245('inventory',{}):null;
  if(all||Object.hasOwn(body,'revision_precios')){
   if(body.revision_precios!==calculated.revision_precios||body.revision_tarifaria!==calculated.revision_comercial||body.revision_reglas!==calculated.revision_reglas)
    throw httpError('Actualizá el presupuesto antes de contratar.',409);
@@ -11393,6 +11444,7 @@ function roleProjection192(/** @type {string} */ c,row){
 /**
  * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'commerce267',action:string,input:GLDRecord228}
  * | {kind:'prepare-relations'}
  * | {kind:'prepare-authorization'}
  * | {kind:'read-role-policy',advisorSid?:string}
@@ -11539,6 +11591,10 @@ class PrivateRoles192 {
   return rows[0]||null;
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
+  if(body.kind==='commerce267'){
+   if(body.action==='recover')await this.recover(db,env);
+   return privateCommerce267(this,db,body.action==='recover'?createCache(env):null,env.__gldRequestReport119,body.action,body.input);
+  }
   if(body.kind==='read-relations')return this.readRelations192(body);
   if(body.kind==='read-role-policy'){
    const policy=this.readRolePolicy155();
@@ -11674,6 +11730,8 @@ class PrivateRoles192 {
    const {rows}=this.readRelations192({aid});
    for(const row of rows)revoke.add(String(row.suscriptor_id));
   }
+  const inventory=body.kind==='commitPatches'&&body.entries.find(e=>e.collection==='configuracion_plataforma'&&e.id===adInventory255);
+  const confirmInventory=inventory?await privateCommerce267(this,db,null,env.__gldRequestReport119,'commit-rights',inventory):null;
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify(refs));
   // Relation reads share this queue. A login holding the old generation will
   // fail its final check. A login holding the new one can only see the confirmed
@@ -11682,6 +11740,7 @@ class PrivateRoles192 {
   // No passwords, request bodies or auth tokens are persisted in the intent.
   const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
   this.state.storage.transactionSync(()=>{
+   confirmInventory?.();
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
     if(e.remove||e.before||e.options?.mustNotExist){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
@@ -15571,7 +15630,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   row.scope195=cities===null?null:cities.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||''));
   if(row.tipo==='ANUNCIANTE'&&row.scope195&&row.scope195.length===0&&row.ciudad_id)row.scope195=[String(row.ciudad_id)];
  }
- if(advertisers.results.length)await prepareRights255(db,cache);
+
  const publicCounts=await dailyPublicCounts218(env,report,territory_public);
  return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed:{...fixed,precios:{...fixed.precios,precios:gldPreciosNormalizar162(fixed.precios.precios)},coeficientes,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183},territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
 }
@@ -15731,24 +15790,6 @@ class PrivateDaily195 {
    if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(Date.now())))throw Error('El corte privado no corresponde a la publicación diaria vigente.');
    const row=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
    const valid=decode(row);
-   if(body.action==='commercial-recovery'){
-    if(!valid||row.published!==1)throw Error('Primero recuperá la edición privada del corte vigente.');
-    const env=observeKv117(this.env,report),cache=createCache(env),db=observeDbV41(createDb(env),report);
-    const fixed=valid.admin.fixed;
-    fixed.coeficientes=coefficientPacket256(await commercialRead267(cache,GLD_COEF_KEY173,''));
-    fixed.cobertura_publicidad_destinos??=GLD_COBERTURA_DESTINOS183;
-    const encoded=JSON.stringify(valid);
-    if(!validPrivateEdition195(valid,cutoff)||new TextEncoder().encode(encoded).length>1800000)throw Error('No se pudo completar la edición privada.');
-    await prepareRights255(db,cache);
-    // El coordinador de catálogos ya confirmó el paquete vigente; no sobrescribirlo con una copia anterior.
-    const current=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
-    const latestValue=decode(current);
-    if(!latestValue)throw Error('Falta confirmar la copia privada.');
-    const next={...latestValue,admin:{...latestValue.admin,fixed:{...latestValue.admin.fixed,coeficientes:fixed.coeficientes,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos}}};
-    const nextEncoded=JSON.stringify(next);
-    if(nextEncoded!==current.value)query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND published=1',nextEncoded,cutoff);
-    return Response.json({value:{success:true,cutoff},metrics,kv:report.kv,operations:report.operations});
-   }
    const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET '+(Number(WORKER_VERSION)>=232?1:2)+'))',cutoff);
    const publish=()=>{
     if(!valid)throw Error('Falta una edición privada íntegra para confirmar este corte.');
@@ -17337,6 +17378,8 @@ class GldPublicCache119 {
     /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
     const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     switch(body.action){
+     case 'inventory':case 'wait-list':case 'wait-update':case 'wait-add':
+      value=await roleActor192(scoped,{kind:'commerce267',action:body.action,input});break;
      case 'rebuild':{
       value=await rebuildCatalogs({db,cache,report});adminCatalog245=await raw.get(ADMIN_KEY2);
       // La preparación inicial puede ejecutarse mientras todavía no existe una edición privada.
@@ -17354,6 +17397,7 @@ class GldPublicCache119 {
      case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report,syncFixed});value={status:response.status,data:await response.json()};break;}
      case 'commercial-recovery':{
       value=await recoverCommercial267({db,cache});
+      value.private_recovery=await roleActor192(scoped,{kind:'commerce267',action:'recover',input:{}});
       const fixed=await ghFixedPacket169({db,cache,current:true}),coef=await commercialRead267(cache,GLD_COEF_KEY173,'');
       this.syncFixed267('recover',false,{...fixed,coeficientes:coefficientPacket256(coef),cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183});
       break;
@@ -20585,7 +20629,7 @@ async function hostingRecoveryRoute229(request,env){
   if(body?.confirmar!==true)return json({success:false,message:'Confirmación requerida.'},400);
   if(body.accion==='preparar_comercial'){
    const recovery=await createCache(env).catalogAction245('commercial-recovery',{});
-   return json({...await dailySubscribers195(env,'commercial-recovery'),commercial_recovery:recovery});
+   return json({success:true,commercial_recovery:recovery});
   }
   if(Number(WORKER_VERSION)>=232&&body.accion==='incorporar_catalogo'){
    if(!/^[a-f0-9]{64}$/.test(String(body.huella??'')))return json({success:false,message:'Indicá la huella aprobada del catálogo publicado.'},400);
