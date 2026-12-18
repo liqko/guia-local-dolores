@@ -24,6 +24,7 @@ const groups = {
     ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs']],
     ['Reglas de publicación','node',['--test','tests/publicacion-reglas206.test.cjs']],
     ['Publicidad 261: contratos, cupos y rectificación versionada','node',['--test','tests/publicidad149/comercial255.test.mjs']],
+    ['Publicidad 263: recuperación de fichas administrativas e indicadores por tipo','node',['--test','tests/publicidad149/ficha263.test.mjs']],
     ['Publicidad 261: distribución y formatos por tipo','node',['tests/publicidad149/logic.cjs']],
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
