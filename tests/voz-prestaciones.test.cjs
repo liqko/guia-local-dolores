@@ -324,7 +324,7 @@ test('catálogos: corte, seed y edición serializan las dos copias con escritore
  const docs=new Map([['a',row]]),counts={get:0,put:0,del:0,list:0,write:0};let release,entered,report,fail=false;
  const paused=new Promise(r=>entered=r),resume=new Promise(r=>release=r);let pause=true;
  const db={async listCollection(c){assert.equal(c,'terminos_busqueda');counts.list++;if(pause){pause=false;entered();await resume;}for(const x of docs.values())report.source_versions119[c+'/'+x.id]=stamp;return [...docs.values()].map(clone)},
- async patch(c,id,patch){counts.write++;if(fail)throw Error('interrumpido');if(c==='terminos_busqueda'){const x={...docs.get(id),...patch,id};docs.set(id,x);return clone(x);}return {...patch,id};},
+ async patch(c,id,patch,options){counts.write++;if(fail)throw Error('interrumpido');if(c==='categorias')assert.equal(options?.mustNotExist,true);if(c==='terminos_busqueda'){if(options)assert.equal(options.mustExist,docs.has(id));const x={...docs.get(id),...patch,id};docs.set(id,x);return clone(x);}return {...patch,id};},
  async commitPatches(entries){return Promise.all(entries.map(e=>this.patch(e.collection,e.id,e.patch)));}};
  const raw={async get(k){counts.get++;return clone(packets.get(k))},async put(k,v){counts.put++;packets.set(k,clone(v));},async del(k){counts.del++;packets.delete(k);}};
  let actor;
@@ -341,6 +341,24 @@ test('catálogos: corte, seed y edición serializan las dos copias con escritore
  await Promise.all([f.seed({db,cache,items:[item]}),f.save({db,cache,tipo:'terminos_busqueda',item:{...row,nombre:'Carnes'}})]);
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda.length,2);assert.equal(packets.get('commerce').terminos_busqueda.find(x=>x.id==='a').nombre,'Carnes');
  assert.equal(packets.get('admin:catalogs:v2').categorias[0].nombre,'Nueva categoría');assert.equal(packets.get('commerce').categorias[0].nombre,'Nueva categoría');
+ // El guardado ordinario no reconstruye una copia ausente ni escribe al no cambiar.
+ const unchanged={...counts};
+ const saved=packets.get('admin:catalogs:v2').terminos_busqueda.find(x=>x.id==='a');
+ const noop=await f.save({db,cache,tipo:'terminos_busqueda',item:saved});
+ assert.equal(noop.updated,false);
+ for(const key of ['list','write','put','del'])assert.equal(counts[key],unchanged[key],key);
+ const confirmed=packets.get('admin:catalogs:v2');
+ packets.set('admin:catalogs:v2',{...confirmed,terminos_busqueda_preparado:false});
+ const missing={...counts};
+ await assert.rejects(f.save({db,cache,tipo:'terminos_busqueda',item:{...saved,nombre:'No confirmado'}}),/copia de términos no está confirmada/);
+ for(const key of ['list','write','put','del'])assert.equal(counts[key],missing[key],key);
+ packets.set('admin:catalogs:v2',confirmed);
+ const {categorias:ignored,...incomplete}=confirmed;
+ packets.set('admin:catalogs:v2',incomplete);
+ const absent={...counts};
+ await assert.rejects(f.save({db,cache,tipo:'categorias',item:{categoria_id:'c',nombre:'No confirmado'}}),/copia privada del catálogo no está preparada/);
+ for(const key of ['list','write','put','del'])assert.equal(counts[key],absent[key],key);
+ packets.set('admin:catalogs:v2',confirmed);
  fail=true;await assert.rejects(f.save({db,cache,tipo:'terminos_busqueda',item:{...row,nombre:'Fallido'}}),/interrumpido/);fail=false;
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda_preparado,false);
  await f.prepare({},cutoff,cache);
