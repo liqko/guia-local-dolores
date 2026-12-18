@@ -1628,9 +1628,21 @@ function createDb(env) {
     if(typeof transaction!=='string'||!transaction)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
     const names=cities.map(c=>'projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/ciudades/'+c);
     try{
-      const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
-      const rows=read.ok?await read.json().catch(()=>null):null;
+      // El batchGet transaccional no pasa por observeDbV41: contabilizar
+      // aquí la llamada física, aun si la escritura termina rechazada.
+      const report=env.__gldRequestReport119;
+      const metric=report?(report.operations['get:ciudades:city-fence146']??={operation:'get',collection:'ciudades',field:'city-fence146',calls:0,documents_returned:0,failures:0}):null;
+      if(metric)metric.calls++;
+      let rows;
+      try{
+        const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
+        rows=read.ok?await read.json().catch(()=>null):null;
+      }catch(error){if(metric)metric.failures++;throw error;}
       const confirmed=cityFenceRows228(names,rows,refs);
+      if(metric){
+        if(Array.isArray(rows))metric.documents_returned+=rows.filter(row=>row?.found).length;
+        if(confirmed==='invalid')metric.failures++;
+      }
       if(confirmed==='closed')throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
       if(confirmed!=='ok')throw httpError('No se pudo validar la ciudad. Reintentá.',503);
       return transaction;
