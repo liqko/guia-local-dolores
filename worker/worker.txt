@@ -266,6 +266,11 @@ var GLD_ACTIONS138 = (() => {
  async function prepare(command,packets,ports,resolved){
   const spec=identify(command.path,command.method);if(!spec)throw Error('Invalid territorial action');
   let body=command.body;
+  const adminSource=/** @type {GLDRecord228} */ (packets.admin||{});
+  /** @param {string} collection @param {string} id @param {GLDRecord228|null} before */
+  const condition=(collection,id,before)=>catalogCondition267(adminSource,collection,id,before||undefined);
+  /** @param {unknown} value */
+  const withRevisions=value=>({.../** @type {GLDRecord228} */ (value),...catalogRevisionMetadata267(adminSource,ports.report,spec.kind==='rebuild'?Object.values(definition).map(d=>d.collection):[])});
   if(spec.id&&(spec.kind==='countries'||spec.kind==='provinces')){
    const def=definition[spec.kind==='countries'?'countries':'provinces'],current=packets.admin?.[def.field]?.find((/** @type {GLDRecord228} */ row)=>String(row[def.id]||row.id)===spec.id);
    if(!current)return {status:404,result:{success:false,message:'El registro territorial no existe.'},writes:[],updates:[],lists:{}};
@@ -290,9 +295,9 @@ var GLD_ACTIONS138 = (() => {
     /** @type {[string,unknown][]} */
     const updates=([['admin',ADMIN_KEY],['public',PUBLIC_KEY]]).map(([slot,key])=>{
      const base=packet(/** @type {GLDTerritoryCatalog231} */ (slot==='admin'?packets.admin:packets.public));
-     return [key,{...base,updated_at:patch.actualizado_en,[def.field]:remove(base[def.field],def.id,id)}];
+     const next={...base,updated_at:patch.actualizado_en,[def.field]:remove(base[def.field],def.id,id)};return [key,key===ADMIN_KEY?withRevisions(next):next];
     });
-    return {status:200,result:{success:true,eliminada:true,id},writes:[{collection:def.collection,id,patch,before:current}],updates,lists:{}};
+    return {status:200,result:{success:true,eliminada:true,id},writes:[{collection:def.collection,id,patch,before:current,options:condition(def.collection,id,current)}],updates,lists:{}};
    }
    const item=body.item&&typeof body.item==='object'?body.item:body;
    if(spec.kind==='provinces'&&item.pais_id!==undefined&&String(item.pais_id)!==String(current.pais_id)&&
@@ -301,14 +306,20 @@ var GLD_ACTIONS138 = (() => {
    }
    body={item:{nombre:current.nombre,activo:current.activo,...(spec.kind==='provinces'?{pais_id:current.pais_id}:{}),...item}};
   }
-  if(!resolved&&!spec.id&&(spec.kind==='countries'||spec.kind==='provinces')){
-   const def=definition[spec.kind],item=body.item||body,id=String(item[def.id]||item.id||'').trim();
-   if(id&&!id.includes('/')&&!packets.admin?.[def.field]?.some(row=>String(row[def.id]||row.id)===id)&&await ports.db.get(def.collection,id))return {status:409,result:{success:false,message:'El identificador ya fue utilizado.'},writes:[],updates:[],lists:{}};
+  if(!resolved&&!spec.id&&Object.hasOwn(definition,spec.kind)){
+   const def=definition[/** @type {keyof typeof definition} */ (spec.kind)],item=body.item||body,id=String(item[def.id]||item.id||'').trim();
+   if(id&&((packets.admin?.[def.field]||[]).some(row=>String(row[def.id]||row.id)===id)||adminSource.catalog_source_versions267?.[def.collection+'/'+id]))return {status:409,result:{success:false,message:'El identificador ya fue utilizado.'},writes:[],updates:[],lists:{}};
+  }
+  // En la segunda fase se reutiliza el resultado confirmado, incluidas las coordenadas.
+  if(resolved&&spec.kind==='cities'){
+   const item=body.item||body,id=spec.id||String(item.ciudad_id||item.id||'');
+   const row=/** @type {GLDRecord228|undefined} */ (resolved['ciudades/'+id]);
+   if(row)body={item:{...item,...cityCoordinates259(row),coordenadas_auto:false}};
   }
   const request=new Request('https://territory-actions.internal'+command.path,{method:command.method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   seed(ports.env,request,command.auth,body);
   /**
-* @type {{ collection: string; id: string; patch: unknown; before: unknown; }[]}
+* @type {{ collection: string; id: string; patch: unknown; before: unknown; options:GLDWriteOptions228 }[]}
 */
   const writes=[];
   /** @type {Map<string,unknown>} */
@@ -321,11 +332,11 @@ var GLD_ACTIONS138 = (() => {
     const before=(packets.admin?.[def.field]||[]).find((/** @type {GLDRecord228} */ row)=>String(row[def.id]||row.id)===String(id))||null;
     const isChanged=changed(before,patch,['actualizado_en']);
     const candidate=isChanged?{...before,id:String(id),...patch}:clone(before);
-    if(isChanged)writes.push({collection,id:String(id),patch:clone(patch),before:clone(before)});
+    if(isChanged)writes.push({collection,id:String(id),patch:clone(patch),before:clone(before),options:condition(collection,String(id),before)});
     return resolved?.[collection+'/'+id]||candidate;
    },
-   // saveCity consulta la ficha fuente para impedir reutilizar o editar una ciudad eliminada o en eliminación.
-   async get(/** @type {string} */ collection,/** @type {string} */ id){if(collection!==C.ciudades)throw Error('Unsupported territorial read');return ports.db.get(collection,id);},
+   // La copia del coordinador es la autoridad de lectura; la escritura valida su revisión de origen.
+   async get(/** @type {string} */ collection,/** @type {string} */ id){if(collection!==C.ciudades)throw Error('Unsupported territorial read');return clone((packets.admin?.ciudades||[]).find(row=>String(row.ciudad_id||row.id)===id)||null);},
    async listCollection(/** @type {string} */ collection){
     const value=resolved?.lists?.[collection]||await ports.db.listCollection(collection);
     lists[collection]=value;return clone(value);
@@ -343,6 +354,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
   if(response.status>=400)return {status:response.status,result,writes:[],updates:[],lists};
   // Rebuilding explicitly still scans Firestore, but does not rewrite equal packets.
   const comparable=(/** @type {unknown} */ p)=>p?Object.fromEntries(Object.entries(p).filter(([key])=>key!=='updated_at')):p;
+  if(updates.has(ADMIN_KEY))updates.set(ADMIN_KEY,withRevisions(updates.get(ADMIN_KEY)));
   const changedPackets=[...updates].filter(([key,value])=>!equal(comparable(key===ADMIN_KEY?packets.admin:packets.public),comparable(value)));
   const noop=!writes.length&&(!changedPackets.length||spec.kind!=='rebuild');
   return {status:response.status,result:{...result,updated:!noop},writes,updates:noop?[]:changedPackets,lists};
@@ -413,7 +425,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     /** @type {Record<string,unknown>} */ const saved=Object.create(null);
     for(const write of job.plan.writes){
      let row=null;
-     /** @type {GLDWriteOptions228} */ let options=job.command.method==='DELETE'?{mustExist:true}:{};
+     /** @type {GLDWriteOptions228} */ let options=write.options||{};
      if(recovering){
       const current=await res.db.getVersioned(write.collection,write.id),currentDoc=current.doc;
       if(current.doc&&!changed(current.doc,write.patch))row=current.doc;
@@ -422,7 +434,11 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
        options=current.doc?{updateTime:current.updateTime}:{mustNotExist:true};
       }
      }
-     if(!row)row=await res.db.patch(write.collection,write.id,write.patch,options);
+     if(!row){
+      try{row=await res.db.patch(write.collection,write.id,write.patch,options);}
+      catch(error){if(!recovering&&job.plan.writes.length===1&&errorStatus227(error)===409){this.persist({...this.snapshot,pending:null});await this.cancel();throw error;}throw error;}
+     }
+     catalogConfirmed267(res.report,write.collection,write.id);
      saved[write.collection+'/'+write.id]=row;
     }
     saved.lists=job.plan.lists;
@@ -9916,7 +9932,7 @@ function catalogRevisionMetadata267(admin,report,complete=[]){
 /** @param {GLDRecord228} admin @param {string} collection @param {string} id @param {GLDRecord228|undefined} current */
 function catalogCondition267(admin,collection,id,current){
  const stamp=admin.catalog_source_versions267?.[collection+'/'+id];
- if(sourceStamp119(stamp))return {updateTime:stamp};
+ if(sourceStamp119(stamp)){if(!current)throw httpError('El identificador ya fue utilizado.',409);return {updateTime:stamp};}
  const virtual=collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id);
  if(!current||virtual&&Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(collection))return {mustNotExist:true};
  throw httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503);
