@@ -14104,12 +14104,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     for(const [key,change] of inboxChanges267){
      const {c,id,row}=change,stamp=sourceStamp119(exactProfile267.get(report)?.[key]);
      if(!stamp)continue;
-     let scope=[String(row?.ciudad_id||'')];
-     if(row?.estado_moderacion==='PENDIENTE'&&(c==='publicidades'||c==='anunciantes')){
-      const sites=c==='anunciantes'?await cachedPanelRows('anunciantes_sedes','anunciante_id',id):await cachedPanelRows('publicidad_segmentacion','publicidad_id',id);
-      scope=sites===null?null:sites.filter((/** @type {any} */ x)=>x.activo!==false).map((/** @type {any} */ x)=>String(x.ciudad_id||''));
-      if(c==='anunciantes'&&scope?.length===0&&row.ciudad_id)scope=[String(row.ciudad_id)];
-     }
+     const scope=row?.estado_moderacion==='PENDIENTE'?await reviewScope267(c,row,()=>c==='anunciantes'?cachedPanelRows('anunciantes_sedes','anunciante_id',id):cachedPanelRows('publicidad_segmentacion','publicidad_id',id)):[String(row?.ciudad_id||'')];
      inboxUpdates.push({...change,stamp,scope});
     }
     if(inboxUpdates.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:inboxUpdates});
@@ -15488,21 +15483,32 @@ function gldReviewAllowed189(auth,tipo,decision=""){
  return decision?actions.includes(prefix+"."+(decision==="APROBAR"?"aprobar":"rechazar")):
   actions.includes(prefix+".consultar")||actions.includes(prefix+".aprobar")||actions.includes(prefix+".rechazar");
 }
+/** La segmentación V2 es parte de la revisión exacta de la publicación.
+ * Una relación heredada no puede reemplazarla ni ampliar los permisos.
+ * @param {string} c @param {GLDRecord228} row @param {()=>Promise<GLDRecord228[]|null>} load
+ * @returns {Promise<string[]|null>}
+ */
+async function reviewScope267(c,row,load){
+ if(c!=='publicidades'&&c!=='anunciantes')return [String(row.ciudad_id||'')];
+ const relations=c==='publicidades'&&Number(row.relaciones_version)===2
+  ?(Array.isArray(row.segmentacion)?row.segmentacion:null):await load();
+ if(!Array.isArray(relations))return null;
+ const cities=relations.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||''));
+ if(c==='anunciantes'&&!cities.length&&row.ciudad_id)return [String(row.ciudad_id)];
+ return [...new Set(cities)];
+}
 /** @param {GLDRecord228} auth @param {string} id @param {Pick<GLDSourceDb228,'queryEqual'>} db */
 async function gldReviewScope189(auth,/** @type {string} */ tipo,/** @type {GLDRecord228} */ row,id,db){
  if(isTopAdmin2(auth))return true;
  if(!gldReviewAllowed189(auth,tipo)||adultFlag(row.contenido_adulto)||String(row.revision_adulto||"").toUpperCase()==="PENDIENTE")return false;
  const allowed=new Set(adminCityIdsV71(auth.ciudades));if(!allowed.size)return false;
- let cities=[];
- if(tipo==="PUBLICIDAD"){
-  const seg=await db.queryEqual("publicidad_segmentacion","publicidad_id",id,250);
-  cities=seg.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||""));
- }else if(tipo==="ANUNCIANTE"){
-  const offices=await db.queryEqual("anunciantes_sedes","anunciante_id",id,250);
-  cities=offices.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||""));
-  if(!cities.length&&row.ciudad_id)cities=[String(row.ciudad_id)];
- }else cities=[String(row.ciudad_id||"")];
- return cities.length>0&&cities.every((/** @type {string} */ id)=>!!id&&allowed.has(id));
+ const c=tipo==='PUBLICIDAD'?'publicidades':tipo==='ANUNCIANTE'?'anunciantes':'';
+ const cities=await reviewScope267(c,row,async()=>{
+  const relations=c==='publicidades'?await db.queryEqual('publicidad_segmentacion','publicidad_id',id,501):await db.queryEqual('anunciantes_sedes','anunciante_id',id,501);
+  if(relations.length>500)throw httpError('El ámbito de la revisión requiere confirmación completa.',503);
+  return relations;
+ });
+ return !!cities?.length&&cities.every(id=>!!id&&allowed.has(id));
 }
 /** @typedef {GLDRecord228 & {tipo:string,id:string,scope195?:string[]|null}} GLDReviewRow231 */
 /** @param {GLDAdministrativeActions231} auth @param {Pick<GLDSourceDb228,'queryEqual'>} db */
@@ -15982,12 +15988,8 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
  if(!territory||!Array.isArray(territory.ciudades)||!Array.isArray(advertisers?.results))throw httpError('Los índices privados del ingreso no están preparados.',503);
  // Scope proofs are computed during publication. Missing proof never grants access.
  for(const row of preparedReviews?[]:inbox.blocked){
-  let cities;
-  if(row.tipo==='PUBLICIDAD')cities=await db.cachedPanelRows('publicidad_segmentacion','publicidad_id',row.id);
-  else if(row.tipo==='ANUNCIANTE')cities=await db.cachedPanelRows('anunciantes_sedes','anunciante_id',row.id);
-  else {row.scope195=[String(row.ciudad_id||'')];continue;}
-  row.scope195=cities===null?null:cities.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||''));
-  if(row.tipo==='ANUNCIANTE'&&row.scope195&&row.scope195.length===0&&row.ciudad_id)row.scope195=[String(row.ciudad_id)];
+  const c=row.tipo==='PUBLICIDAD'?'publicidades':row.tipo==='ANUNCIANTE'?'anunciantes':'';
+  row.scope195=await reviewScope267(c,row,()=>c==='anunciantes'?db.cachedPanelRows('anunciantes_sedes','anunciante_id',row.id):db.cachedPanelRows('publicidad_segmentacion','publicidad_id',row.id));
  }
 
  const publicCounts=await dailyPublicCounts218(env,report,territory_public);
@@ -16114,13 +16116,7 @@ async function prepareReviewRows267(db,report){
  await prepareInbox195({db:read},top,null,supportSummary267([]));
  for(const change of found.values()){
   const {c,id,row}=change;
-  let scope=[String(row.ciudad_id||'')];
-  if(row.estado_moderacion==='PENDIENTE'&&(c==='publicidades'||c==='anunciantes')){
-   const sites=c==='publicidades'?await read.queryEqual('publicidad_segmentacion','publicidad_id',id):await read.queryEqual('anunciantes_sedes','anunciante_id',id);
-   scope=sites.filter((/** @type {any} */ site)=>site.activo!==false).map((/** @type {any} */ site)=>String(site.ciudad_id||''));
-   if(c==='anunciantes'&&!scope.length&&row.ciudad_id)scope=[String(row.ciudad_id)];
-  }
-  change.scope=scope;
+  change.scope=row.estado_moderacion==='PENDIENTE'?await reviewScope267(c,row,()=>c==='publicidades'?read.queryEqual('publicidad_segmentacion','publicidad_id',id):read.queryEqual('anunciantes_sedes','anunciante_id',id)):[String(row.ciudad_id||'')];
  }
  return found;
 }

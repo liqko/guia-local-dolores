@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -684,4 +684,21 @@ test('267: preparación excepcional de revisiones históricas, ausencia confirma
  h.restart();h.setClock(day+86400000+60000);await h.publish();assert.equal((await h.op('read')).admin.inbox.blocked.length,0);
  assert.equal(calls.length,n);
  assert.equal(h.sql.prepare("SELECT count(*) AS n FROM gh_reviews267 WHERE value<>''").get().n,0);
+});
+
+test('267: ámbito de publicidad V2 usa la segmentación confirmada sin consultar hijos históricos',async()=>{
+ const auth={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{PUBLICIDAD:true}}};
+ const db={queryEqual(){assert.fail('lectura ordinaria de relaciones históricas');}};
+ const row={id:'P',estado_moderacion:'PENDIENTE',relaciones_version:2,segmentacion:[{ciudad_id:'DOL'},{ciudad_id:'DOL'},{ciudad_id:'BAL',activo:false}]};
+ assert.deepEqual(await w.reviewScope267('publicidades',row,db.queryEqual),['DOL']);
+ assert.equal(await w.gldReviewScope189(auth,'PUBLICIDAD',row,'P',db),true);
+ assert.equal(await w.gldReviewScope189(auth,'PUBLICIDAD',{...row,segmentacion:[{ciudad_id:'DOL'},{ciudad_id:'BAL'}]},'P',db),false);
+ assert.equal(await w.gldReviewScope189(auth,'PUBLICIDAD',{...row,segmentacion:[]},'P',db),false);
+ assert.equal(await w.gldReviewScope189(auth,'PUBLICIDAD',{...row,segmentacion:null},'P',db),false);
+ assert.equal(await w.gldReviewScope189(auth,'PUBLICIDAD',{...row,contenido_adulto:true},'P',db),false);
+ const legacy={...row,relaciones_version:1};
+ assert.deepEqual(await w.reviewScope267('publicidades',legacy,async()=>[{ciudad_id:'BAL'}]),['BAL']);
+ assert.deepEqual(await w.reviewScope267('anunciantes',{ciudad_id:'DOL'},async()=>[]),['DOL']);
+ assert.equal(await w.reviewScope267('anunciantes',{ciudad_id:'DOL'},async()=>null),null);
+ await assert.rejects(w.gldReviewScope189(auth,'PUBLICIDAD',legacy,'P',{queryEqual:async()=>Array.from({length:501},()=>({ciudad_id:'DOL'}))}),e=>e.status===503);
 });
