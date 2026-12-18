@@ -62,3 +62,16 @@ assert.ok(csv.includes('"accion_id"'));
 assert.ok(csv.includes('"bytes_transferidos"'));
 assert.ok(csv.includes(action.accion_id));
 console.log('PASS direct/explicit/unattributed context; originating screen; resource timing, privacy, no duplicate Worker or additional requests');
+
+const adminSource=readFileSync('plataforma/administracion.html','utf8');
+for(const [,script]of adminSource.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))if(script.trim())new vm.Script(script);
+const transport=adminSource.slice(adminSource.indexOf('async function ghAdminRequest_('),adminSource.indexOf('const ghCanalPermisos155='));
+const sent=[];let currentContext=action;
+const transportCtx=vm.createContext({API:'https://test.invalid/superadmin',TOKEN:'retained',URL,location:{href:'https://test.invalid'},encodeURIComponent,window:{gldConsumoContexto:()=>currentContext,GLD_PUBLICATION_REQUEST143:{eligible:()=>true,run:async(url,data,execute)=>{currentContext=null;await Promise.resolve();return execute(data)}}},fetch:async(url,options)=>{sent.push({url,options});return {ok:true,status:200,json:async()=>({success:true})}},ghCanalPermisos155:null});
+vm.runInContext(transport+';globalThis.run=ghAdminRequest_;',transportCtx);
+await transportCtx.run('/catalogs/funcionalidades',{tipo:'funcionalidades'},'POST');
+assert.equal(sent.length,1);
+assert.equal(sent[0].options.gldConsumoContexto.accion_id,action.accion_id,'transport preserves context across deferred callback');
+assert.equal(sent[0].options.headers.Authorization,'Bearer retained');
+assert.equal(sent[0].options.body,'{"tipo":"funcionalidades"}');
+console.log('PASS administrative shared transport preserves context across the existing deferred publication callback');
