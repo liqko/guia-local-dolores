@@ -27,3 +27,14 @@ export async function prepareRelationsFixture192(env){
  if(!response.ok||result.value?.ready!==true)throw Error('Autoridad de vínculos de ensayo no preparada: '+JSON.stringify(result));
  return result.value;
 }
+
+// El REST de Firestore acepta tanto microsegundos como nanosegundos equivalentes.
+export const stamp267=value=>value.replace(/(\.\d{6})000Z$/,'$1Z');
+export async function prepareAdvertiserFixture267(env,aid){
+ await prepareRelationsFixture192(env);
+ const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
+ for(const op of ['commerce-master-prepare209','gh-detail-prepare204']){
+  const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid})}));
+  if(!res.ok)throw Error(await res.text());
+ }
+}
