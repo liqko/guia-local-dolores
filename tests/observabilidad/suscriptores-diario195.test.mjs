@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -638,4 +638,22 @@ test('267: Inicio refleja la bandeja vigente sin esperar al corte y sin abrirla 
  store.run('solicitudes_soporte',ticket.id,JSON.stringify({...ticket,estado:'CERRADA'}));
  await h.syncSupport();
  assert.deepEqual((await view(principal)).results,[]);
+});
+test('267: revisión privada inmediata, ámbitos, reinicio, versión condicionada y resolución sin retroceso',async t=>{
+ const h=setup(t,people);await h.publish();
+ const row={id:'P',promo_id:'P',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
+ const send=(stamp,value)=>w.dailySubscribers195(h.env,'sync-inbox',day,{changes:[{c:'promos',id:'P',row:value,scope:['DOL'],stamp}]});
+ const first='2026-11-12T05:00:00.000000000Z';
+ await send(first,row);h.restart();
+ const view=async()=>w.dailyInboxForAuth195(await h.op('read'),{ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ assert.deepEqual((await view()).blocked,[{...row,tipo:'PROMO'}]);
+ const outside={ok:true,rol:'ADMIN_LOCAL',ciudades:['BAL'],permisos:{acciones:['Promociones.aprobar']}};
+ assert.deepEqual((await w.dailyInboxForAuth195(await h.op('read'),outside)).blocked,[]);
+ const db=w.ghSource267({getVersioned(){assert.fail('lectura de origen');}},h.env,false,'',true);
+ assert.deepEqual(await db.getVersioned('promos','P'),{doc:row,updateTime:first});
+ await send('2026-11-12T05:01:00.000000000Z',{...row,estado_moderacion:'APROBADO'});
+ await send(first,row);
+ assert.deepEqual((await view()).blocked,[]);
+ h.setClock(day+86400000+60000);await h.publish();
+ assert.deepEqual((await view()).blocked,[]);
 });

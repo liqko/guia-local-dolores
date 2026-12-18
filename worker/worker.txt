@@ -1572,7 +1572,7 @@ function createDb(env) {
     checkPublicationWrite(entry,null);
     if (options.mustNotExist||options.newDocument) return {...entry,before:null,options:{...options,mustNotExist:true}};
     // Sólo el adaptador privado agrega esta prueba, después de verificar identidad y revisión.
-    if(entry.collection==='anunciantes'&&entry.profile267&&entry.before&&sourceStamp119(options.updateTime)){
+    if(entry.confirmedBefore267&&entry.before&&sourceStamp119(options.updateTime)){
      checkPublicationWrite(entry,entry.before);
      return entry;
     }
@@ -11869,7 +11869,21 @@ async function roleActor192(env,body){
  return result.value;
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
-function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
+function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false){
+ const versions=new Map();
+ async function reviewVersion(/** @type {string} */ c,/** @type {string} */ id){
+  const key=c+'/'+id;
+  if(!versions.has(key)){
+   const found=await dailySubscribers195(env,'review-version',undefined,{key});
+   if(found?.updateTime)versions.set(key,found);
+   else{
+    const report=env.__gldRequestReport119;
+    if(report)(report.cache_checks??=[]).push({recovery:'legacy-review267',collection:c});
+    versions.set(key,await db.getVersioned(c,id));
+   }
+  }
+  return versions.get(key);
+ }
  let detail;
  const profile=async()=>{
   if(!detail)detail=await ghDetailActor204(env,guideId,'gh-detail-read204',env.__gldRequestReport119);
@@ -11887,7 +11901,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
   if(!guideId||entry.collection!=='anunciantes'||entry.remove||entry.options?.mustNotExist)return entry;
   const {doc,updateTime}=await profileVersion(entry.collection,entry.id);
   if(entry.id!==guideId||entry.options?.updateTime!==updateTime)throw httpError('La ficha cambió durante la edición.',409);
-  return {...entry,before:doc,profile267:true};
+  return {...entry,before:doc,confirmedBefore267:true};
  }
  const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
  const advertisers=new Map();
@@ -11903,6 +11917,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
  };
  return {...db,
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
+   if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return profileVersion(c,id);
    return VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id);
   },
@@ -11910,6 +11925,12 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
    return db.commitPatches(await Promise.all(entries.map(confirmed)),revoke);
   },
   async patch(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,/** @type {GLDWriteOptions228} */ options={},/** @type {GLDRelationRevocation155|undefined} */ revoke=undefined){
+   if(review&&PUBLICATION_COLLECTIONS.has(c)&&versions.has(c+'/'+id)){
+    const {doc,updateTime}=versions.get(c+'/'+id);
+    if(!doc||!updateTime||updateTime!==options.updateTime)throw httpError('La revisión cambió.',409);
+    const [saved]=await db.commitPatches([{collection:c,id,patch,options,before:doc,confirmedBefore267:true}],revoke);
+    return saved;
+   }
    if(guideId&&c==='anunciantes'&&id===guideId){
     const entry=await confirmed({collection:c,id,patch,options});
     const [saved]=await db.commitPatches([entry],revoke);
@@ -11918,6 +11939,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId=''){
    return db.patch(c,id,patch,options,revoke);
   },
   async get(/** @type {string} */ c,/** @type {string} */ id){
+   if(review&&versions.has(c+'/'+id))return versions.get(c+'/'+id).doc;
    if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
    if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return (await profileVersion(c,id)).doc;
    if(commercial&&c==='anunciantes')return (await advertiser(id))?.datos??null;
@@ -12302,7 +12324,11 @@ async function pendingAllV3({ db }) {
     db.queryEqual("actividades", "aprobado", false, 500),
     db.queryEqual("solicitudes_anunciante", "estado", "PENDIENTE", 500)
   ]);
-  const eventos = [...evPend, ...evRev].map((e) => ({
+  return pendingRows267([...evPend,...evRev],activities,requests);
+}
+/** @param {GLDRecord228[]} events @param {GLDRecord228[]} activities @param {GLDRecord228[]} requests */
+function pendingRows267(events,activities,requests){
+  const eventos = events.map((e) => ({
     ...e,
     tipo: "EVENTO",
     id: text82(e.evento_id || e.id),
@@ -13106,6 +13132,35 @@ async function supportQueue267(env,state='ABIERTAS'){
  const rows=await roleActor192(env,{kind:'support267',collection:'solicitudes_soporte',field:'estado',value:state});
  return supportSummary267(rows.sort((/** @type {any} */ a,/** @type {any} */ b)=>String(a.creado_en).localeCompare(String(b.creado_en))));
 }
+/** @type {Record<string,string[]>} */
+const inboxTypes267={'empleos':['EMPLEO','empleo_id'],'promos':['PROMO','promo_id'],'anunciantes':['ANUNCIO','anunciante_id'],'eventos':['EVENTO','evento_id'],'actividades':['ACTIVIDAD','actividad_id'],'publicidades':['PUBLICIDAD','publicidad_id'],'solicitudes_anunciante':['ANUNCIANTE','solicitud_id']};
+/** @param {string} c @param {GLDRecord228|null|undefined} row */
+function inboxPending267(c,row){
+ if(!row||!Object.hasOwn(inboxTypes267,c))return false;
+ if(c==='solicitudes_anunciante')return row.estado==='PENDIENTE';
+ return row.estado_moderacion==='PENDIENTE'||c==='eventos'&&row.estado_moderacion==='REVISION'||!rejectedActivity(row)&&(row.revision_adulto==='PENDIENTE'||c==='actividades'&&row.aprobado===false);
+}
+/** @param {any} inbox @param {any} change */
+function mergeInbox267(inbox,{c,id,row,scope}){
+ const [type,field]=inboxTypes267[c],blockedType=c==='anunciantes'?'ANUNCIANTE':type;
+ const itemId=String(row?.[field]||id);
+ const match=(/** @type {any} */ x)=>String(x.id)===id||c==='empleos'&&String(x.id).split('__')[0]===id;
+ const group=c==='solicitudes_anunciante'?'anunciantes':c;
+ const m=inbox.moderation;
+ if(['eventos','actividades','solicitudes_anunciante'].includes(c)){
+  const pending=inboxPending267(c,row)&&row?{...row,id}:null;
+  const mapped=pendingRows267(c==='eventos'&&['PENDIENTE','REVISION'].includes(row?.estado_moderacion)?[pending]:[],c==='actividades'&&pending?.aprobado===false?[pending]:[],c==='solicitudes_anunciante'&&pending?[pending]:[]);
+  m[group]=[...(m[group]||[]).filter((/** @type {any} */ x)=>!match(x)),...Reflect.get(mapped,group)];
+  const eventos=m.eventos?.length||0,actividades=m.actividades?.length||0,anunciantes=m.anunciantes?.length||0;
+  m.cantidades={eventos,actividades,anunciantes,total:eventos+actividades+anunciantes};
+  if(c==='solicitudes_anunciante')return;
+ }
+ inbox.adult=inbox.adult.filter((/** @type {any} */ x)=>x.tipo!==type||!match(x));
+ if(row?.revision_adulto==='PENDIENTE'&&!rejectedActivity(row))inbox.adult.push({...row,tipo:type,id:itemId});
+ if(c==='eventos'||c==='actividades')return;
+ inbox.blocked=inbox.blocked.filter((/** @type {any} */ x)=>x.tipo!==blockedType||!match(x));
+ if(row?.estado_moderacion==='PENDIENTE'&&!rejectedActivity(row))inbox.blocked.push({...row,tipo:blockedType,id:itemId,scope195:scope});
+}
 /** @param {{db:GLDCommerceDb231}} options @param {GLDRecord228} auth */
 async function prepareInbox195({db},auth){
     const read=db.panelReadDb?db.panelReadDb():db;
@@ -13799,6 +13854,7 @@ const docKey=(/** @type {unknown} */ id)=>'panel:record:v48:publicidad_cambios:'
  * @param {GLDReport228} report
  */
 function withPanelCacheV48(db,env,report){
+  const inboxChanges267=new Map();
   const kv=env.GLD_CACHE_KV,known=new Map(),changes=new Map(),records=new Map(),pending=new Map(),directoryChanges102=new Map();
 
   /** @template T @param {T} x */
@@ -13889,6 +13945,7 @@ function withPanelCacheV48(db,env,report){
   }
   function queue(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228|null|undefined} */ old,/** @type {GLDRecord228|null|undefined} */ row){
     if(PUBLICATION_COLLECTIONS.has(c)&&publicationAuthority(row)==='ELIMINADA')row=null;
+    if(inboxPending267(c,old)||inboxPending267(c,row)||inboxChanges267.has(c+'/'+id))inboxChanges267.set(c+'/'+id,{c,id,row});
     directoryChanges102.set(c+'/'+id,{c,id,row,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
       ownerContactChanged:c==='suscriptores'&&['nombre','mail','whatsapp','telefono'].some(k=>old?.[k]!==row?.[k])});
     const entry=fields[c];if(!entry)return;
@@ -13899,6 +13956,7 @@ function withPanelCacheV48(db,env,report){
     }
     known.set(c+'/'+text(id),copy(row));
   }
+async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;}
   async function flush(){
     const affected=new Set();
     for(const [key,change]of changes){affected.add(change.key);try{await requiredSave(key,{version:48,...change});}catch(error){if(kv?.delete)await kv.delete(change.key);throw error;}}
@@ -13914,6 +13972,20 @@ function withPanelCacheV48(db,env,report){
     }
 
     records.clear();
+    const inboxUpdates=[];
+    for(const [key,change] of inboxChanges267){
+     const {c,id,row}=change,stamp=sourceStamp119((c==='anunciantes'?exactProfile267.get(report):report?.source_versions119)?.[key]);
+     if(!stamp)continue;
+     let scope=[String(row?.ciudad_id||'')];
+     if(row?.estado_moderacion==='PENDIENTE'&&(c==='publicidades'||c==='anunciantes')){
+      const sites=c==='anunciantes'?await cachedPanelRows('anunciantes_sedes','anunciante_id',id):await cachedPanelRows('publicidad_segmentacion','publicidad_id',id);
+      scope=sites===null?null:sites.filter((/** @type {any} */ x)=>x.activo!==false).map((/** @type {any} */ x)=>String(x.ciudad_id||''));
+      if(c==='anunciantes'&&scope?.length===0&&row.ciudad_id)scope=[String(row.ciudad_id)];
+     }
+     inboxUpdates.push({...change,stamp,scope});
+    }
+    if(inboxUpdates.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:inboxUpdates});
+    inboxChanges267.clear();
     const directoryCache102=createCache(env);
     for(const change of directoryChanges102.values()){
       await directoryDelta102(directoryCache102,change.c,change.id,change.row);
@@ -13985,7 +14057,7 @@ function withPanelCacheV48(db,env,report){
 * @param {object} entry
 */
     notePanelCacheCheck(entry){if(report)(report.cache_checks??=[]).push(entry);},
-    async cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;},
+    cachedPanelRows,
     async commitPatches(/** @type {any[]} */ entries){
       for(const e of entries){const newEmploymentCycle=e.collection==='empleos'&&e.before&&e.patch?.empleo_id!==e.before.empleo_id&&e.patch?.owner_id===e.before.owner_id&&e.patch?.owner_type===e.before.owner_type&&e.patch?.revision_definitiva===false&&Date.parse(e.before.hasta)<=Date.now();if(!newEmploymentCycle&&!e.remove&&e.before&&(e.before.revision_definitiva||directoryState102(e.before)==='RECHAZADA'&&await createCache(env).get('review:closed:v102:'+e.collection+':'+e.id)))throw httpError('La publicación está bloqueada por una revisión definitiva.',403);}
       const result=await db.commitPatches(entries);
@@ -15920,6 +15992,24 @@ class PrivateDaily195 {
     }
     return Response.json({value:result,metrics});
    }
+   if(body.action==='sync-inbox'||body.action==='review-version'){
+    query('CREATE TABLE IF NOT EXISTS gh_reviews267 (key TEXT PRIMARY KEY,stamp TEXT NOT NULL,value TEXT)');
+    if(body.action==='review-version'){
+     const hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',String(body.input?.key||''))[0];
+     return Response.json({value:hit?{doc:hit.value?JSON.parse(hit.value).row:null,updateTime:Reflect.get(hit,'stamp')}:null,metrics});
+    }
+    if(!Array.isArray(body.input?.changes))throw Error('Cambios inválidos.');
+    for(const change of body.input.changes){
+     const {c,id,stamp,row}=change,key=c+'/'+id;
+     if(!Object.hasOwn(inboxTypes267,c)||!id||id.includes('/')||!sourceStamp119(stamp))throw Error('Revisión privada inválida.');
+     const hit=query('SELECT stamp FROM gh_reviews267 WHERE key=?',key)[0];
+     if(hit&&Reflect.get(hit,'stamp')>=stamp)continue;
+     const encoded=inboxPending267(c,row)?JSON.stringify(change):'';
+     updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,change));
+     query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
+    }
+    return Response.json({value:{success:true},metrics});
+   }
    if(body.action==='sync-subscriber'){
     const sid=String(body.input?.sid||''),row=/** @type {GLDRecord228|null} */ (body.input?.row??null);
     if(!sid||sid.includes('/')||row&&String(row.suscriptor_id||row.id)!==sid)throw Error('Identidad inválida en la proyección privada.');
@@ -15997,6 +16087,12 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    const admin=await prepareEntry195(this.env,report,results,source);
    // Una preparación que estaba en vuelo nunca vuelve atrás un cambio administrativo confirmado.
    const latestAdmin=latest()?.admin,current=latestAdmin?.fixed;
+   if(query("SELECT name FROM sqlite_master WHERE type='table' AND name='gh_reviews267'").length){
+    for(const item of query('SELECT key,value FROM gh_reviews267')){
+     const [c,id]=String(Reflect.get(item,'key')).split('/');
+     mergeInbox267(admin.inbox,item.value?JSON.parse(item.value):{c,id,row:null});
+    }
+   }
    if(latestAdmin?.territory267){
     Object.assign(admin,{territory:latestAdmin.territory,territory_public:latestAdmin.territory_public,territory267:true});
     admin.resumen.ciudades=admin.territory.ciudades.length;
@@ -18549,7 +18645,7 @@ function sameCacheData129(a,b){
  const left=/** @type {GLDRecord228} */ (a),right=/** @type {GLDRecord228} */ (b);
  const keys=Object.keys(left);return keys.length===Object.keys(right).length&&keys.every(k=>Object.hasOwn(right,k)&&sameCacheData129(left[k],right[k]));
 }
-/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228,profile267?:boolean}} GLDSourceMutation231 */
+/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228,confirmedBefore267?:boolean}} GLDSourceMutation231 */
 /** @param {GLDCommerceDb231} db @param {GLDCachePort228} cache @param {(db:GLDCommerceDb231,cache:GLDCachePort228)=>Promise<GLDRecord228>} operation */
 async function stageAdvertiserSaveInternal(db,cache,operation){
  const pending=new Map(),cacheChanges=new Map(),cacheReads=new Map();
@@ -19735,7 +19831,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
-      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132):source;
+      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/publications/blocked'].includes(path)):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
