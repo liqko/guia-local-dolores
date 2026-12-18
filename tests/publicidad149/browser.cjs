@@ -22,11 +22,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    const unusual={titulo:'Anexo de prueba',contenido:'Línea 1\r\n\r\n# Encabezado interno\r\n\\ texto literal'};
    const original=wk.gldPreciosNormalizar162({niveles:{5:{importe:400,publico:true}},funcionalidades:{actividades:{importe:80,publico:true},publicidad_imagen:{importe:100,publico:true}},texto_comercial:[...seed,unusual]});
    let stored={revision:12,precios:structuredClone(original)},reads=0,writes=0,puts=0,deletes=0,posts=[];
-   const db={getVersioned:async()=>{reads++;return {doc:structuredClone(stored),updateTime:'r'+stored.revision}},patch:async(c,id,packet,opt)=>{assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++;}};
-   const cache={put:async()=>{puts++},del:async()=>{deletes++}};
+   const stamp=revision=>new Date(Date.UTC(2026,11,18,0,0,revision)).toISOString(),report={operations:{},source_versions119:{}};
+   let cached={...structuredClone(stored),source_update_time:stamp(stored.revision)};
+   const db={getVersioned:async()=>{reads++;throw Error('Lectura ordinaria prohibida')},patch:async(c,id,packet,opt)=>{assert.equal(opt.updateTime,stamp(stored.revision));stored=structuredClone(packet);writes++;report.source_versions119[c+'/'+id]=stamp(stored.revision);}};
+   const cache={get:async()=>structuredClone(cached),put:async(key,value)=>{cached=structuredClone(value);puts++},del:async()=>{deletes++}};
    await page.exposeFunction('commercialEditor265',async(method,body)=>{
     if(method==='POST')posts.push(structuredClone(body));
-    const response=await wk.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(method==='GET'?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache});
+    const response=await wk.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(method==='GET'?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache,report});
     return {status:response.status,json:await response.json()};
    });
    const setup=async()=>page.evaluate(async()=>{
@@ -62,10 +64,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    assert.deepEqual(posts[0].cambios_publicidad.funcionalidades,{publicidad_imagen:{importe:115}});
    assert.deepEqual(posts[0].cambios_publicidad.texto_comercial.slice(1),original.texto_comercial.slice(1));
    assert.deepEqual(stored.precios.niveles,original.niveles);assert.deepEqual(stored.precios.funcionalidades.actividades,original.funcionalidades.actividades);
-   assert.deepEqual([reads,writes,puts,deletes],[2,1,1,1]);
+   assert.deepEqual([reads,writes,puts,deletes],[0,1,2,1]);
    await page.reload({waitUntil:'domcontentloaded'});await setup();
    assert(await page.evaluate(()=>GH_PUBLICIDAD_EDICION265.revision===13&&document.getElementById('ghTextoComercialDocumento265').value.includes('sigue permitiendo')&&document.querySelector('[data-func-precio="publicidad_imagen"]').value==='115'));
-   stored.revision=14;stored.precios.niveles['5'].importe=900; // Otra sesión.
+   stored.revision=14;stored.precios.niveles['5'].importe=900;cached={...structuredClone(stored),source_update_time:stamp(stored.revision)}; // Otra sesión confirmada.
    const conflict=await page.evaluate(async()=>{
     const editor=document.getElementById('ghTextoComercialDocumento265');
     editor.value=editor.value.replace('sigue permitiendo','permite nuevamente');
@@ -73,7 +75,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     await ghGuardarTodosPrecios162('publicidad');
     return editor.value===draft&&GH_PUBLICIDAD_EDICION265.revision===13&&document.getElementById('ghPublicidadStatus162').textContent.includes('otra sesión');
    });
-   assert(conflict);assert.equal(stored.precios.niveles['5'].importe,900);assert.deepEqual([reads,writes,puts,deletes],[4,1,1,1]);
+   assert(conflict);assert.equal(stored.precios.niveles['5'].importe,900);assert.deepEqual([reads,writes,puts,deletes],[0,1,2,1]);
    results.push({width,contrato265:'PASS',result,conflict,reads,writes,puts,deletes,posts:posts.length});await page.close();continue;
   }
   if(process.argv.includes('--estructura264')){
