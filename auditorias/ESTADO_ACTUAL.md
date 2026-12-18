@@ -1,3 +1,9 @@
+## 18/12/2026 — #176 · condiciones operativas por tipo · candidato en validación
+
+- Sobre `9efc0e9e3af679a35c6504cef46bc99ace965dde`, cinco workflows SUCCESS (50312162971, 50312162952, 50312162966, 50312163023, 50312163126), Carcasa/Eventos omitido 50312163015. Sin relanzamientos manuales.
+- Condiciones particulares por tipo en ficha GH: edición sólo si la regla general admite excepciones; los campos directos se preservan y proyectan en la autorización efectiva del Worker. Eliminado editor común redundante de la ficha. Validación de rangos heredados de carrusel y condiciones individuales. Panel Anunciante recibe condiciones efectivas por tipo y aplica topes de título, CTA y carrusel. Se usa una consulta del catálogo de reglas ya existente, en paralelo, sin nueva lectura Firestore; falta medir la operación. `descripcion_max` se conserva como dato histórico, no se presenta como condición operativa de una pieza sin campo descripción. Se restringe disponibilidad comercial por política de formatos y niveles.
+- Sintaxis focalizada comprobada; controles del nuevo commit pendientes. Rectificación de adicionales y operaciones autenticadas pendientes. Sin integración, instalación ni publicación.
+
 ## 18/12/2026 — #176 · conciliación con main y selección territorial combinada · candidato en validación
 
 - Conciliado `1db6c4dc1d7e855e45095d1335c2ad86bd801a37` con main `f0207d03b9ecc7c947d6f66d9b0de9b8d80367be`: la única divergencia de main era documental. Se preservan ambos encabezados y las versiones de software de la rama.

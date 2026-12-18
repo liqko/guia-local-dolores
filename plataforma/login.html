@@ -3904,6 +3904,7 @@ async function loadActividadesUI(force=false){
       permisos:data.permisos||null,
       cupo:data.cupo||null,
       cupos_por_tipo:data.cupos_por_tipo||null,
+      condiciones_por_tipo:data.condiciones_por_tipo||null,
       ciudades:territorio.ciudades,
       lugares:Array.isArray(data.lugares)?data.lugares:[],
       sedes:Array.isArray(data.sedes)?data.sedes:[],
@@ -4063,6 +4064,7 @@ const pubTypeLabels261={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campa�
 function pubPieceType261(p){return p?.tipo_publicidad||publicidadState.config?.tipo_historico||(publicidadState.config?.campania_institucional?'INTERES_PUBLICO':'COMERCIAL');}
 function pubUiSelectedType261(){return document.getElementById('pub-tipo261')?.value||'';}
 function pubUiConfig261(){const root=publicidadState.config||{};return root.tipos_publicidad?root.tipos_publicidad[pubUiSelectedType261()]||{}:root;}
+function pubUiConditions262(){return publicidadState.condiciones_por_tipo?.[pubUiSelectedType261()||pubPieceType261({})]||{};}
 function pubUiQuota261(){return publicidadState.config?.tipos_publicidad?publicidadState.cupos_por_tipo?.[pubUiSelectedType261()]||{}:publicidadState.cupo||{};}
 const pubDrafts262=new Map();
 let pubDraftActive262=null;
@@ -4107,7 +4109,8 @@ function pubUiFormatos_(){
   const sel=document.getElementById('pub-formato');
   if(!sel) return;
 
-  const cfg=pubUiConfig261();
+  const cfg=pubUiConfig261(),conditions=pubUiConditions262();
+  for(const [id,max]of [['pub-titulo',conditions.titulo_max??100],['pub-cta-texto',conditions.cta_texto_max??35]]){const input=document.getElementById(id);if(input)input.maxLength=max;}
   const previo=sel.value||'';
   const ops=[];
 
@@ -4167,11 +4170,12 @@ function pubUiMedia_(existing=[]){
 
   const rotation=pubUiConfig261().rotacion_creatividades===true&&pubUiConfig261().nivel===6&&formato!=='SHORT'&&!pubUiConfig261().campania_institucional;
   const carousel=formato==='CARRUSEL';
-  const limit=carousel?(rotation?15:5):rotation?3:1;
+  const conditions=pubUiConditions262(),min=conditions.carrusel_imagenes_min??3,max=conditions.carrusel_imagenes_max??5;
+  const limit=carousel?(rotation?3*max:max):rotation?3:1;
   add.dataset.limit=String(limit);add.dataset.groups=rotation&&carousel?'1':'0';
-  help.textContent=carousel?'Carrusel propio de 3 a 5 imágenes por conjunto.':formato==='SHORT'?'YouTube Short vertical 9:16.':'Imagen vertical 9:16.';
+  help.textContent=carousel?'Carrusel propio de '+min+' a '+max+' imágenes por conjunto.':formato==='SHORT'?'YouTube Short vertical 9:16.':'Imagen vertical 9:16.';
   if(rotation)help.textContent+=carousel?' Para rotar, completá dos o tres conjuntos.':' Podés alternar dos o tres imágenes.';
-  const arr=existing.length?existing:Array.from({length:carousel?3:1},()=>({}));
+  const arr=existing.length?existing:Array.from({length:carousel?min:1},()=>({}));
   arr.forEach(m=>pubMediaAdd255(m));
   add.style.display=arr.length<limit?'':'none';
 }
@@ -4286,7 +4290,8 @@ function pubUiScopeSummary_(){
  const active=Number(cp.activas||0),max=Number(cp.activas_max||0),saved=Number(cp.guardadas||0),library=Number(cp.guardadas_max??GLD_CUPOS.guardado(max));
  const paused=rows.filter(p=>['PAUSADA','INACTIVA'].includes(String(p.estado||'').toUpperCase())).length;
  const formats=[cfg.permite_imagen?(cfg.campania_institucional?'Imagen individual independiente':'Carrusel compartido'):'',cfg.permite_carrusel?'Carrusel propio':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
- const detail=[['Modalidad',cfg.campania_institucional?(pubTypeLabels261[pubUiSelectedType261()]||'Campaña de interés público'):cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)]];
+ const conditions=pubUiConditions262(),conditionLabels={titulo_max:'Título (caracteres)',cta_texto_max:'Botón (caracteres)',carrusel_imagenes_min:'Imágenes mínimas por carrusel',carrusel_imagenes_max:'Imágenes máximas por carrusel',ediciones_dia_max:'Ediciones por día',ediciones_semana_max:'Ediciones por semana',ediciones_mes_max:'Ediciones por mes',cambios_estado_semana_max:'Cambios de estado por semana'};
+ const detail=[['Modalidad',cfg.campania_institucional?(pubTypeLabels261[pubUiSelectedType261()]||'Campaña de interés público'):cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)],...Object.entries(conditions).filter(([key])=>conditionLabels[key]).map(([key,value])=>[conditionLabels[key],value===null||value===-1?'Sin límite configurado':value])];
  box.innerHTML=indicators+'<p><strong>'+pubUiEsc_(max)+(cfg.campania_institucional?' piezas autorizadas':' unidades contratadas')+'.</strong></p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+Math.max(0,max-active)+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(value)+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+max+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
 }
 
@@ -4781,6 +4786,7 @@ async function loadPublicidadUI(force=false){
       config:data.config||null,
       cupo:data.cupo||null,
       cupos_por_tipo:data.cupos_por_tipo||null,
+      condiciones_por_tipo:data.condiciones_por_tipo||null,
       cambios_activos:data.cambios_activos||null,
       ciudades:territorio.ciudades,
       ubicaciones:Array.isArray(data.ubicaciones)?data.ubicaciones:[],
@@ -4898,7 +4904,8 @@ function initPublicidadUI_(){
         if(formato==='CARRUSEL'){
          const sets=new Map();
          for(const m of media)sets.set(m.conjunto||1,(sets.get(m.conjunto||1)||0)+1);
-         if(!sets.size||Math.max(...sets.keys())!==sets.size||[...sets.values()].some(n=>n<3||n>5))throw Error('Completá cada conjunto con 3 a 5 imágenes.');
+         const limits=pubUiConditions262(),min=limits.carrusel_imagenes_min??3,max=limits.carrusel_imagenes_max??5;
+         if(!sets.size||Math.max(...sets.keys())!==sets.size||[...sets.values()].some(n=>n<min||n>max))throw Error('Completá cada conjunto con '+min+' a '+max+' imágenes.');
         }
         if(formato==='SHORT'&&media.length!==1)throw Error('Cargá un YouTube Short.');
         }
