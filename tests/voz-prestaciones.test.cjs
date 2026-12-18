@@ -137,6 +137,7 @@ test('guía: destacado abre su ficha, volver restaura resultados y búsqueda aba
  const fichaCompartida=new Map(),normalizar=s=>s.toLowerCase().trim(),serviciosData=[{id:'black',nombre:'Destacado',nivel:6,segmentos:['otro'],sedes:[]},{id:'guerra',nombre:'Guerra',nivel:3,segmentos:['comercio'],sedes:[]}];
  const window={GLD_PAGINACION:{pageCount:(n,size)=>Math.max(1,Math.ceil(n/size)),clamp:(p,t)=>Math.max(1,Math.min(p,t)),slice:(a,p,s)=>a.slice((p-1)*s,p*s)}};
  vm.runInNewContext(fs.readFileSync('plataforma/anunciantes-utilidades.js','utf8'),{globalThis:window});
+ vm.runInNewContext(fs.readFileSync('plataforma/publicidad-distribucion.js','utf8'),{window});
  const observed={ids:[],renders:0},selectClasificacion={value:''},selectSegmento={value:''},selectCategoria={value:''},cercaCheck={checked:false};
  const ctx={
   document:doc,window,GLD_ANUNCIANTES_UI:window.GLD_ANUNCIANTES_UI,URL,location:{href:'https://guialocal.ar/plataforma/anunciantes.html',origin:'https://guialocal.ar'},
