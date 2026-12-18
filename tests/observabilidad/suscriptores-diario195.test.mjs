@@ -709,7 +709,7 @@ test('267: sedes cambian el ámbito sin alterar la revisión exacta del anuncian
  const a='2026-11-12T05:00:00.000000000Z',b='2026-11-12T05:01:00.000000000Z',c='2026-11-12T05:02:00.000000000Z';
  const send=(changes,scopeChanges=[])=>w.dailySubscribers195(h.env,'sync-inbox',day,{changes,scopeChanges});
  await send([{c:'anunciantes',id:'A',row,scope:['DOL'],scopeStamp267:a,stamp:a}]);
- const local={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE:true}}};
+ const local={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}};
  const view=async()=>w.dailyInboxForAuth195(await h.op('read'),local);
  assert.equal((await view()).blocked.length,1);
  await send([],[{c:'anunciantes',id:'A',scope:['DOL','BAL'],stamp:b}]);
@@ -725,4 +725,20 @@ test('267: sedes cambian el ámbito sin alterar la revisión exacta del anuncian
  assert.equal((await view()).blocked.length,0);
  await send([],[{c:'anunciantes',id:'A',scope:['DOL'],stamp:c}]);
  assert.equal((await view()).blocked.length,0);
+});
+
+test('267: decisión territorial de un anunciante consulta su autoridad comercial, no Firestore ni la lista KV',async()=>{
+ const auth={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}};
+ let sedes=[{id:'S',anunciante_id:'A',ciudad_id:'DOL'}],calls=0;
+ const row={id:'A',anunciante_id:'A',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
+ const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){assert.equal(n,'guide-save-v132:A');return {fetch:async req=>{
+  assert.equal((await req.json()).op,'commerce-master-read209');calls++;
+  return Response.json({response:{success:true,advertiser:{id:'A',datos:row,sedes}},metrics:{rows_read:1,rows_written:0}});
+ }};}}};
+ const base={queryEqual(){assert.fail('lectura de Firestore');}};
+ const read=()=>w.ghSource267(base,env,false,'',true);
+ assert.equal(await w.gldReviewScope189(auth,'ANUNCIANTE',row,'A',read()),true);
+ sedes=[...sedes,{id:'T',anunciante_id:'A',ciudad_id:'BAL'}];
+ assert.equal(await w.gldReviewScope189(auth,'ANUNCIANTE',row,'A',read()),false);
+ assert.equal(calls,2);
 });
