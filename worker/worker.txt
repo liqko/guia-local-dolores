@@ -1697,14 +1697,15 @@ function createDb(env) {
       noteSource119(env,collection,id4,docToJs(d,id4),'updateTime' in d?d.updateTime:undefined);
       return docToJs(d, id4);
     },
-    async delete(/** @type {string} */ collection, /** @type {string} */ id4, { mustExist = false } = {}) {
+    async delete(/** @type {string} */ collection, /** @type {string} */ id4, { mustExist = false, updateTime = /** @type {string|null} */ (null) } = {}) {
       if(env.GLD_PUBLIC_CACHE||PUBLICATION_COLLECTIONS.has(collection)){
         // Firestore commit supplies a server revision for the tombstone. A
         // missing document remains an idempotent deletion, as in the REST path.
-        await this.commitPatches([{collection,id:id4,remove:true,options:{mustExist}}]);return true;
+        await this.commitPatches([{collection,id:id4,remove:true,options:{mustExist,updateTime}}]);return true;
       }
       const qs = new URLSearchParams();
-      if (mustExist) qs.set("currentDocument.exists", "true");
+      if(updateTime)qs.set('currentDocument.updateTime',updateTime);
+      else if (mustExist) qs.set("currentDocument.exists", "true");
       const suffix = qs.toString() ? "?" + qs.toString() : "";
       const previous210=['anunciantes_sedes','suscriptor_anunciante','promos','eventos','actividades','publicidades','farmacias_ciclos','publicidad_media','publicidad_segmentacion'].includes(collection)
         ?docToJs(await sourceDocument119(collection,id4),id4):null;
@@ -6416,6 +6417,10 @@ async function favoriteProjectionCommand(env,sid,command){
         const target=report.operations[key]??={operation:entry.operation,collection:entry.collection,field:entry.field||'',calls:0,documents_returned:0,failures:0};
         for(const field of /** @type {const} */ (['calls','documents_returned','failures']))target[field]+=Number(entry[field]||0);
       }
+    }
+    if(report&&result.admin_store126){
+      const own=report.admin_store126??={calls:0,rows_read:0,rows_written:0};
+      for(const key of /** @type {const} */ (['calls','rows_read','rows_written']))own[key]+=Number(result.admin_store126[key]||0);
     }
     if(!response.ok)throw httpError('No se pudo sincronizar Favoritos. Reintentá.',response.status);
     return result.value;
@@ -11527,6 +11532,7 @@ class PrivateRoles192 {
   }
   this.state.storage.transactionSync(()=>{
    this.query("DELETE FROM gh_roles192_meta WHERE key LIKE 'status267/%'");
+   this.query('DELETE FROM gh_roles192_rows WHERE collection=?','suscriptores');
    for(const row of lists[0]){this.put('suscriptores',String(row.id),row);this.status267(String(row.id),row,stamp('suscriptores',String(row.id)));}
    for(let i=1;i<collections.length;i++){
     const c=collections[i];
@@ -11568,6 +11574,7 @@ class PrivateRoles192 {
  async subscriber(/** @type {GLDCommonPorts228['sid']} */ sid,/** @type {Pick<GLDSourceDb228,'get'>} */ db){
   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
   if(stored)return JSON.parse(stored.value);
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)return null;
   const row=await db.get('suscriptores',sid);this.put('suscriptores',sid,row);return roleProjection192('suscriptores',row);
  }
  async recover(/** @type {Pick<GLDSourceDb228,'get'>} */ db,env=this.env){
@@ -11669,7 +11676,7 @@ class PrivateRoles192 {
   return rows[0]||null;
  }
  requirePrivate267(/** @type {string} */ c){
-  const key=SUPPORT_SOURCE267.has(c)?'ready:'+c:'ready:relations192';
+  const key=ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)?'ready:'+c:'ready:relations192';
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key).length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
    throw httpError('La copia privada requiere recuperación.',503);
  }
@@ -17825,8 +17832,8 @@ GldPublicCache119.prototype.privateFavoritesProjection=async function(/** @type 
   const load=async()=>{const row=query('SELECT value FROM packet WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
   const save=async (/** @type {unknown} */ packet)=>{query('INSERT INTO packet(slot,value,deleted) VALUES(1,?,0) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,deleted=0',JSON.stringify(packet));};
   const value=await executeFavoriteProjection({sid,command:body,db,load,save});
-  return Response.json({value,metrics,operations:report.operations});
- }catch(error){const status=errorStatus227(error);return Response.json({error:'PRIVATE_FAVORITES_UNAVAILABLE',metrics,operations:report.operations},{status:status!==undefined&&[400,409,503].includes(status)?status:503});}
+  return Response.json({value,metrics,operations:report.operations,admin_store126:report.admin_store126});
+ }catch(error){const status=errorStatus227(error);return Response.json({error:'PRIVATE_FAVORITES_UNAVAILABLE',metrics,operations:report.operations,admin_store126:report.admin_store126},{status:status!==undefined&&[400,409,503].includes(status)?status:503});}
 };
 const publicationOperations252=Object.fromEntries(['consultar','crear','editar','aprobar','rechazar','publicar','pausar','eliminar'].map(op=>[op,'delegable']));
 // Un único registro en el origen. Publicador y navegador reciben su contrato en cada libro.
