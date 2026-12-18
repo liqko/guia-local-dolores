@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 264               ║
-// ║       VERSIÓN 264 · PUBLICIDAD: ESTRUCTURA POR TIPO        ║
+// ║              GUÍA LOCAL DOLORES · WORKER 265               ║
+// ║       VERSIÓN 265 · PUBLICIDAD: EDICIÓN CONTRACTUAL         ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '264';
+const WORKER_VERSION = '265';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -10252,6 +10252,36 @@ async function commercialPatch254(db,collection,id,packet,version){
   throw httpError('La configuración cambió durante el guardado. Recargá la edición.',409);
  }
 }
+/** Aplica exclusivamente los campos editados en Publicidad sobre la fuente vigente.
+ * @param {GLDPriceCatalog228} current @param {unknown} raw
+ */
+function publicidadPriceChanges265(current,raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).some(k=>!['funcionalidades','adicionales','texto_comercial'].includes(k)))throw Error('Cambios de Publicidad inválidos.');
+ const delta=/** @type {{funcionalidades?:Record<string,GLDRecord228>,adicionales?:Record<string,GLDRecord228>,texto_comercial?:unknown}} */ (raw);
+ const result=structuredClone(current);
+ const priceFields=['importe','publico','descuento_porcentaje','descuento_texto'];
+ const adFields=['nombre','descripcion','asociacion_tipo','asociacion_id','niveles_habilitados','importe','descuento_porcentaje','descuento_texto','modalidad_cobro','activo'];
+ for(const key of ['funcionalidades','adicionales']){
+  const rows=key==='funcionalidades'?delta.funcionalidades:delta.adicionales;
+  if(rows!==undefined&&(!rows||typeof rows!=='object'||Array.isArray(rows)))throw Error('Cambios comerciales inválidos.');
+  for(const [id,patch] of Object.entries(rows||{})){
+   if(!patch||typeof patch!=='object'||Array.isArray(patch)||Object.keys(patch).some(k=>!(key==='funcionalidades'?priceFields:adFields).includes(k)))throw Error('Campos comerciales inválidos.');
+   if(key==='funcionalidades'){
+    if(!['publicidad_imagen','publicidad_carrusel','publicidad_short'].includes(id))throw Error('Sólo se admite editar Publicidad.');
+    Object.assign(result.funcionalidades[id],patch);
+   }else{
+    if(!/^AD_[A-Z0-9_]{6,55}$/.test(id))throw Error('Adicional inválido.');
+    const prior=result.adicionales[id];
+    if(prior&&(prior.asociacion_tipo!=='funcionalidad'||prior.asociacion_id!=='publicidad'))throw Error('El adicional no pertenece a Publicidad.');
+    const row=Object.assign({},prior,patch);
+    if(row.asociacion_tipo!=='funcionalidad'||row.asociacion_id!=='publicidad')throw Error('El adicional no pertenece a Publicidad.');
+    result.adicionales[id]=row;
+   }
+  }
+ }
+ if(Object.hasOwn(delta,'texto_comercial'))result.texto_comercial=commercialSections254(delta.texto_comercial);
+ return gldPreciosNormalizar162(result,true);
+}
 /** @param {GLDAdminRoute231} ctx */
 async function gldRutaPreciosAdmin162(ctx){
  const {path,request,env,cache,db}=ctx;
@@ -10260,6 +10290,12 @@ async function gldRutaPreciosAdmin162(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
+  if(new URL(request.url).searchParams.get('editor')==='publicidad'){
+   const version=await db.getVersioned('planes_precios','CATALOGO');
+   const revision=version.doc?.revision??0;
+   if(!Number.isSafeInteger(revision))throw httpError('La fuente comercial no contiene una revisión válida.',503);
+   return json({success:true,revision,precios:gldPreciosNormalizar162(version.doc?.precios),source:'commercial-current'});
+  }
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
   if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
@@ -10269,11 +10305,16 @@ async function gldRutaPreciosAdmin162(ctx){
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
  try{body=await objectBody227(request);}catch(_){return json({success:false,message:'JSON inválido'},400);}
+ const selective=Object.hasOwn(body,'cambios_publicidad');
+ if(selective&&Object.hasOwn(body,'precios'))return json({success:false,message:'Enviá sólo los cambios de Publicidad.'},400);
  let next;
- try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
+ if(!selective)try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
  const version=await db.getVersioned('planes_precios','CATALOGO');
  const current={revision:version.doc?.revision??0,precios:gldPreciosNormalizar162(version.doc?.precios)};
- if(!Object.hasOwn(body.precios,'texto_comercial'))next.texto_comercial=current.precios.texto_comercial;
+ if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
+  return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
+ if(selective)try{next=publicidadPriceChanges265(current.precios,body.cambios_publicidad);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
+ else if(!Object.hasOwn(body.precios,'texto_comercial'))next.texto_comercial=current.precios.texto_comercial;
  const changed=Object.keys(next.funcionalidades).filter(k=>!GLD_PRECIOS_FUNC162.includes(k)&&!GLD_BUSINESS143.equal(next.funcionalidades[k],current.precios.funcionalidades[k]));
  if(changed.length){
   const services=services256((await ghConfirmedFixed195(env)).reglas?.reglas);
@@ -10281,21 +10322,19 @@ async function gldRutaPreciosAdmin162(ctx){
  }
  for(const [k,v] of Object.entries(current.precios.funcionalidades))if(!Object.hasOwn(next.funcionalidades,k))next.funcionalidades[k]=v;
  if(new TextEncoder().encode(JSON.stringify(next)).length>800000)return json({success:false,message:'Catálogo comercial demasiado extenso.'},400);
- if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
-  return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
  for(const [id,prior] of Object.entries(current.precios.adicionales)){
   const proposed=next.adicionales[id];
   if(!proposed)return json({success:false,message:'No se permite eliminar el adicional existente '+id+'.'},400);
   if(prior.modalidad_cobro!==proposed.modalidad_cobro&&['contratacion','ciudad_destino','funcionalidad_destino'].includes(proposed.modalidad_cobro)&&['importe','descuento_porcentaje','descuento_texto'].some(k=>!GLD_BUSINESS143.equal(prior[k],proposed[k])))return json({success:false,message:'Rectificá la modalidad del adicional sin cambiar el importe ni el descuento: '+id+'.'},400);
  }
  if(JSON.stringify(current.precios)===JSON.stringify(next))
-  return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0});
+  return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0,...(selective?{precios:current.precios}:{})});
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};
  // Un único PATCH Firestore sobre un único documento, independientemente de los 11 importes.
  await commercialPatch254(db,'planes_precios','CATALOGO',packet,version);
  await cache.put(GLD_PRECIOS_CLAVE162,packet);
  await cache.del(GH_FIXED_PACKET_KEY169);
- return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:1});
+ return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:1,...(selective?{precios:next}:{})});
 }
 
 

@@ -384,7 +384,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 </div>
 <div class="cfgpane hidden" data-cfgpane="terminos_busqueda"><div class="card"><h3>Términos de búsqueda</h3><p class="muted">Catálogo ampliable de productos, servicios, categorías, actividades y prestaciones. Los sinónimos equivalen al término principal; los relacionados son sugerencias, no prestaciones ni productos confirmados. Los cambios públicos se incorporan al corte diario.</p><div id="cfgTerminosBusqueda"></div></div></div>
 <div class="cfgpane hidden" data-cfgpane="prestaciones"><div class="card"><h3>Prestaciones disponibles</h3><p class="muted">Agregá o modificá las prestaciones que el anunciante puede declarar en sus sedes. Desactivá las que ya no deban ofrecerse.</p><div id="cfgPrestaciones"></div></div></div>
-<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar valores comerciales y texto de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
+<div class="cfgpane hidden" data-cfgpane="funcionalidades"><details class="card" id="ghFuncionesIntegradas" open><summary><strong>Configuración de funcionalidades</strong></summary><div id="cfgFuncionalidades"></div></details><div id="ghPublicidadFallback176"><details class="item" id="ghPublicidadAdicionalesCfg176" hidden><summary><strong>Formatos, adicionales y valores de Publicidad</strong></summary><p class="muted">Unidades por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales.</p><h4>Adicionales</h4><div id="ghConfigAdicionales176"><p class="muted">Abrí esta sección para consultar el catálogo vigente.</p></div><button type="button" class="sec" onclick="ghAdicionalCrear176()">+ Agregar adicional</button><section class="gh-commercial-section"><h4>Valores comerciales de Publicidad</h4><div id="ghPreciosPublicidad255"></div><button type="button" class="sec" onclick="ghAdConfigAbrir176(true)">Actualizar versión vigente de Publicidad</button> <button id="ghGuardarPublicidad162" type="button" onclick="ghGuardarTodosPrecios162('publicidad')" disabled>Guardar cambios de Publicidad</button><span id="ghPublicidadStatus162" role="status"></span></section></details></div><details class="card" open><summary><strong>Valores comerciales</strong></summary><div id="ghPreciosFuncionalidadesCampos"></div><div id="ghAdGuardarHost176"><button id="ghGuardarFunc162" type="button" onclick="ghGuardarTodosPrecios162('funcionalidades')" disabled>Guardar valores comerciales</button><span id="ghFuncStatus162" role="status"></span></div></details></div>
 <div class="cfgpane hidden" data-cfgpane="comercial">   <details class="item" id="ghCoefPanel173" hidden><summary><strong>Descuentos comerciales</strong></summary>
 <fieldset class="gh-commercial-section"><legend>Topes de descuento</legend>
 <p>Definí los cuatro máximos. El descuento final nunca puede superar el máximo total sobre el precio de lista, incluso sin descuento por importe. Los cuatro son obligatorios.</p>
@@ -3960,10 +3960,11 @@ const GH_FUNCIONALIDADES_COMERCIALES=[
  ['publicidad','Publicidad']
 ];
 let GH_PRECIOS_ESTADO162=null;
+let GH_PUBLICIDAD_EDICION265=null,GH_PUBLICIDAD_CARGANDO265=null;
 let GH_COBERTURA_DESTINOS183=[];
 const GH_PRECIOS_ESQUEMA162=['eventos_free','eventos_vip','actividades','promociones','publicidad_imagen','publicidad_carrusel','publicidad_short'];
-function ghValorMonetario162(key,kind){
- const item=GH_PRECIOS_ESTADO162?.precios?.[kind]?.[String(key)];
+function ghValorMonetario162(key,kind,estado=GH_PRECIOS_ESTADO162){
+ const item=estado?.precios?.[kind]?.[String(key)];
  return {importe:item?.importe??null,publico:item?.publico===true,descuento_porcentaje:item?.descuento_porcentaje??null,descuento_texto:item?.descuento_texto??''};
 }
 function ghRenderResumenFuncionesVentas(){
@@ -3979,10 +3980,10 @@ function ghRenderResumenFuncionesVentas(){
 function ghRenderValoresFuncionalidades_(){
  const host=document.getElementById('ghPreciosFuncionalidadesCampos');if(!host)return;
  host.innerHTML=GH_FUNCIONALIDADES_COMERCIALES.filter(([k])=>k!=='publicidad').map(([key,label])=>'<details class="item"><summary><strong>'+esc(label)+'</strong></summary>'+ghPrecioFuncHtml162(key,key==='eventos_free'?'Eventos Free · gratuito':'Valor del servicio')+'</details>').join('');
- const pub=document.getElementById('ghPreciosPublicidad255');if(pub)pub.innerHTML=ghValoresFuncHtml162('PUBLICIDAD');
+ // Publicidad se hidrata exclusivamente desde la edición vigente al abrir su editor.
 }
-function ghPrecioFuncHtml162(key,label,description=''){
-  const info=ghValorMonetario162(key,'funcionalidades');
+function ghPrecioFuncHtml162(key,label,description='',estado=GH_PRECIOS_ESTADO162){
+  const info=ghValorMonetario162(key,'funcionalidades',estado);
   return '<div class="item"><h4>'+esc(label)+'</h4>'+
    (description?'<p class="muted">'+esc(description)+'</p>':'')+
    '<label>Precio en pesos argentinos ($ ARS)<input type="number" inputmode="numeric" min="0" step="1" data-func-precio="'+esc(key)+'" value="'+esc(info.importe===null?'':info.importe)+'" placeholder="Ingresar valor"></label>'+
@@ -3997,7 +3998,7 @@ function ghValoresFuncHtml162(id){
   ['publicidad_carrusel','2. Carrusel propio','Una pieza publicitaria de 3 a 5 imágenes del mismo anunciante.'],
   ['publicidad_short','3. Short','Una pieza audiovisual publicitaria mediante YouTube Shorts.']
  ];
-  return formats.map(([key,label,desc])=>ghPrecioFuncHtml162(key,label,desc)).join('')+
+  return formats.map(([key,label,desc])=>ghPrecioFuncHtml162(key,label,desc,GH_PUBLICIDAD_EDICION265)).join('')+
    '<details class="item"><summary><strong>Adicionales de Publicidad</strong></summary><p class="muted">Precios y descuentos. La definición de cada adicional se administra en Configuración de plataforma → Funcionalidades → Publicidad.</p><div id="ghPreciosAdicionales176"></div></details>'+ghTextoComercialHtml150();
  }
  const key=GH_FUNCIONALIDADES_COMERCIALES.find(([k])=>GH_COTIZAR_FUNC_ID189[k]===id)?.[0];
@@ -4005,49 +4006,46 @@ function ghValoresFuncHtml162(id){
 }
 
 function ghTextoComercialFuente150(){
- const value=GH_PRECIOS_ESTADO162?.precios?.texto_comercial;
- return Array.isArray(value)?value:[];
+ const value=GH_PUBLICIDAD_EDICION265?.precios?.texto_comercial;
+ if(!Array.isArray(value))throw Error('Falta el contrato vigente.');
+ return value;
 }
-function ghTextoComercialFila150(row={titulo:'',contenido:''}){
- const editable=ghCommercialPermission125('modificar');
- return '<details class="item" open data-gh-texto-apartado150><summary><strong>'+esc(row.titulo||'Nuevo apartado')+'</strong></summary>'+
- '<label>Título<input data-gh-texto-titulo150 value="'+esc(row.titulo||'')+'" '+(!editable?'readonly':'')+' oninput="this.closest(\'[data-gh-texto-apartado150]\').querySelector(\'summary strong\').textContent=this.value"></label>'+
- '<label>Contenido (Markdown)<textarea data-gh-texto-contenido150 rows="6" '+(!editable?'readonly':'')+'>'+esc(row.contenido||'')+'</textarea></label>'+
- (editable?'<div class="toolbar"><button type="button" class="sec" onclick="ghTextoComercialMover150(this,-1)">Subir</button><button type="button" class="sec" onclick="ghTextoComercialMover150(this,1)">Bajar</button><button type="button" class="sec" onclick="this.closest(\'[data-gh-texto-apartado150]\').remove()">Eliminar apartado</button></div>':'')+'</details>';
+function ghTextoComercialDocumento265(rows){
+ const title=value=>String(value).replace(/\\/g,'\\\\').replace(/\r/g,'\\r').replace(/\n/g,'\\n');
+ const body=value=>String(value).replace(/\r\n?/g,'\n').split('\n').map(line=>/^(?:# |\\)/.test(line)?'\\'+line:line).join('\n');
+ return rows.map(row=>'# '+title(row.titulo)+'\n\n'+body(row.contenido)).join('\n\n');
+}
+function ghTextoComercialParse265(value){
+ if(!value.trim())return [];
+ const rows=[];let row=null,lines=[];
+ const finish=()=>{if(row){row.contenido=lines.join('\n').trim();if(!row.titulo||!row.contenido)throw Error('Completá el título y contenido de cada encabezado del contrato.');rows.push(row);}};
+ for(const line of value.replace(/\r\n?/g,'\n').split('\n')){
+  if(line.startsWith('# ')){
+   finish();row={titulo:line.slice(2).trim().replace(/\\([\\rn])/g,(_,c)=>c==='n'?'\n':c==='r'?'\r':'\\'),contenido:''};lines=[];
+  }else if(row)lines.push(/^(?:\\# |\\\\)/.test(line)?line.slice(1):line);
+  else if(line.trim())throw Error('El contrato debe comenzar con un encabezado # seguido del título.');
+ }
+ finish();return rows;
 }
 function ghTextoComercialHtml150(){
- const supported=Array.isArray(GH_PRECIOS_ESTADO162?.precios?.texto_comercial),editable=ghCommercialPermission125('modificar');
- return '<details class="item"><summary><strong>Texto comercial de Publicidad</strong></summary><p class="muted">'+(supported?'Contenido del catálogo comercial vigente. Su publicación utiliza la edición autorizada del mismo catálogo.':'Catálogo no disponible.')+'</p>'+
- '<div id="ghTextoComercialApartados150">'+ghTextoComercialFuente150().map(ghTextoComercialFila150).join('')+'</div>'+
- (editable?'<button type="button" class="sec" onclick="ghTextoComercialAgregar150()">+ Agregar apartado</button> <button type="button" class="sec" onclick="ghTextoComercialRestaurar150()">Cancelar cambios del texto</button>':'')+'</details>';
-}
-function ghTextoComercialAgregar150(){
- if(!ghCommercialPermission125('modificar'))return;
- const host=document.getElementById('ghTextoComercialApartados150');
- host?.insertAdjacentHTML('beforeend',ghTextoComercialFila150());
- host?.lastElementChild?.querySelector('[data-gh-texto-titulo150]')?.focus();
-}
-function ghTextoComercialMover150(button,direction){
- if(!ghCommercialPermission125('modificar'))return;
- const row=button.closest('[data-gh-texto-apartado150]'),other=direction<0?row?.previousElementSibling:row?.nextElementSibling;
- if(!row||!other)return;
- if(direction<0)other.before(row);else other.after(row);
+ const supported=Array.isArray(GH_PUBLICIDAD_EDICION265?.precios?.texto_comercial),editable=supported&&ghCommercialPermission125('modificar');
+ if(!supported)return '<p class="muted">Contrato vigente no disponible.</p>';
+ const documentText=ghTextoComercialDocumento265(ghTextoComercialFuente150());
+ return '<details class="item" open><summary><strong>Contrato publicitario</strong></summary><label for="ghTextoComercialDocumento265">Contrato completo (Markdown)</label><p class="muted">Editá el documento completo. Cada encabezado principal comienza con # y un espacio. Para incluir un encabezado # dentro del contenido, anteponé una barra invertida.</p><textarea id="ghTextoComercialDocumento265" rows="28" '+(!editable?'readonly':'')+'>'+esc(documentText)+'</textarea>'+
+ (editable?'<button type="button" class="sec" onclick="ghTextoComercialRestaurar150()">Cancelar cambios del contrato</button>':'')+'</details>';
 }
 function ghTextoComercialRestaurar150(){
  if(!ghCommercialPermission125('modificar'))return;
- const host=document.getElementById('ghTextoComercialApartados150');
- if(host)host.innerHTML=ghTextoComercialFuente150().map(ghTextoComercialFila150).join('');
+ const field=document.getElementById('ghTextoComercialDocumento265');
+ if(field)field.value=ghTextoComercialDocumento265(ghTextoComercialFuente150());
 }
 function ghTextoComercialLeer150(){
- const host=document.getElementById('ghTextoComercialApartados150');
- if(!host)throw Error('No está disponible el editor del texto comercial.');
- const value=[...host.querySelectorAll('[data-gh-texto-apartado150]')].map(row=>({
-  titulo:row.querySelector('[data-gh-texto-titulo150]').value.trim(),
-  contenido:row.querySelector('[data-gh-texto-contenido150]').value.trim()
- }));
- if(value.some(row=>!row.titulo||!row.contenido))throw Error('Completá el título y el contenido de cada apartado comercial.');
- if(!Array.isArray(GH_PRECIOS_ESTADO162?.precios?.texto_comercial))throw Error('Falta el catálogo vigente.');
- return value;
+ const field=document.getElementById('ghTextoComercialDocumento265');
+ if(!field)throw Error('No está disponible el editor del contrato.');
+ const source=ghTextoComercialFuente150();
+ if(field.value===ghTextoComercialDocumento265(source))return structuredClone(source);
+ if(!field.value.trim()&&source.length)throw Error('No se permite vaciar el contrato completo.');
+ return ghTextoComercialParse265(field.value);
 }
 function ghEsAdPublicidad176(row){return row?.asociacion_tipo==='funcionalidad'&&row?.asociacion_id==='publicidad';}
 function ghAdNivelesElegibles190(tipo,ref){
@@ -4098,14 +4096,14 @@ function ghAdNombre176(field){
 }
 function ghAdRender176(){
  const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
- const all=Object.entries(GH_PRECIOS_ESTADO162?.precios?.adicionales||{}),entries=all.filter(([,row])=>ghEsAdPublicidad176(row));
+ const all=Object.entries(GH_PUBLICIDAD_EDICION265?.precios?.adicionales||{}),entries=all.filter(([,row])=>ghEsAdPublicidad176(row));
  cfg.innerHTML=entries.length?entries.map(([id,row])=>ghAdRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
  if(all.length!==entries.length)cfg.insertAdjacentHTML('beforeend','<p class="muted">Hay registros históricos de otras asociaciones. Se conservan sin modificación; su tratamiento comercial queda para la etapa de cotización.</p>');
  prices.innerHTML=entries.length?entries.map(([id,row])=>ghAdPrecioRow176(id,row)).join(''):'<p class="muted">No hay adicionales de Publicidad registrados.</p>';
 }
 function ghAdicionalCrear176(){
  if(!ghCommercialPermission125('modificar'))return;
- if(!GH_PRECIOS_ESTADO162){alert('Primero hay que cargar los valores vigentes.');return;}
+ if(!GH_PUBLICIDAD_EDICION265){alert('Primero hay que cargar los valores vigentes de Publicidad.');return;}
  const cfg=document.getElementById('ghConfigAdicionales176'),prices=document.getElementById('ghPreciosAdicionales176');if(!cfg||!prices)return;
  if(!cfg.querySelector('[data-adicional-id176]'))cfg.querySelector('p')?.remove();
  if(!prices.querySelector('[data-adicional-precio176]'))prices.replaceChildren();
@@ -4118,7 +4116,7 @@ function ghAdicionalCrear176(){
 }
 function ghAdLeer176(){
  // El servidor conserva un documento único: combinar los dos grupos de campos por ID.
- const result=structuredClone(GH_PRECIOS_ESTADO162?.precios?.adicionales||{});
+ const result=structuredClone(GH_PUBLICIDAD_EDICION265?.precios?.adicionales||{});
  const prices=new Map([...document.querySelectorAll('#ghPreciosAdicionales176 [data-adicional-precio176]')].map(el=>[el.dataset.adicionalPrecio176,el]));
  const definitions=[...document.querySelectorAll('#ghConfigAdicionales176 [data-adicional-id176]')];
  const ids=new Set(definitions.map(el=>el.dataset.adicionalId176));
@@ -4147,8 +4145,69 @@ function ghAdLeer176(){
  }
  return result;
 }
-function ghAdConfigAbrir176(){
- ghVentasCargar172();
+function ghRenderPublicidadEdicion265(){
+ const pub=document.getElementById('ghPreciosPublicidad255');
+ if(pub)pub.innerHTML=ghValoresFuncHtml162('PUBLICIDAD');
+ ghAdRender176();
+ if(!ghCommercialPermission125('modificar'))document.querySelectorAll('#ghPublicidadAdicionalesCfg176 input,#ghPublicidadAdicionalesCfg176 select,#ghPublicidadAdicionalesCfg176 textarea,#ghPublicidadAdicionalesCfg176 button').forEach(el=>{el.disabled=true;if(el.tagName==='BUTTON')el.hidden=true;});
+ ghPreciosBotones162(GH_PRECIOS_GUARDANDO162);
+}
+async function ghAdConfigAbrir176(force=false){
+ if(!document.getElementById('ghPublicidadAdicionalesCfg176')?.open)return;
+ if(GH_PUBLICIDAD_CARGANDO265)return GH_PUBLICIDAD_CARGANDO265;
+ if(GH_PUBLICIDAD_EDICION265&&force!==true)return;
+ if(force===true&&GH_PUBLICIDAD_EDICION265&&!confirm('¿Descartar los cambios no guardados y recuperar la versión vigente de Publicidad?'))return;
+ const status=document.getElementById('ghPublicidadStatus162');
+ const btn=document.getElementById('ghGuardarPublicidad162');if(btn)btn.disabled=true;
+ if(status)status.textContent='Recuperando versión vigente de Publicidad…';
+ GH_PUBLICIDAD_CARGANDO265=(async()=>{
+  try{
+   const j=await ghAdminRequest_('/catalogs/prices',{editor:'publicidad'});
+   if(j.source!=='commercial-current'||!j.precios||!Array.isArray(j.precios.texto_comercial)||!Number.isSafeInteger(j.revision))throw Error('No se confirmó la versión vigente de Publicidad.');
+   GH_PUBLICIDAD_EDICION265={precios:j.precios,revision:j.revision};ghRenderPublicidadEdicion265();
+   if(status)status.textContent='Versión vigente recuperada.';
+  }catch(e){if(status)status.textContent='No se pudo recuperar la versión vigente: '+String(e.message||e);}
+  finally{GH_PUBLICIDAD_CARGANDO265=null;ghPreciosBotones162(GH_PRECIOS_GUARDANDO162);}
+ })();return GH_PUBLICIDAD_CARGANDO265;
+}
+function ghPublicidadDelta265(prior,next){
+ const delta={},stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>[k,stable(v[k])])):v;
+ const equal=(x,y)=>JSON.stringify(stable(x))===JSON.stringify(stable(y));
+ for(const group of ['funcionalidades','adicionales'])for(const [id,row] of Object.entries(next[group]||{})){
+  if(group==='funcionalidades'&&!['publicidad_imagen','publicidad_carrusel','publicidad_short'].includes(id))continue;
+  if(group==='adicionales'&&!ghEsAdPublicidad176(row))continue;
+  const before=prior[group]?.[id],changes=Object.fromEntries(Object.entries(row).filter(([k,v])=>!equal(v,before?.[k])));
+  if(Object.keys(changes).length)(delta[group]??={})[id]=changes;
+ }
+ if(!equal(prior.texto_comercial,next.texto_comercial))delta.texto_comercial=next.texto_comercial;
+ return delta;
+}
+async function ghGuardarPublicidad265(){
+ if(!ghCommercialPermission125('modificar')||GH_PRECIOS_GUARDANDO162||GH_PUBLICIDAD_CARGANDO265)return;
+ const status=document.getElementById('ghPublicidadStatus162'),base=GH_PUBLICIDAD_EDICION265;
+ if(!status||!base)return;
+ let delta;
+ try{
+  const next=structuredClone(base.precios);
+  for(const key of ['publicidad_imagen','publicidad_carrusel','publicidad_short']){
+   const row=ghLeerPrecioCampo162('[data-func-precio="'+key+'"]','[data-func-visible="'+key+'"]','[data-func-descuento="'+key+'"]','[data-func-descuento-texto="'+key+'"]');
+   if(next.funcionalidades[key]?.importe!=null&&row.importe===null)throw Error('No se permite borrar un importe registrado.');
+   next.funcionalidades[key]=row;
+  }
+  next.adicionales=ghAdLeer176();
+  for(const [id,row] of Object.entries(base.precios.adicionales||{}))if(!next.adicionales[id]||(row.importe!=null&&next.adicionales[id].importe==null))throw Error('No se permite borrar un adicional o su importe registrado.');
+  next.texto_comercial=ghTextoComercialLeer150();
+  delta=ghPublicidadDelta265(base.precios,next);
+ }catch(e){status.textContent=String(e.message||e);return;}
+ if(!Object.keys(delta).length){status.textContent='No hay modificaciones; no se envió ninguna escritura.';return;}
+ GH_PRECIOS_GUARDANDO162=true;ghPreciosBotones162(true);status.textContent='Guardando cambios de Publicidad…';
+ try{
+  const j=await ghAdminRequest_('/catalogs/prices',{revision:base.revision,cambios_publicidad:delta},'POST');
+  if(!j.success||!j.precios||!Number.isSafeInteger(j.revision))throw Error('El servidor no confirmó la edición guardada.');
+  GH_PUBLICIDAD_EDICION265={precios:j.precios,revision:j.revision};ghRenderPublicidadEdicion265();
+  status.textContent=j.updated?'Guardado confirmado.':'No hubo modificaciones; ninguna escritura.';
+ }catch(e){status.textContent='No se confirmó el guardado: '+String(e.message||e)+' Los cambios del formulario se conservan.';}
+ finally{GH_PRECIOS_GUARDANDO162=false;ghPreciosBotones162(false);}
 }
 function ghLeerPrecioCampo162(selector,visibleSelector,discountSelector,textSelector){
  const inp=document.querySelector(selector),checkbox=document.querySelector(visibleSelector);
@@ -4168,8 +4227,9 @@ function ghLeerPrecioCampo162(selector,visibleSelector,discountSelector,textSele
 }
 const GH_PRECIOS_SEGMENTOS162={niveles:['ghGuardarTodosPrecios162','ghTodosPreciosStatus162'],funcionalidades:['ghGuardarFunc162','ghFuncStatus162'],publicidad:['ghGuardarPublicidad162','ghPublicidadStatus162']};
 let GH_PRECIOS_GUARDANDO162=false;
-function ghPreciosBotones162(disabled){for(const [id] of Object.values(GH_PRECIOS_SEGMENTOS162)){const b=document.getElementById(id);if(b)b.disabled=disabled||!ghCommercialPermission125('modificar');}}
+function ghPreciosBotones162(disabled){for(const [segment,[id]] of Object.entries(GH_PRECIOS_SEGMENTOS162)){const b=document.getElementById(id);if(b)b.disabled=disabled||!ghCommercialPermission125('modificar')||(segment==='publicidad'&&(!GH_PUBLICIDAD_EDICION265||!!GH_PUBLICIDAD_CARGANDO265));}}
 async function ghGuardarTodosPrecios162(segmento='niveles'){
+ if(segmento==='publicidad')return ghGuardarPublicidad265();
  if(!ghCommercialPermission125('modificar')||GH_PRECIOS_GUARDANDO162||!Object.hasOwn(GH_PRECIOS_SEGMENTOS162,segmento))return;
  const [bid,sid]=GH_PRECIOS_SEGMENTOS162[segmento];const boton=document.getElementById(bid),status=document.getElementById(sid);
  if(!boton||!status||!GH_PRECIOS_ESTADO162){if(status)status.textContent='Cargá primero los importes vigentes.';return;}
@@ -4180,11 +4240,10 @@ async function ghGuardarTodosPrecios162(segmento='niveles'){
    '[data-precio-nivel-num="'+n+'"]','[data-precio-visible-num="'+n+'"]',
    '[data-precio-descuento-num="'+n+'"]','[data-precio-descuento-texto-num="'+n+'"]'
   );
-  if(segmento!=='niveles')for(const key of GH_PRECIOS_ESQUEMA162.filter(k=>k.startsWith('publicidad_')===(segmento==='publicidad')))precios.funcionalidades[key]=ghLeerPrecioCampo162(
+  if(segmento==='funcionalidades')for(const key of GH_PRECIOS_ESQUEMA162.filter(k=>!k.startsWith('publicidad_')))precios.funcionalidades[key]=ghLeerPrecioCampo162(
    '[data-func-precio="'+key+'"]','[data-func-visible="'+key+'"]',
    '[data-func-descuento="'+key+'"]','[data-func-descuento-texto="'+key+'"]'
   );
-  if(segmento==='publicidad'){precios.adicionales=ghAdLeer176();const texto=ghTextoComercialLeer150();if(texto!==undefined)precios.texto_comercial=texto;}
  }catch(e){status.textContent=String(e.message||e);return;}
  // Protección: una pantalla vacía o desactualizada no debe borrar importes
  // previamente cargados. La eliminación deliberada requiere una operación separada.
@@ -4214,7 +4273,6 @@ async function ghGuardarTodosPrecios162(segmento='niveles'){
   if(!j.success)throw Error('El servidor no confirmó el guardado.');
   GH_PRECIOS_ESTADO162={precios,revision:j.revision};
   ghRenderResumenFuncionesVentas();ghRenderResumenNiveles108(false);
-  if(segmento==='publicidad')ghAdRender176();
   if(GH_FIXED_PACKET169)GH_FIXED_PACKET169.precios=GH_PRECIOS_ESTADO162;
   status.textContent=j.updated?'Guardado confirmado: una escritura Firestore y una actualización de caché.':'No hubo modificaciones; ninguna escritura.';
  }catch(e){status.textContent='No se confirmó el guardado: '+String(e.message||e);}
@@ -4599,12 +4657,11 @@ async function ghCargarResumenNiveles(){
   await ghCargarPrecios162();
   try{await ghCargarFuncionesGlobal166();}catch(e){console.warn('No se pudieron consultar parámetros generales:',e)}
   ghRenderResumenNiveles108();
-  ghAdRender176();
   ghRenderResumenFuncionesVentas();
   const canEdit=ghCommercialPermission125('modificar');
   ghPreciosBotones162(!canEdit);
   if(!canEdit)document.querySelectorAll('#ghVentasValores input,#ghVentasValores select,#ghVentasValores textarea,#ghVentasValores button,#ghPublicidadAdicionalesCfg176 input,#ghPublicidadAdicionalesCfg176 select,#ghPublicidadAdicionalesCfg176 textarea,#ghPublicidadAdicionalesCfg176 button,#ghPreciosFuncionalidadesCampos input,#ghAdGuardarHost176 button').forEach(el=>{el.disabled=true;if(el.tagName==='BUTTON')el.hidden=true;});
-  for(const [,sid] of Object.values(GH_PRECIOS_SEGMENTOS162)){const st=document.getElementById(sid);if(st)st.textContent=canEdit?'Guardá los valores de este segmento.':'Valores vigentes · Solo consulta.';}
+  for(const [segment,[,sid]] of Object.entries(GH_PRECIOS_SEGMENTOS162)){if(segment==='publicidad')continue;const st=document.getElementById(sid);if(st)st.textContent=canEdit?'Guardá los valores de este segmento.':'Valores vigentes · Solo consulta.';}
  }catch(error){
   if(status)status.textContent='No se pudieron cargar los importes: '+String(error.message||error);
   ghPreciosBotones162(true);
