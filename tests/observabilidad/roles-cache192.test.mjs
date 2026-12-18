@@ -1056,6 +1056,7 @@ test('PR125: la bandeja y la decisión respetan el alcance completo y la reserva
 
 test('PR125: controles operativos de interfaz GH según facultades delegadas y reservadas',async()=>{
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/ghSubscriberIdentities240|ghSubscriberIdentitiesPrepare240|ghPrepareSubscriberIdentities240|federation-index/);
  assert.match(html,/<details\b[^>]*\bid="ghCoefPanel173"[^>]*\bhidden\b/,'panel reservado oculto desde el marcado inicial');
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
@@ -1078,7 +1079,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const promoReview=mkEl({tagName:'DIV'});
  promoReview.parentElement={children:[mkEl({tagName:'H2'}),promoReview,promosExtra]};
  const byId=new Map([
-  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['ghRectificacion261',mkEl()],['promosRevisionArea',promoReview],
+  ['ghSupportJump',mkEl()],['ghCoefPanel173',mkEl()],['ghRectificacion261',mkEl()],['promosRevisionArea',promoReview],
   ['publicidadesRevisionArea',mkEl()],['empleoRevisionArea',mkEl()],['anuListado',mkEl()],['anuFicha',mkEl()],
   ['ghRecientesV77',mkEl()],['ghRecientesCantidad',mkEl()]
  ]);
@@ -1108,7 +1109,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  // 1) ADMIN_LOCAL sin facultades: sólo inicio visible, cero resoluciones habilitadas.
  runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[]}}));
  assert.deepEqual(visibleViews(),['inicio']);
- assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
  assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(byId.get('publicidadesRevisionArea').hidden,true);
@@ -1164,7 +1164,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  for(const reserved of ['soporte','pruebas','configuracion']){
   assert.equal(visibleViews().includes(reserved),false,'vista reservada '+reserved);
  }
- assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
  assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
@@ -1181,7 +1180,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  // 5) SUPERADMIN_PRINCIPAL habilita vistas y controles reservados.
  runUi.apply(encodeToken({rol:'SUPERADMIN_PRINCIPAL',perfil:'PRINCIPAL',ciudades:[],permisos:{acciones:[]}}));
  assert.deepEqual(visibleViews(),views);
- assert.equal(byId.get('ghSubscriberIdentities240').hidden,false);
  assert.equal(byId.get('ghCoefPanel173').hidden,false);
  assert.equal(byId.get('ghRectificacion261').hidden,false);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),true);

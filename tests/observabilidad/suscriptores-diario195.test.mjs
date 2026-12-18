@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -456,23 +456,23 @@ test('registro federado y convencional comparten reserva atómica de correo y su
  const key=await w.subscriberIdentityKey240('provider',['microsoft.com','google-subject']);assert.notEqual(key,first.key);
 });
 
-test('preparación única de correos históricos: reserva alias sin fusionar ni repetir escaneo',async()=>{
- const records=new Map([['suscriptores/SUS-1',{id:'SUS-1',suscriptor_id:'SUS-1',mail:'A.B+legacy@gmail.com'}]]);
- let scans=0,commits=0;
- const get=async(c,id)=>records.get(c+'/'+id)||null;
- const db={get,listCollection:async c=>{scans++;return [...records].filter(([key])=>key.startsWith(c+'/')).map(([,row])=>row);},getVersioned:async(c,id)=>({doc:await get(c,id),updateTime:'fixture'}),
-  commitPatches:async entries=>{commits++;for(const e of entries)if(e.options?.mustNotExist)assert(!records.has(e.collection+'/'+e.id));return entries.map(e=>{const key=e.collection+'/'+e.id,row={...records.get(key),...e.patch,id:e.id};records.set(key,row);return row;});},
-  patch:async(c,id,patch,options)=>{assert(options.mustNotExist);assert(!records.has(c+'/'+id));const row={...patch,id};records.set(c+'/'+id,row);return row;}};
- const out=await w.prepareSubscriberIdentityIndex240(db);
- assert.equal(out.preparado,true);assert.equal(scans,1);assert.equal(commits,1);
+test('retiro de preparación histórica: conserva reserva de alias y rechaza registro externo sin índice confirmado',async()=>{
+ assert.doesNotMatch(source,/prepareSubscriberIdentityIndex240|\/superadmin\/subscribers\/federation-index/);
  const guard=await w.subscriberIdentityKey240('mail',['ab@gmail.com']);
- assert.equal((await get('suscriptor_identidades',guard)).suscriptor_id,'SUS-1');
- assert.equal((await get('suscriptores','SUS-1')).mail_canonico,'ab@gmail.com');
- assert.equal((await w.prepareSubscriberIdentityIndex240(db)).ya_preparado,true);assert.equal(scans,1);
- records.delete('suscriptor_identidades/mail-index-ready-v240');
- records.set('suscriptores/SUS-2',{id:'SUS-2',mail:'ab@gmail.com',suscriptor_id:'SUS-2'});
- await assert.rejects(w.prepareSubscriberIdentityIndex240(db),/mismo correo canónico/);
- assert.equal(commits,1);assert.equal(await get('suscriptor_identidades','mail-index-ready-v240'),null);
+ const records=new Map([['suscriptor_identidades/'+guard,{kind:'mail',suscriptor_id:'SUS-1'}]]);
+ let ready=false,queries=0,commits=0;
+ const db={get:async(c,id)=>id==='mail-index-ready-v240'?(ready?{ready:true}:null):records.get(c+'/'+id)||null,
+  queryEqual:async()=>{queries++;return [];},commitPatches:async entries=>{commits++;if(entries.some(e=>e.options?.mustNotExist&&records.has(e.collection+'/'+e.id)))throw Error('conflict');throw Error('Escritura inesperada');}};
+ const cache={get:async()=>null};
+ const identity={provider:'google.com',subject:'legacy-alias',mail:'ab@gmail.com',verifiedEmail:true,name:'Ana',key:await w.subscriberIdentityKey240('provider',['google.com','legacy-alias'])};
+ const create=(mail,id=null)=>w.createSubscriberV3({db,cache,body:{nombre:'Ana',mail,clave:'fixture-password'},identity:id});
+ await assert.rejects(create(identity.mail,identity),e=>e.status===503);
+ assert.equal(queries,0);assert.equal(commits,0);
+ ready=true;
+ await assert.rejects(create(identity.mail,identity),/conflict|Ya existe/);
+ await assert.rejects(create('a.b+legacy@gmail.com'),/conflict|Ya existe/);
+ assert.equal(records.size,1);
+ assert.equal(records.get('suscriptor_identidades/'+guard).suscriptor_id,'SUS-1');
 });
 
 test('federación completa: un Firebase UID compartido no vincula proveedores; enlace con contraseña y sesión local real',async t=>{
