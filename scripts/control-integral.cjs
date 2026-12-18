@@ -31,6 +31,7 @@ const groups = {
   navegador: [
     ['Publicidad #150: campañas, adicionales y edición comercial GH en escritorio y móvil','node',['tests/publicidad149/browser.cjs','--gh150']],
     ['Publicidad 262: condiciones, autorización y cobertura combinada en GH y Anunciante','node',['tests/publicidad149/browser.cjs','--262']],
+    ['Publicidad 264: estructura, guardado y reapertura de configuración por tipo','node',['tests/publicidad149/browser.cjs','--estructura264']],
     ['Dictado: seis montajes reales, DOM, recuperación y solicitudes en navegador aislado','node',['tests/browser/voz-busqueda.cjs']],
     ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs']],
     ['Efemérides: configuración, calendario, filtros y editor adaptable','node',['tests/browser/efemerides-interfaces.cjs']],

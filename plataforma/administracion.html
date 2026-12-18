@@ -2275,8 +2275,10 @@ function ghAdConditionFields262(type,cfg){
  }).join('')+'</details>';
 }
 function ghAdFields261(type,cfg,checked,allowed,locations,level,usage){
- const policy=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.tipos_publicidad?.[type];
- const permitted=!policy||policy.habilitada&&policy.niveles_habilitados.includes(Number(level));
+ const storedPolicy=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.tipos_publicidad?.[type];
+ const institutional=type==='INSTITUCIONAL_GUIA_LOCAL';
+ const policy=storedPolicy&&institutional?{...storedPolicy,habilitada:true}:storedPolicy;
+ const permitted=institutional?allowed:!policy||policy.habilitada&&policy.niveles_habilitados.includes(Number(level));
  if(!checked&&allowed&&!permitted)return '<fieldset data-gh-ad-type261="'+type+'"><legend>'+esc(GH_AD_TYPES261[type])+'</legend><label><input type="checkbox" data-gh-ad-enabled261 disabled> No autorizado por la configuración general para este nivel</label></fieldset>';
  const campaign=type!=='COMERCIAL',scope=Object.values(cfg).some(v=>v!==undefined&&v!==null)?cfg:{cobertura_tipo:'CIUDADES',ciudades_ids:ANUNCIANTE_CIUDADES.slice(0,1),ubicaciones_ids:locations.filter(x=>GLD_AD_RULES147.section(x)==='Guía').slice(0,1).map(x=>String(x.ubicacion_id||x.id))};
  let fields='<label class="contract-choice"><input type="checkbox" data-gh-ad-enabled261 '+(checked?'checked':'')+(allowed?'':' disabled')+'> Habilitar '+esc(GH_AD_TYPES261[type])+'</label>';
@@ -3207,13 +3209,32 @@ function ghPublicidadTiposHtml262(config,commercialLevels){
  const types=config.tipos_publicidad||{};
  return Object.entries(labels).map(([type,label])=>{
   const cfg=types[type]||{habilitada:true,niveles_habilitados:[1,2,3,4,5,6],formatos:['IMAGEN','CARRUSEL','SHORT']};
-  const commercial=type==='COMERCIAL',levels=cfg.niveles_habilitados||[],formats=cfg.formatos||[];
-  return '<fieldset data-gh-general-ad262="'+type+'"><legend>'+esc(label)+'</legend><label><input type="checkbox" data-gh-general-ad-enabled262 '+(cfg.habilitada?'checked':'')+'> Habilitado</label>'+
-  (commercial?commercialLevels:'<fieldset><legend>Niveles autorizados</legend>'+[1,2,3,4,5,6].map(n=>'<label><input type="checkbox" data-gh-general-ad-level262 value="'+n+'" '+(levels.includes(n)?'checked':'')+'> '+n+'</label>').join('')+'</fieldset>')+
+  const commercial=type==='COMERCIAL',institutional=type==='INSTITUCIONAL_GUIA_LOCAL',levels=cfg.niveles_habilitados||[],formats=cfg.formatos||[];
+  return '<fieldset data-gh-general-ad262="'+type+'"><legend>'+esc(label)+'</legend>'+
+  (institutional?'':'<label><input type="checkbox" data-gh-general-ad-enabled262 '+(cfg.habilitada?'checked':'')+'> Habilitado</label>'+
+   (commercial?commercialLevels:'<fieldset><legend>Niveles autorizados</legend>'+[1,2,3,4,5,6].map(n=>'<label><input type="checkbox" data-gh-general-ad-level262 value="'+n+'" '+(levels.includes(n)?'checked':'')+'> '+n+'</label>').join('')+'</fieldset>'))+
   '<fieldset><legend>Formatos autorizados</legend>'+[['IMAGEN',commercial?'Carrusel compartido (hasta tres anunciantes, una imagen por anunciante)':'Imagen individual independiente'],['CARRUSEL','Carrusel propio (3 a 5 imágenes)'],['SHORT','Shorts']].map(([key,name])=>'<label><input type="checkbox" data-gh-general-ad-format262 value="'+key+'" '+(formats.includes(key)?'checked':'')+'> '+esc(name)+'</label>').join('')+'</fieldset>'+
-  '<fieldset><legend>Condiciones específicas (vacío: heredar regla común)</legend>'+GH_FUNC_FIELDS168.PUBLICIDAD.map(([key,title])=>'<label>'+esc(title)+'<input type="number" step="1" min="'+(key.startsWith('carrusel_imagenes_')?3:/^(ediciones_|cambios_estado_)/.test(key)?-1:0)+'" '+(key.startsWith('carrusel_imagenes_')?'max="5"':'max="100000"')+' data-gh-general-ad-param262="'+esc(key)+'" value="'+esc(cfg.parametros?.[key]??'')+'"></label>').join('')+'</fieldset>'+
-  (type==='INSTITUCIONAL_GUIA_LOCAL'?'<p>Reservada exclusivamente a Guía Local.</p>':'')+'<p>Las autorizaciones y sus condiciones particulares se guardan en la ficha; los derechos anteriores se conservan.</p></fieldset>';
+  '<fieldset><legend>Condiciones particulares</legend>'+GH_FUNC_FIELDS168.PUBLICIDAD.map(([key,title])=>{
+   const value=Object.hasOwn(cfg.parametros||{},key)?cfg.parametros[key]:config[key]??(key==='carrusel_imagenes_min'?3:key==='carrusel_imagenes_max'?5:null);
+   return '<label>'+esc(title)+'<input type="number" step="1" min="'+(key.startsWith('carrusel_imagenes_')?3:/^(ediciones_|cambios_estado_)/.test(key)?-1:0)+'" '+(key.startsWith('carrusel_imagenes_')?'max="5"':'max="100000"')+' data-gh-general-ad-param262="'+esc(key)+'" data-gh-general-ad-start264="'+esc(value??'')+'" value="'+esc(value??'')+'"></label>';
+  }).join('')+'</fieldset></fieldset>';
  }).join('');
+}
+function ghPublicidadTiposLeer264(el,niveles,original){
+ const types=Object.fromEntries([...el.querySelectorAll('[data-gh-general-ad262]')].map(row=>{
+  const type=row.dataset.ghGeneralAd262,institutional=type==='INSTITUCIONAL_GUIA_LOCAL';
+  const params={...(original?.[type]?.parametros||{})};
+  for(const input of row.querySelectorAll('[data-gh-general-ad-param262]')){
+   if(input.value!==''&&(!Number.isSafeInteger(input.valueAsNumber)||!input.validity.valid))throw Error('Condición inválida: '+input.dataset.ghGeneralAdParam262);
+   if(input.value!==input.dataset.ghGeneralAdStart264)params[input.dataset.ghGeneralAdParam262]=input.value===''?null:input.valueAsNumber;
+  }
+  const formatos=[...row.querySelectorAll('[data-gh-general-ad-format262]:checked')].map(x=>x.value);
+  const rule=institutional?{formatos,parametros:params}:{habilitada:row.querySelector('[data-gh-general-ad-enabled262]').checked,niveles_habilitados:type==='COMERCIAL'?niveles:[...row.querySelectorAll('[data-gh-general-ad-level262]:checked')].map(x=>Number(x.value)),formatos,parametros:params};
+  if(institutional?!formatos.length:rule.habilitada&&(!rule.niveles_habilitados.length||!formatos.length))throw Error('Cada tipo habilitado requiere formatos y, cuando corresponde, niveles.');
+  return [type,rule];
+ }));
+ if(Object.keys(types).length!==3||!['COMERCIAL','INTERES_PUBLICO','INSTITUCIONAL_GUIA_LOCAL'].every(key=>Object.hasOwn(types,key)))throw Error('Configurá los tres tipos de publicidad.');
+ return types;
 }
 
 function ghFuncReglasHtml166(id,config){
@@ -3225,9 +3246,9 @@ function ghFuncReglasHtml166(id,config){
  const subscribers=config.suscriptores_habilitados===true||config.suscriptores_habilitados===undefined&&['EVENTOS_FREE','EMPLEO'].includes(id);
  const levels='<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Niveles habilitados</legend><div style="display:flex;flex-wrap:wrap;gap:14px">'+
   Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<5?' disabled':'')+'> '+n+'</label>';}).join('')+
-  '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>'+
-  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles de publicidad comercial no cambian los derechos históricos.':'')+'</small></fieldset>';
- return id==='PUBLICIDAD'?ghPublicidadTiposHtml262(config,levels)+base+ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':levels+base;
+  (id==='PUBLICIDAD'?'':'<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>')+
+  '</div>'+(id==='PUBLICIDAD'?'':'<small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.</small>')+'</fieldset>';
+ return id==='PUBLICIDAD'?ghPublicidadTiposHtml262(config,levels)+ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':levels+base;
 }
 function ghRenderFuncionesUnificadas166(box,rows){
  const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
@@ -3323,6 +3344,11 @@ async function ghRestaurarFunciones170(input){
    if(Array.isArray(item.niveles_habilitados))for(const cb of el.querySelectorAll('[data-func-nivel]'))cb.checked=item.niveles_habilitados.includes(Number(cb.value));
    const subscriber=el.querySelector('[data-func-suscriptores]');
    if(subscriber&&typeof item.suscriptores_habilitados==='boolean')subscriber.checked=item.suscriptores_habilitados;
+   if(id==='PUBLICIDAD')for(const field of el.querySelectorAll('[data-gh-general-ad-param262]')){
+    const key=field.dataset.ghGeneralAdParam262;
+    if(!Object.hasOwn(item.parametros,key))continue;
+    const v=item.parametros[key];if(v===null||v===''||Number.isSafeInteger(Number(v))){field.value=v??'';values++;}
+   }
    for(const field of el.querySelectorAll('[data-func-key]')){
     if(!Object.prototype.hasOwnProperty.call(item.parametros,field.dataset.funcKey))continue;
     const v=item.parametros[field.dataset.funcKey];
@@ -3350,10 +3376,10 @@ async function ghGuardarFunciones166(){
    const niveles=[...el.querySelectorAll('[data-func-nivel]:checked')].map(input=>Number(input.value)).sort((a,b)=>a-b);
    if(niveles.some(n=>!Number.isInteger(n)||n<1||n>6)||new Set(niveles).size!==niveles.length)throw Error('Niveles inválidos en '+id);
    const subscriber=el.querySelector('[data-func-suscriptores]');
-   if(!subscriber)throw Error('Falta autorización de suscriptores en '+id);
+   if(!subscriber&&id!=='PUBLICIDAD')throw Error('Falta autorización de suscriptores en '+id);
    const item={nombre:String(nom?.value||'').trim()||originalName,activo:!!act?.checked,contratable:!!el.querySelector('[data-func-contractable]:checked:not(:disabled)'),
      admite_excepciones:!!el.querySelector('[data-func-exceptions]')?.checked,
-     niveles_habilitados:niveles,suscriptores_habilitados:subscriber.checked};
+     niveles_habilitados:niveles,suscriptores_habilitados:subscriber?.checked??(GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.suscriptores_habilitados===true)};
    for(const input of el.querySelectorAll('[data-func-regla]')){
     const key=input.dataset.funcKey;
     if(input.type==='checkbox'){item[key]=input.checked;continue;}
@@ -3362,8 +3388,10 @@ async function ghGuardarFunciones166(){
     item[key]=raw===''?null:Number(raw);
    }
    if(id==='PUBLICIDAD'){
-    item.tipos_publicidad=Object.fromEntries([...el.querySelectorAll('[data-gh-general-ad262]')].map(row=>{const type=row.dataset.ghGeneralAd262;return [type,{habilitada:row.querySelector('[data-gh-general-ad-enabled262]').checked,niveles_habilitados:type==='COMERCIAL'?niveles:[...row.querySelectorAll('[data-gh-general-ad-level262]:checked')].map(x=>Number(x.value)),formatos:[...row.querySelectorAll('[data-gh-general-ad-format262]:checked')].map(x=>x.value),parametros:Object.fromEntries([...row.querySelectorAll('[data-gh-general-ad-param262]')].filter(x=>x.value!=='').map(x=>[x.dataset.ghGeneralAdParam262,x.valueAsNumber]))}];}));
-    if(Object.keys(item.tipos_publicidad).length!==3||Object.values(item.tipos_publicidad).some(row=>row.habilitada&&(!row.niveles_habilitados.length||!row.formatos.length)))throw Error('Cada tipo habilitado requiere niveles y formatos.');
+    const current=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD||{};
+    // Conservar la fuente histórica de las condiciones compartidas sin volver a editarla ni duplicar valores heredados.
+    for(const [key] of GH_FUNC_FIELDS168.PUBLICIDAD)if(Object.hasOwn(current,key))item[key]=current[key];
+    item.tipos_publicidad=ghPublicidadTiposLeer264(el,niveles,current.tipos_publicidad);
     const distribucion={};
     for(const row of el.querySelectorAll('[data-gh-pub-seccion194]')){
      const key=row.dataset.ghPubSeccion194,n=Number(row.querySelector('[data-gh-pub-cada194]')?.value);

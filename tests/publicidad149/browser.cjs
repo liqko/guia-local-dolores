@@ -15,6 +15,27 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    document.getElementById('detalle').innerHTML=ghFunctionEditor_({nivel:5,funcionalidades:'PUBLICIDAD',funcionalidades_config:{PUBLICIDAD:{reglas_version:147,cobertura_tipo:'CIUDADES',activas_max:5,posiciones:3,modalidad:'DIARIA',excepcion_motivo:'Circo',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14',ciudades_ids:['D'],ubicaciones_ids:['U','E']}}},[],{});
    ghMountProvincePickers_();
   });
+  if(process.argv.includes('--estructura264')){
+   const wk=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('worker/worker.txt','utf8')+'\nexport {gldFuncValidate166,adGeneralGrant262,adTypedRules262,functionalRulesView258};').toString('base64'));
+   const sourceRule={nombre:'Publicidad',activo:true,contratable:true,admite_excepciones:true,niveles_habilitados:[5,6],suscriptores_habilitados:false,titulo_max:83,ediciones_dia_max:0,ediciones_semana_max:-1,carrusel_imagenes_min:3,carrusel_imagenes_max:5,tipos_publicidad:{COMERCIAL:{habilitada:true,niveles_habilitados:[5,6],formatos:['IMAGEN','CARRUSEL','SHORT']},INTERES_PUBLICO:{habilitada:true,niveles_habilitados:[1,6],formatos:['IMAGEN','CARRUSEL','SHORT'],parametros:{titulo_max:41}},INSTITUCIONAL_GUIA_LOCAL:{habilitada:false,niveles_habilitados:[6],formatos:['IMAGEN','CARRUSEL','SHORT']}}};
+   let saved=null;await page.exposeFunction('saveStructure264',body=>{const reglas=wk.gldFuncValidate166(body.reglas);saved=reglas;return {success:true,updated:true,revision:2}});
+   const result=await page.evaluate(async ({sourceRule,policy})=>{
+    GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};GH_FUNC_SAVE_READY170=true;GH_FUNC_GLOBAL166={revision:1,contratacion:policy,reglas:{PUBLICIDAD:sourceRule}};GH_CATALOG_CACHE.funcionalidades=[];
+    const host=document.getElementById('cfgFuncionalidades');ghRenderFuncionesUnificadas166(host,[]);
+    const pub=()=>host.querySelector('[data-func-item="PUBLICIDAD"]'),type=k=>pub().querySelector('[data-gh-general-ad262="'+k+'"]'),input=(k,f)=>type(k).querySelector('[data-gh-general-ad-param262="'+f+'"]');
+    const institutional=type('INSTITUCIONAL_GUIA_LOCAL');
+    const structure=pub().querySelectorAll('[data-gh-general-ad262]').length===3&&!institutional.querySelector('[data-gh-general-ad-enabled262],[data-gh-general-ad-level262],[data-func-nivel]')&&institutional.querySelectorAll('[data-gh-general-ad-format262]').length===3&&!pub().querySelector('[data-func-key]');
+    const recovered=input('COMERCIAL','titulo_max').value==='83'&&input('INTERES_PUBLICO','titulo_max').value==='41'&&input('INSTITUCIONAL_GUIA_LOCAL','ediciones_dia_max').value==='0'&&input('COMERCIAL','ediciones_semana_max').value==='-1';
+    input('INTERES_PUBLICO','titulo_max').value='46';
+    const prev=ghAdminRequest_;ghAdminRequest_=async(path,body,method)=>{if(path!=='/catalogs/functional-settings'||method!=='POST')throw Error('Solicitud inesperada '+path);return window.saveStructure264(body)};
+    await ghGuardarFunciones166();ghAdminRequest_=prev;
+    return {structure,recovered,saved:GH_FUNC_GLOBAL166.revision===2,localReopened:input('INTERES_PUBLICO','titulo_max').value==='46'};
+   },{sourceRule,policy:wk.functionalRulesView258({}).contratacion});
+   for(const [key,value] of Object.entries(result))assert(value,'Estructura 264 '+key+' width '+width);
+   assert(saved);assert.equal(saved.PUBLICIDAD.titulo_max,83);assert(!saved.PUBLICIDAD.tipos_publicidad.COMERCIAL.parametros);assert.equal(saved.PUBLICIDAD.tipos_publicidad.INTERES_PUBLICO.parametros.titulo_max,46);assert.equal(saved.PUBLICIDAD.tipos_publicidad.INSTITUCIONAL_GUIA_LOCAL.anunciante_id,'ANU-63f1cfcf-dfe8-4038-9747-5ca321069417');
+   const reopen=await page.evaluate(reglas=>{GH_FUNC_GLOBAL166={...GH_FUNC_GLOBAL166,reglas};const host=document.getElementById('cfgFuncionalidades');ghRenderFuncionesUnificadas166(host,[]);const row=host.querySelector('[data-gh-general-ad262="INSTITUCIONAL_GUIA_LOCAL"]');return !row.querySelector('[data-gh-general-ad-enabled262],[data-gh-general-ad-level262]')&&row.querySelector('[data-gh-general-ad-param262="titulo_max"]').value==='83'&&host.querySelector('[data-gh-general-ad262="INTERES_PUBLICO"] [data-gh-general-ad-param262="titulo_max"]').value==='46'},saved);assert(reopen,'Reapertura desde configuración persistida');
+   results.push({width,estructura264:'PASS',result,reopen});await page.close();continue;
+  }
   if(process.argv.includes('--262')){
    const resultGH=await page.evaluate(()=>{
     GH_AD_TYPES_SUPPORTED261=true;GH_AD_OWNER261=false;GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};ANUNCIANTE_CIUDADES=['D'];
@@ -298,5 +319,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const over=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+2).map(x=>({id:x.id,tag:x.tagName,cls:x.className,right:x.getBoundingClientRect().right})).slice(0,8));if(over.length)console.log('OVER',over);assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),'Login horizontal overflow '+width);
   results.push({width,GH:'PASS',login:'PASS',tags:'PASS',linked:'PASS',overflow:false});
  }
- await browser.close();server.close();if(!process.argv.includes('--gh150')&&!process.argv.includes('--262'))fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
+ await browser.close();server.close();if(!process.argv.includes('--gh150')&&!process.argv.includes('--262')&&!process.argv.includes('--estructura264'))fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
 })().catch(e=>{console.error(e);process.exit(1)});
