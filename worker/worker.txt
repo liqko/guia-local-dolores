@@ -1821,6 +1821,7 @@ function createCache(env, localCatalog245=false) {
     /** @type {((action:string,input:GLDRecord228)=>Promise<any>)|null} */
     catalogAction245:localCatalog245?null:async(action,input)=>{
       if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador de catálogos.',503);
+      if(['inventory','wait-list','wait-update','wait-add'].includes(action))return roleActor192(env,{kind:'commerce267',action,input});
       const result=await cityBookSharedState(/** @type {GLDActorEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231}} */ (env),{op:'city-book-catalog-action245',action,input,mark:env.__gldCatalogMark245===true});
       if(result.ok!==true)throw httpError(result.error||'No se confirmó la operación de catálogo.',result.status||503);
       // El productor privado pudo haber memorizado la ausencia antes de pedir la reconstrucción.
@@ -15748,11 +15749,11 @@ async function ghFixedFromEdition267(packet,env,withTerritory=false){
  if(!packet?.preparado||fixed?.version!==169)throw httpError('La copia privada confirmada de configuración no está disponible.',503);
  if(Array.isArray(fixed.pending267)&&fixed.pending267.length)throw httpError('Hay una actualización privada pendiente de confirmar. Utilizá la recuperación autorizada.',503);
  // Las ediciones preparadas por el contrato anterior se consultan desde las mismas copias hasta su recuperación.
- if(!Number.isSafeInteger(fixed.private_generation267))return createCache(env).catalogAction245('read-fixed',{withTerritory});
- if(!withTerritory)return fixed;
- const territory=await createCache(env).get('territorio:public:v1');
+ const current=Number.isSafeInteger(fixed.private_generation267)?fixed:await createCache(env).catalogAction245('read-fixed',{});
+ if(!withTerritory)return current;
+ const territory=packet.admin.territory_public;
  if(!Array.isArray(territory?.ciudades))throw httpError('La copia territorial comercial no está preparada.',503);
- return {...fixed,territorio_comercial260:territory.ciudades};
+ return {...current,territorio_comercial260:territory.ciudades};
 }
 async function ghConfirmedFixed195(env,withTerritory=false){
  return ghFixedFromEdition267(availablePrivateEdition232(await dailySubscribers195(env,'read')),env,withTerritory);
@@ -15868,7 +15869,7 @@ class PrivateDaily195 {
    if(body.action==='sync-territory'){
     const admin=packet(body.input?.admin),pub=packet(body.input?.public);
     if(!body.input?.admin||!body.input?.public)throw Error('Falta la proyección territorial confirmada.');
-    updatePrivateEditions267(query,value=>{value.admin.territory=admin;value.admin.territory_public=pub;value.admin.resumen.ciudades=admin.ciudades.length;});
+    updatePrivateEditions267(query,value=>{value.admin.territory=admin;value.admin.territory_public=pub;value.admin.territory267=true;value.admin.resumen.ciudades=admin.ciudades.length;});
     return Response.json({value:{success:true},metrics});
    }
    if(!Number.isSafeInteger(cutoff)||cutoff!==cityBookBoundary(cityBookDay(Date.now())))throw Error('El corte privado no corresponde a la publicación diaria vigente.');
@@ -15928,6 +15929,10 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    const admin=await prepareEntry195(this.env,report,results,source);
    // Una preparación que estaba en vuelo nunca vuelve atrás un cambio administrativo confirmado.
    const latestAdmin=latest()?.admin,current=latestAdmin?.fixed;
+   if(latestAdmin?.territory267){
+    Object.assign(admin,{territory:latestAdmin.territory,territory_public:latestAdmin.territory_public,territory267:true});
+    admin.resumen.ciudades=admin.territory.ciudades.length;
+   }
    if(latestAdmin?.support267)Object.assign(admin,{support267:true,inbox:{...admin.inbox,support:latestAdmin.inbox.support}});
    if(Number.isSafeInteger(current?.private_generation267))admin.fixed=structuredClone(current);
    else Object.assign(admin.fixed,{private_generation267:0,pending267:[]});
@@ -17471,8 +17476,6 @@ class GldPublicCache119 {
       }));
       value={success:true};break;
      }
-     case 'inventory':case 'wait-list':case 'wait-update':case 'wait-add':
-      value=await roleActor192(scoped,{kind:'commerce267',action:body.action,input});break;
      case 'rebuild':{
       value=await rebuildCatalogs({db,cache,report});adminCatalog245=await raw.get(ADMIN_KEY2);
       // La preparación inicial puede ejecutarse mientras todavía no existe una edición privada.
@@ -17497,12 +17500,8 @@ class GldPublicCache119 {
      }
      case 'read-prices':{const packet=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');value={revision:packet.revision,precios:packet.precios};break;}
      case 'read-fixed':{
-      const [fixed,coef,territory]=await Promise.all([
-       ghFixedPacket169({db,cache,current:true}),commercialRead267(cache,GLD_COEF_KEY173,''),
-       input.withTerritory?cache.get('territorio:public:v1'):null
-      ]);
-      if(input.withTerritory&&!Array.isArray(territory?.ciudades))throw httpError('La copia territorial no está preparada.',503);
-      value={...fixed,coeficientes:coefficientPacket256(coef),cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183,...(input.withTerritory?{territorio_comercial260:territory.ciudades}:{})};break;
+      const [fixed,coef]=await Promise.all([ghFixedPacket169({db,cache,current:true}),commercialRead267(cache,GLD_COEF_KEY173,'')]);
+      value={...fixed,coeficientes:coefficientPacket256(coef),cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183};break;
      }
      default:throw httpError('Acción de catálogo inválida.',400);
     }
