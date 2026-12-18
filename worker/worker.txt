@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 266               ║
-// ║       VERSIÓN 266 · PUBLICIDAD: EDICIÓN CONTRACTUAL         ║
+// ║              GUÍA LOCAL DOLORES · WORKER 267               ║
+// ║       VERSIÓN 267 · AUTORIDAD PRIVADA ADMINISTRATIVA        ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '266';
+const WORKER_VERSION = '267';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -10253,7 +10253,7 @@ function commercialVersion267(packet){
 /** @param {any} packet @param {string} field */
 function commercialReady267(packet,field){
  if(!packet||packet.source_pending===true||!Number.isSafeInteger(packet.revision)||
-    (field&&!packet[field]))throw httpError('La copia comercial vigente no está disponible. Utilizá la recuperación autorizada.',503);
+    packet.revision<0||(field&&!packet[field]))throw httpError('La copia comercial vigente no está disponible. Utilizá la recuperación autorizada.',503);
  return packet;
 }
 /** @param {GLDReadWriteCache231} cache @param {string} key @param {string} field */
@@ -10268,6 +10268,7 @@ async function commercialPatch254(db,cache,report,key,collection,id,packet,previ
  const updateTime=commercialVersion267(previous);
  // Una operación interrumpida nunca deja una copia antigua como confirmada.
  await cache.put(key,{...previous,source_pending:true});
+ const pendingAt=Date.now();
  try{
   await db.patch(collection,id,packet,updateTime?{updateTime}:{mustNotExist:true});
  }catch(error){
@@ -10276,6 +10277,10 @@ async function commercialPatch254(db,cache,report,key,collection,id,packet,previ
  }
  const stamp=report.source_versions119?.[collection+'/'+id];
  if(!sourceStamp119(stamp))throw httpError('Guardado pendiente de confirmar en la copia privada. Recuperá la configuración.',503);
+ await projectCommercialSettings267(cache,key,packet);
+ // KV admite una mutación por segundo de una misma key. No repetir la escritura fuente.
+ const remaining=1100-(Date.now()-pendingAt);
+ if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
  await cache.put(key,{...packet,source_update_time:stamp});
 }
 /** Preparación excepcional, dentro del mismo coordinador y sobre las mismas keys.
@@ -10295,6 +10300,7 @@ async function recoverCommercial267({db,cache}){
   if(version.doc&&!sourceStamp119(version.updateTime))throw httpError('La fuente no devolvió una revisión válida.',503);
   const packet=spec.normalize(version.doc);
   if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw httpError('La revisión comercial no es válida.',503);
+  await projectCommercialSettings267(cache,spec.key,packet);
   await cache.put(spec.key,{...packet,source_update_time:version.doc?version.updateTime:null});
   recovered++;
  }
@@ -10339,8 +10345,8 @@ async function gldRutaPreciosAdmin162(ctx){
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
   if(new URL(request.url).searchParams.get('editor')==='publicidad'){
-   const packet=await ghConfirmedFixed195(env);
-   return json({success:true,revision:packet.precios.revision,precios:packet.precios.precios,source:'commercial-current'});
+   const packet=cache.catalogAction245?await cache.catalogAction245('read-prices',{}):await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');
+   return json({success:true,revision:packet.revision,precios:packet.precios,source:'commercial-current'});
   }
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
@@ -10383,7 +10389,6 @@ async function saveCommercialPrices267({db,cache,report,body}){
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};
  // Un único PATCH Firestore sobre un único documento, independientemente de los 11 importes.
  await commercialPatch254(db,cache,report,GLD_PRECIOS_CLAVE162,'planes_precios','CATALOGO',packet,previous);
- await cache.del(GH_FIXED_PACKET_KEY169);
  return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:2,...(selective?{precios:next}:{})});
 }
 
@@ -10683,28 +10688,32 @@ async function saveFunctionalSettings245({db,cache,body,reglas,report}){
  if(reglas.PUBLICIDAD&&input?.PUBLICIDAD?.tipos_publicidad===undefined&&old.reglas.PUBLICIDAD?.tipos_publicidad){const types=adGeneralTypes262(old.reglas.PUBLICIDAD.tipos_publicidad);reglas.PUBLICIDAD.tipos_publicidad=types;reglas.PUBLICIDAD.niveles_habilitados=types.COMERCIAL.niveles_habilitados;}
  if(JSON.stringify(old.reglas)===JSON.stringify(reglas))return json({success:true,updated:false,revision:old.revision,firestore_writes:0});
  const next={revision:old.revision+1,reglas,actualizado_en:new Date().toISOString()};
- const oldNames=Object.fromEntries(Object.entries(old.reglas).map(([id,row])=>[id,[row.nombre,row.activo]]));
- const nextNames=Object.fromEntries(Object.entries(reglas).map(([id,row])=>[id,[row.nombre,row.activo]]));
- const nombresCambiaron=JSON.stringify(oldNames)!==JSON.stringify(nextNames);
  await commercialPatch254(db,cache,report,GLD_FUNC_KEY166,'configuracion_plataforma','FUNCIONALIDADES',next,old);
- // Sólo actualizar las copias de catálogos cuando cambian nombres o estados.
- if(nombresCambiaron){
- const admin=await cache.get('admin:catalogs:v2')||{};
- const prior=efemCatalog251(Array.isArray(admin.funcionalidades)?admin.funcionalidades:[]);
- const merged=new Map(prior.map((/** @type {GLDRecord228} */ row)=>[String(row.funcionalidad_id||row.id),row]));
- for(const [id,row]of Object.entries(reglas))merged.set(id,{...(merged.get(id)||{}),funcionalidad_id:id,nombre:row.nombre,activo:row.activo});
- await cache.put('admin:catalogs:v2',{...admin,funcionalidades:efemCatalog251([...merged.values()])});
- const commerce=await cache.get(KEYS.commerce)||{};
- if(Array.isArray(commerce.funcionalidades)||Object.keys(commerce).length)
-  await cache.put(KEYS.commerce,{...commerce,funcionalidades:efemCatalog251([...merged.values()]),panel_function_rules210:next});
- }
- // Mantener la misma copia del formulario aun cuando sólo cambian cupos o límites.
- if(!nombresCambiaron){
-  const commerce=await cache.get(KEYS.commerce);
-  if(commerce)await cache.put(KEYS.commerce,{...commerce,panel_function_rules210:next});
- }
- await cache.del(GH_FIXED_PACKET_KEY169);
  return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
+}
+
+/** Actualiza las proyecciones existentes a partir de la fuente confirmada, también al recuperar.
+ * @param {GLDCachePort228} cache @param {string} key @param {GLDRecord228} packet
+ */
+async function projectCommercialSettings267(cache,key,packet){
+ if(key===GLD_FUNC_KEY166){
+  const [admin,commerce]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
+  if(!admin||!Array.isArray(admin.funcionalidades)||!commerce)throw httpError('Faltan catálogos preparados para confirmar las funcionalidades.',503);
+  const reglas=/** @type {Record<string,GLDRecord228>} */ (packet.reglas);
+  const prior=efemCatalog251(admin.funcionalidades);
+  const merged=new Map(prior.map((/** @type {GLDRecord228} */ row)=>[String(row.funcionalidad_id||row.id),row]));
+  for(const [id,row]of Object.entries(reglas))merged.set(id,{...(merged.get(id)||{}),funcionalidad_id:id,nombre:row.nombre,activo:row.activo});
+  const rows=efemCatalog251([...merged.values()]);
+  const changed=!GLD_BUSINESS143.equal(prior,rows);
+  if(changed)await cache.put(ADMIN_KEY2,{...admin,funcionalidades:rows});
+  const existing=commerce.panel_function_rules210;
+  const namesChanged=changed||!GLD_BUSINESS143.equal(
+   Object.fromEntries(Object.entries(existing?.reglas||{}).map(([id,/** @type {any} */ row])=>[id,[row.nombre,row.activo]])),
+   Object.fromEntries(Object.entries(reglas).map(([id,row])=>[id,[row.nombre,row.activo]])));
+  if(namesChanged||!GLD_BUSINESS143.equal(existing,packet))
+   await cache.put(KEYS.commerce,{...commerce,...(namesChanged?{funcionalidades:rows}:{}),panel_function_rules210:packet});
+ }
+ if(key===GLD_FUNC_KEY166||key===GLD_PRECIOS_CLAVE162)await cache.del(GH_FIXED_PACKET_KEY169);
 }
 
 // Paquete FIJO de Gran Hermano, sin datos dinamicos ni personales.
@@ -17227,6 +17236,7 @@ class GldPublicCache119 {
      case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report});value={status:response.status,data:await response.json()};break;}
      case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report});value={status:response.status,data:await response.json()};break;}
      case 'commercial-recovery':value=await recoverCommercial267({db,cache});break;
+     case 'read-prices':{const packet=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');value={revision:packet.revision,precios:packet.precios};break;}
      case 'read-fixed':{
       const [fixed,coef,territory]=await Promise.all([
        ghFixedPacket169({db,cache,current:true}),commercialRead267(cache,GLD_COEF_KEY173,''),
