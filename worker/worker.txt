@@ -11863,11 +11863,38 @@ async function roleActor192(env,body){
  return result.value;
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
-function ghSource267(db,env){
+function ghSource267(db,env,commercial=false){
  const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
+ const advertisers=new Map();
+ const advertiser=async(/** @type {string} */ aid)=>{
+  if(!aid||aid.includes('/')||aid.length>180)throw httpError('Identificación de anunciante inválida.',400);
+  if(!advertisers.has(aid))advertisers.set(aid,commerceMasterActor209(env,env.__gldRequestReport119,{op:'commerce-master-read209',aid}));
+  const packet=await advertisers.get(aid);
+  if(packet?.success===false&&packet.error==='anunciante_no_encontrado')return null;
+  const row=packet?.advertiser;
+  if(!packet?.success||row?.id!==aid||!row.datos||!Array.isArray(row.sedes)||row.sedes.some((/** @type {any} */ site)=>site.anunciante_id!==aid))
+   throw httpError('Falta confirmar la ficha privada del anunciante.',503);
+  return row;
+ };
  return {...db,
   getVersioned:(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id),
-  get:async(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)?(await version(c,id)).doc:db.get(c,id)
+  async get(/** @type {string} */ c,/** @type {string} */ id){
+   if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
+   if(commercial&&c==='anunciantes')return (await advertiser(id))?.datos??null;
+   return db.get(c,id);
+  },
+  async queryEqual(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=1000){
+   if(c==='suscriptor_anunciante'&&(field==='suscriptor_id'||field==='anunciante_id')){
+    const rows=await roleActor192(env,{kind:'read-relations',[field==='suscriptor_id'?'sid':'aid']:String(value)});
+    return rows.rows.slice(0,limit);
+   }
+   if(commercial&&c==='anunciantes_sedes'&&field==='anunciante_id'){
+    const row=await advertiser(String(value));
+    if(!row||row.sedes.length>=500&&limit>500)throw httpError('La copia no acredita toda la jurisdicción.',403);
+    return row.sedes.slice(0,limit);
+   }
+   return db.queryEqual(c,field,value,limit);
+  }
  };
 }
 /** @template {Pick<GLDSourceDb228,'patch'|'delete'|'commitPatches'>} D @param {D} db */
@@ -19623,7 +19650,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
-      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env):source;
+      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/')):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
@@ -19776,7 +19803,7 @@ function activeOwners155(rows){return rows.filter(r=>roleName159(r.rol)==='PROPI
 async function ownershipRevision155(/** @type {GLDRecord228[]} */ rows,admin){return wholeRevisionInternal({fence:String(admin?.revision_titularidad||''),owners:activeOwners155(rows).map(r=>[String(r.suscriptor_id||''),String(r.id||r.relacion_id||r.suscriptor_anunciante_id||'')]).sort((/** @type {unknown} */ a,/** @type {unknown} */ b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))});}
 /** @param {Pick<GLDSourceDb228,'getVersioned'|'queryEqual'> & GLDRelationshipAuthority192 & {cachedAdvertiserRelations104?:(aid:string,fence:{doc:GLDRecord228|null,updateTime?:string|null})=>Promise<GLDRecord228[]>}} db @param {GLDCommonPorts228['aid']} aid */
 async function ownershipSnapshot155(db,aid,{write=true}={}){
- if(!write&&typeof db.relationshipAuthority192==='function'){
+ if(typeof db.relationshipAuthority192==='function'&&!write){
   const prepared=await db.relationshipAuthority192({aid});
   const doc=prepared.administration[aid]||null;
   return {fence:{doc,updateTime:doc?'prepared':null},rows:prepared.rows};
