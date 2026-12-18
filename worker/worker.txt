@@ -6443,7 +6443,11 @@ async function favoriteProjectionCommand(env,sid,command){
 async function executeFavoriteProjection({sid,command,db,load,save}){
   const collection='suscriptor_favoritos';
   const normalize=(/** @type {GLDRecord228} */ row)=>({...row,id:text(row.id),suscriptor_id:text(row.suscriptor_id)});
-  if(command.action==='invalidate'){await save({sid,dirty:true,rows:[]});return {success:true};}
+  if(command.action==='invalidate'){
+    const next={sid,dirty:command.deleted!==true,rows:[]},prior=await load();
+    if(!prior||prior.sid!==sid||prior.dirty!==next.dirty||prior.rows.length)await save(next);
+    return {success:true};
+  }
   if(command.action!=='list'&&command.action!=='add'&&command.action!=='remove')throw httpError('Operación de favoritos inválida.',400);
   const tipo=typeOf(command.tipo),ref=text(command.ref);
   if((command.tipo&&!tipo)||(command.action!=='list'&&(!tipo||!ref)))throw httpError('Favorito inválido.',400);
@@ -9842,8 +9846,7 @@ async function routeAdminV8(ctx) {
         return json({success:false,message:'Resolvé primero las relaciones con anunciantes.'},409);
       if(!Array.isArray(members))throw httpError('Falta confirmar las pertenencias de la cuenta.',503);
       await db.commitPatches([...members,{collection:'suscriptores',id:sid,before:{...row,mail},remove:true,options}]);
-      await favoriteProjectionCommand(env,sid,{action:'invalidate'});
-      await removeSubscriberIndexV2({cache,subscriberId:sid});
+
     }else{
       const activo=op==='restablecer';
       if(activo&&!row.suspendido_gh||!activo&&!subscriberEligible155(row))return json({success:false,message:'El estado actual no admite esta operación.'},409);
@@ -11484,6 +11487,8 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'subscriber',sid?:unknown}
  * | {kind:'status267',sid:string,members?:boolean}
  * | {kind:'prepare-status267'}
+ * | {kind:'recover-status267'}
+ * | {kind:'confirm-status267',token:string}
  * | {kind:'prepare-support267'}
  * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
@@ -11592,22 +11597,41 @@ class PrivateRoles192 {
   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)return null;
   const row=await db.get('suscriptores',sid);this.put('suscriptores',sid,row);return roleProjection192('suscriptores',row);
  }
- async recover(/** @type {Pick<GLDSourceDb228,'get'>} */ db,env=this.env){
+ /** @returns {any} */
+ pendingStatus267(){
+  const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
+  return marker?JSON.parse(marker.value).find((/** @type {any} */ ref)=>ref.status267):null;
+ }
+ /** @param {string} id @param {GLDRecord228|null} row @param {GLDSourceDb228} db @param {GLDActorEnvironment231} env */
+ async prepareStatusProjection267(id,row,db,env){
+  const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
+  if(!stamp)throw httpError('Falta confirmar la revisión de la cuenta para recuperar sus copias.',503);
+  const prior=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',id)[0];
+  const mail=prior?JSON.parse(prior.value)?.mail||'':'';
+  if(!row&&!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
+  await withAuthCacheV58(db,env).syncStatusAuth267(id,row,mail);
+  return {sid:id,stamp,row:row?rowOf(row):null,token:crypto.randomUUID()};
+ }
+ /** @param {any} projection */
+ finishStatusSource267(projection){
+  if(projection)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([{c:'suscriptores',id:projection.sid,status267:'proyeccion',projection267:projection}]));
+  else this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
+ }
+ async recover(/** @type {GLDSourceDb228} */ db,env=this.env){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
-  // A source response may have been lost. Reconcile affected records, never
-  // repeat the original mutation, and block reads if reconciliation fails.
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string}[]} */
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any}[]} */
   const refs=JSON.parse(marker.value);
-  const rows=[];
+  if(refs.some(ref=>ref.projection267))return;
+  const rows=[];let projection=null;
   for(const ref of refs){
-   const row=await db.get(ref.c,ref.id);
-   if(ref.status267==='eliminar'&&!row)await revokeSubscriberSessions(env,ref.id,{deleted:true});
+   const row=ref.status267&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
+   if(ref.status267)projection=await this.prepareStatusProjection267(ref.id,row,db,env);
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
   }
-  this.state.storage.transactionSync(()=>{for(const ref of rows){this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');});
+  this.state.storage.transactionSync(()=>{for(const ref of rows){this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.finishStatusSource267(projection);});
  }
  /** @param {GLDSourceDb228} db */
  async prepareRelations192(db,env=this.env,force=false){
@@ -11697,6 +11721,17 @@ class PrivateRoles192 {
    throw httpError('La copia privada requiere recuperación.',503);
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
+  if(body.kind==='recover-status267'){
+   if(this.pendingStatus267())await this.recover(db,env);
+   return {ready:true};
+  }
+  if(body.kind==='confirm-status267'){
+   const pending=this.pendingStatus267();
+   if(!pending)return {success:true};
+   if(pending.projection267?.token!==body.token)throw httpError('La recuperación de la cuenta cambió.',409);
+   this.finishStatusSource267(null);
+   return {success:true};
+  }
   if(body.kind==='prepare-support267'){
    await this.recover(db,env);
    // Cada colección confirma su propia preparación. Un corte durante la
@@ -11800,6 +11835,7 @@ class PrivateRoles192 {
    const record=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
    return {...JSON.parse(stored.value),protectedAccount,linked,mail:record?JSON.parse(record.value)?.mail||'':'',...(linked?{}:{members:this.accountMembers267(sid)})};
   }
+  if(this.pendingStatus267())throw httpError('Hay una proyección de cuenta pendiente de recuperación.',503);
   await this.recover(db,env);
   if(body.kind==='write-admin-assignment'){
    const oldRow=this.readAdminAssignment155(body.sid),old=roleAssignment155(oldRow,String(body.patch.perfil||'')),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
@@ -11939,7 +11975,7 @@ class PrivateRoles192 {
   if(statusChange&&statusChange.options.statusActor267.operation!=='restablecer'&&!revoke.has(statusChange.id))await revokeSubscriberSessions(env,statusChange.id);
   // No passwords, request bodies or auth tokens are persisted in the intent.
   const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
-  if(statusChange?.options.statusActor267.operation==='eliminar')await revokeSubscriberSessions(env,statusChange.id,{deleted:true});
+  const statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
    for(const ref of refs)if(ref.c==='suscriptores'){
@@ -11960,7 +11996,7 @@ class PrivateRoles192 {
     // Keep it cold; the next explicit read initializes the complete projection.
    });
    else if(ROLE_SOURCE192.has(body.collection))this.put(body.collection,body.id,body.kind==='delete'?null:value);
-   this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
+   this.finishStatusSource267(statusProjection);
   });
   return value;
  }
@@ -11970,11 +12006,13 @@ class PrivateRoles192 {
   /** @type {GLDReport228} */
   const report={operations:{}};this.metrics={rows_read:0,rows_written:0};
   const invalidations=[];
-  const env=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)});
+  const env=observeKv117(new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)}),report);
   try{
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
-   return Response.json({value,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
+   const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267'].includes(body.kind)||body.kind==='patch'&&body.options?.status267||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267)
+    ?this.pendingStatus267()?.projection267:null;
+   return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
   }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
   finally{release();}
  }
@@ -12003,6 +12041,13 @@ async function roleActor192(env,body){
  }
  if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status});
  if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
+ // Las proyecciones externas se confirman fuera de la cola de roles.
+ if(result.statusProjection){
+  const p=result.statusProjection;
+  if(!p.row)await favoriteProjectionCommand(env,p.sid,{action:'invalidate',deleted:true});
+  await dailySubscribers195(env,'sync-subscriber',undefined,{sid:p.sid,row:p.row,stamp:p.stamp});
+  await roleActor192(env,{kind:'confirm-status267',token:p.token});
+ }
  return result.value;
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
@@ -14267,8 +14312,23 @@ function withAuthCacheV58(db,env){
  /** @param {GLDRecord228} row @param {{salt?:string,digest?:string}|null} [prior] */
  async function store(row,prior){const p=await packet(row,prior),key=await mailKey(row.mail);await put(key,p);await put(sidKey(row.suscriptor_id||row.id),{mail_key:key,data:p.data});return p;}
  /** @param {string} id */
- async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};const row=await db.get('suscriptores',id);return {row,p:null};}
+ async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?.mail_key?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};const row=await db.get('suscriptores',id);return {row,p:null};}
  return {...db,
+  /** @param {string} id @param {GLDRecord228|null} row @param {unknown} oldMail */
+  async syncStatusAuth267(id,row,oldMail){
+   if(!row){
+    const index=await load(sidKey(id)),key=index?.mail_key||(oldMail?await mailKey(oldMail):null);
+    if(key&&!(await load(key))?.deleted)await put(key,{deleted:true});
+    if(!index?.deleted)await put(sidKey(id),{deleted:true});
+    return;
+   }
+   const old=await previous(id,true),{clave,...data}=row;
+   if(old.p?.data&&old.p.salt&&old.p.digest&&GLD_ACTIONS138.equal(old.p.data,data)){
+    const index=await load(sidKey(id));
+    if(index?.mail_key&&GLD_ACTIONS138.equal(index.data,data))return;
+   }
+   await store(row,old.p);
+  },
   /**
 * @param {unknown} mail
 * @param {unknown} password
@@ -14310,12 +14370,7 @@ function withAuthCacheV58(db,env){
    const result=await db.commitPatches(entries);
    for(let i=0;i<entries.length;i++){
     const e=entries[i],row=result[i];
-    if(e.collection==='suscriptores'&&e.remove&&e.options?.status267){
-     const old=await previous(e.id,true),mail=old.row?.mail||e.before?.mail;
-     if(mail)await put(await mailKey(mail),{deleted:true});
-     await put(sidKey(e.id),{deleted:true});rawRows.delete(text(e.id));
-     continue;
-    }
+    if(e.collection==='suscriptores'&&e.remove&&e.options?.status267){rawRows.delete(text(e.id));continue;}
     if(e.collection!=='suscriptores'||!row||!e.patch?.mail_canonico||!(e.options?.mustNotExist||e.patch?.federated_link_updated_at))continue;
     await store(row);await syncSubscriberDirectory195(env,e.before||null,row);rawRows.set(text(e.id),row);
    }
@@ -14324,7 +14379,7 @@ function withAuthCacheV58(db,env){
   /**
 * @param {GLDRecord228} patch
 */
-  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(patch.suscriptor_id||id)));}if(c!=='suscriptores')return db.patch(c,id,patch,options);const old=await previous(id,options.status267===true);const result=await db.patch(c,id,patch,options);const row={...old.row,...patch,...result,id:text(id)};if(old.row?.mail&&norm(old.row.mail)!==norm(row.mail))await put(await mailKey(old.row.mail),{deleted:true});await store(row,old.p);await syncSubscriberDirectory195(env,old.row,row);rawRows.set(text(id),row);return result;},
+  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(patch.suscriptor_id||id)));}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const old=await previous(id);const result=await db.patch(c,id,patch,options);const row={...old.row,...patch,...result,id:text(id)};if(old.row?.mail&&norm(old.row.mail)!==norm(row.mail))await put(await mailKey(old.row.mail),{deleted:true});await store(row,old.p);await syncSubscriberDirectory195(env,old.row,row);rawRows.set(text(id),row);return result;},
   async delete(/** @type {string} */ c,/** @type {string} */ id,options={}){if(c==='superadmins'){await accessRecord201(env,text(id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(id)));}if(c!=='suscriptores')return db.delete(c,id,options);const old=await previous(id),result=await db.delete(c,id,options);if(old.row?.mail)await put(await mailKey(old.row.mail),{deleted:true});await put(sidKey(id),{deleted:true});await syncSubscriberDirectory195(env,old.row,null);rawRows.delete(text(id));return result;}
  };
 }

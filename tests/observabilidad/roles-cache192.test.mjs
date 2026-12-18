@@ -1947,7 +1947,12 @@ test('GH 267: preparación única, baja condicionada de pertenencias, protecció
   async patch(c,id,patch,options){check(c,id,options);const row=await raw.patch(c,id,patch,options);publish(c,id,revision());return row;},
   async commitPatches(entries){for(const e of entries)check(e.collection,e.id,e.options);const rows=await raw.commitPatches(entries);for(const e of entries)publish(e.collection,e.id,revision());return rows;}};
  const state={storage:{sql:{exec(statement,...args){const p=h.sql.prepare(statement);if(p.columns().length)return p.all(...args);const result=p.run(...args);return Object.assign([],{rowsWritten:result.changes});}},transactionSync(fn){h.sql.exec('BEGIN');try{const result=fn();h.sql.exec('COMMIT');return result;}catch(e){h.sql.exec('ROLLBACK');throw e;}}}};
- const authority=new worker.PrivateRoles192(state,env),run=command=>authority.execute(command,db,env);
+ const authority=new worker.PrivateRoles192(state,env),run=async command=>{
+  const result=await authority.execute(command,db,env);
+  const projection=authority.pendingStatus267()?.projection267;
+  if(projection){assert.equal(projection.sid,'T');assert(!JSON.stringify(projection).includes('NO_PERSISTIR'));await authority.execute({kind:'confirm-status267',token:projection.token},db,env);}
+  return result;
+ };
  await run({kind:'prepare-authorization'});await run({kind:'prepare-relations'});
  const prior=h.calls.length;await assert.rejects(run({kind:'status267',sid:'T'}),/preparación autorizada/);assert.equal(h.calls.length,prior);
  assert.equal((await run({kind:'prepare-status267'})).recovery267,'subscriber-status-index');
@@ -1995,4 +2000,46 @@ test('267: preparación de soporte reanuda sólo la colección pendiente y conse
  h.restart();assert.deepEqual(await prepare(),{ready:true,prepared:false});
  assert.equal(h.calls.length,baseline);
  assert.equal((await worker.roleActor192(h.env,{kind:'support267',collection:'solicitudes_soporte_mensajes',field:'solicitud_id',value:'S'})).length,1);
+});
+
+test('267: recuperación de cuenta conserva el diario hasta confirmar autenticación, Favoritos e índice',async t=>{
+ const h=setupRoles192(t,worker,true);
+ h.rows.suscriptores.set('T',{id:'T',suscriptor_id:'T',nombre:'Titular',mail:'t@example.invalid',activo:true,ciudad_id:'DOL',clave:'NO_PERSISTIR'});
+ h.rows.suscriptor_favoritos=new Map([['F',{id:'F',suscriptor_id:'T'}]]);
+ h.rows.suscriptor_identidades=new Map();
+ const daily=[],favorites=[],binding=h.env.GLD_PUBLIC_CACHE;let failDaily=false;
+ h.env.GLD_PUBLIC_CACHE={...binding,get(name){
+  if(name==='city-book-shared-v1')return {fetch:async req=>{const body=await req.json();assert.equal(body.action,'sync-subscriber');if(failDaily){failDaily=false;return Response.json({error:'interrupción de índice'},{status:503});}daily.push(body.input);return Response.json({value:{success:true},metrics:{rows_read:1,rows_written:1}});}};
+  if(name==='private-favorites:T')return {fetch:async req=>{const body=await req.json();assert.equal(body.action,'invalidate');assert.equal(body.deleted,true);favorites.push(body);return Response.json({value:{success:true},metrics:{rows_read:1,rows_written:1}});}};
+  return binding.get(name);
+ }};
+ const run=body=>worker.roleActor192(h.env,body);
+ await run({kind:'prepare-authorization'});await run({kind:'prepare-relations'});await run({kind:'prepare-status267'});
+ const snapshot=()=>run({kind:'status267',sid:'T',members:true});
+ const opts=(row,operation)=>({updateTime:row.updateTime,status267:true,statusActor267:{sid:'P',role:'SUPERADMIN_PRINCIPAL',profile:'',accessRevision:'',roleRevision:'',operation}});
+ const start=await snapshot(),baseline=h.calls.length;
+ h.failCommit();
+ await assert.rejects(run({kind:'patch',collection:'suscriptores',id:'T',patch:{activo:false,suspendido_gh:true},options:opts(start,'suspender')}));
+ assert.equal(h.writes.length,1);
+ await assert.rejects(snapshot(),/preparación autorizada/);assert.equal(h.calls.length,baseline);
+ h.restart();failDaily=true;
+ await assert.rejects(run({kind:'recover-status267'}),/interrupción de índice/);
+ assert.equal(h.calls.length,baseline+1);assert.equal(h.writes.length,1);
+ assert.equal(JSON.parse(await h.env.GLD_CACHE_KV.get('auth:sid:v58:T')).data.activo,false);
+ const pending=h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get();
+ assert(pending);assert(!pending.value.includes('NO_PERSISTIR'));
+ h.restart();await run({kind:'recover-status267'});
+ assert.equal(h.calls.length,baseline+1);assert.equal(h.writes.length,1);assert.equal(daily.at(-1).row.activo,false);
+ const suspended=await snapshot();assert.equal(suspended.doc.activo,false);
+ await run({kind:'patch',collection:'suscriptores',id:'T',patch:{activo:true,suspendido_gh:false},options:opts(suspended,'restablecer')});
+ assert.equal(daily.at(-1).row.activo,true);assert.equal(h.calls.length,baseline+1);
+ const active=await snapshot();h.failCommit();
+ await assert.rejects(run({kind:'commitPatches',entries:[...active.members,{collection:'suscriptores',id:'T',remove:true,options:opts(active,'eliminar')}]}));
+ const writes=h.writes.length;h.restart();await run({kind:'recover-status267'});
+ assert.equal(h.writes.length,writes);assert.equal(daily.at(-1).row,null);assert.equal(favorites.length,1);
+ assert.equal(JSON.parse(await h.env.GLD_CACHE_KV.get('auth:sid:v58:T')).deleted,true);
+ assert.equal((await worker.subscriberSessionState(h.env,'T')).deleted,true);
+ assert.equal((await snapshot()).doc,null);
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+ const n=h.calls.length;await run({kind:'recover-status267'});assert.equal(h.calls.length,n);
 });
