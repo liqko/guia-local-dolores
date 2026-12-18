@@ -1,3 +1,8 @@
+## 18/12/2026 — #176 · cierre del control específico de navegador
+
+- Se incorpora al control obligatorio el recorrido real de GH y Anunciante a 390/1280 px, con autorización por tipo, radio combinado, conservación de borradores, condiciones y persistencia del payload. No se modifica el alcance de los otros controles. Sin tipo habilitado no se ofrecen destinos ni ciudades; los derechos existentes de tipos ya no autorizados se conservan sin ofrecer ampliaciones.
+- En `21f50f30` aprobaron diagnóstico (50314001107), contrato (50314001430), puerta (50314001175), WhatsApp (50314001120) y navegador; integral (50314001116) 7/8 administrador por una prueba que cambiaba importe y modalidad a la vez. Se actualiza esa prueba para verificar explícitamente el rechazo y luego el cambio de modalidad con importe preservado. El candidato anterior `9411032c` había aprobado los cinco workflows. Los nuevos resultados quedan sujetos a CI del commit de esta intervención.
+
 ## 18/12/2026 — #176 · mecanismo oficial de rectificación · candidato en validación
 
 - Se permite rectificar los adicionales originales desde el editor existente, por modalidad explícita, con ID visible y conservación obligatoria de importes y descuentos en la misma operación (validación interfaz y POST oficial con revisión). Sin normalización por ID ni nuevos registros. Agregadas pruebas de los dos IDs, permisos, revisión, idempotencia y conservación del adicional por destino.
