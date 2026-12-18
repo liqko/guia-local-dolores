@@ -657,3 +657,31 @@ test('267: revisión privada inmediata, ámbitos, reinicio, versión condicionad
  h.setClock(day+86400000+60000);await h.publish();
  assert.deepEqual((await view()).blocked,[]);
 });
+
+test('267: preparación excepcional de revisiones históricas, ausencia confirmada y cortes sin volver al origen',async t=>{
+ const h=setup(t,people);await h.publish();h.env.FIREBASE_PROJECT_ID='fixture-local';w.setSourceToken196ForTest();
+ const row={id:'P',promo_id:'P',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
+ const stamp='2026-11-12T05:00:00.000000000Z';
+ const direct=w.ghSource267({getVersioned(){assert.fail('lectura ordinaria de origen');}},h.env,false,'',true);
+ await assert.rejects(direct.getVersioned('promos','P'),/preparación inicial/);
+ const calls=[];
+ t.mock.method(globalThis,'fetch',async(input,options)=>{
+  const u=new URL(String(input));assert.equal(u.hostname,'firestore.googleapis.com');assert(u.pathname.endsWith(':runQuery'));
+  const q=JSON.parse(options.body).structuredQuery,c=q.from[0].collectionId,f=q.where.fieldFilter;
+  calls.push([c,f.field.fieldPath,f.value]);
+  assert.notEqual(c,'solicitudes_soporte');
+  if(c!=='promos'||f.field.fieldPath!=='estado_moderacion'||f.value.stringValue!=='PENDIENTE')return Response.json([]);
+  return Response.json([{document:{name:'projects/fixture-local/databases/(default)/documents/promos/P',updateTime:stamp,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,{stringValue:v}]))}}]);
+ });
+ const prepared=await h.op('prepare-reviews267');assert.equal(prepared.recovery267,'legacy-review267');assert(calls.length>0);
+ const n=calls.length;assert.deepEqual(await h.op('prepare-reviews267'),{ready:true,prepared:false});assert.equal(calls.length,n);
+ const db=w.ghSource267({getVersioned(){assert.fail('lectura ordinaria de origen');}},h.env,false,'',true);
+ assert.deepEqual(await db.getVersioned('promos','P'),{doc:row,updateTime:stamp});
+ assert.deepEqual(await db.getVersioned('promos','AUSENTE'),{doc:null,updateTime:null});
+ assert.equal((await h.op('read')).admin.inbox.blocked.length,1);
+ await w.dailySubscribers195(h.env,'sync-inbox',day,{changes:[{c:'promos',id:'P',row:{...row,estado_moderacion:'APROBADO'},stamp:'2026-11-12T05:01:00.000000000Z',scope:['DOL']}]});
+ assert.equal((await h.op('read')).admin.inbox.blocked.length,0);
+ h.restart();h.setClock(day+86400000+60000);await h.publish();assert.equal((await h.op('read')).admin.inbox.blocked.length,0);
+ assert.equal(calls.length,n);
+ assert.equal(h.sql.prepare("SELECT count(*) AS n FROM gh_reviews267 WHERE value<>''").get().n,0);
+});
