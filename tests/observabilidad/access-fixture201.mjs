@@ -21,7 +21,7 @@ export function accessBinding201(worker,env,previous,t){
 }
 
 import assert from 'node:assert/strict';
-export function setupRoles192(t,implementation){
+export function setupRoles192(t,implementation,versionedAccounts=false){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
  const rows={anunciantes:new Map(),configuracion:new Map(),suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
@@ -41,7 +41,14 @@ export function setupRoles192(t,implementation){
  let territory={paises:[{pais_id:'ARG'}],provincias:[{provincia_id:'BUE',pais_id:'ARG'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BUE',pais_id:'ARG'},{ciudad_id:'BAL',provincia_id:'BUE',pais_id:'ARG'}]};
  setTerritory(territory);
  const env={SERVER_SECRET:'ensayo-aislado192',GLD_CACHE_KV:{get:async k=>kv.get(k)||null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)}};
- let actor=new implementation.PrivateRoles192(state,env,()=>db);
+ let seq=0;const versions=new Map(),version=(c,id)=>{const key=c+'/'+id;if(!versions.has(key))versions.set(key,'2026-12-12T04:00:00.000000000Z');return versions.get(key);};
+ const sourceFactory=report=>{
+  if(!versionedAccounts)return db;
+  const publish=(c,id,change=false)=>{if(change)versions.set(c+'/'+id,new Date(Date.UTC(2026,11,12,4,0,++seq)).toISOString().replace('.000Z','.000000000Z'));(report.source_versions119??={})[c+'/'+id]=version(c,id);};
+  const check=(c,id,o={})=>{if(o.updateTime&&['suscriptores','suscriptor_favoritos','suscriptor_identidades'].includes(c))assert.equal(o.updateTime,version(c,id));};
+  return {...db,async listCollection(c){const result=await db.listCollection(c);for(const row of result)publish(c,row.id);return result;},async get(c,id){const row=await db.get(c,id);if(row)publish(c,id);return row;},async patch(c,id,patch,options){check(c,id,options);const row=await db.patch(c,id,patch,options);publish(c,id,true);return row;},async commitPatches(entries){for(const e of entries)check(e.collection,e.id,e.options);const result=await db.commitPatches(entries);for(const e of entries)publish(e.collection,e.id,true);return result;}};
+ };
+ let actor=new implementation.PrivateRoles192(state,env,sourceFactory);
  env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'internal-role-directory-v192');return {fetch:async req=>actor.fetch(await req.json())};}};
  env.GLD_PUBLIC_CACHE=accessBinding201(implementation,env,env.GLD_PUBLIC_CACHE,t);
  const sourceDb=implementation.roleSourceDb192(db,env);
@@ -56,5 +63,5 @@ export function setupRoles192(t,implementation){
    return {status:response.status,body:await response.json(),report};
   }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
  };
- return {sql,env,db,sourceDb,rows,calls,writes,commits,roleSignals,call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,()=>db);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
+ return {sql,env,db,sourceDb,rows,calls,writes,commits,roleSignals,call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,sourceFactory);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
 }
