@@ -60,7 +60,7 @@ const WORKER_VERSION = '267';
 /** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDSourceDb228,cache:GLDCachePort228,report:GLDHttpReport228}} GLDAdminRoute231 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
-/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'>>} GLDCachePort228 */
+/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'|'subscriberDirectory267'>>} GLDCachePort228 */
 /** @typedef {{sids?:string[],aids?:string[]}} GLDRelationRevocation155 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'> & Partial<Pick<ReturnType<typeof createDb>,'getVersionedMany'>> & {[K in 'patch'|'delete'|'commitPatches']:(...args:[...Parameters<ReturnType<typeof createDb>[K]>,revoke?:GLDRelationRevocation155])=>ReturnType<ReturnType<typeof createDb>[K]>}} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
@@ -1826,6 +1826,8 @@ function createCache(env, localCatalog245=false) {
       if(action==='rebuild'&&result.adminCatalog245&&typeof env.__gldPrimeCache138==='function')env.__gldPrimeCache138(ADMIN_KEY2,JSON.stringify(result.adminCatalog245));
       return result.value;
     },
+    /** @type {((sid:string,row:GLDRecord228|null)=>Promise<any>)|null} */
+    subscriberDirectory267:!localCatalog245&&env.GLD_PUBLIC_CACHE?async(sid,row)=>dailySubscribers195(env,'sync-subscriber',undefined,{sid,row,stamp:env.__gldRequestReport119?.source_versions119?.['suscriptores/'+sid]||''}):null,
     invalidatePendingEvents126:env.GLD_PUBLIC_CACHE?()=>pendingActor126(env,'pending-events-invalidate'):null,
     // The shared coordinator holds reduced eligibility and inactive administrative records, not another public book.
     efemBookSync239:env.GLD_PUBLIC_CACHE&&cityBookCaptureEnabled(env)?(/** @type {GLDRecord228} */ input)=>cityBookSharedState(/** @type {any} */ (env),{op:'city-book-efem-sync239',...input}):null,
@@ -7119,32 +7121,31 @@ function sort7(rows) {
 async function upsertSubscriberIndexV2({ cache, subscriber }) {
   const row = rowOf(subscriber);
   if (!row.suscriptor_id) return { success: true, changed: false };
-  const packet2 = await cache.get(ADMIN_SUBSCRIBERS_KEY) || { version: 2, results: [] };
-  const prior=(packet2.results||[]).find((/** @type {GLDRecord228} */ x)=>text50(x.suscriptor_id||x.id)===row.suscriptor_id);
-  if(prior&&GLD_ACTIONS138.equal(prior,row))return {success:true,changed:false};
-  const rows = (packet2.results || []).filter((/** @type {GLDRecord228} */ x) => text50(x.suscriptor_id || x.id) !== row.suscriptor_id);
-  rows.push(row);
-  await cache.put(ADMIN_SUBSCRIBERS_KEY, {
-    ...packet2,
-    version: 2,
-    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-    results: sort7(rows)
-  });
-  return { success: true, changed: true };
+  return mutateSubscriberDirectory267(cache,row.suscriptor_id,row);
 }
 /** @param {{cache:GLDCachePort228,subscriberId:unknown}} options */
 async function removeSubscriberIndexV2({ cache, subscriberId }) {
-  const sid = text50(subscriberId);
-  const packet2 = await cache.get(ADMIN_SUBSCRIBERS_KEY) || { version: 2, results: [] };
-  const rows = (packet2.results || []).filter((/** @type {GLDRecord228} */ x) => text50(x.suscriptor_id || x.id) !== sid);
-  if(rows.length===(packet2.results||[]).length)return {success:true,changed:false};
-  await cache.put(ADMIN_SUBSCRIBERS_KEY, {
-    ...packet2,
-    version: 2,
-    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-    results: sort7(rows)
-  });
-  return { success: true, changed: true };
+  return mutateSubscriberDirectory267(cache,text50(subscriberId),null);
+}
+/** @param {GLDCachePort228} cache @param {string} sid @param {GLDRecord228|null} row @param {unknown} [revision] */
+async function mutateSubscriberDirectory267(cache,sid,row,revision){
+ if(!sid)return {success:true,changed:false};
+ if(cache.subscriberDirectory267)return cache.subscriberDirectory267(sid,row);
+ const existing=await cache.get(ADMIN_SUBSCRIBERS_KEY);
+ if(!Array.isArray(existing?.results))throw httpError('Falta el índice privado confirmado de suscriptores.',503);
+ const versions=/** @type {Record<string,string>} */ (existing.source_versions267||{}),stamp=sourceStamp119(revision);
+ const known=sourceStamp119(versions[sid]);
+ const prior=existing.results.find((/** @type {GLDRecord228} */ x)=>text50(x.suscriptor_id||x.id)===sid)||null;
+ if(stamp&&known&&stamp<known)return {success:true,changed:false,ignored:true};
+ const changed=!GLD_ACTIONS138.equal(prior,row);
+ if(!stamp&&known&&changed)throw httpError('Falta confirmar la revisión de la cuenta.',503);
+ if(stamp&&stamp===known&&changed)throw httpError('La revisión de la cuenta no coincide con la copia.',409);
+ const versionChanged=!!stamp&&stamp!==known;
+ if(!changed&&!versionChanged)return {success:true,changed:false};
+ const rows=existing.results.filter((/** @type {GLDRecord228} */ x)=>text50(x.suscriptor_id||x.id)!==sid);
+ if(row)rows.push(row);
+ await cache.put(ADMIN_SUBSCRIBERS_KEY,{...existing,version:2,updated_at:new Date().toISOString(),results:sort7(rows),...(versionChanged?{source_versions267:{...versions,[sid]:stamp}}:{})});
+ return {success:true,changed};
 }
 
 // reconstruccion/worker/modules/suscriptor-mail-v2.js
@@ -15706,6 +15707,20 @@ class PrivateDaily195 {
      }
     }
     return Response.json({value:result,metrics});
+   }
+   if(body.action==='sync-subscriber'){
+    const sid=String(body.input?.sid||''),row=/** @type {GLDRecord228|null} */ (body.input?.row??null);
+    if(!sid||sid.includes('/')||row&&String(row.suscriptor_id||row.id)!==sid)throw Error('Identidad inválida en la proyección privada.');
+    const cache=createCache(observeKv117(this.env,report),true);
+    const result=await mutateSubscriberDirectory267(cache,sid,row,body.input?.stamp);
+    if(!result.ignored)updatePrivateEditions267(query,value=>{
+     const current=value.results.find((/** @type {GLDRecord228} */ x)=>text50(x.suscriptor_id||x.id)===sid)||null;
+     if(GLD_ACTIONS138.equal(current,row))return;
+     const rows=value.results.filter((/** @type {GLDRecord228} */ x)=>text50(x.suscriptor_id||x.id)!==sid);
+     if(row)rows.push(row);
+     value.results=sort7(rows);value.admin.resumen.suscriptores=rows.length;
+    });
+    return Response.json({value:result,metrics,kv:report.kv});
    }
    if(body.action==='sync-territory'){
     const admin=packet(body.input?.admin),pub=packet(body.input?.public);
