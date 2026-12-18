@@ -15,6 +15,67 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    document.getElementById('detalle').innerHTML=ghFunctionEditor_({nivel:5,funcionalidades:'PUBLICIDAD',funcionalidades_config:{PUBLICIDAD:{reglas_version:147,cobertura_tipo:'CIUDADES',activas_max:5,posiciones:3,modalidad:'DIARIA',excepcion_motivo:'Circo',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14',ciudades_ids:['D'],ubicaciones_ids:['U','E']}}},[],{});
    ghMountProvincePickers_();
   });
+  if(process.argv.includes('--contrato265')){
+   const wk=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('worker/worker.txt','utf8')+'\nexport {gldPreciosNormalizar162,gldRutaPreciosAdmin162};\nexport function actor265(){verifyAdmin=async()=>({ok:true,rol:"SUPERADMIN_PRINCIPAL"})}').toString('base64'));
+   wk.actor265();
+   const seed=JSON.parse(fs.readFileSync('worker/worker.txt','utf8').match(/const commercialSeed254=(.*);/)[1]);
+   const unusual={titulo:'Anexo de prueba',contenido:'Línea 1\r\n\r\n# Encabezado interno\r\n\\ texto literal'};
+   const original=wk.gldPreciosNormalizar162({niveles:{5:{importe:400,publico:true}},funcionalidades:{actividades:{importe:80,publico:true},publicidad_imagen:{importe:100,publico:true}},texto_comercial:[...seed,unusual]});
+   let stored={revision:12,precios:structuredClone(original)},reads=0,writes=0,puts=0,deletes=0,posts=[];
+   const db={getVersioned:async()=>{reads++;return {doc:structuredClone(stored),updateTime:'r'+stored.revision}},patch:async(c,id,packet,opt)=>{assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++;}};
+   const cache={put:async()=>{puts++},del:async()=>{deletes++}};
+   await page.exposeFunction('commercialEditor265',async(method,body)=>{
+    if(method==='POST')posts.push(structuredClone(body));
+    const response=await wk.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(method==='GET'?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache});
+    return {status:response.status,json:await response.json()};
+   });
+   const setup=async()=>page.evaluate(async()=>{
+    GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'};
+    GH_PRECIOS_ESTADO162={revision:4,precios:{texto_comercial:[{titulo:'Copia antigua',contenido:'No utilizar'}]}};
+    ghAdminRequest_=async(path,body,method='GET')=>{
+     if(path!=='/catalogs/prices'||method==='GET'&&body.editor!=='publicidad')throw Error('Solicitud inesperada '+path);
+     const result=await window.commercialEditor265(method,body);
+     if(result.status!==200)throw Object.assign(Error(result.json.message),{status:result.status});
+     return result.json;
+    };
+    const panel=document.getElementById('ghPublicidadAdicionalesCfg176');panel.open=true;
+    await ghAdConfigAbrir176();
+   });
+   await setup();
+   const result=await page.evaluate(async({original})=>{
+    const field=()=>document.getElementById('ghTextoComercialDocumento265');
+    const price=()=>document.querySelector('[data-func-precio="publicidad_imagen"]');
+    const initial=GH_PUBLICIDAD_EDICION265.revision===12&&GH_PRECIOS_ESTADO162.revision===4&&JSON.stringify(ghTextoComercialLeer150())===JSON.stringify(original.texto_comercial)&&price().value==='100';
+    const single=document.querySelectorAll('#ghTextoComercialDocumento265').length===1&&!document.querySelector('[data-gh-texto-apartado150]');
+    await ghGuardarTodosPrecios162('publicidad');
+    const noChange=document.getElementById('ghPublicidadStatus162').textContent.includes('No hay modificaciones');
+    field().value=field().value.replace('La publicidad de Guía Local permite','La publicidad de Guía Local sigue permitiendo');
+    price().value='115';
+    const parsed=ghTextoComercialLeer150(),preserved=JSON.stringify(parsed.slice(1))===JSON.stringify(original.texto_comercial.slice(1));
+    await ghGuardarTodosPrecios162('publicidad');
+    const saved=GH_PUBLICIDAD_EDICION265.revision===13&&GH_PRECIOS_ESTADO162.revision===4&&price().value==='115'&&field().value.includes('sigue permitiendo');
+    await ghGuardarTodosPrecios162('publicidad');
+    return {initial,single,noChange,preserved,saved};
+   },{original});
+   for(const [key,value] of Object.entries(result))assert(value,key+' width '+width);
+   assert.equal(posts.length,1);assert.equal(posts[0].revision,12);assert.deepEqual(Object.keys(posts[0]).sort(),['cambios_publicidad','revision']);
+   assert.deepEqual(posts[0].cambios_publicidad.funcionalidades,{publicidad_imagen:{importe:115}});
+   assert.deepEqual(posts[0].cambios_publicidad.texto_comercial.slice(1),original.texto_comercial.slice(1));
+   assert.deepEqual(stored.precios.niveles,original.niveles);assert.deepEqual(stored.precios.funcionalidades.actividades,original.funcionalidades.actividades);
+   assert.deepEqual([reads,writes,puts,deletes],[2,1,1,1]);
+   await page.reload({waitUntil:'domcontentloaded'});await setup();
+   assert(await page.evaluate(()=>GH_PUBLICIDAD_EDICION265.revision===13&&document.getElementById('ghTextoComercialDocumento265').value.includes('sigue permitiendo')&&document.querySelector('[data-func-precio="publicidad_imagen"]').value==='115'));
+   stored.revision=14;stored.precios.niveles['5'].importe=900; // Otra sesión.
+   const conflict=await page.evaluate(async()=>{
+    const editor=document.getElementById('ghTextoComercialDocumento265');
+    editor.value=editor.value.replace('sigue permitiendo','permite nuevamente');
+    const draft=editor.value;
+    await ghGuardarTodosPrecios162('publicidad');
+    return editor.value===draft&&GH_PUBLICIDAD_EDICION265.revision===13&&document.getElementById('ghPublicidadStatus162').textContent.includes('otra sesión');
+   });
+   assert(conflict);assert.equal(stored.precios.niveles['5'].importe,900);assert.deepEqual([reads,writes,puts,deletes],[4,1,1,1]);
+   results.push({width,contrato265:'PASS',result,conflict,reads,writes,puts,deletes,posts:posts.length});await page.close();continue;
+  }
   if(process.argv.includes('--estructura264')){
    const wk=await import('data:text/javascript;base64,'+Buffer.from(fs.readFileSync('worker/worker.txt','utf8')+'\nexport {gldFuncValidate166,adGeneralGrant262,adTypedRules262,functionalRulesView258};').toString('base64'));
    const sourceRule={nombre:'Publicidad',activo:true,contratable:true,admite_excepciones:true,niveles_habilitados:[5,6],suscriptores_habilitados:false,titulo_max:83,ediciones_dia_max:0,ediciones_semana_max:-1,carrusel_imagenes_min:3,carrusel_imagenes_max:5,tipos_publicidad:{COMERCIAL:{habilitada:true,niveles_habilitados:[5,6],formatos:['IMAGEN','CARRUSEL','SHORT']},INTERES_PUBLICO:{habilitada:true,niveles_habilitados:[1,6],formatos:['IMAGEN','CARRUSEL','SHORT'],parametros:{titulo_max:41}},INSTITUCIONAL_GUIA_LOCAL:{habilitada:false,niveles_habilitados:[6],formatos:['IMAGEN','CARRUSEL','SHORT']}}};
@@ -320,5 +381,5 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   const over=await page.evaluate(()=>[...document.querySelectorAll('body *')].filter(x=>x.getBoundingClientRect().right>innerWidth+2).map(x=>({id:x.id,tag:x.tagName,cls:x.className,right:x.getBoundingClientRect().right})).slice(0,8));if(over.length)console.log('OVER',over);assert(!await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+2),'Login horizontal overflow '+width);
   results.push({width,GH:'PASS',login:'PASS',tags:'PASS',linked:'PASS',overflow:false});
  }
- await browser.close();server.close();if(!process.argv.includes('--gh150')&&!process.argv.includes('--262')&&!process.argv.includes('--estructura264'))fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
+ await browser.close();server.close();if(!process.argv.includes('--gh150')&&!process.argv.includes('--262')&&!process.argv.includes('--estructura264')&&!process.argv.includes('--contrato265'))fs.writeFileSync('docs/evidencias/publicidad149-browser.json',JSON.stringify({environment:'LOCAL_BROWSER_FIXTURES',results},null,2));console.log(results);
 })().catch(e=>{console.error(e);process.exit(1)});
