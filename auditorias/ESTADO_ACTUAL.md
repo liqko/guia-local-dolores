@@ -1,7 +1,7 @@
 ## 18/12/2026 — #175/#176 · Worker 266 · avance funcional recuperable
 
 - Base conciliada 03ecdfa1 (265 y cambios posteriores de main); protocolo AGENTS.md bbc64fc5 incorporado. Candidato 266: normalización de cupos de piezas, biblioteca, renovaciones y cobertura, validaciones y consumidores privados. Las unidades comerciales por formato permanecen finitas y los derechos comprados no se modifican. No se agregan consultas ni almacenamiento.
-- Estado: implementación parcial guardada; pendiente completar distribución efectiva y pruebas afectadas/obligatorias. Consumos reales sin medir, sin integración, instalación ni publicación. Worker 264 sigue siendo la referencia instalada según registro anterior.
+- Estado: distribución pública y consumidores guardados en 1348ee0b y 1d8a45c1; pendiente resultado de pruebas afectadas/obligatorias y comprobación integral de guardado. Consumos reales sin medir, sin integración, instalación ni publicación. Worker 264 sigue siendo la referencia instalada según registro anterior.
 
 ## 18/12/2026 — Gran Hermano · integración autorizada y corrección de revocación
 

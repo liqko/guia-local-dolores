@@ -540,3 +540,34 @@ test('265 · edición de Publicidad desde fuente vigente, delta, concurrencia y 
  const unchanged=await(await call('POST',{revision:13,cambios_publicidad:changes})).json();assert.equal(unchanged.updated,false);assert.deepEqual([writes,puts,deletes],[1,1,1]);
  assert.equal(reads,7);
 });
+
+test('266 · límites de piezas, biblioteca, renovación, cobertura y derechos comerciales independientes',()=>{
+ const campaign={habilitada:true,reglas_version:147,modalidad:'CAMPANIA',posiciones:0,activas_max:-1,permite_imagen:true,permite_carrusel:false,permite_short:true,ciudades_sin_limite:true,cobertura_tipo:'TODAS',ciudades_ids:[],ubicaciones_ids:['GUIA'],vigente_desde:'2026-01-01',vigente_hasta:'2028-01-01',excepcion_motivo:'Interés público'};
+ const admin={nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{reglas_version:147,modalidad:'TRIMESTRAL',formatos_publicidad:{publicidad_imagen:2},ciudades_sin_limite:true,tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true},INTERES_PUBLICO:campaign}}}};
+ for(const max of [-1,0,2]){
+  campaign.activas_max=max;
+  const root=w.publicityContractV101(structuredClone(admin),'A'),grant=w.adGrant261(root,'INTERES_PUBLICO'),paid=w.adGrant261(root,'COMERCIAL');
+  assert.equal(grant.activas_max,max);assert.equal(grant.guardadas_max,max===-1?-1:max*2);
+  assert.equal(grant.renovaciones_mes_max,max);assert.equal(root.activas_max,max===-1?-1:2+max);
+  assert.equal(w.adAllowed254(grant,'IMAGEN',6,Date.parse('2027-01-01')),max!==0);
+  assert.equal(w.adAllowed254(grant,'CARRUSEL',6,Date.parse('2027-01-01')),false);
+  const counts=new Map();
+  for(let i=0;i<5;i++)assert.equal(w.adCount254(counts,'A',grant,'IMAGEN'),max===-1||i<max);
+  for(let i=0;i<5;i++)assert.equal(w.adCount254(counts,'A',paid,'IMAGEN'),i<2);
+  const state={mes:w.publicityMonthV101(),renovadas:[],tipos_publicidad:{}};
+  assert.equal(w.publicityUsageV101(state,grant).disponibles,max);
+ }
+ campaign.activas_max=-2;assert.equal(w.adGrant261(w.publicityContractV101(admin,'A'),'INTERES_PUBLICO').habilitada,false);
+ campaign.activas_max=-1;
+ const root=w.publicityContractV101(admin,'A'),grant=w.adGrant261(root,'INTERES_PUBLICO');
+ assert.throws(()=>w.adGeneralGrant262({},'INTERES_PUBLICO',6,grant,{...grant,activas_max:2},'A'));
+});
+test('266 · máximo territorial: ilimitado, ninguno y positivo sin alterar la frecuencia',()=>{
+ for(const maximo of [-1,0,2]){
+  const rules={GUIA:{habilitado:true,cada_tarjetas:2,ciudades:w.exceptions255({D:{maximo}})}};
+  const rule=w.distribution255(rules,'GUIA','D');
+  assert.equal(rule.maximo,maximo);
+  assert.equal(w.capacity255(10,rule,[],{images:0,own:0,shorts:0,legacy:0},'A').capacidad,maximo===-1?5:maximo);
+ }
+ assert.throws(()=>w.exceptions255({D:{maximo:-2}}));
+});
