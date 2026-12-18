@@ -67,52 +67,40 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
 });
 
 
-test('catálogo: carga inicial completa, recuperación, no duplicación ni sobrescritura y retiro del botón',async()=>{
+test('catálogo: recuperar 3259 términos persistidos en sesiones nuevas sin escrituras ni carga inicial',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8'),admin=fs.readFileSync('plataforma/administracion.html','utf8');
  const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j);};
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function termKey234(','async function saveAdminCatalogV2');
- const {seed,key}=vm.runInNewContext(src+'\n({seed:seedSearchTerms234,key:termKey234})',{
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function searchTermsProjection245(','async function saveAdminCatalogV2');
+ const {read,project}=vm.runInNewContext(src+'\n({read:readAdminSearchTerms245,project:searchTermsProjection245})',{
   ADMIN_KEY2:'admin',KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',
-  httpError:(m,status)=>Object.assign(Error(m),{status}),gldPrestacionesCatalogo200:rows=>rows||[],sameValueV1:(a,b)=>JSON.stringify(a)===JSON.stringify(b)
+  httpError:(m,status)=>Object.assign(Error(m),{status}),sameValueV1:(a,b)=>JSON.stringify(a)===JSON.stringify(b)
  });
- const items=JSON.parse(admin.match(/const GH_TERMINOS_INICIALES_\s*=\s*(\[[^\n]*\])\s*;/)[1]);
- assert.ok(items.length>2000&&items.length<=5000);
- assert.equal(new Set(items.map(x=>x.termino_id)).size,items.length);
- assert.equal(new Set(items.map(x=>[x.tipo,key(x.nombre),x.referencia_id].join('|'))).size,items.length);
- const complete=vm.runInNewContext(section(admin,'function ghTerminosCargaCompleta_(','function ghRenderTerminosBusqueda_')+'\nghTerminosCargaCompleta_',{ghTerminosIniciales_:()=>items});
- const clone=x=>JSON.parse(JSON.stringify(x)),docs=new Map(),packets=new Map();
- const counts={writes:0,batches:0,puts:0,dels:0,reads:0};let failAt=2;
- const cache={async get(k){return packets.get(k)},async put(k,v){counts.puts++;packets.set(k,clone(v))},async del(k){counts.dels++;packets.delete(k)}};
- const db={async listCollection(collection){assert.equal(collection,'terminos_busqueda');counts.reads+=docs.size;return [...docs.values()].map(clone)},
-  async commitPatches(entries){counts.batches++;if(counts.batches===failAt)throw Error('interrupted');
-   assert.ok(entries.length<=400);
-   for(const e of entries){assert.equal(e.collection,'terminos_busqueda');assert.equal(e.options.mustNotExist,true);assert.equal(docs.has(e.id),false);}
-   return entries.map(e=>{counts.writes++;const x={...e.patch,id:e.id};docs.set(e.id,x);return clone(x);});
-  }};
- const changed={...items[0],nombre:'Nombre editado por administrador',activo:false,sinonimos:'personalizado',id:items[0].termino_id};
- const manual={...items[1],termino_id:'tb_manual',id:'tb_manual',nombre:items[1].nombre.toUpperCase(),activo:true,sinonimos:'manual'};
- docs.set(changed.id,changed);docs.set(manual.id,manual);
- assert.equal(complete([changed,manual]),false);
- await assert.rejects(seed({db,cache,items}),/interrupted/);
- assert.equal(counts.writes,400);assert.equal(complete([...docs.values()]),false);
- failAt=0;
- const recovered=await seed({db,cache,items});
- assert.equal(recovered.added,items.length-402);assert.equal(docs.size,items.length);
- assert.deepEqual(docs.get(changed.id),changed);assert.deepEqual(docs.get(manual.id),manual);
- assert.equal(packets.get('commerce').terminos_busqueda.length,items.length-1);assert.equal(complete(recovered.results),true);
- assert.equal(packets.get('admin').terminos_busqueda_preparado,true);assert.equal(packets.get('commerce').terminos_busqueda_preparado,true);
- const before={...counts};
- const repeat=await seed({db,cache,items});
- assert.equal(repeat.added,0);assert.equal(counts.writes,before.writes);assert.equal(counts.batches,before.batches);
- assert.equal(counts.puts,before.puts);assert.equal(counts.dels,before.dels);assert.equal(counts.reads-before.reads,items.length);
- // Una edición posterior en la fuente prevalece incluso si la proyección está desactualizada.
- const later={...docs.get(items[2].termino_id),nombre:'Edición posterior',activo:false,sinonimos:'nuevo alias'};
- docs.set(later.id,later);
- const afterEdit=await seed({db,cache,items});
- assert.equal(afterEdit.added,0);assert.deepEqual(docs.get(later.id),later);
- assert.equal(counts.writes,before.writes);assert.equal(packets.get('admin').terminos_busqueda.find(x=>x.termino_id===later.id).nombre,later.nombre);
- assert.equal(packets.get('commerce').terminos_busqueda.some(x=>x.termino_id===later.id),false);
- assert.equal(complete(afterEdit.results),true);
+ const rows=Array.from({length:3259},(_,i)=>({id:'t_'+i,termino_id:'t_'+i,nombre:'Término '+i,tipo:'producto',activo:i!==10,sinonimos:i===10?'conservar':''}));
+ const p=project(rows),packets=new Map([['admin',{terminos_busqueda:p.full,terminos_busqueda_preparado:true}],['commerce',{terminos_busqueda:p.active,terminos_busqueda_preparado:true}]]);
+ let reads=0;
+ const newSession=()=>({async get(k){reads++;return structuredClone(packets.get(k));},async put(){assert.fail('Consulta no escribe')},async del(){assert.fail('Consulta no borra')}});
+ for(let i=0;i<3;i++){
+  const result=await read({cache:newSession()});
+  assert.equal(result.results.length,3259);assert.equal(result.results.find(x=>x.id==='t_10').sinonimos,'conservar');
+  assert.equal(result.results.find(x=>x.id==='t_10').activo,false);
+ }
+ assert.equal(reads,6);
+ let calls=0;const delegated=await read({cache:{catalogAction245:async(action,input)=>{calls++;assert.equal(action,'read-terms');assert.equal(Object.keys(input).length,0);return read({cache:newSession()})}}});
+ assert.equal(delegated.results.length,3259);assert.equal(calls,1);
+ packets.get('admin').terminos_busqueda_preparado=false;
+ await assert.rejects(read({cache:newSession()}),/copia completa/);
+ packets.get('admin').terminos_busqueda_preparado=true;packets.get('commerce').terminos_busqueda=[];
+ await assert.rejects(read({cache:newSession()}),/copia completa/);
+ assert.doesNotMatch(worker,/seedSearchTerms234|seed-terms|function termKey234/);
+ assert.doesNotMatch(admin,/GH_TERMINOS_INICIALES_|GH_ALIAS_PRESTACIONES_|ghTerminosIniciales_|ghTerminosCargaCompleta_|ghCargarTerminosIniciales_|Cargar catálogo inicial/);
+ const context={GH_CATALOG_CACHE:{},GH_FIXED_PACKET169:null,GH_COBERTURA_DESTINOS183:null,GH_FUNC_GLOBAL166:null,GH_PRECIOS_ESTADO162:null,ghServicios256(){},GH_VIGENCIAS155:null};
+ const apply=vm.runInNewContext(section(admin,'function ghFixedApply195(','function ghDailyApply195(')+'\nghFixedApply195',context);
+ apply({catalogos:{terminos_busqueda:[],categorias:[{id:'c'}]}});
+ assert.equal(context.GH_CATALOG_CACHE.terminos_busqueda,undefined);
+ context.GH_CATALOG_CACHE.terminos_busqueda=rows;
+ apply({catalogos:{terminos_busqueda:[]}});
+ assert.equal(context.GH_CATALOG_CACHE.terminos_busqueda.length,3259);
+ assert.equal(context.GH_FIXED_PACKET169.catalogos.terminos_busqueda,undefined);
 });
 
 test('prestaciones: lotes técnicos, revisiones, recuperación parcial y operaciones reales',async()=>{
@@ -276,7 +264,7 @@ test('catálogo comercial: preparación reutiliza fuentes existentes y no confun
 test('catálogo comercial: productor completo, recuperación del corte sin nuevas reglas y reutilización',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)+1));
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function searchTermsProjection245(', '/** @param {GLDSyncPorts231 & {items:GLDRecord228[]}} options */')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function searchTermsProjection245(', 'async function readAdminSearchTerms245(')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
  const cutoff=Date.parse('2026-12-11T04:00:00.000Z'),limit='2026-12-11T04:00:00.000000000Z';
  const terms=[{id:'a',termino_id:'a',nombre:'Carne',activo:true},{id:'b',termino_id:'b',nombre:'Retirado',activo:false}];
  const base={segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[],otro:'conservar'};
@@ -312,10 +300,10 @@ test('catálogo comercial: Guía protegida utiliza el mismo validador sin otra s
  const response=await load({action:'guia',ciudad_id:'DOL'});assert.equal(response.commercialCatalog,catalog);assert.equal(requests,1);assert.equal(received,1);
 });
 
-test('catálogos: corte, seed y edición serializan las dos copias con escritores ajenos',async()=>{
+test('catálogos: corte, alta y edición ordinarias serializan las dos copias con escritores ajenos',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>{const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return worker.slice(i,j)};
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function termKey234(', '// PRECIOS UNIFICADOS:')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */')+'\nclass Actor {\n'+part(' async fetch(request){\n  const internalHost=', ' async process127(')+'\nasync process127(request){return this.catalogAction245(await request.json())}\n}\n({Actor,seed:seedSearchTerms234,save:saveAdminCatalogV2,prepare:prepareCommercialCatalog232})';
+ const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function searchTermsProjection245(', '// PRECIOS UNIFICADOS:')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */')+'\nclass Actor {\n'+part(' async fetch(request){\n  const internalHost=', ' async process127(')+'\nasync process127(request){return this.catalogAction245(await request.json())}\n}\n({Actor,save:saveAdminCatalogV2,prepare:prepareCommercialCatalog232})';
  const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
  const cutoff=Date.parse('2026-12-11T04:00:00Z'),stamp='2026-12-11T04:00:00.000000000Z';
  const row={id:'a',termino_id:'a',nombre:'Carne',tipo:'producto',activo:true};
@@ -337,15 +325,15 @@ test('catálogos: corte, seed y edición serializan las dos copias con escritore
  release();await cut;await other;
  assert.equal(packets.get('admin:catalogs:v2').categorias[0].nombre,'Nueva categoría');assert.equal(packets.get('commerce').categorias[0].nombre,'Nueva categoría');
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda[0].nombre,'Carne');assert.equal(packets.get('commerce').terminos_busqueda[0].nombre,'Carne');
- const item={termino_id:'seed_b',nombre:'Pan',tipo:'producto',sinonimos:'',relacionados:'',referencia_id:''};
- await Promise.all([f.seed({db,cache,items:[item]}),f.save({db,cache,tipo:'terminos_busqueda',item:{...row,nombre:'Carnes'}})]);
+ const item={termino_id:'tb_b',nombre:'Pan',tipo:'producto',sinonimos:'',relacionados:'',referencia_id:''};
+ await Promise.all([f.save({db,cache,tipo:'terminos_busqueda',item}),f.save({db,cache,tipo:'terminos_busqueda',item:{...row,nombre:'Carnes'}})]);
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda.length,2);assert.equal(packets.get('commerce').terminos_busqueda.find(x=>x.id==='a').nombre,'Carnes');
  assert.equal(packets.get('admin:catalogs:v2').categorias[0].nombre,'Nueva categoría');assert.equal(packets.get('commerce').categorias[0].nombre,'Nueva categoría');
  fail=true;await assert.rejects(f.save({db,cache,tipo:'terminos_busqueda',item:{...row,nombre:'Fallido'}}),/interrumpido/);fail=false;
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda_preparado,false);
  await f.prepare({},cutoff,cache);
  assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda_preparado,true);assert.equal(packets.get('admin:catalogs:v2').terminos_busqueda.find(x=>x.id==='a').nombre,'Carnes');
- assert.equal(packets.get('commerce').categorias[0].nombre,'Nueva categoría');assert.equal(counts.list,3);
+ assert.equal(packets.get('commerce').categorias[0].nombre,'Nueva categoría');assert.equal(counts.list,2);
  const before={...counts};await f.prepare({},cutoff,cache);
  assert.equal(counts.get-before.get,4);assert.equal(counts.list,before.list);assert.equal(counts.put,before.put);assert.equal(counts.del,before.del);
  assert.match(worker,/if\(body\.op==='city-book-catalog-action245'\)return await this\.catalogAction245\(body\)/);
