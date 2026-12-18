@@ -42,12 +42,16 @@ Firestore es la fuente de registros modificables; un único Worker controla perm
 
 E1: cobertura de recorridos; E2: operaciones comunes; E3: publicación pública; E4: copias privadas/sincronización; E5: integración de clientes y retiro de duplicaciones; E6: pruebas y consumos; E7: entrega integrada y reversión. Son entregables de ingeniería, no nuevas auditorías.
 
-### Forma de ejecutar sin repetir trabajo
+### Protocolo obligatorio de ejecución eficiente — 18/12/2026
 
-1. Tomar la intervención autorizada y su siguiente acción comprobada; si se trata de desarrollo nuevo, identificar el contrato funcional aplicable y enlazarlo al inventario existente cuando corresponda.
-2. Cotejar únicamente el código vigente y los árboles/dependencias afectados. Reutilizar diagnósticos, resultados aprobados, pruebas y mecanismos compartidos. Resolver causas comunes en un solo cambio funcional completo, no una sucesión de parches por archivo o interfaz.
-3. Implementar y probar en la misma intervención con la puerta preventiva de la sección 5.1. No dedicar una sesión a inventariar nuevamente el proyecto ni repetir pruebas sin cambio que las afecte; los controles automáticos obligatorios de integración/publicación permanecen vigentes.
-4. Registrar evidencia, consumos, estado y siguiente acción en el inventario y estado maestro existentes; no crear otro informe de avance ni declarar cierres sin comprobación. El usuario autoriza publicación; cuando falte acceso productivo, registrar el bloqueo y continuar únicamente sobre trabajo independiente autorizado. No pedir ni almacenar credenciales en texto o en el repositorio.
+Aplicable a todas las intervenciones y ejecutores. La eficiencia de ejecución es obligatoria al mismo nivel que la integridad, seguridad, funcionalidad y control de consumos. Analizar una vez, corregir, comprobar y entregar; no reducir garantías para ahorrar tiempo.
+
+1. Partir de la última acción comprobada y del candidato vigente de la intervención autorizada, conciliado con main. Consultar solamente el bloque operativo y las decisiones pertinentes. Reutilizar código, mecanismos, contratos, dependencias y controles ya identificados. No reiniciar el diagnóstico, generar otro plan, inventario o auditoría ni releer todo el repositorio por rutina.
+2. Implementar directamente cuando la causa y el alcance estén establecidos. Revisar únicamente los componentes afectados y sus dependencias reales. Resolver causas comunes en un cambio funcional consolidado; no multiplicar parches, ramas ni candidatos simultáneos de un mismo Worker. Registrar hallazgos ajenos en el seguimiento existente sin desviar la ejecución.
+3. Guardar los avances funcionales recuperables mediante commits en la rama autorizada tan pronto exista un cambio coherente, antes de depender de una ejecución larga de pruebas. Registrar el punto exacto de continuidad y las pruebas pendientes en el mecanismo existente. Ante una interrupción, retomar el último commit comprobado; no reconstruir avances ya registrados ni afirmar que existen cambios sin evidencia.
+4. Ejecutar únicamente las pruebas afectadas y los controles obligatorios, aplicando la puerta preventiva de la sección 5.1 durante el desarrollo. Reutilizar resultados aprobados de cambios no afectados; repetirlos sólo si una modificación, dependencia o evidencia contradictoria lo exige. Agrupar las pruebas independientes cuando sea viable. No esperar a terminar una auditoría ajena ni relanzar controles aprobados por rutina.
+5. Registrar evidencia, consumos, estado y siguiente acción en el inventario y estado maestro existentes; no crear otro informe de avance. Entregar inmediatamente el candidato al completar los controles aplicables. Si existe un bloqueo real, identificarlo con precisión, conservar el avance comprobado y continuar sólo con tareas independientes autorizadas. Distinguir implementado, probado y comprobado en producción.
+6. Mantener íntegros los controles de seguridad, concurrencia, persistencia, regresión, economía y autorización. No flexibilizar validaciones, reducir cobertura obligatoria ni certificar resultados inexistentes para acelerar. Preparar o probar no autoriza instalar, integrar, publicar ni modificar producción.
 
 ## Continuidad y comunicación — instrucción vigente del usuario, 12/11/2026
 
