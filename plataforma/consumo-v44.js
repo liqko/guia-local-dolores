@@ -13,6 +13,7 @@
   const localLimit=1000,shareLimit=160;
   let eventContext=null,contextSequence=0;
   const contextPage=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  const traceId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(value)?value:null;
   const technical=value=>typeof value==='string'&&/^[a-zA-Z][a-zA-Z0-9_:-]{0,63}$/.test(value)&&!/[a-f0-9]{16,}/i.test(value)?value:null;
   const selected=(selector,attr)=>technical(document.querySelector(selector)?.getAttribute(attr));
   function screenContext(){
@@ -44,8 +45,8 @@
   function requestContext(options){
     const supplied=options?.gldConsumoContexto,ctx=supplied||eventContext;
     const screen=screenContext();
-    return {pestana:screen.pestana||ctx?.pestana||null,pantalla:screen.pantalla||ctx?.pantalla||null,
-      accion_ui:technical(ctx?.accion_ui),accion_id:technical(ctx?.accion_id),
+    return {pestana:(supplied?technical(ctx?.pestana):screen.pestana)||ctx?.pestana||null,pantalla:(supplied?ctx?.pantalla:screen.pantalla)||screen.pantalla||null,
+      accion_ui:technical(ctx?.accion_ui),accion_id:traceId(ctx?.accion_id),
       atribucion:ctx?(supplied?'contexto-explicito':'control-directo'):'sin-causa-ui-acreditada'};
   }
   const authorized=()=>adminExpires>Date.now();
@@ -103,7 +104,7 @@
     if(!rows.length){const empty=document.createElement('p');empty.textContent='Esta medición todavía no tiene pedidos registrados.';view.appendChild(empty);}
   }
   function save(row){
-    const m=measurement();if(!authorized()||!m?.active||row.medicion_id!==m.id||Date.parse(row.fecha)<m.start)return;
+    const m=measurement();if(!authorized()||!m||row.medicion_id!==m.id||Date.parse(row.fecha)<m.start||(!m.active&&Date.parse(row.fecha)>m.end))return;
     const all=read().concat(row),overflow=all.slice(0,Math.max(0,all.length-localLimit));
     const omitted=overflow.filter(r=>r.medicion_id===m.id).length;
     memory=all.slice(-localLimit);
@@ -136,19 +137,20 @@
     if(options&&Object.hasOwn(options,'gldConsumoContexto')){options={...options};delete options.gldConsumoContexto;}
     let url;try{url=new URL(typeof input==='string'||input instanceof URL?String(input):input.url,location.href)}catch(_){return originalFetch(input,options)}
     if(url.origin!==origin)return originalFetch(input,options);
+    const startedMeasurement=measurement();
     await diagnosticReady;
-    if(!authorized())return originalFetch(input,options);
+    if(!authorized()||!startedMeasurement?.active)return originalFetch(input,options);
     let action=url.searchParams.get('action')||'';
     try{if(options&&typeof options.body==='string'){const body=JSON.parse(options.body);action=body.action||body.accion||action}}catch(_){}
     action=allowed.has(String(action).toLowerCase())?String(action).toLowerCase():'';
-    const m=measurement();
-    const row={...context,tipo_registro:'worker',inicio_utc:started,dispositivo:deviceId(),interfaz:interfaz(),medicion_id:m?.active?m.id:null,inicio_medicion_utc:m?new Date(m.start).toISOString():null,fecha:new Date().toISOString(),hora:new Date().toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}),pagina:location.pathname,ruta:url.pathname.replace(/(\/advertisers\/)[^/]+/g,'$1:id').replace(/(\/subscribers\/)[^/]+/g,'$1:id'),accion:action,metodo:String(options&&options.method||input&&input.method||'GET').toUpperCase()};
+    const m=startedMeasurement;
+    const row={...context,tipo_registro:'worker',inicio_utc:started,dispositivo:deviceId(),interfaz:interfaz(),medicion_id:m?.active?m.id:null,inicio_medicion_utc:m?new Date(m.start).toISOString():null,fecha:started,hora:new Date().toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}),pagina:location.pathname,ruta:url.pathname.replace(/(\/advertisers\/)[^/]+/g,'$1:id').replace(/(\/subscribers\/)[^/]+/g,'$1:id'),accion:action,metodo:String(options&&options.method||input&&input.method||'GET').toUpperCase()};
     try{
       const response=await originalFetch(input,options);
       let resultado=response.ok?'Sin comprobar':'Error HTTP';
       try{const data=await response.clone().json();if(response.ok&&data&&typeof data.success==='boolean')resultado=data.success?'Aceptada':'Rechazada';}catch(_){}
       const operaciones=detailHeader(response,'X-GLD-Operations'),cache=detailHeader(response,'X-GLD-Cache-Checks'),consumption=detailHeader(response,'X-GLD-Consumption');
-      try{save({...row,...cloudflareMetrics(consumption),consumo_cloudflare:consumption,execution_id:technical(consumption?.execution_id),fin_utc:new Date().toISOString(),accion:response.headers.get('X-GLD-Action')||row.accion,operaciones,cache,detalle:operationsText(operaciones),cache_estado:cacheText(cache),estado:response.status,resultado,version:response.headers.get('X-GLD-Worker-Version'),request_id:response.headers.get('X-GLD-Request-Id'),consultas:numberHeader(response,'X-GLD-Read-Calls'),documentos:numberHeader(response,'X-GLD-Documents-Returned'),escrituras:numberHeader(response,'X-GLD-Write-Calls'),eliminaciones:numberHeader(response,'X-GLD-Delete-Calls'),origen:response.headers.get('X-GLD-Source'),bloqueadas:numberHeader(response,'X-GLD-Public-Blocked')})}catch(_){}
+      try{save({...row,...cloudflareMetrics(consumption),consumo_cloudflare:consumption,execution_id:traceId(consumption?.execution_id),fin_utc:new Date().toISOString(),accion:response.headers.get('X-GLD-Action')||row.accion,operaciones,cache,detalle:operationsText(operaciones),cache_estado:cacheText(cache),estado:response.status,resultado,version:response.headers.get('X-GLD-Worker-Version'),request_id:response.headers.get('X-GLD-Request-Id'),consultas:numberHeader(response,'X-GLD-Read-Calls'),documentos:numberHeader(response,'X-GLD-Documents-Returned'),escrituras:numberHeader(response,'X-GLD-Write-Calls'),eliminaciones:numberHeader(response,'X-GLD-Delete-Calls'),origen:response.headers.get('X-GLD-Source'),bloqueadas:numberHeader(response,'X-GLD-Public-Blocked')})}catch(_){}
       return response;
     }catch(error){try{save({...row,fin_utc:new Date().toISOString(),estado:'Error de red',version:null,consultas:null,documentos:null,escrituras:null,eliminaciones:null})}catch(_){}throw error}
   };
@@ -156,7 +158,7 @@
   // No cuenta otra vez fetch/XHR del Worker: su cabecera y request_id son la fuente.
   function observeResource(entry){
     const m=measurement(),start=performance.timeOrigin+entry.startTime;
-    if(!authorized()||!m?.active||!Number.isFinite(start)||start<m.start)return;
+    if(!authorized()||!m||!Number.isFinite(start)||start<m.start||(!m.active&&start>m.end))return;
     let u;try{u=new URL(entry.name,location.href)}catch{return}
     if(!['http:','https:'].includes(u.protocol)||u.origin===origin)return;
     const same=u.origin===location.origin,visible=same||entry.transferSize>0||entry.encodedBodySize>0;
@@ -170,7 +172,7 @@
       cf_cobertura:'INCOMPLETO',cf_missing:'atribución causal y transferencia facturada; recursos no expuestos por navegador'});
   }
   if(typeof PerformanceObserver==='function'&&typeof performance!=='undefined'){
-    try{const observer=new PerformanceObserver(list=>{for(const entry of list.getEntries())try{observeResource(entry)}catch(_){}});
+    try{const observer=new PerformanceObserver(list=>{const entries=list.getEntries();Promise.resolve(diagnosticReady).then(()=>{for(const entry of entries)try{observeResource(entry)}catch(_){}});});
       observer.observe({type:'resource',buffered:true});
     }catch(_){}
   }
