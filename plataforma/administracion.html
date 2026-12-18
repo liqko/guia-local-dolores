@@ -145,7 +145,8 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 <body>
 <div class="wrap">
 
-  <div id="login" class="card">
+  <div id="ghArranqueSesion" class="card" role="status"><p id="ghArranqueMensaje">Recuperando sesión…</p><button id="ghArranqueReintentar" type="button" hidden>Reintentar</button></div>
+  <div id="login" class="card" style="display:none">
     <h1>Panel de administración general</h1>
     <p>Ingresá con tu cuenta de Suscriptor habilitada para administración.</p>
     <input id="mail" type="email" placeholder="Mail">
@@ -423,7 +424,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 
 <script>
 const API='https://login.liqkoargentina.workers.dev/superadmin';
-let TOKEN=localStorage.getItem('gld_superadmin_token')||'';
+let TOKEN='';try{TOKEN=localStorage.getItem('gld_superadmin_token')||'';}catch(_){}
 const EVENTS_API='https://login.liqkoargentina.workers.dev/events-new';
 const TERRITORY_API_ORIGIN='https://login.liqkoargentina.workers.dev';
 function ghInvalidarCatalogoPublicoCiudades(){
@@ -601,7 +602,9 @@ const ghCanalPermisos155=typeof BroadcastChannel==='function'?new BroadcastChann
 function ghCerrarSesionRevocada155(message){
   ghPermissionSignal155?.stop();
   TOKEN='';GH_ADMIN_ACCESS={};
-  localStorage.removeItem('gld_superadmin_token');
+  try{localStorage.removeItem('gld_superadmin_token');}catch(_){}
+  try{sessionStorage.removeItem(GH_NAV_STATE_KEY);}catch(_){}
+  document.getElementById('ghArranqueSesion').style.display='none';
   window.dispatchEvent(new Event('gld-diagnostics-logout'));
   window.gldConsumoAdminV68?.('');
   document.getElementById('app').style.display='none';
@@ -827,7 +830,8 @@ async function login(){
     const j=await r.json();
     if(!r.ok||!j.success||!j.token) throw new Error(j.message||'No se recibió una sesión válida.');
     TOKEN=j.token;
-    localStorage.setItem('gld_superadmin_token',TOKEN);
+    try{localStorage.setItem('gld_superadmin_token',TOKEN);}catch(_){}
+    try{sessionStorage.removeItem(GH_NAV_STATE_KEY);}catch(_){}
     await abrirApp(j.entry_version===195?(j.entrada?j:{success:false,code:j.entrada_pendiente?.code||'GH_DAILY_NOT_PREPARED',message:j.entrada_pendiente?.message||'La copia diaria de Inicio todavía no está preparada.'}):null);
   }catch(e){
     window.gldConsumoAdminV68?.('');
@@ -1004,11 +1008,25 @@ function ghMostrarIndicadoresInicio195(resumen){
 }
 
 async function abrirApp(prefetched=null){
+  if(abrirApp.pending)return abrirApp.pending;
+  const token=TOKEN;
+  if(!token){
+    document.getElementById('ghArranqueSesion').style.display='none';
+    document.getElementById('login').style.display='block';
+    return;
+  }
+  const startup=document.getElementById('ghArranqueSesion'),retry=document.getElementById('ghArranqueReintentar');
+  document.getElementById('login').style.display='none';
+  document.getElementById('app').style.display='none';
+  startup.style.display='block';retry.hidden=true;
+  document.getElementById('ghArranqueMensaje').textContent='Recuperando sesión…';
+  const operation=(async()=>{
   try{
     const r=prefetched?{ok:prefetched.success===true,status:prefetched.success?200:503,json:async()=>prefetched}:await fetch(TERRITORY_API_ORIGIN+'/superadmin/dashboard',{
       headers:{Authorization:'Bearer '+TOKEN}
     });
-    const j=await r.json();
+    const j=await r.json().catch(()=>({}));
+    if(TOKEN!==token)return;
     if(!r.ok||!j.success) throw Object.assign(new Error(j.message||'No se pudo recuperar la cuenta.'),{status:r.status,code:j.code});
 
     ghApplyAccessV72();
@@ -1021,6 +1039,7 @@ async function abrirApp(prefetched=null){
     ghRecuperacion229Preparar(workerInfo);
     window.ghCalendarDashboardV83?.(j.cumpleanos);
     window.gldConsumoAdminV68?.(TOKEN);
+    startup.style.display='none';
     document.getElementById('login').style.display='none';
     document.getElementById('app').style.display='block';
     ghPermissionSignal155?.connect();
@@ -1031,20 +1050,28 @@ async function abrirApp(prefetched=null){
     ghRenderTodo();
     ghRestaurarNavegacion();
   }catch(e){
+    if(TOKEN!==token)return;
     document.getElementById('ghSesionConexionEstado').removeAttribute('data-atrasada');
     window.gldConsumoAdminV68?.('');
     if(e.status===401||e.status===403){
       ghCerrarSesionRevocada155(e.message||'La sesión ya no es válida.');
-    }else{
-      document.getElementById('login').style.display='none';
+    }else if(e.status===503&&e.code==='GH_DAILY_NOT_PREPARED'){
+      // Este código sólo se emite después de que el Worker autoriza la sesión.
+      ghApplyAccessV72();startup.style.display='none';
       document.getElementById('app').style.display='block';
-      ghApplyAccessV72();
-      document.getElementById('ghSesionConexionEstado').textContent='No se pudo actualizar el resumen. Tu sesión sigue abierta.';
+      document.getElementById('ghSesionConexionEstado').textContent=e.message;
       ghRecuperacion229Preparar(window.GLD_ADMIN_WORKER_INFO195||null,true);
-      if(e.code!=='GH_DAILY_NOT_PREPARED')ghRestaurarNavegacion();
-      else document.getElementById('ghSesionConexionEstado').textContent=e.message;
+      ghPermissionSignal155?.connect();
+    }else{
+      // Un fallo de red no revoca la sesión ni acredita autorización.
+      document.getElementById('app').style.display='none';
+      startup.style.display='block';retry.hidden=false;
+      document.getElementById('ghArranqueMensaje').textContent='No se pudo comprobar la sesión. Reintentá sin volver a ingresar tus credenciales.';
     }
   }
+  })();
+  abrirApp.pending=operation;
+  try{return await operation;}finally{if(abrirApp.pending===operation)abrirApp.pending=null;}
 }
 
 async function resolverPendiente(tipo,id,decision){
@@ -1612,8 +1639,9 @@ function ghNavWrite(update){
  try{sessionStorage.setItem(GH_NAV_STATE_KEY,JSON.stringify({...ghNavRead(),...update}))}catch(_){}
 }
 function ghRestaurarNavegacion(){
- const saved=ghNavRead(),selected=String(saved.view||'inicio'),tab=document.querySelector('#ghTabs .tab[data-view="'+selected+'"]');
- const allowed=ghReservedViewAllowed(selected)&&ghNavigationVisible(tab);
+ const saved=ghNavRead(),selected=String(saved.view||'inicio'),tab=[...document.querySelectorAll('#ghTabs .tab[data-view]')].find(x=>x.dataset.view===selected);
+ const recent=selected==='recientes'&&ghNavigationVisible(document.getElementById('ghRecentCard252'));
+ const allowed=ghReservedViewAllowed(selected)&&(ghNavigationVisible(tab)||recent);
  ghGoView(allowed?selected:'inicio');
 }
 const GH_VIEW_GRUPOS={
@@ -1685,7 +1713,7 @@ function ghGoView(name,{pendingOnly=false}={}){
     fill();if(!GH_CITIES.length)ghCargarCiudades().then(fill);
   }
   if(name==='ventas'){
-    ghVentasSelect172('calculadora');
+    ghVentasSelect172(ghNavRead().ventas||'calculadora');
     ghVentasCargar172();
   }
   if(name==='publicidad')ghPublicidadLoad101();
@@ -4270,7 +4298,8 @@ let GH_COTIZACION_BUSQUEDA171=0;
 function ghVentasSelect172(tab){
  const valid=['calculadora','niveles','funcionalidades'];
  if(tab==='calculadora'&&!ghCommercialPermission125('calcular')&&!ghCommercialPermission125('contratar'))tab='niveles';
- if(!valid.includes(tab))tab='calculadora';
+ if(!valid.includes(tab))tab=ghCommercialPermission125('calcular')||ghCommercialPermission125('contratar')?'calculadora':'niveles';
+ ghNavWrite({ventas:tab});
  document.querySelectorAll('#ghVentasTabs [data-venta-tab]').forEach(el=>{const active=el.dataset.ventaTab===tab;el.classList.toggle('active',active);el.setAttribute('aria-current',active?'page':'false')});
  document.querySelectorAll('#view-ventas [data-venta-pane]').forEach(el=>{el.hidden=el.dataset.ventaPane!==tab;el.style.display=el.hidden?'none':'block'});
  informarAltura();
@@ -4891,7 +4920,7 @@ function ghSelectConfig(name){
   if(!ghReservedViewAllowed('configuracion'))return;
   if(name==='comercial'&&GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL')return;
   if(name==='resumen_planes')name='funcionalidades';
-  if(!document.querySelector('#cfgTabs [data-cfg="'+name+'"]'))name='territorio';
+  if(![...document.querySelectorAll('#cfgTabs [data-cfg]')].some(x=>x.dataset.cfg===name&&ghNavigationVisible(x)))name='territorio';
   ghNavWrite({cfg:name});
   document.querySelectorAll('#cfgTabs [data-cfg]').forEach(x=>x.classList.toggle('active',x.dataset.cfg===name));
   document.querySelectorAll('[data-cfgpane]').forEach(x=>x.classList.toggle('hidden',x.getAttribute('data-cfgpane')!==name));
@@ -4979,7 +5008,7 @@ window.addEventListener('load',()=>{
 
 window.addEventListener('resize',informarAltura);
 
-if(TOKEN) abrirApp();
+document.getElementById('ghArranqueReintentar').onclick=()=>abrirApp();
 informarAltura();
 </script>
 <script src="/plataforma/contenido-adulto.js" data-adult-editor data-admin-entry195></script><script>
@@ -5101,7 +5130,7 @@ async function ghResolverRevisionUnificada(source,tipo,id,decision){
 <script src="/plataforma/publicidad-reglas147.js?v=262"></script>
 <script src="/plataforma/gh-publicidad.js"></script>
 <script src="/plataforma/gh-listados.js?v=120"></script>
-<script>window.addEventListener('message',e=>{const f=document.getElementById('empleoAdminFrame');if(e.source===f?.contentWindow&&e.data?.tipo==='alturaIframeGLD'&&Number(e.data.altura)>0){f.style.height=Math.min(30000,Number(e.data.altura))+'px';informarAltura();}});</script><script src="/plataforma/empleo-enlaces.js"></script><script src="/plataforma/cobertura-provincia.js"></script></body>
+<script>window.addEventListener('message',e=>{const f=document.getElementById('empleoAdminFrame');if(e.source===f?.contentWindow&&e.data?.tipo==='alturaIframeGLD'&&Number(e.data.altura)>0){f.style.height=Math.min(30000,Number(e.data.altura))+'px';informarAltura();}});</script><script src="/plataforma/empleo-enlaces.js"></script><script src="/plataforma/cobertura-provincia.js"></script><script>abrirApp();</script></body>
 </html>
 
 
