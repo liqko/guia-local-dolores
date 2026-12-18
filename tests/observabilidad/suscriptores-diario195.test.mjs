@@ -79,6 +79,22 @@ test('alta o corrección durante el día se incorpora una sola vez en el corte s
  h.setClock(day+86400000+1000);await h.op('stage',day+86400000);assert.equal((await h.op('read')).preparado,false);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results.length,5);
  const n=h.calls.length;await h.op('stage',day+86400000);assert.equal(h.calls.length,n);
 });
+test('267: territorio y suscriptores se proyectan inmediatamente sin esperar al corte ni consultar Firestore',async t=>{
+ const h=setup(t,people);await h.publish();
+ const row={id:'NUEVA',suscriptor_id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15',activo:true};
+ await w.syncSubscriberDirectory195(h.env,null,row);
+ const fresh=await h.op('read');assert.equal(fresh.results.length,5);assert.equal(fresh.admin.resumen.suscriptores,5);assert.ok(fresh.results.some(x=>x.id==='NUEVA'));
+ const n=h.calls.filter(x=>x[0]==='put').length;
+ await w.syncSubscriberDirectory195(h.env,row,row);assert.equal(h.calls.filter(x=>x[0]==='put').length,n);
+ await w.syncSubscriberDirectory195(h.env,row,null);assert.equal((await h.op('read')).results.length,4);
+ const city={id:'C1',ciudad_id:'C1',nombre:'Ciudad'};
+ const territorial={paises:[],provincias:[],ciudades:[city]};
+ const actor=h.env.GLD_PUBLIC_CACHE.get(h.env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+ const sync=()=>actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'sync-territory',cutoff:day,input:{admin:territorial,public:territorial}})}));
+ const synced=await sync();assert.equal(synced.status,200);assert.deepEqual((await h.op('read')).admin.territory.ciudades,[city]);assert.equal((await h.op('read')).admin.resumen.ciudades,1);
+ const replay=await (await sync()).json();assert.equal(replay.metrics.rows_written,0);
+ h.restart();assert.equal((await h.op('read')).admin.resumen.ciudades,1);
+});
 test('primera migración usa índice privado preparado; las siguientes ediciones reutilizan fechas sin enumerarlo otra vez',async t=>{
  const h=setup(t,[{id:'A',nombre:'Ana'}]);h.raw.set('private:birthdays:ready:v91','{}');h.raw.set('private:birthdays:v91:11-12:A',JSON.stringify({fecha_nacimiento:'1990-11-12'}));
  const first=await h.publish();assert.equal(first.admin.fixed.coeficientes.revision,7);assert(!('cantidad' in first.admin.fixed.coeficientes));assert.equal(first.admin.fixed.coeficientes.configured,false);assert(!('levels' in first.admin.fixed.coeficientes));assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
