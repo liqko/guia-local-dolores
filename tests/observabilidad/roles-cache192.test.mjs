@@ -632,7 +632,10 @@ test('PR125: comparación equivalente de autorización y ciclo individual de Anu
 });
 
 test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo de las no delegables',async t=>{
- const h=setup(t);
+ const h=setupRoles192(t,worker,true);
+ h.rows.suscriptor_identidades=new Map();h.rows.suscriptor_favoritos=new Map();
+ for(const verb of ['suspender','restablecer','eliminar'])for(const city of ['DOL','BAL']){const id='SUB-'+verb+'-'+city;h.rows.suscriptores.set(id,{id,suscriptor_id:id,vinculos_ciudades:{[city]:{}},activo:verb!=='restablecer',suspendido_gh:verb==='restablecer'});}
+ for(const verb of ['modificar','revocar']){const id='PERSON-'+verb;h.rows.suscriptores.set(id,{id,suscriptor_id:id,activo:true});}
  for(const col of ['eventos','evento_programacion','actividades','actividad_horarios','publicidades','publicidad_segmentacion','publicidad_media','publicidad_estado','promos','anunciantes_sedes','solicitudes_anunciante','efemerides_bis','empleos'])h.rows[col]=new Map();
  h.rows.suscriptores.set('B',{id:'B',suscriptor_id:'B',nombre:'Persona B',mail:'b@example.invalid',activo:true});
  for(const r of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL']){
@@ -679,6 +682,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    const city=name.split(':').pop();
    return {fetch:async()=>Response.json({rows:[{ciclo_id:'CIC-'+city,ciudad_id:city,nombre:'Turno '+city}]})};
   }
+  if(name.startsWith('private-favorites:'))return {fetch:async request=>{const body=await request.json();assert.equal(body.action,'invalidate');return Response.json({value:{success:true},metrics:{rows_read:0,rows_written:1}});}};
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
@@ -695,6 +699,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  };
  await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  await h.sourceDb.prepareRelationshipAuthority192();
+ await worker.roleActor192(h.env,{kind:'prepare-status267'});
  const policy=(await h.call('roles')).body;
  const perfil='ADMINISTRADOR',sid='A';
  const priceRow={importe:1000,publico:false,descuento_porcentaje:0,descuento_texto:''};
@@ -817,9 +822,8 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
     return {path,body:{item:verb==='modificar'?{...row,nombre:'Edición '+catalog}:verb==='eliminar'?{...row,activo:false,eliminado:true}:row},id:key};
    }
    if(area==='Suscriptores'&&verb!=='consultar'){
-    h.rows.suscriptor_identidades??=new Map();h.rows.suscriptor_favoritos??=new Map();
-    h.rows.suscriptores.set(id,{id,suscriptor_id:id,vinculos_ciudades:{[city]:{}},activo:verb!=='restablecer',suspendido_gh:verb==='restablecer'});
-    return {path:'/superadmin/subscribers/status',id,body:{action:verb,suscriptor_id:id,confirmacion:id}};
+    const sid='SUB-'+verb+'-'+city;
+    return {path:'/superadmin/subscribers/status',id:sid,body:{action:verb,suscriptor_id:sid,confirmacion:sid}};
    }
    if(area==='Suscriptores')return {path:'/superadmin/subscribers/search'+(city==='BAL'?'?ciudad_id=BAL':''),id};
    if(area==='Farmacias'&&['crear','modificar','eliminar','activar','desactivar'].includes(verb)){
