@@ -14323,6 +14323,14 @@ function withAuthCacheV58(db,env){
     return;
    }
    const old=await previous(id,true),{clave,...data}=row;
+   // Las cuentas históricas o federadas sin clave no adquieren una
+   // credencial artificial por un cambio de estado administrativo.
+   if(!text(clave)||!text(row.mail)){
+    const index=await load(sidKey(id)),key=text(row.mail)?await mailKey(row.mail):index?.mail_key;
+    if(key&&!(await load(key))?.deleted)await put(key,{deleted:true});
+    if(!index?.data||!GLD_ACTIONS138.equal(index.data,data))await put(sidKey(id),{...(key?{mail_key:key}:{}),data});
+    return;
+   }
    if(old.p?.data&&old.p.salt&&old.p.digest&&GLD_ACTIONS138.equal(old.p.data,data)){
     const index=await load(sidKey(id));
     if(index?.mail_key&&GLD_ACTIONS138.equal(index.data,data))return;
