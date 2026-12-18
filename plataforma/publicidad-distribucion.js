@@ -128,9 +128,10 @@
   }
   return result;
  }
- function pageSlots(start,size,cada){
-  const offset=Math.floor(start/cada);
-  return {offset,slots:Math.floor((start+size)/cada)-offset,index:n=>(start+n)%cada===0?(start+n)/cada-offset-1:-1};
+ function pageSlots(start,size,cada,maximo=null){
+  const cap=maximo===null||maximo===-1?Infinity:maximo;
+  const offset=Math.min(cap,Math.floor(start/cada)),end=Math.min(cap,Math.floor((start+size)/cada));
+  return {offset,slots:Math.max(0,end-offset),index:n=>{const i=(start+n)/cada;return Number.isInteger(i)&&i<=cap?i-offset-1:-1;}};
  }
 function pubInternalDestination106(raw){
  const value=String(raw||'').trim();
