@@ -11487,7 +11487,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
  */
 class PrivateRoles192 {
- /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void}}} state @param {GLDActorEnvironment231} env @param {(() => GLDSourceDb228)|null} [sourceFactory] */
+ /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
   this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   this.metrics={rows_read:0,rows_written:0};
@@ -11508,7 +11508,8 @@ class PrivateRoles192 {
  /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
  status267(sid,row,stamp){
   const updateTime=sourceStamp119(stamp),key='status267/'+sid;
-  if(!row||!updateTime){this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);return;}
+  if(!row){this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);return;}
+  if(!updateTime){if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)throw httpError('No se confirmó la revisión de cuenta.',503);return;}
   const doc=Object.fromEntries(['activo','suspendido_gh','ciudad_id','ciudad_origen_id','ciudad_predeterminada_id'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
   doc.vinculos_ciudades=Object.fromEntries(Object.keys(row.vinculos_ciudades||{}).map(k=>[k,true]));
   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify({doc,updateTime}));
@@ -11523,6 +11524,7 @@ class PrivateRoles192 {
  /** @param {GLDSourceDb228} db */
  async prepareStatus267(db,env=this.env){
   await this.recover(db,env);
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)return {ready:true,prepared:false};
   const collections=['suscriptores',...ACCOUNT_MEMBERS267];
   const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
   const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]);
@@ -11952,7 +11954,7 @@ class PrivateRoles192 {
   const invalidations=[];
   const env=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)});
   try{
-   const source=this.sourceFactory?this.sourceFactory():createDb(env),db=observeDbV41(source,report);
+   const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
    return Response.json({value,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
   }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
