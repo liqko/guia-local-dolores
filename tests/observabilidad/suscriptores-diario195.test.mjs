@@ -22,7 +22,7 @@ function setup(t,rows){
  raw.set('territorio:admin:v1',JSON.stringify({paises:[],provincias:[],ciudades:[]}));
  raw.set('territorio:public:v1',JSON.stringify({paises:[],provincias:[],ciudades:[]}));
  raw.set('admin:commercial-coefficients:v173',JSON.stringify({revision:7,levels:{'6':{'1':10}},configured:true}));
- raw.set('admin:gh:fixed:v169',JSON.stringify({version:169,catalogos:{},reglas:{revision:0,reglas:{}},precios:{revision:0,precios:{}}}));
+ raw.set('admin:gh:fixed:v169',JSON.stringify({version:169,current_contract267:true,catalogos:{},reglas:{revision:0,reglas:{}},precios:{revision:0,precios:{}}}));
  const pairs=[['eventos','estado_moderacion','PENDIENTE'],['eventos','estado_moderacion','REVISION'],['actividades','aprobado',false],['solicitudes_anunciante','estado','PENDIENTE'],...['anunciantes','publicidades','promos','empleos'].map(c=>[c,'estado_moderacion','PENDIENTE']),...['empleos','promos','anunciantes','eventos','actividades','publicidades'].map(c=>[c,'revision_adulto','PENDIENTE']),...['PENDIENTE','EN_ATENCION'].map(v=>['solicitudes_soporte','estado',v])];
  for(const[c,f,v]of pairs){const key='panel:query:v48:'+c+':'+(c==='solicitudes_soporte'||['estado_moderacion','ciudad_id','aprobado','revision_adulto'].includes(f)?f+':':'')+encodeURIComponent(String(v));raw.set(key,JSON.stringify({version:48,data:[],revision:''}));}
  const calls=[];const kv={get:async k=>{calls.push(['get',k]);return raw.get(k)||null;},put:async(k,v)=>{calls.push(['put',k]);raw.set(k,v);},delete:async k=>{calls.push(['delete',k]);raw.delete(k);},list:async({prefix})=>{calls.push(['list',prefix]);return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}};
@@ -30,7 +30,7 @@ function setup(t,rows){
  // Usar el despacho real: private-daily.internal y public-cache.internal tienen colas distintas.
  env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'city-book-shared-v1');return {fetch:req=>actor.fetch(req)};}};
  env.GLD_PUBLIC_CACHE=accessBinding201(w,env,env.GLD_PUBLIC_CACHE,t);
- return {env,raw,calls,sql,async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
+ return {env,raw,calls,sql,syncFixed(...args){actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};return actor.syncFixed267(...args);},async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
 }
 const people=[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12',activo:true},{id:'B',nombre:'Bea',fecha_nacimiento:'1980-11-18',activo:true},{id:'C',nombre:'Caro',fecha_nacimiento:'1970-11-19',activo:true},{id:'D',nombre:'Dani',fecha_nacimiento:'2000-11-13',activo:false}];
 test('cumpleaños es una lista de personas de hoy y los seis días siguientes, sin resúmenes de edad',()=>{
@@ -57,6 +57,20 @@ test('misma publicación diaria: stage idempotente, commit y reaperturas sin lec
  t.diagnostic(JSON.stringify({privateStagePayloadBytes:{before,after}}));
  assert.equal((await h.op('commit')).success,true);
  h.restart();h.setClock(day+10*3600000);await h.op('read');await h.op('read');assert.equal(h.calls.length,preparedReads);
+});
+test('configuración privada: confirmación diferencial inmediata conserva la edición y el corte preparado',async t=>{
+ const h=setup(t,people);await h.publish();const before=h.calls.length;
+ h.syncFixed('catalog:categorias',true);
+ assert.deepEqual((await h.op('read')).admin.fixed.pending267,['catalog:categorias']);
+ const rows=[{categoria_id:'C',nombre:'Nueva',activo:true}];
+ h.syncFixed('catalog:categorias',false,{},rows);
+ const confirmed=await h.op('read');assert.deepEqual(confirmed.admin.fixed.catalogos.categorias,rows);assert.deepEqual(confirmed.admin.fixed.pending267,[]);assert.equal(confirmed.corte,day);
+ const generation=confirmed.admin.fixed.private_generation267;h.syncFixed('catalog:categorias',false,{},rows);assert.equal((await h.op('read')).admin.fixed.private_generation267,generation);
+ assert.equal(h.calls.length,before);
+ h.restart();assert.deepEqual((await h.op('read')).admin.fixed.catalogos.categorias,rows);
+ h.setClock(day+86400000+1000);await h.op('stage',day+86400000);
+ const edited=[{...rows[0],nombre:'Editada'}];h.syncFixed('catalog:categorias',true);h.syncFixed('catalog:categorias',false,{},edited);
+ await h.op('commit',day+86400000);assert.deepEqual((await h.op('read')).admin.fixed.catalogos.categorias,edited);
 });
 test('alta o corrección durante el día se incorpora una sola vez en el corte siguiente',async t=>{
  const h=setup(t,people);await h.publish();
