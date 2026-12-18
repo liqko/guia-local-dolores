@@ -9908,17 +9908,17 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
  * @param {GLDRecord228} admin @param {GLDReport228|undefined} report @param {string[]} complete
  */
 function catalogRevisionMetadata267(admin,report,complete=[]){
- const versions={...(admin.catalog_source_versions267||{})};
+ const versions={...(/** @type {Record<string,string>} */ (admin.catalog_source_versions267||{}))};
  for(const collection of complete)for(const key of Object.keys(versions))if(key.startsWith(collection+'/'))delete versions[key];
  for(const [key,stamp] of Object.entries(report?.source_versions119||{}))if(sourceStamp119(stamp))versions[key]=stamp;
- return {catalog_source_versions267:versions,catalog_complete267:[...new Set([...(admin.catalog_complete267||[]),...complete])]};
+ return {catalog_source_versions267:versions,catalog_complete267:[...new Set([...(Array.isArray(admin.catalog_complete267)?admin.catalog_complete267:[]),...(report?complete:[])])]};
 }
 /** @param {GLDRecord228} admin @param {string} collection @param {string} id @param {GLDRecord228|undefined} current */
 function catalogCondition267(admin,collection,id,current){
  const stamp=admin.catalog_source_versions267?.[collection+'/'+id];
  if(sourceStamp119(stamp))return {updateTime:stamp};
  const virtual=collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id);
- if(!current||virtual&&admin.catalog_complete267?.includes(collection))return {mustNotExist:true};
+ if(!current||virtual&&Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(collection))return {mustNotExist:true};
  throw httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503);
 }
 /** @param {GLDReport228|undefined} report @param {string} collection @param {string} id */
