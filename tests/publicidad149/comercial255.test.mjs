@@ -516,3 +516,27 @@ test('262 · pieza histórica con relaciones incrustadas vacías recupera medios
  const edited=w.gldFuncValidate166(reopened);assert.equal(w.adTypedRules262(edited.PUBLICIDAD,'INTERES_PUBLICO').ediciones_dia_max,null);assert.equal(w.adTypedRules262(edited.PUBLICIDAD,'COMERCIAL').ediciones_dia_max,0);
  const stale=await w.saveFunctionalSettings245({db,cache,body:{revision:12,reglas:reopened},reglas:edited});assert.equal(stale.status,409);assert.equal(writes,1);
  });
+
+
+test('265 · edición de Publicidad desde fuente vigente, delta, concurrencia y reapertura',async()=>{
+ const historical={nombre:'Otro adicional',asociacion_tipo:'nivel',asociacion_id:'5',importe:100};
+ let stored={revision:12,precios:w.gldPreciosNormalizar162({niveles:{5:{importe:750,publico:true}},funcionalidades:{actividades:{importe:300,publico:true},publicidad_imagen:{importe:75,publico:true}},adicionales:{AD_HISTORICO:historical},texto_comercial:[{titulo:'Contrato',contenido:'Contenido original'}]})},reads=0,writes=0,puts=0,deletes=0;
+ const original=structuredClone(stored.precios);
+ const db={getVersioned:async(c,id)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');reads++;return {doc:structuredClone(stored),updateTime:'r'+stored.revision}},patch:async(c,id,packet,opt)=>{assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++}};
+ const cache={put:async()=>{puts++},del:async()=>{deletes++}};
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});w.fixture255({...fixed,precios:{revision:4,precios:original}},[]);
+ const call=(method,body,editor=false)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(editor?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache});
+ const daily=await(await call('GET')).json();assert.equal(daily.revision,4);assert.equal(reads,0);
+ const live=await(await call('GET',null,true)).json();assert.equal(live.source,'commercial-current');assert.equal(live.revision,12);assert.equal(reads,1);
+ const changedText=[{titulo:'Contrato',contenido:'Contenido corregido\n\n## Detalle'}],changes={texto_comercial:changedText,funcionalidades:{publicidad_imagen:{importe:80}}};
+ assert.equal((await call('POST',{revision:4,cambios_publicidad:changes})).status,409);assert.equal(writes,0);
+ assert.equal((await call('POST',{revision:12,cambios_publicidad:{funcionalidades:{actividades:{importe:1}}}})).status,400);
+ assert.equal((await call('POST',{revision:12,cambios_publicidad:{adicionales:{AD_HISTORICO:{importe:1}}}})).status,400);
+ assert.equal(writes,0);
+ const saved=await(await call('POST',{revision:12,cambios_publicidad:changes})).json();
+ assert.equal(saved.revision,13);assert.equal(saved.updated,true);assert.deepEqual(saved.precios.texto_comercial,changedText);assert.deepEqual([writes,puts,deletes],[1,1,1]);
+ const expected=structuredClone(original);expected.texto_comercial=changedText;expected.funcionalidades.publicidad_imagen.importe=80;assert.deepEqual(stored.precios,expected);
+ const reopened=await(await call('GET',null,true)).json();assert.deepEqual(reopened.precios,JSON.parse(JSON.stringify(expected)));assert.equal(reopened.revision,13);
+ const unchanged=await(await call('POST',{revision:13,cambios_publicidad:changes})).json();assert.equal(unchanged.updated,false);assert.deepEqual([writes,puts,deletes],[1,1,1]);
+ assert.equal(reads,7);
+});
