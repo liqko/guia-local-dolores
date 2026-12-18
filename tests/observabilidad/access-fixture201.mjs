@@ -23,7 +23,7 @@ export function accessBinding201(worker,env,previous,t){
 import assert from 'node:assert/strict';
 export function setupRoles192(t,implementation,versionedAccounts=false){
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
- const roleSignals=[];const state={getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
+ const roleSignals=[],alarms=[];const state={id:'internal-role-directory-v192',getWebSockets:tag=>tag==='gld-permissions155'?[{send:message=>roleSignals.push(message)}]:[],storage:{sql:{exec(statement,...args){const p=sql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},async setAlarm(at){alarms.push(at);},async deleteAlarm(){alarms.push(null);},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(e){sql.exec('ROLLBACK');throw e;}}}};
  const rows={anunciantes:new Map(),configuracion:new Map(),suscriptor_anunciante:new Map(),anunciantes_administracion:new Map(),superadmins:new Map([['P',{id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true}],['A',{id:'A',suscriptor_id:'A',rol:'ADMIN_LOCAL',activo:true}]]),personal_comercial:new Map(),suscriptores:new Map([['A',{id:'A',suscriptor_id:'A',nombre:'Persona A',mail:'a@example.invalid',activo:true,clave:'NO_PERSISTIR'}]])};
  const calls=[],writes=[],commits=[];let failAfterCommit=false;let pause,holdCommit;
  const db={
@@ -63,5 +63,5 @@ export function setupRoles192(t,implementation,versionedAccounts=false){
    return {status:response.status,body:await response.json(),report};
   }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
  };
- return {sql,env,db,sourceDb,rows,calls,writes,commits,roleSignals,call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,sourceFactory);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
+ return {sql,env,db,sourceDb,rows,calls,writes,commits,roleSignals,alarms,async alarm(){const durable=new implementation.GldPublicCache119(state,env);durable.privateRoles192=actor;await durable.alarm();},call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,sourceFactory);},failCommit(){failAfterCommit=true;},pauseReads(p){pause=p;}};
 }

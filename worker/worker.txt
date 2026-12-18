@@ -11505,10 +11505,10 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
  */
 class PrivateRoles192 {
- /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
+ /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
   this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
-  this.metrics={rows_read:0,rows_written:0};
+  this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_rows (collection TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(collection,id))');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_roles192_relation_sid ON gh_roles192_rows(collection,json_extract(value,'$.suscriptor_id'))");
@@ -11617,11 +11617,13 @@ class PrivateRoles192 {
   if(projection)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([{c:'suscriptores',id:projection.sid,status267:'proyeccion',projection267:projection}]));
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
  }
- async recover(/** @type {GLDSourceDb228} */ db,env=this.env){
+ async recover(/** @type {GLDSourceDb228} */ db,env=this.env,mode='any'){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
   /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any}[]} */
-  const refs=JSON.parse(marker.value);
+  const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267);
+  if(mode==='status'&&!status)return;
+  if(mode==='no-status'&&status)throw httpError('Hay una proyección de cuenta pendiente de recuperación.',503);
   if(refs.some(ref=>ref.projection267))return;
   const rows=[];let projection=null;
   for(const ref of refs){
@@ -11722,7 +11724,7 @@ class PrivateRoles192 {
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
   if(body.kind==='recover-status267'){
-   if(this.pendingStatus267())await this.recover(db,env);
+   await this.recover(db,env,'status');
    return {ready:true};
   }
   if(body.kind==='confirm-status267'){
@@ -11730,6 +11732,7 @@ class PrivateRoles192 {
    if(!pending)return {success:true};
    if(pending.projection267?.token!==body.token)throw httpError('La recuperación de la cuenta cambió.',409);
    this.finishStatusSource267(null);
+   if(this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
    return {success:true};
   }
   if(body.kind==='prepare-support267'){
@@ -11835,8 +11838,7 @@ class PrivateRoles192 {
    const record=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
    return {...JSON.parse(stored.value),protectedAccount,linked,mail:record?JSON.parse(record.value)?.mail||'':'',...(linked?{}:{members:this.accountMembers267(sid)})};
   }
-  if(this.pendingStatus267())throw httpError('Hay una proyección de cuenta pendiente de recuperación.',503);
-  await this.recover(db,env);
+  await this.recover(db,env,'no-status');
   if(body.kind==='write-admin-assignment'){
    const oldRow=this.readAdminAssignment155(body.sid),old=roleAssignment155(oldRow,String(body.patch.perfil||'')),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
    if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')throw httpError('La cuenta superior está protegida.',403);
@@ -11967,6 +11969,8 @@ class PrivateRoles192 {
   }
   const inventory=body.kind==='commitPatches'&&body.entries.find(e=>e.collection==='configuracion_plataforma'&&e.id===adInventory255);
   const confirmInventory=inventory?await privateCommerce267(this,db,null,env.__gldRequestReport119,'commit-rights',inventory):null;
+  // Programar antes de persistir la intención: si falla el SQL, la alarma no repite ningún guardado.
+  if(statusChange&&this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify(refs));
   // Relation reads share this queue. A login holding the old generation will
   // fail its final check. A login holding the new one can only see the confirmed
@@ -12004,7 +12008,7 @@ class PrivateRoles192 {
  async fetch(body){
   const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;
   /** @type {GLDReport228} */
-  const report={operations:{}};this.metrics={rows_read:0,rows_written:0};
+  const report={operations:{}};this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
   const invalidations=[];
   const env=observeKv117(new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)}),report);
   try{
@@ -12017,15 +12021,15 @@ class PrivateRoles192 {
   finally{release();}
  }
 }
-/** @param {GLDActorEnvironment231} env @param {GLDRecord228} body */
-async function roleActor192(env,body){
+/** @param {GLDActorEnvironment231} env @param {GLDRecord228} body @param {PrivateRoles192|null} [local] */
+async function roleActor192(env,body,local=null){
  if(!env.GLD_PUBLIC_CACHE)throw Object.assign(Error('Falta el almacén privado de roles. No se hizo una lectura directa alternativa.'),{status:503});
- const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
- const response=await actor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...body})})),result=await response.json();
+ const response=local?await local.fetch(/** @type {GLDPrivateRoleCommand231} */(body)):await env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192')).fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...body})})),result=await response.json();
  const report=env.__gldRequestReport119;
  if(report){
   const metrics=report.admin_store126??={calls:0,rows_read:0,rows_written:0};metrics.calls++;
   for(const k of /** @type {const} */ (['rows_read','rows_written']))metrics[k]=(metrics[k]??0)+(result.metrics?.[k]||0);
+  for(const k of /** @type {const} */ (['alarm_set_calls','alarm_cancel_calls']))if(result.metrics?.[k])metrics[k]=(metrics[k]??0)+result.metrics[k];
   for(const [key,stat]of Object.entries(result.operations||{})){const own=report.operations[key]??={operation:stat.operation,collection:stat.collection,field:stat.field||'',calls:0,documents_returned:0,failures:0};for(const f of /** @type {const} */ (['calls','documents_returned','failures']))own[f]+=Number(stat[f]||0);}
   if(result.auth_store201){
    const access=report.auth_store201??={calls:0,rows_read:0,rows_written:0,failures:0};
@@ -12046,7 +12050,7 @@ async function roleActor192(env,body){
   const p=result.statusProjection;
   if(!p.row)await favoriteProjectionCommand(env,p.sid,{action:'invalidate',deleted:true});
   await dailySubscribers195(env,'sync-subscriber',undefined,{sid:p.sid,row:p.row,stamp:p.stamp});
-  await roleActor192(env,{kind:'confirm-status267',token:p.token});
+  await roleActor192(env,{kind:'confirm-status267',token:p.token},local);
  }
  return result.value;
 }
@@ -16973,7 +16977,7 @@ function cityBookHistory(previous, day, value, before) {
  * @typedef {GLDRequestEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231,GLD_CACHE_KV:GLDKvNamespace231 & Required<Pick<GLDKvNamespace231,'list'>>}} GLDPublicActorEnv231
  */
 class GldPublicCache119 {
- /** @param {{storage:GLDPublicStorage231}} state @param {GLDPublicActorEnv231} env */
+ /** @param {{storage:GLDPublicStorage231,id?:GLDActorId231}} state @param {GLDPublicActorEnv231} env */
  constructor(state,env){
   this.state=state;this.env=env;this.sql=state.storage.sql;this.cached=null;
   /** @type {string|undefined} */
@@ -19602,6 +19606,17 @@ GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,
  return response;
 };
 GldPublicCache119.prototype.alarm=async function(){
+ // La alarma pertenece al actor ya existente de roles, también tras un reinicio.
+ // No retener requestTail127 durante las proyecciones externas: evitan reentrada.
+ if(this.state.id&&String(this.state.id)===String(this.env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'))){
+  /** @type {GLDHttpReport228} */
+  const report={event:'gld_account_recovery267',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/account-recovery',method:'ALARM',status:503,operations:{}};
+  const env=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:Reflect.get(t,k,t)});
+  if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);
+  try{await roleActor192(env,{kind:'recover-status267'},this.privateRoles192);report.status=200;}
+  finally{report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;console.log(JSON.stringify(finishObservationV42(report)));}
+  return;
+ }
  if(await this.state.storage.get(HOSTING_WAKE_MARK223)){if(this.env.GLD_CUT_EXECUTOR==='cloudflare')return hostingWake223(this,'alarm');await this.state.storage.deleteAlarm();await this.state.storage.delete(HOSTING_WAKE_MARK223);return;}
  if(this.actions138)return this.actions138.alarm();
  const previous=this.requestTail127||Promise.resolve();let release=()=>{};
@@ -19661,7 +19676,7 @@ function consumptionBase136(report){
  const count=(obj,key)=>obj?obj[key]??null:0;
  return {schema:136,request_id:report.request_id,version:report.worker_version,
   firestore:{read_calls:totals.read_calls,documents_returned:totals.documents_returned,write_calls:totals.write_calls,delete_calls:totals.delete_calls,billed_reads:totals.read_calls?null:0,billed_writes:totals.write_calls?null:0,billed_deletes:totals.delete_calls?null:0,failures:totals.failures},
-  cloudflare:{worker_requests:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written')},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
+  cloudflare:{worker_requests:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written'),alarm_set_calls:adminStore?.alarm_set_calls??0,alarm_cancel_calls:adminStore?.alarm_cancel_calls??0},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
   coverage:{status:'INCOMPLETO',missing:[...absent,'worker-cpu','durable-object-billed-duration','persistent-storage-size','browser-preflight-and-external-assets'],operation_counters:absent.length?'INCOMPLETO':'REGISTRADOS',scope:'This HTTP response; not the entire browser action or the account invoice.'}};
 }
 
