@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -339,7 +339,7 @@ test('261 · rectificación de la pieza comercial: ficha Fuego Libre, mismo cont
  const call=async(body)=>{try{return await w.routeAdminPublicityV101({path:'/superadmin/publicidad',request:new Request('https://test.invalid/superadmin/publicidad',{method:'POST',body:JSON.stringify({action:'rectificar_tipo',publicidad_id:id,tipo_publicidad:'COMERCIAL',...body})}),env:{},db,cache,url:new URL('https://test.invalid/superadmin/publicidad')});}catch(e){throw Object.assign(new Error(e.message),{status:e.status});}};
  w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
  await assert.rejects(()=>call({confirmar:false}),/identidad de Fuego Libre/);assert.equal(commits.length,0);
- profile={nombre:'Fuego Libre'};const plan=await(await call({confirmar:false})).json();assert.deepEqual(plan.publicidades,[id]);assert.equal(commits.length,0);
+ profile={nombre:'FUEGO LIBRE - OUTLET & FACTORY'};const plan=await(await call({confirmar:false})).json();assert.deepEqual(plan.publicidades,[id]);assert.equal(commits.length,0);
  const result=await(await call({confirmar:true,revision:plan.revision})).json();assert.deepEqual(result.rectificadas,[id]);assert.equal(result.renovaciones_consumidas,0);assert.deepEqual(piece,{...original,tipo_publicidad:'COMERCIAL'});assert.deepEqual(state,{...prior,tipos_publicidad:{[id]:'COMERCIAL'}});assert.equal(commits.length,1);
 });
 
@@ -367,4 +367,119 @@ test('GH #175: rectificación autenticada, revisión explícita y confirmación 
  assert.equal(confirmButton.disabled,true);assert.match(status.textContent,/Comprobá persistencia y publicación efectiva/);
  await review.click();auth.rol='ADMIN_LOCAL';const before=requests.length;await confirmButton.click();assert.equal(requests.length,before);assert.equal(confirmButton.disabled,true);
  auth.rol='SUPERADMIN_PRINCIPAL';await review.click();logout[0]();assert.equal(confirmButton.disabled,true);
+});
+
+ test('262: política general por tipo, nivel y formato; derechos existentes no se reducen',()=>{
+ const make=(levels,formats)=>({habilitada:true,niveles_habilitados:levels,formatos:formats});
+ const raw={COMERCIAL:make([5,6],['IMAGEN']),INTERES_PUBLICO:make([1,6],['SHORT']),INSTITUCIONAL_GUIA_LOCAL:make([6],['CARRUSEL'])};
+ const policy=w.adGeneralTypes262(raw);assert.deepEqual(policy,raw);
+ assert.throws(()=>w.adGeneralTypes262({...raw,COMERCIAL:make([1],['IMAGEN'])}),/inválida/);
+ const old={habilitada:true,nivel:6,activas_max:1,permite_short:true,formatos_publicidad:{publicidad_short:1}};
+ assert.doesNotThrow(()=>w.adGeneralGrant262(policy,'COMERCIAL',6,old,old));
+ assert.throws(()=>w.adGeneralGrant262(policy,'COMERCIAL',6,{...old,activas_max:2,formatos_publicidad:{publicidad_short:2}},old),/no autoriza/);
+ assert.throws(()=>w.adGeneralGrant262(policy,'INTERES_PUBLICO',5,{habilitada:true,nivel:5,activas_max:1,permite_short:true},null),/no autoriza/);
+ assert.doesNotThrow(()=>w.adGeneralGrant262(policy,'INTERES_PUBLICO',6,{habilitada:true,nivel:6,activas_max:1,permite_short:true},null));
+ const validated=w.gldFuncValidate166({PUBLICIDAD:{nombre:'Publicidad',activo:true,tipos_publicidad:raw}});
+ assert.deepEqual(validated.PUBLICIDAD.tipos_publicidad,raw);assert.deepEqual(validated.PUBLICIDAD.niveles_habilitados,[5,6]);
+ });
+
+ test('262: conservar matriz histórica de cobertura sin crear cruces',async()=>{
+ const old=[{segmentacion_id:'s1',ciudad_id:'A',ubicacion_id:'GUIA',categoria_id:'X',activo:true},{segmentacion_id:'s2',ciudad_id:'B',ubicacion_id:'EVENTOS',categoria_id:'Y',activo:true}];
+ const cache={get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'A'},{ciudad_id:'B'}]}:{ubicaciones:[{ubicacion_id:'GUIA',activo:true},{ubicacion_id:'EVENTOS',activo:true}]}};
+ const cfg={ciudades_ids:['A','B'],ubicaciones_ids:['GUIA','EVENTOS'],ciudades_sin_limite:true};
+ const result=await w.publicityScopeV101(cache,{ciudades:['B','A'],ubicaciones:['EVENTOS','GUIA']},{segmentacion:old},cfg,'P');assert.deepEqual(result.segmentacion,old);
+ });
+
+ test('262: condiciones por tipo validadas y heredadas sin modificar los valores comunes',()=>{
+ const policy=w.adGeneralTypes262({COMERCIAL:{habilitada:true,niveles_habilitados:[6],formatos:['IMAGEN'],parametros:{titulo_max:80}},INTERES_PUBLICO:{habilitada:true,niveles_habilitados:[1],formatos:['SHORT']},INSTITUCIONAL_GUIA_LOCAL:{habilitada:true,niveles_habilitados:[6],formatos:['CARRUSEL']}});
+ const general={titulo_max:100,cta_texto_max:40,tipos_publicidad:policy};
+ assert.equal(w.adTypedRules262(general,'COMERCIAL').titulo_max,80);assert.equal(w.adTypedRules262(general,'INTERES_PUBLICO').titulo_max,100);assert.equal(w.adTypedRules262(general,'COMERCIAL').cta_texto_max,40);assert.equal(general.titulo_max,100);
+ assert.throws(()=>w.adGeneralTypes262({...policy,COMERCIAL:{...policy.COMERCIAL,parametros:{carrusel_imagenes_min:6}}}),/inválida/);
+ });
+
+test('262: ficha limita formatos por política sin retirar derechos históricos',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const html=readFileSync('plataforma/administracion.html','utf8');
+ const fn=html.slice(html.indexOf('function ghPublicidadFormats_('),html.indexOf('function ghFunctionDisplayName_('));
+ const render=new Function('esc',fn+';return ghPublicidadFormats_;')(String);
+ const policy={habilitada:true,formatos:['SHORT']};
+ const commercial=render({formatos_publicidad:{publicidad_imagen:2,publicidad_short:1}},false,policy,true);
+ assert.match(commercial,/data-gh-unidades256="publicidad_imagen"[^>]*value="2" max="2"/);
+ assert.match(commercial,/data-gh-unidades256="publicidad_carrusel"[^>]*max="0" disabled/);
+ const fresh=render({},true,policy,false);
+ assert.match(fresh,/data-gh-ad-flag="permite_imagen"[^>]*disabled/);
+ assert.match(fresh,/data-gh-ad-flag="permite_short" checked/);
+ const historical=render({permite_imagen:true,permite_short:true,permite_carrusel:false},true,policy,true);
+ assert.match(historical,/data-gh-ad-flag="permite_imagen" checked/);
+ assert.doesNotMatch(historical,/data-gh-ad-flag="permite_imagen"[^>]*disabled/);
+});
+
+test('262 · indicadores administrativos separados y ausencia de lectura sin falsear cero',()=>{
+ const root={tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true,activas_max:2,guardadas_max:4},INTERES_PUBLICO:{habilitada:true,activas_max:1,guardadas_max:2}}};
+ const rows=[{estado:'ACTIVA'},{tipo_publicidad:'INTERES_PUBLICO',estado:'INACTIVA'},{tipo_publicidad:'COMERCIAL',estado:'INACTIVA',administracion_publicacion:{estado:'ELIMINADA'}}];
+ const out=w.adAdministrativeUsage262(rows,root);
+ assert.equal(out.por_tipo.COMERCIAL.activas,1);
+ assert.equal(out.por_tipo.COMERCIAL.guardadas,1);
+ assert.equal(out.por_tipo.INTERES_PUBLICO.pausadas,1);
+ assert.equal(out.por_tipo.INTERES_PUBLICO.guardadas_max,2);
+ assert.equal(out.por_tipo.INSTITUCIONAL_GUIA_LOCAL.habilitada,false);
+ assert.equal(w.adAdministrativeUsage262(null,root).por_tipo.COMERCIAL.disponible,false);
+});
+
+test('262 · radio combinado coincide con motor Worker sin incorporar ciudades sin coordenadas',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync('plataforma/publicidad-reglas147.js','utf8');
+ const root={};new Function('window',source)(root);
+ const cities=[{ciudad_id:'D',latitud:-36.31,longitud:-57.68},{ciudad_id:'C',latitud:-36,longitud:-57.8},{ciudad_id:'L',latitud:-34.8,longitud:-57.9},{ciudad_id:'M',latitud:-32.9,longitud:-60.7},{ciudad_id:'X'},{ciudad_id:'VIRTUAL',latitud:-36.31,longitud:-57.68}];
+ for(const km of [100,200,300,500]){
+  const actual=root.GLD_AD_RULES147.radiusCities262(cities,'D',km);
+  const expected=w.geoCoverage260({tipo:'RADIO',ciudad_referencia:'D',radio_km:km},cities);
+  assert.deepEqual(actual.ids.slice().sort(),expected.cities);
+  assert.deepEqual(actual.missing,expected.missing);
+ }
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'X',100),/coordenadas/);
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'VIRTUAL',100),/coordenadas/);
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'D',150),/radio/);
+});
+
+test('262 · condiciones efectivas por tipo y proyección de excepciones de la ficha',()=>{
+ const general={admite_excepciones:true,titulo_max:60,carrusel_imagenes_min:3,carrusel_imagenes_max:5,tipos_publicidad:{INTERES_PUBLICO:{parametros:{titulo_max:40,carrusel_imagenes_min:4}}}};
+ const cfg={titulo_max:70,cta_texto_max:40,ediciones_dia_max:2};
+ const result=w.adEffectiveConditions262(general,w.adConditionOverrides262(cfg),'INTERES_PUBLICO');
+ assert.equal(result.titulo_max,70);assert.equal(result.cta_texto_max,35);assert.equal(result.carrusel_imagenes_min,4);assert.equal(result.ediciones_dia_max,2);
+ assert.equal(w.adEffectiveConditions262({...general,admite_excepciones:false},cfg,'INTERES_PUBLICO').titulo_max,40);
+ assert.throws(()=>w.adValidateConditions262({carrusel_imagenes_max:6}),/Condición/);
+ assert.throws(()=>w.adValidateConditions262({titulo_max:-1}),/Condición/);
+ const rows=Object.fromEntries(['COMERCIAL','INTERES_PUBLICO','INSTITUCIONAL_GUIA_LOCAL'].map(type=>[type,{habilitada:true,niveles_habilitados:[6],formatos:['CARRUSEL'],...(type==='INTERES_PUBLICO'?{parametros:{carrusel_imagenes_max:3}}:{})}]));
+ assert.throws(()=>w.gldFuncValidate166({PUBLICIDAD:{nombre:'Publicidad',activo:true,carrusel_imagenes_min:5,carrusel_imagenes_max:5,tipos_publicidad:rows}}),/Rango de carrusel/);
+});
+
+test('262 · rectificación de adicionales por ruta oficial, revisión, preservación monetaria e idempotencia',async()=>{
+ const rot='AD_E30E625EEAAF4AD2B911',geo='AD_C9C054A269FB43F1857F',dest='AD_3A12D17019B54AEE86FA';
+ const make=(nombre,importe,modalidad_cobro='unidad')=>({nombre,descripcion:'Histórico',asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',modalidad_cobro,niveles_habilitados:[6],importe,descuento_porcentaje:10,descuento_texto:'Vigente',activo:true});
+ let stored={revision:8,precios:w.gldPreciosNormalizar162({adicionales:{[rot]:make('Rotación automática',75),[geo]:make('Cobertura geográfica',50),[dest]:make('Cobertura por funcionalidad',25,'funcionalidad_destino')}})},writes=0,puts=0;
+ const original=structuredClone(stored.precios),next=structuredClone(original);
+ next.adicionales[rot].modalidad_cobro='contratacion';next.adicionales[geo].modalidad_cobro='ciudad_destino';
+ const db={getVersioned:async()=>({doc:structuredClone(stored),updateTime:'r'+stored.revision}),patch:async(c,id,packet,opt)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++;}};
+ const cache={put:async()=>{puts++;},del:async()=>{}};
+ const call=async(revision,precios=next)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices',{method:'POST',body:JSON.stringify({revision,precios})}),env:{},db,cache});
+ w.actor256({ok:true,rol:'ADMIN_LOCAL'});assert.equal((await call(8)).status,403);assert.equal(writes,0);
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});assert.equal((await call(7)).status,409);assert.equal(writes,0);
+ const wrong=structuredClone(next);wrong.adicionales[rot].importe=76;assert.equal((await call(8,wrong)).status,400);assert.equal(writes,0);
+ const saved=await(await call(8)).json();assert.equal(saved.updated,true);assert.equal(saved.revision,9);assert.equal(writes,1);assert.equal(puts,1);
+ for(const id of [rot,geo,dest])for(const key of ['importe','descuento_porcentaje','descuento_texto','nombre','descripcion','activo'])assert.deepEqual(stored.precios.adicionales[id][key],original.adicionales[id][key]);
+ assert.deepEqual(Object.keys(stored.precios.adicionales).sort(),[rot,geo,dest].sort());
+ assert.equal(stored.precios.adicionales[rot].modalidad_cobro,'contratacion');assert.equal(stored.precios.adicionales[geo].modalidad_cobro,'ciudad_destino');assert.deepEqual(stored.precios.adicionales[dest],original.adicionales[dest]);
+ assert.equal((await(await call(9)).json()).updated,false);assert.equal(writes,1);
+});
+
+test('262 · pieza histórica con relaciones incrustadas vacías recupera medios originales y reutiliza preparación',async()=>{
+ const copies=new Map(),id='PUB-BFDCB81B8DF4',piece={publicidad_id:id,relaciones_version:2,media:[],segmentacion:[],actualizado:'2026-12-17'};
+ const media=[{media_id:'MED-4159AA68A31E',url:'https://example.invalid/fuego.jpg'}];let reads=0,puts=0;
+ const cache={get:async key=>copies.get(key),put:async(key,value)=>{copies.set(key,value);puts++;}};
+ const call=()=>w.getPreparedRelationsV1({cache,type:'publicity-media',id,current:piece,load:async()=>{reads++;return media;}});
+ assert.deepEqual(await call(),media);assert.equal(reads,1);
+ await w.putPreparedRelationsV1({cache,type:'publicity-media',id,next:piece,data:media});assert.equal(puts,1);
+ assert.deepEqual(await call(),media);assert.equal(reads,1);
+ const embedded={...piece,media};assert.deepEqual(await w.getPreparedRelationsV1({cache,type:'publicity-media',id,current:embedded,load:async()=>{throw Error('Lectura innecesaria');}}),media);
 });

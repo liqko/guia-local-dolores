@@ -174,7 +174,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
         <div class="toolbar"><button type="button" data-gh-rect-preview>Previsualizar rectificación</button><button type="button" data-gh-rect-confirm disabled>Confirmar rectificación</button></div>
         <p class="muted" role="status" data-gh-rect-status></p>
       </fieldset>
-      <fieldset data-gh-rect261 data-gh-rect-id="PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43" data-gh-rect-owner="ANU-63f1cfcf-dfe8-4038-9747-5ca321069417" data-gh-rect-type="INTERES_PUBLICO" data-gh-rect-count="4">
+      <fieldset data-gh-rect261 data-gh-rect-id="PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43" data-gh-rect-owner="ANU-63f1cfcf-dfe8-4038-9747-5ca321069417" data-gh-rect-type="INTERES_PUBLICO" data-gh-rect-count="4" data-gh-rect-ids="PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43 PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3 PUB-55d4ed9d-1346-4b91-a36f-a68462886549 PUB-2e170671-89ea-4bc6-a2be-98a15e478de4">
         <legend>Guía Local — Campañas de interés público · 4 Shorts</legend>
         <div class="toolbar"><button type="button" data-gh-rect-preview>Previsualizar rectificación</button><button type="button" data-gh-rect-confirm disabled>Confirmar rectificación</button></div>
         <p class="muted" role="status" data-gh-rect-status></p>
@@ -912,6 +912,7 @@ function ghRectificacion261Preparar(){
  box.dataset.listo='1';
  for(const row of box.querySelectorAll('[data-gh-rect261]')){
   const {ghRectId:id,ghRectOwner:owner,ghRectType:type,ghRectCount:count}=row.dataset;
+  const expectedIds=(row.dataset.ghRectIds||id).split(/\s+/).filter(Boolean);
   const review=row.querySelector('[data-gh-rect-preview]'),confirmButton=row.querySelector('[data-gh-rect-confirm]'),status=row.querySelector('[data-gh-rect-status]');
   let plan=null,busy=false;
   const reset=()=>{plan=null;confirmButton.disabled=true;};
@@ -925,7 +926,7 @@ function ghRectificacion261Preparar(){
     const result=await ghAdminRequest_('/publicidad',{...payload,confirmar:false},'POST');
     if(!authorized()||TOKEN!==token)return;
     const ids=result.publicidades;
-    if(result.confirmacion_requerida!==true||result.anunciante_id!==owner||result.tipo_publicidad!==type||!Array.isArray(ids)||ids.length!==Number(count)||new Set(ids).size!==ids.length||!ids.includes(id)||ids.some(value=>typeof value!=='string'||!value)||!(/^[a-f0-9]{64}$/i.test(result.revision||''))||result.renovaciones_consumidas!==0)throw Error('La revisión no coincide con el alcance autorizado.');
+    if(result.confirmacion_requerida!==true||result.anunciante_id!==owner||result.tipo_publicidad!==type||!Array.isArray(ids)||ids.length!==Number(count)||expectedIds.length!==Number(count)||new Set(ids).size!==ids.length||!expectedIds.every(value=>ids.includes(value))||!(/^[a-f0-9]{64}$/i.test(result.revision||''))||result.renovaciones_consumidas!==0)throw Error('La revisión no coincide con el alcance autorizado.');
     plan={token,revision:result.revision,ids:[...ids]};
     status.textContent='Revisión válida. '+ids.length+' pieza(s): '+ids.join(', ')+'. Sin consumo de renovaciones. Confirmá para guardar.';
    }catch(error){reset();status.textContent='No se habilitó la confirmación: '+String(error.message||error);}
@@ -2114,12 +2115,21 @@ function ghCategoryGroups_(){
 function ghMountProvincePickers_(){
  ghCategoryGroups_();
  document.querySelectorAll('[data-gh-ad-flag$="_sin_limite"]').forEach(ghScopeLimitChanged_);
- for(const host of document.querySelectorAll('[data-gh-province-picker]')){const box=host.closest('[data-gh-picker]');window.GLDCoberturaProvincia?.mount({host,ciudades:GH_CITIES,seleccion:()=>[...box.querySelectorAll('[data-gh-ad-choice]:checked')].map(c=>c.value),aplicar:ids=>{box.querySelector('[data-gh-ad-any]').checked=false;const wanted=new Set(ids);box.querySelectorAll('[data-gh-ad-choice]').forEach(c=>{c.disabled=false;c.checked=wanted.has(c.value);});ghContractChanged_(box.querySelector('[data-gh-ad-any]'));},error:message=>alert(message)});GLD_AD_RULES147.countryPicker({host,cities:GH_CITIES,selection:()=>[...box.querySelectorAll('[data-gh-ad-choice]:checked')].map(c=>c.value),apply:ids=>{box.querySelector('[data-gh-ad-any]').checked=false;const wanted=new Set(ids);box.querySelectorAll('[data-gh-ad-choice]').forEach(c=>{c.disabled=false;c.checked=wanted.has(c.value);});ghContractChanged_(box.querySelector('[data-gh-ad-any]'));}});}
+ for(const host of document.querySelectorAll('[data-gh-province-picker]')){
+  const box=host.closest('[data-gh-picker]'),all=box.querySelector('[data-gh-ad-any]'),choices=[...box.querySelectorAll('[data-gh-ad-choice]')];
+  const cities=GH_CITIES.filter(c=>c.activo!==false&&c.activa!==false&&choices.some(x=>x.value===String(c.ciudad_id||c.id)));
+  const selection=()=>all.checked?cities.map(c=>String(c.ciudad_id||c.id)) : choices.filter(c=>c.checked).map(c=>c.value);
+  const apply=ids=>{all.checked=false;const wanted=new Set(ids);for(const c of choices){c.disabled=false;c.checked=wanted.has(c.value);}ghContractChanged_(all);};
+  window.GLDCoberturaProvincia?.mount({host,ciudades:cities,seleccion:selection,aplicar:apply,error:message=>alert(message)});
+  GLD_AD_RULES147.countryPicker({host,cities,selection,apply});
+  GLD_AD_RULES147.radiusPicker262({host,cities,selection,apply,label:ghCiudadEtiqueta});
+ }
  for(const host of document.querySelectorAll('[data-gh-provinces-for]')){const key=host.dataset.ghProvincesFor,sel=document.querySelector('[data-gh-territory="'+key+'"]');window.GLDCoberturaProvincia?.mount({host,ciudades:GH_CITIES,seleccion:()=>[...sel.selectedOptions].map(o=>o.value),aplicar:ids=>{const wanted=new Set(ids);[...sel.options].forEach(o=>o.selected=wanted.has(o.value));const all=document.querySelector('[data-gh-all="'+key+'"]');if(all)all.checked=false;informarAltura();},error:message=>alert(message)});}
 }
 function ghContractChanged_(input){
  GH_AD_EDITED147=true;const typeField=input.closest('[data-gh-ad-type261]');if(typeField)typeField.dataset.dirty261='1';
  const box=input.closest('[data-gh-picker]'),all=box.querySelector('[data-gh-ad-any]'),choices=[...box.querySelectorAll('[data-gh-ad-choice]')];
+ if(typeField)box.dataset.dirty262='1';
  if(box.dataset.ghPicker==='categorias_keys'){if(input===all)choices.forEach(c=>c.checked=all.checked&&!c.value.endsWith(':GENERAL'));else if(input.hasAttribute('data-gh-ad-choice'))all.checked=false;choices.forEach(c=>c.disabled=false);}else for(const choice of choices)choice.disabled=all.checked;
  const count=choices.filter(c=>c.checked).length,field=box.dataset.ghPicker;
  const allLabel=({ciudades_ids:'Todas las ciudades del catálogo',ubicaciones_ids:'Todas las secciones del catálogo',categorias_keys:'Todas las categorías del catálogo'})[field];
@@ -2138,21 +2148,29 @@ function ghContractValues_(box){
  return selected;
 }
 
-function ghPublicidadFormats_(cfg,campaign=false){
+function ghPublicidadFormats_(cfg,campaign=false,policy=null,existing=false){
+ const allowed=format=>!policy||policy.habilitada===true&&policy.formatos.includes(format);
  if(!campaign){
   const f=cfg.formatos_publicidad;
   return (!f&&cfg.activas_max?'<p>Derecho histórico sin desglose: '+esc(cfg.activas_max)+' piezas activas. Dejá los campos vacíos para conservarlo.</p>':'')+
-   [['publicidad_imagen','Carrusel compartido'],['publicidad_carrusel','Carrusel propio de 3 a 5 imágenes'],['publicidad_short','YouTube Short']].map(([key,title])=>'<label>'+title+' · unidades<input type="number" min="0" step="1" data-gh-unidades256="'+key+'" oninput="GH_AD_EDITED147=true" value="'+esc(f?.[key]??'')+'"></label>').join('');
+   [['publicidad_imagen','Carrusel compartido','IMAGEN'],['publicidad_carrusel','Carrusel propio de 3 a 5 imágenes','CARRUSEL'],['publicidad_short','YouTube Short','SHORT']].map(([key,title,format])=>{
+    const permitted=allowed(format),previous=existing?Number(f?.[key]||0):0;
+    return '<label>'+title+' · unidades<input type="number" min="0" step="1" data-gh-unidades256="'+key+'" oninput="GH_AD_EDITED147=true" value="'+esc(permitted||existing?f?.[key]??'':'')+'"'+(!permitted?' max="'+previous+'"'+(previous===0?' disabled':''):'')+'>'+(!permitted?'<small>'+(previous>0?'Derecho existente, sin ampliación.':'No autorizado por configuración general.')+'</small>':'')+'</label>';
+   }).join('');
  }
- const formats=[['permite_imagen','Imagen individual independiente'],['permite_carrusel','Carrusel propio de 3 a 5 imágenes'],['permite_short','YouTube Short']],enabled=key=>key==='permite_carrusel'?cfg[key]===true:cfg[key]!==false,selected=formats.filter(([key])=>enabled(key)).length;
- return '<details class="contract-picker" data-gh-format-picker><summary>Formatos '+(campaign?'autorizados':'contratados')+' <span data-gh-format-summary>'+esc(selected===formats.length?'Todos los formatos':selected?selected+' formato(s) seleccionado(s)':'Sin formatos habilitados')+'</span></summary><label class="contract-choice contract-all"><input type="checkbox" data-gh-format-all '+(selected===formats.length?'checked':'')+' onchange="ghPublicidadFormatsChanged_(this)"><span>Todos los formatos</span></label><div class="contract-choices">'+formats.map(([key,label])=>'<label class="contract-choice"><input type="checkbox" data-gh-ad-flag="'+key+'" '+(enabled(key)?'checked':'')+' onchange="ghPublicidadFormatsChanged_(this)"><span>'+esc(label)+'</span></label>').join('')+'</div></details>';
+ const formats=[['permite_imagen','Imagen individual independiente','IMAGEN'],['permite_carrusel','Carrusel propio de 3 a 5 imágenes','CARRUSEL'],['permite_short','YouTube Short','SHORT']];
+ const prior=key=>existing&&(key==='permite_carrusel'?cfg[key]===true:cfg[key]!==false);
+ const permitted=(key,format)=>allowed(format)||prior(key);
+ const enabled=(key,format)=>permitted(key,format)&&(key==='permite_carrusel'?cfg[key]===true:cfg[key]!==false);
+ const available=formats.filter(([key,,format])=>permitted(key,format)).length,selected=formats.filter(([key,,format])=>enabled(key,format)).length;
+ return '<details class="contract-picker" data-gh-format-picker><summary>Formatos autorizados <span data-gh-format-summary>'+esc(selected===formats.length?'Todos los formatos':selected?selected+' formato(s) seleccionado(s)':'Sin formatos habilitados')+'</span></summary><label class="contract-choice contract-all"><input type="checkbox" data-gh-format-all '+(available>0&&selected===available?'checked':'')+(available===0?' disabled':'')+' onchange="ghPublicidadFormatsChanged_(this)"><span>Todos los formatos disponibles</span></label><div class="contract-choices">'+formats.map(([key,label,format])=>'<label class="contract-choice"><input type="checkbox" data-gh-ad-flag="'+key+'" '+(enabled(key,format)?'checked':'')+(!permitted(key,format)?' disabled':'')+' onchange="ghPublicidadFormatsChanged_(this)"><span>'+esc(label)+(!allowed(format)?(prior(key)?' · derecho existente':' · no autorizado'):'')+'</span></label>').join('')+'</div></details>';
 }
 function ghPublicidadFormatsChanged_(input){
- const box=input.closest('[data-gh-format-picker]'),all=box.querySelector('[data-gh-format-all]'),choices=[...box.querySelectorAll('[data-gh-ad-flag]')];
- if(input===all)for(const choice of choices)choice.checked=all.checked;
+ const box=input.closest('[data-gh-format-picker]'),all=box.querySelector('[data-gh-format-all]'),choices=[...box.querySelectorAll('[data-gh-ad-flag]')],available=choices.filter(c=>!c.disabled);
+ if(input===all)for(const choice of available)choice.checked=all.checked;
  const count=choices.filter(c=>c.checked).length;
- all.checked=count===choices.length;all.indeterminate=count>0&&count<choices.length;
- box.querySelector('[data-gh-format-summary]').textContent=all.checked?'Todos los formatos':count?count+' formato(s) seleccionado(s)':'Sin formatos habilitados';
+ all.checked=available.length>0&&available.every(c=>c.checked);all.indeterminate=count>0&&!all.checked;
+ box.querySelector('[data-gh-format-summary]').textContent=count===choices.length?'Todos los formatos':count?count+' formato(s) seleccionado(s)':'Sin formatos habilitados';
 }
 
 function ghFunctionDisplayName_(label){
@@ -2234,42 +2252,76 @@ function ghEsNivelCampania150(value){
  return [1,2].includes(row?GLD_CLASSIFICATION.levelNumber(row):Number(value));
 }
 const GH_AD_TYPES261={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campañas de interés público',INSTITUCIONAL_GUIA_LOCAL:'Institucional Guía Local'};
-function ghAdFields261(type,cfg,checked,allowed,locations){
- const campaign=type!=='COMERCIAL',scope=Object.keys(cfg).length?cfg:{cobertura_tipo:'CIUDADES',ciudades_ids:ANUNCIANTE_CIUDADES.slice(0,1),ubicaciones_ids:locations.filter(x=>GLD_AD_RULES147.section(x)==='Guía').slice(0,1).map(x=>String(x.ubicacion_id||x.id))};
+function ghAdUsage262(usage){
+ if(!usage||!usage.disponible)return '<p>Indicadores de piezas: sin medición disponible.</p>';
+ return '<p>Activas: '+esc(usage.activas)+' / '+esc(usage.activas_max)+' · Guardadas: '+esc(usage.guardadas)+' / '+esc(usage.guardadas_max)+' · Pausadas: '+esc(usage.pausadas)+' · Pendientes: '+esc(usage.pendientes)+'</p>';
+}
+function ghAdLegacyConfig262(cfg){
+ const keys=['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max','parametros_especiales',...GH_FUNC_FIELDS168.PUBLICIDAD.map(([key])=>key)];
+ return Object.fromEntries(Object.entries(cfg||{}).filter(([key])=>keys.includes(key)));
+}
+function ghAdConditionFields262(type,cfg){
+ const general=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD;
+ if(!general)return '<p class="muted">Condiciones generales no disponibles en esta edición.</p>';
+ const rules={...general,...general.tipos_publicidad?.[type]?.parametros};
+ return '<details><summary>Condiciones operativas</summary>'+GH_FUNC_FIELDS168.PUBLICIDAD.filter(([key])=>key!=='descripcion_max').map(([key,label])=>{
+  const base=rules[key]??(key==='titulo_max'?100:key==='cta_texto_max'?35:key==='carrusel_imagenes_min'?3:key==='carrusel_imagenes_max'?5:null);
+  const own=cfg[key]??base,legacy=cfg.parametros_especiales?.[key];
+  const val=legacy?.habilitado===true&&!Object.hasOwn(cfg,key)?(legacy.modo==='ilimitado'?-1:legacy.modo==='fijo'?legacy.valor:base==null?null:base*({x2:2,x3:3,x4:4}[legacy.modo]||1)):own;
+  const effective=general.admite_excepciones===true?(base===-1?-1:val===-1?-1:base==null?val:Math.max(base,val??base)):base;
+  const min=key.startsWith('carrusel_imagenes_')?3:ghAnuParamMinimum202(key),max=key.startsWith('carrusel_imagenes_')?5:key==='titulo_max'?100:key==='cta_texto_max'?35:100000;
+  const shown=effective==null?'':Math.min(max,effective);
+  return '<label>'+esc(label)+'<input type="number" step="1" min="'+min+'" max="'+max+'" data-gh-ad-cond262="'+esc(key)+'" data-gh-ad-base262="'+esc(base??'')+'" data-gh-ad-start262="'+esc(shown)+'" value="'+esc(shown)+'" '+(general.admite_excepciones===true?'':'readonly')+'><small>General del tipo: '+esc(base??'sin límite configurado')+(general.admite_excepciones===true?' · excepción individual permitida':' · sin excepciones')+'</small></label>';
+ }).join('')+'</details>';
+}
+function ghAdFields261(type,cfg,checked,allowed,locations,level,usage){
+ const policy=GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.tipos_publicidad?.[type];
+ const permitted=!policy||policy.habilitada&&policy.niveles_habilitados.includes(Number(level));
+ if(!checked&&allowed&&!permitted)return '<fieldset data-gh-ad-type261="'+type+'"><legend>'+esc(GH_AD_TYPES261[type])+'</legend><label><input type="checkbox" data-gh-ad-enabled261 disabled> No autorizado por la configuración general para este nivel</label></fieldset>';
+ const campaign=type!=='COMERCIAL',scope=Object.values(cfg).some(v=>v!==undefined&&v!==null)?cfg:{cobertura_tipo:'CIUDADES',ciudades_ids:ANUNCIANTE_CIUDADES.slice(0,1),ubicaciones_ids:locations.filter(x=>GLD_AD_RULES147.section(x)==='Guía').slice(0,1).map(x=>String(x.ubicacion_id||x.id))};
  let fields='<label class="contract-choice"><input type="checkbox" data-gh-ad-enabled261 '+(checked?'checked':'')+(allowed?'':' disabled')+'> Habilitar '+esc(GH_AD_TYPES261[type])+'</label>';
  if(!allowed)return '<fieldset data-gh-ad-type261="'+type+'"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'<p>Reservada exclusivamente a Guía Local.</p></fieldset>';
  fields+=campaign?'<label>Máximo de piezas activas<input type="number" min="1" step="1" data-gh-ad-max261 value="'+esc(cfg.activas_max??'')+'"></label><p>No consume unidades comerciales.</p>':
  '<label>Modalidad<select data-gh-ad-value="modalidad"><option value="TRIMESTRAL" '+(cfg.modalidad!=='DIARIA'?'selected':'')+'>Trimestral</option><option value="DIARIA" '+(cfg.modalidad==='DIARIA'?'selected':'')+'>Excepción · contratación por día</option></select></label>';
  fields+='<div class="quota-settings"><label>Inicio<input type="date" data-gh-ad-date="vigente_desde" value="'+esc(cfg.vigente_desde||'')+'"></label><label>Último día de publicación<input type="date" data-gh-ad-date="vigente_hasta" value="'+esc(cfg.vigente_hasta||'')+'"></label></div><label>'+(campaign?'Motivo y finalidad de la autorización':'Motivo de excepción por día')+'<textarea rows="4" maxlength="500" data-gh-ad-value="excepcion_motivo">'+esc(cfg.excepcion_motivo||'')+'</textarea></label>';
- fields+='<details><summary>Cobertura</summary>'+ghContractPicker_('ciudades_ids','Ciudades',GH_CITIES,'ciudad_id','ciudad_visible',scope)+ghContractPicker_('ubicaciones_ids','Secciones',locations,'ubicacion_id','nombre_visible',{...scope,ubicaciones_ids:(scope.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))})+'</details>';
- fields+=ghPublicidadFormats_(cfg,campaign);
+ fields+='<details><summary>Cobertura</summary>'+(cfg.cobertura_geografica?'<p>Cobertura dinámica contratada: '+esc(cfg.cobertura_geografica.tipo)+' · '+esc(cfg.cobertura_geografica.ciudad_referencia)+(cfg.cobertura_geografica.radio_km?' · '+esc(cfg.cobertura_geografica.radio_km)+' km':'')+'. Se conserva la contratación vigente. Para cambiarla, utilizá el mecanismo de contratación comercial.</p>':ghContractPicker_('ciudades_ids','Ciudades',GH_CITIES,'ciudad_id','ciudad_visible',scope))+ghContractPicker_('ubicaciones_ids','Secciones',locations,'ubicacion_id','nombre_visible',{...scope,ubicaciones_ids:(scope.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===String(id)))})+'</details>';
+ fields+=ghAdUsage262(usage)+ghPublicidadFormats_(cfg,campaign,policy&&!permitted?{...policy,habilitada:false}:policy,checked)+ghAdConditionFields262(type,cfg);
  return '<fieldset data-gh-ad-type261="'+type+'" data-enabled-initial261="'+(checked?'1':'0')+'" style="margin:12px 0;border:1px solid #45515a;padding:12px;border-radius:9px"><legend>'+esc(GH_AD_TYPES261[type])+'</legend>'+fields+'</fieldset>';
 }
 function ghAdTypedPayload261(original,issue){
  const cfg=structuredClone(original||{}),previous=cfg.tipos_publicidad||{};
+ const legacy=ghAdLegacyConfig262(structuredClone(original||{}));
  const next={};
  const locations=(GH_CATALOG_CACHE.publicidad_ubicaciones||[]).filter(x=>GLD_AD_RULES147.section(x));
  for(const box of document.querySelectorAll('[data-gh-ad-type261]')){
   const type=box.dataset.ghAdType261,toggle=box.querySelector('[data-gh-ad-enabled261]');
-  if(toggle.disabled)continue;
+  if(toggle.disabled){if(previous[type])next[type]=structuredClone(previous[type]);continue;}
   const commercial=type==='COMERCIAL',on=toggle.checked;
   if(!on){if(commercial||previous[type])next[type]={...(previous[type]||{}),habilitada:false};continue;}
   if(box.dataset.enabledInitial261==='1'&&box.dataset.dirty261!=='1'){
-   next[type]=commercial?{habilitada:true}:previous[type]||{...Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))),habilitada:true};
+   next[type]=commercial?{habilitada:true}:previous[type]||{...legacy,habilitada:true};
    continue;
   }
-  let value=commercial?cfg:{...(previous[type]||{})};
+  let value=commercial?cfg:{...(previous[type]||(!original?.tipos_publicidad&&GH_AD_HISTORICAL261===type?legacy:{}))};
   if(!commercial){delete value.formatos_publicidad;value.activas_max=box.querySelector('[data-gh-ad-max261]').valueAsNumber;}
-  for(const picker of box.querySelectorAll('[data-gh-picker]'))value[picker.dataset.ghPicker]=ghContractValues_(picker);
+  const initial=box.dataset.enabledInitial261==='1';
+  for(const picker of box.querySelectorAll('[data-gh-picker]'))if(!initial||picker.dataset.dirty262==='1')value[picker.dataset.ghPicker]=ghContractValues_(picker);
   for(const el of box.querySelectorAll('[data-gh-ad-flag]'))value[el.dataset.ghAdFlag]=el.checked;
   for(const el of box.querySelectorAll('[data-gh-ad-date]'))value[el.dataset.ghAdDate]=el.value;
   for(const el of box.querySelectorAll('[data-gh-ad-value]'))value[el.dataset.ghAdValue]=el.value;
-  value.reglas_version=147;value.cobertura_tipo=box.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';value.ciudades_sin_limite=true;
-  if(box.querySelector('[data-gh-ad-any="ubicaciones_ids"]')?.checked)value.ubicaciones_ids=locations.map(x=>String(x.ubicacion_id||x.id));
-  value.ubicaciones_ids=(value.ubicaciones_ids||[]).filter(id=>locations.some(x=>String(x.ubicacion_id||x.id)===id));
+  for(const el of box.querySelectorAll('[data-gh-ad-cond262]')){
+   if(el.readOnly||el.value===el.dataset.ghAdStart262)continue;
+   const key=el.dataset.ghAdCond262,raw=el.value,n=el.valueAsNumber,base=el.dataset.ghAdBase262;
+   if(raw!==''&&(!Number.isSafeInteger(n)||n<Number(el.min)||n>Number(el.max))){issue('PUBLICIDAD','Condición inválida: '+key);continue;}
+   if(raw===''||base!==''&&n===Number(base)){delete value[key];}else value[key]=n;
+  }
+  value.reglas_version=147;
+  const cityPicker=box.querySelector('[data-gh-picker="ciudades_ids"]'),placePicker=box.querySelector('[data-gh-picker="ubicaciones_ids"]');
+  if(cityPicker&&(!initial||cityPicker.dataset.dirty262==='1')){value.cobertura_tipo=box.querySelector('[data-gh-ad-any="ciudades_ids"]')?.checked?'TODAS':'CIUDADES';if(!initial)value.ciudades_sin_limite=true;}
+  if(!initial||placePicker?.dataset.dirty262==='1'){if(box.querySelector('[data-gh-ad-any="ubicaciones_ids"]')?.checked)value.ubicaciones_ids=locations.map(x=>String(x.ubicacion_id||x.id));}
   if(commercial){
    const fields=[...box.querySelectorAll('[data-gh-unidades256]')];
-   if(fields.some(el=>el.value!=='')){value.formatos_publicidad=Object.fromEntries(fields.map(el=>[el.dataset.ghUnidades256,el.value===''?0:el.valueAsNumber]));for(const k of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete value[k];}
+   if(fields.some(el=>el.value!=='')){if(fields.some(el=>el.value!==''&&(!Number.isSafeInteger(el.valueAsNumber)||el.valueAsNumber<0||el.max!==''&&el.valueAsNumber>Number(el.max))))issue('PUBLICIDAD','Las unidades deben respetar los formatos y derechos autorizados.');value.formatos_publicidad=Object.fromEntries(fields.map(el=>[el.dataset.ghUnidades256,el.value===''?0:el.valueAsNumber]));for(const k of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete value[k];}
    else if(!value.activas_max)issue('PUBLICIDAD','Indicá las unidades comerciales por formato.');
    delete value.cruces_max;delete value.cambios_activos_por_dia_max;
    next[type]={habilitada:true};
@@ -2302,17 +2354,17 @@ function ghFunctionEditor_(adm,catalog,usage,efem){
   const cfg=GH_FUNCTION_CONFIG[d.id]||Object.entries(GH_FUNCTION_CONFIG).find(([k])=>[d.id,...d.aliases||[]].includes(ghFunctionKey_(k)))?.[1]||{},on=d.id==='EFEMERIDES'&&efem?efem.habilitada===true:ghFunctionEnabled_(d,adm);
   let inputs='',contract='';
   if(d.id==='EFEMERIDES')inputs+=ghEfemFields(cfg);
-  inputs+=ghAnuParamHtml202(d.id,cfg);
+  if(d.id!=='PUBLICIDAD')inputs+=ghAnuParamHtml202(d.id,cfg);
    if(d.id==='PUBLICIDAD'){
     const locations=(GH_CATALOG_CACHE.publicidad_ubicaciones||[]).filter(x=>GLD_AD_RULES147.section(x));
     const types=cfg.tipos_publicidad;
     const legacy=GH_AD_HISTORICAL261;
-    const commercialCfg={...cfg,formatos_publicidad:cfg.formatos_publicidad??adm.contratacion_actual?.formatos_publicidad};
+    const commercialCfg={...cfg,formatos_publicidad:cfg.formatos_publicidad??adm.contratacion_actual?.formatos_publicidad,cobertura_geografica:adm.contratacion_actual?.cobertura_geografica};
     contract='<section class="advertising-contract"><h5>Autorizaciones independientes</h5><p>Podés habilitar más de un tipo. Las condiciones económicas permanecen en Configuración Comercial.</p>'+(!GH_AD_TYPES_SUPPORTED261?'<p class="notice">El Worker instalado todavía no admite las nuevas autorizaciones.</p>':'')+'</section>';
     for(const type of Object.keys(GH_AD_TYPES261)){
-     const old=type==='COMERCIAL'?commercialCfg:types?.[type]||(legacy===type&&!types?Object.fromEntries(Object.entries(cfg).filter(([k])=>['reglas_version','modalidad','posiciones','activas_max','permite_imagen','permite_carrusel','permite_short','vigente_desde','vigente_hasta','excepcion_motivo','cobertura_tipo','ciudades_ids','ubicaciones_ids','ciudades_sin_limite','ciudades_max'].includes(k))):{});
+     const old=type==='COMERCIAL'?commercialCfg:types?.[type]||(legacy===type&&!types?ghAdLegacyConfig262(cfg):{});
      const checked=types?types[type]?.habilitada===true:on&&legacy===type;
-     inputs+=ghAdFields261(type,old,checked,type!=='INSTITUCIONAL_GUIA_LOCAL'||GH_AD_OWNER261,locations);
+     inputs+=ghAdFields261(type,old,checked,type!=='INSTITUCIONAL_GUIA_LOCAL'||GH_AD_OWNER261,locations,adm.nivel,usage?.PUBLICIDAD?.por_tipo?.[type]);
     }
    }
   if(d.territory){let list=[...(d.territory==='ciudades'?GH_CITIES:GH_PROVINCES)];const fallback=d.id==='TURNOS_FARMA'?adm.farmacias_ciudades:(d.territory==='ciudades'?adm.efemerides_ciudades:adm.efemerides_provincias);const ids=Array.isArray(cfg[d.territory])?cfg[d.territory]:Array.isArray(fallback)?fallback:(d.id==='TURNOS_FARMA'?String(adm.turnos_farma||'').split(/[;,|]/).map(v=>v.trim()).filter(v=>v&&v!=='*'):[]);for(const id of ids)if(!list.some(r=>String(r.ciudad_id||r.provincia_id||r.id)===String(id)))list.push({id,nombre:id});const all=ghFunctionTruth_(cfg[d.all])||(d.id==='TURNOS_FARMA'?adm.turnos_farma==='*':ghFunctionTruth_(adm[d.territory==='ciudades'?'efemerides_todas_ciudades':'efemerides_todas_provincias']));inputs+='<label class="switch"><input type="checkbox" data-gh-all="'+d.id+'" '+(all?'checked':'')+'>Todas las '+d.territory+'</label><label>'+ (d.territory==='ciudades'?'Ciudades habilitadas':'Provincias habilitadas')+'<select multiple data-gh-territory="'+d.id+'">'+list.map(r=>{const id=String(r.ciudad_id||r.provincia_id||r.id||'');return '<option value="'+esc(id)+'" '+(ids.map(String).includes(id)?'selected':'')+window.GLD_CIUDAD_ETIQUETA.attrs(r,d.territory==='ciudades'?'label':'provinceLabel')+'>'+esc(d.territory==='ciudades'?ghCiudadEtiqueta(r):window.GLD_CIUDAD_ETIQUETA.provinceLabel(r,{provincias:GH_PROVINCES,paises:GH_COUNTRIES}))+'</option>'}).join('')+'</select></label>'+(d.territory==='ciudades'?'<div data-gh-provinces-for="'+d.id+'"></div>':'');}
@@ -3150,18 +3202,32 @@ function ghPublicidadDistribucionHtml194(config){
  '<label style="display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;white-space:nowrap;margin:0;text-align:left"><span>Espacio cada</span><input type="number" min="1" max="50" step="1" style="width:72px;max-width:72px;min-width:0;flex:0 0 72px;margin:0" data-gh-pub-cada194 value="'+esc(cfg.cada_tarjetas||2)+'"><span>tarjetas</span></label>'+Object.entries(cfg.ciudades||{}).map(([id,v])=>ghExcepcion255(id,v)).join('')+'<button type="button" onclick="this.insertAdjacentHTML(&quot;beforebegin&quot;,ghExcepcion255())">Agregar excepción por ciudad</button><select>'+ghCiudadOpciones255()+'</select><button type="button" onclick="ghCupo255(this)">Consultar disponibilidad vigente</button><output></output></div>').join('')+
  '</fieldset>';
 }
+function ghPublicidadTiposHtml262(config,commercialLevels){
+ const labels={COMERCIAL:'Publicidad comercial',INTERES_PUBLICO:'Campañas de interés público',INSTITUCIONAL_GUIA_LOCAL:'Institucional Guía Local'};
+ const types=config.tipos_publicidad||{};
+ return Object.entries(labels).map(([type,label])=>{
+  const cfg=types[type]||{habilitada:true,niveles_habilitados:[1,2,3,4,5,6],formatos:['IMAGEN','CARRUSEL','SHORT']};
+  const commercial=type==='COMERCIAL',levels=cfg.niveles_habilitados||[],formats=cfg.formatos||[];
+  return '<fieldset data-gh-general-ad262="'+type+'"><legend>'+esc(label)+'</legend><label><input type="checkbox" data-gh-general-ad-enabled262 '+(cfg.habilitada?'checked':'')+'> Habilitado</label>'+
+  (commercial?commercialLevels:'<fieldset><legend>Niveles autorizados</legend>'+[1,2,3,4,5,6].map(n=>'<label><input type="checkbox" data-gh-general-ad-level262 value="'+n+'" '+(levels.includes(n)?'checked':'')+'> '+n+'</label>').join('')+'</fieldset>')+
+  '<fieldset><legend>Formatos autorizados</legend>'+[['IMAGEN',commercial?'Carrusel compartido (hasta tres anunciantes, una imagen por anunciante)':'Imagen individual independiente'],['CARRUSEL','Carrusel propio (3 a 5 imágenes)'],['SHORT','Shorts']].map(([key,name])=>'<label><input type="checkbox" data-gh-general-ad-format262 value="'+key+'" '+(formats.includes(key)?'checked':'')+'> '+esc(name)+'</label>').join('')+'</fieldset>'+
+  '<fieldset><legend>Condiciones específicas (vacío: heredar regla común)</legend>'+GH_FUNC_FIELDS168.PUBLICIDAD.map(([key,title])=>'<label>'+esc(title)+'<input type="number" step="1" min="'+(key.startsWith('carrusel_imagenes_')?3:/^(ediciones_|cambios_estado_)/.test(key)?-1:0)+'" '+(key.startsWith('carrusel_imagenes_')?'max="5"':'max="100000"')+' data-gh-general-ad-param262="'+esc(key)+'" value="'+esc(cfg.parametros?.[key]??'')+'"></label>').join('')+'</fieldset>'+
+  (type==='INSTITUCIONAL_GUIA_LOCAL'?'<p>Reservada exclusivamente a Guía Local.</p>':'')+'<p>Las autorizaciones y sus condiciones particulares se guardan en la ficha; los derechos anteriores se conservan.</p></fieldset>';
+ }).join('');
+}
+
 function ghFuncReglasHtml166(id,config){
  const parts=(GH_FUNC_FIELDS168[id]||[]).map(([field,label])=>ghFuncNum166(id,field,config[field],label));
  if(config.ediciones_max!==undefined&&config.ediciones_max!==null)parts.push('<input type="hidden" data-func-regla="'+esc(id)+'" data-func-key="ediciones_max" value="'+esc(config.ediciones_max)+'">');
  const base=parts.length?'<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Parámetros</legend><div style="display:grid;gap:12px">'+parts.join('')+'</div></fieldset>':'';
  
- const selected=Array.isArray(config.niveles_habilitados)?config.niveles_habilitados.map(Number):id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6];
+ const selected=(Array.isArray(config.niveles_habilitados)?config.niveles_habilitados.map(Number):id==='EVENTOS_FREE'?[1,2,3,4,5,6]:[5,6]).filter(n=>id!=='PUBLICIDAD'||[5,6].includes(n));
  const subscribers=config.suscriptores_habilitados===true||config.suscriptores_habilitados===undefined&&['EVENTOS_FREE','EMPLEO'].includes(id);
  const levels='<fieldset style="margin-top:10px;border:1px solid #45515a;border-radius:9px;padding:14px"><legend>Niveles habilitados</legend><div style="display:flex;flex-wrap:wrap;gap:14px">'+
-  Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<=2&&!selected.includes(n)?' disabled':'')+'> '+n+'</label>';}).join('')+
+  Array.from({length:6},(_,i)=>{const n=i+1;return '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-nivel="'+esc(id)+'" value="'+n+'" '+(selected.includes(n)?'checked':'')+(id==='PUBLICIDAD'&&n<5?' disabled':'')+'> '+n+'</label>';}).join('')+
   '<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" style="width:18px" data-func-suscriptores="'+esc(id)+'" '+(subscribers?'checked':'')+'> Suscriptores</label>'+
-  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles habilitados corresponden a publicidad comercial. Las campañas se autorizan individualmente.':'')+'</small></fieldset>';
- return levels+base+(id==='PUBLICIDAD'?'<fieldset><legend>Tipos de publicidad</legend><p><strong>Publicidad comercial</strong>: carrusel compartido (hasta tres anunciantes, una imagen por anunciante), carrusel propio (3 a 5 imágenes), Shorts.</p><p><strong>Campañas de interés público</strong>: imagen individual independiente, carrusel propio, Shorts.</p><p><strong>Institucional Guía Local</strong>: exclusivamente Guía Local; imagen individual independiente, carrusel propio, Shorts.</p><p>Autorizaciones individuales coexistentes en la ficha; cupos separados. Configuración económica independiente.</p></fieldset>'+ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':'');
+  '</div><small>Regla general. Las excepciones se autorizan por anunciante y no modifican estos niveles.'+(id==='PUBLICIDAD'?' Los niveles de publicidad comercial no cambian los derechos históricos.':'')+'</small></fieldset>';
+ return id==='PUBLICIDAD'?ghPublicidadTiposHtml262(config,levels)+base+ghPublicidadDistribucionHtml194(config)+'<div data-gh-publicidad-adicionales-host176></div>':levels+base;
 }
 function ghRenderFuncionesUnificadas166(box,rows){
  const value=GH_FUNC_GLOBAL166?.reglas||{},policy=GH_FUNC_GLOBAL166?.contratacion;
@@ -3296,6 +3362,8 @@ async function ghGuardarFunciones166(){
     item[key]=raw===''?null:Number(raw);
    }
    if(id==='PUBLICIDAD'){
+    item.tipos_publicidad=Object.fromEntries([...el.querySelectorAll('[data-gh-general-ad262]')].map(row=>{const type=row.dataset.ghGeneralAd262;return [type,{habilitada:row.querySelector('[data-gh-general-ad-enabled262]').checked,niveles_habilitados:type==='COMERCIAL'?niveles:[...row.querySelectorAll('[data-gh-general-ad-level262]:checked')].map(x=>Number(x.value)),formatos:[...row.querySelectorAll('[data-gh-general-ad-format262]:checked')].map(x=>x.value),parametros:Object.fromEntries([...row.querySelectorAll('[data-gh-general-ad-param262]')].filter(x=>x.value!=='').map(x=>[x.dataset.ghGeneralAdParam262,x.valueAsNumber]))}];}));
+    if(Object.keys(item.tipos_publicidad).length!==3||Object.values(item.tipos_publicidad).some(row=>row.habilitada&&(!row.niveles_habilitados.length||!row.formatos.length)))throw Error('Cada tipo habilitado requiere niveles y formatos.');
     const distribucion={};
     for(const row of el.querySelectorAll('[data-gh-pub-seccion194]')){
      const key=row.dataset.ghPubSeccion194,n=Number(row.querySelector('[data-gh-pub-cada194]')?.value);
@@ -3970,10 +4038,10 @@ function ghAdNivelesHtml190(tipo,ref,seleccion){
 function ghAdRow176(id,row={}){
  const rotation=row.modalidad_cobro==='contratacion',geographic=row.modalidad_cobro==='ciudad_destino';
  return '<details class="item" open data-adicional-id176="'+esc(id)+'"><summary><strong>'+esc(row.nombre||'Nuevo adicional')+'</strong></summary>'+
- '<label>Nombre<input data-ad-campo176="nombre" maxlength="100" value="'+esc(row.nombre||'')+'" oninput="ghAdNombre176(this)"></label>'+
+ '<p class="muted">Registro: '+esc(id)+'</p><label>Nombre<input data-ad-campo176="nombre" maxlength="100" value="'+esc(row.nombre||'')+'" oninput="ghAdNombre176(this)"></label>'+
  '<label>Descripción<textarea data-ad-campo176="descripcion" maxlength="1500" rows="3">'+esc(row.descripcion||'')+'</textarea></label>'+
  (rotation?'<p><strong>Nivel 6 exclusivamente.</strong> Carrusel compartido: alternancia de 2 a 3 imágenes individuales. Carrusel propio: 2 a 3 conjuntos completos de 3 a 5 imágenes. No admite Shorts.</p><input type="hidden" data-gh-ad-nivel190 value="6">':geographic?'<p><strong>Nivel 6 exclusivamente.</strong> Cobertura por ciudades adicionales.</p><input type="hidden" data-gh-ad-nivel190 value="6">':ghAdNivelesHtml190('funcionalidad','publicidad',row.niveles_habilitados))+
- '<label>Modalidad de contratación<select data-ad-campo176="modalidad_cobro" '+(rotation||geographic?'disabled':'')+' onchange="ghAdModo183(this)"><option value="unidad" '+(!rotation&&!geographic&&row.modalidad_cobro!=='funcionalidad_destino'?'selected':'')+'>Por cantidad contratada</option><option value="funcionalidad_destino" '+(row.modalidad_cobro==='funcionalidad_destino'?'selected':'')+'>Por destino de exhibición</option>'+(rotation||row.nombre?'<option value="contratacion" '+(rotation?'selected':'')+'>Por contratación · Sí/No · cargo único</option>':'')+(geographic||row.nombre?'<option value="ciudad_destino" '+(geographic?'selected':'')+'>Por ciudad adicional</option>':'')+'</select></label>'+
+ '<label>Modalidad de contratación<select data-ad-campo176="modalidad_cobro" '+(rotation||geographic?'disabled':'')+' onchange="ghAdModo183(this)"><option value="unidad" '+(!rotation&&!geographic&&row.modalidad_cobro!=='funcionalidad_destino'?'selected':'')+'>Por cantidad contratada</option><option value="funcionalidad_destino" '+(row.modalidad_cobro==='funcionalidad_destino'?'selected':'')+'>Por destino de exhibición</option>'+'<option value="contratacion" '+(rotation?'selected':'')+'>Por contratación · Sí/No · cargo único</option><option value="ciudad_destino" '+(geographic?'selected':'')+'>Por ciudad adicional</option>'+'</select></label>'+
  '<p class="muted" data-gh-ad-modo-ayuda183>'+ghAdModoAyuda176(row.modalidad_cobro)+'</p>'+
  '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" style="width:auto" data-ad-campo176="activo" '+(row.activo!==false?'checked':'')+'> Disponible para contratar</label>'+
  '<p class="muted">Desactivar retira el adicional de la oferta, sin borrar su precio ni los datos registrados.</p></details>';
@@ -4046,6 +4114,7 @@ function ghAdLeer176(){
   const sameDefinition=prior&&nombre===prior.nombre&&descripcion===(prior.descripcion||'')&&mode===(prior.modalidad_cobro||'unidad')&&active===(prior.activo!==false)&&JSON.stringify(niveles)===JSON.stringify(previousLevels);
   if(!sameDefinition&&(!niveles.length||niveles.some(n=>!permitidos.includes(n)&&!previousLevels.includes(n))))throw Error('Seleccioná niveles válidos para '+nombre);
   const amounts={importe:raw===''?null:Number(raw),descuento_porcentaje:d===''?null:Number(d),descuento_texto:t};
+  if(prior&&mode!==(prior.modalidad_cobro||'unidad')&&['contratacion','ciudad_destino','funcionalidad_destino'].includes(mode)&&(amounts.importe!==(prior.importe??null)||amounts.descuento_porcentaje!==(prior.descuento_porcentaje??null)||amounts.descuento_texto!==(prior.descuento_texto||'')))throw Error('Rectificá primero la modalidad de '+nombre+' sin cambiar el importe ni el descuento; luego editá los valores si corresponde.');
   result[id]=sameDefinition?{...prior,...amounts}:{...(prior||{}),nombre,descripcion,asociacion_tipo:tipo,asociacion_id:asociacion,niveles_habilitados:niveles,...amounts,modalidad_cobro:mode,activo:active};
  }
  return result;
@@ -4198,7 +4267,8 @@ function ghCotizarActualizarPermisos189(){
  const level=Number(document.getElementById('ghCotizarNivel')?.value||0);
  document.querySelectorAll('[data-gh-cotizar-cantidad],[data-gh-cotizar-formato]').forEach(field=>{
   const key=field.dataset.ghCotizarCantidad||field.dataset.ghCotizarFormato,id=GH_COTIZAR_FUNC_ID189[key];
-  const allowed=!!level&&ghCotizarElegibles258(id).includes(level)&&ghValorMonetario162(key,'funcionalidades').importe>0;
+  const policy=field.dataset.ghCotizarFormato?GH_FUNC_GLOBAL166?.reglas?.PUBLICIDAD?.tipos_publicidad?.COMERCIAL:null;
+  const allowed=!!level&&ghCotizarElegibles258(id).includes(level)&&ghValorMonetario162(key,'funcionalidades').importe>0&&(!policy||policy.habilitada&&policy.niveles_habilitados.includes(level)&&policy.formatos.includes(key.slice('publicidad_'.length).toUpperCase()));
   field.disabled=!allowed;if(!allowed)field.value='0';
   const note=field.closest('label')?.querySelector('[data-gh-cotizar-niveles]');
   if(note)note.textContent='Niveles habilitados: '+(ghCotizarElegibles258(id).join(', ')||'ninguno')+(level&&!allowed?' · No disponible para este nivel':'');
@@ -5000,7 +5070,7 @@ async function ghResolverRevisionUnificada(source,tipo,id,decision){
 }
 </script>
 <script src="/plataforma/gh-terminos.js"></script>
-<script src="/plataforma/publicidad-reglas147.js?v=261"></script>
+<script src="/plataforma/publicidad-reglas147.js?v=262"></script>
 <script src="/plataforma/gh-publicidad.js"></script>
 <script src="/plataforma/gh-listados.js?v=120"></script>
 <script>window.addEventListener('message',e=>{const f=document.getElementById('empleoAdminFrame');if(e.source===f?.contentWindow&&e.data?.tipo==='alturaIframeGLD'&&Number(e.data.altura)>0){f.style.height=Math.min(30000,Number(e.data.altura))+'px';informarAltura();}});</script><script src="/plataforma/empleo-enlaces.js"></script><script src="/plataforma/cobertura-provincia.js"></script></body>

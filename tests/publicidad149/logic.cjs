@@ -66,7 +66,7 @@ function gh150Checks(html,markdown,assert){
  const read=make(range('function ghAdLeer176(','function ghAdConfigAbrir176('),['GH_PRECIOS_ESTADO162','document','ghEsAdPublicidad176','ghAdNivelesPublicitarios150','structuredClone'],[prices,dom,x=>x.asociacion_id==='publicidad',()=>[5,6],x=>JSON.parse(JSON.stringify(x))],'ghAdLeer176');
  assert.equal(JSON.stringify(read()),JSON.stringify(prices.precios.adicionales));
  amount='200';assert.equal(read().AD_TEST01.importe,200);assert.equal(JSON.stringify(read().AD_TEST02),JSON.stringify(historical));
- mode='contratacion';assert.deepEqual(read().AD_TEST01.niveles_habilitados,[6]);assert.equal(read().AD_TEST01.modalidad_cobro,mode);
+ mode='contratacion';assert.throws(()=>read(),/sin cambiar el importe ni el descuento/);amount='100';assert.deepEqual(read().AD_TEST01.niveles_habilitados,[6]);assert.equal(read().AD_TEST01.modalidad_cobro,mode);assert.equal(read().AD_TEST01.importe,100);
 }
 
 gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
