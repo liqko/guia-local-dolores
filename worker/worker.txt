@@ -941,7 +941,7 @@ function adScope254(/** @type {any} */ c,/** @type {any} */ city,/** @type {any}
  return (c?.cobertura_geografica?geoMatches260(c.cobertura_geografica,city,geoTerritory260(territory)):!c?.ciudades_ids?.length||c.ciudades_ids.includes(city))&&(!c?.ubicaciones_ids?.length||c.ubicaciones_ids.includes(place));
 }
 function adSegmentsAllowed254(/** @type {any} */ cfg,/** @type {GLDRecord228[]} */ segments,/** @type {any} */ territory=null){
- return segments.length>0&&segments.every(s=>adScope254(cfg,s.ciudad_id,s.ubicacion_id,territory));
+ return segments.length>0&&(cfg?.ciudades_sin_limite||new Set(segments.map(s=>s.ciudad_id)).size<=gldCupoRuntime202(cfg?.ciudades_max??Infinity))&&segments.every(s=>adScope254(cfg,s.ciudad_id,s.ubicacion_id,territory));
 }
 function publicityMonthV101(){return new Date(Date.now()-10800000).toISOString().slice(0,7);}
 /** @param {any} state @param {any} cfg @param {string[]} ids */
@@ -3280,9 +3280,8 @@ async function routePublicV9(ctx) {
       if(out2.status)return json(out2,out2.status);
       const settings=await gldFuncPacket166(cache,undefined,false);
       const normalized=text20(url.searchParams.get("modulo")).toUpperCase();
-      const {habilitado,cada_tarjetas}=distribution255(settings?.reglas?.PUBLICIDAD?.distribucion,normalized,text20(url.searchParams.get('ciudad_id')));
-      const config={habilitado,cada_tarjetas};
-      return publicJson({...out2,publicidades:config.habilitado?out2.publicidades:[],distribucion:config});
+      const config=distribution255(settings?.reglas?.PUBLICIDAD?.distribucion,normalized,text20(url.searchParams.get('ciudad_id')));
+      return publicJson({...out2,publicidades:config.habilitado&&config.maximo!==0?out2.publicidades:[],distribucion:config});
     }
   }
   return routePublicV7(ctx);
@@ -14078,7 +14077,7 @@ async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
  if(!Object.hasOwn(deps,KEYS.publicidad)||!Object.hasOwn(deps,GLD_FUNC_KEY166))return [];
  const distribution=deps[GLD_FUNC_KEY166]?.d;
  const section=distribution255(distribution,mod,city);
- if(section.habilitado===false)return [];
+ if(section.habilitado===false||section.maximo===0)return [];
  const places=new Set(deps[KEYS.publicidad]?.u?.[norm2(mod)]||[]);
  const rules=adRulesRoot228.GLD_AD_RULES147.section({modulo:mod});
  const rank=new Map(order.map((id,index)=>[id,index]));
@@ -17239,7 +17238,7 @@ const PUBLIC_FEATURES191 = {
    "panel":{"publicidad":{"aliases":["PUBLICIDAD","PUBLI"],
    "acciones":{"consultar":248,"crear":248,"editar":248,"eliminar":248,"publicar":248}}},
     "ruta":"/publicidad"},
-  rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:[],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
+  rebuild:rebuildPublicityAllV2,store:{prefix:'publicity:city:v2:',module:'publicity',field:'publicidades',id:'publicidad_id',collection:'publicidades'},path:'/publicidad',query:{action:'publicas',modulo:'GUIA'},field:'publicidades',id:'publicidad_id',metadata:['distribucion'],family:'ads',context:'GUIA',window:{from:'public_from',until:'public_until'},sharedKeys:[{key:KEYS.publicidad},{prefix:'publicity:contract:v101:'}],watchShared:['ads','territory'],watch:['events','activities','guide'],validity:true},
  pharmacy:{permisos:{"area":"Farmacias",
    "acciones":{"consultar":"delegable","crear":"delegable","modificar":"delegable","eliminar":"delegable","activar":"delegable","desactivar":"delegable","configurar":{"reservada":"Habilitación y ámbito comercial en la administración superior del anunciante."}},
    "rutaAdmin":"/superadmin/farmacias",
