@@ -13,7 +13,8 @@ function section(from, until, text = source) {
 function catalogFixture() {
   const worker = readFileSync('worker/worker.txt', 'utf8');
   const origin = { nivel_id: 'CONFIG_GENERAL_ANUNCIANTES', carga_comercial_sedes_max: 2 };
-  const catalogs = { prestaciones: [], niveles_anunciante: [origin] };
+  const stamp='2026-12-18T18:00:00.000000000Z',report={source_versions119:{}};
+  const catalogs = { prestaciones: [], niveles_anunciante: [origin],catalog_complete267:['prestaciones','niveles_anunciante'],catalog_source_versions267:{['niveles_anunciante/'+origin.nivel_id]:stamp} };
   const documents = new Map([['niveles_anunciante/' + origin.nivel_id, origin]]);
   const projections = new Map([['admin:catalogs:v2', catalogs], ['commerce', catalogs]]);
   const counts = { firestoreWrites: 0, kvReads: 0, kvWrites: 0, kvDeletes: 0 };
@@ -21,7 +22,7 @@ function catalogFixture() {
     section('function comparable(', '// reconstruccion/worker/modules/promos-v2.js', worker) +
     section('const GLD_PRESTACIONES_DEFAULT200=', '// PRECIOS UNIFICADOS:', worker) +
     '\n({single:saveAdminCatalogV2,batch:savePrestacionesBatch234})',
-    { KEYS: { commerce: 'commerce' }, GH_FIXED_CATALOGS169: ['prestaciones', 'niveles_anunciante'], GH_FIXED_PACKET_KEY169: 'gh-fixed',httpError:(message,status)=>Object.assign(Error(message),{status}) }
+    { KEYS: { commerce: 'commerce' }, GH_FIXED_CATALOGS169: ['prestaciones', 'niveles_anunciante'], GH_FIXED_PACKET_KEY169: 'gh-fixed',sourceStamp119:x=>x||'',httpError:(message,status)=>Object.assign(Error(message),{status}) }
   );
   const cache = {
     async get(key) { counts.kvReads++; return projections.get(key); },
@@ -29,18 +30,18 @@ function catalogFixture() {
     async del(key) { counts.kvDeletes++; projections.delete(key); }
   };
   const db = {
-    async getVersioned(collection,id){return {doc:documents.get(collection+'/'+id)||null,updateTime:'v1'};},
-    async commitPatches(entries){return entries.map(e=>{const key=e.collection+'/'+e.id;const saved={...documents.get(key),...e.patch,id:e.id};documents.set(key,saved);counts.firestoreWrites++;return saved;});},
-    async patch(collection, id, patch, { mustExist }) {
+    async getVersioned(){throw Error('Lectura Firestore ordinaria prohibida');},
+    async commitPatches(entries){return entries.map(e=>{const key=e.collection+'/'+e.id;assert.equal(e.options.updateTime??(e.options.mustNotExist?'new':''),documents.has(key)?stamp:'new');report.source_versions119[key]=stamp;const saved={...documents.get(key),...e.patch,id:e.id};documents.set(key,saved);counts.firestoreWrites++;return saved;});},
+    async patch(collection, id, patch, { updateTime,mustNotExist }) {
       const key = collection + '/' + id;
-      assert.equal(documents.has(key), mustExist);
+      assert.equal(updateTime??(mustNotExist?'new':''),documents.has(key)?stamp:'new');report.source_versions119[key]=stamp;
       const saved = { ...documents.get(key), ...patch };
       documents.set(key, saved);
       counts.firestoreWrites++;
       return saved;
     }
   };
-  return { counts, projections, save: request => (request.items?save.batch:save.single)({ cache, db, ...request }) };
+  return { counts, projections, save: request => {report.source_versions119={};return (request.items?save.batch:save.single)({ cache, db, report,...request });} };
 }
 
 async function run() {
