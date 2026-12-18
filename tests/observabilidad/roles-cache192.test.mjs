@@ -1925,3 +1925,48 @@ test('253: panel delegado conserva autorización dinámica y permite revocar un 
  assert.equal(h.rows.superadmins.get('A').asignaciones_roles.ADMINISTRADOR.activo,false);
  assert.deepEqual(h.rows.superadmins.get('A').asignaciones_roles.ADMINISTRADOR.jurisdiccion,{paises:['ARG'],provincias:[]});
 });
+
+
+test('GH 267: preparación única, baja condicionada de pertenencias, protección y revisión concurrente',async t=>{
+ const h=setup(t),raw=h.db;
+ h.rows.suscriptores.set('T',{id:'T',suscriptor_id:'T',nombre:'Titular T',mail:'t@example.invalid',activo:true,ciudad_id:'DOL',vinculos_ciudades:{DOL:{fecha:'secreto'}},clave:'NO_PERSISTIR_T'});
+ h.rows.suscriptor_favoritos=new Map([['F',{id:'F',favorito_id:'historico-distinto',suscriptor_id:'T',nombre_ref:'NO_PERSISTIR_F'}]]);
+ h.rows.suscriptor_identidades=new Map([['I',{id:'I',suscriptor_id:'T',provider:'NO_PERSISTIR_I'}],['MARCADOR',{id:'MARCADOR',ready:true}]]);
+ const report={operations:{},source_versions119:{}},env={...h.env,__gldRequestReport119:report};
+ const stamps=new Map();let seq=0;
+ const revision=()=>new Date(Date.UTC(2026,11,18,20,0,seq++)).toISOString().replace('.000Z','.000000000Z');
+ for(const [c,rows] of Object.entries(h.rows))for(const id of rows.keys())stamps.set(c+'/'+id,revision());
+ const publish=(c,id,stamp)=>{stamps.set(c+'/'+id,stamp);report.source_versions119[c+'/'+id]=stamp;};
+ const check=(c,id,o={})=>{if(o.updateTime)assert.equal(o.updateTime,stamps.get(c+'/'+id));if(o.mustNotExist)assert(!h.rows[c].has(id));};
+ const db={...raw,async listCollection(c){const rows=await raw.listCollection(c);for(const row of rows)publish(c,row.id,stamps.get(c+'/'+row.id));return rows;},
+  async get(c,id){const row=await raw.get(c,id);if(row)publish(c,id,stamps.get(c+'/'+id));return row;},
+  async patch(c,id,patch,options){check(c,id,options);const row=await raw.patch(c,id,patch,options);publish(c,id,revision());return row;},
+  async commitPatches(entries){for(const e of entries)check(e.collection,e.id,e.options);const rows=await raw.commitPatches(entries);for(const e of entries)publish(e.collection,e.id,revision());return rows;}};
+ const state={storage:{sql:{exec(statement,...args){const p=h.sql.prepare(statement);if(p.columns().length)return p.all(...args);const result=p.run(...args);return Object.assign([],{rowsWritten:result.changes});}},transactionSync(fn){h.sql.exec('BEGIN');try{const result=fn();h.sql.exec('COMMIT');return result;}catch(e){h.sql.exec('ROLLBACK');throw e;}}}};
+ const authority=new worker.PrivateRoles192(state,env),run=command=>authority.execute(command,db,env);
+ await run({kind:'prepare-authorization'});await run({kind:'prepare-relations'});
+ const prior=h.calls.length;await assert.rejects(run({kind:'status267',sid:'T'}),/preparación autorizada/);assert.equal(h.calls.length,prior);
+ assert.equal((await run({kind:'prepare-status267'})).recovery267,'subscriber-status-index');
+ const baseline=h.calls.length;
+ assert.equal((await run({kind:'status267',sid:'A'})).protectedAccount,true);
+ assert.equal((await run({kind:'status267',sid:'NO_EXISTE'})).doc,null);
+ const snapshot=()=>run({kind:'status267',sid:'T',members:true});
+ const opts=(row,operation)=>({updateTime:row.updateTime,status267:true,statusActor267:{sid:'P',role:'SUPERADMIN_PRINCIPAL',profile:'',accessRevision:'',roleRevision:'',operation}});
+ const original=await snapshot();assert.deepEqual(original.members.map(m=>m.id).sort(),['F','I']);
+ await run({kind:'patch',collection:'suscriptores',id:'T',patch:{activo:false,suspendido_gh:true},options:opts(original,'suspender')});
+ const suspended=await snapshot();assert.equal(suspended.doc.activo,false);assert.notEqual(suspended.updateTime,original.updateTime);
+ await run({kind:'patch',collection:'suscriptores',id:'T',patch:{activo:true,suspendido_gh:false},options:opts(suspended,'restablecer')});
+ const reopened=await snapshot();assert.equal(reopened.doc.activo,true);
+ const denied={...opts(reopened,'suspender'),statusActor267:{sid:'A',role:'ADMIN_LOCAL',profile:'ADMINISTRADOR',accessRevision:'vieja',roleRevision:'vieja',operation:'suspender'}};
+ const beforeDenial=h.writes.length;await assert.rejects(run({kind:'patch',collection:'suscriptores',id:'T',patch:{activo:false,suspendido_gh:true},options:denied}),/facultades cambiaron/);assert.equal(h.writes.length,beforeDenial);
+ await run({kind:'commitPatches',entries:[{collection:'suscriptor_favoritos',id:'F2',patch:{suscriptor_id:'T',nombre_ref:'NO_PERSISTIR_F2'},options:{mustNotExist:true}}]});
+ const remove=copy=>run({kind:'commitPatches',entries:[...copy.members,{collection:'suscriptores',id:'T',remove:true,options:opts(copy,'eliminar')}]});
+ const beforeRace=h.writes.length;await assert.rejects(remove(reopened),/pertenencias de la cuenta cambiaron/);assert.equal(h.writes.length,beforeRace);
+ const current=await snapshot();assert.equal(current.members.length,3);
+ const stored=JSON.stringify(h.sql.prepare('SELECT value FROM gh_roles192_rows UNION ALL SELECT value FROM gh_roles192_meta').all());
+ assert(!stored.includes('NO_PERSISTIR'));assert(!stored.includes('secreto'));assert(!stored.includes('historico-distinto'));
+ await remove(current);assert.equal((await snapshot()).doc,null);assert.equal(h.rows.suscriptor_favoritos.size,0);assert.equal(h.rows.suscriptor_identidades.size,1);assert(h.rows.suscriptor_identidades.has('MARCADOR'));
+ assert.equal((await worker.subscriberSessionState(env,'T')).deleted,true);
+ await assert.rejects(run({kind:'commitPatches',entries:[{collection:'suscriptor_favoritos',id:'F3',patch:{suscriptor_id:'T'},options:{mustNotExist:true}}]}),/cuenta ya no existe/);
+ assert.equal(h.calls.length,baseline,'consultas y mutaciones ordinarias sin lectura de origen');
+});
