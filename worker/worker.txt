@@ -77,7 +77,7 @@ const WORKER_VERSION = '267';
 /** @typedef {GLDRecord228 & {actualizado_en:string,actualizado_por:string,nivel?:string,subnivel?:string,aprobado?:boolean,verificado?:boolean,gold?:boolean,funcionalidades?:string[],publi?:boolean,funcionalidades_config?:Record<string,GLDFeatureConfig228>,turnos_farma?:string,farmacias_ciudades?:string[],efemerides_todas_ciudades?:boolean,efemerides_ciudades?:string[],efemerides_todas_provincias?:boolean,efemerides_provincias?:string[]}} GLDCommercialPatch228 */
 /** @typedef {GLDRecord228 & {nombre:string,activo:boolean,contratable:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number,ciudades?:Record<string,unknown>}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
 /** @typedef {{efemeride_id:string,tipo:string,pais_id:string,provincia_id:string,ciudad_id:string,tipo_fecha:string,nombre:string,descripcion:string,imagen:string,activo:boolean,origen:string,mes?:number,dia?:number,semana_mes?:number|'ULTIMA',dia_semana?:string,actualizado_en?:string,creado_en?:string,creado_por?:string}} GLDEfemeride228 */
-/** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,subscriberId?:string,quotaReceiptOnly?:boolean,status267?:boolean,[PUBLICATION_AUTHORITY_WRITE]?:true}} GLDWriteOptions228 */
+/** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,subscriberId?:string,quotaReceiptOnly?:boolean,status267?:boolean,statusActor267?:{sid:string,role:string,profile:string,accessRevision:string,roleRevision:string,operation:string},[PUBLICATION_AUTHORITY_WRITE]?:true}} GLDWriteOptions228 */
 /** @typedef {{revision?:number,reglas?:Record<string,GLDFunctionSettings231|undefined>}} GLDFreeRulesPacket228 */
 /** @typedef {{operation:string,collection:string,field?:string,calls:number,documents_returned:number,failures:number}} GLDOperationCounter228 */
 /** @typedef {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups?:Record<string,number>,read_groups?:Record<string,number>}} GLDKvCounter228 */
@@ -9816,25 +9816,25 @@ async function routeAdminV8(ctx) {
     if(!subscriberOperations252.includes(op)||!principal&&!auth.permisos?.acciones?.includes('Suscriptores.'+op))
       return json({success:false,message:'Operación no autorizada.'},403);
     if(!sid||sid.includes('/')||sid===auth.sid||body.confirmacion!==sid)return json({success:false,message:'Confirmá el identificador de otra cuenta.'},400);
-    const {doc:row,updateTime,protectedAccount,members}=await roleActor192(env,{kind:'status267',sid,members:op==='eliminar'});
+    const {doc:row,updateTime,protectedAccount,members,linked,mail}=await roleActor192(env,{kind:'status267',sid,members:op==='eliminar'});
     if(!row||!updateTime)return json({success:false,message:'Cuenta no disponible.'},404);
     const cities=[...Object.keys(row.vinculos_ciudades||{}),row.ciudad_id,row.ciudad_origen_id,row.ciudad_predeterminada_id].filter(Boolean);
     if(!principal&&(!cities.length||cities.some(city=>!auth.ciudades.includes(String(city)))))
       return json({success:false,message:'Cuenta fuera de tu jurisdicción.'},403);
     if(protectedAccount)
       return json({success:false,message:'Cuenta administrativa protegida.'},403);
+    const options={updateTime,status267:true,statusActor267:{sid:String(auth.sid),role:String(auth.rol),profile:String(auth.perfil||''),accessRevision:String(auth.access_revision||''),roleRevision:String(auth.role_revision||''),operation:op}};
     if(op==='eliminar'){
-      if((await db.queryEqual('suscriptor_anunciante','suscriptor_id',sid,1)).length)
+      if(linked)
         return json({success:false,message:'Resolvé primero las relaciones con anunciantes.'},409);
       if(!Array.isArray(members))throw httpError('Falta confirmar las pertenencias de la cuenta.',503);
-      await db.commitPatches([...members,{collection:'suscriptores',id:sid,remove:true,options:{updateTime,status267:true}}]);
-      await revokeSubscriberSessions(env,sid,{deleted:true});
+      await db.commitPatches([...members,{collection:'suscriptores',id:sid,before:{...row,mail},remove:true,options}]);
+      await favoriteProjectionCommand(env,sid,{action:'invalidate'});
       await removeSubscriberIndexV2({cache,subscriberId:sid});
     }else{
       const activo=op==='restablecer';
       if(activo&&!row.suspendido_gh||!activo&&!subscriberEligible155(row))return json({success:false,message:'El estado actual no admite esta operación.'},409);
-      await db.patch('suscriptores',sid,{activo,suspendido_gh:!activo},{updateTime,status267:true});
-      if(!activo)await revokeSubscriberSessions(env,sid);
+      await db.patch('suscriptores',sid,{activo,suspendido_gh:!activo},options);
     }
     return json({success:true,suscriptor_id:sid,action:op,activo:op==='restablecer'});
   }
@@ -11582,11 +11582,12 @@ class PrivateRoles192 {
   if(!marker)return;
   // A source response may have been lost. Reconcile affected records, never
   // repeat the original mutation, and block reads if reconciliation fails.
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string}}[]} */
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string}[]} */
   const refs=JSON.parse(marker.value);
   const rows=[];
   for(const ref of refs){
    const row=await db.get(ref.c,ref.id);
+   if(ref.status267==='eliminar'&&!row)await revokeSubscriberSessions(env,ref.id,{deleted:true});
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
@@ -11774,7 +11775,10 @@ class PrivateRoles192 {
     throw httpError('La copia de cuentas requiere preparación autorizada.',503);
    const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
    if(!stored)return {doc:null};
-   return {...JSON.parse(stored.value),protectedAccount,...(body.members&&!protectedAccount?{members:this.accountMembers267(sid)}:{})};
+   if(!body.members||protectedAccount)return {...JSON.parse(stored.value),protectedAccount};
+   const linked=this.readRelations192({sid}).rows.length>0;
+   const record=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
+   return {...JSON.parse(stored.value),protectedAccount,linked,mail:record?JSON.parse(record.value)?.mail||'':'',...(linked?{}:{members:this.accountMembers267(sid)})};
   }
   await this.recover(db,env);
   if(body.kind==='write-admin-assignment'){
@@ -11838,15 +11842,24 @@ class PrivateRoles192 {
   const entries=body.kind==='commitPatches'?body.entries:[{collection:body.collection,id:body.id}];
   for(const e of body.kind==='commitPatches'?body.entries:[body]){
    if(e.collection==='suscriptores'&&e.options?.status267){
+    const actor=e.options.statusActor267;
+    if(!actor||actor.sid===e.id||!subscriberOperations252.includes(actor.operation))throw httpError('Operación de cuenta no autorizada.',403);
+    if(actor.role!=='SUPERADMIN_PRINCIPAL'){
+     const policy=this.readRolePolicy155(),assignment=roleAssignment155(this.readAdminAssignment155(actor.sid),actor.profile);
+     const action='Suscriptores.'+actor.operation;
+     if(actor.role!=='ADMIN_LOCAL'||!assignment||assignment.activo!==true||String(assignment.access_revision||'')!==actor.accessRevision||String(policy.revision||'')!==actor.roleRevision||!assignedRoleActions155(assignment.permisos||{}).includes(action)||!roleActions155(policy,actor.profile).includes(action))
+      throw httpError('Las facultades cambiaron durante la operación.',403);
+    }
     if(this.readAdminAssignment155(e.id))throw httpError('Cuenta administrativa protegida.',403);
     const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+e.id)[0];
     if(!previous||JSON.parse(previous.value).updateTime!==e.options.updateTime)throw httpError('La cuenta cambió.',409);
     if(body.kind==='commitPatches'){
+     if(actor.operation!=='eliminar'||!e.remove)throw httpError('Operación de cuenta inválida.',403);
      if(this.readRelations192({sid:e.id}).rows.length)throw httpError('La cuenta tiene vínculos.',409);
      const expected=this.accountMembers267(e.id),actual=body.entries.filter(entry=>ACCOUNT_MEMBERS267.has(entry.collection));
      if(actual.length!==expected.length||expected.some(member=>!actual.some(entry=>entry.remove&&entry.collection===member.collection&&entry.id===member.id&&entry.options?.updateTime===member.options.updateTime)))
       throw httpError('Las pertenencias de la cuenta cambiaron.',409);
-    }
+    }else if(body.kind!=='patch'||actor.operation==='eliminar'||body.patch.activo!==(actor.operation==='restablecer')||body.patch.suspendido_gh!==(actor.operation==='suspender'))throw httpError('Operación de cuenta inválida.',403);
    }
   }
   // Una alta concurrente no puede recrear pertenencias de una cuenta eliminada.
@@ -11861,6 +11874,11 @@ class PrivateRoles192 {
    }
   }
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
+  const statusChange=body.kind==='commitPatches'?body.entries.find(e=>e.collection==='suscriptores'&&e.options?.status267):body.kind==='patch'&&body.collection==='suscriptores'&&body.options?.status267?body:null;
+  if(statusChange){
+   const ref=refs.find(r=>r.c==='suscriptores'&&r.id===statusChange.id);
+   if(ref)Object.assign(ref,{status267:statusChange.options.statusActor267.operation});
+  }
   if(!refs.length&&!body.revoke)throw Error('La operación no corresponde al almacén privado');
   const revoke=new Set(body.revoke?.sids||[]);
   // JSON between Worker and role actor drops symbol keys. Restore only
@@ -11898,8 +11916,10 @@ class PrivateRoles192 {
   // fail its final check. A login holding the new one can only see the confirmed
   // projection, or get 503 while an uncertain source write awaits recovery.
   for(const sid of revoke)await revokeSubscriberSessions(env,sid);
+  if(statusChange&&statusChange.options.statusActor267.operation!=='restablecer'&&!revoke.has(statusChange.id))await revokeSubscriberSessions(env,statusChange.id);
   // No passwords, request bodies or auth tokens are persisted in the intent.
   const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
+  if(statusChange?.options.statusActor267.operation==='eliminar')await revokeSubscriberSessions(env,statusChange.id,{deleted:true});
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
    for(const ref of refs)if(ref.c==='suscriptores'){
@@ -14265,6 +14285,12 @@ function withAuthCacheV58(db,env){
    const result=await db.commitPatches(entries);
    for(let i=0;i<entries.length;i++){
     const e=entries[i],row=result[i];
+    if(e.collection==='suscriptores'&&e.remove&&e.options?.status267){
+     const old=await previous(e.id,true),mail=old.row?.mail||e.before?.mail;
+     if(mail)await put(await mailKey(mail),{deleted:true});
+     await put(sidKey(e.id),{deleted:true});rawRows.delete(text(e.id));
+     continue;
+    }
     if(e.collection!=='suscriptores'||!row||!e.patch?.mail_canonico||!(e.options?.mustNotExist||e.patch?.federated_link_updated_at))continue;
     await store(row);await syncSubscriberDirectory195(env,e.before||null,row);rawRows.set(text(e.id),row);
    }
