@@ -10225,6 +10225,7 @@ function gldPreciosNormalizar162(input,strict=false){
 /** @param {{cache:GLDReadWriteCache231,db:GLDSourceDb228,reconstruir?:boolean}} options */
 async function gldLeerPrecios162({cache,db,reconstruir=false}){
  const packet=await cache.get(GLD_PRECIOS_CLAVE162);
+ if(packet?.source_pending===true)throw httpError('La copia comercial requiere recuperación.',503);
  if(packet?.precios)return packet;
  if(!reconstruir)return {revision:0,precios:gldPreciosNormalizar162(null)};
  const saved=await db.get('planes_precios','CATALOGO');
@@ -10240,17 +10241,64 @@ function gldPreciosPublicos162(p){
  for(const key of Object.keys(p.funcionalidades))if(p.funcionalidades[key].publico)result.funcionalidades[key]=p.funcionalidades[key].importe;
  return result;
 }
-/**
- * @param {GLDSourceDb228} db @param {string} collection @param {string} id
- * @param {GLDRecord228} packet @param {Awaited<ReturnType<GLDSourceDb228['getVersioned']>>} version
+/** Revisión de fuente en el mismo paquete vigente, nunca inferida de la fecha de aplicación.
+ * @param {any} packet
  */
-async function commercialPatch254(db,collection,id,packet,version){
+function commercialVersion267(packet){
+ if(!packet||packet.source_pending===true||!Object.hasOwn(packet,'source_update_time')||
+    (packet.source_update_time!==null&&!sourceStamp119(packet.source_update_time)))
+  throw httpError('La revisión de la copia comercial no está preparada. Utilizá la recuperación comercial autorizada.',503);
+ return packet.source_update_time;
+}
+/** @param {any} packet @param {string} field */
+function commercialReady267(packet,field){
+ if(!packet||packet.source_pending===true||!Number.isSafeInteger(packet.revision)||
+    (field&&!packet[field]))throw httpError('La copia comercial vigente no está disponible. Utilizá la recuperación autorizada.',503);
+ return packet;
+}
+/** @param {GLDReadWriteCache231} cache @param {string} key @param {string} field */
+async function commercialRead267(cache,key,field){
+ return commercialReady267(await cache.get(key),field);
+}
+/** @param {GLDSourceDb228} db @param {GLDCachePort228} cache @param {GLDReport228} report
+ * @param {string} key @param {string} collection @param {string} id
+ * @param {GLDRecord228} packet @param {GLDRecord228} previous
+ */
+async function commercialPatch254(db,cache,report,key,collection,id,packet,previous){
+ const updateTime=commercialVersion267(previous);
+ // Una operación interrumpida nunca deja una copia antigua como confirmada.
+ await cache.put(key,{...previous,source_pending:true});
  try{
-  await db.patch(collection,id,packet,version.updateTime?{updateTime:version.updateTime}:{mustNotExist:true});
+  await db.patch(collection,id,packet,updateTime?{updateTime}:{mustNotExist:true});
  }catch(error){
-  if(!/ALREADY_EXISTS|FAILED_PRECONDITION|409|412/.test(errorMessage227(error)))throw error;
-  throw httpError('La configuración cambió durante el guardado. Recargá la edición.',409);
+  if(!/ALREADY_EXISTS|FAILED_PRECONDITION|409|412|cambio simultáneo/.test(errorMessage227(error)))throw error;
+  throw httpError('La configuración cambió durante el guardado. Recuperá la edición vigente.',409);
  }
+ const stamp=report.source_versions119?.[collection+'/'+id];
+ if(!sourceStamp119(stamp))throw httpError('Guardado pendiente de confirmar en la copia privada. Recuperá la configuración.',503);
+ await cache.put(key,{...packet,source_update_time:stamp});
+}
+/** Preparación excepcional, dentro del mismo coordinador y sobre las mismas keys.
+ * @param {GLDSyncPorts231} ports
+ */
+async function recoverCommercial267({db,cache}){
+ const specs=[
+  {key:GLD_PRECIOS_CLAVE162,collection:'planes_precios',id:'CATALOGO',normalize:(/** @type {any} */ doc)=>({revision:doc?.revision??0,precios:gldPreciosNormalizar162(doc?.precios)})},
+  {key:GLD_FUNC_KEY166,collection:'configuracion_plataforma',id:'FUNCIONALIDADES',normalize:(/** @type {any} */ doc)=>({revision:doc?.revision??0,reglas:doc?.reglas||{}})},
+  {key:GLD_COEF_KEY173,collection:'configuracion_plataforma',id:'COEFICIENTES_COMERCIALES',normalize:coefficientPacket256}
+ ];
+ let recovered=0;
+ for(const spec of specs){
+  const existing=await cache.get(spec.key);
+  try{commercialVersion267(existing);continue;}catch(error){if(errorStatus227(error)!==503)throw error;}
+  const version=await db.getVersioned(spec.collection,spec.id);
+  if(version.doc&&!sourceStamp119(version.updateTime))throw httpError('La fuente no devolvió una revisión válida.',503);
+  const packet=spec.normalize(version.doc);
+  if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw httpError('La revisión comercial no es válida.',503);
+  await cache.put(spec.key,{...packet,source_update_time:version.doc?version.updateTime:null});
+  recovered++;
+ }
+ return {success:true,recovered};
 }
 /** Aplica exclusivamente los campos editados en Publicidad sobre la fuente vigente.
  * @param {GLDPriceCatalog228} current @param {unknown} raw
@@ -10291,10 +10339,8 @@ async function gldRutaPreciosAdmin162(ctx){
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
   if(new URL(request.url).searchParams.get('editor')==='publicidad'){
-   const version=await db.getVersioned('planes_precios','CATALOGO');
-   const revision=version.doc?.revision??0;
-   if(!Number.isSafeInteger(revision))throw httpError('La fuente comercial no contiene una revisión válida.',503);
-   return json({success:true,revision,precios:gldPreciosNormalizar162(version.doc?.precios),source:'commercial-current'});
+   const packet=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');
+   return json({success:true,revision:packet.revision,precios:packet.precios,source:'commercial-current'});
   }
   const fixed=await ghConfirmedFixed195(env);
   const packet=fixed.precios;
@@ -10305,19 +10351,24 @@ async function gldRutaPreciosAdmin162(ctx){
  if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente'},403);
  let body;
  try{body=await objectBody227(request);}catch(_){return json({success:false,message:'JSON inválido'},400);}
+ if(cache.catalogAction245){const result=await cache.catalogAction245('prices',{body});return json(result.data,result.status);}
+ return saveCommercialPrices267({db,cache,report:ctx.report,body});
+}
+/** @param {GLDSyncPorts231 & {report:GLDReport228,body:any}} ports */
+async function saveCommercialPrices267({db,cache,report,body}){
  const selective=Object.hasOwn(body,'cambios_publicidad');
  if(selective&&Object.hasOwn(body,'precios'))return json({success:false,message:'Enviá sólo los cambios de Publicidad.'},400);
  let next;
  if(!selective)try{next=gldPreciosNormalizar162(body?.precios,true);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
- const version=await db.getVersioned('planes_precios','CATALOGO');
- const current={revision:version.doc?.revision??0,precios:gldPreciosNormalizar162(version.doc?.precios)};
+ const previous=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');
+ const current={revision:previous.revision,precios:gldPreciosNormalizar162(previous.precios)};
  if(!Number.isSafeInteger(body?.revision)||body.revision!==current.revision)
   return json({success:false,message:'Los importes cambiaron en otra sesión. Actualizá antes de guardar.',revision:current.revision},409);
  if(selective)try{next=publicidadPriceChanges265(current.precios,body.cambios_publicidad);}catch(e){return json({success:false,message:errorMessage227(e)},400);}
  else if(!Object.hasOwn(body.precios,'texto_comercial'))next.texto_comercial=current.precios.texto_comercial;
  const changed=Object.keys(next.funcionalidades).filter(k=>!GLD_PRECIOS_FUNC162.includes(k)&&!GLD_BUSINESS143.equal(next.funcionalidades[k],current.precios.funcionalidades[k]));
  if(changed.length){
-  const services=services256((await ghConfirmedFixed195(env)).reglas?.reglas);
+  const services=services256((await commercialRead267(cache,GLD_FUNC_KEY166,'reglas')).reglas);
   if(changed.some(k=>!services.some(s=>s.key===k&&s.id!=='PUBLICIDAD')))throw httpError('Funcionalidad comercial desconocida.',400);
  }
  for(const [k,v] of Object.entries(current.precios.funcionalidades))if(!Object.hasOwn(next.funcionalidades,k))next.funcionalidades[k]=v;
@@ -10331,10 +10382,9 @@ async function gldRutaPreciosAdmin162(ctx){
   return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0,...(selective?{precios:current.precios}:{})});
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};
  // Un único PATCH Firestore sobre un único documento, independientemente de los 11 importes.
- await commercialPatch254(db,'planes_precios','CATALOGO',packet,version);
- await cache.put(GLD_PRECIOS_CLAVE162,packet);
+ await commercialPatch254(db,cache,report,GLD_PRECIOS_CLAVE162,'planes_precios','CATALOGO',packet,previous);
  await cache.del(GH_FIXED_PACKET_KEY169);
- return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:1,...(selective?{precios:next}:{})});
+ return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:2,...(selective?{precios:next}:{})});
 }
 
 
@@ -10383,6 +10433,7 @@ const GLD_FUNC_NUMERIC_FIELDS168={"EVENTOS_FREE":["altas_mensuales_max","activas
 
 async function gldFuncPacket166(/** @type {GLDReadWriteCache231} */ cache,/** @type {Pick<GLDSourceDb228,'get'>|undefined} */ db,withFallback=false){
  const packet=await cache.get(GLD_FUNC_KEY166);
+ if(packet?.source_pending===true)throw httpError('La copia comercial requiere recuperación.',503);
  if(packet&&packet.reglas)return packet;
  if(!withFallback)return {revision:0,reglas:{}};
  if(!db)throw Error('Falta la fuente de configuración de funcionalidades.');
@@ -10620,11 +10671,11 @@ async function gldFuncEndpoint166(ctx){
   if(cities.some(id=>!validCities.has(id)))throw httpError('Ciudad de distribución desconocida.',400);
  }
  if(cache.catalogAction245){const result=await cache.catalogAction245('functional',{body,reglas});return json(result.data,result.status);}
- return saveFunctionalSettings245({db,cache,body,reglas});
+ return saveFunctionalSettings245({db,cache,body,reglas,report:ctx.report});
 }
-/** @param {GLDSyncPorts231 & {body:GLDRecord228,reglas:ReturnType<typeof gldFuncValidate166>}} options */
-async function saveFunctionalSettings245({db,cache,body,reglas}){
- const old=await gldFuncPacket166(cache,db,true);
+/** @param {GLDSyncPorts231 & {body:GLDRecord228,reglas:ReturnType<typeof gldFuncValidate166>,report:GLDReport228}} options */
+async function saveFunctionalSettings245({db,cache,body,reglas,report}){
+ const old=await commercialRead267(cache,GLD_FUNC_KEY166,'reglas');
  if(!Number.isSafeInteger(body.revision)||body.revision!==old.revision)return json({success:false,message:'Configuración modificada en otra sesión. Volvé a cargar.',revision:old.revision},409);
  // Un cliente anterior que no envía el atributo no revoca una habilitación confirmada.
  const input=/** @type {Record<string,any>} */ (body.reglas);
@@ -10635,8 +10686,7 @@ async function saveFunctionalSettings245({db,cache,body,reglas}){
  const oldNames=Object.fromEntries(Object.entries(old.reglas).map(([id,row])=>[id,[row.nombre,row.activo]]));
  const nextNames=Object.fromEntries(Object.entries(reglas).map(([id,row])=>[id,[row.nombre,row.activo]]));
  const nombresCambiaron=JSON.stringify(oldNames)!==JSON.stringify(nextNames);
- await db.patch('configuracion_plataforma','FUNCIONALIDADES',next,{});
- await cache.put(GLD_FUNC_KEY166,next);
+ await commercialPatch254(db,cache,report,GLD_FUNC_KEY166,'configuracion_plataforma','FUNCIONALIDADES',next,old);
  // Sólo actualizar las copias de catálogos cuando cambian nombres o estados.
  if(nombresCambiaron){
  const admin=await cache.get('admin:catalogs:v2')||{};
@@ -10908,6 +10958,7 @@ async function waitAd255(/** @type {any} */ ctx,/** @type {any} */ auth,/** @typ
 /** @param {{cache:Pick<GLDCachePort228,'get'|'put'>,db:Pick<GLDSourceDb228,'get'>}} options */
 async function gldCoefRead173({cache,db}){
  const found=await cache.get(GLD_COEF_KEY173);
+ if(found?.source_pending===true)throw httpError('La copia comercial requiere recuperación.',503);
  if(Number.isSafeInteger(found?.revision))return coefficientPacket256(found);
  const saved=await db.get('configuracion_plataforma','COEFICIENTES_COMERCIALES');
  const normalized=coefficientPacket256(saved);
@@ -10931,18 +10982,8 @@ async function gldCoefAdmin173(ctx){
   }
   if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
   let payload;try{payload=await objectBody227(request)}catch(_){return json({success:false,message:'JSON inválido'},400)}
-  let progresivo,topes;try{if(Object.keys(payload).some(k=>!['revision','topes','progresivo'].includes(k)))throw Error('Configuración de descuentos no vigente.');topes=discountCaps257(payload?.topes,true);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
-  const version=await db.getVersioned('configuracion_plataforma','COEFICIENTES_COMERCIALES');
-  const prev=coefficientPacket256(version.doc);
-  if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
-   return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
-  if(!Object.hasOwn(payload,'progresivo'))throw httpError('Confirmá explícitamente la regla por importe.',400);
-  if(prev.configured&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
-   return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
-  const next={revision:prev.revision+1,topes,progresivo,configured:true,actualizado_en:new Date().toISOString()};
-  await commercialPatch254(db,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,version);
-  await cache.put(GLD_COEF_KEY173,next);
-  return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
+  if(cache.catalogAction245){const result=await cache.catalogAction245('coefficients',{payload});return json(result.data,result.status);}
+  return saveCommercialCoefficients267({db,cache,report:ctx.report,payload});
  }
  if(path!=='/superadmin/sales/quote')return json({success:false,message:'Ruta inexistente'},404);
  if(request.method!=='POST')return json({success:false,message:'Método no permitido'},405);
@@ -10963,6 +11004,20 @@ async function gldCoefAdmin173(ctx){
  }
  const availability=await availability255(ctx,{...body,accion:undefined},auth,fixed,ledger,aid);
  return json({...data,disponibilidad:availability,disponible:availability.every(x=>x.disponible)});
+}
+/** @param {GLDSyncPorts231 & {report:GLDReport228,payload:any}} ports */
+async function saveCommercialCoefficients267({db,cache,report,payload}){
+  let progresivo,topes;try{if(Object.keys(payload).some(k=>!['revision','topes','progresivo'].includes(k)))throw Error('Configuración de descuentos no vigente.');topes=discountCaps257(payload?.topes,true);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
+  const previous=await commercialRead267(cache,GLD_COEF_KEY173,'');
+  const prev=coefficientPacket256(previous);
+  if(!Number.isSafeInteger(payload?.revision)||payload.revision!==prev.revision)
+   return json({success:false,message:'La tabla cambió en otra sesión. Recargá la configuración.',revision:prev.revision},409);
+  if(!Object.hasOwn(payload,'progresivo'))throw httpError('Confirmá explícitamente la regla por importe.',400);
+  if(prev.configured&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
+   return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
+  const next={revision:prev.revision+1,topes,progresivo,configured:true,actualizado_en:new Date().toISOString()};
+  await commercialPatch254(db,cache,report,GLD_COEF_KEY173,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,previous);
+  return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
 }
 /** @param {GLDActorEnvironment231} env @param {Awaited<ReturnType<typeof objectBody227>>} body */
 async function commercialQuote254(env,body,/** @type {any} */ confirmed=null){
@@ -15569,8 +15624,8 @@ class PrivateDaily195 {
     if(!valid||row.published!==1)throw Error('Primero recuperá la edición privada del corte vigente.');
     const env=observeKv117(this.env,report),cache=createCache(env),db=observeDbV41(createDb(env),report);
     const fixed=valid.admin.fixed;
-    if(!Number.isSafeInteger(fixed.coeficientes?.revision))
-     fixed.coeficientes=await gldCoefRead173({cache,db});
+    await cache.catalogAction245('commercial-recovery',{});
+    fixed.coeficientes=coefficientPacket256(await commercialRead267(cache,GLD_COEF_KEY173,''));
     fixed.cobertura_publicidad_destinos??=GLD_COBERTURA_DESTINOS183;
     const encoded=JSON.stringify(valid);
     if(!validPrivateEdition195(valid,cutoff)||new TextEncoder().encode(encoded).length>1800000)throw Error('No se pudo completar la edición privada.');
@@ -17164,7 +17219,10 @@ class GldPublicCache119 {
      case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items});break;
      case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items});break;
      case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId});break;
-     case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas});value={status:response.status,data:await response.json()};break;}
+     case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas,report});value={status:response.status,data:await response.json()};break;}
+     case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report});value={status:response.status,data:await response.json()};break;}
+     case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report});value={status:response.status,data:await response.json()};break;}
+     case 'commercial-recovery':value=await recoverCommercial267({db,cache});break;
      default:throw httpError('Acción de catálogo inválida.',400);
     }
    }
@@ -20240,6 +20298,7 @@ async function projectCommercialCatalog232(env,prepareTerms=null){
  const path='/catalogs/public/guide',url=new URL(path,'https://public-cache.internal');
  const cache=createCache(env),keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
  const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
+ if(prices?.source_pending===true||settings?.source_pending===true)throw Error('La configuración comercial requiere recuperación.');
  if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
     !prices?.precios||!settings?.reglas||!admin)throw Error('Falta una fuente comercial preparada para el corte.');
  const terms=prepareTerms?await prepareTerms(admin,commerce):(Array.isArray(commerce.terminos_busqueda)?commerce.terminos_busqueda:admin.terminos_busqueda);
