@@ -9623,6 +9623,7 @@ async function rebuildAllReadModelsV2({ env, request: request2, db, cache }) {
     throw new Error(territory.message || "No se pudo reconstruir Territorio.");
   }
   await roleActor192(env,{kind:'prepare-relations'});
+  await roleActor192(env,{kind:'prepare-status267'});
   await roleActor192(env,{kind:'prepare-support267'});
   await cache.catalogAction245('sync-support',{});
   await roleActor192(env,{kind:'prepare-authorization'});
@@ -9810,7 +9811,7 @@ async function routeAdminV8(ctx) {
     if(!subscriberOperations252.includes(op)||!principal&&!auth.permisos?.acciones?.includes('Suscriptores.'+op))
       return json({success:false,message:'Operación no autorizada.'},403);
     if(!sid||sid.includes('/')||sid===auth.sid||body.confirmacion!==sid)return json({success:false,message:'Confirmá el identificador de otra cuenta.'},400);
-    const {doc:row,updateTime,protectedAccount}=await roleActor192(env,{kind:'status267',sid});
+    const {doc:row,updateTime,protectedAccount,members}=await roleActor192(env,{kind:'status267',sid,members:op==='eliminar'});
     if(!row||!updateTime)return json({success:false,message:'Cuenta no disponible.'},404);
     const cities=[...Object.keys(row.vinculos_ciudades||{}),row.ciudad_id,row.ciudad_origen_id,row.ciudad_predeterminada_id].filter(Boolean);
     if(!principal&&(!cities.length||cities.some(city=>!auth.ciudades.includes(String(city)))))
@@ -9820,12 +9821,8 @@ async function routeAdminV8(ctx) {
     if(op==='eliminar'){
       if((await db.queryEqual('suscriptor_anunciante','suscriptor_id',sid,1)).length)
         return json({success:false,message:'Resolvé primero las relaciones con anunciantes.'},409);
-      const favorites=await db.queryEqual('suscriptor_favoritos','suscriptor_id',sid,500);
-      const identities=await db.queryEqual(SUBSCRIBER_IDENTITIES240,'suscriptor_id',sid,100);
-      const related=[...favorites.map(r=>({collection:'suscriptor_favoritos',id:String(r.favorito_id||r.id||''),remove:true})),
-       ...identities.map(r=>({collection:SUBSCRIBER_IDENTITIES240,id:String(r.id||''),remove:true}))];
-      if(related.length>=500||identities.length===100||related.some(r=>!r.id))return json({success:false,message:'La baja excede el límite de escritura segura.'},409);
-      await db.commitPatches([...related,{collection:'suscriptores',id:sid,remove:true,options:{updateTime,status267:true}}]);
+      if(!Array.isArray(members))throw httpError('Falta confirmar las pertenencias de la cuenta.',503);
+      await db.commitPatches([...members,{collection:'suscriptores',id:sid,remove:true,options:{updateTime,status267:true}}]);
       await revokeSubscriberSessions(env,sid,{deleted:true});
       await removeSubscriberIndexV2({cache,subscriberId:sid});
     }else{
@@ -11454,18 +11451,21 @@ async function gldCerrarContrato185(ctx){
 const RELATION_SOURCE192=new Set(['suscriptor_anunciante','anunciantes_administracion']);
 const ROLE_POLICY_ID155='roles_permisos_v155';
 const SUPPORT_SOURCE267=new Set(['solicitudes_soporte','solicitudes_soporte_mensajes']);
-const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267]);
+const ACCOUNT_MEMBERS267=new Set(['suscriptor_favoritos',SUBSCRIBER_IDENTITIES240]);
+const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
 /** @param {GLDRecord228|null|undefined} row */
 function roleProjection192(/** @type {string} */ c,row){
  if(!row)return null;
+ if(ACCOUNT_MEMBERS267.has(c))return row.suscriptor_id?{id:String(row.id||''),suscriptor_id:String(row.suscriptor_id)}:null;
  if(c!=='suscriptores')return structuredClone(row);
  return Object.fromEntries(['id','suscriptor_id','nombre','mail','activo'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
 }
 /**
  * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
- * | {kind:'status267',sid:string}
+ * | {kind:'status267',sid:string,members?:boolean}
+ * | {kind:'prepare-status267'}
  * | {kind:'prepare-support267'}
  * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
@@ -11514,6 +11514,44 @@ class PrivateRoles192 {
   const key=c+'/'+id,stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[key]);
   if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
+ }
+ /** @param {GLDSourceDb228} db */
+ async prepareStatus267(db,env=this.env){
+  await this.recover(db,env);
+  const collections=['suscriptores',...ACCOUNT_MEMBERS267];
+  const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
+  const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]);
+  for(let i=0;i<collections.length;i++)for(const row of lists[i]){
+   if(ACCOUNT_MEMBERS267.has(collections[i])&&!row.suscriptor_id)continue;
+   if(!row.id||!stamp(collections[i],String(row.id)))throw httpError('Falta confirmar una revisión de cuenta.',503);
+  }
+  this.state.storage.transactionSync(()=>{
+   this.query("DELETE FROM gh_roles192_meta WHERE key LIKE 'status267/%'");
+   for(const row of lists[0]){this.put('suscriptores',String(row.id),row);this.status267(String(row.id),row,stamp('suscriptores',String(row.id)));}
+   for(let i=1;i<collections.length;i++){
+    const c=collections[i];
+    this.query('DELETE FROM gh_roles192_rows WHERE collection=?',c);
+    this.query('DELETE FROM gh_roles192_meta WHERE key LIKE ?',c+'/%');
+    for(const row of lists[i])if(row.suscriptor_id){this.put(c,String(row.id),row);this.revision267(c,String(row.id),env);}
+   }
+   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:status267','1');
+  });
+  return {ready:true,recovery267:'subscriber-status-index'};
+ }
+ /** @param {string} sid */
+ accountMembers267(sid){
+  const entries=[];
+  for(const c of ACCOUNT_MEMBERS267){
+   const rows=this.query("SELECT id,value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.suscriptor_id')=? ORDER BY id LIMIT 500",c,sid);
+   if(rows.length>=500||c===SUBSCRIBER_IDENTITIES240&&rows.length>=100)throw httpError('La baja excede el límite de escritura segura.',409);
+   for(const row of rows){
+    const id=String(Reflect.get(row,'id')),updateTime=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id)[0]?.value;
+    if(!sourceStamp119(updateTime))throw httpError('Falta confirmar una revisión de pertenencia.',503);
+    entries.push({collection:c,id,before:JSON.parse(row.value),remove:true,options:{updateTime}});
+   }
+  }
+  if(entries.length>=500)throw httpError('La baja excede el límite de escritura segura.',409);
+  return entries;
  }
  async directory(/** @type {string} */ c,/** @type {Pick<GLDSourceDb228,'listCollection'>} */ db){
   if(!['superadmins','personal_comercial'].includes(c))throw Error('Colección privada no habilitada para listado');
@@ -11720,20 +11758,18 @@ class PrivateRoles192 {
    return policy;
   }
   if(body.kind==='prepare-relations')return this.prepareRelations192(db,env);
-  await this.recover(db,env);
+  if(body.kind==='prepare-status267')return this.prepareStatus267(db,env);
   if(body.kind==='status267'){
    const sid=body.sid;
    if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
    const protectedAccount=!!this.readAdminAssignment155(sid);
+   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
+    throw httpError('La copia de cuentas requiere preparación autorizada.',503);
    const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
-   if(stored)return {...JSON.parse(stored.value),protectedAccount};
-   const {doc,updateTime}=await db.getVersioned('suscriptores',sid);
-   if(!doc)return {doc:null};
-   this.status267(sid,doc,updateTime);
-   const prepared=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
-   if(!prepared)throw httpError('Falta la revisión de la cuenta.',503);
-   return {...JSON.parse(prepared.value),protectedAccount,recovery267:'subscriber-status'};
+   if(!stored)return {doc:null};
+   return {...JSON.parse(stored.value),protectedAccount,...(body.members&&!protectedAccount?{members:this.accountMembers267(sid)}:{})};
   }
+  await this.recover(db,env);
   if(body.kind==='write-admin-assignment'){
    const oldRow=this.readAdminAssignment155(body.sid),old=roleAssignment155(oldRow,String(body.patch.perfil||'')),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
    if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')throw httpError('La cuenta superior está protegida.',403);
@@ -11798,7 +11834,23 @@ class PrivateRoles192 {
     if(this.readAdminAssignment155(e.id))throw httpError('Cuenta administrativa protegida.',403);
     const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+e.id)[0];
     if(!previous||JSON.parse(previous.value).updateTime!==e.options.updateTime)throw httpError('La cuenta cambió.',409);
-    if(body.kind==='commitPatches'&&this.readRelations192({sid:e.id}).rows.length)throw httpError('La cuenta tiene vínculos.',409);
+    if(body.kind==='commitPatches'){
+     if(this.readRelations192({sid:e.id}).rows.length)throw httpError('La cuenta tiene vínculos.',409);
+     const expected=this.accountMembers267(e.id),actual=body.entries.filter(entry=>ACCOUNT_MEMBERS267.has(entry.collection));
+     if(actual.length!==expected.length||expected.some(member=>!actual.some(entry=>entry.remove&&entry.collection===member.collection&&entry.id===member.id&&entry.options?.updateTime===member.options.updateTime)))
+      throw httpError('Las pertenencias de la cuenta cambiaron.',409);
+    }
+   }
+  }
+  // Una alta concurrente no puede recrear pertenencias de una cuenta eliminada.
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length){
+   for(const entry of body.kind==='commitPatches'?body.entries:body.kind==='patch'?[body]:[]){
+    if(!ACCOUNT_MEMBERS267.has(entry.collection)&&entry.collection!=='suscriptor_anunciante')continue;
+    const sid=String(entry.patch?.suscriptor_id||'');
+    if(!sid)continue;
+    const account=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
+    const creating=body.kind==='commitPatches'&&body.entries.some(e=>e.collection==='suscriptores'&&e.id===sid&&e.options?.mustNotExist&&!e.remove);
+    if(!account&&!creating)throw httpError('La cuenta ya no existe.',409);
    }
   }
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
@@ -11847,13 +11899,14 @@ class PrivateRoles192 {
     const stamp=env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id];
     if(body.kind==='commitPatches'){
      const e=body.entries.find(entry=>entry.collection===ref.c&&entry.id===ref.id);
-     this.status267(ref.id,e&&!e.remove&&(e.before||e.options?.mustNotExist)?{...e.before,...e.patch}:null,stamp);
+     const prior=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+ref.id)[0];
+     this.status267(ref.id,e&&!e.remove&&(e.before||e.options?.mustNotExist||prior)?{...(prior?JSON.parse(prior.value).doc:{}),...e.before,...e.patch}:null,stamp);
     }else this.status267(ref.id,body.kind==='patch'?value:null,stamp);
    }
    for(const ref of refs)this.revision267(ref.c,ref.id,env);
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
-    if(e.remove||e.before||e.options?.mustNotExist){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
+    if(e.remove||e.before||e.options?.mustNotExist||ACCOUNT_MEMBERS267.has(e.collection)&&e.patch?.suscriptor_id){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
     const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
     if(stored)this.put(e.collection,e.id,{...JSON.parse(stored.value),...value[i]});
     // A partial commit response cannot establish a previously unknown record.
@@ -17767,7 +17820,8 @@ GldPublicCache119.prototype.privateFavoritesProjection=async function(/** @type 
  try{
   const sid=String(body.sid||'').trim();
   if(!sid)throw httpError('Identidad inválida.',400);
-  const db=observeDbV41(createDb(this.env),report);
+  const scoped=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:Reflect.get(t,k,t)});
+  const db=roleSourceDb192(observeDbV41(createDb(scoped),report),scoped);
   const load=async()=>{const row=query('SELECT value FROM packet WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
   const save=async (/** @type {unknown} */ packet)=>{query('INSERT INTO packet(slot,value,deleted) VALUES(1,?,0) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,deleted=0',JSON.stringify(packet));};
   const value=await executeFavoriteProjection({sid,command:body,db,load,save});
@@ -19133,11 +19187,11 @@ GldPublicCache119.prototype.commerceMigrationStart209=async function(){
  // Existing durable initial maintenance; no relation read performs a source query.
  let job=await this.state.storage.get('commerce-migration209');
  if(!job||Number(WORKER_VERSION)>=232&&!job.adminDetails232){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232};await this.state.storage.put('commerce-migration209',job);}
- if((!job.done||!job.relationsReady192||!job.authorizationReady155)&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
+ if((!job.done||!job.relationsReady192||!job.authorizationReady155||!job.statusReady267)&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
  return Response.json({success:true,done:job.done,prepared:job.cursor,total:job.ids?.length??null});
 };
 GldPublicCache119.prototype.commerceMigrationStep209=async function(){
- const job=await this.state.storage.get('commerce-migration209');if(!job||job.done&&job.relationsReady192&&job.authorizationReady155)return;
+ const job=await this.state.storage.get('commerce-migration209');if(!job||job.done&&job.relationsReady192&&job.authorizationReady155&&job.statusReady267)return;
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_migration209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/migrate',operations:{},status:500};
  try{
@@ -19148,6 +19202,10 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
   if(!job.authorizationReady155){
    await roleActor192(observeKv117(this.env,report),{kind:'prepare-authorization'});
    job.authorizationReady155=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
+  }
+  if(!job.statusReady267){
+   await roleActor192(observeKv117(this.env,report),{kind:'prepare-status267'});
+   job.statusReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
   if(job.done){report.status=200;return;}
   if(!job.ids){
