@@ -10263,9 +10263,11 @@ async function commercialRead267(cache,key,field){
 /** @param {GLDSourceDb228} db @param {GLDCachePort228} cache @param {GLDReport228} report
  * @param {string} key @param {string} collection @param {string} id
  * @param {GLDRecord228} packet @param {GLDRecord228} previous
+ * @param {((key:string,pending:boolean,packet?:GLDRecord228,rows?:GLDRecord228[])=>void)|undefined} [syncFixed]
  */
-async function commercialPatch254(db,cache,report,key,collection,id,packet,previous){
+async function commercialPatch254(db,cache,report,key,collection,id,packet,previous,syncFixed){
  const updateTime=commercialVersion267(previous);
+ syncFixed?.(key,true);
  // Una operación interrumpida nunca deja una copia antigua como confirmada.
  await cache.put(key,{...previous,source_pending:true});
  const pendingAt=Date.now();
@@ -10277,11 +10279,12 @@ async function commercialPatch254(db,cache,report,key,collection,id,packet,previ
  }
  const stamp=report.source_versions119?.[collection+'/'+id];
  if(!sourceStamp119(stamp))throw httpError('Guardado pendiente de confirmar en la copia privada. Recuperá la configuración.',503);
- await projectCommercialSettings267(cache,key,packet);
+ const rows=await projectCommercialSettings267(cache,key,packet);
  // KV admite una mutación por segundo de una misma key. No repetir la escritura fuente.
  const remaining=1100-(Date.now()-pendingAt);
  if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
  await cache.put(key,{...packet,source_update_time:stamp});
+ syncFixed?.(key,false,packet,rows);
 }
 /** Preparación excepcional, dentro del mismo coordinador y sobre las mismas keys.
  * @param {GLDSyncPorts231} ports
@@ -10360,8 +10363,8 @@ async function gldRutaPreciosAdmin162(ctx){
  if(cache.catalogAction245){const result=await cache.catalogAction245('prices',{body});return json(result.data,result.status);}
  return saveCommercialPrices267({db,cache,report:ctx.report,body});
 }
-/** @param {GLDSyncPorts231 & {report:GLDReport228,body:any}} ports */
-async function saveCommercialPrices267({db,cache,report,body}){
+/** @param {GLDSyncPorts231 & {report:GLDReport228,body:any,syncFixed?:Parameters<typeof commercialPatch254>[8]}} ports */
+async function saveCommercialPrices267({db,cache,report,body,syncFixed}){
  const selective=Object.hasOwn(body,'cambios_publicidad');
  if(selective&&Object.hasOwn(body,'precios'))return json({success:false,message:'Enviá sólo los cambios de Publicidad.'},400);
  let next;
@@ -10388,7 +10391,7 @@ async function saveCommercialPrices267({db,cache,report,body}){
   return json({success:true,updated:false,revision:current.revision,firestore_writes:0,kv_puts:0,...(selective?{precios:current.precios}:{})});
  const packet={precios:next,revision:current.revision+1,actualizado_en:new Date().toISOString()};
  // Un único PATCH Firestore sobre un único documento, independientemente de los 11 importes.
- await commercialPatch254(db,cache,report,GLD_PRECIOS_CLAVE162,'planes_precios','CATALOGO',packet,previous);
+ await commercialPatch254(db,cache,report,GLD_PRECIOS_CLAVE162,'planes_precios','CATALOGO',packet,previous,syncFixed);
  return json({success:true,updated:true,revision:packet.revision,firestore_writes:1,kv_puts:2,...(selective?{precios:next}:{})});
 }
 
@@ -10678,8 +10681,8 @@ async function gldFuncEndpoint166(ctx){
  if(cache.catalogAction245){const result=await cache.catalogAction245('functional',{body,reglas});return json(result.data,result.status);}
  return saveFunctionalSettings245({db,cache,body,reglas,report:ctx.report});
 }
-/** @param {GLDSyncPorts231 & {body:GLDRecord228,reglas:ReturnType<typeof gldFuncValidate166>,report:GLDReport228}} options */
-async function saveFunctionalSettings245({db,cache,body,reglas,report}){
+/** @param {GLDSyncPorts231 & {body:GLDRecord228,reglas:ReturnType<typeof gldFuncValidate166>,report:GLDReport228,syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
+async function saveFunctionalSettings245({db,cache,body,reglas,report,syncFixed}){
  const old=await commercialRead267(cache,GLD_FUNC_KEY166,'reglas');
  if(!Number.isSafeInteger(body.revision)||body.revision!==old.revision)return json({success:false,message:'Configuración modificada en otra sesión. Volvé a cargar.',revision:old.revision},409);
  // Un cliente anterior que no envía el atributo no revoca una habilitación confirmada.
@@ -10688,7 +10691,7 @@ async function saveFunctionalSettings245({db,cache,body,reglas,report}){
  if(reglas.PUBLICIDAD&&input?.PUBLICIDAD?.tipos_publicidad===undefined&&old.reglas.PUBLICIDAD?.tipos_publicidad){const types=adGeneralTypes262(old.reglas.PUBLICIDAD.tipos_publicidad);reglas.PUBLICIDAD.tipos_publicidad=types;reglas.PUBLICIDAD.niveles_habilitados=types.COMERCIAL.niveles_habilitados;}
  if(JSON.stringify(old.reglas)===JSON.stringify(reglas))return json({success:true,updated:false,revision:old.revision,firestore_writes:0});
  const next={revision:old.revision+1,reglas,actualizado_en:new Date().toISOString()};
- await commercialPatch254(db,cache,report,GLD_FUNC_KEY166,'configuracion_plataforma','FUNCIONALIDADES',next,old);
+ await commercialPatch254(db,cache,report,GLD_FUNC_KEY166,'configuracion_plataforma','FUNCIONALIDADES',next,old,syncFixed);
  return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
 }
 
@@ -10696,6 +10699,7 @@ async function saveFunctionalSettings245({db,cache,body,reglas,report}){
  * @param {GLDCachePort228} cache @param {string} key @param {GLDRecord228} packet
  */
 async function projectCommercialSettings267(cache,key,packet){
+ /** @type {GLDRecord228[]|undefined} */ let functionalRows;
  if(key===GLD_FUNC_KEY166){
   const [admin,commerce]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
   if(!admin||!Array.isArray(admin.funcionalidades)||!commerce)throw httpError('Faltan catálogos preparados para confirmar las funcionalidades.',503);
@@ -10703,7 +10707,7 @@ async function projectCommercialSettings267(cache,key,packet){
   const prior=efemCatalog251(admin.funcionalidades);
   const merged=new Map(prior.map((/** @type {GLDRecord228} */ row)=>[String(row.funcionalidad_id||row.id),row]));
   for(const [id,row]of Object.entries(reglas))merged.set(id,{...(merged.get(id)||{}),funcionalidad_id:id,nombre:row.nombre,activo:row.activo});
-  const rows=efemCatalog251([...merged.values()]);
+  const rows=efemCatalog251([...merged.values()]);functionalRows=rows;
   const changed=!GLD_BUSINESS143.equal(prior,rows);
   if(changed)await cache.put(ADMIN_KEY2,{...admin,funcionalidades:rows});
   const existing=commerce.panel_function_rules210;
@@ -10714,6 +10718,7 @@ async function projectCommercialSettings267(cache,key,packet){
    await cache.put(KEYS.commerce,{...commerce,...(namesChanged?{funcionalidades:rows}:{}),panel_function_rules210:packet});
  }
  if(key===GLD_FUNC_KEY166||key===GLD_PRECIOS_CLAVE162)await cache.del(GH_FIXED_PACKET_KEY169);
+ return functionalRows;
 }
 
 // Paquete FIJO de Gran Hermano, sin datos dinamicos ni personales.
@@ -11021,8 +11026,8 @@ async function gldCoefAdmin173(ctx){
  const availability=await availability255(ctx,{...body,accion:undefined},auth,fixed,ledger,aid);
  return json({...data,disponibilidad:availability,disponible:availability.every(x=>x.disponible)});
 }
-/** @param {GLDSyncPorts231 & {report:GLDReport228,payload:any}} ports */
-async function saveCommercialCoefficients267({db,cache,report,payload}){
+/** @param {GLDSyncPorts231 & {report:GLDReport228,payload:any,syncFixed?:Parameters<typeof commercialPatch254>[8]}} ports */
+async function saveCommercialCoefficients267({db,cache,report,payload,syncFixed}){
   let progresivo,topes;try{if(Object.keys(payload).some(k=>!['revision','topes','progresivo'].includes(k)))throw Error('Configuración de descuentos no vigente.');topes=discountCaps257(payload?.topes,true);progresivo=progressive255(payload?.progresivo,topes.importe)}catch(e){return json({success:false,message:errorMessage227(e)},400)}
   const previous=await commercialRead267(cache,GLD_COEF_KEY173,'');
   const prev=coefficientPacket256(previous);
@@ -11032,7 +11037,7 @@ async function saveCommercialCoefficients267({db,cache,report,payload}){
   if(prev.configured&&GLD_BUSINESS143.equal(topes,prev.topes)&&GLD_BUSINESS143.equal(progresivo,prev.progresivo))
    return json({success:true,updated:false,revision:prev.revision,firestore_writes:0});
   const next={revision:prev.revision+1,topes,progresivo,configured:true,actualizado_en:new Date().toISOString()};
-  await commercialPatch254(db,cache,report,GLD_COEF_KEY173,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,previous);
+  await commercialPatch254(db,cache,report,GLD_COEF_KEY173,'configuracion_plataforma','COEFICIENTES_COMERCIALES',next,previous,syncFixed);
   return json({success:true,updated:true,revision:next.revision,firestore_writes:1});
 }
 /** @param {GLDActorEnvironment231} env @param {Awaited<ReturnType<typeof objectBody227>>} body */
@@ -15551,12 +15556,24 @@ function availablePrivateEdition232(read){
   ?{...(/** @type {GLDRecord228} */ (read.ultimo)),pendiente_corte:true}:read;
 }
 /** @param {GLDActorEnvironment231} env */
+/** @param {any} packet @param {GLDActorEnvironment231} env */
+async function ghFixedFromEdition267(packet,env,withTerritory=false){
+ const fixed=packet?.admin?.fixed;
+ if(!packet?.preparado||fixed?.version!==169)throw httpError('La copia privada confirmada de configuración no está disponible.',503);
+ if(Array.isArray(fixed.pending267)&&fixed.pending267.length)throw httpError('Hay una actualización privada pendiente de confirmar. Utilizá la recuperación autorizada.',503);
+ // Las ediciones preparadas por el contrato anterior se consultan desde las mismas copias hasta su recuperación.
+ if(!Number.isSafeInteger(fixed.private_generation267))return createCache(env).catalogAction245('read-fixed',{withTerritory});
+ if(!withTerritory)return fixed;
+ const territory=await createCache(env).get('territorio:public:v1');
+ if(!Array.isArray(territory?.ciudades))throw httpError('La copia territorial comercial no está preparada.',503);
+ return {...fixed,territorio_comercial260:territory.ciudades};
+}
 async function ghConfirmedFixed195(env,withTerritory=false){
- return createCache(env).catalogAction245('read-fixed',{withTerritory});
+ return ghFixedFromEdition267(availablePrivateEdition232(await dailySubscribers195(env,'read')),env,withTerritory);
 }
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
- const {coeficientes,...visible}=fixed;
+ const {coeficientes,private_generation267,pending267,...visible}=fixed;
  const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
  return {...visible,reglas:functionalRulesView258(fixed.reglas),...(packet?{coeficientes:{...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad)}}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas,/** @type {GLDRecord228} */ (fixed.precios)?.precios)};
 }
@@ -15576,7 +15593,9 @@ async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @
  const fallback=top&&!useConfirmedOnly&&!confirmed&&GH_PUBLISHED_GROUPS219.every(key=>Object.hasOwn(privateCounts,key));
  const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:fallback?privateCounts:{})}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
  const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null,...(confirmed.recoveredAt===undefined?{}:{publicaciones_recuperado_en:confirmed.recoveredAt})}:fallback?{publicaciones_corte:null,publicaciones_origen:'copia_diaria',publicaciones_preparado_en:packet.preparado_en,publicaciones_corte_copia:packet.corte}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
- return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1,permission_signal155:true},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?{fixed:ghFixedForRole195(await ghConfirmedFixed195(env),auth)}:{})}});
+ let currentFixed=null,fixedUnavailable=false;
+ if(top)try{currentFixed=ghFixedForRole195(await ghFixedFromEdition267(packet,env),auth);}catch(error){if(errorStatus227(error)!==503)throw error;fixedUnavailable=true;}
+ return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1,permission_signal155:true},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:!read.preparado,...publicaciones,inbox,territory,...(top?(currentFixed?{fixed:currentFixed}:{fixed_unavailable:fixedUnavailable}):{})}});
 }
 // Private subscriber editions share the existing 01:00 publication coordinator.
 // Public city books never receive these rows, their names or dates of birth.
@@ -15643,7 +15662,13 @@ class PrivateDaily195 {
     const encoded=JSON.stringify(valid);
     if(!validPrivateEdition195(valid,cutoff)||new TextEncoder().encode(encoded).length>1800000)throw Error('No se pudo completar la edición privada.');
     await prepareRights255(db,cache);
-    if(encoded!==row.value)query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND published=1',encoded,cutoff);
+    // El coordinador de catálogos ya confirmó el paquete vigente; no sobrescribirlo con una copia anterior.
+    const current=query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff=?',cutoff)[0];
+    const latestValue=decode(current);
+    if(!latestValue)throw Error('Falta confirmar la copia privada.');
+    const next={...latestValue,admin:{...latestValue.admin,fixed:{...latestValue.admin.fixed,coeficientes:fixed.coeficientes,cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos}}};
+    const nextEncoded=JSON.stringify(next);
+    if(nextEncoded!==current.value)query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND published=1',nextEncoded,cutoff);
     return Response.json({value:{success:true,cutoff},metrics,kv:report.kv,operations:report.operations});
    }
    const prune=()=>query('DELETE FROM private_subscribers_daily195 WHERE cutoff<? AND (published=0 OR cutoff < (SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1 OFFSET '+(Number(WORKER_VERSION)>=232?1:2)+'))',cutoff);
@@ -15698,6 +15723,10 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    }
    const results=index.results.map((/** @type {GLDRecord228} */ row)=>{const sid=String(row.suscriptor_id||row.id);return {...row,fecha_nacimiento:Object.hasOwn(row,'fecha_nacimiento')?birthDateOnly_(row.fecha_nacimiento)||'':previous.get(sid)?.fecha_nacimiento??legacy.get(sid)??''};});
    const admin=await prepareEntry195(this.env,report,results,source);
+   // Una preparación que estaba en vuelo nunca vuelve atrás un cambio administrativo confirmado.
+   const current=latest()?.admin?.fixed;
+   if(Number.isSafeInteger(current?.private_generation267))admin.fixed=structuredClone(current);
+   else Object.assign(admin.fixed,{private_generation267:0,pending267:[]});
    const value={preparado:true,version:Number(WORKER_VERSION)>=232?232:195,corte:cutoff,preparado_en:new Date().toISOString(),results,admin};
    if(!validPrivateEdition195(value,cutoff))throw Error('La edición privada incompleta no puede reemplazar a la última válida.');
    const encoded=JSON.stringify(value);if(new TextEncoder().encode(encoded).length>1800000)throw Error('El listado general supera el tamaño seguro. No se publicó una copia incompleta.');
@@ -17227,15 +17256,22 @@ class GldPublicCache119 {
     value=await prepareCommercialCatalog232(scoped,input.cutoff,raw,async input=>this.cityBookShared(input));
    }else{
     const source=observeDbV41(createDb(scoped),report),db=requestDb119(source,report);
+    /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
+    const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     switch(body.action){
      case 'rebuild':value=await rebuildCatalogs({db,cache});adminCatalog245=await raw.get(ADMIN_KEY2);break;
      case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items});break;
      case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items});break;
      case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId});break;
-     case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas,report});value={status:response.status,data:await response.json()};break;}
-     case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report});value={status:response.status,data:await response.json()};break;}
-     case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report});value={status:response.status,data:await response.json()};break;}
-     case 'commercial-recovery':value=await recoverCommercial267({db,cache});break;
+     case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas,report,syncFixed});value={status:response.status,data:await response.json()};break;}
+     case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report,syncFixed});value={status:response.status,data:await response.json()};break;}
+     case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report,syncFixed});value={status:response.status,data:await response.json()};break;}
+     case 'commercial-recovery':{
+      value=await recoverCommercial267({db,cache});
+      const fixed=await ghFixedPacket169({db,cache,current:true}),coef=await commercialRead267(cache,GLD_COEF_KEY173,'');
+      this.syncFixed267('recover',false,{...fixed,coeficientes:coefficientPacket256(coef),cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183});
+      break;
+     }
      case 'read-prices':{const packet=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');value={revision:packet.revision,precios:packet.precios};break;}
      case 'read-fixed':{
       const [fixed,coef,territory]=await Promise.all([
@@ -17251,6 +17287,38 @@ class GldPublicCache119 {
    ok=true;status=200;
   }catch(e){error=errorMessage227(e);status=httpFailureStatus228(e);}
   return Response.json({ok,status,value,error,adminCatalog245,metrics:this.metrics,operations:report.operations,kv:report.kv});
+ }
+ /** Actualización diferencial de la copia privada en el mismo almacenamiento ya existente.
+  * @param {string} key @param {boolean} pending @param {GLDRecord228} [packet] @param {GLDRecord228[]} [rows]
+  */
+ syncFixed267(key,pending,packet,rows){
+  if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+  const records=this.query('SELECT cutoff,value,published FROM private_subscribers_daily195 WHERE cutoff>=COALESCE((SELECT MAX(cutoff) FROM private_subscribers_daily195 WHERE published=1),0) ORDER BY cutoff');
+  const updates=[];
+  for(const row of records){
+   let value;try{value=JSON.parse(row.value);}catch{continue;}
+   if(!validPrivateEdition195(value,row.cutoff))continue;
+   const fixed=value.admin.fixed,prior=structuredClone(fixed);
+   const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
+   if(pending)pendingKeys.add(key);else{
+    pendingKeys.delete(key);
+    if(key==='recover'&&packet){
+     Object.assign(fixed,packet);pendingKeys.clear();
+    }else if(packet){
+     if(key===GLD_PRECIOS_CLAVE162)fixed.precios={revision:packet.revision,precios:packet.precios};
+     else if(key===GLD_COEF_KEY173)fixed.coeficientes=coefficientPacket256(packet);
+     else if(key===GLD_FUNC_KEY166){fixed.reglas={revision:packet.revision,reglas:packet.reglas};if(rows)fixed.catalogos.funcionalidades=rows;}
+     else if(key.startsWith('catalog:')&&rows){const tipo=key.slice(8);fixed.catalogos[tipo]=rows;if(tipo==='niveles_anunciante')fixed.vigencias=advertiserValidityRules155(rows);}
+    }
+   }
+   fixed.pending267=[...pendingKeys];
+   if(GLD_BUSINESS143.equal(prior,fixed)&&Number.isSafeInteger(prior.private_generation267))continue;
+   fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
+   const encoded=JSON.stringify(value);
+   if(!validPrivateEdition195(value,row.cutoff)||new TextEncoder().encode(encoded).length>1800000)throw httpError('La copia privada excede el tamaño seguro.',503);
+   updates.push({cutoff:row.cutoff,encoded});
+  }
+  if(updates.length)this.state.storage.transactionSync(()=>{for(const update of updates)this.query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',update.encoded,update.cutoff);});
  }
  /** @param {WebSocket} socket */
  webSocketMessage(socket){socket.close(1008,'Solo recepción');}
