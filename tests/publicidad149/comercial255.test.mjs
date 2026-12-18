@@ -536,7 +536,7 @@ test('265 · edición de Publicidad desde fuente vigente, delta, concurrencia y 
  const saved=await(await call('POST',{revision:12,cambios_publicidad:changes})).json();
  assert.equal(saved.revision,13);assert.equal(saved.updated,true);assert.deepEqual(saved.precios.texto_comercial,changedText);assert.deepEqual([writes,puts,deletes],[1,1,1]);
  const expected=structuredClone(original);expected.texto_comercial=changedText;expected.funcionalidades.publicidad_imagen.importe=80;assert.deepEqual(stored.precios,expected);
- const reopened=await(await call('GET',null,true)).json();assert.deepEqual(reopened.precios,expected);assert.equal(reopened.revision,13);
+ const reopened=await(await call('GET',null,true)).json();assert.deepEqual(reopened.precios,JSON.parse(JSON.stringify(expected)));assert.equal(reopened.revision,13);
  const unchanged=await(await call('POST',{revision:13,cambios_publicidad:changes})).json();assert.equal(unchanged.updated,false);assert.deepEqual([writes,puts,deletes],[1,1,1]);
  assert.equal(reads,7);
 });
