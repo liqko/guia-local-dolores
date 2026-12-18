@@ -1343,6 +1343,11 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  assert.equal(removed.status,200,JSON.stringify(removed.body));
  assert.equal(h.rows.anunciantes.get(removal.id).administracion_publicacion.estado,'ELIMINADA');
 
+ // Copia SQL inicial de los dos tickets históricos, anterior a las operaciones de permisos.
+ for(const c of ['solicitudes_soporte','solicitudes_soporte_mensajes']){
+  h.sql.prepare('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?)').run('ready:'+c,'1');
+  for(const [id,row] of h.rows[c])h.sql.prepare('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?)').run(c,id,JSON.stringify(row));
+ }
  // 4) Suscriptores (1): gestionar solicitudes (y verificación de que reset-access retirado no se reconstruye)
  await assertDenied('/superadmin/support/resolve','POST',{solicitud_id:'SUP-REC',estado:'CERRADA',nota:'Atendida'});
  await assertDenied('/superadmin/subscribers/B/reset-access','POST',{});
@@ -1466,6 +1471,10 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  const supClose=await dispatch('/superadmin/support/resolve','POST',principalTok,{solicitud_id:'SUP-1',estado:'CERRADA',nota:'Resuelto y cerrado'});
  assert.equal(supClose.status,200,JSON.stringify(supClose.body));
  assert.equal(h.rows.solicitudes_soporte.get('SUP-1')?.estado,'CERRADA');
+ const remaining=await dispatch('/superadmin/support/requests?estado=ABIERTAS','GET',principalTok);
+ assert.deepEqual(remaining.body.results,[]);
+ const closed=await dispatch('/superadmin/support/requests?estado=CERRADA','GET',principalTok);
+ assert.equal(closed.body.cantidades.total,2);
  covered.add('Soporte.cerrar');
 
  // 9) Configuración (2): consultar, modificar

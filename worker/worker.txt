@@ -740,6 +740,7 @@ async function rejectReview102(/** @type {any} */ ctx,/** @type {any} */ auth,/*
  if(current.estado==='CERRADA'&&row.revision_definitiva)return json({success:true,updated:false,estado:'CERRADA',publicacion_bloqueada:true});
  const now=new Date().toISOString(),supportPatch={estado:'CERRADA',nota,atendido_por:auth.sid,actualizado_en:now,revision:reference,decision_revision:'RECHAZAR'},publicationPatch={revision_definitiva:true,revision_definitiva_en:now,revision_solicitud_id:id,estado_moderacion:'RECHAZADO',aprobado:false,...(row.contenido_adulto?{revision_adulto:'RECHAZADO'}:{})};
  const saved=await db.commitPatches([{collection:'solicitudes_soporte',id,before:current,patch:supportPatch,options:{updateTime:version.updateTime}},{collection,id:recordId,before:row,patch:publicationPatch,options:{updateTime:publication.updateTime}}]);
+ await cache.catalogAction245?.('sync-support',{});
  await cache.put('support:record:v73:'+id,saved[0]);
  await syncPublicationReviewV77({db,cache,collection,id:reference.id,current:row,next:saved[1]});
  return json({success:true,updated:true,estado:'CERRADA',publicacion_bloqueada:true});
@@ -9616,6 +9617,8 @@ async function rebuildAllReadModelsV2({ env, request: request2, db, cache }) {
     throw new Error(territory.message || "No se pudo reconstruir Territorio.");
   }
   await roleActor192(env,{kind:'prepare-relations'});
+  await roleActor192(env,{kind:'prepare-support267'});
+  await cache.catalogAction245('sync-support',{});
   await roleActor192(env,{kind:'prepare-authorization'});
   const catalogs = await rebuildCatalogs({ db, cache });
   const guideReady = rebuildGuideAllV2({ db, cache });
@@ -11445,7 +11448,9 @@ async function gldCerrarContrato185(ctx){
    Authentication/revocation stays outside this read model. */
 const RELATION_SOURCE192=new Set(['suscriptor_anunciante','anunciantes_administracion']);
 const ROLE_POLICY_ID155='roles_permisos_v155';
-const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...RELATION_SOURCE192]);
+const SUPPORT_SOURCE267=new Set(['solicitudes_soporte','solicitudes_soporte_mensajes']);
+const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267]);
+const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
 /** @param {GLDRecord228|null|undefined} row */
 function roleProjection192(/** @type {string} */ c,row){
  if(!row)return null;
@@ -11455,6 +11460,8 @@ function roleProjection192(/** @type {string} */ c,row){
 /**
  * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'prepare-support267'}
+ * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
  * | {kind:'commerce267',action:string,input:GLDRecord228}
  * | {kind:'prepare-relations'}
@@ -11486,10 +11493,10 @@ class PrivateRoles192 {
  /**
 * @param {GLDRecord228 | null | undefined} row
 */
- put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));}
+ put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));}
  /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env */
  revision267(c,id,env){
-  if(!RELATION_SOURCE192.has(c))return;
+  if(!VERSIONED_SOURCE267.has(c))return;
   const key=c+'/'+id,stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[key]);
   if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
@@ -11609,12 +11616,41 @@ class PrivateRoles192 {
    throw httpError('La identidad de la asignación interna no es inequívoca.',503);
   return rows[0]||null;
  }
+ requirePrivate267(/** @type {string} */ c){
+  const key=SUPPORT_SOURCE267.has(c)?'ready:'+c:'ready:relations192';
+  if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key).length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
+   throw httpError('La copia privada requiere recuperación.',503);
+ }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
+  if(body.kind==='prepare-support267'){
+   await this.recover(db,env);
+   for(const c of SUPPORT_SOURCE267){
+    const rows=await db.listCollection(c);
+    this.state.storage.transactionSync(()=>{
+     const stale=new Set(this.query('SELECT id AS value FROM gh_roles192_rows WHERE collection=?',c).map(row=>row.value));
+     for(const row of rows){
+      const id=String(row.id||'');
+      if(!id||!sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]))throw httpError('Falta confirmar una revisión de soporte.',503);
+      stale.delete(id);
+      this.put(c,id,row);this.revision267(c,id,env);
+     }
+     for(const id of stale){this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);}
+     this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:'+c,'1');
+    });
+   }
+   return {ready:true};
+  }
+  if(body.kind==='support267'){
+   const {collection:c,field,value}=body;
+   if(!SUPPORT_SOURCE267.has(c)||field!==(c==='solicitudes_soporte'?'estado':'solicitud_id'))throw httpError('Consulta privada inválida.',400);
+   this.requirePrivate267(c);
+   const values=field==='estado'&&value==='ABIERTAS'?['PENDIENTE','EN_ATENCION']:[value];
+   return values.flatMap(v=>this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,?)=? ORDER BY id LIMIT 500",c,'$.'+field,v).map(row=>JSON.parse(row.value)));
+  }
   if(body.kind==='version267'){
    const {collection:c,id}=body;
-   if(!RELATION_SOURCE192.has(c)||!id||id.includes('/'))throw httpError('Referencia privada inválida.',400);
-   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length||
-      this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)throw httpError('Vínculos pendientes de recuperación.',503);
+   if(!VERSIONED_SOURCE267.has(c)||!id||id.includes('/'))throw httpError('Referencia privada inválida.',400);
+   this.requirePrivate267(c);
    const row=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
    const doc=row?JSON.parse(row.value):null;
    if(!doc)return {doc:null};
@@ -11829,8 +11865,8 @@ async function roleActor192(env,body){
 function ghSource267(db,env){
  const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
  return {...db,
-  getVersioned:(/** @type {string} */ c,/** @type {string} */ id)=>RELATION_SOURCE192.has(c)?version(c,id):db.getVersioned(c,id),
-  get:async(/** @type {string} */ c,/** @type {string} */ id)=>RELATION_SOURCE192.has(c)?(await version(c,id)).doc:db.get(c,id)
+  getVersioned:(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id),
+  get:async(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)?(await version(c,id)).doc:db.get(c,id)
  };
 }
 /** @template {Pick<GLDSourceDb228,'patch'|'delete'|'commitPatches'>} D @param {D} db */
@@ -12992,6 +13028,15 @@ var text83 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 function canModerate2(auth) {
   return ["SUPERADMIN_PRINCIPAL", "ADMIN_LOCAL"].includes(text83(auth && auth.rol).toUpperCase());
 }
+/** @param {any[]} results */
+function supportSummary267(results){
+ return {success:true,results,cantidades:{recuperacion:results.filter(x=>x.tipo==='RECUPERACION').length,soporte:results.filter(x=>x.tipo==='SOPORTE').length,total:results.length}};
+}
+/** @param {GLDActorEnvironment231} env */
+async function supportQueue267(env,state='ABIERTAS'){
+ const rows=await roleActor192(env,{kind:'support267',collection:'solicitudes_soporte',field:'estado',value:state});
+ return supportSummary267(rows.sort((/** @type {any} */ a,/** @type {any} */ b)=>String(a.creado_en).localeCompare(String(b.creado_en))));
+}
 /** @param {{db:GLDCommerceDb231}} options @param {GLDRecord228} auth */
 async function prepareInbox195({db},auth){
     const read=db.panelReadDb?db.panelReadDb():db;
@@ -13001,7 +13046,7 @@ async function prepareInbox195({db},auth){
     const adultPromise=top?Promise.all(Object.entries({EMPLEO:['empleos','empleo_id'],PROMO:['promos','promo_id'],ANUNCIO:['anunciantes','anunciante_id'],EVENTO:['eventos','evento_id'],ACTIVIDAD:['actividades','actividad_id'],PUBLICIDAD:['publicidades','publicidad_id']}).map(async([tipo,[c,idField]])=>(await read.queryEqual(c,'revision_adulto','PENDIENTE',500)).filter((/** @type {unknown} */ x)=>!rejectedActivity(x)).map((/** @type {GLDRecord228} */ x)=>({...x,tipo,id:String(x[idField]||x.id)})))).then(x=>x.flat()):Promise.resolve([]);
     const supportPromise=top?Promise.all(['PENDIENTE','EN_ATENCION'].map(x=>read.queryEqual('solicitudes_soporte','estado',x,500))).then(x=>x.flat().sort((a,b)=>String(a.creado_en).localeCompare(String(b.creado_en)))):Promise.resolve([]);
     const [moderation,blocked,adult,supportRows]=await Promise.all([pendingPromise,blockedPromise,adultPromise,supportPromise]);
-    return {success:true,moderation,blocked,adult,support:{success:true,results:supportRows,cantidades:{recuperacion:supportRows.filter(x=>x.tipo==='RECUPERACION').length,soporte:supportRows.filter(x=>x.tipo==='SOPORTE').length,total:supportRows.length}},version:195};
+    return {success:true,moderation,blocked,adult,support:supportSummary267(supportRows),version:195};
 }
 /** @param {Parameters<typeof routeAdminV10>[0]} ctx */
 async function routeAdminV11(ctx) {
@@ -14870,12 +14915,12 @@ async function routeSupportConversationV74(ctx){
  const id=String(body.solicitud_id||url.searchParams.get("solicitud_id")||"").trim();
  if(!id)return json({success:false,message:"Falta la solicitud."},400);
  const actor=await supportActorV74(env,request,id,admin);if(!actor.ok)return json({success:false,message:"Ingresá a tu cuenta o abrí el enlace de tu solicitud."},401);
- const current=await cache.get("support:record:v73:"+id)||await db.get("solicitudes_soporte",id);
+ const current=admin?await db.get("solicitudes_soporte",id):await cache.get("support:record:v73:"+id)||await db.get("solicitudes_soporte",id);
  if(!current)return json({success:false,message:"Solicitud no encontrada."},404);
  if(!actor.admin&&!actor.receipt&&String(current.suscriptor_id||"")!==actor.sid)return json({success:false,message:"No tenés acceso a esta solicitud."},403);
  const read=db.panelReadDb?db.panelReadDb():db;
  if(path.endsWith('/conversation')&&request.method==="GET"){
-  const rows=await read.queryEqual("solicitudes_soporte_mensajes","solicitud_id",id,500);
+  const rows=admin?await roleActor192(env,{kind:'support267',collection:'solicitudes_soporte_mensajes',field:'solicitud_id',value:id}):await read.queryEqual("solicitudes_soporte_mensajes","solicitud_id",id,500);
   return json({success:true,solicitud:{solicitud_id:id,tipo:current.tipo,estado:current.estado,detalle:current.detalle,resolucion:current.estado==="CERRADA"?current.nota||"":""},mensajes:rows.sort((/** @type {GLDRecord228} */ a,/** @type {GLDRecord228} */ b)=>String(a.creado_en).localeCompare(String(b.creado_en))).map((/** @type {GLDRecord228} */ m)=>({id:m.id,autor:m.autor,texto:m.texto,creado_en:m.creado_en}))});
  }
  if(path.endsWith('/reply')&&request.method==="POST"){
@@ -14883,8 +14928,8 @@ async function routeSupportConversationV74(ctx){
   const texto=String(body.texto||"").trim(),requestKey=String(body.request_key||"");
   if(!texto||texto.length>2000||!/^[a-f0-9-]{36}$/i.test(requestKey))return json({success:false,message:"Escribí un mensaje de hasta 2000 caracteres."},400);
   const mid="MSG-"+(await hmac(env,JSON.stringify([id,actor.admin?"ADMIN":"USUARIO",actor.sid||"",requestKey]))).slice(0,28),key="support:message:v74:"+mid;
-  if(await cache.get(key))return json({success:true,repetida:true});
-  await db.patch("solicitudes_soporte_mensajes",mid,{solicitud_id:id,autor:actor.admin?"ADMIN":"USUARIO",texto,creado_en:new Date().toISOString()},{newDocument:true});
+  if(admin?await db.get('solicitudes_soporte_mensajes',mid):await cache.get(key))return json({success:true,repetida:true});
+  await db.patch("solicitudes_soporte_mensajes",mid,{solicitud_id:id,autor:actor.admin?"ADMIN":"USUARIO",texto,creado_en:new Date().toISOString()},{newDocument:true,mustNotExist:true});
   await cache.put(key,{sent:true});return json({success:true});
  }
  return json({success:false,message:"Operación no disponible."},405);
@@ -14901,23 +14946,22 @@ async function routeSupportV73(ctx){
  if(path==="/superadmin/support/requests"&&request.method==="GET"){
   const state=String(url.searchParams.get("estado")||"ABIERTAS").toUpperCase();
   if(!["ABIERTAS","PENDIENTE","EN_ATENCION","CERRADA"].includes(state))return json({success:false,message:"Estado inválido."},400);
-  const read=db.panelReadDb?db.panelReadDb():db,states=state==="ABIERTAS"?["PENDIENTE","EN_ATENCION"]:[state];
-  const result=(await Promise.all(states.map(s=>read.queryEqual(collection,"estado",s,500)))).flat().sort((a,b)=>String(a.creado_en).localeCompare(String(b.creado_en)));
-  for(const row of result){const key="support:record:v73:"+String(row.solicitud_id||row.id);if(!sameCacheData129(await cache.get(key),row))await cache.put(key,row);}
-  return json({success:true,results:result,cantidades:{recuperacion:result.filter(x=>x.tipo==="RECUPERACION").length,soporte:result.filter(x=>x.tipo==="SOPORTE").length,total:result.length}});
+  return json(await supportQueue267(env,state));
  }
  if(path==="/superadmin/support/resolve"&&request.method==="POST"){
   let body;try{body=await request.json();if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);}catch{return json({success:false,message:"Solicitud inválida."},400);}
   const id=String(body.solicitud_id||"").trim(),estado=String(body.estado||"").toUpperCase(),nota=String(body.nota||"").trim();
   if(!id||!["EN_ATENCION","CERRADA"].includes(estado)||nota.length>2000||(estado==="CERRADA"&&!nota))return json({success:false,message:"Al cerrar, indicá cómo fue atendida la solicitud."},400);
   if(body.decision_revision==='RECHAZAR'){if(estado!=='CERRADA')return json({success:false,message:'El rechazo definitivo debe cerrar la solicitud.'},400);return rejectReview102(ctx,auth,id,nota);}
-  const key="support:record:v73:"+id,current=await cache.get(key)||await db.get(collection,id);
+  const key="support:record:v73:"+id,version=await db.getVersioned(collection,id),current=version.doc;
   if(!current)return json({success:false,message:"Solicitud no encontrada."},404);
   if(current.estado==="CERRADA")return json({success:true,updated:false,solicitud_id:id,estado:"CERRADA"});
   if(current.estado===estado&&String(current.nota||"")===nota)return json({success:true,updated:false,solicitud_id:id,estado});
   if(db.rememberPanelRows)db.rememberPanelRows(collection,[{...current,id}]);
   const patch={estado,nota,atendido_por:auth.sid,actualizado_en:new Date().toISOString()};
-  const saved=await db.patch(collection,id,patch,{mustExist:true});
+  if(!version.updateTime)throw httpError('Falta la revisión de soporte.',503);
+  const saved=await db.patch(collection,id,patch,{updateTime:version.updateTime});
+  await cache.catalogAction245?.('sync-support',{});
   await cache.put(key,{...current,...patch,...saved,id});
   return json({success:true,updated:true,solicitud_id:id,estado});
  }
@@ -15883,7 +15927,8 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    const results=index.results.map((/** @type {GLDRecord228} */ row)=>{const sid=String(row.suscriptor_id||row.id);return {...row,fecha_nacimiento:Object.hasOwn(row,'fecha_nacimiento')?birthDateOnly_(row.fecha_nacimiento)||'':previous.get(sid)?.fecha_nacimiento??legacy.get(sid)??''};});
    const admin=await prepareEntry195(this.env,report,results,source);
    // Una preparación que estaba en vuelo nunca vuelve atrás un cambio administrativo confirmado.
-   const current=latest()?.admin?.fixed;
+   const latestAdmin=latest()?.admin,current=latestAdmin?.fixed;
+   if(latestAdmin?.support267)Object.assign(admin,{support267:true,inbox:{...admin.inbox,support:latestAdmin.inbox.support}});
    if(Number.isSafeInteger(current?.private_generation267))admin.fixed=structuredClone(current);
    else Object.assign(admin.fixed,{private_generation267:0,pending267:[]});
    const value={preparado:true,version:Number(WORKER_VERSION)>=232?232:195,corte:cutoff,preparado_en:new Date().toISOString(),results,admin};
@@ -17418,6 +17463,14 @@ class GldPublicCache119 {
     /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
     const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     switch(body.action){
+     case 'sync-support':{
+      const support=await supportQueue267(scoped);
+      if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+      this.state.storage.transactionSync(()=>updatePrivateEditions267((sql,...args)=>this.query(sql,...args),value=>{
+       value.admin.inbox.support=support;value.admin.support267=true;
+      }));
+      value={success:true};break;
+     }
      case 'inventory':case 'wait-list':case 'wait-update':case 'wait-add':
       value=await roleActor192(scoped,{kind:'commerce267',action:body.action,input});break;
      case 'rebuild':{

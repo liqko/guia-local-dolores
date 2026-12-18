@@ -28,9 +28,14 @@ function setup(t,rows){
  const calls=[];const kv={get:async k=>{calls.push(['get',k]);return raw.get(k)||null;},put:async(k,v)=>{calls.push(['put',k]);raw.set(k,v);},delete:async k=>{calls.push(['delete',k]);raw.delete(k);},list:async({prefix})=>{calls.push(['list',prefix]);return {keys:[...raw.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}};
  const env={SERVER_SECRET:'prueba-local',GLD_CACHE_KV:kv};let actor=new w.GldPublicCache119(state,env);
  // Usar el despacho real: private-daily.internal y public-cache.internal tienen colas distintas.
- env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'city-book-shared-v1');return {fetch:req=>actor.fetch(req)};}};
+ const roles=new w.PrivateRoles192(state,env);
+ sql.prepare('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?)').run('ready:solicitudes_soporte','1');
+ env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){
+  if(name==='internal-role-directory-v192')return {fetch:async req=>roles.fetch(await req.json())};
+  assert.equal(name,'city-book-shared-v1');return {fetch:req=>actor.fetch(req)};
+ }};
  env.GLD_PUBLIC_CACHE=accessBinding201(w,env,env.GLD_PUBLIC_CACHE,t);
- return {env,raw,calls,sql,syncFixed(...args){actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};return actor.syncFixed267(...args);},async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
+ return {env,raw,calls,sql,async syncSupport(){const result=await (await actor.catalogAction245({action:"sync-support"})).json();assert.equal(result.ok,true,result.error);},syncFixed(...args){actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};return actor.syncFixed267(...args);},async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
 }
 const people=[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12',activo:true},{id:'B',nombre:'Bea',fecha_nacimiento:'1980-11-18',activo:true},{id:'C',nombre:'Caro',fecha_nacimiento:'1970-11-19',activo:true},{id:'D',nombre:'Dani',fecha_nacimiento:'2000-11-13',activo:false}];
 test('cumpleaños es una lista de personas de hoy y los seis días siguientes, sin resúmenes de edad',()=>{
@@ -612,4 +617,20 @@ test('acceso suscriptores: pasos exclusivos, iconos locales y proveedores realme
  assert.match(html,/el\('reg-clave'\).disabled=true;el\('reg-clave-wrap'\).hidden=true/);
  assert.doesNotMatch(html,/Contraseña alternativa \(opcional\)/);
  assert.match(html,/el\('reg-mail'\).readOnly=true/);
+});
+
+test('267: Inicio refleja la bandeja vigente sin esperar al corte y sin abrirla a moderadores',async t=>{
+ const h=setup(t,people);await h.publish();
+ const principal={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ const ticket={id:'REC',tipo:'RECUPERACION',estado:'PENDIENTE',detalle:'PRIVADO'};
+ const store=h.sql.prepare('INSERT OR REPLACE INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?)');
+ store.run('solicitudes_soporte',ticket.id,JSON.stringify(ticket));
+ await h.syncSupport();
+ const view=async auth=>(await (await w.dailyDashboard195(h.env,auth)).json()).entrada.inbox.support;
+ assert.equal((await view(principal)).cantidades.recuperacion,1);
+ const local=await view({ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}});
+ assert.deepEqual(local.results,[]);
+ store.run('solicitudes_soporte',ticket.id,JSON.stringify({...ticket,estado:'CERRADA'}));
+ await h.syncSupport();
+ assert.deepEqual((await view(principal)).results,[]);
 });
