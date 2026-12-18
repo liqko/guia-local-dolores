@@ -9,7 +9,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await page.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
   await page.goto('http://127.0.0.1:8147/plataforma/administracion.html',{waitUntil:'domcontentloaded',timeout:20000});
   await page.evaluate(()=>{
-   GH_CITIES=[{ciudad_id:'D',ciudad_visible:'Dolores',provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'},{ciudad_id:'C',ciudad_visible:'Castelli',provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'}];GH_PROVINCES=[];
+   GH_CITIES=[{ciudad_id:'D',ciudad_visible:'Dolores',latitud:-36.31,longitud:-57.68,provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'},{ciudad_id:'C',ciudad_visible:'Castelli',latitud:-36,longitud:-57.8,provincia_id:'BA',provincia_visible:'Buenos Aires',pais_id:'AR',pais_visible:'Argentina'}];GH_PROVINCES=[];
    GH_CATALOG_CACHE.publicidad_ubicaciones=[{ubicacion_id:'U',modulo:'GUIA',nombre_visible:'Guía'},{ubicacion_id:'E',modulo:'EVENTOS',nombre_visible:'Eventos'},{ubicacion_id:'AC',modulo:'ACTIVIDADES',nombre_visible:'Actividades'},{ubicacion_id:'P',modulo:'PROMOCIONES',nombre_visible:'Promociones'}];
    document.querySelectorAll('.view').forEach(x=>x.style.display='none');document.getElementById('view-anunciantes').style.display='block';document.getElementById('anuListado').style.display='none';document.getElementById('anuFicha').classList.remove('hidden');
    document.getElementById('detalle').innerHTML=ghFunctionEditor_({nivel:5,funcionalidades:'PUBLICIDAD',funcionalidades_config:{PUBLICIDAD:{reglas_version:147,cobertura_tipo:'CIUDADES',activas_max:5,posiciones:3,modalidad:'DIARIA',excepcion_motivo:'Circo',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14',ciudades_ids:['D'],ubicaciones_ids:['U','E']}}},[],{});
@@ -153,6 +153,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await page.evaluate(()=>{const card=document.querySelector('[data-anu-fun="PUBLICIDAD"]').closest('.function-card');document.body.replaceChildren(card);});
   const gh=await page.evaluate(()=>{const cfg=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(cfg);return cfg;});
   assert.equal(gh.posiciones,3);assert.equal(gh.activas_max,5);assert.deepEqual(gh.ubicaciones_ids.sort(),['E','U']);assert.equal(await page.locator('[data-gh-ad-choice="ubicaciones_ids"][value="P"]').count(),0);
+  const territory=page.locator('[data-gh-ad-type261="COMERCIAL"] [data-gh-picker="ciudades_ids"]');
+  await territory.evaluate(el=>{el.closest('details').open=true;el.parentElement.open=true;el.querySelector('[data-pub-radius262]').open=true;});
+  await territory.locator('[data-pub-radius-ref262]').selectOption('D');await territory.locator('[data-pub-radius-km262]').selectOption('100');
+  await territory.locator('[data-pub-radius-action262="add"]').click();
+  assert.deepEqual(await territory.locator('[data-gh-ad-choice="ciudades_ids"]:checked').evaluateAll(els=>els.map(e=>e.value).sort()),['C','D']);
+  await territory.locator('[data-pub-radius-action262="remove"]').click();
+  await territory.locator('[data-gh-ad-choice="ciudades_ids"][value="D"]').check();
   await page.locator('[data-gh-unidades256="publicidad_imagen"]').fill('6');
   await page.evaluate(()=>{GH_AD_TYPES_SUPPORTED261=true;ghContractChanged_(document.querySelector('[data-gh-ad-type261="COMERCIAL"] [data-gh-ad-any="ciudades_ids"]'));});
   assert.deepEqual(await page.evaluate(()=>{const c=ghFunctionPayload_().PUBLICIDAD;GLD_AD_RULES147.validate(c);return c.formatos_publicidad}),{publicidad_imagen:6,publicidad_carrusel:0,publicidad_short:0});
@@ -176,7 +183,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await page.evaluate(()=>{
    sesion={id:'A',nivel:5};
    document.querySelectorAll('.panel').forEach(x=>x.style.display='none');document.getElementById('panel-dashboard').style.display='block';document.querySelectorAll('.hidden-panel').forEach(x=>x.style.display='none');const panel=document.getElementById('publicidad-panel');panel.classList.remove('hidden-panel');panel.style.display='block';
-   publicidadState={config:{reglas_version:147,posiciones:3,activas_max:5,ciudades_sin_limite:true,ubicaciones_ids:['U','E'],permite_imagen:true,permite_carrusel:true,permite_short:true,modalidad:'DIARIA',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14'},cupo:{activas:0,activas_max:5,guardadas:0},ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',pais_id:'AR',pais_visible:'Argentina'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'},{ubicacion_id:'E',modulo:'EVENTOS'},{ubicacion_id:'P',modulo:'PROMOCIONES'}],categorias:[],publicidades:[],loaded:true};
+   publicidadState={config:{reglas_version:147,posiciones:3,activas_max:5,ciudades_sin_limite:true,ubicaciones_ids:['U','E'],permite_imagen:true,permite_carrusel:true,permite_short:true,modalidad:'DIARIA',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14'},cupo:{activas:0,activas_max:5,guardadas:0},ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36.31,longitud:-57.68},{ciudad_id:'C',ciudad_visible:'Castelli',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36,longitud:-57.8}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'},{ubicacion_id:'E',modulo:'EVENTOS'},{ubicacion_id:'P',modulo:'PROMOCIONES'}],categorias:[],publicidades:[],loaded:true};
    document.body.replaceChildren(panel);
    pubUiFormatos_();pubUiReset_();initPublicidadUI_();
   });
@@ -184,7 +191,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   assert.equal(await page.locator('#pub-categorias-legacy').count(),0);
   await page.locator('#pub-formato').selectOption('IMAGEN');await page.locator('#pub-titulo').fill('Zungas');
   await page.evaluate(()=>document.querySelectorAll('#pub-alcance-tecnico details').forEach(x=>x.open=true));
+  await page.evaluate(()=>{document.querySelectorAll('#pub-ciudades details').forEach(x=>x.open=true);document.querySelectorAll('#pub-provincias details').forEach(x=>x.open=true);});
   await page.locator('#pub-ciudades input[value="D"]').check();await page.locator('#pub-ubicaciones input[value="U"]').check();
+  await page.locator('#pub-provincias [data-pub-radius-ref262]').selectOption('D');
+  await page.locator('#pub-provincias [data-pub-radius-km262]').selectOption('100');
+  await page.locator('#pub-provincias [data-pub-radius-action262="add"]').click();
+  assert.deepEqual(await page.evaluate(()=>buildPublicidadPayloadFromForm_().ciudades.sort()),['C','D']);
+  await page.locator('#pub-provincias [data-pub-radius-action262="remove"]').click();
+  await page.evaluate(()=>document.querySelectorAll('#pub-ciudades details').forEach(x=>x.open=true));
+  await page.locator('#pub-ciudades input[value="D"]').check();
   const before=await page.evaluate(()=>buildPublicidadPayloadFromForm_());assert.deepEqual(before.ubicaciones,['U']);assert.deepEqual(before.ciudades,['D']);
   await page.evaluate(()=>{const form=document.createElement('form');form.id='form-datos-comercio';form.hidden=true;document.body.append(form);const tags=document.createElement('textarea');tags.name='tags';tags.value='zunga, verano';form.append(tags);});
   const tagDetails=page.locator('details').filter({has:page.locator('#pub-tags')});await tagDetails.evaluate(x=>x.open=true);await page.locator('#pub-tags-perfil').click();assert.equal(await page.locator('#pub-tags').inputValue(),'zunga, verano');
@@ -204,11 +219,13 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    publicidadState.config.reglas_version=101;
    publicidadState.ciudades[0].provincia_id='BA';publicidadState.ciudades[0].provincia_visible='Buenos Aires';
    pubUiEditar_({publicidad_id:'FUEGO-TEST',titulo:'Fuego Libre',formato:'IMAGEN',media:[{url:'https://example.invalid/legacy.jpg'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_key:'U:ORIGINAL'}]});
-   const mode=document.querySelector('#pub-provincias select');
-   for(const value of ['province','country','city']){
-    mode.value=value;mode.onchange();
-    if(!document.querySelector('#pub-ciudades input:checked'))throw Error('Cobertura perdida al cambiar de modo');
+   const search=document.querySelector('#pub-provincias input[type="search"]');
+   for(const value of ['Buenos Aires','Argentina','Dolores','']){
+    search.value=value;search.oninput();
+    if(!document.querySelector('#pub-ciudades input[value="D"]:checked'))throw Error('Cobertura perdida al cambiar de filtro');
    }
+   const ref=document.querySelector('#pub-provincias [data-pub-radius-ref262]'),range=document.querySelector('#pub-provincias [data-pub-radius-km262]');
+   ref.value='D';for(const km of ['100','200','300','500']){range.value=km;if(!document.getElementById('pub-ciudades').selectedCities.has('D'))throw Error('Cobertura perdida al cambiar radio sin confirmar');}
    return buildPublicidadPayloadFromForm_();
   });
   assert.equal(legacy.publicidad_id,'FUEGO-TEST');assert.equal(legacy.media[0].url,'https://example.invalid/legacy.jpg');

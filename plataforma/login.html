@@ -5,7 +5,7 @@
 
 <script src="/plataforma/panel-administrativo155.js?v=159"></script>
 <script defer src="/plataforma/equipo-anunciante159.js?v=247-125r2"></script>
-<script src="/plataforma/publicidad-reglas147.js?v=261"></script>
+<script src="/plataforma/publicidad-reglas147.js?v=262"></script>
 <script src="/plataforma/publicacion-pedidos.js?v=145"></script>
 <script src="/plataforma/territorio-cache.js?v=2"></script>
 <script src="/plataforma/paquete-ciudad.js"></script>
@@ -4239,7 +4239,7 @@ async function pubEspera255(button){
 function pubUiCiudades_(selected=[]){
  const box=document.getElementById('pub-ciudades'),host=document.getElementById('pub-provincias');if(!box||!host)return;
  const cfg=pubUiConfig261(),allowed=(cfg.ciudades_ids||[]).map(String),set=new Set(selected.map(String)),max=cfg.ciudades_sin_limite?0:Number(cfg.ciudades_max||0);
- const cities=(publicidadState.ciudades||[]).filter(c=>(!cfg.cobertura_geografica&&!allowed.length)||allowed.includes(String(c.ciudad_id))).filter(c=>!cfg.cobertura_geografica||String(c.ciudad_id)!=='VIRTUAL');
+ const cities=(publicidadState.ciudades||[]).filter(c=>c.activo!==false&&c.activa!==false&&((!cfg.cobertura_geografica&&!allowed.length)||allowed.includes(String(c.ciudad_id)))).filter(c=>!cfg.cobertura_geografica||String(c.ciudad_id)!=='VIRTUAL');
  const ids=new Set(cities.map(c=>String(c.ciudad_id))),norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  for(const id of set)if(!ids.has(id))set.delete(id);
  box.selectedCities=set;
@@ -4259,10 +4259,11 @@ function pubUiCiudades_(selected=[]){
   const matched=ancestor||norm(group.name).includes(query),children=[...(group.children||[])].map(([k,g])=>render(g,key+'/'+k,query,matched)).filter(Boolean);
   if(query&&!matched&&!children.length)return null;
   const label=document.createElement('label'),input=document.createElement('input');label.className='pub-check';input.type='checkbox';check(input,group.cities);label.append(input,group.name);
-  if(!group.children)return label;
+  if(!group.children){input.value=group.cities[0];return label;}
   const details=document.createElement('details'),summary=document.createElement('summary');details.open=!!query||opened.has(key);details.ontoggle=()=>{if(details.open)opened.add(key);else opened.delete(key);};summary.textContent=group.name;details.append(summary,label,...children);return details;
  }
  function draw(){box.replaceChildren();check(all,[...ids]);for(const [k,g] of groups){const child=render(g,k,norm(search.value));if(child)box.append(child);}pubUiCruces_();}
+ GLD_AD_RULES147.radiusPicker262({host,cities,selection:()=>[...set],apply:keys=>{if(max&&keys.length>max)return false;set.clear();for(const id of keys)if(ids.has(id))set.add(id);draw();return true;},label:c=>GLD_CIUDAD_ETIQUETA.label(c)});
  search.oninput=draw;draw();
 }
 function pubUiCruces_(){

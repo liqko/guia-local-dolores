@@ -416,7 +416,7 @@ test('262: ficha limita formatos por política sin retirar derechos históricos'
 
 test('262 · indicadores administrativos separados y ausencia de lectura sin falsear cero',()=>{
  const root={tipo_historico:'COMERCIAL',tipos_publicidad:{COMERCIAL:{habilitada:true,activas_max:2,guardadas_max:4},INTERES_PUBLICO:{habilitada:true,activas_max:1,guardadas_max:2}}};
- const rows=[{estado:'ACTIVA'},{tipo_publicidad:'INTERES_PUBLICO',estado:'INACTIVA'},{tipo_publicidad:'COMERCIAL',estado:'ELIMINADA',eliminado:true}];
+ const rows=[{estado:'ACTIVA'},{tipo_publicidad:'INTERES_PUBLICO',estado:'INACTIVA'},{tipo_publicidad:'COMERCIAL',estado:'INACTIVA',administracion_publicacion:{estado:'ELIMINADA'}}];
  const out=w.adAdministrativeUsage262(rows,root);
  assert.equal(out.por_tipo.COMERCIAL.activas,1);
  assert.equal(out.por_tipo.COMERCIAL.guardadas,1);
@@ -424,4 +424,20 @@ test('262 · indicadores administrativos separados y ausencia de lectura sin fal
  assert.equal(out.por_tipo.INTERES_PUBLICO.guardadas_max,2);
  assert.equal(out.por_tipo.INSTITUCIONAL_GUIA_LOCAL.habilitada,false);
  assert.equal(w.adAdministrativeUsage262(null,root).por_tipo.COMERCIAL.disponible,false);
+});
+
+test('262 · radio combinado coincide con motor Worker sin incorporar ciudades sin coordenadas',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const source=readFileSync('plataforma/publicidad-reglas147.js','utf8');
+ const root={};new Function('window',source)(root);
+ const cities=[{ciudad_id:'D',latitud:-36.31,longitud:-57.68},{ciudad_id:'C',latitud:-36,longitud:-57.8},{ciudad_id:'L',latitud:-34.8,longitud:-57.9},{ciudad_id:'M',latitud:-32.9,longitud:-60.7},{ciudad_id:'X'},{ciudad_id:'VIRTUAL',latitud:-36.31,longitud:-57.68}];
+ for(const km of [100,200,300,500]){
+  const actual=root.GLD_AD_RULES147.radiusCities262(cities,'D',km);
+  const expected=w.geoCoverage260({tipo:'RADIO',ciudad_referencia:'D',radio_km:km},cities);
+  assert.deepEqual(actual.ids.slice().sort(),expected.cities);
+  assert.deepEqual(actual.missing,expected.missing);
+ }
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'X',100),/coordenadas/);
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'VIRTUAL',100),/coordenadas/);
+ assert.throws(()=>root.GLD_AD_RULES147.radiusCities262(cities,'D',150),/radio/);
 });
