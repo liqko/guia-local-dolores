@@ -1974,3 +1974,25 @@ test('GH 267: preparación única, baja condicionada de pertenencias, protecció
  await assert.rejects(run({kind:'commitPatches',entries:[{collection:'suscriptor_favoritos',id:'F3',patch:{suscriptor_id:'T'},options:{mustNotExist:true}}]}),/cuenta ya no existe/);
  assert.equal(h.calls.length,baseline,'consultas y mutaciones ordinarias sin lectura de origen');
 });
+
+test('267: preparación de soporte reanuda sólo la colección pendiente y conserva actualización diferencial',async t=>{
+ const h=setupRoles192(t,worker,true);
+ h.rows.solicitudes_soporte=new Map([['S',{id:'S',solicitud_id:'S',estado:'PENDIENTE'}]]);
+ h.rows.solicitudes_soporte_mensajes=new Map([['M',{id:'M',solicitud_id:'S',mensaje:'Registro'}]]);
+ const original=h.db.listCollection;let fail=true;
+ h.db.listCollection=async c=>{if(c==='solicitudes_soporte_mensajes'&&fail){fail=false;throw Error('interrupción');}return original(c);};
+ const prepare=()=>worker.roleActor192(h.env,{kind:'prepare-support267'});
+ const read=()=>worker.roleActor192(h.env,{kind:'support267',collection:'solicitudes_soporte',field:'estado',value:'ABIERTAS'});
+ await assert.rejects(prepare(),/interrupción/);
+ assert.equal(h.calls.filter(x=>x[1]==='solicitudes_soporte').length,1);
+ assert.equal((await read()).length,1);
+ h.restart();assert.deepEqual(await prepare(),{ready:true,prepared:true});
+ assert.equal(h.calls.filter(x=>x[1]==='solicitudes_soporte').length,1);
+ assert.equal(h.calls.filter(x=>x[1]==='solicitudes_soporte_mensajes').length,1);
+ const baseline=h.calls.length;
+ await h.sourceDb.patch('solicitudes_soporte','S',{estado:'CERRADA'});
+ assert.deepEqual(await read(),[]);
+ h.restart();assert.deepEqual(await prepare(),{ready:true,prepared:false});
+ assert.equal(h.calls.length,baseline);
+ assert.equal((await worker.roleActor192(h.env,{kind:'support267',collection:'solicitudes_soporte_mensajes',field:'solicitud_id',value:'S'})).length,1);
+});
