@@ -62,7 +62,7 @@ test('Farmacias: un ciclo es un registro con participantes y sedes, no una caden
 });
 test('Moderación: contenido ausente no concede permiso a administrador local',()=>{
  const context=vm.createContext({adminCityIdsV71:v=>v||[],httpError:(message,status)=>Object.assign(Error(message),{status})});
- const code=['adminCanCityV71','assertAdminCityV71','guideCardVisible155'].map(n=>functions[n].getText(sf)).join('\n');
+ const code=['adultFlag','publicationRecentScope155','adminCanCityV71','assertAdminCityV71','guideCardVisible155'].map(n=>functions[n].getText(sf)).join('\n');
  const f=vm.runInContext(code+'\n({adminCanCityV71,assertAdminCityV71,guideCardVisible155});',context);
  const local={rol:'ADMIN_LOCAL',ciudades:['A']};
  assert.equal(f.adminCanCityV71(local,null),false);
