@@ -29,3 +29,25 @@ jobs:
           vm.runInContext(fs.readFileSync('plataforma/cupos.js','utf8'),context);
           for(const max of [-1,0,2])assert.equal(context.GLD_CUPOS.disponibles(max,1),max===-1?-1:Math.max(0,max-1));
           JS
+  diagnosticos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false typescript@5.9.3
+      - run: node tests/worker/diagnosticos-editor.cjs worker/worker.txt
+  navegador:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install chromium --with-deps
+      - run: |
+          export GLD_CHROME="$(node -p "require('playwright').chromium.executablePath()")"
+          node tests/publicidad149/browser.cjs --262
+          node tests/publicidad149/browser.cjs --estructura264
