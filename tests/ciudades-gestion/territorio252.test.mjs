@@ -72,3 +72,17 @@ test('259: completar coordenadas históricas por la misma edición territorial, 
  const manual=await call('DOL',{latitud:0,longitud:0});assert.equal(manual.status,200);assert.equal(manual.result.ciudad.latitud,0);assert.equal(manual.result.ciudad.longitud,0);
  assert.equal(h.packet().ciudades.find(c=>c.ciudad_id==='DOL').longitud,0);assert.equal(geographicCalls,3);
 });
+
+test('267: alta, edición, no-op y conflicto territorial usan la revisión de la copia, nunca GET de Firestore',async t=>{
+ const h=fixture(worker.GldPublicCache119,{cities:[city('DOL','Dolores')]});const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original});globalThis.fetch=h.network;
+ const call=(path,method,item)=>h.call(worker.default,'/superadmin/'+path,{method,body:{item}});
+ h.reset();const created=await call('countries/create','POST',{pais_id:'CHL',nombre:'Chile'});
+ assert.equal(created.status,200,JSON.stringify(created.result));assert.equal(h.counts['firestore.GET']||0,0);
+ h.reset();const edit=await call('cities/DOL','PATCH',{latitud:-36.3,longitud:-57.6});
+ assert.equal(edit.status,200,JSON.stringify(edit.result));assert.equal(h.counts['firestore.GET']||0,0);
+ h.reset();const same=await call('cities/DOL','PATCH',{latitud:-36.3,longitud:-57.6});assert.equal(same.result.updated,false);assert.equal(h.counts['firestore.GET']||0,0);assert.equal(h.counts['firestore.PATCH']||0,0);assert.equal(h.counts['kv.put']||0,0);
+ const source=h.docs.get('ciudades/DOL');source.updateTime='2026-10-25T00:10:00.000Z';
+ h.reset();const conflict=await call('cities/DOL','PATCH',{latitud:0,longitud:0});assert.equal(conflict.status,409,JSON.stringify(conflict.result));assert.equal(h.counts['firestore.GET']||0,0);assert.equal(h.counts['kv.put']||0,0);
+ assert.equal(h.snapshot().pending,null);
+ h.reset();const other=await call('countries/CHL','PATCH',{nombre:'Chile editado'});assert.equal(other.status,200,JSON.stringify(other.result));assert.equal(h.counts['firestore.GET']||0,0);
+});
