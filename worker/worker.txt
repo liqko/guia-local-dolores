@@ -10433,10 +10433,12 @@ function gldControlEdicion170(current,global,cfg,estado=false){
 /** @param {unknown} reglas */
 // Configuración general por tipo en el mismo documento FUNCIONALIDADES.
 // Los derechos ya concedidos conservan su vigencia; la política limita nuevas concesiones y ampliaciones.
+/** @typedef {{habilitada:boolean,niveles_habilitados:number[],formatos:string[],parametros?:Record<string,number|null>}} GLDGeneralAdLevel264 */
+/** @typedef {{anunciante_id:string,formatos:string[],parametros?:Record<string,number|null>}} GLDGeneralAdOwner264 */
 /** @param {any} raw */
 function adGeneralTypes262(raw){
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==AD_TYPES261.length||Object.keys(raw).some(k=>!AD_TYPES261.includes(k)))throw Error('Configurá los tres tipos de publicidad.');
- return Object.fromEntries(AD_TYPES261.map(type=>{
+ const types=Object.fromEntries(AD_TYPES261.map(type=>{
   const row=raw[type],institutional=type==='INSTITUCIONAL_GUIA_LOCAL',levels=row?.niveles_habilitados,formats=row?.formatos;
   if(!row||typeof row!=='object'||Array.isArray(row)||institutional&&row.anunciante_id!==undefined&&row.anunciante_id!==AD_INSTITUTIONAL_OWNER261||
     !institutional&&(typeof row.habilitada!=='boolean'||!Array.isArray(levels)||new Set(levels).size!==levels.length||levels.some((/** @type {any} */ n)=>!Number.isSafeInteger(n)||n<1||n>6||type==='COMERCIAL'&&![5,6].includes(n))||row.habilitada&&!levels.length)||
@@ -10454,6 +10456,11 @@ function adGeneralTypes262(raw){
   // La reserva institucional deriva exclusivamente de la identidad fija; aceptar y retirar los campos históricos.
   return [type,{...(institutional?{anunciante_id:AD_INSTITUTIONAL_OWNER261}:{habilitada:row.habilitada,niveles_habilitados:[...levels].sort((a,b)=>a-b)}),formatos:[...formats].sort(),...(Object.keys(conditions).length?{parametros:conditions}:{})}];
  }));
+ return {
+  COMERCIAL:/** @type {GLDGeneralAdLevel264} */ (types.COMERCIAL),
+  INTERES_PUBLICO:/** @type {GLDGeneralAdLevel264} */ (types.INTERES_PUBLICO),
+  INSTITUCIONAL_GUIA_LOCAL:/** @type {GLDGeneralAdOwner264} */ (types.INSTITUCIONAL_GUIA_LOCAL)
+ };
 }
 /** @param {any} policy @param {string} type @param {number} level @param {any} grant @param {any} previous @param {string} [aid] */
 function adGeneralGrant262(policy,type,level,grant,previous,aid){
