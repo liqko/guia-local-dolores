@@ -12,6 +12,8 @@ export function fixture(Actor,{cities=[],empty=false}={}){
  const countries=[{id:'AR',pais_id:'AR',nombre:'Argentina',pais_visible:'Argentina',activo:true}],provinces=[{id:'P',provincia_id:'P',pais_id:'AR',nombre:'Provincia',provincia_visible:'Provincia',activo:true}];
  const admin={version:1,updated_at:'initial',paises:countries,provincias:provinces,ciudades:cities.map(c=>({id:c.ciudad_id,...c}))};
  const pub={...structuredClone(admin),ciudades:cities.filter(c=>c.activa!==false).map(c=>({ciudad_id:c.ciudad_id,ciudad_visible:c.ciudad_visible,provincia_id:'P',provincia_visible:'Provincia',pais_id:'AR',pais_visible:'Argentina',pais_codigo:'',activa:true}))};
+ admin.catalog_source_versions267=Object.fromEntries(Object.entries({paises:countries,provincias:provinces,ciudades:admin.ciudades}).flatMap(([collection,rows])=>rows.map(row=>[collection+'/'+row.id,'2026-10-25T00:00:00.000000000Z'])));
+ admin.catalog_complete267=['paises','provincias','ciudades'];
  const kv=new Map(empty?[]:[['territorio:admin:v1',JSON.stringify(admin)],['territorio:public:v1',JSON.stringify(pub)]]),docs=new Map(),actors=new Map(),states=new Map();
  for(const [collection,rows]of Object.entries({paises:countries,provincias:provinces,ciudades:admin.ciudades}))for(const row of rows)docs.set(collection+'/'+row.id,{name:'projects/local/databases/(default)/documents/'+collection+'/'+row.id,fields:fields(row),updateTime:'2026-10-25T00:00:00.000Z'});
  const all=[],fail={publicPut:0,sourceAfterWrite:0,sqlAfterSource:0,cancelAlarm:0,transportAfter:0,transportBefore:0,sqlComplete:0},counts={};let revision=1;
@@ -54,7 +56,7 @@ export function fixture(Actor,{cities=[],empty=false}={}){
   }
   if(method==='PATCH'){
    const before=docs.get(relative),expected=url.searchParams.get('currentDocument.updateTime'),exists=url.searchParams.get('currentDocument.exists');
-   if(expected&&expected!==before?.updateTime||exists==='false'&&before||exists==='true'&&!before)return Response.json({error:'conflict'},{status:412});
+   if(expected&&expected.replace(/(\.\d*?)0+Z$/,'$1Z')!==before?.updateTime?.replace(/(\.\d*?)0+Z$/,'$1Z')||exists==='false'&&before||exists==='true'&&!before)return Response.json({error:'conflict'},{status:412});
    const patch=JSON.parse(options.body).fields;
    const doc={name:'projects/local/databases/(default)/documents/'+relative,fields:{...before?.fields,...patch},updateTime:new Date(Date.parse('2026-10-25T00:00:00Z')+revision++).toISOString()};docs.set(relative,doc);
    if(fail.sourceAfterWrite){fail.sourceAfterWrite--;throw Error('Injected lost Firestore acknowledgement');}
