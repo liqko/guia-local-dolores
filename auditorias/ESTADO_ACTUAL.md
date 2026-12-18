@@ -1,3 +1,8 @@
+## 18/12/2026 — #175/#176 · Worker 266 · avance funcional recuperable
+
+- Base conciliada 03ecdfa1 (265 y cambios posteriores de main); protocolo AGENTS.md bbc64fc5 incorporado. Candidato 266: normalización de cupos de piezas, biblioteca, renovaciones y cobertura, validaciones y consumidores privados. Las unidades comerciales por formato permanecen finitas y los derechos comprados no se modifican. No se agregan consultas ni almacenamiento.
+- Estado: implementación parcial guardada; pendiente completar distribución efectiva y pruebas afectadas/obligatorias. Consumos reales sin medir, sin integración, instalación ni publicación. Worker 264 sigue siendo la referencia instalada según registro anterior.
+
 ## 18/12/2026 — Gran Hermano · integración autorizada y corrección de revocación
 
 - Candidato d08a2cee integrado en main 2112c9df; publicación selectiva de Administración autorizada. [Control transversal 50373958221](https://github.com/liqko/guia-local-dolores/actions/runs/50373958221) aprobado; [control de Hosting 50373958273](https://github.com/liqko/guia-local-dolores/actions/runs/50373958273) bloqueó publicación (GH 9/9, navegador 14/15). El escenario existente de revocación real de matriz en `reclamo-directo.cjs:226` esperaba mostrar login; el elemento visual nuevo ausente provocaba una excepción al cerrar sesión. Se corrige exclusivamente la dependencia visual opcional en `ghCerrarSesionRevocada155`, conservando cierre, eliminación de token y navegación y denegación del servidor. No se flexibiliza la prueba ni se modifica Worker, Publicidad o Anunciante. Las ocho pruebas focales aprobadas no se relanzaron.

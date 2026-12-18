@@ -4094,14 +4094,14 @@ function pubUiTypeOptions261(preferred='',locked=false){
 }
 function pubUiSaveState261(){
  const save=document.getElementById('pub-guardar');if(!save||document.getElementById('pub-id')?.value)return;
- const q=pubUiQuota261();save.textContent=Number(q.activas||0)<Number(q.activas_max||0)?'Guardar y publicar':'Guardar en biblioteca';save.disabled=!pubUiConfig261().habilitada&&!!publicidadState.config?.tipos_publicidad||Number(q.guardadas||0)>=Number(q.guardadas_max||0);
+ const q=pubUiQuota261();save.textContent=Number(q.activas||0)<GLD_CUPOS.runtime(q.activas_max)?'Guardar y publicar':'Guardar en biblioteca';save.disabled=!pubUiConfig261().habilitada&&!!publicidadState.config?.tipos_publicidad||Number(q.guardadas||0)>=GLD_CUPOS.runtime(q.guardadas_max);
 }
 function pubUiActiveLimit261(ids){
  const by=publicidadState.cupos_por_tipo;
- if(!by)return Number(publicidadState.cupo?.activas_max||0)>0&&ids.length>Number(publicidadState.cupo.activas_max)?'Publicidad':null;
+ if(!by)return ids.length>GLD_CUPOS.runtime(publicidadState.cupo?.activas_max)?'Publicidad':null;
  const selected=new Set(ids.map(String)),counts={};
  for(const p of publicidadState.publicidades||[])if(selected.has(String(p.publicidad_id||p.id))){const t=pubPieceType261(p);counts[t]=(counts[t]||0)+1;}
- return Object.keys(counts).find(t=>counts[t]>Number(by[t]?.activas_max||0))||null;
+ return Object.keys(counts).find(t=>counts[t]>GLD_CUPOS.runtime(by[t]?.activas_max))||null;
 }
 function pubUiFormatos_(){
   const sel=document.getElementById('pub-formato');
@@ -4240,7 +4240,7 @@ async function pubEspera255(button){
 }
 function pubUiCiudades_(selected=[]){
  const box=document.getElementById('pub-ciudades'),host=document.getElementById('pub-provincias');if(!box||!host)return;
- const cfg=pubUiConfig261(),allowed=(cfg.ciudades_ids||[]).map(String),set=new Set(selected.map(String)),max=cfg.ciudades_sin_limite?0:Number(cfg.ciudades_max||0);
+ const cfg=pubUiConfig261(),allowed=(cfg.ciudades_ids||[]).map(String),set=new Set(selected.map(String)),max=cfg.ciudades_sin_limite?-1:Number(cfg.ciudades_max||0);
  const cities=(publicidadState.config?.tipos_publicidad&&!cfg.habilitada?[]:publicidadState.ciudades||[]).filter(c=>c.activo!==false&&c.activa!==false&&((!cfg.cobertura_geografica&&!allowed.length)||allowed.includes(String(c.ciudad_id)))).filter(c=>!cfg.cobertura_geografica||String(c.ciudad_id)!=='VIRTUAL');
  const ids=new Set(cities.map(c=>String(c.ciudad_id))),norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  for(const id of set)if(!ids.has(id))set.delete(id);
@@ -4254,7 +4254,7 @@ function pubUiCiudades_(selected=[]){
   const a=groups.get(country);if(!a.children.has(province))a.children.set(province,node(c.provincia_visible||c.provincia||province||'Sin provincia'));
   const b=a.children.get(province);a.cities.push(String(c.ciudad_id));b.cities.push(String(c.ciudad_id));b.children.set(String(c.ciudad_id),{name,cities:[String(c.ciudad_id)]});
  }
- function apply(keys,on){const next=new Set(set);for(const k of keys)on?next.add(k):next.delete(k);if(max&&next.size>max)setMsg('publicidad-msg','err','Tu cobertura permite hasta '+max+' ciudades.');else{set.clear();next.forEach(k=>set.add(k));}draw();}
+ function apply(keys,on){const next=new Set(set);for(const k of keys)on?next.add(k):next.delete(k);if(next.size>GLD_CUPOS.runtime(max))setMsg('publicidad-msg','err','Tu cobertura permite hasta '+max+' ciudades.');else{set.clear();next.forEach(k=>set.add(k));}draw();}
  function check(input,keys){input.checked=keys.length>0&&keys.every(k=>set.has(k));input.indeterminate=!input.checked&&keys.some(k=>set.has(k));input.onchange=()=>apply(keys,input.checked);}
  const opened=new Set();
  function render(group,key,query,ancestor=false){
@@ -4265,7 +4265,7 @@ function pubUiCiudades_(selected=[]){
   const details=document.createElement('details'),summary=document.createElement('summary');details.open=!!query||opened.has(key);details.ontoggle=()=>{if(details.open)opened.add(key);else opened.delete(key);};summary.textContent=group.name;details.append(summary,label,...children);return details;
  }
  function draw(){box.replaceChildren();check(all,[...ids]);for(const [k,g] of groups){const child=render(g,k,norm(search.value));if(child)box.append(child);}pubUiCruces_();}
- GLD_AD_RULES147.radiusPicker262({host,cities,selection:()=>[...set],apply:keys=>{if(max&&keys.length>max)return false;set.clear();for(const id of keys)if(ids.has(id))set.add(id);draw();return true;},label:c=>GLD_CIUDAD_ETIQUETA.label(c)});
+ GLD_AD_RULES147.radiusPicker262({host,cities,selection:()=>[...set],apply:keys=>{if(keys.length>GLD_CUPOS.runtime(max))return false;set.clear();for(const id of keys)if(ids.has(id))set.add(id);draw();return true;},label:c=>GLD_CIUDAD_ETIQUETA.label(c)});
  search.oninput=draw;draw();
 }
 function pubUiCruces_(){
@@ -4277,7 +4277,7 @@ function pubUiTypeIndicators262(){
  if(!grants)return '';
  return '<div class="pub-quota-details">'+Object.entries(grants).map(([type,g])=>{
   const q=publicidadState.cupos_por_tipo?.[type],r=publicidadState.cambios_activos?.por_tipo?.[type];
-  return '<p><strong>'+pubUiEsc_(pubTypeLabels261[type]||type)+'</strong> · '+(g.habilitada?'Habilitada':'No habilitada')+(q?' · Activas: '+pubUiEsc_(q.activas)+' / '+pubUiEsc_(q.activas_max)+' · Guardadas: '+pubUiEsc_(q.guardadas)+' / '+pubUiEsc_(q.guardadas_max):' · Sin medición disponible')+(r?' · Renovaciones disponibles: '+pubUiEsc_(r.disponibles)+' / '+pubUiEsc_(r.max):'')+'</p>';
+  return '<p><strong>'+pubUiEsc_(pubTypeLabels261[type]||type)+'</strong> · '+(g.habilitada?'Habilitada':'No habilitada')+(q?' · Activas: '+pubUiEsc_(q.activas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.activas_max))+' · Guardadas: '+pubUiEsc_(q.guardadas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.guardadas_max)):' · Sin medición disponible')+(r?' · Renovaciones disponibles: '+pubUiEsc_(GLD_CUPOS.etiqueta(r.disponibles))+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(r.max)):'')+'</p>';
  }).join('')+'</div>';
 }
 function pubUiScopeSummary_(){
@@ -4289,8 +4289,8 @@ function pubUiScopeSummary_(){
  const paused=rows.filter(p=>['PAUSADA','INACTIVA'].includes(String(p.estado||'').toUpperCase())).length;
  const formats=[cfg.permite_imagen?(cfg.campania_institucional?'Imagen individual independiente':'Carrusel compartido'):'',cfg.permite_carrusel?'Carrusel propio':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
  const conditions=pubUiConditions262(),conditionLabels={titulo_max:'Título (caracteres)',cta_texto_max:'Botón (caracteres)',carrusel_imagenes_min:'Imágenes mínimas por carrusel',carrusel_imagenes_max:'Imágenes máximas por carrusel',ediciones_dia_max:'Ediciones por día',ediciones_semana_max:'Ediciones por semana',ediciones_mes_max:'Ediciones por mes',cambios_estado_semana_max:'Cambios de estado por semana'};
- const detail=[['Modalidad',cfg.campania_institucional?(pubTypeLabels261[pubUiSelectedType261()]||'Campaña de interés público'):cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',Math.max(0,library-saved)],...Object.entries(conditions).filter(([key])=>conditionLabels[key]).map(([key,value])=>[conditionLabels[key],value===null||value===-1?'Sin límite configurado':value])];
- box.innerHTML=indicators+'<p><strong>'+pubUiEsc_(max)+(cfg.campania_institucional?' piezas autorizadas':' unidades contratadas')+'.</strong></p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+Math.max(0,max-active)+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(value)+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+max+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
+ const detail=[['Modalidad',cfg.campania_institucional?(pubTypeLabels261[pubUiSelectedType261()]||'Campaña de interés público'):cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',GLD_CUPOS.disponibles(library,saved)],...Object.entries(conditions).filter(([key])=>conditionLabels[key]).map(([key,value])=>[conditionLabels[key],value===null||value===-1?'Sin límite configurado':value])];
+ box.innerHTML=indicators+'<p><strong>'+pubUiEsc_(GLD_CUPOS.etiqueta(max))+(cfg.campania_institucional?' piezas autorizadas':' unidades contratadas')+'.</strong></p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+GLD_CUPOS.etiqueta(GLD_CUPOS.disponibles(max,active))+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(GLD_CUPOS.etiqueta(value))+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+GLD_CUPOS.etiqueta(max)+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
 }
 
 function pubUiApplyAuthorizedScope_(seg=[]){
@@ -4403,14 +4403,7 @@ function pubUiReset_(){
   const cancel=document.getElementById('pub-cancelar');
   if(cancel) cancel.style.display='none';
 
-  const save=document.getElementById('pub-guardar');
-  if(save){
-    const cp=pubUiQuota261();
-    save.textContent=Number(cp.activas||0)<Number(cp.activas_max||0)?'Guardar y publicar':'Guardar en biblioteca';
-    const guardadas=Number(cp.guardadas||0);
-    const max=GLD_CUPOS.guardado(cp.activas_max);
-    save.disabled=max<=0||guardadas>=max;
-  }
+  pubUiSaveState261();
 
   setMsg('publicidad-msg','ok','');
 }
@@ -4478,14 +4471,7 @@ function pubUiDuplicar_(p){
   const cancel=document.getElementById('pub-cancelar');
   if(cancel) cancel.style.display='';
 
-  const save=document.getElementById('pub-guardar');
-  if(save){
-    const cp=pubUiQuota261();
-    save.textContent=Number(cp.activas||0)<Number(cp.activas_max||0)?'Guardar y publicar':'Guardar en biblioteca';
-    const guardadas=Number(cp.guardadas||0);
-    const max=GLD_CUPOS.guardado(cp.activas_max);
-    save.disabled=max<=0||guardadas>=max;
-  }
+  pubUiSaveState261();
 
   setMsg('publicidad-msg','ok','Copia preparada, todavía sin guardar. Modificá lo que necesites y guardala como una nueva publicidad.');
 
