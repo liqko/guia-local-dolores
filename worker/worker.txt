@@ -2787,8 +2787,8 @@ async function getPublicidadCatalogs(/** @type {any} */ cache,withCategories=fal
   return {...packet,ubicaciones,categorias:[...native.values()]};
 }
 
-/** @param {{db:Pick<GLDSourceDb228,'listCollection'|'get'>,cache:GLDReadWriteCache231 & Pick<GLDCachePort228,'catalogAction245'>}} options */
-async function rebuildCatalogs({ db, cache }) {
+/** @param {{db:Pick<GLDSourceDb228,'listCollection'|'get'>,cache:GLDReadWriteCache231 & Pick<GLDCachePort228,'catalogAction245'>,report?:GLDReport228}} options */
+async function rebuildCatalogs({ db, cache, report=undefined }) {
   if(cache.catalogAction245)return cache.catalogAction245('rebuild',{});
   const [
     segmentos,
@@ -2851,7 +2851,9 @@ async function rebuildCatalogs({ db, cache }) {
       nodos,
       eventos_categorias: eventosCategorias,
       actividades_categorias: actividadesCategorias,
-      moderacion_18: moderacion18
+      moderacion_18: moderacion18,
+      publicidad_ubicaciones:publicidadUbicaciones,publicidad_categorias:publicidadCategorias,
+      ...catalogRevisionMetadata267({},report,Object.values(defs).map(def=>def.collection))
     })
   ]);
   return { success: true, updated_at: now };
@@ -9902,16 +9904,38 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
   }
   return { success: true, tipo: t, results: sortRows(rows), source: "kv", ...(t === "niveles_anunciante" ? { vigencia_reglas: advertiserValidityRules155(rows) } : {}) };
 }
+/** Revisiones de origen en la misma copia administrativa, nunca en la copia pública.
+ * @param {GLDRecord228} admin @param {GLDReport228|undefined} report @param {string[]} complete
+ */
+function catalogRevisionMetadata267(admin,report,complete=[]){
+ const versions={...(admin.catalog_source_versions267||{})};
+ for(const collection of complete)for(const key of Object.keys(versions))if(key.startsWith(collection+'/'))delete versions[key];
+ for(const [key,stamp] of Object.entries(report?.source_versions119||{}))if(sourceStamp119(stamp))versions[key]=stamp;
+ return {catalog_source_versions267:versions,catalog_complete267:[...new Set([...(admin.catalog_complete267||[]),...complete])]};
+}
+/** @param {GLDRecord228} admin @param {string} collection @param {string} id @param {GLDRecord228|undefined} current */
+function catalogCondition267(admin,collection,id,current){
+ const stamp=admin.catalog_source_versions267?.[collection+'/'+id];
+ if(sourceStamp119(stamp))return {updateTime:stamp};
+ const virtual=collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id);
+ if(!current||virtual&&admin.catalog_complete267?.includes(collection))return {mustNotExist:true};
+ throw httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503);
+}
+/** @param {GLDReport228|undefined} report @param {string} collection @param {string} id */
+function catalogConfirmed267(report,collection,id){
+ if(!sourceStamp119(report?.source_versions119?.[collection+'/'+id]))throw httpError('Guardado pendiente de confirmar. Recuperá el catálogo.',503);
+}
 /** @param {GLDRecord228} row */
 function mandatoryAssistanceDog234(row){
  return String(row.prestacion_id||row.id||'')==='perros_asistencia'||/\bperros? (?:de (?:asistencia|guia)|guia)\b/.test(String(row.nombre||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase());
 }
-/** @param {GLDSyncPorts231 & {items:GLDRecord228[],syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
-async function savePrestacionesBatch234({db,cache,items,syncFixed}){
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[],report?:GLDReport228,syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
+async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  if(cache.catalogAction245)return cache.catalogAction245('prestaciones',{items});
  if(!Array.isArray(items))throw httpError('Cambios inválidos.',400);
  const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
- const admin=adminRaw||{version:2},modulePacket=moduleRaw||{};
+ if(!adminRaw||!Array.isArray(adminRaw.prestaciones)||!moduleRaw||!Array.isArray(moduleRaw.prestaciones))throw httpError('La copia privada del catálogo no está preparada.',503);
+ const admin=adminRaw,modulePacket=moduleRaw;
  const current=gldPrestacionesCatalogo200([...Array.isArray(modulePacket.prestaciones)?modulePacket.prestaciones:[],...Array.isArray(admin.prestaciones)?admin.prestaciones:[]]);
  const byId=new Map(current.map(x=>[x.prestacion_id,x])),seen=new Set(),plans=[];
  for(const item of items){
@@ -9933,30 +9957,19 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed}){
   plans.push({id,old,next});
  }
  if(!plans.length)return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
- // Verificar sólo cambios efectivos; agrupar transporte sin confundir
- // una solicitud batchGet con una sola lectura de documento facturable.
- const entries=[],confirmed=new Map();
- for(let i=0;i<plans.length;i+=500){
-  const group=plans.slice(i,i+500),ids=group.map(p=>p.id);
-  const versions=db.getVersionedMany?await db.getVersionedMany('prestaciones',ids):await Promise.all(ids.map(id=>db.getVersioned('prestaciones',id)));
-  for(let j=0;j<group.length;j++){
-   const {id,old,next}=group[j],v=versions[j],before=v.doc||null;
-   if(before&&!v.updateTime)throw httpError('Falta la revisión del registro.',503);
-   const normalized=before&&(mandatoryAssistanceDog234(before)||before.eliminado===true?{...before,activo:false}:before);
-   if(before&&!Object.keys(changedFieldsV1(before,next)).length){confirmed.set(id,before);continue;}
-   if(before&&!old)throw httpError('El identificador ya existe.',409);
-   if(before&&old&&Object.keys(changedFieldsV1(old,normalized,{fields:['nombre','icono','activo','eliminado']})).length)throw httpError('El catálogo cambió. Actualizá y reintentá.',409);
-   const patch=changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()});
-   entries.push({collection:'prestaciones',id,before,patch,options:before?{updateTime:v.updateTime}:{mustNotExist:true}});
-  }
- }
+ // La precondición procede de la copia confirmada; no hay batchGet ordinario.
+ const entries=plans.map(({id,old,next})=>{
+  const options=catalogCondition267(admin,'prestaciones',id,old);
+  const before=options.mustNotExist?null:old;
+  return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
+ }),confirmed=new Map();
  let written=0,failure;
  if(entries.length)syncFixed?.('catalog:prestaciones',true);
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
   for(let i=0;i<entries.length;i+=500){
    const group=entries.slice(i,i+500),saved=await db.commitPatches(group);
-   for(let j=0;j<group.length;j++)confirmed.set(group[j].id,saved[j]);
+   for(let j=0;j<group.length;j++){catalogConfirmed267(report,'prestaciones',group[j].id);confirmed.set(group[j].id,saved[j]);}
    written+=group.length;
   }
  }catch(error){failure=error;}
@@ -9964,7 +9977,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed}){
   for(const [id,row] of confirmed)byId.set(id,{...byId.get(id),...row,prestacion_id:id});
   const rows=sortRows([...byId.values()]),now=new Date().toISOString();
   const adminChanged=!sameValueV1(admin.prestaciones,rows),moduleChanged=!sameValueV1(modulePacket.prestaciones,rows);
-  if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,version:2,updated_at:now,prestaciones:rows});
+  if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,...catalogRevisionMetadata267(admin,report),version:2,updated_at:now,prestaciones:rows});
   if(moduleChanged)await cache.put(KEYS.commerce,{...modulePacket,updated_at:now,prestaciones:rows});
   if(adminChanged||moduleChanged)await cache.del(GH_FIXED_PACKET_KEY169);
   if(failure)throw failure;
@@ -9998,14 +10011,14 @@ function preparedSearchTerms245(admin,commerce){
  const projected=searchTermsProjection245(admin.terminos_busqueda);
  return sameValueV1(projected.active,commerce.terminos_busqueda)?projected:null;
 }
-/** @param {GLDCachePort228} cache @param {GLDRecord228} admin @param {GLDRecord228} commerce @param {ReturnType<typeof searchTermsProjection245>} projected */
-async function persistSearchTerms245(cache,admin,commerce,projected){
+/** @param {GLDCachePort228} cache @param {GLDRecord228} admin @param {GLDRecord228} commerce @param {ReturnType<typeof searchTermsProjection245>} projected @param {GLDRecord228} [metadata] */
+async function persistSearchTerms245(cache,admin,commerce,projected,metadata=undefined){
  // Las dos copias proceden de la misma ejecución serializada que la fuente y la invalidación.
  if(cache.catalogAction245)throw httpError('La proyección requiere el coordinador de catálogos.',503);
- const adminChanged=admin.terminos_busqueda_preparado!==true||!sameValueV1(admin.terminos_busqueda,projected.full);
+ const adminChanged=admin.terminos_busqueda_preparado!==true||!sameValueV1(admin.terminos_busqueda,projected.full)||!!metadata&&Object.entries(metadata).some(([k,v])=>!sameValueV1(admin[k],v));
  const commerceChanged=commerce.terminos_busqueda_preparado!==true||!sameValueV1(commerce.terminos_busqueda,projected.active);
  if(commerceChanged)await cache.put(KEYS.commerce,{...commerce,terminos_busqueda:projected.active,terminos_busqueda_preparado:true});
- if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,version:2,terminos_busqueda:projected.full,terminos_busqueda_preparado:true});
+ if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,...metadata,version:2,terminos_busqueda:projected.full,terminos_busqueda_preparado:true});
  if(adminChanged||commerceChanged)await cache.del(GH_FIXED_PACKET_KEY169);
 }
 /** Se invalida antes de persistir una modificación real: un fallo parcial jamás acredita una copia completa.
@@ -10018,8 +10031,8 @@ async function invalidateSearchTerms245(cache,admin){
  await cache.put(ADMIN_KEY2,pending);
  return pending;
 }
-/** @param {GLDSyncPorts231 & {items:GLDRecord228[],syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
-async function seedSearchTerms234({db,cache,items,syncFixed}){
+/** @param {GLDSyncPorts231 & {items:GLDRecord228[],report?:GLDReport228,syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
+async function seedSearchTerms234({db,cache,items,syncFixed,report}){
  if(cache.catalogAction245)return cache.catalogAction245('seed-terms',{items});
  if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
  let admin=await cache.get(ADMIN_KEY2)||{version:2};const commerce=await cache.get(KEYS.commerce)||{};
@@ -10045,13 +10058,13 @@ async function seedSearchTerms234({db,cache,items,syncFixed}){
   for(const row of batch){saved.push(row);byId.set(String(row.termino_id),row);}
  }
  const projected=searchTermsProjection245([...byId.values()]);
- await persistSearchTerms245(cache,admin,commerce,projected);
- if(pending.length)syncFixed?.('catalog:terminos_busqueda',false,{},projected.full);
+ await persistSearchTerms245(cache,admin,commerce,projected,catalogRevisionMetadata267(admin,report,['terminos_busqueda']));
+ syncFixed?.('catalog:terminos_busqueda',false,{},projected.full);
  return {success:true,results:projected.full,added:saved.length,seeded:true,seed_processed:items.length};
 }
 
-/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string,syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
-async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed }) {
+/** @param {GLDSyncPorts231 & {tipo:string,item:GLDCatalogItem231,cityId?:string,report?:GLDReport228,syncFixed?:Parameters<typeof commercialPatch254>[8]}} options */
+async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed,report }) {
   if(cache.catalogAction245)return cache.catalogAction245('save',{tipo,item,cityId});
   const t = text79(tipo).toLowerCase(), def = Object.hasOwn(defs,t)?defs[/** @type {keyof typeof defs} */ (t)]:null;
   if (!def) throw new Error("Catálogo no reconocido.");
@@ -10101,18 +10114,21 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   if (!Object.keys(patch).length){
    return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: 0 };
   }
+  const options=catalogCondition267(admin,def.collection,id4,current);
   if(GH_FIXED_CATALOGS169.includes(t))syncFixed?.('catalog:'+t,true);
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
-  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, mustNotExist: !current, newDocument: !current });
+  const saved = await db.patch(def.collection, id4, options.mustNotExist?{...candidate,...patch}:patch, {...options,newDocument:!!options.mustNotExist});
+  catalogConfirmed267(report,def.collection,id4);
+  const metadata=catalogRevisionMetadata267(admin,report);
   if(termCommerce&&termProjection){
    const projected=searchTermsProjection245(upsert4(termProjection.full,def.idField,saved));
-   await persistSearchTerms245(cache,admin,termCommerce,projected);
+   await persistSearchTerms245(cache,admin,termCommerce,projected,metadata);
    syncFixed?.('catalog:'+t,false,{},projected.full);
    return {success:true,tipo:t,item:saved,firestore_writes:1,firestore_reads:0};
   }
   const adminRows = upsert4(t==='prestaciones'?gldPrestacionesCatalogo200(admin[t]):(Array.isArray(admin[t]) ? admin[t] : []), def.idField, saved);
   await cache.put(ADMIN_KEY2, {
-    ...admin,
+    ...admin,...metadata,
     version: 2,
     updated_at: (/* @__PURE__ */ new Date()).toISOString(),
     [t]: adminRows
@@ -17269,7 +17285,7 @@ class GldPublicCache119 {
     const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     switch(body.action){
      case 'rebuild':{
-      value=await rebuildCatalogs({db,cache});adminCatalog245=await raw.get(ADMIN_KEY2);
+      value=await rebuildCatalogs({db,cache,report});adminCatalog245=await raw.get(ADMIN_KEY2);
       // La preparación inicial puede ejecutarse mientras todavía no existe una edición privada.
       if(this.privateDaily195&&this.query('SELECT cutoff FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1').length){
        const fixed=await ghFixedPacket169({db,cache,current:true}),coef=await commercialRead267(cache,GLD_COEF_KEY173,'');
@@ -17277,9 +17293,9 @@ class GldPublicCache119 {
       }
       break;
      }
-     case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items,syncFixed});break;
-     case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items,syncFixed});break;
-     case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId,syncFixed});break;
+     case 'prestaciones':value=await savePrestacionesBatch234({db,cache,items:input.items,syncFixed,report});break;
+     case 'seed-terms':value=await seedSearchTerms234({db,cache,items:input.items,syncFixed,report});break;
+     case 'save':value=await saveAdminCatalogV2({db,cache,tipo:input.tipo,item:input.item,cityId:input.cityId,syncFixed,report});break;
      case 'functional':{const response=await saveFunctionalSettings245({db,cache,body:input.body,reglas:input.reglas,report,syncFixed});value={status:response.status,data:await response.json()};break;}
      case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report,syncFixed});value={status:response.status,data:await response.json()};break;}
      case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report,syncFixed});value={status:response.status,data:await response.json()};break;}
@@ -20460,7 +20476,7 @@ async function prepareCommercialCatalog232(env,cutoff,projectionCache,readShared
   const current=await state();
   if(current.later||current.generation!==before.generation)throw Error('Cambió una regla pública durante la preparación comercial.');
   // Materializar la copia derivada, no registrar una alta/edición ficticia posterior al corte.
-  await persistSearchTerms245(projectionCache,admin,commerce,projected);
+  await persistSearchTerms245(projectionCache,admin,commerce,projected,catalogRevisionMetadata267(admin,report,['terminos_busqueda']));
   return projected.active;
  });
  const after=await state();
