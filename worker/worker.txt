@@ -10057,11 +10057,12 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   if (!id4) throw new Error("Falta " + def.idField + ".");
   const payload = { ...item, [def.idField]: id4, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   if (t === "nodos" && cityId && !text79(payload.ciudad_id)) payload.ciudad_id = text79(cityId);
-  let admin = await cache.get(ADMIN_KEY2) || { version: 2 };
-  const termCommerce=t==='terminos_busqueda'?await cache.get(KEYS.commerce)||{}:null;
-  let termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null,termReads=0;
-  if(termCommerce&&!termProjection){termProjection=searchTermsProjection245(await db.listCollection('terminos_busqueda'));termReads=termProjection.full.length;}
-  let current = (termProjection?.full || admin[t] || []).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  let admin = await cache.get(ADMIN_KEY2);
+  if(!admin||!Array.isArray(admin[t]))throw httpError('La copia privada del catálogo no está preparada. Recuperá el catálogo por el mecanismo autorizado.',503);
+  const termCommerce=t==='terminos_busqueda'?await cache.get(KEYS.commerce):null;
+  const termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null;
+  if(t==='terminos_busqueda'&&!termProjection)throw httpError('La copia de términos no está confirmada. Recuperá el catálogo por el mecanismo autorizado.',503);
+  let current = (termProjection?.full || admin[t]).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
   const candidate={...current,...payload};
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
@@ -10095,14 +10096,13 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "" }) {
   }
   const patch = changedFieldsV1(current, payload);
   if (!Object.keys(patch).length){
-   if(termCommerce&&termProjection)await persistSearchTerms245(cache,admin,termCommerce,termProjection);
-   return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: termReads };
+   return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: 0 };
   }
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
-  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, newDocument: !current });
+  const saved = await db.patch(def.collection, id4, patch, { mustExist: !!current, mustNotExist: !current, newDocument: !current });
   if(termCommerce&&termProjection){
    await persistSearchTerms245(cache,admin,termCommerce,searchTermsProjection245(upsert4(termProjection.full,def.idField,saved)));
-   return {success:true,tipo:t,item:saved,firestore_writes:1,firestore_reads:termReads};
+   return {success:true,tipo:t,item:saved,firestore_writes:1,firestore_reads:0};
   }
   const adminRows = upsert4(t==='prestaciones'?gldPrestacionesCatalogo200(admin[t]):(Array.isArray(admin[t]) ? admin[t] : []), def.idField, saved);
   await cache.put(ADMIN_KEY2, {
