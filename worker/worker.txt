@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║                GUÍA LOCAL DOLORES · WORKER 262             ║
-// ║          VERSIÓN 262 · PUBLICIDAD: CORRECCIÓN PRODUCTIVA                                  ║
+// ║                GUÍA LOCAL DOLORES · WORKER 263             ║
+// ║          VERSIÓN 263 · PUBLICIDAD: FICHAS ADMINISTRATIVAS                                  ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '262';
+const WORKER_VERSION = '263';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -9723,10 +9723,23 @@ async function ghDetailActor204(env,/** @type {string} */ id,/** @type {string} 
 async function ghAdminDetailInvalidate203(cache,id,/** @type {GLDActorEnvironment231} */ env){
  if(id)await ghDetailActor204(env,id,'gh-detail-invalidate204');
 }
+/** @param {any} raw @param {string} id @param {Pick<GLDCommerceDb231,'cachedPanelRows'>} db */
+async function ghAdvertisingDetail263(raw,id,db){
+ const usage=raw.uso_funcionalidades||{};
+ const flags={publicidad_reglas_version:147,publicidad_campanias_version:1,publicidad_tipos_version:1,
+  publicidad_institucional_autorizable:id===AD_INSTITUTIONAL_OWNER261};
+ if(raw.publicidad_tipos_version===1&&usage.PUBLICIDAD?.por_tipo)return flags;
+ // Reutilizar sólo la proyección privada. Una ausencia no equivale a cero piezas.
+ const rows=db.cachedPanelRows?await db.cachedPanelRows('publicidades','anunciante_id',id):null;
+ const root=publicityContractV101(raw.administracion,id);
+ return {...flags,uso_funcionalidades:{...usage,PUBLICIDAD:adAdministrativeUsage262(rows,root)}};
+}
 /** @param {{id:string,env:GLDRecord228,report:GLDHttpReport228,db:Parameters<typeof advertiserDetailV2>[0]['db'] & Parameters<typeof ownershipSnapshot155>[0]}} options */
 async function adminAdvertiserDetailV2({id,env,report,db}){
  const raw=await ghDetailActor204(env,id,'gh-detail-read204',report);
-  const detail={...raw,efemerides_config:efemContract251(raw.administracion)};
+ // La capacidad del editor corresponde al código instalado, no a la fecha de la copia.
+ const detail={...raw,efemerides_config:efemContract251(raw.administracion),
+  ...await ghAdvertisingDetail263(raw,id,db)};
  if(detail.pendiente_actualizacion&&typeof db.relationshipAuthority192==='function'){
   const ownership=await ownershipSnapshot155(db,id,{write:false});
   return {...detail,...await ownershipFields155(db,ownership,detail.propietarios)};
