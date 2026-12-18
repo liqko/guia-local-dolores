@@ -180,11 +180,12 @@ function firestoreDb(){
  };
  const G={fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{}};
  const mod=Function('G','with(G){'+w.slice(start,end).replace('async function token(env) {','async function tokenReal(env) {')+'\nreturn {createDb,toFs};}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
- const db=mod.createDb({FIREBASE_PROJECT_ID:'p'});
+ const report={operations:{}};
+ const db=mod.createDb({FIREBASE_PROJECT_ID:'p',__gldRequestReport119:report});
  const seedDoc=(c,id,v)=>put(name(c,id),Object.fromEntries(Object.entries(v).map(([k,x])=>[k,mod.toFs(x)])));
  const has=(c,id)=>docs.has(name(c,id));
  const fence=async()=>seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false,eliminacion_en_curso:true});
- return {db,log,seedDoc,has,fence,mod,onCommit:h=>{hook=h;}};
+ return {db,log,report,seedDoc,has,fence,mod,onCommit:h=>{hook=h;}};
 }
 test('cerco transaccional: ninguna escritura nueva en la ciudad entre la verificación final y la lápida',async()=>{
  const f=firestoreDb();f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false});f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
@@ -245,4 +246,21 @@ test('inventario vencido con los mismos totales: un registro modificado después
  const before=x.ids('eventos');
  const r=await x.call(EXEC(sim.body.plan_id));
  assert.equal(r.status,409);assert.equal(r.body.code,'CITY_DEPENDENCIES');assert.deepEqual(x.ids('eventos'),before);
+});
+
+test('267: contabiliza el batchGet físico del cerco incluso al rechazar una ciudad',async()=>{
+ const f=firestoreDb(),key='get:ciudades:city-fence146';
+ f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
+ f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
+ await f.db.commitPatches([{collection:'empleos',id:'J-METER',patch:{empleo_id:'J-METER',ciudad_id:CITY,ciudad_ids:[CITY,OTHER]},options:{mustNotExist:true}}]);
+ assert.deepEqual(f.report.operations[key],{operation:'get',collection:'ciudades',field:'city-fence146',calls:1,documents_returned:2,failures:0});
+ await f.fence();
+ await assert.rejects(f.db.commitPatches([{collection:'promos',id:'P-METER',patch:{promo_id:'P-METER',ciudad_id:CITY},options:{mustNotExist:true}}]),e=>e.status===409);
+ assert.equal(f.report.operations[key].calls,2);
+ assert.equal(f.report.operations[key].documents_returned,3);
+ assert.equal(f.report.operations[key].failures,0);
+ const before=f.log.batchGets;
+ await f.db.commitPatches([{collection:'promos',id:'P-NOCITY',patch:{promo_id:'P-NOCITY'},options:{mustNotExist:true}}]);
+ assert.equal(f.log.batchGets,before);
+ assert.equal(f.report.operations[key].calls,before);
 });
