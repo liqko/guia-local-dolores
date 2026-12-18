@@ -12084,7 +12084,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     return rows.rows.slice(0,limit);
    }
    if(guideId&&c==='anunciantes_sedes'&&field==='anunciante_id'&&value===guideId)return (await profile()).sedes.slice(0,limit);
-   if(commercial&&c==='anunciantes_sedes'&&field==='anunciante_id'){
+   if((commercial||review)&&c==='anunciantes_sedes'&&field==='anunciante_id'){
     const row=await advertiser(String(value));
     if(!row||row.sedes.length>=500&&limit>500)throw httpError('La copia no acredita toda la jurisdicción.',403);
     return row.sedes.slice(0,limit);
@@ -14105,14 +14105,33 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     }
 
     records.clear();
+    const masterChanges=new Map();
+    for(const change of directoryChanges102.values())if(GUIDE_SOURCE132.has(change.c)){
+      const aids=change.c==='anunciantes_sedes'?[change.row?.anunciante_id,change.previousAdvertiser]:[change.id];
+      for(const aid of new Set(aids.filter(Boolean).map(String))){if(!masterChanges.has(aid))masterChanges.set(aid,[]);masterChanges.get(aid).push({...change,stamp267:(change.c==='anunciantes'?exactProfile267.get(report):report?.source_versions119)?.[change.c+'/'+change.id]});}
+    }
+    const scopeChanges=[];
+    const scopes=new Map();
+    for(const [aid,changes]of masterChanges){
+     const confirmed=await commerceMasterActor209(env,report,{op:'commerce-master-update209',aid,changes});
+     const relevant=changes.filter((/** @type {any} */ x)=>x.c==='anunciantes'||x.c==='anunciantes_sedes');
+     if(!relevant.length)continue;
+     const stamp=relevant.map((/** @type {any} */ x)=>sourceStamp119(x.stamp267)).filter(Boolean).sort().at(-1);
+     const master=confirmed?.advertiser;
+     if(!confirmed?.success||!master?.datos||!Array.isArray(master.sedes))continue;
+     const scope=await reviewScope267('anunciantes',master.datos,async()=>master.sedes);
+     scopes.set(aid,{scope,stamp});
+     if(stamp)scopeChanges.push({c:'anunciantes',id:aid,scope,stamp});
+    }
     const inboxUpdates=[];
     for(const [key,change] of inboxChanges267){
      const {c,id,row}=change,stamp=sourceStamp119(exactProfile267.get(report)?.[key]);
      if(!stamp)continue;
-     const scope=row?.estado_moderacion==='PENDIENTE'?await reviewScope267(c,row,()=>c==='anunciantes'?cachedPanelRows('anunciantes_sedes','anunciante_id',id):cachedPanelRows('publicidad_segmentacion','publicidad_id',id)):[String(row?.ciudad_id||'')];
-     inboxUpdates.push({...change,stamp,scope});
+     const scopeInfo=c==='anunciantes'?scopes.get(id):null;
+     const scope=row?.estado_moderacion==='PENDIENTE'?(c==='anunciantes'?(scopeInfo?.scope??null):await reviewScope267(c,row,()=>cachedPanelRows('publicidad_segmentacion','publicidad_id',id))):[String(row?.ciudad_id||'')];
+     inboxUpdates.push({...change,stamp,scope,...(scopeInfo?.stamp?{scopeStamp267:scopeInfo.stamp}:{})});
     }
-    if(inboxUpdates.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:inboxUpdates});
+    if(inboxUpdates.length||scopeChanges.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:inboxUpdates,scopeChanges});
     inboxChanges267.clear();
     const directoryCache102=createCache(env);
     for(const change of directoryChanges102.values()){
@@ -14120,12 +14139,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
       await notify102(directoryCache102,change.c,change.id,change.row);
     }
     if(db.flushLoginCache)await db.flushLoginCache();
-    const masterChanges=new Map();
-    for(const change of directoryChanges102.values())if(GUIDE_SOURCE132.has(change.c)){
-      const aids=change.c==='anunciantes_sedes'?[change.row?.anunciante_id,change.previousAdvertiser]:[change.id];
-      for(const aid of new Set(aids.filter(Boolean).map(String))){if(!masterChanges.has(aid))masterChanges.set(aid,[]);masterChanges.get(aid).push({...change,stamp267:(change.c==='anunciantes'?exactProfile267.get(report):report?.source_versions119)?.[change.c+'/'+change.id]});}
-    }
-    for(const [aid,changes]of masterChanges)await commerceMasterActor209(env,report,{op:'commerce-master-update209',aid,changes});
+
     // Invalidar las fichas de GH después del guardado confirmado, no por reloj.
     // Incluye modificaciones hechas desde Anunciante, GH y módulos compartidos.
     const detailCollections204=new Set(['anunciantes','anunciantes_administracion','anunciantes_sedes',
@@ -16184,17 +16198,35 @@ class PrivateDaily195 {
      });
      return Response.json({value:{ready:true,prepared:true,recovery267:'legacy-review267'},metrics,operations:report.operations,kv:report.kv});
     }
-    const changes=body.input?.changes;
-    if(!Array.isArray(changes))throw Error('Cambios inválidos.');
-    this.state.storage.transactionSync(()=>{for(const change of changes){
-     const {c,id,stamp,row}=change,key=c+'/'+id;
-     if(!Object.hasOwn(inboxTypes267,c)||!id||id.includes('/')||!sourceStamp119(stamp))throw Error('Revisión privada inválida.');
-     const hit=query('SELECT stamp FROM gh_reviews267 WHERE key=?',key)[0];
-     if(hit&&Reflect.get(hit,'stamp')>=stamp)continue;
-     const encoded=inboxPending267(c,row)?JSON.stringify(change):'';
-     updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,change));
-     query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
-    }});
+    const changes=body.input?.changes,scopeChanges=body.input?.scopeChanges??[];
+    if(!Array.isArray(changes)||!Array.isArray(scopeChanges))throw Error('Cambios inválidos.');
+    this.state.storage.transactionSync(()=>{
+     for(const change of changes){
+      const {c,id,stamp,row}=change,key=c+'/'+id;
+      if(!Object.hasOwn(inboxTypes267,c)||!id||id.includes('/')||!sourceStamp119(stamp))throw Error('Revisión privada inválida.');
+      const hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',key)[0];
+      if(hit&&Reflect.get(hit,'stamp')>=stamp)continue;
+      const prior=hit?.value?JSON.parse(hit.value):null;
+      // El documento y el ámbito de sus relaciones tienen revisiones distintas.
+      if(c==='anunciantes'&&prior?.scopeStamp267&&prior.scopeStamp267>sourceStamp119(change.scopeStamp267||stamp)){
+       change.scope=prior.scope;change.scopeStamp267=prior.scopeStamp267;
+      }
+      const encoded=inboxPending267(c,row)?JSON.stringify(change):'';
+      updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,change));
+      query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
+     }
+     for(const relation of scopeChanges){
+      const {c,id,scope,stamp}=relation;
+      if(c!=='anunciantes'||typeof id!=='string'||!id||id.includes('/')||!sourceStamp119(stamp)||scope!==null&&(!Array.isArray(scope)||scope.some(x=>typeof x!=='string')))throw Error('Ámbito privado inválido.');
+      const key=c+'/'+id,hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',key)[0];
+      if(!hit?.value)continue; // No existe una revisión pendiente.
+      const prior=JSON.parse(hit.value);
+      if(prior.scopeStamp267&&prior.scopeStamp267>=stamp)continue;
+      const next={...prior,scope,scopeStamp267:stamp};
+      updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,next));
+      query('UPDATE gh_reviews267 SET value=? WHERE key=?',JSON.stringify(next),key);
+     }
+    });
     return Response.json({value:{success:true},metrics});
    }
    if(body.action==='sync-subscriber'){

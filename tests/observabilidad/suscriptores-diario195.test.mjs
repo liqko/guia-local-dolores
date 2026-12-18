@@ -702,3 +702,27 @@ test('267: ámbito de publicidad V2 usa la segmentación confirmada sin consulta
  assert.equal(await w.reviewScope267('anunciantes',{ciudad_id:'DOL'},async()=>null),null);
  await assert.rejects(w.gldReviewScope189(auth,'PUBLICIDAD',legacy,'P',{queryEqual:async()=>Array.from({length:501},()=>({ciudad_id:'DOL'}))}),e=>e.status===503);
 });
+
+test('267: sedes cambian el ámbito sin alterar la revisión exacta del anunciante',async t=>{
+ const h=setup(t,people);await h.publish();
+ const row={id:'A',anunciante_id:'A',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
+ const a='2026-11-12T05:00:00.000000000Z',b='2026-11-12T05:01:00.000000000Z',c='2026-11-12T05:02:00.000000000Z';
+ const send=(changes,scopeChanges=[])=>w.dailySubscribers195(h.env,'sync-inbox',day,{changes,scopeChanges});
+ await send([{c:'anunciantes',id:'A',row,scope:['DOL'],scopeStamp267:a,stamp:a}]);
+ const local={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE:true}}};
+ const view=async()=>w.dailyInboxForAuth195(await h.op('read'),local);
+ assert.equal((await view()).blocked.length,1);
+ await send([],[{c:'anunciantes',id:'A',scope:['DOL','BAL'],stamp:b}]);
+ assert.equal((await view()).blocked.length,0);
+ h.restart();
+ const gh=w.ghSource267({getVersioned(){assert.fail('lectura de origen');}},h.env,false,'',true);
+ assert.deepEqual(await gh.getVersioned('anunciantes','A'),{doc:row,updateTime:a});
+ await send([],[{c:'anunciantes',id:'A',scope:['DOL'],stamp:a}]);
+ assert.equal((await view()).blocked.length,0,'una sede atrasada no recupera permisos');
+ await send([],[{c:'anunciantes',id:'A',scope:['DOL'],stamp:c}]);
+ assert.equal((await view()).blocked.length,1);
+ await send([{c:'anunciantes',id:'A',row:{...row,estado_moderacion:'APROBADO'},scope:['DOL'],stamp:c}]);
+ assert.equal((await view()).blocked.length,0);
+ await send([],[{c:'anunciantes',id:'A',scope:['DOL'],stamp:c}]);
+ assert.equal((await view()).blocked.length,0);
+});
