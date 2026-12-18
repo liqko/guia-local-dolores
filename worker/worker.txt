@@ -77,7 +77,7 @@ const WORKER_VERSION = '267';
 /** @typedef {GLDRecord228 & {actualizado_en:string,actualizado_por:string,nivel?:string,subnivel?:string,aprobado?:boolean,verificado?:boolean,gold?:boolean,funcionalidades?:string[],publi?:boolean,funcionalidades_config?:Record<string,GLDFeatureConfig228>,turnos_farma?:string,farmacias_ciudades?:string[],efemerides_todas_ciudades?:boolean,efemerides_ciudades?:string[],efemerides_todas_provincias?:boolean,efemerides_provincias?:string[]}} GLDCommercialPatch228 */
 /** @typedef {GLDRecord228 & {nombre:string,activo:boolean,contratable:boolean,admite_excepciones:boolean,niveles_habilitados:number[],suscriptores_habilitados:boolean,distribucion?:Record<string,{habilitado:boolean,cada_tarjetas:number,ciudades?:Record<string,unknown>}>,carrusel_imagenes_min?:number|null,carrusel_imagenes_max?:number|null}} GLDFunctionRule228 */
 /** @typedef {{efemeride_id:string,tipo:string,pais_id:string,provincia_id:string,ciudad_id:string,tipo_fecha:string,nombre:string,descripcion:string,imagen:string,activo:boolean,origen:string,mes?:number,dia?:number,semana_mes?:number|'ULTIMA',dia_semana?:string,actualizado_en?:string,creado_en?:string,creado_por?:string}} GLDEfemeride228 */
-/** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,subscriberId?:string,quotaReceiptOnly?:boolean,[PUBLICATION_AUTHORITY_WRITE]?:true}} GLDWriteOptions228 */
+/** @typedef {{mustExist?:boolean,mustNotExist?:boolean,newDocument?:boolean,updateTime?:string|null,fieldPaths?:string[]|null,subscriberId?:string,quotaReceiptOnly?:boolean,status267?:boolean,[PUBLICATION_AUTHORITY_WRITE]?:true}} GLDWriteOptions228 */
 /** @typedef {{revision?:number,reglas?:Record<string,GLDFunctionSettings231|undefined>}} GLDFreeRulesPacket228 */
 /** @typedef {{operation:string,collection:string,field?:string,calls:number,documents_returned:number,failures:number}} GLDOperationCounter228 */
 /** @typedef {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups?:Record<string,number>,read_groups?:Record<string,number>}} GLDKvCounter228 */
@@ -9810,12 +9810,12 @@ async function routeAdminV8(ctx) {
     if(!subscriberOperations252.includes(op)||!principal&&!auth.permisos?.acciones?.includes('Suscriptores.'+op))
       return json({success:false,message:'Operación no autorizada.'},403);
     if(!sid||sid.includes('/')||sid===auth.sid||body.confirmacion!==sid)return json({success:false,message:'Confirmá el identificador de otra cuenta.'},400);
-    const {doc:row,updateTime}=await db.getVersioned('suscriptores',sid);
+    const {doc:row,updateTime,protectedAccount}=await roleActor192(env,{kind:'status267',sid});
     if(!row||!updateTime)return json({success:false,message:'Cuenta no disponible.'},404);
     const cities=[...Object.keys(row.vinculos_ciudades||{}),row.ciudad_id,row.ciudad_origen_id,row.ciudad_predeterminada_id].filter(Boolean);
     if(!principal&&(!cities.length||cities.some(city=>!auth.ciudades.includes(String(city)))))
       return json({success:false,message:'Cuenta fuera de tu jurisdicción.'},403);
-    if(await db.get('superadmins',sid)||(await db.queryEqual('superadmins','suscriptor_id',sid,1)).length)
+    if(protectedAccount)
       return json({success:false,message:'Cuenta administrativa protegida.'},403);
     if(op==='eliminar'){
       if((await db.queryEqual('suscriptor_anunciante','suscriptor_id',sid,1)).length)
@@ -9825,15 +9825,14 @@ async function routeAdminV8(ctx) {
       const related=[...favorites.map(r=>({collection:'suscriptor_favoritos',id:String(r.favorito_id||r.id||''),remove:true})),
        ...identities.map(r=>({collection:SUBSCRIBER_IDENTITIES240,id:String(r.id||''),remove:true}))];
       if(related.length>=500||identities.length===100||related.some(r=>!r.id))return json({success:false,message:'La baja excede el límite de escritura segura.'},409);
-      await db.commitPatches([...related,{collection:'suscriptores',id:sid,remove:true,options:{updateTime}}]);
+      await db.commitPatches([...related,{collection:'suscriptores',id:sid,remove:true,options:{updateTime,status267:true}}]);
       await revokeSubscriberSessions(env,sid,{deleted:true});
       await removeSubscriberIndexV2({cache,subscriberId:sid});
     }else{
       const activo=op==='restablecer';
       if(activo&&!row.suspendido_gh||!activo&&!subscriberEligible155(row))return json({success:false,message:'El estado actual no admite esta operación.'},409);
-      const next=await db.patch('suscriptores',sid,{activo,suspendido_gh:!activo},{updateTime});
+      await db.patch('suscriptores',sid,{activo,suspendido_gh:!activo},{updateTime,status267:true});
       if(!activo)await revokeSubscriberSessions(env,sid);
-      await upsertSubscriberIndexV2({cache,subscriber:next});
     }
     return json({success:true,suscriptor_id:sid,action:op,activo:op==='restablecer'});
   }
@@ -11466,6 +11465,7 @@ function roleProjection192(/** @type {string} */ c,row){
 /**
  * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'status267',sid:string}
  * | {kind:'prepare-support267'}
  * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
@@ -11500,6 +11500,14 @@ class PrivateRoles192 {
 * @param {GLDRecord228 | null | undefined} row
 */
  put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));}
+ /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
+ status267(sid,row,stamp){
+  const updateTime=sourceStamp119(stamp),key='status267/'+sid;
+  if(!row||!updateTime){this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);return;}
+  const doc=Object.fromEntries(['activo','suspendido_gh','ciudad_id','ciudad_origen_id','ciudad_predeterminada_id'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
+  doc.vinculos_ciudades=Object.fromEntries(Object.keys(row.vinculos_ciudades||{}).map(k=>[k,true]));
+  this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify({doc,updateTime}));
+ }
  /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env */
  revision267(c,id,env){
   if(!VERSIONED_SOURCE267.has(c))return;
@@ -11538,7 +11546,7 @@ class PrivateRoles192 {
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
   }
-  this.state.storage.transactionSync(()=>{for(const ref of rows){this.put(ref.c,ref.id,ref.row);this.revision267(ref.c,ref.id,env);}this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');});
+  this.state.storage.transactionSync(()=>{for(const ref of rows){this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');});
  }
  /** @param {GLDSourceDb228} db */
  async prepareRelations192(db,env=this.env,force=false){
@@ -11713,6 +11721,19 @@ class PrivateRoles192 {
   }
   if(body.kind==='prepare-relations')return this.prepareRelations192(db,env);
   await this.recover(db,env);
+  if(body.kind==='status267'){
+   const sid=body.sid;
+   if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
+   const protectedAccount=!!this.readAdminAssignment155(sid);
+   const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
+   if(stored)return {...JSON.parse(stored.value),protectedAccount};
+   const {doc,updateTime}=await db.getVersioned('suscriptores',sid);
+   if(!doc)return {doc:null};
+   this.status267(sid,doc,updateTime);
+   const prepared=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
+   if(!prepared)throw httpError('Falta la revisión de la cuenta.',503);
+   return {...JSON.parse(prepared.value),protectedAccount,recovery267:'subscriber-status'};
+  }
   if(body.kind==='write-admin-assignment'){
    const oldRow=this.readAdminAssignment155(body.sid),old=roleAssignment155(oldRow,String(body.patch.perfil||'')),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
    if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')throw httpError('La cuenta superior está protegida.',403);
@@ -11772,6 +11793,14 @@ class PrivateRoles192 {
   if(body.kind==='subscriber')return this.subscriber(String(body.sid),db);
   if(!['patch','delete','commitPatches'].includes(body.kind))throw Error('Operación privada no admitida');
   const entries=body.kind==='commitPatches'?body.entries:[{collection:body.collection,id:body.id}];
+  for(const e of body.kind==='commitPatches'?body.entries:[body]){
+   if(e.collection==='suscriptores'&&e.options?.status267){
+    if(this.readAdminAssignment155(e.id))throw httpError('Cuenta administrativa protegida.',403);
+    const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+e.id)[0];
+    if(!previous||JSON.parse(previous.value).updateTime!==e.options.updateTime)throw httpError('La cuenta cambió.',409);
+    if(body.kind==='commitPatches'&&this.readRelations192({sid:e.id}).rows.length)throw httpError('La cuenta tiene vínculos.',409);
+   }
+  }
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
   if(!refs.length&&!body.revoke)throw Error('La operación no corresponde al almacén privado');
   const revoke=new Set(body.revoke?.sids||[]);
@@ -11814,6 +11843,13 @@ class PrivateRoles192 {
   const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
+   for(const ref of refs)if(ref.c==='suscriptores'){
+    const stamp=env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id];
+    if(body.kind==='commitPatches'){
+     const e=body.entries.find(entry=>entry.collection===ref.c&&entry.id===ref.id);
+     this.status267(ref.id,e&&!e.remove&&(e.before||e.options?.mustNotExist)?{...e.before,...e.patch}:null,stamp);
+    }else this.status267(ref.id,body.kind==='patch'?value:null,stamp);
+   }
    for(const ref of refs)this.revision267(ref.c,ref.id,env);
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
@@ -11861,6 +11897,7 @@ async function roleActor192(env,body){
    const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0};
    for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[key]+=Number(result.kv[key]||0);
   }
+  if(result.value?.recovery267)(report.cache_checks??=[]).push({recovery:result.value.recovery267});
   if(result.source_versions)Object.assign(report.source_versions119??={},result.source_versions);
   for(const [key,stamp] of Object.entries(result.profiles267||{}))profileStamp267(report,key,String(stamp));
  }
@@ -14125,7 +14162,7 @@ function withAuthCacheV58(db,env){
  /** @param {GLDRecord228} row @param {{salt?:string,digest?:string}|null} [prior] */
  async function store(row,prior){const p=await packet(row,prior),key=await mailKey(row.mail);await put(key,p);await put(sidKey(row.suscriptor_id||row.id),{mail_key:key,data:p.data});return p;}
  /** @param {string} id */
- async function previous(id){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};const row=await db.get('suscriptores',id);return {row,p:null};}
+ async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};const row=await db.get('suscriptores',id);return {row,p:null};}
  return {...db,
   /**
 * @param {unknown} mail
@@ -14176,7 +14213,7 @@ function withAuthCacheV58(db,env){
   /**
 * @param {GLDRecord228} patch
 */
-  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(patch.suscriptor_id||id)));}if(c!=='suscriptores')return db.patch(c,id,patch,options);const old=await previous(id);const result=await db.patch(c,id,patch,options);const row={...old.row,...patch,...result,id:text(id)};if(old.row?.mail&&norm(old.row.mail)!==norm(row.mail))await put(await mailKey(old.row.mail),{deleted:true});await store(row,old.p);await syncSubscriberDirectory195(env,old.row,row);rawRows.set(text(id),row);return result;},
+  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(patch.suscriptor_id||id)));}if(c!=='suscriptores')return db.patch(c,id,patch,options);const old=await previous(id,options.status267===true);const result=await db.patch(c,id,patch,options);const row={...old.row,...patch,...result,id:text(id)};if(old.row?.mail&&norm(old.row.mail)!==norm(row.mail))await put(await mailKey(old.row.mail),{deleted:true});await store(row,old.p);await syncSubscriberDirectory195(env,old.row,row);rawRows.set(text(id),row);return result;},
   async delete(/** @type {string} */ c,/** @type {string} */ id,options={}){if(c==='superadmins'){await accessRecord201(env,text(id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(id)));}if(c!=='suscriptores')return db.delete(c,id,options);const old=await previous(id),result=await db.delete(c,id,options);if(old.row?.mail)await put(await mailKey(old.row.mail),{deleted:true});await put(sidKey(id),{deleted:true});await syncSubscriberDirectory195(env,old.row,null);rawRows.delete(text(id));return result;}
  };
 }

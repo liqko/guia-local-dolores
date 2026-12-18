@@ -30,7 +30,7 @@ export function setupRoles192(t,implementation){
   async queryEqual(c,k,v){calls.push(["query",c,k,v]);return structuredClone([...rows[c].values()].filter(row=>row[k]===v));},
   async cachedSubscriberProjection(id){return rows.suscriptores.get(id)||null;},
   async get(c,id){calls.push(['get',c,id]);return structuredClone(rows[c]?.get(id)||null);},
-  async getVersioned(c,id){return {doc:await this.get(c,id),updateTime:'revision'};},
+  async getVersioned(c,id){return {doc:await this.get(c,id),updateTime:c==='suscriptores'?'2026-12-12T04:00:00.000000000Z':'revision'};},
   async listCollection(c){calls.push(['list',c]);if(pause){const pending=pause;pause=null;await pending;}return [...rows[c].values()].map(x=>structuredClone(x));},
   async patch(c,id,patch){writes.push(['patch',c,id]);const row={...rows[c].get(id),...patch,id};rows[c].set(id,row);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return structuredClone(row);},
   async delete(c,id){writes.push(['delete',c,id]);rows[c].delete(id);return true;},
