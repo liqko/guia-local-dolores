@@ -802,6 +802,8 @@ test('267: contador y contactos confirmados, reversión de lote y no-op tras rei
  assert.equal((await command('contacts',{ids:['A']}))[0].nombre,'Propietaria');
  const list=await h.op('advertisers');
  assert.deepEqual(list.results,[{...change.row,nivel:'4',con_titular:true}]);
+ assert.deepEqual((await command('advertisers',{id:'ADV'})).results,list.results);
+ assert.deepEqual((await command('advertisers',{id:'OTRO'})).results,[]);
  assert.equal((await h.op('read')).admin.resumen.anunciantes,1);
  assert.deepEqual(h.calls,[]);
 });
