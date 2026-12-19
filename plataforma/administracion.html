@@ -167,20 +167,6 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
       <div id="ghRecuperacion229Estado" role="status" class="muted" style="margin-top:8px"></div>
       <div class="toolbar"><button type="button" id="ghRecuperarComercial256Btn">Completar datos comerciales faltantes</button><span id="ghRecuperarComercial256Estado" role="status"></span></div>
     </div>
-    <details id="ghRectificacion261" class="card" hidden>
-      <summary><strong>Rectificación de publicidad existente</strong></summary>
-      <p class="muted">Operación excepcional #175, exclusiva del Superadmin Principal. Revisá cada titular antes de confirmar. No crea piezas ni modifica medios, derechos, vigencias o coberturas. La revisión comprueba las autorizaciones y cupos vigentes.</p>
-      <fieldset data-gh-rect261 data-gh-rect-id="PUB-BFDCB81B8DF4" data-gh-rect-owner="1ra4tst9" data-gh-rect-type="COMERCIAL" data-gh-rect-count="1">
-        <legend>Fuego Libre — Publicidad comercial · 1 pieza</legend>
-        <div class="toolbar"><button type="button" data-gh-rect-preview>Previsualizar rectificación</button><button type="button" data-gh-rect-confirm disabled>Confirmar rectificación</button></div>
-        <p class="muted" role="status" data-gh-rect-status></p>
-      </fieldset>
-      <fieldset data-gh-rect261 data-gh-rect-id="PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43" data-gh-rect-owner="ANU-63f1cfcf-dfe8-4038-9747-5ca321069417" data-gh-rect-type="INTERES_PUBLICO" data-gh-rect-count="4" data-gh-rect-ids="PUB-f91ac981-a7df-4a4b-ba25-d1a0a91e4c43 PUB-dc7ad58d-2ba9-47f7-adda-7f619f30ebc3 PUB-55d4ed9d-1346-4b91-a36f-a68462886549 PUB-2e170671-89ea-4bc6-a2be-98a15e478de4">
-        <legend>Guía Local — Campañas de interés público · 4 Shorts</legend>
-        <div class="toolbar"><button type="button" data-gh-rect-preview>Previsualizar rectificación</button><button type="button" data-gh-rect-confirm disabled>Confirmar rectificación</button></div>
-        <p class="muted" role="status" data-gh-rect-status></p>
-      </fieldset>
-    </details>
     <details id="ghUrgencia235" class="card" hidden>
       <summary><strong>Publicación urgente autorizada</strong></summary>
       <p class="muted">Sólo administrador principal. Autorizá exactamente una ciudad, un módulo y sus identificadores. El corte ordinario no se adelanta. La autorización no equivale a publicación.</p>
@@ -670,7 +656,6 @@ function ghApplyAccessV72(){
  GH_ADMIN_ACCESS=ghAccessV72();const local=GH_ADMIN_ACCESS.rol==='ADMIN_LOCAL';
  const identityPreparation=document.getElementById('ghSubscriberIdentities240');if(identityPreparation)identityPreparation.hidden=GH_ADMIN_ACCESS.rol!=='SUPERADMIN_PRINCIPAL';
  ghUrgencia235Preparar();
- ghRectificacion261Preparar();
  const coefPanel=document.getElementById('ghCoefPanel173');
  if(coefPanel){const authorized=ghCommercialPermission125('modificar');coefPanel.hidden=!authorized;coefPanel.style.display=authorized?'':'none';}
 
@@ -905,51 +890,6 @@ function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
   document.getElementById('ghRecuperarComercial256Btn').addEventListener('click',function(){ghRecuperarComercial256(this);});
   // Sólo consulta automáticamente si el indicador diario ya muestra atraso.
   if(sinResumen||document.getElementById('ghSesionConexionEstado')?.hasAttribute('data-atrasada'))ghRecuperacion229(false);
-}
-
-function ghRectificacion261Preparar(){
- const box=document.getElementById('ghRectificacion261');
- if(!box)return;
- const authorized=()=>!!TOKEN&&GH_ADMIN_ACCESS.rol==='SUPERADMIN_PRINCIPAL';
- box.hidden=!authorized();
- if(box.hidden||box.dataset.listo)return;
- box.dataset.listo='1';
- for(const row of box.querySelectorAll('[data-gh-rect261]')){
-  const {ghRectId:id,ghRectOwner:owner,ghRectType:type,ghRectCount:count}=row.dataset;
-  const expectedIds=(row.dataset.ghRectIds||id).split(/\s+/).filter(Boolean);
-  const review=row.querySelector('[data-gh-rect-preview]'),confirmButton=row.querySelector('[data-gh-rect-confirm]'),status=row.querySelector('[data-gh-rect-status]');
-  let plan=null,busy=false;
-  const reset=()=>{plan=null;confirmButton.disabled=true;};
-  const payload={action:'rectificar_tipo',publicidad_id:id,tipo_publicidad:type};
-  const start=()=>{busy=true;review.disabled=true;confirmButton.disabled=true;};
-  const finish=()=>{busy=false;review.disabled=false;confirmButton.disabled=!(authorized()&&plan&&plan.token===TOKEN);};
-  review.addEventListener('click',async()=>{
-   if(busy||!authorized())return;
-   reset();start();const token=TOKEN;status.textContent='Comprobando ficha, autorización, cupos y piezas…';
-   try{
-    const result=await ghAdminRequest_('/publicidad',{...payload,confirmar:false},'POST');
-    if(!authorized()||TOKEN!==token)return;
-    const ids=result.publicidades;
-    if(result.confirmacion_requerida!==true||result.anunciante_id!==owner||result.tipo_publicidad!==type||!Array.isArray(ids)||ids.length!==Number(count)||expectedIds.length!==Number(count)||new Set(ids).size!==ids.length||!expectedIds.every(value=>ids.includes(value))||!(/^[a-f0-9]{64}$/i.test(result.revision||''))||result.renovaciones_consumidas!==0)throw Error('La revisión no coincide con el alcance autorizado.');
-    plan={token,revision:result.revision,ids:[...ids]};
-    status.textContent='Revisión válida. '+ids.length+' pieza(s): '+ids.join(', ')+'. Sin consumo de renovaciones. Confirmá para guardar.';
-   }catch(error){reset();status.textContent='No se habilitó la confirmación: '+String(error.message||error);}
-   finally{finish();}
-  });
-  confirmButton.addEventListener('click',async()=>{
-   if(busy||!authorized()||!plan||plan.token!==TOKEN){reset();return;}
-   const approved=plan;reset();start();status.textContent='Confirmando rectificación con la revisión aprobada…';
-   try{
-    const result=await ghAdminRequest_('/publicidad',{...payload,confirmar:true,revision:approved.revision,operation_id:crypto.randomUUID()},'POST');
-    if(!authorized()||TOKEN!==approved.token)return;
-    const ids=result.rectificadas;
-    if(result.renovaciones_consumidas!==0||result.sin_cambios!==true&&(!Array.isArray(ids)||new Set(ids).size!==ids.length||ids.some(value=>!approved.ids.includes(value))))throw Error('Respuesta no concluyente. Verificá el estado antes de volver a operar.');
-    status.textContent=result.sin_cambios===true?'El Worker confirmó que no había cambios pendientes. Comprobá la publicación efectiva.':'Rectificación confirmada por el Worker: '+ids.length+' pieza(s) modificada(s), sin renovación. Comprobá persistencia y publicación efectiva.';
-   }catch(error){status.textContent='No se acreditó la confirmación: '+String(error.message||error)+'. Verificá el estado y obtené una nueva revisión antes de confirmar otra vez.';}
-   finally{finish();}
-  });
-  window.addEventListener('gld-diagnostics-logout',()=>{reset();status.textContent='';});
- }
 }
 
 function ghUrgencia235Preparar(){

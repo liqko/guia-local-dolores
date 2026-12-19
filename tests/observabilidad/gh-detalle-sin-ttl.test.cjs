@@ -12,15 +12,17 @@ function setup(existingStore=null){
  const store=existingStore||new Map(),calls={build:0,select:0,insert:0,delete:0,sql:0};
  let incomplete=false;
  class GldPublicCache119{}
- const ctx={GldPublicCache119,Response,JSON,String,Date,Error,Object,Array,Number,Math,
+ const stamp='2026-12-12T04:00:00.000000000Z',hash='1'.repeat(64);
+ const ctx={sourceStamp119:v=>v===stamp?stamp:'',roleActor192:async()=>({rows:[],source267:{}}),
+  httpError:msg=>Error(msg),GldPublicCache119,Response,JSON,String,Date,Error,Object,Array,Number,Math,
   crypto:{randomUUID:()=> 'test-uuid'},console:{log(){}},
   requestCache121:env=>env,observeKv117:env=>env,
-  roleSourceDb192:db=>({...db,prepareRelationshipAuthority192:async()=>{calls.authority=(calls.authority||0)+1;}}),requestDb119:db=>db,observeDbV41:db=>db,createDb:()=>({}),
+  roleSourceDb192:db=>({...db,getVersioned:async()=>({doc:{id:'A1'},updateTime:stamp}),relationshipAuthority192:async()=>({rows:[],administration:{A1:{id:'A1'}},source267:{'anunciantes_administracion/A1':stamp}}),prepareRelationshipAuthority192:async()=>{calls.authority=(calls.authority||0)+1;}}),requestDb119:db=>db,observeDbV41:db=>db,createDb:()=>({}),
   withPrivateCacheV46:db=>db,withAuthCacheV58:db=>db,
   withPanelCacheV48:db=>({...db,flushLoginCache:async()=>{}}),
   consumption136:()=>({}),finishObservationV42:r=>r,
   GLD_BUSINESS143:{quotaError:()=>false},errorMessage227:e=>e.message,
-  advertiserDetailV2:async({advertiserId})=>{calls.build++;return {success:true,id:advertiserId,revision:calls.build,revision_titularidad:'',anunciante:{id:advertiserId},administracion:incomplete?{}:{nivel:2},sedes:[],relaciones:[]};}
+  advertiserDetailV2:async({advertiserId})=>{calls.build++;return {success:true,id:advertiserId,revision:calls.build,revision_titularidad:hash,revision_perfil:hash,revision_comercial:hash,revision_vinculo_nuevo:hash,propietarios:[],anunciante:{id:advertiserId},administracion:incomplete?{}:{nivel:2,id:advertiserId},sedes:[],relaciones:[]};}
  };
  vm.createContext(ctx);
  const version=source.match(/^const WORKER_VERSION = .*;$/m)?.[0];
@@ -53,7 +55,7 @@ test('GH no prepara en la lectura; su alarma confirma una copia y la lectura de 
  const clock=Date.now;
  try{Date.now=()=>clock()+86400000;const next=await operation(actor);assert.equal(next.detail.revision,first.detail.revision);}
  finally{Date.now=clock;}
- assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.authority,1);assert.equal(calls.select,3);
+ assert.equal(calls.build,1);assert.equal(calls.insert,1);assert.equal(calls.authority,1);assert.equal(calls.select,4,'Tres aperturas y comprobación de la copia previa al preparar');
 });
 test('GH vuelve a abrir tras reiniciarse el actor sin reconstruir ni escribir datos',async()=>{
  const first=setup();await prepare(first.actor);

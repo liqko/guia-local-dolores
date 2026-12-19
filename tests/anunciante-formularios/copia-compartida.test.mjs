@@ -21,7 +21,7 @@ function fixture(){
   const sedes=[{id:'S-'+aid,sede_id:'S-'+aid,anunciante_id:aid,nombre_sede:'Original'}];
   sourceRows.set('anunciantes/'+aid,datos);sourceRows.set('anunciantes_administracion/'+aid,administracion);
   for(const row of sedes)sourceRows.set('anunciantes_sedes/'+row.id,row);
-  masters.set(aid,{success:true,advertiser:{id:aid,datos,administracion,sedes}});
+  masters.set(aid,{success:true,advertiser:{id:aid,datos,administracion,sedes,revision_datos:"a".repeat(64),revision_sedes:{[sedes[0].id]:"b".repeat(64)}}});
   seed('panel:query:v48:anunciantes_sedes:'+aid,{version:48,data:sedes,revision:''});
  }
  const db={
@@ -33,8 +33,8 @@ function fixture(){
   async panelAdministration(id){return structuredClone(sourceRows.get('anunciantes_administracion/'+id)||{});}
  };
  env.GLD_PUBLIC_CACHE={idFromName:x=>x,get(name){const aid=name.split(':').at(-1);if(!actors.has(aid))actors.set(aid,{
-  metrics:{rows_read:0,rows_written:0},guideJob132:async()=>null,repairGuide132:async()=>{},
-  query(sql,value){if(sql.startsWith('SELECT')){this.metrics.rows_read++;ops.push(['master-get',aid]);return masters.has(aid)?[{value:JSON.stringify(masters.get(aid))}]:[];}if(sql.startsWith('INSERT')){if(failWrite)throw Error('Escritura interrumpida');this.metrics.rows_written++;masters.set(aid,JSON.parse(value));ops.push(['master-put',aid]);}return [];},
+  ensureDetail267(){},metrics:{rows_read:0,rows_written:0},guideJob132:async()=>null,repairGuide132:async()=>{},
+  query(sql,value){if(sql.includes('gh_advertiser_detail204'))return [];if(sql.startsWith('SELECT')){this.metrics.rows_read++;ops.push(['master-get',aid]);return masters.has(aid)?[{value:JSON.stringify(masters.get(aid))}]:[];}if(sql.startsWith('INSERT')){if(failWrite)throw Error('Escritura interrumpida');this.metrics.rows_written++;masters.set(aid,JSON.parse(value));ops.push(['master-put',aid]);}return [];},
   commerceMaster209:w.GldPublicCache119.prototype.commerceMaster209,
   commerceRequest209:w.GldPublicCache119.prototype.commerceRequest209,
   ghDetail204:async()=>Response.json({detail:null,metrics:{rows_read:0,rows_written:0}})

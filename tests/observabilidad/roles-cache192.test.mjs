@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {consumption136,ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {exactProfile267,consumption136,ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const sourceTime267='2026-12-12T04:00:00.000000000Z';
 function versionedFixture267(h){
  const report={operations:{},source_versions119:{}};
@@ -15,7 +15,7 @@ function versionedFixture267(h){
  }};
  return {db,report};
 }
-const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
+const setup=(t,implementation=worker)=>setupRoles192(t,implementation,true);
 const canonicalAction='Eventos.aprobar';
 function seedCanonicalAdmin(h){Object.assign(h.rows.superadmins.get('A'),{perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]}});}
 const prepareCanonical=h=>worker.roleActor192(h.env,{kind:'prepare-authorization'});
@@ -118,7 +118,7 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  h.rows.anunciantes_administracion.set('A',{id:'A',revision_titularidad:'R1',nivel:3,funcionalidades:'EVENTOS'});
  for(let i=0;i<625;i++)h.rows.suscriptor_anunciante.set('R'+i,{id:'R'+i,suscriptor_id:'S'+i,anunciante_id:'A',rol:'MANAGER',activo:true,permisos:'EVENTOS'});
  await assert.rejects(read({aid:'A'}),e=>e.status===503);assert.equal(h.calls.length,0);
- const ready=await prepare();assert.equal(ready.relations,625);
+ const ready=await prepare();assert.equal(ready.prepared,true);assert.equal(h.rows.suscriptor_anunciante.size,625);
  const calls=h.calls.length;
  assert.equal((await read({aid:'A'})).rows.length,625);
  assert.equal((await read({sid:'S624'})).rows.length,1);
@@ -1082,11 +1082,11 @@ test('PR125: la bandeja y la decisión respetan el alcance completo y la reserva
 
 test('PR125: controles operativos de interfaz GH según facultades delegadas y reservadas',async()=>{
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/data-gh-rect|rectificar_tipo/);
  assert.match(html,/<details\b[^>]*\bid="ghCoefPanel173"[^>]*\bhidden\b/,'panel reservado oculto desde el marcado inicial');
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
   slice('let GH_ADMIN_ACCESS={','const GH_INTERNAL_LABELS183='),
-  slice('function ghRectificacion261Preparar(){','function ghUrgencia235Preparar(){'),
   slice('function ghReservedViewAllowed(','function ghGrupoNavegacion('),
   slice('function ghCanAssignRoles155(){','async function ghRolesCargar183('),
   slice('async function ghPublicacionesV77(){','async function ghRetirarPublicacionV77('),
@@ -1104,7 +1104,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const promoReview=mkEl({tagName:'DIV'});
  promoReview.parentElement={children:[mkEl({tagName:'H2'}),promoReview,promosExtra]};
  const byId=new Map([
-  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['ghRectificacion261',mkEl()],['promosRevisionArea',promoReview],
+  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['promosRevisionArea',promoReview],
   ['publicidadesRevisionArea',mkEl()],['empleoRevisionArea',mkEl()],['anuListado',mkEl()],['anuFicha',mkEl()],
   ['ghRecientesV77',mkEl()],['ghRecientesCantidad',mkEl()]
  ]);
@@ -1136,7 +1136,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),['inicio']);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
- assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(byId.get('publicidadesRevisionArea').hidden,true);
  assert.equal(byId.get('empleoRevisionArea').hidden,true);
  assert.equal(byId.get('anuListado').style.display,'none');
@@ -1173,7 +1172,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  for(const [acciones,expViews,expResolve] of cases){
   runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones}}));
   assert.deepEqual(visibleViews(),expViews,'vistas para '+acciones.join(','));
-  assert.equal(byId.get('ghRectificacion261').hidden,true,'rectificación reservada: '+acciones.join(','));
   if(acciones[0]==='Publicidad.aprobar')assert.equal(byId.get('publicidadesRevisionArea').hidden,false);
   if(acciones[0]==='Catálogos/prestaciones.consultar')assert.deepEqual(visibleCfgs(),[]);
   if(acciones[0]==='Catálogos.consultar'){
@@ -1192,7 +1190,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
- assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
 
  // 4) Controles de acciones en Publicaciones Recientes (ghPublicacionesV77): sólo renderiza acciones autorizadas.
@@ -1209,7 +1206,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),views);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,false);
  assert.equal(byId.get('ghCoefPanel173').hidden,false);
- assert.equal(byId.get('ghRectificacion261').hidden,false);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),true);
 });
 

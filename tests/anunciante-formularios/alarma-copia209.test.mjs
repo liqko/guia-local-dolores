@@ -14,7 +14,7 @@ test('la lectura comercial conserva la alarma de recuperación y rearma si se pe
  let alarm=Date.now()+60_000;
  const calls={get:0,put:0,alarm:0};
  current.state={storage:{
-  async get(){calls.get++;return {aid:'A',attempts:2};},
+  async get(){calls.get++;return {aid:'A',attempts:2,commerce:true,adminDetail:false};},
   async put(){calls.put++;},
   async getAlarm(){return alarm;},
   async setAlarm(next){calls.alarm++;alarm=next;}

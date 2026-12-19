@@ -155,7 +155,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     const campaign=ids()==='D'&&title.maxLength===40&&document.querySelectorAll('#pub-media-list .pub-media-row').length===4&&!Array.from(format.options).some(o=>o.value==='IMAGEN');
     change(type,'COMERCIAL');const restored=ids()==='C,D'&&document.querySelector('.pub-media-url').value==='https://example.invalid/a.jpg'&&buildPublicidadPayloadFromForm_().ubicaciones.join(',')==='U';
     pubUiEditar_({publicidad_id:'FUEGO-TEST',tipo_publicidad:'COMERCIAL',titulo:'Fuego Libre',formato:'IMAGEN',media:[{url:'https://example.invalid/legacy.jpg'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_key:'U:ORIGINAL'}]});
-    const p=buildPublicidadPayloadFromForm_(),identity=type.disabled&&p.publicidad_id==='FUEGO-TEST'&&p.tipo_publicidad==='COMERCIAL'&&p.media[0].url==='https://example.invalid/legacy.jpg'&&p.ciudades.join(',')==='D'&&p.ubicaciones.join(',')==='U';
+    const p=buildPublicidadPayloadFromForm_(),identity=!type.disabled&&p.publicidad_id==='FUEGO-TEST'&&p.tipo_publicidad==='COMERCIAL'&&p.media[0].url==='https://example.invalid/legacy.jpg'&&p.ciudades.join(',')==='D'&&p.ubicaciones.join(',')==='U';
     return {none,commercial,combined,campaign,restored,identity};
    });
    for(const [k,v]of Object.entries(resultAnu))assert(v,'Anunciante 262 '+k+' width '+width);

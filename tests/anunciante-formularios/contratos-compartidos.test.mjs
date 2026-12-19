@@ -46,7 +46,7 @@ test('el paquete maestro conserva datos y parámetros sin listas fijas de campos
 });
 test('el paquete usa la copia durable y no vence a los dos minutos',()=>{
  assert.match(worker,/const response=await db\.commerceMasterRead209\(advertiserId\)/);
- assert.match(worker,/if\(response\)return response/);
+ assert.match(worker,/if\(response\?\.success!==true\|\|!includeCatalogs\)return response/);
  assert.doesNotMatch(worker,/COMMERCE_MASTER_TTL205|commerceMasterInvalidate205/);
 });
 

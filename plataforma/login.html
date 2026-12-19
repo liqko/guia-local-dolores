@@ -3662,9 +3662,19 @@ function actividadesLugarLabel_(h){
   return String(h.lugar_texto||'Otro lugar');
 }
 
+// Sólo se eliminan claves propias. Las referencias a ciudades, sedes y contenidos se conservan.
+function gldCopiaEditable(original,identidad){
+  const copia=structuredClone(original);
+  for(const key of ['id',identidad,'revision','revision_evento145','updateTime','control_cambios170','creado','actualizado'])delete copia[key];
+  return copia;
+}
 function actividadesAbrirActividadEnForm_(actividad,duplicar=false){
   if(!actividad) return;
-  if(duplicar) gldEditEnd_('actividades');
+  if(duplicar){
+    actividad=gldCopiaEditable(actividad,'actividad_id');
+    actividad.horarios=actividad.horarios?.map(h=>gldCopiaEditable(h,'actividad_horario_id'));
+    gldEditEnd_('actividades');
+  }
 
   document.getElementById('act-id').value=duplicar ? '' : (actividad.actividad_id||'');
   document.getElementById('act-adulto').value=actividad.contenido_adulto===true?'true':'false';
@@ -4076,24 +4086,25 @@ function pubDraftTransition262(typeChanged){
  const previous=pubDrafts262.get(pubDraftActive262);
  if(typeChanged)pubUiFormatos_();
  const key=pubDraftKey262(),saved=pubDrafts262.get(key);
- pubUiMedia_(saved?.media||[]);
+ pubUiMedia_(saved?.media||(typeChanged&&previous&&JSON.parse(pubDraftActive262)[1]===JSON.parse(key)[1]?previous?.media:[])||[]);
  if(typeChanged){pubUiCiudades_(saved?.cities||previous?.cities||[]);pubUiUbicaciones_(saved?.places||previous?.places||[]);}
  pubDraftActive262=key;pubUiCruces_();pubUiScopeSummary_();pubUiSaveState261();
 }
 function pubDraftStart262(){pubDrafts262.clear();pubDraftActive262=pubDraftKey262();}
 
-function pubUiTypeOptions261(preferred='',locked=false){
+function pubUiTypeOptions261(preferred='',historical=false){
  const root=publicidadState.config||{},sel=document.getElementById('pub-tipo261'),wrap=document.getElementById('pub-tipo-wrap261');if(!sel||!wrap)return;
  wrap.hidden=false;if(!root.tipos_publicidad){const type=pubPieceType261({});sel.innerHTML='<option value="'+type+'">'+(pubTypeLabels261[type]||type)+'</option>';sel.value=type;sel.disabled=true;const wait=document.getElementById('pub-espera255');if(wait)wait.hidden=type!=='COMERCIAL';return;}
  const types=Object.keys(pubTypeLabels261).filter(t=>root.tipos_publicidad[t]?.habilitada);
- if(locked&&preferred&&!types.includes(preferred))types.push(preferred);
+ if(historical&&Object.hasOwn(pubTypeLabels261,preferred)&&!types.includes(preferred))types.push(preferred);
  sel.innerHTML='<option value="">Seleccioná un tipo</option>'+types.map(t=>'<option value="'+t+'">'+pubTypeLabels261[t]+'</option>').join('');
  sel.value=types.includes(preferred)?preferred:types.length===1?types[0]:'';
- sel.disabled=locked||types.length===1;
+ sel.disabled=types.length===1;
  const wait=document.getElementById('pub-espera255');if(wait)wait.hidden=sel.value!=='COMERCIAL';
 }
 function pubUiSaveState261(){
- const save=document.getElementById('pub-guardar');if(!save||document.getElementById('pub-id')?.value)return;
+ const save=document.getElementById('pub-guardar');if(!save)return;
+ if(document.getElementById('pub-id')?.value){save.textContent='Guardar cambios';save.disabled=!pubUiConfig261().habilitada;return;}
  const q=pubUiQuota261();save.textContent=Number(q.activas||0)<GLD_CUPOS.runtime(q.activas_max)?'Guardar y publicar':'Guardar en biblioteca';save.disabled=!pubUiConfig261().habilitada&&!!publicidadState.config?.tipos_publicidad||Number(q.guardadas||0)>=GLD_CUPOS.runtime(q.guardadas_max);
 }
 function pubUiActiveLimit261(ids){
@@ -4408,7 +4419,12 @@ function pubUiReset_(){
   setMsg('publicidad-msg','ok','');
 }
 
-function pubUiEditar_(p){
+function pubUiEditar_(p,duplicar=false){
+  if(duplicar){
+    p=gldCopiaEditable(p,'publicidad_id');
+    pubDraftRequestKey=crypto.randomUUID();
+    gldEditEnd_('publicidad');
+  }
   pubUiTypeOptions261(pubPieceType261(p),true);pubUiFormatos_();
   document.getElementById('pub-id').value=p.publicidad_id||'';
   document.getElementById('pub-nombre-interno').value=p.nombre_interno||'';
@@ -4429,53 +4445,16 @@ function pubUiEditar_(p){
   pubUiApplyAuthorizedScope_(seg);
 
   pubDraftStart262();
-  document.getElementById('pub-form-title').textContent='Editar publicidad';
+  document.getElementById('pub-form-title').textContent=duplicar?'Duplicar publicidad':'Editar publicidad';
   document.getElementById('pub-cancelar').style.display='';
-  document.getElementById('pub-guardar').textContent='Guardar cambios';
-  document.getElementById('pub-guardar').disabled=false;
-
-  gldEditBegin_('publicidad',p.publicidad_id,buildPublicidadPayloadFromForm_);
-
+  pubUiSaveState261();
+  if(duplicar)setMsg('publicidad-msg','ok','Copia preparada, todavía sin guardar.');
+  else gldEditBegin_('publicidad',p.publicidad_id,buildPublicidadPayloadFromForm_);
   enfocarAvisoFormulario_('publicidad-msg');
 }
 
 function pubUiDuplicar_(p){
-  pubUiTypeOptions261(pubPieceType261(p));pubUiFormatos_();
-  pubDraftRequestKey=crypto.randomUUID();
-  gldEditEnd_('publicidad');
-
-  const originalName=String(p.nombre_interno||p.titulo||'Publicidad').trim();
-
-  document.getElementById('pub-id').value='';
-  document.getElementById('pub-nombre-interno').value=originalName ? `${originalName} - copia` : '';
-  document.getElementById('pub-adulto').value=p.contenido_adulto===true?'true':'false';
-        document.getElementById('pub-titulo').value=p.titulo||'';
-  document.getElementById('pub-formato').value=p.formato||'';
-  document.getElementById('pub-cta-texto').value=p.cta_texto||'';
-  document.getElementById('pub-cta-tipo').value=p.cta_tipo||'';
-  document.getElementById('pub-cta-destino').value=p.cta_destino||'';
-  pubContenidoActual147={tipo:p.cta_tipo,id:p.contenido_id||''};
-  document.getElementById('pub-tags').value=pubTags107(p.tags||[]).join(', ');
-  pubUiTags107();
-
-  pubUiDestination_();
-  pubUiMedia_(p.media||[]);
-
-  const seg=p.segmentacion||[];
-  pubUiApplyAuthorizedScope_(seg);
-
-  const title=document.getElementById('pub-form-title');
-  pubDraftStart262();
-  if(title) title.textContent='Duplicar publicidad';
-
-  const cancel=document.getElementById('pub-cancelar');
-  if(cancel) cancel.style.display='';
-
-  pubUiSaveState261();
-
-  setMsg('publicidad-msg','ok','Copia preparada, todavía sin guardar. Modificá lo que necesites y guardala como una nueva publicidad.');
-
-  enfocarAvisoFormulario_('publicidad-msg');
+  pubUiEditar_(p,true);
 }
 
 
@@ -5974,8 +5953,14 @@ function duplicateSedeCard(card){
   if(!gldComprobarCupoSedes198_())return;
   if(!card) return;
   const clone = card.cloneNode(true);
-  const hiddenId = clone.querySelector('[name="sede_id"]');
-  if(hiddenId) hiddenId.value = '';
+  const fields=[...card.querySelectorAll('input,select,textarea')];
+  const values=gldCopiaEditable(fields.reduce((row,field)=>{row[field.name]=field.value;return row;},{}),'sede_id');
+  clone.querySelectorAll('input,select,textarea').forEach((field,i)=>{
+    if(field.type==='file')return;
+    if(field.options)Array.from(field.options).forEach((opt,j)=>opt.selected=fields[i].options[j].selected);
+    else field.value=Object.hasOwn(values,field.name)?fields[i].value:'';
+  });
+  delete clone.dataset.revision;
   const title = clone.querySelector('.commerce-sede-title');
   if(title) title.textContent = 'Nueva sede (copia)';
   card.insertAdjacentElement('afterend', clone);
@@ -6313,7 +6298,7 @@ function renderPromosTable(promos){
 }
 
 function promoAbrirFormulario_(found, duplicar=false){
-  if(duplicar) promoSetCreateMode();
+  if(duplicar){found=gldCopiaEditable(found,'promo_id');promoSetCreateMode();}
   else editingPromoId=String(found.promo_id||'');
   const btn=document.getElementById('promo-create');
   btn.textContent=duplicar?'Crear promo':'Guardar cambios';
@@ -6809,8 +6794,7 @@ function eventProgramacionCard_(row,index){
   card.querySelector('.evp-duplicate').addEventListener('click',()=>{
     eventProgramacionState=readEventProgramacionFromUI_();
     const source=eventProgramacionState[index] || {};
-    const copy=eventProgramacionNormalize_(Object.assign({},source,{
-      evento_programacion_id:'',
+    const copy=eventProgramacionNormalize_(Object.assign(gldCopiaEditable(source,'evento_programacion_id'),{
       orden:index+2
     }));
     eventProgramacionState.splice(index+1,0,copy);
@@ -7081,7 +7065,11 @@ function renderEventsCards(events){
 }
 
 async function eventAbrirFormulario_(found,duplicar=false){
-        if(duplicar) gldEditEnd_('eventos_vip');
+        if(duplicar){
+          found=gldCopiaEditable(found,'evento_id');
+          found.programacion=found.programacion?.map(t=>gldCopiaEditable(t,'evento_programacion_id'));
+          gldEditEnd_('eventos_vip');
+        }
         editingEventId = duplicar?null:String(found.evento_id||'');
         lastCreatedEventId = null;
 

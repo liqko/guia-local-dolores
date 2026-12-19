@@ -16,7 +16,7 @@ function setup(t,rows){
  let clock=day+60000;t.mock.method(Date,'now',()=>clock);
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const state={storage:{sql:{exec(s,...args){const p=sql.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(error){sql.exec('ROLLBACK');throw error;}}}};
- const raw=new Map();if(rows!==null)raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:rows}));
+ const raw=new Map();if(rows!==null)raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:rows,source_versions267:Object.fromEntries(rows.map(row=>[row.id||row.suscriptor_id,'2026-12-12T04:00:00.000000000Z']))}));
  // Prepared private indices used by the same complete entry producer.
  raw.set('admin:index:advertisers:v2',JSON.stringify({version:2,results:[]}));
  raw.set('territorio:admin:v1',JSON.stringify({paises:[],provincias:[],ciudades:[]}));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace,prepareRelationsFixture192} from './sqlite-namespace.mjs';
+import {sqliteNamespace,prepareDirectoryFixture269,prepareAdvertiserFixture267} from './sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -96,7 +96,8 @@ try{
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{activo:true,altas_mensuales_max:3}}}));
  seed('eventos','VIP',{anunciante_id:'A',evento_id:'VIP',nivel:'VIP',programacion_version:2});
  seed('eventos','FREE',{anunciante_id:'A',evento_id:'FREE',nivel:'FREE',programacion_version:2});
- await prepareRelationsFixture192(env);
+ await prepareDirectoryFixture269(env,rows);
+ await prepareAdvertiserFixture267(env,'A');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'m@test.invalid',clave:'test-password'})).j.token;
  let denied=await as('owner','/commerce?action=anunciante&advertiserId=A');assert.equal(denied.r.status,403);
  const caps=await ok('owner','/commerce?action=permisos_panel&advertiserId=A');assert.equal(caps.j.id,'A');
