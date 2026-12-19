@@ -2278,3 +2278,29 @@ test('267: excepción local rechaza cambio de sede posterior a la consulta',asyn
  assert.equal(h.writes.length,writes);
  assert.equal(h.calls.length,reads);
 });
+
+test('267: titularidad y precios privados con origen prohibido, estado heredado y reinicio',async t=>{
+ const h=setupRoles192(t,worker,true);
+ h.rows.suscriptor_favoritos=new Map();h.rows.suscriptor_identidades=new Map();
+ h.rows.suscriptores.get('A').email_verificado=false;
+ const fail=async()=>assert.fail('Acceso genérico al origen');
+ const db=worker.ghSource267({get:fail,getVersioned:fail,queryEqual:fail,patch:fail},h.env);
+ h.sql.prepare('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?)').run('ready:status267','1');
+ await assert.rejects(db.get('suscriptores','A'),/preparación/);
+ await worker.roleActor192(h.env,{kind:'prepare-status267'});
+ h.restart();
+ const reads=h.calls.length;
+ const account=await db.getVersioned('suscriptores','A');
+ assert.equal(account.doc.email_verificado,false);
+ assert.equal(account.doc.clave,undefined);
+ assert.equal(account.updateTime,sourceTime267);
+ assert.equal(await db.get('suscriptores','B'),null);
+ const key='catalogs:planes-prices:v1',packet={precios:{},revision:9,source_update_time:sourceTime267};
+ await h.env.GLD_CACHE_KV.put(key,JSON.stringify(packet));
+ assert.deepEqual(await db.getVersioned('planes_precios','CATALOGO'),{doc:{precios:{},revision:9},updateTime:sourceTime267});
+ await h.env.GLD_CACHE_KV.put(key,JSON.stringify({...packet,source_pending:true}));
+ await assert.rejects(db.get('planes_precios','CATALOGO'),/recuperación/);
+ await assert.rejects(db.get('desconocida','A'),/autoridad privada/);
+ await assert.rejects(db.queryEqual('desconocida','id','A'),/índice privado/);
+ assert.equal(h.calls.length,reads);
+});
