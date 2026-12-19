@@ -523,11 +523,6 @@ async function publicarPaquetes(settings) {
     headers:{Authorization:'Bearer '+await identity(read,observe),'Content-Type':'application/json',...(coordinationToken?{'X-GLD-Hosting-Lease':coordinationToken}:{})},
     body:JSON.stringify(body),
   });
-  if(mode==='private'){
-    const result=await call({op:recoverCurrent?'private-recovery':'private',cutoff});
-    if(result?.success!==true||result.cutoff!==cutoff)throw Error('El corte privado no quedó confirmado');
-    return {cutoff};
-  }
   const indexPath='plataforma/paquetes-ciudad/publicacion.json';
   if (mode === 'commit' || mode === 'commit-urgent') {
     let installed;
@@ -551,7 +546,6 @@ async function publicarPaquetes(settings) {
     const result = await call({op:mode==='commit-urgent'?'commit-urgent':privateSeparate?'commit-public':'commit',cutoff,...(gh_summary?{gh_summary}:{})});
     if (result?.success !== true) throw Error('El último corte no quedó confirmado');
     if((privateSeparate||mode==='commit-urgent')&&result.cutoff!==cutoff)throw Error('El Worker no confirmó el corte público esperado');
-    if (result.private_daily?.status === 'pending') throw Error('El corte público quedó confirmado, pero falta preparar Gran Hermano. Reintentá el mismo publicador; no hace falta volver a publicar desde el panel.');
     return {cutoff};
   }
   if (!['cut','preserve','urgent'].includes(mode) || !stage) throw Error('Modo de publicación inválido');

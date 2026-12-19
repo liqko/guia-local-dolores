@@ -3,10 +3,12 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
+const stamp267=revision=>new Date(Date.UTC(2026,11,18,0,0,revision)).toISOString().replace('Z','000000Z');
 const unlimited={individual:100,cantidad:100,importe:100,total:100}; // Exclusivamente fixture de prueba.
 const fixed={reglas:{revision:1,reglas:{PUBLICIDAD:{activo:true,contratable:true,niveles_habilitados:[6]}}},precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{AD_PRUEBA:{asociacion_tipo:'funcionalidad',asociacion_id:'publicidad',importe:200,modalidad_cobro:'contratacion',niveles_habilitados:[6]}}}},coeficientes:{revision:1,topes:{...unlimited},progresivo:null},cobertura_publicidad_destinos:[]};
 test('Frecuencia heredada, máximo explícito y tres anunciantes distintos',()=>{
@@ -36,23 +38,59 @@ test('Tramos marginales, cero, tope y coeficiente ausente',async()=>{
  packet.coeficientes={revision:1,levels:{6:{1:0}}};
  assert.equal((await quote()).total,null);assert.equal((await quote()).configuracion_pendiente,true);
 });
+async function coordinator267(){
+ const {DatabaseSync}=await import('node:sqlite');
+ const sql=new DatabaseSync(':memory:'),records=new Map(),report={source_versions119:{}};
+ const state={storage:{sql:{exec:(q,...args)=>sql.prepare(q).all(...args)},transactionSync(fn){sql.exec('BEGIN');try{fn();sql.exec('COMMIT')}catch(e){sql.exec('ROLLBACK');throw e}}}};
+ const env={__gldRequestReport119:report}, actor=new w.PrivateRoles192(state,env);
+ const key='configuracion_plataforma/PUBLICIDAD_COMPROMISOS';
+ let revision=1,reads=0,writes=0;
+ report.source_versions119[key]=stamp267(revision);
+ const db={
+  get:async()=>{reads++;return {rights:[]}},
+  listCollection:async()=>{reads++;return [...records.values()]},
+  patch:async(c,id,row,opts)=>{
+   assert.equal(c,'publicidad_espera');
+   assert.deepEqual(opts,records.has(id)?{updateTime:report.source_versions119[c+'/'+id]}:{mustNotExist:true});
+   writes++;report.source_versions119[c+'/'+id]=stamp267(++revision);
+   records.set(id,{...records.get(id),...row,id});return records.get(id);
+  },
+  commitPatches:async entries=>{
+   assert.equal(entries.length,2);assert.equal(entries[0].options.updateTime,'profile');
+   assert.equal(entries[1].options.updateTime,report.source_versions119[key]);
+   writes+=2;report.source_versions119[key]=stamp267(++revision);return [entries[0].patch];
+  }
+ };
+ const cache={get:async()=>({}),catalogAction245:(action,input)=>w.privateCommerce267(actor,db,cache,report,action,input)};
+ await cache.catalogAction245('recover',{});
+ return {cache,db,commit:entries=>actor.execute({kind:'commitPatches',entries},db,env),records,sql,counts:()=>[reads,writes]};
+}
 test('Dos cierres sobre la misma revisión sólo comprometen una vez',async()=>{
- let revision='initial';
- const db={commitPatches:async entries=>{
-  assert.equal(entries.length,2);assert.equal(entries[0].options.updateTime,'profile');
-  if(entries[1].options.updateTime!==revision)throw Error('conflicto');
-  revision='saved';return [entries[0].patch];
- }};
- const close=aid=>w.commitRights255(db,{get:async()=>({})},{doc:{rights:[]},updateTime:'initial'},aid,{doc:{nivel:6},updateTime:'profile'},{funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{activas_max:1}}});
+ const {cache,commit,counts,sql}=await coordinator267();
+ const inventory=await cache.catalogAction245('inventory',{});
+ const close=aid=>w.commitRights255({commitPatches:commit},cache,inventory,aid,{doc:{nivel:6},updateTime:'profile'},{funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{activas_max:1}}});
  const r=await Promise.allSettled([close('A'),close('B')]);assert.deepEqual(r.map(x=>x.status),['fulfilled','rejected']);
+ assert.notEqual((await cache.catalogAction245('inventory',{})).updateTime,inventory.updateTime);
+ assert.deepEqual(counts(),[2,2]);sql.close();
 });
 test('Espera voluntaria sin reserva, sin duplicados y sin consulta ajena',async()=>{
  w.fixture255(fixed,[{disponible:false,seccion:'GUIA'}]);
- const records=new Map(),ctx={env:{},db:{getVersioned:async(c,id)=>({doc:records.get(id)}),patch:async(c,id,row)=>{assert.equal(c,'publicidad_espera');records.set(id,row)}}};
+ const ctx={env:{},...await coordinator267()}, {records,cache,counts,sql}=ctx;
  const body={accion:'espera',ciudades_ids:['D'],formatos_publicidad:{publicidad_short:1},contacto:'prueba@example.invalid'};
  await assert.rejects(w.waitAd255(ctx,{},body));assert.equal(records.size,0);
  for(let n=0;n<2;n++)await w.waitAd255(ctx,{},{...body,consentimiento:true});
  assert.equal(records.size,1);await assert.rejects(w.waitAd255(ctx,{},{accion:'listar_espera'}));
+ const [row]=await cache.catalogAction245('wait-list',{});
+ assert.equal(row.estado,'PENDIENTE');
+ for(const estado of ['ATENDIDA','ATENDIDA','CANCELADA'])await cache.catalogAction245('wait-update',{id:row.id,estado});
+ assert.equal((await cache.catalogAction245('wait-list',{}))[0].estado,'CANCELADA');
+ assert.deepEqual(counts(),[2,3]);
+ ctx.db.patch=async()=>{throw Error('interrupción')};
+ await assert.rejects(cache.catalogAction245('wait-update',{id:row.id,estado:'ATENDIDA'}),/interrupción/);
+ await assert.rejects(cache.catalogAction245('wait-list',{}),/recuperación/);
+ await cache.catalogAction245('recover',{});
+ assert.equal((await cache.catalogAction245('wait-list',{}))[0].estado,'CANCELADA');
+ assert.deepEqual(counts(),[4,3]);sql.close();
 });
 test('258 · proporción por nivel, funcionalidad nueva, Publicidad única y base marginal neta',async()=>{
  assert.deepEqual([1,2,3,4].map(n=>w.quantityRate258(n,4,15)),[0,5,10,15]);
@@ -145,26 +183,27 @@ test('257 · guardado y lectura en el mismo documento y key, revisiones y permis
  const path='/superadmin/sales/coefficients',actor={ok:true,rol:'SUPERADMIN_PRINCIPAL'};
  w.actor256(actor);
  let stored={revision:3,levels:{6:{1:10}},progresivo:{tope:20,tramos:[{desde:0,tasa:10}]}};let cached,reads=0,writes=0,cacheWrites=0;
+ const report={operations:{},source_versions119:{}},liveFixed={...fixed,coeficientes:stored};
  const db={get:async(c,id)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');reads++;return stored;},
- getVersioned:async(c,id)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');return {doc:stored,updateTime:'v'+stored.revision}},
- patch:async(c,id,data,opts)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');assert.equal(opts.updateTime,'v'+stored.revision);stored=structuredClone(data);writes++;}};
- const cache={get:async key=>{assert.equal(key,'admin:commercial-coefficients:v173');return cached;},put:async(key,value)=>{assert.equal(key,'admin:commercial-coefficients:v173');cached=structuredClone(value);cacheWrites++;}};
+ getVersioned:async()=>{throw Error('Lectura ordinaria de fuente prohibida')},
+ patch:async(c,id,data,opts)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'COEFICIENTES_COMERCIALES');assert.equal(opts.updateTime,stamp267(stored.revision));stored=structuredClone(data);writes++;report.source_versions119[c+'/'+id]=stamp267(stored.revision);}};
+ const cache={get:async key=>{assert.equal(key,'admin:commercial-coefficients:v173');return cached;},put:async(key,value)=>{assert.equal(key,'admin:commercial-coefficients:v173');cached=structuredClone(value);cacheWrites++;if(!value.source_pending)liveFixed.coeficientes=value;}};
  const read=()=>w.gldCoefRead173({db,cache});assert.equal((await read()).topes.total,null);await read();assert.equal(reads,1);
- const request=(body,method='POST')=>w.gldCoefAdmin173({path,request:new Request('https://test.invalid'+path,{method,...(method==='POST'?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}),env:{},cache,db});
+ cached.source_update_time=stamp267(stored.revision); // Preparación versionada, fuera de los recorridos ordinarios.
+ const request=(body,method='POST')=>w.gldCoefAdmin173({path,request:new Request('https://test.invalid'+path,{method,...(method==='POST'?{body:JSON.stringify(body),headers:{'content-type':'application/json'}}:{})}),env:{},cache,db,report});
  const payload={revision:3,topes:{individual:10,cantidad:20,importe:25,total:30},progresivo:{tramos:[{desde:0,tasa:25}]}};
- const oldFixed={...fixed,coeficientes:stored};w.fixture255(oldFixed,[]);
+ w.fixture255(liveFixed,[]);
  assert.deepEqual((await (await request(null,'GET')).json()).topes,{individual:null,cantidad:null,importe:null,total:null});
  assert.equal((await request({...payload,topes:{...payload.topes,total:null}})).status,400);
  assert.equal((await request({...payload,cantidad:{6:[{desde:1,tasa:19}]}})).status,400);
  assert.equal((await request({...payload,topes:{...payload.topes,importe:24}})).status,400);
  assert.equal(writes,0);
  assert.equal((await request(payload)).status,200);assert.equal(writes,1);assert.equal(stored.revision,4);assert.deepEqual(stored.topes,payload.topes);assert(!('tope' in stored.progresivo));
- assert.equal((await read()).revision,4);assert.equal(reads,1);assert.equal(cacheWrites,2);
+ assert.equal((await read()).revision,4);assert.equal(reads,1);assert.equal(cacheWrites,3); // Preparación + marca de recuperación + confirmación.
  assert.equal((await request(payload)).status,409);
  assert.equal((await (await request({...payload,revision:4})).json()).updated,false);assert.equal(writes,1);
- // Hasta que se confirme una nueva edición, GET no presenta el borrador como vigente.
- assert.equal((await (await request(null,'GET')).json()).revision,3);
- w.fixture255({...fixed,coeficientes:await read()},[]);
+ // El mismo dato confirmado está disponible sin esperar el corte.
+ assert.equal((await (await request(null,'GET')).json()).revision,4);assert.equal(cacheWrites,3);
  assert.deepEqual((await (await request(null,'GET')).json()).topes,payload.topes);
  w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.calcular','Comercial.contratar']}});
  assert.equal((await request({...payload,revision:4})).status,403);assert.equal(writes,1);
@@ -466,13 +505,15 @@ test('262 · rectificación de adicionales por ruta oficial, revisión, preserva
  let stored={revision:8,precios:w.gldPreciosNormalizar162({adicionales:{[rot]:make('Rotación automática',75),[geo]:make('Cobertura geográfica',50),[dest]:make('Cobertura por funcionalidad',25,'funcionalidad_destino')}})},writes=0,puts=0;
  const original=structuredClone(stored.precios),next=structuredClone(original);
  next.adicionales[rot].modalidad_cobro='contratacion';next.adicionales[geo].modalidad_cobro='ciudad_destino';
- const db={getVersioned:async()=>({doc:structuredClone(stored),updateTime:'r'+stored.revision}),patch:async(c,id,packet,opt)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++;}};
- const cache={put:async()=>{puts++;},del:async()=>{}};
- const call=async(revision,precios=next)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices',{method:'POST',body:JSON.stringify({revision,precios})}),env:{},db,cache});
+ let cached={...structuredClone(stored),source_update_time:stamp267(stored.revision)};
+ const report={operations:{},source_versions119:{}};
+ const db={getVersioned:async()=>{throw Error('Lectura ordinaria prohibida')},patch:async(c,id,packet,opt)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');assert.equal(opt.updateTime,stamp267(stored.revision));stored=structuredClone(packet);writes++;report.source_versions119[c+'/'+id]=stamp267(stored.revision);}};
+ const cache={get:async()=>structuredClone(cached),put:async(key,value)=>{cached=structuredClone(value);puts++;},del:async()=>{}};
+ const call=async(revision,precios=next)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices',{method:'POST',body:JSON.stringify({revision,precios})}),env:{},db,cache,report});
  w.actor256({ok:true,rol:'ADMIN_LOCAL'});assert.equal((await call(8)).status,403);assert.equal(writes,0);
  w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});assert.equal((await call(7)).status,409);assert.equal(writes,0);
  const wrong=structuredClone(next);wrong.adicionales[rot].importe=76;assert.equal((await call(8,wrong)).status,400);assert.equal(writes,0);
- const saved=await(await call(8)).json();assert.equal(saved.updated,true);assert.equal(saved.revision,9);assert.equal(writes,1);assert.equal(puts,1);
+ const saved=await(await call(8)).json();assert.equal(saved.updated,true);assert.equal(saved.revision,9);assert.equal(writes,1);assert.equal(puts,2);
  for(const id of [rot,geo,dest])for(const key of ['importe','descuento_porcentaje','descuento_texto','nombre','descripcion','activo'])assert.deepEqual(stored.precios.adicionales[id][key],original.adicionales[id][key]);
  assert.deepEqual(Object.keys(stored.precios.adicionales).sort(),[rot,geo,dest].sort());
  assert.equal(stored.precios.adicionales[rot].modalidad_cobro,'contratacion');assert.equal(stored.precios.adicionales[geo].modalidad_cobro,'ciudad_destino');assert.deepEqual(stored.precios.adicionales[dest],original.adicionales[dest]);
@@ -494,27 +535,31 @@ test('262 · pieza histórica con relaciones incrustadas vacías recupera medios
  const owner='ANU-63f1cfcf-dfe8-4038-9747-5ca321069417';
  const row={nombre:'Publicidad',activo:true,contratable:true,admite_excepciones:true,niveles_habilitados:[5,6],suscriptores_habilitados:false,titulo_max:83,ediciones_dia_max:0,ediciones_semana_max:-1,cta_texto_max:32,carrusel_imagenes_min:3,carrusel_imagenes_max:5,tipos_publicidad:{COMERCIAL:{habilitada:true,niveles_habilitados:[5,6],formatos:['IMAGEN','CARRUSEL','SHORT']},INTERES_PUBLICO:{habilitada:true,niveles_habilitados:[1,6],formatos:['SHORT'],parametros:{titulo_max:41}},INSTITUCIONAL_GUIA_LOCAL:{habilitada:false,niveles_habilitados:[6],formatos:['CARRUSEL']}}};
  let packet={revision:12,reglas:{PUBLICIDAD:row}},writes=0,puts=0;
- const db={patch:async(c,id,next)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'FUNCIONALIDADES');packet=structuredClone(next);writes++}};
- const cache={get:async key=>key==='admin:function-rules:v166'?packet:null,put:async()=>{puts++},del:async()=>{}};
- const sourceKey=source.match(/const GLD_FUNC_KEY166\s*=\s*['"]([^'"]+)['"]/)[1];cache.get=async key=>key===sourceKey?structuredClone(packet):null;
+ const report={operations:{},source_versions119:{}};
+ const sourceKey=source.match(/const GLD_FUNC_KEY166\s*=\s*['"]([^'"]+)['"]/)[1];
+ const commerceKey=source.match(/commerce:\s*["']([^"']+)["']/)[1];
+ const projection=[{funcionalidad_id:'PUBLICIDAD',nombre:row.nombre,activo:row.activo}];
+ const packets=new Map([[sourceKey,{...packet,source_update_time:stamp267(12)}],['admin:catalogs:v2',{funcionalidades:projection}],[commerceKey,{funcionalidades:projection,panel_function_rules210:packet}]]);
+ const db={getVersioned:async()=>{throw Error('Lectura ordinaria prohibida')},patch:async(c,id,next,opts)=>{assert.equal(c,'configuracion_plataforma');assert.equal(id,'FUNCIONALIDADES');assert.equal(opts.updateTime,stamp267(packet.revision));packet=structuredClone(next);writes++;report.source_versions119[c+'/'+id]=stamp267(packet.revision)}};
+ const cache={get:async key=>structuredClone(packets.get(key)),put:async(key,value)=>{packets.set(key,structuredClone(value));puts++},del:async()=>{}};
  const reglas=w.gldFuncValidate166({PUBLICIDAD:row});
  assert.equal(reglas.PUBLICIDAD.tipos_publicidad.INSTITUCIONAL_GUIA_LOCAL.anunciante_id,owner);
  assert.equal(w.adTypedRules262(reglas.PUBLICIDAD,'COMERCIAL').titulo_max,83);
  assert.equal(w.adTypedRules262(reglas.PUBLICIDAD,'COMERCIAL').ediciones_dia_max,0);
  assert.equal(w.adTypedRules262(reglas.PUBLICIDAD,'INTERES_PUBLICO').ediciones_semana_max,-1);
  assert.equal(w.adEffectiveConditions262(reglas.PUBLICIDAD,null,'INTERES_PUBLICO').titulo_max,41);
- const result=await(await w.saveFunctionalSettings245({db,cache,body:{revision:12,reglas:{PUBLICIDAD:row}},reglas})).json();
- assert.equal(result.updated,true);assert.equal(writes,1);assert.equal(puts,1);
- const reopened=structuredClone(packet.reglas);
+ const result=await(await w.saveFunctionalSettings245({db,cache,report,body:{revision:12,reglas:{PUBLICIDAD:row}},reglas})).json();
+ assert.equal(result.updated,true);assert.equal(writes,1);assert.equal(puts,3);
+ const reopened=structuredClone(packets.get(sourceKey).reglas);
  assert.equal(reopened.PUBLICIDAD.tipos_publicidad.INSTITUCIONAL_GUIA_LOCAL.anunciante_id,owner);
  assert(!Object.hasOwn(reopened.PUBLICIDAD.tipos_publicidad.INSTITUCIONAL_GUIA_LOCAL,'habilitada'));
  assert(!Object.hasOwn(reopened.PUBLICIDAD.tipos_publicidad.INSTITUCIONAL_GUIA_LOCAL,'niveles_habilitados'));
  assert.equal(reopened.PUBLICIDAD.titulo_max,83);assert(!Object.hasOwn(reopened.PUBLICIDAD.tipos_publicidad.COMERCIAL,'parametros'));
- const unchanged=await(await w.saveFunctionalSettings245({db,cache,body:{revision:13,reglas:reopened},reglas:w.gldFuncValidate166(reopened)})).json();
- assert.equal(unchanged.updated,false);assert.equal(writes,1);assert.equal(puts,1);
+ const unchanged=await(await w.saveFunctionalSettings245({db,cache,report,body:{revision:13,reglas:reopened},reglas:w.gldFuncValidate166(reopened)})).json();
+ assert.equal(unchanged.updated,false);assert.equal(writes,1);assert.equal(puts,3);
  reopened.PUBLICIDAD.tipos_publicidad.INTERES_PUBLICO.parametros.ediciones_dia_max=null;
  const edited=w.gldFuncValidate166(reopened);assert.equal(w.adTypedRules262(edited.PUBLICIDAD,'INTERES_PUBLICO').ediciones_dia_max,null);assert.equal(w.adTypedRules262(edited.PUBLICIDAD,'COMERCIAL').ediciones_dia_max,0);
- const stale=await w.saveFunctionalSettings245({db,cache,body:{revision:12,reglas:reopened},reglas:edited});assert.equal(stale.status,409);assert.equal(writes,1);
+ const stale=await w.saveFunctionalSettings245({db,cache,report,body:{revision:12,reglas:reopened},reglas:edited});assert.equal(stale.status,409);assert.equal(writes,1);
  });
 
 
@@ -522,23 +567,25 @@ test('265 · edición de Publicidad desde fuente vigente, delta, concurrencia y 
  const historical={nombre:'Otro adicional',asociacion_tipo:'nivel',asociacion_id:'5',importe:100};
  let stored={revision:12,precios:w.gldPreciosNormalizar162({niveles:{5:{importe:750,publico:true}},funcionalidades:{actividades:{importe:300,publico:true},publicidad_imagen:{importe:75,publico:true}},adicionales:{AD_HISTORICO:historical},texto_comercial:[{titulo:'Contrato',contenido:'Contenido original'}]})},reads=0,writes=0,puts=0,deletes=0;
  const original=structuredClone(stored.precios);
- const db={getVersioned:async(c,id)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');reads++;return {doc:structuredClone(stored),updateTime:'r'+stored.revision}},patch:async(c,id,packet,opt)=>{assert.equal(opt.updateTime,'r'+stored.revision);stored=structuredClone(packet);writes++}};
- const cache={put:async()=>{puts++},del:async()=>{deletes++}};
- w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});w.fixture255({...fixed,precios:{revision:4,precios:original}},[]);
- const call=(method,body,editor=false)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(editor?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache});
- const daily=await(await call('GET')).json();assert.equal(daily.revision,4);assert.equal(reads,0);
- const live=await(await call('GET',null,true)).json();assert.equal(live.source,'commercial-current');assert.equal(live.revision,12);assert.equal(reads,1);
+ let cached={...structuredClone(stored),source_update_time:stamp267(stored.revision)};
+ const report={operations:{},source_versions119:{}},liveFixed={...fixed,precios:cached};
+ const db={getVersioned:async()=>{reads++;throw Error('Lectura ordinaria prohibida')},patch:async(c,id,packet,opt)=>{assert.equal(c,'planes_precios');assert.equal(id,'CATALOGO');assert.equal(opt.updateTime,stamp267(stored.revision));stored=structuredClone(packet);writes++;report.source_versions119[c+'/'+id]=stamp267(stored.revision)}};
+ const cache={get:async()=>structuredClone(cached),put:async(key,value)=>{cached=structuredClone(value);puts++;if(!value.source_pending)liveFixed.precios=value},del:async()=>{deletes++}};
+ w.actor256({ok:true,rol:'SUPERADMIN_PRINCIPAL'});w.fixture255(liveFixed,[]);
+ const call=(method,body,editor=false)=>w.gldRutaPreciosAdmin162({path:'/superadmin/catalogs/prices',request:new Request('https://test.invalid/superadmin/catalogs/prices'+(editor?'?editor=publicidad':''),{method,...(method==='POST'?{body:JSON.stringify(body)}:{})}),env:{},db,cache,report});
+ const daily=await(await call('GET')).json();assert.equal(daily.revision,12);assert.equal(reads,0);
+ const live=await(await call('GET',null,true)).json();assert.equal(live.source,'commercial-current');assert.equal(live.revision,12);assert.equal(reads,0);
  const changedText=[{titulo:'Contrato',contenido:'Contenido corregido\n\n## Detalle'}],changes={texto_comercial:changedText,funcionalidades:{publicidad_imagen:{importe:80}}};
  assert.equal((await call('POST',{revision:4,cambios_publicidad:changes})).status,409);assert.equal(writes,0);
  assert.equal((await call('POST',{revision:12,cambios_publicidad:{funcionalidades:{actividades:{importe:1}}}})).status,400);
  assert.equal((await call('POST',{revision:12,cambios_publicidad:{adicionales:{AD_HISTORICO:{importe:1}}}})).status,400);
  assert.equal(writes,0);
  const saved=await(await call('POST',{revision:12,cambios_publicidad:changes})).json();
- assert.equal(saved.revision,13);assert.equal(saved.updated,true);assert.deepEqual(saved.precios.texto_comercial,changedText);assert.deepEqual([writes,puts,deletes],[1,1,1]);
+ assert.equal(saved.revision,13);assert.equal(saved.updated,true);assert.deepEqual(saved.precios.texto_comercial,changedText);assert.deepEqual([writes,puts,deletes],[1,2,1]);
  const expected=structuredClone(original);expected.texto_comercial=changedText;expected.funcionalidades.publicidad_imagen.importe=80;assert.deepEqual(stored.precios,expected);
  const reopened=await(await call('GET',null,true)).json();assert.deepEqual(reopened.precios,JSON.parse(JSON.stringify(expected)));assert.equal(reopened.revision,13);
- const unchanged=await(await call('POST',{revision:13,cambios_publicidad:changes})).json();assert.equal(unchanged.updated,false);assert.deepEqual([writes,puts,deletes],[1,1,1]);
- assert.equal(reads,7);
+ const unchanged=await(await call('POST',{revision:13,cambios_publicidad:changes})).json();assert.equal(unchanged.updated,false);assert.deepEqual([writes,puts,deletes],[1,2,1]);
+ assert.equal(reads,0);assert.equal((await(await call('GET')).json()).revision,13);
 });
 
 test('266 · límites de piezas, biblioteca, renovación, cobertura y derechos comerciales independientes',()=>{
@@ -570,4 +617,132 @@ test('266 · máximo territorial: ilimitado, ninguno y positivo sin alterar la f
   assert.equal(w.capacity255(10,rule,[],{images:0,own:0,shorts:0,legacy:0},'A').capacidad,maximo===-1?5:maximo);
  }
  assert.throws(()=>w.exceptions255({D:{maximo:-2}}));
+});
+
+test('267: presupuesto privado reutiliza la ficha, conserva el límite territorial y rechaza una copia incompleta',async()=>{
+ const auth={rol:'ADMIN_LOCAL',ciudades:['D']};
+ for(const [cities,allowed] of [[['D'],true],[['D','E'],false],[Array(501).fill('D'),false]]){
+  let calls=0;
+  const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(name){
+   if(name==='internal-role-directory-v192')return {async fetch(req){const command=await req.json();assert.equal(command.collection,'anunciantes_sedes');assert.equal(command.snapshot,true);return Response.json({value:{revision:'a'.repeat(64),rows:cities.map(ciudad_id=>({anunciante_id:'A',ciudad_id}))}});}};
+   assert.equal(name,'guide-save-v132:A');
+   return {async fetch(req){
+    calls++;assert.equal((await req.json()).op,'commerce-master-read209');
+    return Response.json({response:{success:true,advertiser:{id:'A',datos:{id:'A'},sedes:cities.map(ciudad_id=>({anunciante_id:'A',ciudad_id}))}}});
+   }};
+  }}};
+  const fail=()=>assert.fail('Lectura de Firestore');
+  const db=w.ghSource267({get:fail,queryEqual:fail},env,true);
+  const row=await db.get('anunciantes','A');
+  const check=w.requireAdvertiserScope252(auth,db,row,'A');
+  if(allowed)await check;else await assert.rejects(check,e=>e.status===403);
+  assert.equal(calls,1);
+ }
+});
+
+test('267: cotización y cierre recalculan la capacidad con la proyección vigente',async()=>{
+ const packet=structuredClone(fixed);
+ packet.territorio_comercial260=[{ciudad_id:'D',provincia_id:'BA',pais_id:'AR',latitud:0,longitud:0}];
+ packet.reglas.reglas.PUBLICIDAD.distribucion={GUIA:{habilitado:true,cada_tarjetas:2,ciudades:{}}};
+ w.live267(packet);w.closureFixture257();w.actor256({ok:true,rol:'ADMIN_LOCAL',ciudades:['D'],permisos:{acciones:['Comercial.calcular','Comercial.contratar']}});
+ const catalog={ubicaciones:[{ubicacion_id:'GUIA',modulo:'GUIA',nombre:'Guía',activo:true}]};
+ let cards=2,reads=0,writes=0;
+ const env={GLD_CACHE_KV:{get:async()=>JSON.stringify(catalog)},GLD_PUBLIC_CACHE:{idFromName:n=>n,get(name){
+  if(name==='guide-save-v132:A')return {fetch:async()=>Response.json({response:{success:true,advertiser:{id:'A',datos:{id:'A'},sedes:[]}}})};
+  if(name==='internal-role-directory-v192')return {fetch:async req=>{
+   const cmd=await req.json();
+   if(cmd.kind==='version267')return Response.json({value:{doc:{nivel:6,funcionalidades:[]},updateTime:stamp267(1)}});
+   assert.equal(cmd.collection,'anunciantes_sedes');
+   return Response.json({value:{rows:[{anunciante_id:'A',ciudad_id:'D'}],revision:'a'.repeat(64)}});
+  }};
+  assert.equal(name,'public-city-v119:guide:city:v1:D');
+  return {async fetch(req){const input=await req.json();assert.equal(input.op,'get');reads++;
+   return Response.json({value:{ciudad_id:'D',anunciantes:Array.from({length:cards},(_,i)=>({anunciante_id:'A'+i,aprobado:true}))}});
+  }};
+ }}};
+ const cache={get:async()=>catalog,catalogAction245:async()=>({doc:{rights:[]},updateTime:stamp267(1)}),put:async()=>{}};
+ const base={commitPatches:async entries=>{
+  assert.deepEqual(entries[0].relationGuards267,[{collection:'anunciantes_sedes',id:'A',revision:'a'.repeat(64)}]);
+  writes++;return entries.map(e=>({...e.before,...e.patch}));
+ }};
+ const body={anunciante_id:'A',operacion_id:'CT_PRUEBA_CAPACIDAD_267',nivel:6,ciudades_ids:['D'],funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{}};
+ const route=async close=>{
+  const db=w.ghSource267(base,env,true);
+  const path='/superadmin/sales/'+(close?'contracts/close':'quote');
+  const request=new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}});
+  return (close?w.gldCerrarContrato185:w.gldCoefAdmin173)({path,request,env,cache,db,report:{operations:{}}});
+ };
+ const quote=await (await route(false)).json();assert.equal(quote.disponible,true,JSON.stringify(quote));
+ assert.equal(quote.disponibilidad[0].tarjetas,2);
+ Object.assign(body,{revision_precios:quote.revision_precios,revision_tarifaria:quote.revision_comercial,revision_reglas:quote.revision_reglas});
+ cards=1;const denied=await route(true);assert.equal(denied.status,409);assert.match((await denied.json()).message,/espacio/);assert.equal(writes,0);
+ cards=2;const accepted=await route(true);assert.equal(accepted.status,200,await accepted.text());assert.equal(writes,1);assert.equal(reads,3);
+});
+
+test('267: cierre comercial utiliza el diario de Guía y exige permiso de contratación',async()=>{
+ const path='/superadmin/sales/contracts/close',url=new URL('https://test.invalid'+path);
+ const body={anunciante_id:'A',operacion_id:'CT_PRUEBA_CAPACIDAD_267'};
+ const calls=[];
+ const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){
+  assert.equal(n,'guide-save-v132:A');
+  return {async fetch(req){calls.push(await req.json());return Response.json({success:true});}};
+ }}};
+ const route=()=>w.routeGuideDispatch132({path,url,env,request:new Request(url,{method:'POST',body:JSON.stringify(body)})});
+ w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.calcular']}});
+ await assert.rejects(route(),e=>e.status===403);assert.equal(calls.length,0);
+ w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.contratar']}});
+ assert.equal((await route()).status,200);
+ assert.equal(calls.length,1);assert.equal(calls[0].op,'guide-save132');assert.equal(calls[0].aid,'A');assert.deepEqual(calls[0].body,body);
+});
+
+test('267: proyección diferencial de Guía, reparación parcial y repetición de copia comercial',async()=>{
+ const card={id:'A',nombre:'Comercio',ciudad_id:'D',aprobado:true,nivel:'3'};
+ const city='guide:city:v1:D',base='guide:advertiser:v2:A';
+ const rows=new Map([[city,{version:2,ciudad_id:'D',anunciantes:[card]}],[base,{cards:[card],template:card}]]);
+ const writes=[];
+ const cache={get:async k=>structuredClone(rows.get(k)),put:async(k,v)=>{writes.push(k);rows.set(k,structuredClone(v));}};
+ const project=()=>w.patchGuideAdminFieldsV2({cache,advertiserId:'A',patch:{nivel:4}});
+ assert.equal((await project()).changed,true);assert.deepEqual(writes,[city,base]);
+ assert.equal((await project()).changed,false);assert.equal(writes.length,2);
+ rows.set(city,{...rows.get(city),anunciantes:[]});
+ assert.equal((await project()).changed,true);assert.deepEqual(writes,[city,base,city]);
+ let stored=JSON.stringify({success:true,advertiser:{id:'A',datos:{id:'A'},administracion:{nivel:3},sedes:[]}}),sqlWrites=0;
+ const actor={guideAid132:'A',commerceTable209:true,query(sql,...args){if(sql.startsWith('SELECT'))return [{value:stored}];sqlWrites++;stored=args[0];return [];}};
+ const apply=()=>w.GldPublicCache119.prototype.commerceMaster209.call(actor,{op:'commerce-master-update209',aid:'A',changes:[{c:'anunciantes_administracion',id:'A',row:{nivel:4}}]});
+ await apply();await apply();assert.equal(sqlWrites,1);
+});
+
+test('267: consumos indirectos de ficha e invalidación se acumulan sin reiniciar KV',async()=>{
+ const metrics={rows_read:1,rows_written:0};
+ const kv={get_calls:2,put_calls:1,delete_calls:0,list_calls:0,failures:0};
+ const raw={GLD_CACHE_KV:{get:async()=>null},GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){
+  assert.equal(n,'guide-save-v132:A');
+  return {async fetch(req){const body=await req.json();if(body.op==='commerce-master-read209')return Response.json({response:{success:true,advertiser:{id:'A',datos:{id:'A'},sedes:[]}},metrics,kv});
+   assert.equal(body.op,'gh-detail-invalidate204');return Response.json({detail:null,metrics:{rows_read:1,rows_written:1},kv});}};
+ }}};
+ const report={operations:{}},env=w.observeKv117(raw,report);
+ await env.GLD_CACHE_KV.get('a');await w.observeKv117(env,report).GLD_CACHE_KV.get('b');
+ assert.equal(report.kv.get_calls,2);
+ const db=w.ghSource267({get:()=>assert.fail('Firestore')},env,true);
+ assert.equal((await db.get('anunciantes','A')).id,'A');
+ await w.invalidateGhDetailsFromWrites210(env,[{collection:'anunciantes_administracion',id:'A'}]);
+ assert.equal(report.kv.get_calls,6);assert.equal(report.kv.put_calls,2);
+ assert.equal(report.commerce_store209.calls,1);assert.equal(report.gh_detail_store204.calls,1);
+ assert.equal(report.gh_detail_store204.rows_written,1);
+ const total=w.consumption136(report);
+ assert.equal(total.cloudflare.kv.get_calls,6);assert.equal(total.cloudflare.kv.put_calls,2);
+});
+
+test('267: repetición de Guía devuelve sólo la ficha y sedes confirmadas sin origen',async()=>{
+ const actor={commerceMaster209:async body=>{
+  assert.equal(body.op,'commerce-master-read209');assert.equal(body.aid,'A');
+  return {success:true,advertiser:{id:'A',datos:{id:'A',nombre:'Comercio'},sedes:[{id:'S',anunciante_id:'A'},{id:'T',anunciante_id:'A'}]}};
+ }};
+ const receipt={applied:true,references:[{collection:'anunciantes_sedes',id:'S'}]};
+ const response=await w.GldPublicCache119.prototype.replayGuide132.call(actor,receipt,'A');
+ const data=await response.json();assert.equal(response.status,200);assert.equal(data.operation_recovered,true);
+ assert.equal(data.firestore_writes,0);assert.equal(data.datos.id,'A');assert.deepEqual(data.sedes.map(s=>s.id),['S']);
+ assert.equal(Object.keys(data.revision_sedes).length,1);
+ actor.commerceMaster209=async()=>null;
+ await assert.rejects(w.GldPublicCache119.prototype.replayGuide132.call(actor,receipt,'A'),e=>e.status===503);
 });
