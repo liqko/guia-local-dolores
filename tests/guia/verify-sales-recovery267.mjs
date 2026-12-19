@@ -239,19 +239,32 @@ try{
  await env.GLD_PUBLIC_CACHE.runAlarms();
  assert.equal(migrationVisits.length,doneVisits);assert.equal(allOperations.length,doneStart.calls);
  assert.equal(env.GLD_PUBLIC_CACHE.counts.written,doneStart.sql.written);
+ // A truthy legacy flag or a duplicate identity is not a completion proof.
+ const validJob=structuredClone(progress);
+ await migrationState.storage.put('commerce-migration209',{...validJob,relationsReady192:'yes'});
+ assert.equal((await actorCall(migration,'commerce-migration.internal',{op:'commerce-migration-start209'})).done,false);
+ await migrationState.storage.put('commerce-migration209',{...validJob,ids:['A','A'],cursor:2});
+ const invalidIds=await actorCall(migration,'commerce-migration.internal',{op:'commerce-migration-start209'});
+ assert.equal(invalidIds.done,false);assert.equal(invalidIds.prepared,0);
+ assert.equal(allOperations.length,doneStart.calls);
+ await migrationState.storage.put('commerce-migration209',validJob);
+ await migrationState.storage.deleteAlarm();
  log('PASS actual migration alarm, interruption, restart, six complete copies, five exact source root reads, repeated start zero source I/O and writes.');
  // A pending publication journal is also never executed by an ordinary
  // business save or a Guide save, even after actor eviction.
  const bState=actorStates.get('B'),bActor='guide-save-v132:B';
- const pendingBusiness={aid:'B',key:'RECOVERY_B',fingerprint:'test',observation:{},action:'actualizar_activos',kind:'publicidades',refs:[{collection:'publicidad_estado',id:'B',before:{id:'B'},checks:[]}],attempts:0};
+ const pendingBusiness={aid:'B',key:'RECOVERY_B',fingerprint:'test',observation:{},action:'actualizar_activos',kind:'publicidades',refs:[{collection:'publicidad_estado',id:'B',before:{id:'B'},checks:[]}],attempts:6};
  await bState.storage.put('business-intent-v143',{pending:pendingBusiness,receipts:[]});
- await bState.storage.setAlarm(Date.now()+60000);
+ await bState.storage.deleteAlarm();
  env.GLD_PUBLIC_CACHE.evict(bActor);
- const pendingStart=allOperations.length;
+ const pendingStart=allOperations.length;let rearmed=null;
  for(const op of ['business-save143','guide-save132']){
   const response=await env.GLD_PUBLIC_CACHE.get(bActor).fetch(new Request('https://business.internal/',{method:'POST',body:JSON.stringify({op,aid:'B',url:'https://test.invalid/commerce',headers:[],body:{}})}));
   assert.equal(response.status,503);assert.equal((await response.json()).previous_operation_pending,true);
+  const alarm=await bState.storage.getAlarm();assert.ok(alarm);
+  if(rearmed===null)rearmed=alarm;else assert.equal(alarm,rearmed);
  }
+ assert.equal((await bState.storage.get('business-intent-v143')).pending.attempts,6);
  assert.equal(allOperations.length,pendingStart);assert.ok((await bState.storage.get('business-intent-v143')).pending);
  await env.GLD_PUBLIC_CACHE.runAlarms();
  assert.equal((await bState.storage.get('business-intent-v143')).pending,null);
