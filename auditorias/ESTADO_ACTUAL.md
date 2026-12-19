@@ -1,3 +1,7 @@
+## 19/12/2026 — Usuario · integración y publicación selectiva autorizadas
+
+- Autorización expresa para integrar `db8d9d84` y publicar exclusivamente `/plataforma/carcasa.html` y `/plataforma/suscriptores.html`, conservando la edición activa. Main comprobado `c02de2cc`; candidato descendiente directo, sin divergencia. Se conserva el código exacto del candidato. Verificación productiva pendiente de resultado del publicador selectivo y sesión autenticada. La comprobación visual Chromium consignada en el registro previo no tiene una traza de ejecución recuperable en este chat; no se considera prueba acreditada.
+
 ## 19/12/2026 — Usuario · tres correcciones territoriales · candidato aislado
 
 - Base main `c02de2cc96f0f673b27d0eb8f2cc2fd110ab1911`; rama `fix/usuario-preferencias-territoriales-20261219`; código `d0670f81e679e8663d5c68c759e7015be2409deb`. Carcasa: overlay fijo centrado en viewport, con límites y ajuste para altura reducida; se retira físicamente el posicionamiento absoluto y sus reinicios. Suscriptores: `goToCityId()` registra el cambio pendiente con ciudad anterior y sesión, reutilizando el aviso de Carcasa y sin alterar el guardado explícito; búsqueda local de `datos-guia` sobre las opciones territoriales existentes, con selección a través del evento change vigente. No se incorporan consultas ni escrituras remotas al buscar o navegar.
