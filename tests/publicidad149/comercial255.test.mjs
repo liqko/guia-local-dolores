@@ -732,3 +732,17 @@ test('267: consumos indirectos de ficha e invalidación se acumulan sin reinicia
  const total=w.consumption136(report);
  assert.equal(total.cloudflare.kv.get_calls,6);assert.equal(total.cloudflare.kv.put_calls,2);
 });
+
+test('267: repetición de Guía devuelve sólo la ficha y sedes confirmadas sin origen',async()=>{
+ const actor={commerceMaster209:async body=>{
+  assert.equal(body.op,'commerce-master-read209');assert.equal(body.aid,'A');
+  return {success:true,advertiser:{id:'A',datos:{id:'A',nombre:'Comercio'},sedes:[{id:'S',anunciante_id:'A'},{id:'T',anunciante_id:'A'}]}};
+ }};
+ const receipt={applied:true,references:[{collection:'anunciantes_sedes',id:'S'}]};
+ const response=await w.GldPublicCache119.prototype.replayGuide132.call(actor,receipt,'A');
+ const data=await response.json();assert.equal(response.status,200);assert.equal(data.operation_recovered,true);
+ assert.equal(data.firestore_writes,0);assert.equal(data.datos.id,'A');assert.deepEqual(data.sedes.map(s=>s.id),['S']);
+ assert.equal(Object.keys(data.revision_sedes).length,1);
+ actor.commerceMaster209=async()=>null;
+ await assert.rejects(w.GldPublicCache119.prototype.replayGuide132.call(actor,receipt,'A'),e=>e.status===503);
+});
