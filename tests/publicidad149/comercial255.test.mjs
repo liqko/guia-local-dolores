@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+export {routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
 const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
@@ -677,4 +677,58 @@ test('267: cotización y cierre recalculan la capacidad con la proyección vigen
  Object.assign(body,{revision_precios:quote.revision_precios,revision_tarifaria:quote.revision_comercial,revision_reglas:quote.revision_reglas});
  cards=1;const denied=await route(true);assert.equal(denied.status,409);assert.match((await denied.json()).message,/espacio/);assert.equal(writes,0);
  cards=2;const accepted=await route(true);assert.equal(accepted.status,200,await accepted.text());assert.equal(writes,1);assert.equal(reads,3);
+});
+
+test('267: cierre comercial utiliza el diario de Guía y exige permiso de contratación',async()=>{
+ const path='/superadmin/sales/contracts/close',url=new URL('https://test.invalid'+path);
+ const body={anunciante_id:'A',operacion_id:'CT_PRUEBA_CAPACIDAD_267'};
+ const calls=[];
+ const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){
+  assert.equal(n,'guide-save-v132:A');
+  return {async fetch(req){calls.push(await req.json());return Response.json({success:true});}};
+ }}};
+ const route=()=>w.routeGuideDispatch132({path,url,env,request:new Request(url,{method:'POST',body:JSON.stringify(body)})});
+ w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.calcular']}});
+ await assert.rejects(route(),e=>e.status===403);assert.equal(calls.length,0);
+ w.actor256({ok:true,rol:'ADMIN_LOCAL',permisos:{acciones:['Comercial.contratar']}});
+ assert.equal((await route()).status,200);
+ assert.equal(calls.length,1);assert.equal(calls[0].op,'guide-save132');assert.equal(calls[0].aid,'A');assert.deepEqual(calls[0].body,body);
+});
+
+test('267: proyección diferencial de Guía, reparación parcial y repetición de copia comercial',async()=>{
+ const card={id:'A',nombre:'Comercio',ciudad_id:'D',aprobado:true,nivel:'3'};
+ const city='guide:city:v1:D',base='guide:advertiser:v2:A';
+ const rows=new Map([[city,{version:2,ciudad_id:'D',anunciantes:[card]}],[base,{cards:[card],template:card}]]);
+ const writes=[];
+ const cache={get:async k=>structuredClone(rows.get(k)),put:async(k,v)=>{writes.push(k);rows.set(k,structuredClone(v));}};
+ const project=()=>w.patchGuideAdminFieldsV2({cache,advertiserId:'A',patch:{nivel:4}});
+ assert.equal((await project()).changed,true);assert.deepEqual(writes,[city,base]);
+ assert.equal((await project()).changed,false);assert.equal(writes.length,2);
+ rows.set(city,{...rows.get(city),anunciantes:[]});
+ assert.equal((await project()).changed,true);assert.deepEqual(writes,[city,base,city]);
+ let stored=JSON.stringify({success:true,advertiser:{id:'A',datos:{id:'A'},administracion:{nivel:3},sedes:[]}}),sqlWrites=0;
+ const actor={guideAid132:'A',commerceTable209:true,query(sql,...args){if(sql.startsWith('SELECT'))return [{value:stored}];sqlWrites++;stored=args[0];return [];}};
+ const apply=()=>w.GldPublicCache119.prototype.commerceMaster209.call(actor,{op:'commerce-master-update209',aid:'A',changes:[{c:'anunciantes_administracion',id:'A',row:{nivel:4}}]});
+ await apply();await apply();assert.equal(sqlWrites,1);
+});
+
+test('267: consumos indirectos de ficha e invalidación se acumulan sin reiniciar KV',async()=>{
+ const metrics={rows_read:1,rows_written:0};
+ const kv={get_calls:2,put_calls:1,delete_calls:0,list_calls:0,failures:0};
+ const raw={GLD_CACHE_KV:{get:async()=>null},GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){
+  assert.equal(n,'guide-save-v132:A');
+  return {async fetch(req){const body=await req.json();if(body.op==='commerce-master-read209')return Response.json({response:{success:true,advertiser:{id:'A',datos:{id:'A'},sedes:[]}},metrics,kv});
+   assert.equal(body.op,'gh-detail-invalidate204');return Response.json({detail:null,metrics:{rows_read:1,rows_written:1},kv});}};
+ }}};
+ const report={operations:{}},env=w.observeKv117(raw,report);
+ await env.GLD_CACHE_KV.get('a');await w.observeKv117(env,report).GLD_CACHE_KV.get('b');
+ assert.equal(report.kv.get_calls,2);
+ const db=w.ghSource267({get:()=>assert.fail('Firestore')},env,true);
+ assert.equal((await db.get('anunciantes','A')).id,'A');
+ await w.invalidateGhDetailsFromWrites210(env,[{collection:'anunciantes_administracion',id:'A'}]);
+ assert.equal(report.kv.get_calls,6);assert.equal(report.kv.put_calls,2);
+ assert.equal(report.commerce_store209.calls,1);assert.equal(report.gh_detail_store204.calls,1);
+ assert.equal(report.gh_detail_store204.rows_written,1);
+ const total=w.consumption136(report);
+ assert.equal(total.cloudflare.kv.get_calls,6);assert.equal(total.cloudflare.kv.put_calls,2);
 });
