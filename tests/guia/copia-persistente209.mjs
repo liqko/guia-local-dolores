@@ -97,7 +97,7 @@ try{
  seed('anunciantes_administracion','FIRST',{nivel:3});
  const ids=Array.from({length:7},(_,i)=>'MIG-'+i);
  for(const aid of ids){seed('anunciantes',aid,{anunciante_id:aid,nombre:aid});seed('anunciantes_administracion',aid,{nivel:4});}
- for(const aid of ["A","B"])await prepareAdvertiserFixture267(env,aid);
+ await prepareAdvertiserFixture267(env,'A','B');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const terms=await ok('owner','/advertiser/terms');await ok('owner','/advertiser/terms',{aceptada:true,version:terms.j.actual?.version||terms.j.terms?.version||'2026-10-11',hash:terms.j.actual?.hash||terms.j.terms?.hash});
  const gh=()=>ok('admin','/superadmin/advertisers/A'),owner=()=>ok('owner','/commerce?action=anunciante&advertiserId=A');
