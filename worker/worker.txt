@@ -19997,7 +19997,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  }
  const preparing=body.op==='gh-detail-prepare204';
  if(body.op!=='gh-detail-read204'&&!preparing)throw Error('Operación administrativa no admitida.');
- if(!preparing||body.ensure===true){
+ if(!preparing){
   const stored=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
   if(stored){
    try{
@@ -20009,7 +20009,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
       if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
       detail.pendiente_actualizacion=this.commercePreparation209?.adminDetail===true;
      }
-     if(!preparing||!detail.pendiente_actualizacion)return Response.json({detail,prepared:false,metrics:this.metrics});
+     return Response.json({detail,prepared:false,metrics:this.metrics});
     }
    }catch{/* Una copia ilegible nunca se distribuye. */}
   }
@@ -20024,19 +20024,33 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
  const db=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(source,scoped),scoped),scoped,report);
  try{
-  await source.prepareRelationshipAuthority192();
+  // A migration verifies existing authorities; only the authorized preparation
+  // outside the migration may initialize relations.
+  if(body.ensure===true){
+   if(await this.pendingRecovery268())throw httpError('La ficha tiene una recuperación pendiente.',503);
+  }else await source.prepareRelationshipAuthority192();
   const prior=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
   let previous;
   try{previous=prior&&JSON.parse(prior.value);}catch{}
   const key='anunciantes/'+aid,priorStamp=sourceStamp119(previous?.source267?.[key]);
   const root=priorStamp&&String(previous?.anunciante?.id||previous?.anunciante?.anunciante_id||'')===aid?{doc:previous.anunciante,updateTime:priorStamp}:await source.getVersioned('anunciantes',aid);
   if(!root.doc||!sourceStamp119(root.updateTime))throw httpError('No se confirmó la revisión del anunciante.',503);
-  const sites=await roleActor192(scoped,{kind:'publication-relations267',collection:'anunciantes_sedes',id:aid,snapshot:true});
-  if(!Array.isArray(sites?.rows)||sites.rows.length>500||!sites.source267)throw httpError('No se confirmó la colección de sedes.',503);
+  const [sites,relations]=await Promise.all([
+   roleActor192(scoped,{kind:'publication-relations267',collection:'anunciantes_sedes',id:aid,snapshot:true}),
+   source.relationshipAuthority192({aid})]);
+  if(!Array.isArray(sites?.rows)||sites.rows.length>500||!sites.source267||!Array.isArray(relations?.rows)||!relations.source267||!relations.administration[aid])throw httpError('No se confirmó la autoridad de la ficha.',503);
+  const expected={...relations.source267,...sites.source267,[key]:sourceStamp119(root.updateTime)};
+  if(body.ensure===true&&validGhDetail232(previous,aid)&&samePublicValueInternal(previous.source267,expected)&&
+    samePublicValueInternal(previous.administracion,relations.administration[aid])&&
+    samePublicValueInternal(previous.sedes.slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))),sites.rows.slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))))&&
+    samePublicValueInternal(previous.relaciones.map(r=>r.id).sort(),relations.rows.map(r=>String(r.id)).sort())&&
+    samePublicValueInternal(previous.propietarios.map(r=>r.suscriptor_id).sort(),[...new Set(activeOwners155(relations.rows).map(r=>String(r.suscriptor_id)))].sort())){
+   return Response.json({detail:previous,prepared:false,metrics:this.metrics,operations:report.operations,kv:report.kv,nested:report.admin_store126});
+  }
   const read={...source,get:async(/** @type {string} */ c,/** @type {string} */ id)=>c==='anunciantes'&&id===aid?root.doc:source.get(c,id),
    queryEqual:async(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=500)=>c==='anunciantes_sedes'&&field==='anunciante_id'&&value===aid?sites.rows:source.queryEqual(c,field,value,limit)};
-  const detail=await advertiserDetailV2({db:{...db,panelReadDb:()=>read},advertiserId:aid});
-  if(detail.success)Object.assign(detail,{source267:{...('source267' in detail?detail.source267:{}),...sites.source267,[key]:sourceStamp119(root.updateTime)}});
+  const detail=await advertiserDetailV2({db:{...db,relationshipAuthority192:async()=>relations,panelReadDb:()=>read},advertiserId:aid});
+  if(detail.success)Object.assign(detail,{source267:expected});
   await db.flushLoginCache();
   if(governed&&!validGhDetail232(detail,aid))throw httpError('No se obtuvo una ficha administrativa íntegra.',503);
   if(detail?.success===true){
@@ -20139,13 +20153,27 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   await this.requestCommercePreparation209(aid);
   throw Object.assign(Error('Estamos preparando los datos del anuncio por primera vez. La carga continuará automáticamente.'),{code:'COMMERCE_COPY_PREPARING'});
  }else if(body.op==='commerce-master-prepare209'){
-  if(validCommerceMaster268(response,aid))return response;
-  const report=body.report||{operations:{}};
-  const scoped=requestCache121(observeKv117(this.env,report),report);
-  const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
-  const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report);
-  response=await commercePanelDataV3({db,advertiserId:aid,catalogs:{}});
-  await db.flushLoginCache();
+  if(body.ensure===true){
+   // The migration has just verified this exact detail. Reuse its root and
+   // authorities instead of reading Firestore for an incomplete master.
+   this.ensureDetail267();
+   const row=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
+   const detail=row?JSON.parse(row.value):null;
+   if(!validGhDetail232(detail,aid))throw httpError('La ficha administrativa requiere confirmación previa.',503);
+   const prior=response?.advertiser;
+   const ordered=(/** @type {GLDRecord228[]} */ rows)=>rows.slice().sort((a,b)=>String(a.id||a.sede_id).localeCompare(String(b.id||b.sede_id)));
+   if(validCommerceMaster268(response,aid)&&response?.success===true&&samePublicValueInternal(prior.datos,detail.anunciante)&&samePublicValueInternal(prior.administracion,detail.administracion)&&samePublicValueInternal(ordered(prior.sedes),ordered(detail.sedes)))return response;
+   const confirmed=await commercePanelDataV3({db:{get:async c=>c==='anunciantes'?detail.anunciante:detail.administracion,queryEqual:async()=>detail.sedes,listCollection:async()=>[]},advertiserId:aid,catalogs:prior||{}});
+   response=confirmed;
+  }else{
+   if(validCommerceMaster268(response,aid))return response;
+   const report=body.report||{operations:{}};
+   const scoped=requestCache121(observeKv117(this.env,report),report);
+   const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
+   const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report);
+   response=await commercePanelDataV3({db,advertiserId:aid,catalogs:{}});
+   await db.flushLoginCache();
+  }
   if(!validCommerceMaster268(response,aid))throw httpError('No se confirmó una copia comercial íntegra.',503);
  }else throw Error('Operación de copia inválida.');
  const encoded=JSON.stringify(response);
