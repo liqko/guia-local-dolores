@@ -7762,7 +7762,7 @@ async function commerceMasterActor209(env,report,body){
  if(local){
   const before={...local.metrics};
   try{return await local.commerceMaster209({...body,report});}
-  finally{if(report){const metrics=report.commerce_store209??={calls:0,rows_read:0,rows_written:0};for(const key of /** @type {const} */ (['rows_read','rows_written']))metrics[key]=(metrics[key]??0)+Number(local.metrics[key]||0)-Number(before[key]||0);}}
+  finally{if(report){const metrics=report.commerce_store209??={calls:0,rows_read:0,rows_written:0};metrics.calls++;for(const key of /** @type {const} */ (['rows_read','rows_written']))metrics[key]=(metrics[key]??0)+Number(local.metrics[key]||0)-Number(before[key]||0);}}
  }
  if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el almacén de copias de anunciantes.',503);
  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+body.aid));
@@ -20262,17 +20262,22 @@ GldPublicCache119.prototype.repairGuide132=async function(){
  try{
   /** @type {Map<string,GLDGuideReferenceId231 & {checks?:GLDGuideExpectation231[],before:GLDRecord228}>} */
   const refs=new Map(job.references.map(ref=>[ref.collection+'/'+ref.id,ref]));
-  for(const c of ['anunciantes','anunciantes_administracion'])if(!refs.has(c+'/'+job.aid))refs.set(c+'/'+job.aid,{collection:c,id:job.aid,before:{}});
   const recovered267=new Map();
   let sourceMatches132=true;
   for(const ref of refs.values()){
-   const row=await source.get(ref.collection,ref.id);
+   // Sólo la raíz modificada puede requerir reconciliación excepcional del origen.
+   const version=ref.collection==='anunciantes'?await source.getVersioned(ref.collection,ref.id):await roleActor192(env,{kind:'version267',collection:ref.collection,id:ref.id});
+   const row=version.doc;
+   noteSource119(env,ref.collection,ref.id,row,version.updateTime);
    recovered267.set(ref.collection+"/"+ref.id,row);
    for(const check of ref.checks||[])if(check.removed===true?!!row:!row||await fieldRevisionInternal(row,check.keys)!==check.hash)sourceMatches132=false;
    await db.repairPrivateGuide132(ref.collection,ref.id,row);
    db.repairPanelGuide132(ref.collection,ref.id,ref.before,row);
   }
-  const confirmed={advertiser:recovered267.get('anunciantes/'+job.aid),admin:recovered267.get('anunciantes_administracion/'+job.aid),sedes:await source.queryEqual('anunciantes_sedes','anunciante_id',job.aid,500)};
+  const rootKey='anunciantes/'+job.aid,adminKey='anunciantes_administracion/'+job.aid;
+  const master=recovered267.has(rootKey)?null:await commerceMasterActor209(env,report,{op:'commerce-master-read209',aid:job.aid});
+  if(!recovered267.has(rootKey)&&(!master?.success||String(master.advertiser?.id)!==job.aid||!master.advertiser?.datos))throw httpError('La ficha privada todavía no está confirmada.',503);
+  const confirmed={advertiser:recovered267.has(rootKey)?recovered267.get(rootKey):master.advertiser.datos,admin:recovered267.has(adminKey)?recovered267.get(adminKey):(await roleActor192(env,{kind:'version267',collection:'anunciantes_administracion',id:job.aid})).doc,sedes:await roleActor192(env,{kind:'publication-relations267',collection:'anunciantes_sedes',id:job.aid})};
   if(job.references.some(ref=>ref.collection==='anunciantes_administracion'))await GLD_BUSINESS143.restoreContract({admin:confirmed.admin,cache,aid:job.aid});
   await syncGuideAdvertiserV2({db:source,cache,advertiserId:job.aid,confirmed});
   await syncAdvertiserIndexV2({db:source,cache,advertiserId:job.aid,confirmed});
