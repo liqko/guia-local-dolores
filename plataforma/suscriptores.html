@@ -883,7 +883,7 @@ async function loadFavorites(){
   finally{if(favoritesPending===pending)favoritesPending=null;}
 }
 
-function goToCityId(ciudadId){
+function goToCityId(ciudadId,esFavorita){
   ciudadId=String(ciudadId||'').trim();
   if(!ciudadId) return;
 
@@ -905,6 +905,8 @@ function goToCityId(ciudadId){
       localStorage.setItem('gld_cambio_ciudad_pendiente',JSON.stringify({
         suscriptor_id:String(sesionSuscriptor.suscriptor_id),
         ciudad_anterior_id:anterior,
+        ciudad_destino_id:ciudadId,
+        es_favorita:esFavorita===true,
         ts:Date.now()
       }));
       localStorage.removeItem('gld_ciudad_preferencia_omitida');
@@ -950,6 +952,7 @@ async function renderMiGuia(){
     if(owner!==favoritesSessionKey())return;
     const favCiudades=favoritos.filter(f=>String(f.tipo||'').toUpperCase()==='CIUDAD');
     const favLugares=favoritos.filter(f=>String(f.tipo||'').toUpperCase()==='ANUNCIANTE');
+    const favoritasIds=new Set(favCiudades.map(f=>String(f.referencia_id||'').trim()));
 
     if(!favCiudades.length){
       ciudadesBox.innerHTML='<div class="mi-guia-empty">Todavía no agregaste ciudades favoritas.</div>';
@@ -987,7 +990,7 @@ async function renderMiGuia(){
     }
 
     document.querySelectorAll('[data-go-city]').forEach(btn=>{
-      btn.onclick=()=>goToCityId(btn.dataset.goCity);
+      btn.onclick=()=>goToCityId(btn.dataset.goCity,favoritasIds.has(String(btn.dataset.goCity||'').trim()));
     });
 
     document.querySelectorAll('[data-remove-fav]').forEach(btn=>{
