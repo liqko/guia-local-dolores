@@ -2260,3 +2260,21 @@ test('267: efemérides y empleos consultan sus registros privados sin volver al 
  assert.equal((await db.queryEqual('efemerides_bis','ciudad_id','BAL'))[0].titulo,'Acto');
  assert.equal(h.calls.length,before);
 });
+
+test('267: excepción local rechaza cambio de sede posterior a la consulta',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ legacyScopeFixture267(h);
+ h.rows.anunciantes_administracion.set('A',{id:'A',anunciante_id:'A'});
+ h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'A',ciudad_id:'DOL'});
+ await run({kind:'prepare-relations'});
+ await run({kind:'prepare-publication-records267'});
+ const db=worker.ghSource267(h.sourceDb,h.env,false,'',false,true);
+ const reads=h.calls.length;
+ assert.equal((await db.queryEqual('anunciantes_sedes','anunciante_id','A'))[0].ciudad_id,'DOL');
+ const {updateTime}=await db.getVersioned('anunciantes_administracion','A');
+ await h.sourceDb.patch('anunciantes_sedes','S',{ciudad_id:'BAL'});
+ const writes=h.writes.length;
+ await assert.rejects(db.patch('anunciantes_administracion','A',{funcionalidades_config:{EVENTOS_FREE:{sin_limites:true}}},{mustExist:true,updateTime}),/relaciones cambiaron/);
+ assert.equal(h.writes.length,writes);
+ assert.equal(h.calls.length,reads);
+});
