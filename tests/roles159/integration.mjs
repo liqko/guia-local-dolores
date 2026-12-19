@@ -136,6 +136,8 @@ try{
   }
  }
  seed('suscriptores','N',{mail:'concurrent@test.invalid',clave:'test-password',activo:true,email_verificado:true});
+   const base=rows.get('suscriptores/N');assert.ok(base,'usuario N de prueba');
+   rows.set('suscriptores/U6',{...base,id:'U6',suscriptor_id:'U6',mail:'u6@test.invalid',email_verificado:false});rows.set('suscriptores/U7',{...base,id:'U7',suscriptor_id:'U7',mail:'u7@test.invalid',activo:false});
  const claim={j:{solicitud_id:'LEGACY-CLAIM-S'}};seed('solicitudes_anunciante',claim.j.solicitud_id,{solicitud_id:claim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'S',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'}});
  seed('suscriptores','X',{mail:'next@test.invalid',nombre:'Siguiente titular',clave:'test-password',activo:true,email_verificado:true});
  const newClaim={j:{solicitud_id:'LEGACY-CLAIM-X'}};seed('solicitudes_anunciante',newClaim.j.solicitud_id,{solicitud_id:newClaim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'X',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'}});
@@ -461,40 +463,48 @@ try{
    await commercial('5');assert.equal(adm().nivel,'5');assert.equal(adm().vigencia_hasta,'2027-01-15','nivel por contratación: conserva la vigencia otorgada');assert.equal(adm().contratacion_actual,undefined,'cambiar de nivel no crea contrataciones');
    await commercial('3');assert.equal(adm().vigencia_desde,hoy);assert.equal(adm().vigencia_regla.origen,'CAMBIO_NIVEL');const vLevel=adm().vigencia_hasta;
    const same=await commercial('3');assert.equal(same.calls.filter(c=>['PATCH','DELETE'].includes(c.op)&&c.c==='anunciantes_administracion').length,0,'guardar sin cambiar el nivel no escribe');assert.equal(adm().vigencia_hasta,vLevel);
-   delete adm().con_titular;adm().vigencia_hasta='';{const ix=JSON.parse(values.get('admin:index:advertisers:v2'));for(const r of ix.results)if(r.id===aid){delete r.con_titular;r.vigencia_hasta='';}values.set('admin:index:advertisers:v2',JSON.stringify(ix));}
-   const sim=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'simular'},200);assert.equal(sim.j.firestore_writes,0);assert.equal(sim.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,0,'simular no escribe');assert.ok(sim.j.a_regularizar>=1);assert.ok(sim.j.consumo_estimado.firestore_lecturas>=sim.j.vinculos_leidos);
+   const setPrivate=(key)=>namespace.get('internal-role-directory-v192').state.storage.sql.exec('UPDATE gh_roles192_rows SET value=? WHERE collection=? AND id=?',JSON.stringify(rows.get(key)),...key.split('/'));
+   const clearIndex=()=>namespace.get('city-book-shared-v1').state.storage.sql.exec("UPDATE gh_advertisers267 SET value=json_remove(value,'$.con_titular','$.vigencia_hasta') WHERE id=?",aid);
+   const legacyOwner=()=>{delete adm().con_titular;adm().vigencia_hasta='';setPrivate('anunciantes_administracion/'+aid);clearIndex();};
+   legacyOwner();
+   const sim=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'simular'},200);assert.equal(sim.j.firestore_writes,0);assert.equal(sim.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,0,'simular no escribe');assert.ok(sim.j.a_regularizar>=1);assert.equal(sim.j.consumo_estimado.firestore_lecturas,0);assert.equal(sim.calls.filter(c=>['GET','query'].includes(c.op)).length,0);
    await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar'},400);assert.ok(sim.j.plan_id);await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES'},409);await assertStatus('owner','/superadmin/advertisers/validity-regularization',{modo:'simular'},401);
    const run=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:sim.j.plan_id,lote:100},200);assert.equal(run.calls.filter(c=>c.c==='suscriptor_anunciante'&&(c.op==='query'||!c.id)).length,0,'ejecutar no relee los vínculos');assert.ok(run.calls.filter(c=>c.c==='suscriptor_anunciante').length<=sim.j.a_regularizar,'sólo el vínculo de cada candidato');assert.equal(run.j.pendientes,0);assert.equal(adm().con_titular,true);assert.equal(adm().vigencia_desde,hoy,'nivel 3 con titular inicia su vigencia');assert.ok(run.j.escrituras>=1);
    const rerun=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:sim.j.plan_id,lote:100},200);assert.equal(rerun.j.procesados,0);assert.equal(rerun.calls.filter(c=>['PATCH','DELETE'].includes(c.op)&&c.id===aid).length,0,'repetir no vuelve a escribir');
    {// Interrupción después de guardar en Firestore y antes de proyectar: el reintento recupera las copias sin escribir de nuevo.
     const rd=k=>{const x=values.get(k);return typeof x==='string'?JSON.parse(x):x;},wr=(k,v)=>values.set(k,JSON.stringify(v)),gk='guide:advertiser:v2:'+aid,hasta=adm().vigencia_hasta;
     wr('admin:regularizacion155:plan',{...rd('admin:regularizacion155:plan'),cursor:0});
-    const ix=rd('admin:index:advertisers:v2');for(const r of ix.results)if(r.id===aid){r.vigencia_hasta='';delete r.con_titular;}wr('admin:index:advertisers:v2',ix);
+    clearIndex();
     const gb=rd(gk);assert.ok(gb?.cards?.length,'el anunciante regularizado tiene tarjeta de Guía');for(const c of gb.cards)delete c.vigente_hasta;wr(gk,gb);
     const rec=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:sim.j.plan_id,lote:100},200);
     assert.equal(rec.j.escrituras,0);assert.equal(rec.calls.filter(c=>['PATCH','DELETE','commit'].includes(c.op)).length,0,'el reintento no repite escrituras confirmadas');
-    assert.equal(rec.j.proyecciones_recuperadas,1);const row=rd('admin:index:advertisers:v2').results.find(r=>r.id===aid);assert.equal(row.vigencia_hasta,hasta);assert.equal(row.con_titular,true);
+    assert.equal(rec.j.proyecciones_recuperadas,1);const row=(await ok('admin','/superadmin/advertisers/search?q=Alta')).j.results.find(r=>r.id===aid);assert.equal(row.vigencia_hasta,hasta);assert.equal(row.con_titular,true);
     assert.ok(rd(gk).cards.every(c=>c.vigente_hasta===hasta),'la tarjeta pública recupera la vigencia confirmada');
     wr('admin:regularizacion155:plan',{...rd('admin:regularizacion155:plan'),cursor:0});const again=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:sim.j.plan_id,lote:100},200);assert.equal(again.j.proyecciones_recuperadas,0,'sin copias desactualizadas no vuelve a escribir la tarjeta');}
-   {delete adm().con_titular;adm().vigencia_hasta='';{const ix=JSON.parse(values.get('admin:index:advertisers:v2'));for(const r of ix.results)if(r.id===aid){delete r.con_titular;r.vigencia_hasta='';}values.set('admin:index:advertisers:v2',JSON.stringify(ix));}
-    const sim2=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'simular'},200);assert.equal(sim2.j.consumo_estimado.firestore_lecturas,sim2.j.vinculos_leidos+2*sim2.j.a_regularizar);
-    const relKey=[...rows.keys()].find(k=>k.startsWith('suscriptor_anunciante/')&&rows.get(k).anunciante_id===aid&&rows.get(k).rol==='PROPIETARIO'&&rows.get(k).activo===true);assert.ok(relKey);rows.get(relKey).activo=false;
+   {legacyOwner();
+    const sim2=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'simular'},200);assert.equal(sim2.j.consumo_estimado.firestore_lecturas,0);
+    const relKey=[...rows.keys()].find(k=>k.startsWith('suscriptor_anunciante/')&&rows.get(k).anunciante_id===aid&&rows.get(k).rol==='PROPIETARIO'&&rows.get(k).activo===true);assert.ok(relKey);rows.get(relKey).activo=false;setPrivate(relKey);
     const run2=await assertStatus('admin','/superadmin/advertisers/validity-regularization',{modo:'ejecutar',confirmacion:'REGULARIZAR_TITULARES',plan_id:sim2.j.plan_id,lote:100},200);
     assert.ok(run2.j.anunciantes_con_cambio.includes(aid),'titular revocado después de simular: se omite');assert.equal(adm().con_titular,undefined);assert.equal(adm().vigencia_hasta,'');
     assert.equal(run2.calls.filter(c=>c.op==='query'||(c.c==='suscriptor_anunciante'&&!c.id)).length,0,'sin releer todos los vínculos');assert.equal(run2.calls.filter(c=>['PATCH','DELETE'].includes(c.op)&&c.id===aid).length,0);
-    rows.get(relKey).activo=true;adm().con_titular=true;}
-   {cat([{nivel_id:'3',numero:3,vigencia_con_titular_modo:'PERMANENTE',vigencia_sin_titular_modo:'PERMANENTE'}]);adm().vigencia_hasta='2020-01-01';
+    rows.get(relKey).activo=true;setPrivate(relKey);adm().con_titular=true;}
+   {cat([{nivel_id:'3',numero:3,vigencia_con_titular_modo:'PERMANENTE',vigencia_sin_titular_modo:'PERMANENTE'}]);adm().vigencia_hasta='2020-01-01';setPrivate('anunciantes_administracion/'+aid);
     const perm=await assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:'renovar',operacion_id:'REN-PERM'},200);assert.equal(perm.j.estado.visible,true,'regla permanente: el vencido se recupera');assert.equal(adm().vigencia_hasta,'');assert.equal(adm().vigencia_regla.modo,'PERMANENTE');
     const permAgain=await assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:'renovar',operacion_id:'REN-PERM'},200);assert.equal(permAgain.j.updated,false);assert.equal(permAgain.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,0);
     await act('admin','renovar',409);}
    cat([]);
-   adm().vigencia_hasta='2020-01-01';const expired=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);
+   adm().vigencia_hasta='2020-01-01';setPrivate('anunciantes_administracion/'+aid);const expired=await assertStatus('admin','/superadmin/advertisers/'+aid,undefined,200);
    const rec=await act('admin','renovar');assert.equal(rec.j.estado.visible,true);assert.ok(adm().vigencia_hasta>'2026-01-01');assert.equal(rows.has('anunciantes/'+aid),true,'recupera el mismo identificador');
    await assertStatus('admin','/superadmin/advertisers/'+chosen.j.anunciante_id+'/activity',{accion_actividad:'renovar'},409);
    console.log('PASS Unidades 2 y 7: desactivación voluntaria y administrativa, panel accesible, reactivación, renovación de 30 días y recuperación de vencidos con el mismo ID.');}
   {rows.set('planes_precios/CATALOGO',{revision:1,precios:{niveles:{'3':{importe:1000,publico:true},'5':{importe:3000,publico:true}}}});
    const admB=()=>rows.get('anunciantes_administracion/'+bareId),today=new Date(Date.now()-3*3600e3).toISOString().slice(0,10);
    await assertStatus('admin','/superadmin/advertisers/'+bareId+'/activity',{accion_actividad:'desactivar'},200);admB().vigencia_hasta='2020-01-01';
+   const qSales=(sql,...args)=>namespace.get('city-book-shared-v1').state.storage.sql.exec(sql,...args);
+   const fixed={version:169,private_generation267:1,reglas:{revision:1,reglas:{}},precios:rows.get('planes_precios/CATALOGO'),coeficientes:{revision:1,topes:{individual:100,cantidad:100,importe:100,total:100},progresivo:null},cobertura_publicidad_destinos:[]};
+   qSales("INSERT OR REPLACE INTO gh_parts267(key,value) VALUES('fixed',?)",JSON.stringify(fixed));
+   qSales("INSERT OR REPLACE INTO gh_parts267(key,value) VALUES('territory',?)",JSON.stringify({territory_public:JSON.parse(values.get('territorio:public:v1'))}));
+   namespace.get('internal-role-directory-v192').state.storage.sql.exec('UPDATE gh_roles192_rows SET value=? WHERE collection=? AND id=?',JSON.stringify(admB()),'anunciantes_administracion',bareId);
    const close=await assertStatus('admin','/superadmin/sales/contracts/close',{anunciante_id:bareId,operacion_id:'CT_unidad5basico0001',nivel:3,funcionalidades:{}},200);
    assert.equal(close.j.importe,1000);assert.equal(admB().contratacion_actual.nivel,'3');assert.equal(admB().inactivo_motivo,'ADMINISTRATIVA','contratar no reactiva');assert.equal(admB().vigencia_hasta,'2020-01-01','sin titular, contratar nivel 3 no inicia vigencia');assert.equal(close.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'contratar sin releer sedes');
    const retry=await assertStatus('admin','/superadmin/sales/contracts/close',{anunciante_id:bareId,operacion_id:'CT_unidad5basico0001',nivel:3,funcionalidades:{}},200);assert.equal(retry.j.updated,false);assert.equal(retry.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,0);
@@ -502,12 +512,12 @@ try{
    assert.equal([...rows.keys()].some(k=>k.startsWith('suscriptor_anunciante/')&&rows.get(k).anunciante_id===bareId),false,'contratar no crea titular');
    console.log('PASS Unidad 5: contratación sobre anunciante básico, sin titular, incompleto e inactivo; nivel y vigencia; idempotencia; calculadora existente.');
    const owners=()=>[...rows.entries()].filter(([k,v])=>k.startsWith('suscriptor_anunciante/')&&v.anunciante_id===bareId&&v.rol==='PROPIETARIO'&&v.activo===true).map(([,v])=>v.suscriptor_id);
-   const base=rows.get('suscriptores/N');assert.ok(base,'usuario N de prueba');
-   rows.set('suscriptores/U6',{...base,id:'U6',suscriptor_id:'U6',mail:'u6@test.invalid',email_verificado:false});rows.set('suscriptores/U7',{...base,id:'U7',suscriptor_id:'U7',mail:'u7@test.invalid',activo:false});
    const link=async(sid,status)=>{const d=(await ok('admin','/superadmin/advertisers/'+bareId)).j;return assertStatus('admin','/superadmin/advertisers/'+bareId+'/responsables',{suscriptor_id:sid,rol:'PROPIETARIO',activo:true,revision:d.revision_vinculo_nuevo,revision_titularidad:d.revision_titularidad},status);};
    await link('NOEXISTE',404);await link('U7',404);await link('U6',409);assert.deepEqual(owners(),[]);
    await assertStatus('admin','/superadmin/advertisers/create',{operacion_id:'3c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Sin verificar',ciudad_id:'D',suscriptor_id:'U6'},409);
-   rows.get('suscriptores/U6').email_verificado=true;await link('U6',200);assert.deepEqual(owners(),['U6']);
+   rows.get('suscriptores/U6').email_verificado=true;
+   namespace.get('internal-role-directory-v192').state.storage.sql.exec("UPDATE gh_roles192_meta SET value=json_set(value,'$.doc.email_verificado',json('true')) WHERE key='status267/U6'");
+   await link('U6',200);assert.deepEqual(owners(),['U6']);
    await link('N',200);assert.deepEqual(owners(),['N'],'transferencia mantiene titular único');
    assert.equal(rows.get('anunciantes/'+bareId).nombre.startsWith('Básico'),true);assert.equal(admB().contratacion_actual.operacion_id,'CT_unidad5basico0002','conserva contratación');
    assert.equal(typeof admB().con_titular,'boolean','el fence de titularidad registra si hay titular');assert.equal(admB().vigencia_desde,today,'asignar titular no reinicia la vigencia de nivel 5');
