@@ -11041,6 +11041,19 @@ function adRight255(/** @type {any} */ admin,/** @type {any} */ catalog){
 }
 // Sólo la recuperación explícita puede reconstruir desde origen. Una fila por documento
 // en el coordinador compartido, fuera de los paquetes enviados al navegador.
+function storeCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp){
+ const revision=sourceStamp119(stamp);
+ if(!revision)throw httpError('Falta la revisión comercial confirmada.',503);
+ actor.query('INSERT INTO private_commerce267(id,value,stamp) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp WHERE stamp<>excluded.stamp',id,JSON.stringify(doc),revision);
+}
+function restoreCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp){
+ if(!doc){
+  if(id===adInventory255)throw httpError('Falta confirmar el inventario comercial.',503);
+  actor.query('DELETE FROM private_commerce267 WHERE id=?',id);return;
+ }
+ if(id===adInventory255&&!Array.isArray(doc.rights))throw httpError('Inventario comercial inválido.',503);
+ storeCommerce267(actor,id,doc,stamp);
+}
 async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {any} */ db,/** @type {any} */ cache,/** @type {GLDReport228} */ report,/** @type {string} */ action,/** @type {any} */ input){
  const query=actor.query.bind(actor),collection='configuracion_plataforma';
  if(action==='recover')query('CREATE TABLE IF NOT EXISTS private_commerce267 (id TEXT PRIMARY KEY, value TEXT NOT NULL, stamp TEXT NOT NULL)');
@@ -11050,13 +11063,24 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
   if(!sourceStamp119(row.stamp))throw httpError('Operación comercial pendiente de recuperación.',503);
   return {doc:JSON.parse(row.value),updateTime:row.stamp};
  };
- const store=(/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp)=>{
-  const revision=sourceStamp119(stamp);
-  if(!revision)throw httpError('Falta la revisión comercial confirmada.',503);
-  query('INSERT INTO private_commerce267(id,value,stamp) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp WHERE stamp<>excluded.stamp',id,JSON.stringify(doc),revision);
- };
+ const store=(/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp)=>storeCommerce267(actor,id,doc,stamp);
  const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>report.source_versions119?.[c+'/'+id];
+ if(query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)throw httpError('Operación comercial pendiente de recuperación.',503);
  if(action==='recover'){
+  query("CREATE INDEX IF NOT EXISTS private_commerce_pending267 ON private_commerce267(stamp) WHERE stamp=''");
+  const existing=query('SELECT stamp FROM private_commerce267 WHERE id=?',adInventory255)[0];
+  if(existing){
+   const ids=query("SELECT id FROM private_commerce267 WHERE stamp=''").map(row=>String(Reflect.get(row,'id')));
+   if(!sourceStamp119(Reflect.get(existing,'stamp'))&&!ids.includes(adInventory255))ids.push(adInventory255);
+   const confirmed=[];
+   for(const id of ids){
+    const c=id===adInventory255?collection:adWait255;
+    const v=await db.getVersioned(c,id);
+    confirmed.push({id,doc:v.doc,stamp:v.updateTime||stamp(c,id)});
+   }
+   if(confirmed.length)actor.state.storage.transactionSync(()=>{for(const v of confirmed)restoreCommerce267(actor,v.id,v.doc,v.stamp);});
+   return {inventory:true,prepared:false,recovered:confirmed.length};
+  }
   const inventory=await prepareRights255(db,cache);
   const rows=await db.listCollection(adWait255);
   const ids=new Set(rows.map((/** @type {any} */ row)=>row.id));
@@ -11080,7 +11104,6 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
  if(action==='inventory')return inventory;
  if(action==='commit-rights'){
   if(input.options?.updateTime!==inventory.updateTime)throw httpError('Cambió el inventario publicitario.',409);
-  query("UPDATE private_commerce267 SET stamp='' WHERE id=?",adInventory255);
   return ()=>store(adInventory255,{rights:input.patch.rights},stamp(collection,adInventory255));
  }
  if(action==='wait-list')return query('SELECT value,stamp FROM private_commerce267 WHERE id<>?',adInventory255).map(row=>{
@@ -11095,9 +11118,14 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
  if(prior?.doc.estado===estado)return {updated:false};
  if(action==='wait-add'&&input.revision!==inventory.updateTime)throw httpError('Actualizá la disponibilidad.',409);
  const patch=action==='wait-add'?{...input.data,fecha:new Date().toISOString(),estado,consentimiento:true}:{estado};
- query("INSERT INTO private_commerce267(id,value,stamp) VALUES(?,'{}','') ON CONFLICT(id) DO UPDATE SET stamp=''",id);
- const saved=await db.patch(adWait255,id,patch,prior?{updateTime:prior.updateTime}:{mustNotExist:true});
- store(id,{...prior?.doc,...saved,id},stamp(adWait255,id));
+ if(actor.state.storage.setAlarm){actor.metrics.alarm_set_calls++;await actor.state.storage.setAlarm(Date.now()+60000);}
+ query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([{c:adWait255,id,commerce267:true}]));
+ const [saved]=await db.commitPatches([{collection:adWait255,id,before:prior?.doc||null,patch,options:prior?{updateTime:prior.updateTime}:{mustNotExist:true},confirmedBefore267:!!prior}]);
+ actor.state.storage.transactionSync(()=>{
+  store(id,{...prior?.doc,...saved,id},stamp(adWait255,id));
+  actor.finishStatusSource267(null);
+ });
+ if(actor.state.storage.deleteAlarm){actor.metrics.alarm_cancel_calls++;await actor.state.storage.deleteAlarm();}
  return {updated:true};
 }
 
@@ -11741,25 +11769,25 @@ class PrivateRoles192 {
  async recover(/** @type {GLDSourceDb228} */ db,env=this.env,mode='any'){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
-  const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267||ref.publication267);
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,commerce267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
+  const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267||ref.publication267||ref.commerce267);
   if(mode==='status'&&!status)return;
   if(mode==='no-status'&&status)throw httpError('Hay una proyección privada pendiente de recuperación.',503);
   if(refs.some(ref=>ref.projection267))return;
   const rows=[];let projection=null;
   for(const ref of refs){
-   const row=(ref.status267||ref.publication267)&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
+   const row=(ref.status267||ref.publication267||ref.commerce267)&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
    if(ref.status267)projection=await this.prepareStatusProjection267(ref.id,row,db,env);
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
   }
   this.state.storage.transactionSync(()=>{
-   for(const ref of rows){if(ref.guardOnly267)continue;this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}
+   for(const ref of rows){if(ref.guardOnly267)continue;if(ref.commerce267){restoreCommerce267(this,ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);continue;}this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}
    projection=this.withPublicationScopes267(projection,refs,env);
    this.finishStatusSource267(projection);
   });
-  if(!projection&&refs.some(ref=>ref.publication267)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
+  if(!projection&&refs.some(ref=>ref.publication267||ref.commerce267)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
  }
  /** @param {GLDSourceDb228} db */
  async prepareRelations192(db,env=this.env,force=false){
@@ -11954,7 +11982,7 @@ class PrivateRoles192 {
   }
   if(body.kind==='publication-library267')return (await this.publicationSnapshot267('publicidades',body.aid,false)).rows;
   if(body.kind==='commerce267'){
-   if(body.action==='recover')await this.prepareRelations192(db,env,true);
+   if(body.action==='recover')await this.prepareRelations192(db,env);
    return privateCommerce267(this,db,body.action==='recover'?createCache(env):null,env.__gldRequestReport119,body.action,body.input);
   }
   if(body.kind==='read-relations')return this.readRelations192(body);
@@ -12159,7 +12187,7 @@ class PrivateRoles192 {
     e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
    }else e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
   }
-  /** @type {{c:string,id:string,publication267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
+  /** @type {{c:string,id:string,publication267?:boolean,commerce267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id),...(PUBLICATION_RELATIONS267.has(e.collection)||PUBLICATION_RECORDS267.has(e.collection)?{publication267:true}:{})}])).values()];
   if(body.kind==='commitPatches')for(const entry of body.entries)if(entry.relationGuards267?.length&&!refs.some(ref=>ref.c===entry.collection&&ref.id===entry.id))refs.push({c:entry.collection,id:entry.id,publication267:true,guardOnly267:true});
   for(const ref of refs)if(ref.c==='publicidad_segmentacion'||ref.c==='anunciantes_sedes'){
@@ -12215,8 +12243,9 @@ class PrivateRoles192 {
   }
   const inventory=body.kind==='commitPatches'&&body.entries.find(e=>e.collection==='configuracion_plataforma'&&e.id===adInventory255);
   const confirmInventory=inventory?await privateCommerce267(this,db,null,env.__gldRequestReport119,'commit-rights',inventory):null;
+  if(inventory)refs.push({c:inventory.collection,id:inventory.id,commerce267:true});
   // Programar antes de persistir la intención: si falla el SQL, la alarma no repite ningún guardado.
-  const recoverablePublication=refs.some(ref=>ref.publication267);
+  const recoverablePublication=refs.some(ref=>ref.publication267||ref.commerce267);
   if((statusChange||recoverablePublication)&&this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify(refs));
   // Relation reads share this queue. A login holding the old generation will
