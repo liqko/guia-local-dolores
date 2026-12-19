@@ -1,4 +1,4 @@
-/* Apariencia compartida GLD. Sin API, cookies ni dependencias. */
+/* Apariencia compartida GLD. Sin API, cookies ni dependencias. Identidad visual aprobada en 3486b1fb; publicación selectiva con Worker 269. */
 (function () {
   'use strict';
   if (window.GLDApariencia) return;
