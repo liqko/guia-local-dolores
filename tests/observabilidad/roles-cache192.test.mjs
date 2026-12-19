@@ -701,6 +701,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  await h.sourceDb.prepareRelationshipAuthority192();
  await worker.roleActor192(h.env,{kind:'prepare-status267'});
  await worker.roleActor192(h.env,{kind:'prepare-publication-relations267'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
  const policy=(await h.call('roles')).body;
  const perfil='ADMINISTRADOR',sid='A';
  const priceRow={importe:1000,publico:false,descuento_porcentaje:0,descuento_texto:''};
@@ -864,6 +865,9 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   };
   const invoke=async(acciones,city='DOL')=>{
    const spec=buildReq(city);
+   for(const c of ['publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante']){
+    const row=h.rows[c].get(spec.id);if(row)h.seedPreparedRelation(c,spec.id,row);
+   }
    const url=new URL('https://ensayo.invalid'+spec.path);
    const token=await worker.issue2(h.env,{sid,rol:'ADMIN_LOCAL',perfil,ciudades:['DOL'],permisos:{acciones,moderacion:collection&&['aprobar','rechazar','modificar','consultar'].includes(verb)?{[tipo]:true}:{}},access_revision:h.rows.superadmins.get(sid).access_revision,role_revision:saved.body.revision,sv:0});
    const request=new Request(url,{method:spec.body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(spec.body?{'Content-Type':'application/json'}:{})},...(spec.body?{body:JSON.stringify(spec.body)}:{})});
@@ -1257,6 +1261,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
 
  await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  await worker.roleActor192(h.env,{kind:'prepare-publication-relations267'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
  await worker.roleActor192(h.env,{kind:'prepare-relations'});
  const principalTok=await worker.issue2(h.env,{sid:'PRINCIPAL',rol:'SUPERADMIN_PRINCIPAL',perfil:'PRINCIPAL',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  const superTok=await worker.issue2(h.env,{sid:'SUPER',rol:'SUPERADMIN',perfil:'SUPERADMIN',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});

@@ -31,7 +31,7 @@ export function setupRoles192(t,implementation,versionedAccounts=false){
   async queryEqual(c,k,v){calls.push(["query",c,k,v]);return structuredClone([...rows[c].values()].filter(row=>row[k]===v));},
   async cachedSubscriberProjection(id){return rows.suscriptores.get(id)||null;},
   async get(c,id){calls.push(['get',c,id]);return structuredClone(rows[c]?.get(id)||null);},
-  async getVersioned(c,id){return {doc:await this.get(c,id),updateTime:c==='suscriptores'?'2026-12-12T04:00:00.000000000Z':'revision'};},
+  async getVersioned(c,id){const doc=await this.get(c,id);return {doc,updateTime:doc?(versionedAccounts&&['publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','suscriptores'].includes(c)?version(c,id):c==='suscriptores'?'2026-12-12T04:00:00.000000000Z':'revision'):undefined};},
   async listCollection(c){calls.push(['list',c]);if(pause){const pending=pause;pause=null;await pending;}return [...rows[c].values()].map(x=>structuredClone(x));},
   async patch(c,id,patch){writes.push(['patch',c,id]);const row={...rows[c].get(id),...patch,id};rows[c].set(id,row);if(failAfterCommit){failAfterCommit=false;throw Error('Respuesta perdida después del commit');}return structuredClone(row);},
   async delete(c,id){writes.push(['delete',c,id]);rows[c].delete(id);return true;},
@@ -46,7 +46,7 @@ export function setupRoles192(t,implementation,versionedAccounts=false){
  const sourceFactory=report=>{
   if(!versionedAccounts)return db;
   const publish=(c,id,change=false)=>{if(change)versions.set(c+'/'+id,new Date(Date.UTC(2026,11,12,4,0,++seq)).toISOString().replace('.000Z','.000000000Z'));(report.source_versions119??={})[c+'/'+id]=version(c,id);};
-  const check=(c,id,o={})=>{if(o.updateTime&&['suscriptores','suscriptor_favoritos','suscriptor_identidades','publicidades','publicidad_estado'].includes(c))assert.equal(o.updateTime,version(c,id));};
+  const check=(c,id,o={})=>{if(o.updateTime&&['suscriptores','suscriptor_favoritos','suscriptor_identidades','publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante'].includes(c))assert.equal(o.updateTime,version(c,id));};
   return {...db,async listCollection(c){const result=await db.listCollection(c);for(const row of result)publish(c,row.id);return result;},async get(c,id){const row=await db.get(c,id);if(row)publish(c,id);return row;},async getVersionedMany(c,ids){return Promise.all(ids.map(async id=>{const doc=await db.get(c,id);publish(c,id);return {doc,updateTime:doc?version(c,id):undefined};}));},async patch(c,id,patch,options){check(c,id,options);const n=writes.length;try{return await db.patch(c,id,patch,options);}finally{if(writes.length>n)publish(c,id,true);}},async commitPatches(entries){for(const e of entries)check(e.collection,e.id,e.options);const n=writes.length;try{return await db.commitPatches(entries);}finally{if(writes.length>n)for(const e of entries)publish(e.collection,e.id,true);}}};
  };
  let actor=new implementation.PrivateRoles192(state,env,sourceFactory);
