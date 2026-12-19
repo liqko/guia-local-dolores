@@ -32,9 +32,18 @@ export async function prepareRelationsFixture192(env){
 export const stamp267=value=>value.replace(/(\.\d{6})000Z$/,'$1Z');
 export async function prepareAdvertiserFixture267(env,aid){
  await prepareRelationsFixture192(env);
+ const roles=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+ // Prepare the same authorities as the production maintenance contract,
+ // without preparing any other advertiser's detail/master.
+ for(const kind of ['prepare-authorization','prepare-status267','prepare-publication-relations267','prepare-publication-records267']){
+  const res=await roles.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind,...(kind==='prepare-authorization'?{legacy267:true}:{})})}));
+  const result=await res.json();
+  if(!res.ok||result.value?.ready!==true)throw Error('Autoridad de ensayo '+kind+' no preparada: '+JSON.stringify(result));
+ }
  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
- for(const op of ['commerce-master-prepare209','gh-detail-prepare204']){
-  const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid})}));
-  if(!res.ok)throw Error(await res.text());
+ for(const op of ['gh-detail-prepare204','commerce-master-prepare209']){
+  const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid,ensure:true})}));
+  const result=await res.json();
+  if(!res.ok||(op==='gh-detail-prepare204'?result.detail?.success!==true:result.response?.success!==true))throw Error('Ficha de ensayo '+aid+' '+op+' no preparada: '+JSON.stringify(result));
  }
 }
