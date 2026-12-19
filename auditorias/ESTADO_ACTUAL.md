@@ -1,3 +1,9 @@
+## 19/12/2026 — Worker 269 · instalación confirmada por titular · integración y publicación autorizadas
+
+- Candidato instalado `55efa0269122835ba5f115882aa3378ee824abf3`, blob `57b31a3e7afc3c3063694f5710c19d71b395a3e3`. Conciliación sobre main `32ce96beb522d3135735023fa4048014cdb890a9`: única divergencia, registro documental conservado íntegro. Sin reinstalación ni migración.
+- Controles focales 50550269672 (3/3), diagnóstico 50550180068 y dependencias 50552905508 (3/3) aprobados. Candidato definitivo incluye únicamente corrección de revisión temporal y fixtures/contratos de ensayo; workflow original intacto.
+- Publicación selectiva de los cinco archivos de Usuario ya autorizada; se activa el publicador vigente con identificación documental de revisión en el comentario de apariencia.js, sin modificación de lógica, colores ni otros cuatro archivos. Controles obligatorios automáticos conservados; no se relanzan ensayos manualmente. Pendiente confirmación efectiva de Hosting y comprobación productiva.
+
 ## 19/12/2026 — Desbloqueo de Hosting · tres controles aprobados · Worker 269 requiere instalación autorizada
 
 - Instrucción expresa: corregir los tres controles fallidos de Hosting, preservar el bloque de Usuario de `3486b1fb`, no repetir recuperación productiva ni modificar preventivamente el Worker o Publicidad.
