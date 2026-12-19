@@ -1,3 +1,7 @@
+## 19/12/2026 — Usuario · publicación selectiva autorizada
+
+- Autorización expresa del titular para integrar `7c2f5c3b` y publicar exclusivamente `/plataforma/inicio.html`, `/plataforma/carcasa.html` y `/plataforma/suscriptores.html`. Main comprobado `30786161`; candidato sin divergencia. Se conserva código exacto; comprobación productiva pendiente del resultado del publicador y recorrido autenticado.
+
 ## 19/12/2026 — Usuario · accesos y configuración territorial independiente
 
 - Base main `30786161b5cb8aba7b0054033d7f062ec355a515`; rama `fix/usuario-accesos-residencia-20261219`; código `e42c810cce0cca040d613b3af6f23521744a0ddc`. El titular comprobó en producción ingreso automático a Dolores y persistencia de favoritas Ipanema, Rafaela y Dolores después de volver a abrir Guía Local; ambos recorridos se preservan.
