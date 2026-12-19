@@ -2476,3 +2476,18 @@ test('267: listados ordinarios y puertos heredados no delegan al origen',async t
  h.restart();assert.deepEqual((await db.listCollection('eventos')).map(row=>row.id),['E']);
  assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
 });
+
+test('267: asignación interrumpida antes del commit reintenta sólo con la revisión original',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);await h.call('internal-roles/list');
+ const reads=h.calls.length;h.failBeforeCommit();
+ const failed=await grantCanonical(h,{ciudades:['BAL']});assert.equal(failed.status,503);
+ assert.equal(h.writes.length,0);
+ h.restart();await h.alarm();
+ assert.equal(h.writes.length,1);assert.equal(h.calls.length,reads+1);
+ const conditions=h.conditions.filter(x=>x.c==='superadmins');
+ assert.equal(conditions.length,2);assert.equal(conditions[0].options.updateTime,conditions[1].options.updateTime);
+ assert.deepEqual((await readCanonical(h)).body.personal.ciudades,['BAL']);
+ assert.equal((await grantCanonical(h,{ciudades:['BAL']})).body.updated,false);
+ assert.equal(h.writes.length,1);
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+});
