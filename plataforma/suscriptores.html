@@ -665,7 +665,7 @@ button:disabled{opacity:.65;cursor:wait}
     </div>
 
     <div class="mi-guia-grid">
-      <details class="mi-guia-section" id="mis-ciudades"><summary><strong>Ciudad predeterminada</strong></summary><p id="residencia-info" class="lead"></p><div class="grid">      <div class="full"><label for="datos-guia">Ciudad predeterminada</label><select id="datos-guia"></select></div>
+      <details class="mi-guia-section" id="mis-ciudades"><summary><strong>Ciudad predeterminada</strong></summary><p id="residencia-info" class="lead"></p><div class="grid">      <div class="full"><label for="datos-guia-buscar">Buscar ciudad</label><input id="datos-guia-buscar" type="search" placeholder="Escribí ciudad, provincia o país" autocomplete="off" aria-controls="datos-guia-resultados"><div id="datos-guia-resultados" hidden aria-live="polite"></div><label for="datos-guia">Ciudad predeterminada</label><select id="datos-guia"></select></div>
       <div class="full"><label for="datos-condicion">Tu vínculo con esa ciudad</label><select id="datos-condicion"><option value="">Seleccioná...</option><option value="RESIDENTE">Vivo en esa ciudad</option><option value="VISITANTE_TURISTA">La consulto como visitante / turista</option></select></div>
       <div class="full"><button id="datos-territorio-guardar" class="primary" type="button">Guardar ciudad predeterminada</button><div id="datos-territorio-msg" class="msg" role="status"></div></div>
 </div>
@@ -899,7 +899,19 @@ function goToCityId(ciudadId){
     ts:Date.now()
   };
 
-  try{ localStorage.setItem('gld_ciudad_contexto',JSON.stringify(ctx)); }catch(_){}
+  let anterior='';
+  try{anterior=String(JSON.parse(localStorage.getItem('gld_ciudad_contexto')||'null')?.ciudad_id||'').trim();}catch(_){}
+  try{
+    if(sesionSuscriptor?.suscriptor_id){
+      localStorage.setItem('gld_cambio_ciudad_pendiente',JSON.stringify({
+        suscriptor_id:String(sesionSuscriptor.suscriptor_id),
+        ciudad_anterior_id:anterior,
+        ts:Date.now()
+      }));
+      localStorage.removeItem('gld_ciudad_preferencia_omitida');
+    }
+    localStorage.setItem('gld_ciudad_contexto',JSON.stringify(ctx));
+  }catch(_){}
   const destino=buildGuideUrl(ciudadId);
 
   try{ window.top.location.href=destino; }
@@ -1522,13 +1534,41 @@ function leerNatalPerfil(){
  return name&&name.toLocaleLowerCase('es')===stored.trim().toLocaleLowerCase('es')?stored:name;
 }
 el('datos-natal-select').addEventListener('change',()=>{el('datos-natal-otra').classList.toggle('hidden',el('datos-natal-select').value!=='__otra__');});
+function limpiarBusquedaCiudadPredeterminada(){
+  el('datos-guia-buscar').value='';
+  const resultados=el('datos-guia-resultados');
+  resultados.replaceChildren();
+  resultados.hidden=true;
+}
+function buscarCiudadPredeterminada(){
+  const normalizar=v=>String(v||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es').trim();
+  const q=normalizar(el('datos-guia-buscar').value);
+  const resultados=el('datos-guia-resultados'),select=el('datos-guia');
+  resultados.replaceChildren();resultados.hidden=!q;
+  if(!q)return;
+  // Las opciones ya contienen la etiqueta territorial común: ciudad, provincia y país.
+  const matches=Array.from(select.options).filter(op=>op.value&&normalizar(op.textContent).includes(q)).slice(0,10);
+  if(!matches.length){resultados.textContent='No se encontraron ciudades.';return;}
+  for(const op of matches){
+    const btn=document.createElement('button');
+    btn.type='button';btn.className='mi-guia-secondary';btn.textContent=op.textContent;
+    btn.style.display='block';btn.style.width='100%';
+    btn.addEventListener('click',()=>{
+      if(select.value!==op.value){
+        select.value=op.value;
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+      }else limpiarBusquedaCiudadPredeterminada();
+    });
+    resultados.appendChild(btn);
+  }
+}
 function mostrarTerritorio(){
  if(!el('datos-residencia'))return;
  const s=sesionSuscriptor||{},res=s.residencia_declarada;
  opcionesResidencia(el('datos-residencia'),res?(res.ciudad_id||'__otra__'):'');
  el('datos-residencia-otra').classList.toggle('hidden',el('datos-residencia').value!=='__otra__');
  el('datos-ciudad').value=res?.ciudad||'';el('datos-provincia').value=res?.provincia||'';el('datos-pais').value=res?.pais||'Argentina';mostrarNatalPerfil(s.ciudad_natal||'');
- fillCities(el('datos-guia'),s.ciudad_predeterminada_id||'');ajustarCondicion('perfil',true);
+ fillCities(el('datos-guia'),s.ciudad_predeterminada_id||'');limpiarBusquedaCiudadPredeterminada();ajustarCondicion('perfil',true);
  el('residencia-info').textContent=res?'La residencia indica dónde vivís actualmente. Tu vínculo se guarda por cada ciudad que consultás.':('Falta confirmar tu residencia y tu vínculo con la ciudad. Datos anteriores, sin interpretar: '+[s.ciudad_origen_otro||s.ciudad_origen_id,s.provincia_origen,s.tipo_usuario].filter(Boolean).join(' · '));
 }
 let territorioLoadedFor='',territorioPromise=null;
@@ -1554,7 +1594,8 @@ el('datos-territorio-guardar').addEventListener('click',async()=>{
 el('reg-origen').addEventListener('change',()=>ajustarCondicion('registro'));
 el('reg-guia').addEventListener('change',()=>ajustarCondicion('registro'));
 el('datos-residencia').addEventListener('change',()=>{el('datos-residencia-otra').classList.toggle('hidden',el('datos-residencia').value!=='__otra__');ajustarCondicion('perfil');});
-el('datos-guia').addEventListener('change',()=>{el('datos-condicion').value='';ajustarCondicion('perfil');el('datos-condicion').focus();});
+el('datos-guia-buscar').addEventListener('input',buscarCiudadPredeterminada);
+el('datos-guia').addEventListener('change',()=>{limpiarBusquedaCiudadPredeterminada();el('datos-condicion').value='';ajustarCondicion('perfil');el('datos-condicion').focus();});
 
 async function saveCity(){el('mis-ciudades').open=true;el('mis-ciudades').scrollIntoView({behavior:'smooth'});}
 
