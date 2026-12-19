@@ -2052,8 +2052,13 @@ test('267: recuperación de cuenta conserva el diario hasta confirmar autenticac
 });
 
 function legacyScopeFixture267(h){
- const binding=h.env.GLD_PUBLIC_CACHE,changes=[];let fail=false;
+ const binding=h.env.GLD_PUBLIC_CACHE,changes=[],invalidated=[];let fail=false,interrupt="";
  h.env.GLD_PUBLIC_CACHE={...binding,get(name){
+  if(name.startsWith('guide-save-v132:'))return {fetch:async req=>{
+   const {op,aid}=await req.json();assert.equal(op,'gh-detail-invalidate204');
+   if(interrupt===aid){interrupt='';return Response.json({error:'fallo de invalidación'},{status:503});}
+   invalidated.push(aid);return Response.json({success:true});
+  }};
   if(name!=='city-book-shared-v1')return binding.get(name);
   return {fetch:async req=>{
    const body=await req.json();assert.equal(body.action,'sync-inbox');
@@ -2062,7 +2067,7 @@ function legacyScopeFixture267(h){
    return Response.json({value:{success:true},metrics:{rows_read:1,rows_written:1}});
   }};
  }};
- return {changes,fail(){fail=true;}};
+ return {changes,invalidated,interrupt(aid){interrupt=aid;},fail(){fail=true;}};
 }
 test('267: autoridad íntegra de relaciones históricas, revisiones y movimientos sin lectura ordinaria',async t=>{
  const h=setupRoles192(t,worker,true);

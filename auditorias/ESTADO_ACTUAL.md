@@ -1,3 +1,5 @@
+Confirmación de sedes posterior a invalidar ambas fichas. Índice territorial por ID y revisión. Aprobados titularidad, precios, mantenimiento diferencial y reintento de guía. Pendiente fallo intermedio de invalidación.
+
 Mantenimiento explícito de directorios preparados reconcilia SQLite en transacción sin regenerar KV. Pendiente control de reintento, reversión y contadores.
 
 GH resuelve configuración, inventario, correo y escrituras de roles en puertos privados. Pendiente comprobar rutas afectadas y recuperación.

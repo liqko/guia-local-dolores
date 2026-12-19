@@ -12297,6 +12297,8 @@ async function roleActor192(env,body,local=null){
    await dailySubscribers195(env,'sync-subscriber',undefined,{sid:p.sid,row:p.row,stamp:p.stamp});
   }
   if(p.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:p.scopes});
+  const seats=p.scopes?.filter((/** @type {any} */ s)=>s.c==='anunciantes')||[];
+  if(seats.length)await invalidateGhDetailsFromWrites210(env,seats.map((/** @type {any} */ s)=>({collection:'anunciantes',id:s.id})));
   await roleActor192(env,{kind:'confirm-status267',token:p.token},local);
  }
  if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
@@ -16825,6 +16827,16 @@ class PrivateDaily195 {
      for(const relation of scopeChanges){
       const {c,id,scope,stamp}=relation;
       if(!['anunciantes','publicidades'].includes(c)||typeof id!=='string'||!id||id.includes('/')||!sourceStamp119(stamp)||scope!==null&&(!Array.isArray(scope)||scope.some(x=>typeof x!=='string')))throw Error('Ámbito privado inválido.');
+      if(c==='anunciantes'){
+       const scopeKey='@sites267/'+id,saved=query('SELECT stamp FROM gh_reviews267 WHERE key=?',scopeKey)[0];
+       if(saved&&Reflect.get(saved,'stamp')>=stamp)continue;
+       const record=query('SELECT value FROM gh_advertisers267 WHERE id=?',id)[0];
+       if(record){
+        const row=JSON.parse(record.value),cities=scope||[];
+        if(!GLD_ACTIONS138.equal(row.ciudad_ids,cities))query('UPDATE gh_advertisers267 SET value=? WHERE id=?',JSON.stringify({...row,ciudad_ids:cities}),id);
+       }
+       query("INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,'')",scopeKey,stamp);
+      }
       if(c==='publicidades'){
        // Guardar también si el padre todavía no entró en la bandeja.
        // La revisión exacta del padre permanece en su fila original.
