@@ -20104,18 +20104,21 @@ GldPublicCache119.prototype.runCommercePreparation209=async function(){
  const report={event:'gld_commerce_preparation209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/prepare',operations:{},status:500};
  try{
   await this.repairGuide132();
-  if(job.commerce!==false)await this.commerceMaster209({op:'commerce-master-prepare209',aid:job.aid,report});
+  if(job.commerce!==false){
+   await this.commerceMaster209({op:'commerce-master-prepare209',aid:job.aid,report});
+   job.commerce=false;await this.state.storage.put('commerce-preparation209',job);
+  }
   if(job.adminDetail){
    const result=await this.ghDetail204({op:'gh-detail-prepare204',aid:job.aid});
-   if(!result.ok)throw Error('No se pudo preparar la ficha administrativa.');
    const prepared=await result.json();
-   if(Number(WORKER_VERSION)>=232&&!validGhDetail232(prepared.detail))throw Error('La ficha administrativa preparada está incompleta.');
-   Object.assign(report.operations,prepared.operations);
-   if(prepared.kv)report.kv=prepared.kv;
+   for(const [key,stat]of Object.entries(prepared.operations||{})){const target=report.operations[key]??={...stat,calls:0,documents_returned:0,failures:0};for(const name of /** @type {const} */ (['calls','documents_returned','failures']))target[name]+=Number(stat[name]||0);}
+   if(prepared.kv)mergeKvMetrics267(report,prepared.kv);
+   if(prepared.nested)report.admin_store126=prepared.nested;
+   if(!result.ok||!validGhDetail232(prepared.detail,job.aid))throw Error(prepared.error||'La ficha administrativa preparada está incompleta.');
   }
   await this.state.storage.delete('commerce-preparation209');this.commercePreparation209=null;report.status=200;
  }catch(error){
-  job.attempts++;await this.state.storage.put('commerce-preparation209',job);
+  job.attempts=(Number(job.attempts)||0)+1;await this.state.storage.put('commerce-preparation209',job);
   const retry=GLD_BUSINESS143.quotaError(error)?86400000:Math.min(3600000,1000*2**Math.min(job.attempts,12));
   await this.state.storage.setAlarm(Date.now()+retry);report.error=errorMessage227(error);
  }finally{report.commerce_store209={calls:0,...this.metrics};console.log(JSON.stringify(finishObservationV42(report)));}
@@ -20135,15 +20138,30 @@ function commerceMigrationKick209(/** @type {Request} */ request,env,execution){
   }catch(error){commerceMigrationBindings209.delete(binding);console.error('gld_commerce_migration_start209',errorMessage227(error));}
  })());
 }
-GldPublicCache119.prototype.commerceMigrationStart209=async function(){
- // Existing durable initial maintenance; no relation read performs a source query.
+/** @param {any} job */
+function commerceMigrationDone268(job){return !!job&&job.done===true&&job.recovery268===true&&job.relationsReady192&&job.authorizationReady155&&job.legacyAuthorizationReady267&&job.roleRevisionsReady267&&job.statusReady267&&job.reviewReady267&&job.supportSourceReady267&&job.publicationRelationsReady267&&job.publicationRecordsReady267&&job.privateRowsReady267&&job.calendarRecordsReady267&&Array.isArray(job.ids)&&job.cursor===job.ids.length;}
+GldPublicCache119.prototype.loadCommerceMigration268=async function(){
  let job=await this.state.storage.get('commerce-migration209');
- if(!job||Number(WORKER_VERSION)>=232&&!job.adminDetails232){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232};await this.state.storage.put('commerce-migration209',job);}
- if((!job.done||!job.relationsReady192||!job.authorizationReady155||!job.legacyAuthorizationReady267||!job.roleRevisionsReady267||!job.statusReady267||!job.reviewReady267||!job.supportSourceReady267||!job.publicationRelationsReady267||!job.publicationRecordsReady267||!job.privateRowsReady267||!job.calendarRecordsReady267)&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
- return Response.json({success:true,done:job.done,prepared:job.cursor,total:job.ids?.length??null});
+ if(!job)job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:true};
+ if(job.recovery268!==true){
+  // Volver a verificar el índice vigente; los actores conservan las copias confirmadas.
+  job={...job,recovery268:true,adminDetails232:true,ids:null,cursor:0,done:false,attempts:0,
+   relationsReady192:false,authorizationReady155:false,legacyAuthorizationReady267:false,roleRevisionsReady267:false,statusReady267:false,
+   publicationRelationsReady267:false,publicationRecordsReady267:false,calendarRecordsReady267:false,privateRowsReady267:false,reviewReady267:false,supportSourceReady267:false};
+  await this.state.storage.put('commerce-migration209',job);
+ }
+ if(job.ids!==null&&(!Array.isArray(job.ids)||!Number.isSafeInteger(job.cursor)||job.cursor<0||job.cursor>job.ids.length)){
+  job.ids=null;job.cursor=0;job.done=false;await this.state.storage.put('commerce-migration209',job);
+ }
+ return job;
+};
+GldPublicCache119.prototype.commerceMigrationStart209=async function(){
+ const job=await this.loadCommerceMigration268(),done=commerceMigrationDone268(job);
+ if(!done&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
+ return Response.json({success:true,done,prepared:job.cursor,total:job.ids?.length??null});
 };
 GldPublicCache119.prototype.commerceMigrationStep209=async function(){
- const job=await this.state.storage.get('commerce-migration209');if(!job||job.done&&job.relationsReady192&&job.authorizationReady155&&job.legacyAuthorizationReady267&&job.roleRevisionsReady267&&job.statusReady267&&job.reviewReady267&&job.supportSourceReady267&&job.publicationRelationsReady267&&job.publicationRecordsReady267&&job.privateRowsReady267&&job.calendarRecordsReady267)return;
+ const job=await this.loadCommerceMigration268();if(commerceMigrationDone268(job))return;
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_migration209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/migrate',operations:{},status:500};
  try{
@@ -20181,35 +20199,32 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
    await createCache(scoped).catalogAction245('sync-support',{});
    job.supportSourceReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(job.done){report.status=200;return;}
   if(!job.ids){
    const kvEnv=observeKv117(this.env,report);
    const index=await dailySubscribers195(kvEnv,'advertisers');
-   if(!Array.isArray(index?.results))throw Error('Falta el índice existente de anunciantes; no se consulta Firestore para reconstruirlo.');
-   job.ids=[...new Set(index.results.map((/** @type {GLDRecord228} */ row)=>String(row.id||row.anunciante_id||'').trim()).filter(Boolean))];
+   if(index?.prepared!==true||!Array.isArray(index.results))throw Error('Falta el índice existente de anunciantes; no se consulta Firestore para reconstruirlo.');
+   job.ids=index.results.map((/** @type {GLDRecord228} */ row)=>String(row.id||row.anunciante_id||'').trim());
+   if(job.ids.some((/** @type {string} */ id)=>!id||id.includes('/'))||new Set(job.ids).size!==job.ids.length)throw Error('El índice contiene identidades de anunciantes inválidas.');
    await this.state.storage.put('commerce-migration209',job);
   }
   for(let n=0;n<5&&job.cursor<job.ids.length;n++){
-   await commerceMasterActor209(this.env,report,{op:'commerce-master-prepare209',aid:job.ids[job.cursor]});
-   if(Number(WORKER_VERSION)>=232){
-    const aid=job.ids[job.cursor];
-    const actor=this.env.GLD_PUBLIC_CACHE.get(this.env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
-    const response=await actor.fetch(new Request('https://gh-detail.internal/',{method:'POST',body:JSON.stringify({op:'gh-detail-prepare204',aid,ensure:true})}));
-    const prepared=await response.json();
-    if(!response.ok||!validGhDetail232(prepared.detail))throw Error('No se confirmó la ficha administrativa de '+aid);
-   }
-   job.cursor++;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
+   const aid=job.ids[job.cursor];
+   const master=await commerceMasterActor209(this.env,report,{op:'commerce-master-prepare209',aid});
+   if(master?.success!==true||master.advertiser?.id!==aid||!master.advertiser.datos||!Array.isArray(master.advertiser.sedes))throw Error('No se confirmó la copia comercial de '+aid);
+   const detail=await ghDetailActor204(this.env,aid,'gh-detail-prepare204',report,true);
+   if(!validGhDetail232(detail,aid))throw Error('No se confirmó la ficha administrativa de '+aid);
+   job.cursor++;job.attempts=0;delete job.last_error;await this.state.storage.put('commerce-migration209',job);
   }
   job.done=job.cursor===job.ids.length;
   await this.state.storage.put('commerce-migration209',job);
   if(!job.done)await this.state.storage.setAlarm(Date.now()+1000);
   report.status=200;
  }catch(error){
-  job.attempts++;job.last_error=errorMessage227(error);
+  job.attempts=(Number(job.attempts)||0)+1;job.last_error=errorMessage227(error);
   await this.state.storage.put('commerce-migration209',job);
   await this.state.storage.setAlarm(Date.now()+(GLD_BUSINESS143.quotaError(error)?86400000:Math.min(3600000,1000*2**Math.min(job.attempts,12))));
   report.error=job.last_error;
- }finally{report.prepared=job.cursor;report.total=job.ids?.length??null;console.log(JSON.stringify(finishObservationV42(report)));}
+ }finally{Object.assign(report,{prepared:job.cursor,total:job.ids?.length??null,migration_done268:commerceMigrationDone268(job)});console.log(JSON.stringify(finishObservationV42(report)));}
 };
 
 // A durable, per-advertiser intent precedes the source commit. Recovery rebuilds
