@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223,GLD_PUBLICADOR223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {createCache,routePublicationsV77,reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setRecentAuth267(auth){verifyAdmin=async()=>auth;} export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {reconcileDirectories267,syncGuideAdvertiserV2,syncAdvertiserIndexV2,createCache,routePublicationsV77,reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setRecentAuth267(auth){verifyAdmin=async()=>auth;} export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -843,4 +843,45 @@ test('267: productor del diario y ruta GH conservan permisos al cambiar de ciuda
  h.restart();assert.deepEqual(await route(),[]);
  assert.equal(JSON.parse(h.raw.get(key)).retirado,true);
  assert(!h.calls.some(([op])=>op==='get'||op==='list'));
+});
+
+test('267: mantenimiento diferencial, reversión, correo y repetición sin escrituras',async t=>{
+ const h=setup(t,people);await h.publish();h.calls.length=0;
+ const q=(sql,...args)=>{const p=h.sql.prepare(sql);if(p.columns().length)return p.all(...args);p.run(...args);return []};
+ const rebuild=(ads,subs,versions)=>{
+  h.sql.exec('BEGIN');
+  try{
+   const head=JSON.parse(q('SELECT value FROM private_subscribers_daily195 WHERE published=1')[0].value);
+   w.reconcileDirectories267(q,head,ads,subs,versions);
+   h.sql.exec('COMMIT');
+  }catch(e){h.sql.exec('ROLLBACK');throw e}
+ };
+ const ads=[{id:'X',nombre:'Uno'}],subs=[{...people[0],mail:'ana@example.invalid'}],versions={'suscriptores/A':'2026-11-12T05:00:00Z'};
+ assert.throws(()=>rebuild(ads,subs,{}),/revisión/);
+ assert.equal(q('SELECT id FROM gh_advertisers267').length,0);
+ rebuild(ads,subs,versions);h.restart();
+ const changes=()=>q('SELECT total_changes() AS n')[0].n,n=changes();
+ rebuild(ads,subs,versions);assert.equal(changes(),n);
+ const db=w.ghSource267({queryEqual:()=>assert.fail('origen')},h.env);
+ assert.deepEqual(await db.queryEqual('suscriptores','mail',' ANA@example.invalid '),subs);
+ const {admin}=await h.op('read');
+ assert.equal(admin.resumen.anunciantes,1);assert.equal(admin.resumen.suscriptores,1);
+ rebuild([],subs,versions);assert.equal((await h.op('read')).admin.resumen.anunciantes,0);
+ assert.deepEqual(h.calls,[]);
+});
+
+test('267: recuperación de guía e índice comparte confirmación y omite escrituras repetidas',async t=>{
+ const h=setup(t,people);await h.publish();h.calls.length=0;
+ const cache=w.createCache(h.env),db=new Proxy({},{get(){throw Error('Lectura de origen')}});
+ const confirmed={advertiser:{id:'X',nombre:'Local'},admin:{id:'X',nivel:'2',con_titular:true},sedes:[{id:'S',anunciante_id:'X',ciudad_id:'DOL'}]};
+ const project=async()=>{
+  await w.syncGuideAdvertiserV2({db,cache,advertiserId:'X',confirmed});
+  await w.syncAdvertiserIndexV2({db,cache,advertiserId:'X',confirmed});
+ };
+ await project();h.restart();h.calls.length=0;
+ await project();
+ assert.deepEqual(h.calls.filter(([op])=>op==='put'),[]);
+ const {results}=await h.op('advertisers');
+ assert.equal(results.length,1);assert.equal(results[0].nivel,'2');assert.equal(results[0].con_titular,true);
+ assert.deepEqual(results[0].ciudad_ids,['DOL']);
 });
