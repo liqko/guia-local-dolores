@@ -6005,18 +6005,22 @@ async function syncGuideAdvertiserV2({ db, cache, advertiserId, affectedCityIds 
     const key3 = guideCityKey2(cityId);
     const packet2 = await cache.get(key3) || { version: 2, ciudad_id: cityId, updated_at: "", anunciantes: [] };
     const base2 = cardMap.get(cityId);
+    const visible=base2&&publicAllowed(base2)?base2:null;
+    const prior=(packet2.anunciantes||[]).filter((/** @type {GLDRecord228} */ x)=>text41(x.id)===aid);
+    if(visible?prior.length===1&&GLD_ACTIONS138.equal(prior[0],visible):!prior.length)continue;
     let rows = (packet2.anunciantes || []).filter((/** @type {GLDRecord228} */ x) => text41(x.id) !== aid);
-    if (base2 && publicAllowed(base2)) rows.push(base2);
+    if (visible) rows.push(visible);
     await cache.put(key3, { version: 2, ciudad_id: cityId, updated_at: (/* @__PURE__ */ new Date()).toISOString(), anunciantes: sortCards2(rows) });
   }
-  await cache.put(guideAdvertiserKey(aid), {
+  const projected267={
     version: 2,
     anunciante_id: aid,
-    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
     ciudades: currentCities,
     template: cards[0] || previousBase?.template || previousBase?.cards?.[0],
     cards
-  });
+  };
+  const {updated_at,...prior267}=previousBase||{};
+  if(!GLD_ACTIONS138.equal(prior267,projected267))await cache.put(guideAdvertiserKey(aid),{...projected267,updated_at:new Date().toISOString()});
   return { success: true, advertiser_id: aid, ciudades_actualizadas: targets };
 }
 /** @param {{db:GLDCommerceDb231 & {panelAdministration?:(aid:string)=>Promise<(GLDRecord228 & GLDAdvertiserFeatures231)|null>},cache:GLDCachePort228,advertiserId:unknown}} options */
