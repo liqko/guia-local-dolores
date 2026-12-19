@@ -44,10 +44,36 @@ test('el paquete maestro conserva datos y parámetros sin listas fijas de campos
   assert.ok(ix>=0&&worker.slice(ix,ix+1000).includes('commerceMaster205({db,cache,advertiserId,includeCatalogs:false})'),fn+' no comparte el paquete');
  }
 });
-test('el paquete usa la copia durable y no vence a los dos minutos',()=>{
- assert.match(worker,/const response=await db\.commerceMasterRead209\(advertiserId\)/);
- assert.match(worker,/if\(response\?\.success!==true\|\|!includeCatalogs\)return response/);
+test('el paquete usa la copia durable y no vence a los dos minutos',async()=>{
+ const begin=worker.indexOf('async function commerceMaster205(');
+ const end=worker.indexOf('\n/**',begin);
+ assert.ok(begin>=0&&end>begin);
+ const source=worker.slice(begin,end);
+ assert.match(source,/const response=await db\.commerceMasterRead209\(advertiserId\)/);
  assert.doesNotMatch(worker,/COMMERCE_MASTER_TTL205|commerceMasterInvalidate205/);
+ assert.doesNotMatch(source,/Date\.now\(|\.put\(|\.patch\(|\.delete\(|commerceMasterPrepare/);
+ const calls=[];
+ const durable={success:true,advertiser:{datos:{nombre:'Ficha persistida'},administracion:{nivel:4}}};
+ const read=new Function('httpError','getCommerceCatalogs','gldFuncPacket166','gldPrestacionesCatalogo200','active3','gldConfiguracionPanel205',source+';return commerceMaster205;')(
+  (message,status)=>Object.assign(Error(message),{status}),
+  async()=>{calls.push('catalogs');return {panel_function_rules210:{revision:9,reglas:{}}};},
+  async()=>{throw Error('No debe consultar reglas si ya están en el catálogo');},
+  ()=>[],()=>true,()=>({EVENTOS:{activo:true}})
+ );
+ const db={commerceMasterRead209:async aid=>{calls.push(aid);return structuredClone(durable);},get:async()=>{throw Error('Lectura directa no permitida');}};
+ const cache={put:async()=>{throw Error('Escritura redundante');}};
+ assert.deepEqual(await read({db,cache,advertiserId:'A',includeCatalogs:false}),durable);
+ assert.deepEqual(calls,['A']);
+ const now=Date.now;Date.now=()=>now()+121000;
+ try{
+  const response=await read({db,cache,advertiserId:'A'});
+  assert.equal(response.advertiser.datos.nombre,'Ficha persistida');
+  assert.equal(response.advertiser.configuracion_revision,9);
+  assert.deepEqual(calls,['A','A','catalogs']);
+ }finally{Date.now=now;}
+ const missing={success:false};
+ assert.deepEqual(await read({db:{commerceMasterRead209:async()=>missing},cache,advertiserId:'A'}),missing);
+ await assert.rejects(read({db:{},cache,advertiserId:'A'}),{status:503});
 });
 
 test('abrir un catálogo no hace escrituras KV aunque falte el parámetro general',async()=>{
