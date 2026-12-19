@@ -20053,6 +20053,15 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  }
 };
 
+/** @param {GLDRecord228|null|undefined} response @param {string} aid */
+function validCommerceMaster268(response,aid){
+ const a=response?.advertiser;
+ if(response?.success===false&&response.error==='anunciante_no_encontrado')return true;
+ return response?.success===true&&String(a?.id||'')===aid&&String(a.datos?.id||a.datos?.anunciante_id||'')===aid&&
+  String(a.administracion?.id||a.administracion?.anunciante_id||'')===aid&&/^[a-f0-9]{64}$/.test(String(a.revision_datos||''))&&
+  Array.isArray(a.sedes)&&new Set(a.sedes.map((/** @type {GLDRecord228} */ row)=>String(row.sede_id||row.id))).size===a.sedes.length&&
+  a.sedes.every((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id||'')===aid&&/^[a-f0-9]{64}$/.test(String(a.revision_sedes?.[String(row.sede_id||row.id)]||'')));
+}
 /** @param {{op:string,aid?:unknown,report?:GLDReport228,changes?:{c:string,id:unknown,row:GLDRecord228|null}[]}} body @returns {Promise<GLDRecord228|null>} */
 GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDCommerceMasterCommand231 & {report?:GLDReport228}} */ body){
  const aid=String(body.aid||'').trim();
@@ -20060,10 +20069,29 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  this.guideAid132=aid;
  if(!this.commerceTable209){this.query('CREATE TABLE IF NOT EXISTS commerce_master209(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.commerceTable209=true;}
  const stored=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
- let response=stored?JSON.parse(stored.value):null;
+ let response=null;
+ try{response=stored?JSON.parse(stored.value):null;}catch{}
  if(body.op==='commerce-master-update209'){
-  // Initialize a missing copy once; subsequent saves apply only confirmed rows.
-  if(!response)response=await this.commerceMaster209({...body,op:'commerce-master-prepare209'});
+  // A confirmed write must never bootstrap its copy by reading Firestore.
+  if(!validCommerceMaster268(response,aid)||response?.success===false&&body.changes?.some(change=>change.c==='anunciantes'&&change.row)){
+   this.ensureDetail267();
+   const prior=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
+   let detail;try{detail=prior&&JSON.parse(prior.value);}catch{}
+   const root=body.changes?.find(change=>change.c==='anunciantes'&&String(change.id)===aid);
+   const data=root?root.row:sourceStamp119(detail?.source267?.['anunciantes/'+aid])?detail.anunciante:null;
+   if(root&&!root.row)response={success:false,error:'anunciante_no_encontrado'};
+   else if(data&&String(data.id||data.anunciante_id||'')===aid){
+    const report=body.report||{operations:{}},env=observeKv117(this.env,report);
+    const [admin,sites]=await Promise.all([
+     roleActor192(env,{kind:'version267',collection:'anunciantes_administracion',id:aid}),
+     roleActor192(env,{kind:'publication-relations267',collection:'anunciantes_sedes',id:aid})]);
+    if(!admin.doc||!sourceStamp119(admin.updateTime)||!Array.isArray(sites)||sites.length>500)throw httpError('La copia privada requiere preparación.',503);
+    response=await commercePanelDataV3({db:{get:async c=>c==='anunciantes'?data:admin.doc,queryEqual:async()=>sites,listCollection:async()=>[]},advertiserId:aid,catalogs:{}});
+   }else{
+    await this.requestCommercePreparation209(aid);
+    throw Object.assign(Error('La copia privada requiere preparación.'),{code:'COMMERCE_COPY_PREPARING'});
+   }
+  }
   for(const change of body.changes||[]){
    const row=change.row;
    if(change.c==='anunciantes'&&String(change.id)===aid){
@@ -20107,17 +20135,18 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
    }
   }
  }else if(body.op==='commerce-master-read209'){
-  if(response)return response;
+  if(validCommerceMaster268(response,aid))return response;
   await this.requestCommercePreparation209(aid);
   throw Object.assign(Error('Estamos preparando los datos del anuncio por primera vez. La carga continuará automáticamente.'),{code:'COMMERCE_COPY_PREPARING'});
  }else if(body.op==='commerce-master-prepare209'){
-  if(response)return response;
+  if(validCommerceMaster268(response,aid))return response;
   const report=body.report||{operations:{}};
   const scoped=requestCache121(observeKv117(this.env,report),report);
   const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
   const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report);
   response=await commercePanelDataV3({db,advertiserId:aid,catalogs:{}});
   await db.flushLoginCache();
+  if(!validCommerceMaster268(response,aid))throw httpError('No se confirmó una copia comercial íntegra.',503);
  }else throw Error('Operación de copia inválida.');
  const encoded=JSON.stringify(response);
  if(!stored||stored.value!==encoded)this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
@@ -20127,7 +20156,7 @@ GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDComm
  /** @type {GLDReport228} */
  const report={operations:{}};
  try{
-  if(body.op!=='commerce-master-read209')await this.repairGuide132();
+  if(body.op==='commerce-master-update209'&&await this.guideJob132())throw Object.assign(Error('La recuperación de la ficha sigue programada.'),{code:'COMMERCE_COPY_PREPARING'});
   else if(Number(WORKER_VERSION)<232&&await this.guideJob132())throw Object.assign(Error('Se está recuperando el último guardado del anuncio.'),{code:'COMMERCE_COPY_PREPARING'});
   const response=await this.commerceMaster209({...body,report});
   return Response.json({response,metrics:this.metrics,operations:report.operations,kv:report.kv});
@@ -20166,11 +20195,11 @@ GldPublicCache119.prototype.runCommercePreparation209=async function(){
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_preparation209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/prepare',operations:{},status:500};
  try{
-  await this.repairGuide132();
   if(job.commerce!==false){
    await this.commerceMaster209({op:'commerce-master-prepare209',aid:job.aid,report});
    job.commerce=false;await this.state.storage.put('commerce-preparation209',job);
   }
+  await this.repairGuide132();
   if(job.adminDetail){
    const result=await this.ghDetail204({op:'gh-detail-prepare204',aid:job.aid});
    const prepared=await result.json();
