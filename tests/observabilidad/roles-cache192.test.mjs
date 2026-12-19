@@ -2043,3 +2043,32 @@ test('267: recuperación de cuenta conserva el diario hasta confirmar autenticac
  assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
  const n=h.calls.length;await h.alarm();assert.equal(h.calls.length,n);
 });
+
+test('267: autoridad íntegra de relaciones históricas, revisiones y movimientos sin lectura ordinaria',async t=>{
+ const h=setupRoles192(t,worker,true);
+ const kinds=[['publicidad_segmentacion','publicidad_id'],['publicidad_media','publicidad_id'],['evento_programacion','evento_id'],['actividad_horarios','actividad_id']];
+ for(const [c,field] of kinds)h.rows[c]=new Map([['R',{id:'R',[field]:'A',ciudad_id:'DOL',activo:true,texto:'preservar'}]]);
+ const run=body=>worker.roleActor192(h.env,body);
+ const rows=(c,id='A')=>run({kind:'publication-relations267',collection:c,id});
+ await assert.rejects(rows('publicidad_segmentacion'),/recuperación/);
+ await run({kind:'prepare-publication-relations267'});
+ assert.equal(h.calls.length,4);
+ h.restart();assert.deepEqual(await run({kind:'prepare-publication-relations267'}),{ready:true,prepared:false});
+ const n=h.calls.length;
+ for(const [c,field] of kinds){
+  const [prior]=await rows(c);assert.equal(prior.texto,'preservar');
+  const rev=await run({kind:'version267',collection:c,id:'R'});
+  await h.sourceDb.commitPatches([{collection:c,id:'R',patch:{[field]:'B',ciudad_id:'BAL'},options:{updateTime:rev.updateTime}}]);
+  assert.deepEqual(await rows(c),[]);
+  assert.equal((await rows(c,'B'))[0].texto,'preservar');
+  const before=h.writes.length;
+  await assert.rejects(h.sourceDb.commitPatches([{collection:c,id:'R',patch:{ciudad_id:'DOL'},options:{updateTime:rev.updateTime}}]),/cambió/);
+  assert.equal(h.writes.length,before);
+  await h.sourceDb.delete(c,'R');
+  assert.deepEqual(await rows(c,'B'),[]);
+  await h.sourceDb.patch(c,'N',{[field]:'A',ciudad_id:'DOL',activo:true});
+  assert.equal((await rows(c))[0].id,'N');
+ }
+ assert.equal(h.calls.length,n);
+ h.restart();assert.equal((await rows('publicidad_media'))[0].id,'N');
+});
