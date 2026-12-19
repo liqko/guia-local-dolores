@@ -13809,7 +13809,10 @@ function observeDbV41(db, report) {
   if(typeof commit==='function')observed.commitPatches=async entries=>{
    if(!Array.isArray(entries))throw httpError('Lote de operaciones inválido.',400);
    const stats=entries.map(e=>{const operation=e.remove?'delete':'patch',key=operation+':'+e.collection;const stat=report.operations[key]||(report.operations[key]={operation,collection:e.collection,field:'',calls:0,documents_returned:0,failures:0});return stat;});
-   try{const result=await Reflect.apply(commit,db,[entries]);for(const stat of stats)stat.calls++;return result;}catch(error){for(const stat of stats)stat.failures++;throw error;}
+   // Igual que patch/delete individuales: registrar el intento antes de invocar el puerto.
+   // Una respuesta perdida no acredita cero escrituras facturadas.
+   for(const stat of stats)stat.calls++;
+   try{return await Reflect.apply(commit,db,[entries]);}catch(error){for(const stat of stats)stat.failures++;throw error;}
   };
   // El envoltorio conserva el receptor, los argumentos y el resultado de cada método de origen.
   return /** @type {T} */ (/** @type {unknown} */ (observed));
@@ -20279,6 +20282,7 @@ function consumptionBase136(report){
  const {totals}=finishObservationV42(report);
  const kv=report.kv,publicStore=report.public_store,adminStore=report.admin_store126,authStore=report.auth_store201;
  const absent=[];
+ const writeFailures=Object.values(report.operations).filter(stat=>stat.operation==='patch').reduce((n,stat)=>n+stat.failures,0),deleteFailures=Object.values(report.operations).filter(stat=>stat.operation==='delete').reduce((n,stat)=>n+stat.failures,0);
  if(!kv)absent.push('kv-binding');
  if(totals.read_calls||totals.write_calls||totals.delete_calls)absent.push('firestore-billed-operations');
  if(publicStore?.components?.some(c=>c.rows_read===null||c.rows_written===null||c.legacy_gets===null))absent.push('public-store-component');
@@ -20286,7 +20290,7 @@ function consumptionBase136(report){
  /** @template {GLDStoreCounter228|GLDPublicStoreMetrics231} T @param {T|undefined} obj @param {keyof T} key */
  const count=(obj,key)=>obj?obj[key]??null:0;
  return {schema:136,request_id:report.request_id,version:report.worker_version,
-  firestore:{read_calls:totals.read_calls,documents_returned:totals.documents_returned,write_calls:totals.write_calls,delete_calls:totals.delete_calls,billed_reads:totals.read_calls?null:0,billed_writes:totals.write_calls?null:0,billed_deletes:totals.delete_calls?null:0,failures:totals.failures},
+  firestore:{read_calls:totals.read_calls,documents_returned:totals.documents_returned,write_calls:totals.write_calls,delete_calls:totals.delete_calls,write_responses:Math.max(0,totals.write_calls-writeFailures),delete_responses:Math.max(0,totals.delete_calls-deleteFailures),write_failures:writeFailures,delete_failures:deleteFailures,billed_reads:totals.read_calls?null:0,billed_writes:totals.write_calls?null:0,billed_deletes:totals.delete_calls?null:0,failures:totals.failures},
   cloudflare:{worker_requests:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written'),alarm_set_calls:adminStore?.alarm_set_calls??0,alarm_cancel_calls:adminStore?.alarm_cancel_calls??0},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
   coverage:{status:'INCOMPLETO',missing:[...absent,'worker-cpu','durable-object-billed-duration','persistent-storage-size','browser-preflight-and-external-assets'],operation_counters:absent.length?'INCOMPLETO':'REGISTRADOS',scope:'This HTTP response; not the entire browser action or the account invoice.'}};
 }
