@@ -54,8 +54,13 @@ values.set(cityKey,JSON.stringify({version:2,ciudad_id:'D',anunciantes:[card]}))
 values.set(baseKey,JSON.stringify({version:2,anunciante_id:'A',ciudades:['D'],template:card,cards:[card]}));
 // Seed only the already-confirmed private edition. All mutations, alarms and projections
 // go through the production implementation, with real SQLite and simulated provider I/O.
+let roleState,detailState,migrationState;
 class Actor extends GldPublicCache119 {
  async fetch(req){
+  const command=await req.clone().json().catch(()=>({}));
+  if(command.op==='private-roles192')roleState=this.state;
+  if(command.op==='gh-detail-prepare204')detailState=this.state;
+  if(command.op==='commerce-migration-start209')migrationState=this.state;
   if(new URL(req.url).hostname==='private-daily.internal'&&!this.privateDaily195){
    this.privateDaily195=new PrivateDaily195(this.state,this.env);
    const q=(sql,...args)=>this.state.storage.sql.exec(sql,...args);
@@ -104,10 +109,35 @@ function measured(before,after,label){
 try{
  await role({kind:'prepare-relations'});
  await role({kind:'prepare-publication-relations267'});
+ const rs=roleState.storage.sql;
+ rs.exec("DELETE FROM gh_roles192_meta WHERE key=?", 'anunciantes_administracion/A');
+ rs.exec("UPDATE gh_roles192_meta SET value='1' WHERE key='ready:relations192'");
+ let start=allOperations.length;
+ const missing=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'anunciantes_administracion',id:'A'})}));
+ assert.equal(missing.status,503);assert.equal(allOperations.length,start);
+ await role({kind:'prepare-relations'});
+ assert.deepEqual(allOperations.slice(start),[{op:'GET',c:'anunciantes_administracion',id:'A'}]);
+ rs.exec("DELETE FROM gh_roles192_meta WHERE key=?", 'anunciantes_sedes/SED');
+ rs.exec("UPDATE gh_roles192_meta SET value='1' WHERE key='ready:anunciantes_sedes'");
+ start=allOperations.length;
+ await role({kind:'prepare-publication-relations267'});
+ assert.deepEqual(allOperations.slice(start),[{op:'GET',c:'anunciantes_sedes',id:'SED'}]);
+ start=allOperations.length;
+ await role({kind:'prepare-relations'});await role({kind:'prepare-publication-relations267'});
+ assert.equal(allOperations.length,start);
+ log('PASS legacy private revision recovery; targeted reads only; repeated preparation without source access.');
  await role({kind:'commerce267',action:'recover',input:{}});
  await actorCall(aid,'commerce-master.internal',{op:'commerce-master-prepare209',aid:'A'});
  const preparedDetail=await actorCall(aid,'commerce-master.internal',{op:'gh-detail-prepare204',aid:'A'});
  assert.equal(preparedDetail.detail.success,true);assert.ok(preparedDetail.detail.source267['anunciantes/A']);
+ assert.ok(preparedDetail.detail.source267['anunciantes_administracion/A']);assert.ok(preparedDetail.detail.source267['anunciantes_sedes/SED']);
+ const ds=detailState.storage.sql;
+ const incomplete=structuredClone(preparedDetail.detail);delete incomplete.source267['anunciantes_sedes/SED'];
+ ds.exec('UPDATE gh_advertiser_detail204 SET value=? WHERE slot=1',JSON.stringify(incomplete));
+ start=allOperations.length;
+ const restored=await actorCall(aid,'commerce-master.internal',{op:'gh-detail-prepare204',aid:'A',ensure:true});
+ assert.ok(restored.detail.source267['anunciantes_sedes/SED']);assert.equal(allOperations.length,start);
+ log('PASS administrative copy recovery without source access for confirmed profile and seats.');
  await daily({action:'advertisers',input:{id:'A'}});
  // Warm authorization and actual guide city before measuring the sale.
  const body={anunciante_id:'A',operacion_id:'CT_INTEGRAL_267_PRUEBA',nivel:6,ciudades_ids:['D'],funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{}};
@@ -146,4 +176,12 @@ try{
   assert.equal(result.totals.write,result.operations.filter(x=>x.op==='PATCH').length);
  }
  log('PASS integrated sale, restart, recovery, inventory, Guide, territorial index and indirect consumption.');
+ const migration='commerce-migration-v209';
+ await actorCall(migration,'commerce-migration.internal',{op:'commerce-migration-start209'});
+ await migrationState.storage.put('commerce-migration209',{ids:['A'],cursor:1,done:true,attempts:0,adminDetails232:true});
+ start=allOperations.length;
+ const resumed=await actorCall(migration,'commerce-migration.internal',{op:'commerce-migration-start209'});
+ assert.equal(resumed.done,false);assert.equal(resumed.prepared,0);assert.equal(allOperations.length,start);
+ assert.equal((await migrationState.storage.get('commerce-migration209')).recovery268,true);
+ log('PASS legacy done marker invalidated; durable verification cursor initialized without Firestore access.');
 }finally{globalThis.fetch=original;console.log=log;}
