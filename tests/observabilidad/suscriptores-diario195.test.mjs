@@ -742,3 +742,24 @@ test('267: decisión territorial de un anunciante consulta su autoridad comercia
  assert.equal(await w.gldReviewScope189(auth,'ANUNCIANTE',row,'A',read()),false);
  assert.equal(calls,2);
 });
+
+test('267: segmentación heredada se proyecta antes y después del padre sin cambiar su revisión ni sustituir V2',async t=>{
+ const h=setup(t,people);await h.publish();
+ const a='2026-11-12T05:00:00.000000000Z',b='2026-11-12T05:01:00.000000000Z',c='2026-11-12T05:02:00.000000000Z',e='2026-11-12T05:03:00.000000000Z';
+ const row={id:'P',publicidad_id:'P',estado_moderacion:'PENDIENTE'};
+ const send=(changes,scopeChanges=[])=>w.dailySubscribers195(h.env,'sync-inbox',day,{changes,scopeChanges});
+ const scope=(stamp,scope)=>({c:'publicidades',id:'P',stamp,scope});
+ const local={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{PUBLICIDAD:true}}};
+ const view=async()=>w.dailyInboxForAuth195(await h.op('read'),local);
+ await send([],[scope(b,['DOL','BAL'])]);
+ await send([{c:'publicidades',id:'P',row,scope:['DOL'],stamp:a}]);
+ assert.equal((await view()).blocked.length,0);
+ h.restart();await send([],[scope(a,['DOL'])]);assert.equal((await view()).blocked.length,0);
+ await send([],[scope(c,['DOL'])]);assert.equal((await view()).blocked.length,1);
+ const version=await w.dailySubscribers195(h.env,'review-version',day,{key:'publicidades/P'});assert.deepEqual(version,{doc:row,updateTime:a});
+ await send([{c:'publicidades',id:'P',row:{...row,relaciones_version:2,segmentacion:[{ciudad_id:'DOL'}]},scope:['DOL'],stamp:e}]);
+ await send([],[scope('2026-11-12T05:04:00.000000000Z',['BAL'])]);
+ assert.equal((await view()).blocked.length,1);
+ await send([{c:'publicidades',id:'P',row:{...row,estado_moderacion:'APROBADO'},scope:['DOL'],stamp:'2026-11-12T05:05:00.000000000Z'}]);
+ await send([],[scope('2026-11-12T05:06:00.000000000Z',['DOL'])]);assert.equal((await view()).blocked.length,0);
+});

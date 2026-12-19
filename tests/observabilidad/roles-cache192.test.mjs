@@ -2046,8 +2046,22 @@ test('267: recuperación de cuenta conserva el diario hasta confirmar autenticac
  const n=h.calls.length;await h.alarm();assert.equal(h.calls.length,n);
 });
 
+function legacyScopeFixture267(h){
+ const binding=h.env.GLD_PUBLIC_CACHE,changes=[];let fail=false;
+ h.env.GLD_PUBLIC_CACHE={...binding,get(name){
+  if(name!=='city-book-shared-v1')return binding.get(name);
+  return {fetch:async req=>{
+   const body=await req.json();assert.equal(body.action,'sync-inbox');
+   if(fail){fail=false;return Response.json({error:'interrupción de ámbito'},{status:503});}
+   changes.push(...body.input.scopeChanges);
+   return Response.json({value:{success:true},metrics:{rows_read:1,rows_written:1}});
+  }};
+ }};
+ return {changes,fail(){fail=true;}};
+}
 test('267: autoridad íntegra de relaciones históricas, revisiones y movimientos sin lectura ordinaria',async t=>{
  const h=setupRoles192(t,worker,true);
+ const scopes=legacyScopeFixture267(h);
  const kinds=[['publicidad_segmentacion','publicidad_id'],['publicidad_media','publicidad_id'],['evento_programacion','evento_id'],['actividad_horarios','actividad_id']];
  for(const [c,field] of kinds)h.rows[c]=new Map([['R',{id:'R',[field]:'A',ciudad_id:'DOL',activo:true,texto:'preservar'}]]);
  const run=body=>worker.roleActor192(h.env,body);
@@ -2073,6 +2087,8 @@ test('267: autoridad íntegra de relaciones históricas, revisiones y movimiento
  }
  assert.equal(h.calls.length,n);
  h.restart();assert.equal((await rows('publicidad_media'))[0].id,'N');
+ assert.deepEqual(scopes.changes.filter(x=>x.id==='A').map(x=>x.scope),[[],['DOL']]);
+ assert.deepEqual(scopes.changes.filter(x=>x.id==='B').map(x=>x.scope),[['BAL'],[]]);
 });
 
 test('267: revisión de padre rechaza carrera de relación y recuperación por alarma no repite escritura',async t=>{
@@ -2080,6 +2096,7 @@ test('267: revisión de padre rechaza carrera de relación y recuperación por a
  for(const c of ['publicidad_segmentacion','publicidad_media','evento_programacion','actividad_horarios'])h.rows[c]=new Map();
  h.rows.publicidad_segmentacion.set('S',{id:'S',publicidad_id:'P1',ciudad_id:'DOL',activo:true});
  h.rows.publicidades=new Map([['P1',{id:'P1',publicidad_id:'P1',estado_moderacion:'PENDIENTE'}]]);
+ const scopes=legacyScopeFixture267(h);
  const run=body=>worker.roleActor192(h.env,body);
  await run({kind:'prepare-publication-relations267'});
  const snap=()=>run({kind:'publication-relations267',collection:'publicidad_segmentacion',id:'P1',snapshot:true});
@@ -2096,7 +2113,12 @@ test('267: revisión de padre rechaza carrera de relación y recuperación por a
  h.failCommit();await assert.rejects(h.sourceDb.patch('publicidad_segmentacion','S',{ciudad_id:'DOL'}));
  await assert.rejects(snap(),/recuperación/);
  assert(Number.isFinite(h.alarms.at(-1)));
- const after=h.writes.length;h.restart();await h.alarm();
+ const after=h.writes.length;h.restart();scopes.fail();
+ await assert.rejects(h.alarm(),/interrupción de ámbito/);
+ assert.equal(h.writes.length,after);assert.equal(h.calls.length,n+1);
+ assert(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get());
+ h.restart();await h.alarm();
  assert.equal(h.writes.length,after);assert.equal(h.calls.length,n+1);assert.equal(h.alarms.at(-1),null);
  assert.equal((await snap()).rows[0].ciudad_id,'DOL');
+ assert.deepEqual(scopes.changes.map(x=>x.scope),[['BAL'],['DOL']]);
 });

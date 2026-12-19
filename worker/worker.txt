@@ -11607,7 +11607,7 @@ class PrivateRoles192 {
  /** @returns {any} */
  pendingStatus267(){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
-  return marker?JSON.parse(marker.value).find((/** @type {any} */ ref)=>ref.status267):null;
+  return marker?JSON.parse(marker.value).find((/** @type {any} */ ref)=>ref.status267||ref.publication267):null;
  }
  /** @param {string} id @param {GLDRecord228|null} row @param {GLDSourceDb228} db @param {GLDActorEnvironment231} env */
  async prepareStatusProjection267(id,row,db,env){
@@ -11621,13 +11621,16 @@ class PrivateRoles192 {
  }
  /** @param {any} projection */
  finishStatusSource267(projection){
-  if(projection)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([{c:'suscriptores',id:projection.sid,status267:'proyeccion',projection267:projection}]));
+  if(projection){
+   const ref=projection.sid?{c:'suscriptores',id:projection.sid,status267:'proyeccion'}:{c:'publicidad_segmentacion',id:projection.scopes[0].id,publication267:true};
+   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([{...ref,projection267:projection}]));
+  }
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
  }
  async recover(/** @type {GLDSourceDb228} */ db,env=this.env,mode='any'){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,guardOnly267?:boolean}[]} */
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
   const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267||ref.publication267);
   if(mode==='status'&&!status)return;
   if(mode==='no-status'&&status)throw httpError('Hay una proyección privada pendiente de recuperación.',503);
@@ -11640,7 +11643,11 @@ class PrivateRoles192 {
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
   }
-  this.state.storage.transactionSync(()=>{for(const ref of rows){if(ref.guardOnly267)continue;this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.finishStatusSource267(projection);});
+  this.state.storage.transactionSync(()=>{
+   for(const ref of rows){if(ref.guardOnly267)continue;this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}
+   projection=this.withPublicationScopes267(projection,refs,env);
+   this.finishStatusSource267(projection);
+  });
   if(!projection&&refs.some(ref=>ref.publication267)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
  }
  /** @param {GLDSourceDb228} db */
@@ -11729,6 +11736,30 @@ class PrivateRoles192 {
   const key=ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)?'ready:'+c:'ready:relations192';
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key).length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
    throw httpError('La copia privada requiere recuperación.',503);
+ }
+ /** Proyectar únicamente los ámbitos afectados después de confirmar todos los hijos.
+  * @param {any} projection @param {{c:string,id:string,previousParent267?:string}[]} refs @param {GLDActorEnvironment231} env
+  */
+ withPublicationScopes267(projection,refs,env){
+  const parents=new Map();
+  for(const ref of refs){
+   if(ref.c!=='publicidad_segmentacion')continue;
+   const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);
+   if(!stamp)throw httpError('Falta confirmar la revisión de la segmentación.',503);
+   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
+   const row=stored?JSON.parse(stored.value):null;
+   for(const id of new Set([ref.previousParent267,row?.publicidad_id].filter(Boolean).map(String))){
+    if(id.includes('/'))throw httpError('Identidad de publicación inválida.',503);
+    if(stamp>(parents.get(id)||''))parents.set(id,stamp);
+   }
+  }
+  if(!parents.size)return projection;
+  const scopes=[];
+  for(const [id,stamp] of parents){
+   const rows=this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.publicidad_id')=? ORDER BY id",'publicidad_segmentacion',id).map(r=>JSON.parse(r.value));
+   scopes.push({c:'publicidades',id,stamp,scope:reviewRelationCities267(rows)});
+  }
+  return {...(projection||{token:crypto.randomUUID()}),scopes};
  }
  /** @param {string} c @param {string} id */
  async publicationSnapshot267(c,id,withRevision=true){
@@ -11965,12 +11996,14 @@ class PrivateRoles192 {
   }
   // Conservar el documento completo de una relación independiente, incluso
   // cuando el commit de Firestore devuelve solamente el delta.
+  const relationBefore=new Map();
   const relationEntries=body.kind==='commitPatches'?body.entries:body.kind==='patch'||body.kind==='delete'?[body]:[];
   for(const e of relationEntries){
    if(!PUBLICATION_RELATIONS267.has(e.collection))continue;
    this.requirePrivate267(e.collection);
    const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
    const before=stored?JSON.parse(stored.value):null,stamp=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',e.collection+'/'+e.id)[0]?.value;
+   relationBefore.set(e.collection+'/'+e.id,before);
    if(before&&!sourceStamp119(stamp))throw httpError('La relación histórica no tiene revisión confirmada.',503);
    if(e.options?.updateTime&&(!before||e.options.updateTime!==stamp)||before&&e.options?.mustNotExist)throw httpError('La relación cambió.',409);
    if(!before&&(e.options?.mustExist||e.options?.updateTime))throw httpError('La relación no existe.',409);
@@ -11979,9 +12012,13 @@ class PrivateRoles192 {
     e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
    }else e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
   }
-  /** @type {{c:string,id:string,publication267?:boolean,guardOnly267?:boolean}[]} */
+  /** @type {{c:string,id:string,publication267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id),...(PUBLICATION_RELATIONS267.has(e.collection)?{publication267:true}:{})}])).values()];
   if(body.kind==='commitPatches')for(const entry of body.entries)if(entry.relationGuards267?.length)refs.push({c:entry.collection,id:entry.id,publication267:true,guardOnly267:true});
+  for(const ref of refs)if(ref.c==='publicidad_segmentacion'){
+   const previous=relationBefore.get(ref.c+'/'+ref.id)?.publicidad_id;
+   if(previous)ref.previousParent267=String(previous);
+  }
   const statusChange=body.kind==='commitPatches'?body.entries.find(e=>e.collection==='suscriptores'&&e.options?.status267):body.kind==='patch'&&body.collection==='suscriptores'&&body.options?.status267?body:null;
   if(statusChange){
    const ref=refs.find(r=>r.c==='suscriptores'&&r.id===statusChange.id);
@@ -12034,7 +12071,7 @@ class PrivateRoles192 {
   if(statusChange&&statusChange.options.statusActor267.operation!=='restablecer'&&!revoke.has(statusChange.id))await revokeSubscriberSessions(env,statusChange.id);
   // No passwords, request bodies or auth tokens are persisted in the intent.
   const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
-  const statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
+  let statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
    for(const ref of refs)if(ref.c==='suscriptores'){
@@ -12055,6 +12092,7 @@ class PrivateRoles192 {
     // Keep it cold; the next explicit read initializes the complete projection.
    });
    else if(ROLE_SOURCE192.has(body.collection))this.put(body.collection,body.id,body.kind==='delete'?null:value);
+   statusProjection=this.withPublicationScopes267(statusProjection,refs,env);
    this.finishStatusSource267(statusProjection);
   });
   if(recoverablePublication&&!statusProjection&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
@@ -12070,7 +12108,7 @@ class PrivateRoles192 {
   try{
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
-   const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267'].includes(body.kind)||body.kind==='patch'&&body.options?.status267||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267)
+   const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267','prepare-publication-relations267'].includes(body.kind)||body.kind==='patch'&&(body.options?.status267||PUBLICATION_RELATIONS267.has(body.collection))||body.kind==='delete'&&PUBLICATION_RELATIONS267.has(body.collection)||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267||PUBLICATION_RELATIONS267.has(e.collection))
     ?this.pendingStatus267()?.projection267:null;
    return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
   }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
@@ -12104,8 +12142,11 @@ async function roleActor192(env,body,local=null){
  // Las proyecciones externas se confirman fuera de la cola de roles.
  if(result.statusProjection){
   const p=result.statusProjection;
-  if(!p.row)await favoriteProjectionCommand(env,p.sid,{action:'invalidate',deleted:true});
-  await dailySubscribers195(env,'sync-subscriber',undefined,{sid:p.sid,row:p.row,stamp:p.stamp});
+  if(p.sid){
+   if(!p.row)await favoriteProjectionCommand(env,p.sid,{action:'invalidate',deleted:true});
+   await dailySubscribers195(env,'sync-subscriber',undefined,{sid:p.sid,row:p.row,stamp:p.stamp});
+  }
+  if(p.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:p.scopes});
   await roleActor192(env,{kind:'confirm-status267',token:p.token},local);
  }
  return result.value;
@@ -12114,6 +12155,7 @@ async function roleActor192(env,body,local=null){
 function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false){
  const versions=new Map(),relationSnapshots=new Map();
  async function reviewRelations(/** @type {string} */ collection,/** @type {string} */ id){
+  if(!review)return roleActor192(env,{kind:'publication-relations267',collection,id});
   const key=collection+'/'+id;
   if(!relationSnapshots.has(key))relationSnapshots.set(key,await roleActor192(env,{kind:'publication-relations267',collection,id,snapshot:true}));
   const packet=relationSnapshots.get(key);
@@ -14265,7 +14307,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
      const {c,id,row}=change,stamp=sourceStamp119(exactProfile267.get(report)?.[key]);
      if(!stamp)continue;
      const scopeInfo=c==='anunciantes'?scopes.get(id):null;
-     const scope=row?.estado_moderacion==='PENDIENTE'?(c==='anunciantes'?(scopeInfo?.scope??null):await reviewScope267(c,row,()=>cachedPanelRows('publicidad_segmentacion','publicidad_id',id))):[String(row?.ciudad_id||'')];
+     const scope=row?.estado_moderacion==='PENDIENTE'?(c==='anunciantes'?(scopeInfo?.scope??null):await reviewScope267(c,row,()=>db.publicationRelations267?db.publicationRelations267('publicidad_segmentacion',id):cachedPanelRows('publicidad_segmentacion','publicidad_id',id))):[String(row?.ciudad_id||'')];
      inboxUpdates.push({...change,stamp,scope,...(scopeInfo?.stamp?{scopeStamp267:scopeInfo.stamp}:{})});
     }
     if(inboxUpdates.length||scopeChanges.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:inboxUpdates,scopeChanges});
@@ -15667,9 +15709,13 @@ async function reviewScope267(c,row,load){
  const relations=c==='publicidades'&&Number(row.relaciones_version)===2
   ?(Array.isArray(row.segmentacion)?row.segmentacion:null):await load();
  if(!Array.isArray(relations))return null;
- const cities=relations.filter((/** @type {GLDRecord228} */ x)=>x.activo!==false).map((/** @type {GLDRecord228} */ x)=>String(x.ciudad_id||''));
+ const cities=reviewRelationCities267(relations);
  if(c==='anunciantes'&&!cities.length&&row.ciudad_id)return [String(row.ciudad_id)];
- return [...new Set(cities)];
+ return cities;
+}
+/** @param {GLDRecord228[]} rows */
+function reviewRelationCities267(rows){
+ return [...new Set(rows.filter(x=>x.activo!==false).map(x=>String(x.ciudad_id||'')))];
 }
 /** @param {GLDRecord228} auth @param {string} id @param {Pick<GLDSourceDb228,'queryEqual'|'publicationRelations267'>} db */
 async function gldReviewScope189(auth,/** @type {string} */ tipo,/** @type {GLDRecord228} */ row,id,db){
@@ -16298,7 +16344,7 @@ async function prepareReviewRows267(db,report){
 /** @param {(sql:string,...args:any[])=>any[]} query */
 function preparedReviewInbox267(query){
  const inbox={moderation:pendingRows267([],[],[]),blocked:[],adult:[]};
- for(const item of query("SELECT value FROM gh_reviews267 WHERE key<>'@prepared267' AND value<>''"))mergeInbox267(inbox,JSON.parse(item.value));
+ for(const item of query("SELECT value FROM gh_reviews267 WHERE key NOT LIKE '@%' AND value<>''"))mergeInbox267(inbox,JSON.parse(item.value));
  return inbox;
 }
 class PrivateDaily195 {
@@ -16346,8 +16392,15 @@ class PrivateDaily195 {
      if(query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length)return Response.json({value:{ready:true,prepared:false},metrics});
      const env=observeKv117(this.env,report),source=observeDbV41(createDb(env),report),found=await prepareReviewRows267(source,report);
      this.state.storage.transactionSync(()=>{
-      for(const existing of query("SELECT key FROM gh_reviews267 WHERE value<>''"))if(!found.has(String(Reflect.get(existing,'key'))))query("UPDATE gh_reviews267 SET value='' WHERE key=?",String(Reflect.get(existing,'key')));
-      for(const [key,change] of found){const hit=query('SELECT stamp FROM gh_reviews267 WHERE key=?',key)[0];if(hit&&Reflect.get(hit,'stamp')>change.stamp)continue;query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,change.stamp,JSON.stringify(change));}
+      for(const existing of query("SELECT key FROM gh_reviews267 WHERE key NOT LIKE '@%' AND value<>''"))if(!found.has(String(Reflect.get(existing,'key'))))query("UPDATE gh_reviews267 SET value='' WHERE key=?",String(Reflect.get(existing,'key')));
+      for(const [key,change] of found){
+       const hit=query('SELECT stamp FROM gh_reviews267 WHERE key=?',key)[0];if(hit&&Reflect.get(hit,'stamp')>change.stamp)continue;
+       if(change.c==='publicidades'&&Number(change.row?.relaciones_version)!==2){
+        const scope=query('SELECT value FROM gh_reviews267 WHERE key=?','@scope267/'+change.id)[0];
+        if(scope){const p=JSON.parse(scope.value);change.scope=p.scope;change.scopeStamp267=p.stamp;}
+       }
+       query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,change.stamp,JSON.stringify(change));
+      }
       const inbox=preparedReviewInbox267(query);
       updatePrivateEditions267(query,value=>{Object.assign(value.admin.inbox,inbox);value.admin.reviewReady267=true;});
       query('INSERT INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)','@prepared267','1','');
@@ -16367,16 +16420,28 @@ class PrivateDaily195 {
       if(c==='anunciantes'&&prior?.scopeStamp267&&prior.scopeStamp267>sourceStamp119(change.scopeStamp267||stamp)){
        change.scope=prior.scope;change.scopeStamp267=prior.scopeStamp267;
       }
+      if(c==='publicidades'&&Number(row?.relaciones_version)!==2){
+       const saved=query('SELECT value FROM gh_reviews267 WHERE key=?','@scope267/'+id)[0];
+       if(saved){const p=JSON.parse(saved.value);change.scope=p.scope;change.scopeStamp267=p.stamp;}
+      }
       const encoded=inboxPending267(c,row)?JSON.stringify(change):'';
       updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,change));
       query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
      }
      for(const relation of scopeChanges){
       const {c,id,scope,stamp}=relation;
-      if(c!=='anunciantes'||typeof id!=='string'||!id||id.includes('/')||!sourceStamp119(stamp)||scope!==null&&(!Array.isArray(scope)||scope.some(x=>typeof x!=='string')))throw Error('Ámbito privado inválido.');
+      if(!['anunciantes','publicidades'].includes(c)||typeof id!=='string'||!id||id.includes('/')||!sourceStamp119(stamp)||scope!==null&&(!Array.isArray(scope)||scope.some(x=>typeof x!=='string')))throw Error('Ámbito privado inválido.');
+      if(c==='publicidades'){
+       // Guardar también si el padre todavía no entró en la bandeja.
+       // La revisión exacta del padre permanece en su fila original.
+       const scopeKey='@scope267/'+id,saved=query('SELECT stamp FROM gh_reviews267 WHERE key=?',scopeKey)[0];
+       if(saved&&Reflect.get(saved,'stamp')>=stamp)continue;
+       query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',scopeKey,stamp,JSON.stringify({scope,stamp}));
+      }
       const key=c+'/'+id,hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',key)[0];
       if(!hit?.value)continue; // No existe una revisión pendiente.
       const prior=JSON.parse(hit.value);
+      if(c==='publicidades'&&Number(prior.row?.relaciones_version)===2)continue;
       if(prior.scopeStamp267&&prior.scopeStamp267>=stamp)continue;
       const next={...prior,scope,scopeStamp267:stamp};
       updatePrivateEditions267(query,value=>mergeInbox267(value.admin.inbox,next));
@@ -16467,7 +16532,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    // Una preparación que estaba en vuelo nunca vuelve atrás un cambio administrativo confirmado.
    if(reviewsReady)Object.assign(admin,{reviewReady267:true});
    else if(reviewsTable){
-    for(const item of query('SELECT key,value FROM gh_reviews267')){
+    for(const item of query("SELECT key,value FROM gh_reviews267 WHERE key NOT LIKE '@%'")){
      const [c,id]=String(Reflect.get(item,'key')).split('/');
      mergeInbox267(admin.inbox,item.value?JSON.parse(item.value):{c,id,row:null});
     }
