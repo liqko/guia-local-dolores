@@ -35,7 +35,7 @@ function setup(t,rows){
   assert.equal(name,'city-book-shared-v1');return {fetch:req=>actor.fetch(req)};
  }};
  env.GLD_PUBLIC_CACHE=accessBinding201(w,env,env.GLD_PUBLIC_CACHE,t);
- return {env,raw,calls,sql,async syncSupport(){const result=await (await actor.catalogAction245({action:"sync-support"})).json();assert.equal(result.ok,true,result.error);},syncFixed(...args){actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};return actor.syncFixed267(...args);},async publish(){await this.op('stage');await this.op('commit');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
+ return {env,raw,calls,sql,async syncSupport(){const result=await (await actor.catalogAction245({action:"sync-support"})).json();assert.equal(result.ok,true,result.error);},syncFixed(...args){actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};return actor.syncFixed267(...args);},async publish(){await this.op('prepare-current267');return this.op('read');},setClock(n){clock=n;},restart(){actor=new w.GldPublicCache119(state,env);},async op(action,cutoff=Math.floor((Date.now()-4*3600000)/86400000)*86400000+4*3600000){const r=await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action,cutoff})}));const j=await r.json();assert.equal(r.status,200,j.error);return j.value;}};
 }
 const people=[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12',activo:true},{id:'B',nombre:'Bea',fecha_nacimiento:'1980-11-18',activo:true},{id:'C',nombre:'Caro',fecha_nacimiento:'1970-11-19',activo:true},{id:'D',nombre:'Dani',fecha_nacimiento:'2000-11-13',activo:false}];
 test('cumpleaños es una lista de personas de hoy y los seis días siguientes, sin resúmenes de edad',()=>{
@@ -51,38 +51,37 @@ test('ventana de siete días cruza año usando fecha argentina y conserva homón
 test('lectura de edición inexistente no consulta KV ni Firestore ni crea una copia vacía',async t=>{
  const h=setup(t,null);const p=await h.op('read');assert.equal(p.preparado,false);assert.equal(p.results,null);assert.equal(h.calls.length,0);assert.equal(w.birthdayList195(p).total,null);
 });
-test('misma publicación diaria: stage idempotente, commit y reaperturas sin lecturas KV incluso al reiniciar',async t=>{
- const h=setup(t,people);await h.op('stage');assert.equal((await h.op('read')).preparado,false);const preparedReads=h.calls.length;assert(preparedReads>1);
- await h.op('commit');assert.equal((await h.op('read')).results.length,4);
- const repeated=await h.op('stage');assert.equal(h.calls.length,preparedReads);
- assert.deepEqual(repeated,{preparado:true,corte:day});
- const after=Buffer.byteLength(JSON.stringify(repeated));
- const before=Buffer.byteLength(h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(day).value);
- assert(after<before);
- t.diagnostic(JSON.stringify({privateStagePayloadBytes:{before,after}}));
- assert.equal((await h.op('commit')).success,true);
- h.restart();h.setClock(day+10*3600000);await h.op('read');await h.op('read');assert.equal(h.calls.length,preparedReads);
+test('267: preparación privada idempotente, reaperturas y cambio de día sin nuevas consultas',async t=>{
+ const h=setup(t,people);const first=await h.op('prepare-current267');assert.equal(first.prepared,true);const preparedReads=h.calls.length;assert(preparedReads>1);
+ const current=await h.op('read');assert.equal(current.results.length,4);assert.equal(current.corte,first.revision);
+ const repeated=await h.op('prepare-current267');assert.deepEqual(repeated,{success:true,prepared:false,revision:first.revision});assert.equal(h.calls.length,preparedReads);
+ const row=h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(first.revision).value;
+ assert(Buffer.byteLength(JSON.stringify(repeated))<Buffer.byteLength(row));
+ h.restart();h.setClock(day+7*86400000);assert.deepEqual(await h.op('read'),current);assert.equal(h.calls.length,preparedReads);
+ assert.equal(h.sql.prepare('SELECT COUNT(*) n FROM private_subscribers_daily195').get().n,1);
 });
-test('configuración privada: confirmación diferencial inmediata conserva la edición y el corte preparado',async t=>{
- const h=setup(t,people);await h.publish();const before=h.calls.length;
+test('configuración privada: confirmación diferencial inmediata conserva la autoridad al cambiar de día',async t=>{
+ const h=setup(t,people);const initial=await h.publish();const before=h.calls.length;
  h.syncFixed('catalog:categorias',true);
  assert.deepEqual((await h.op('read')).admin.fixed.pending267,['catalog:categorias']);
  const rows=[{categoria_id:'C',nombre:'Nueva',activo:true}];
  h.syncFixed('catalog:categorias',false,{},rows);
- const confirmed=await h.op('read');assert.deepEqual(confirmed.admin.fixed.catalogos.categorias,rows);assert.deepEqual(confirmed.admin.fixed.pending267,[]);assert.equal(confirmed.corte,day);
+ const confirmed=await h.op('read');assert.deepEqual(confirmed.admin.fixed.catalogos.categorias,rows);assert.deepEqual(confirmed.admin.fixed.pending267,[]);assert.equal(confirmed.corte,initial.corte);
  const generation=confirmed.admin.fixed.private_generation267;h.syncFixed('catalog:categorias',false,{},rows);assert.equal((await h.op('read')).admin.fixed.private_generation267,generation);
  assert.equal(h.calls.length,before);
  h.restart();assert.deepEqual((await h.op('read')).admin.fixed.catalogos.categorias,rows);
- h.setClock(day+86400000+1000);await h.op('stage',day+86400000);
+ h.setClock(day+86400000+1000);await h.op('prepare-current267');
  const edited=[{...rows[0],nombre:'Editada'}];h.syncFixed('catalog:categorias',true);h.syncFixed('catalog:categorias',false,{},edited);
- await h.op('commit',day+86400000);assert.deepEqual((await h.op('read')).admin.fixed.catalogos.categorias,edited);
+ assert.deepEqual((await h.op('read')).admin.fixed.catalogos.categorias,edited);assert.equal(h.calls.length,before);
 });
-test('alta o corrección durante el día se incorpora una sola vez en el corte siguiente',async t=>{
- const h=setup(t,people);await h.publish();
- h.raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:[...people,{id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15',activo:true}]}));
- assert.equal((await h.op('read')).results.length,4);await h.publish();assert.equal((await h.op('read')).results.length,4);
- h.setClock(day+86400000+1000);await h.op('stage',day+86400000);assert.equal((await h.op('read')).preparado,false);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results.length,5);
- const n=h.calls.length;await h.op('stage',day+86400000);assert.equal(h.calls.length,n);
+test('267: alta y baja privadas inmediatas, ningún corte reconstruye el listado',async t=>{
+ const h=setup(t,people);const initial=await h.publish();
+ const row={id:'NUEVA',suscriptor_id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15',activo:true};
+ await w.syncSubscriberDirectory195(h.env,null,row);
+ assert.equal((await h.op('read')).results.length,5);
+ const n=h.calls.length;h.setClock(day+86400000+1000);await h.op('prepare-current267');
+ const current=await h.op('read');assert.equal(current.corte,initial.corte);assert.equal(current.results.length,5);assert.equal(h.calls.length,n);
+ await w.syncSubscriberDirectory195(h.env,row,null);assert.equal((await h.op('read')).results.length,4);
 });
 test('267: territorio y suscriptores se proyectan inmediatamente sin esperar al corte ni consultar Firestore',async t=>{
  const h=setup(t,people);await h.publish();
@@ -108,7 +107,7 @@ test('267: territorio y suscriptores se proyectan inmediatamente sin esperar al 
 test('primera migración usa índice privado preparado; las siguientes ediciones reutilizan fechas sin enumerarlo otra vez',async t=>{
  const h=setup(t,[{id:'A',nombre:'Ana'}]);h.raw.set('private:birthdays:ready:v91','{}');h.raw.set('private:birthdays:v91:11-12:A',JSON.stringify({fecha_nacimiento:'1990-11-12'}));
  const first=await h.publish();assert.equal(first.admin.fixed.coeficientes.revision,7);assert(!('cantidad' in first.admin.fixed.coeficientes));assert.equal(first.admin.fixed.coeficientes.configured,false);assert(!('levels' in first.admin.fixed.coeficientes));assert.equal(first.results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
- h.setClock(day+86400000+1000);await h.op('stage',day+86400000);await h.op('commit',day+86400000);assert.equal((await h.op('read')).results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
+ h.setClock(day+86400000+1000);await h.op('prepare-current267');assert.equal((await h.op('read')).results[0].fecha_nacimiento,'1990-11-12');assert.equal(h.calls.filter(x=>x[0]==='list'&&x[1]==='private:birthdays:v91:').length,1);
 });
 test('cambio real alimenta el listado general; repetir sin cambios no vuelve a escribir índices ni toca el índice de cumpleaños',async t=>{
  const h=setup(t,[]);const row={id:'A',suscriptor_id:'A',nombre:'Ana',mail:'ana@example.invalid',fecha_nacimiento:'1990-11-12',activo:true};
@@ -122,16 +121,17 @@ test('datos privados no forman parte del registro de tipos públicos y la consul
 });
 
 test('peticiones simultáneas preparan la edición una vez; fallo previo a publicar no crea una lista vacía',async t=>{
- const h=setup(t,people);await Promise.all([h.op('stage'),h.op('stage')]);const preparedReads=h.calls.length;await h.op('stage');assert.equal(h.calls.length,preparedReads);
- const missing=setup(t,null);t.mock.method(globalThis,'fetch',async()=>{throw Error('Fuente no disponible');});await assert.rejects(missing.op('stage'));assert.equal(missing.sql.prepare('SELECT * FROM private_subscribers_daily195').all().length,0);
+ const h=setup(t,people);await Promise.all([h.op('prepare-current267'),h.op('prepare-current267')]);const preparedReads=h.calls.length;await h.op('prepare-current267');assert.equal(h.calls.length,preparedReads);
+ const missing=setup(t,null);t.mock.method(globalThis,'fetch',async()=>{throw Error('Fuente no disponible');});await assert.rejects(missing.op('prepare-current267'));assert.equal(missing.sql.prepare('SELECT * FROM private_subscribers_daily195').all().length,0);
 });
-test('el mismo protocolo diario read/commit prepara y activa el listado privado sin enviarlo al paquete público',async t=>{
+test('267: protocolo público read/commit no prepara ni activa la autoridad privada',async t=>{
  const h=setup(t,people);h.env.GLD_CITY_BOOK_CAPTURE='1';w.setCityIdentity195ForTest(async()=>true);
  const original=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...original,get(name){const privateStub=original.get(name);return {fetch:async req=>{const b=await req.clone().json();if(b.op==='city-book-checkpoint')return Response.json({cutoff:day});if(b.op==='city-book-recovery-list')return Response.json({jobs:[]});if(b.op==='city-book-commit')return Response.json({success:true});return privateStub.fetch(req);}};}};
  const invoke=async body=>{const request=new Request('https://test.invalid/internal/city-books',{method:'POST',body:JSON.stringify(body)});const r=await dailyCut(request,h.env,{});assert.equal(r.status,200);return r.json();};
  const data=await invoke({op:'read',cutoff:day,publishedCutoff:day,known:[]});assert.equal(data.complete,true);assert(!JSON.stringify(data).includes('Ana'));assert(!JSON.stringify(data).includes('1990-11-12'));assert.equal((await h.op('read')).preparado,false);
- await invoke({op:'commit',cutoff:day});assert.equal((await h.op('read')).results.length,4);
+ await invoke({op:'commit',cutoff:day});assert.equal((await h.op('read')).preparado,false);assert.equal(h.calls.length,0);
+ const initial=await h.publish();const n=h.calls.length;await invoke({op:'read',cutoff:day,publishedCutoff:day,known:[]});await invoke({op:'commit',cutoff:day});assert.deepEqual(await h.op('read'),initial);assert.equal(h.calls.length,n);
 });
 
 test('pantalla muestra nombres y fechas sin pedir datos; una respuesta antigua no se interpreta como lista vacía',async()=>{
@@ -178,17 +178,17 @@ test('revocación de sesión se aplica antes de leer la copia diaria y una contr
 });
 
 
-test('un fallo de la edición privada no bloquea ni deja sin confirmar el libro público; se registra pendiente y el reintento recupera',async t=>{
+test('267: el corte público no toca el almacenamiento privado aunque esté indisponible',async t=>{
  const h=setup(t,people);h.env.GLD_CITY_BOOK_CAPTURE='1';w.setCityIdentity195ForTest(async()=>true);
  const original=h.env.GLD_PUBLIC_CACHE;let failed=true,publicCommits=0;
  h.env.GLD_PUBLIC_CACHE={...original,get(name){const privateStub=original.get(name);return {fetch:async req=>{const b=await req.clone().json();if(b.op==='city-book-checkpoint')return Response.json({cutoff:day});if(b.op==='city-book-recovery-list')return Response.json({jobs:[]});if(b.op==='city-book-commit'){publicCommits++;return Response.json({success:true});}if(failed)throw Error('almacenamiento privado no disponible');return privateStub.fetch(req);}};}};
  const invoke=async op=>{const report={},request=new Request('https://test.invalid/internal/city-books',{method:'POST',body:JSON.stringify({op,cutoff:day,publishedCutoff:day,known:[]})});const r=await dailyCut(request,h.env,report);assert.equal(r.status,200);return report;};
- assert.equal((await invoke('read')).private_daily195.status,'pending');assert.equal((await invoke('commit')).private_daily195.status,'pending');assert.equal(publicCommits,1);assert.equal((await h.op('read')).preparado,false);
- failed=false;assert.equal((await invoke('read')).private_daily195.status,'staged');assert.equal((await invoke('commit')).private_daily195.status,'committed');assert.equal((await h.op('read')).results.length,4);assert.equal(publicCommits,2);
+ assert.equal((await invoke('read')).private_daily195,undefined);assert.equal((await invoke('commit')).private_daily195,undefined);assert.equal(publicCommits,1);assert.equal(h.calls.length,0);
+ failed=false;assert.equal((await h.op('read')).preparado,false);await h.publish();const n=h.calls.length;failed=true;await invoke('read');await invoke('commit');assert.equal(publicCommits,2);assert.equal(h.calls.length,n);
 });
 
 
-test('preparación desde fuentes ausentes usa REST Firestore sólo en el publicador y lo contabiliza; entrada posterior no consulta la fuente',async t=>{
+test('preparación excepcional desde fuentes ausentes usa REST Firestore y lo contabiliza; entrada posterior no consulta la fuente',async t=>{
  const h=setup(t,null);h.env.FIREBASE_PROJECT_ID='fixture-local';w.setSourceToken196ForTest();
  const missing='panel:query:v48:solicitudes_soporte:estado:PENDIENTE';h.raw.delete(missing);h.raw.delete('territorio:admin:v1');h.raw.delete('territorio:public:v1');
  const calls=[];t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(String(input));assert.equal(u.hostname,'firestore.googleapis.com');calls.push({path:u.pathname,body:options?.body?JSON.parse(options.body):null});
@@ -196,10 +196,10 @@ test('preparación desde fuentes ausentes usa REST Firestore sólo en el publica
   if(u.pathname.endsWith('/suscriptores'))return Response.json({documents:[{name:'projects/fixture-local/databases/(default)/documents/suscriptores/A',fields:{suscriptor_id:{stringValue:'A'},nombre:{stringValue:'Ana'},fecha_nacimiento:{stringValue:'1990-11-12'},activo:{booleanValue:true}}}]});
   return Response.json({documents:[]});});
  const report={operations:{}};h.env.__gldRequestReport119=report;
- const staged=await w.dailySubscribers195(h.env,'stage');assert.deepEqual(staged,{preparado:true,corte:day});
+ const staged=await w.dailySubscribers195(h.env,'prepare-current267');assert.equal(staged.prepared,true);
  assert(calls.some(c=>c.body?.structuredQuery?.from[0]?.collectionId==='solicitudes_soporte'));assert(calls.some(c=>c.path.endsWith('/paises')));
  const stats=Object.values(report.operations);assert(stats.some(s=>s.operation==='listCollection'&&s.calls));assert(stats.some(s=>s.operation==='queryEqual'&&s.calls));assert.equal(report.kv.failures,0);
- await h.op('commit');const count=calls.length;const edition=await h.op('read');assert.deepEqual(edition.results.map(row=>row.nombre),['Ana']);await h.op('stage');assert.equal(calls.length,count);assert(h.raw.has(missing));
+ const count=calls.length;const edition=await h.op('read');assert.deepEqual(edition.results.map(row=>row.nombre),['Ana']);await h.op('prepare-current267');assert.equal(calls.length,count);assert(h.raw.has(missing));
 });
 
 test('primer listado antiguo sin fechas ni índice de cumpleaños se migra desde la fuente una vez, no deja Inicio bloqueado',async t=>{
@@ -218,17 +218,17 @@ test('arranque totalmente frío prepara catálogos, territorio, suscriptores y b
   const rows=path==='suscriptores'?[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12'}]:path==='categorias'?[{id:'CAT',categoria_id:'CAT',nombre:'Servicios',activo:true}]:[];
   return Response.json({documents:rows.map(row=>({name:'projects/local/databases/(default)/documents/'+path+'/'+row.id,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,typeof v==='boolean'?{booleanValue:v}:{stringValue:v}]))}))});
  });
- assert.deepEqual(await h.op('stage'),{preparado:true,corte:day});assert.equal(collections.get('suscriptores'),1);
- assert([...collections.values()].every(n=>n===1));await h.op('commit');const calls=[...collections.values()].reduce((a,b)=>a+b,0);
+ assert.equal((await h.op('prepare-current267')).prepared,true);assert.equal(collections.get('suscriptores'),1);
+ assert([...collections.values()].every(n=>n===1));const calls=[...collections.values()].reduce((a,b)=>a+b,0);
  const published=await h.op('read');assert(published.admin.fixed.catalogos.categorias.some(c=>c.nombre==='Servicios'));
- await h.op('stage');assert.equal([...collections.values()].reduce((a,b)=>a+b,0),calls);
+ await h.op('prepare-current267');assert.equal([...collections.values()].reduce((a,b)=>a+b,0),calls);
 });
 
 
 test('fallo real del transporte de una fuente no publica lista vacía y un reintento prepara y confirma sin reconstruir al leer',async t=>{
  const h=setup(t,people);h.raw.delete('panel:query:v48:solicitudes_soporte:estado:PENDIENTE');w.setSourceToken196ForTest();let fail=true,calls=0;
  t.mock.method(globalThis,'fetch',async(input,options)=>{assert(new URL(String(input)).pathname.endsWith(':runQuery'));assert.equal(JSON.parse(options.body).structuredQuery.from[0].collectionId,'solicitudes_soporte');calls++;if(fail)throw Error('Fuente no disponible');return Response.json([]);});
- await assert.rejects(h.op('stage'));assert.equal((await h.op('read')).preparado,false);fail=false;await h.op('stage');await h.op('commit');assert.equal((await h.op('read')).results.length,4);assert.equal(calls,2);await h.op('read');assert.equal(calls,2);
+ await assert.rejects(h.op('prepare-current267'));assert.equal((await h.op('read')).preparado,false);fail=false;await h.op('prepare-current267');assert.equal((await h.op('read')).results.length,4);assert.equal(calls,2);await h.op('read');assert.equal(calls,2);
 });
 
 
@@ -237,62 +237,51 @@ test('ninguna preparación desde pantalla puede crear, publicar ni refrescar una
  await assert.rejects(h.op('initial'));assert.equal(h.calls.length,count);assert.equal(h.sql.prepare('SELECT * FROM private_subscribers_daily195').all().length,0);
  const db=new Proxy({},{get(){throw Error('La pantalla no puede leer la fuente');}});
  await assert.rejects(w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid')),/publicación diaria/);assert.equal(h.calls.length,count);
- await h.op('stage');await assert.rejects(h.op('initial'));assert.equal((await h.op('read')).preparado,false);
- await h.op('commit');const n=h.calls.length;const read=await w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));assert.equal(read.preparado,true);assert.equal(h.calls.length,n);
+ await h.op('prepare-current267');await assert.rejects(h.op('initial'));assert.equal((await h.op('read')).preparado,true);
+ const n=h.calls.length;const read=await w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));assert.equal(read.preparado,true);assert.equal(h.calls.length,n);
  h.setClock(day+86400000+1000);
  const retry=w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));
- if(confirmedOnly)assert.equal((await retry).corte,day);
- else await assert.rejects(retry,/publicación diaria/);
+ assert.equal((await retry).corte,read.corte);
  assert.equal(h.calls.length,n);
 });
 
-test('la recuperación privada respeta la edición del día en Worker 232',async t=>{
- const h=setup(t,people);await h.publish();
- h.raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:[...people,{id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15'}]}));
- await h.op('publish');assert.equal((await h.op('read')).results.length,4);
- if(confirmedOnly){
-  const before=h.calls.length;
-  await assert.rejects(h.op('recover'),/recuperación usa la edición confirmada/);
-  assert.equal(h.calls.length,before);
- }else await h.op('recover');
- const fresh=await h.op('read');const expected=confirmedOnly?4:5;
- assert.equal(fresh.results.length,expected);
- const {suscriptores,anunciantes,ciudades}=fresh.admin.resumen;
- assert.deepEqual({suscriptores,anunciantes,ciudades},{suscriptores:expected,anunciantes:0,ciudades:0});
- const n=h.calls.length;await h.op('read');assert.equal(h.calls.length,n);
+test('267: recuperación autorizada no reconstruye una autoridad privada íntegra ni usa rutas del corte',async t=>{
+ const h=setup(t,people);const initial=await h.publish(),before=h.calls.length;
+ for(const action of ['stage','commit','publish','recover','publish-cut232'])await assert.rejects(h.op(action),/mantenimiento autorizado/);
+ assert.equal((await h.op('prepare-current267')).prepared,false);
+ assert.deepEqual(await h.op('read'),initial);assert.equal(h.calls.length,before);
 });
 
-test('edición anterior conserva el ámbito autorizado de Inicio tras fallar el nuevo corte',async t=>{
- const h=setup(t,people);await h.publish();h.setClock(day+86400000+1000);h.raw.clear();
+test('267: Inicio conserva autoridad vigente y permisos después de varios cortes sin preparación',async t=>{
+ const h=setup(t,people);const initial=await h.publish();h.setClock(day+7*86400000+1000);h.raw.clear();
  t.mock.method(globalThis,'fetch',async()=>{throw Error('Fuente no disponible');});
- await assert.rejects(h.op('publish'));const r=await h.op('read');assert.equal(r.preparado,false);assert.equal(r.results,null);assert.equal(r.ultimo.results.length,4);
+ const n=h.calls.length;const r=await h.op('read');assert.deepEqual(r,initial);assert.equal(h.calls.length,n);
  const top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
- const panel=await w.dailyDashboard195(h.env,top);assert.equal(panel.status,200);const j=await panel.json();assert.equal(j.entrada.pendiente_corte,true);assert.equal(j.entrada.corte,day);
+ const panel=await w.dailyDashboard195(h.env,top);assert.equal(panel.status,200);const j=await panel.json();assert.equal(j.entrada.pendiente_corte,false);assert.equal(j.entrada.corte,initial.corte);
  const local=await w.dailyDashboard195(h.env,{ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{EVENTO:true}}});
  if(!confirmedOnly){assert.equal(local.status,503);return;}
  assert.equal(local.status,200);
  const scoped=await local.json();
- assert.equal(scoped.entrada.corte,day);
- assert.equal(scoped.entrada.pendiente_corte,true);
+ assert.equal(scoped.entrada.corte,initial.corte);
+ assert.equal(scoped.entrada.pendiente_corte,false);
  assert.deepEqual(scoped.entrada.inbox.support.results,[]);
  assert.deepEqual(scoped.entrada.inbox.adult,[]);
  assert.equal(scoped.resumen.suscriptores,'—');
  assert(!Object.hasOwn(scoped.entrada,'fixed'));
  assert(scoped.entrada.territory.ciudades.every(c=>String(c.ciudad_id||c.id)==='DOL'));
 });
-test('una edición incompleta no se confirma y una fila publicada dañada conserva la anterior sin leer fuentes',async t=>{
- const h=setup(t,people);await h.publish();
- const next=day+86400000;h.setClock(next+1000);await h.op('stage');
- const row=h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(next);
- const bad=JSON.parse(row.value);bad.admin.resumen.suscriptores=0;
- const update=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=?,published=? WHERE cutoff=?');
- update.run(JSON.stringify(bad),0,next);
- await assert.rejects(h.op('commit'),/íntegra/);
- update.run(JSON.stringify(bad),1,next);
- const count=h.calls.length;
- const result=await h.op('read');assert.equal(result.ultimo.corte,day);assert.equal(result.ultimo.results.length,4);
- assert.equal(h.calls.length,count);
- await h.op('publish');assert.equal((await h.op('read')).corte,next);
+test('267: una autoridad dañada no entrega un respaldo obsoleto; recuperación explícita y acotada',async t=>{
+ const h=setup(t,people),current=await h.publish();
+ const bad=structuredClone(current);bad.admin.resumen.suscriptores=0;
+ // Conservar un registro histórico válido anterior no autoriza presentarlo como actual.
+ const prior={...current,corte:current.corte-86400000};
+ h.sql.prepare('INSERT INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,1)').run(prior.corte,JSON.stringify(prior));
+ h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?').run(JSON.stringify(bad),current.corte);
+ const count=h.calls.length;assert.equal((await h.op('read')).preparado,false);assert.equal(h.calls.length,count);
+ const top={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ assert.equal((await w.dailyDashboard195(h.env,top)).status,503);
+ h.setClock(day+86400000+1000);assert.equal((await h.op('prepare-current267')).prepared,true);
+ assert.equal((await h.op('read')).results.length,4);
 });
 test('resumen de publicación confirmado se lee de la misma coordinación, sin volver a recorrer las ciudades',async t=>{
  const h=setup(t,people);await h.publish();
@@ -314,7 +303,7 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  const legacy={eventos_vip:7,eventos_free:3,actividades:0,publicidad:11};
  const legacyPacket={...original,admin:{...original.admin,resumen:{...original.admin.resumen,...legacy}}};
  const save=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?');
- save.run(JSON.stringify(legacyPacket),day);
+ save.run(JSON.stringify(legacyPacket),original.corte);
  const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
  const next=day+86400000;
  let n=h.calls.length;
@@ -354,9 +343,9 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  put(next,confirmed);checkCopy(await panel(),legacyPacket);
  put(day,confirmed);
  let j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
- h.setClock(next+1000);j=await panel();assert.equal(j.entrada.pendiente_corte,true);assert.deepEqual(counts(j),confirmed);
- put(day,'{');j=await panel();checkCopy(j,legacyPacket);assert.equal(j.entrada.pendiente_corte,true);
- await h.op('publish');const fresh=await h.op('read');n=h.calls.length;
+ h.setClock(next+1000);j=await panel();assert.equal(j.entrada.pendiente_corte,false);assert.deepEqual(counts(j),confirmed);
+ put(day,'{');j=await panel();checkCopy(j,legacyPacket);assert.equal(j.entrada.pendiente_corte,false);
+ await h.op('prepare-current267');const fresh=await h.op('read');assert.equal(fresh.corte,original.corte);n=h.calls.length;
  put(day,confirmed);j=await panel();
  if(confirmedOnly){assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);}
  else checkCopy(j,fresh);
@@ -365,22 +354,14 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  h.restart();assert.deepEqual(counts(await panel()),confirmed);
 });
 
-test('GH 222: un indicador privado ausente o inválido impide confirmar la edición y conserva los siete anteriores',async t=>{
- const h=setup(t,people),old=await h.publish(),next=day+86400000;
- h.setClock(next+1000);await h.op('stage');
- const row=h.sql.prepare('SELECT value FROM private_subscribers_daily195 WHERE cutoff=?').get(next);
- const update=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=?,published=? WHERE cutoff=?');
- const auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
- for(const key of ['eventos_vip','eventos_free','actividades','publicidad']){
-  for(const badValue of [undefined,null,-1,1.5,'0']){
-   const bad=JSON.parse(row.value);if(badValue===undefined)delete bad.admin.resumen[key];else bad.admin.resumen[key]=badValue;
-   update.run(JSON.stringify(bad),0,next);await assert.rejects(h.op('commit'),/íntegra/);
-   update.run(JSON.stringify(bad),1,next);
-   const n=h.calls.length,panel=await w.dailyDashboard195(h.env,auth),data=await panel.json();
-   assert.equal(panel.status,200);assert.deepEqual(data.resumen,confirmedOnly?Object.fromEntries(Object.entries(old.admin.resumen).filter(([key])=>['suscriptores','anunciantes','ciudades'].includes(key))):old.admin.resumen);assert.equal(data.entrada.pendiente_corte,true);assert.equal(h.calls.length,n);
-  }
+test('267: indicadores públicos inválidos no condicionan la vigencia de los tres indicadores privados',async t=>{
+ const h=setup(t,people),current=await h.publish(),auth={ok:true,rol:'SUPERADMIN_PRINCIPAL',ciudades:[],permisos:{}};
+ const update=h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?');
+ const expected={suscriptores:4,anunciantes:0,ciudades:0};
+ for(const key of ['eventos_vip','eventos_free','actividades','publicidad'])for(const bad of [undefined,null,-1,1.5,'0']){
+  const row=structuredClone(current);row.admin.resumen[key]=bad;update.run(JSON.stringify(row),current.corte);
+  const n=h.calls.length,panel=await w.dailyDashboard195(h.env,auth);assert.equal(panel.status,200);assert.deepEqual((await panel.json()).resumen,expected);assert.equal(h.calls.length,n);
  }
- update.run(row.value,0,next);await h.op('commit');assert.equal((await h.op('read')).corte,next);
 });
 test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consultas',async()=>{
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
@@ -396,18 +377,14 @@ test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consult
  assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],false);
 });
 
-test('el respaldo privado confirmado sobrevive varios cortes omitidos y una copia dañada',async t=>{
- const h=setup(t,people);
- await h.publish();
- const next=day+7*86400000;
- h.setClock(next+1000);
- await h.publish();
- h.sql.prepare('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?').run('{}',next);
- const before=h.calls.length;
- const recovered=await h.op('read');
- assert.equal(recovered.ultimo.corte,day);
- assert.equal(recovered.ultimo.results.length,people.length);
- assert.equal(h.calls.length,before);
+test('267: fila histórica confirmada se mantiene vigente sin cortes ni reconstrucción',async t=>{
+ const h=setup(t,people),first=await h.publish();
+ // La instalación puede heredar la fila fechada al último corte anterior.
+ const legacy={...first,corte:day};
+ h.sql.prepare('UPDATE private_subscribers_daily195 SET cutoff=?,value=? WHERE cutoff=?').run(day,JSON.stringify(legacy),first.corte);
+ const before=h.calls.length;h.setClock(day+30*86400000);h.restart();
+ assert.deepEqual(await h.op('read'),legacy);
+ assert.equal((await h.op('prepare-current267')).prepared,false);assert.equal(h.calls.length,before);
 });
 
 

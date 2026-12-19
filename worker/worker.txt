@@ -16221,24 +16221,6 @@ async function routeAdminPromosV91(ctx){
 // Count the same eligible public records as the public routes, once per daily
 // edition. Deduplicate across city coverage and advertising placements.
 /** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {GLDTerritoryCatalog231|null|undefined} territory */
-async function dailyPublicCounts218(env,report,territory){
- const cities=[...new Set((territory?.ciudades||[]).filter((/** @type {GLDRecord228} */ c)=>c.activa!==false&&c.activo!==false).map((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id||'')).filter((/** @type {string} */ c)=>c&&c!=='VIRTUAL'))];
- const scoped=requestCache121(observeKv117(env,report),report),cache=createCache(coordinatedCities119(scoped,report,true));
- const features=await publicFeatures191(cache),sets={eventos_vip:new Set(),eventos_free:new Set(),actividades:new Set(),publicidad:new Set()};
- const now=Date.now();
- for(const city of cities){
-  for(const [name,spec] of Object.entries(features)){
-   if(name!=='events'&&name!=='activities'&&spec.family!=='ads')continue;
-   const rows=projectionRows228(await projectCityBookRows(spec,city,now,null,cache),spec.field);
-   for(const row of rows){
-    const id=String(row[spec.id]||row.id||'');if(!id)throw Error('Publicación sin identificador.');
-    const group=name==='events'?(String(row.nivel||'').toUpperCase()==='FREE'?'eventos_free':'eventos_vip'):name==='activities'?'actividades':'publicidad';
-    sets[group].add(id);
-   }
-  }
- }
- return Object.fromEntries(Object.entries(sets).map(([key,ids])=>[key,ids.size]));
-}
 /** @type {readonly ['eventos_vip','eventos_free','actividades','publicidad']} */
 const GH_PUBLISHED_GROUPS219=['eventos_vip','eventos_free','actividades','publicidad'];
 /** @typedef {Record<(typeof GH_PUBLISHED_GROUPS219)[number],string[]> & {revision:number}} GLDGhCitySummary231 */
@@ -16313,8 +16295,7 @@ async function prepareEntry195(env,report,subscribers,preparedSource=/** @type {
   row.scope195=await reviewScope267(c,row,()=>c==='anunciantes'?db.cachedPanelRows('anunciantes_sedes','anunciante_id',row.id):db.cachedPanelRows('publicidad_segmentacion','publicidad_id',row.id));
  }
 
- const publicCounts=await dailyPublicCounts218(env,report,territory_public);
- return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length,...publicCounts},inbox,fixed:{...fixed,precios:{...fixed.precios,precios:gldPreciosNormalizar162(fixed.precios.precios)},coeficientes,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183},territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
+ return {resumen:{suscriptores:subscribers.length,anunciantes:advertisers.results.length,ciudades:territory.ciudades.length},inbox,fixed:{...fixed,precios:{...fixed.precios,precios:gldPreciosNormalizar162(fixed.precios.precios)},coeficientes,cobertura_publicidad_destinos:GLD_COBERTURA_DESTINOS183},territory,territory_public,...(recent?.items.length?{recent:recent.items}:{})};
 }
 /** @param {{preparado?:boolean,pendiente_corte?:boolean,admin?:{inbox?:Awaited<ReturnType<typeof prepareInbox195>>}}|null|undefined} packet @param {GLDAdministrativeActions231} auth */
 async function dailyInboxForAuth195(packet,auth){
@@ -16370,12 +16351,9 @@ async function dailyDashboard195(/** @type {GLDActorEnvironment231} */ env,/** @
  const territory=structuredClone(top?packet.admin.territory:packet.admin.territory_public);
  if(!top)territory.ciudades=(territory.ciudades||[]).filter((/** @type {GLDRecord228} */ c)=>auth.ciudades.includes(String(c.ciudad_id||c.id)));
  const {suscriptores,anunciantes,ciudades}=packet.admin.resumen;
- const privateCounts=Object.fromEntries(GH_PUBLISHED_GROUPS219.filter(key=>Number.isSafeInteger(packet.admin.resumen[key])&&packet.admin.resumen[key]>=0).map(key=>[key,packet.admin.resumen[key]]));
- const useConfirmedOnly=Number(WORKER_VERSION)>=232;
- const confirmed=top&&read.public_summary&&(useConfirmedOnly||read.public_summary.cutoff>=packet.corte)?read.public_summary:null;
- const fallback=top&&!useConfirmedOnly&&!confirmed&&GH_PUBLISHED_GROUPS219.every(key=>Object.hasOwn(privateCounts,key));
- const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:fallback?privateCounts:{})}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
- const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null,...(confirmed.recoveredAt===undefined?{}:{publicaciones_recuperado_en:confirmed.recoveredAt})}:fallback?{publicaciones_corte:null,publicaciones_origen:'copia_diaria',publicaciones_preparado_en:packet.preparado_en,publicaciones_corte_copia:packet.corte}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
+ const confirmed=top?read.public_summary:null;
+ const resumen=top?{suscriptores,anunciantes,ciudades,...(confirmed?confirmed.counts:{})}:{suscriptores:'—',anunciantes:inbox.moderation.cantidades.anunciantes,ciudades:auth.ciudades.length};
+ const publicaciones=top?(confirmed?{publicaciones_corte:confirmed.cutoff,publicaciones_origen:'publicacion_confirmada',publicaciones_preparado_en:null,...(confirmed.recoveredAt===undefined?{}:{publicaciones_recuperado_en:confirmed.recoveredAt})}:{publicaciones_corte:null,publicaciones_origen:'incompleto',publicaciones_preparado_en:null}):{publicaciones_corte:null};
  let currentFixed=null,fixedUnavailable=false;
  if(top)try{currentFixed=ghFixedForRole195(await ghFixedFromEdition267(packet,env),auth);}catch(error){if(errorStatus227(error)!==503)throw error;fixedUnavailable=true;}
  return json({success:true,entry_version:195,worker_info:{version:Number(WORKER_VERSION),event_scope_version:1,permission_signal155:true},resumen,gh_fixed_packet_version:top?169:null,functional_settings_version:top?170:null,...(top?{cumpleanos:birthdayList195(packet)}:{}),entrada:{corte:packet.corte,preparado_en:packet.preparado_en,pendiente_corte:false,...publicaciones,inbox,territory,...(top?(currentFixed?{fixed:currentFixed}:{fixed_unavailable:fixedUnavailable}):{})}});
@@ -16395,8 +16373,7 @@ function validPrivateEdition195(value,cutoff){
   Array.isArray(inbox.blocked)&&Array.isArray(inbox.adult)&&Array.isArray(inbox.support?.results)&&
   inbox.support.cantidades?.total===inbox.support.results.length&&
   summary?.suscriptores===value.results.length&&summary?.ciudades===admin.territory.ciudades.length&&
-  Number.isSafeInteger(summary?.anunciantes)&&summary.anunciantes>=0&&
-  GH_PUBLISHED_GROUPS219.every(key=>isQuotaInteger231(Reflect.get(summary??{},key))&&Reflect.get(summary??{},key)>=0);
+  Number.isSafeInteger(summary?.anunciantes)&&summary.anunciantes>=0;
 }
 /** @param {(sql:string,...args:any[])=>any[]} query @param {(value:any)=>void} mutate */
 function updatePrivateEditions267(query,mutate){
@@ -16459,7 +16436,6 @@ class PrivateDaily195 {
   const query=(/** @type {string} */ sql,/** @type {(string | number | undefined)[]} */ ...args)=>{const cursor=this.state.storage.sql.exec(sql,...args),rows=[...cursor];metrics.rows_read+=cursor.rowsRead??rows.length;metrics.rows_written+=cursor.rowsWritten??0;return rows;};
   const decode=(/** @type {{ value: string; cutoff: unknown; }} */ row)=>{try{const value=row&&JSON.parse(row.value);return validPrivateEdition195(value,row?.cutoff)?value:null;}catch{return null;}};
   try{
-   const cutoff=body.cutoff;
    const latest=()=>decode(query('SELECT cutoff,value FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1')[0]);
    if(body.action==='read'||body.action==='read-dashboard'){
     const value=latest();
@@ -16622,7 +16598,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
    const encoded=JSON.stringify(value);if(new TextEncoder().encode(encoded).length>1800000)throw Error('El listado general supera el tamaño seguro. No se publicó una copia incompleta.');
    this.state.storage.transactionSync(()=>{
     query('INSERT INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,1) ON CONFLICT(cutoff) DO UPDATE SET value=excluded.value,published=1',revision,encoded);
-    query('DELETE FROM private_subscribers_daily195 WHERE cutoff<>?',revision);
+    query('DELETE FROM private_subscribers_daily195 WHERE published=0');
    });
    return Response.json({value:{success:true,prepared:true,revision,recovery267:'private-current267'},metrics,kv:report.kv,operations:report.operations});
   }catch(error){return Response.json({error:errorMessage227(error),metrics,kv:report.kv,operations:report.operations},{status:503});}
@@ -16631,7 +16607,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
 }
 const PRIVATE_DAILY_REQUEST195=new WeakMap();
 /** @param {GLDActorEnvironment231} env @param {string} action */
-async function dailySubscribers195(env,action,cutoff=cityBookBoundary(cityBookDay(Date.now())),input=/** @type {GLDRecord228} */ ({})){
+async function dailySubscribers195(env,action,cutoff=undefined,input=/** @type {GLDRecord228} */ ({})){
  if(action==='read'&&env.__gldRequestReport119&&PRIVATE_DAILY_REQUEST195.has(env))return PRIVATE_DAILY_REQUEST195.get(env);
  const work=(async()=>{
   if(!env.GLD_PUBLIC_CACHE)return {preparado:false,results:null};
