@@ -2325,3 +2325,21 @@ test('267: pérdida de invalidación del nuevo anunciante conserva el recibo has
  assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
  assert.equal(h.writes.length,writes);assert.equal(h.calls.length,reads);
 });
+
+test('267: regularización consulta vínculos completos privados tras reinicio, sin origen',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.suscriptor_anunciante.set('REG-A',{id:'REG-A',suscriptor_id:'A',anunciante_id:'ADV',rol:'PROPIETARIO',activo:true});
+ h.rows.suscriptor_anunciante.set('REG-B',{id:'REG-B',suscriptor_id:'B',anunciante_id:'ADV',rol:'MANAGER',activo:true});
+ const fail=async()=>assert.fail('Listado delegado a origen');
+ const db=worker.ghSource267({...h.sourceDb,listCollection:fail},h.env);
+ await assert.rejects(db.listCollection('suscriptor_anunciante'),/recuperación/);
+ await run({kind:'prepare-relations'});
+ const reads=h.calls.length,writes=h.writes.length;
+ const ids=async()=>(await db.listCollection('suscriptor_anunciante')).filter(row=>row.id.startsWith('REG-')).map(row=>row.id);
+ assert.deepEqual(await ids(),['REG-A','REG-B']);
+ h.restart();assert.deepEqual(await ids(),['REG-A','REG-B']);
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
+ h.sql.prepare("INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)").run('pending',JSON.stringify([{c:'suscriptor_anunciante',id:'REG-A'}]));
+ await assert.rejects(db.listCollection('suscriptor_anunciante'),/recuperación/);
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
+});
