@@ -1,4 +1,4 @@
-name: Worker 268 - control focal de copia privada
+name: Worker 269 - controles focales de Hosting
 on:
   push:
     branches: ['fix/hosting-fixtures268-20261219']
@@ -7,22 +7,21 @@ permissions:
 jobs:
   recovery:
     runs-on: ubuntu-latest
-    name: copia
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - test: contrato
+            command: node --test tests/anunciante-formularios/contratos-compartidos.test.mjs
+          - test: copia
+            command: node tests/guia/copia-persistente209.mjs
+          - test: roles
+            command: node tests/guia/verify-panel-roles.mjs
+    name: ${{ matrix.test }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: mkdir -p circuits128
-      - name: Ejecutar copia privada con diagnóstico de la precondición
-        run: |
-          python - <<'PY'
-          from pathlib import Path
-          p=Path('tests/guia/sqlite-namespace.mjs')
-          s=p.read_text()
-          old='counts.calls++;return actors.get(key).fetch(request);'
-          new="""counts.calls++;const b=await request.clone().json().catch(()=>null);const r=await actors.get(key).fetch(request);if(key==='internal-role-directory-v192'&&r.status===409){const entries=b?.entries||[b];console.log('DIAGNOSTIC_PRECONDITION',JSON.stringify({error:await r.clone().json(),entries:entries.filter(e=>e?.collection).map(e=>({collection:e.collection,id:e.id,expected:e.options?.updateTime,authority:states.get(key).storage.sql.exec('SELECT value FROM gh_roles192_meta WHERE key=?',e.collection+'/'+e.id)[0]?.value}))}));}return r;"""
-          assert s.count(old)==1
-          p.write_text(s.replace(old,new))
-          PY
-          node tests/guia/copia-persistente209.mjs
+      - run: ${{ matrix.command }}
