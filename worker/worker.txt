@@ -11683,11 +11683,12 @@ class PrivateRoles192 {
   doc.vinculos_ciudades=Object.fromEntries(Object.keys(row.vinculos_ciudades||{}).map(k=>[k,true]));
   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify({doc,updateTime}));
  }
- /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env */
- revision267(c,id,env){
+ /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env @param {GLDRecord228|null|undefined} [row] */
+ revision267(c,id,env,row){
   if(!VERSIONED_SOURCE267.has(c)&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
   const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119(Object.hasOwn(inboxTypes267,c)?(report&&exactProfile267.get(report)?.[key]):report?.source_versions119?.[key]);
   if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
+  else if(row)throw httpError('Falta confirmar la revisión privada de '+c+'.',503);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
  }
  /** Recuperación excepcional: conservar cada fila confirmada y leer sólo las incompletas.
@@ -11845,11 +11846,11 @@ class PrivateRoles192 {
    rows.push({...ref,row});
   }
   this.state.storage.transactionSync(()=>{
-   for(const ref of rows){if(ref.guardOnly267)continue;if(ref.commerce267){restoreCommerce267(this,ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);continue;}this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}
+   for(const ref of rows){if(ref.guardOnly267)continue;if(ref.commerce267){restoreCommerce267(this,ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);continue;}this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env,ref.row);}
    projection=this.withPublicationScopes267(projection,refs,env);
    this.finishStatusSource267(projection);
   });
-  if(!projection&&refs.some(ref=>ref.publication267||ref.commerce267)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
+  if(!projection&&refs.length&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
  }
  /** @param {string} c @param {string} id @param {GLDRecord228|null} before */
  roleCondition267(c,id,before){
@@ -12043,7 +12044,7 @@ class PrivateRoles192 {
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
   if(body.kind==='recover-status267'){
-   await this.recover(db,env,'status');
+   await this.recover(db,env);
    return {ready:true};
   }
   if(body.kind==='confirm-status267'){
@@ -12176,9 +12177,10 @@ class PrivateRoles192 {
    const record=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
    return {...JSON.parse(stored.value),protectedAccount,linked,mail:record?JSON.parse(record.value)?.mail||'':'',...(linked?{}:{members:this.accountMembers267(sid)})};
   }
-  if(body.kind==='write-admin-assignment'||(body.kind==='snapshot'||body.kind==='subscriber')&&body.preparedOnly267){
-   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)throw httpError('Directorio privado pendiente de recuperación.',503);
-  }else await this.recover(db,env,'no-status');
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length){
+   if(this.state.storage.setAlarm&&(!this.state.storage.getAlarm||await this.state.storage.getAlarm()===null)){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+1000);}
+   throw httpError('Directorio privado pendiente de recuperación.',503);
+  }
   if(body.kind==='write-admin-assignment'){
    const oldRow=this.readAdminAssignment155(body.sid),old=roleAssignment155(oldRow,String(body.patch.perfil||'')),revision=String(body.patch.access_revision),policy=this.readRolePolicy155();
    if(oldRow&&oldRow.rol!=='ADMIN_LOCAL')throw httpError('La cuenta superior está protegida.',403);
@@ -12358,7 +12360,7 @@ class PrivateRoles192 {
   const confirmInventory=inventory?await privateCommerce267(this,db,null,env.__gldRequestReport119,'commit-rights',inventory):null;
   if(inventory)refs.push({c:inventory.collection,id:inventory.id,commerce267:true});
   // Programar antes de persistir la intención: si falla el SQL, la alarma no repite ningún guardado.
-  const recoverablePublication=refs.some(ref=>ref.publication267||ref.commerce267);
+  const recoverablePublication=refs.length>0;
   if((statusChange||recoverablePublication)&&this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify(refs));
   // Relation reads share this queue. A login holding the old generation will
@@ -12379,14 +12381,17 @@ class PrivateRoles192 {
      this.status267(ref.id,e&&!e.remove&&(e.before||e.options?.mustNotExist||prior)?{...(prior?JSON.parse(prior.value).doc:{}),...e.before,...e.patch,...value[body.entries.indexOf(e)]}:null,stamp);
     }else this.status267(ref.id,body.kind==='patch'?value:null,stamp);
    }
-   for(const ref of refs)this.revision267(ref.c,ref.id,env);
+   for(const ref of refs){
+    if(ref.guardOnly267)continue;
+    const row=body.kind==='commitPatches'?value[body.entries.findIndex(e=>e.collection===ref.c&&e.id===ref.id)]:body.kind==='delete'?null:value;
+    this.revision267(ref.c,ref.id,env,row);
+   }
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
     if(e.remove||e.before||e.options?.mustNotExist||ACCOUNT_MEMBERS267.has(e.collection)&&e.patch?.suscriptor_id){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
     const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
-    if(stored)this.put(e.collection,e.id,{...JSON.parse(stored.value),...value[i]});
-    // A partial commit response cannot establish a previously unknown record.
-    // Keep it cold; the next explicit read initializes the complete projection.
+    if(stored&&stored.value!=='null')this.put(e.collection,e.id,{...JSON.parse(stored.value),...value[i]});
+    else if(VERSIONED_SOURCE267.has(e.collection))throw httpError('La proyección privada requiere recuperación de la escritura confirmada.',503);
    });
    else if(ROLE_SOURCE192.has(body.collection))this.put(body.collection,body.id,body.kind==='delete'?null:value);
    statusProjection=this.withPublicationScopes267(statusProjection,refs,env);
@@ -20418,6 +20423,7 @@ GldPublicCache119.prototype.alarm=async function(){
   const env=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:Reflect.get(t,k,t)});
   if(!this.privateRoles192)this.privateRoles192=new PrivateRoles192(this.state,this.env);
   try{await roleActor192(env,{kind:'recover-status267'},this.privateRoles192);report.status=200;}
+  catch(error){report.error=errorMessage227(error);if(this.state.storage.setAlarm)await this.state.storage.setAlarm(Date.now()+(GLD_BUSINESS143.quotaError(error)?86400000:60000));}
   finally{report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;console.log(JSON.stringify(finishObservationV42(report)));}
   return;
  }
