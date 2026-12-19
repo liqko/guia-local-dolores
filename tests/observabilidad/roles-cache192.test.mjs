@@ -2146,3 +2146,22 @@ test('267: biblioteca completa y revisiones por lote desde autoridad confirmada 
  assert.deepEqual(await run({kind:'prepare-publication-records267'}),{ready:true,prepared:false});
  assert.equal(h.calls.length,n);
 });
+
+
+test('267: sedes y ciclos versionados, consulta íntegra y cambios condicionados sin origen',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.anunciantes_sedes.set('S1',{id:'S1',sede_id:'S1',anunciante_id:'A',ciudad_id:'DOL'});
+ h.rows.anunciantes_sedes.set('S2',{id:'S2',sede_id:'S2',anunciante_id:'A',ciudad_id:'BAL'});
+ h.rows.farmacias_ciclos.set('C1',{id:'C1',ciudad_id:'DOL',activo:true});
+ const query=(collection,field,value)=>run({kind:'private-query267',collection,field,value,limit:501});
+ await assert.rejects(query('anunciantes_sedes','anunciante_id','A'),/recuperación/);
+ await run({kind:'prepare-publication-records267'});const reads=h.calls.length;
+ assert.deepEqual((await query('anunciantes_sedes','anunciante_id','A')).map(x=>x.id),['S1','S2']);
+ assert.deepEqual((await query('farmacias_ciclos','ciudad_id','DOL')).map(x=>x.id),['C1']);
+ const v=await run({kind:'version267',collection:'farmacias_ciclos',id:'C1'});
+ await h.sourceDb.patch('farmacias_ciclos','C1',{activo:false},{updateTime:v.updateTime});
+ assert.equal((await run({kind:'version267',collection:'farmacias_ciclos',id:'C1'})).doc.activo,false);
+ await assert.rejects(h.sourceDb.patch('farmacias_ciclos','C1',{activo:true},{updateTime:v.updateTime}),/cambió/);
+ h.restart();assert.equal((await query('farmacias_ciclos','ciudad_id','DOL'))[0].activo,false);
+ assert.equal(h.calls.length,reads);
+});

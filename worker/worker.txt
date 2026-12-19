@@ -1648,7 +1648,7 @@ function firestoreListPage227(page){
 function createDb(env) {
   const publicationVersions = new Map();
   function rememberPublication(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDFirestoreReadDocument231|null} */ doc) {
-    if (PUBLICATION_COLLECTIONS.has(collection)) publicationVersions.set(collection+'/'+id,doc);
+    publicationVersions.set(collection+'/'+id,doc);
     return doc;
   }
   /** @param {GLDSourceMutation231 & {patch?:GLDRecord228}} entry */
@@ -1740,7 +1740,8 @@ function createDb(env) {
     async patch(/** @type {string} */ collection, /** @type {string} */ id4, /** @type {GLDRecord228|null|undefined} */ patch, options = {}) {
       if(!options.fieldPaths&&cityRefs146({collection,patch,options}).length){
         // Con referencia territorial, la escritura pasa por el commit transaccional del cerco.
-        const before=PUBLICATION_COLLECTIONS.has(collection)?undefined:docToJs(await sourceDocument119(collection,id4),id4);
+        const key=collection+'/'+id4;
+        const before=PUBLICATION_COLLECTIONS.has(collection)?undefined:options.mustNotExist||options.newDocument?null:docToJs(publicationVersions.has(key)?publicationVersions.get(key):await sourceDocument119(collection,id4),id4);
         const [row]=await this.commitPatches([{collection,id:id4,patch,options,...(before===undefined?{}:{before})}]);
         return row;
       }
@@ -9847,6 +9848,7 @@ async function adminAdvertiserDetailV2({id,env,report,db}){
  // La capacidad del editor corresponde al código instalado, no a la fecha de la copia.
  const detail={...raw,efemerides_config:efemContract251(raw.administracion),
   ...await ghAdvertisingDetail263(raw,id,db)};
+ if(db.privateRecordAuthority267){detail.sedes=await db.queryEqual('anunciantes_sedes','anunciante_id',id,501);if(detail.sedes.length>500)throw httpError('La ficha requiere una consulta completa de sedes.',503);detail.uso_funcionalidades=await advertiserUsageV62(db,id,detail.administracion);detail.estado_publico=advertiserPublicState155(detail.administracion,detail.anunciante,detail.sedes);}
  if(typeof db.relationshipAuthority192==='function'){
   const ownership=await ownershipSnapshot155(db,id,{write:false});
   const admin=ownership.fence.doc;
@@ -11114,19 +11116,17 @@ async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/*
  const sections=direct?direct.sections:body.accion==='disponibilidad'&&isTopAdmin2(auth)&&body.seccion?[body.seccion]:['GUIA',...Object.values(body.cobertura_funcionalidades||{}).flat()];
  if(new Set(sections).size!==sections.length||sections.some(k=>!Object.hasOwn(adModules255,String(k))))throw httpError('Destinos repetidos o no habilitados.',400);
  const demand=direct?.right||{images:formats.publicidad_imagen||0,own:formats.publicidad_carrusel||0,shorts:formats.publicidad_short||0,legacy:0};
- const output=[],day=argentinaDay155();
+ const output=[],day=argentinaDay155(),now=Date.now();
+ const currentCache=createCache(coordinatedCities119(ctx.env,ctx.report,true)),features=await publicFeatures191(currentCache);
  for(const city of cities){
   const prior=direct?.retained;
   const requested=prior&&(prior.scope?geoMatches260(prior.scope,city,geography):covers255(prior.cities,city))?sections.filter(k=>!covers255(prior.sections,k)):sections;
   if(!requested.length)continue;
-  const stored=await loadConfirmedCityBook232(ctx.env,city,ctx.report,fetch,requested.map(k=>adModules255[k][0]));
-  const book=/** @type {any} */ (stored.book);
-  const current=confirmedVetoAuthority235(ctx.env,ctx.report,city,book,/** @type {any} */ (stored).vetoDeps,Date.now());
   for(const section of requested){
-   const [name,field,id]=adModules255[section],packet=book.modules?.[name];
-   if(!packet?.success||!Array.isArray(packet[field]))throw httpError('Sin tarjetas confirmadas para calcular disponibilidad.',503);
-   const published=projectionRows228(packet,field);
-   const cards=published.length?retainAuthorizedRows232(published,await current(name),id).length:0;
+   const [name,field]=adModules255[section],spec=features[name];
+   if(!spec||!ctx.env.GLD_PUBLIC_CACHE)throw httpError('Sin autoridad privada confirmada para calcular disponibilidad.',503);
+   const packet=await projectCityBookRows(spec,city,now,null,currentCache);
+   const cards=projectionRows228(packet,field).length;
    const rights=ledger.doc.rights.filter((/** @type {any} */ {right:r})=>(!r.end||r.end>=day)&&(r.scope?geoMatches260(r.scope,city,geography):covers255(r.cities,city))&&covers255(r.sections,section));
    output.push({ciudad_id:city,seccion:section,...capacity255(cards,distribution255(fixed.reglas?.reglas?.PUBLICIDAD?.distribucion,section,city),rights,demand,aid)});
   }
@@ -11532,7 +11532,7 @@ const ACCOUNT_MEMBERS267=new Set(['suscriptor_favoritos',SUBSCRIBER_IDENTITIES24
 const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidades','publicidad_id']],['publicidad_media',['publicidades','publicidad_id']],['evento_programacion',['eventos','evento_id']],['actividad_horarios',['actividades','actividad_id']]]);
 // Registros modificables de publicaciones y estado de uso en la autoridad
 // versionada existente. Los listados de presentación son proyecciones.
-const PUBLICATION_RECORDS267=new Set(['publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante']);
+const PUBLICATION_RECORDS267=new Set(['publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','anunciantes_sedes','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','publicidad_cambios']);
 const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267,...PUBLICATION_RELATIONS267.keys(),...PUBLICATION_RECORDS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
 /** @param {GLDRecord228|null|undefined} row */
@@ -11554,6 +11554,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'prepare-publication-records267'}
  * | {kind:'versions267',collection:string,ids:string[]}
  * | {kind:'publication-library267',aid:string}
+ * | {kind:'private-query267',collection:string,field:string,value:unknown,limit:number}
  * | {kind:'publication-relations267',collection:string,id:string,snapshot?:boolean}
  * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
@@ -11888,6 +11889,14 @@ class PrivateRoles192 {
     return {doc:JSON.parse(row.value),updateTime};
    });
    return body.kind==='version267'?result[0]:result;
+  }
+  if(body.kind==='private-query267'){
+   const {collection:c,field,value,limit}=body;
+   if(!PUBLICATION_RECORDS267.has(c)||!['anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id'].includes(field)||!['string','number','boolean'].includes(typeof value)||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
+   this.requirePrivate267(c);
+   const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,?)=? ORDER BY r.id LIMIT ?",c,'$.'+field,value===true?1:value===false?0:value,limit);
+   if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La consulta privada requiere recuperación.',503);
+   return records.map(r=>JSON.parse(r.value));
   }
   if(body.kind==='publication-library267'){
    if(typeof body.aid!=='string'||!body.aid||body.aid.includes('/'))throw httpError('Anunciante inválido.',400);
@@ -12306,9 +12315,10 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
  };
  return {...db,
   publicationRelations267:reviewRelations,
+  privateRecordAuthority267:true,
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
-   if(c==='anunciantes'||guideId&&c==='anunciantes_sedes')return profileVersion(c,id);
+   if(c==='anunciantes')return profileVersion(c,id);
    return VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id);
   },
   async getVersionedMany(/** @type {string} */ c,/** @type {string[]} */ ids){
@@ -12335,8 +12345,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   async get(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&versions.has(c+'/'+id))return versions.get(c+'/'+id).doc;
    if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
-   if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return (await profileVersion(c,id)).doc;
-   if(commercial&&c==='anunciantes')return (await advertiser(id))?.datos??null;
+   if(c==='anunciantes')return commercial?(await advertiser(id))?.datos??null:(await profileVersion(c,id)).doc;
    return db.get(c,id);
   },
   async queryEqual(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=1000){
@@ -12350,12 +12359,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     return rows.rows.slice(0,limit);
    }
    if(c==='publicidades'&&field==='anunciante_id')return (await library(String(value))).slice(0,limit);
-   if(guideId&&c==='anunciantes_sedes'&&field==='anunciante_id'&&value===guideId)return (await profile()).sedes.slice(0,limit);
-   if((commercial||review)&&c==='anunciantes_sedes'&&field==='anunciante_id'){
-    const row=await advertiser(String(value));
-    if(!row||row.sedes.length>=500&&limit>500)throw httpError('La copia no acredita toda la jurisdicción.',403);
-    return row.sedes.slice(0,limit);
-   }
+   if(PUBLICATION_RECORDS267.has(c))return roleActor192(env,{kind:'private-query267',collection:c,field,value,limit});
    return db.queryEqual(c,field,value,limit);
   }
  };
@@ -14293,6 +14297,7 @@ function withPanelCacheV48(db,env,report){
      if(rows.length>limit)throw httpError('La relación excede la capacidad de la consulta.',503);
      return remember(c,rows);
     }
+    if(db.privateRecordAuthority267&&PUBLICATION_RECORDS267.has(c))return remember(c,await db.queryEqual(c,field,value,limit));
     if(!matchesField(c,field)||!trackedQueryValue130(field,value)||Number(limit)!==500){if(report)(report.cache_checks??=[]).push({collection:c,field,cache:"panel",result:"not_supported"});return db.queryEqual(c,field,value,limit);}
     const key=queryKey(c,value,field);
     if(pending.has(key))return copy(await pending.get(key));
@@ -14310,6 +14315,7 @@ function withPanelCacheV48(db,env,report){
   /** @param {{advertiserId?:string}} [scope] */
   async function panelGet(/** @type {string} */ c,/** @type {string} */ id,scope={}){
     const itemKey=c+'/'+text(id);
+    if(db.privateRecordAuthority267&&(VERSIONED_SOURCE267.has(c)||c==='anunciantes'))return directGet();
     if(fields[c]&&known.has(itemKey))return copy(known.get(itemKey));
     if(scope.advertiserId&&matchesField(c,'anunciante_id')){
       const listKey=queryKey(c,scope.advertiserId,'anunciante_id'),packet=await read(listKey);
@@ -14368,7 +14374,7 @@ function withPanelCacheV48(db,env,report){
     }
     known.set(c+'/'+text(id),copy(row));
   }
-async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;}
+async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){if(db.privateRecordAuthority267&&PUBLICATION_RECORDS267.has(c)){const rows=await db.queryEqual(c,field,value,501);if(rows.length>500)throw httpError('La capacidad requiere una consulta completa.',503);return rows;}const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;}
   async function flush(){
     const affected=new Set();
     for(const [key,change]of changes){affected.add(change.key);try{await requiredSave(key,{version:48,...change});}catch(error){if(kv?.delete)await kv.delete(change.key);throw error;}}
@@ -14442,7 +14448,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
           if(id)publicityChildren204.add(String(id));
     for(const pid of publicityChildren204){
       const parentChange=directoryChanges102.get('publicidades/'+pid);
-      const parent=parentChange?parentChange.row:await db.get('publicidades',pid);
+      const parent=parentChange?parentChange.row:(await roleActor192(env,{kind:'version267',collection:'publicidades',id:pid})).doc;
       for(const aid of [parent?.anunciante_id,parentChange?.previousAdvertiser])
         if(aid)detailChanged204.add(String(aid));
     }
@@ -17176,7 +17182,7 @@ function cityBookHistory(previous, day, value, before) {
 /**
  * Columns used by the public cache's SQLite queries.
  * @typedef {{id:string|number,value:string,stamp:string,position:number,slot:number,name:string,deleted:number,published:number,counts:string,book_day:number,book_history:string,day:number,kind:string,city:string,module:string,aid:string,cutoff:number,revision:number,done:number,at:number,source_count:number,fingerprint:string,hash:string,meta:string,metadata:string,body:string,part:number,path:string,veto_facts235:string|null}} GLDPublicSqlRow231
- * @typedef {{'commerce-preparation209':GLDCommercePreparation231,'commerce-migration209':{ids:string[]|null,cursor:number,done:boolean,attempts:number,last_error?:string,adminDetails232?:boolean,relationsReady192?:boolean,authorizationReady155?:boolean,statusReady267?:boolean,reviewReady267?:boolean,supportReady267?:boolean,publicationRelationsReady267?:boolean,publicationRecordsReady267?:boolean,privateCurrentReady267?:boolean},'guide-intent-v132':GLDGuideJournal231,'business-intent-v143':GLDBusinessJournal231}} GLDPublicStoredRecords231
+ * @typedef {{'commerce-preparation209':GLDCommercePreparation231,'commerce-migration209':{ids:string[]|null,cursor:number,done:boolean,attempts:number,last_error?:string,adminDetails232?:boolean,relationsReady192?:boolean,authorizationReady155?:boolean,statusReady267?:boolean,reviewReady267?:boolean,supportReady267?:boolean,publicationRelationsReady267?:boolean,publicationRecordsReady267?:boolean,privateCurrentReady267?:boolean,extendedRecordsReady267?:boolean},'guide-intent-v132':GLDGuideJournal231,'business-intent-v143':GLDBusinessJournal231}} GLDPublicStoredRecords231
  * @typedef {{<K extends keyof GLDPublicStoredRecords231>(key:K):Promise<GLDPublicStoredRecords231[K]|undefined>,(key:string):Promise<unknown>}} GLDPublicStorageGet231
  * @typedef {{sql:{exec:(statement:string,...args:(string|number|null|undefined)[])=>Iterable<GLDPublicSqlRow231> & {rowsRead?:number,rowsWritten?:number}},transactionSync:(work:()=>void)=>void,get:GLDPublicStorageGet231,getAlarm:()=>Promise<number|null>,put:(key:string,value:unknown)=>Promise<void>,delete:(key:string)=>Promise<boolean>,deleteAlarm:()=>Promise<void>,setAlarm:(at:number)=>Promise<void>}} GLDPublicStorage231
  * @typedef {GLDRequestEnvironment231 & {GLD_PUBLIC_CACHE:GLDActorNamespace231,GLD_CACHE_KV:GLDKvNamespace231 & Required<Pick<GLDKvNamespace231,'list'>>}} GLDPublicActorEnv231
@@ -19585,11 +19591,11 @@ GldPublicCache119.prototype.commerceMigrationStart209=async function(){
  // Existing durable initial maintenance; no relation read performs a source query.
  let job=await this.state.storage.get('commerce-migration209');
  if(!job||Number(WORKER_VERSION)>=232&&!job.adminDetails232){job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:Number(WORKER_VERSION)>=232};await this.state.storage.put('commerce-migration209',job);}
- if((!job.done||!job.relationsReady192||!job.authorizationReady155||!job.statusReady267||!job.reviewReady267||!job.supportReady267||!job.publicationRelationsReady267||!job.publicationRecordsReady267||!job.privateCurrentReady267)&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
+ if((!job.done||!job.relationsReady192||!job.authorizationReady155||!job.statusReady267||!job.reviewReady267||!job.supportReady267||!job.publicationRelationsReady267||!job.publicationRecordsReady267||!job.privateCurrentReady267||!job.extendedRecordsReady267)&&await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
  return Response.json({success:true,done:job.done,prepared:job.cursor,total:job.ids?.length??null});
 };
 GldPublicCache119.prototype.commerceMigrationStep209=async function(){
- const job=await this.state.storage.get('commerce-migration209');if(!job||job.done&&job.relationsReady192&&job.authorizationReady155&&job.statusReady267&&job.reviewReady267&&job.supportReady267&&job.publicationRelationsReady267&&job.publicationRecordsReady267&&job.privateCurrentReady267)return;
+ const job=await this.state.storage.get('commerce-migration209');if(!job||job.done&&job.relationsReady192&&job.authorizationReady155&&job.statusReady267&&job.reviewReady267&&job.supportReady267&&job.publicationRelationsReady267&&job.publicationRecordsReady267&&job.privateCurrentReady267&&job.extendedRecordsReady267)return;
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_migration209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/migrate',operations:{},status:500};
  try{
@@ -19609,9 +19615,9 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
    await roleActor192(observeKv117(this.env,report),{kind:'prepare-publication-relations267'});
    job.publicationRelationsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.publicationRecordsReady267){
+  if(!job.publicationRecordsReady267||!job.extendedRecordsReady267){
    await roleActor192(observeKv117(this.env,report),{kind:'prepare-publication-records267'});
-   job.publicationRecordsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
+   job.publicationRecordsReady267=true;job.extendedRecordsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
   if(!job.reviewReady267){
    await dailySubscribers195(observeKv117(this.env,report),'prepare-reviews267');
