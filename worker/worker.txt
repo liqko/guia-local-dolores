@@ -1753,13 +1753,12 @@ function createDb(env) {
       else if (mustExist) qs.set("currentDocument.exists", "true");
       if (mustNotExist) qs.set("currentDocument.exists", "false");
       const fields=Object.fromEntries(Object.entries(clean2).map(([k,v])=>[k,toFs(v)]));
-      const previous210=['anunciantes_sedes','suscriptor_anunciante','promos','eventos','actividades','publicidades','farmacias_ciclos','publicidad_media','publicidad_segmentacion'].includes(collection)&&!clean2.anunciante_id
-        ?(Object.hasOwn(entry,'before')?entry.before:docToJs(await sourceDocument119(collection,id4),id4)):null;
       const d = firestoreListDocument227(await request(env, `${encodeURIComponent(collection)}/${encodeURIComponent(id4)}?${qs}`, { method: "PATCH", body: { fields } }));
       rememberPublication(collection,id4,d);
-      await invalidateGhDetailsFromWrites210(env,[{collection,id:id4,patch:clean2,before:previous210}]);
-      noteSource119(env,collection,id4,docToJs(d,id4),'updateTime' in d?d.updateTime:undefined);
-      return docToJs(d, id4);
+      const row=docToJs(d,id4);
+      await invalidateGhDetailsFromWrites210(env,[{collection,id:id4,patch:clean2,before:entry.before,row}]);
+      noteSource119(env,collection,id4,row,'updateTime' in d?d.updateTime:undefined);
+      return row;
     },
     async delete(/** @type {string} */ collection, /** @type {string} */ id4, { mustExist = false, updateTime = /** @type {string|null} */ (null) } = {}) {
       if(env.GLD_PUBLIC_CACHE||PUBLICATION_COLLECTIONS.has(collection)){
@@ -1862,14 +1861,13 @@ async function invalidateGhDetailsFromWrites210(env,entries){
   if(c==='suscriptores'&&id)ownerSubscribers.add(id);
  }
  if(ownerSubscribers.size||publicityIds.size){
-  const source=createDb(env);
-  for(const pid of publicityIds){
-   const piece=/** @type {any} */ (await source.get('publicidades',pid));
-   if(piece?.anunciante_id)byAdvertiser.add(String(piece.anunciante_id));
+  if(publicityIds.size){
+   const versions=await roleActor192(env,{kind:'versions267',collection:'publicidades',ids:[...publicityIds]});
+   for(const v of versions)if(v.doc?.anunciante_id)byAdvertiser.add(String(v.doc.anunciante_id));
   }
   for(const sid of ownerSubscribers){
-   const relations=/** @type {any[]} */ (await source.queryEqual('suscriptor_anunciante','suscriptor_id',sid,500));
-   for(const row of relations||[])if(row?.anunciante_id)byAdvertiser.add(String(row.anunciante_id));
+   const relations=await roleActor192(env,{kind:'read-relations',sid});
+   for(const row of relations.rows||[])if(row?.anunciante_id)byAdvertiser.add(String(row.anunciante_id));
   }
  }
  // La primera invalidación efectiva basta por anunciante y solicitud.
@@ -12219,7 +12217,6 @@ async function roleActor192(env,body,local=null){
   for(const [key,stamp] of Object.entries(result.profiles267||{}))profileStamp267(report,key,String(stamp));
  }
  if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status,code:result.code});
- if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
  // Las proyecciones externas se confirman fuera de la cola de roles.
  if(result.statusProjection){
   const p=result.statusProjection;
@@ -12230,6 +12227,7 @@ async function roleActor192(env,body,local=null){
   if(p.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:p.scopes});
   await roleActor192(env,{kind:'confirm-status267',token:p.token},local);
  }
+ if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
  return result.value;
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
