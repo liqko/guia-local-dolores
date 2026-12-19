@@ -12912,7 +12912,8 @@ async function resolvePendingV3({ db, cache, env, auth, tipo, id: id4, decision,
     if(modo==="RECLAMAR"&&dec==="APROBAR"&&String(verificacion).trim().length<20)throw httpError("Registrá cómo verificaste la titularidad antes de aprobar el reclamo.",400);
     if(modo==="RECLAMAR"&&!isTopAdmin2(auth))throw httpError("Los reclamos de titularidad los resuelve Gran Hermano con acceso general.",403);
     if(auth.rol==="ADMIN_LOCAL" && modo==="RECLAMAR"){
-      const index=await cache.get(ADMIN_ADVERTISERS_KEY)||{};
+      const directory=Reflect.get(cache,'advertiserDirectory267');
+      const index=directory?await directory({id:String(req.anunciante_id||'')}):await cache.get(ADMIN_ADVERTISERS_KEY)||{};
       const advertiser=(index.results||[]).find((/** @type {GLDRecord228} */ a)=>String(a.id||a.anunciante_id||"")===String(req.anunciante_id||""));
       const cities=adminCityIdsV71(advertiser?.ciudad_ids);
       if(!cities.length){throw httpError("La ciudad del anunciante no está comprobada. Este reclamo requiere un superadministrador.",403);}
@@ -15637,15 +15638,16 @@ async function routeModeratorsV72(ctx){
   if(path==="/superadmin/free-event-exceptions"){
     if(!["SUPERADMIN_PRINCIPAL","ADMIN_LOCAL"].includes(auth.rol))return json({success:false,message:"Sin permiso para administrar excepciones."},403);
     if(auth.rol==="ADMIN_LOCAL"&&!moderatorAllowsV72(auth,"EVENTO"))return json({success:false,message:"No tenés permiso para moderar eventos."},403);
-    /** @type {{results?: any[]}} */
-    const index=await cache.get(ADMIN_ADVERTISERS_KEY);
-    if(!Array.isArray(index?.results))return json({success:false,message:"El listado de anunciantes no está preparado. Solicitá su actualización a Gran Hermano."},503);
-    const allowed=index.results.filter(row=>auth.rol!=="ADMIN_LOCAL"||(row.ciudad_ids?.length&&row.ciudad_ids.every((/** @type {unknown} */ city)=>adminCityIdsV71(auth.ciudades).includes(String(city)))));
     const aid=String(url.searchParams.get('anunciante_id')||'').trim();
-    if(request.method==="GET"&&!aid)return json({success:true,results:allowed.map(row=>({id:row.id,nombre:row.nombre,ciudad_ids:row.ciudad_ids}))});
     /** @type {{anunciante_id?:unknown,sin_limites?:boolean}} */
     let body={};if(request.method==="POST"){try{body=await request.json();if(!body||typeof body!=="object"||Array.isArray(body))throw Error("Solicitud inválida.");}catch{return json({success:false,message:"Solicitud inválida."},400);}}
     const target=aid||String(body.anunciante_id||'').trim();
+    const directory=Reflect.get(cache,'advertiserDirectory267');
+    /** @type {{results?: any[]}} */
+    const index=directory&&(target||request.method!=="GET")?await directory({id:target}):await cache.get(ADMIN_ADVERTISERS_KEY);
+    if(!Array.isArray(index?.results))return json({success:false,message:"El listado de anunciantes no está preparado. Solicitá su actualización a Gran Hermano."},503);
+    const allowed=index.results.filter(row=>auth.rol!=="ADMIN_LOCAL"||(row.ciudad_ids?.length&&row.ciudad_ids.every((/** @type {unknown} */ city)=>adminCityIdsV71(auth.ciudades).includes(String(city)))));
+    if(request.method==="GET"&&!aid)return json({success:true,results:allowed.map(row=>({id:row.id,nombre:row.nombre,ciudad_ids:row.ciudad_ids}))});
     if(!allowed.some(row=>String(row.id)===target))return json({success:false,message:"El anunciante no pertenece a tu ámbito autorizado."},403);
     if(!['GET','POST'].includes(request.method))return json({success:false,message:"Operación no disponible."},405);
     if(request.method==='POST'&&auth.rol==='ADMIN_LOCAL'){
@@ -16622,7 +16624,9 @@ class PrivateDaily195 {
     const head=privateHead267(query,true),changes=body.input?.changes;
     if(!head?.layout267)return Response.json({value:{prepared:false,needs_rebuild:true},metrics});
     if(!changes){
-     const results=sortByName(query('SELECT value FROM gh_advertisers267').map(r=>JSON.parse(r.value)));
+     const target=body.input?.id;
+     const rows=target===undefined?query('SELECT value FROM gh_advertisers267'):query('SELECT value FROM gh_advertisers267 WHERE id=?',String(target));
+     const results=sortByName(rows.map(r=>JSON.parse(r.value)));
      return Response.json({value:{prepared:true,version:2,results},metrics});
     }
     if(!Array.isArray(changes))throw Error('Cambios de anunciantes inválidos.');

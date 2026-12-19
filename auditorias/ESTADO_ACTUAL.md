@@ -1,6 +1,8 @@
+Continuidad 267 sobre bc6d7c67. Consulta por ID en reclamos y excepciones de Eventos Free. Pendiente validar ID existente y ausente, diagnóstico y recuperación indirecta. Controles anteriores vigentes para lo no afectado.
+
 ## 19/12/2026 — Worker 267 · proyecciones privadas por registro · probado localmente
 
-Rama `fix/gh-arquitectura-transversal-20261218`. Base `1d50eb00`, con `81748c89` intacto en el historial. Cambios locales `40218209` y `88d3a68b`. Blob de `worker/worker.txt` verificado `c3c04435769017db1b70c9423ac2cc1e41ca1459`. Main observado `43d57509`, Worker 266 en el repositorio. Sin cambios en directrices, definiciones de Publicidad ni Paso 4. Sin envío, integración, instalación ni publicación. No se consultó la versión instalada.
+Rama `fix/gh-arquitectura-transversal-20261218`. Base `1d50eb00`, con `81748c89` intacto en el historial. Cambios respaldados en GitHub `40218209` y `88d3a68b`. Blob de `worker/worker.txt` verificado `c3c04435769017db1b70c9423ac2cc1e41ca1459`. Main observado `43d57509`, Worker 266 en el repositorio. Sin cambios en directrices, definiciones de Publicidad ni Paso 4. Sin integración, instalación ni publicación. No se consultó la versión instalada.
 
 - La ficha y las revisiones de GH usan los registros privados. Se añadieron las consultas de Efemérides, Empleo y Soporte y la comprobación de biblioteca dentro de la cola de roles. Se ensayaron la moderación con cambio de sede, la cotización y el cierre ante variación de capacidad, la repetición de contratos históricos y la rectificación concurrente.
 - El cerco territorial recibe el documento y la revisión confirmados o la precondición de alta. Se comprobó el rechazo sin revisión, el conflicto, la máscara anidada con vínculos ajenos y la carrera entre roles y cierre territorial. La prueba concurrente finalizó con una escritura, sin batchGet y con una lectura de recuperación.
