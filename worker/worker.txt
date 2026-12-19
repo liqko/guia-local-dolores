@@ -11590,7 +11590,7 @@ async function gldCerrarContrato185(ctx){
  }
  catch(e){return json({success:false,message:'No se confirmó la contratación. La ficha pudo cambiar: '+errorMessage227(e)},409)}
  // Mantener proyecciones existentes: reutilizar el mismo registro efectivo.
- await projectAdvertiserAdmin155({db,cache,aid,doc:saved||{...previous,...patch},extra:patch});
+ await projectAdvertiserAdmin155({db,cache,aid,doc:saved||{...previous,...patch},extra:patch,canonicalAdvertiser267:check});
  await GLD_BUSINESS143.restoreContract({admin:saved,cache,aid});
  return json({success:true,updated:true,contratacion:contracted,importe:contracted.importe,
   revision_comercial:await commercialRevisionInternal(saved),firestore_writes:ledger?2:1});
@@ -20291,7 +20291,7 @@ GldPublicCache119.prototype.repairGuide132=async function(){
   await syncAdvertiserIndexV2({db:source,cache,advertiserId:job.aid,confirmed});
   await db.flushLoginCache();
   await this.finishGuide132(sourceMatches132);report.status=200;
- }finally{delete report.source_versions119;delete report.source_parents119;console.log(JSON.stringify(finishObservationV42(report)));}
+ }finally{delete report.source_versions119;delete report.source_parents119;report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;console.log(JSON.stringify(finishObservationV42(report)));}
 };
 GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,url:string,headers:HeadersInit,body:GLDRecord228}} */ body){
  if((await this.businessState143()).pending){try{await this.repairBusiness143();}catch(error){await this.retryBusiness143(error);return json({success:false,previous_operation_pending:true,code:'PUBLICATION_SYNC_PENDING',message:'Hay una publicación anterior pendiente de sincronización. Este nuevo guardado no se aplicó.'},503);}}
@@ -21123,8 +21123,16 @@ function validityRenew155(admin,rules,at=Date.now()){
  const today=argentinaDay155(at),current=String(admin?.vigencia_hasta||'').trim(),base=current&&current>=today?current:today;
  return {vigencia_hasta:addDays155(base,r.dias),...(!current||current<today?{vigencia_desde:today}:{}),vigencia_regla:{modo:'DIAS',dias:r.dias,origen:'RENOVACION',en:isoAt155(at)}};
 }
-/** @param {GLDSyncPorts231 & {aid:string,doc?:GLDRecord228,extra?:GLDRecord228,guidePatch?:GLDRecord228,indexPatch?:GLDRecord228}} options */
-async function projectAdvertiserAdmin155({db,cache,aid,doc=/** @type {Record<string,unknown>|undefined} */ (undefined),extra={},guidePatch=/** @type {Record<string,unknown>|undefined} */ (undefined),indexPatch=/** @type {Record<string,unknown>|undefined} */ (undefined)}){
+/** @param {GLDSyncPorts231 & {aid:string,doc?:GLDRecord228,extra?:GLDRecord228,guidePatch?:GLDRecord228,indexPatch?:GLDRecord228,canonicalAdvertiser267?:GLDRecord228}} options */
+async function projectAdvertiserAdmin155({db,cache,aid,doc=/** @type {Record<string,unknown>|undefined} */ (undefined),extra={},guidePatch=/** @type {Record<string,unknown>|undefined} */ (undefined),indexPatch=/** @type {Record<string,unknown>|undefined} */ (undefined),canonicalAdvertiser267=/** @type {GLDRecord228|undefined} */ (undefined)}){
+ if(canonicalAdvertiser267){
+  // El cierre y su recuperación producen exactamente la misma tarjeta bajo
+  // una misma revisión; no relajar el cerco de conflictos de la Guía.
+  const confirmed={advertiser:canonicalAdvertiser267,admin:doc||null,sedes:await db.queryEqual('anunciantes_sedes','anunciante_id',aid,500)};
+  await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed});
+  await syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed});
+  return;
+ }
  const motivo=doc?.inactivo_motivo||'';
  const [guide,index]=await Promise.all([patchGuideAdminFieldsV2({cache,advertiserId:aid,patch:guidePatch||{...extra,inactivo_motivo:motivo,vigente_hasta:publicValidity155(doc)}}),patchAdvertiserIndexCommercialV2({cache,advertiserId:aid,patch:indexPatch||{...extra,inactivo_motivo:motivo,vigencia_hasta:publicValidity155(doc)}})]);
  if(guide?.needs_full_sync||index?.needs_rebuild)await Promise.all([guide?.needs_full_sync?syncGuideAdvertiserV2({db,cache,advertiserId:aid}):null,index?.needs_rebuild?syncAdvertiserIndexV2({db,cache,advertiserId:aid}):null]);
