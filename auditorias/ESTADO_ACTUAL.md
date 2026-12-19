@@ -1,3 +1,18 @@
+## 19/12/2026 — Usuario · integración y publicación selectiva autorizadas
+
+- Titular autorizó integrar `e9114874`. Conciliado sobre main `c93f86a4` (160 commits concurrentes preservados). Los cinco blobs afectados eran idénticos a la base del candidato; se trasladaron los cinco blobs exactos aprobados, sin repetir controles focales. Se conserva el estado maestro vigente íntegro, incluido Worker 267.
+- Publicación selectiva: apariencia, Carcasa, Inicio, Nuestro ecosistema y Suscriptores; derivados inmutables únicamente según el publicador vigente. Verificación de Hosting y recorrido autenticado pendientes.
+
+## 19/12/2026 — Usuario · identidad visual, contraste y acciones de ciudad
+
+- Base main `a098248911aa8831ef4bdcad5ef09be60271420c`; rama `fix/usuario-contraste-identidad-20261219`; código `f73ff8beb42c19d4c06fb0edf2c8d153f711d2e1`. Paleta oficial fijada por el titular: amarillo #F1EE8D, coral #ED9E77, verde agua #53A6A9.
+- Apariencia: tokens compartidos de identidad, superficie de aviso, texto, error y acciones. Carcasa: fondo amarillo, acción habitual coral, favorita verde agua, texto oscuro y oscurecimiento visual del entorno. Se preserva la capa sobre el menú y bloqueo de carga. Inicio y Nuestro ecosistema: corrección de los pares cromáticos detectados, títulos adaptados al tema y textos legibles. No se modifica navegación de estas dos páginas.
+- Desde Mi cuenta, la navegación reutiliza el conjunto de favoritas ya consultado y lo transmite en el marcador territorial existente, asociado a cuenta y ciudad destino. El aviso omite «Agregar a favoritas» si esa pertenencia está confirmada; elimina su manejador y redistribuye las acciones. No crea caché ni consulta adicional. Para otros ingresos sin pertenencia conocida se mantiene la acción disponible; no se presume el estado de favoritos.
+- Se sustituye la duplicación de las dos rutinas de guardado de Carcasa por un único manejador de solicitud, error, bloqueo y cierre. Se preservan los contratos de escritura originales y la omisión sin escrituras.
+- 17/17 controles focales aprobados: sintaxis de cinco archivos, lógica simulada del aviso (favorita conocida, nueva favorita, cambiar habitual, omisión, destino/cuenta distintos, reapertura, error y supresiones vigentes), transferencia del conjunto de favoritas y preservación literal de scripts de Inicio/Ecosistema. 11 pares de colores calculados, todos ≥4,5:1; amarillo/texto 11,26:1, coral/texto 6,33:1, verde agua/texto 4,80:1. Son verificaciones estáticas y simuladas, no auditoría WCAG integral ni prueba de navegador productivo. CI remoto aún no ejecutado.
+- Sin integración ni publicación; únicamente cinco archivos de plataforma y este registro. Worker, Gran Hermano y Publicidad sin cambios. Publicación selectiva requiere autorización expresa e incluir recurso de apariencia vigente y su derivado inmutable conforme al publicador existente.
+
+
 ## 19/12/2026 — Worker 267 · integrado y autoridades privadas preparadas · cierre productivo ABIERTO
 
 - Titular confirmó instalación y cotejo de `5c6206e1df54391736ee84cedf8c4e0305e83cc8` (blob `08dd981de8c8d7ef097c11e2673537cc67875a44`). PR [178](https://github.com/liqko/guia-local-dolores/pull/178) integrado mediante `7a076d25c9b915edb6420ac937b54650a55c99aa`. Conciliación `98c81c52588dacef6f843634641699ad0c43ffd0` conserva 22 commits concurrentes de main y los cinco archivos de interfaz/pruebas concurrentes byte a byte, más ambas secuencias completas del estado. Blob Worker de main verificado idéntico al instalado. No reinstalación ni nuevas modificaciones productivas. Los cambios históricos de la rama en AGENTS.md/arquitectura se incorporaron tal como existían, sin editarlos en esta intervención.
