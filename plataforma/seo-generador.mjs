@@ -41,6 +41,8 @@ const html = ({title,description,canonical,body,structured,destination}) => '<!d
   '<section class="seo-detalles" aria-label="Información publicada">'+body+'</section>'+
   '</main>'+
   '<footer class="seo-info"><a href="'+escapeHtml(destination)+'">Continuar en Guía Local</a></footer></body></html>';
+// Un único documento de redirección para alias y módulos temporalmente vacíos.
+const redirectHtml=(title,target)=>'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>'+escapeHtml(title)+'</title><link rel="canonical" href="'+escapeHtml(target)+'"><meta http-equiv="refresh" content="0;url='+escapeHtml(target)+'"></head><body><p><a href="'+escapeHtml(target)+'">'+escapeHtml(title)+'</a></p></body></html>';
 const advertiserName=row=>String(row.nombre||row.titulo||row.nombre_sede||row.nombre_ref||'').trim();
 // Las clasificaciones territoriales están resueltas por nombre en la copia pública.
 const flatten=values=>values.flatMap(v=>Array.isArray(v)?v:typeof v==='string'?v.split(';'):v!=null?[v]:[]);
@@ -393,7 +395,7 @@ export async function generarSeoPublico(hostingDir,options={}){
         // Las rutas nominales equivalentes se conservan como alias, excluidas del sitemap.
         for(const alias of group.paths)if(alias!==key&&!groups.has(alias)){
           const target=ORIGIN+'/'+base+'/'+folder+'/'+key+'/';
-          await write(base+'/'+folder+'/'+alias+'/index.html','<!doctype html><html lang="es"><head><meta charset="utf-8"><title>'+escapeHtml(title)+'</title><link rel="canonical" href="'+target+'"><meta http-equiv="refresh" content="0;url='+target+'"></head><body><p><a href="'+target+'">'+escapeHtml(title)+'</a></p></body></html>',false);
+          await write(base+'/'+folder+'/'+alias+'/index.html',redirectHtml(title,target),false);
         }
       }
       const temas=[
@@ -429,11 +431,17 @@ export async function generarSeoPublico(hostingDir,options={}){
     }
     for(const [family,name,segment] of [['events','Eventos','eventos'],['activities','Actividades','actividades'],['promos','Promociones','promociones']]){
       const rows=list(book,family).filter(readable);
-      if(!rows.length)continue;
       const title=name+' en '+town+' | Guía Local';
+      // No perder el acceso a una sección territorial por ausencia temporal de publicaciones.
+      // El destino conserva ciudad y módulo; la ruta vacía no entra al sitemap.
+      if(!rows.length){
+        const target=appLink(city,{seo_destino:segment==='promociones'?'promos':segment});
+        await write(base+'/'+segment+'/index.html',redirectHtml(title,target),false);
+        continue;
+      }
       const description='Descubrí '+name.toLowerCase()+' publicados en '+place+' a través de Guía Local.';
       await add(segment,title,description,'<h1>'+escapeHtml(name+' en '+town)+'</h1><p>'+escapeHtml(description)+'</p>'+
-        (rows.length?publicacionesHtml(rows,family):'<p>Consultá en Guía Local las publicaciones disponibles para esta ciudad.</p>')+'<p><a href="'+appLink(city,{seo_destino:segment==='promociones'?'promos':segment})+'">Abrir '+escapeHtml(name)+' dentro de Guía Local</a></p>');
+        publicacionesHtml(rows,family)+'<p><a href="'+appLink(city,{seo_destino:segment==='promociones'?'promos':segment})+'">Abrir '+escapeHtml(name)+' dentro de Guía Local</a></p>');
     }
     if(sections.length){
       const cityTitle=place+' | Comercios, eventos y servicios | Guía Local';
