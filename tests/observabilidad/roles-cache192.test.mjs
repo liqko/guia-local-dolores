@@ -700,6 +700,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
  await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  await h.sourceDb.prepareRelationshipAuthority192();
  await worker.roleActor192(h.env,{kind:'prepare-status267'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-relations267'});
  const policy=(await h.call('roles')).body;
  const perfil='ADMINISTRADOR',sid='A';
  const priceRow={importe:1000,publico:false,descuento_porcentaje:0,descuento_texto:''};
@@ -756,10 +757,10 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
     return empId;
    }
    if(collection&&['pausar','eliminar','suspender','publicar','restablecer'].includes(verb)){
-    if(collection==='eventos'){h.rows.eventos.set(id,{id,evento_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ev '+city,estado:'PUBLICADO'});h.rows.evento_programacion.set('EP-'+city,{id:'EP-'+city,evento_id:id,ciudad_id:city});}
-    if(collection==='actividades'){h.rows.actividades.set(id,{id,actividad_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ac '+city,estado:'ACTIVA'});h.rows.actividad_horarios.set('AH-'+city,{id:'AH-'+city,actividad_id:id,ciudad_id:city});}
+    if(collection==='eventos'){h.rows.eventos.set(id,{id,evento_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ev '+city,estado:'PUBLICADO'});h.seedPreparedRelation('evento_programacion','EP-'+city,{id:'EP-'+city,evento_id:id,ciudad_id:city});}
+    if(collection==='actividades'){h.rows.actividades.set(id,{id,actividad_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ac '+city,estado:'ACTIVA'});h.seedPreparedRelation('actividad_horarios','AH-'+city,{id:'AH-'+city,actividad_id:id,ciudad_id:city});}
     if(collection==='anunciantes'){h.rows.anunciantes.set(id,{id,anunciante_id:id,nombre:'An '+city,ciudad_id:city,ciudad_ids:[city]});h.rows.anunciantes_sedes.set('SD-'+city,{id:'SD-'+city,anunciante_id:id,ciudad_id:city,activo:true});}
-    if(collection==='publicidades'){h.rows.publicidades.set(id,{id,publicidad_id:id,anunciante_id:'AN-BASE',titulo:'Pu '+city,estado:'ACTIVA'});h.rows.publicidad_segmentacion.set('SG-'+city,{id:'SG-'+city,publicidad_id:id,ciudad_id:city,activo:true});}
+    if(collection==='publicidades'){h.rows.publicidades.set(id,{id,publicidad_id:id,anunciante_id:'AN-BASE',titulo:'Pu '+city,estado:'ACTIVA'});h.seedPreparedRelation('publicidad_segmentacion','SG-'+city,{id:'SG-'+city,publicidad_id:id,ciudad_id:city,activo:true});}
     if(collection==='promos'){h.rows.promos.set(id,{id,promo_id:id,anunciante_id:'AN-BASE',ciudad_id:city,promo:'Pr '+city,estado:'ACTIVA'});}
     if(['publicar','restablecer'].includes(verb))h.rows[collection].get(id).administracion_publicacion={estado:verb==='publicar'?'PAUSADA':'SUSPENDIDA'};
     return id;
@@ -767,12 +768,12 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(collection&&['aprobar','rechazar','modificar'].includes(verb)){
     if(verb==='modificar'||['PROMO','PUBLICIDAD'].includes(tipo)){
      if(tipo==='ANUNCIANTE'){h.rows.anunciantes.set(id,{id,anunciante_id:id,nombre:'An '+city,ciudad_id:city,estado_moderacion:'PENDIENTE'});h.rows.anunciantes_sedes.set('SD-'+city,{id:'SD-'+city,anunciante_id:id,ciudad_id:city,activo:true});}
-     if(tipo==='PUBLICIDAD'){h.rows.publicidades.set(id,{id,publicidad_id:id,anunciante_id:'AN-BASE',titulo:'Pu '+city,estado_moderacion:'PENDIENTE',aprobado:false});h.rows.publicidad_segmentacion.set('SG-'+city,{id:'SG-'+city,publicidad_id:id,ciudad_id:city,activo:true});}
+     if(tipo==='PUBLICIDAD'){h.rows.publicidades.set(id,{id,publicidad_id:id,anunciante_id:'AN-BASE',titulo:'Pu '+city,estado_moderacion:'PENDIENTE',aprobado:false});h.seedPreparedRelation('publicidad_segmentacion','SG-'+city,{id:'SG-'+city,publicidad_id:id,ciudad_id:city,activo:true});}
      if(tipo==='PROMO'){h.rows.promos.set(id,{id,promo_id:id,anunciante_id:'AN-BASE',ciudad_id:city,promo:'Pr '+city,estado_moderacion:'PENDIENTE',aprobado:false});}
      return id;
     }
-    if(tipo==='EVENTO'){h.rows.eventos.set(id,{id,evento_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ev '+city,estado:'PENDIENTE',estado_moderacion:'PENDIENTE'});h.rows.evento_programacion.set('EP-'+city,{id:'EP-'+city,evento_id:id,ciudad_id:city});}
-    if(tipo==='ACTIVIDAD'){h.rows.actividades.set(id,{id,actividad_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ac '+city,estado:'PENDIENTE',estado_moderacion:'PENDIENTE'});h.rows.actividad_horarios.set('AH-'+city,{id:'AH-'+city,actividad_id:id,ciudad_id:city});}
+    if(tipo==='EVENTO'){h.rows.eventos.set(id,{id,evento_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ev '+city,estado:'PENDIENTE',estado_moderacion:'PENDIENTE'});h.seedPreparedRelation('evento_programacion','EP-'+city,{id:'EP-'+city,evento_id:id,ciudad_id:city});}
+    if(tipo==='ACTIVIDAD'){h.rows.actividades.set(id,{id,actividad_id:id,anunciante_id:'AN-BASE',ciudad_id:city,titulo:'Ac '+city,estado:'PENDIENTE',estado_moderacion:'PENDIENTE'});h.seedPreparedRelation('actividad_horarios','AH-'+city,{id:'AH-'+city,actividad_id:id,ciudad_id:city});}
     if(tipo==='ANUNCIANTE'){h.rows.solicitudes_anunciante.set(id,{id,solicitud_id:id,modo:'CREAR',suscriptor_id:'B',nombre:'Nuevo '+city,ciudad_id:city,estado:'PENDIENTE',detalle:{actividad:'Comercio',direccion:'Calle 1'}});}
     return id;
    }
@@ -1204,7 +1205,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
 });
 
 test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad habilitada y rechazo inferior)',async t=>{
- const h=setup(t);
+ const h=setupRoles192(t,worker,true);
  for(const col of ['ciudades','segmentos','anunciantes_sedes','relaciones_anunciante','solicitudes_soporte','solicitudes_soporte_mensajes','eventos','evento_programacion','actividades','actividad_horarios','publicidades','publicidad_segmentacion','publicidad_media','publicidad_estado','promos','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_turnos','empleos','precios_comerciales','precios_historial']){
   if(!h.rows[col])h.rows[col]=new Map();
  }
@@ -1255,6 +1256,7 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  };
 
  await worker.roleActor192(h.env,{kind:'prepare-authorization'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-relations267'});
  await worker.roleActor192(h.env,{kind:'prepare-relations'});
  const principalTok=await worker.issue2(h.env,{sid:'PRINCIPAL',rol:'SUPERADMIN_PRINCIPAL',perfil:'PRINCIPAL',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
  const superTok=await worker.issue2(h.env,{sid:'SUPER',rol:'SUPERADMIN',perfil:'SUPERADMIN',ciudades:[],permisos:{acciones:[]},access_revision:'',sv:0});
