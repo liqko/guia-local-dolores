@@ -30,7 +30,7 @@ export async function prepareRelationsFixture192(env){
 
 // El REST de Firestore acepta tanto microsegundos como nanosegundos equivalentes.
 export const stamp267=value=>value.replace(/(\.\d{6})000Z$/,'$1Z');
-export async function prepareAdvertiserFixture267(env,aid){
+export async function prepareAdvertiserFixture267(env,...aids){
  await prepareRelationsFixture192(env);
  const roles=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
  // Prepare the same authorities as the production maintenance contract,
@@ -40,10 +40,16 @@ export async function prepareAdvertiserFixture267(env,aid){
   const result=await res.json();
   if(!res.ok||result.value?.ready!==true)throw Error('Autoridad de ensayo '+kind+' no preparada: '+JSON.stringify(result));
  }
- const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
- for(const op of ['gh-detail-prepare204','commerce-master-prepare209']){
-  const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid,ensure:true})}));
-  const result=await res.json();
-  if(!res.ok||(op==='gh-detail-prepare204'?result.detail?.success!==true:result.response?.success!==true))throw Error('Ficha de ensayo '+aid+' '+op+' no preparada: '+JSON.stringify(result));
+ const daily=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+ const directory=await daily.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'prepare-current267'})}));
+ const confirmed=await directory.json();
+ if(!directory.ok||confirmed.value?.success!==true)throw Error('Edición privada de ensayo no preparada: '+JSON.stringify(confirmed));
+ for(const aid of aids){
+  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
+  for(const op of ['gh-detail-prepare204','commerce-master-prepare209']){
+   const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid,ensure:true})}));
+   const result=await res.json();
+   if(!res.ok||(op==='gh-detail-prepare204'?result.detail?.success!==true:result.response?.success!==true))throw Error('Ficha de ensayo '+aid+' '+op+' no preparada: '+JSON.stringify(result));
+  }
  }
 }
