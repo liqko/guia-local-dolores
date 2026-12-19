@@ -11496,7 +11496,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'confirm-status267',token:string}
  * | {kind:'prepare-support267'}
  * | {kind:'prepare-publication-relations267'}
- * | {kind:'publication-relations267',collection:string,id:string}
+ * | {kind:'publication-relations267',collection:string,id:string,snapshot?:boolean}
  * | {kind:'support267',collection:string,field:string,value:string}
  * | {kind:'version267',collection:string,id:string}
  * | {kind:'commerce267',action:string,input:GLDRecord228}
@@ -11627,20 +11627,21 @@ class PrivateRoles192 {
  async recover(/** @type {GLDSourceDb228} */ db,env=this.env,mode='any'){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any}[]} */
-  const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267);
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,guardOnly267?:boolean}[]} */
+  const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267||ref.publication267);
   if(mode==='status'&&!status)return;
-  if(mode==='no-status'&&status)throw httpError('Hay una proyección de cuenta pendiente de recuperación.',503);
+  if(mode==='no-status'&&status)throw httpError('Hay una proyección privada pendiente de recuperación.',503);
   if(refs.some(ref=>ref.projection267))return;
   const rows=[];let projection=null;
   for(const ref of refs){
-   const row=ref.status267&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
+   const row=(ref.status267||ref.publication267)&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
    if(ref.status267)projection=await this.prepareStatusProjection267(ref.id,row,db,env);
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
    rows.push({...ref,row});
   }
-  this.state.storage.transactionSync(()=>{for(const ref of rows){this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.finishStatusSource267(projection);});
+  this.state.storage.transactionSync(()=>{for(const ref of rows){if(ref.guardOnly267)continue;this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env);}this.finishStatusSource267(projection);});
+  if(!projection&&refs.some(ref=>ref.publication267)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
  }
  /** @param {GLDSourceDb228} db */
  async prepareRelations192(db,env=this.env,force=false){
@@ -11729,6 +11730,16 @@ class PrivateRoles192 {
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key).length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
    throw httpError('La copia privada requiere recuperación.',503);
  }
+ /** @param {string} c @param {string} id */
+ async publicationSnapshot267(c,id,withRevision=true){
+  const relation=PUBLICATION_RELATIONS267.get(c);
+  if(!relation||!id||id.includes('/'))throw httpError('Referencia de publicación inválida.',400);
+  this.requirePrivate267(c);
+  const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,?)=? ORDER BY r.id",c,'$.'+relation[1],id);
+  if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La relación requiere recuperar su revisión.',503);
+  const rows=records.map(r=>JSON.parse(r.value));
+  return {rows,revision:withRevision?await wholeRevisionInternal({rows,stamps:records.map(r=>Reflect.get(r,'stamp'))}):''};
+ }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
   if(body.kind==='recover-status267'){
    await this.recover(db,env,'status');
@@ -11766,12 +11777,8 @@ class PrivateRoles192 {
    return {ready:true,prepared};
   }
   if(body.kind==='publication-relations267'){
-   const {collection:c,id}=body,relation=PUBLICATION_RELATIONS267.get(c);
-   if(!relation||!id||id.includes('/'))throw httpError('Referencia de publicación inválida.',400);
-   this.requirePrivate267(c);
-   // Sin LIMIT: una lista parcial nunca acredita el ámbito.
-   const rows=this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,?)=? ORDER BY id",c,'$.'+relation[1],id).map(row=>JSON.parse(row.value));
-   return rows;
+   const packet=await this.publicationSnapshot267(body.collection,body.id,body.snapshot===true);
+   return body.snapshot?packet:packet.rows;
   }
   if(body.kind==='support267'){
    const {collection:c,field,value}=body;
@@ -11946,6 +11953,16 @@ class PrivateRoles192 {
     if(!account&&!creating)throw httpError('La cuenta ya no existe.',409);
    }
   }
+  // El padre puede conservar su updateTime aunque un hijo haya cambiado.
+  // Verificar la relación dentro de la misma cola que serializa su mutación.
+  if(body.kind==='commitPatches')for(const entry of body.entries){
+   for(const guard of entry.relationGuards267||[]){
+    if(PUBLICATION_RELATIONS267.get(guard.collection)?.[0]!==entry.collection||guard.id!==entry.id||!entry.confirmedBefore267||!sourceStamp119(entry.options?.updateTime)||body.entries.some(e=>e.collection===guard.collection))
+     throw httpError('Confirmación de relaciones inválida.',403);
+    const current=await this.publicationSnapshot267(guard.collection,guard.id);
+    if(current.revision!==guard.revision)throw httpError('Las relaciones cambiaron mientras revisabas la publicación.',409);
+   }
+  }
   // Conservar el documento completo de una relación independiente, incluso
   // cuando el commit de Firestore devuelve solamente el delta.
   const relationEntries=body.kind==='commitPatches'?body.entries:body.kind==='patch'||body.kind==='delete'?[body]:[];
@@ -11962,7 +11979,9 @@ class PrivateRoles192 {
     e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
    }else e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
   }
-  const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id)}])).values()];
+  /** @type {{c:string,id:string,publication267?:boolean,guardOnly267?:boolean}[]} */
+  const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id),...(PUBLICATION_RELATIONS267.has(e.collection)?{publication267:true}:{})}])).values()];
+  if(body.kind==='commitPatches')for(const entry of body.entries)if(entry.relationGuards267?.length)refs.push({c:entry.collection,id:entry.id,publication267:true,guardOnly267:true});
   const statusChange=body.kind==='commitPatches'?body.entries.find(e=>e.collection==='suscriptores'&&e.options?.status267):body.kind==='patch'&&body.collection==='suscriptores'&&body.options?.status267?body:null;
   if(statusChange){
    const ref=refs.find(r=>r.c==='suscriptores'&&r.id===statusChange.id);
@@ -11974,6 +11993,10 @@ class PrivateRoles192 {
   // server-authorized, versioned withdrawals from the ownership transaction.
   if(body.kind==='commitPatches')for(const index of body.authorizedRetirements||[]){
    const entry=body.entries[index],authority=retirement249(entry?.patch);
+   if(entry?.relationGuards267?.length&&entry.confirmedBefore267&&entry.before&&!entry.remove&&entry.options?.updateTime&&!entry.before.revision_definitiva&&
+      Object.keys(entry.patch||{}).every(key=>['estado_moderacion','estado','aprobado','moderado_por','moderado_en','actualizado','revision_adulto','adulto_revisado_por','adulto_revisado_en'].includes(key))){
+    entry.options[PUBLICATION_AUTHORITY_WRITE]=true;continue;
+   }
    if(!entry?.options?.updateTime||!PUBLICATION_COLLECTIONS.has(entry.collection)||authority?.estado!=='ELIMINADA'||!authority.baja_propia||Object.keys(entry.patch||{}).length!==1)throw httpError('Baja no autorizada.',403);
    entry.options[PUBLICATION_AUTHORITY_WRITE]=true;
   }
@@ -12001,7 +12024,8 @@ class PrivateRoles192 {
   const inventory=body.kind==='commitPatches'&&body.entries.find(e=>e.collection==='configuracion_plataforma'&&e.id===adInventory255);
   const confirmInventory=inventory?await privateCommerce267(this,db,null,env.__gldRequestReport119,'commit-rights',inventory):null;
   // Programar antes de persistir la intención: si falla el SQL, la alarma no repite ningún guardado.
-  if(statusChange&&this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
+  const recoverablePublication=refs.some(ref=>ref.publication267);
+  if((statusChange||recoverablePublication)&&this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify(refs));
   // Relation reads share this queue. A login holding the old generation will
   // fail its final check. A login holding the new one can only see the confirmed
@@ -12033,6 +12057,7 @@ class PrivateRoles192 {
    else if(ROLE_SOURCE192.has(body.collection))this.put(body.collection,body.id,body.kind==='delete'?null:value);
    this.finishStatusSource267(statusProjection);
   });
+  if(recoverablePublication&&!statusProjection&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
   return value;
  }
  /** @param {GLDPrivateRoleCommand231} body */
@@ -12087,7 +12112,15 @@ async function roleActor192(env,body,local=null){
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
 function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false){
- const versions=new Map();
+ const versions=new Map(),relationSnapshots=new Map();
+ async function reviewRelations(/** @type {string} */ collection,/** @type {string} */ id){
+  const key=collection+'/'+id;
+  if(!relationSnapshots.has(key))relationSnapshots.set(key,await roleActor192(env,{kind:'publication-relations267',collection,id,snapshot:true}));
+  const packet=relationSnapshots.get(key);
+  if(!Array.isArray(packet?.rows)||!/^[a-f0-9]{64}$/.test(packet.revision))throw httpError('Falta confirmar las relaciones de la publicación.',503);
+  return packet.rows;
+ }
+ const guards=(/** @type {string} */ c,/** @type {string} */ id)=>[...PUBLICATION_RELATIONS267].filter(([collection,[parent]])=>parent===c&&relationSnapshots.has(collection+'/'+id)).map(([collection])=>({collection,id,revision:relationSnapshots.get(collection+'/'+id).revision}));
  async function reviewVersion(/** @type {string} */ c,/** @type {string} */ id){
   const key=c+'/'+id;
   if(!versions.has(key)){
@@ -12111,6 +12144,12 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   return {doc,updateTime:stamp};
  }
  async function confirmed(/** @type {GLDSourceMutation231} */ entry){
+  const relationGuards267=review?guards(entry.collection,entry.id):[];
+  if(relationGuards267.length){
+   const version=await reviewVersion(entry.collection,entry.id);
+   if(!version.doc||version.updateTime!==entry.options?.updateTime)throw httpError('La revisión cambió.',409);
+   return {...entry,before:version.doc,confirmedBefore267:true,relationGuards267};
+  }
   if(!guideId||entry.collection!=='anunciantes'||entry.remove||entry.options?.mustNotExist)return entry;
   const {doc,updateTime}=await profileVersion(entry.collection,entry.id);
   if(entry.id!==guideId||entry.options?.updateTime!==updateTime)throw httpError('La ficha cambió durante la edición.',409);
@@ -12129,6 +12168,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   return row;
  };
  return {...db,
+  publicationRelations267:reviewRelations,
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(guideId&&(c==='anunciantes'&&id===guideId||c==='anunciantes_sedes'))return profileVersion(c,id);
@@ -12141,7 +12181,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
    if(review&&PUBLICATION_COLLECTIONS.has(c)&&versions.has(c+'/'+id)){
     const {doc,updateTime}=versions.get(c+'/'+id);
     if(!doc||!updateTime||updateTime!==options.updateTime)throw httpError('La revisión cambió.',409);
-    const [saved]=await db.commitPatches([{collection:c,id,patch,options,before:doc,confirmedBefore267:true}],revoke);
+    const [saved]=await db.commitPatches([{collection:c,id,patch,options,before:doc,confirmedBefore267:true,relationGuards267:guards(c,id)}],revoke);
     return saved;
    }
    if(guideId&&c==='anunciantes'&&id===guideId){
@@ -12160,7 +12200,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   },
   async queryEqual(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=1000){
    if(PUBLICATION_RELATIONS267.get(c)?.[1]===field){
-    const rows=await roleActor192(env,{kind:'publication-relations267',collection:c,id:String(value)});
+    const rows=await reviewRelations(c,String(value));
     if(rows.length>limit)throw httpError('La relación excede la capacidad de la consulta.',503);
     return rows;
    }
@@ -12191,7 +12231,7 @@ function roleSourceDb192(db,/** @type {GLDActorEnvironment231} */ env){return {.
   if(PUBLICATION_RELATIONS267.has(c)){await roleActor192(env,{kind:'commitPatches',entries:[{collection:c,id,remove:true,options}],revoke});return true;}
   return ROLE_SOURCE192.has(c)||revoke?roleActor192(env,{kind:'delete',collection:c,id,options,revoke}):db.delete(c,id,options);
  },
- commitPatches:(/** @type {GLDSourceMutation231[]} */ entries,revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>entries.some(e=>ROLE_SOURCE192.has(e.collection))||revoke?roleActor192(env,{kind:'commitPatches',entries,revoke,authorizedRetirements:entries.flatMap((e,i)=>e.options?.[PUBLICATION_AUTHORITY_WRITE]===true?[i]:[])}):db.commitPatches(entries)
+ commitPatches:(/** @type {GLDSourceMutation231[]} */ entries,revoke=/** @type {GLDRelationRevocation155|undefined} */ (undefined))=>entries.some(e=>ROLE_SOURCE192.has(e.collection)||e.relationGuards267?.length)||revoke?roleActor192(env,{kind:'commitPatches',entries,revoke,authorizedRetirements:entries.flatMap((e,i)=>e.options?.[PUBLICATION_AUTHORITY_WRITE]===true?[i]:[])}):db.commitPatches(entries)
 };}
 /** @param {{env:GLDActorEnvironment231,db:GLDCommerceDb231}} ctx */
 async function rolesRead192(ctx,sid='',canonical=false){
@@ -18986,7 +19026,7 @@ function sameCacheData129(a,b){
  const left=/** @type {GLDRecord228} */ (a),right=/** @type {GLDRecord228} */ (b);
  const keys=Object.keys(left);return keys.length===Object.keys(right).length&&keys.every(k=>Object.hasOwn(right,k)&&sameCacheData129(left[k],right[k]));
 }
-/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228,confirmedBefore267?:boolean}} GLDSourceMutation231 */
+/** @typedef {{collection:string,id:string,before?:GLDRecord228|null,patch?:GLDRecord228,remove?:boolean,options?:GLDWriteOptions228,confirmedBefore267?:boolean,relationGuards267?:{collection:string,id:string,revision:string}[]}} GLDSourceMutation231 */
 /** @param {GLDCommerceDb231} db @param {GLDCachePort228} cache @param {(db:GLDCommerceDb231,cache:GLDCachePort228)=>Promise<GLDRecord228>} operation */
 async function stageAdvertiserSaveInternal(db,cache,operation){
  const pending=new Map(),cacheChanges=new Map(),cacheReads=new Map();

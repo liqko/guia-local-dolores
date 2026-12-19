@@ -2074,3 +2074,29 @@ test('267: autoridad íntegra de relaciones históricas, revisiones y movimiento
  assert.equal(h.calls.length,n);
  h.restart();assert.equal((await rows('publicidad_media'))[0].id,'N');
 });
+
+test('267: revisión de padre rechaza carrera de relación y recuperación por alarma no repite escritura',async t=>{
+ const h=setupRoles192(t,worker,true);
+ for(const c of ['publicidad_segmentacion','publicidad_media','evento_programacion','actividad_horarios'])h.rows[c]=new Map();
+ h.rows.publicidad_segmentacion.set('S',{id:'S',publicidad_id:'P1',ciudad_id:'DOL',activo:true});
+ h.rows.publicidades=new Map([['P1',{id:'P1',publicidad_id:'P1',estado_moderacion:'PENDIENTE'}]]);
+ const run=body=>worker.roleActor192(h.env,body);
+ await run({kind:'prepare-publication-relations267'});
+ const snap=()=>run({kind:'publication-relations267',collection:'publicidad_segmentacion',id:'P1',snapshot:true});
+ const original=await snap(),parent=h.rows.publicidades.get('P1');
+ const save=revision=>h.sourceDb.commitPatches([{collection:'publicidades',id:'P1',before:parent,patch:{estado_moderacion:'APROBADO'},options:{updateTime:sourceTime267},confirmedBefore267:true,relationGuards267:[{collection:'publicidad_segmentacion',id:'P1',revision}]}]);
+ const n=h.calls.length;
+ await h.sourceDb.patch('publicidad_segmentacion','S',{ciudad_id:'BAL'});
+ const writes=h.writes.length;
+ await assert.rejects(save(original.revision),/relaciones cambiaron/);
+ assert.equal(h.writes.length,writes);
+ const latest=await snap();assert.notEqual(latest.revision,original.revision);
+ await save(latest.revision);assert.equal(h.rows.publicidades.get('P1').estado_moderacion,'APROBADO');
+ assert.equal(h.calls.length,n);
+ h.failCommit();await assert.rejects(h.sourceDb.patch('publicidad_segmentacion','S',{ciudad_id:'DOL'}));
+ await assert.rejects(snap(),/recuperación/);
+ assert(Number.isFinite(h.alarms.at(-1)));
+ const after=h.writes.length;h.restart();await h.alarm();
+ assert.equal(h.writes.length,after);assert.equal(h.calls.length,n+1);assert.equal(h.alarms.at(-1),null);
+ assert.equal((await snap()).rows[0].ciudad_id,'DOL');
+});
