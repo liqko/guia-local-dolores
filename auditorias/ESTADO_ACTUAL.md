@@ -1,3 +1,22 @@
+## 19/12/2026 — Worker 267 · CANDIDATO DEFINITIVO VERIFICADO
+
+Continuidad desde `8de908bd3425bc118b372ca1bfe6db3fec0d56a6`. Rama `fix/gh-arquitectura-transversal-20261218`. Código definitivo `bf86e57e9be950b423b48e14bfa9e8a111b40940`, blob `7c3b957f1e69e6d8ce278bbe17073e81206c2b7f`. Ensayo integral definitivo `9f3bddd6f14ecdb877e8824291d43c69d8d07caf`. Se conservan los controles aprobados anteriores; no se repitieron los no afectados.
+
+**Única comprobación integral pendiente: APROBADA** — [CI 50501133301](https://github.com/liqko/guia-local-dolores/actions/runs/50501133301). `tests/guia/verify-sales-recovery267.mjs`: cierre real del Worker, actores y SQLite reales de ensayo, REST Firestore y KV simulados, catálogo/autoridades previamente preparados. Interrupción después de confirmar conjuntamente administración e inventario, persistencia del diario, expulsión/reinicio de los actores, alarma automática, recuperación de Guía, índice territorial, inventario y copia comercial, eliminación de la intención y repetición idempotente de la misma venta.
+
+Defecto reproducido: el cierre proyectaba una tarjeta parcial y la recuperación intentaba otra representación bajo la misma revisión (409). Corregido reutilizando la misma proyección canónica de Guía e índice durante cierre y recuperación, sin debilitar el control de revisión ni alterar reglas de Publicidad. Se incorpora el informe de consumo de la alarma de Guía con worker_requests=0. El segundo ensayo detectó las dos lecturas propias de preparación inicial de una ficha administrativa ausente; se completó esa preparación previa explícita en la fixture, fuera de la medición ordinaria. No se modificaron ni eliminaron las aserciones de cero lecturas/reintentos.
+
+| Fase | Lecturas Firestore | Escrituras Firestore | KV get | KV put (intentos) | KV delete | KV list |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cierre interrumpido | 0 | 2 | 6 | 3 | 1 | 0 |
+| Recuperación automática | 0 | 0 | 9 | 4 | 1 | 0 |
+| Repetición idempotente | 0 | 0 | 0 | 0 | 0 | 0 |
+| Total | 0 | 2 | 15 | 7 | 2 | 0 |
+
+Contadores de Firestore y KV, incluidos los indirectos, coinciden exactamente con operaciones observadas en el proveedor simulado. Un intento KV put falla por inyección deliberada. SQLite observado por fixture (llamadas/filas leídas/filas escritas, incluye almacenamiento del diario): cierre 13/22/13; recuperación 8/13/8; repetición 4/5/0. Se conservan los contadores por componente en el log; el ensayo no acredita equivalencia de facturación SQL/DO ni costos físicos del proveedor. El diagnóstico obligatorio [CI 50501018459](https://github.com/liqko/guia-local-dolores/actions/runs/50501018459) corresponde al mismo blob final: **0 diagnósticos, 0 nuevos**; sintaxis aprobada en ensayo integral.
+
+**Estado: candidato definitivo para autorización de integración e instalación**, no producción. Ninguna modificación de AGENTS.md ni de las definiciones funcionales de Publicidad. No integrado, instalado ni publicado. No se realizó medición en producción ni se presenta como facturación física.
+
 ## 19/12/2026 — Worker 267 · continuidad desde 07656a71 · controles focales aprobados
 
 Rama `fix/gh-arquitectura-transversal-20261218`. Base preservada `293d6f7c`, blob `b7a1a6fbd8e35615babc939469dc399ecc6a9abb`. Código comprobado `f64cee86fe740b708e610d29fc218187ec449580`, blob `11f5c4b657354300090e6f65faec68e392f30c2d`. AGENTS.md idéntico a la base (b2ac82b7d51ca41cf35b168362316a47a35c6375). Sin cambios de definiciones funcionales de Publicidad, integración, instalación ni publicación.
