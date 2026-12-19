@@ -65,11 +65,11 @@ const groups = {
 // con fuentes de prueba modificadas o con alcance incierto es obligatorio.
 // Las huellas impiden que una declaración de dependencias quede vigente si
 // cambia el ensayo o alguno de sus auxiliares sin revisar su contrato.
-function hostingScope(env=process.env){
+async function hostingScope(env=process.env){
  const files=env.GLD_CONTROL_HOSTING_FILES,release=env.GLD_CONTROL_HOSTING_BASE,base=env.GLD_CONTROL_BASE;
  if(!files||!base||!(release==='active'||/^[a-f0-9]{16}$/.test(release||'')))return null;
  try{
-  const {authorizedPaths}=require('./preparar-publicacion-selectiva.mjs');
+  const {authorizedPaths}=await import('./preparar-publicacion-selectiva.mjs');
   const allowed=authorizedPaths(files);
   const versioned=env.GLD_CONTROL_VERSIONED?JSON.parse(readFileSync(env.GLD_CONTROL_VERSIONED,'utf8')).files:{};
   const logical=p=>{
@@ -108,9 +108,9 @@ function applies(check,scope){
  const dependencies=[...contract.inputs,...Object.keys(contract.verified),...args.filter(p=>p.startsWith('tests/'))];
  return [...scope].some(p=>dependencies.some(dep=>dep.endsWith('/')?p.startsWith(dep):p===dep));
 }
-function controlPlan(env=process.env){
- const scope=hostingScope(env);
- const previous=env.GLD_CONTROL_PREVIOUS_HOSTING_FILES?hostingScope({...env,GLD_CONTROL_HOSTING_FILES:env.GLD_CONTROL_PREVIOUS_HOSTING_FILES}):undefined;
+async function controlPlan(env=process.env){
+ const scope=await hostingScope(env);
+ const previous=env.GLD_CONTROL_PREVIOUS_HOSTING_FILES?await hostingScope({...env,GLD_CONTROL_HOSTING_FILES:env.GLD_CONTROL_PREVIOUS_HOSTING_FILES}):undefined;
  return Object.fromEntries(Object.entries(groups).map(([group,checks])=>[group,checks.map(check=>({test:check[2],required:applies(check,scope)&&(previous===undefined||!applies(check,previous))}))]));
 }
 
@@ -146,18 +146,19 @@ function cacheRequired(base,head='HEAD'){
  }catch{return true;}
  return !visual;
 }
+async function main(){
 if(process.argv[2]==='--cache-required'){
  console.log(cacheRequired(process.argv[3],process.argv[4]||'HEAD')?'true':'false');process.exit(0);
 }
 if(process.argv[2]==='--groups'||process.argv[2]==='--plan'){
- const plan=controlPlan({...process.env,...(process.argv[3]?{GLD_CONTROL_HOSTING_FILES:process.argv[3]}:{})});
+ const plan=await controlPlan({...process.env,...(process.argv[3]?{GLD_CONTROL_HOSTING_FILES:process.argv[3]}:{})});
  console.log(process.argv[2]==='--plan'?JSON.stringify(plan):Object.keys(plan).filter(group=>plan[group].some(check=>check.required)).join(' '));
  process.exit(0);
 }
 const group = process.argv[2];
 if (!groups[group]) {console.error('Grupo inválido. Usar: '+Object.keys(groups).join(', '));process.exit(2);}
 const results=[];
-const plan=controlPlan()[group];
+const plan=(await controlPlan())[group];
 for(const [index,[title,executable,args]] of groups[group].entries()){
  if(!plan[index].required){
   results.push({title,status:'NO_AFECTADA',reason:'Entradas verificadas fuera del alcance o control ya ejecutado en esta publicación'});
@@ -184,3 +185,6 @@ if(report.passed!==report.total) {
   for (const r of results.filter(r=>r.status==='ERROR')) console.error(r.title+'\n'+(r.error||'')+'\n'+r.output+'\n'+r.stderr);
   process.exitCode=1;
 }
+
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
