@@ -39,6 +39,12 @@ globalThis.fetch=async(url,options={})=>{
 };
 
 seed('anunciantes','A',{anunciante_id:'A',nombre:'Comercio',ciudad_ids:['D']});
+const migrationIds=['B','C','D','E','F'];
+for(const id of migrationIds){
+ seed('anunciantes',id,{anunciante_id:id,nombre:id,ciudad_ids:['D']});
+ seed('anunciantes_administracion',id,{nivel:'3',aprobado:true,funcionalidades:[]});
+}
+seed('publicidad_estado','B',{anunciante_id:'B',cambios_activos:0});
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT',ubicacion_id:'U',nombre:'Deportes'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA',nombre:'Guía'}]}));
 
 const territory={ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',provincia_id:'BA',pais_id:'AR',latitud:0,longitud:0}]};
@@ -54,12 +60,21 @@ values.set(cityKey,JSON.stringify({version:2,ciudad_id:'D',anunciantes:[card]}))
 values.set(baseKey,JSON.stringify({version:2,anunciante_id:'A',ciudades:['D'],template:card,cards:[card]}));
 // Seed only the already-confirmed private edition. All mutations, alarms and projections
 // go through the production implementation, with real SQLite and simulated provider I/O.
-let roleState,detailState,migrationState;
+let roleState,detailState,migrationState,interruptMigration=false;
+const actorStates=new Map(),migrationVisits=[];
 class Actor extends GldPublicCache119 {
  async fetch(req){
   const command=await req.clone().json().catch(()=>({}));
   if(command.op==='private-roles192')roleState=this.state;
-  if(command.op==='gh-detail-prepare204')detailState=this.state;
+  if(command.aid)actorStates.set(command.aid,this.state);
+  if(command.op==='gh-detail-prepare204'){
+   detailState=this.state;
+   if(command.ensure&&interruptMigration&&command.aid==='B'){
+    interruptMigration=false;
+    return Response.json({error:'Injected interruption after prior cursor checkpoint',code:'COMMERCE_COPY_PREPARING'},{status:503});
+   }
+   if(command.ensure)migrationVisits.push(command.aid);
+  }
   if(command.op==='commerce-migration-start209')migrationState=this.state;
   if(new URL(req.url).hostname==='private-daily.internal'&&!this.privateDaily195){
    this.privateDaily195=new PrivateDaily195(this.state,this.env);
@@ -150,6 +165,17 @@ try{
  const admin=rows.get('anunciantes_administracion/A'),inventory=rows.get('configuracion_plataforma/PUBLICIDAD_COMPROMISOS');
  assert.equal(admin.contratacion_actual.operacion_id,body.operacion_id);assert.equal(inventory.rights.length,1);assert.equal(inventory.rights[0].aid,'A');
  assert(await env.GLD_PUBLIC_CACHE.job(aid));
+ // An ordinary retry must not run the pending journal, even when its actor
+ // has restarted. The existing alarm remains the sole owner of recovery.
+ const pendingAlarm=await actorStates.get('A').storage.getAlarm();
+ interrupted=false;env.GLD_PUBLIC_CACHE.evict(aid);
+ const blockedStart=allOperations.length;
+ const blocked=await call('/superadmin/sales/contracts/close',body);
+ assert.equal(blocked.status,503);assert.equal(blocked.body.previous_operation_pending,true);
+ assert.equal(allOperations.length,blockedStart);
+ assert.equal(await actorStates.get('A').storage.getAlarm(),pendingAlarm);
+ assert.ok(await env.GLD_PUBLIC_CACHE.job(aid));
+ log('PASS pending Guide journal blocks ordinary retry without source I/O or alarm changes.');
  const sale=measured(before,failedAt,'sale');
  assert.equal(sale.operations.filter(x=>x.op==='PATCH').length,2);
  assert.equal(sale.operations.filter(x=>x.op!=='PATCH').length,0);
@@ -184,4 +210,51 @@ try{
  assert.equal(resumed.done,false);assert.equal(resumed.prepared,0);assert.equal(allOperations.length,start);
  assert.equal((await migrationState.storage.get('commerce-migration209')).recovery268,true);
  log('PASS legacy done marker invalidated; durable verification cursor initialized without Firestore access.');
+ // Add five already indexed historical advertisers and run the actual alarm
+ // across an interruption/restart, not merely the start command.
+ await daily({action:'advertisers',input:{changes:migrationIds.map(id=>({id,row:{id,nombre:id,nivel:'3',ciudad_ids:['D']}}))}});
+ interruptMigration=true;
+ const migrationStart=snapshot();
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ let progress=await migrationState.storage.get('commerce-migration209');
+ log('MIGRATION CHECKPOINT '+JSON.stringify(progress));
+ assert.equal(progress.cursor,1);assert.equal(progress.done,false);
+ assert.ok(progress.last_error.includes('Injected interruption'));assert.equal(progress.ids.length,6);
+ const firstCopies=structuredClone(migrationVisits);
+ env.GLD_PUBLIC_CACHE.evict(migration);
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ progress=await migrationState.storage.get('commerce-migration209');
+ log('MIGRATION FINISHED '+JSON.stringify(progress));
+ assert.equal(progress.cursor,6);assert.equal(progress.done,true);
+ assert.deepEqual(migrationVisits.slice(firstCopies.length),migrationIds);
+ assert.equal(allOperations.slice(migrationStart.calls).filter(x=>x.op==='PATCH'||x.op==='DELETE').length,0);
+ // Each new root was fetched once; a confirmed root was not fetched again.
+ const rootReads=allOperations.slice(migrationStart.calls).filter(x=>x.op==='GET'&&x.c==='anunciantes'&&x.id).map(x=>x.id).sort();
+ assert.deepEqual(rootReads,migrationIds);
+ const doneStart=snapshot(),doneVisits=migrationVisits.length;
+ env.GLD_PUBLIC_CACHE.evict(migration);
+ const done=await actorCall(migration,'commerce-migration.internal',{op:'commerce-migration-start209'});
+ assert.equal(done.done,true);assert.equal(done.prepared,6);assert.equal(done.total,6);
+ assert.equal(await migrationState.storage.getAlarm(),null);
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ assert.equal(migrationVisits.length,doneVisits);assert.equal(allOperations.length,doneStart.calls);
+ assert.equal(env.GLD_PUBLIC_CACHE.counts.written,doneStart.sql.written);
+ log('PASS actual migration alarm, interruption, restart, six complete copies, five exact source root reads, repeated start zero source I/O and writes.');
+ // A pending publication journal is also never executed by an ordinary
+ // business save or a Guide save, even after actor eviction.
+ const bState=actorStates.get('B'),bActor='guide-save-v132:B';
+ const pendingBusiness={aid:'B',key:'RECOVERY_B',fingerprint:'test',observation:{},action:'actualizar_activos',kind:'publicidades',refs:[{collection:'publicidad_estado',id:'B',before:{id:'B'},checks:[]}],attempts:0};
+ await bState.storage.put('business-intent-v143',{pending:pendingBusiness,receipts:[]});
+ await bState.storage.setAlarm(Date.now()+60000);
+ env.GLD_PUBLIC_CACHE.evict(bActor);
+ const pendingStart=allOperations.length;
+ for(const op of ['business-save143','guide-save132']){
+  const response=await env.GLD_PUBLIC_CACHE.get(bActor).fetch(new Request('https://business.internal/',{method:'POST',body:JSON.stringify({op,aid:'B',url:'https://test.invalid/commerce',headers:[],body:{}})}));
+  assert.equal(response.status,503);assert.equal((await response.json()).previous_operation_pending,true);
+ }
+ assert.equal(allOperations.length,pendingStart);assert.ok((await bState.storage.get('business-intent-v143')).pending);
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ assert.equal((await bState.storage.get('business-intent-v143')).pending,null);
+ assert.equal(allOperations.slice(pendingStart).filter(x=>x.op==='PATCH'||x.op==='DELETE').length,0);
+ log('PASS pending publication journal recovered by alarm only; no repeated source mutation.');
 }finally{globalThis.fetch=original;console.log=log;}
