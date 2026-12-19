@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {rolesRead192,ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const sourceTime267='2026-12-12T04:00:00.000000000Z';
 function versionedFixture267(h){
  const report={operations:{},source_versions119:{}};
@@ -2396,4 +2396,31 @@ test('267: espera e inventario recuperan sólo las filas inciertas, mantenimient
  assert.equal((await run('wait-list')).find(row=>row.id===legacy).estado,'CANCELADA');
  assert.deepEqual(await run('recover'),{inventory:true,prepared:false,recovered:0});
  assert.equal(h.calls.length,preparedReads+5);
+});
+
+test('267: directorio GH preparado no delega ni recupera durante consultas',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.suscriptor_favoritos=new Map();h.rows.suscriptor_identidades=new Map();
+ h.rows.personal_comercial.set('A',{id:'A',suscriptor_id:'A',rol:'VENDEDOR'});
+ const ctx={env:h.env,db:worker.ghSource267(h.sourceDb,h.env)};
+ const open=(canonical=false)=>worker.rolesRead192(ctx,'A',canonical);
+ const cold=h.calls.length;
+ await assert.rejects(open(),/preparación/);
+ assert.equal(h.calls.length,cold);
+ await run({kind:'prepare-authorization',legacy267:true});
+ await assert.rejects(open(),/preparación/);
+ await run({kind:'prepare-status267'});
+ const prepared=h.calls.length,writes=h.writes.length;
+ let read=await open();
+ assert.equal((await read.listCollection('personal_comercial'))[0].rol,'VENDEDOR');
+ assert.ok(await read.get('suscriptores','A'));
+ assert.equal(await read.get('suscriptores','NO_EXISTE'),null);
+ h.restart();read=await open(true);
+ assert.ok(await read.get('suscriptores','A'));
+ await run({kind:'prepare-authorization',legacy267:true});
+ assert.equal(h.calls.length,prepared);assert.equal(h.writes.length,writes);
+ h.sql.prepare("INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)").run('pending',JSON.stringify([{c:'superadmins',id:'A'}]));
+ await assert.rejects(open(),/recuperación/);
+ await assert.rejects(read.get('suscriptores','OTRO'),/recuperación/);
+ assert.equal(h.calls.length,prepared);assert.equal(h.writes.length,writes);
 });
