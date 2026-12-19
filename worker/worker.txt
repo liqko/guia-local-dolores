@@ -20154,12 +20154,14 @@ async function routeGuideDispatch132(ctx){
  const {env,request,path,url}=ctx;
  if(request.method!=='POST'||env.__gldGuideActor132||!env.GLD_PUBLIC_CACHE)return null;
  const admin=path.match(/^\/superadmin\/advertisers\/([^/]+)\/(save|commercial|profile|sedes\/relations)$/);
- if(!admin&&path!=='/commerce')return null;
+ const sales=path==='/superadmin/sales/contracts/close';
+ if(!admin&&!sales&&path!=='/commerce')return null;
  const body=await GLD_ACTIONS138.readJson(request);
- if(!admin&&!['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede'].includes(actionOf4(url,body)))return null;
- const aid=admin?decodeURIComponent(admin[1]):aidOf4(url,body);
- if(!aid)throw httpError('Falta el anunciante.',400);
- if(admin){const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);if(!isTopAdmin2(auth))throw httpError('No tenés permiso para modificar esta ficha.',403);}
+ if(!admin&&!sales&&!['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede'].includes(actionOf4(url,body)))return null;
+ const aid=sales?String(body?.anunciante_id||'').trim():admin?decodeURIComponent(admin[1]):aidOf4(url,body);
+ if(!aid||aid.length>180||aid.includes('/'))throw httpError('Falta un anunciante válido.',400);
+ if(sales&&!/^CT_[A-Za-z0-9_-]{12,70}$/.test(String(body?.operacion_id||'').trim()))throw httpError('Operación comercial inválida.',400);
+ if(admin||sales){const auth=await verifyAdmin(env,request);if(!auth.ok)return json({success:false,message:auth.message},401);if(sales?!commercialPermission155(auth,'contratar'):!isTopAdmin2(auth))throw httpError('No tenés permiso para modificar esta ficha.',403);}
  else{const auth=await requirePanel4(env,request,aid,true);if(auth.response)return auth.response;}
  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
 
@@ -20239,10 +20241,12 @@ GldPublicCache119.prototype.replayGuide132=async function(receipt,/** @type {GLD
  if(receipt.applied===false)return json({success:false,code:'GUIDE_OPERATION_REVIEW',message:'No se confirmó ese guardado. Volvé a abrir la ficha para revisar los datos antes de intentarlo otra vez.'},409);
  /** @type {GLDHttpReport228} */
  const report={event:'gld_guide_replay',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,request_id:crypto.randomUUID(),method:'REPLAY',path:'/internal/guide/replay',operations:{}};
- const db=observeDbV41(createDb(this.env),report);
  try{
-  const datos=await db.get('anunciantes',aid),sedes=[];
-  for(const ref of receipt.references)if(ref.collection==='anunciantes_sedes'){const row=await db.get(ref.collection,ref.id);if(row&&String(row.anunciante_id)===aid)sedes.push(row);}
+  const master=await this.commerceMaster209({op:'commerce-master-read209',aid,report});
+  const advertiser=master?.advertiser;
+  if(!master?.success||!advertiser?.datos||String(advertiser.id)!==aid||!Array.isArray(advertiser.sedes))throw httpError('La ficha privada todavía no está confirmada.',503);
+  const datos=advertiser.datos,ids=new Set(receipt.references.filter(ref=>ref.collection==='anunciantes_sedes').map(ref=>ref.id));
+  const sedes=advertiser.sedes.filter(row=>String(row.anunciante_id)===aid&&ids.has(String(row.sede_id||row.id)));
   report.status=200;
   return json({success:true,updated:true,operation_recovered:true,datos,sedes,revision_datos:await wholeRevisionInternal(datos),revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async row=>[String(row.sede_id||row.id),await wholeRevisionInternal(row)]))),firestore_writes:0});
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
@@ -20281,8 +20285,9 @@ GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,
 
  try{await this.repairGuide132();}catch(error){return json({success:false,message:'No se pudo terminar de sincronizar la ficha. La recuperación sigue programada; no repitas el cambio anterior.',code:'GUIDE_SYNC_PENDING'},503);}
  this.guideAid132=String(body.aid);
- const operationId=body.body.operation_id;
- this.guideOperation132=typeof operationId==='string'&&/^[a-f0-9-]{36}$/i.test(operationId)?operationId:'';
+ const sales=new URL(body.url).pathname==='/superadmin/sales/contracts/close';
+ const operationId=sales?body.body.operacion_id:body.body.operation_id;
+ this.guideOperation132=typeof operationId==='string'&&(sales?/^CT_[A-Za-z0-9_-]{12,70}$/.test(operationId):/^[a-f0-9-]{36}$/i.test(operationId))?operationId:'';
  const journal=this.guideState132;
  if(!journal)throw Error('Falta el diario de recuperación de Guía.');
  const receipt=(journal.receipts||[]).find(x=>x.operation_id===this.guideOperation132&&Date.now()-x.at<86400000);
