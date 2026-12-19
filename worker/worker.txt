@@ -81,7 +81,7 @@ const WORKER_VERSION = '267';
 /** @typedef {{revision?:number,reglas?:Record<string,GLDFunctionSettings231|undefined>}} GLDFreeRulesPacket228 */
 /** @typedef {{operation:string,collection:string,field?:string,calls:number,documents_returned:number,failures:number}} GLDOperationCounter228 */
 /** @typedef {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups?:Record<string,number>,read_groups?:Record<string,number>}} GLDKvCounter228 */
-/** @typedef {{calls:number,rows_read:number|null,rows_written:number|null,alarm_set_calls?:number|null,alarm_cancel_calls?:number|null,shared_marker_calls?:number,alarm_cancel_failures?:number,failures?:number,legacy_gets?:number|null,legacy_lists?:number|null}} GLDStoreCounter228 */
+/** @typedef {{calls:number,rows_read:number|null,rows_written:number|null,alarm_set_calls?:number|null,alarm_cancel_calls?:number|null,shared_marker_calls?:number,alarm_cancel_failures?:number,failures?:number,legacy_gets?:number|null,legacy_lists?:number|null,transaction_begin_calls?:number|null,transaction_commit_calls?:number|null,transaction_rollback_calls?:number|null}} GLDStoreCounter228 */
 /** @typedef {{calls:number,rows_read:number,rows_written:number,cache_misses:number,kv?:{get_calls:number,put_calls:number,delete_calls:number,list_calls:number}}} GLDGhCounter228 */
 /** @typedef {{read_calls:number,documents_returned:number,write_calls:number,delete_calls:number,failures:number}} GLDObservationTotals231 */
 /** @typedef {{module:string,operation:string,rows_read:number|null,rows_written:number|null,legacy_gets:number|null,status:number|null,reads?:unknown}} GLDPublicStoreOperation231 */
@@ -373,8 +373,8 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
  class Coordinator {
   /** @param {GLDPrivateActorState231 & {storage:{put:(key:string,value:unknown)=>Promise<void>,setAlarm:(at:number)=>Promise<void>,deleteAlarm:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env */
   constructor(state,env,adapter=territoryAdapter){
-   this.state=state;this.env=env;this.adapter=adapter;this.snapshot=null;this.tail=Promise.resolve();this.markerKnown=false;
-   /** @type {{rows_read:number,rows_written:number,alarm_set_calls:number,alarm_cancel_calls:number,marker_get_calls?:number,marker_put_calls?:number,alarm_cancel_failures?:number,shared_marker_calls?:number,sql_failures?:number}} */
+   this.state=state;this.env=env;this.adapter=adapter;this.snapshot=null;this.tail=Promise.resolve();this.markerKnown=false;this.snapshotDurable267=false;
+   /** @type {{rows_read:number,rows_written:number,alarm_set_calls:number,alarm_cancel_calls:number,marker_get_calls?:number,marker_put_calls?:number,alarm_cancel_failures?:number,shared_marker_calls?:number,sql_failures?:number,transaction_begin_calls?:number,transaction_commit_calls?:number,transaction_rollback_calls?:number}} */
    this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
    state.storage.sql.exec('CREATE TABLE IF NOT EXISTS shared_action138 (slot INTEGER PRIMARY KEY, value TEXT NOT NULL)');
    state.storage.sql.exec('CREATE TABLE IF NOT EXISTS city_delete146 (city TEXT PRIMARY KEY, value TEXT NOT NULL)');
@@ -385,9 +385,17 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
 */
   query(sql,...args){try{const cursor=this.state.storage.sql.exec(sql,...args),rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead||0;this.metrics.rows_written+=cursor.rowsWritten||0;return rows;}catch(error){this.metrics.sql_failures=(this.metrics.sql_failures||0)+1;throw error;}}
   measured(){return this.metrics.sql_failures?{...this.metrics,rows_read:null,rows_written:null}:this.metrics;}
+  readSnapshot267(){
+   if(!this.snapshot){
+    const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];
+    this.snapshotDurable267=!!row;this.markerKnown=!!row;
+    this.snapshot=row?JSON.parse(row.value):{version:138,packets:null,pending:null,receipts:[]};
+   }
+   return this.snapshot;
+  }
   /** @param {GLDTerritoryPath231} command @param {ReturnType<typeof resources>} res */
   async load(command,res){
-   if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.markerKnown=!!row;this.snapshot=row?JSON.parse(row.value):{version:138,packets:null,pending:null,receipts:[]};}
+   this.readSnapshot267();
    if(!this.snapshot.packets){
     this.snapshot={...this.snapshot,packets:await this.adapter.bootstrap(command,res)};
    }
@@ -407,7 +415,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
   persist(next){
    const value=this.encode(next);
    this.query('INSERT INTO shared_action138(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',value);
-   this.snapshot=clone(next);
+   this.snapshot=clone(next);this.snapshotDurable267=true;
   }
   async schedule(){await this.state.storage.setAlarm(Date.now()+60000);this.metrics.alarm_set_calls++;this.metrics.rows_written++;}
   async mark(){if(!this.markerKnown){await this.state.storage.put('guide-intent-v132',{action_kind138:true,pending:null,receipts:[]});this.metrics.marker_put_calls=(this.metrics.marker_put_calls||0)+1;this.metrics.rows_written++;this.markerKnown=true;}}
@@ -474,17 +482,23 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
   /** @param {GLDTerritoryCommand231} command @param {ReturnType<typeof resources>} res */
   async execute(command,res){
    if(this.adapter.identify(command.path,command.method)?.kind==='status'){
-    if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.markerKnown=!!row;this.snapshot=row?JSON.parse(row.value):{version:138,packets:null,pending:null,receipts:[]};}
-    const job=this.snapshot.pending;
-    return {status:200,result:{success:true,coordinator_version:138,safe_to_restore_previous_worker:!job,pending:job?{path:job.command.path,phase:job.phase,attempts:job.attempts||0}:null}};
+    this.readSnapshot267();
+    const job=this.snapshot.pending,fence=this.cityStore146().get('@fence267');
+    return {status:200,result:{success:true,coordinator_version:138,safe_to_restore_previous_worker:!job&&!fence,pending:job?{path:job.command.path,phase:job.phase,attempts:job.attempts||0}:fence?{path:'/internal/territory/commit',phase:'source',attempts:0}:null}};
    }
+   await this.recoverFence267();
    await this.load(command,res);
    if(this.snapshot.pending)await this.resume(res,true);
    const purge146=this.adapter.identify(command.path,command.method);
    if(purge146?.kind==='city-delete')return this.cityDelete146(command,purge146.id,res);
    if(command.key){const prior=this.snapshot.receipts.find((/** @type {{ key: unknown; at: number; }} */ r)=>r.key===command.key&&Date.now()-r.at<86400000);if(prior){if(prior.fingerprint!==command.fingerprint)return {status:409,result:{success:false,message:'Ese identificador ya se usó para otra operación.'}};return {status:prior.status,result:{...prior.result,operation_replayed:true}};}}
    const plan=await this.adapter.prepare(command,this.snapshot.packets,res);
-   if(plan.status>=400||!plan.writes.length&&!plan.updates.length)return {status:plan.status,result:plan.result};
+   if(plan.status>=400||!plan.writes.length&&!plan.updates.length){
+    if(plan.status<400&&purge146?.kind==='rebuild'&&!this.snapshotDurable267){
+     await this.mark();this.persist(this.snapshot);
+    }
+    return {status:plan.status,result:plan.result};
+   }
    const job={command,plan:{...plan,updates:undefined},phase:'source',attempts:0};
    // Check both durable representations before the first source-side effect.
    this.encode(this.publication(job,plan));
@@ -498,6 +512,68 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     put:(/** @type {string} */ k,/** @type {any} */ v)=>{this.query('INSERT INTO city_delete146(city,value) VALUES(?,?) ON CONFLICT(city) DO UPDATE SET value=excluded.value',k,this.encode(v));},
     del:(/** @type {string} */ k)=>{this.query('DELETE FROM city_delete146 WHERE city=?',k);},
     list:()=>this.query('SELECT city,value FROM city_delete146').map(r=>[String(r.city),JSON.parse(String(r.value))])};
+  }
+  // El mismo coordinador que admite y elimina ciudades serializa el commit.
+  // La intención sólo retiene el identificador de transacción, nunca los datos
+  // privados del lote. Firestore limita una transacción a 270 segundos:
+  // https://firebase.google.com/docs/firestore/quotas#writes_and_transactions
+  async recoverFence267(){
+   const store=this.cityStore146(),pending=store.get('@fence267');
+   if(!pending)return;
+   if(typeof pending.transaction!=='string'||!pending.transaction||!Number.isSafeInteger(pending.expiresAt))throw httpError('Cerco territorial pendiente de recuperación.',503);
+   if(Date.now()<pending.expiresAt){
+    this.metrics.transaction_rollback_calls=(this.metrics.transaction_rollback_calls||0)+1;
+    const response=await fetch(base(this.env)+':rollback',{method:'POST',headers:{Authorization:'Bearer '+await token(this.env),'Content-Type':'application/json'},body:JSON.stringify({transaction:pending.transaction})}).catch(()=>null);
+    if(!response?.ok){
+     await this.state.storage.setAlarm(Math.min(pending.expiresAt,Date.now()+60000));this.metrics.alarm_set_calls++;this.metrics.rows_written++;
+     throw httpError('Hay un commit territorial incierto; no se habilitó otra escritura.',503);
+    }
+   }
+   // Sólo un rollback confirmado o el límite de vida del servidor permiten
+   // liberar el cerco; no se repite el commit cuya respuesta se perdió.
+   store.del('@fence267');
+   if(!this.snapshot?.pending&&!this.query("SELECT city FROM city_delete146 WHERE city LIKE 'job:%' LIMIT 1").length)await this.cancel();
+  }
+  /** @param {{refs:{city:string,primary:boolean}[],writes:any[]}} body */
+  async guardedCommit267(body){
+   this.readSnapshot267();await this.recoverFence267();
+   if(!this.snapshotDurable267||this.snapshot.pending)throw httpError('La autoridad territorial requiere su preparación o recuperación autorizada.',503);
+   const admin=this.snapshot.packets?.admin,versions=admin?.catalog_source_versions267;
+   if(!Array.isArray(admin?.ciudades)||!Array.isArray(admin?.catalog_complete267)||!admin.catalog_complete267.includes('ciudades')||!versions||typeof versions!=='object')throw httpError('Falta preparar el catálogo territorial completo.',503);
+   if(!Array.isArray(body.refs)||!body.refs.length||!Array.isArray(body.writes)||!body.writes.length||body.writes.length>500)throw httpError('Commit territorial inválido.',400);
+   const prefix='projects/'+text(this.env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/';
+   if(body.writes.some(w=>{const name=w?.update?.name||w?.delete;return typeof name!=='string'||!name.startsWith(prefix)||name.slice(prefix.length).startsWith('ciudades/');}))throw httpError('Commit territorial inválido.',400);
+   const store=this.cityStore146(),refs=new Map();
+   for(const ref of body.refs){
+    if(typeof ref?.city!=='string'||!ref.city||ref.city.includes('/')||typeof ref.primary!=='boolean')throw httpError('Referencia territorial inválida.',400);
+    refs.set(ref.city,refs.get(ref.city)===true||ref.primary);
+   }
+   for(const [city,primary] of refs){
+    const row=admin.ciudades.find((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id)===city);
+    const stamp=versions['ciudades/'+city];
+    if(row&&!sourceStamp119(stamp)||stamp&&!sourceStamp119(stamp))throw httpError('Falta confirmar la revisión de la ciudad.',503);
+    if(store.get('job:'+city)||row?.eliminacion_en_curso===true&&row.eliminada!==true||primary&&(row?.eliminada===true||!row&&sourceStamp119(stamp)))throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
+   }
+   const headers={Authorization:'Bearer '+await token(this.env),'Content-Type':'application/json'};
+   this.metrics.transaction_begin_calls=(this.metrics.transaction_begin_calls||0)+1;
+   const began=await fetch(base(this.env)+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
+   const started=began.ok?await began.json().catch(()=>null):null,transaction=started?.transaction;
+   if(typeof transaction!=='string'||!transaction)throw httpError('No se pudo iniciar el guardado territorial.',503);
+   await this.mark();await this.schedule();
+   store.put('@fence267',{transaction,expiresAt:Date.now()+270000});
+   this.metrics.transaction_commit_calls=(this.metrics.transaction_commit_calls||0)+1;
+   const response=await fetch(base(this.env)+':commit',{method:'POST',headers,body:JSON.stringify({writes:body.writes,transaction})});
+   if(!response.ok){
+    if(![400,409,412].includes(response.status))throw httpError('El commit territorial requiere recuperación.',503);
+    store.del('@fence267');
+    if(!this.query("SELECT city FROM city_delete146 WHERE city LIKE 'job:%' LIMIT 1").length)await this.cancel();
+    throw httpError('Hubo otro cambio simultáneo. Actualizá la lista y reintentá.',409);
+   }
+   const commit=await response.json();
+   if(!Array.isArray(commit?.writeResults)||commit.writeResults.length!==body.writes.length)throw httpError('El commit territorial requiere recuperación.',503);
+   store.del('@fence267');
+   if(!this.query("SELECT city FROM city_delete146 WHERE city LIKE 'job:%' LIMIT 1").length)await this.cancel();
+   return commit;
   }
   /** @param {ReturnType<typeof resources>} res */
   cityResources146(res){
@@ -524,6 +600,10 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
    let res;
    try{
     const body=parsedBody||await request.json(),command=body.command;
+    if(body.op==='territory-commit267'&&request&&new URL(request.url).hostname==='territory-commit.internal'&&request.method==='POST'){
+     const commit=await this.guardedCommit267(body);
+     return Response.json({status:200,result:{success:true},commit,metrics:this.measured()});
+    }
     if(!command||!this.adapter.identify(command.path,command.method)||!this.adapter.authorize(command.auth))throw Object.assign(Error('Acción territorial no autorizada.'),{status:403});
     res=resources(this.env,command);
     const outcome=await this.execute(command,res);if(!outcome)throw httpError('La operación territorial no devolvió confirmación.',503);res.report.status=outcome.status;
@@ -532,13 +612,15 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
    }catch(error){
     const proposed=errorStatus227(error),status=proposed!==undefined&&[400,401,403,409,503].includes(proposed)?proposed:503;
     if(res)res.report.status=status;
-    return Response.json({status,result:{success:false,message:errorMessage227(error),...(this.snapshot?.pending?{code:'TERRITORY_SYNC_PENDING',operation_pending:true}:{})},metrics:this.measured(),operations:res?.report.operations||{},kv:res?.report.kv||null});
+    return Response.json({status,result:{success:false,message:errorMessage227(error),...(errorCode227(error)?{code:errorCode227(error)}:{}),...(this.snapshot?.pending?{code:'TERRITORY_SYNC_PENDING',operation_pending:true}:{})},metrics:this.measured(),operations:res?.report.operations||{},kv:res?.report.kv||null});
    }
   });}
   async alarm(markerReads=0){return this.serialized(async()=>{
    this.metrics={rows_read:markerReads,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0,marker_get_calls:markerReads};this.markerKnown=true;
-   if(!this.snapshot){const row=this.query('SELECT value FROM shared_action138 WHERE slot=1')[0];this.snapshot=row?JSON.parse(row.value):null;}
-
+   this.readSnapshot267();
+   try{await this.recoverFence267();}catch(error){
+    console.log(JSON.stringify({event:'gld_territory_fence_recovery267',status:503,error:errorMessage227(error),action_store138:this.measured()}));return;
+   }
    if(!this.snapshot?.pending)return;
    const res=resources(this.env,this.snapshot.pending.command);
    try{await this.resume(res,true);res.report.status=200;}
@@ -553,6 +635,28 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     console.log(JSON.stringify(finishObservationV42(res.report)));
    }
   });}
+ }
+ /** @param {GLDReport228|undefined} report @param {any} measured */
+ function mergeMetrics267(report,measured){
+  if(!report)return;
+  const prior=report.action_store138??={calls:0,rows_read:0,rows_written:0};
+  prior.calls+=Number(measured?.calls??1);
+  for(const k of /** @type {const} */ (['rows_read','rows_written','alarm_set_calls','alarm_cancel_calls','alarm_cancel_failures','transaction_begin_calls','transaction_commit_calls','transaction_rollback_calls'])){
+   if(measured&&Object.hasOwn(measured,k))prior[k]=prior[k]===null||measured[k]===null?null:Number(prior[k]||0)+Number(measured[k]||0);
+   else if(!measured&&(k==='rows_read'||k==='rows_written'))prior[k]=null;
+  }
+ }
+ /** @param {GLDActorEnvironment231} env @param {{city:string,primary:boolean}[]} refs @param {any[]} writes */
+ async function commitSource267(env,refs,writes){
+  if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador territorial.',503);
+  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(actorName));
+  let outcome;
+  try{
+   const response=await actor.fetch(new Request('https://territory-commit.internal/',{method:'POST',body:JSON.stringify({op:'territory-commit267',refs,writes})}));
+   outcome=await response.json();
+  }finally{mergeMetrics267(env.__gldRequestReport119,outcome?.metrics);}
+  if(outcome?.status!==200||!outcome.commit)throw Object.assign(httpError(outcome?.result?.message||'El commit territorial no fue confirmado.',outcome?.status===409?409:outcome?.status===400?400:503),{code:outcome?.result?.code});
+  return outcome.commit;
  }
  /** @param {{path:string,request:Request,env:GLDActorEnvironment231 & {__gldPrimeCache138?:(key:string,value:string|null)=>void}}} ctx @param {GLDReport228} report */
  async function route(ctx,report){
@@ -582,7 +686,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
   if(ctx.env.__gldPrimeCache138)for(const [key,value]of Object.entries(outcome.publications||{}))if([ADMIN_KEY,PUBLIC_KEY].includes(key))ctx.env.__gldPrimeCache138(key,JSON.stringify(value));
   return json(outcome.result,outcome.status);
  }
- return {readJson,authenticate,changed,equal,actorName,Coordinator,route,isInternal:(/** @type {object} */ env)=>internalEnvironments.has(env)};
+ return {readJson,authenticate,changed,equal,actorName,Coordinator,route,commitSource267,mergeMetrics267,isInternal:(/** @type {object} */ env)=>internalEnvironments.has(env)};
 })();
 
 function pubTags107(/** @type {any} */ value){
@@ -1540,24 +1644,6 @@ function firestoreListPage227(page){
  const documents='documents' in page&&Array.isArray(page.documents)?page.documents.map(firestoreListDocument227):[];
  return {documents,nextPageToken:'nextPageToken' in page?String(page.nextPageToken):''};
 }
-/** @param {string[]} names @param {unknown} rows @param {Map<string,boolean>} refs */
-function cityFenceRows228(names,rows,refs){
- if(!Array.isArray(rows)||rows.length!==names.length)return 'invalid';
- const expected=new Set(names),seen=new Set();
- let closed=false;
- for(const row of rows){
-  if(!row||typeof row!=='object'||Array.isArray(row))return 'invalid';
-  const name=row.found?.name??row.missing;
-  if(typeof name!=='string'||!expected.has(name)||seen.has(name)||Boolean(row.found)===Boolean(row.missing))return 'invalid';
-  seen.add(name);
-  if(!row.found)continue; // Ausencia explícita: conservar el contrato territorial anterior.
-  const c=docToJs(row.found,'');
-  if(!c)return 'invalid';
-  const id=name.split('/').pop()||'';
-  if(c.eliminacion_en_curso===true&&c.eliminada!==true||c.eliminada===true&&refs.get(id)===true)closed=true;
- }
- return closed?'closed':'ok';
-}
 /** @param {GLDRecord228 & GLDFirestoreCredentials228} env */
 function createDb(env) {
   const publicationVersions = new Map();
@@ -1613,44 +1699,6 @@ function createDb(env) {
     }
     return (await sourceDocuments119(collection,[id]))[0];
   }
-  // Cerco territorial: la ficha de cada ciudad referida se lee dentro de una transacción Firestore y el commit
-  // usa la misma transacción. Si la eliminación marca la ciudad entre la lectura y el commit, Firestore rechaza el commit.
-  /** @param {Parameters<typeof cityRefs146>[0][]} entries */
-  async function cityFence146(entries){
-    /** @type {Map<string,boolean>} */ const refs=new Map();
-    for(const ref of entries.flatMap(cityRefs146))refs.set(ref.city,refs.get(ref.city)===true||ref.primary);
-    const cities=[...refs.keys()];
-    if(!cities.length)return null;
-    const headers={Authorization:'Bearer '+await token(env),'Content-Type':'application/json'};
-    const began=await fetch(base(env)+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
-    if(!began.ok)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
-    const started=await began.json().catch(()=>null),transaction=started?.transaction;
-    if(typeof transaction!=='string'||!transaction)throw httpError('No se pudo validar la ciudad. Reintentá.',503);
-    const names=cities.map(c=>'projects/'+text(env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/ciudades/'+c);
-    try{
-      // El batchGet transaccional no pasa por observeDbV41: contabilizar
-      // aquí la llamada física, aun si la escritura termina rechazada.
-      const report=/** @type {GLDReport228|undefined} */ (env.__gldRequestReport119);
-      const metric=report?(report.operations['get:ciudades:city-fence146']??={operation:'get',collection:'ciudades',field:'city-fence146',calls:0,documents_returned:0,failures:0}):null;
-      if(metric)metric.calls++;
-      let rows;
-      try{
-        const read=await fetch(base(env)+':batchGet',{method:'POST',headers,body:JSON.stringify({documents:names,transaction})});
-        rows=read.ok?await read.json().catch(()=>null):null;
-      }catch(error){if(metric)metric.failures++;throw error;}
-      const confirmed=cityFenceRows228(names,rows,refs);
-      if(metric){
-        if(Array.isArray(rows))metric.documents_returned+=rows.filter(row=>row?.found).length;
-        if(confirmed==='invalid')metric.failures++;
-      }
-      if(confirmed==='closed')throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
-      if(confirmed!=='ok')throw httpError('No se pudo validar la ciudad. Reintentá.',503);
-      return transaction;
-    }catch(error){
-      await fetch(base(env)+':rollback',{method:'POST',headers,body:JSON.stringify({transaction})}).catch(()=>null);
-      throw error;
-    }
-  }
   return {
     async commitPatches(/** @type {any[]} */ entries){
       if(!entries.length||entries.length>500)throw httpError('Demasiados cambios en una operación.',400);
@@ -1661,10 +1709,14 @@ function createDb(env) {
         const write=e.remove?{delete:name(e.collection,e.id)}:{update:{name:name(e.collection,e.id),fields:Object.fromEntries(Object.entries(e.patch).filter(([,v])=>v!==undefined).map(([k,v])=>[k,toFs(v)]))},updateMask:{fieldPaths:Object.keys(e.patch).filter(k=>e.patch[k]!==undefined).map(firestoreFieldName115)}};
         return pre?{...write,currentDocument:pre}:write;
       });
-      const transaction146=await cityFence146(entries);
-      const r=await fetch(base(env)+':commit',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify(transaction146?{writes,transaction:transaction146}:{writes})});
-      if(!r.ok){if([400,409,412].includes(r.status))throw httpError('Hubo otro cambio simultáneo. Actualizá la lista y reintentá.',409);throw httpError('No se pudieron guardar los cambios. Reintentá.',503);}
-      const committed119=await r.json();
+      const refs=entries.flatMap(cityRefs146);
+      let committed119;
+      if(refs.length)committed119=await GLD_ACTIONS138.commitSource267(env,refs,writes);
+      else{
+       const r=await fetch(base(env)+':commit',{method:'POST',headers:{Authorization:'Bearer '+await token(env),'Content-Type':'application/json'},body:JSON.stringify({writes})});
+       if(!r.ok){if([400,409,412].includes(r.status))throw httpError('Hubo otro cambio simultáneo. Actualizá la lista y reintentá.',409);throw httpError('No se pudieron guardar los cambios. Reintentá.',503);}
+       committed119=await r.json();
+      }
       for(const entry of entries) publicationVersions.delete(entry.collection+'/'+entry.id);
       await invalidateGhDetailsFromWrites210(env,entries);
       entries.forEach((e,i)=>noteSource119(env,e.collection,e.id,{...e.before,...e.patch},committed119.writeResults?.[i]?.updateTime||committed119.commitTime));
@@ -12138,8 +12190,8 @@ class PrivateRoles192 {
    const value=await this.execute(body,db,env);
    const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267','prepare-publication-relations267','prepare-publication-records267'].includes(body.kind)||body.kind==='patch'&&(body.options?.status267||PUBLICATION_RELATIONS267.has(body.collection))||body.kind==='delete'&&PUBLICATION_RELATIONS267.has(body.collection)||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267||PUBLICATION_RELATIONS267.has(e.collection))
     ?this.pendingStatus267()?.projection267:null;
-   return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
-  }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
+   return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,action_store138:report.action_store138,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
+  }catch(error){const status=errorStatus227(error);return Response.json({error:errorMessage227(error),code:errorCode227(error),operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,action_store138:report.action_store138,kv:report.kv},{status:status!==undefined&&[400,401,403,409,503].includes(status)?status:503});}
   finally{release();}
  }
 }
@@ -12161,11 +12213,12 @@ async function roleActor192(env,body,local=null){
    const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0};
    for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[key]+=Number(result.kv[key]||0);
   }
+  if(result.action_store138)GLD_ACTIONS138.mergeMetrics267(report,result.action_store138);
   if(result.value?.recovery267)(report.cache_checks??=[]).push({recovery:result.value.recovery267});
   if(result.source_versions)Object.assign(report.source_versions119??={},result.source_versions);
   for(const [key,stamp] of Object.entries(result.profiles267||{}))profileStamp267(report,key,String(stamp));
  }
- if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status});
+ if(!response.ok)throw Object.assign(Error(result.error||'No se pudo leer la copia privada de roles'),{status:response.status,code:result.code});
  if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
  // Las proyecciones externas se confirman fuera de la cola de roles.
  if(result.statusProjection){
@@ -18101,6 +18154,10 @@ class GldPublicCache119 {
   if(internalHost==='private-daily.internal'){
    if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
    return this.privateDaily195.fetch(await request.json());
+  }
+  if(internalHost==='territory-commit.internal'){
+   if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);
+   return this.actions138.fetch(request);
   }
   if(this.actions138)return this.actions138.fetch(request);
   // Preserve ordering across external I/O without the 30-second input gate.

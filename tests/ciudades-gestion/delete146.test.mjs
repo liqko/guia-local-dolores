@@ -91,7 +91,7 @@ function setup({rol='SUPERADMIN_PRINCIPAL',data=seed(),rebuildOk=true,failOnce=n
 function coordinatorModule(stubs){
  const start=w.indexOf('var GLD_ACTIONS138 = (() => {'),end=w.indexOf('})();',w.indexOf(' return {readJson,authenticate,changed,equal,actorName,Coordinator,route',start))+5;
  const body=w.slice(start,end).replace(' return {readJson,authenticate,',' return {identify,readJson,authenticate,');
- const G={WORKER_VERSION:'test',requestCache121:e=>e,observeKv117:e=>e,observeDbV41:d=>d,coordinatedCities119:e=>e,requestDb119:d=>d,roleSourceDb192:d=>d,withPanelCacheV48:d=>d,withPrivateCacheV46:d=>d,...stubs};
+ const G={WORKER_VERSION:'test',errorCode227:e=>e?.code,errorStatus227:e=>e?.status,errorMessage227:e=>e?.message,requestCache121:e=>e,observeKv117:e=>e,observeDbV41:d=>d,coordinatedCities119:e=>e,requestDb119:d=>d,roleSourceDb192:d=>d,withPanelCacheV48:d=>d,withPrivateCacheV46:d=>d,...stubs};
  return Function('G','with(G){'+body+'\nreturn GLD_ACTIONS138;}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
 }
 const EXEC=plan=>({modo:'ejecutar',plan_id:plan,confirmacion:'Ciudad X'});
@@ -150,59 +150,77 @@ test('una dependencia publicada impide la baja aun sin registros directos',async
  const sim=await x.call({modo:'simular'});
  assert.equal((await x.call(EXEC(sim.body.plan_id))).status,409);assert.deepEqual(x.log.writes,[]);
 });
-// Cerco transaccional real de createDb: la escritura lee la ficha de la ciudad dentro de una transacción Firestore y confirma en la misma.
-function firestoreDb(){
+// Cerco real de createDb y del mismo coordinador territorial, sin lecturas de documentos de ciudad.
+function firestoreDb(t){
  const start=w.indexOf('function httpError(message, status) {'),end=w.indexOf('\n}\n',w.indexOf('function createDb(env) {'))+3;
  const pubStart=w.indexOf('const PUBLICATION_COLLECTIONS = new Set(');
  assert.ok(start>0&&pubStart>start&&end>pubStart);
- const docs=new Map(),txs=new Map(),log={commits:[],batchGets:0,rollbacks:0};let version=1,hook=null;
+ const docs=new Map(),txs=new Map(),log={commits:[],batchGets:0,rollbacks:0,begins:0};let version=1,hook=null,lost=false,rollbackFail=false;
  const P='https://firestore.googleapis.com/v1/projects/p/databases/(default)/documents';
  const name=(c,id)=>'projects/p/databases/(default)/documents/'+c+'/'+id;
  const put=(n,fields)=>{docs.set(n,{name:n,fields:J(fields),updateTime:'v'+(++version)});};
  const resp=(status,body)=>new Response(body==null?'':JSON.stringify(body),{status});
  const fetch=async(url,o={})=>{
   await new Promise(r=>setImmediate(r));const b=o.body?JSON.parse(o.body):{};
-  if(url===P+':beginTransaction'){const t='tx'+txs.size;txs.set(t,new Map());return resp(200,{transaction:t});}
-  if(url===P+':rollback'){log.rollbacks++;txs.delete(b.transaction);return resp(200,{});}
+  if(url===P+':beginTransaction'){const tx='tx'+log.begins++;txs.set(tx,new Map());return resp(200,{transaction:tx});}
+  if(url===P+':rollback'){log.rollbacks++;if(rollbackFail)return resp(503,{});txs.delete(b.transaction);return resp(200,{});}
   if(url===P+':batchGet'){log.batchGets++;return resp(200,b.documents.map(n=>{const d=docs.get(n);if(b.transaction)txs.get(b.transaction).set(n,d?.updateTime||null);return d?{found:J(d)}:{missing:n,readTime:'r'};}));}
   if(url===P+':commit'){
    if(hook){const h=hook;hook=null;await h();}
-   if(b.transaction){for(const [n,v] of txs.get(b.transaction)||[])if((docs.get(n)?.updateTime||null)!==v)return resp(409,{error:{status:'ABORTED'}});txs.delete(b.transaction);}
+   if(b.transaction){if(!txs.has(b.transaction))return resp(409,{error:{status:'ABORTED'}});txs.delete(b.transaction);}
    for(const wr of b.writes){const n=wr.update?.name||wr.delete,cur=docs.get(n),pre=wr.currentDocument;
     if(pre?.exists===false&&cur||pre?.exists===true&&!cur||pre?.updateTime&&cur?.updateTime!==pre.updateTime)return resp(400,{error:{status:'FAILED_PRECONDITION'}});}
    for(const wr of b.writes){if(wr.delete)docs.delete(wr.delete);else{const n=wr.update.name,fields={...(docs.get(n)?.fields||{})};for(const f of wr.updateMask.fieldPaths)if(wr.update.fields[f])fields[f]=wr.update.fields[f];else delete fields[f];put(n,fields);}}
-   log.commits.push(b);return resp(200,{writeResults:b.writes.map(()=>({updateTime:'v'+version})),commitTime:'v'+version});
+   log.commits.push(b);if(lost){lost=false;throw Error('respuesta perdida');}return resp(200,{writeResults:b.writes.map(()=>({updateTime:'v'+version})),commitTime:'v'+version});
   }
   const path=decodeURIComponent(url.slice(P.length+1).split('?')[0]),n='projects/p/databases/(default)/documents/'+path;
   if((o.method||'GET')==='GET'){const d=docs.get(n);return d?resp(200,d):resp(404,{});}
   if(o.method==='PATCH'){const qs=new URL(url).searchParams,fields={...(docs.get(n)?.fields||{})};for(const f of qs.getAll('updateMask.fieldPaths'))fields[f]=b.fields[f];put(n,fields);return resp(200,docs.get(n));}
   throw Error('fetch no simulado '+url);
  };
- const G={fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{}};
+ const error=(message,status)=>Object.assign(Error(message),{status});
+ const actions=coordinatorModule({fetch,base:()=>P,token:async()=>'t',text:String,httpError:error,errorStatus227:e=>e.status,errorMessage227:e=>e.message,errorCode227:e=>e.code,sourceStamp119:s=>typeof s==='string'&&s.endsWith('Z')?s:''});
+ const G={fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{},GLD_ACTIONS138:actions};
  const mod=Function('G','with(G){'+w.slice(start,end).replace('async function token(env) {','async function tokenReal(env) {')+'\nreturn {createDb,toFs};}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
  const report={operations:{}};
- const db=mod.createDb({FIREBASE_PROJECT_ID:'p',__gldRequestReport119:report});
- const seedDoc=(c,id,v)=>put(name(c,id),Object.fromEntries(Object.entries(v).map(([k,x])=>[k,mod.toFs(x)])));
+ const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
+ const state={storage:{sql:{exec(q,...a){const st=sql.prepare(q);if(st.columns().length){const rows=st.all(...a);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=st.run(...a);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},async put(){},async setAlarm(){},async deleteAlarm(){}}};
+ const env={FIREBASE_PROJECT_ID:'p',__gldRequestReport119:report};
+ let coord=new actions.Coordinator(state,env);
+ env.GLD_PUBLIC_CACHE={idFromName:n=>n,get:n=>{assert.equal(n,actions.actorName);return {fetch:r=>coord.fetch(r)};}};
+ const db=mod.createDb(env),stamp='2026-12-12T04:00:00.000000000Z';
+ const seedDoc=(c,id,v)=>{
+  put(name(c,id),Object.fromEntries(Object.entries(v).map(([k,x])=>[k,mod.toFs(x)])));
+  if(c==='ciudades'){
+   const snapshot=coord.readSnapshot267(),admin=snapshot.packets?.admin||{ciudades:[],catalog_complete267:['ciudades'],catalog_source_versions267:{}};
+   admin.ciudades=admin.ciudades.filter(row=>row.ciudad_id!==id);if(!v.eliminada)admin.ciudades.push(v);
+   admin.catalog_source_versions267['ciudades/'+id]=stamp;
+   coord.persist({...snapshot,packets:{admin,public:{ciudades:[]}}});
+  }
+ };
  const has=(c,id)=>docs.has(name(c,id));
- const fence=async()=>seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false,eliminacion_en_curso:true});
- return {db,log,report,seedDoc,has,fence,mod,onCommit:h=>{hook=h;}};
+ const fence=()=>coord.serialized(async()=>{await coord.recoverFence267();seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false,eliminacion_en_curso:true});});
+ return {db,log,report,seedDoc,has,fence,mod,onCommit:h=>{hook=h;},loseAck(){lost=true;},failRollback(v){rollbackFail=v;},restart(){coord=new actions.Coordinator(state,env);},pending(){return coord.cityStore146().get('@fence267');}};
 }
-test('cerco transaccional: ninguna escritura nueva en la ciudad entre la verificación final y la lápida',async()=>{
- const f=firestoreDb();f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false});f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
+test('cerco coordinado: ninguna escritura nueva en la ciudad entre la verificación final y la lápida',async t=>{
+ const f=firestoreDb(t);f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false});f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
  f.seedDoc('suscriptores','U1',{suscriptor_id:'U1',nombre:'Ana'});
  await f.db.commitPatches([{collection:'promos',id:'PR1',patch:{promo_id:'PR1',ciudad_id:CITY},options:{mustNotExist:true}}]);
  assert.ok(f.has('promos','PR1'));assert.equal(f.log.commits.at(-1).transaction,'tx0','la escritura territorial se confirma dentro de la transacción');
- // Carrera: la eliminación cerca la ciudad después de la lectura transaccional y antes del commit del escritor.
- f.onCommit(f.fence);
- await assert.rejects(f.db.commitPatches([{collection:'promos',id:'PR9',patch:{promo_id:'PR9',ciudad_id:CITY},options:{mustNotExist:true}}]),e=>e.status===409);
- assert.equal(f.has('promos','PR9'),false,'Firestore aborta el commit concurrente');
+ // La eliminación no puede intercalarse entre autorización y commit:
+ // la escritura en vuelo termina primero, y la comprobación de dependencias
+ // del mismo coordinador podrá observarla antes de la lápida.
+ let closing;f.onCommit(()=>{closing=f.fence();});
+ await f.db.commitPatches([{collection:'promos',id:'PR9',patch:{promo_id:'PR9',ciudad_id:CITY},options:{mustNotExist:true}}]);
+ await closing;assert.equal(f.has('promos','PR9'),true);
+ assert.equal(f.log.batchGets,0,'la exclusión no consulta documentos de ciudad');
  // Ya cercada: se rechaza antes del commit, también por PATCH y por listas de ciudades.
  const commits=f.log.commits.length;
  for(const write of [()=>f.db.commitPatches([{collection:'eventos',id:'E9',patch:{evento_id:'E9',ciudad_id:OTHER,programacion_version:2,programacion:[{ciudad_id:CITY}]},options:{mustNotExist:true}}]),
   ()=>f.db.patch('suscriptores','U1',{ciudad_predeterminada_id:CITY}),()=>f.db.patch('empleos','J9',{empleo_id:'J9',ciudad_ids:[OTHER,CITY]})])
   await assert.rejects(write(),e=>e.status===409&&e.code==='CITY_DELETION_IN_PROGRESS');
  assert.equal(f.log.commits.length,commits);assert.equal(f.has('eventos','E9'),false);assert.equal(f.has('empleos','J9'),false);
- assert.ok(f.log.rollbacks>=3,'libera cada transacción rechazada');
+ assert.equal(f.log.rollbacks,0,'el rechazo territorial no abre una transacción');
  // Otras ciudades y escrituras sin ciudad no se afectan.
  const u=await f.db.patch('suscriptores','U1',{ciudad_predeterminada_id:OTHER});assert.equal(u.nombre,'Ana');assert.equal(u.ciudad_predeterminada_id,OTHER);
  await f.db.commitPatches([{collection:'promos',id:'PR2',patch:{promo_id:'PR2',ciudad_id:OTHER},options:{mustNotExist:true}}]);assert.ok(f.has('promos','PR2'));
@@ -218,7 +236,7 @@ test('ruta, lápida y catálogos',()=>{
  assert.match(w,/if\(purge&&method==='POST'\)return \{kind:'city-delete',id:decodeURIComponent\(purge\[1\]\)\};/,'la ruta la atiende el coordinador territorial');
  assert.match(w,/if\(purge146\?\.kind==='city-delete'\)return this\.cityDelete146\(command,purge146\.id,res\);/);
  assert.ok(!/deleteCity146\(|lease_hasta|territorio:baja146/.test(w),'sin bloqueo ni avance en KV');
- assert.match(w,/const transaction146=await cityFence146\(entries\);/);
+ assert.match(w,/if\(refs.length\)committed119=await GLD_ACTIONS138\.commitSource267\(env,refs,writes\);/);assert.ok(!w.includes('async function cityFence146('));
  const saveCity=w.slice(w.indexOf('async function saveCity('),w.indexOf('async function rebuildTerritory('));
  assert.match(saveCity,/const prior146 = await db\.get\(C\.ciudades, id4\);[\s\S]*?if \(prior146\?\.eliminada === true\) return json\(\{ success: false, code: "CITY_ID_RETIRED"/);
  assert.match(saveCity,/prior146\?\.eliminacion_en_curso === true\) return json\(\{ success: false, code: "CITY_DELETION_IN_PROGRESS"/);
@@ -248,19 +266,28 @@ test('inventario vencido con los mismos totales: un registro modificado después
  assert.equal(r.status,409);assert.equal(r.body.code,'CITY_DEPENDENCIES');assert.deepEqual(x.ids('eventos'),before);
 });
 
-test('267: contabiliza el batchGet físico del cerco incluso al rechazar una ciudad',async()=>{
- const f=firestoreDb(),key='get:ciudades:city-fence146';
- f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
- f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
- await f.db.commitPatches([{collection:'empleos',id:'J-METER',patch:{empleo_id:'J-METER',ciudad_id:CITY,ciudad_ids:[CITY,OTHER]},options:{mustNotExist:true}}]);
- assert.deepEqual(f.report.operations[key],{operation:'get',collection:'ciudades',field:'city-fence146',calls:1,documents_returned:2,failures:0});
- await f.fence();
- await assert.rejects(f.db.commitPatches([{collection:'promos',id:'P-METER',patch:{promo_id:'P-METER',ciudad_id:CITY},options:{mustNotExist:true}}]),e=>e.status===409);
- assert.equal(f.report.operations[key].calls,2);
- assert.equal(f.report.operations[key].documents_returned,3);
- assert.equal(f.report.operations[key].failures,0);
- const before=f.log.batchGets;
+test('267: cerco territorial mide commits sin batchGet ni escrituras artificiales y recupera incertidumbre',async t=>{
+ const f=firestoreDb(t);
+ await assert.rejects(f.db.commitPatches([{collection:'empleos',id:'NO-READY',patch:{empleo_id:'NO-READY',ciudad_id:CITY},options:{mustNotExist:true}}]),e=>e.status===503);
+ assert.equal(f.log.begins,0);
+ f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});f.seedDoc('ciudades',OTHER,{ciudad_id:OTHER,activa:true});
+ const write=(id,city)=>f.db.commitPatches([{collection:'promos',id,patch:{promo_id:id,ciudad_id:city},options:{mustNotExist:true}}]);
+ await write('P-METER',CITY);
+ assert.equal(f.log.batchGets,0);assert.equal(f.log.commits.at(-1).writes.length,1);
+ assert.equal(f.report.action_store138.transaction_begin_calls,1);assert.equal(f.report.action_store138.transaction_commit_calls,1);
+ f.loseAck();f.failRollback(true);
+ await assert.rejects(write('P-LOST',CITY),e=>e.status===503);
+ assert(f.pending());assert(f.has('promos','P-LOST'));const committed=f.log.commits.length;
+ f.restart();
+ await assert.rejects(f.fence(),e=>e.status===503);
+ await assert.rejects(write('P-WAIT',OTHER),e=>e.status===503);
+ assert.equal(f.log.commits.length,committed);
+ f.failRollback(false);await f.fence();assert.equal(f.pending(),null);
+ await assert.rejects(write('P-CLOSED',CITY),e=>e.status===409&&e.code==='CITY_DELETION_IN_PROGRESS');
+ assert.equal(f.log.commits.length,committed);
+ await write('P-OTHER',OTHER);
+ assert.equal(f.log.commits.length,committed+1);assert.equal(f.log.batchGets,0);
+ const begins=f.log.begins;
  await f.db.commitPatches([{collection:'promos',id:'P-NOCITY',patch:{promo_id:'P-NOCITY'},options:{mustNotExist:true}}]);
- assert.equal(f.log.batchGets,before);
- assert.equal(f.report.operations[key].calls,before);
+ assert.equal(f.log.begins,begins,'sin referencias no interviene el coordinador');
 });
