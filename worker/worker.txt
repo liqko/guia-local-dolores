@@ -1913,6 +1913,7 @@ function createCache(env, localCatalog245=false) {
     },
     /** @type {((sid:string,row:GLDRecord228|null)=>Promise<any>)|null} */
     subscriberDirectory267:!localCatalog245&&env.GLD_PUBLIC_CACHE?async(sid,row)=>dailySubscribers195(env,'sync-subscriber',undefined,{sid,row,stamp:env.__gldRequestReport119?.source_versions119?.['suscriptores/'+sid]||''}):null,
+    rebuildDirectories267:env.GLD_PUBLIC_CACHE&&!localCatalog245?()=>dailySubscribers195(env,"rebuild-directories267"):null,
     advertiserDirectory267:env.GLD_PUBLIC_CACHE&&!localCatalog245?(/** @type {GLDRecord228} */ input)=>dailySubscribers195(env,'advertisers',undefined,input):null,
     subscriberMail267:env.GLD_PUBLIC_CACHE&&!localCatalog245?(/** @type {string} */ mail)=>dailySubscribers195(env,'directory',undefined,{mail}):null,
     invalidatePendingEvents126:env.GLD_PUBLIC_CACHE?()=>pendingActor126(env,'pending-events-invalidate'):null,
@@ -6203,6 +6204,21 @@ function upsert2(rows, idField, item) {
 }
 /** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:Pick<GLDCachePort228,'put'>}} options */
 async function rebuildAdminIndexesV2({ db, cache }) {
+  const rebuild=Reflect.get(cache,'rebuildDirectories267');
+  if(rebuild){
+   const result=await rebuild();
+   if(result?.prepared)return result;
+  }
+  const {advRows,subRows}=await directoryRows267(db);
+  const now = new Date().toISOString();
+  await Promise.all([
+    cache.put(ADMIN_ADVERTISERS_KEY, { version: 2, updated_at: now, results: sortByName(advRows) }),
+    cache.put(ADMIN_SUBSCRIBERS_KEY, { version: 2, updated_at: now, results: sortByName(subRows) })
+  ]);
+  return { success: true, anunciantes: advRows.length, suscriptores: subRows.length, updated_at: now };
+}
+/** @param {Pick<GLDSourceDb228,'listCollection'>} db */
+async function directoryRows267(db){
   const [advertisers, admins, sedes, subscribers] = await Promise.all([
     db.listCollection("anunciantes"),
     db.listCollection("anunciantes_administracion"),
@@ -6222,12 +6238,7 @@ async function rebuildAdminIndexesV2({ db, cache }) {
     return advertiserRow({ advertiser: a, admin: adminMap.get(aid) || {}, sedes: sedesBy.get(aid) || [] });
   }).filter((x) => x.id);
   const subRows = subscribers.map(subscriberRow).filter((x) => x.suscriptor_id);
-  const now = (/* @__PURE__ */ new Date()).toISOString();
-  await Promise.all([
-    cache.put(ADMIN_ADVERTISERS_KEY, { version: 2, updated_at: now, results: sortByName(advRows) }),
-    cache.put(ADMIN_SUBSCRIBERS_KEY, { version: 2, updated_at: now, results: sortByName(subRows) })
-  ]);
-  return { success: true, anunciantes: advRows.length, suscriptores: subRows.length, updated_at: now };
+  return {advRows,subRows};
 }
 /** @param {Pick<GLDCommonPorts228,'advertiserId'> & {db:Pick<GLDSourceDb228,'get'|'queryEqual'>,cache:Pick<GLDCachePort228,'get'|'put'>,confirmed?:{advertiser:Record<string,unknown>|null,admin:Record<string,unknown>|null,sedes:Record<string,unknown>[]}|undefined}} options */
 async function syncAdvertiserIndexV2({ db, cache, advertiserId, confirmed = /** @type {{advertiser:Record<string,unknown>|null,admin:Record<string,unknown>|null,sedes:Record<string,unknown>[]}|undefined} */ (undefined) }) {
@@ -16590,6 +16601,31 @@ function preparedReviewInbox267(query){
  for(const item of query("SELECT value FROM gh_reviews267 WHERE key NOT GLOB '@*' AND value<>''"))mergeInbox267(inbox,JSON.parse(item.value));
  return inbox;
 }
+/** @param {PrivateQuery267} q @param {any} head @param {GLDRecord228[]} advertisers @param {GLDRecord228[]} subscribers @param {Record<string,unknown>} versions */
+function reconcileDirectories267(q,head,advertisers,subscribers,versions){
+ const remaining=new Set(q('SELECT id FROM gh_advertisers267').map(r=>r.id));
+ const accounts=new Set(q("SELECT id FROM gh_directory267 WHERE value<>''").map(r=>r.id));
+ const seen=new Set();
+ for(const row of advertisers){
+  const id=String(row.id||'');
+  if(!id||id.includes('/')||seen.has(id))throw Error('Anunciante inválido.');
+  seen.add(id);remaining.delete(id);
+  q('INSERT INTO gh_advertisers267(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',id,JSON.stringify(row));
+ }
+ for(const id of remaining)q('DELETE FROM gh_advertisers267 WHERE id=?',id);
+ seen.clear();
+ for(const row of subscribers){
+  const id=String(row.id||''),stamp=sourceStamp119(versions['suscriptores/'+id]);
+  if(!id||id.includes('/')||seen.has(id)||!stamp)throw Error('Falta revisión de cuenta.');
+  seen.add(id);accounts.delete(id);
+  q('INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value WHERE stamp<excluded.stamp OR (stamp=excluded.stamp AND value<>excluded.value AND length(value)>0)',id,stamp,JSON.stringify(row));
+ }
+ for(const id of accounts)q("UPDATE gh_directory267 SET value='' WHERE id=?",id);
+ const counts=head.admin.resumen;
+ counts.suscriptores=q("SELECT count(*) AS n FROM gh_directory267 WHERE value<>''")[0].n;
+ counts.anunciantes=advertisers.length;
+ q('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',JSON.stringify(head),head.corte,JSON.stringify(head));
+}
 class PrivateDaily195 {
  /** @param {{storage:{transactionSync:(fn:()=>void)=>void,sql:{exec:(statement:string,...args:(string|number|undefined)[])=>Iterable<{value:string,cutoff:number,published:number,counts:string,metadata:string}> & {rowsRead?:number,rowsWritten?:number}}}}} state @param {GLDRequestEnvironment231} env */
  constructor(state,env){this.state=state;this.env=env;this.tail=Promise.resolve();
@@ -16645,6 +16681,16 @@ class PrivateDaily195 {
      return null;
     }
    };
+   if(body.action==='rebuild-directories267'){
+    const head=privateHead267(query,true);
+    if(!head?.layout267)return Response.json({value:{prepared:false},metrics});
+    const scoped=observeKv117(this.env,report);
+    const {advRows,subRows}=await directoryRows267(observeDbV41(createDb(scoped),report));
+    this.state.storage.transactionSync(()=>{
+     reconcileDirectories267(query,head,advRows,subRows,report.source_versions119||{});
+    });
+    return Response.json({value:{prepared:true,success:true,anunciantes:advRows.length,suscriptores:subRows.length,updated_at:new Date().toISOString()},metrics,operations:report.operations});
+   }
    if(body.action==='contacts'){
     const ids=body.input?.ids;
     if(!privateHead267(query)||!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id||id.includes('/')))throw Error('Contactos privados no disponibles.');
@@ -16897,7 +16943,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
 const PRIVATE_DAILY_REQUEST195=new WeakMap();
 /** @param {GLDActorEnvironment231} env @param {string} action */
 async function dailySubscribers195(env,action,cutoff=undefined,input=/** @type {GLDRecord228} */ ({})){
- if(action.startsWith('sync-')||action==='advertisers'&&input.changes)PRIVATE_DAILY_REQUEST195.delete(env);
+ if(action.startsWith('sync-')||action==='rebuild-directories267'||action==='advertisers'&&input.changes)PRIVATE_DAILY_REQUEST195.delete(env);
  if(action==='read'&&env.__gldRequestReport119&&PRIVATE_DAILY_REQUEST195.has(env))return PRIVATE_DAILY_REQUEST195.get(env);
  const work=(async()=>{
   if(!env.GLD_PUBLIC_CACHE)return {preparado:false,results:null};
