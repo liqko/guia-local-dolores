@@ -2122,3 +2122,22 @@ test('267: revisión de padre rechaza carrera de relación y recuperación por a
  assert.equal((await snap()).rows[0].ciudad_id,'DOL');
  assert.deepEqual(scopes.changes.map(x=>x.scope),[['BAL'],['DOL']]);
 });
+
+test('267: biblioteca completa y revisiones por lote desde autoridad confirmada sin leer origen',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.publicidades=new Map([['P1',{id:'P1',publicidad_id:'P1',anunciante_id:'A',estado:'ACTIVA',formato:'IMAGEN'}],['P2',{id:'P2',publicidad_id:'P2',anunciante_id:'A',estado:'PAUSADA',formato:'SHORT'}]]);
+ h.rows.publicidad_estado=new Map([['A',{id:'A',guardadas:['P1','P2'],activas:['P1']}]]);
+ await assert.rejects(run({kind:'publication-library267',aid:'A'}),/recuperación/);
+ await run({kind:'prepare-publication-records267'});const n=h.calls.length;
+ const library=()=>run({kind:'publication-library267',aid:'A'}),versions=ids=>run({kind:'versions267',collection:'publicidades',ids});
+ assert.deepEqual((await library()).map(p=>p.id),['P1','P2']);
+ const [p1,absent,p2]=await versions(['P1','ausente','P2']);assert.equal(absent.doc,null);
+ await h.sourceDb.commitPatches([{collection:'publicidades',id:'P1',patch:{tipo_publicidad:'COMERCIAL'},options:{updateTime:p1.updateTime}}]);
+ assert.equal((await versions(['P1']))[0].doc.formato,'IMAGEN');
+ assert.equal((await library())[0].tipo_publicidad,'COMERCIAL');
+ await assert.rejects(h.sourceDb.patch('publicidades','P1',{estado:'PAUSADA'},{updateTime:p1.updateTime}),/cambió/);
+ await h.sourceDb.delete('publicidades','P2',{updateTime:p2.updateTime});
+ h.restart();assert.deepEqual((await library()).map(p=>p.id),['P1']);
+ assert.deepEqual(await run({kind:'prepare-publication-records267'}),{ready:true,prepared:false});
+ assert.equal(h.calls.length,n);
+});
