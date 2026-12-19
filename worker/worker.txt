@@ -7724,7 +7724,7 @@ function gldConfiguracionPanel205(admin,packet){
  }));
 }
 /**
- * @typedef {{op:string,aid:unknown,changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
+ * @typedef {{op:string,aid:unknown,ensure?:boolean,changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
  * @typedef {{success:false,advertiser?:undefined}|{success:true,advertiser:GLDRecord228 & {administracion?:GLDAdvertiserFeatures231,sedes?:GLDRecord228[],datos?:GLDRecord228}}} GLDCommerceMasterResponse231
  * @param {{db:Pick<GLDSourceDb228,'get'> & {commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>},cache:GLDCachePort228,advertiserId:unknown,includeCatalogs?:boolean}} options
  */
@@ -16882,7 +16882,7 @@ class PrivateDaily195 {
      const target=body.input?.id;
      const rows=target===undefined?query('SELECT value FROM gh_advertisers267'):query('SELECT value FROM gh_advertisers267 WHERE id=?',String(target));
      const results=sortByName(rows.map(r=>JSON.parse(r.value)));
-     return Response.json({value:{prepared:true,version:2,results},metrics});
+     return Response.json({value:{prepared:true,version:2,results,...(body.input?.migration268===true&&target===undefined?{total:head.admin.resumen.anunciantes}:{})},metrics});
     }
     if(!Array.isArray(changes))throw Error('Cambios de anunciantes inválidos.');
     const missing=[];let changed=false,added=0;
@@ -20230,8 +20230,11 @@ function commerceMigrationKick209(/** @type {Request} */ request,env,execution){
   }catch(error){commerceMigrationBindings209.delete(binding);console.error('gld_commerce_migration_start209',errorMessage227(error));}
  })());
 }
+/** @param {unknown} ids @returns {ids is string[]} */
+function validCommerceMigrationIds268(ids){return Array.isArray(ids)&&ids.every(id=>typeof id==='string'&&id.length>0&&id===id.trim()&&!id.includes('/'))&&new Set(ids).size===ids.length;}
+const commerceMigrationStages268=/** @type {const} */ (['relationsReady192','authorizationReady155','legacyAuthorizationReady267','roleRevisionsReady267','statusReady267','reviewReady267','supportSourceReady267','publicationRelationsReady267','publicationRecordsReady267','privateRowsReady267','calendarRecordsReady267']);
 /** @param {any} job */
-function commerceMigrationDone268(job){return !!job&&job.done===true&&job.recovery268===true&&job.relationsReady192&&job.authorizationReady155&&job.legacyAuthorizationReady267&&job.roleRevisionsReady267&&job.statusReady267&&job.reviewReady267&&job.supportSourceReady267&&job.publicationRelationsReady267&&job.publicationRecordsReady267&&job.privateRowsReady267&&job.calendarRecordsReady267&&Array.isArray(job.ids)&&job.cursor===job.ids.length;}
+function commerceMigrationDone268(job){return !!job&&job.done===true&&job.recovery268===true&&job.adminDetails232===true&&commerceMigrationStages268.every(key=>job[key]===true)&&validCommerceMigrationIds268(job.ids)&&Number.isSafeInteger(job.cursor)&&job.cursor===job.ids.length&&!job.last_error;}
 GldPublicCache119.prototype.loadCommerceMigration268=async function(){
  let job=await this.state.storage.get('commerce-migration209');
  if(!job)job={ids:null,cursor:0,done:false,attempts:0,adminDetails232:true};
@@ -20242,8 +20245,12 @@ GldPublicCache119.prototype.loadCommerceMigration268=async function(){
    publicationRelationsReady267:false,publicationRecordsReady267:false,calendarRecordsReady267:false,privateRowsReady267:false,reviewReady267:false,supportSourceReady267:false};
   await this.state.storage.put('commerce-migration209',job);
  }
- if(job.ids!==null&&(!Array.isArray(job.ids)||!Number.isSafeInteger(job.cursor)||job.cursor<0||job.cursor>job.ids.length)){
+ if(job.ids!==null&&(!validCommerceMigrationIds268(job.ids)||!Number.isSafeInteger(job.cursor)||job.cursor<0||job.cursor>job.ids.length)||job.ids===null&&job.cursor!==0){
+  // Sólo un cursor inválido pierde su posición; las copias confirmadas se conservan.
   job.ids=null;job.cursor=0;job.done=false;await this.state.storage.put('commerce-migration209',job);
+ }
+ if(job.adminDetails232!==true||job.done&&!commerceMigrationDone268(job)){
+  job.adminDetails232=true;job.done=false;await this.state.storage.put('commerce-migration209',job);
  }
  return job;
 };
@@ -20257,59 +20264,74 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_migration209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/migrate',operations:{},status:500};
  try{
-  if(!job.relationsReady192){
-   await roleActor192(observeKv117(this.env,report),{kind:'prepare-relations'});
+  const scoped=observeKv117(this.env,report);
+  const prepareRole=async(/** @type {GLDRecord228} */ body)=>{
+   const result=await roleActor192(scoped,body);
+   if(result?.ready!==true)throw Error('Autoridad privada no confirmada: '+body.kind);
+  };
+  const readIndex=async()=>{
+   const index=await dailySubscribers195(scoped,'advertisers',undefined,{migration268:true});
+   if(index?.prepared!==true||!Array.isArray(index.results)||index.total!==index.results.length)throw Error('El índice existente de anunciantes no está íntegro.');
+   const ids=index.results.map((/** @type {GLDRecord228} */ row)=>String(row.id||row.anunciante_id||''));
+   if(!validCommerceMigrationIds268(ids))throw Error('El índice contiene identidades de anunciantes inválidas.');
+   return ids;
+  };
+  if(job.relationsReady192!==true){
+   await prepareRole({kind:'prepare-relations'});
    job.relationsReady192=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.authorizationReady155||!job.legacyAuthorizationReady267||!job.roleRevisionsReady267){
-   await roleActor192(observeKv117(this.env,report),{kind:'prepare-authorization',legacy267:true});
+  if(job.authorizationReady155!==true||job.legacyAuthorizationReady267!==true||job.roleRevisionsReady267!==true){
+   await prepareRole({kind:'prepare-authorization',legacy267:true});
    job.authorizationReady155=true;job.legacyAuthorizationReady267=true;job.roleRevisionsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.statusReady267){
-   await roleActor192(observeKv117(this.env,report),{kind:'prepare-status267'});
+  if(job.statusReady267!==true){
+   await prepareRole({kind:'prepare-status267'});
    job.statusReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.publicationRelationsReady267){
-   await roleActor192(observeKv117(this.env,report),{kind:'prepare-publication-relations267'});
+  if(job.publicationRelationsReady267!==true){
+   await prepareRole({kind:'prepare-publication-relations267'});
    job.publicationRelationsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.publicationRecordsReady267||!job.calendarRecordsReady267){
-   await roleActor192(observeKv117(this.env,report),{kind:'prepare-publication-records267'});
+  if(job.publicationRecordsReady267!==true||job.calendarRecordsReady267!==true){
+   await prepareRole({kind:'prepare-publication-records267'});
    job.publicationRecordsReady267=true;job.calendarRecordsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.privateRowsReady267){
-   await dailySubscribers195(observeKv117(this.env,report),'prepare-current267');
+  if(job.privateRowsReady267!==true){
+   const prepared=await dailySubscribers195(scoped,'prepare-current267');
+   if(prepared?.success!==true)throw Error('La autoridad privada general no está confirmada.');
    job.privateRowsReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.reviewReady267){
-   await dailySubscribers195(observeKv117(this.env,report),'prepare-reviews267');
+  if(job.reviewReady267!==true){
+   const prepared=await dailySubscribers195(scoped,'prepare-reviews267');
+   if(prepared?.ready!==true)throw Error('La bandeja privada no está confirmada.');
    job.reviewReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
-  if(!job.supportSourceReady267){
-   const scoped=observeKv117(this.env,report);
-   await roleActor192(scoped,{kind:'prepare-support267'});
-   await createCache(scoped).catalogAction245('sync-support',{});
+  if(job.supportSourceReady267!==true){
+   await prepareRole({kind:'prepare-support267'});
+   const prepared=await createCache(scoped).catalogAction245('sync-support',{});
+   if(prepared?.success!==true)throw Error('La proyección privada de soporte no está confirmada.');
    job.supportSourceReady267=true;job.attempts=0;await this.state.storage.put('commerce-migration209',job);
   }
   if(!job.ids){
-   const kvEnv=observeKv117(this.env,report);
-   const index=await dailySubscribers195(kvEnv,'advertisers');
-   if(index?.prepared!==true||!Array.isArray(index.results))throw Error('Falta el índice existente de anunciantes; no se consulta Firestore para reconstruirlo.');
-   job.ids=index.results.map((/** @type {GLDRecord228} */ row)=>String(row.id||row.anunciante_id||'').trim());
-   if(job.ids.some((/** @type {string} */ id)=>!id||id.includes('/'))||new Set(job.ids).size!==job.ids.length)throw Error('El índice contiene identidades de anunciantes inválidas.');
+   job.ids=await readIndex();
    await this.state.storage.put('commerce-migration209',job);
   }
   for(let n=0;n<5&&job.cursor<job.ids.length;n++){
    const aid=job.ids[job.cursor];
-   const master=await commerceMasterActor209(this.env,report,{op:'commerce-master-prepare209',aid});
-   if(master?.success!==true||master.advertiser?.id!==aid||!master.advertiser.datos||!Array.isArray(master.advertiser.sedes))throw Error('No se confirmó la copia comercial de '+aid);
-   const detail=await ghDetailActor204(this.env,aid,'gh-detail-prepare204',report,true);
+   const detail=await ghDetailActor204(scoped,aid,'gh-detail-prepare204',report,true);
    if(!validGhDetail232(detail,aid))throw Error('No se confirmó la ficha administrativa de '+aid);
+   const master=await commerceMasterActor209(scoped,report,{op:'commerce-master-prepare209',aid,ensure:true});
+   if(master?.success!==true||!validCommerceMaster268(master,aid))throw Error('No se confirmó la copia comercial de '+aid);
    job.cursor++;job.attempts=0;delete job.last_error;await this.state.storage.put('commerce-migration209',job);
   }
-  job.done=job.cursor===job.ids.length;
+  if(job.cursor===job.ids.length){
+   const current=await readIndex(),present=new Set(current),verified=job.ids.filter(id=>present.has(id)),seen=new Set(verified);
+   job.cursor=verified.length;job.ids=[...verified,...current.filter(id=>!seen.has(id))];
+  }
+  job.done=job.cursor===job.ids.length&&commerceMigrationStages268.every(key=>job[key]===true);
+  job.attempts=0;delete job.last_error;
   await this.state.storage.put('commerce-migration209',job);
-  if(!job.done)await this.state.storage.setAlarm(Date.now()+1000);
+  if(!commerceMigrationDone268(job))await this.state.storage.setAlarm(Date.now()+1000);
   report.status=200;
  }catch(error){
   job.attempts=(Number(job.attempts)||0)+1;job.last_error=errorMessage227(error);
