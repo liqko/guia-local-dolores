@@ -1,3 +1,13 @@
+## 19/12/2026 — Gran Hermano · integración autorizada de a0bdef5b sobre a09f3641
+
+Se conserva el avance SEO. Publicación limitada a Administración sobre Hosting activo. Pendiente cotejo productivo y recorrido autenticado.
+
+## 18/12/2026 — Gran Hermano · navegación sin salto al encabezado · candidato probado aisladamente
+
+- Base main 43d5750905ee0d81fac86b2f6714f21cffa0ebf6. En `plataforma/administracion.html`, eliminación física de la única llamada `window.scrollTo({top:0,behavior:'auto'})` de `ghGoView()`, commit 7b1f86c550c6e8f272070689a50f7ea99f49f1b1. Se conserva la navegación común, la persistencia de sesión/pantalla, los permisos y la gestión de altura. La posición queda a cargo del navegador dentro del rango de desplazamiento del contenido. No se cambian los saltos intencionales a pendientes/errores, ni se añaden operaciones de red, almacenamiento ni mecanismos paralelos.
+- [CI focal 50392709923](https://github.com/liqko/guia-local-dolores/actions/runs/50392709923), commit a0bb52e75b63e89cf3a674c937339d3ca82dfa65: 9/9 pruebas de ingreso, sesión y navegación aprobadas; 5 scripts inline sin errores; regresión negativa en base anterior acreditó seis reinicios a cero, candidato conserva posición simulada 320 y una sola GET dashboard de entrada, sin llamadas adicionales en el recorrido de prueba. Worker intacto y git diff --check aprobado. Se conserva prueba en tests/observabilidad/ingreso-cliente195.test.mjs; workflow focal temporal retirado tras aprobación.
+- Sin modificaciones de Worker, Publicidad, main ni producción. No se midieron consumos físicos ni se verificó el desplazamiento en navegador autenticado real. Siguiente acción: previa autorización, conciliar con main fresco, integrar/publicar exclusivamente Administración y comprobar cambios de pestañas y subpestañas en navegador real, incluidas pantallas de menor altura, y consumo marginal. No repetir pruebas ajenas ni modificar contratos.
+
 ## 19/12/2026 — #162 · continuidad SEO e indexación · candidato sin publicar
 
 - Search Console (informe 13/12): 150 indexadas, 346 descubiertas sin indexar; 206 fichas individuales dentro de estas últimas, todas presentes en el sitemap contrastado. De 346, 17 ausentes del sitemap contrastado: 14 rutas de módulos territoriales, dos códigos internos (031/CAT026) y una variante nominal (abogados). No equiparar ausencia con obsolescencia. Inspección real de Google 19/12 08:39:02 ART de /seo/balcarce-bue-arg/actividades/: rastreo permitido, obtención HTTP 404, indexación rechazada. El generador omitía módulos vacíos. No se obtuvo el desglose de las 150 indexadas (navegación de conector agotó plazo).
