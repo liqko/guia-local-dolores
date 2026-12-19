@@ -11644,6 +11644,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'write-admin-assignment',sid:string,expected:string,roleRevision:string,patch:GLDRecord228,territory?:GLDRecord228,assigner?:{sid:string,accessRevision:string,perfil?:string}}
  * | {kind:'read-relations',sid?:string,aid?:string}
  * | {kind:'list-owner-relations267'}
+ * | {kind:'list-private267',collection:string}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
@@ -12049,9 +12050,15 @@ class PrivateRoles192 {
    return privateCommerce267(this,db,body.action==='recover'?createCache(env):null,env.__gldRequestReport119,body.action,body.input);
   }
   if(body.kind==='read-relations')return this.readRelations192(body);
-  if(body.kind==='list-owner-relations267'){
-   this.requirePrivate267('suscriptor_anunciante');
-   return this.query('SELECT value FROM gh_roles192_rows WHERE collection=? ORDER BY id','suscriptor_anunciante').map(row=>JSON.parse(row.value));
+  if(body.kind==='list-owner-relations267'||body.kind==='list-private267'){
+   const c=body.kind==='list-owner-relations267'?'suscriptor_anunciante':body.collection;
+   if(c==='superadmins'||c==='personal_comercial'){
+    if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)throw httpError('Directorio privado pendiente de recuperación.',503);
+    return this.directory(c,db,true,env);
+   }
+   if(!VERSIONED_SOURCE267.has(c)||ACCOUNT_MEMBERS267.has(c))throw httpError('Listado sin autoridad privada de GH.',503);
+   this.requirePrivate267(c);
+   return this.query('SELECT value FROM gh_roles192_rows WHERE collection=? ORDER BY id',c).map(row=>JSON.parse(row.value)).filter(Boolean);
   }
   if(body.kind==='read-role-policy'){
    const policy=this.readRolePolicy155();
@@ -12087,7 +12094,7 @@ class PrivateRoles192 {
    const policy={id:ROLE_POLICY_ID155,version:250,roles:body.roles,advertiserRoles,advertiserActions,revision:crypto.randomUUID(),actualizado_en:new Date().toISOString(),actualizado_por:body.sid};
    const prior=JSON.parse(this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','configuracion',ROLE_POLICY_ID155)[0].value);
    try{return await this.writeRole267({c:'configuracion',id:ROLE_POLICY_ID155,role267:true,phase:'source'},policy,prior,db,env);}
-   finally{notifyPermissionSignal155(this.state);}
+   catch(error){notifyPermissionSignal155(this.state);throw error;}
   }
   if(body.kind==='prepare-relations')return this.prepareRelations192(db,env);
   if(body.kind==='prepare-status267')return this.prepareStatus267(db,env);
@@ -12389,6 +12396,10 @@ async function roleActor192(env,body,local=null){
  if(result.invalidations?.length)await invalidateGhDetailsFromWrites210(env,result.invalidations);
  return result.value;
 }
+/** @param {string} path @param {string} method */
+function ghMaintenance267(path,method){
+ return method==='POST'&&['/superadmin/territory/rebuild-cache','/superadmin/catalogs/rebuild-cache','/superadmin/guide/rebuild-cache','/superadmin/promos/rebuild-cache','/superadmin/events/rebuild-cache','/superadmin/activities/rebuild-cache','/superadmin/publicity/rebuild-cache','/superadmin/pharmacies/rebuild-cache','/superadmin/efemerides/rebuild-cache','/superadmin/rebuild-all-cache','/superadmin/directories/rebuild-cache','/superadmin/subscribers/federation-index','/superadmin/listados/prepare','/superadmin/publicidad/prepare','/superadmin/promos/prepare'].includes(path);
+}
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
 function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false,guardSites=false){
  const versions=new Map(),relationSnapshots=new Map(),libraries=new Map();
@@ -12475,8 +12486,16 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   privateRecordAuthority267:true,
   async listCollection(/** @type {string} */ c, pageSize=1000){
    if(c==='suscriptor_anunciante')return roleActor192(env,{kind:'list-owner-relations267'});
-   return db.listCollection(c,pageSize);
+   if(c==='superadmins'||c==='personal_comercial'||VERSIONED_SOURCE267.has(c)&&!ACCOUNT_MEMBERS267.has(c))return roleActor192(env,{kind:'list-private267',collection:c});
+   if(c==='suscriptores'){
+    const directory=await dailySubscribers195(env,'directory');
+    if(!directory?.preparado)throw httpError('Directorio privado pendiente de preparación.',503);
+    return directory.results;
+   }
+   throw httpError('Listado sin autoridad privada de GH.',503);
   },
+  async listPage102(/** @type {string} */ c,pageToken=''){throw httpError('La paginación de origen sólo corresponde a mantenimiento autorizado.',503);},
+  async prepareRelationshipAuthority192(){throw httpError('La preparación de relaciones sólo corresponde a mantenimiento autorizado.',503);},
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(c==='anunciantes')return profileVersion(c,id);
@@ -20809,7 +20828,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
-      const privateSource=path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
+      const privateSource=path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
