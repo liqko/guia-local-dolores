@@ -1,17 +1,26 @@
-name: Worker 268 - recuperación privada focal
+name: Verificación focal de aplicabilidad de Hosting
 on:
   push:
-    branches: ['fix/worker267-regresiones-20261219']
-    paths: ['worker/worker.txt','tests/guia/verify-sales-recovery267.mjs','.github/workflows/worker268-focal.yml']
+    branches: ['fix/control-publicacion-selectiva-20261219']
+    paths: ['.github/workflows/worker268-focal.yml','scripts/control-integral.cjs','tests/publicacion-selectiva.test.mjs']
 permissions:
   contents: read
 jobs:
-  recovery:
+  alcance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --input-type=module --check < worker/worker.txt
-      - run: node tests/guia/verify-sales-recovery267.mjs
+      - run: node --check scripts/control-integral.cjs
+      - run: node --test tests/publicacion-selectiva.test.mjs
+      - name: Comprobar alcance real autorizado sin publicar
+        env:
+          GLD_CONTROL_BASE: '161fe8f02dabb222b5bbd79cc54c3aeef9dcba54'
+          GLD_CONTROL_HOSTING_BASE: active
+          GLD_CONTROL_HOSTING_FILES: '/plataforma/apariencia.js,/plataforma/carcasa.html,/plataforma/inicio.html,/plataforma/nosotros.html,/plataforma/suscriptores.html'
+        run: |
+          node scripts/control-integral.cjs --plan
