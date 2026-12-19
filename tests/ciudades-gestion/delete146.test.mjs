@@ -291,3 +291,13 @@ test('267: cerco territorial mide commits sin batchGet ni escrituras artificiale
  await f.db.commitPatches([{collection:'promos',id:'P-NOCITY',patch:{promo_id:'P-NOCITY'},options:{mustNotExist:true}}]);
  assert.equal(f.log.begins,begins,'sin referencias no interviene el coordinador');
 });
+
+
+test('267: alta territorial declarada sin lectura previa y con precondición de ausencia',async t=>{
+ const f=firestoreDb(t);
+ f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
+ const row=await f.db.patch('anunciantes_sedes','S-NEW',{sede_id:'S-NEW',anunciante_id:'A',ciudad_id:CITY},{newDocument:true});
+ assert.equal(row.ciudad_id,CITY);
+ assert.equal(f.log.batchGets,0);
+ assert.deepEqual(f.log.commits.at(-1).writes[0].currentDocument,{exists:false});
+});
