@@ -11615,6 +11615,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'write-role-policy',revision:string,roles:Record<string,string[]>,advertiserRoles?:Record<string,string[]>,advertiserActions?:Record<string,string[]>,sid:string}
  * | {kind:'write-admin-assignment',sid:string,expected:string,roleRevision:string,patch:GLDRecord228,territory?:GLDRecord228,assigner?:{sid:string,accessRevision:string,perfil?:string}}
  * | {kind:'read-relations',sid?:string,aid?:string}
+ * | {kind:'list-owner-relations267'}
  * | {kind:'patch',collection:string,id:string,patch:GLDRecord228,options?:GLDWriteOptions228}
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
@@ -11957,6 +11958,10 @@ class PrivateRoles192 {
    return privateCommerce267(this,db,body.action==='recover'?createCache(env):null,env.__gldRequestReport119,body.action,body.input);
   }
   if(body.kind==='read-relations')return this.readRelations192(body);
+  if(body.kind==='list-owner-relations267'){
+   this.requirePrivate267('suscriptor_anunciante');
+   return this.query('SELECT value FROM gh_roles192_rows WHERE collection=? ORDER BY id','suscriptor_anunciante').map(row=>JSON.parse(row.value));
+  }
   if(body.kind==='read-role-policy'){
    const policy=this.readRolePolicy155();
    if(!body.advisorSid)return policy;
@@ -12388,6 +12393,10 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
  return {...db,
   publicationRelations267:reviewRelations,
   privateRecordAuthority267:true,
+  async listCollection(/** @type {string} */ c, pageSize=1000){
+   if(c==='suscriptor_anunciante')return roleActor192(env,{kind:'list-owner-relations267'});
+   return db.listCollection(c,pageSize);
+  },
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(c==='anunciantes')return profileVersion(c,id);
@@ -19629,7 +19638,7 @@ async function routeAdvertiserValidityRegularization155(ctx){
    else if(row?.vigencia_hasta)s.conservan_vigencia++;else s.sin_cambio_de_vigencia++;
   }
   const lotes=Math.ceil(s.a_regularizar/lote),tarjetas=s.inician_vigencia+s.pasan_a_permanente;
-  const consumo_estimado={firestore_lecturas:s.vinculos_leidos+2*s.a_regularizar,firestore_escrituras_max:s.a_regularizar,kv_lecturas:3+2*lotes+tarjetas,kv_escrituras:1+2*lotes+tarjetas,durable_objects_ciudades:s.ciudades_a_actualizar,llamadas_ejecutar:lotes,detalle:'Vínculos: una sola lectura en la simulación. Al ejecutar, cada candidato lee su ficha y su propio vínculo de titular para confirmar que no cambió. Simulación: índice, catálogo y plan. Cada lote: plan e índice (lectura y escritura). Cada anuncio con vigencia nueva: su tarjeta pública.'};
+  const consumo_estimado={firestore_lecturas:db.privateRecordAuthority267?0:s.vinculos_leidos+2*s.a_regularizar,firestore_escrituras_max:s.a_regularizar,kv_lecturas:3+2*lotes+tarjetas,kv_escrituras:1+2*lotes+tarjetas,durable_objects_ciudades:s.ciudades_a_actualizar,llamadas_ejecutar:lotes,detalle:(db.privateRecordAuthority267?'Vínculos y revisiones desde la autoridad privada confirmada; cero lecturas ordinarias de Firestore previstas. Recuperación excepcional no incluida. ':'Vínculos: una sola lectura en la simulación. Al ejecutar, cada candidato lee su ficha y su propio vínculo de titular para confirmar que no cambió. ')+'Simulación: índice, catálogo y plan. Cada lote: plan e índice (lectura y escritura). Cada anuncio con vigencia nueva: su tarjeta pública.'};
   const plan_id=crypto.randomUUID();
   await cache.put(VALIDITY_REGULARIZATION_KEY155,{plan_id,creado:now,por:String(auth.sid||''),rules,candidates,cursor:0});
   return json({success:true,modo,lote,plan_id,...s,consumo_estimado,firestore_writes:0});
