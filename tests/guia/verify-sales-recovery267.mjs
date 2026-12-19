@@ -212,7 +212,7 @@ try{
  log('PASS legacy done marker invalidated; durable verification cursor initialized without Firestore access.');
  // Add five already indexed historical advertisers and run the actual alarm
  // across an interruption/restart, not merely the start command.
- await daily({action:'advertisers',input:{changes:migrationIds.map(id=>({id,row:{id,nombre:id,nivel:'3',ciudad_ids:['D']}}))}});
+ await daily({action:'advertisers',input:{changes:migrationIds.map(id=>({id,row:{id,nombre:'Z'+id,nivel:'3',ciudad_ids:['D']}}))}});
  interruptMigration=true;
  const migrationStart=snapshot();
  await env.GLD_PUBLIC_CACHE.runAlarms();
