@@ -1,3 +1,9 @@
+## 19/12/2026 — Corrección transversal de aplicabilidad de controles de Hosting (candidato)
+
+- Sustituir el selector heurístico por interfaz por aplicabilidad individual según entradas verificadas y huellas de los ensayos. Los controles de seguridad, pruebas sin dependencias cerradas y alcances desconocidos siguen siendo obligatorios. El cierre real del overlay se contrasta antes de publicar, sin ejecutar controles repetidos ni exponer credenciales a los ensayos. Los controles duplicados del segundo job se reúnen en el ejecutor vigente.
+- Worker 269 instalado e integrado, sin modificación. Los tres fallos de ensayos privados de la ejecución 50553888953 permanecen abiertos para el control integral de Worker; no se convierten en aprobados ni se modifican sus expectativas. Alcance autorizado de Usuario: cinco archivos ya aprobados, sin modificar sus datos ni lógica.
+- Pendiente validación automática de esta corrección y comprobación efectiva de Hosting; no declarar publicación por el candidato.
+
 ## 19/12/2026 — Worker 269 · integrado · publicación Usuario aún BLOQUEADA
 
 - Titular confirmó instalación de `55efa0269122835ba5f115882aa3378ee824abf3`. Integración `65b291cecc29f177e2d82b62e39bc59b1ee7ca55`, blob `57b31a3e7afc3c3063694f5710c19d71b395a3e3` idéntico al candidato instalado según confirmación del titular. Registro concurrente preservado. Sin reinstalación, migración ni modificación funcional de Publicidad. No se comprobó nuevamente Cloudflare mediante solicitud real.

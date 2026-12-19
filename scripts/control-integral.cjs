@@ -3,8 +3,8 @@
 // Control automático seguro: sólo archivos del repositorio y datos simulados.
 // No hay credenciales, despliegues ni llamadas a la plataforma real.
 const {spawnSync} = require('node:child_process');
-const {existsSync,mkdirSync,writeFileSync,readFileSync,readdirSync} = require('node:fs');
-const {join,basename,posix} = require('node:path');
+const {existsSync,mkdirSync,writeFileSync,readFileSync} = require('node:fs');
+const {join} = require('node:path');
 const groups = {
   usuario: [
     ['Dictado y catálogo de prestaciones accesibles','node',['--test','tests/voz-prestaciones.test.cjs']],
@@ -13,18 +13,18 @@ const groups = {
   ],
   anunciante: [
     ['Formularios, permisos y guardados','node',['--test','tests/anunciante-formularios/contratos-compartidos.test.mjs']],
-    ['Lecturas del panel de Actividades autorizadas por copia maestra','node',['--test','tests/observabilidad/actividades-panel-consumo.test.cjs']],
+    ['Lecturas del panel de Actividades autorizadas por copia maestra','node',['--test','tests/observabilidad/actividades-panel-consumo.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/actividades-panel-consumo.test.cjs":"f72949b315e016f023f2df44c33ccbca66244aaf"}}],
     ['Copia privada y operaciones','node',['tests/guia/copia-persistente209.mjs']],
     ['Acceso por roles y niveles','node',['tests/guia/verify-panel-roles.mjs']],
   ],
   administrador: [
-    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs']],
-    ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs']],
+    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-detalle-sin-ttl.test.cjs":"d7ba4126fd98a7665c0572aefe054a678410534b"}}],
+    ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-mutaciones-invalida.test.cjs":"3a9870a4a54da0071bd5741dfc78662fcd02e73a"}}],
     ['Controles de acceso y revocaciones','node',['--test','tests/observabilidad/acceso-unificado201.test.mjs']],
-    ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs']],
+    ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/panel-cache-revision.test.cjs":"2c4e0782296766066e0c06198b90dac0f4aa4e54"}}],
     ['Reglas de publicación','node',['--test','tests/publicacion-reglas206.test.cjs']],
-    ['Publicidad 261: contratos, cupos y rectificación versionada','node',['--test','tests/publicidad149/comercial255.test.mjs']],
-    ['Publicidad 263: recuperación de fichas administrativas e indicadores por tipo','node',['--test','tests/publicidad149/ficha263.test.mjs']],
+    ['Publicidad 261: contratos, cupos y rectificación versionada','node',['--test','tests/publicidad149/comercial255.test.mjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/publicidad-reglas147.js"],"verified":{"tests/publicidad149/comercial255.test.mjs":"f4406ae4438fbb4c5711a8561556ce24be5aa1ba","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
+    ['Publicidad 263: recuperación de fichas administrativas e indicadores por tipo','node',['--test','tests/publicidad149/ficha263.test.mjs'],{"inputs":["worker/"],"verified":{"tests/publicidad149/ficha263.test.mjs":"1f7ce26309ac24c1182d7820d4429ab4187450a9","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Publicidad 261: distribución y formatos por tipo','node',['tests/publicidad149/logic.cjs']],
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
@@ -53,58 +53,65 @@ const groups = {
     ['Farmacias: sincronización de sedes en el corte y consumo de lectura','node',['--test','tests/farmacias/proyeccion-sede.test.cjs']],
     ['Integridad del publicador selectivo','node',['--test','tests/publicacion-selectiva.test.mjs']],
     ['Cache de navegador pública','node',['tests/guia/public-cache.cjs']],
+    ["Gestión territorial: contratos del panel","node",["tests/ciudades-gestion/run.mjs"],{"inputs":["plataforma/administracion.html","plataforma/ciudad-etiqueta.js"],"verified":{"tests/ciudades-gestion/run.mjs":"38534e47fd546a1b6bedaea215b92130afff9f4e"}}],
+    ["Corte de ciudades y edición confirmada","node",["--test","tests/observabilidad/corte-ciudad.test.mjs"],{"inputs":["worker/","scripts/","plataforma/paquete-ciudad.js","plataforma/paquetes-ciudad/","plataforma/administracion.html","plataforma/territorio-cache.js"],"verified":{"tests/observabilidad/corte-ciudad.test.mjs":"2fc612505045a7926fc773a0c17605f0af42b681","tests/observabilidad/access-fixture201.mjs":"ca017607e6792c564f05d8a56fd51d033dcd5ed8","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
+    ["Empleo público local","node",["--test","tests/empleo-publico-local.test.cjs"],{"inputs":["plataforma/empleo.js"],"verified":{"tests/empleo-publico-local.test.cjs":"beb26797796de3510d931b17ed26ada41ae4a9d6"}}],
+    ["Vencimientos de eventos al corte","node",["--test","tests/eventos/vencimiento-corte.test.cjs"],{"inputs":["worker/"],"verified":{"tests/eventos/vencimiento-corte.test.cjs":"8a8d74ee80f1075b062d8d516f9b37b8538c23f0"}}],
+    ["Baja territorial","node",["--test","tests/ciudades-gestion/delete146.test.mjs"],{"inputs":["worker/"],"verified":{"tests/ciudades-gestion/delete146.test.mjs":"cdf85bcba0f12e393c1886b3e5b1f63e8df72d5c"}}],
+    ["Autorización territorial de Farmacias","node",["--test","tests/farmacias/autorizacion-ciudades.test.cjs"],{"inputs":["worker/","plataforma/administracion.html"],"verified":{"tests/farmacias/autorizacion-ciudades.test.cjs":"77a90f4a49fd6945b5d962d63b9f05e4a2c17906"}}],
   ],
 };
-// Resolve reverse dependencies from the actual repository and test consumers.
-// Unknown or dynamic reachability conservatively retains the integral gate.
-function selectGroups(paths){
- const all=Object.keys(groups);
- if(!Array.isArray(paths)||!paths.length)return all;
- const list=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?list(join(dir,e.name)):[join(dir,e.name).replaceAll('\\','/')]);
+// Aplicabilidad por contrato de entradas verificadas. Un ensayo sin contrato,
+// con fuentes de prueba modificadas o con alcance incierto es obligatorio.
+// Las huellas impiden que una declaración de dependencias quede vigente si
+// cambia el ensayo o alguno de sus auxiliares sin revisar su contrato.
+function hostingScope(env=process.env){
+ const files=env.GLD_CONTROL_HOSTING_FILES,release=env.GLD_CONTROL_HOSTING_BASE,base=env.GLD_CONTROL_BASE;
+ if(!files||!base||!(release==='active'||/^[a-f0-9]{16}$/.test(release||'')))return null;
  try{
-  const sources=list('plataforma').filter(p=>/\.(html|js|mjs|css|txt|png|jpg|webp|svg)$/.test(p));
-  const known=new Set(sources);
-  const byName=new Map();
-  for(const p of sources){const name=basename(p);if(!byName.has(name))byName.set(name,[]);byName.get(name).push(p);}
+  const {authorizedPaths}=require('./preparar-publicacion-selectiva.mjs');
+  const allowed=authorizedPaths(files);
+  const versioned=env.GLD_CONTROL_VERSIONED?JSON.parse(readFileSync(env.GLD_CONTROL_VERSIONED,'utf8')).files:{};
   const logical=p=>{
-   if(!p.startsWith('/plataforma/'))return null;
-   const normalized=p.slice(1);
-   if(known.has(normalized))return normalized;
-   const match=normalized.match(/^plataforma\/assets\/app\/[a-f0-9]{20}-(.+)$/);
-   const options=match?byName.get(match[1]):null;
-   return options?.length===1?options[0]:null;
+   if(!p.startsWith('/plataforma/assets/app/'))return existsSync(p.slice(1))?p.slice(1):null;
+   const origins=Object.entries(versioned||{}).filter(([,target])=>target===p).map(([origin])=>origin);
+   if(origins.length!==1)return null;
+   const origin=authorizedPaths(origins[0])[0].slice(1);
+   return !origin.startsWith('plataforma/assets/app/')&&existsSync(origin)?origin:null;
   };
-  const changed=paths.map(logical);
-  if(changed.some(p=>!p))return all;
-  const reverse=new Map();
-  const readRefs=(file)=>{
-   const source=readFileSync(file,'utf8'),refs=new Set();
-   for(const m of source.matchAll(/(?:^|[^a-zA-Z0-9_.-])([a-zA-Z0-9_.-]+\.(?:html|js|mjs|css|txt|png|jpg|webp|svg))(?=$|[^a-zA-Z0-9_.-])/g)){
-    for(const p of byName.get(m[1])||[])refs.add(p);
-   }
-   return refs;
-  };
-  for(const file of sources.filter(p=>/\.(html|js|mjs|css|txt)$/.test(p))){
-   for(const dep of readRefs(file)){if(!reverse.has(dep))reverse.set(dep,new Set());reverse.get(dep).add(file);}
-  }
-  const affected=new Set(changed),queue=[...changed];
-  while(queue.length){for(const consumer of reverse.get(queue.shift())||[]){if(!affected.has(consumer)){affected.add(consumer);queue.push(consumer);}}}
-  const selected=new Set(['compartido','navegador']);
-  const covered=new Set();
-  for(const [group,checks] of Object.entries(groups)){
-   for(const [, ,args] of checks){
-    for(const file of args.filter(p=>p.startsWith('tests/')&&!p.endsWith('publicacion-selectiva.test.mjs'))){
-     if(!existsSync(file))return all;
-     for(const dep of readRefs(file))if(affected.has(dep)){selected.add(group);covered.add(dep);}
-    }
-   }
-  }
-  // A dependency not tied to any concrete test or consumer cannot narrow the gate.
-  if(changed.some(p=>!covered.has(p)&&![...(reverse.get(p)||[])].some(c=>covered.has(c))))return all;
-  // Security and shared state are mandatory across interfaces, even on a narrow run.
-  selected.add('usuario');
-  return all.filter(g=>selected.has(g));
- }catch{return all;}
+  const paths=allowed.map(logical);
+  if(paths.some(p=>!p))return null;
+  const diff=spawnSync('git',['diff','--name-only','--no-renames','-z',base,'HEAD','--'],{encoding:'utf8'});
+  if(diff.status!==0||diff.error)return null;
+  const changed=diff.stdout.split('\0').filter(Boolean);
+  const own=new Set(['scripts/control-integral.cjs','tests/publicacion-selectiva.test.mjs','.github/workflows/firebase-hosting-merge.yml']);
+  // Los cambios de Worker, dependencias, configuración o ensayos ajenos
+  // requieren el control integral. Los cambios del propio selector tienen
+  // su control obligatorio y no se confunden con cambios del publicador.
+  if(changed.some(p=>!p.startsWith('plataforma/')&&!p.startsWith('docs/')&&!p.startsWith('auditorias/')&&p!=='AGENTS.md'&&!own.has(p)))return null;
+  return new Set([...paths,...changed.filter(p=>!own.has(p))]);
+ }catch{return null;}
+}
+function contractCurrent(contract){
+ if(!contract)return false;
+ try{
+  const {createHash}=require('node:crypto');
+  return Object.entries(contract.verified).every(([file,expected])=>{
+   const bytes=readFileSync(file);
+   return createHash('sha1').update('blob '+bytes.length+'\0').update(bytes).digest('hex')===expected;
+  });
+ }catch{return false;}
+}
+function applies(check,scope){
+ const [, ,args,contract]=check;
+ if(!scope||!contractCurrent(contract))return true;
+ const dependencies=[...contract.inputs,...Object.keys(contract.verified),...args.filter(p=>p.startsWith('tests/'))];
+ return [...scope].some(p=>dependencies.some(dep=>dep.endsWith('/')?p.startsWith(dep):p===dep));
+}
+function controlPlan(env=process.env){
+ const scope=hostingScope(env);
+ const previous=env.GLD_CONTROL_PREVIOUS_HOSTING_FILES?hostingScope({...env,GLD_CONTROL_HOSTING_FILES:env.GLD_CONTROL_PREVIOUS_HOSTING_FILES}):undefined;
+ return Object.fromEntries(Object.entries(groups).map(([group,checks])=>[group,checks.map(check=>({test:check[2],required:applies(check,scope)&&(previous===undefined||!applies(check,previous))}))]));
 }
 
 // This isolated fixture serves its own synthetic HTML and reads exactly these
@@ -142,16 +149,21 @@ function cacheRequired(base,head='HEAD'){
 if(process.argv[2]==='--cache-required'){
  console.log(cacheRequired(process.argv[3],process.argv[4]||'HEAD')?'true':'false');process.exit(0);
 }
-if(process.argv[2]==='--groups'){
- const raw=process.argv[3]||'';
- console.log(selectGroups(raw?raw.split(','):[]).join(' '));
+if(process.argv[2]==='--groups'||process.argv[2]==='--plan'){
+ const plan=controlPlan({...process.env,...(process.argv[3]?{GLD_CONTROL_HOSTING_FILES:process.argv[3]}:{})});
+ console.log(process.argv[2]==='--plan'?JSON.stringify(plan):Object.keys(plan).filter(group=>plan[group].some(check=>check.required)).join(' '));
  process.exit(0);
 }
 const group = process.argv[2];
 if (!groups[group]) {console.error('Grupo inválido. Usar: '+Object.keys(groups).join(', '));process.exit(2);}
 const results=[];
-for(const [title,executable,args] of groups[group]){
-  if(args.includes(cacheTest)&&!cacheRequired(process.env.GLD_CONTROL_BASE)){
+const plan=controlPlan()[group];
+for(const [index,[title,executable,args]] of groups[group].entries()){
+ if(!plan[index].required){
+  results.push({title,status:'NO_AFECTADA',reason:'Entradas verificadas fuera del alcance o control ya ejecutado en esta publicación'});
+  console.log('NO AFECTADA: '+title);continue;
+ }
+  if(args.includes(cacheTest)&&!process.env.GLD_CONTROL_HOSTING_FILES&&!cacheRequired(process.env.GLD_CONTROL_BASE)){
     results.push({title,status:'NO_AFECTADA',reason:'Fixture y dependencias idénticos; cambio exclusivamente de estilos'});
     console.log('NO AFECTADA: '+title);continue;
   }

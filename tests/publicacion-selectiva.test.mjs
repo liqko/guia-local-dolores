@@ -51,11 +51,33 @@ test('selectivo permite modificar código territorial y preserva exactamente los
  assert.equal((await deployHosting(args)).version,next);
  assert.deepEqual(published,{...old,[path]:hash(gzipSync(candidate))});
 });
-test('selección de controles conserva comunes y vuelve a integral ante dependencia incierta',()=>{
- const select=paths=>{const p=spawnSync(process.execPath,['scripts/control-integral.cjs','--groups',paths],{encoding:'utf8'});assert.equal(p.status,0,p.stderr);return p.stdout.trim().split(' ');};
- const selected=select('/plataforma/carcasa.html,/plataforma/popups.js,/plataforma/analytics-ga4.js');
- for(const group of ['usuario','compartido','navegador'])assert.ok(selected.includes(group));
- for(const paths of ['', '/plataforma/desconocido.js','/plataforma/popups.js,/plataforma/desconocido.js'])assert.equal(select(paths).length,5);
+test('alcance selectivo por entrada comprobada, con seguridad y cierre integral ante incertidumbre',async t=>{
+ const git=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'});assert.equal(git.status,0,git.stderr);
+ const base=git.stdout.trim(),dir=await mkdtemp(join(tmpdir(),'control-alcance-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const versioned=join(dir,'versioned.json'),derivative='/plataforma/assets/app/'+'a'.repeat(20)+'-publicidad-reglas147.js';
+ await writeFile(versioned,JSON.stringify({files:{'/plataforma/publicidad-reglas147.js':derivative}}));
+ const env={...process.env,GLD_CONTROL_BASE:base,GLD_CONTROL_HOSTING_BASE:'active',GLD_CONTROL_PREVIOUS_HOSTING_FILES:'',GLD_CONTROL_VERSIONED:versioned};
+ const plan=(files,overrides={})=>{
+  const p=spawnSync(process.execPath,['scripts/control-integral.cjs','--plan'],{encoding:'utf8',env:{...env,GLD_CONTROL_HOSTING_FILES:files,...overrides}});
+  assert.equal(p.status,0,p.stderr);
+  return Object.values(JSON.parse(p.stdout)).flat();
+ };
+ const required=(items,suffix)=>{const item=items.find(x=>x.test.some(p=>p.endsWith(suffix)));assert(item,suffix);return item.required;};
+ const usuario='/plataforma/apariencia.js,/plataforma/carcasa.html,/plataforma/inicio.html,/plataforma/nosotros.html,/plataforma/suscriptores.html';
+ const isolated=['gh-detalle-sin-ttl.test.cjs','gh-mutaciones-invalida.test.cjs','comercial255.test.mjs'];
+ const selected=plan(usuario);
+ for(const name of isolated)assert.equal(required(selected,name),false,name);
+ for(const name of ['publication-integrity.mjs','acceso-unificado201.test.mjs','interceptores-sesion-combinados.test.cjs','publicacion-selectiva.test.mjs','reclamo-directo.cjs'])assert.equal(required(selected,name),true,name);
+ for(const files of ['', '/plataforma/desconocido.js', '/plataforma/../worker.txt', '/plataforma/apariencia.js,/plataforma/apariencia.js'])assert(plan(files).every(x=>x.required));
+ assert(plan(usuario,{GLD_CONTROL_BASE:'base-inexistente'}).every(x=>x.required));
+ assert(plan(usuario,{GLD_CONTROL_HOSTING_BASE:''}).every(x=>x.required));
+ assert.equal(required(plan('/plataforma/administracion.html'),'comercial255.test.mjs'),true);
+ assert(plan(derivative,{GLD_CONTROL_VERSIONED:''}).every(x=>x.required));
+ const added=plan(usuario+','+derivative,{GLD_CONTROL_PREVIOUS_HOSTING_FILES:usuario});
+ assert.equal(required(added,'comercial255.test.mjs'),true);
+ assert.equal(required(added,'publication-integrity.mjs'),false);
+ assert.equal(required(added,'gh-detalle-sin-ttl.test.cjs'),false);
+ assert(plan(usuario,{GLD_CONTROL_PREVIOUS_HOSTING_FILES:usuario}).every(x=>!x.required));
 });
 
 test('dependencias inmutables: sólo se aceptan las autorizadas o instaladas con bytes idénticos',async t=>{
