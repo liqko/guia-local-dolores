@@ -20367,7 +20367,7 @@ GldPublicCache119.prototype.commerceMigrationStep209=async function(){
   await this.state.storage.put('commerce-migration209',job);
   await this.state.storage.setAlarm(Date.now()+(GLD_BUSINESS143.quotaError(error)?86400000:Math.min(3600000,1000*2**Math.min(job.attempts,12))));
   report.error=job.last_error;
- }finally{Object.assign(report,{prepared:job.cursor,total:job.ids?.length??null,migration_done268:commerceMigrationDone268(job)});console.log(JSON.stringify(finishObservationV42(report)));}
+ }finally{delete report.source_versions119;delete report.source_parents119;Object.assign(report,{prepared:job.cursor,total:job.ids?.length??null,migration_done268:commerceMigrationDone268(job)});console.log(JSON.stringify(finishObservationV42(report)));}
 };
 
 // A durable, per-advertiser intent precedes the source commit. Recovery rebuilds
@@ -20781,7 +20781,11 @@ GldPublicCache119.prototype.retryBusiness143=async function(/** @type {unknown} 
  const state=await this.businessState143();if(!state.pending)return;
  const next=structuredClone({...state,pending:state.pending});next.pending.attempts++;next.pending.last_error=errorMessage227(error).slice(0,300);
  await this.storeBusiness143(next);
- if(next.pending.attempts>=6){if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();return;}
+ if(next.pending.attempts>=6){
+  if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
+  if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();
+  return;
+ }
  let at=Date.now()+Math.min(3600000,60000*2**next.pending.attempts);
  if(GLD_BUSINESS143.quotaError(error)){const d=new Date();d.setUTCHours(24,2,0,0);at=d.getTime();}
  await this.state.storage.setAlarm(at);
