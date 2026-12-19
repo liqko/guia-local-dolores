@@ -11578,6 +11578,7 @@ function roleProjection192(/** @type {string} */ c,row){
 /**
  * @typedef {{kind:'snapshot',sid?:unknown,canonical?:boolean}
  * | {kind:'subscriber',sid?:unknown}
+ * | {kind:'owner-account267',sid:string}
  * | {kind:'status267',sid:string,members?:boolean}
  * | {kind:'prepare-status267'}
  * | {kind:'recover-status267'}
@@ -11629,7 +11630,7 @@ class PrivateRoles192 {
   const updateTime=sourceStamp119(stamp),key='status267/'+sid;
   if(!row){this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);return;}
   if(!updateTime){if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)throw httpError('No se confirmó la revisión de cuenta.',503);return;}
-  const doc=Object.fromEntries(['activo','suspendido_gh','ciudad_id','ciudad_origen_id','ciudad_predeterminada_id'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
+  const doc=Object.fromEntries(['activo','suspendido_gh','email_verificado','ciudad_id','ciudad_origen_id','ciudad_predeterminada_id'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
   doc.vinculos_ciudades=Object.fromEntries(Object.keys(row.vinculos_ciudades||{}).map(k=>[k,true]));
   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify({doc,updateTime}));
  }
@@ -11643,7 +11644,7 @@ class PrivateRoles192 {
  /** @param {GLDSourceDb228} db */
  async prepareStatus267(db,env=this.env){
   await this.recover(db,env);
-  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length)return {ready:true,prepared:false};
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267')[0]?.value==='2')return {ready:true,prepared:false};
   const collections=['suscriptores',...ACCOUNT_MEMBERS267];
   const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
   const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]);
@@ -11661,7 +11662,7 @@ class PrivateRoles192 {
     this.query('DELETE FROM gh_roles192_meta WHERE key LIKE ?',c+'/%');
     for(const row of lists[i])if(row.suscriptor_id){this.put(c,String(row.id),row);this.revision267(c,String(row.id),env);}
    }
-   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:status267','1');
+   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:status267','2');
   });
   return {ready:true,recovery267:'subscriber-status-index'};
  }
@@ -11985,6 +11986,16 @@ class PrivateRoles192 {
   }
   if(body.kind==='prepare-relations')return this.prepareRelations192(db,env);
   if(body.kind==='prepare-status267')return this.prepareStatus267(db,env);
+  if(body.kind==='owner-account267'){
+   const sid=body.sid;
+   if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
+   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267')[0]?.value!=='2'||this.pendingStatus267())throw httpError('La cuenta requiere preparación o recuperación.',503);
+   const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
+   if(!stored)return {doc:null};
+   const status=JSON.parse(stored.value),account=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','suscriptores',sid)[0];
+   if(!account||!sourceStamp119(status.updateTime))throw httpError('Falta confirmar la cuenta.',503);
+   return {...status,doc:{...JSON.parse(account.value),...status.doc,id:sid,suscriptor_id:sid}};
+  }
   if(body.kind==='status267'){
    const sid=body.sid;
    if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
@@ -12354,6 +12365,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(c==='anunciantes')return profileVersion(c,id);
+   if(c==='suscriptores')return roleActor192(env,{kind:'owner-account267',sid:id});
    return VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id);
   },
   async getVersionedMany(/** @type {string} */ c,/** @type {string[]} */ ids){
@@ -12385,6 +12397,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   async get(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&versions.has(c+'/'+id))return versions.get(c+'/'+id).doc;
    if(c==='superadmins')return roleActor192(env,{kind:'read-admin-assignment',sid:id});
+   if(c==='suscriptores')return (await roleActor192(env,{kind:'owner-account267',sid:id})).doc;
    if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
    if(c==='anunciantes')return commercial?(await advertiser(id))?.datos??null:(await profileVersion(c,id)).doc;
    return db.get(c,id);
@@ -20619,7 +20632,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
-      const privateSource=path.startsWith('/superadmin/')?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
+      const privateSource=path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
