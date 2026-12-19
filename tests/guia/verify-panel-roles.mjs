@@ -96,7 +96,7 @@ try{
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{activo:true,altas_mensuales_max:3}}}));
  seed('eventos','VIP',{anunciante_id:'A',evento_id:'VIP',nivel:'VIP',programacion_version:2});
  seed('eventos','FREE',{anunciante_id:'A',evento_id:'FREE',nivel:'FREE',programacion_version:2});
- for(const aid of ["A","B","C"])await prepareAdvertiserFixture267(env,aid);
+ await prepareAdvertiserFixture267(env,'A','B','C');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'m@test.invalid',clave:'test-password'})).j.token;
  let denied=await as('owner','/commerce?action=anunciante&advertiserId=A');assert.equal(denied.r.status,403);
  const caps=await ok('owner','/commerce?action=permisos_panel&advertiserId=A');assert.equal(caps.j.id,'A');
