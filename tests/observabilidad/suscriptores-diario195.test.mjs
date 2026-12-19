@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
 const scheduledExport='export {handleCityBookCut223,GLD_PUBLICADOR223};';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {createCache,routePublicationsV77,reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setRecentAuth267(auth){verifyAdmin=async()=>auth;} export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
  ?request.json().then(data=>w.handleCityBookCut223({data,env,report}))
@@ -112,7 +112,7 @@ test('primera migración usa índice privado preparado; las siguientes ediciones
 test('cambio real alimenta el listado general; repetir sin cambios no vuelve a escribir índices ni toca el índice de cumpleaños',async t=>{
  const h=setup(t,[]);const row={id:'A',suscriptor_id:'A',nombre:'Ana',mail:'ana@example.invalid',fecha_nacimiento:'1990-11-12',activo:true};
  await w.syncSubscriberDirectory195(h.env,null,row);const puts=h.calls.filter(x=>x[0]==='put').length;await w.syncSubscriberDirectory195(h.env,row,row);assert.equal(h.calls.filter(x=>x[0]==='put').length,puts);
- assert.equal(JSON.parse(h.raw.get('admin:index:subscribers:v2')).results[0].fecha_nacimiento,row.fecha_nacimiento);assert(!h.calls.some(x=>String(x[1]).startsWith('private:birthdays:')));
+ assert.equal((await h.publish()).results[0].fecha_nacimiento,row.fecha_nacimiento);assert.equal(puts,0);assert(!h.calls.some(x=>String(x[1]).startsWith('private:birthdays:')));
 });
 test('datos privados no forman parte del registro de tipos públicos y la consulta de cumpleaños sigue exigiendo autorización',async t=>{
  const h=setup(t,people);const request=new Request('https://test.invalid/superadmin/birthdays');
@@ -153,7 +153,7 @@ test('ingreso completo en una respuesta: 1 KV de contraseña y 1 fila de acceso;
  const login=await w.default.fetch(new Request('https://test.invalid/superadmin/session/login',{method:'POST',body:JSON.stringify({mail:subscriber.mail,clave:subscriber.clave})}),h.env);assert.equal(login.status,200);const logged=await login.json();assert(logged.token);assert.equal(logged.entry_version,195);assert(logged.entrada.inbox);assert(logged.entrada.fixed);assert(logged.entrada.territory);
  const dashboard=await w.default.fetch(new Request('https://test.invalid/superadmin/dashboard',{headers:{Authorization:'Bearer '+logged.token}}),h.env);assert.equal(dashboard.status,200);const entry=await dashboard.json();assert.equal(entry.entry_version,195);assert(entry.entrada.inbox);assert(entry.entrada.fixed);assert(entry.entrada.territory);assert.equal(entry.cumpleanos.periodo_dias,7);
  const a=JSON.parse(decodeURIComponent(login.headers.get('X-GLD-Consumption'))),b=JSON.parse(decodeURIComponent(dashboard.headers.get('X-GLD-Consumption')));
- assert.equal(a.cloudflare.kv.get_calls,1);assert.equal(b.cloudflare.kv.get_calls,0);assert.equal(a.firestore.read_calls+b.firestore.read_calls,0);assert.equal(a.firestore.write_calls+b.firestore.write_calls,0);assert.equal(a.cloudflare.kv.put_calls+b.cloudflare.kv.put_calls,0);assert.equal(a.cloudflare.kv.list_calls+b.cloudflare.kv.list_calls,0);assert.equal(a.cloudflare.admin_store.calls,1);assert.equal(a.cloudflare.admin_store.rows_read,1);assert.equal(b.cloudflare.admin_store.calls,1);assert.equal(b.cloudflare.admin_store.rows_read,1);
+ assert.equal(a.cloudflare.kv.get_calls,1);assert.equal(b.cloudflare.kv.get_calls,0);assert.equal(a.firestore.read_calls+b.firestore.read_calls,0);assert.equal(a.firestore.write_calls+b.firestore.write_calls,0);assert.equal(a.cloudflare.kv.put_calls+b.cloudflare.kv.put_calls,0);assert.equal(a.cloudflare.kv.list_calls+b.cloudflare.kv.list_calls,0);assert.equal(a.cloudflare.admin_store.calls,1);assert.equal(a.cloudflare.admin_store.rows_read,5+3);assert.equal(b.cloudflare.admin_store.calls,1);assert.equal(b.cloudflare.admin_store.rows_read,5+3);
  assert.equal(h.calls.filter(x=>x[0]==='get').length,1);
 });
 
@@ -294,7 +294,7 @@ test('resumen de publicación confirmado se lee de la misma coordinación, sin v
  const n=h.calls.length;h.env.__gldRequestReport119={operations:{}};
  const r=await w.dailyDashboard195(h.env,auth),j=await r.json();
  assert.equal(r.status,200);assert.deepEqual([j.resumen.eventos_vip,j.resumen.eventos_free,j.resumen.actividades,j.resumen.publicidad],[2,1,1,2]);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(h.calls.length,n);
- assert.deepEqual(h.env.__gldRequestReport119.admin_store126,{calls:1,rows_read:2,rows_written:0});
+ assert.deepEqual(h.env.__gldRequestReport119.admin_store126,{calls:1,rows_read:6+3,rows_written:0});
 });
 
 test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro y recuperación sin nuevas lecturas de fuentes',async t=>{
@@ -384,7 +384,9 @@ test('267: fila histórica confirmada se mantiene vigente sin cortes ni reconstr
  h.sql.prepare('UPDATE private_subscribers_daily195 SET cutoff=?,value=? WHERE cutoff=?').run(day,JSON.stringify(legacy),first.corte);
  const before=h.calls.length;h.setClock(day+30*86400000);h.restart();
  assert.deepEqual(await h.op('read'),legacy);
- assert.equal((await h.op('prepare-current267')).prepared,false);assert.equal(h.calls.length,before);
+ assert.equal((await h.op('prepare-current267')).prepared,true);assert.equal(h.calls.length,before+3);
+ assert.deepEqual(await h.op('read'),legacy);
+ assert.equal((await h.op('prepare-current267')).prepared,false);
 });
 
 
@@ -392,7 +394,7 @@ test('PR140: registro, correo y recuperación comparten el circuito vigente, con
  const calls=[],rows=new Map(),packets=new Map();
  const identityRows=new Map();
  const db={queryEqual:async(c,f,v)=>{assert.equal(c,'suscriptores');assert.equal(f,'mail');calls.push(['query']);return [...rows.values()].filter(r=>r.mail===v);},commitPatches:async entries=>{for(const e of entries){const target=e.collection==='suscriptores'?rows:identityRows;if(e.options?.mustNotExist)assert(!target.has(e.id));}return entries.map(e=>{const target=e.collection==='suscriptores'?rows:identityRows;const row={...target.get(e.id),...e.patch,id:e.id};target.set(e.id,row);return row;});},patch:async(c,id,patch,options)=>{assert.equal(c,'suscriptores');if(options?.mustExist)assert(rows.has(id));const saved={...rows.get(id),...patch};rows.set(id,saved);calls.push(['patch',id]);return saved;}};
- const cache={get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
+ const cache={subscriberDirectory267:async(id,row)=>packets.set('subscriber/'+id,row),get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
  const env={SUSCRIPTORES_RECOVERY_URL:'https://mail.example.invalid/',SERVER_SECRET:'fixture',GLD_PUBLIC_CACHE:{idFromName:n=>n,get:n=>({fetch:async req=>{const command=await req.json();assert.equal(command.action,'revoke');assert.equal(n,'private-access-v201:'+command.sid);calls.push(['revoke',command.sid]);return Response.json({value:{}});}})}};
  let answer={success:true};
  t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,env.SUSCRIPTORES_RECOVERY_URL);const payload=JSON.parse(options.body);assert.equal(payload.serverSecret,'fixture');calls.push(['mail',payload]);return Response.json(answer);});
@@ -547,7 +549,7 @@ test('ensayo de correo nativo por cuenta: cuatro operaciones reales del puente c
   SUBSCRIBER_EMAIL:{send:async message=>{sent.push(message);return{messageId:'fixture'};}},
   GLD_PUBLIC_CACHE:{idFromName:n=>n,get:n=>({fetch:async req=>{const body=await req.json();if(n.startsWith('private-mail240:')){const out=w.subscriberMailTransition240(actorStates.get(n)||null,body,Date.now());if(out.write)actorStates.set(n,out.next);return Response.json({success:out.success,message:out.message});}assert.equal(body.action,'revoke');revoked.push(body.sid);return Response.json({value:{}});}})}};
  const db={queryEqual:async(c,f,v)=>{assert.equal(c,'suscriptores');assert.equal(f,'mail');return [...rows.values()].filter(r=>r.mail===v);},patch:async(c,id,patch,options)=>{assert.equal(c,'suscriptores');assert(options.mustExist);const saved={...rows.get(id),...patch};rows.set(id,saved);return saved;}};
- const cache={get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
+ const cache={subscriberDirectory267:async(id,row)=>packets.set('subscriber/'+id,row),get:async k=>packets.get(k),put:async(k,v)=>packets.set(k,v)};
  t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,env.SUSCRIPTORES_RECOVERY_URL);legacy.push(JSON.parse(options.body));return Response.json({success:true});});
  const call=(action,mail,extra={})=>w.subscriberMailBridgeV2({env,db,cache,body:{action,mail,...extra}});
  const code=()=>sent.at(-1).text.match(/\b\d{6}\b/)[0];
@@ -746,4 +748,97 @@ test('267: ejecutor programado no reactiva preparación privada histórica',asyn
  const calls=[],cutoff=day+86400000;
  const result=await w.GLD_PUBLICADOR223.runCloudflareCut223({cutoff,coord:async command=>{calls.push(command.action);assert.equal(command.action,'status');return {state:{private:{phase:'pending'},public:{phase:'done'}}};},read:async()=>assert.fail('No corresponde descargar otra edición'),hostingToken:async()=>assert.fail('No corresponde solicitar token'),now:()=>cutoff+1000});
  assert.deepEqual(calls,['status']);assert.equal(result.public,'done');
+});
+
+test('267: cambio puntual con 10 y 10000 cuentas, repetición, baja y respuesta tardía',async t=>{
+ for(const size of [10,10000]){
+  const h=setup(t,Array.from({length:size},(_,i)=>({id:'S'+i,nombre:'Cuenta '+i,fecha_nacimiento:''})));
+  await h.op('prepare-current267');
+  h.calls.length=0;
+  const mutate=async(row,stamp)=>{
+   const report=h.env.__gldRequestReport119={operations:{}};
+   await w.dailySubscribers195(h.env,'sync-subscriber',undefined,{sid:'S1',row,stamp});
+   return report.admin_store126;
+  };
+  const row={id:'S1',nombre:'Cambio',fecha_nacimiento:''},stamp='2026-11-12T05:00:00Z';
+  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:1});
+  assert.equal((await mutate(row,stamp)).rows_written,0);
+  await assert.rejects(mutate({...row,nombre:'otra'},stamp));
+  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,2);
+  assert.equal((await mutate(row,stamp)).rows_written,0);
+  assert.deepEqual(h.calls,[]);
+  h.restart();const value=await h.op('read');
+  assert.equal(value.admin.resumen.suscriptores,size-1);
+  assert(!value.results.some(r=>r.id==='S1'));
+  assert.match(h.sql.prepare('EXPLAIN QUERY PLAN SELECT stamp,value FROM gh_directory267 WHERE id=?').get('S1').detail,/SEARCH .*INDEX/);
+ }
+});
+test('267: diario ordenado por identidad, caducidad, retiro y reintento tardío',async t=>{
+ const h=setup(t,[]);await h.publish();h.calls.length=0;
+ const row={collection:'eventos',id:'E',fecha:new Date(day).toISOString()};
+ const save=(row,stamp)=>w.dailySubscribers195(h.env,'sync-recent',undefined,{row,stamp});
+ const read=async()=> (await h.op('recent')).items;
+ await save(row,row.fecha);await save(row,row.fecha);
+ assert.deepEqual(await read(),[{...row,tipo:'EVENTO'}]);
+ await save({...row,retirado:true},new Date(day+1).toISOString());
+ await save(row,row.fecha);h.restart();assert.deepEqual(await read(),[]);
+ await save({...row,nombre:'nuevo'},new Date(day+2).toISOString());
+ assert.equal((await read())[0].nombre,'nuevo');
+ h.setClock(day+10*86400000+1);assert.deepEqual(await read(),[]);assert.deepEqual(h.calls,[]);
+});
+
+test('267: contador y contactos confirmados, reversión de lote y no-op tras reinicio',async t=>{
+ const h=setup(t,people);await h.publish();h.calls.length=0;
+ const command=(action,input)=>w.dailySubscribers195(h.env,action,undefined,input);
+ const apply=changes=>command('advertisers',{changes});
+ const change={id:'ADV',row:{id:'ADV',nombre:'Guía',nivel:'3'}};
+ await assert.rejects(apply([change,{id:'ERR',row:{id:'OTRO'}}]));
+ assert.equal((await h.op('read')).admin.resumen.anunciantes,0);
+ assert.equal((await apply([change])).changed,true);
+ assert.equal((await apply([change])).changed,false);
+ await apply([{id:'ADV',commercial:{nivel:'4',con_titular:true}}]);
+ await command('sync-subscriber',{sid:'A',row:{...people[0],nombre:'Propietaria'},stamp:'2026-11-12T05:00:00Z'});
+ h.restart();
+ assert.equal((await command('contacts',{ids:['A']}))[0].nombre,'Propietaria');
+ const list=await h.op('advertisers');
+ assert.deepEqual(list.results,[{...change.row,nivel:'4',con_titular:true}]);
+ assert.equal((await h.op('read')).admin.resumen.anunciantes,1);
+ assert.deepEqual(h.calls,[]);
+});
+test('267: un indicador privado heredado no invalida el commit público',async()=>{
+ const {createPublisherCore}=await import('../../scripts/publicacion-core.mjs');
+ const calls=[],publisher=createPublisherCore({io:{},byteLength:Buffer.byteLength,defaultIdentity:async()=> 'fixture'});
+ const read=async(url,options)=>{
+  calls.push(JSON.parse(options.body).op);
+  return Response.json({success:true,cutoff:day,private_daily:{status:'pending'}});
+ };
+ assert.deepEqual(await publisher.publicarPaquetes({mode:'commit',privateSeparate:true,cutoff:day,read}),{cutoff:day});
+ await assert.rejects(publisher.publicarPaquetes({mode:'private',cutoff:day,read}));
+ assert.deepEqual(calls,['commit-public']);
+});
+
+test('267: productor del diario y ruta GH conservan permisos al cambiar de ciudad y retirar',async t=>{
+ const h=setup(t,people);await h.publish();h.calls.length=0;
+ const key='publication:recent:latest:v77:eventos:E';
+ const row={id:'E',collection:'eventos',ciudades:['DOL'],fecha:new Date(day).toISOString(),nombre:'Evento'};
+ const cache=w.createCache(h.env);
+ const route=async()=>{
+  const path='/superadmin/publications/recent',url=new URL('https://test.invalid'+path);
+  const response=await w.routePublicationsV77({env:h.env,path,url,cache,request:new Request(url)});
+  assert.equal(response.status,200);
+  return (await response.json()).results;
+ };
+ w.setRecentAuth267({ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{acciones:['Eventos.consultar']}});
+ await cache.put(key,row);
+ assert.equal((await route())[0].nombre,'Evento');
+ const moved={...row,ciudades:['BAL'],fecha:new Date(day+1000).toISOString()};
+ await cache.put(key,moved);
+ assert.deepEqual(await route(),[]);
+ w.setRecentAuth267({ok:true,rol:'SUPERADMIN_PRINCIPAL'});
+ assert.deepEqual((await route())[0].ciudades,['BAL']);
+ await cache.put(key,{collection:'eventos',id:'E',retirado:true});
+ await cache.put(key,moved);
+ h.restart();assert.deepEqual(await route(),[]);
+ assert.equal(JSON.parse(h.raw.get(key)).retirado,true);
+ assert(!h.calls.some(([op])=>op==='get'||op==='list'));
 });

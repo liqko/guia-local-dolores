@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const sourceTime267='2026-12-12T04:00:00.000000000Z';
 function versionedFixture267(h){
  const report={operations:{},source_versions119:{}};
@@ -2169,6 +2169,7 @@ test('267: sedes y ciclos versionados, consulta íntegra y cambios condicionados
 
 test('267: una sede modificada invalida la autorización territorial previa',async t=>{
  const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ legacyScopeFixture267(h);
  h.rows.anunciantes.set('A',{id:'A',anunciante_id:'A',estado_moderacion:'PENDIENTE'});
  h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'A',ciudad_id:'DOL',activo:true});
  await run({kind:'prepare-publication-records267'});const n=h.calls.length;
@@ -2178,4 +2179,67 @@ test('267: una sede modificada invalida la autorización territorial previa',asy
  const writes=h.writes.length;
  await assert.rejects(h.sourceDb.commitPatches([{collection:'anunciantes',id:'A',before:parent,patch:{estado_moderacion:'APROBADO'},options:{updateTime:sourceTime267},confirmedBefore267:true,relationGuards267:[{collection:'anunciantes_sedes',id:'A',revision:original.revision}]}]),/relaciones cambiaron/);
  assert.equal(h.writes.length,writes);assert.equal(h.calls.length,n);assert.notEqual((await snapshot()).revision,original.revision);
+});
+
+test('267: biblioteca concurrente impide rectificar el estado anterior sin escribir',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.publicidades=new Map([['P',{id:'P',publicidad_id:'P',anunciante_id:'A',estado:'ACTIVA'}]]);
+ h.rows.publicidad_estado=new Map([['A',{id:'A',guardadas:['P'],activas:['P']}]]);
+ await run({kind:'prepare-publication-records267'});
+ const packet=await run({kind:'publication-relations267',collection:'publicidades',id:'A',snapshot:true});
+ const version=await run({kind:'version267',collection:'publicidad_estado',id:'A'});
+ await h.sourceDb.patch('publicidades','P',{estado:'PAUSADA'});
+ const before=h.calls.length;
+ await assert.rejects(h.sourceDb.commitPatches([{collection:'publicidad_estado',id:'A',patch:{activas:[]},options:{updateTime:version.updateTime},relationGuards267:[{collection:'publicidades',id:'A',revision:packet.revision}]}]),/biblioteca cambió/);
+ assert.equal(h.calls.length,before);
+ assert.deepEqual(h.rows.publicidad_estado.get('A').activas,['P']);
+});
+
+test('267: moderación de anunciante usa la revisión de sede dentro de la cola',async t=>{
+ const h=setupRoles192(t,worker,true),row={id:'ADV',anunciante_id:'ADV',estado_moderacion:'PENDIENTE'};
+ h.rows.anunciantes.set('ADV',row);
+ h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'ADV',ciudad_id:'DOL',activo:true});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
+ const binding=h.env.GLD_PUBLIC_CACHE;
+ h.env.GLD_PUBLIC_CACHE={...binding,get(name){
+  if(name==='city-book-shared-v1')return {fetch:async req=>{
+   const {action}=await req.json();
+   if(action==='sync-inbox')return Response.json({value:{success:true}});
+   assert.equal(action,'review-version');
+   return Response.json({value:{doc:row,updateTime:sourceTime267}});
+  }};
+  return binding.get(name);
+ }};
+ worker.authReview267({ok:true,sid:'MOD',rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}});
+ const route=async race=>{
+  const db=worker.ghSource267({...h.sourceDb,async commitPatches(entries){
+   if(race)await h.sourceDb.patch('anunciantes_sedes','S',{ciudad_id:'BAL'});
+   return h.sourceDb.commitPatches(entries);
+  }},h.env,false,'',true);
+  const path='/superadmin/publications/blocked';
+  const request=new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify({tipo:'ANUNCIANTE',id:'ADV',decision:'APROBAR'})});
+  return worker.routePublicationsV77({path,request,env:h.env,db,cache:{get:async()=>null}});
+ };
+ const reads=h.calls.length;
+ await assert.rejects(route(true),/relaciones cambiaron/);
+ assert.equal(h.rows.anunciantes.get('ADV').estado_moderacion,'PENDIENTE');
+ assert.equal((await route(false)).status,403);
+ await h.sourceDb.patch('anunciantes_sedes','S',{ciudad_id:'DOL'});
+ assert.equal((await route(false)).status,200);
+ assert.equal(h.rows.anunciantes.get('ADV').estado_moderacion,'APROBADO');
+ assert.equal(h.calls.length,reads);
+});
+
+test('267: mover sede recupera ambos ámbitos tras pérdida de respuesta y fallo de proyección',async t=>{
+ const h=setupRoles192(t,worker,true),scopes=legacyScopeFixture267(h);
+ h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'A',ciudad_id:'DOL'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
+ const reads=h.calls.length;
+ h.failCommit();
+ await assert.rejects(h.sourceDb.patch('anunciantes_sedes','S',{anunciante_id:'B',ciudad_id:'BAL'}));
+ const writes=h.writes.length;
+ h.restart();scopes.fail();await assert.rejects(h.alarm(),/interrupción de ámbito/);
+ h.restart();await h.alarm();
+ assert.deepEqual(scopes.changes.map(x=>[x.c,x.id,x.scope]),[['anunciantes','A',[]],['anunciantes','B',['BAL']]]);
+ assert.equal(h.writes.length,writes);assert.equal(h.calls.length,reads+1);assert.equal(h.alarms.at(-1),null);
 });

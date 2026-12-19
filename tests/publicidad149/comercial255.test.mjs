@@ -4,6 +4,7 @@ import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
 export {ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,rectifyAdState261,routeAdminPublicityV101};
+const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
 `).toString('base64'));
@@ -620,9 +621,10 @@ test('266 · máximo territorial: ilimitado, ninguno y positivo sin alterar la f
 
 test('267: presupuesto privado reutiliza la ficha, conserva el límite territorial y rechaza una copia incompleta',async()=>{
  const auth={rol:'ADMIN_LOCAL',ciudades:['D']};
- for(const [cities,allowed] of [[['D'],true],[['D','E'],false],[Array(500).fill('D'),false]]){
+ for(const [cities,allowed] of [[['D'],true],[['D','E'],false],[Array(501).fill('D'),false]]){
   let calls=0;
   const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(name){
+   if(name==='internal-role-directory-v192')return {async fetch(req){const command=await req.json();assert.equal(command.collection,'anunciantes_sedes');assert.equal(command.snapshot,true);return Response.json({value:{revision:'a'.repeat(64),rows:cities.map(ciudad_id=>({anunciante_id:'A',ciudad_id}))}});}};
    assert.equal(name,'guide-save-v132:A');
    return {async fetch(req){
     calls++;assert.equal((await req.json()).op,'commerce-master-read209');
@@ -636,4 +638,43 @@ test('267: presupuesto privado reutiliza la ficha, conserva el límite territori
   if(allowed)await check;else await assert.rejects(check,e=>e.status===403);
   assert.equal(calls,1);
  }
+});
+
+test('267: cotización y cierre recalculan la capacidad con la proyección vigente',async()=>{
+ const packet=structuredClone(fixed);
+ packet.territorio_comercial260=[{ciudad_id:'D',provincia_id:'BA',pais_id:'AR',latitud:0,longitud:0}];
+ packet.reglas.reglas.PUBLICIDAD.distribucion={GUIA:{habilitado:true,cada_tarjetas:2,ciudades:{}}};
+ w.live267(packet);w.closureFixture257();w.actor256({ok:true,rol:'ADMIN_LOCAL',ciudades:['D'],permisos:{acciones:['Comercial.calcular','Comercial.contratar']}});
+ const catalog={ubicaciones:[{ubicacion_id:'GUIA',modulo:'GUIA',nombre:'Guía',activo:true}]};
+ let cards=2,reads=0,writes=0;
+ const env={GLD_CACHE_KV:{get:async()=>JSON.stringify(catalog)},GLD_PUBLIC_CACHE:{idFromName:n=>n,get(name){
+  if(name==='guide-save-v132:A')return {fetch:async()=>Response.json({response:{success:true,advertiser:{id:'A',datos:{id:'A'},sedes:[]}}})};
+  if(name==='internal-role-directory-v192')return {fetch:async req=>{
+   const cmd=await req.json();
+   if(cmd.kind==='version267')return Response.json({value:{doc:{nivel:6,funcionalidades:[]},updateTime:stamp267(1)}});
+   assert.equal(cmd.collection,'anunciantes_sedes');
+   return Response.json({value:{rows:[{anunciante_id:'A',ciudad_id:'D'}],revision:'a'.repeat(64)}});
+  }};
+  assert.equal(name,'public-city-v119:guide:city:v1:D');
+  return {async fetch(req){const input=await req.json();assert.equal(input.op,'get');reads++;
+   return Response.json({value:{ciudad_id:'D',anunciantes:Array.from({length:cards},(_,i)=>({anunciante_id:'A'+i,aprobado:true}))}});
+  }};
+ }}};
+ const cache={get:async()=>catalog,catalogAction245:async()=>({doc:{rights:[]},updateTime:stamp267(1)}),put:async()=>{}};
+ const base={commitPatches:async entries=>{
+  assert.deepEqual(entries[0].relationGuards267,[{collection:'anunciantes_sedes',id:'A',revision:'a'.repeat(64)}]);
+  writes++;return entries.map(e=>({...e.before,...e.patch}));
+ }};
+ const body={anunciante_id:'A',operacion_id:'CT_PRUEBA_CAPACIDAD_267',nivel:6,ciudades_ids:['D'],funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{}};
+ const route=async close=>{
+  const db=w.ghSource267(base,env,true);
+  const path='/superadmin/sales/'+(close?'contracts/close':'quote');
+  const request=new Request('https://test.invalid'+path,{method:'POST',body:JSON.stringify(body),headers:{'content-type':'application/json'}});
+  return (close?w.gldCerrarContrato185:w.gldCoefAdmin173)({path,request,env,cache,db,report:{operations:{}}});
+ };
+ const quote=await (await route(false)).json();assert.equal(quote.disponible,true,JSON.stringify(quote));
+ assert.equal(quote.disponibilidad[0].tarjetas,2);
+ Object.assign(body,{revision_precios:quote.revision_precios,revision_tarifaria:quote.revision_comercial,revision_reglas:quote.revision_reglas});
+ cards=1;const denied=await route(true);assert.equal(denied.status,409);assert.match((await denied.json()).message,/espacio/);assert.equal(writes,0);
+ cards=2;const accepted=await route(true);assert.equal(accepted.status,200,await accepted.text());assert.equal(writes,1);assert.equal(reads,3);
 });

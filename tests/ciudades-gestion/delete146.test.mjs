@@ -180,7 +180,7 @@ function firestoreDb(t){
  };
  const error=(message,status)=>Object.assign(Error(message),{status});
  const actions=coordinatorModule({fetch,base:()=>P,token:async()=>'t',text:String,httpError:error,errorStatus227:e=>e.status,errorMessage227:e=>e.message,errorCode227:e=>e.code,sourceStamp119:s=>typeof s==='string'&&s.endsWith('Z')?s:''});
- const G={fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{},GLD_ACTIONS138:actions};
+ const G={sourceStamp119:s=>s||'',fetch,token:async()=>'t',RECOVERABLE119:new Set(),noteSource119:()=>{},invalidateGhDetailsFromWrites210:async()=>{},tokenCache:{},GLD_ACTIONS138:actions};
  const mod=Function('G','with(G){'+w.slice(start,end).replace('async function token(env) {','async function tokenReal(env) {')+'\nreturn {createDb,toFs};}')(new Proxy(G,{has:(t,k)=>k in t,get:(t,k)=>t[k]}));
  const report={operations:{}};
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
@@ -300,4 +300,63 @@ test('267: alta territorial declarada sin lectura previa y con precondición de 
  assert.equal(row.ciudad_id,CITY);
  assert.equal(f.log.batchGets,0);
  assert.deepEqual(f.log.commits.at(-1).writes[0].currentDocument,{exists:false});
+});
+
+test('267: edición territorial directa y anidada conserva revisión, datos y conflicto',async t=>{
+ for(const patch of [{ciudad_id:CITY},{horarios:[{ciudad_id:CITY}]}]){
+  const f=firestoreDb(t);f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
+  f.seedDoc('lugares','L',{nombre:'Nombre'});
+  await assert.rejects(f.db.patch('lugares','L',patch),/revisión territorial/);
+  const v=await f.db.getVersioned('lugares','L'),reads=f.log.batchGets;
+  const saved=await f.db.patch('lugares','L',patch,{mustExist:true});
+  assert.equal(saved.nombre,'Nombre');assert.equal(f.log.batchGets,reads);
+  assert.equal(f.log.commits.at(-1).writes[0].currentDocument.updateTime,v.updateTime);
+  await f.db.getVersioned('lugares','L');
+  f.seedDoc('lugares','L',{nombre:'Otro'});
+  await assert.rejects(f.db.patch('lugares','L',patch));
+ }
+});
+
+test('267: la máscara anidada conserva vínculos ajenos y no elude el cerco',async t=>{
+ const f=firestoreDb(t);
+ f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
+ f.seedDoc('suscriptores','S',{vinculos_ciudades:{OTRA:{condicion:'VISITANTE'}}});
+ const version=await f.db.getVersioned('suscriptores','S');
+ const fieldPaths=['vinculos_ciudades.`'+CITY+'`'];
+ const saved=await f.db.patch('suscriptores','S',{vinculos_ciudades:{[CITY]:{condicion:'RESIDENTE'}}},{fieldPaths,updateTime:version.updateTime});
+ assert.equal(saved.vinculos_ciudades.OTRA.condicion,'VISITANTE');
+ assert.equal(saved.vinculos_ciudades[CITY].condicion,'RESIDENTE');
+ const last=f.log.commits.at(-1);
+ assert.ok(last.transaction);assert.deepEqual(last.writes[0].updateMask.fieldPaths,fieldPaths);
+ assert.equal(last.writes[0].currentDocument.updateTime,version.updateTime);
+});
+
+test('267: roles y cerco concurrentes terminan, respetan la lápida y no repiten el commit',{timeout:4000},async t=>{
+ const {setupRoles192}=await import('../observabilidad/access-fixture201.mjs');
+ const worker=await import('data:text/javascript;base64,'+Buffer.from(w+'\nexport {roleActor192};').toString('base64'));
+ const h=setupRoles192(t,worker,true),f=firestoreDb(t);
+ f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
+ const reads=h.calls.length;
+ h.db.commitPatches=async entries=>{
+  const saved=await f.db.commitPatches(entries);
+  h.writes.push(['commit']);
+  for(const row of saved)h.rows.promos.set(row.id,row);
+  return saved;
+ };
+ const write=id=>h.sourceDb.commitPatches([{collection:'promos',id,patch:{promo_id:id,ciudad_id:CITY},options:{mustNotExist:true}}]);
+ let enter,resume;
+ const entered=new Promise(resolve=>enter=resolve),release=new Promise(resolve=>resume=resolve);
+ f.onCommit(async()=>{enter();await release;});
+ const first=write('P1');await entered;
+ const block=f.fence(),second=write('P2');
+ const done=Promise.allSettled([first,block,second]);resume();
+ const [saved,closed,denied]=await done;
+ assert.equal(saved.status,'fulfilled',saved.reason?.message);
+ assert.equal(closed.status,'fulfilled');
+ assert.equal(denied.status,'rejected');assert.match(denied.reason.message,/ciudad/i);
+ assert(f.has('promos','P1'));assert(!f.has('promos','P2'));
+ assert.equal(f.log.batchGets,0);assert.equal(h.calls.length,reads);
+ h.restart();await h.alarm();
+ assert.equal(f.log.commits.length,1);assert.equal(h.calls.length,reads+1);
 });
