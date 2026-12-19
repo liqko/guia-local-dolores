@@ -76,9 +76,9 @@
       <div id="graciasCiudad" style="display:none;margin-top:8px;color:var(--gld-theme-link,#006699);font-weight:700">¡Gracias por tu interés! Vamos a trabajar para incorporar tu ciudad a Guía Local.</div>
     </div>
 
-    <button id="entrar" disabled>Ingresar a la guía</button>
-    <a class="acceso-cuenta" href="/plataforma/suscriptores.html?vista=login">Ingresar a mi Guía</a>
-    <p class="acceso-ayuda">¿Ya tenés una cuenta? Entrá sin volver a elegir ciudad.</p>
+    <button id="entrar" disabled>Ingresar a la ciudad seleccionada</button>
+    <a id="acceso-ciudad-predeterminada" class="acceso-cuenta" href="/plataforma/suscriptores.html?vista=login&amp;continuar=ciudad-predeterminada">Ir a mi ciudad predeterminada</a>
+    <p class="acceso-ayuda">¿Ya tenés una cuenta? Volvé a tu ciudad habitual.</p>
     </div>
     <div id="msg" class="msg" role="status"></div>
     <p class="acceso-ayuda"><a href="/seo/">Explorar comercios, servicios y publicaciones por ciudad</a></p>
@@ -398,15 +398,35 @@ const solicitarCiudad=document.getElementById('solicitarCiudad');
 const graciasCiudad=document.getElementById('graciasCiudad');
 const WHATSAPP_SOLICITUD_CIUDAD='5491150972086';
 
+function irCiudadRecordada(entrada){
+ const u=new URL(GUIDE_PAGE_URL),ctx=entrada.contexto||{ciudad_id:entrada.ciudad_id};
+ for(const key of ['pais_id','provincia_id','ciudad_id'])if(ctx[key])u.searchParams.set(key,String(ctx[key]));
+ window.location.replace(u.toString());
+}
+const accesoPredeterminado=document.getElementById('acceso-ciudad-predeterminada');
+accesoPredeterminado.addEventListener('click',async e=>{
+ e.preventDefault();
+ if(accesoPredeterminado.getAttribute('aria-busy')==='true')return;
+ accesoPredeterminado.setAttribute('aria-busy','true');
+ msg.textContent='Recuperando tu ciudad…';
+ try{
+  const entrada=await window.gldRecuperarEntradaV92();
+  if(entrada.recordada&&entrada.perfil?.ciudad_predeterminada_id&&entrada.ciudad_id){
+   irCiudadRecordada(entrada);return;
+  }
+  if(entrada.recordada&&entrada.perfil){msg.textContent='Todavía no tenés una ciudad predeterminada. Elegí una ciudad para ingresar.';return;}
+  window.location.assign(accesoPredeterminado.href);
+ }catch{msg.textContent='No se pudo recuperar tu ciudad. Volvé a intentarlo.';}
+ finally{accesoPredeterminado.removeAttribute('aria-busy');}
+});
+
 async function iniciarEntrada(){
  const cambiando=window.gldConsumirSelectorCiudadV92();
  if(!cambiando){
   msg.textContent='Recuperando tu ciudad…';
   const entrada=await window.gldRecuperarEntradaV92();
   if(entrada.recordada&&entrada.ciudad_id){
-   const u=new URL(GUIDE_PAGE_URL),ctx=entrada.contexto||{ciudad_id:entrada.ciudad_id};
-   for(const key of ['pais_id','provincia_id','ciudad_id'])if(ctx[key])u.searchParams.set(key,String(ctx[key]));
-   window.location.replace(u.toString());return;
+   irCiudadRecordada(entrada);return;
   }
  }
  msg.textContent='';document.getElementById('selectorCiudad').hidden=false;
