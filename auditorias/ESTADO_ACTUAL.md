@@ -1,4 +1,6 @@
-Continuidad 267 sobre 7e549d3d. Selección por ID existente y ausente tras reinicio aprobada, sintaxis correcta y cero diagnósticos. Activada guardia de sedes en POST de excepciones de Eventos Free. Pendiente comprobar conflicto en administración y recuperación indirecta.
+## Worker 267 · continuidad en ade839a5
+
+Código 24f91aad, blob ff40a446605f0e98e8bb55d418fe36c87ead99ae. Respaldado en la rama indicada. 78 controles distintos aprobados acumulados. Tras bc6d7c67 se verificaron selección de anunciante por ID existente y ausente tras reinicio y rechazo de excepción local si cambia una sede antes de confirmar la administración, sin lecturas de origen ni escrituras adicionales en ese conflicto. Sintaxis, diff y editor aprobados. Pendiente cerrar delegaciones genéricas de GH y acreditar recuperación por fase y costos indirectos, en particular mantenimiento de índices y proyecciones comerciales. Conservar los controles aprobados del bloque siguiente.
 
 ## 19/12/2026 — Worker 267 · proyecciones privadas por registro · probado localmente
 
