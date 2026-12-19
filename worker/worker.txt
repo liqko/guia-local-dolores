@@ -6394,7 +6394,7 @@ async function advertiserDetailV2({ db, advertiserId }) {
   ]);
   const admin=ownership.fence.doc;
   if (!advertiser && !admin) return { success: false, message: "Anunciante no encontrado" };
-  return { success: true, publicidad_reglas_version:147,publicidad_campanias_version:1,publicidad_tipos_version:1,publicidad_institucional_autorizable:aid===AD_INSTITUTIONAL_OWNER261, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, ...await ownershipFields155(db,ownership), uso_funcionalidades: await advertiserUsageV62(db,aid,admin) };
+  return { success: true, publicidad_reglas_version:147,publicidad_campanias_version:1,publicidad_tipos_version:1,publicidad_institucional_autorizable:aid===AD_INSTITUTIONAL_OWNER261, estado_publico:advertiserPublicState155(admin,advertiser,sedes), revision_comercial:await commercialRevisionInternal(admin||{}), revision_perfil:await fieldRevisionInternal(advertiser||{},PROFILE_REVISION_FIELDS_INTERNAL), revision_sedes:Object.fromEntries(await Promise.all(sedes.map(async (/** @type {GLDRecord228} */ row)=>[String(row.sede_id||row.id),await fieldRevisionInternal(row,SEDE_REVISION_FIELDS_INTERNAL)]))), anunciante: advertiser || {}, administracion: admin || {}, sedes, source267:Reflect.get(ownership,'source267')||{}, ...await ownershipFields155(db,ownership), uso_funcionalidades: await advertiserUsageV62(db,aid,admin) };
 }
 /** @param {{db:Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'> & {subscriberRelations:(sid:string)=>Promise<GLDRecord228[]>},subscriberId:unknown}} options */
 async function subscriberDetailV2({ db, subscriberId }) {
@@ -11927,16 +11927,27 @@ class PrivateRoles192 {
    throw httpError('La autoridad privada de vínculos no está confirmada.',503);
   const aid=String(body.aid||''),sid=String(body.sid||'');
   if(Boolean(aid)===Boolean(sid))throw httpError('Identificación de vínculos inválida.',400);
-  const sql=aid?"SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.anunciante_id')=? ORDER BY id":"SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.suscriptor_id')=? ORDER BY id";
-  const rows=this.query(sql,'suscriptor_anunciante',aid||sid).map(x=>JSON.parse(x.value)).filter(Boolean);
+  const sql="SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+(aid?'anunciante_id':'suscriptor_id')+"')=? ORDER BY r.id";
+  const source267=Object.create(null);
+  const rows=this.query(sql,'suscriptor_anunciante',aid||sid).map(record=>{
+   const id=String(Reflect.get(record,'id')),stamp=sourceStamp119(Reflect.get(record,'stamp'));
+   if(!stamp)throw httpError('El vínculo requiere recuperar su revisión.',503);
+   source267['suscriptor_anunciante/'+id]=stamp;
+   return JSON.parse(record.value);
+  }).filter(Boolean);
   const administration=Object.create(null);
   const ids=aid?[aid]:[...new Set(rows.map(row=>String(row.anunciante_id)))];
   for(const id of ids){
-   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?','anunciantes_administracion',id)[0];
+   const stored=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",'anunciantes_administracion',id)[0];
    administration[id]=stored?JSON.parse(stored.value):null;
+   if(administration[id]){
+    const stamp=sourceStamp119(Reflect.get(stored,'stamp'));
+    if(!stamp)throw httpError('La administración requiere recuperar su revisión.',503);
+    source267['anunciantes_administracion/'+id]=stamp;
+   }
   }
   const policy=sid&&rows.length?this.readRolePolicy155():null;
-  return {rows,administration,...(policy?{advertiserRoles:advertiserRoleCaps155(policy),advertiserActions:advertiserActionCaps155(policy)}:{})};
+  return {rows,administration,source267,...(policy?{advertiserRoles:advertiserRoleCaps155(policy),advertiserActions:advertiserActionCaps155(policy)}:{})};
  }
  readRolePolicy155(){
   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending:role-policy').length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').some(row=>JSON.parse(row.value).some((/** @type {any} */ ref)=>ref.role267&&ref.c==='configuracion')))
@@ -11956,8 +11967,8 @@ class PrivateRoles192 {
  async prepareAuthorization155(db,env=this.env,legacy267=false){
   await this.recover(db,env);
   const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:superadmins')[0]?.value;
-  if(ready!=='2')await this.directory('superadmins',db,false,env);
-  else await this.prepareCollection268('superadmins',db,env,true);
+  await this.prepareCollection268('superadmins',db,env,!!ready);
+  this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value','ready:superadmins','2');
   if(legacy267&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:personal_comercial').length)await this.directory('personal_comercial',db,false,env);
   await this.prepareRolePolicy155(db,env);
   return {ready:true};
@@ -12102,7 +12113,7 @@ class PrivateRoles192 {
    }
    if(!VERSIONED_SOURCE267.has(c)||ACCOUNT_MEMBERS267.has(c))throw httpError('Listado sin autoridad privada de GH.',503);
    this.requirePrivate267(c);
-   return this.query('SELECT value FROM gh_roles192_rows WHERE collection=? ORDER BY id',c).map(row=>JSON.parse(row.value)).filter(Boolean);
+   return this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? ORDER BY r.id",c).map(row=>{if(row.value!=='null'&&!sourceStamp119(Reflect.get(row,'stamp')))throw httpError('El listado privado requiere recuperar su revisión.',503);return JSON.parse(row.value);}).filter(Boolean);
   }
   if(body.kind==='read-role-policy'){
    const policy=this.readRolePolicy155();
@@ -19913,7 +19924,7 @@ function validGhDetail232(detail,aid=''){
  const hash=(/** @type {unknown} */ value)=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
  if(!aid||!detail||detail.success!==true||String(profile?.id||profile?.anunciante_id||'')!==aid||
     !admin||String(admin.id||admin.anunciante_id||'')!==aid||
-    !sourceStamp119(detail.source267?.['anunciantes/'+aid])||
+    !sourceStamp119(detail.source267?.['anunciantes/'+aid])||!sourceStamp119(detail.source267?.['anunciantes_administracion/'+aid])||
     !hash(detail.revision_perfil)||!hash(detail.revision_comercial)||!hash(detail.revision_titularidad)||!hash(detail.revision_vinculo_nuevo)||
     !Array.isArray(detail.sedes)||!Array.isArray(detail.relaciones)||!Array.isArray(detail.propietarios))return false;
  const sites=new Set(),links=new Set();
@@ -19924,7 +19935,7 @@ function validGhDetail232(detail,aid=''){
  }
  for(const link of detail.relaciones){
   const id=String(link.id||'');
-  if(!id||links.has(id)||String(link.anunciante_id||'')!==aid||!link.suscriptor_id||!hash(link.revision))return false;
+  if(!id||links.has(id)||String(link.anunciante_id||'')!==aid||!link.suscriptor_id||!hash(link.revision)||!sourceStamp119(detail.source267?.['suscriptor_anunciante/'+id]))return false;
   links.add(id);
  }
  return true;
@@ -19984,7 +19995,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
   const read={...source,get:async(/** @type {string} */ c,/** @type {string} */ id)=>c==='anunciantes'&&id===aid?root.doc:source.get(c,id),
    queryEqual:async(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=500)=>c==='anunciantes_sedes'&&field==='anunciante_id'&&value===aid?sites.rows:source.queryEqual(c,field,value,limit)};
   const detail=await advertiserDetailV2({db:{...db,panelReadDb:()=>read},advertiserId:aid});
-  if(detail.success)Object.assign(detail,{source267:{...sites.source267,[key]:sourceStamp119(root.updateTime)}});
+  if(detail.success)Object.assign(detail,{source267:{...detail.source267,...sites.source267,[key]:sourceStamp119(root.updateTime)}});
   await db.flushLoginCache();
   if(governed&&!validGhDetail232(detail,aid))throw httpError('No se obtuvo una ficha administrativa íntegra.',503);
   if(detail?.success===true){
@@ -21098,7 +21109,7 @@ async function ownershipSnapshot155(db,aid,{write=true}={}){
  if(!write&&typeof db.relationshipAuthority192==='function'){
   const prepared=await db.relationshipAuthority192({aid});
   const doc=prepared.administration[aid]||null;
-  return {fence:{doc,updateTime:doc?'prepared':null},rows:prepared.rows};
+  return {fence:{doc,updateTime:doc?prepared.source267?.['anunciantes_administracion/'+aid]||null:null},rows:prepared.rows,source267:prepared.source267};
  }
  // Read the fence BEFORE the source query. Never reuse a list loaded before this fence.
  const fence=await db.getVersioned('anunciantes_administracion',aid);
