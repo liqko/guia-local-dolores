@@ -102,7 +102,9 @@ test('el push conserva el catálogo instalado y el corte incorpora País y Provi
  assert.match(workflow,/workflow_dispatch:/);
  const {ultimoCorte}=await import('../scripts/aplicar-corte-paquetes-ciudad.mjs');
  assert.equal(ultimoCorte(Date.parse('2026-11-27T04:21:00Z')),Date.parse('2026-11-27T04:00:00Z'));
- assert.equal(ultimoCorte(Date.parse('2026-11-27T03:59:59Z')),Date.parse('2026-11-26T04:00:00Z'));
+ assert.equal(ultimoCorte(Date.parse('2026-11-27T03:59:59Z')),Date.parse('2026-11-26T16:00:00Z'));
+ assert.equal(ultimoCorte(Date.parse('2026-11-27T15:59:59Z')),Date.parse('2026-11-27T04:00:00Z'));
+ assert.equal(ultimoCorte(Date.parse('2026-11-27T16:00:00Z')),Date.parse('2026-11-27T16:00:00Z'));
  assert.match(workflow,/territorio-cache\.js --scheduled --stage-unchanged --data-only[\s\S]*?else\s+node scripts\/prepare-public-territory\.mjs hosting-public\/plataforma\/territorio-cache\.js --preserve/);
  assert.equal((await preparePublicTerritory({file,read,preserve:true})).changed,false);
  assert.equal(await readFile(file,'utf8'),installed);

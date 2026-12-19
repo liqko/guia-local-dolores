@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {sqliteNamespace,prepareRelationsFixture192} from '../guia/sqlite-namespace.mjs';
+import {stamp267,sqliteNamespace,prepareRelationsFixture192,prepareDirectoryFixture269,prepareAdvertiserFixture267} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -35,15 +35,15 @@ globalThis.fetch=async(url,options={})=>{
  if(u.pathname.endsWith(':batchGet')){return Response.json(body.documents.map(name=>{const path=name.split('/documents/')[1],[c,id]=path.split('/'),row=rows.get(path);calls.push({op:'GET',c,id});const readTime='2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z';return row?{found:doc(c,id,row),readTime}:{missing:name,readTime};}));}
  if(u.pathname.endsWith(':commit')){
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const current=rows.get(path);const pre=w.currentDocument;
-   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&pre.updateTime!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
+   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&stamp267(pre.updateTime)!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
   }
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const [c,id]=path.split('/');calls.push({op:w.delete?'DELETE':'PATCH',c,id});if(w.delete){revision++;rows.delete(path);continue;}const patch=Object.fromEntries(Object.entries(w.update.fields).map(([k,v])=>[k,decode(v)]));seed(c,id,{...rows.get(path),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});}
-  return Response.json({writeResults:body.writes.map(()=>({updateTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z'}))});
+  return Response.json({commitTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z',writeResults:body.writes.map(w=>w.delete?{}:{updateTime:rows.get(w.update.name.split('/documents/')[1])._version})});
  }
  if(u.pathname.endsWith(':runQuery')){const q=body.structuredQuery,c=q.from[0].collectionId;const f=q.where.fieldFilter;calls.push({op:'query',c});return Response.json([...rows.entries()].filter(([key,row])=>key.startsWith(c+'/')&&(f.op==='ARRAY_CONTAINS'?Array.isArray(row[f.field.fieldPath])&&row[f.field.fieldPath].includes(decode(f.value)):row[f.field.fieldPath]===decode(f.value))).slice(0,q.limit).map(([key,row])=>({document:doc(c,key.split('/')[1],row)})));}
  const path=u.pathname.split('/documents/')[1], [c,id]=path.split('/').map(decodeURIComponent);const method=options.method||'GET';calls.push({op:method,c,id});
  if(method==='GET'&&!id)return Response.json({documents:[...rows.entries()].filter(([key])=>key.startsWith(c+'/')).map(([key,row])=>doc(c,key.split('/')[1],row))});
- if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&u.searchParams.get('currentDocument.updateTime')!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
+ if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&stamp267(u.searchParams.get('currentDocument.updateTime'))!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
  if(method==='DELETE'){rows.delete(c+'/'+id);return new Response(null,{status:200});}
  const row=rows.get(c+'/'+id);return row?Response.json(doc(c,id,row)):Response.json({error:{message:'not found'}},{status:404});
 };
@@ -58,7 +58,7 @@ const namespace=sqliteNamespace(env,GldPublicCache119);
 env.GLD_PUBLIC_CACHE={...namespace,get(name){
  const actor=namespace.get(name);
  if(name!=='city-book-shared-v1')return actor;
- return {async fetch(request){
+ return {state:actor.state,async fetch(request){
   const body=await request.clone().json();
   if(body.op==='city-book-territory232')return Response.json({cutoff:Date.UTC(2026,11,10,4),data:{success:true,paises:[],provincias:[],ciudades:[{ciudad_id:'D',ciudad_visible:'DOLORES'}]}});
   return actor.fetch(request);
@@ -135,7 +135,18 @@ try{
    seed('suscriptor_anunciante','A-'+id,{suscriptor_id:id,anunciante_id:'A',rol,activo:true});
   }
  }
- await prepareRelationsFixture192(env);
+ seed('suscriptores','N',{mail:'concurrent@test.invalid',clave:'test-password',activo:true,email_verificado:true});
+ const claim={j:{solicitud_id:'LEGACY-CLAIM-S'}};seed('solicitudes_anunciante',claim.j.solicitud_id,{solicitud_id:claim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'S',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'}});
+ seed('suscriptores','X',{mail:'next@test.invalid',nombre:'Siguiente titular',clave:'test-password',activo:true,email_verificado:true});
+ const newClaim={j:{solicitud_id:'LEGACY-CLAIM-X'}};seed('solicitudes_anunciante',newClaim.j.solicitud_id,{solicitud_id:newClaim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'X',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'}});
+ const territorySql=namespace.get('territory-actions-v138').state.storage.sql;
+ const territory={ciudades:[rows.get('ciudades/D')],catalog_complete267:['ciudades'],catalog_source_versions267:{'ciudades/D':doc('ciudades','D',rows.get('ciudades/D')).updateTime}};
+ territorySql.exec('CREATE TABLE IF NOT EXISTS shared_action138(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
+ territorySql.exec('INSERT INTO shared_action138(slot,value) VALUES(1,?)',JSON.stringify({version:138,packets:{admin:territory,public:JSON.parse(values.get('territorio:public:v1'))},pending:null,receipts:[]}));
+ await prepareDirectoryFixture269(env,rows);
+ const inbox=await namespace.get('city-book-shared-v1').fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'prepare-reviews267'})}));
+ assert.equal(inbox.status,200);
+ await prepareAdvertiserFixture267(env,'A');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
  if(process.argv.includes('--baja-propia')){
@@ -257,7 +268,6 @@ try{
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,suscriptor_id:'S',rol:'ADMINISTRADOR',revision:team.results[0].revision},403);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,rol:'PROPIETARIO'},400);
  await assertStatus('owner','/commerce/team/responsables',{...relationBody,rol:'COADMINISTRADOR'},400);
- seed('suscriptores','N',{mail:'concurrent@test.invalid',clave:'test-password',activo:true,email_verificado:true});
  const concurrent=await Promise.all([as('owner','/commerce/team/responsables',{...relationBody,suscriptor_id:'N'}),as('owner','/commerce/team/responsables',{...relationBody,suscriptor_id:'N',permisos:['PROMOS']})]);assert.deepEqual(concurrent.map(x=>x.r.status).sort(),[200,409]);
  const added=await ok('owner','/commerce/team/responsables',relationBody);assert.equal(added.j.relacion.permisos_definidos,true);assert.equal(rows.get('suscriptor_anunciante/M__A').rol,'MANAGER');
  let rel=added.j;
@@ -338,7 +348,6 @@ try{
  const countBefore=[...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length;
  await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'},410);
  assert.equal([...rows.keys()].filter(k=>k.startsWith('solicitudes_anunciante/')).length,countBefore);
- const claim={j:{solicitud_id:'LEGACY-CLAIM-S'}};seed('solicitudes_anunciante',claim.j.solicitud_id,{solicitud_id:claim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'S',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar la habilitación comercial',mail:'persona@test.invalid'}});
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).detalle.descripcion,'Soy titular y puedo acreditar la habilitación comercial');
  assert.equal(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).estado,'PENDIENTE');
  await assertStatus('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:claim.j.solicitud_id,decision:'APROBAR'},400);
@@ -347,7 +356,6 @@ try{
  assert(rows.get('solicitudes_anunciante/'+claim.j.solicitud_id).verificacion_titularidad);
  await assertStatus('owner','/commerce?action=anunciante&advertiserId=A',undefined,401);
  // Ownership changes go through the complete Worker, source, KV, SQLite and renewed sessions.
- seed('suscriptores','X',{mail:'next@test.invalid',nombre:'Siguiente titular',clave:'test-password',activo:true,email_verificado:true});
  values.set('admin:index:subscribers:v2',JSON.stringify({results:[{suscriptor_id:'M',nombre:'Manager de prueba',mail:'manager@test.invalid',activo:true,clave:'NO_PUBLICAR'},{suscriptor_id:'X',nombre:'Siguiente titular',mail:'next@test.invalid',activo:true}]}));
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const oldOwnerToken=ownerToken;
@@ -379,7 +387,6 @@ try{
  assert.equal(activeOwners().length,0);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'next@test.invalid',clave:'test-password'})).j.token;
  await assertStatus('owner','/suscriptores',{action:'solicitar_anunciante',modo:'RECLAMAR',anunciante_id:'A',motivo:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'},410);
- const newClaim={j:{solicitud_id:'LEGACY-CLAIM-X'}};seed('solicitudes_anunciante',newClaim.j.solicitud_id,{solicitud_id:newClaim.j.solicitud_id,modo:'RECLAMAR',anunciante_id:'A',suscriptor_id:'X',nombre:'Comercio',estado:'PENDIENTE',creado_en:'2026-10-10T00:00:00Z',detalle:{descripcion:'Soy titular y puedo acreditar documentación comercial',mail:'next@test.invalid'}});
  assert.equal(activeOwners().length,0,'Enviar el reclamo no concede titularidad');
  await ok('admin','/superadmin/moderation/resolve',{tipo:'ANUNCIANTE',id:newClaim.j.solicitud_id,decision:'APROBAR',verificacion:'Titularidad confirmada mediante documentación comercial presentada'});
  assert.deepEqual(activeOwners().map(x=>x.suscriptor_id),['X']);assert.equal(rows.get('solicitudes_anunciante/'+newClaim.j.solicitud_id).estado,'APROBADA');
@@ -396,7 +403,7 @@ try{
   assert.equal(rows.get('anunciantes_administracion/'+aid).nivel,'3');assert.equal(rows.get('anunciantes_administracion/'+aid).creado_por,'ADMIN');
   assert.equal(rows.get('anunciantes/'+aid).nombre,'Alta GH');
   {const kv=k=>{const x=values.get(k);return typeof x==='string'?JSON.parse(x):x;},hasta=rows.get('anunciantes_administracion/'+aid).vigencia_hasta;assert.match(hasta,/^\d{4}-\d{2}-\d{2}$/);
-   assert.equal(kv('admin:index:advertisers:v2').results.find(r=>r.id===aid).vigencia_hasta,hasta,'el listado GH recibe la vigencia del alta');
+   assert.equal((await ok('admin','/superadmin/advertisers/search?q=Alta')).j.results.find(r=>r.id===aid).vigencia_hasta,hasta,'el listado GH recibe la vigencia del alta');
    const g=kv('guide:advertiser:v2:'+aid);assert.ok(g?.cards?.length,'el alta con ciudad crea la tarjeta de Guía');assert.ok(g.cards.every(c=>c.vigente_hasta===hasta),'la tarjeta de Guía recibe la vigencia del alta');
    assert.equal(created.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes_administracion').length,0,'proyección sin releer la ficha');}
   const owners=[...rows.values()].filter(r=>r.anunciante_id===aid&&r.rol==='PROPIETARIO'&&r.activo===true);assert.deepEqual(owners.map(r=>r.suscriptor_id),['X']);
@@ -406,9 +413,10 @@ try{
   const chosen=await ok('admin','/superadmin/advertisers/create',{...body,operacion_id:'1c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nivel:'5'});
   assert.equal(rows.get('anunciantes_administracion/'+chosen.j.anunciante_id).nivel,'5');
   const bare=await ok('admin','/superadmin/advertisers/create',{operacion_id:'2c5c2a52-7f8e-4c1d-9a3b-1234567890ab',nombre:'Básico sin titular',ciudad_id:'D'});
-  assert.equal(bare.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'alta sin releer sedes');assert.equal(bare.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes').length,1,'alta: sólo la comprobación de idempotencia');
+  assert.equal(bare.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'alta sin releer sedes');assert.equal(bare.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes').length,0,'alta con comprobación de idempotencia en SQLite');
   const bareId=bare.j.anunciante_id;assert.equal(bare.j.titular,null);assert.equal(rows.get('anunciantes_administracion/'+bareId).nivel,'3');
   assert.equal([...rows.values()].filter(r=>r.anunciante_id===bareId&&r.suscriptor_id).length,0,'Sin titular no se crean vínculos ficticios');
+  await namespace.runAlarms();
   assert.equal((await ok('admin','/superadmin/advertisers/'+bareId)).j.propietarios?.length||0,0);
   await ok('admin','/superadmin/advertisers/'+bareId+'/panel-access',{});
   {const adm=()=>rows.get('anunciantes_administracion/'+aid),act=(role,accion,status=200)=>role==='admin'?assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:accion},status):assertStatus('owner','/commerce',{action:'set_actividad',advertiserId:aid,accion_actividad:accion},status);
@@ -416,7 +424,7 @@ try{
    const v0=adm().vigencia_hasta;assert.match(v0,/^\d{4}-\d{2}-\d{2}$/,'nivel 3 nace con vigencia');
    const off=await act('owner','desactivar');assert.equal(adm().inactivo_motivo,'VOLUNTARIA');
    assert.equal(off.calls.filter(c=>c.op==='query'&&c.c==='anunciantes_sedes').length,0,'sin relectura de sedes');assert.equal(off.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes').length,0,'sin relectura del anunciante');
-   assert.equal(off.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes_administracion').length,1,'una lectura con revisión');assert.equal(off.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,1,'una escritura');
+   assert.equal(off.calls.filter(c=>c.op==='GET'&&c.c==='anunciantes_administracion').length,0,'revisión en SQLite');assert.equal(off.calls.filter(c=>['PATCH','DELETE'].includes(c.op)).length,1,'una escritura');
    await assertStatus('owner','/commerce?action=anunciante&advertiserId='+aid,undefined,200);
    const ownRen=await act('owner','renovar');assert.ok(ownRen.j.vigencia_hasta>v0,'el titular renueva el nivel 3 desde su panel');await act('admin','desactivar');assert.equal(adm().inactivo_motivo,'ADMINISTRATIVA');
    await act('owner','activar',409);await act('owner','desactivar',409);
@@ -441,6 +449,8 @@ try{
     assert.equal(exF.j.vigencia_hasta,'2099-01-01');assert.equal(adm().vigencia_hasta,vBase,'la excepción con fecha no pisa la vigencia otorgada');
     const unF=await assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:'quitar_excepcion'},200);assert.equal(unF.j.vigencia_hasta,vBase,'quitar la excepción restaura la vigencia otorgada');assert.equal(adm().vigencia_hasta,vBase);}
    cat([]);
+   namespace.get('city-book-shared-v1').state.storage.sql.exec('INSERT INTO gh_parts267(key,value) VALUES(?,?)','fixed',JSON.stringify({version:169,private_generation267:1,catalogos:{niveles_anunciante:[]}}));
+   values.set('admin:catalogs:v2',JSON.stringify({...JSON.parse(values.get('admin:catalogs:v2')),niveles_anunciante:[]}));
    const catUrl='/superadmin/catalogs/niveles_anunciante';
    const badMode=await as('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'SEMANAL'}});assert.notEqual(badMode.r.status,200,'modo inválido rechazado');
    const badDays=await as('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'DIAS',vigencia_con_titular_dias:0}});assert.notEqual(badDays.r.status,200,'días inválidos rechazados');

@@ -81,7 +81,7 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
  const actor=async(env,key,op,args)=>{calls.push([key,op,args]);if(op==='city-book-changes')return{changes:changed&&key===guideKey?[{id:'A'}]:[]};return{value:key===sourceKey?OLD:guideAtCut};};
  const shared=async(env,input)=>input.op==='city-book-once'?(assert(['events-retire224','adult-protected235'].includes(input.name)),{pending:false}):{kinds:[],due:[],generation:1,later:false,urgentGuards:[]};
  const cut=new Function('cityBookDay','cityBookBoundary','CITY_BOOK_HORIZON','cityBookSharedState','publicFeatures191','publicSchema191','PUBLIC_KEY','packet','cityBookActor','cityDefinition119','samePublicValueInternal','projectCityBookRows','projectionRows228','httpError','hasPublicRestriction232','adultFlag','publicRowIdentity232',
- block('async function exportCityBookCut(','const CITY_BOOK_ISSUER=')+';return exportCityBookCut;')(
+ block('const CITY_BOOK_EPOCH153=', 'function cityBookHistory(')+block('async function exportCityBookCut(','const CITY_BOOK_ISSUER=')+';return exportCityBookCut;')(
  day,boundary,7,shared,async()=>names,()=>({guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}}),'territory',v=>v,actor,
  k=>k.startsWith('guide:city:')?registryGuide.store:k.startsWith('farmacias:city:')?spec.store:null,
  (a,b)=>JSON.stringify(a)===JSON.stringify(b),
@@ -89,7 +89,7 @@ test('el exportador real observa el cambio de Guía, lee ambas fuentes al mismo 
  (p,k)=>p[k],m=>Error(m),()=>false,()=>false,(row,id)=>String(row?.[id]??''));
  const opts={env:{},cache:{get:async k=>{assert.equal(k,'territory');return{ciudades:[{ciudad_id:'DOL',activa:true}]};}},after,cutoff,known:['DOL'],knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata}},report:{}};
  const next=await cut(opts);assert.equal(next.cities[0].replacements.pharmacy.ciclos[0].sedes[0].telefono,'3333');
- assert(calls.filter(c=>c[1]==='city-book-read').every(c=>c[2].to===to&&!c[2].current));
+ assert(calls.filter(c=>c[1]==='city-book-read').every(c=>c[2].to===cutoff&&!c[2].current));
  assert.equal(calls.filter(c=>c[0]===sourceKey&&c[1]==='city-book-read').length,1);
  changed=false;calls.length=0;assert.deepEqual((await cut(opts)).cities,[]);assert.equal(calls.filter(c=>c[1]==='city-book-read').length,0);
  const previous={...opts,knownSchema:{guide:{field:'anunciantes'},pharmacy:{field:'ciclos',metadata:spec.metadata.filter(k=>k!=='sede_contact_revision')}}};

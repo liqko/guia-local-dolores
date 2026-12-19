@@ -2027,6 +2027,7 @@ let farmaState = {
 };
 let efemState = { permisos:null, paises:[], ciudades:[], provincias:[], efemerides:[], loaded:false };
 let actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
+let pubCopyScope269=null;
 let pubDraftRequestKey=crypto.randomUUID();
 let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
 let editingEfemActive = null;
@@ -3665,7 +3666,7 @@ function actividadesLugarLabel_(h){
 // Sólo se eliminan claves propias. Las referencias a ciudades, sedes y contenidos se conservan.
 function gldCopiaEditable(original,identidad){
   const copia=structuredClone(original);
-  for(const key of ['id',identidad,'revision','revision_evento145','updateTime','control_cambios170','creado','actualizado'])delete copia[key];
+  for(const key of ['id',identidad,'revision','revision_sede','revision_evento145','updateTime','control_cambios170','creado','actualizado'])delete copia[key];
   return copia;
 }
 function actividadesAbrirActividadEnForm_(actividad,duplicar=false){
@@ -4177,12 +4178,13 @@ function pubUiMedia_(existing=[]){
     return;
   }
 
-  const rotation=pubUiConfig261().rotacion_creatividades===true&&pubUiConfig261().nivel===6&&formato!=='SHORT'&&!pubUiConfig261().campania_institucional;
+  const rotation=!pubUiConfig261().rotacion_formatos?.length&&pubUiConfig261().rotacion_creatividades===true&&pubUiConfig261().nivel===6&&formato!=='SHORT'&&!pubUiConfig261().campania_institucional;
   const carousel=formato==='CARRUSEL';
   const conditions=pubUiConditions262(),min=conditions.carrusel_imagenes_min??3,max=conditions.carrusel_imagenes_max??5;
   const limit=carousel?(rotation?3*max:max):rotation?3:1;
   add.dataset.limit=String(limit);add.dataset.groups=rotation&&carousel?'1':'0';
   help.textContent=carousel?'Carrusel propio de '+min+' a '+max+' imágenes por conjunto.':formato==='SHORT'?'YouTube Short vertical 9:16.':'Imagen vertical 9:16.';
+  if(pubUiConfig261().rotacion_formatos?.includes('publicidad_'+formato.toLowerCase()))help.textContent+=' Cada pieza se guarda por separado. La rotación diaria incluye hasta tres piezas por unidad contratada.';
   if(rotation)help.textContent+=carousel?' Para rotar, completá dos o tres conjuntos.':' Podés alternar dos o tres imágenes.';
   const arr=existing.length?existing:Array.from({length:carousel?min:1},()=>({}));
   arr.forEach(m=>pubMediaAdd255(m));
@@ -4367,7 +4369,10 @@ function buildPublicidadPayloadFromForm_(){
     poster:String(row.querySelector('.pub-media-poster')?.value||'').trim()
   })).filter(x=>x.url);
 
+  const ciudades=[...document.getElementById('pub-ciudades').selectedCities],ubicaciones=pubUiSelected_('#pub-ubicaciones');
+  const unchanged=(ids,key)=>{const original=new Set(pubCopyScope269.map(s=>s[key]));return original.size===ids.length&&ids.every(id=>original.has(id));};
   return {
+    ...(pubCopyScope269&&unchanged(ciudades,'ciudad_id')&&unchanged(ubicaciones,'ubicacion_id')?{matriz_copia:pubCopyScope269}:{}),
     ...(publicidadState.config?.tipos_publicidad?{tipo_publicidad:pubUiSelectedType261()}:{}),
     contenido_adulto:document.getElementById('pub-adulto')?.value==='true',
     publicidad_id:String(document.getElementById('pub-id')?.value||'').trim(),
@@ -4379,13 +4384,13 @@ function buildPublicidadPayloadFromForm_(){
     cta_texto:String(document.getElementById('pub-cta-texto')?.value||'').trim(),
     cta_tipo:String(document.getElementById('pub-cta-tipo')?.value||'').trim(),
     cta_destino:['MICROSITIO','WEB_EMBEBIDA'].includes(document.getElementById('pub-cta-tipo')?.value)?String(document.getElementById('pub-cta-destino')?.value||'').trim():'',
-    ciudades:[...document.getElementById('pub-ciudades').selectedCities],
-    ubicaciones:pubUiSelected_('#pub-ubicaciones'),
+    ciudades,ubicaciones,
     contenido_id:['EVENTO','ACTIVIDAD'].includes(document.getElementById('pub-cta-tipo')?.value)?document.getElementById('pub-contenido')?.value||'':''
   };
 }
 
 function pubUiReset_(){
+  pubCopyScope269=null;
   pubDraftRequestKey=crypto.randomUUID();
  document.getElementById('pub-adulto').value='false';
   gldEditEnd_('publicidad');
@@ -4442,6 +4447,7 @@ function pubUiEditar_(p,duplicar=false){
   pubUiMedia_(p.media||[]);
 
   const seg=p.segmentacion||[];
+  pubCopyScope269=duplicar&&seg.length?seg.map(({ciudad_id,ubicacion_id,categoria_id,activo})=>({ciudad_id,ubicacion_id,categoria_id,activo})):null;
   pubUiApplyAuthorizedScope_(seg);
 
   pubDraftStart262();
@@ -4862,7 +4868,7 @@ function initPublicidadUI_(){
         const editando=!!fullPayload.publicidad_id;
         const payload=editando?Object.assign({publicidad_id:fullPayload.publicidad_id},gldEditPatch_('publicidad',buildPublicidadPayloadFromForm_,['publicidad_id'])):fullPayload;
         if(!editando||payload.media||payload.formato){
-        const rotation=pubUiConfig261().rotacion_creatividades===true;
+        const rotation=!pubUiConfig261().rotacion_formatos?.length&&pubUiConfig261().rotacion_creatividades===true;
         if(formato==='IMAGEN'&&(!media.length||media.length>(rotation?3:1)))throw Error('Revisá la cantidad de imágenes.');
         if(formato==='CARRUSEL'){
          const sets=new Map();
@@ -5957,7 +5963,8 @@ function duplicateSedeCard(card){
   const values=gldCopiaEditable(fields.reduce((row,field)=>{row[field.name]=field.value;return row;},{}),'sede_id');
   clone.querySelectorAll('input,select,textarea').forEach((field,i)=>{
     if(field.type==='file')return;
-    if(field.options)Array.from(field.options).forEach((opt,j)=>opt.selected=fields[i].options[j].selected);
+    if(field.type==='checkbox'||field.type==='radio')field.checked=fields[i].checked;
+    else if(field.options)Array.from(field.options).forEach((opt,j)=>opt.selected=fields[i].options[j].selected);
     else field.value=Object.hasOwn(values,field.name)?fields[i].value:'';
   });
   delete clone.dataset.revision;

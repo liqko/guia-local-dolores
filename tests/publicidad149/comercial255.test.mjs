@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
+export {rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
 const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
@@ -420,6 +420,10 @@ test('269 · Fuego Libre conserva su identidad y consumo al volver al tipo origi
  const cache={get:async key=>key==='territorio:public:v1'?{ciudades:[{ciudad_id:'A'},{ciudad_id:'B'}]}:{ubicaciones:[{ubicacion_id:'GUIA',activo:true},{ubicacion_id:'EVENTOS',activo:true}]}};
  const cfg={ciudades_ids:['A','B'],ubicaciones_ids:['GUIA','EVENTOS'],ciudades_sin_limite:true};
  const result=await w.publicityScopeV101(cache,{ciudades:['B','A'],ubicaciones:['EVENTOS','GUIA']},{segmentacion:old},cfg,'P');assert.deepEqual(result.segmentacion,old);
+ const payload={ciudades:['B','A'],ubicaciones:['EVENTOS','GUIA'],matriz_copia:old};
+ const copy=await w.publicityScopeV101(cache,payload,{},cfg,'COPY');
+ assert.deepEqual(copy.segmentacion.map(s=>[s.publicidad_id,s.ciudad_id,s.ubicacion_id,s.categoria_id]),[['COPY','A','GUIA','X'],['COPY','B','EVENTOS','Y']]);
+ await assert.rejects(w.publicityScopeV101(cache,{...payload,ciudades:['A']},{},cfg,'COPY'),/Cruce/);
  });
 
  test('262: condiciones por tipo validadas y heredadas sin modificar los valores comunes',()=>{
@@ -732,4 +736,35 @@ test('267: repetición de Guía devuelve sólo la ficha y sedes confirmadas sin 
  assert.equal(Object.keys(data.revision_sedes).length,1);
  actor.commerceMaster209=async()=>null;
  await assert.rejects(w.GldPublicCache119.prototype.replayGuide132.call(actor,receipt,'A'),e=>e.status===503);
+});
+test('269 · límite territorial individual y conservación de contratos anteriores',()=>{
+ const rule=w.distribution255({},'GUIA','D'),right={images:3,own:1,shorts:1,legacy:0};
+ const check=(cards,images,rights=[],r=rule)=>w.capacity255(cards,r,rights,{...right,images},'A');
+ assert.equal(check(0,0).limite_individual,0);
+ assert.equal(check(2,0).limite_individual,1);
+ assert.equal(check(100,3).limite_individual,5);
+ assert.equal(check(100,3).disponible,true);
+ assert.equal(check(100,4).disponible,false);
+ const held=[{aid:'A',right:{...right,images:6}}];
+ assert.equal(check(100,6,held).disponible,true);
+ assert.equal(check(100,7,held).disponible,false);
+ const local=w.distribution255({GUIA:{porcentaje_individual:15,ciudades:w.exceptions255({D:{porcentaje_individual:20}})}},'GUIA','D');
+ assert.equal(check(100,8,[],local).limite_individual,10);
+ assert.throws(()=>w.exceptions255({D:{porcentaje_individual:101}}));
+});
+test('269 · rotación por formato, precio, biblioteca y ciclo sin repeticiones',async()=>{
+ const packet=structuredClone(fixed);
+ packet.precios.precios.funcionalidades.publicidad_short={importe:50};
+ const formatos_publicidad={publicidad_imagen:2,publicidad_short:1},rotacion_formatos=Object.keys(formatos_publicidad);
+ const body={nivel:6,funcionalidades:{},formatos_publicidad,rotacion_formatos,adicionales:{AD_PRUEBA:2}};
+ const result=await (await w.commercialQuote254({},body,packet)).json();
+ assert.equal(result.subtotal,650);
+ assert.deepEqual(result.rotacion_formatos,rotacion_formatos);
+ assert.equal((await w.commercialQuote254({},{...body,adicionales:{AD_PRUEBA:1}},packet)).status,400);
+ const grant=w.publicityContractV101({nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{}},contratacion_actual:{estado:'CONFIRMADA',formatos_publicidad,rotacion_formatos:['publicidad_short'],rotacion_creatividades:true}});
+ assert.equal(grant.guardadas_max,7);
+ const rows=['A','B','C'].map(publicidad_id=>({publicidad_id,anunciante_id:'X',formato:'SHORT'})),map=new Map(rows.map(r=>[r.publicidad_id,grant]));
+ const cycle=[1,2,3,4].map(day=>{const pool=[...rows];w.rotateLibrary269(pool,map,day*86400000);return pool[0].publicidad_id});
+ assert.equal(new Set(cycle.slice(0,3)).size,3);
+ assert.equal(cycle[0],cycle[3]);
 });

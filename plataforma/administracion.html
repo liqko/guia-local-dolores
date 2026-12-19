@@ -3125,7 +3125,7 @@ function ghCiudadOpciones255(selected=''){
  return '<option value="">Elegir ciudad</option>'+[...cities].map(([id,name])=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
 }
 function ghExcepcion255(id='',v={}){
- return '<fieldset data-territorio255><select>'+ghCiudadOpciones255(id)+'</select><select><option value="">Heredar estado</option><option value="1" '+(v.habilitado===true?'selected':'')+'>Activo</option><option value="0" '+(v.habilitado===false?'selected':'')+'>Inactivo</option></select><label>Cada cuántas tarjetas<input type="number" placeholder="Heredar" min="1" max="50" value="'+esc(v.cada_tarjetas??'')+'"></label><label>Máximo de espacios<input type="number" min="-1" placeholder="Sin límite manual" value="'+esc(v.maximo??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar excepción</button></fieldset>';
+ return '<fieldset data-territorio255><select>'+ghCiudadOpciones255(id)+'</select><select><option value="">Heredar estado</option><option value="1" '+(v.habilitado===true?'selected':'')+'>Activo</option><option value="0" '+(v.habilitado===false?'selected':'')+'>Inactivo</option></select><label>Cada cuántas tarjetas<input type="number" placeholder="Heredar" min="1" max="50" value="'+esc(v.cada_tarjetas??'')+'"></label><label>Máximo de espacios<input type="number" min="-1" placeholder="Sin límite manual" value="'+esc(v.maximo??'')+'"></label><label>Máximo por anunciante (%)<input type="number" step="any" min="0" max="100" placeholder="Heredar" value="'+esc(v.porcentaje_individual??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar excepción</button></fieldset>';
 }
 async function ghCupo255(btn){
  const out=btn.nextElementSibling,ciudad=btn.previousElementSibling.value;
@@ -3175,7 +3175,7 @@ function ghPublicidadDistribucionHtml194(config){
  '<p class="muted">Determiná dónde aparece la publicidad y cada cuántas tarjetas se inserta un espacio. Configuración general para todas las ciudades.</p>'+
  Object.entries(current).map(([key,cfg])=>'<div data-gh-pub-seccion194="'+esc(key)+'" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:18px 0">'+
  '<label style="display:inline-flex;align-items:center;justify-content:flex-start;gap:7px;margin:0;text-align:left"><input type="checkbox" style="width:18px;height:18px;flex:0 0 18px;margin:0;padding:0" data-gh-pub-activo194 '+(cfg.habilitado!==false?'checked':'')+'> '+esc(labels[key]||key)+'</label>'+
- '<label style="display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;white-space:nowrap;margin:0;text-align:left"><span>Espacio cada</span><input type="number" min="1" max="50" step="1" style="width:72px;max-width:72px;min-width:0;flex:0 0 72px;margin:0" data-gh-pub-cada194 value="'+esc(cfg.cada_tarjetas||2)+'"><span>tarjetas</span></label>'+Object.entries(cfg.ciudades||{}).map(([id,v])=>ghExcepcion255(id,v)).join('')+'<button type="button" onclick="this.insertAdjacentHTML(&quot;beforebegin&quot;,ghExcepcion255())">Agregar excepción por ciudad</button><select>'+ghCiudadOpciones255()+'</select><button type="button" onclick="ghCupo255(this)">Consultar disponibilidad vigente</button><output></output></div>').join('')+
+ '<label style="display:inline-flex;align-items:center;justify-content:flex-start;gap:8px;white-space:nowrap;margin:0;text-align:left"><span>Espacio cada</span><input type="number" min="1" max="50" step="1" style="width:72px;max-width:72px;min-width:0;flex:0 0 72px;margin:0" data-gh-pub-cada194 value="'+esc(cfg.cada_tarjetas||2)+'"><span>tarjetas</span></label><label>Máximo por anunciante (%)<input data-porcentaje269 type="number" step="any" min="0" max="100" required value="'+esc(cfg.porcentaje_individual??10)+'"></label>'+Object.entries(cfg.ciudades||{}).map(([id,v])=>ghExcepcion255(id,v)).join('')+'<button type="button" onclick="this.insertAdjacentHTML(&quot;beforebegin&quot;,ghExcepcion255())">Agregar excepción por ciudad</button><select>'+ghCiudadOpciones255()+'</select><button type="button" onclick="ghCupo255(this)">Consultar disponibilidad vigente</button><output></output></div>').join('')+
  '</fieldset>';
 }
 function ghPublicidadTiposHtml262(config,commercialLevels){
@@ -3370,13 +3370,17 @@ async function ghGuardarFunciones166(){
     for(const row of el.querySelectorAll('[data-gh-pub-seccion194]')){
      const key=row.dataset.ghPubSeccion194,n=Number(row.querySelector('[data-gh-pub-cada194]')?.value);
      if(!Number.isInteger(n)||n<1||n>50)throw Error('La frecuencia publicitaria de '+key+' debe ser entre 1 y 50 tarjetas.');
-     distribucion[key]={habilitado:!!row.querySelector('[data-gh-pub-activo194]')?.checked,cada_tarjetas:n};
+     const pct=row.querySelector('[data-porcentaje269]');
+     if(!pct.validity.valid||pct.valueAsNumber<=0)throw Error('Revisá el porcentaje por anunciante de '+key);
+     distribucion[key]={porcentaje_individual:pct.valueAsNumber,habilitado:!!row.querySelector('[data-gh-pub-activo194]')?.checked,cada_tarjetas:n};
      const cities=distribucion[key].ciudades=Object.create(null);
      for(const field of row.querySelectorAll('[data-territorio255]')){
-      const [city,state]=field.querySelectorAll('select'),[freq,max]=field.querySelectorAll('input');
+      const [city,state]=field.querySelectorAll('select'),[freq,max,localPct]=field.querySelectorAll('input');
       if(!city.value||cities[city.value]||!freq.validity.valid||!max.validity.valid)throw Error('Revisá la ciudad, frecuencia y límite de '+key);
       cities[city.value]={maximo:max.value===''?null:max.valueAsNumber};
       if(state.value) cities[city.value].habilitado=state.value==='1';
+      if(!localPct.validity.valid||localPct.valueAsNumber<=0)throw Error("Revisá el porcentaje territorial");
+      if(localPct.value)cities[city.value].porcentaje_individual=localPct.valueAsNumber;
       if(freq.value) cities[city.value].cada_tarjetas=freq.valueAsNumber;
      }
     }
@@ -4056,7 +4060,7 @@ function ghAdPrecioRow176(id,row={}){
  '</details>';
 }
 function ghAdModoAyuda176(mode){
- return mode==='contratacion'?'Nivel 6 exclusivamente. Un cargo por contratación. Alterna 2 a 3 imágenes individuales o 2 a 3 carruseles propios completos de 3 a 5 imágenes. No admite Shorts.':mode==='funcionalidad_destino'?'Se cobra una vez por destino adicional. La Guía está incluida.':mode==='ciudad_destino'?'Nivel 6 exclusivamente. Se calcula sobre las ciudades adicionales comprendidas en la cobertura.':'El precio se multiplica por la cantidad contratada.';
+ return mode==='contratacion'?'Nivel 6 exclusivamente. Un cargo por formato elegido. Las piezas de cada formato rotan a diario sin aumentar las posiciones.':mode==='funcionalidad_destino'?'Se cobra una vez por destino adicional. La Guía está incluida.':mode==='ciudad_destino'?'Nivel 6 exclusivamente. Se calcula sobre las ciudades adicionales comprendidas en la cobertura.':'El precio se multiplica por la cantidad contratada.';
 }
 function ghAdModo183(field){
  const row=field.closest('[data-adicional-id176]');
@@ -4341,7 +4345,7 @@ function ghCotizarActualizarPermisos189(){
   const id=field.dataset.ghAdicional181||field.dataset.ghCobertura183,extra=GH_PRECIOS_ESTADO162?.precios?.adicionales?.[id];
   if(!extra)continue;
   const allowed=Array.isArray(extra.niveles_habilitados)?extra.niveles_habilitados.map(Number):ghAdNivelesElegibles190(extra.asociacion_tipo,extra.asociacion_id);
-  field.disabled=!level||!allowed.includes(level)||extra.modalidad_cobro==='contratacion'&&(level!==6||![...document.querySelectorAll('[data-gh-cotizar-formato]')].some(f=>f.dataset.ghCotizarFormato!=='publicidad_short'&&Number(f.value)>0));
+  field.disabled=!level||!allowed.includes(level)||extra.modalidad_cobro==='contratacion'&&(level!==6||![...document.querySelectorAll('[data-gh-cotizar-formato]')].some(f=>f.dataset.ghCotizarFormato===field.dataset.rotacion269&&Number(f.value)>0));
   if(field.disabled){if(field.type==='checkbox')field.checked=false;else field.value='0';}
  }
  const pub=!!level&&ghCotizarElegibles258('PUBLICIDAD').includes(level)&&[...document.querySelectorAll('[data-gh-cotizar-formato]')].some(f=>Number(f.value)>0);
@@ -4382,7 +4386,7 @@ function ghCotizarAdicionalesArmar181(){
  host.innerHTML=extras.length?extras.map(([id,item])=>{
   const p='<span style="flex:1;min-width:200px"><strong>'+esc(item.nombre)+'</strong><small style="display:block">'+esc(item.descripcion||'')+'</small><small>'+esc(item.importe===null||item.importe===undefined?'Importe pendiente de definir':ars(item.importe)+(item.modalidad_cobro==='contratacion'?' por contratación':item.modalidad_cobro==='ciudad_destino'?' por ciudad adicional':' por unidad')+(item.descuento_porcentaje>0?' · '+item.descuento_porcentaje+'% de descuento'+(item.descuento_texto?' · '+item.descuento_texto:''):''))+'</small></span>';
   if(item.modalidad_cobro==='ciudad_destino')return '<div class="item">'+p+'<small>Se calcula automáticamente con la cobertura territorial elegida.</small></div>';
-   if(item.modalidad_cobro==='contratacion')return '<label class="item">'+p+'<span><input type="checkbox" value="1" data-gh-adicional181="'+esc(id)+'" onchange="ghCotizarRecalcular171()"> Sí, contratar rotación automática</span></label>';
+   if(item.modalidad_cobro==='contratacion')return '<div class="item">'+p+Object.entries({imagen:'Imagen',carrusel:'Carrusel propio',short:'Short'}).map(([key,name])=>'<label><input type="checkbox" data-rotacion269="publicidad_'+key+'" data-gh-adicional181="'+esc(id)+'" onchange="ghCotizarRecalcular171()"> Rotar '+name+'</label>').join('')+'</div>';
   if(item.modalidad_cobro==='funcionalidad_destino'){
    const options=GH_COBERTURA_DESTINOS183.filter(dest=>['EVENTOS','ACTIVIDADES'].includes(String(dest.id).toUpperCase())).map(dest=>'<label class="gh-mod-check"><input type="checkbox" data-gh-cobertura183="'+esc(id)+'" value="'+esc(dest.id)+'" onchange="ghCotizarRecalcular171()"><span>'+esc(dest.nombre)+'</span></label>').join('');
    return '<fieldset class="item"><legend><strong>Cobertura publicitaria · por funcionalidad</strong></legend>'+p+'<label><input type="checkbox" checked disabled> Guía (incluida)</label><p class="muted">Seleccioná los destinos adicionales:</p>'+(options||'<p class="muted">Sin destinos adicionales disponibles.</p>')+'</fieldset>';
@@ -4494,11 +4498,13 @@ function ghCotizarRecalcular171(){
   const id=field.dataset.ghCobertura183;
   (cobertura_funcionalidades[id]??=[]).push(field.value);count++;
  }
- const adicionales={};
+ const adicionales={},rotacion_formatos=[];
  for(const field of document.querySelectorAll('[data-gh-adicional181]')){
   const n=field.type==='checkbox'?(field.checked&&!field.disabled?1:0):Number(field.value);
   if(!Number.isSafeInteger(n)||n<0||n>1000){host.textContent='Cantidad de adicional inválida.';GH_COTIZACION171='';return;}
-  adicionales[field.dataset.ghAdicional181]=n;count+=n;
+  if(n&&field.dataset.rotacion269)rotacion_formatos.push(field.dataset.rotacion269);
+  const id=field.dataset.ghAdicional181;
+  adicionales[id]=(adicionales[id]||0)+n;count+=n;
  }
  if(!level&&!count){host.textContent='Elegí un nivel y los servicios para cotizar.';GH_COTIZACION171='';return;}
  if(!level&&count){host.textContent='Seleccioná un nivel para aplicar la tabla comercial.';GH_COTIZACION171='';return;}
@@ -4507,7 +4513,7 @@ function ghCotizarRecalcular171(){
  if(ads&&!ciudades_ids.length){host.textContent='Elegí la cobertura territorial.';return;}
  const mode=ads&&Number(level)===6?document.getElementById('ghCoberturaModo260')?.value:'CIUDADES';
  const cobertura_geografica=mode&&mode!=='CIUDADES'?{tipo:mode,ciudad_referencia:ciudades_ids[0],...(mode==='RADIO'?{radio_km:Number(document.getElementById('ghCoberturaRadio260').value)}:{})}:null;
- const request={nivel:level,funcionalidades:values,formatos_publicidad:formatos,adicionales,cobertura_funcionalidades,ciudades_ids,...(cobertura_geografica?{cobertura_geografica}:{}),anunciante_id:document.getElementById('ghCotizarAnuncianteId').value};
+ const request={rotacion_formatos,nivel:level,funcionalidades:values,formatos_publicidad:formatos,adicionales,cobertura_funcionalidades,ciudades_ids,...(cobertura_geografica?{cobertura_geografica}:{}),anunciante_id:document.getElementById('ghCotizarAnuncianteId').value};
  if(!ghCommercialPermission125('calcular')){
   if(!ads)GH_COTIZA_CIERRE185=request;
   host.textContent=ads?'Se requiere autorización para consultar disponibilidad.':'La contratación se valida al confirmar.';ghCotizarModo185();return;
