@@ -11654,7 +11654,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
  */
 class PrivateRoles192 {
- /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
+ /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,getAlarm?:()=>Promise<number|null>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
   this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
@@ -16951,7 +16951,23 @@ class PrivateDaily195 {
      return Response.json({value:hit?{doc:hit.value?JSON.parse(hit.value).row:null,updateTime:Reflect.get(hit,'stamp')}:query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length?{doc:null,updateTime:null}:null,metrics});
     }
     if(body.action==='prepare-reviews267'){
-     if(query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length)return Response.json({value:{ready:true,prepared:false},metrics});
+     if(query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length){
+      const missing=query("SELECT key,stamp,value FROM gh_reviews267 WHERE key NOT GLOB '@*'").filter(row=>!sourceStamp119(Reflect.get(row,'stamp')));
+      const env=observeKv117(this.env,report),source=observeDbV41(createDb(env),report);
+      for(const item of missing){
+       const key=String(Reflect.get(item,'key')),[c,id,...extra]=key.split('/');
+       if(extra.length||!id||!Object.hasOwn(inboxTypes267,c))throw httpError('Identificación de revisión inválida.',503);
+       const record=(await source.getVersionedMany(c,[id]))[0],stamp=sourceStamp119(record?.updateTime),row=record?.doc;
+       if(!stamp)throw httpError('Falta confirmar una revisión histórica de la bandeja.',503);
+       let encoded='';
+       if(inboxPending267(c,row)){
+        const scope=row.estado_moderacion==='PENDIENTE'?await reviewScope267(c,row,()=>roleActor192(env,{kind:'publication-relations267',collection:c==='publicidades'?'publicidad_segmentacion':'anunciantes_sedes',id})):[String(row.ciudad_id||'')];
+        encoded=JSON.stringify({c,id,row,stamp,scope});
+       }
+       query('UPDATE gh_reviews267 SET stamp=?,value=? WHERE key=?',stamp,encoded,key);
+      }
+      return Response.json({value:{ready:true,prepared:missing.length>0},metrics,operations:report.operations,kv:report.kv,nested:report.admin_store126});
+     }
      const env=observeKv117(this.env,report),source=observeDbV41(createDb(env),report),found=await prepareReviewRows267(source,report);
      this.state.storage.transactionSync(()=>{
       for(const existing of query("SELECT key FROM gh_reviews267 WHERE key NOT GLOB '@*' AND value<>''"))if(!found.has(String(Reflect.get(existing,'key'))))query("UPDATE gh_reviews267 SET value='' WHERE key=?",String(Reflect.get(existing,'key')));
@@ -17066,8 +17082,28 @@ class PrivateDaily195 {
    if(old){
     let stored;
     try{stored=JSON.parse(old.value);}catch{stored=null;}
-    if(stored?.layout267===1&&stored.corte===old.cutoff&&stored.preparado===true&&Number.isSafeInteger(stored.admin?.resumen?.suscriptores))
-     return Response.json({value:{success:true,prepared:false,revision:old.cutoff},metrics});
+    if(stored?.layout267===1&&stored.corte===old.cutoff&&stored.preparado===true&&Number.isSafeInteger(stored.admin?.resumen?.suscriptores)){
+     const missing=query("SELECT id,stamp FROM gh_directory267 WHERE value<>''").filter(row=>!sourceStamp119(Reflect.get(row,'stamp'))).map(row=>String(Reflect.get(row,'id')));
+     if(missing.length){
+      const env=observeKv117(this.env,report),source=observeDbV41(createDb(env),report);
+      for(let offset=0;offset<missing.length;offset+=100){
+       const ids=missing.slice(offset,offset+100),records=await source.getVersionedMany('suscriptores',ids);
+       if(records.length!==ids.length||records.some(record=>!sourceStamp119(record.updateTime)))throw httpError('Falta confirmar una revisión del directorio.',503);
+       this.state.storage.transactionSync(()=>{
+        for(let i=0;i<ids.length;i++){
+         const {doc,updateTime}=records[i];
+         const row=doc?subscriberRow(doc):null;
+         if(row&&row.id!==ids[i])throw httpError('Identidad privada incompatible.',503);
+         query('UPDATE gh_directory267 SET stamp=?,value=? WHERE id=?',sourceStamp119(updateTime),row?JSON.stringify(row):'',ids[i]);
+         if(!row)stored.admin.resumen.suscriptores--;
+        }
+        const encoded=JSON.stringify(stored);
+        query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',encoded,old.cutoff,encoded);
+       });
+      }
+     }
+     return Response.json({value:{success:true,prepared:missing.length>0,revision:old.cutoff},metrics,operations:report.operations,kv:report.kv});
+    }
    }
    const revision=Date.now();
    const env=observeKv117(this.env,report),cache=createCache(env,true),nativeSource=observeDbV41(createDb(env),report),lists=new Map();
@@ -20101,6 +20137,15 @@ GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDComm
 // Initial preparation is durable maintenance, separate from reading a ficha.
 GldPublicCache119.prototype.requestCommercePreparation209=async function(/** @type {GLDCommonPorts228['aid']} */ aid,adminDetail=false){
  if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
+ if(this.commercePreparation209){
+  const job=this.commercePreparation209;
+  if(String(job.aid)!==String(aid))throw httpError('La preparación pertenece a otro anunciante.',503);
+  const attempts=Number.isSafeInteger(job.attempts)&&job.attempts>=0?job.attempts:0;
+  if(job.attempts!==attempts||typeof job.commerce!=='boolean'||typeof job.adminDetail!=='boolean'){
+   job.attempts=attempts;job.commerce=job.commerce!==false;job.adminDetail=job.adminDetail===true;
+   await this.state.storage.put('commerce-preparation209',job);
+  }
+ }
  if(!this.commercePreparation209){
   this.commercePreparation209={aid,attempts:0,adminDetail,commerce:!adminDetail};
   await this.state.storage.put('commerce-preparation209',this.commercePreparation209);
