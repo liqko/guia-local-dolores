@@ -20154,6 +20154,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   throw Object.assign(Error('Estamos preparando los datos del anuncio por primera vez. La carga continuará automáticamente.'),{code:'COMMERCE_COPY_PREPARING'});
  }else if(body.op==='commerce-master-prepare209'){
   if(body.ensure===true){
+   if(await this.pendingRecovery268())throw httpError('La ficha tiene una recuperación pendiente.',503);
    // The migration has just verified this exact detail. Reuse its root and
    // authorities instead of reading Firestore for an incomplete master.
    this.ensureDetail267();
@@ -20519,7 +20520,12 @@ GldPublicCache119.prototype.repairGuide132=async function(){
 GldPublicCache119.prototype.pendingRecovery268=async function(){
  const guide=await this.guideJob132(),business=(await this.businessState143()).pending;
  if(!guide&&!business)return null;
- if(await this.state.storage.getAlarm()===null&&((guide&&guide.attempts<6)||(business&&business.attempts<6)))await this.state.storage.setAlarm(Date.now()+1000);
+ // Preserve the six automatic retries. A new demand can rearm an exhausted
+ // journal once, without resetting attempts or shortening an active backoff.
+ if(await this.state.storage.getAlarm()===null){
+  const exhausted=Number(guide?.attempts||business?.attempts||0)>=6;
+  await this.state.storage.setAlarm(Date.now()+(exhausted?60000:1000));
+ }
  return guide?'guide':'business';
 };
 GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,url:string,headers:HeadersInit,body:GLDRecord228}} */ body){
@@ -20906,7 +20912,7 @@ GldPublicCache119.prototype.replayBusiness143=async function(/** @type {GLDBusin
 
 GldPublicCache119.prototype.businessStatus143=async function(/** @type {GLDRecord228} */ body){
  const business=await this.businessState143(),guide=await this.guideJob132();
- return json({success:true,advertiser_id:body.aid,scope:'this-advertiser-only',business_pending:business.pending?{kind:business.pending.kind,attempts:business.pending.attempts,automatic_retries_stopped:business.pending.attempts>=6}:null,guide_pending:!!guide,safe_to_restore_140_for_this_advertiser:!business.pending&&!guide});
+ return json({success:true,advertiser_id:body.aid,scope:'this-advertiser-only',business_pending:business.pending?{kind:business.pending.kind,attempts:business.pending.attempts,automatic_retries_stopped:business.pending.attempts>=6&&await this.state.storage.getAlarm()===null}:null,guide_pending:!!guide,safe_to_restore_140_for_this_advertiser:!business.pending&&!guide});
 };
 
 // Distribution is independent from the event's physical/virtual location.
