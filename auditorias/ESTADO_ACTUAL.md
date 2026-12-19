@@ -1,6 +1,6 @@
 ## 19/12/2026 — Gran Hermano · integración autorizada de a0bdef5b sobre a09f3641
 
-Se conserva el avance SEO. Publicación limitada a Administración sobre Hosting activo. Pendiente cotejo productivo y recorrido autenticado.
+Se conserva el avance SEO. Integración 922fe618 y Hosting selectivo 50489057069 SUCCESS. Contrato automático 50489057091 SUCCESS. HTML productivo SHA256 05061c56570217d606028464779d784a30c7a73dc99c4ffc2885cb8fa0ce50cc. Única diferencia frente a la versión servida anterior, eliminación del salto a cero. Chrome mostró ingreso. Pendiente sesión habilitada para medir desplazamiento entre pestañas y subpestañas, vistas cortas y consumo marginal.
 
 ## 18/12/2026 — Gran Hermano · navegación sin salto al encabezado · candidato probado aisladamente
 
