@@ -1,3 +1,8 @@
+## 19/12/2026 — Usuario · publicación exclusiva de Carcasa autorizada
+
+- El titular autorizó integrar `8399bee0` y publicar exclusivamente `/plataforma/carcasa.html`. Main comprobado `f69130a2`; candidato sin divergencias. Código conservado íntegramente; comprobación productiva pendiente de resultado de Hosting y recorrido autenticado.
+- Aclaración de evidencia: la comprobación Chromium consignada en la entrada anterior carece de traza de ejecución recuperable en esta conversación. Se considera acreditada la comparación estática de CSS, no la prueba de navegador.
+
 ## 19/12/2026 — Usuario · capa del aviso de ciudad habitual
 
 - Producción: publicación anterior `f69130a2`, Actions 50501810411 SUCCESS. Captura del titular evidencia título tapado por menú principal en Necochea.
