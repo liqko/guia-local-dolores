@@ -63,7 +63,7 @@ test('respuesta de escritura perdida: recuperar la asignación canónica sin rep
  h.failCommit();const failed=await grantCanonical(h,{ciudades:['BAL']});assert.equal(failed.status,503);
  const writes=h.writes.length;assert.equal(writes,1);
  h.restart();assert.equal((await readCanonical(h)).status,503);
- await prepareCanonical(h);const q=await readCanonical(h);assert.equal(q.status,200);assert.deepEqual(q.body.personal.ciudades,['BAL']);
+ await h.alarm();const q=await readCanonical(h);assert.equal(q.status,200);assert.deepEqual(q.body.personal.ciudades,['BAL']);
  assert.equal(h.calls.length,n+1);assert.equal(h.writes.length,writes);
  await readCanonical(h);assert.equal(h.calls.length,n+1);
  assert.equal(h.sql.prepare("SELECT * FROM gh_roles192_meta WHERE key='pending'").all().length,0);
@@ -164,8 +164,13 @@ test('matriz durable: revisión transaccional, revocación de sesión abierta y 
  const restore={roles:first.body.roles,revision:changed.body.revision};
  assert.equal((await h.call('roles',{},true,restore)).status,503);
  assert.equal((await h.call('roles')).status,503);
+ const beforeAlarm=h.calls.length;
+ assert.equal((await h.call('roles',{},true,restore)).status,503);assert.equal(h.calls.length,beforeAlarm);
+ h.restart();await h.alarm();
  const recovered=await h.call('roles',{},true,restore);
  assert.equal(recovered.status,200);
+ assert.equal(h.conditions.filter(x=>x.c==='configuracion')[0].options.mustNotExist,true);
+ assert.match(h.conditions.filter(x=>x.c==='configuracion')[1].options.updateTime,/Z$/);
  assert.equal(h.writes.length,writes+1);
  assert.equal(h.calls.length,3);
  assert.equal((await verify(old)).ok,false);
@@ -2425,4 +2430,49 @@ test('267: directorio GH preparado no delega ni recupera durante consultas',asyn
  await assert.rejects(open(),/recuperación/);
  await assert.rejects(read.get('suscriptores','OTRO'),/recuperación/);
  assert.equal(h.calls.length,prepared);assert.equal(h.writes.length,writes);
+});
+
+test('267: asignación confirmada reanuda sólo acceso tras fallo posterior al commit',async t=>{
+ const h=setup(t);seedCanonicalAdmin(h);await prepareCanonical(h);await h.call('internal-roles/list');
+ const reads=h.calls.length,original=h.env.GLD_PUBLIC_CACHE;
+ let interrupt=true;
+ h.env.GLD_PUBLIC_CACHE={...original,get(name){
+  const actor=original.get(name);
+  if(name!=='private-access-v201:A')return actor;
+  return {async fetch(req){
+   const body=await req.clone().json();
+   if(interrupt&&body.action==='policy'&&body.policy.activo){interrupt=false;throw Error('interrupción de activación');}
+   return actor.fetch(req);
+  }};
+ }};
+ const failed=await grantCanonical(h,{ciudades:['BAL']});assert.equal(failed.status,503);
+ assert.equal(h.writes.length,1);assert.equal(h.calls.length,reads);
+ assert.match(h.conditions.find(x=>x.c==='superadmins').options.updateTime,/Z$/);
+ const marker=()=>h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get();
+ assert.equal(JSON.parse(marker().value)[0].phase,'confirmed');
+ h.restart();assert.equal((await readCanonical(h)).status,503);
+ await h.alarm();
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,1);
+ assert.equal(marker(),undefined);assert.equal(h.alarms.at(-1),null);
+ assert.deepEqual((await readCanonical(h)).body.personal.ciudades,['BAL']);
+ assert.equal((await grantCanonical(h,{ciudades:['BAL']})).body.updated,false);
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,1);
+});
+test('267: listados ordinarios y puertos heredados no delegan al origen',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.eventos.set('E',{id:'E',evento_id:'E',estado_moderacion:'APROBADO'});
+ const fail=async()=>assert.fail('delegación de origen');
+ const db=worker.ghSource267({...h.sourceDb,listCollection:fail,listPage102:fail,prepareRelationshipAuthority192:fail},h.env);
+ await assert.rejects(db.listCollection('eventos'),/recuperación/);
+ await assert.rejects(db.listCollection('no_autorizada'),/autoridad privada/);
+ await assert.rejects(db.listPage102('eventos'),/mantenimiento autorizado/);
+ await assert.rejects(db.prepareRelationshipAuthority192(),/mantenimiento autorizado/);
+ assert.equal(h.calls.length,0);
+ await run({kind:'prepare-publication-records267'});
+ await run({kind:'prepare-authorization',legacy267:true});
+ const reads=h.calls.length,writes=h.writes.length;
+ assert.deepEqual((await db.listCollection('eventos')).map(row=>row.id),['E']);
+ assert.ok((await db.listCollection('superadmins')).some(row=>row.id==='A'));
+ h.restart();assert.deepEqual((await db.listCollection('eventos')).map(row=>row.id),['E']);
+ assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
 });
