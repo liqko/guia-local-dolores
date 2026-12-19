@@ -2309,3 +2309,19 @@ test('267: titularidad y precios privados con origen prohibido, estado heredado 
  await assert.rejects(db.queryEqual('desconocida','id','A'),/índice privado/);
  assert.equal(h.calls.length,reads);
 });
+
+test('267: pérdida de invalidación del nuevo anunciante conserva el recibo hasta completar ambas fichas',async t=>{
+ const h=setupRoles192(t,worker,true),scopes=legacyScopeFixture267(h);
+ h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'A',ciudad_id:'DOL'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
+ const reads=h.calls.length;
+ scopes.interrupt('B');
+ await assert.rejects(h.sourceDb.patch('anunciantes_sedes','S',{anunciante_id:'B',ciudad_id:'BAL'}),/fallo de invalidación/);
+ const writes=h.writes.length;
+ assert.deepEqual(scopes.invalidated,['A']);
+ assert.ok(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get());
+ h.restart();await h.alarm();
+ assert.equal(scopes.invalidated.at(-1),'B');
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+ assert.equal(h.writes.length,writes);assert.equal(h.calls.length,reads);
+});
