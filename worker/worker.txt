@@ -6066,23 +6066,26 @@ async function patchGuideAdminFieldsV2({ cache, advertiserId, patch }) {
     if ("gold" in relevant) out2.gold = !!relevant.gold;
     return out2;
   });
+  let changed=false;
   for (const card of nextCards) {
     const cityId = text41(card.ciudad_id), key3 = guideCityKey2(cityId);
     const packet2 = await cache.get(key3) || { version: 2, ciudad_id: cityId, updated_at: "", anunciantes: [] };
+    const rows=upsertCard(packet2.anunciantes || [], card);
+    if(GLD_ACTIONS138.equal(packet2.anunciantes||[],rows))continue;
     await cache.put(key3, {
       version: 2,
       ciudad_id: cityId,
       updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-      anunciantes: upsertCard(packet2.anunciantes || [], card)
+      anunciantes: rows
     });
+    changed=true;
   }
-  await cache.put(guideAdvertiserKey(aid), {
-    ...base2,
-    updated_at: (/* @__PURE__ */ new Date()).toISOString(),
-    template: nextCards[0] || Object.assign({}, base2.template || {}, relevant),
-    cards: nextCards
-  });
-  return { success: true, changed: true, ciudades: base2.ciudades || [], firestore_reads: 0 };
+  const nextBase={...base2,template:nextCards[0]||Object.assign({},base2.template||{},relevant),cards:nextCards};
+  if(!GLD_ACTIONS138.equal(base2,nextBase)){
+   await cache.put(guideAdvertiserKey(aid),{...nextBase,updated_at:new Date().toISOString()});
+   changed=true;
+  }
+  return { success: true, changed, ciudades: base2.ciudades || [], firestore_reads: 0 };
 }
 /** @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:Pick<GLDCachePort228,'get'|'put'>}} options */
 async function rebuildGuideAllV2({ db, cache }) {
@@ -7772,7 +7775,7 @@ async function commerceMasterActor209(env,report,body){
    const target=report.operations[key]??={...stat,calls:0,documents_returned:0,failures:0};
    for(const name of /** @type {const} */ (['calls','documents_returned','failures']))target[name]+=Number(stat[name]||0);
   }
-  if(result.kv){report.commerce_store209.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0};for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls']))report.commerce_store209.kv[key]+=Number(result.kv[key]||0);}
+  if(result.kv){mergeKvMetrics267(report,result.kv);report.commerce_store209.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0};for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls']))report.commerce_store209.kv[key]+=Number(result.kv[key]||0);}
  }
  if(!response.ok)throw Object.assign(httpError(result.error||'No se pudo sincronizar la copia del anunciante.',503),{code:result.code||'COMMERCE_COPY_UNAVAILABLE'});
  return result.response;
@@ -9842,10 +9845,10 @@ async function adminSearchSubscribersV2({ cache, url, env, auth }) {
 // La ficha de GH vive en el mismo almacén duradero del anunciante.
  // La lectura y la invalidación comparten cola por anunciante (sin TTL ni KV de 120s).
 /** @param {GLDActorEnvironment231|undefined} env @param {GLDReport228|null} [outerReport] */
-async function ghDetailActor204(env,/** @type {string} */ id,/** @type {string} */ op,outerReport=null){
+async function ghDetailActor204(env,/** @type {string} */ id,/** @type {string} */ op,outerReport=env.__gldRequestReport119??null){
  const aid=String(id||'').trim();
  if(!aid||!env?.GLD_PUBLIC_CACHE)throw httpError('No está disponible la copia administrativa duradera.',503);
- const local=localAdvertiserActor(env,aid);
+ const local=localAdvertiserActor(env,aid),before=local?{...local.metrics}:null;
  let response;
  if(local)response=await local.ghDetail204({op,aid});
  else{
@@ -9856,14 +9859,15 @@ async function ghDetailActor204(env,/** @type {string} */ id,/** @type {string} 
  if(outerReport){
   const metric=outerReport.gh_detail_store204??={calls:0,rows_read:0,rows_written:0,cache_misses:0};
   metric.calls++;
-  metric.rows_read+=Number(result.metrics?.rows_read||0);
-  metric.rows_written+=Number(result.metrics?.rows_written||0);
+  metric.rows_read+=Number(result.metrics?.rows_read||0)-Number(before?.rows_read||0);
+  metric.rows_written+=Number(result.metrics?.rows_written||0)-Number(before?.rows_written||0);
   if(result.prepared)metric.cache_misses++;
   for(const [key,stat]of Object.entries(result.operations||{})){
    const row=outerReport.operations[key]??={...stat,calls:0,documents_returned:0,failures:0};
    for(const name of /** @type {const} */ (['calls','documents_returned','failures']))row[name]+=Number(stat[name]||0);
   }
   if(result.kv){
+   mergeKvMetrics267(outerReport,result.kv);
    metric.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0};
    for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls']))
     metric.kv[key]+=Number(result.kv[key]||0);
@@ -11587,8 +11591,7 @@ async function gldCerrarContrato185(ctx){
  catch(e){return json({success:false,message:'No se confirmó la contratación. La ficha pudo cambiar: '+errorMessage227(e)},409)}
  // Mantener proyecciones existentes: reutilizar el mismo registro efectivo.
  await projectAdvertiserAdmin155({db,cache,aid,doc:saved||{...previous,...patch},extra:patch});
- await cache.put(CITY_BOOK_CONTRACT235+aid,
-  publicityContractV101(saved,aid));
+ await GLD_BUSINESS143.restoreContract({admin:saved,cache,aid});
  return json({success:true,updated:true,contratacion:contracted,importe:contracted.importe,
   revision_comercial:await commercialRevisionInternal(saved),firestore_writes:ledger?2:1});
 }
@@ -12371,10 +12374,7 @@ async function roleActor192(env,body,local=null){
    const access=report.auth_store201??={calls:0,rows_read:0,rows_written:0,failures:0};
    for(const key of /** @type {const} */ (['calls','rows_read','rows_written','failures']))access[key]+=Number(result.auth_store201[key]||0);
   }
-  if(result.kv){
-   const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0};
-   for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[key]+=Number(result.kv[key]||0);
-  }
+  if(result.kv)mergeKvMetrics267(report,result.kv);
   if(result.action_store138)GLD_ACTIONS138.mergeMetrics267(report,result.action_store138);
   if(result.value?.recovery267)(report.cache_checks??=[]).push({recovery:result.value.recovery267});
   if(result.source_versions)Object.assign(report.source_versions119??={},result.source_versions);
@@ -17531,11 +17531,23 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  const [saved]=await db.commitPatches([{collection:'empleos',id:owner.record,before:current,patch:next,options:current?{updateTime:version.updateTime}:{mustNotExist:true}}]);
  await syncEmpleo109({cache,current,next:saved});return json({success:true,publicacion:saved});
 }
+const OBSERVED_KV267=new WeakMap();
+ /** @param {GLDReport228} report @param {GLDKvCounter228} measured */
+ function mergeKvMetrics267(report,measured){
+  if(!measured)return;
+  const kv=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0};
+  for(const key of /** @type {const} */ (['get_calls','put_calls','delete_calls','list_calls','failures']))kv[key]+=Number(measured[key]||0);
+  for(const field of /** @type {const} */ (['write_groups','read_groups'])){
+   const groups=kv[field]??={};
+   for(const [key,count] of Object.entries(measured[field]||{}))groups[key]=(groups[key]||0)+Number(count);
+  }
+ }
 /** @template {GLDRequestEnvironment231} E @param {E} env @param {GLDReport228} report */
 function observeKv117(env,report){
- const original=env.GLD_CACHE_KV;if(!original)return env;
+ const original=env.GLD_CACHE_KV;if(!original||OBSERVED_KV267.get(original)===report)return env;
  /** @type {{get_calls:number,put_calls:number,delete_calls:number,list_calls:number,failures:number,write_groups:Record<string,number>,read_groups:Record<string,number>}} */
- const stats=report.kv={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:Object.create(null),read_groups:Object.create(null)};
+ const stats=report.kv??={get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0,write_groups:Object.create(null),read_groups:Object.create(null)};
+ stats.write_groups??=Object.create(null);stats.read_groups??=Object.create(null);
  /** @type {Map<PropertyKey,'get_calls'|'put_calls'|'delete_calls'|'list_calls'>} */
  const names=new Map([['get','get_calls'],['put','put_calls'],['delete','delete_calls'],['list','list_calls']]);
  const methods=new Map();
@@ -17554,6 +17566,7 @@ function observeKv117(env,report){
    try{return await Reflect.apply(method,target,args);}catch(error){stats.failures++;throw error;}
   });return methods.get(property);
  }});
+ OBSERVED_KV267.set(binding,report);
  return new Proxy(env,{get(target,property){return property==='__gldCatalogScope126'?original:property==='__gldRequestReport119'?report:property==='GLD_CACHE_KV'?binding:Reflect.get(target,property,target);}});
 }
 
@@ -19979,7 +19992,8 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   response=await commercePanelDataV3({db,advertiserId:aid,catalogs:{}});
   await db.flushLoginCache();
  }else throw Error('Operación de copia inválida.');
- this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',JSON.stringify(response));
+ const encoded=JSON.stringify(response);
+ if(!stored||stored.value!==encoded)this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
  return response;
 };
 GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDCommerceMasterCommand231} */ body){
