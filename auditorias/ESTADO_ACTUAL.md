@@ -1,3 +1,5 @@
+Continuidad desde 1595ebff. Recuperación de ficha comparte datos confirmados con contrato, guía e índice. Pendiente prueba por fase y diagnóstico.
+
 ## Worker 267 · continuidad en ade839a5
 
 Código 24f91aad, blob ff40a446605f0e98e8bb55d418fe36c87ead99ae. Respaldado en la rama indicada. 78 controles distintos aprobados acumulados. Tras bc6d7c67 se verificaron selección de anunciante por ID existente y ausente tras reinicio y rechazo de excepción local si cambia una sede antes de confirmar la administración, sin lecturas de origen ni escrituras adicionales en ese conflicto. Sintaxis, diff y editor aprobados. Pendiente cerrar delegaciones genéricas de GH y acreditar recuperación por fase y costos indirectos, en particular mantenimiento de índices y proyecciones comerciales. Conservar los controles aprobados del bloque siguiente.

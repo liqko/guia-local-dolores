@@ -20037,16 +20037,19 @@ GldPublicCache119.prototype.repairGuide132=async function(){
   /** @type {Map<string,GLDGuideReferenceId231 & {checks?:GLDGuideExpectation231[],before:GLDRecord228}>} */
   const refs=new Map(job.references.map(ref=>[ref.collection+'/'+ref.id,ref]));
   for(const c of ['anunciantes','anunciantes_administracion'])if(!refs.has(c+'/'+job.aid))refs.set(c+'/'+job.aid,{collection:c,id:job.aid,before:{}});
+  const recovered267=new Map();
   let sourceMatches132=true;
   for(const ref of refs.values()){
    const row=await source.get(ref.collection,ref.id);
+   recovered267.set(ref.collection+"/"+ref.id,row);
    for(const check of ref.checks||[])if(check.removed===true?!!row:!row||await fieldRevisionInternal(row,check.keys)!==check.hash)sourceMatches132=false;
    await db.repairPrivateGuide132(ref.collection,ref.id,row);
    db.repairPanelGuide132(ref.collection,ref.id,ref.before,row);
   }
-  if(job.references.some((/** @type {{ collection: string; }} */ ref)=>ref.collection==='anunciantes_administracion'))await GLD_BUSINESS143.restoreContract({db:source,cache,aid:job.aid});
-  await syncGuideAdvertiserV2({db:source,cache,advertiserId:job.aid});
-  await syncAdvertiserIndexV2({db:source,cache,advertiserId:job.aid});
+  const confirmed={advertiser:recovered267.get('anunciantes/'+job.aid),admin:recovered267.get('anunciantes_administracion/'+job.aid),sedes:await source.queryEqual('anunciantes_sedes','anunciante_id',job.aid,500)};
+  if(job.references.some(ref=>ref.collection==='anunciantes_administracion'))await GLD_BUSINESS143.restoreContract({admin:confirmed.admin,cache,aid:job.aid});
+  await syncGuideAdvertiserV2({db:source,cache,advertiserId:job.aid,confirmed});
+  await syncAdvertiserIndexV2({db:source,cache,advertiserId:job.aid,confirmed});
   await db.flushLoginCache();
   await this.finishGuide132(sourceMatches132);report.status=200;
  }finally{delete report.source_versions119;delete report.source_parents119;console.log(JSON.stringify(finishObservationV42(report)));}
@@ -20239,8 +20242,8 @@ var GLD_BUSINESS143=(()=>{
   };
  }
  /** @param {Pick<GLDCommonPorts228,'aid'> & {db:Pick<GLDSourceDb228,'get'>,cache:Pick<GLDCachePort228,'get'|'put'>}} options */
- async function restoreContract({db,cache,aid}){
-  const admin=await db.get('anunciantes_administracion',aid);if(!admin)return;
+ async function restoreContract({admin,cache,aid}){
+  if(!admin)return;
   const next=publicityContractV101(admin,aid),key=CITY_BOOK_CONTRACT235+aid;
   if(!equal(await cache.get(key),next))await cache.put(key,next);
  }
@@ -20320,6 +20323,7 @@ GldPublicCache119.prototype.repairBusiness143=async function(cutoff=null){
  try{
   for(const ref of job.refs){
    const row=await source.get(ref.collection,ref.id);
+   recovered267.set(ref.collection+"/"+ref.id,row);
    for(const check of ref.checks)if(check.removed?!!row:!row||await fieldRevisionInternal(row,check.keys)!==check.hash){applied=false;console.warn('gld_business_recovery_mismatch143',ref.collection,ref.id,check.keys);}
    db.repairPanelGuide132(ref.collection,ref.id,ref.before,row);
    if(publicationAuthority(row)!=='LIBRE'){
