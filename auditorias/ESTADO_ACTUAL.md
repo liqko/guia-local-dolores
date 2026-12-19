@@ -1,3 +1,10 @@
+## 19/12/2026 — Usuario · capa del aviso de ciudad habitual
+
+- Producción: publicación anterior `f69130a2`, Actions 50501810411 SUCCESS. Captura del titular evidencia título tapado por menú principal en Necochea.
+- Causa confirmada: `marca-global.js` asigna al menú sticky z-index 2147482000 y el aviso centrado tenía 119000. Se modifica exclusivamente CSS de Carcasa: z-index 2147482001 y ocultación temporal del aviso mientras rige el bloqueo de carga existente (sin perder estado). No se cambia posición, texto, botones, eventos, guardados ni recursos compartidos.
+- Código `8de707d9cdf5bb7dc51f5bc9492efb4efb8e847c`, rama `fix/carcasa-capa-aviso-ciudad-20261219`, base `f69130a238c5e98422af493257db2b7b01f4f599`. Comparación literal: sólo dos modificaciones CSS. Chromium local sobre reproducción con CSS del menú y del aviso: defecto anterior reproducido por hit-test del título; después, título, texto y tres botones accesibles en cinco resoluciones (1440×700, 1920×870, 390×844, 320×480 y 667×375), en dos posiciones de scroll (0 y 600); bloqueo de carga oculta y restituye aviso en cinco casos. Prueba de componente reconstruido, no página productiva autenticada. No se pudo abrir sitio real desde el contenedor por DNS. Sin CI remoto para este candidato.
+- Sin nuevas operaciones de red. Pendiente autorización para integrar y publicar únicamente Carcasa; no modificar Worker, Gran Hermano, Publicidad ni las otras interfaces.
+
 ## 19/12/2026 — Usuario · publicación selectiva autorizada
 
 - Autorización expresa del titular para integrar `7c2f5c3b` y publicar exclusivamente `/plataforma/inicio.html`, `/plataforma/carcasa.html` y `/plataforma/suscriptores.html`. Main comprobado `30786161`; candidato sin divergencia. Se conserva código exacto; comprobación productiva pendiente del resultado del publicador y recorrido autenticado.
