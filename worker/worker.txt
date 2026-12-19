@@ -6383,7 +6383,7 @@ async function commercialRevisionInternal(row){
  return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
 }
 
-/** @param {{db:GLDCommerceDb231 & Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'>,advertiserId:unknown}} options */
+/** @param {{db:GLDCommerceDb231 & GLDRelationshipAuthority192 & Pick<GLDSubscriberProjectionDb231,'cachedSubscriberProjection'>,advertiserId:unknown}} options */
 async function advertiserDetailV2({ db, advertiserId }) {
   const aid = text42(advertiserId);
   const read=db.panelReadDb?db.panelReadDb({advertiserId:aid}):db;
@@ -20236,11 +20236,11 @@ GldPublicCache119.prototype.runCommercePreparation209=async function(){
    if(prepared.nested)report.admin_store126=prepared.nested;
    if(!result.ok||!validGhDetail232(prepared.detail,job.aid))throw Error(prepared.error||'La ficha administrativa preparada está incompleta.');
   }
-  await this.state.storage.delete('commerce-preparation209');this.commercePreparation209=null;report.status=200;
+  await this.state.storage.delete('commerce-preparation209');this.commercePreparation209=null;report.status=200;return true;
  }catch(error){
   job.attempts=(Number(job.attempts)||0)+1;await this.state.storage.put('commerce-preparation209',job);
   const retry=GLD_BUSINESS143.quotaError(error)?86400000:Math.min(3600000,1000*2**Math.min(job.attempts,12));
-  await this.state.storage.setAlarm(Date.now()+retry);report.error=errorMessage227(error);
+  await this.state.storage.setAlarm(Date.now()+retry);report.error=errorMessage227(error);return false;
  }finally{report.commerce_store209={calls:0,...this.metrics};console.log(JSON.stringify(finishObservationV42(report)));}
 };
 const commerceMigrationBindings209=new WeakSet();
@@ -20564,7 +20564,7 @@ GldPublicCache119.prototype.alarm=async function(){
  try{
   this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
   if(await this.state.storage.get('commerce-migration209'))return await this.commerceMigrationStep209();
-  await this.runCommercePreparation209();
+  if(await this.runCommercePreparation209()===false)return;
   const markerRead=this.guidePending132===undefined?1:0;
   await this.guideJob132();
   if(this.guideState132?.action_kind138){this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);return await this.actions138.alarm(markerRead);}
