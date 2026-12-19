@@ -20413,7 +20413,7 @@ GldPublicCache119.prototype.finishGuide132=async function(applied=true){
  this.guideState132={pending:null,receipts};
  const removed=this.state.storage.put('guide-intent-v132',this.guideState132);
  if(Number(WORKER_VERSION)>=232&&this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
- const cancelled=Number(WORKER_VERSION)>=232&&this.commercePreparation209?Promise.resolve():this.state.storage.deleteAlarm();
+ const cancelled=this.commercePreparation209||(await this.businessState143()).pending?Promise.resolve():this.state.storage.deleteAlarm();
  await Promise.all([removed,cancelled]);this.guidePending132=null;
 };
 /** @param {GLDGuideReceipt231} receipt */
@@ -20465,10 +20465,16 @@ GldPublicCache119.prototype.repairGuide132=async function(){
   await this.finishGuide132(sourceMatches132);report.status=200;
  }finally{delete report.source_versions119;delete report.source_parents119;report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;console.log(JSON.stringify(finishObservationV42(report)));}
 };
+// Ordinary requests can rearm the existing alarm, never execute source recovery.
+GldPublicCache119.prototype.pendingRecovery268=async function(){
+ const guide=await this.guideJob132(),business=(await this.businessState143()).pending;
+ if(!guide&&!business)return null;
+ if(await this.state.storage.getAlarm()===null&&((guide&&guide.attempts<6)||(business&&business.attempts<6)))await this.state.storage.setAlarm(Date.now()+1000);
+ return guide?'guide':'business';
+};
 GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,url:string,headers:HeadersInit,body:GLDRecord228}} */ body){
- if((await this.businessState143()).pending){try{await this.repairBusiness143();}catch(error){await this.retryBusiness143(error);return json({success:false,previous_operation_pending:true,code:'PUBLICATION_SYNC_PENDING',message:'Hay una publicación anterior pendiente de sincronización. Este nuevo guardado no se aplicó.'},503);}}
-
- try{await this.repairGuide132();}catch(error){return json({success:false,message:'No se pudo terminar de sincronizar la ficha. La recuperación sigue programada; no repitas el cambio anterior.',code:'GUIDE_SYNC_PENDING'},503);}
+ const pendingRecovery=await this.pendingRecovery268();
+ if(pendingRecovery)return json({success:false,previous_operation_pending:true,code:pendingRecovery==='guide'?'GUIDE_SYNC_PENDING':'PUBLICATION_SYNC_PENDING',message:'Hay un cambio anterior pendiente de sincronización. Este nuevo guardado no se aplicó. No repitas el cambio anterior.'},503);
  this.guideAid132=String(body.aid);
  const sales=new URL(body.url).pathname==='/superadmin/sales/contracts/close';
  const operationId=sales?body.body.operacion_id:body.body.operation_id;
@@ -20520,7 +20526,7 @@ GldPublicCache119.prototype.alarm=async function(){
   job.attempts=(job.attempts||0)+1;
   journal.pending=job;
   await this.state.storage.put('guide-intent-v132',journal);
-  if(job.attempts>=6)await this.state.storage.deleteAlarm();else if(GLD_BUSINESS143.quotaError(error)){const next=new Date();next.setUTCHours(24,2,0,0);await this.state.storage.setAlarm(next.getTime());}else await this.state.storage.setAlarm(Date.now()+Math.min(3600000,60000*2**Math.min(job.attempts,6)));
+  if(job.attempts>=6){if(!this.commercePreparation209&&!(await this.businessState143()).pending)await this.state.storage.deleteAlarm();}else if(GLD_BUSINESS143.quotaError(error)){const next=new Date();next.setUTCHours(24,2,0,0);await this.state.storage.setAlarm(next.getTime());}else await this.state.storage.setAlarm(Date.now()+Math.min(3600000,60000*2**Math.min(job.attempts,6)));
   console.error('gld_guide_recovery_retry',errorMessage227(error));
  }finally{release();}
 };
@@ -20713,13 +20719,13 @@ GldPublicCache119.prototype.finishBusiness143=async function(/** @type {boolean}
  if(job.dailyRecovery)await cityBookSharedState(this.env,{op:'city-book-recovery-track',aid:job.aid,pending:false});
  await this.storeBusiness143({pending:null,receipts});
  if(Number(WORKER_VERSION)>=232&&this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
- if(Number(WORKER_VERSION)<232||!this.commercePreparation209)await this.state.storage.deleteAlarm();
+ if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();
 };
 GldPublicCache119.prototype.retryBusiness143=async function(/** @type {unknown} */ error){
  const state=await this.businessState143();if(!state.pending)return;
  const next=structuredClone({...state,pending:state.pending});next.pending.attempts++;next.pending.last_error=errorMessage227(error).slice(0,300);
  await this.storeBusiness143(next);
- if(next.pending.attempts>=6){await this.state.storage.deleteAlarm();return;}
+ if(next.pending.attempts>=6){if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();return;}
  let at=Date.now()+Math.min(3600000,60000*2**next.pending.attempts);
  if(GLD_BUSINESS143.quotaError(error)){const d=new Date();d.setUTCHours(24,2,0,0);at=d.getTime();}
  await this.state.storage.setAlarm(at);
@@ -20780,7 +20786,7 @@ GldPublicCache119.prototype.repairBusiness143=async function(cutoff=null){
  }finally{delete report.source_versions119;delete report.source_parents119;delete report.authorityCutoffs;report.consumption=consumption136(report);console.log(JSON.stringify(finishObservationV42(report)));}
 };
 GldPublicCache119.prototype.businessExecute143=async function(/** @type {GLDBusinessCommand231} */ command){
- try{await this.repairGuide132();await this.repairBusiness143();}catch(error){await this.retryBusiness143(error);return json({success:false,code:'PUBLICATION_SYNC_PENDING',operation_unconfirmed:true,message:'Hay una sincronización pendiente. No repitas el cambio anterior; se conserva para recuperarlo.'},503);}
+ if(await this.pendingRecovery268())return json({success:false,code:'PUBLICATION_SYNC_PENDING',previous_operation_pending:true,operation_unconfirmed:true,message:'Hay una sincronización pendiente. Este nuevo guardado no se aplicó; se conserva el cambio anterior para recuperarlo.'},503);
  const fingerprint=await fieldRevisionInternal({path:new URL(command.url).pathname,body:command.body},['path','body']);
  const state=await this.businessState143(),receipt=command.key&&state.receipts.find((/** @type {{ key: unknown; at: number; }} */ r)=>r.key===command.key&&Date.now()-r.at<86400000);
  if(receipt){
@@ -20819,10 +20825,16 @@ GldPublicCache119.prototype.replayBusiness143=async function(/** @type {GLDBusin
  Object.assign(report,command.observation);
  report.advertiser_id=command.aid;
  report.origin_request_id=command.origin_request_id;
- const db=observeDbV41(createDb(this.env),report),saved=[];
+ const env=observeKv117(this.env,report),saved=[];
+ // Replays without a stored response consult the current private authority,
+ // including restrictions applied since the original receipt.
+ const db={
+  get:async(/** @type {string} */ c,/** @type {string} */ id)=>(await roleActor192(env,{kind:'version267',collection:c,id})).doc,
+  queryEqual:(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=500)=>roleActor192(env,{kind:'private-query267',collection:c,field,value,limit})
+ };
  try{
   for(const ref of receipt.refs){
-   const row=await db.get(ref.collection,ref.id);
+   const row=ref.collection==='anunciantes'?(await ghDetailActor204(env,ref.id,'gh-detail-read204',report)).anunciante:await db.get(ref.collection,ref.id);
    if(command.identity?.kind==='subscriber'&&publicationAuthority(row)!=='LIBRE')return json({success:false,message:'La publicación tiene una restricción de Gran Hermano.'},403);
    if(row)saved.push(row);
   }
