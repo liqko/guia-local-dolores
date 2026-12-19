@@ -523,7 +523,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
    if(typeof pending.transaction!=='string'||!pending.transaction||!Number.isSafeInteger(pending.expiresAt))throw httpError('Cerco territorial pendiente de recuperación.',503);
    if(Date.now()<pending.expiresAt){
     this.metrics.transaction_rollback_calls=(this.metrics.transaction_rollback_calls||0)+1;
-    const response=await fetch(base(this.env)+':rollback',{method:'POST',headers:{Authorization:'Bearer '+await token(this.env),'Content-Type':'application/json'},body:JSON.stringify({transaction:pending.transaction})}).catch(()=>null);
+    const response=await fetch(base(/** @type {GLDFirestoreProject228} */ (this.env))+':rollback',{method:'POST',headers:{Authorization:'Bearer '+await token(/** @type {GLDFirestoreCredentials228} */ (this.env)),'Content-Type':'application/json'},body:JSON.stringify({transaction:pending.transaction})}).catch(()=>null);
     if(!response?.ok){
      await this.state.storage.setAlarm(Math.min(pending.expiresAt,Date.now()+60000));this.metrics.alarm_set_calls++;this.metrics.rows_written++;
      throw httpError('Hay un commit territorial incierto; no se habilitó otra escritura.',503);
@@ -554,15 +554,15 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     if(row&&!sourceStamp119(stamp)||stamp&&!sourceStamp119(stamp))throw httpError('Falta confirmar la revisión de la ciudad.',503);
     if(store.get('job:'+city)||row?.eliminacion_en_curso===true&&row.eliminada!==true||primary&&(row?.eliminada===true||!row&&sourceStamp119(stamp)))throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
    }
-   const headers={Authorization:'Bearer '+await token(this.env),'Content-Type':'application/json'};
+   const headers={Authorization:'Bearer '+await token(/** @type {GLDFirestoreCredentials228} */ (this.env)),'Content-Type':'application/json'};
    this.metrics.transaction_begin_calls=(this.metrics.transaction_begin_calls||0)+1;
-   const began=await fetch(base(this.env)+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
+   const began=await fetch(base(/** @type {GLDFirestoreProject228} */ (this.env))+':beginTransaction',{method:'POST',headers,body:JSON.stringify({options:{readWrite:{}}})});
    const started=began.ok?await began.json().catch(()=>null):null,transaction=started?.transaction;
    if(typeof transaction!=='string'||!transaction)throw httpError('No se pudo iniciar el guardado territorial.',503);
    await this.mark();await this.schedule();
    store.put('@fence267',{transaction,expiresAt:Date.now()+270000});
    this.metrics.transaction_commit_calls=(this.metrics.transaction_commit_calls||0)+1;
-   const response=await fetch(base(this.env)+':commit',{method:'POST',headers,body:JSON.stringify({writes:body.writes,transaction})});
+   const response=await fetch(base(/** @type {GLDFirestoreProject228} */ (this.env))+':commit',{method:'POST',headers,body:JSON.stringify({writes:body.writes,transaction})});
    if(!response.ok){
     if(![400,409,412].includes(response.status))throw httpError('El commit territorial requiere recuperación.',503);
     store.del('@fence267');
