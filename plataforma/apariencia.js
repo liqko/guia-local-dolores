@@ -10,13 +10,19 @@
   let preference=read(), control=null;
   const css=document.createElement('style');
   css.textContent=`
-    :root[data-gld-theme="light"]{color-scheme:light;--gld-theme-heading:#004d73;--gld-theme-heading-surface:#f5e1d4}
+    :root{
+      --gld-brand-yellow:#F1EE8D;--gld-brand-coral:#ED9E77;--gld-brand-aqua:#53A6A9;
+      --gld-dialog-ink:#203038;--gld-dialog-error:#842032;--gld-dialog-scrim:rgba(12,20,27,.68);
+      --gld-dialog-surface:var(--gld-brand-yellow);--gld-dialog-primary:var(--gld-brand-coral);--gld-dialog-secondary:var(--gld-brand-aqua);
+      --gld-theme-heading:#004d73;--gld-theme-accent-text:#12666a;
+    }
+    :root[data-gld-theme="light"]{color-scheme:light;--gld-theme-heading-surface:#f5e1d4}
     :root[data-gld-theme="dark"]{
       color-scheme:dark;
       --gld-theme-bg:#111820;--gld-theme-surface:#202b35;--gld-theme-soft:#283744;
       --gld-theme-blue-soft:#20394a;--gld-theme-green-soft:#203e35;--gld-theme-warm-soft:#43342b;
       --gld-theme-red-soft:#432b31;--gld-theme-purple-soft:#342e47;
-      --gld-theme-heading:#a8dcff;--gld-theme-heading-surface:#283744;
+      --gld-theme-heading:#a8dcff;--gld-theme-heading-surface:#283744;--gld-theme-accent-text:#9fe1df;
       --gld-theme-text:#e6edf3;--gld-theme-muted:#b8c7d2;--gld-theme-link:#8cd2ff;
       --gld-theme-success:#91e0ad;--gld-theme-danger:#ffb4ae;--gld-theme-warn:#ffd09a;
       --gld-theme-purple:#d9c5ff;--gld-theme-border:#526778;
