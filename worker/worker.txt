@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 268               ║
-// ║       VERSIÓN 268 · RECUPERACIÓN DE AUTORIDAD PRIVADA        ║
+// ║              GUÍA LOCAL DOLORES · WORKER 269               ║
+// ║       VERSIÓN 269 · CIERRE DE AUTORIDAD PRIVADA             ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '268';
+const WORKER_VERSION = '269';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -1175,8 +1175,13 @@ async function rectifyPublicity261({db,cache,id,body}){
    if(window.public_from!==(stored.public_from??before.public_from)||window.public_until!==(stored.public_until??before.public_until))throw httpError('La autorización debe conservar la vigencia exacta de '+pid+'.',409);
   }
   const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({db:db,cache,type:'publicity-media',id:pid,current:p,load:()=>db.queryEqual('publicidad_media','publicidad_id',pid,500)}),getPreparedRelationsV1({db:db,cache,type:'publicity-seg',id:pid,current:p,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',pid,500)})]);
-  if(!Array.isArray(media)||!media.length||!Array.isArray(segmentacion)||!adSegmentsAllowed254(grant,segmentacion.filter(activeSeg2),territory))throw httpError('La autorización no conserva medios o cobertura de '+pid+'.',409);
-  relations.push({media,segmentacion});
+  if(!Array.isArray(media)||!media.some(activeMedia2)||!Array.isArray(segmentacion)||!segmentacion.some(activeSeg2))throw httpError('Faltan medios o cobertura histórica confirmada de '+pid+'.',409);
+  // #175: el titular autorizó ajustar exclusivamente los cuatro Shorts a la
+  // cobertura vigente. Nunca agregar cruces, ampliar derechos o modificar medios.
+  const adjust=type==='INTERES_PUBLICO'&&group.format==='SHORT'&&adPieceType261(root,p)!==type&&Number(p.relaciones_version)===2&&p.legacy_children!==true;
+  const selected=adjust?segmentacion.filter((/** @type {any} */ seg)=>adScope254(grant,seg.ciudad_id,seg.ubicacion_id,territory)):segmentacion;
+  if(!adSegmentsAllowed254(grant,selected.filter(activeSeg2),territory))throw httpError('La autorización no contiene cobertura válida de '+pid+'.',409);
+  relations.push({media,segmentacion:selected,previousCities:segmentacion.map((/** @type {any} */ seg)=>seg.ciudad_id),retiradas:segmentacion.filter((/** @type {any} */ seg)=>!selected.includes(seg)).map((/** @type {any} */ seg)=>({ciudad_id:seg.ciudad_id,ubicacion_id:seg.ubicacion_id,categoria_id:seg.categoria_id}))});
  }
  const library=next.guardadas.filter((/** @type {string} */ pid)=>(next.tipos_publicidad[pid]||root.tipo_historico||adGrantType261(root))===type),counts=new Map();
  if(library.length>gldCupoRuntime202(grant.guardadas_max))throw httpError('La autorización no conserva el cupo de biblioteca.',409);
@@ -1186,15 +1191,15 @@ async function rectifyPublicity261({db,cache,id,body}){
  }
  const snapshot={aid,profile:profile.updateTime,admin:admin.updateTime,state:options.updateTime||null,pieces:versions.map((/** @type {any} */ v)=>v.updateTime),relations,library:own.map((/** @type {any} */ p)=>[text(p.publicidad_id||p.id),p.tipo_publicidad||'',p.formato,p.estado]).sort((/** @type {any} */ a,/** @type {any} */ b)=>a[0].localeCompare(b[0]))};
  const revision=await fieldRevisionInternal(snapshot,Object.keys(snapshot));
- const result={success:true,revision,anunciante_id:aid,tipo_publicidad:type,publicidades:ids,renovaciones_consumidas:0};
+ const result={success:true,revision,anunciante_id:aid,tipo_publicidad:type,publicidades:ids,renovaciones_consumidas:0,cobertura_retirada:relations.flatMap((rel,i)=>rel.retiradas.map(seg=>({publicidad_id:ids[i],...seg})))};
  if(!body.confirmar)return json({...result,confirmacion_requerida:true});
  if(body.revision!==revision)throw httpError('La ficha o las piezas cambiaron después de la revisión. Volvé a confirmar.',409);
- const changes=rows.flatMap((/** @type {any} */ p,/** @type {number} */ i)=>p.tipo_publicidad===type?[]:[{collection:'publicidades',id:ids[i],patch:{tipo_publicidad:type},before:p,options:{updateTime:versions[i].updateTime}}]);
+ const changes=rows.flatMap((/** @type {any} */ p,/** @type {number} */ i)=>p.tipo_publicidad===type?[]:[{collection:'publicidades',id:ids[i],patch:{tipo_publicidad:type,...(relations[i].retiradas.length?{segmentacion:relations[i].segmentacion}:{})},before:p,options:{updateTime:versions[i].updateTime}}]);
  if(!changes.length&&!options.mustNotExist&&GLD_BUSINESS143.equal(state,next))return json({...result,sin_cambios:true});
  const saved=await publicityCommitV101(db,cache,aid,next,options,changes);
  for(let i=0;i<changes.length;i++){
   const c=changes[i],rel=relations[ids.indexOf(c.id)];
-  await syncPublicityPreparedV2({cache,publicityId:c.id,current:c.before,next:saved[i],media:rel.media,segmentacion:rel.segmentacion,previousCities:rel.segmentacion.map((/** @type {any} */ seg)=>seg.ciudad_id)});
+  await syncPublicityPreparedV2({cache,publicityId:c.id,current:c.before,next:saved[i],media:rel.media,segmentacion:rel.segmentacion,previousCities:rel.previousCities});
  }
  return json({...result,rectificadas:changes.map((/** @type {any} */ c)=>c.id)});
 }
@@ -14055,6 +14060,7 @@ const ACCOUNT_BUNDLE_PREFIX_V161='auth:account-bundle:v161:';
 /** @template {Pick<GLDSourceDb228,'get'|'getVersioned'|'queryEqual'|'patch'|'delete'|'commitPatches'> & {freshVersioned119?:GLDSourceDb228['getVersioned'],freshQueryEqual119?:GLDSourceDb228['queryEqual']}} D @param {D & GLDRelationshipAuthority192} db @param {GLDRequestEnvironment231} env */
 function withPrivateCacheV46(db,env){
   const kv=env.GLD_CACHE_KV;
+  const durable=typeof db.relationshipAuthority192==='function';
   /** @param {string} key */
   async function deleteRequired(key){if(!kv?.delete)throw Error('Falta invalidación de la caché privada.');await kv.delete(key);}
   const loginScope158=env.__gldCatalogScope126||kv;
@@ -14302,7 +14308,8 @@ function withPrivateCacheV46(db,env){
 * @param {unknown} row
 */
     async repairPrivateGuide132(/** @type {string} */ collection,/** @type {string} */ id,row){
-      if(collection==='anunciantes')await invalidate(recordKey(collection,id));
+      if(durable)return;
+      if(!durable&&collection==='anunciantes')await invalidate(recordKey(collection,id));
       if(collection==='anunciantes_administracion'){await invalidate(panelAdminKey(id));if(row)administrationAfter104.set(panelAdminKey(id),row);}
     },
     async get(/** @type {string} */ collection,/** @type {string} */ id){const row=await db.get(collection,id);if(row)remember(collection,[row]);return row;},
@@ -14331,14 +14338,13 @@ function withPrivateCacheV46(db,env){
           }
         }
         if(advertiserCollections.has(e.collection)&&(e.remove||loginFieldsChanged132(e.patch,e.before))){
-          if(e.collection==='anunciantes')await invalidate(recordKey(e.collection,e.id));
+          if(!durable&&e.collection==='anunciantes')await invalidate(recordKey(e.collection,e.id));
           affectedAdvertisers.set(e.id,Boolean(affectedAdvertisers.get(e.id)||loginPermissionChanged104(e.collection,e.patch,e.before)||e.remove));
         }
-        if(e.collection==='anunciantes_administracion')await invalidate(panelAdminKey(e.id));
+        if(!durable&&e.collection==='anunciantes_administracion')await invalidate(panelAdminKey(e.id));
       }
       /** @type {Set<string>} */
       const revokedBefore=new Set(affected),labelsAfter=new Set();
-      const durable=typeof db.relationshipAuthority192==='function';
       const permissionAids=[...affectedAdvertisers].filter(([,revoke])=>revoke).map(([aid])=>aid);
       const guardedAdvertisers=new Map();
       for(const [aid,revoke] of affectedAdvertisers){
@@ -14364,12 +14370,11 @@ function withPrivateCacheV46(db,env){
       }
       const revokedAfter=durable?revokedBefore:new Set(affected);
       for(const [aid,revoke] of affectedAdvertisers){
-        if(durable&&revoke)continue;
+        if(durable)continue;
         const ids=guardedAdvertisers.get(aid)??await affectedSubscriberIds104(aid);
         for(const sid of ids)(revoke?revokedAfter:labelsAfter).add(sid);
       }
-      if(durable)await invalidateAccounts104(new Set(),labelsAfter);
-      else await invalidateAccounts104(revokedAfter,labelsAfter);
+      if(!durable)await invalidateAccounts104(revokedAfter,labelsAfter);
       // Reproject the committed membership once, using the verified prior
       // snapshot and the actual returned rows. A failed optional save is safe:
       // the next lookup rejects the old revision and prepares a new packet.
@@ -14390,12 +14395,11 @@ function withPrivateCacheV46(db,env){
           await save(key,data,'initial',{relation_revision:revision104,complete:true});
         }
       }
-      for(let i=0;i<entries.length;i++){const e=entries[i],row=saved[i];if(e.collection==='anunciantes_administracion'){if(row)administrationAfter104.set(panelAdminKey(e.id),row);else administrationAfter104.delete(panelAdminKey(e.id));}if(row)remember(e.collection,[row]);}
+      for(let i=0;i<entries.length;i++){const e=entries[i],row=saved[i];if(!durable&&e.collection==='anunciantes_administracion'){if(row)administrationAfter104.set(panelAdminKey(e.id),row);else administrationAfter104.delete(panelAdminKey(e.id));}if(row)remember(e.collection,[row]);}
       return saved;
     },
     async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={}){
       const loginChanged=advertiserCollections.has(collection)&&loginFieldsChanged132(patch,null);
-      const durable=typeof db.relationshipAuthority192==='function';
       let guardedIds;
       let permissionChanged=false, labelChanged=false;
       if(loginChanged){
@@ -14403,7 +14407,7 @@ function withPrivateCacheV46(db,env){
         if(fence&&options.updateTime&&fence.updateTime!==options.updateTime)throw httpError('La configuración cambió. Reintentá.',409);
         const changed=loginFieldsChanged132(patch,fence?.doc??null);
         if(changed){
-          if(collection==='anunciantes')await invalidate(recordKey(collection,id));
+          if(!durable&&collection==='anunciantes')await invalidate(recordKey(collection,id));
           permissionChanged=loginPermissionChanged104(collection,patch,fence?.doc??null);
           labelChanged=!permissionChanged;
           if(permissionChanged&&!durable){
@@ -14414,7 +14418,7 @@ function withPrivateCacheV46(db,env){
           }
         }
       }
-      if(collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
+      if(!durable&&collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
       if(collection==='suscriptor_anunciante')throw httpError('El vínculo requiere el guardado atómico con su revisión.',409);
       let favKey;
       if(collection==='suscriptor_favoritos'){const sid=text(patch.suscriptor_id)||owners.get(collection+'/'+text(id));if(!sid)throw Error('Falta suscriptor del favorito.');favKey=await prepareFavorite(sid,id);}
@@ -14430,17 +14434,16 @@ function withPrivateCacheV46(db,env){
       if(permissionChanged&&!durable){
         if(guardedIds)await invalidateAccounts104(new Set(guardedIds),new Set());
         else await invalidateAffectedAdvertiser161(id,{revoke:true});
-      }else if(labelChanged)await invalidateAffectedAdvertiser161(id);
-      if(collection==='anunciantes_administracion')administrationAfter104.set(panelAdminKey(id),row);
+      }else if(!durable&&labelChanged)await invalidateAffectedAdvertiser161(id);
+      if(!durable&&collection==='anunciantes_administracion')administrationAfter104.set(panelAdminKey(id),row);
       if(favKey)favoriteChanges.set(favKey,{sid:text(patch.suscriptor_id)||owners.get(collection+'/'+text(id)),id:text(id),deleted:false,data:{...patch,...row,id:text(id)}});
       if(row)remember(collection,[row]);
       return row;
     },
     /** @param {GLDWriteOptions228} [options] */
     async delete(/** @type {string} */ collection,/** @type {string} */ id,options={}){
-      const durable=typeof db.relationshipAuthority192==='function';
-      if(advertiserCollections.has(collection)){if(collection==='anunciantes')await invalidate(recordKey(collection,id));if(!durable)await invalidateAffectedAdvertiser161(id,{revoke:true});}
-      if(collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
+      if(advertiserCollections.has(collection)){if(!durable&&collection==='anunciantes')await invalidate(recordKey(collection,id));if(!durable)await invalidateAffectedAdvertiser161(id,{revoke:true});}
+      if(!durable&&collection==='anunciantes_administracion')await invalidate(panelAdminKey(id));
       if(collection==='suscriptor_anunciante'){
         // Account deletion also changes membership. Advance the same existing
         // ownership fence, with source preconditions, in the removal commit.
@@ -14469,7 +14472,7 @@ function withPrivateCacheV46(db,env){
       let result;
       try{result=await db.delete(collection,id,options,durable&&advertiserCollections.has(collection)?{aids:[id]}:undefined);}
       finally{if(!durable&&advertiserCollections.has(collection))await invalidateAffectedAdvertiser161(id,{revoke:true});}
-      if(collection==='anunciantes_administracion')administrationAfter104.delete(panelAdminKey(id));
+      if(!durable&&collection==='anunciantes_administracion')administrationAfter104.delete(panelAdminKey(id));
       if(favKey)favoriteChanges.set(favKey,{sid:owners.get(collection+'/'+text(id))||text(options.subscriberId),id:text(id),deleted:true});
       return result;
     },
@@ -14484,6 +14487,7 @@ function withPrivateCacheV46(db,env){
     loginRelations(/** @type {GLDCommonPorts228['sid']} */ sid,/** @type {unknown} */ authorizationVersion){return relationRows(sid,100,authorizationVersion);},
     subscriberRelations(/** @type {GLDCommonPorts228['sid']} */ sid){return relationRows(sid,500);},
     async primePanelAdministration116(/** @type {any[]} */ rows){
+      if(durable)return 0;
       let prepared=0;
       for(const row of rows||[]){const id=text(row.id||row.anunciante_id);if(!id)continue;const key=panelAdminKey(id),{packet,rev}=await read(key);if(packet||dirty.has(key)||administrationAfter104.has(key))continue;await putRequired(key+':'+rev,JSON.stringify({version:46,data:row}));prepared++;}
       return prepared;
@@ -14497,6 +14501,7 @@ function withPrivateCacheV46(db,env){
     },
     async loginAdvertiser(/** @type {string} */ collection,/** @type {string} */ id){
       if(collection!=='anunciantes')throw Error('Colección no admitida para caché del login.');
+      if(durable){const row=await db.get(collection,id);return row?{id:text(row.id||id),nombre:text(row.nombre),funcionalidades:row.funcionalidades}:null;}
       const key=recordKey(collection,id),rev=await revision(key),slot=key+':'+rev;
       const local=loginRecords158?.get(slot);
       if(local&&Date.now()<local.until&&!dirty.has(key)){
