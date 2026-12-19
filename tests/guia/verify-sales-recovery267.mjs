@@ -106,6 +106,8 @@ try{
  await role({kind:'prepare-publication-relations267'});
  await role({kind:'commerce267',action:'recover',input:{}});
  await actorCall(aid,'commerce-master.internal',{op:'commerce-master-prepare209',aid:'A'});
+ const preparedDetail=await actorCall(aid,'commerce-master.internal',{op:'gh-detail-prepare204',aid:'A'});
+ assert.equal(preparedDetail.detail.success,true);assert.ok(preparedDetail.detail.source267['anunciantes/A']);
  await daily({action:'advertisers',input:{id:'A'}});
  // Warm authorization and actual guide city before measuring the sale.
  const body={anunciante_id:'A',operacion_id:'CT_INTEGRAL_267_PRUEBA',nivel:6,ciudades_ids:['D'],funcionalidades:{},formatos_publicidad:{publicidad_imagen:1},adicionales:{}};
