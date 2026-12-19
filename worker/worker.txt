@@ -11836,7 +11836,14 @@ class PrivateRoles192 {
  /** @param {any} ref @param {GLDSourceDb228} db @param {GLDActorEnvironment231} env */
  async recoverRole267(ref,db,env){
   if(ref.phase!=='confirmed'){
-   const row=await db.get(ref.c,ref.id);
+   let row=await db.get(ref.c,ref.id);
+   const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);
+   // Reintentar exclusivamente si el estado de origen conserva la precondición original.
+   // Si la escritura llegó al origen, su revisión cambió y no se vuelve a ejecutar.
+   if(ref.patch&&ref.options&&(ref.options.mustNotExist?!row:!!row&&stamp&&stamp===ref.options.updateTime)){
+    if(ref.assignment)await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:false,revision:ref.assignment.revision}});
+    row=await db.patch(ref.c,ref.id,ref.patch,ref.options);
+   }
    ref=this.confirmRole267(ref,row,env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);
   }
   return this.finishRole267(ref,env);
@@ -11846,6 +11853,7 @@ class PrivateRoles192 {
   const options=this.roleCondition267(ref.c,ref.id,before);
   if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)throw httpError('Hay una modificación privada pendiente de recuperación.',503);
   if(this.state.storage.setAlarm){this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);}
+  ref={...ref,patch,options};
   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',JSON.stringify([ref]));
   if(ref.assignment)await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:false,revision:ref.assignment.revision}});
   const row=await db.patch(ref.c,ref.id,patch,options);
