@@ -1,4 +1,4 @@
-Continuidad 267 sobre bc6d7c67. Consulta por ID en reclamos y excepciones de Eventos Free. Pendiente validar ID existente y ausente, diagnóstico y recuperación indirecta. Controles anteriores vigentes para lo no afectado.
+Continuidad 267 sobre 7e549d3d. Selección por ID existente y ausente tras reinicio aprobada, sintaxis correcta y cero diagnósticos. Activada guardia de sedes en POST de excepciones de Eventos Free. Pendiente comprobar conflicto en administración y recuperación indirecta.
 
 ## 19/12/2026 — Worker 267 · proyecciones privadas por registro · probado localmente
 
