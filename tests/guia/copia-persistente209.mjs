@@ -5,7 +5,7 @@ const hasConfirmedDistribution=true; // Contrato vigente, independiente del núm
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {sqliteNamespace,prepareRelationsFixture192,stamp267} from './sqlite-namespace.mjs';
+import {sqliteNamespace,prepareAdvertiserFixture267,stamp267} from './sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -97,7 +97,7 @@ try{
  seed('anunciantes_administracion','FIRST',{nivel:3});
  const ids=Array.from({length:7},(_,i)=>'MIG-'+i);
  for(const aid of ids){seed('anunciantes',aid,{anunciante_id:aid,nombre:aid});seed('anunciantes_administracion',aid,{nivel:4});}
- await prepareRelationsFixture192(env);
+ for(const aid of ["A","B"])await prepareAdvertiserFixture267(env,aid);
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const terms=await ok('owner','/advertiser/terms');await ok('owner','/advertiser/terms',{aceptada:true,version:terms.j.actual?.version||terms.j.terms?.version||'2026-10-11',hash:terms.j.actual?.hash||terms.j.terms?.hash});
  const gh=()=>ok('admin','/superadmin/advertisers/A'),owner=()=>ok('owner','/commerce?action=anunciante&advertiserId=A');
