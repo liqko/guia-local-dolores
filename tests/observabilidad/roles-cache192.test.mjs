@@ -2243,3 +2243,20 @@ test('267: mover sede recupera ambos ámbitos tras pérdida de respuesta y fallo
  assert.deepEqual(scopes.changes.map(x=>[x.c,x.id,x.scope]),[['anunciantes','A',[]],['anunciantes','B',['BAL']]]);
  assert.equal(h.writes.length,writes);assert.equal(h.calls.length,reads+1);assert.equal(h.alarms.at(-1),null);
 });
+
+test('267: efemérides y empleos consultan sus registros privados sin volver al origen',async t=>{
+ const h=setupRoles192(t,worker,true),db=worker.ghSource267(h.sourceDb,h.env);
+ h.rows.efemerides_bis.set('E',{id:'E',tipo:'LOCAL',ciudad_id:'DOL',titulo:'Acto'});
+ h.rows.empleos.set('L',{id:'L',owner_id:'A'});
+ await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
+ const before=h.calls.length;
+ assert.equal((await db.queryEqual('empleos','owner_id','A'))[0].id,'L');
+ const v=await db.getVersioned('efemerides_bis','E');
+ const saved=await db.patch('efemerides_bis','E',{ciudad_id:'BAL'},{updateTime:v.updateTime});
+ assert.equal(saved.titulo,'Acto');
+ await assert.rejects(db.patch('efemerides_bis','E',{ciudad_id:'DOL'},{updateTime:v.updateTime}),/cambió/);
+ h.restart();
+ assert.deepEqual(await db.queryEqual('efemerides_bis','ciudad_id','DOL'),[]);
+ assert.equal((await db.queryEqual('efemerides_bis','ciudad_id','BAL'))[0].titulo,'Acto');
+ assert.equal(h.calls.length,before);
+});
