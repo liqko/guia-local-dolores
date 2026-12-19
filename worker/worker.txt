@@ -11529,7 +11529,7 @@ const ROLE_POLICY_ID155='roles_permisos_v155';
 const SUPPORT_SOURCE267=new Set(['solicitudes_soporte','solicitudes_soporte_mensajes']);
 const ACCOUNT_MEMBERS267=new Set(['suscriptor_favoritos',SUBSCRIBER_IDENTITIES240]);
 // Relaciones históricas: misma autoridad SQL y misma cola de escrituras.
-const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidades','publicidad_id']],['publicidad_media',['publicidades','publicidad_id']],['evento_programacion',['eventos','evento_id']],['actividad_horarios',['actividades','actividad_id']]]);
+const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidades','publicidad_id']],['publicidad_media',['publicidades','publicidad_id']],['evento_programacion',['eventos','evento_id']],['actividad_horarios',['actividades','actividad_id']],['anunciantes_sedes',['anunciantes','anunciante_id']]]);
 // Registros modificables de publicaciones y estado de uso en la autoridad
 // versionada existente. Los listados de presentación son proyecciones.
 const PUBLICATION_RECORDS267=new Set(['publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','anunciantes_sedes','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','publicidad_cambios']);
@@ -11582,7 +11582,7 @@ class PrivateRoles192 {
  }
  /**
 * @param {string} sql
-* @param {string[]} args
+* @param {(string|number)[]} args
 */
  query(sql,...args){const cursor=this.state.storage.sql.exec(sql,...args);const rows=[...cursor];this.metrics.rows_read+=cursor.rowsRead??rows.length;this.metrics.rows_written+=cursor.rowsWritten??0;return rows;}
  /**
@@ -11892,9 +11892,9 @@ class PrivateRoles192 {
   }
   if(body.kind==='private-query267'){
    const {collection:c,field,value,limit}=body;
-   if(!PUBLICATION_RECORDS267.has(c)||!['anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id'].includes(field)||typeof value!=='string'||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
+   if(!PUBLICATION_RECORDS267.has(c)||!['anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo'].includes(field)||(typeof value!=='string'&&typeof value!=='boolean'&&typeof value!=='number')||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
    this.requirePrivate267(c);
-   const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,?)=? ORDER BY r.id LIMIT ?",c,'$.'+field,value,String(limit));
+   const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,?)=? ORDER BY r.id LIMIT ?",c,'$.'+field,typeof value==='boolean'?Number(value):value,limit);
    if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La consulta privada requiere recuperación.',503);
    return records.map(r=>JSON.parse(r.value));
   }
@@ -12064,7 +12064,7 @@ class PrivateRoles192 {
   // Verificar la relación dentro de la misma cola que serializa su mutación.
   if(body.kind==='commitPatches')for(const entry of body.entries){
    for(const guard of entry.relationGuards267||[]){
-    if(PUBLICATION_RELATIONS267.get(guard.collection)?.[0]!==entry.collection||guard.id!==entry.id||!entry.confirmedBefore267||!sourceStamp119(entry.options?.updateTime)||body.entries.some(e=>e.collection===guard.collection))
+    if((PUBLICATION_RELATIONS267.get(guard.collection)?.[0]!==entry.collection&&!(guard.collection==='anunciantes_sedes'&&entry.collection==='anunciantes_administracion'))||guard.id!==entry.id||!entry.confirmedBefore267||!sourceStamp119(entry.options?.updateTime)||body.entries.some(e=>e.collection===guard.collection))
      throw httpError('Confirmación de relaciones inválida.',403);
     const current=await this.publicationSnapshot267(guard.collection,guard.id);
     if(current.revision!==guard.revision)throw httpError('Las relaciones cambiaron mientras revisabas la publicación.',409);
@@ -12244,14 +12244,14 @@ async function roleActor192(env,body,local=null){
 function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false){
  const versions=new Map(),relationSnapshots=new Map();
  async function reviewRelations(/** @type {string} */ collection,/** @type {string} */ id){
-  if(!review)return roleActor192(env,{kind:'publication-relations267',collection,id});
+  if(!review&&!commercial)return roleActor192(env,{kind:'publication-relations267',collection,id});
   const key=collection+'/'+id;
   if(!relationSnapshots.has(key))relationSnapshots.set(key,await roleActor192(env,{kind:'publication-relations267',collection,id,snapshot:true}));
   const packet=relationSnapshots.get(key);
   if(!Array.isArray(packet?.rows)||!/^[a-f0-9]{64}$/.test(packet.revision))throw httpError('Falta confirmar las relaciones de la publicación.',503);
   return packet.rows;
  }
- const guards=(/** @type {string} */ c,/** @type {string} */ id)=>[...PUBLICATION_RELATIONS267].filter(([collection,[parent]])=>parent===c&&relationSnapshots.has(collection+'/'+id)).map(([collection])=>({collection,id,revision:relationSnapshots.get(collection+'/'+id).revision}));
+ const guards=(/** @type {string} */ c,/** @type {string} */ id)=>[...PUBLICATION_RELATIONS267].filter(([collection,[parent]])=>(parent===c||collection==='anunciantes_sedes'&&c==='anunciantes_administracion')&&relationSnapshots.has(collection+'/'+id)).map(([collection])=>({collection,id,revision:relationSnapshots.get(collection+'/'+id).revision}));
  async function reviewVersion(/** @type {string} */ c,/** @type {string} */ id){
   const key=c+'/'+id;
   if(!versions.has(key)){
@@ -12276,11 +12276,11 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   return {doc,updateTime:stamp};
  }
  async function confirmed(/** @type {GLDSourceMutation231} */ entry){
-  const relationGuards267=review?guards(entry.collection,entry.id):[];
+  const relationGuards267=guards(entry.collection,entry.id);
   if(relationGuards267.length){
-   const version=await reviewVersion(entry.collection,entry.id);
-   if(!version.doc||version.updateTime!==entry.options?.updateTime)throw httpError('La revisión cambió.',409);
-   return {...entry,before:version.doc,confirmedBefore267:true,relationGuards267};
+   const v=review&&Object.hasOwn(inboxTypes267,entry.collection)?await reviewVersion(entry.collection,entry.id):entry.collection==='anunciantes'?await profileVersion(entry.collection,entry.id):await version(entry.collection,entry.id);
+   if(!v.doc||v.updateTime!==entry.options?.updateTime)throw httpError('La revisión cambió.',409);
+   return {...entry,before:v.doc,confirmedBefore267:true,relationGuards267};
   }
   if(PUBLICATION_RECORDS267.has(entry.collection)&&!entry.options?.mustNotExist&&!entry.options?.newDocument){
    const v=await version(entry.collection,entry.id);
@@ -12335,7 +12335,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     const [saved]=await db.commitPatches([{collection:c,id,patch,options,before:doc,confirmedBefore267:true,relationGuards267:guards(c,id)}],revoke);
     return saved;
    }
-   if(guideId&&c==='anunciantes'&&id===guideId||PUBLICATION_RECORDS267.has(c)){
+   if(guideId&&c==='anunciantes'&&id===guideId||PUBLICATION_RECORDS267.has(c)||guards(c,id).length){
     const entry=await confirmed({collection:c,id,patch,options});
     const [saved]=await db.commitPatches([entry],revoke);
     return saved;

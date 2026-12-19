@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import vm from 'node:vm';
 import {source} from './worker-source.mjs';
-const scheduledExport='export {handleCityBookCut223};';
+const scheduledExport='export {handleCityBookCut223,GLD_PUBLICADOR223};';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\n'+scheduledExport+'\nexport {reviewScope267,gldReviewScope189,ghSource267,ghFixedFromEdition267,canonicalSubscriberMail240,subscriberIdentityKey240,federatedClaims240,federatedProviders240,prepareSubscriberIdentityIndex240,createSubscriberV3,subscriberMailNativeEnabled240,subscriberMailTransition240,subscriberMailBridgeV2,routePanelV8,subscriberRow,rowOf,routeCalendarV83,issue2,searchSubscribersV2,routeCityBookCut,withAuthCacheV58,prepareBirthdaysV91,accessRecord201,revokeSubscriberSessions}; export function setCityIdentity195ForTest(fn){cityBookIdentity=fn;} export function setSourceToken196ForTest(){tokenCache.token="local-fixture-token";tokenCache.expiresAt=Date.now()+3600000;}').toString('base64'));
 const confirmedOnly=true; // Contrato: sólo edición confirmada.
 const dailyCut=(request,env,report)=>confirmedOnly&&w.handleCityBookCut223
@@ -709,8 +709,8 @@ test('267: decisión territorial de un anunciante consulta su autoridad comercia
  let sedes=[{id:'S',anunciante_id:'A',ciudad_id:'DOL'}],calls=0;
  const row={id:'A',anunciante_id:'A',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
  const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){assert.equal(n,'internal-role-directory-v192');return {fetch:async req=>{
-  const command=await req.json();assert.equal(command.kind,'private-query267');assert.equal(command.collection,'anunciantes_sedes');assert.equal(command.field,'anunciante_id');assert.equal(command.value,'A');calls++;
-  return Response.json({value:sedes,metrics:{rows_read:sedes.length,rows_written:0}});
+  const command=await req.json();assert.equal(command.kind,'publication-relations267');assert.equal(command.collection,'anunciantes_sedes');assert.equal(command.id,'A');assert.equal(command.snapshot,true);calls++;
+  return Response.json({value:{rows:sedes,revision:'a'.repeat(64)},metrics:{rows_read:sedes.length,rows_written:0}});
  }};}}};
  const base={queryEqual(){assert.fail('lectura de Firestore');}};
  const read=()=>w.ghSource267(base,env,false,'',true);
@@ -739,4 +739,11 @@ test('267: segmentación heredada se proyecta antes y después del padre sin cam
  assert.equal((await view()).blocked.length,1);
  await send([{c:'publicidades',id:'P',row:{...row,estado_moderacion:'APROBADO'},scope:['DOL'],stamp:'2026-11-12T05:05:00.000000000Z'}]);
  await send([],[scope('2026-11-12T05:06:00.000000000Z',['DOL'])]);assert.equal((await view()).blocked.length,0);
+});
+
+
+test('267: ejecutor programado no reactiva preparación privada histórica',async()=>{
+ const calls=[],cutoff=day+86400000;
+ const result=await w.GLD_PUBLICADOR223.runCloudflareCut223({cutoff,coord:async command=>{calls.push(command.action);assert.equal(command.action,'status');return {state:{private:{phase:'pending'},public:{phase:'done'}}};},read:async()=>assert.fail('No corresponde descargar otra edición'),hostingToken:async()=>assert.fail('No corresponde solicitar token'),now:()=>cutoff+1000});
+ assert.deepEqual(calls,['status']);assert.equal(result.public,'done');
 });

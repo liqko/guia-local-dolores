@@ -2165,3 +2165,17 @@ test('267: sedes y ciclos versionados, consulta íntegra y cambios condicionados
  h.restart();assert.equal((await query('farmacias_ciclos','ciudad_id','DOL'))[0].activo,false);
  assert.equal(h.calls.length,reads);
 });
+
+
+test('267: una sede modificada invalida la autorización territorial previa',async t=>{
+ const h=setupRoles192(t,worker,true),run=body=>worker.roleActor192(h.env,body);
+ h.rows.anunciantes.set('A',{id:'A',anunciante_id:'A',estado_moderacion:'PENDIENTE'});
+ h.rows.anunciantes_sedes.set('S',{id:'S',anunciante_id:'A',ciudad_id:'DOL',activo:true});
+ await run({kind:'prepare-publication-records267'});const n=h.calls.length;
+ const snapshot=()=>run({kind:'publication-relations267',collection:'anunciantes_sedes',id:'A',snapshot:true});
+ const original=await snapshot(),parent=h.rows.anunciantes.get('A');
+ await h.sourceDb.patch('anunciantes_sedes','S',{ciudad_id:'BAL'});
+ const writes=h.writes.length;
+ await assert.rejects(h.sourceDb.commitPatches([{collection:'anunciantes',id:'A',before:parent,patch:{estado_moderacion:'APROBADO'},options:{updateTime:sourceTime267},confirmedBefore267:true,relationGuards267:[{collection:'anunciantes_sedes',id:'A',revision:original.revision}]}]),/relaciones cambiaron/);
+ assert.equal(h.writes.length,writes);assert.equal(h.calls.length,n);assert.notEqual((await snapshot()).revision,original.revision);
+});
