@@ -12359,6 +12359,15 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
    throw httpError('Falta confirmar la ficha privada del anunciante.',503);
   return row;
  };
+ async function settingsVersion(/** @type {string} */ c,/** @type {string} */ id){
+  if(c==='configuracion_plataforma'&&id===adInventory255)return roleActor192(env,{kind:'commerce267',action:'inventory',input:{}});
+  const key=c==='planes_precios'&&id==='CATALOGO'?GLD_PRECIOS_CLAVE162:c==='configuracion_plataforma'&&id==='FUNCIONALIDADES'?GLD_FUNC_KEY166:c==='configuracion_plataforma'&&id==='COEFICIENTES_COMERCIALES'?GLD_COEF_KEY173:null;
+  if(!key)throw httpError('Registro sin autoridad privada de GH.',503);
+  const packet=await commercialRead267(createCache(env),key,key===GLD_PRECIOS_CLAVE162?'precios':key===GLD_FUNC_KEY166?'reglas':'');
+  const updateTime=commercialVersion267(packet);
+  const {source_update_time,source_pending,...doc}=packet;
+  return updateTime?{doc,updateTime}:{doc:null};
+ }
  return {...db,
   publicationRelations267:reviewRelations,
   privateRecordAuthority267:true,
@@ -12366,7 +12375,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
    if(review&&Object.hasOwn(inboxTypes267,c))return reviewVersion(c,id);
    if(c==='anunciantes')return profileVersion(c,id);
    if(c==='suscriptores')return roleActor192(env,{kind:'owner-account267',sid:id});
-   return VERSIONED_SOURCE267.has(c)?version(c,id):db.getVersioned(c,id);
+   return VERSIONED_SOURCE267.has(c)?version(c,id):settingsVersion(c,id);
   },
   async getVersionedMany(/** @type {string} */ c,/** @type {string[]} */ ids){
    if(VERSIONED_SOURCE267.has(c))return roleActor192(env,{kind:'versions267',collection:c,ids});
@@ -12392,7 +12401,11 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     const [saved]=await db.commitPatches([entry],revoke);
     return saved;
    }
-   return db.patch(c,id,patch,options,revoke);
+   if(ROLE_SOURCE192.has(c))return roleActor192(env,{kind:'patch',collection:c,id,patch,options,revoke});
+   const current=await settingsVersion(c,id);
+   if(current.doc?options.updateTime!==current.updateTime:!options.mustNotExist)throw httpError('La configuración comercial cambió.',409);
+   const [saved]=await db.commitPatches([{collection:c,id,patch,options,before:current.doc,confirmedBefore267:true}],revoke);
+   return saved;
   },
   async get(/** @type {string} */ c,/** @type {string} */ id){
    if(review&&versions.has(c+'/'+id))return versions.get(c+'/'+id).doc;
@@ -12400,7 +12413,8 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
    if(c==='suscriptores')return (await roleActor192(env,{kind:'owner-account267',sid:id})).doc;
    if(VERSIONED_SOURCE267.has(c))return (await version(c,id)).doc;
    if(c==='anunciantes')return commercial?(await advertiser(id))?.datos??null:(await profileVersion(c,id)).doc;
-   return db.get(c,id);
+   if(c==='configuracion'&&id===ROLE_POLICY_ID155)return roleActor192(env,{kind:'read-role-policy'});
+   return (await settingsVersion(c,id)).doc;
   },
   async queryEqual(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=1000){
    if(PUBLICATION_RELATIONS267.get(c)?.[1]===field){
@@ -12426,7 +12440,14 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     return row?[row]:[];
    }
    if(PUBLICATION_RECORDS267.has(c)||c==='solicitudes_soporte'&&field==='suscriptor_id')return roleActor192(env,{kind:'private-query267',collection:c,field,value,limit});
-   return db.queryEqual(c,field,value,limit);
+   if(c==='suscriptores'&&field==='mail'){
+    const mail=String(value||'').trim().toLowerCase();
+    if(!mail||!Number.isInteger(limit)||limit<1)return [];
+    const directory=await dailySubscribers195(env,'directory',undefined,{mail});
+    if(!directory?.preparado)throw httpError('Directorio privado pendiente de preparación.',503);
+    return directory.results.slice(0,limit);
+   }
+   throw httpError('Consulta sin índice privado de GH.',503);
   }
  };
 }

@@ -1,3 +1,5 @@
+GH resuelve configuración, inventario, correo y escrituras de roles en puertos privados. Pendiente comprobar rutas afectadas y recuperación.
+
 Titularidad GH usa estado privado con verificación de correo. Preparación de estado versión 2 por el mantenimiento autorizado existente. Login conserva autenticación propia. Pendiente prueba de titularidad.
 
 Continuidad desde 1595ebff. Recuperación de ficha comparte datos confirmados con contrato, guía e índice. Pendiente prueba por fase y diagnóstico.
