@@ -708,9 +708,9 @@ test('267: decisión territorial de un anunciante consulta su autoridad comercia
  const auth={ok:true,rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}};
  let sedes=[{id:'S',anunciante_id:'A',ciudad_id:'DOL'}],calls=0;
  const row={id:'A',anunciante_id:'A',ciudad_id:'DOL',estado_moderacion:'PENDIENTE'};
- const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){assert.equal(n,'guide-save-v132:A');return {fetch:async req=>{
-  assert.equal((await req.json()).op,'commerce-master-read209');calls++;
-  return Response.json({response:{success:true,advertiser:{id:'A',datos:row,sedes}},metrics:{rows_read:1,rows_written:0}});
+ const env={GLD_PUBLIC_CACHE:{idFromName:n=>n,get(n){assert.equal(n,'internal-role-directory-v192');return {fetch:async req=>{
+  const command=await req.json();assert.equal(command.kind,'private-query267');assert.equal(command.collection,'anunciantes_sedes');assert.equal(command.field,'anunciante_id');assert.equal(command.value,'A');calls++;
+  return Response.json({value:sedes,metrics:{rows_read:sedes.length,rows_written:0}});
  }};}}};
  const base={queryEqual(){assert.fail('lectura de Firestore');}};
  const read=()=>w.ghSource267(base,env,false,'',true);
