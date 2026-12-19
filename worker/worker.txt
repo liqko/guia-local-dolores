@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 267               ║
-// ║       VERSIÓN 267 · AUTORIDAD PRIVADA ADMINISTRATIVA        ║
+// ║              GUÍA LOCAL DOLORES · WORKER 268               ║
+// ║       VERSIÓN 268 · RECUPERACIÓN DE AUTORIDAD PRIVADA        ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '267';
+const WORKER_VERSION = '268';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -11685,14 +11685,61 @@ class PrivateRoles192 {
  /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env */
  revision267(c,id,env){
   if(!VERSIONED_SOURCE267.has(c)&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
-  const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119((report&&Object.hasOwn(inboxTypes267,c)?exactProfile267.get(report):undefined)?.[key]||report?.source_versions119?.[key]);
+  const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119(Object.hasOwn(inboxTypes267,c)?(report&&exactProfile267.get(report)?.[key]):report?.source_versions119?.[key]);
   if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
+ }
+ /** Recuperación excepcional: conservar cada fila confirmada y leer sólo las incompletas.
+  * @param {string} c @param {GLDSourceDb228} db @param {GLDActorEnvironment231} env
+  * @param {boolean} ready
+  */
+ async prepareCollection268(c,db,env,ready){
+  const stored=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=?",c);
+  const missing=stored.filter(row=>row.value!=='null'&&!sourceStamp119(Reflect.get(row,'stamp'))).map(row=>String(Reflect.get(row,'id')));
+  if(ready){
+   for(let offset=0;offset<missing.length;offset+=100){
+    const ids=missing.slice(offset,offset+100),records=await db.getVersionedMany(c,ids);
+    if(records.length!==ids.length||records.some(record=>record.doc&&!sourceStamp119(record.updateTime)))throw httpError('Falta confirmar una revisión histórica de '+c+'.',503);
+    this.state.storage.transactionSync(()=>{
+     for(let i=0;i<ids.length;i++){
+      const {doc,updateTime}=records[i],id=ids[i];
+      if(doc&&c==='suscriptor_anunciante'&&(!doc.suscriptor_id||!doc.anunciante_id))throw httpError('Vínculo histórico sin identificación íntegra.',503);
+      this.put(c,id,doc);
+      if(doc)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c+'/'+id,sourceStamp119(updateTime));
+      else this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);
+     }
+    });
+   }
+   return missing.length>0;
+  }
+  const rows=await db.listCollection(c),report=env.__gldRequestReport119;
+  const stamps=Object.hasOwn(inboxTypes267,c)?report&&exactProfile267.get(report):report?.source_versions119;
+  if(rows.some(row=>!row.id||!sourceStamp119(stamps?.[c+'/'+row.id])||c==='suscriptor_anunciante'&&(!row.suscriptor_id||!row.anunciante_id)))throw httpError('Falta confirmar un registro histórico de '+c+'.',503);
+  this.state.storage.transactionSync(()=>{
+   const stale=new Set(stored.map(row=>String(Reflect.get(row,'id'))));
+   for(const row of rows){
+    const id=String(row.id);stale.delete(id);this.put(c,id,row);this.revision267(c,id,env);
+   }
+   for(const id of stale){this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);}
+  });
+  return true;
  }
  /** @param {GLDSourceDb228} db */
  async prepareStatus267(db,env=this.env){
   await this.recover(db,env);
-  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267')[0]?.value==='2')return {ready:true,prepared:false};
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267')[0]?.value==='2'){
+   let prepared=false;
+   for(const c of ACCOUNT_MEMBERS267)if(await this.prepareCollection268(c,db,env,true))prepared=true;
+   const accounts=this.query("SELECT r.id AS id,r.value AS value,m.value AS status FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key='status267/'||r.id WHERE r.collection='suscriptores'");
+   const missing=accounts.filter(row=>{if(row.value==='null')return false;try{return !sourceStamp119(JSON.parse(String(Reflect.get(row,'status')||'null'))?.updateTime);}catch{return true;}}).map(row=>String(Reflect.get(row,'id')));
+   for(let offset=0;offset<missing.length;offset+=100){
+    const ids=missing.slice(offset,offset+100),records=await db.getVersionedMany('suscriptores',ids);
+    if(records.length!==ids.length||records.some(record=>record.doc&&!sourceStamp119(record.updateTime)))throw httpError('Falta confirmar una revisión de cuenta.',503);
+    this.state.storage.transactionSync(()=>{for(let i=0;i<ids.length;i++){const {doc,updateTime}=records[i];this.put('suscriptores',ids[i],doc);this.status267(ids[i],doc,updateTime);}});
+    prepared=true;
+   }
+   return {ready:true,prepared};
+  }
   const collections=['suscriptores',...ACCOUNT_MEMBERS267];
   const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
   const stamp=(/** @type {string} */ c,/** @type {string} */ id)=>sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]);
@@ -11864,21 +11911,12 @@ class PrivateRoles192 {
  async prepareRelations192(db,env=this.env,force=false){
   await this.recover(db,env);
   await this.prepareRolePolicy155(db,env);
-  if(!force&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length)return {ready:true,prepared:false};
-  const collections=[...RELATION_SOURCE192];
-  const lists=await Promise.all(collections.map(c=>db.listCollection(c)));
-  this.state.storage.transactionSync(()=>{
-   for(let i=0;i<collections.length;i++){
-    const c=collections[i];
-    this.query('DELETE FROM gh_roles192_rows WHERE collection=?',c);
-    for(const row of lists[i]){
-     if(!row.id||c==='suscriptor_anunciante'&&(!row.suscriptor_id||!row.anunciante_id))throw Error('Vínculo histórico sin identificación íntegra.');
-     this.put(c,String(row.id),row);this.revision267(c,String(row.id),env);
-    }
-   }
-   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:relations192','1');
-  });
-  return {ready:true,prepared:true,relations:lists[0].length,administration:lists[1].length};
+  const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192')[0]?.value;
+  if(!force&&ready==='268')return {ready:true,prepared:false};
+  let prepared=false;
+  for(const c of RELATION_SOURCE192)if(await this.prepareCollection268(c,db,env,!!ready&&!force))prepared=true;
+  this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value','ready:relations192','268');
+  return {ready:true,prepared};
  }
  /** @param {{sid?:string,aid?:string}} body */
  readRelations192(body){
@@ -11916,14 +11954,18 @@ class PrivateRoles192 {
  /** @param {GLDSourceDb228} db */
  async prepareAuthorization155(db,env=this.env,legacy267=false){
   await this.recover(db,env);
-  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:superadmins')[0]?.value!=='2')await this.directory('superadmins',db,false,env);
+  const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:superadmins')[0]?.value;
+  if(ready!=='2')await this.directory('superadmins',db,false,env);
+  else await this.prepareCollection268('superadmins',db,env,true);
   if(legacy267&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:personal_comercial').length)await this.directory('personal_comercial',db,false,env);
   await this.prepareRolePolicy155(db,env);
   return {ready:true};
  }
  /** @param {GLDSourceDb228} db */
  async prepareRolePolicy155(db,env=this.env){
-  if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:role-policy267').length||
+  const stored=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",'configuracion',ROLE_POLICY_ID155)[0];
+  if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:role-policy267').length||!stored||
+     stored.value!=='null'&&!sourceStamp119(Reflect.get(stored,'stamp'))||
      this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending:role-policy').length){
    const policy=await db.get('configuracion',ROLE_POLICY_ID155);
    if(policy&&!sourceStamp119(env.__gldRequestReport119?.source_versions119?.['configuracion/'+ROLE_POLICY_ID155]))throw httpError('Falta la revisión de la matriz.',503);
@@ -12006,20 +12048,10 @@ class PrivateRoles192 {
    // segunda no obliga a leer nuevamente la primera.
    let prepared=false;
    for(const c of body.kind==='prepare-support267'?SUPPORT_SOURCE267:body.kind==='prepare-publication-records267'?PUBLICATION_RECORDS267:PUBLICATION_RELATIONS267.keys()){
-    if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:'+c).length)continue;
-    const rows=await db.listCollection(c);
-    this.state.storage.transactionSync(()=>{
-     const stale=new Set(this.query('SELECT id AS value FROM gh_roles192_rows WHERE collection=?',c).map(row=>row.value));
-     for(const row of rows){
-      const id=String(row.id||'');
-      if(!id||!sourceStamp119(env.__gldRequestReport119?.source_versions119?.[c+'/'+id]))throw httpError('Falta confirmar una revisión histórica de '+c+'.',503);
-      stale.delete(id);
-      this.put(c,id,row);this.revision267(c,id,env);
-     }
-     for(const id of stale){this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);}
-     this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)','ready:'+c,'1');
-    });
-    prepared=true;
+    const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:'+c)[0]?.value;
+    if(ready==='268')continue;
+    if(await this.prepareCollection268(c,db,env,!!ready))prepared=true;
+    this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value','ready:'+c,'268');
    }
    return {ready:true,prepared};
   }
@@ -12040,7 +12072,7 @@ class PrivateRoles192 {
    this.requirePrivate267(c);
    const result=ids.map(id=>{
     const row=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
-    if(!row)return {doc:null};
+    if(!row||row.value==='null')return {doc:null};
     const updateTime=Reflect.get(row,'stamp');
     if(!sourceStamp119(updateTime))throw httpError('Recuperá la revisión de la ficha privada.',503);
     return {doc:JSON.parse(row.value),updateTime};
