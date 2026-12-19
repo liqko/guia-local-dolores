@@ -2073,7 +2073,7 @@ test('267: autoridad íntegra de relaciones históricas, revisiones y movimiento
  const rows=(c,id='A')=>run({kind:'publication-relations267',collection:c,id});
  await assert.rejects(rows('publicidad_segmentacion'),/recuperación/);
  await run({kind:'prepare-publication-relations267'});
- assert.equal(h.calls.length,4);
+ assert.deepEqual(h.calls.map(call=>call[1]).sort(),[...kinds.map(([c])=>c),'anunciantes_sedes'].sort());
  h.restart();assert.deepEqual(await run({kind:'prepare-publication-relations267'}),{ready:true,prepared:false});
  const n=h.calls.length;
  for(const [c,field] of kinds){
