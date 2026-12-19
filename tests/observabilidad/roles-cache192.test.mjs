@@ -2343,3 +2343,57 @@ test('267: regularización consulta vínculos completos privados tras reinicio, 
  await assert.rejects(db.listCollection('suscriptor_anunciante'),/recuperación/);
  assert.equal(h.calls.length,reads);assert.equal(h.writes.length,writes);
 });
+
+test('267: espera e inventario recuperan sólo las filas inciertas, mantenimiento y reintentos sin origen',async t=>{
+ const h=setupRoles192(t,worker,true),run=(action,input={})=>worker.roleActor192(h.env,{kind:'commerce267',action,input});
+ const inventoryId='PUBLICIDAD_COMPROMISOS',id='a'.repeat(64),legacy='b'.repeat(64);
+ h.rows.configuracion_plataforma=new Map([[inventoryId,{id:inventoryId,rights:[]}]]);
+ h.rows.publicidad_espera=new Map();
+ h.rows.anunciantes_administracion.set('A',{id:'A',anunciante_id:'A',nivel:'6'});
+ await run('recover');
+ const preparedReads=h.calls.length,preparedWrites=h.writes.length;
+ const report=h.env.__gldRequestReport119={operations:{}};
+ assert.deepEqual(await run('recover'),{inventory:true,prepared:false,recovered:0});
+ assert.equal(h.calls.length,preparedReads);assert.equal(h.writes.length,preparedWrites);
+ assert.equal(report.admin_store126.rows_written,0);
+ assert.deepEqual(report.operations,{});
+ const original=await run('inventory'),payload={id,data:{anunciante_id:'A',contacto:'',ciudades_ids:['DOL']},revision:original.updateTime};
+ h.failCommit();await assert.rejects(run('wait-add',payload),/Respuesta perdida/);
+ assert.equal(h.writes.length,preparedWrites+1);
+ assert(Number.isFinite(h.alarms.at(-1)));
+ await assert.rejects(run('wait-list'),/recuperación/);
+ h.restart();await h.alarm();
+ assert.equal(h.calls.length,preparedReads+1);assert.equal(h.writes.length,preparedWrites+1);
+ assert.equal((await run('wait-list'))[0].estado,'PENDIENTE');
+ assert.deepEqual(await run('wait-add',payload),{updated:false});
+ assert.equal(h.writes.length,preparedWrites+1);assert.equal(h.calls.length,preparedReads+1);
+ h.failCommit();await assert.rejects(run('wait-update',{id,estado:'ATENDIDA'}),/Respuesta perdida/);
+ h.restart();await h.alarm();
+ assert.equal(h.calls.length,preparedReads+2);assert.equal(h.writes.length,preparedWrites+2);
+ assert.deepEqual(await run('wait-update',{id,estado:'ATENDIDA'}),{updated:false});
+ assert.equal((await run('wait-list'))[0].estado,'ATENDIDA');
+ const admin=await worker.roleActor192(h.env,{kind:'version267',collection:'anunciantes_administracion',id:'A'});
+ const rights=[{aid:'A',right:{cities:['DOL'],sections:[],images:1,own:0,shorts:0,legacy:0,end:''}}];
+ h.failCommit();
+ await assert.rejects(h.sourceDb.commitPatches([
+  {collection:'anunciantes_administracion',id:'A',before:admin.doc,patch:{nivel:'5'},options:{updateTime:admin.updateTime}},
+  {collection:'configuracion_plataforma',id:inventoryId,patch:{rights},options:{updateTime:original.updateTime}}
+ ]),/Respuesta perdida/);
+ await assert.rejects(run('inventory'),/recuperación/);
+ h.restart();await h.alarm();
+ assert.equal(h.calls.length,preparedReads+4);assert.equal(h.writes.length,preparedWrites+3);
+ assert.deepEqual((await run('inventory')).doc.rights,rights);
+ assert.equal((await worker.roleActor192(h.env,{kind:'version267',collection:'anunciantes_administracion',id:'A'})).doc.nivel,'5');
+ assert.equal(h.alarms.at(-1),null);
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+ assert.deepEqual(await run('recover'),{inventory:true,prepared:false,recovered:0});
+ assert.equal(h.calls.length,preparedReads+4);assert.equal(h.writes.length,preparedWrites+3);
+ // Una fila heredada marcada como incierta se recupera individualmente, no se relista el inventario ni la espera.
+ h.rows.publicidad_espera.set(legacy,{id:legacy,estado:'CANCELADA'});
+ h.sql.prepare("INSERT INTO private_commerce267(id,value,stamp) VALUES(?,'{}','')").run(legacy);
+ assert.deepEqual(await run('recover'),{inventory:true,prepared:false,recovered:1});
+ assert.equal(h.calls.length,preparedReads+5);assert.equal(h.writes.length,preparedWrites+3);
+ assert.equal((await run('wait-list')).find(row=>row.id===legacy).estado,'CANCELADA');
+ assert.deepEqual(await run('recover'),{inventory:true,prepared:false,recovered:0});
+ assert.equal(h.calls.length,preparedReads+5);
+});
