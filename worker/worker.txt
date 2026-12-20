@@ -20388,6 +20388,7 @@ function forwardedRequestHeaders231(request){
  request.headers.forEach((value,key)=>{if(!['host','content-length'].includes(key.toLowerCase()))forwarded.push([key,value]);});
  return forwarded;
 }
+const GUIDE_EDITS270=new Set(['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede']);
 /** @param {Pick<GLDAdminRoute231,'path'|'url'|'request'> & {env:GLDActorEnvironment231}} ctx */
 async function routeGuideDispatch132(ctx){
  const {env,request,path,url}=ctx;
@@ -20396,7 +20397,7 @@ async function routeGuideDispatch132(ctx){
  const sales=path==='/superadmin/sales/contracts/close';
  if(!admin&&!sales&&path!=='/commerce')return null;
  const body=await GLD_ACTIONS138.readJson(request);
- if(!admin&&!sales&&!['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede'].includes(actionOf4(url,body)))return null;
+ if(!admin&&!sales&&!GUIDE_EDITS270.has(actionOf4(url,body)))return null;
  const aid=sales?String(body?.anunciante_id||'').trim():admin?decodeURIComponent(admin[1]):aidOf4(url,body);
  if(!aid||aid.length>180||aid.includes('/'))throw httpError('Falta un anunciante válido.',400);
  if(sales&&!/^CT_[A-Za-z0-9_-]{12,70}$/.test(String(body?.operacion_id||'').trim()))throw httpError('Operación comercial inválida.',400);
@@ -21115,7 +21116,9 @@ var app_main_v35_default = {
       const action=await observationActionV43(request,url,report);
       if(action)report.action=action;
       const activityBody=path==='/commerce'&&request.method==='POST'?await GLD_ACTIONS138.readJson(request):null;
-      const privateSource=String(activityBody?.action||activityBody?.accion||'').toLowerCase()==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
+      const commerceAction=activityBody?actionOf4(url,activityBody):'';
+      const guideEdit=!!env.__gldGuideActor132&&GUIDE_EDITS270.has(commerceAction);
+      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
@@ -21135,13 +21138,9 @@ var app_main_v35_default = {
       const territorialAction=await GLD_ACTIONS138.route(ctx,report);if(territorialAction)return await traced(territorialAction);
       const businessDispatch143=await GLD_BUSINESS143.dispatch(ctx);if(businessDispatch143){report.event='gld_business_dispatch143';report.source='business-dispatch';report.status=businessDispatch143.status;return businessDispatch143;}
       const guideDispatch=await routeGuideDispatch132(ctx);if(guideDispatch){report.event='gld_guide_dispatch';report.source='guide-dispatch';report.status=guideDispatch.status;return guideDispatch;}
-      if(path==='/commerce'&&request.method==='POST'&&env.__gldGuideActor132){
-        const body=await GLD_ACTIONS138.readJson(request);
-        if(['save_ficha','set_datos','set_sedes','set_relaciones_sede','delete_sede'].includes(actionOf4(url,body))){
-          const aid=aidOf4(url,body);
-          const {doc}=await db.getVersioned('anunciantes',aid);
-          checkPublicationWrite({remove:actionOf4(url,body)==='delete_sede'},doc);
-        }
+      if(guideEdit&&activityBody){
+        const {doc}=await db.getVersioned('anunciantes',aidOf4(url,activityBody));
+        checkPublicationWrite({remove:commerceAction==='delete_sede'},doc);
       }
       const advertiserCreate155=await routeAdvertiserCreate155(ctx);if(advertiserCreate155)return await traced(advertiserCreate155);
       const validityRegularization155=await routeAdvertiserValidityRegularization155(ctx);if(validityRegularization155)return await traced(validityRegularization155);
