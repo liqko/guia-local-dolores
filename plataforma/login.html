@@ -4108,7 +4108,13 @@ function pubUiSaveState261(){
  if(document.getElementById('pub-id')?.value){save.textContent='Guardar cambios';save.disabled=!pubUiConfig261().habilitada;return;}
  const q=pubUiQuota261();save.textContent=Number(q.activas||0)<GLD_CUPOS.runtime(q.activas_max)?'Guardar y publicar':'Guardar en biblioteca';save.disabled=!pubUiConfig261().habilitada&&!!publicidadState.config?.tipos_publicidad||Number(q.guardadas||0)>=GLD_CUPOS.runtime(q.guardadas_max);
 }
+function pubParticipa270(p){return p.estado==='ACTIVA'||p.estado==='ROTACION';}
 function pubUiActiveLimit261(ids){
+ const rotation=publicidadState.config?.tipos_publicidad?.COMERCIAL||publicidadState.config;
+ if(rotation?.rotacion_formatos?.length){
+  const reserve=new Set((publicidadState.publicidades||[]).filter(p=>pubPieceType261(p)==='COMERCIAL'&&rotation.rotacion_formatos.includes('publicidad_'+String(p.formato).toLowerCase())).map(p=>String(p.publicidad_id||p.id)));
+  ids=ids.filter(id=>!reserve.has(String(id)));
+ }
  const by=publicidadState.cupos_por_tipo;
  if(!by)return ids.length>GLD_CUPOS.runtime(publicidadState.cupo?.activas_max)?'Publicidad':null;
  const selected=new Set(ids.map(String)),counts={};
@@ -4184,7 +4190,7 @@ function pubUiMedia_(existing=[]){
   const limit=carousel?(rotation?3*max:max):rotation?3:1;
   add.dataset.limit=String(limit);add.dataset.groups=rotation&&carousel?'1':'0';
   help.textContent=carousel?'Carrusel propio de '+min+' a '+max+' imágenes por conjunto.':formato==='SHORT'?'YouTube Short vertical 9:16.':'Imagen vertical 9:16.';
-  if(pubUiConfig261().rotacion_formatos?.includes('publicidad_'+formato.toLowerCase()))help.textContent+=' Cada pieza se guarda por separado. La rotación diaria incluye hasta tres piezas por unidad contratada.';
+  if(pubUiConfig261().rotacion_formatos?.includes('publicidad_'+formato.toLowerCase()))help.textContent+=' Cada pieza se guarda por separado. Cada unidad admite hasta tres piezas que se alternan con los cortes automáticos.';
   if(rotation)help.textContent+=carousel?' Para rotar, completá dos o tres conjuntos.':' Podés alternar dos o tres imágenes.';
   const arr=existing.length?existing:Array.from({length:carousel?min:1},()=>({}));
   arr.forEach(m=>pubMediaAdd255(m));
@@ -4511,7 +4517,7 @@ function pubUiActivos_(){
 async function pubUiAplicarActivos_(){
   const ids=[...document.querySelectorAll('#publicidad-list .pub-active-toggle:checked')].map(x=>x.value);
   const max=Number(publicidadState.cupo?.activas_max||0);
-  const current=(publicidadState.publicidades||[]).filter(p=>String(p.estado).toUpperCase()==='ACTIVA').map(p=>String(p.publicidad_id||p.id)).sort();
+  const current=(publicidadState.publicidades||[]).filter(pubParticipa270).map(p=>String(p.publicidad_id||p.id)).sort();
   if(JSON.stringify([...ids].sort())===JSON.stringify(current)){setMsg('publicidad-msg','ok','La selección activa no cambió.');return;}
 
   if(pubUiActiveLimit261(ids)){
@@ -4534,7 +4540,8 @@ async function pubUiAplicarActivos_(){
 
       if(res.status>=200 && res.status<300 && res.json && res.json.success){
         if(Array.isArray(res.json.publicidades))publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);
-        pubUiSetActiveLocal_(ids,res.json.cambios_activos||publicidadState.cambios_activos);
+        if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;
+        pubUiRefreshLocal_();
 
         setMsg(
           'publicidad-msg',
@@ -4604,16 +4611,6 @@ function pubUiRemoveLocal_(publicidadId){
   publicidadState.publicidades=(publicidadState.publicidades||[]).filter(x=>String(x.publicidad_id||x.id||'').trim()!==id);
   pubUiRefreshLocal_();
 }
-function pubUiSetActiveLocal_(ids,cambios){
-  const selected=new Set((Array.isArray(ids)?ids:[]).map(String));
-  publicidadState.publicidades=(publicidadState.publicidades||[]).map(p=>({
-    ...p,
-    estado:selected.has(String(p.publicidad_id||p.id||''))?'ACTIVA':'INACTIVA'
-  }));
-  if(cambios) publicidadState.cambios_activos=cambios;
-  pubUiRefreshLocal_();
-}
-
 function pubUiLista_(){
   const box=document.getElementById('publicidad-list');
   const st=document.getElementById('publicidad-status');
@@ -4635,28 +4632,28 @@ function pubUiLista_(){
     const seg=p.segmentacion||[];
     const ciudades=new Set(seg.map(x=>x.ciudad_id)).size;
     const authority=p.administracion_publicacion?.estado||'LIBRE';
-    const cannotActivate=authority!=='LIBRE'&&p.estado!=='ACTIVA';
+    const cannotActivate=authority!=='LIBRE'&&!pubParticipa270(p);
     const locked=['BLOQUEADA','SUSPENDIDA','ELIMINADA'].includes(authority);
 
     return `<details class="pub-card record-collapse">
-      <summary><span class="record-title">${pubUiEsc_(p.nombre_interno||p.titulo||'Publicidad')}</span><span class="record-collapse-state">Estado: ${gldRevisionEstado_(p,'PUBLICIDAD',p.publicidad_id||p.id,p.nombre_interno||p.titulo,pubUiEsc_(p.estado_moderacion==='PENDIENTE'||p.revision_adulto==='PENDIENTE'?'Pendiente de aprobación':p.estado==='ACTIVA'?'Activa':'Pausada'))}</span></summary>
+      <summary><span class="record-title">${pubUiEsc_(p.nombre_interno||p.titulo||'Publicidad')}</span><span class="record-collapse-state">Estado: ${gldRevisionEstado_(p,'PUBLICIDAD',p.publicidad_id||p.id,p.nombre_interno||p.titulo,pubUiEsc_(p.estado_moderacion==='PENDIENTE'||p.revision_adulto==='PENDIENTE'?'Pendiente de aprobación':pubParticipa270(p)?'Activa':'Pausada'))}</span></summary>
       <div class="record-collapse-body">
       <div class="record-id">ID: ${pubUiEsc_(p.publicidad_id||'SIN ID')}</div>
       <div class="small-muted">
         ${pubUiEsc_(pubTypeLabels261[pubPieceType261(p)]||pubPieceType261(p))} · ${pubUiEsc_(p.formato==='IMAGEN'?(pubPieceType261(p)==='COMERCIAL'?'Carrusel compartido':'Imagen individual independiente'):p.formato)} · ${pubUiEsc_(p.estado)} · ${ciudades} ciudad/es
       </div>
 
-      <label class="pub-active-row ${p.estado==='ACTIVA'?'activa':''}">
+      <label class="pub-active-row ${pubParticipa270(p)?'activa':''}">
         <input type="checkbox" class="pub-active-toggle"
           value="${pubUiEsc_(p.publicidad_id)}"
-          ${p.estado==='ACTIVA'?'checked':''} ${cannotActivate||locked?'disabled':''}>
-        <span>${authority!=='LIBRE'?'Selección del anunciante':p.estado==='ACTIVA' ? 'Activa' : 'Activar esta publicidad'}</span>
+          ${pubParticipa270(p)?'checked':''} ${cannotActivate||locked?'disabled':''}>
+        <span>${authority!=='LIBRE'?'Selección del anunciante':p.estado==='ROTACION'?'En rotación':p.estado==='ACTIVA' ? 'Activa' : 'Activar esta publicidad'}</span>
       </label>
 
       <div class="act-card-actions">
         <button type="button" class="secondary" data-pub-action="duplicate" data-id="${pubUiEsc_(p.publicidad_id)}">Duplicar</button>
         <button type="button" class="secondary" ${locked?'disabled':''} data-pub-action="edit" data-id="${pubUiEsc_(p.publicidad_id)}">Editar</button>
-        <button type="button" class="secondary" ${cannotActivate||locked?'disabled':''} data-pub-action="${p.estado==='ACTIVA'?'pausar':'reanudar'}" data-id="${pubUiEsc_(p.publicidad_id)}">${p.estado==='ACTIVA'?'Pausar':'Reanudar'}</button>
+        <button type="button" class="secondary" ${cannotActivate||locked?'disabled':''} data-pub-action="${pubParticipa270(p)?'pausar':'reanudar'}" data-id="${pubUiEsc_(p.publicidad_id)}">${pubParticipa270(p)?'Pausar':'Reanudar'}</button>
         <button type="button" class="btn-danger" ${authority!=='LIBRE'?'disabled':''} data-pub-action="eliminar" data-id="${pubUiEsc_(p.publicidad_id)}">Borrar</button>
       </div>
       </div>
@@ -4679,7 +4676,7 @@ function pubUiLista_(){
       }
 
       if(action==='pausar'||action==='reanudar'){
-        const ids=(publicidadState.publicidades||[]).filter(x=>x.estado==='ACTIVA'&&x.publicidad_id!==p.publicidad_id).map(x=>x.publicidad_id);
+        const ids=(publicidadState.publicidades||[]).filter(x=>pubParticipa270(x)&&x.publicidad_id!==p.publicidad_id).map(x=>x.publicidad_id);
         if(action==='reanudar')ids.push(p.publicidad_id);
         await runDashboardAction(action==='pausar'?'Pausando publicidad…':'Reanudando publicidad…',async()=>{
           const res=await postJson(WORKER_PUBLICIDAD_URL,{action:'actualizar_activos',advertiserId:sesion.id,publicidad_ids:ids});

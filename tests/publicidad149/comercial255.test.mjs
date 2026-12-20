@@ -764,7 +764,9 @@ test('269 · rotación por formato, precio, biblioteca y ciclo sin repeticiones'
  const grant=w.publicityContractV101({nivel:6,funcionalidades:['PUBLICIDAD'],funcionalidades_config:{PUBLICIDAD:{}},contratacion_actual:{estado:'CONFIRMADA',formatos_publicidad,rotacion_formatos:['publicidad_short'],rotacion_creatividades:true}});
  assert.equal(grant.guardadas_max,7);
  const rows=['A','B','C'].map(publicidad_id=>({publicidad_id,anunciante_id:'X',formato:'SHORT'})),map=new Map(rows.map(r=>[r.publicidad_id,grant]));
- const cycle=[1,2,3,4].map(day=>{const pool=[...rows];w.rotateLibrary269(pool,map,day*86400000);return pool[0].publicidad_id});
+ const turn=at=>{const pool=[...rows];w.rotateLibrary269(pool,map,at);return pool[0].publicidad_id};
+ const cycle=[0,1,2,3].map(i=>turn((4+i*12)*3600000));
+ assert.equal(turn(15*3600000),cycle[0]);
  assert.equal(new Set(cycle.slice(0,3)).size,3);
  assert.equal(cycle[0],cycle[3]);
 });

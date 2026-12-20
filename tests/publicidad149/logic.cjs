@@ -31,7 +31,7 @@ function gh150Checks(html,markdown,assert){
  assert.equal(level('N1'),true);assert.equal(level('N2'),true);assert.equal(level(1),true);assert.equal(level('N6'),false);
  const ad=make(range('function ghEsAdPublicidad176(','function ghAdModo183('),['esc','ghCotizarNiveles189'],[esc,()=>[1,2,5,6]],'({row:ghAdRow176,price:ghAdPrecioRow176,levels:ghAdNivelesHtml190,quote:ghAdNivelesElegibles190})');
  const rotation=ad.row('AD_ROTACION_TEST',{modalidad_cobro:'contratacion',niveles_habilitados:[6],activo:false});
- assert.ok(rotation.includes('Por contratación · Sí/No · cargo único')&&rotation.includes('No admite Shorts')&&rotation.includes('Nivel 6 exclusivamente'));
+ assert.ok(rotation.includes('Por formato · Sí/No · un cargo por formato')&&rotation.includes('carruseles completos y Shorts')&&rotation.includes('Nivel 6 exclusivamente'));
  assert.ok(!rotation.includes('data-ad-campo176="importe"'));
  assert.ok(ad.price('AD_TEST01',{}).includes('data-ad-campo176="importe"')&&!ad.price('AD_TEST01',{}).includes('data-ad-campo176="nombre"'));
  assert.ok(ad.levels('funcionalidad','publicidad',[2,6]).includes('Nivel 2 · histórico'));
@@ -70,7 +70,7 @@ function gh150Checks(html,markdown,assert){
 }
 
 gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
-console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, texto exacto y protección de datos históricos');
+console.log('PASS GH #150: formatos, niveles, cargo por formato, valores separados, texto exacto y protección de datos históricos');
 
 {
  const image=(aid,n=1)=>ad(aid,aid,{formato:'IMAGEN',posiciones:n,media:[{url:'a'},{url:'b'}]});
