@@ -352,8 +352,8 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
   assert.equal(entries.length,2);assert.equal(entries[0].collection,'publicidad_estado');
   assert(entries.every(e=>e.options.updateTime===String(revision)));
   const change=entries[1];assert.equal(change.collection,'publicidades');
-  assert.deepEqual(w.cityRefs146(change),[],'La transferencia no vuelve a introducir referencias territoriales');
-  assert(!Object.hasOwn(change.patch,'segmentacion'));assert(!Object.hasOwn(change.patch,'media'));
+  assert.deepEqual(w.cityRefs146(change),[{city:'D',primary:false}],'La transferencia conserva el cerco territorial');
+  assert.deepEqual(change.patch.segmentacion,pieces.get(change.id).segmentacion);assert.deepEqual(change.patch.media,pieces.get(change.id).media);
   if(failCommit)throw Object.assign(Error('Conflicto de revisión'),{status:409});
   state=structuredClone(entries[0].patch);revision++;
   const saved={...pieces.get(change.id),...structuredClone(change.patch)};pieces.set(change.id,saved);return [state,saved];

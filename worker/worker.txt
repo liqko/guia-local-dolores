@@ -537,12 +537,66 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
    store.del('@fence267');
    if(!this.snapshot?.pending&&!this.query("SELECT city FROM city_delete146 WHERE city LIKE 'job:%' LIMIT 1").length)await this.cancel();
   }
+  /** @param {Map<string,boolean>} refs */
+  authorityGap271(refs){
+   if(!this.snapshotDurable267)return 'TERRITORY_AUTHORITY_UNPREPARED';
+   const admin=this.snapshot.packets?.admin,versions=admin?.catalog_source_versions267;
+   if(!Array.isArray(admin?.ciudades)||!Array.isArray(admin?.catalog_complete267)||!admin.catalog_complete267.includes('ciudades')||!versions||typeof versions!=='object'||Array.isArray(versions))return 'TERRITORY_CATALOG_INCOMPLETE';
+   for(const city of refs.keys()){
+    const row=admin.ciudades.find((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id)===city),stamp=versions['ciudades/'+city];
+    if(row&&!sourceStamp119(stamp)||stamp&&!sourceStamp119(stamp))return 'TERRITORY_CITY_REVISION_MISSING';
+   }
+   return '';
+  }
+  // Recuperación excepcional del MISMO catálogo, dentro de la cola del cerco.
+  // No concede permisos, no altera ciudades ni publica otra edición territorial.
+  // Sólo confirma revisiones de origen que faltan en una copia histórica coincidente.
+  /** @param {string} reason */
+  async recoverAuthority271(reason){
+   const res=resources(this.env,{path:'/internal/territory/authority',method:'RECOVER'});
+   const fail=(/** @type {string} */ message,/** @type {string} */ code)=>Object.assign(httpError(message,503),{code});
+   try{
+    let packets=this.snapshot.packets;
+    if(!packets&&!this.snapshotDurable267){
+     const [admin,pub]=await Promise.all([res.cache.get(ADMIN_KEY),res.cache.get(PUBLIC_KEY)]);
+     if(admin&&pub)packets={admin,public:pub};
+    }
+    const admin=packets?.admin;
+    if(!Array.isArray(admin?.ciudades)||!Array.isArray(admin?.paises)||!Array.isArray(admin?.provincias)||!packets?.public)throw fail('Falta la copia territorial que debe confirmarse. Utilizá la recuperación autorizada.',reason);
+    const rows=await res.db.listCollection('ciudades');
+    const metadata=catalogRevisionMetadata267(admin,res.report,['ciudades']);
+    const versions=metadata.catalog_source_versions267,source=new Map(),prior=new Map();
+    for(const row of rows){
+     const id=String(row.id||'');
+     if(!id||id.includes('/')||row.ciudad_id&&String(row.ciudad_id)!==id||source.has(id)||!sourceStamp119(versions['ciudades/'+id]))throw fail('La fuente no confirmó todas las revisiones territoriales.','TERRITORY_CITY_REVISION_MISSING');
+     source.set(id,row);
+    }
+    for(const row of admin.ciudades){
+     const id=String(row.ciudad_id||row.id||'');
+     if(!id||row.id&&String(row.id)!==id||prior.has(id))throw fail('La copia territorial tiene identidades inconsistentes.','TERRITORY_SOURCE_DRIFT');
+     prior.set(id,row);
+    }
+    // No certificar un catálogo desactualizado con sellos de datos diferentes.
+    const comparable=(/** @type {GLDRecord228} */ row)=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='id'));
+    const live=[...source].filter(([,row])=>row.eliminada!==true);
+    if(live.length!==prior.size||live.some(([id,row])=>!prior.has(id)||!equal(comparable(row),comparable(prior.get(id)))))throw fail('La fuente y la copia territorial no coinciden. Utilizá la reconstrucción autorizada.','TERRITORY_SOURCE_DRIFT');
+    for(const [key,stamp] of Object.entries(admin.catalog_source_versions267||{})){
+     if(key.startsWith('ciudades/')&&sourceStamp119(stamp)&&(!sourceStamp119(versions[key])||sourceStamp119(versions[key])<sourceStamp119(stamp)))throw fail('No se confirmó una revisión territorial histórica.','TERRITORY_SOURCE_DRIFT');
+    }
+    const next={...this.snapshot,packets:{...packets,admin:{...admin,...metadata}}};
+    this.encode(next);await this.mark();this.persist(next);
+    res.report.status=200;
+   }catch(error){res.report.status=503;throw error;}
+   finally{
+    delete res.report.source_versions119;delete res.report.source_parents119;
+    res.report.consumption=consumption136(res.report);res.report.consumption.cloudflare.worker_requests=0;
+    console.log(JSON.stringify({...finishObservationV42(res.report),territory_authority_reason271:reason}));
+   }
+  }
   /** @param {{refs:{city:string,primary:boolean}[],writes:any[]}} body */
   async guardedCommit267(body){
    this.readSnapshot267();await this.recoverFence267();
-   if(!this.snapshotDurable267||this.snapshot.pending)throw httpError('La autoridad territorial requiere su preparación o recuperación autorizada.',503);
-   const admin=this.snapshot.packets?.admin,versions=admin?.catalog_source_versions267;
-   if(!Array.isArray(admin?.ciudades)||!Array.isArray(admin?.catalog_complete267)||!admin.catalog_complete267.includes('ciudades')||!versions||typeof versions!=='object')throw httpError('Falta preparar el catálogo territorial completo.',503);
+   if(this.snapshot.pending)throw Object.assign(httpError('La autoridad territorial tiene una operación pendiente de recuperación.',503),{code:'TERRITORY_ACTION_PENDING'});
    if(!Array.isArray(body.refs)||!body.refs.length||!Array.isArray(body.writes)||!body.writes.length||body.writes.length>500)throw httpError('Commit territorial inválido.',400);
    const prefix='projects/'+text(this.env.FIREBASE_PROJECT_ID)+'/databases/(default)/documents/';
    if(body.writes.some(w=>{const name=w?.update?.name||w?.delete;return typeof name!=='string'||!name.startsWith(prefix)||name.slice(prefix.length).startsWith('ciudades/');}))throw httpError('Commit territorial inválido.',400);
@@ -551,10 +605,14 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     if(typeof ref?.city!=='string'||!ref.city||ref.city.includes('/')||typeof ref.primary!=='boolean')throw httpError('Referencia territorial inválida.',400);
     refs.set(ref.city,refs.get(ref.city)===true||ref.primary);
    }
+   const gap=this.authorityGap271(refs);
+   if(gap)await this.recoverAuthority271(gap);
+   const remaining=this.authorityGap271(refs);
+   if(remaining)throw Object.assign(httpError('No se confirmó la autoridad territorial.',503),{code:remaining});
+   const admin=this.snapshot.packets.admin,versions=admin.catalog_source_versions267;
    for(const [city,primary] of refs){
     const row=admin.ciudades.find((/** @type {GLDRecord228} */ c)=>String(c.ciudad_id||c.id)===city);
     const stamp=versions['ciudades/'+city];
-    if(row&&!sourceStamp119(stamp)||stamp&&!sourceStamp119(stamp))throw httpError('Falta confirmar la revisión de la ciudad.',503);
     if(store.get('job:'+city)||row?.eliminacion_en_curso===true&&row.eliminada!==true||primary&&(row?.eliminada===true||!row&&sourceStamp119(stamp)))throw Object.assign(httpError('La ciudad se está eliminando o fue eliminada; no admite contenido nuevo.',409),{code:'CITY_DELETION_IN_PROGRESS'});
    }
    const headers={Authorization:'Bearer '+await token(/** @type {GLDFirestoreCredentials228} */ (this.env)),'Content-Type':'application/json'};
@@ -615,6 +673,7 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
    }catch(error){
     const proposed=errorStatus227(error),status=proposed!==undefined&&[400,401,403,409,503].includes(proposed)?proposed:503;
     if(res)res.report.status=status;
+    if(!res&&status===503&&new URL(request.url).hostname==='territory-commit.internal')console.warn(JSON.stringify({event:'gld_territory_commit_rejected271',worker_version:WORKER_VERSION,status,reason:errorCode227(error)||'TERRITORY_COMMIT_UNCONFIRMED',message:errorMessage227(error)}));
     return Response.json({status,result:{success:false,message:errorMessage227(error),...(errorCode227(error)?{code:errorCode227(error)}:{}),...(this.snapshot?.pending?{code:'TERRITORY_SYNC_PENDING',operation_pending:true}:{})},metrics:this.measured(),operations:res?.report.operations||{},kv:res?.report.kv||null});
    }
   });}
@@ -1340,13 +1399,7 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
  const policy=publicationPolicyV77(doc,context.rules,current);
  delete doc.administracion_publicacion;
  Object.assign(doc,policy,{aprobado:policy.estado_moderacion!=='PENDIENTE',declaracion_publicacion:{version:PUBLICATION_TERMS_V77,usuario_id:context.sid,fecha:now}});
- // Un cambio exclusivo de tipo no vuelve a escribir referencias territoriales ya
- // confirmadas. Conserva la matriz y los medios embebidos byte a byte; una nueva
- // cobertura, una relación sin preparar o una reactivación conserva el cerco.
- // La revisión del documento y la de cupos siguen en el mismo commit atómico.
- const existingScope=typeOnly&&Number(current.relaciones_version)===2&&Array.isArray(current.segmentacion)&&current.segmentacion.length>0&&Array.isArray(current.media)&&current.media.length>0&&GLD_BUSINESS143.equal(current.segmentacion,doc.segmentacion)&&GLD_BUSINESS143.equal(current.media,doc.media)&&current.estado===doc.estado&&(!gldPublicacionAdmisible206(doc)||gldPublicacionAdmisible206(current));
- const patch=existingScope?Object.fromEntries(Object.entries(doc).filter(([key,value])=>!GLD_BUSINESS143.equal(current[key],value))):doc;
- const [saved]=await publicityCommitV101(db,cache,aid,state,stateInfo.options,[{collection:'publicidades',id,patch,before:current,options:current?{updateTime:version.updateTime}:{mustNotExist:true}}]);
+ const [saved]=await publicityCommitV101(db,cache,aid,state,stateInfo.options,[{collection:'publicidades',id,patch:doc,before:current,options:current?{updateTime:version.updateTime}:{mustNotExist:true}}]);
  await syncPublicityPreparedV2({cache,publicityId:id,current,next:saved,media:doc.media,segmentacion,previousCities:[...new Set(oldSeg.map((/** @type {any} */ s)=>s.ciudad_id))]});
  if(gldPublicacionAdmisible206(saved)&&saved.estado_moderacion==='PUBLICADO'&&!saved.contenido_adulto){const item={collection:'publicidades',id,nombre:saved.titulo,ciudades:[...new Set(segmentacion.map(s=>s.ciudad_id))],anunciante_id:aid,fecha:now,publicacion:saved};await cache.put('publication:recent:v77:'+now.slice(0,10)+':publicidades:'+id,item,{expirationTtl:11*86400});await cache.put('publication:recent:latest:v77:publicidades:'+id,item,{expirationTtl:11*86400});}else await cache.put('publication:recent:latest:v77:publicidades:'+id,{retirado:true,collection:'publicidades',id},{expirationTtl:11*86400});
  return {success:true,publicidad_id:id,created:!current,updated:!!current,publicidad:saved,cambios_activos:publicityUsageV101(state,root)};
