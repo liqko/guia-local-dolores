@@ -60,7 +60,7 @@ const WORKER_VERSION = '270';
 /** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDSourceDb228,cache:GLDCachePort228,report:GLDHttpReport228}} GLDAdminRoute231 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
-/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'|'subscriberDirectory267'>>} GLDCachePort228 */
+/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'|'subscriberDirectory267'|'ensureGuideBaseInternal'>>} GLDCachePort228 */
 /** @typedef {{sids?:string[],aids?:string[]}} GLDRelationRevocation155 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'> & Partial<Pick<ReturnType<typeof createDb>,'getVersionedMany'>> & {publicationRelations267?:(collection:string,id:string)=>Promise<GLDRecord228[]>} & {[K in 'patch'|'delete'|'commitPatches']:(...args:[...Parameters<ReturnType<typeof createDb>[K]>,revoke?:GLDRelationRevocation155])=>ReturnType<ReturnType<typeof createDb>[K]>}} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
@@ -3104,7 +3104,7 @@ async function getActivitiesCityV2({ cache, cityId, at=Date.now(),visibilityOnly
     const aid=text16(row.anunciante_id||row.id_anunciante);if(!aid)return row;
     if(!publishers.has(aid))publishers.set(aid,(async()=>{
       const guide=await cache.get('guide:advertiser:v2:'+aid);
-      return guide?.template||guide?.cards?.[0]||(await cache.get('panel:record:v53:anunciantes:'+encodeURIComponent(aid)))?.data;
+      return guide?.template||guide?.cards?.[0];
     })());
     const source=await publishers.get(aid);
     return source?{...row,anunciante_nombre:text16(source.nombre||row.anunciante_nombre),logo_anunciante:text16(source.logo||source.logo_url||'')}:row;
@@ -12967,25 +12967,6 @@ async function superadminLoginV2({ env, db, body }) {
   };
 }
 
-// reconstruccion/worker/modules/superadmin-dashboard-v2.js
-/** @param {{cache:Pick<GLDCachePort228,'get'>}} options */
-async function superadminDashboardV2({ cache }) {
-  const [adv, sub, territory] = await Promise.all([
-    cache.get(ADMIN_ADVERTISERS_KEY),
-    cache.get(ADMIN_SUBSCRIBERS_KEY),
-    cache.get("territorio:admin:v1")
-  ]);
-  return {
-    success: true,
-    resumen: {
-      suscriptores: sub && Array.isArray(sub.results) ? sub.results.length : 0,
-      anunciantes: adv && Array.isArray(adv.results) ? adv.results.length : 0,
-      ciudades: territory && Array.isArray(territory.ciudades) ? territory.ciudades.length : 0
-    },
-    source: "kv"
-  };
-}
-
 /** @param {Parameters<typeof routeAdminV9>[0] & {db:Parameters<typeof superadminLoginV2>[0]['db']}} ctx */
 async function routeAdminV10(ctx) {
   const { path, request: request2, env, db, cache } = ctx;
@@ -14530,7 +14511,6 @@ const queryKey=(/** @type {string} */ c,/** @type {unknown} */ v,/** @type {stri
 const matchesField=(c,field)=>{const entry=Object.hasOwn(fields,c)?fields[c]:undefined;return Array.isArray(entry)?entry.includes(field):entry===field;};
 /** @param {string} field */
 function trackedQueryValue130(field,/** @type {unknown} */ value){if(field==='estado_moderacion')return value==='PENDIENTE'||value==='REVISION';if(field==='revision_adulto')return value==='PENDIENTE';if(field==='aprobado')return value===false;return true;}
-const advertiserKey=(/** @type {unknown} */ id)=>'panel:record:v53:anunciantes:'+encodeURIComponent(text(id));
 const docKey=(/** @type {unknown} */ id)=>'panel:record:v48:publicidad_cambios:'+encodeURIComponent(text(id));
 /**
  * @typedef {Pick<GLDSourceDb228,'get'|'queryEqual'|'patch'|'delete'|'commitPatches'|'publicationRelations267'> & {panelAdministration?:(aid:string)=>Promise<(GLDAdvertiserFeatures231 & GLDRecord228)|null>,flushLoginCache?:()=>Promise<void>,subscriberRelations?:(sid:string)=>Promise<GLDRecord228[]>,privateRecordAuthority267?:boolean}} GLDPanelSource231
@@ -14606,7 +14586,11 @@ function withPanelCacheV48(db,env,report){
     async function directGet(){const row=await db.get(c,id);if(fields[c])known.set(itemKey,copy(row));return row;}
 
     if(c==='anunciantes_administracion'&&db.panelAdministration)return db.panelAdministration(id);
-    if(!['publicidad_cambios','anunciantes'].includes(c))return directGet();
+    if(c==='anunciantes'&&env.GLD_PUBLIC_CACHE){
+      const packet=await readCommerceMaster(id);
+      return packet?.advertiser?.datos??null;
+    }
+    if(c!=='publicidad_cambios')return directGet();
     if(c==='publicidad_cambios'){
       const match=text(id).match(/^(.*)_(\d{4}-\d{2}-\d{2})$/);
       if(match){
@@ -14620,11 +14604,11 @@ function withPanelCacheV48(db,env,report){
         return data;
       }
     }
-    const key=c==='anunciantes'?advertiserKey(id):docKey(id);if(records.has(key))return copy(records.get(key));
+    const key=docKey(id);if(records.has(key))return copy(records.get(key));
     const hit=await read(key);if(report)(report.cache_checks??=[]).push({collection:c,cache:"panel-record",result:hit?"hit":"miss"});if(hit)return copy(hit.data);
     const data=await db.get(c,id);await optionalSave(key,{data});return data;
   }
-  const advertiserLists116=['anunciantes_sedes','eventos','actividades','promos','publicidades','farmacias_ciclos'];
+  const advertiserLists116=['eventos','actividades','promos','publicidades','farmacias_ciclos'];
   const initialized116=new Set();
   async function prepareNewAdvertiserPanels116(/** @type {string} */ id){
     id=text(id);if(!id||initialized116.has(id))return;initialized116.add(id);
@@ -14643,6 +14627,10 @@ function withPanelCacheV48(db,env,report){
     if(inboxPending267(c,old)||inboxPending267(c,row)||inboxChanges267.has(c+'/'+id))inboxChanges267.set(c+'/'+id,{c,id,row});
     directoryChanges102.set(c+'/'+id,{c,id,row,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
       ownerContactChanged:c==='suscriptores'&&['nombre','mail','whatsapp','telefono'].some(k=>old?.[k]!==row?.[k])});
+    if(c==='anunciantes_sedes'&&db.publicationRelations267){
+      known.set(c+'/'+text(id),copy(row));
+      return;
+    }
     const entry=fields[c];if(!entry)return;
     for(const field of (Array.isArray(entry)?entry:[entry])){
       const prior=text(old?.[field]),next=text(row?.[field]);
@@ -14651,7 +14639,9 @@ function withPanelCacheV48(db,env,report){
     }
     known.set(c+'/'+text(id),copy(row));
   }
-async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){if(db.privateRecordAuthority267&&(PUBLICATION_RECORDS267.has(c)||SUPPORT_SOURCE267.has(c))){const rows=await db.queryEqual(c,field,value,501);if(rows.length>500)throw httpError('La capacidad requiere una consulta completa.',503);return rows;}const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;}
+async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value){
+    if(db.publicationRelations267&&PUBLICATION_RELATIONS267.get(c)?.[1]===field)return panelQuery(c,field,value);
+    if(db.privateRecordAuthority267&&(PUBLICATION_RECORDS267.has(c)||SUPPORT_SOURCE267.has(c))){const rows=await db.queryEqual(c,field,value,501);if(rows.length>500)throw httpError('La capacidad requiere una consulta completa.',503);return rows;}const key=queryKey(c,value,field);const packet=await read(key);return Array.isArray(packet?.data)?copy(await merge(key,packet,await read(key+':changes'))):null;}
   async function flush(){
     const affected=new Set();
     for(const [key,change]of changes){affected.add(change.key);try{await requiredSave(key,{version:48,...change});}catch(error){if(kv?.delete)await kv.delete(change.key);throw error;}}
@@ -14754,7 +14744,6 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     prepareNewAdvertiserPanels116,
     repairPanelGuide132(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228|null|undefined} */ before,/** @type {GLDRecord228|null|undefined} */ row){
       queue(c,id,before,row);
-      if(c==='anunciantes')records.set(advertiserKey(id),row);
     },
 
     /**
@@ -14765,7 +14754,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     async commitPatches(/** @type {any[]} */ entries){
       for(const e of entries){const newEmploymentCycle=e.collection==='empleos'&&e.before&&e.patch?.empleo_id!==e.before.empleo_id&&e.patch?.owner_id===e.before.owner_id&&e.patch?.owner_type===e.before.owner_type&&e.patch?.revision_definitiva===false&&Date.parse(e.before.hasta)<=Date.now();if(!newEmploymentCycle&&!e.remove&&e.before&&(e.before.revision_definitiva||directoryState102(e.before)==='RECHAZADA'&&await createCache(env).get('review:closed:v102:'+e.collection+':'+e.id)))throw httpError('La publicación está bloqueada por una revisión definitiva.',403);}
       const result=await db.commitPatches(entries);
-      for(let i=0;i<entries.length;i++){const e=entries[i];queue(e.collection,e.id,e.before||null,result[i]);if(e.collection==='anunciantes')records.set(advertiserKey(e.id),result[i]);}
+      for(let i=0;i<entries.length;i++){const e=entries[i];queue(e.collection,e.id,e.before||null,result[i]);}
       return result;
     },
     /**
@@ -14787,17 +14776,17 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
       const old=await beforeMutation(c,id,options);
       const removingFreeReceipt=options.quotaReceiptOnly===true&&c==='eventos'&&patch.eliminado===true&&patch.estado==='ELIMINADO'&&patch.nivel==='FREE'&&patch.pausado===true;
       if(options[PUBLICATION_AUTHORITY_WRITE]!==true&&!removingFreeReceipt&&(old?.revision_definitiva||old&&directoryState102(old)==='RECHAZADA'&&await createCache(env).get('review:closed:v102:'+c+':'+id)))throw httpError('La publicación está bloqueada por una revisión definitiva.',403);
-      if(['publicidad_cambios','anunciantes'].includes(c)&&kv?.delete)await kv.delete(c==='anunciantes'?advertiserKey(id):docKey(id));
+      if(c==='publicidad_cambios'&&kv?.delete)await kv.delete(docKey(id));
       const row=await db.patch(c,id,patch,options);queue(c,id,old,{...old,...patch,...row,id:text(id)});
       if(c==='anunciantes'&&options.newDocument)await prepareNewAdvertiserPanels116(id);
-      if(['publicidad_cambios','anunciantes'].includes(c))records.set(c==='anunciantes'?advertiserKey(id):docKey(id),row||{...patch,id:text(id)});
+      if(c==='publicidad_cambios')records.set(docKey(id),row||{...patch,id:text(id)});
       return row;
     },
     async delete(/** @type {string} */ c,/** @type {string} */ id,options={}){
       const old=await beforeMutation(c,id,options);
-      if(['publicidad_cambios','anunciantes'].includes(c)&&kv?.delete)await kv.delete(c==='anunciantes'?advertiserKey(id):docKey(id));
+      if(c==='publicidad_cambios'&&kv?.delete)await kv.delete(docKey(id));
       const result=await db.delete(c,id,options);queue(c,id,old,null);
-      if(['publicidad_cambios','anunciantes'].includes(c))records.set(c==='anunciantes'?advertiserKey(id):docKey(id),null);
+      if(c==='publicidad_cambios')records.set(docKey(id),null);
       return result;
     }
   };
@@ -19756,6 +19745,7 @@ async function stageAdvertiserSaveInternal(db,cache,operation){
   async put(/** @type {string} */ key,value,options){cacheReads.delete(key);cacheChanges.set(key,{value:structuredClone(value),options});},
   async del(/** @type {string} */ key){cacheReads.delete(key);cacheChanges.set(key,{deleted:true});}
  };
+ if(cache.ensureGuideBaseInternal)stagedCache.ensureGuideBaseInternal=aid=>ensureGuideBaseFromPrivateInternal({db:stagedDb,cache:stagedCache,advertiserId:aid});
  const result=await operation(stagedDb,stagedCache);
  if(pending.size>100)throw httpError('La ficha tiene demasiados cambios juntos. Guardá hasta 100 registros por vez.',400);
  if(pending.size)await db.commitPatches([...pending.values()]);
@@ -20189,7 +20179,8 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
    const scoped=requestCache121(observeKv117(this.env,report),report);
    const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
    const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report);
-   response=await commercePanelDataV3({db,advertiserId:aid,catalogs:{}});
+   const reader=db.panelReadDb();
+   response=await commercePanelDataV3({db:{...reader,get:(c,id)=>c==='anunciantes'?source.get(c,id):reader.get(c,id)},advertiserId:aid,catalogs:{}});
    await db.flushLoginCache();
   }
   if(!validCommerceMaster268(response,aid))throw httpError('No se confirmó una copia comercial íntegra.',503);

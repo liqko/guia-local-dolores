@@ -112,8 +112,12 @@ try{
  const beforeAdmin=structuredClone(rows.get('anunciantes_administracion/A')),beforeProfile=structuredClone(rows.get('anunciantes/A'));
  let bad=await as('admin','/superadmin/advertisers/A/save',{commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:9}}},profile:{revision_perfil:'bad',pet:true}});
  assert.equal(bad.r.status,409);assert.deepEqual(rows.get('anunciantes_administracion/A'),beforeAdmin);assert.deepEqual(rows.get('anunciantes/A'),beforeProfile);
+ const beforeSave270={...physical};
  const applied267=await ok('admin','/superadmin/advertisers/A/save',{commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:9}}},profile:{revision_perfil:g.revision_perfil,pet:true},sedes:[{sede_id:'SED',revision_sede:g.revision_sedes.SED,actividad_ids:['ACT']} ]});
  assert.deepEqual(applied267.calls.filter(call=>['GET','query'].includes(call.op)),[]);
+ assert.equal(physical.put-beforeSave270.put,1,'Una única proyección de Guía para ficha y sede');
+ assert.equal(physical.delete-beforeSave270.delete,0,'La autoridad SQLite no invalida duplicados KV');
+ assert.equal(physical.get-beforeSave270.get,4,'Reglas, territorio, catálogo y base de Guía');
  const immediate267=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
  const updated267=await immediate267.json();
  assert.equal(updated267.administracion.funcionalidades_config.EVENTOS.cantidad,9);
