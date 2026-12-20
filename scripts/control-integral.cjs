@@ -34,7 +34,7 @@ const groups = {
     ['Publicidad 264: estructura, guardado y reapertura de configuración por tipo','node',['tests/publicidad149/browser.cjs','--estructura264']],
     ['Publicidad 265: editor contractual, guardado diferencial y concurrencia','node',['tests/publicidad149/browser.cjs','--contrato265']],
     ['Dictado: seis montajes reales, DOM, recuperación y solicitudes en navegador aislado','node',['tests/browser/voz-busqueda.cjs']],
-    ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs']],
+    ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/ciudad-etiqueta.js"],"verified":{"tests/browser/territorio-altas.cjs":"337ff7b20f331df20aafcfbd153162ba7ecf2d00","tests/efemerides140/fixture.mjs":"08b3a1fb694a4200309c5858f8cb2825e9d81a72","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Efemérides: configuración, calendario, filtros y editor adaptable','node',['tests/browser/efemerides-interfaces.cjs']],
     ['Imágenes fallidas en tarjetas de Usuario','node',['tests/browser/tarjetas-imagenes-fallidas.cjs']],
     ['Tarjetas y acciones de Eventos VIP','node',['tests/browser/eventos-vip-tarjetas.cjs']],
