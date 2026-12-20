@@ -1,3 +1,11 @@
+## 20/12/2026 — Usuario · publicación visual CERRADA
+
+- Main de publicación `71c8fa1fd49b46608ae8f30d5e234557c1fd901f`. [Hosting 50620123705](https://github.com/liqko/guia-local-dolores/actions/runs/50620123705) SUCCESS. Usuario 3/3, Anunciante 3/3, Administrador 4/4, navegador 15/15, compartido 6/6. Territorio no afectado por este alcance; su discrepancia 12/9 queda pendiente para el control territorial real. No se repitieron manualmente controles aprobados.
+- Firebase activó versión `4a90efddcdd070cf` a las 08:41 ART, sobre `9c58c84bf72c613c`: exclusivamente apariencia.js, carcasa.html, inicio.html, nosotros.html, suscriptores.html y derivado inmutable `0fc1e30e9c9acfad9948-apariencia.js` generado por el publicador existente. Se preservaron hashes activos ajenos; corte, SEO y publicación de datos omitidos. Worker 269 y Publicidad intactos.
+- Comprobación pública real de Carcasa/Eventos SUCCESS: apertura una confirmación y un paquete; recarga una confirmación sin descarga de paquete; navegación, filtro y reapertura de Eventos sin solicitudes Worker. Sin errores registrados en esas acciones.
+- [Comprobación visual en Chromium sobre Hosting real 50620652202](https://github.com/liqko/guia-local-dolores/actions/runs/50620652202) SUCCESS: Inicio y Nuestro ecosistema en automático oscuro/claro; contrastes medidos 4,80:1 a 11,26:1. Aviso Carcasa fondo #F1EE8D, texto #203038, acciones #ED9E77 y #53A6A9, en ambos modos. Con sesión ficticia exclusivamente local del navegador, el código publicado oculta «Agregar a favoritas» cuando el marcador confirma pertenencia y lo muestra cuando no; sin autenticación ni escrituras de cuenta real (solicitudes distintas de GET/HEAD bloqueadas). Fuente publicada de Suscriptores contiene el marcador de pertenencia. No se afirma ensayo autenticado sobre la cuenta del titular. Workflow aislado restaurado.
+- Cierre de publicación visual confirmado. No incluye los pendientes históricos de GH, Publicidad ni el control de consumo territorial.
+
 ## 20/12/2026 — Usuario · desbloqueo focal de navegador y publicación selectiva autorizada
 
 - Base 6c080690, Worker 269 sin modificación. Ejecución 50555860571: Usuario 3/3, Anunciante 3/3, Administrador 4/4, navegador 14/16. Dos controles pendientes, no se rehacen los cinco archivos de Usuario.
