@@ -3223,7 +3223,11 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           return String(value??'').toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
         }
         function gldPlanBusqueda_(query,rows){
-          const clean=gldNormalizarTermino_(query).replace(/^(?:(?:hola|buen dia|buenas tardes|buenas noches|por favor|quiero|quisiera|necesito|busco|buscar|encontrar|encontrame|mostrame|donde hay|donde puedo|conseguir|un|una|unos|unas|el|la|los|las)\b\s*)+/,'').replace(/\s+por favor$/,'').trim();
+          // Quitar sólo fórmulas conversacionales delimitadas; los términos del catálogo
+          // y las palabras desconocidas siguen siendo criterios de búsqueda, no sugerencias.
+          const clean=gldNormalizarTermino_(query)
+            .replace(/^(?:(?:hola|buen dia|buenos dias|buenas tardes|buenas noches|disculpame la molestia|disculpa la molestia|perdon por la molestia|disculpeme la molestia|por favor|me gustaria|me podrias|me podes|podrias|podes|puedes|estoy buscando|quiero|quisiera|necesito|busco|buscar|buscame|encontrar|encontrame|mostrame|donde hay|donde puedo|donde encuentro|conseguir|un|una|unos|unas|el|la|los|las)\b\s*)+/,'')
+            .replace(/(?:\s+(?:por favor|muchas gracias|gracias))+$/,'').trim();
           if(!clean)return [];
           const index=new Map();
           for(const row of rows||[]){
@@ -3250,7 +3254,8 @@ try{const saved=JSON.parse(localStorage.getItem(CITY_CONTEXT_KEY)||'null');if(sa
           const nivel=Number(item.nivel);
           const visible={...item,sedes:sede?[sede]:[],
             ...(sede?{actividades_clave:sede.relaciones?.actividades||[],acciones:sede.relaciones?.acciones||[],nodos:sede.relaciones?.nodos||[]}: {})};
-          const content=' '+gldNormalizarTermino_(textoGlobalItem(visible))+' ';
+          // Una ficha sin sedes conserva su ciudad pública; con sede sólo se usa esa sede.
+          const content=' '+gldNormalizarTermino_([textoGlobalItem(visible),!sede?visible.ciudad:''].filter(Boolean).join(' '))+' ';
           const has=value=>content.includes(' '+value+' ');
           const hasPartial=value=>content.includes(value);
           const declared=new Set(String(sede?.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean));
