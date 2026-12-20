@@ -164,12 +164,15 @@ const report=[];
     const {setupRoles192}=await import('../observabilidad/access-fixture201.mjs');
     const {source}=await import('../observabilidad/worker-source.mjs');
     const api=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {ownerTeamRoute159,subscriberLoginV2,requestDb119,withPrivateCacheV46,issue2,issueSession,subscriberSession,roleRoutes155,roleActor192,advertiserActionGate155};').toString('base64'));
-    const cleanup=[],h=setupRoles192({after:fn=>cleanup.push(fn)},api);
+    const cleanup=[],h=setupRoles192({after:fn=>cleanup.push(fn)},api,true);
     const owner={id:'O',suscriptor_id:'O',anunciante_id:'X',rol:'PROPIETARIO',activo:true};
     h.rows.anunciantes.set('X',{id:'X',nombre:'Local'});
     h.rows.anunciantes_administracion.set('X',{id:'X',funcionalidades:'EVENTOS',revision_titularidad:'r1'});
     h.rows.suscriptor_anunciante.set('O',owner);
+    // El Worker vigente exige sellos de fuente y autoridad de asignaciones
+    // preparados antes de abrir las sesiones de ensayo.
     await h.sourceDb.prepareRelationshipAuthority192();
+    await api.roleActor192(h.env,{kind:'prepare-authorization',legacy267:true});
     const auth=token=>({Authorization:'Bearer '+token,'Content-Type':'application/json'});
     const principal=await api.issue2(h.env,{sid:'P',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0});
     const url=new URL(fixtureOrigin+'/superadmin/roles');
