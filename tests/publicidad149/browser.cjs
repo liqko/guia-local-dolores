@@ -332,7 +332,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
   await page.evaluate(()=>{
    sesion={id:'A',nivel:5};
    document.querySelectorAll('.panel').forEach(x=>x.style.display='none');document.getElementById('panel-dashboard').style.display='block';document.querySelectorAll('.hidden-panel').forEach(x=>x.style.display='none');const panel=document.getElementById('publicidad-panel');panel.classList.remove('hidden-panel');panel.style.display='block';
-   publicidadState={config:{reglas_version:147,posiciones:3,activas_max:5,ciudades_sin_limite:true,ubicaciones_ids:['U','E'],permite_imagen:true,permite_carrusel:true,permite_short:true,modalidad:'DIARIA',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14'},cupo:{activas:0,activas_max:5,guardadas:0},ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36.31,longitud:-57.68},{ciudad_id:'C',ciudad_visible:'Castelli',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36,longitud:-57.8}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'},{ubicacion_id:'E',modulo:'EVENTOS'},{ubicacion_id:'P',modulo:'PROMOCIONES'}],categorias:[],publicidades:[],loaded:true};
+   publicidadState={config:{habilitada:true,reglas_version:147,posiciones:3,activas_max:5,ciudades_sin_limite:true,ubicaciones_ids:['U','E'],permite_imagen:true,permite_carrusel:true,permite_short:true,modalidad:'DIARIA',vigente_desde:'2026-11-01',vigente_hasta:'2026-11-14'},cupo:{activas:0,activas_max:5,guardadas:0},ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36.31,longitud:-57.68},{ciudad_id:'C',ciudad_visible:'Castelli',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36,longitud:-57.8}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'},{ubicacion_id:'E',modulo:'EVENTOS'},{ubicacion_id:'P',modulo:'PROMOCIONES'}],categorias:[],publicidades:[],loaded:true};
    document.body.replaceChildren(panel);
    pubUiFormatos_();pubUiReset_();initPublicidadUI_();
   });
@@ -362,8 +362,16 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
    let sent=0;postJson=async()=>{sent++;throw Error('No debe enviarse');};
    const row={publicidad_id:'P147',nombre_interno:'',titulo:'Zungas',formato:'IMAGEN',tags:['zunga'],media:[{url:'https://example.invalid/ad.jpg'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_key:'U:GENERAL'}],estado:'ACTIVA'};
    pubUiEditar_(row);document.getElementById('pub-guardar').click();await new Promise(r=>setTimeout(r,10));
-   return {sent,message:document.getElementById('publicidad-msg').textContent};
-  });assert.equal(noop.sent,0);assert(noop.message.includes('No hay cambios'));
+   const message=document.getElementById('publicidad-msg').textContent;
+   const original=buildPublicidadPayloadFromForm_();
+   pubUiDuplicar_(row);
+   return {sent,message,original,copy:buildPublicidadPayloadFromForm_(),id:row.publicidad_id};
+  });
+  assert.equal(noop.id,'P147');
+  const {matriz_copia,...copy}=noop.copy;
+  assert.equal(matriz_copia.length,1);
+  assert.deepEqual(copy,{...noop.original,publicidad_id:''});
+  assert.equal(noop.sent,0);assert(noop.message.includes('No hay cambios'));
   const legacy=await page.evaluate(()=>{
    publicidadState.config.reglas_version=101;
    publicidadState.ciudades[0].provincia_id='BA';publicidadState.ciudades[0].provincia_visible='Buenos Aires';
