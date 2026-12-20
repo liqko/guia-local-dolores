@@ -30,29 +30,26 @@ export async function prepareRelationsFixture192(env){
 
 // El REST de Firestore acepta tanto microsegundos como nanosegundos equivalentes.
 export const stamp267=value=>value.replace(/(\.\d{6})000Z$/,'$1Z');
-export async function prepareAdvertiserFixture267(env,aid){
+export async function prepareAdvertiserFixture267(env,...aids){
  await prepareRelationsFixture192(env);
  const roles=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
- for(const kind of ['prepare-status267','prepare-publication-relations267','prepare-publication-records267','prepare-support267']){
-  const res=await roles.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind})}));
-  if(!res.ok)throw Error(await res.text());
+ // Prepare the same authorities as the production maintenance contract,
+ // without preparing any other advertiser's detail/master.
+ for(const kind of ['prepare-authorization','prepare-status267','prepare-publication-relations267','prepare-publication-records267']){
+  const res=await roles.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind,...(kind==='prepare-authorization'?{legacy267:true}:{})})}));
+  const result=await res.json();
+  if(!res.ok||result.value?.ready!==true)throw Error('Autoridad de ensayo '+kind+' no preparada: '+JSON.stringify(result));
  }
- const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
- for(const op of ['commerce-master-prepare209','gh-detail-prepare204']){
-  const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid})}));
-  if(!res.ok)throw Error(await res.text());
+ const daily=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1'));
+ const directory=await daily.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'prepare-current267'})}));
+ const confirmed=await directory.json();
+ if(!directory.ok||confirmed.value?.success!==true)throw Error('Edición privada de ensayo no preparada: '+JSON.stringify(confirmed));
+ for(const aid of aids){
+  const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
+  for(const op of ['gh-detail-prepare204','commerce-master-prepare209']){
+   const res=await actor.fetch(new Request('https://commerce-master.internal/',{method:'POST',body:JSON.stringify({op,aid,ensure:true})}));
+   const result=await res.json();
+   if(!res.ok||(op==='gh-detail-prepare204'?result.detail?.success!==true:result.response?.success!==true))throw Error('Ficha de ensayo '+aid+' '+op+' no preparada: '+JSON.stringify(result));
+  }
  }
-}
-
-// Simula la edición ya confirmada antes de abrir una ficha.
-export async function prepareDirectoryFixture269(env,rows){
- const actor=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1');
- await actor.fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'advertisers'})}));
- const q=(sql,...args)=>actor.state.storage.sql.exec(sql,...args);
- const advertisers=[...rows].filter(([k])=>k.startsWith('anunciantes/')).map(([,v])=>v);
- const people=[...rows].filter(([k])=>k.startsWith('suscriptores/')).map(([,v])=>v);
- const head={corte:1,layout267:1,preparado:true,admin:{resumen:{anunciantes:advertisers.length,suscriptores:people.length}}};
- q('INSERT INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,1)',1,JSON.stringify(head));
- for(const a of advertisers)q('INSERT INTO gh_advertisers267(id,value) VALUES(?,?)',a.id,JSON.stringify(a));
- for(const a of people)q('INSERT INTO gh_directory267(id,value,stamp) VALUES(?,?,1)',a.id,JSON.stringify(a));
 }

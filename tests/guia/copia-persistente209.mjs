@@ -5,7 +5,7 @@ const hasConfirmedDistribution=true; // Contrato vigente, independiente del núm
 import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {sqliteNamespace,prepareDirectoryFixture269,prepareAdvertiserFixture267,stamp267} from './sqlite-namespace.mjs';
+import {sqliteNamespace,prepareAdvertiserFixture267,stamp267} from './sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -23,7 +23,8 @@ seed('publicidad_segmentacion','G',{publicidad_id:'P',segmentacion_id:'G',ciudad
 seed('anunciantes_sedes','SED',{anunciante_id:'A',ciudad_id:'D',sede_id:'SED'});
 seed('farmacias_ciclos','C',{anunciante_id:'A',ciclo_id:'C',nombre:'Ciclo',ciudad_id:'D',fecha_inicio:'2026-10-07',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true});
 seed('farmacias_ciclo_sedes','F',{ciclo_id:'C',sede_id:'SED'});
-values.set('territorio:public:v1',JSON.stringify({version:1,ciudades:[{ciudad_id:'D',ciudad_visible:'DOLORES'}]}));
+const territoryFixture={version:1,paises:[{pais_id:'AR',nombre:'Argentina',activo:true}],provincias:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires',activo:true}],ciudades:[{ciudad_id:'D',pais_id:'AR',provincia_id:'BA',ciudad_visible:'DOLORES',activo:true}]};
+for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territoryFixture));
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'}]}));
 values.set('farmacias:city:v2:D',JSON.stringify({turnos:[]}));
 values.set('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),estado:'ACTIVA',media:[rows.get('publicidad_media/M')],segmentacion:[rows.get('publicidad_segmentacion/G')]}]}));
@@ -97,8 +98,7 @@ try{
  seed('anunciantes_administracion','FIRST',{nivel:3});
  const ids=Array.from({length:7},(_,i)=>'MIG-'+i);
  for(const aid of ids){seed('anunciantes',aid,{anunciante_id:aid,nombre:aid});seed('anunciantes_administracion',aid,{nivel:4});}
- await prepareDirectoryFixture269(env,rows);
- await prepareAdvertiserFixture267(env,'A');
+ await prepareAdvertiserFixture267(env,'A','B');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const terms=await ok('owner','/advertiser/terms');await ok('owner','/advertiser/terms',{aceptada:true,version:terms.j.actual?.version||terms.j.terms?.version||'2026-10-11',hash:terms.j.actual?.hash||terms.j.terms?.hash});
  const gh=()=>ok('admin','/superadmin/advertisers/A'),owner=()=>ok('owner','/commerce?action=anunciante&advertiserId=A');
@@ -198,7 +198,7 @@ try{
  assert.equal(firstReady.status,200);assert.equal((await firstReady.json()).response.advertiser.datos.nombre,'Primera copia');
  // Install-time migration uses only the existing index, in resumable batches.
 
- const indexed=[...ids,'A','B','FIRST'];
+ const expectedMigrationIds=['A','B','FIRST',...ids];
  const background=[],beforeKick=allOperations.length;
  const kick=await worker.fetch(new Request('https://test.invalid/'),env,{waitUntil:promise=>background.push(promise)});
  assert.equal(kick.status,200);await Promise.all(background);
@@ -206,21 +206,22 @@ try{
  await env.GLD_PUBLIC_CACHE.runAlarms();
  let checkpoint=await env.GLD_PUBLIC_CACHE.stored('commerce-migration-v209','commerce-migration209');
  assert.equal(checkpoint.cursor,5);assert.equal(checkpoint.done,false);
+ assert.deepEqual([...checkpoint.ids].sort(),expectedMigrationIds.slice().sort());
  let interrupted=false;
  env.GLD_PUBLIC_CACHE.failSql=sql=>!interrupted&&sql.startsWith('INSERT INTO commerce_master209')?(interrupted=true):false;
  await env.GLD_PUBLIC_CACHE.runAlarms();
  checkpoint=await env.GLD_PUBLIC_CACHE.stored('commerce-migration-v209','commerce-migration209');
  assert.equal(interrupted,true);assert.equal(checkpoint.cursor,5);assert.equal(checkpoint.done,false);
- env.GLD_PUBLIC_CACHE.failSql=null;env.GLD_PUBLIC_CACHE.evict('commerce-migration-v209');env.GLD_PUBLIC_CACHE.evict('guide-save-v132:MIG-5');
+ env.GLD_PUBLIC_CACHE.failSql=null;env.GLD_PUBLIC_CACHE.evict('commerce-migration-v209');env.GLD_PUBLIC_CACHE.evict('guide-save-v132:'+checkpoint.ids[checkpoint.cursor]);
  await env.GLD_PUBLIC_CACHE.runAlarms();
  checkpoint=await env.GLD_PUBLIC_CACHE.stored('commerce-migration-v209','commerce-migration209');
- assert.equal(checkpoint.cursor,indexed.length);assert.equal(checkpoint.done,true);
+ assert.equal(checkpoint.cursor,expectedMigrationIds.length);assert.equal(checkpoint.done,true);
  const afterMigration=allOperations.length,physicalAfter={...physical};
  const migrationActor=env.GLD_PUBLIC_CACHE.get('commerce-migration-v209');
  await migrationActor.fetch(new Request('https://migration.internal/',{method:'POST',body:JSON.stringify({op:'commerce-migration-start209'})}));
  await env.GLD_PUBLIC_CACHE.runAlarms();
  assert.equal(allOperations.length,afterMigration);assert.deepEqual(physical,physicalAfter,'Completed migration must not rescan the index or sources');
- for(const aid of indexed){const response=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid})}));assert.equal(response.status,200);}
+ for(const aid of ids){const response=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid})}));assert.equal(response.status,200);}
  assert.equal(allOperations.length,afterMigration);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');

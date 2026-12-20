@@ -7,7 +7,6 @@ on:
       - "tests/**"
       - "docs/**"
       - "worker/**"
-      - "scripts/control-integral.cjs"
       - ".github/workflows/control-integral.yml"
       - ".github/workflows/firebase-hosting-merge.yml"
       - ".github/workflows/firebase-hosting-cleanup.yml"
@@ -136,11 +135,9 @@ jobs:
           set -euo pipefail
           base=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
           files=$(git log -1 --format='%(trailers:key=GLD-Hosting-Files,valueonly,unfold)' "$GITHUB_SHA")
-          if [[ -n "$base" && -n "$files" ]]; then
-            areas=$(node scripts/control-integral.cjs --groups "$files")
-          else
-            areas=$(node scripts/control-integral.cjs --groups)
-          fi
+          export GLD_CONTROL_HOSTING_BASE="$base"
+          export GLD_CONTROL_HOSTING_FILES="$files"
+          areas=$(node scripts/control-integral.cjs --groups)
           test -n "$areas"
           for area in $areas; do
             node scripts/control-integral.cjs "$area"
@@ -179,12 +176,6 @@ jobs:
           [[ "$files" =~ ^/plataforma/[a-zA-Z0-9._/-]+(,/plataforma/[a-zA-Z0-9._/-]+)*$ ]]
           if [[ "$base" == active ]]; then echo "base=active" >> "$GITHUB_OUTPUT"; else echo "base=sites/anunciantes-guialocal/versions/$base" >> "$GITHUB_OUTPUT"; fi
           echo "files=$files" >> "$GITHUB_OUTPUT"
-      - name: Verificar integridad de las páginas antes de publicar
-        if: github.event_name == 'push'
-        run: |
-          node tests/publication-integrity.mjs
-          node tests/ciudades-gestion/run.mjs
-          node --test tests/public-territory.test.mjs tests/paquete-ciudad.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/publicacion-generica.test.mjs tests/empleo-publico-local.test.cjs tests/eventos/vencimiento-corte.test.cjs tests/ciudades-gestion/delete146.test.mjs tests/farmacias/autorizacion-ciudades.test.cjs
       - name: Preparar exclusivamente archivos de plataforma para Hosting
         if: github.event_name == 'push'
         run: |
@@ -261,21 +252,42 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           export GLD_HOSTING_PLAN="$RUNNER_TEMP/gld-hosting-base.json"
           node scripts/desplegar-hosting.mjs hosting-public data
-      - name: Publicar el bloque aislado conservando los hashes activos
+      - name: Preparar y verificar las dependencias reales del bloque aislado
         if: steps.bloque.outputs.base != ''
+        id: bloque_verificado
+        env:
+          GLD_CONTROL_BASE: ${{ github.event.before }}
+          GLD_CONTROL_HOSTING_FILES: ${{ steps.bloque.outputs.files }}
+          GLD_CHROME: /usr/bin/google-chrome
+          CHROME_PATH: /usr/bin/google-chrome
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/gld-hosting-overlay"
+          export GLD_CONTROL_HOSTING_BASE=$(git log -1 --format='%(trailers:key=GLD-Hosting-Base,valueonly,unfold)' "$GITHUB_SHA")
+          export GLD_CONTROL_PREVIOUS_HOSTING_FILES="$GLD_CONTROL_HOSTING_FILES"
+          export GLD_CONTROL_VERSIONED="$RUNNER_TEMP/gld-versioned.json"
+          expanded=$(node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_CONTROL_HOSTING_FILES" "$GLD_CONTROL_VERSIONED")
+          export GLD_CONTROL_HOSTING_FILES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).join(","))' "$expanded")
+          areas=$(node scripts/control-integral.cjs --groups)
+          if [[ " $areas " == *" navegador "* ]]; then
+            npm install --no-save --package-lock=false playwright@1.55.0
+          fi
+          for area in $areas; do
+            node scripts/control-integral.cjs "$area"
+          done
+          echo "files=$GLD_CONTROL_HOSTING_FILES" >> "$GITHUB_OUTPUT"
+      - name: Publicar el bloque aislado conservando los hashes activos
+        if: steps.bloque.outputs.base != '' && steps.bloque_verificado.outcome == 'success'
         env:
           GLD_HOSTING_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_ANUNCIANTES_GUIALOCAL }}
-          GLD_HOSTING_FILES: ${{ steps.bloque.outputs.files }}
+          GLD_HOSTING_FILES: ${{ steps.bloque_verificado.outputs.files }}
           GLD_HOSTING_EXPECTED: ${{ steps.bloque.outputs.base }}
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/gld-hosting" --no-save --package-lock=false --ignore-scripts google-auth-library@9.15.1
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           unset GLD_HOSTING_PLAN
-          stage="$RUNNER_TEMP/gld-hosting-overlay"
-          expanded=$(node scripts/preparar-publicacion-selectiva.mjs hosting-public "$stage" "$GLD_HOSTING_FILES" "$RUNNER_TEMP/gld-versioned.json")
-          export GLD_HOSTING_FILES=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).join(","))' "$expanded")
-          node scripts/desplegar-hosting.mjs "$stage" overlay '' "$GLD_HOSTING_EXPECTED"
+          node scripts/desplegar-hosting.mjs "$RUNNER_TEMP/gld-hosting-overlay" overlay '' "$GLD_HOSTING_EXPECTED"
       - name: Publicar sólo el índice de vigencia si los paquetes siguen iguales
         if: steps.paquetes.outputs.watermark == 'true'
         env:

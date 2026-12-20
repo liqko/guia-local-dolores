@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
-import {stamp267,sqliteNamespace,prepareRelationsFixture192,prepareDirectoryFixture269,prepareAdvertiserFixture267} from '../guia/sqlite-namespace.mjs';
+import {stamp267,sqliteNamespace,prepareRelationsFixture192,prepareAdvertiserFixture267} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -145,10 +145,9 @@ try{
  const territory={ciudades:[rows.get('ciudades/D')],catalog_complete267:['ciudades'],catalog_source_versions267:{'ciudades/D':doc('ciudades','D',rows.get('ciudades/D')).updateTime}};
  territorySql.exec('CREATE TABLE IF NOT EXISTS shared_action138(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
  territorySql.exec('INSERT INTO shared_action138(slot,value) VALUES(1,?)',JSON.stringify({version:138,packets:{admin:territory,public:JSON.parse(values.get('territorio:public:v1'))},pending:null,receipts:[]}));
- await prepareDirectoryFixture269(env,rows);
+ await prepareAdvertiserFixture267(env,'A');
  const inbox=await namespace.get('city-book-shared-v1').fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'prepare-reviews267'})}));
  assert.equal(inbox.status,200);
- await prepareAdvertiserFixture267(env,'A');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  const initialOwner=ownerToken;
  if(process.argv.includes('--baja-propia')){
@@ -451,7 +450,7 @@ try{
     assert.equal(exF.j.vigencia_hasta,'2099-01-01');assert.equal(adm().vigencia_hasta,vBase,'la excepción con fecha no pisa la vigencia otorgada');
     const unF=await assertStatus('admin','/superadmin/advertisers/'+aid+'/activity',{accion_actividad:'quitar_excepcion'},200);assert.equal(unF.j.vigencia_hasta,vBase,'quitar la excepción restaura la vigencia otorgada');assert.equal(adm().vigencia_hasta,vBase);}
    cat([]);
-   namespace.get('city-book-shared-v1').state.storage.sql.exec('INSERT INTO gh_parts267(key,value) VALUES(?,?)','fixed',JSON.stringify({version:169,private_generation267:1,catalogos:{niveles_anunciante:[]}}));
+   namespace.get('city-book-shared-v1').state.storage.sql.exec('INSERT OR REPLACE INTO gh_parts267(key,value) VALUES(?,?)','fixed',JSON.stringify({version:169,private_generation267:1,catalogos:{niveles_anunciante:[]}}));
    values.set('admin:catalogs:v2',JSON.stringify({...JSON.parse(values.get('admin:catalogs:v2')),niveles_anunciante:[]}));
    const catUrl='/superadmin/catalogs/niveles_anunciante';
    const badMode=await as('admin',catUrl,{item:{nivel_id:'3',vigencia_con_titular_modo:'SEMANAL'}});assert.notEqual(badMode.r.status,200,'modo inválido rechazado');
