@@ -1,3 +1,8 @@
+## 20/12/2026 — Cambio de ciudad · publicado en Usuario
+
+- [Hosting 50640132203](https://github.com/liqko/guia-local-dolores/actions/runs/50640132203) SUCCESS sobre `aa61031`. Publicación selectiva de Carcasa tras la ejecución 50639859175. Comprobados /descubrir y la función publicada en www.guialocal.ar. Sin cambios de Worker.
+- El aviso oculta «Agregar a favoritas» si la ciudad ya está guardada. El selector consulta sólo ciudades favoritas cuando falta la confirmación de Mi Guía. Si falla la consulta, quedan disponibles las otras dos opciones. Chromium aprobó cinco situaciones a 390 y 1280 px. Control previo y verificación de Hosting aprobados tras corregir las revisiones en los ensayos de roles y cerco territorial.
+
 ## 20/12/2026 — Worker 270 · dos bloqueos focales resueltos · publicación en curso
 
 - Base solicitada `f42bfae8`. Avances concurrentes preservados en `1fa356f6e033709b027edcf1d9f7637052685564`. El ensayo de roles uniformó la precisión de revisiones Firestore simuladas (nanosegundos); conserva las precondiciones, permisos y aserciones. Las cuatro huellas obsoletas de los ensayos de GH, Publicidad y territorio se actualizaron a sus blobs vigentes tras cotejar sus entradas. Contrato transversal [50639664961](https://github.com/liqko/guia-local-dolores/actions/runs/50639664961) SUCCESS; Anunciante 4/4 en [50639664970](https://github.com/liqko/guia-local-dolores/actions/runs/50639664970). No se modificó el Worker ni se relanzaron manualmente controles aprobados.
