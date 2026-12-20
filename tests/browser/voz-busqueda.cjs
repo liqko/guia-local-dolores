@@ -46,16 +46,21 @@ async function run(){
    await mic.click();
    assert.equal(await page.getByRole('button',{name:'Finalizar dictado'}).getAttribute('aria-pressed'),'true');
    await page.evaluate(()=>emitVoice('Hola quiero buscar'));
-   await page.clock.runFor(2000);
+   await page.clock.runFor(700);
    await page.evaluate(()=>rec.onend());
    await page.clock.runFor(150);
-   await page.evaluate(()=>emitVoice('una panadería'));
+   await page.evaluate(()=>{rec.onspeechstart();emitVoice('una panadería')});
    assert.equal(await page.evaluate(()=>measure.inputs),0);
    if(file==='inicio.html'){
-    await page.clock.runFor(12849);
+    await page.clock.runFor(14149);
     assert.equal(await page.evaluate(()=>measure.inputs),0);
     await page.clock.runFor(1);
-   }else await page.getByRole('button',{name:'Finalizar dictado'}).click();
+   }else{
+    await page.evaluate(()=>rec.onspeechend());
+    await page.clock.runFor(1799);
+    assert.equal(await page.evaluate(()=>measure.inputs),0);
+    await page.clock.runFor(1);
+   }
    assert.equal(await field.inputValue(),'Hola quiero buscar una panadería');
    assert.equal(await mic.getAttribute('aria-pressed'),'false');
    const spoken=await page.evaluate(()=>({...measure}));
