@@ -1225,7 +1225,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
                 <textarea id="ev-entradas" placeholder="Link o texto sobre entradas (si corresponde)" rows="4"></textarea>
               </div>
 
-              <details class="events-collapsible">
+              <details id="ev-navegacion-imagenes" class="events-collapsible">
                 <summary>Imágenes (hasta 5)</summary>
                 <div class="events-collapsible-body">
                   <div class="small-muted" style="margin-bottom:10px">
@@ -1239,7 +1239,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
                 </div>
               </details>
 
-              <details class="events-collapsible">
+              <details id="ev-navegacion-partners" class="events-collapsible">
                 <summary>Partners (Coorganizador; Sponsor / Anunciante)</summary>
                 <div class="events-collapsible-body">
               <div class="full event-partner-role">
@@ -1751,7 +1751,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
               <div id="act-contacto-fields" class="act-contact-grid"></div>
             </div>
 
-            <details style="margin-top:12px">
+            <details id="act-navegacion-imagenes" style="margin-top:12px">
               <summary style="cursor:pointer;font-weight:700">Imágenes · Opcional</summary>
               <div class="small-muted" style="margin:8px 0">Podés cargar hasta 5 imágenes mediante URL pública. Formato: 1:1 o 9:16.</div>
               <div class="data-fields-grid">
@@ -1831,7 +1831,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
               </div>
             </div>
 
-            <details class="module-details">
+            <details id="pub-navegacion-tags" class="module-details">
               <summary>Tags para las búsquedas · Opcional</summary>
               <button type="button" id="pub-tags-perfil" onclick="pubTagsPerfil147()">Usar los tags de mi perfil</button><p id="pub-tags-perfil-notice" role="status"></p><button type="button" class="secondary" onclick="document.getElementById('tab-modificar-datos').click()">Completar tags en mi perfil</button><label for="pub-tags">Palabras o frases relacionadas con esta publicidad</label>
               <textarea id="pub-tags" maxlength="2000" rows="4" placeholder="Ej.: zapatillas deportivas, running, indumentaria" aria-describedby="pub-tags-help pub-tags-count"></textarea>
@@ -1846,7 +1846,7 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
               <button id="pub-add-media" type="button" class="secondary" style="display:none;margin-top:8px">+ Agregar imagen</button>
             </div>
 
-            <details class="module-details">
+            <details id="pub-navegacion-destino" class="module-details">
               <summary>Destino de la publicidad · Opcional</summary>
               <div class="small-muted">Elegí la ficha del anunciante o una página dentro de Guía Local. Para usar una web propia, primero debe estar embebida en una página de Guía Local. No se admiten destinos web externos.</div>
 
@@ -1875,8 +1875,8 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
 
 
             <section id="pub-alcance-tecnico" class="module-details" aria-labelledby="pub-coverage-title"><h4 id="pub-coverage-title">Cobertura de la pieza <span class="req" aria-label="obligatorio">*</span></h4><p class="small-muted">Elegí dónde mostrar esta pieza, dentro de lo contratado. La relevancia de la búsqueda se aplica antes de la prioridad por nivel.</p><div id="pub-cruces-preview" class="pub-coverage-summary" role="status" aria-live="polite"></div>
-<details class="pub-coverage-picker" open><summary>Territorio <span id="pub-ciudades-count"></span></summary><div id="pub-provincias"></div><div id="pub-ciudades" class="pub-check-grid"></div>
-              </details><details class="pub-coverage-picker"><summary>Secciones (funcionalidades) <span id="pub-secciones-count"></span></summary>
+<details id="pub-navegacion-territorio" class="pub-coverage-picker" open><summary>Territorio <span id="pub-ciudades-count"></span></summary><div id="pub-provincias"></div><div id="pub-ciudades" class="pub-check-grid"></div>
+              </details><details id="pub-navegacion-secciones" class="pub-coverage-picker"><summary>Secciones (funcionalidades) <span id="pub-secciones-count"></span></summary>
               <div id="pub-ubicaciones" class="pub-check-grid"></div>
               </details>
             </section>
@@ -2075,6 +2075,7 @@ function mostrarPanel(panel){
   ].forEach(id=>document.getElementById(id)?.classList.remove('active'));
 
   document.getElementById('panel-'+panel)?.classList.add('active');
+  window.gldGuardarPantallaAnunciante_?.(panel);
 }
 function openWhatsApp(text){ abrirSoporte_(text); }
 
@@ -2106,6 +2107,7 @@ function solicitarAyudaContrasena_(){
 function mostrarSeccionSoporte_(seccion){
  document.getElementById('soporte-nueva').hidden=seccion!=='nueva';
  document.getElementById('soporte-solicitudes').hidden=seccion!=='solicitudes';
+ window.gldGuardarSubpantallaAnunciante_?.(seccion);
 }
 function abrirSoporte_(message=''){
  const context=document.getElementById('soporte-revision-contexto'),link=document.getElementById('btnEnviarSoporte');
@@ -7845,6 +7847,40 @@ document.addEventListener('DOMContentLoaded', ()=>{
   const SUSCRIPTOR_TOKEN_KEY='gld_suscriptor_token_v2';
   const SUSCRIPTOR_AUTHS_KEY='gld_suscriptor_authorizations_v2';
   const DASHBOARD_ADVERTISER_KEY='gld_dashboard_anunciante_id_v1';
+  const NAV_KEY='gld_anunciante_navegacion_v1';
+  const navScreens=new Set(['dashboard','notificaciones','soporte','cambiar-contrasena','seleccionar-anunciante']);
+  let restoringNavigation=false,deferredNavigation=null;
+  function navRead(){
+    if(window.GLD_ADMIN_PANEL155)return {};
+    try{const value=JSON.parse(sessionStorage.getItem(NAV_KEY)||'{}');return value?.sid===sesionSuscriptor?.suscriptor_id?value:{};}catch(_){return {};}
+  }
+  function navWrite(update){
+    if(window.GLD_ADMIN_PANEL155||restoringNavigation||!sesionSuscriptor?.suscriptor_id)return;
+    try{sessionStorage.setItem(NAV_KEY,JSON.stringify({...navRead(),...update,sid:sesionSuscriptor.suscriptor_id}));}catch(_){}
+  }
+  function navClear(){deferredNavigation=null;try{sessionStorage.removeItem(NAV_KEY);}catch(_){}}
+  window.gldGuardarPantallaAnunciante_=panel=>{
+    if(!navScreens.has(panel)||!sesion||window.GLD_ADMIN_PANEL155||restoringNavigation)return;
+    navWrite({aid:sesion.id,screen:panel});
+    if(panel==='dashboard'&&deferredNavigation){
+      const saved=deferredNavigation;deferredNavigation=null;
+      window.gldRestaurarModuloAnunciante_?.(saved);
+    }
+  };
+  window.gldGuardarSubpantallaAnunciante_=sub=>{if(sesion)navWrite({support:sub});};
+  // Sólo posición de navegación, nunca datos de formularios ni credenciales.
+  function captureNavigation(){
+    if(!sesion||window.GLD_ADMIN_PANEL155||!document.getElementById('panel-dashboard')?.classList.contains('active'))return;
+    const details={};
+    for(const node of document.querySelectorAll('#panel-dashboard details[id]')){
+      if(node.closest('.hidden-panel')||node.hidden)continue;
+      details[node.id]=node.open;
+    }
+    navWrite({aid:sesion.id,details,period:efemPeriod});
+  }
+  window.addEventListener('pagehide',captureNavigation);
+  document.getElementById('panel-dashboard')?.addEventListener('toggle',captureNavigation,true);
+
   // Destinos fijos por pestaña; los permisos siguen validándose en el circuito existente.
   const rutasDirectas={'/reclamar-anuncio':'reclamar','/registrar-anuncio':'registrar','/cargar-evento-free':'evento-free'};
   const accionesDirectas={reclamar:'reclamar',registrar:'registrar','evento-free':'evento-free'};
@@ -7891,6 +7927,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   function limpiarContextoAnunciante_(){
     permissionSignal155?.stop();
+    navClear();
     ['comercio_id','comercio_nombre','planilla_id','promos_cant','eventos_cant','turnos_farma','dashboard_administracion',DASHBOARD_ADVERTISER_KEY]
       .forEach(k=>gldPanelStorage.removeItem(k));
     sesion=null;
@@ -8144,9 +8181,17 @@ document.addEventListener('DOMContentLoaded', ()=>{
 
   async function seleccionarAnunciante_(rel){
     const id=String(rel&&rel.anunciante_id||'').trim();
-    if(!id) return;
+    if(!id||rel.activo===false) return;
     const nombre=nombreAnuncianteRelacion_(rel);
     const idAnterior=String(sesion&&sesion.id||'').trim();
+    // El siguiente arranque revalida la relación y carga únicamente el anunciante nuevo.
+    if(idAnterior&&idAnterior!==id){
+      navClear();
+      navWrite({aid:id,screen:'dashboard',tab:'inicio'});
+      gldPanelStorage.setItem(DASHBOARD_ADVERTISER_KEY,id);
+      window.location.reload();
+      return;
+    }
 
     showGlobalBlocking_('Cargando anunciante...','Preparando permisos y módulos.',document.activeElement);
     try{
@@ -8181,15 +8226,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
       gldPanelStorage.setItem('turnos_farma',String(sesion.turnos_farma||''));
       gldPanelStorage.setItem('dashboard_administracion',JSON.stringify(administracion));
       gldPanelStorage.setItem(DASHBOARD_ADVERTISER_KEY,id);
-
-      // Si realmente se cambió de anunciante, recargamos automáticamente la página.
-      // Esto equivale al F5 que antes hacía falta y garantiza un DOM/estado totalmente limpio.
-      if(idAnterior && idAnterior!==id){
-        // Conservar el anunciante elegido para abrirlo automáticamente tras limpiar el DOM.
-        try{sessionStorage.setItem('gld_anunciante_pendiente_reload',id);}catch(_){}
-        window.location.reload();
-        return;
-      }
 
       if(await mostrarPanelDashboard())await abrirEventoFreeDirecto_();
       else if(!document.querySelector('#panel-dashboard:not(.hidden-panel)')){
@@ -8242,7 +8278,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
     }
 
     const guardado=String(gldPanelStorage.getItem(DASHBOARD_ADVERTISER_KEY)||'');
-    const relGuardada=autorizacionesAnunciante.find(x=>String(x.anunciante_id||'')===guardado);
+    const relGuardada=autorizacionesAnunciante.find(x=>String(x.anunciante_id||'')===guardado&&x.activo!==false);
     if(autoAbrir && relGuardada){
       await seleccionarAnunciante_(relGuardada);
       return;
@@ -8273,19 +8309,13 @@ document.addEventListener('DOMContentLoaded', ()=>{
     showGlobalBlocking_('Cargando tu cuenta...','Validando la sesión guardada.',null);
 
     try{
-      // abrirCuentaAutorizada_ valida la sesión y recupera sus permisos una sola vez.
-      let pendiente='';
-      try{
-        pendiente=String(sessionStorage.getItem('gld_anunciante_pendiente_reload')||'');
-        sessionStorage.removeItem('gld_anunciante_pendiente_reload');
-      }catch(_){}
-      // Sólo autoseleccionar si la recarga fue provocada por cambiar de anunciante.
-      if(pendiente && autorizacionesAnunciante.some(x=>String(x.anunciante_id||'')===pendiente)){
-        gldPanelStorage.setItem(DASHBOARD_ADVERTISER_KEY,pendiente);
-        await abrirCuentaAutorizada_({autoAbrir:true});
-      }else{
-        await abrirCuentaAutorizada_({autoAbrir:false});
-      }
+      const saved=navRead();
+      await obtenerAutorizaciones_();
+      const selected=String(saved.aid||gldPanelStorage.getItem(DASHBOARD_ADVERTISER_KEY)||'');
+      const authorized=autorizacionesAnunciante.some(x=>String(x.anunciante_id||'')===selected&&x.activo!==false);
+      if(authorized)gldPanelStorage.setItem(DASHBOARD_ADVERTISER_KEY,selected);
+      else if(selected){navClear();gldPanelStorage.removeItem(DASHBOARD_ADVERTISER_KEY);}
+      await abrirCuentaAutorizada_({autoAbrir:authorized&&saved.screen!=='seleccionar-anunciante',autorizacionesVerificadas:true});
     }catch(e){
       if(e.status!==401){
         const msg=document.getElementById('login-msg');
@@ -8970,10 +9000,11 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     if(dashboardReadyPrompt) dashboardReadyPrompt.style.display='';
     if(dashboardTabs) dashboardTabs.style.display='';
 
-    // El Dashboard no precarga módulos.
-    // Cada pestaña consulta sus datos recién al abrirse.
+    const stored=navRead();
+    const saved=!destinoDirecto&&stored.aid===sesion.id?stored:{};
+    restoringNavigation=true;
+    // Preparar permisos antes de restaurar cualquier vista.
     mostrarPanel('dashboard');
-    permissionSignal155?.connect();
     aplicarFuncionalidadesConfiguradas198();
     montarEquipo155();
     // Las notificaciones y las revisiones se consultan al entrar en su vista,
@@ -8986,6 +9017,23 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     if(typeof window.resetDashboardModuleRuntime === 'function'){
       window.resetDashboardModuleRuntime();
     }
+    try{
+      const screen=navScreens.has(saved.screen)?saved.screen:'dashboard';
+      // Las pantallas de cuenta son excluyentes: no precargar la pestaña de fondo.
+      if(screen==='notificaciones'||screen==='soporte'||screen==='cambiar-contrasena'){
+        deferredNavigation=saved;
+        if(screen==='notificaciones')window.GLD_NOTIFICATIONS102.open();
+        else if(screen==='soporte'){
+          if(saved.support==='solicitudes')await abrirMisSolicitudesV74_();
+          else abrirSoporte_();
+        }else abrirCambioContrasena_();
+      }else{
+        deferredNavigation=null;
+        window.gldRestaurarModuloAnunciante_?.(saved);
+      }
+    }finally{restoringNavigation=false;}
+    navWrite({aid:sesion.id,screen:document.querySelector('.panel.active')?.id.replace(/^panel-/,'')||'dashboard',...(!deferredNavigation?{tab:document.querySelector('#panel-dashboard .tab-active')?.id.replace(/^tab-/,'').replace(/-/g,'_')||'inicio'}:{})});
+    permissionSignal155?.connect();
 
     if(btnLogin){
       btnLogin.removeAttribute('disabled');
@@ -9407,6 +9455,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
     }
 
     function setTabActive(key){
+      if(sesion)navWrite({aid:sesion.id,tab:key});
       const label=document.getElementById('dashboard-navigation-label');
       const selected=tabs[key];
       if(label)label.textContent='Funcionalidades'+(key==='inicio'||key==='modificar_datos'?'':' · '+(selected?.textContent||moduleLabel(key)));
@@ -9693,8 +9742,9 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       return cargarModulo(key,{force:true});
     };
 
+    function tabAllowed(key){const tab=tabs[key];return key==='inicio'||!!tab&&!tab.hidden&&tab.style.display!=='none'&&tab.getAttribute('aria-disabled')!=='true'&&window.gldRelacionPermiteModulo(key);}
     function showTab(key){
-      if(dashboardBusy || dashboardActionBusy) return;
+      if(dashboardBusy || dashboardActionBusy || !tabAllowed(key)) return;
       setTabActive(key);
       const infoDetails=document.getElementById('dashboard-informacion');
       const functionalDetails=document.getElementById('dashboard-navigation');
@@ -9730,7 +9780,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
         // Cada módulo carga solamente cuando se abre por primera vez.
         if(state && (state.status==='idle' || state.status==='error')){
-          despuesDePintar(()=>cargarModulo(key,{force:state.status==='error'}));
+          despuesDePintar(()=>{if(tabAllowed(key)&&tabs[key]?.classList.contains('tab-active')&&document.getElementById('panel-dashboard')?.classList.contains('active'))cargarModulo(key,{force:state.status==='error'});});
         }
         return;
       }
@@ -9751,6 +9801,19 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       }
     }
 
+    window.gldRestaurarModuloAnunciante_=saved=>{
+      const key=tabAllowed(saved.tab)?saved.tab:'inicio';
+      const period=String(saved.period||'');
+      if(key==='efemerides'&&document.querySelector('#efem-periods [data-period="'+( /^(?:[1-9]|1[0-2]|ANUAL)$/.test(period)?period:'')+'"]'))efemPeriod=period;
+      showTab(key);
+      // El equipo se abre por su propio toggle autorizado, nunca mediante otra consulta.
+      for(const node of document.querySelectorAll('#panel-dashboard details[id]')){
+        if(node.id==='dashboard-informacion'||node.id==='dashboard-navigation'||node.closest('.hidden-panel')||node.hidden)continue;
+        if(typeof saved.details?.[node.id]==='boolean')node.open=saved.details[node.id];
+      }
+      if(key!=='modificar_datos'&&typeof saved.details?.['dashboard-navigation']==='boolean')document.getElementById('dashboard-navigation').open=saved.details['dashboard-navigation'];
+      navWrite({aid:sesion.id,tab:key});
+    };
     document.getElementById('dashboard-informacion')?.addEventListener('toggle',event=>{
       const details=event.currentTarget;
       if(details.open && tabs.modificar_datos?.style.display!=='none'){
@@ -9798,7 +9861,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
         tab.style.display=(habilitadoPorPlan && habilitadoPorUsuario) ? '' : 'none';
       });
-      const revoked=Object.keys(tabs).find(k=>tabs[k]?.classList.contains('tab-active')&&tabs[k].style.display==='none');
+      const revoked=Object.keys(tabs).find(k=>tabs[k]?.classList.contains('tab-active')&&!tabAllowed(k));
       if(revoked){
         // No dejar datos ni controles de un módulo revocado a la vista, aunque haya una carga en curso.
         hideAll();
