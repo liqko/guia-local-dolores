@@ -216,8 +216,9 @@ test('cerco coordinado: ninguna escritura nueva en la ciudad entre la verificaci
  assert.equal(f.log.batchGets,0,'la exclusión no consulta documentos de ciudad');
  // Ya cercada: se rechaza antes del commit, también por PATCH y por listas de ciudades.
  const commits=f.log.commits.length;
+ await f.db.getVersioned('suscriptores','U1');
  for(const write of [()=>f.db.commitPatches([{collection:'eventos',id:'E9',patch:{evento_id:'E9',ciudad_id:OTHER,programacion_version:2,programacion:[{ciudad_id:CITY}]},options:{mustNotExist:true}}]),
-  ()=>f.db.patch('suscriptores','U1',{ciudad_predeterminada_id:CITY}),()=>f.db.patch('empleos','J9',{empleo_id:'J9',ciudad_ids:[OTHER,CITY]})])
+  ()=>f.db.patch('suscriptores','U1',{ciudad_predeterminada_id:CITY}),()=>f.db.patch('empleos','J9',{empleo_id:'J9',ciudad_ids:[OTHER,CITY]},{mustNotExist:true})])
   await assert.rejects(write(),e=>e.status===409&&e.code==='CITY_DELETION_IN_PROGRESS');
  assert.equal(f.log.commits.length,commits);assert.equal(f.has('eventos','E9'),false);assert.equal(f.has('empleos','J9'),false);
  assert.equal(f.log.rollbacks,0,'el rechazo territorial no abre una transacción');
@@ -229,6 +230,7 @@ test('cerco coordinado: ninguna escritura nueva en la ciudad entre la verificaci
  await f.db.commitPatches([{collection:'anunciantes',id:'ANU-2',patch:{anunciante_id:'ANU-2',ciudad_id:'',ciudad_eliminada_id:CITY},options:{}}]);assert.ok(f.has('anunciantes','ANU-2'));
  // Retirada: no puede volver a asignarse como ciudad principal; una lista antigua que aún la nombra sigue editable.
  f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:false,eliminada:true,eliminacion_en_curso:true});
+ await f.db.getVersioned('suscriptores','U1');
  await assert.rejects(f.db.patch('suscriptores','U1',{ciudad_origen_id:CITY}),e=>e.status===409);
  await f.db.commitPatches([{collection:'empleos',id:'J1',patch:{empleo_id:'J1',ciudad_id:OTHER,ciudad_ids:[OTHER,CITY]},options:{mustNotExist:true}}]);assert.ok(f.has('empleos','J1'));
 });
@@ -333,7 +335,7 @@ test('267: la máscara anidada conserva vínculos ajenos y no elude el cerco',as
 
 test('267: roles y cerco concurrentes terminan, respetan la lápida y no repiten el commit',{timeout:4000},async t=>{
  const {setupRoles192}=await import('../observabilidad/access-fixture201.mjs');
- const worker=await import('data:text/javascript;base64,'+Buffer.from(w+'\nexport {roleActor192};').toString('base64'));
+ const worker=await import('data:text/javascript;base64,'+Buffer.from(w+'\nexport {roleActor192,exactProfile267};').toString('base64'));
  const h=setupRoles192(t,worker,true),f=firestoreDb(t);
  f.seedDoc('ciudades',CITY,{ciudad_id:CITY,activa:true});
  await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
