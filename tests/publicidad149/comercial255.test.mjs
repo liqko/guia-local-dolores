@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {publicityActiveMonthlyV101,liveAvailability267,rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
+export {publicityActiveMonthlyV101,liveAvailability267,rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101,cityRefs146};
 const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
@@ -346,13 +346,17 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
  const before=structuredClone([...pieces.values()]);
  let state={anunciante_id:owner,mes:w.publicityMonthV101(),guardadas:[...ids],activas:[...ids],iniciales_usadas:4,renovadas:[ids[0]],ediciones:{[ids[0]]:1},reactivaciones:[ids[1]]},stateBefore=structuredClone(state),revision=1;
  const commits=[],puts=[],copies=new Map();
+ let failCommit=false;
  const db={getVersioned:async(c,id)=>({doc:structuredClone(c==='anunciantes'?{nombre:'Guía Local'}:c==='anunciantes_administracion'?admin:c==='publicidad_estado'?state:pieces.get(id)),updateTime:String(revision)}),getVersionedMany:async(c,keys)=>Promise.all(keys.map(id=>db.getVersioned(c,id))),queryEqual:async(c,k,v)=>{assert.equal(c,'publicidades');assert.equal(v,owner);return structuredClone([...pieces.values()])},commitPatches:async entries=>{
   commits.push(structuredClone(entries));
   assert.equal(entries.length,2);assert.equal(entries[0].collection,'publicidad_estado');
   assert(entries.every(e=>e.options.updateTime===String(revision)));
   const change=entries[1];assert.equal(change.collection,'publicidades');
+  assert.deepEqual(w.cityRefs146(change),[],'La transferencia no vuelve a introducir referencias territoriales');
+  assert(!Object.hasOwn(change.patch,'segmentacion'));assert(!Object.hasOwn(change.patch,'media'));
+  if(failCommit)throw Object.assign(Error('Conflicto de revisión'),{status:409});
   state=structuredClone(entries[0].patch);revision++;
-  pieces.set(change.id,structuredClone(change.patch));return [state,change.patch];
+  const saved={...pieces.get(change.id),...structuredClone(change.patch)};pieces.set(change.id,saved);return [state,saved];
  }};
  db.publicationContext={sid:'owner',rules:[]};
  db.get=async c=>{assert.equal(c,'anunciantes');return {nombre:'Guía Local'}};
@@ -366,6 +370,11 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
  await assert.rejects(save(ids[0],'INTERES_PUBLICO'),/vigencia/);
  grant.vigente_hasta=end;
  assert.equal(commits.length,0);
+ // La cobertura original permanece protegida cuando una escritura sí la incluye.
+ assert.deepEqual(w.cityRefs146({collection:'publicidades',patch:{segmentacion:before[0].segmentacion}}),[{city:'D',primary:false}]);
+ failCommit=true;await assert.rejects(save(ids[0],'INTERES_PUBLICO'),/Conflicto de revisión/);
+ assert.deepEqual([...pieces.values()],before);assert.deepEqual(state,stateBefore);assert.equal(puts.length,0);
+ failCommit=false;commits.length=0;
  for(const id of ids)await save(id,'INTERES_PUBLICO');
  assert.equal(commits.length,4);
  for(const original of before){
