@@ -152,3 +152,22 @@ presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.err
  assert(!D.sequence([classified('X','NO_AUTORIZADO')],3,{}).length);
  console.log('PASS tres tipos: frecuencia, rotación de cinco piezas, continuidad, rótulos y excepcional exclusivo');
 }
+{
+ const D=ctx.GLD_PUBLICIDAD;
+ const context={constrained:true,query:'carne',categories:['alimentos'],totalSlots:2};
+ const direct=ad('A','direct',{tags:['carne']}),related=ad('B','related',{categoria_ids:['alimentos']});
+ const six=Array.from({length:20},(_,i)=>ad('S'+i,'s'+i,{nivel:6,formato:'SHORT'}));
+ const pool=[...six,related,direct];
+ assert.deepEqual(Array.from(S(pool,2,context),x=>x.publicidad_id),['direct','related']);
+ const expanded={...context,totalSlots:4};
+ assert.equal(D.exceptionalHtml(pool,S(pool,4,expanded),expanded).split('role="region"').length-1,2);
+ for(const linkedType of ['EVENTO','ACTIVIDAD']){
+  const linked=[5,6].map(n=>ad('L'+n,'L'+n,{nivel:n,cta_tipo:linkedType,contenido_id:String(n),formato:'SHORT'}));
+  const c={linkedType,contentIds:new Set(['5','6']),totalSlots:1};
+  const one=S(linked,1,c);
+  assert.equal(one[0].nivel,6);
+  assert.match(D.exceptionalHtml(linked,one,c),/comercial vinculada/);
+  assert.equal(D.exceptionalHtml(linked,S(linked,2,{...c,totalSlots:2}),{...c,totalSlots:2}),'');
+  assert.equal(D.exceptional(six,[],{...c,totalSlots:0}).length,20);
+ }
+}
