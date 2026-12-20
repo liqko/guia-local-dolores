@@ -371,6 +371,8 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
  for(const original of before){
   const current=pieces.get(original.publicidad_id);
   assert.equal(current.tipo_publicidad,'INTERES_PUBLICO');
+  const wide={reglas_version:147,vigente_desde:'2025-01-01',vigente_hasta:'2029-01-01'};
+  assert.deepEqual(w.publicityWindow191(current,wide),w.publicityWindow191(original,null));
   for(const key of Object.keys(original))assert.deepEqual(current[key],original[key],key);
  }
  assert.equal(state.iniciales_usadas,0);assert.equal(state.iniciales_por_tipo.INTERES_PUBLICO,4);

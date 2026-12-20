@@ -1282,8 +1282,8 @@ async function publicitySaveMonthlyV101(/** @type {any} */ {db,cache,advertiserI
   const previous=adGrant261(root,historical);
   const start=current.vigente_desde||previous?.vigente_desde||'',end=current.vigente_hasta||previous?.vigente_hasta||'';
   if(cfg.vigente_desde&&(!start||cfg.vigente_desde>start)||cfg.vigente_hasta&&(!end||cfg.vigente_hasta<end))throw httpError('La autorización no cubre la vigencia original.',409);
-  doc.vigente_desde=start;doc.vigente_hasta=end;
- }else{
+  Object.assign(doc,{vigente_desde:start,vigente_hasta:end,vigencia_transferida:true});
+ }else if(!current?.vigencia_transferida){
  doc.vigente_desde=cfg.vigente_desde||current?.vigente_desde||'';doc.vigente_hasta=cfg.vigente_hasta||current?.vigente_hasta||'';
  }
  let storedTags;try{storedTags=pubTags107(current?.tags||[]);doc.tags=Object.hasOwn(data,'tags')?pubTags107(data.tags):storedTags;}catch(error){throw httpError(errorMessage227(error),400);}
@@ -3343,7 +3343,7 @@ function activeMedia2(m) {
 */
 function publicityWindow191(piece,contract,contentEnd){
  const parse=(/** @type {unknown} */ value,/** @type {boolean} */ end)=>{if(!value)return null;const text=String(value);const time=Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(text)?text+(end?'T23:59:59.999-03:00':'T00:00:00-03:00'):text);return Number.isFinite(time)?time:null;};
- const legacy=contract?.reglas_version!==147;
+ const legacy=contract?.reglas_version!==147||piece.vigencia_transferida===true;
  const from=[parse(contract?.vigente_desde,false),legacy?parse(piece.vigente_desde,false):null].filter(v=>v!==null);
  const until=[parse(contract?.vigente_hasta,true),legacy?parse(piece.vigente_hasta,true):null,parse(contentEnd,true)].filter(v=>v!==null);
  return {public_from:from.length?Math.max(...from):null,public_until:until.length?Math.min(...until):null};
@@ -3374,7 +3374,7 @@ async function publicidadPublicaV3({ cache, cityId, moduleName, categoryId = "",
     const aid=text19(p.anunciante_id);if(!contracts.has(aid))contracts.set(aid,cache.get(CITY_BOOK_CONTRACT235+aid));
     const root=await contracts.get(aid),type=adPieceType261(root,p),contract=adGrant261(root,type);
     if(root&&!contract||!root&&(p.contrato_version147===147||type!=='COMERCIAL'))return null;
-    if(contract?.reglas_version!==147&&!valid(p,at))return null;
+    if((contract?.reglas_version!==147||p.vigencia_transferida)&&!valid(p,at))return null;
     contractLimits.set(text19(p.publicidad_id||p.id),contract);
     if(!adAllowed254(contract,p.formato,p.nivel,at)||p.estado==='ROTACION'&&!rotates269(contract,p.formato))return null;
     const geography=contract?.cobertura_geografica?await (geoTerritory??=cache.get(PUBLIC_KEY).then(geoTerritory260)):null;
@@ -15096,7 +15096,7 @@ function retainAuthorizedParts235(row,parts){
  return [{...row,programacion:kept,...(dates.length?{fecha_desde:dates[0],fecha_hasta:dates.at(-1)}:{})}];
 }
 /** @typedef {Parameters<typeof projectCityBookRows>[0] & {id:string}} GLDPublicProjectionSpec235 */
-/** @typedef {{aid?:string,vip?:boolean,parts?:string[],scope?:GLDRecord228|null,from?:string|null,formato?:string,tipo_publicidad?:unknown,cta?:string,content?:string,nivel?:unknown,c147?:boolean,reserve?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
+/** @typedef {{aid?:string,vip?:boolean,parts?:string[],scope?:GLDRecord228|null,from?:string|null,formato?:string,tipo_publicidad?:unknown,cta?:string,content?:string,nivel?:unknown,c147?:boolean,reserve?:boolean,transferred?:boolean,desde?:unknown,hasta?:unknown,segs?:string[][]}} GLDVetoExtra235 */
 /** @typedef {[string,boolean,string|number|null]|[string,boolean,string|number|null,GLDVetoExtra235]} GLDVetoFact235 */
 /** @typedef {GLDRecord228 & {bloqueado18?:boolean,veto235?:GLDVetoExtra235}} GLDVetoRow235 */
 // Cada hecho es una identidad, una restricción +18, un límite de vigencia y las dependencias propias del registro.
@@ -15136,7 +15136,7 @@ function vetoFact235(def,row){
  }else if(def.module==='publicity'){
   if(!gldPublicacionAdmisible206(row)||!isActive2(row)||!bool9(row.aprobado))return null;
   const segments=/** @type {GLDRecord228[]} */ (Array.isArray(row.segmentacion)?row.segmentacion:[]);
-  extra={aid:text(row.anunciante_id),formato:text(row.formato),tipo_publicidad:row.tipo_publicidad??null,cta:text(row.cta_tipo),content:text(row.contenido_id),nivel:row.nivel??null,c147:row.contrato_version147===147,...(row.estado==='ROTACION'?{reserve:true}:{}),desde:row.vigente_desde??null,hasta:row.vigente_hasta??null,
+  extra={aid:text(row.anunciante_id),formato:text(row.formato),tipo_publicidad:row.tipo_publicidad??null,cta:text(row.cta_tipo),content:text(row.contenido_id),nivel:row.nivel??null,c147:row.contrato_version147===147,...(row.estado==='ROTACION'?{reserve:true}:{}),...(row.vigencia_transferida?{transferred:true}:{}),desde:row.vigente_desde??null,hasta:row.vigente_hasta??null,
    segs:segments.filter(activeSeg2).map(seg=>[text(seg.ciudad_id),text(seg.ubicacion_id),text(seg.categoria_id),text(seg.categoria_key)||text(seg.ubicacion_id)+':'+text(seg.categoria_id)])};
  }
  const safe=/** @type {GLDRecord228|null} */ (adultPublic(projected,false));
@@ -15245,7 +15245,7 @@ async function adsVetoRows235(city,context,at,pieces,deps,order,linked){
   if(!local.length||!Object.hasOwn(deps,CITY_BOOK_CONTRACT235+aid))continue;
   const root=deps[CITY_BOOK_CONTRACT235+aid],type=adPieceType261(root,ad),contract=adGrant261(root,type);
   if(root&&!contract||!root&&(ad.c147||type!=='COMERCIAL'))continue;
-  if(contract?.reglas_version!==147&&!valid({vigente_desde:ad.desde,vigente_hasta:ad.hasta},at))continue;
+  if((contract?.reglas_version!==147||ad.transferred)&&!valid({vigente_desde:ad.desde,vigente_hasta:ad.hasta},at))continue;
   if(!adAllowed254(contract,ad.formato,ad.nivel,at)||ad.reserve&&!rotates269(contract,ad.formato))continue;
   const geography=contract?.cobertura_geografica?geoTerritory260(deps[PUBLIC_KEY]):null;
    const segs=local.filter(seg=>adScope254(contract,seg[0],seg[1],geography));
