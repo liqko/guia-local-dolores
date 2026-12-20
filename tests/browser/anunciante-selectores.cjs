@@ -16,7 +16,7 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
    const requests=[];page.on('request',r=>requests.push(r.url()));
    await page.setContent('<style>body{margin:0;padding:20px}section{margin:0 0 70px;padding:10px;width:min(100%,600px);box-sizing:border-box}label{display:block}input{box-sizing:border-box;height:38px}'+css+'</style><main></main>');
    const consumers=await page.evaluate(html=>{
-    const original=new DOMParser().parseFromString(html,'text/html');
+    const template=document.createElement('template');template.innerHTML=html;const original=template.content;
     const main=document.querySelector('main'),items=[];
     for(const native of original.querySelectorAll('select')){
      const section=document.createElement('section');
