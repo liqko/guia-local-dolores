@@ -60,8 +60,9 @@ async function call(path,body){
 return {r,j:await r.json(),calls:[...calls]};}
 env.GLD_PUBLIC_CACHE=sqliteNamespace(env,GldPublicCache119);
 const reports=[],measures=[],physical={get:0,put:0,delete:0,list:0};
+const keys270=[];let measuring270=false;
 globalThis.__circuitCapture=r=>reports.push(structuredClone(r));
-for(const method of Object.keys(physical)){const original=env.GLD_CACHE_KV[method].bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV[method]=async(...args)=>{physical[method]++;return original(...args);};}
+for(const method of Object.keys(physical)){const original=env.GLD_CACHE_KV[method].bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV[method]=async(...args)=>{physical[method]++;if(measuring270)keys270.push([method,args[0]]);return original(...args);};}
 env.GLD_PUBLIC_CACHE_MIGRATION='source-bootstrap';
 const sign=p=>{const b=Buffer.from(JSON.stringify(p)).toString('base64url');return b+'.'+createHmac('sha256',env.SERVER_SECRET).update(b).digest('base64url');};
 const adminToken=sign({sid:'ADMIN',rol:'SUPERADMIN_PRINCIPAL',persistent:true,sv:0});let ownerToken='';
@@ -112,8 +113,21 @@ try{
  const beforeAdmin=structuredClone(rows.get('anunciantes_administracion/A')),beforeProfile=structuredClone(rows.get('anunciantes/A'));
  let bad=await as('admin','/superadmin/advertisers/A/save',{commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:9}}},profile:{revision_perfil:'bad',pet:true}});
  assert.equal(bad.r.status,409);assert.deepEqual(rows.get('anunciantes_administracion/A'),beforeAdmin);assert.deepEqual(rows.get('anunciantes/A'),beforeProfile);
+ // El guardado ordinario parte de una ciudad con paquete SQLite ya confirmado.
+ const key270='guide:city:v1:D',city270=env.GLD_PUBLIC_CACHE.get('public-city-v119:'+key270);
+ const send270=body=>city270.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:key270,...body})}));
+ const base270=(await (await send270({op:'get'})).json()).value;
+ const initial270=await send270({op:'put',base:base270,value:{...base270,version:2}});
+ assert.equal(initial270.status,200);
+ const beforeSave270={...physical};
+ measuring270=true;
  const applied267=await ok('admin','/superadmin/advertisers/A/save',{commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:9}}},profile:{revision_perfil:g.revision_perfil,pet:true},sedes:[{sede_id:'SED',revision_sede:g.revision_sedes.SED,actividad_ids:['ACT']} ]});
  assert.deepEqual(applied267.calls.filter(call=>['GET','query'].includes(call.op)),[]);
+ measuring270=false;
+ assert.deepEqual(keys270.filter(([method])=>method==='get').map(([,key])=>key).sort(),['admin:functional-settings:v1','catalogs:commerce:v1','guide:advertiser:v2:A','territorio:public:v1']);
+ assert.equal(physical.put-beforeSave270.put,1,'Una única proyección de Guía para ficha y sede');
+ assert.equal(physical.delete-beforeSave270.delete,0,'La autoridad SQLite no invalida duplicados KV');
+ assert.equal(physical.get-beforeSave270.get,4,'Reglas, territorio, catálogo y base de Guía');
  const immediate267=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
  const updated267=await immediate267.json();
  assert.equal(updated267.administracion.funcionalidades_config.EVENTOS.cantidad,9);
@@ -126,6 +140,7 @@ try{
  bad=await as('owner','/commerce',{action:'save_ficha',advertiserId:'A',datos:{revision_datos:o.revision_datos,descripcion:'No debe quedar a medias'},sedes:[{sede_id:'SED',revision_sede:'vieja',direccion:'No debe guardar'}]});
  assert.equal(bad.r.status,409);assert.deepEqual(rows.get('anunciantes/A'),aBefore);assert.deepEqual(rows.get('anunciantes_sedes/SED'),sBefore);
  const good=await ok('owner','/commerce',{action:'save_ficha',advertiserId:'A',datos:{revision_datos:o.revision_datos,descripcion:'Ficha completa'},sedes:[{sede_id:'SED',revision_sede:o.revision_sedes.SED,direccion:'Calle completa'}]});
+ assert.deepEqual(good.calls.filter(call=>['GET','query'].includes(call.op)),[]);
  assert.equal(good.j.firestore_writes,2);assert.equal(rows.get('anunciantes/A').descripcion,'Ficha completa');assert.equal(rows.get('anunciantes_sedes/SED').direccion,'Calle completa');
  g=(await gh()).j;
  const first={commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:12}}},profile:{revision_perfil:g.revision_perfil,eco:true}};

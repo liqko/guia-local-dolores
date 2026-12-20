@@ -9,7 +9,7 @@ function detail(id,rule){
         const value=rule[key]===-1?'Sin límite':rule[key]===0?'No incluido':String(rule[key]);
         return '<li><strong>'+esc(label)+':</strong> '+esc(value)+'</li>';
       });
- const intro=id==='PUBLICIDAD'?'<p>Unidades contratadas por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales. La rotación automática es exclusiva del nivel 6, con un único cargo por contratación: 2 a 3 imágenes o 2 a 3 carruseles completos. No se aplica a Shorts.</p>':'';
+ const intro=id==='PUBLICIDAD'?'<p>Unidades contratadas por formato, sujetas a disponibilidad. Guía incluida; Eventos y Actividades como destinos adicionales. En nivel 6 se cobra un adicional por cada formato con rotación, incluidos los Shorts. Cada unidad permite guardar dos piezas sin rotación o tres con rotación. Los carruseles propios se alternan completos.</p>':'';
  return intro+(rows.length?'<ul>'+rows.join('')+'</ul>':'<p>Consultá las condiciones particulares y los cupos de esta funcionalidad.</p>');
 }
 function render(data){

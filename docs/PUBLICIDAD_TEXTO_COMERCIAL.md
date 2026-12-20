@@ -60,9 +60,13 @@ La contratación de varias unidades incrementa la participación relativa del an
 
 ### 5. Disponibilidad publicitaria
 
-La cantidad de espacios publicitarios disponibles en cada ciudad se determina en función del volumen de anunciantes publicados y de las condiciones de presentación de cada sección.
+Cada ciudad tiene una capacidad comercial basada en las tarjetas publicadas en su Guía general. Se divide el total de tarjetas por la frecuencia de inserción y se descarta la fracción. Se respeta el máximo configurado para la ciudad.
 
-La capacidad publicitaria se calcula considerando los espacios de exhibición disponibles y las unidades contratadas, evitando contrataciones superiores a la disponibilidad.
+Cada carrusel propio o Short ocupa un espacio. En un carrusel compartido pueden participar hasta tres anunciantes distintos. Cada participación cuenta como una unidad para el límite individual.
+
+El límite por anunciante se calcula sobre la capacidad de la ciudad. El porcentaje inicial es del 10 % y puede variar por ciudad. Se redondea hacia abajo, con un mínimo de una unidad cuando hay capacidad. Con capacidad cero no se venden nuevas unidades. Los derechos vigentes se conservan.
+
+La cantidad de resultados de una búsqueda, evento o actividad determina los espacios de exhibición ordinaria en esa vista. La cobertura adicional permite mostrar las mismas unidades contratadas en los destinos autorizados.
 
 Cuando se alcanza el cupo disponible, se suspenden nuevas contrataciones y podrá habilitarse una lista de espera.
 
@@ -121,12 +125,11 @@ Los anunciantes podrán incorporar los siguientes servicios adicionales, según 
 
 **Rotación automática de creatividades — Nivel 6**
 
-Permite alternar diferentes piezas dentro de una misma unidad publicitaria contratada.
+El anunciante elige la rotación por separado para imagen individual, carrusel propio y Short. Se cobra un adicional por cada formato elegido, independientemente de cuántas unidades de ese formato contrate.
 
-- Carrusel compartido: alternancia de 2 a 3 imágenes individuales del mismo anunciante, una por aparición.
-- Carrusel propio: entre 2 y 3 carruseles completos, de 3 a 5 imágenes cada uno.
+Por cada unidad se pueden guardar dos piezas sin rotación o tres con rotación, incluidas las que están en exhibición. Por ejemplo, cinco Shorts con rotación permiten guardar quince y exhibir hasta cinco por turno.
 
-La rotación de creatividades no incrementa la cantidad de unidades publicitarias contratadas ni admite Shorts. No equivale al carrusel excepcional.
+En cada corte automático se avanza por las piezas habilitadas hasta completar el ciclo antes de repetirlas. Cada carrusel propio se muestra completo, con sus tres a cinco imágenes. Las piezas pausadas quedan fuera del ciclo. La rotación conserva la cantidad de unidades contratadas y es independiente del carrusel excepcional.
 
 **Cobertura por funcionalidades**
 
@@ -145,7 +148,7 @@ La cobertura podrá contratarse mediante:
 - Cobertura provincial, comprendiendo las ciudades disponibles de una provincia.
 - Cobertura nacional, comprendiendo las ciudades disponibles del país.
 
-Las coberturas regionales, provinciales y nacionales se calculan exclusivamente sobre las ciudades incorporadas a la plataforma.
+La ciudad inicial está incluida. Se pueden combinar selecciones de ciudades, radios, provincias y países. Sólo se cobran las ciudades adicionales incorporadas a la plataforma y cada ciudad se cuenta una vez.
 
 Los importes y las condiciones comerciales dependerán de la cantidad de ciudades seleccionadas y de los beneficios aplicables a cada contratación.
 

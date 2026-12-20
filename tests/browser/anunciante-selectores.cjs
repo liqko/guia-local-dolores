@@ -59,7 +59,7 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
     const target=info.label?page.locator('label[for='+JSON.stringify(info.input)+']').first():input;
     await target.scrollIntoViewIfNeeded();
     const y=await page.evaluate(()=>scrollY);
-    await target.click();
+    await target.click(info.label?{position:{x:8,y:8}}:{});
     assert.equal(await input.getAttribute('aria-expanded'),'true',item.id+' open');
     assert.equal(await input.evaluate(el=>document.activeElement===el),true,item.id+' focus');
     assert.equal(await page.evaluate(()=>scrollY),y,item.id+' scroll');
@@ -75,6 +75,60 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
     await input.waitFor({state:'visible'});
     await page.waitForFunction(id=>document.getElementById(id).__gldSearchWrap.querySelector('input').disabled,item.id);
    }
+   // Real Publicidad territory renderer and radius control, not reconstructed select markup.
+   const adRules=readFileSync('plataforma/publicidad-reglas147.js','utf8');
+   const pubStart=source.indexOf('function pubUiCiudades_('),pubEnd=source.indexOf('function pubUiCruces_(',pubStart);
+   assert(pubStart>=0&&pubEnd>pubStart);
+   await page.addScriptTag({content:adRules});
+   await page.addScriptTag({content:source.slice(pubStart,pubEnd)+`
+    let pubOriginalScope=null;
+    const GLD_CIUDAD_ETIQUETA={label:c=>c.ciudad_visible};
+    const GLD_CUPOS={runtime:n=>n<0?Infinity:n};
+    const pubUiConfig261=()=>({ciudades_sin_limite:true});
+    const pubUiCruces_=()=>{};
+    const setMsg=()=>{throw Error('Unexpected coverage error');};
+    const publicidadState={config:{},ciudades:[
+      {ciudad_id:'D',ciudad_visible:'Dolores',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36.31,longitud:-57.68},
+      {ciudad_id:'C',ciudad_visible:'Castelli',pais_id:'AR',pais_visible:'Argentina',provincia_id:'BA',provincia_visible:'Buenos Aires',latitud:-36,longitud:-57.8},
+      ...Array.from({length:6},(_,i)=>({ciudad_id:'X'+i,ciudad_visible:'Ciudad '+i,pais_id:'P'+i,pais_visible:'País '+i,provincia_id:'R'+i,provincia_visible:'Provincia '+i,latitud:0,longitud:i}))
+    ]};
+    const pub=document.createElement('section');pub.id='publicidad-panel';
+    pub.innerHTML='<div id="pub-provincias"></div><div id="pub-ciudades"></div>';document.querySelector('main').append(pub);
+    pubUiCiudades_(['D']);
+   `});
+   const pub=page.locator('#publicidad-panel'),search=pub.locator('input[type=search]');
+   const country=pub.locator('#pub-ciudades > details').filter({has:pub.getByText('Argentina',{exact:true})}).first();
+   for(const term of ['Argentina','Buenos Aires','Dolores','']){
+    await search.fill(term);
+    assert.deepEqual(await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities]),['D']);
+   }
+   await country.locator('summary').first().click();
+   const province=country.locator('details').filter({hasText:'Buenos Aires'}).first();
+   await province.locator('summary').first().click();
+   await province.locator('input[value="C"]').check();
+   assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
+   await province.locator('input[value="C"]').uncheck();
+   const radius=pub.locator('[data-pub-radius262]');
+   await radius.locator('summary').click();
+   const ref=radius.locator('[data-pub-radius-ref262]');
+   await page.waitForFunction(()=>Boolean(document.querySelector('[data-pub-radius-ref262]').__gldSearchWrap));
+   const refInput=radius.getByRole('combobox',{name:'Ciudad de referencia'});
+   const label=radius.locator('label').filter({hasText:'Ciudad de referencia'});
+   await label.scrollIntoViewIfNeeded();
+   const scroll=await page.evaluate(()=>scrollY);
+   await label.click({position:{x:8,y:8}});
+   assert.equal(await page.evaluate(()=>scrollY),scroll);
+   assert.equal(await refInput.getAttribute('aria-expanded'),'true');
+   const geometry=await refInput.evaluate(el=>{const w=el.closest('.gld-search-select-wrap'),a=w.getBoundingClientRect(),b=w.querySelector('.gld-search-select-list').getBoundingClientRect();return {left:Math.abs(a.left-b.left),gap:Math.abs(b.top-a.bottom-3)};});
+   assert(geometry.left<2&&geometry.gap<2);
+   await refInput.fill('Dolores');await radius.getByRole('option',{name:'Dolores',exact:true}).click();
+   assert.equal(await ref.inputValue(),'D');assert.equal(await refInput.getAttribute('aria-expanded'),'false');
+   await radius.locator('[data-pub-radius-km262]').selectOption('100');
+   await radius.locator('[data-pub-radius-action262="add"]').click();
+   assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
+   await radius.locator('[data-pub-radius-action262="remove"]').click();
+   assert.deepEqual(await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities]),[]);
+   await pub.evaluate(el=>el.remove());
    // Recheck required validity, disabled options, keyboard, and dynamically inserted labels.
    await page.evaluate(()=>{
     const section=document.createElement('section');

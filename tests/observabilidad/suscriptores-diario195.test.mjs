@@ -16,7 +16,7 @@ function setup(t,rows){
  let clock=day+60000;t.mock.method(Date,'now',()=>clock);
  const sql=new DatabaseSync(':memory:');t.after(()=>sql.close());
  const state={storage:{sql:{exec(s,...args){const p=sql.prepare(s);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const r=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:r.changes});}},transactionSync(fn){sql.exec('BEGIN');try{const value=fn();sql.exec('COMMIT');return value;}catch(error){sql.exec('ROLLBACK');throw error;}}}};
- const raw=new Map();if(rows!==null)raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:rows}));
+ const raw=new Map();if(rows!==null)raw.set('admin:index:subscribers:v2',JSON.stringify({version:2,results:rows,source_versions267:Object.fromEntries(rows.map(row=>[row.id||row.suscriptor_id,'2026-10-01T04:00:00.000000000Z']))}));
  // Prepared private indices used by the same complete entry producer.
  raw.set('admin:index:advertisers:v2',JSON.stringify({version:2,results:[]}));
  raw.set('territorio:admin:v1',JSON.stringify({paises:[],provincias:[],ciudades:[]}));
@@ -77,10 +77,12 @@ test('configuración privada: confirmación diferencial inmediata conserva la au
 test('267: alta y baja privadas inmediatas, ningún corte reconstruye el listado',async t=>{
  const h=setup(t,people);const initial=await h.publish();
  const row={id:'NUEVA',suscriptor_id:'NUEVA',nombre:'Nueva',fecha_nacimiento:'1995-11-15',activo:true};
+ h.env.__gldRequestReport119={operations:{},source_versions119:{'suscriptores/NUEVA':'2026-11-12T05:00:00Z'}};
  await w.syncSubscriberDirectory195(h.env,null,row);
  assert.equal((await h.op('read')).results.length,5);
  const n=h.calls.length;h.setClock(day+86400000+1000);await h.op('prepare-current267');
  const current=await h.op('read');assert.equal(current.corte,initial.corte);assert.equal(current.results.length,5);assert.equal(h.calls.length,n);
+ h.env.__gldRequestReport119.source_versions119['suscriptores/NUEVA']='2026-11-12T06:00:00Z';
  await w.syncSubscriberDirectory195(h.env,row,null);assert.equal((await h.op('read')).results.length,4);
 });
 test('267: territorio y suscriptores se proyectan inmediatamente sin esperar al corte ni consultar Firestore',async t=>{
@@ -193,7 +195,7 @@ test('preparación excepcional desde fuentes ausentes usa REST Firestore y lo co
  const missing='panel:query:v48:solicitudes_soporte:estado:PENDIENTE';h.raw.delete(missing);h.raw.delete('territorio:admin:v1');h.raw.delete('territorio:public:v1');
  const calls=[];t.mock.method(globalThis,'fetch',async(input,options)=>{const u=new URL(String(input));assert.equal(u.hostname,'firestore.googleapis.com');calls.push({path:u.pathname,body:options?.body?JSON.parse(options.body):null});
   if(u.pathname.endsWith(':runQuery'))return Response.json([]);
-  if(u.pathname.endsWith('/suscriptores'))return Response.json({documents:[{name:'projects/fixture-local/databases/(default)/documents/suscriptores/A',fields:{suscriptor_id:{stringValue:'A'},nombre:{stringValue:'Ana'},fecha_nacimiento:{stringValue:'1990-11-12'},activo:{booleanValue:true}}}]});
+  if(u.pathname.endsWith('/suscriptores'))return Response.json({documents:[{updateTime:'2026-10-01T04:00:00Z',name:'projects/fixture-local/databases/(default)/documents/suscriptores/A',fields:{suscriptor_id:{stringValue:'A'},nombre:{stringValue:'Ana'},fecha_nacimiento:{stringValue:'1990-11-12'},activo:{booleanValue:true}}}]});
   return Response.json({documents:[]});});
  const report={operations:{}};h.env.__gldRequestReport119=report;
  const staged=await w.dailySubscribers195(h.env,'prepare-current267');assert.equal(staged.prepared,true);
@@ -204,7 +206,7 @@ test('preparación excepcional desde fuentes ausentes usa REST Firestore y lo co
 
 test('primer listado antiguo sin fechas ni índice de cumpleaños se migra desde la fuente una vez, no deja Inicio bloqueado',async t=>{
  const h=setup(t,[{suscriptor_id:'A',nombre:'Ana'}]);w.setSourceToken196ForTest();let reads=0;
- t.mock.method(globalThis,'fetch',async(input)=>{assert(new URL(String(input)).pathname.endsWith('/suscriptores'));reads++;return Response.json({documents:[{name:'projects/local/databases/(default)/documents/suscriptores/A',fields:{suscriptor_id:{stringValue:'A'},nombre:{stringValue:'Ana'},fecha_nacimiento:{stringValue:'1990-11-12'}}}]});});
+ t.mock.method(globalThis,'fetch',async(input)=>{assert(new URL(String(input)).pathname.endsWith('/suscriptores'));reads++;return Response.json({documents:[{updateTime:'2026-10-01T04:00:00Z',name:'projects/local/databases/(default)/documents/suscriptores/A',fields:{suscriptor_id:{stringValue:'A'},nombre:{stringValue:'Ana'},fecha_nacimiento:{stringValue:'1990-11-12'}}}]});});
  const p=await h.publish();assert.equal(p.results[0].fecha_nacimiento,'1990-11-12');assert.equal(reads,1);await h.publish();await h.op('read');assert.equal(reads,1);
 });
 
@@ -216,7 +218,7 @@ test('arranque totalmente frío prepara catálogos, territorio, suscriptores y b
   const path=u.pathname.split('/documents/')[1];if(!path||path.includes('/'))return Response.json({error:{message:'missing'}},{status:404});
   collections.set(path,(collections.get(path)||0)+1);
   const rows=path==='suscriptores'?[{id:'A',suscriptor_id:'A',nombre:'Ana',fecha_nacimiento:'1990-11-12'}]:path==='categorias'?[{id:'CAT',categoria_id:'CAT',nombre:'Servicios',activo:true}]:[];
-  return Response.json({documents:rows.map(row=>({name:'projects/local/databases/(default)/documents/'+path+'/'+row.id,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,typeof v==='boolean'?{booleanValue:v}:{stringValue:v}]))}))});
+  return Response.json({documents:rows.map(row=>({updateTime:'2026-10-01T04:00:00Z',name:'projects/local/databases/(default)/documents/'+path+'/'+row.id,fields:Object.fromEntries(Object.entries(row).map(([k,v])=>[k,typeof v==='boolean'?{booleanValue:v}:{stringValue:v}]))}))});
  });
  assert.equal((await h.op('prepare-current267')).prepared,true);assert.equal(collections.get('suscriptores'),1);
  assert([...collections.values()].every(n=>n===1));const calls=[...collections.values()].reduce((a,b)=>a+b,0);
@@ -340,6 +342,8 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  if(confirmedOnly){const j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day-86400000);}
  else checkCopy(await panel(),legacyPacket);
  put(day+1,confirmed);checkCopy(await panel(),legacyPacket);
+ h.sql.exec('CREATE TABLE IF NOT EXISTS city_book_state (slot INTEGER PRIMARY KEY,cutoff INTEGER NOT NULL)');h.sql.prepare('INSERT INTO city_book_state(slot,cutoff) VALUES(1,?)').run(day+1);
+ const intraday=await panel();assert.deepEqual(counts(intraday),confirmed);assert.equal(intraday.entrada.publicaciones_corte,day+1);
  put(next,confirmed);checkCopy(await panel(),legacyPacket);
  put(day,confirmed);
  let j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');

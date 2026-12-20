@@ -6,8 +6,9 @@ assert.doesNotThrow(()=>R.validate(cfg));assert.equal(R.days(cfg),14);
 for(const patch of [{posiciones:0},{posiciones:1.5},{ciudades_ids:[]},{ubicaciones_ids:[]},{vigente_desde:'2026-02-30'},{vigente_hasta:'2026-10-01'},{excepcion_motivo:''}])assert.throws(()=>R.validate({...cfg,...patch}));
 assert.equal(R.section({modulo:'PROMOCIONES'}),'');assert.equal(R.section({modulo:'EVENTOS'}),'Eventos');
 const ad=(aid,id,extra={})=>({reglas_version:147,anunciante_id:aid,publicidad_id:id,posiciones:1,nivel:5,...extra});
-let rows=[ad('A','A1'),ad('A','A2'),ad('A','A3'),ad('B','B1')];let seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,6);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,6);assert.equal(new Set(seq.filter(x=>x.anunciante_id==='A').map(x=>x.publicidad_id)).size,3);
-rows=[ad('A','A1',{posiciones:3}),ad('B','B1')];seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,9);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,3);
+let rows=[ad('A','A1'),ad('A','A2'),ad('A','A3'),ad('B','B1')];let seq=S(rows,12,{});
+for(let i=0;i<12;i+=4)assert.equal(new Set(seq.slice(i,i+4).map(x=>x.publicidad_id)).size,4);
+rows=[ad('A','A1',{posiciones:3}),ad('B','B1')];seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,6);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,6);
 rows=[ad('A','z',{tags:['zunga']}),ad('B','carne',{tags:['carne'],posiciones:50}),ad('C','ropa',{busqueda147:{categoria_ids:['ROPA']}})];
 assert(S(rows,4,{query:'zungas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='A'));
 assert(S(rows,4,{query:'camperas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='C'));
@@ -31,7 +32,7 @@ function gh150Checks(html,markdown,assert){
  assert.equal(level('N1'),true);assert.equal(level('N2'),true);assert.equal(level(1),true);assert.equal(level('N6'),false);
  const ad=make(range('function ghEsAdPublicidad176(','function ghAdModo183('),['esc','ghCotizarNiveles189'],[esc,()=>[1,2,5,6]],'({row:ghAdRow176,price:ghAdPrecioRow176,levels:ghAdNivelesHtml190,quote:ghAdNivelesElegibles190})');
  const rotation=ad.row('AD_ROTACION_TEST',{modalidad_cobro:'contratacion',niveles_habilitados:[6],activo:false});
- assert.ok(rotation.includes('Por contratación · Sí/No · cargo único')&&rotation.includes('No admite Shorts')&&rotation.includes('Nivel 6 exclusivamente'));
+ assert.ok(rotation.includes('Por formato · Sí/No · un cargo por formato')&&rotation.includes('carruseles completos y Shorts')&&rotation.includes('Nivel 6 exclusivamente'));
  assert.ok(!rotation.includes('data-ad-campo176="importe"'));
  assert.ok(ad.price('AD_TEST01',{}).includes('data-ad-campo176="importe"')&&!ad.price('AD_TEST01',{}).includes('data-ad-campo176="nombre"'));
  assert.ok(ad.levels('funcionalidad','publicidad',[2,6]).includes('Nivel 2 · histórico'));
@@ -70,7 +71,7 @@ function gh150Checks(html,markdown,assert){
 }
 
 gh150Checks(fs.readFileSync('plataforma/administracion.html','utf8'),fs.readFileSync('docs/PUBLICIDAD_TEXTO_COMERCIAL.md','utf8'),assert);
-console.log('PASS GH #150: formatos, niveles, cargo único, valores separados, texto exacto y protección de datos históricos');
+console.log('PASS GH #150: formatos, niveles, cargo por formato, valores separados, texto exacto y protección de datos históricos');
 
 {
  const image=(aid,n=1)=>ad(aid,aid,{formato:'IMAGEN',posiciones:n,media:[{url:'a'},{url:'b'}]});
@@ -108,7 +109,7 @@ async function presentation150(read,assert){
  assert(!range('function ghRenderResumenNiveles108','async function ghCargarResumenNiveles').includes('Parámetros generales de carga'));
  const host={innerHTML:''},state={revision:7,precios:{niveles:{},funcionalidades:{eventos_vip:{importe:40}},adicionales:{ROT:{nombre:'Rotación',modalidad_cobro:'contratacion',importe:20},DEST:{nombre:'Cobertura',modalidad_cobro:'funcionalidad_destino',importe:30}},texto_comercial:[{titulo:'texto aprobado'}]}};
  new Function('document','GH_PRECIOS_ESTADO162','GH_COBERTURA_DESTINOS183','esc',range('function ghCotizarAdicionalesArmar181','let GH_COTIZA_SEQ173')+';ghCotizarAdicionalesArmar181();')({getElementById:()=>host},state,[{id:'EVENTOS',nombre:'Eventos'},{id:'ACTIVIDADES',nombre:'Actividades'},{id:'PROMOCIONES',nombre:'Promociones'}],s=>String(s??''));
- assert(host.innerHTML.includes('type="checkbox" value="1" data-gh-adicional181="ROT"'));assert(host.innerHTML.includes('checked disabled> Guía'));assert(!host.innerHTML.includes('Promociones'));
+ for(const format of ['imagen','carrusel','short'])assert(host.innerHTML.includes('type="checkbox" value="1" data-gh-adicional181="ROT" data-rotacion269="publicidad_'+format+'"'));assert(host.innerHTML.includes('checked disabled> Guía'));assert(!host.innerHTML.includes('Promociones'));
  const sent=[],inputs=[],nodes=new Map(),doc={getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}};
  const save=new Function('document','GH_PRECIOS_ESTADO162','GH_PRECIOS_ESQUEMA162','ghCommercialPermission125','ghLeerPrecioCampo162','ghAdLeer176','ghTextoComercialLeer150','ghAdminRequest_','ghRenderResumenFuncionesVentas','ghRenderResumenNiveles108','ghAdRender176','GH_FIXED_PACKET169','structuredClone','GH_PUBLICIDAD_EDICION265','GH_PUBLICIDAD_CARGANDO265',range('const GH_PRECIOS_SEGMENTOS162','async function ghCargarPrecios162')+';return ghGuardarTodosPrecios162;')(doc,state,['eventos_vip','publicidad_imagen'],()=>true,(key)=>{inputs.push(key);return {importe:100};},()=>{throw Error('No leer borrador ajeno');},()=>{throw Error('No leer texto ajeno');},async(path,payload)=>{sent.push({path,payload});return {success:true,revision:8,updated:true};},()=>{},()=>{},()=>{},null,x=>JSON.parse(JSON.stringify(x)),null,false);
  await save('niveles');assert.equal(sent.length,1,doc.getElementById('ghTodosPreciosStatus162').textContent);assert.equal(sent[0].payload.revision,7);assert.equal(sent[0].payload.precios.funcionalidades.eventos_vip.importe,40);assert.equal(sent[0].payload.precios.adicionales.ROT.importe,20);assert.equal(inputs.length,6);
@@ -151,4 +152,43 @@ presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.err
  for(const p of [commercial,campaigns[0],institutionals[0]])assert(D.render(p,0).includes({'COMERCIAL':'Publicidad comercial','INTERES_PUBLICO':'Campaña de interés público','INSTITUCIONAL_GUIA_LOCAL':'Institucional Guía Local'}[p.tipo_publicidad]));
  assert(!D.sequence([classified('X','NO_AUTORIZADO')],3,{}).length);
  console.log('PASS tres tipos: frecuencia, rotación de cinco piezas, continuidad, rótulos y excepcional exclusivo');
+}
+{
+ const D=ctx.GLD_PUBLICIDAD;
+ const context={constrained:true,query:'carne',categories:['alimentos'],totalSlots:2};
+ const direct=ad('A','direct',{tags:['carne']}),related=ad('B','related',{categoria_ids:['alimentos']});
+ const six=Array.from({length:20},(_,i)=>ad('S'+i,'s'+i,{nivel:6,formato:'SHORT'}));
+ const pool=[...six,related,direct];
+ assert.deepEqual(Array.from(S(pool,2,context),x=>x.publicidad_id),['direct','related']);
+ const expanded={...context,totalSlots:4};
+ assert.equal(D.exceptionalHtml(pool,S(pool,4,expanded),expanded).split('role="region"').length-1,2);
+ for(const linkedType of ['EVENTO','ACTIVIDAD']){
+  const linked=[5,6].map(n=>ad('L'+n,'L'+n,{nivel:n,cta_tipo:linkedType,contenido_id:String(n),formato:'SHORT'}));
+  const c={linkedType,contentIds:new Set(['5','6']),totalSlots:1};
+  const one=S(linked,1,c);
+  assert.equal(one[0].nivel,6);
+  assert.match(D.exceptionalHtml(linked,one,c),/comercial vinculada/);
+  assert.equal(D.exceptionalHtml(linked,S(linked,2,{...c,totalSlots:2}),{...c,totalSlots:2}),'');
+  assert.equal(D.exceptional(six,[],{...c,totalSlots:0}).length,20);
+ }
+}
+{
+ const D=ctx.GLD_PUBLICIDAD;
+ const pool=[6,6,6,5,5].map((nivel,i)=>ad(i<2?'A':'B','piece'+i,{nivel,formato:'SHORT',posiciones:i+1}));
+ const full=S(pool,15);
+ for(let i=0;i<15;i+=5){
+  assert.deepEqual(Array.from(full.slice(i,i+5),b=>b.nivel),[6,6,6,5,5]);
+  assert.equal(new Set(full.slice(i,i+5).map(b=>b.publicidad_id)).size,5);
+ }
+ assert.notEqual(full[0].publicidad_id,full[5].publicidad_id);
+ assert.notEqual(full[3].publicidad_id,full[8].publicidad_id);
+ const pages=[0,7,14,21,28].flatMap(start=>{
+  const {slots,offset}=D.pageSlots(start,Math.min(7,30-start),2);
+  return S(pool,slots,{offset});
+ });
+ assert.deepEqual(pages,Array.from(full));
+ const images=pool.map(b=>({...b,formato:'IMAGEN'}));
+ const groups=S(images,4).map(b=>b.shared||[b]);
+ assert.equal(new Set(groups.flat().map(b=>b.publicidad_id)).size,5);
+ assert(groups.every(g=>g.length<=3&&new Set(g.map(b=>b.anunciante_id)).size===g.length));
 }

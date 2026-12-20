@@ -8,7 +8,7 @@ assert(begin>0&&end>begin,'Debe probarse el código real del Worker');
 const authority=source.indexOf('const PUBLICATION_COLLECTIONS =');
 const authorityEnd=source.indexOf('function checkPublicationWrite(',authority);
 assert(authority>=0&&authorityEnd>authority);
-const wrapperSource=source.slice(authority,authorityEnd)+source.slice(begin,end);
+const wrapperSource=source.slice(source.indexOf('const inboxTypes267='),source.indexOf('function mergeInbox267('))+source.slice(source.indexOf('function sourceStamp119('),source.indexOf('// El sello agregado del padre'))+source.slice(authority,authorityEnd)+source.slice(begin,end);
 const collections={
   suscriptores:['suscriptor_id'],
   anunciantes:['revision_adulto'],
@@ -34,7 +34,7 @@ function setup(relations=[{rol:'PROPIETARIO',activo:true,anunciante_id:'A1'}]){
   async queryEqual(){throw Error('No debe consultar una colección completa para detalle GH');},
   async subscriberRelations(sid){call.lookup++;return relations;},
  };
- const ctx={Map,Set,Date,JSON,Promise,String,Number,Array,Object,encodeURIComponent,structuredClone,
+ const ctx={roleActor192:async(env,{kind,collection,id})=>{assert.equal(kind,'version267');assert.equal(collection,'publicidades');call.privateReads=(call.privateReads||0)+1;return {doc:docs.get(collection+'/'+id)};},exactProfile267:new WeakMap(),Map,Set,Date,JSON,Promise,String,Number,Array,Object,encodeURIComponent,structuredClone,
   text:v=>String(v??'').trim(),fields:collections,db:rawDb,console,crypto:require('node:crypto'),setTimeout,
   matchesField:()=>false,trackedQueryValue130:()=>false,queryKey:()=>'',advertiserKey:id=>'adv:'+id,docKey:id=>'doc:'+id,
   directoryState102:()=>'',createCache:()=>({get:async k=>{const v=store.get(k);return v?JSON.parse(v):null;},put:async(k,v)=>kv.put(k,JSON.stringify(v)),del:k=>kv.del(k)}),
@@ -121,7 +121,7 @@ test('media y segmentación obtienen el anunciante desde la pieza, una vez por g
  await h.db.patch('publicidad_segmentacion','G',{ciudad_id:'C2'});
  const before=h.call.dbget;
  await h.db.flushLoginCache();
- assert.equal(h.call.dbget-before,1,'una consulta de titular por pieza, sólo al guardar');
+ assert.equal(h.call.dbget-before,0,'Sin lecturas de origen');assert.equal(h.call.privateReads,1,'una consulta de titular por pieza, sólo al guardar');
  assert.equal(h.store.has(h.key('A1')),false);
  assert.equal(h.store.has(h.key('A2')),true);
  assert.equal(h.call.del,1,'un único borrado incluso con dos cambios');

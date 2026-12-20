@@ -18,24 +18,25 @@ const groups = {
     ['Acceso por roles y niveles','node',['tests/guia/verify-panel-roles.mjs']],
   ],
   administrador: [
-    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-detalle-sin-ttl.test.cjs":"d7ba4126fd98a7665c0572aefe054a678410534b"}}],
-    ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-mutaciones-invalida.test.cjs":"3a9870a4a54da0071bd5741dfc78662fcd02e73a"}}],
+    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-detalle-sin-ttl.test.cjs":"afbb620882d93cef6a08dc50479d013c54a30be5"}}],
+    ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-mutaciones-invalida.test.cjs":"8696350705450bd76864d65df360cb6c9ab2afab"}}],
     ['Controles de acceso y revocaciones','node',['--test','tests/observabilidad/acceso-unificado201.test.mjs']],
     ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/panel-cache-revision.test.cjs":"2c4e0782296766066e0c06198b90dac0f4aa4e54"}}],
     ['Reglas de publicación','node',['--test','tests/publicacion-reglas206.test.cjs']],
-    ['Publicidad 261: contratos, cupos y rectificación versionada','node',['--test','tests/publicidad149/comercial255.test.mjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/publicidad-reglas147.js"],"verified":{"tests/publicidad149/comercial255.test.mjs":"f4406ae4438fbb4c5711a8561556ce24be5aa1ba","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
+    ['Publicidad 261: contratos, cupos y cambio de tipo','node',['--test','tests/publicidad149/comercial255.test.mjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/publicidad-reglas147.js"],"verified":{"tests/publicidad149/comercial255.test.mjs":"8a363ef1a2706d498668ae088338ac7af1898f1d","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Publicidad 263: recuperación de fichas administrativas e indicadores por tipo','node',['--test','tests/publicidad149/ficha263.test.mjs'],{"inputs":["worker/"],"verified":{"tests/publicidad149/ficha263.test.mjs":"1f7ce26309ac24c1182d7820d4429ab4187450a9","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Publicidad 261: distribución y formatos por tipo','node',['tests/publicidad149/logic.cjs']],
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
   navegador: [
     ['Anunciante: selectores buscables, etiquetas, foco y posición','node',['tests/browser/anunciante-selectores.cjs']],
+    ['Cambio de ciudad y favoritas en móvil y escritorio','node',['tests/browser/ciudad-favorita.cjs'],{"inputs":["plataforma/carcasa.html"],"verified":{"tests/browser/ciudad-favorita.cjs":"0ff00510e5e8c200c8909a011f19d190d1e0ead1"}}],
     ['Publicidad #150: campañas, adicionales y edición comercial GH en escritorio y móvil','node',['tests/publicidad149/browser.cjs','--gh150']],
     ['Publicidad 262: condiciones, autorización y cobertura combinada en GH y Anunciante','node',['tests/publicidad149/browser.cjs','--262']],
     ['Publicidad 264: estructura, guardado y reapertura de configuración por tipo','node',['tests/publicidad149/browser.cjs','--estructura264']],
     ['Publicidad 265: editor contractual, guardado diferencial y concurrencia','node',['tests/publicidad149/browser.cjs','--contrato265']],
     ['Dictado: seis montajes reales, DOM, recuperación y solicitudes en navegador aislado','node',['tests/browser/voz-busqueda.cjs']],
-    ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/ciudad-etiqueta.js"],"verified":{"tests/browser/territorio-altas.cjs":"337ff7b20f331df20aafcfbd153162ba7ecf2d00","tests/efemerides140/fixture.mjs":"08b3a1fb694a4200309c5858f8cb2825e9d81a72","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
+    ['Controles territoriales de Gran Hermano','node',['tests/browser/territorio-altas.cjs'],{"inputs":["worker/","plataforma/administracion.html","plataforma/ciudad-etiqueta.js"],"verified":{"tests/browser/territorio-altas.cjs":"b6ceee2f87a25cc1249239c5bd31b32d4a6a1486","tests/efemerides140/fixture.mjs":"08b3a1fb694a4200309c5858f8cb2825e9d81a72","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Efemérides: configuración, calendario, filtros y editor adaptable','node',['tests/browser/efemerides-interfaces.cjs']],
     ['Imágenes fallidas en tarjetas de Usuario','node',['tests/browser/tarjetas-imagenes-fallidas.cjs']],
     ['Tarjetas y acciones de Eventos VIP','node',['tests/browser/eventos-vip-tarjetas.cjs']],
@@ -66,6 +67,8 @@ const groups = {
 // con fuentes de prueba modificadas o con alcance incierto es obligatorio.
 // Las huellas impiden que una declaración de dependencias quede vigente si
 // cambia el ensayo o alguno de sus auxiliares sin revisar su contrato.
+// Worker 270: las cuatro huellas revisadas corresponden a los ensayos vigentes;
+// un cambio de Worker o de sus entradas obliga a ejecutar el control, aunque el overlay sea selectivo.
 async function hostingScope(env=process.env){
  const files=env.GLD_CONTROL_HOSTING_FILES,release=env.GLD_CONTROL_HOSTING_BASE,base=env.GLD_CONTROL_BASE;
  if(!files||!base||!(release==='active'||/^[a-f0-9]{16}$/.test(release||'')))return null;

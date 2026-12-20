@@ -34,11 +34,11 @@ test('corte sin cambios prepara sólo índice y no confirma antes de verlo insta
   assert.deepEqual(expected,{cutoff:next,manifest});
   await assert.rejects(publicarPaquetes({...args,mode:'commit',verifyPublished:true}),/todavía no confirma/);
   assert.deepEqual(ops,['read-public']);
-  await publicarPaquetes({...args,mode:'private'});
-  assert.deepEqual(ops,['read-public','private']);
+  await assert.rejects(publicarPaquetes({...args,mode:'private'}),/Modo de publicación inválido/);
+  assert.deepEqual(ops,['read-public']);
   live=expected;
   await publicarPaquetes({...args,mode:'commit',verifyPublished:true});
-  assert.deepEqual(ops,['read-public','private','commit-public']);
+  assert.deepEqual(ops,['read-public','commit-public']);
   const site='sites/anunciantes-guialocal/versions/';
   let active=site+'old',uploads=0;
   const old={'/plataforma/carcasa.html':'a'.repeat(64),[root+'publicacion.json']:'b'.repeat(64),

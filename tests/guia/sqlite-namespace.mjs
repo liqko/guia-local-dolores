@@ -2,7 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {GldPublicCache119} from './worker-instrumentado.mjs';
 export function sqliteNamespace(env,Actor=GldPublicCache119){
  const actors=new Map(),states=new Map(),counts={calls:0,read:0,written:0};let fail=false,failSql=null;
- function create(){
+ function create(id){
   const database=new DatabaseSync(':memory:');let tail=Promise.resolve();
   const sql={exec(sql,...args){
    if(failSql?.(sql))throw Error('Injected selected SQL failure');
@@ -13,10 +13,10 @@ export function sqliteNamespace(env,Actor=GldPublicCache119){
    return Object.assign(rows,{rowsRead:rows.length,rowsWritten:changed});
   }};
   const values=new Map();let alarm=null;
-  const state={storage:{sql,async get(key){return structuredClone(values.get(key));},async put(key,value){values.set(key,structuredClone(value));counts.written++;},async delete(key){const removed=values.delete(key);if(removed)counts.written++;return removed;},async setAlarm(value){alarm=value;},async deleteAlarm(){alarm=null;},async getAlarm(){return alarm;},transactionSync(fn){database.exec('BEGIN');try{const out=fn();database.exec('COMMIT');return out;}catch(e){database.exec('ROLLBACK');throw e;}}},blockConcurrencyWhile(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next;}};
+  const state={id,storage:{sql,async get(key){return structuredClone(values.get(key));},async put(key,value){values.set(key,structuredClone(value));counts.written++;},async delete(key){const removed=values.delete(key);if(removed)counts.written++;return removed;},async setAlarm(value){alarm=value;},async deleteAlarm(){alarm=null;},async getAlarm(){return alarm;},transactionSync(fn){database.exec('BEGIN');try{const out=fn();database.exec('COMMIT');return out;}catch(e){database.exec('ROLLBACK');throw e;}}},blockConcurrencyWhile(fn){const next=tail.then(fn);tail=next.catch(()=>{});return next;}};
   return {state,actor:new Actor(state,env)};
  }
- return {counts,set fail(value){fail=value;},set failSql(value){failSql=value;},idFromName:key=>key,get(key){if(!actors.has(key)){const created=create();states.set(key,created.state);actors.set(key,created.actor);}return {async fetch(request){counts.calls++;return actors.get(key).fetch(request);}};},async runAlarms(){for(const [key,state]of states)if(await state.storage.getAlarm()!==null){await state.storage.deleteAlarm();await actors.get(key).alarm();}},evict(key){if(states.has(key))actors.set(key,new Actor(states.get(key),env));},async stored(key,slot){return structuredClone(await states.get(key)?.storage.get(slot));},async job(key){return (await states.get(key)?.storage.get('guide-intent-v132'))?.pending||undefined;}};
+ return {counts,set fail(value){fail=value;},set failSql(value){failSql=value;},idFromName:key=>key,get(key){if(!actors.has(key)){const created=create(key);states.set(key,created.state);actors.set(key,created.actor);}return {state:states.get(key),async fetch(request){counts.calls++;return actors.get(key).fetch(request);}};},async runAlarms(){for(const [key,state]of states)if(await state.storage.getAlarm()!==null){await state.storage.deleteAlarm();await actors.get(key).alarm();}},evict(key){if(states.has(key))actors.set(key,new Actor(states.get(key),env));},async stored(key,slot){return structuredClone(await states.get(key)?.storage.get(slot));},async job(key){return (await states.get(key)?.storage.get('guide-intent-v132'))?.pending||undefined;}};
 }
 
 // Explicit authority preparation for integration fixtures, separate from login.

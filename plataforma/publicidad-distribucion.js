@@ -21,11 +21,12 @@
    return creative(group[turn%group.length],Math.floor(turn/group.length));
   });
  }
- function sequence(rows,slots,context={}){
-  slots=Math.max(0,Math.floor(Number(slots)||0));if(!slots)return [];
+ const linked=(b,c)=>!!b.contenido_id&&b.cta_tipo===c.linkedType&&c.contentIds?.has(String(b.contenido_id));
+ function rank(context){
   const stem=v=>normal(v).split(/[^a-z0-9+]+/).filter(Boolean).map(t=>t.length>3?t.replace(/s$/,''):t);
   const query=stem(context.query),categories=new Set((context.categories||[]).map(normal)),advertisers=new Set((context.advertisers||[]).map(String));
-  const relevance=b=>{
+  return b=>{
+   if(linked(b,context))return -1;
    if(!context.constrained)return 0;
    const data=[b.titulo,...(Array.isArray(b.tags)?b.tags:String(b.tags||'').split(/[,;\n]+/)),b.busqueda147?.texto||''];
    const words=new Set(stem(data.join(' ')));
@@ -33,32 +34,43 @@
    const cats=[...(b.categoria_ids||[]),...(b.busqueda147?.categoria_ids||[]),...(b.segmentacion||[]).flatMap(s=>[s.categoria_id,s.categoria_nombre].filter(Boolean))].map(normal);
    return cats.some(c=>categories.has(c)&&!['general','*'].includes(c))?1:2;
   };
+ }
+ function sequence(rows,slots,context={}){
+  slots=Math.max(0,Math.floor(Number(slots)||0));if(!slots)return [];
+  const relevance=rank(context);
   const pool=[...new Map((rows||[]).map(b=>[id(b),b])).values()];
   if(!pool.length)return [];
   const ordinary=pool.filter(b=>kind(b)==='COMERCIAL');
-  const best=ordinary.reduce((n,b)=>Math.min(n,relevance(b)),2);
-  const primary=ordinary.filter(b=>relevance(b)===best);
-  const secondary=context.constrained?ordinary.filter(b=>level(b)===6&&relevance(b)>best):[];
-  const page=Math.max(1,Number(context.page)||1);
-  const offset=context.offset??(page-1)*(Number(context.slotsPerPage)||slots);
-  // Cuando hay espacio suficiente en el conjunto de resultados, reservar participación
-  // ordinaria de los Nivel 6 no coincidentes sin adelantarla a la publicidad pertinente.
-  const available=Number(context.totalSlots);
+  const offset=context.offset??(Math.max(1,Number(context.page)||1)-1)*(Number(context.slotsPerPage)||slots);
   if(!ordinary.length)return communitySequence(pool,slots,offset);
-  let result;
-  if(secondary.length&&Number.isFinite(available)){
-   const primaryUnits=wheel147(primary,1,0,true),secondaryUnits=wheel147(secondary,1,0,true);
-   if(available>=primaryUnits+secondaryUnits){
-    // Una primera vuelta de pertinentes, luego una de Nivel 6 restante.
-    // Las vueltas posteriores recuperan el reparto ponderado de todos los elegibles.
-    const first=Math.max(0,Math.min(slots,primaryUnits-offset));
-    const second=Math.max(0,Math.min(slots-first,primaryUnits+secondaryUnits-Math.max(primaryUnits,offset)));
-    result=wheel147(primary,first,offset);
-    if(second)result.push(...wheel147(secondary,second,Math.max(0,offset-primaryUnits)));
-    if(first+second<slots)result.push(...wheel147([...primary,...secondary],slots-first-second,Math.max(0,offset-primaryUnits-secondaryUnits)));
-   }
+  const tiers=new Map();
+  for(const row of ordinary){
+   const score=relevance(row);
+   if(!tiers.has(score))tiers.set(score,[]);
+   tiers.get(score).push(row);
   }
-  if(!result)result=wheel147(primary,slots,offset);
+  const cycle=[];
+  let size=0;
+  for(const score of [-1,0,1,2]){
+   if(!tiers.has(score))continue;
+   if(size&&!Number.isFinite(context.totalSlots))break;
+   const tier=tiers.get(score);
+   const groups=wheel147(score===2&&size?tier.filter(b=>level(b)===6):tier);
+   const count=groups.reduce((n,g)=>n+g.length,0);
+   if(score===2&&size&&size+count>context.totalSlots)break;
+   cycle.push(...groups);
+   size+=count;
+  }
+  if(!size)return [];
+  let result=Array.from({length:slots},(_,i)=>{
+   const position=offset+i,turn=Math.floor(position/size);
+   let index=position%size;
+   for(const group of cycle){
+    if(index>=group.length){index-=group.length;continue;}
+    const pieces=group[(index+turn)%group.length].map(row=>creative(row,turn));
+    return pieces.length>1?{...pieces[0],shared:pieces}:pieces[0];
+   }
+  });
   const extra=communitySequence(pool,Math.floor((offset+result.length)/2)-Math.floor(offset/2),Math.floor(offset/2));
   let next=0;
   result=result.map((row,i)=>(offset+i+1)%2===0&&extra[next]?{...row,community:extra[next++]}:row);
@@ -78,60 +90,31 @@
   }
   return row;
  }
- function wheel147(pool,slots,offset,countOnly=false){
-  if(!pool.length)return countOnly?0:[];
-  const groups=new Map();
-  for(const b of pool){
-   const key=String(b.anunciante_id||id(b));
-   if(!groups.has(key))groups.set(key,{weight:Math.max(1,Math.floor(Number(b.posiciones)||1)),pieces:[],key});
-   groups.get(key).pieces.push(b);
-  }
-  const images=[],entries=[];
-  const add=(members,weight)=>entries.push({members,weight,credit:0,level:Math.max(...members.map(g=>level(g.pieces[0])))});
-  for(const group of groups.values()){
-   const pieces=group.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
-   const byFormat=new Map();
-   for(const b of pieces){
-    const key=b.formato||'';
-    if(!byFormat.has(key))byFormat.set(key,[]);
-    byFormat.get(key).push(b);
+ // Cada pieza ocupa un único lugar por vuelta. Las imágenes de un mismo
+ // anunciante necesitan espacios distintos dentro del nivel.
+ function wheel147(pool){
+  const groups=[];
+  for(const priority of [6,5,4]){
+   const images=new Map(),slots=[];
+   for(const row of pool.filter(b=>level(b)===priority).sort((a,b)=>hash(id(a))-hash(id(b)))){
+    if(row.formato!=='IMAGEN'){slots.push([row]);continue;}
+    const key=String(row.anunciante_id||id(row));
+    if(!images.has(key))images.set(key,[]);
+    images.get(key).push(row);
    }
-   const allocation=pieces[0].formatos_publicidad;
-   if(!allocation&&byFormat.size>group.weight){add([group],group.weight);continue;}
-   const units=[...byFormat].map(([format,rows])=>({format,pieces:rows,weight:allocation?.['publicidad_'+format.toLowerCase()]||1}));
-   if(!allocation)for(let n=units.length;n<group.weight;n++)units[n%units.length].weight++;
-   for(const unit of units)if(unit.format==='IMAGEN')images.push(unit);else add([unit],unit.weight);
+   const sets=[...images.values()];
+   const count=Math.max(Math.ceil(sets.reduce((n,g)=>n+g.length,0)/3),...sets.map(g=>g.length));
+   const shared=Array.from({length:count},()=>[]);
+   let next=0;
+   for(const rows of sets)for(const row of rows)shared[next++%count].push(row);
+   slots.push(...shared);
+   if(slots.length)groups.push(slots.sort((a,b)=>hash(id(a[0]))-hash(id(b[0]))));
   }
-  const count=Math.max(Math.ceil(images.reduce((n,g)=>n+g.weight,0)/3),...images.map(g=>g.weight));
-  const shared=Array.from({length:count},()=>[]);
-  let next=0;
-  for(const group of images.sort((a,b)=>b.weight-a.weight)){
-   for(let i=0;i<group.weight;i++)shared[next++%count].push(group);
-  }
-  for(const members of shared)add(members,1);
-  entries.sort((a,b)=>b.level-a.level||hash(id(a.members[0].pieces[0]))-hash(id(b.members[0].pieces[0])));
-  const total=entries.reduce((n,g)=>n+g.weight,0),result=[];
-  if(countOnly)return total;
-  if(!slots)return result;
-  for(let turn=0;turn<offset+slots;turn++){
-   let winner=entries[0];
-   for(const g of entries)g.credit+=g.weight;
-   // En cada vuelta completa empieza el nivel superior; los créditos conservan
-   // la participación ponderada y evitan una secuencia exclusiva por anunciante.
-   if(turn%total!==0)for(const g of entries)if(g.credit>winner.credit)winner=g;
-   winner.credit-=total;
-   const pieces=winner.members.map(g=>{
-    const n=g.turns||0;g.turns=n+1;
-    if(turn>=offset)return creative(g.pieces[n%g.pieces.length],Math.floor(n/g.pieces.length));
-   });
-   if(turn>=offset)result.push(pieces.length>1?{...pieces[0],shared:pieces}:pieces[0]);
-  }
-  return result;
+  return groups;
  }
- function pageSlots(start,size,cada,maximo=null){
-  const cap=maximo===null||maximo===-1?Infinity:maximo;
-  const offset=Math.min(cap,Math.floor(start/cada)),end=Math.min(cap,Math.floor((start+size)/cada));
-  return {offset,slots:Math.max(0,end-offset),index:n=>{const i=(start+n)/cada;return Number.isInteger(i)&&i<=cap?i-offset-1:-1;}};
+ function pageSlots(start,size,cada){
+  const offset=Math.floor(start/cada),end=Math.floor((start+size)/cada);
+  return {offset,slots:Math.max(0,end-offset),index:n=>{const i=(start+n)/cada;return Number.isInteger(i)?i-offset-1:-1;}};
  }
 function pubInternalDestination106(raw){
  const value=String(raw||'').trim();
@@ -176,8 +159,12 @@ function pubInternalDestination106(raw){
  // Agrupa publicidad Nivel 6 elegible sin aplicar ese límite comercial, incluso con pocos o cero resultados.
  // La publicidad pertinente de cualquier nivel va primero. No otorga nuevos formatos, cupos ni derechos.
  // No confundir con el carrusel resumido de fichas Nivel 6 desde la segunda página de Guía.
+ function fullSequence(rows,ordinary,context){
+  const total=Number(context.totalSlots);
+  return total>ordinary.length?sequence(rows,total,{...context,page:1,offset:0}):ordinary;
+ }
  function exceptional(rows,ordinary=[],context={}){
-  if(!context.constrained)return [];
+  if(!context.constrained&&!context.linkedType)return [];
   const unique=new Map();
   for(const b of rows||[]){
    if(kind(b)!=='COMERCIAL'||level(b)!==6||b.bloqueado18)continue;
@@ -187,8 +174,7 @@ function pubInternalDestination106(raw){
   }
   if(!unique.size)return [];
   // La suficiencia corresponde a toda la búsqueda, no a una página aislada.
-  const allSlots=Number(context.totalSlots);
-  const rendered=Number.isFinite(allSlots)&&allSlots>ordinary.length?sequence(rows,allSlots,{...context,page:1,offset:0}):ordinary;
+  const rendered=fullSequence(rows,ordinary,context);
   const shown=new Set((rendered||[]).flatMap(x=>x.shared||[x]).filter(b=>kind(b)==='COMERCIAL'&&level(b)===6).map(b=>String(b.anunciante_id||id(b))));
   if([...unique.keys()].every(a=>shown.has(a)))return [];
   // Si falta cualquiera, el contrato exige TODOS los Nivel 6, una pieza por anunciante.
@@ -199,9 +185,26 @@ function pubInternalDestination106(raw){
   });
  }
  function exceptionalHtml(rows,ordinary,context){
-  const pieces=exceptional(rows,ordinary,context);if(!pieces.length)return '';
-  const content=pieces.map((p,i)=>'<div style="flex:0 0 min(86vw,360px);scroll-snap-align:start">'+render(creative(p,(context.page||1)-1),'excepcional-'+i)+'</div>').join('');
-  return '<section class="gld-publicidad-excepcional" aria-label="Publicidad comercial Nivel 6" style="width:100%;max-width:100%;margin:14px 0"><h3 style="font-size:1rem;margin:0 0 10px">Publicidad comercial</h3><div role="region" aria-label="Carrusel de publicidad Nivel 6" tabindex="0" style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:5px 2px 12px">'+content+'</div></section>';
+  const rendered=fullSequence(rows,ordinary,context);
+  const pieces=exceptional(rows,rendered,context);
+  const shown=new Set(rendered.flatMap(x=>x.shared||[x]).map(id));
+  const missing=rows.filter(b=>linked(b,context)&&kind(b)==='COMERCIAL'&&!b.bloqueado18&&!shown.has(id(b))&&!pieces.some(p=>id(p)===id(b)));
+  const strip=(items,label,index)=>{
+   if(!items.length)return '';
+   const content=items.map((p,i)=>'<div style="flex:0 0 min(86vw,360px);scroll-snap-align:start">'+render(creative(p,(context.page||1)-1),'excepcional-'+index+'-'+i)+'</div>').join('');
+  return '<section class="gld-publicidad-excepcional" aria-label="Publicidad comercial '+label+'" style="width:100%;max-width:100%;margin:14px 0"><h3 style="font-size:1rem;margin:0 0 10px">Publicidad comercial</h3><div role="region" aria-label="Carrusel de publicidad '+label+'" tabindex="0" style="display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding:5px 2px 12px">'+content+'</div></section>';
+   };
+  if(!pieces.length&&!missing.length)return '';
+  const relevance=rank(context);
+  const relevant=new Set();
+  for(const row of rendered){
+   if(relevance(row)<(context.constrained?2:0))relevant.add(id(row));
+  }
+  const free=Math.max(1,Number(context.totalSlots||0)-relevant.size);
+  const groups=Math.max(1,Math.min(free,Math.floor(pieces.length/2)));
+  let html=strip(missing.sort((a,b)=>level(b)-level(a)),'vinculada','v');
+  for(let i=0;i<groups;i++)html+=strip(pieces.slice(Math.floor(i*pieces.length/groups),Math.floor((i+1)*pieces.length/groups)),'Nivel 6',i);
+  return html;
  }
  function init(){
   document.querySelectorAll('video[data-gld-publicidad-native]').forEach(video=>{if(video.dataset.wired)return;video.dataset.wired='1';if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(entries=>{for(const entry of entries)if(!entry.isIntersecting)video.pause();},{threshold:0.01}).observe(video);});

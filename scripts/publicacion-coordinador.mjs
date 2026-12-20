@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,selection?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -48,7 +48,7 @@ const backoff=attempts=>attempts<=1?60000:300000;
  * @param {unknown} cutoff
  * @returns {cutoff is number}
  */
-const validCut=cutoff=>typeof cutoff==='number'&&Number.isSafeInteger(cutoff)&&cutoff>0&&(cutoff-4*3600000)%DAY===0;
+const validCut=cutoff=>typeof cutoff==='number'&&Number.isSafeInteger(cutoff)&&cutoff>=1000000000000&&cutoff<=8640000000000000;
 /**
  * @preserve
  * @param {number} now
@@ -133,6 +133,12 @@ export class HostingCoordinator223 {
    this.sql.exec('CREATE INDEX IF NOT EXISTS hosting_notice_pending232 ON hosting_notice232(delivered,seq)');
   }
  }
+ /**
+ * @preserve
+ * @overload
+ * @param {{action:'latest-cut',cutoff:number}} input
+ * @returns {Promise<{cutoff:number,firstFlexible:boolean,metrics:{rows_read:number,rows_written:number}}>}
+ */
  /**
   * @preserve
   * @overload
@@ -317,7 +323,13 @@ export class HostingCoordinator223 {
    return done({ok:true,nextAt});
   }
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
-  if(input.action==='wake-plan'){
+  if(input.action==='latest-cut'){
+    if(!validCut(cutoff)||cutoff>now)throw Error('Corte inválido');
+    const last=q('SELECT cutoff FROM hosting_cut223 WHERE cutoff<=? ORDER BY cutoff DESC LIMIT 1',now)[0]?.cutoff??0;
+    const chosen=Math.max(cutoff,last),firstFlexible=chosen===cutoff&&(cutoff-4*3600000)%DAY!==0&&!q('SELECT cutoff FROM hosting_cut223 WHERE cutoff<=? AND (cutoff-14400000)%86400000<>0 LIMIT 1',now).length;
+    return done({cutoff:chosen,firstFlexible});
+   }
+   if(input.action==='wake-plan'){
    const current=state(),held=lease();
    if(this.notices&&now>=current.cutoff+60000&&!held){
     if(current.public.phase==='pending'&&current.public.attempts===0)notice('public',false);
@@ -325,7 +337,7 @@ export class HostingCoordinator223 {
    }
    /** @preserve @type {number[]} */
    const pending=[];
-   const oldRows=q('SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? ORDER BY cutoff DESC LIMIT 14',cutoff);
+   const oldRows=q('SELECT cutoff,value FROM hosting_cut223 WHERE cutoff<? AND json_extract(value,\'$.public.phase\') NOT IN (\'done\',\'superseded\') ORDER BY cutoff DESC',cutoff);
    for(const row of oldRows){const old=JSON.parse(row.value);if(old.public.phase==='released'&&old.public.attempts<MAX_ATTEMPTS)pending.push(old.cutoff);else if(!['done','superseded','released'].includes(old.public.phase)&&(!held||held.owner!=='daily:'+old.cutoff)){old.public={...old.public,phase:'superseded',nextAt:0};if(old.private?.phase!=='done')old.private={...old.private,phase:'superseded',nextAt:0};storeCut(old);q('DELETE FROM hosting_cut_files223 WHERE cutoff=?',old.cutoff);}}
    /** @preserve @type {number[]} */
    const times=[];
@@ -386,6 +398,7 @@ export class HostingCoordinator223 {
    return done({current:current&&current.until>now?current:null,history:q('SELECT id,kind,at,value FROM hosting_exception232 ORDER BY seq DESC LIMIT 20').map(row=>({...row,value:JSON.parse(row.value)}))});
   }
   if(input.action==='exception-issue'){
+   if(input.selection===true){const held=lease();if(held?.intent||held&&held.expires>now||this.activating||this.reconciling)throw Error('Hay una publicación en curso o pendiente de confirmación.');}
    exceptionTable();
    const reason=String(input.reason??'').trim(), by=String(input.by??'').trim(),until=Number(input.until);
    if(!by||!reason||reason.length>500||!Number.isSafeInteger(until)||until<=now||until>now+DAY)throw Error('Motivo o vigencia de excepción inválidos.');
@@ -395,6 +408,7 @@ export class HostingCoordinator223 {
   }
   if(input.action==='exception-revoke'){
    const current=currentException();
+   if(input.selection===true){const held=lease();if(current?.id!==input.exception||held?.exception===input.exception&&held?.intent)return done({current:current??null});}
    if(current)auditException(current.id,'revoked',{by:input.by});
    return done({current:null});
   }

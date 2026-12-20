@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {source} from './worker-source.mjs';
-const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){verifyAdmin=async()=>auth} export {consumption136,ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
+const worker=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport function authReview267(auth){const previous=verifyAdmin;verifyAdmin=async()=>auth;return ()=>{verifyAdmin=previous}} export {exactProfile267,consumption136,ghSource267,empOwner109,roleMatrix155,roleGrants155,ADVERTISER_ROLE_DEFAULT155,ADVERTISER_ACTION_DEFAULT155,advertiserActionAllowed155,filterAdminPendingV71,assertAdminCityV71,routeEmpleo109,ownerTeamRoute159,rolesInternosRoute188,roleRoutes155,roleActor192,issue2,issueSession,subscriberSessionState,subscriberLoginV2,superadminLoginV2,verifySubscriberSessionRaw143,verifyAdminUncached138,withPrivateCacheV46,requestDb119,sessionAllows,advertiserActionGate155,advertiserActionRoute155,permissionSignalRoute155,delegableActions155,employmentScope155,roleGate155,roleCanAssign155,commercialPermission155,delegatedCommercial155,publicationRecentActions155,publicationRecentScope155,publicationRecentVisible155,efemPermisos,adminEfemVisible155,applyAdvertiserRoleCaps155,roleActionStatus155,isTopAdmin2,scopedSubscriberRow155,farmAdminAllowed155,routeAdminV11,routeAdminV3,routePanelV15,routeAtomicAdvertiserInternal,commercialRevisionInternal,routeAdvertiserAccess155,verifyAdminPanel155,routeModeratorsV72,routePublicationsV77,routeCalendarV83,routeFarmAdmin155,routeDirectories102,routeAdult,routeSupportV73,routeSupportConversationV74,routeDiagnosticsV87,routeAdvertiserCreate155,routeAdminPublicityV101,routeAdminPromosV91,GLD_ACTIONS138,ROLE_RESERVED155,ROLE_SUPPORTED155,CITY_BOOK_SHARED,defs};').toString('base64'));
 const sourceTime267='2026-12-12T04:00:00.000000000Z';
 function versionedFixture267(h){
  const report={operations:{},source_versions119:{}};
@@ -15,7 +15,7 @@ function versionedFixture267(h){
  }};
  return {db,report};
 }
-const setup=(t,implementation=worker)=>setupRoles192(t,implementation);
+const setup=(t,implementation=worker)=>setupRoles192(t,implementation,true);
 const canonicalAction='Eventos.aprobar';
 function seedCanonicalAdmin(h){Object.assign(h.rows.superadmins.get('A'),{perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones:[canonicalAction]}});}
 const prepareCanonical=h=>worker.roleActor192(h.env,{kind:'prepare-authorization'});
@@ -118,7 +118,7 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  h.rows.anunciantes_administracion.set('A',{id:'A',revision_titularidad:'R1',nivel:3,funcionalidades:'EVENTOS'});
  for(let i=0;i<625;i++)h.rows.suscriptor_anunciante.set('R'+i,{id:'R'+i,suscriptor_id:'S'+i,anunciante_id:'A',rol:'MANAGER',activo:true,permisos:'EVENTOS'});
  await assert.rejects(read({aid:'A'}),e=>e.status===503);assert.equal(h.calls.length,0);
- const ready=await prepare();assert.equal(ready.relations,625);
+ const ready=await prepare();assert.equal(ready.prepared,true);assert.equal(h.rows.suscriptor_anunciante.size,625);
  const calls=h.calls.length;
  assert.equal((await read({aid:'A'})).rows.length,625);
  assert.equal((await read({sid:'S624'})).rows.length,1);
@@ -688,9 +688,14 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    return {fetch:async()=>Response.json({rows:[{ciclo_id:'CIC-'+city,ciudad_id:city,nombre:'Turno '+city}]})};
   }
   if(name.startsWith('private-favorites:'))return {fetch:async request=>{const body=await request.json();assert.equal(body.action,'invalidate');return Response.json({value:{success:true},metrics:{rows_read:0,rows_written:1}});}};
+  if(name.startsWith('guide-save-v132:'))return {async fetch(req){
+   const body=await req.json();assert.equal(body.op,'gh-detail-invalidate204');assert.equal(name,'guide-save-v132:'+body.aid);
+   return Response.json({success:true});
+  }};
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
+   if(body.action==='recent')return Response.json({value:{corte:cutoff,items:recentRows}});
    if(body.op==='private-subscribers-daily195')return Response.json({value:{preparado:true,corte:cutoff,preparado_en:'2026-12-12T04:00:00Z',version:232,results:[{suscriptor_id:'SUB-DOL',nombre:'Ana DOL',mail:'ana@privado.invalid',activo:true,vinculos_ciudades:{DOL:{condicion:'RESIDENTE'}}},{suscriptor_id:'SUB-BAL',nombre:'Luis BAL',mail:'luis@privado.invalid',activo:true,vinculos_ciudades:{BAL:{condicion:'RESIDENTE'}}}],admin:{recent:recentRows,fixed,territory_public:JSON.parse(kvStore.get('territorio:public:v1'))}}});
    if(body.op==='city-book-ephemerides239')return Response.json({cutoff,efemerides:[{efemeride_id:'EFE-DOL',titulo:'Local DOL',tipo:'LOCAL',ciudad_id:'DOL',mes:5,dia:25,activo:true},{efemeride_id:'EFE-BAL',titulo:'Local BAL',tipo:'LOCAL',ciudad_id:'BAL',mes:5,dia:26,activo:true},{efemeride_id:'EFE-PROV',titulo:'Provincial',tipo:'PROVINCIAL',provincia_id:'BA',mes:5,dia:27,activo:true}],inactivas:[],territorio:{paises:[{pais_id:'ARG'}],provincias:[{provincia_id:'BA',pais_id:'ARG'}],ciudades:[{ciudad_id:'DOL',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'BAL',provincia_id:'BA',pais_id:'ARG'}]}});
    if(body.op==='city-book-archive-read232')return Response.json({checkpoint:{cutoff},revision:1,book:{modules:{pharmacy:{success:true,ciudad_id:body.city,ciclos:[{ciclo_id:'CIC-'+body.city,ciudad_id:body.city,nombre:'Turno '+body.city}]}}},vetoDeps:{pharmacy:{rows:[{ciclo_id:'CIC-'+body.city,ciudad_id:body.city}]}}});
@@ -841,8 +846,9 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
      const newId='CIC-NEW-'+city+'-'+Math.random().toString(36).slice(2,6);
      return {path:'/superadmin/farmacias',body:{action:'crear',ciudad_id:city,payload:{ciclo_id:newId,ciudad_id:city,fecha_inicio:'2027-02-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id:newId};
     }
-    h.rows.farmacias_ciclos.set(id,{id,ciclo_id:id,ciudad_id:city,anunciante_id:'AN-BASE',activo:verb!=='activar',fecha_inicio:'2027-01-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1});
-    h.rows.farmacias_ciclo_sedes.set(id,{id,ciclo_id:id,sede_id:'S-'+city,orden:1});
+    h.seedPreparedRelation('farmacias_ciclos',id,{id,ciclo_id:id,ciudad_id:city,anunciante_id:'AN-BASE',activo:verb!=='activar',fecha_inicio:'2027-01-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1});
+    const link=id+'__S-'+city;
+    h.seedPreparedRelation('farmacias_ciclo_sedes',link,{id:link,ciclo_id:id,sede_id:'S-'+city,orden:1});
     if(verb==='modificar'){
      return {path:'/superadmin/farmacias',body:{action:'modificar',ciudad_id:city,payload:{ciclo_id:id,ciudad_id:city,fecha_inicio:'2027-01-01',hora_inicio:'09:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id};
     }
@@ -860,7 +866,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(area==='Efemérides'){
     const path='/superadmin/ephemerides/upcoming';
     const payload={nombre:'Efeméride '+city,tipo_fecha:'FIJA',mes:5,dia:25,tipo:'LOCAL',ciudad_id:city};
-    if(verb!=='crear')h.rows.efemerides_bis.set(id,{...payload,id,efemeride_id:id,activo:verb!=='activar'});
+    if(verb!=='crear')h.seedPreparedRelation('efemerides_bis',id,{...payload,id,efemeride_id:id,activo:verb!=='activar'});
     return {path,id,body:['crear','editar'].includes(verb)?{action:'guardar',payload:verb==='crear'?payload:{...payload,efemeride_id:id,nombre:'Edición'}}:{action:verb,efemeride_id:id}};
    }
    if(collection&&verb==='consultar')return {path:'/superadmin/publications/recent',id};
@@ -945,8 +951,9 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
   }else if(area==='Farmacias'&&verb==='eliminar'){
    assert.equal(ok.body.eliminado,true);
    for(const key of ['farmacias_ciclos','farmacias_ciclo_sedes']){
-    assert.equal(h.rows[key].has(ok.id),false);
-    assert.equal(h.rows[key].has('ITEM-BAL'),true);
+    const child=key==='farmacias_ciclo_sedes';
+    assert.equal(h.rows[key].has(child?ok.id+'__S-DOL':ok.id),false);
+    assert.equal(h.rows[key].has(child?'ITEM-BAL__S-BAL':'ITEM-BAL'),true);
    }
   }else if(area==='Farmacias'){
    if(verb==='consultar')assert.equal(ok.body.ciclos[0].ciclo_id,'CIC-DOL');
@@ -959,7 +966,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    }else{
     assert.equal(ok.body.activo,verb==='activar');
     assert.equal(h.rows.farmacias_ciclos.get(ok.id).activo,verb==='activar');
-    assert.equal(h.rows.farmacias_ciclo_sedes.get(ok.id).sede_id,'S-DOL');
+    assert.equal(h.rows.farmacias_ciclo_sedes.get(ok.id+'__S-DOL').sede_id,'S-DOL');
     assert.equal(h.writes.length,n+1,action);
    }
   }else if(area==='Empleo'&&verb==='consultar'){
@@ -1082,11 +1089,11 @@ test('PR125: la bandeja y la decisión respetan el alcance completo y la reserva
 
 test('PR125: controles operativos de interfaz GH según facultades delegadas y reservadas',async()=>{
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
+ assert.doesNotMatch(html,/data-gh-rect|rectificar_tipo/);
  assert.match(html,/<details\b[^>]*\bid="ghCoefPanel173"[^>]*\bhidden\b/,'panel reservado oculto desde el marcado inicial');
  const slice=(start,end)=>{const i=html.indexOf(start),j=html.indexOf(end,i);assert.ok(i>=0&&j>i,start);return html.slice(i,j);};
  const src=[
   slice('let GH_ADMIN_ACCESS={','const GH_INTERNAL_LABELS183='),
-  slice('function ghRectificacion261Preparar(){','function ghUrgencia235Preparar(){'),
   slice('function ghReservedViewAllowed(','function ghGrupoNavegacion('),
   slice('function ghCanAssignRoles155(){','async function ghRolesCargar183('),
   slice('async function ghPublicacionesV77(){','async function ghRetirarPublicacionV77('),
@@ -1104,7 +1111,7 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  const promoReview=mkEl({tagName:'DIV'});
  promoReview.parentElement={children:[mkEl({tagName:'H2'}),promoReview,promosExtra]};
  const byId=new Map([
-  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['ghRectificacion261',mkEl()],['promosRevisionArea',promoReview],
+  ['ghSupportJump',mkEl()],['ghSubscriberIdentities240',mkEl()],['ghCoefPanel173',mkEl()],['promosRevisionArea',promoReview],
   ['publicidadesRevisionArea',mkEl()],['empleoRevisionArea',mkEl()],['anuListado',mkEl()],['anuFicha',mkEl()],
   ['ghRecientesV77',mkEl()],['ghRecientesCantidad',mkEl()]
  ]);
@@ -1136,7 +1143,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),['inicio']);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
- assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(byId.get('publicidadesRevisionArea').hidden,true);
  assert.equal(byId.get('empleoRevisionArea').hidden,true);
  assert.equal(byId.get('anuListado').style.display,'none');
@@ -1173,7 +1179,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  for(const [acciones,expViews,expResolve] of cases){
   runUi.apply(encodeToken({rol:'ADMIN_LOCAL',perfil:'ADMINISTRADOR',ciudades:['DOL'],permisos:{acciones}}));
   assert.deepEqual(visibleViews(),expViews,'vistas para '+acciones.join(','));
-  assert.equal(byId.get('ghRectificacion261').hidden,true,'rectificación reservada: '+acciones.join(','));
   if(acciones[0]==='Publicidad.aprobar')assert.equal(byId.get('publicidadesRevisionArea').hidden,false);
   if(acciones[0]==='Catálogos/prestaciones.consultar')assert.deepEqual(visibleCfgs(),[]);
   if(acciones[0]==='Catálogos.consultar'){
@@ -1192,7 +1197,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  }
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,true);
  assert.equal(byId.get('ghCoefPanel173').hidden,true);
- assert.equal(byId.get('ghRectificacion261').hidden,true);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),false);
 
  // 4) Controles de acciones en Publicaciones Recientes (ghPublicacionesV77): sólo renderiza acciones autorizadas.
@@ -1209,7 +1213,6 @@ test('PR125: controles operativos de interfaz GH según facultades delegadas y r
  assert.deepEqual(visibleViews(),views);
  assert.equal(byId.get('ghSubscriberIdentities240').hidden,false);
  assert.equal(byId.get('ghCoefPanel173').hidden,false);
- assert.equal(byId.get('ghRectificacion261').hidden,false);
  assert.equal(runUi.puedeResolver('EVENTO','APROBAR','adulto'),true);
 });
 
@@ -1250,6 +1253,10 @@ test('PR125: circuitos operativos de las 26 facultades reservadas (autoridad hab
  };
  const origDo=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...origDo,get(name){
+  if(name.startsWith('guide-save-v132:'))return {async fetch(req){
+   const body=await req.json();assert.equal(body.op,'gh-detail-invalidate204');assert.equal(name,'guide-save-v132:'+body.aid);
+   return Response.json({success:true});
+  }};
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
@@ -1674,6 +1681,10 @@ test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de
  const origDo=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...origDo,get(name){
   if(name.startsWith('public-city-v119:farmacias:city:v2:'))return {fetch:async()=>Response.json({rows:[]})};
+  if(name.startsWith('guide-save-v132:'))return {async fetch(req){
+   const body=await req.json();assert.equal(body.op,'gh-detail-invalidate204');assert.equal(name,'guide-save-v132:'+body.aid);
+   return Response.json({success:true});
+  }};
   if(name!==worker.CITY_BOOK_SHARED)return origDo.get(name);
   return {async fetch(request){
    const body=await request.clone().json();
@@ -1786,6 +1797,8 @@ for(const perfil of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'])tes
  rows.anunciantes_sedes=new Map();
  rows.anunciantes.set('AD',{id:'AD',ciudad_id:'DOL'});
  rows.anunciantes_administracion.set('AD',{id:'AD',nivel:4,funcionalidades:'EVENTOS,PROMOS,ACTIVIDADES,PUBLICIDAD,EMPLEO'});
+ for(const c of ['publicidad_media','publicidad_segmentacion','evento_programacion','actividad_horarios'])rows[c]=new Map();
+ await worker.roleActor192(env,{kind:'prepare-publication-relations267'});
  const cache={get:async()=>null,put:async()=>{}};
  const failures=[];
  for(const [area,path,create,edit,collection,field,relation] of routes){
@@ -1818,12 +1831,12 @@ for(const perfil of ['ADMINISTRADOR','LIDER_TERRITORIAL','ASESOR_COMERCIAL'])tes
    };
    const row={anunciante_id:'AD',ciudad_id:'DOL',[field]:'X'};
    rows[collection].set('X',row);
-   if(relation)rows[relation].set('R',{[field]:'X',ciudad_id:'DOL'});
+   if(relation)h.seedPreparedRelation(relation,'R',{id:'R',[field]:'X',ciudad_id:'DOL'});
    await check(verb,'DOL',200,'permitido');
    await check(verb,'BAL',403,'destino');
    await check(verb==='crear'?'editar':'crear','DOL',403,'otra operación');
    if(verb==='editar'){
-    if(relation)rows[relation].get('R').ciudad_id='BAL';else row.ciudad_id='BAL';
+    if(relation)h.seedPreparedRelation(relation,'R',{id:'R',[field]:'X',ciudad_id:'BAL'});else row.ciudad_id='BAL';
     await check(verb,'DOL',403,'origen');
    }
   }
@@ -2014,6 +2027,15 @@ test('267: preparación de soporte reanuda sólo la colección pendiente y conse
  assert.equal((await worker.roleActor192(h.env,{kind:'support267',collection:'solicitudes_soporte_mensajes',field:'solicitud_id',value:'S'})).length,1);
 });
 
+// La alarma real captura el fallo, registra HTTP 503 y rearma el trabajo.
+async function failedAlarm269(h,expected){
+ const log=console.log,events=[],before=h.alarms.length;
+ console.log=line=>{if(typeof line==='string'&&line.includes('gld_account_recovery267'))events.push(JSON.parse(line));else log(line)};
+ try{await h.alarm()}finally{console.log=log}
+ assert.equal(events.length,1);assert.equal(events[0].status,503);assert.match(events[0].error,expected);
+ assert(h.alarms.length>before&&Number.isFinite(h.alarms.at(-1)));
+}
+
 test('267: recuperación de cuenta conserva el diario hasta confirmar autenticación, Favoritos e índice',async t=>{
  const h=setupRoles192(t,worker,true);
  h.rows.suscriptores.set('T',{id:'T',suscriptor_id:'T',nombre:'Titular',mail:'t@example.invalid',activo:true,ciudad_id:'DOL',clave:'NO_PERSISTIR'});
@@ -2035,7 +2057,7 @@ test('267: recuperación de cuenta conserva el diario hasta confirmar autenticac
  assert.equal(h.writes.length,1);assert(Number.isFinite(h.alarms.at(-1)));
  await assert.rejects(snapshot(),/preparación autorizada/);assert.equal(h.calls.length,baseline);
  h.restart();failDaily=true;
- await assert.rejects(h.alarm(),/interrupción de índice/);
+ await failedAlarm269(h,/interrupción de índice/);
  assert.equal(h.calls.length,baseline+1);assert.equal(h.writes.length,1);
  assert.equal(JSON.parse(await h.env.GLD_CACHE_KV.get('auth:sid:v58:T')).data.activo,false);
  const pending=h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get();
@@ -2129,7 +2151,7 @@ test('267: revisión de padre rechaza carrera de relación y recuperación por a
  await assert.rejects(snap(),/recuperación/);
  assert(Number.isFinite(h.alarms.at(-1)));
  const after=h.writes.length;h.restart();scopes.fail();
- await assert.rejects(h.alarm(),/interrupción de ámbito/);
+ await failedAlarm269(h,/interrupción de ámbito/);
  assert.equal(h.writes.length,after);assert.equal(h.calls.length,n+1);
  assert(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get());
  h.restart();await h.alarm();
@@ -2212,6 +2234,7 @@ test('267: moderación de anunciante usa la revisión de sede dentro de la cola'
  await worker.roleActor192(h.env,{kind:'prepare-publication-records267'});
  const binding=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...binding,get(name){
+  if(name==='guide-save-v132:ADV')return {fetch:async req=>{const b=await req.json();assert.equal(b.op,'gh-detail-invalidate204');return Response.json({success:true});}};
   if(name==='city-book-shared-v1')return {fetch:async req=>{
    const {action}=await req.json();
    if(action==='sync-inbox')return Response.json({value:{success:true}});
@@ -2220,7 +2243,7 @@ test('267: moderación de anunciante usa la revisión de sede dentro de la cola'
   }};
   return binding.get(name);
  }};
- worker.authReview267({ok:true,sid:'MOD',rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}});
+ t.after(worker.authReview267({ok:true,sid:'MOD',rol:'ADMIN_LOCAL',ciudades:['DOL'],permisos:{moderacion:{ANUNCIANTE_MODIFICACION:true}}}));
  const route=async race=>{
   const db=worker.ghSource267({...h.sourceDb,async commitPatches(entries){
    if(race)await h.sourceDb.patch('anunciantes_sedes','S',{ciudad_id:'BAL'});
@@ -2248,7 +2271,7 @@ test('267: mover sede recupera ambos ámbitos tras pérdida de respuesta y fallo
  h.failCommit();
  await assert.rejects(h.sourceDb.patch('anunciantes_sedes','S',{anunciante_id:'B',ciudad_id:'BAL'}));
  const writes=h.writes.length;
- h.restart();scopes.fail();await assert.rejects(h.alarm(),/interrupción de ámbito/);
+ h.restart();scopes.fail();await failedAlarm269(h,/interrupción de ámbito/);
  h.restart();await h.alarm();
  assert.deepEqual(scopes.changes.map(x=>[x.c,x.id,x.scope]),[['anunciantes','A',[]],['anunciantes','B',['BAL']]]);
  assert.equal(h.writes.length,writes);assert.equal(h.calls.length,reads+1);assert.equal(h.alarms.at(-1),null);

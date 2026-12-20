@@ -1509,7 +1509,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       try{localStorage.removeItem(GLD_CITY_CHANGE_PENDING_KEY);}catch(e){}
     }
 
-    function gldShowCityPreferencePrompt(ciudadId,ciudadNombre){
+    async function gldShowCityPreferencePrompt(ciudadId,ciudadNombre){
       const session=gldGetSubscriberSession();
       if(!session || !ciudadId) return;
 
@@ -1551,18 +1551,18 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       const yes=document.getElementById('gldCityPrefYes');
       const favorite=document.getElementById('gldCityPrefFavorite');
       const no=document.getElementById('gldCityPrefNo');
-      // The existing navigation intent carries confirmed membership only for
-      // the same account and destination; never infer it from another city.
-      const alreadyFavorite=pending.es_favorita===true&&
+      const known=typeof pending.es_favorita==='boolean'&&
         String(pending.suscriptor_id||'')===String(session.suscriptor_id||'')&&
         String(pending.ciudad_destino_id||'')===ciudadActual;
-      if(favorite){favorite.hidden=alreadyFavorite;favorite.onclick=null;}
-      if(text){
-        const visita=ciudadNombre?`Ahora estás viendo ${ciudadNombre}. `:'';
-        text.textContent=visita+(alreadyFavorite
-          ? 'Esta ciudad ya está en tus favoritas. Podés convertirla en tu ciudad habitual o seguir navegando sin cambios.'
-          : 'Podés usar esta ciudad sólo por esta vez, agregarla a favoritas o guardarla para tus próximos ingresos.');
+      const visita=ciudadNombre?`Ahora estás viendo ${ciudadNombre}. `:'';
+      function showFavoriteState(isFavorite){
+        if(favorite)favorite.hidden=isFavorite!==false;
+        if(text)text.textContent=visita+(isFavorite===false
+          ? 'Podés usar esta ciudad sólo por esta vez, agregarla a favoritas o guardarla para tus próximos ingresos.'
+          : (isFavorite?'Esta ciudad ya está en tus favoritas. ':'')+'Podés convertirla en tu ciudad habitual o seguir navegando sin cambios.');
       }
+      if(favorite)favorite.onclick=null;
+      showFavoriteState(known?pending.es_favorita:null);
       if(status){status.textContent='';status.className='gld-city-pref-status';}
       const buttons=[yes,favorite,no].filter(Boolean);
       const close=()=>{
@@ -1590,8 +1590,8 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         }finally{buttons.forEach(btn=>{btn.disabled=false;});}
       };
       if(no)no.onclick=()=>{gldSkipCityPreference(session,ciudadId);close();};
-      if(favorite&&!alreadyFavorite){
-        favorite.onclick=()=>save({
+      if(favorite){
+        favorite.onclick=()=>!favorite.hidden&&save({
           action:'agregar_favorito',tipo:'CIUDAD',referencia_id:ciudadActual,
           nombre_ref:String(ciudadNombre||'').trim(),ciudad_id:ciudadActual
         },'Guardando en favoritas...','No se pudo guardar la ciudad como favorita.');
@@ -1606,6 +1606,19 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
         });
       }
       overlay?.classList.add('activo');
+      if(known||!favorite)return;
+      const token=gldGetSubscriberToken();
+      if(!token)return;
+      try{
+        const url=new URL(GLD_SUSCRIPTORES_API);
+        url.searchParams.set('action','favoritos');
+        url.searchParams.set('tipo','CIUDAD');
+        const response=await fetch(url,{headers:{Authorization:'Bearer '+token}});
+        const data=await response.json();
+        if(!response.ok||data?.success!==true||!Array.isArray(data.favoritos))return;
+        if(gldGetSubscriberToken()!==token||gldReadCityChangePending()?.ts!==pending.ts)return;
+        showFavoriteState(data.favoritos.some(f=>String(f.referencia_id||'').trim()===ciudadActual));
+      }catch{/* Ante una consulta fallida siguen disponibles las otras dos opciones. */}
     }
 
     if(document.readyState==='loading'){
