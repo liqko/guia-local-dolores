@@ -90,6 +90,14 @@ const report=[];
     await p.locator('#panel-dashboard.active').waitFor();
     assert.match(await p.locator('#dashboard-anunciante-id').textContent(),/B$/);
     assert(await p.locator('#inicio-panel').isVisible());assert(!await p.locator('#publicidad-panel').isVisible());
+    const switchBefore=count();
+    await p.locator('#btn-cambiar-anunciante').click();
+    await p.locator('#gld-mis-anuncios > summary').click();
+    await p.getByRole('button',{name:/Anunciante A/}).click();
+    await p.locator('#dashboard-anunciante-id').filter({hasText:/A$/}).waitFor();
+    await p.locator('#panel-dashboard.active').waitFor();
+    assert(await p.locator('#inicio-panel').isVisible());
+    assert.deepEqual(count(),{...switchBefore,session:switchBefore.session+1});
    });
    await scenario('Revocación de módulo y sesión: no abrir vista guardada sin permiso',{stored:true,assigned:true},async(p,c,setStatus,setActions)=>{
     p.setDefaultTimeout(10000);
