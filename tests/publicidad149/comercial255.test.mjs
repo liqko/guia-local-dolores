@@ -345,12 +345,15 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
  let state={anunciante_id:owner,mes:'2025-01',guardadas:[...ids],activas:[...ids],iniciales_usadas:4,renovadas:[ids[0]],ediciones:{[ids[0]]:1},reactivaciones:[ids[1]]},stateBefore=structuredClone(state),revision=1;
  const commits=[],puts=[],copies=new Map();
  let failCommit=false;
- const db={getVersioned:async(c,id)=>({doc:structuredClone(c==='anunciantes'?{nombre:'Guía Local'}:c==='anunciantes_administracion'?admin:c==='publicidad_estado'?state:pieces.get(id)),updateTime:String(revision)}),getVersionedMany:async(c,keys)=>Promise.all(keys.map(id=>db.getVersioned(c,id))),queryEqual:async(c,k,v)=>{assert.equal(c,'publicidades');assert.equal(v,owner);return structuredClone([...pieces.values()])},commitPatches:async entries=>{
+ let stateReads=0;
+ const db={getVersioned:async(c,id)=>{if(c==='publicidad_estado')stateReads++;return {doc:structuredClone(c==='anunciantes'?{nombre:'Guía Local'}:c==='anunciantes_administracion'?admin:c==='publicidad_estado'?state:pieces.get(id)),updateTime:String(revision)};},getVersionedMany:async(c,keys)=>Promise.all(keys.map(id=>db.getVersioned(c,id))),queryEqual:async(c,k,v)=>{assert.equal(c,'publicidades');assert.equal(v,owner);return structuredClone([...pieces.values()])},commitPatches:async entries=>{
   commits.push(structuredClone(entries));
-  assert.equal(entries.length,2);assert.equal(entries[0].collection,'publicidad_estado');
   assert(entries.every(e=>e.options.updateTime===String(revision)));
-  const change=entries[1];assert.equal(change.collection,'publicidades');
+  const hasState=entries[0]?.collection==='publicidad_estado';
+  assert.equal(entries.length,hasState?2:1);
+  const change=entries[hasState?1:0];assert.equal(change.collection,'publicidades');
   if(change.patch.estado!==pieces.get(change.id).estado){
+   assert.equal(hasState,true);
    assert.deepEqual(Object.keys(change.patch).sort(),['actualizado','control_cambios170','estado']);
   }else{
    assert.deepEqual(w.cityRefs146(change),[{city:'D',primary:false}],'La transferencia conserva el cerco territorial');
@@ -358,8 +361,10 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
    assert.deepEqual(change.patch.media,pieces.get(change.id).media);
   }
   if(failCommit)throw Object.assign(Error('Conflicto de revisión'),{status:409});
-  state=structuredClone(entries[0].patch);revision++;
-  const saved={...pieces.get(change.id),...structuredClone(change.patch)};pieces.set(change.id,saved);return [state,saved];
+  if(hasState)state=structuredClone(entries[0].patch);
+  revision++;
+  const saved={...pieces.get(change.id),...structuredClone(change.patch)};pieces.set(change.id,saved);
+  return hasState?[state,saved]:[saved];
  }};
  db.publicationContext={sid:'owner',rules:[]};
  db.get=async c=>{assert.equal(c,'anunciantes');return {nombre:'Guía Local'}};
@@ -396,7 +401,10 @@ test('269 · transición de cuatro Shorts con revisión y estado atómicos, sin 
  assert.throws(()=>w.adTransfer269(structuredClone(state),grant,ids[0],'COMERCIAL',true),/biblioteca/);
  const id=ids[0];
  const edit=titulo=>w.publicitySaveMonthlyV101({db,cache,config,advertiserId:owner,body:{payload:{publicidad_id:id,titulo}}});
+ const readsBeforeEdit=stateReads,commitsBeforeEdit=commits.length;
  for(let i=1;i<=3;i++)assert.equal((await edit('Texto '+i)).publicidad.control_cambios170.ediciones_dia.cantidad,i);
+ assert.equal(stateReads,readsBeforeEdit,'Una edición ordinaria no consulta publicidad_estado');
+ assert(commits.slice(commitsBeforeEdit).every(batch=>batch.every(e=>e.collection!=='publicidad_estado')),'Una edición ordinaria no escribe publicidad_estado');
  copies.set('admin:functional-settings:v1',{reglas:{PUBLICIDAD:{admite_excepciones:true,ediciones_dia_max:3,cambios_estado_semana_max:4}}});
  await assert.rejects(edit('Fuera del límite'),/Límite/);
  grant.ediciones_dia_max=4;
