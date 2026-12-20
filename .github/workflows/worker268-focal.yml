@@ -1,17 +1,30 @@
-name: Worker 268 - recuperación privada focal
+name: Usuario - controles focales de navegador y alcance
 on:
   push:
-    branches: ['fix/worker267-regresiones-20261219']
-    paths: ['worker/worker.txt','tests/guia/verify-sales-recovery267.mjs','.github/workflows/worker268-focal.yml']
+    branches: ['fix/hosting-usuario-navegador-20261220']
 permissions:
   contents: read
 jobs:
-  recovery:
+  browser:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --input-type=module --check < worker/worker.txt
-      - run: node tests/guia/verify-sales-recovery267.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - name: Reclamo directo y seguridad de cuenta
+        env:
+          GLD_CHROME: /usr/bin/google-chrome
+        run: node tests/browser/reclamo-directo.cjs 2>&1 | node -e 'const r=require("readline").createInterface({input:process.stdin});r.on("line",l=>console.log(l.replace(/data:text\/javascript;base64,[A-Za-z0-9+/=]+/g,"[worker]")));' 
+        shell: bash
+  scope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test --test-name-pattern="alcance selectivo por entrada comprobada" tests/publicacion-selectiva.test.mjs
