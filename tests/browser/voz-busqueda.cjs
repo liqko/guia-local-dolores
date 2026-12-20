@@ -39,17 +39,19 @@ async function run(){
    const field=page.locator('#'+id),mic=page.getByRole('button',{name:'Dictar búsqueda'}),status=page.getByRole('status');
    assert.equal(await mic.count(),1);assert(await mic.isVisible());
    const box=await mic.boundingBox();assert(box.width>=44&&box.height>=44);
-   await field.fill('Hola quiero buscar una panadería');
+   const parts=file==='anunciantes.html'?['Hola, disculpame la molestia,','quisiera encontrar una carnicería en Dolores']:['Hola quiero buscar','una panadería'];
+   const query=parts.join(' ');
+   await field.fill(query);
    if(confirm)await page.locator('#'+confirm).click();
    const written=await page.evaluate(()=>({...measure}));
    await page.evaluate(()=>Object.assign(measure,{inputs:0,confirms:0,last:''}));
    await mic.click();
    assert.equal(await page.getByRole('button',{name:'Finalizar dictado'}).getAttribute('aria-pressed'),'true');
-   await page.evaluate(()=>emitVoice('Hola quiero buscar'));
+   await page.evaluate(text=>emitVoice(text),parts[0]);
    await page.clock.runFor(700);
    await page.evaluate(()=>rec.onend());
    await page.clock.runFor(150);
-   await page.evaluate(()=>{rec.onspeechstart();emitVoice('una panadería')});
+   await page.evaluate(text=>{rec.onspeechstart();emitVoice(text)},parts[1]);
    assert.equal(await page.evaluate(()=>measure.inputs),0);
    if(file==='inicio.html'){
     await page.clock.runFor(14149);
@@ -61,7 +63,7 @@ async function run(){
     assert.equal(await page.evaluate(()=>measure.inputs),0);
     await page.clock.runFor(1);
    }
-   assert.equal(await field.inputValue(),'Hola quiero buscar una panadería');
+   assert.equal(await field.inputValue(),query);
    assert.equal(await mic.getAttribute('aria-pressed'),'false');
    const spoken=await page.evaluate(()=>({...measure}));
    assert.equal(spoken.inputs,written.inputs);assert.equal(spoken.confirms,written.confirms);assert.equal(spoken.last,written.last);assert.equal(spoken.starts,2);assert.equal(spoken.stops,1);
