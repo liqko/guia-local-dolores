@@ -101,7 +101,10 @@ async function run(){
     phase='crear';
     await page.locator('#promo-text').fill('Promoción de ensayo');
     await page.locator('#promo-sede').selectOption('SEDE');
-    await page.locator('#promo-categoria').selectOption({label:'General'});
+    const categoria=page.locator('#promo-categoria + .gld-search-select-wrap');
+    await categoria.locator('input').click();
+    await categoria.getByRole('option',{name:'General',exact:true}).click();
+    assert.equal(await page.locator('#promo-categoria option:checked').textContent(),'General');
     await page.locator('#promo-desde').fill('2026-11-26');
     await page.locator('#promo-hasta').fill('2026-12-10');
     await page.locator('#aceptacion-promos').check();

@@ -29,6 +29,7 @@ const groups = {
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
   ],
   navegador: [
+    ['Anunciante: selectores buscables, etiquetas, foco y posición','node',['tests/browser/anunciante-selectores.cjs']],
     ['Cambio de ciudad y favoritas en móvil y escritorio','node',['tests/browser/ciudad-favorita.cjs'],{"inputs":["plataforma/carcasa.html"],"verified":{"tests/browser/ciudad-favorita.cjs":"0ff00510e5e8c200c8909a011f19d190d1e0ead1"}}],
     ['Publicidad #150: campañas, adicionales y edición comercial GH en escritorio y móvil','node',['tests/publicidad149/browser.cjs','--gh150']],
     ['Publicidad 262: condiciones, autorización y cobertura combinada en GH y Anunciante','node',['tests/publicidad149/browser.cjs','--262']],
