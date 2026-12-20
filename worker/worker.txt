@@ -2552,34 +2552,43 @@ var key = (/** @type {string} */ type, /** @type {unknown} */ id4) => "relations
 var revision = (/** @type {GLDRecord228|null|undefined} */ row) => text6(row?.actualizado || row?.actualizado_en || row?.creado);
 /** @param {{cache:Pick<GLDCachePort228,'get'>,type:string,id:unknown,current:GLDRecord228,load:()=>Promise<unknown>,db?:Pick<GLDSourceDb228,'queryEqual'|'publicationRelations267'>}} options */
 async function getPreparedRelationsV1({ cache, type, id: id4, current, load, db }) {
-  if(type==="event" && Number(current?.programacion_version)===2 && Array.isArray(current?.programacion))return current.programacion;
-  if(type==="activity" && Number(current?.horarios_version)===2 && Array.isArray(current?.horarios))return current.horarios;
+  if(hasEmbeddedRelationsV2(type,current))return type==="event"?current.programacion:type==="activity"?current.horarios:type==='publicity-media'?current.media:current.segmentacion;
   const publicity=type==='publicity-media'||type==='publicity-seg';
-  const embedded=type==='publicity-media'?current?.media:current?.segmentacion;
-  if(publicity&&Number(current?.relaciones_version)===2&&Array.isArray(embedded)&&embedded.length)return embedded;
   const collection=({event:'evento_programacion',activity:'actividad_horarios','publicity-media':'publicidad_media','publicity-seg':'publicidad_segmentacion'})[type];
   if(collection&&db?.publicationRelations267)return db.publicationRelations267(collection,String(id4));
   const packet2 = await cache.get(key(type, id4));
   if (packet2 && packet2.revision === revision(current) && packet2.data&&(!publicity||Array.isArray(packet2.data)&&packet2.data.length)) return packet2.data;
   return load();
 }
+/** @param {string} type @param {GLDRecord228|null|undefined} row */
+function hasEmbeddedRelationsV2(type, row) {
+  if (!row) return false;
+  if (type === "event") return Number(row.programacion_version) === 2 && Array.isArray(row.programacion);
+  if (type === "activity") return Number(row.horarios_version) === 2 && Array.isArray(row.horarios);
+  if (type === "publicity-media" || type === "publicity-seg") {
+    const embedded = type === "publicity-media" ? row.media : row.segmentacion;
+    return Number(row.relaciones_version) === 2 && Array.isArray(embedded) && embedded.length > 0;
+  }
+  return false;
+}
 /**
- * @param {{cache:Pick<GLDCachePort228,'put'> & Partial<Pick<GLDCachePort228,'get'|'del'>>,type:string,id:unknown,next:GLDRecord228|null|undefined,data?:unknown}} options
+ * @param {{cache:Pick<GLDCachePort228,'put'> & Partial<Pick<GLDCachePort228,'get'|'del'>>,type:string,id:unknown,current?:GLDRecord228|null|undefined,next:GLDRecord228|null|undefined,data?:unknown}} options
  */
-async function putPreparedRelationsV1({ cache, type, id: id4, next, data }) {
-  if(type==='event'&&next&&Number(next.programacion_version)===2&&Array.isArray(next.programacion))return;
-  if(type==='activity'&&next&&Number(next.horarios_version)===2&&Array.isArray(next.horarios))return;
-  const embedded=type==='publicity-media'?next?.media:next?.segmentacion;
-  if(['publicity-media','publicity-seg'].includes(type)&&Number(next?.relaciones_version)===2&&Array.isArray(embedded)&&embedded.length)return;
-  if(!next){
-    if(!cache.get)throw Error('Falta lectura de la proyección preparada.');
-    if(await cache.get(key(type,id4))){
-      if(!cache.del)throw Error('Falta eliminación de la proyección preparada.');
-      await cache.del(key(type,id4));
+async function putPreparedRelationsV1({ cache, type, id: id4, current = null, next, data }) {
+  if (hasEmbeddedRelationsV2(type, next)) return;
+  const relationKey = key(type, id4);
+  if (!next) {
+    if (current && hasEmbeddedRelationsV2(type, current) && !current.legacy_children) return;
+    if (!cache.get) throw Error("Falta lectura de la proyección preparada.");
+    if (await cache.get(relationKey)) {
+      if (!cache.del) throw Error("Falta eliminación de la proyección preparada.");
+      await cache.del(relationKey);
     }
     return;
   }
-  await cache.put(key(type,id4),{revision:revision(next),data});
+  const packet2 = { revision: revision(next), data };
+  if (cache.get && GLD_BUSINESS143.equal(await cache.get(relationKey), packet2)) return;
+  await cache.put(relationKey, packet2);
 }
 
 var text7 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -2679,7 +2688,7 @@ async function syncEventV2({ db, cache, current = /** @type {Record<string, unkn
     }
   }
   if(!GLD_BUSINESS143.equal(previous?.ciudades||[],nextCities))await cache.put(coverageKey(id4),{ciudades:nextCities});
-  await putPreparedRelationsV1({ cache, type: "event", id: id4, next, data: programacion });
+  await putPreparedRelationsV1({ cache, type: "event", id: id4, current, next, data: programacion });
   return { success: true, ciudades_actualizadas: updatedCities };
 }
 /** @param {{cache:Pick<GLDCachePort228,'get'>,cityId:unknown,at?:number|null}} options */
@@ -3135,7 +3144,7 @@ async function syncActivityPreparedV2({ cache, activityId, current = /** @type {
       if(!oldPacket && sorted.length || oldPacket && !GLD_BUSINESS143.equal(packet2.actividades||[],sorted)){await cache.put(key3, { version: 2, ciudad_id: cityId, updated_at: (/* @__PURE__ */ new Date()).toISOString(), actividades: sorted });updatedCities.push(cityId);}
     }
   }
-  await putPreparedRelationsV1({ cache, type: "activity", id: id4, next, data: horarios });
+  await putPreparedRelationsV1({ cache, type: "activity", id: id4, current, next, data: horarios });
   return { success: true, ciudades_actualizadas: updatedCities };
 }
 /** @param {Pick<GLDCommonPorts228,'cityId'> & {cache:Pick<GLDCachePort228,'get'>,at?:number,visibilityOnly?:boolean}} options */
@@ -3307,8 +3316,8 @@ async function syncPublicityPreparedV2({
       }
     }
   }
-  await putPreparedRelationsV1({ cache, type: "publicity-media", id: id4, next, data: media });
-  await putPreparedRelationsV1({ cache, type: "publicity-seg", id: id4, next, data: segmentacion });
+  await putPreparedRelationsV1({ cache, type: "publicity-media", id: id4, current, next, data: media });
+  await putPreparedRelationsV1({ cache, type: "publicity-seg", id: id4, current, next, data: segmentacion });
   return { success: true, ciudades_actualizadas: updatedCities };
 }
 /** @param {Pick<GLDCommonPorts228,'cityId'> & {cache:Pick<GLDCachePort228,'get'>}} options */
@@ -3754,7 +3763,7 @@ async function syncFarmCyclePreparedV2({
     }
   }
 
-  await putPreparedRelationsV1({cache,type:"farm",id,next,data:{participantes,sedes}});
+  await putPreparedRelationsV1({cache,type:"farm",id,current,next,data:{participantes,sedes}});
   return{success:true,ciudades_actualizadas:updatedCities};
 }
 
