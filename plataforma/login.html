@@ -2759,7 +2759,7 @@ function gldEnhanceSelect_(sel){
   if(!sel.multiple && (sel.hasAttribute('data-adult-selector') || sel.hasAttribute('data-event-selector') || (sel.options.length<=5 && !sel.hasAttribute('data-search-placeholder'))))return;
   const labels=Array.from(sel.labels||[]);
   const previous=sel.previousElementSibling;
-  if(!labels.length && previous?.tagName==='LABEL' && !previous.htmlFor)labels.push(previous);
+  if(!labels.length && previous?.tagName==='LABEL' && !previous.htmlFor && !previous.control)labels.push(previous);
   const wrap=document.createElement('div');
   wrap.className='gld-search-select-wrap';
   const input=document.createElement('input');
@@ -2778,7 +2778,7 @@ function gldEnhanceSelect_(sel){
   const chips=document.createElement('div'); chips.className='gld-search-select-chips';
   sel.parentNode.insertBefore(wrap,sel.nextSibling);
   wrap.appendChild(input); if(sel.multiple) wrap.appendChild(chips); wrap.appendChild(list);
-  sel.classList.add('gld-search-select-native'); sel.tabIndex=-1; sel.setAttribute('aria-hidden','true'); sel.__gldSearchWrap=wrap;
+  sel.classList.add('gld-search-select-native'); sel.tabIndex=-1; sel.setAttribute('aria-hidden','true'); sel.__gldSearchWrap=wrap; wrap.__gldNativeSelect=sel;
   labels.forEach(label=>{
     label.htmlFor=input.id;
     label.addEventListener('click',e=>{
@@ -2826,7 +2826,7 @@ function installGlobalSelectTypeSearch_(){
   window.__gldSearchableSelectInstalled=true;
   gldEnhanceAllSelects_(document);
   document.addEventListener('click',e=>{
-    document.querySelectorAll('.gld-search-select-wrap.open').forEach(w=>{ if(!w.contains(e.target)){ const sel=w.previousElementSibling; if(sel?.__gldSearchWrap===w)gldSetSearchableOpen_(sel,false); } });
+    document.querySelectorAll('.gld-search-select-wrap.open').forEach(w=>{ if(!w.contains(e.target)){ gldSetSearchableOpen_(w.__gldNativeSelect,false); } });
   },true);
   const obs=new MutationObserver(mutations=>{
     const touched=new Set();
