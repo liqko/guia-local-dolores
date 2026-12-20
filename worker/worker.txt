@@ -20098,6 +20098,10 @@ function validGhDetail232(detail,aid=''){
 GldPublicCache119.prototype.ensureDetail267=function(){
  if(!this.ghDetailTable204){this.query('CREATE TABLE IF NOT EXISTS gh_advertiser_detail204(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.ghDetailTable204=true;}
 };
+async function prepareCommerceAuthorities273(/** @type {any} */ source,/** @type {GLDRequestEnvironment231} */ scoped){
+ await source.prepareRelationshipAuthority192();
+ await roleActor192(scoped,{kind:'prepare-publication-relations267'});
+}
 GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} */ body){
  const aid=String(body.aid||'').trim();
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('Copia administrativa solicitada para otro anunciante.');
@@ -20142,7 +20146,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
   // outside the migration may initialize relations.
   if(body.ensure===true){
    if(await this.pendingRecovery268())throw httpError('La ficha tiene una recuperación pendiente.',503);
-  }else await source.prepareRelationshipAuthority192();
+  }else await prepareCommerceAuthorities273(source,scoped);
   const prior=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
   let previous;
   try{previous=prior&&JSON.parse(prior.value);}catch{}
@@ -20285,6 +20289,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
    const report=body.report||{operations:{}};
    const scoped=requestCache121(observeKv117(this.env,report),report);
    const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
+   await prepareCommerceAuthorities273(source,scoped);
    const db=withPanelCacheV48(withPrivateCacheV46(source,scoped),scoped,report);
    const reader=db.panelReadDb();
    response=await commercePanelDataV3({db:{...reader,get:(c,id)=>c==='anunciantes'?source.get(c,id):reader.get(c,id)},advertiserId:aid,catalogs:{}});

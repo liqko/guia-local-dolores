@@ -1,4 +1,26 @@
-## 20/12/2026 — Optimización transversal de consumos · Worker 273 · rama `fix/optimizacion-transversal-consumos` (candidato definitivo preparado, sin integrar ni instalar)
+## 20/12/2026 — Worker 273 · Cierre productivo integrado en `main` y corrección común de recuperación `COMMERCE_COPY_PREPARING`
+
+- **Integración autorizada en `main`**: integrado `ee5116a1` en `main` sobre `1da831a2` (fast-forward sin perder la integración concurrente de persistencia de navegación `0179b0ed`/`1da831a2`). Sin intervención sobre el corte diario y sin reinstalar el Worker.
+- **Estado instalado vs preparado**:
+  - **Instalado y activo en producción (Cloudflare)**: Worker **273** (`x-gld-worker-version: 273`, `x-gld-worker-revision: 95a96233886f712b65da775fe50b3d05e00762c563d75c48b2c43c1da1070e87`, correspondiente a `ee5116a1`).
+  - **Preparado en `main` (pendiente de despliegue autorizado del Worker, no reinstalado)**: corrección común de recuperación comercial `COMMERCE_COPY_PREPARING` sobre `worker/worker.txt`.
+- **Bloqueo común resuelto (`COMMERCE_COPY_PREPARING`)**:
+  - Causa raíz: en la preparación autorizada fuera de migración (`ghDetail204` `op='gh-detail-prepare204'` y `commerceMaster209` `op='commerce-master-prepare209'`, cuando `body.ensure !== true`), sólo se preparaba `prepareRelationshipAuthority192()` y no `prepare-publication-relations267` (`anunciantes_sedes`), por lo que la consulta inmediata a `roleActor192({kind:'publication-relations267', collection:'anunciantes_sedes'})` fallaba con `503` y dejaba el reintento de alarma atrapado en `COMMERCE_COPY_PREPARING`.
+  - Solución transversal (DRY, autoridad única, sin alterar seguridad, CAS ni lecturas ordinarias): agregado el helper compartido `prepareCommerceAuthorities273(source, scoped)` invocado únicamente en las ramas autorizadas de preparación (`body.ensure !== true`) de `ghDetail204` y `commerceMaster209`; reutiliza `prepareRelationshipAuthority192()` y `roleActor192(scoped, {kind:'prepare-publication-relations267'})` (idempotente: 0 lecturas Firestore y 0 escrituras SQLite cuando ya está en estado `'268'`). Las lecturas ordinarias conservan cero lecturas Firestore y `503 COMMERCE_COPY_PREPARING` hasta confirmación por alarma; `body.ensure === true` conserva su verificación estricta.
+  - Controles afectados aprobados (0 fallos, sin repetir las 239 pruebas ya aprobadas): `tests/worker/diagnosticos-editor.cjs worker/worker.txt --comparar ee5116a1` (**0 diagnósticos nuevos**, 166 históricos), `tests/observabilidad/gh-detalle-sin-ttl.test.cjs` (5/5), `tests/worker/contratos-t1-231.test.cjs` (4/4), `tests/worker-unico.test.mjs` (2/2), `tests/publicacion-selectiva.test.mjs` (6/6), `tests/guia/copia-persistente209.mjs`, `tests/roles159/integration.mjs`, `tests/guia/verify-panel-roles.mjs` y `tests/guia/verify-publicity-transfer271.mjs`.
+- **Comprobación productiva y consumos efectivos (20/12/2026 ~22:35 UTC, lecturas HTTP reales sin mutaciones)**:
+  - Corte público confirmado sin alteraciones: `https://login.liqkoargentina.workers.dev/publication/confirmed` y `https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json` responden **HTTP 200** con el mismo `cutoff: 1797782460068`.
+  - Firebase Hosting activo: `/plataforma/login.html` (**HTTP 200**, 517.373 B) y `/plataforma/administracion` (**HTTP 200**, 884.257 B).
+  - Worker 273 en producción (`https://login.liqkoargentina.workers.dev`, Dolores `DOL (BUE - ARG)`, encabezado `x-gld-consumption` esquema 136):
+    - `/__version` (200): Firestore `0/0`, KV `0/0`, `public_store` `0/0`, `admin_store` `0/0`.
+    - `/territory/public` (200) y `/empleo/catalogo` (200): Firestore `0/0`, KV `0/0`, `public_store` `1/0` (legacy `0`), `admin_store` `0/0`.
+    - `/publication/confirmed` (200): Firestore `0/0`, KV `0/0`, `public_store` `2/0`, `admin_store` `0/0`.
+    - `/guide` (200, 1.525.493 B), `/promos` (200), `/farmacias` (200), `/efemerides` (200): Firestore `0/0`, KV `0/0`, `public_store` `18/0` (legacy `0`), `admin_store` `0/0`.
+    - `/publicidad?action=publicas&modulo=GUIA` (200, 17.203 B): Firestore `0/0`, KV `0/0`, `public_store` `26/0` (legacy `0`), `admin_store` `0/0`.
+    - `/actividades?action=publicas` (200): Firestore `0/0`, KV `0/0`, `public_store` `17/0` (legacy `0`), `admin_store` `0/0`.
+  - **Cobertura y límites**: los contadores HTTP productivos reportan cobertura `INCOMPLETO` (no incluyen `worker-cpu`, `durable-object-billed-duration`, `persistent-storage-size` ni `browser-preflight-and-external-assets`); tampoco hubo sesión autenticada productiva ni acceso a Cloudflare Observability / facturación desde este entorno para medir mutaciones autenticadas en vivo.
+
+## 20/12/2026 — Optimización transversal de consumos · Worker 273 · rama `fix/optimizacion-transversal-consumos` (integrado en `main` en `ee5116a1`)
 
 - Base conciliada: `main` `1da831a2` (Worker 272 blob `7a7bb8f2cb2847e4d2dcb2fb8863666c6f925189`), preservando la integración concurrente de persistencia de navegación (`0179b0ed`/`1da831a2`). No integrado, instalado ni publicado. Sin intervención sobre el corte diario.
 - **Bloque 1 completado (`publicityCommitV101` / `publicityStateV101`, commit `55976e22`)**: `publicitySaveMonthlyV101` evita leer y escribir `publicidad_estado` en ediciones ordinarias sin cambio de tipo, formato limitado ni cupos; `publicityCommitV101` omite `publicidad_estado` del lote `commitPatches` cuando no se solicita o no cambió respecto al documento previo (`before`), preservando CAS, cupos, transferencias, altas, bajas y activaciones.
