@@ -1963,6 +1963,13 @@ function createCache(env, localCatalog245=false) {
        const edition=await dailySubscribers195(env,'directory');
        if(edition?.preparado)return {version:2,results:edition.results};
       }
+      if(!localCatalog245&&env.GLD_PUBLIC_CACHE&&key3.startsWith('publication:recent:latest:v77:')){
+       const parts=key3.split(':');
+       if(Object.hasOwn(ROLE_RECENT_AREAS155,parts[4])){
+        const item=await dailySubscribers195(env,'recent-item',undefined,{key:parts[4]+':'+parts.slice(5).join(':')});
+        if(item)return item;
+       }
+      }
       const raw = await kv.get(key3);
       if (!raw) return null;
       try {
@@ -1973,12 +1980,13 @@ function createCache(env, localCatalog245=false) {
     },
     /** @param {string} key3 @param {unknown} value @param {GLDKvWriteOptions228} [options] */
     async put(key3, value, options) {
+      if(env.GLD_PUBLIC_CACHE&&key3.startsWith('publication:recent:v77:')&&Object.hasOwn(ROLE_RECENT_AREAS155,key3.split(':')[4]))return;
       if(key3.startsWith('publication:recent:latest:v77:')&&env.GLD_PUBLIC_CACHE&&Object.hasOwn(ROLE_RECENT_AREAS155,key3.split(':')[4])){
        const row=/** @type {GLDRecord228} */ (value);
        if(key3!=='publication:recent:latest:v77:'+row.collection+':'+row.id)throw Error('Identidad del diario inválida.');
        const stamp=env.__gldRequestReport119?.source_versions119?.[row.collection+'/'+row.id]||row.fecha||new Date(Date.now()).toISOString();
-       const projection=await dailySubscribers195(env,'sync-recent',undefined,{row,stamp});
-       if(projection.ignored)return;
+       await dailySubscribers195(env,'sync-recent',undefined,{row,stamp});
+       return;
       }
       await kv.put(key3, JSON.stringify(value), options);
     },
@@ -14463,7 +14471,7 @@ function withPrivateCacheV46(db,env){
       // Reproject the committed membership once, using the verified prior
       // snapshot and the actual returned rows. A failed optional save is safe:
       // the next lookup rejects the old revision and prepares a new packet.
-      for(const guard of entries.filter(e=>e.collection==='anunciantes_administracion'&&e.patch?.revision_titularidad&&e.options?.updateTime&&e.before)){
+      if(!durable)for(const guard of entries.filter(e=>e.collection==='anunciantes_administracion'&&e.patch?.revision_titularidad&&e.options?.updateTime&&e.before)){
         const prior=ownershipFenceKey104({doc:guard.before??null,updateTime:guard.options?.updateTime});
         const key=advertiserRelationKey104(guard.id),snapshot=relationSnapshots104.get(key+':'+prior);
         if(!snapshot)continue;
@@ -14703,7 +14711,7 @@ function withPanelCacheV48(db,env,report){
     if(inboxPending267(c,old)||inboxPending267(c,row)||inboxChanges267.has(c+'/'+id))inboxChanges267.set(c+'/'+id,{c,id,row});
     directoryChanges102.set(c+'/'+id,{c,id,row,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
       ownerContactChanged:c==='suscriptores'&&['nombre','mail','whatsapp','telefono'].some(k=>old?.[k]!==row?.[k])});
-    if(c==='anunciantes_sedes'&&db.publicationRelations267){
+    if(PUBLICATION_RELATIONS267.has(c)&&db.publicationRelations267){
       known.set(c+'/'+text(id),copy(row));
       return;
     }
@@ -14914,13 +14922,6 @@ function withAuthCacheV58(db,env){
   async loginAccount(mail,password,originalMail=mail){const key=await mailKey(mail),hit=await load(key);if(hit){if(hit.deleted||!hit.data)return null;const digest=await verifier(password,hit.salt);let diff=digest.length^hit.digest.length;for(let i=0;i<digest.length;i++)diff|=digest.charCodeAt(i)^hit.digest.charCodeAt(i);return diff?null:structuredClone(hit.data);}
    let rows=await db.queryEqual('suscriptores','mail',norm(mail),5);if(!rows.length&&originalMail!==norm(mail))rows=await db.queryEqual('suscriptores','mail',originalMail,5);const row=rows.find((/** @type {GLDRecord228} */ r)=>norm(r.mail)===norm(mail));if(!row){await put(key,{deleted:true});return null;}rawRows.set(text(row.suscriptor_id||row.id),row);await store(row);if(text(row.clave)!==text(password))return null;const {clave,...data}=row;return data;
   },
-  async cachedAdminSettings126(/** @type {string} */ id){
-   const key='auth:admin:v100:'+encodeURIComponent(text(id)),hit=await load(key);
-   if(hit)return structuredClone(hit.data||null);
-   let row=await db.get('superadmins',id);
-   if(!row){const rows=await db.queryEqual('superadmins','suscriptor_id',id,5);row=rows.find((/** @type {GLDRecord228} */ r)=>text(r.suscriptor_id)===text(id))??null;}
-   await put(key,{data:row||null});return row||null;
-  },
   async loginAdminBundle(/** @type {string} */ id){
    let access=await accessRecord201(env,id);
    if(access.state.deleted)return {admin:null,state:access.state};
@@ -14943,7 +14944,6 @@ function withAuthCacheV58(db,env){
    for(const entry of entries)if(entry.collection==='superadmins'){
     const sid=text(entry.patch?.suscriptor_id||entry.before?.suscriptor_id||entry.id);
     await accessRecord201(env,sid,{action:'invalidate-admin'});
-    await deleteRequired('auth:admin:v100:'+encodeURIComponent(sid));
    }
    const result=await db.commitPatches(entries);
    for(let i=0;i<entries.length;i++){
@@ -14957,7 +14957,7 @@ function withAuthCacheV58(db,env){
   /**
 * @param {GLDRecord228} patch
 */
-  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(patch.suscriptor_id||id)));}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const creating=options.newDocument||options.mustNotExist;
+  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const creating=options.newDocument||options.mustNotExist;
    const old=creating?{row:null,p:null}:await previous(id);
    const territorial=!creating&&cityRefs146({collection:c,patch,options}).length;
    const stamp=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
@@ -14971,7 +14971,7 @@ function withAuthCacheV58(db,env){
    rawRows.set(text(id),row);
    return result;
   },
-  async delete(/** @type {string} */ c,/** @type {string} */ id,options={}){if(c==='superadmins'){await accessRecord201(env,text(id),{action:'invalidate-admin'});await deleteRequired('auth:admin:v100:'+encodeURIComponent(text(id)));}if(c!=='suscriptores')return db.delete(c,id,options);const old=await previous(id),result=await db.delete(c,id,options);if(old.row?.mail)await put(await mailKey(old.row.mail),{deleted:true});await put(sidKey(id),{deleted:true});await syncSubscriberDirectory195(env,old.row,null);rawRows.delete(text(id));return result;}
+  async delete(/** @type {string} */ c,/** @type {string} */ id,options={}){if(c==='superadmins'){await accessRecord201(env,text(id),{action:'invalidate-admin'});}if(c!=='suscriptores')return db.delete(c,id,options);const old=await previous(id),result=await db.delete(c,id,options);if(old.row?.mail)await put(await mailKey(old.row.mail),{deleted:true});await put(sidKey(id),{deleted:true});await syncSubscriberDirectory195(env,old.row,null);rawRows.delete(text(id));return result;}
  };
 }
 
@@ -15902,7 +15902,7 @@ async function routeSupportV73(ctx){
  return json({success:false,message:"Operación no disponible."},405);
 }
 
-/** @param {GLDAdminRoute231 & {db:GLDCommerceDb231 & {cachedAdminSettings126?:(sid:string)=>Promise<GLDRecord228|null>}}} ctx */
+/** @param {GLDAdminRoute231 & {db:GLDCommerceDb231}} ctx */
 async function routeModeratorsV72(ctx){
   const {path,request,env,db,cache,url}=ctx;
   if(!path.startsWith("/superadmin/")||path==="/superadmin/session/login")return null;
@@ -16974,6 +16974,10 @@ class PrivateDaily195 {
      query('DELETE FROM gh_recent267 WHERE key IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at LIMIT 16)',Date.now()-11*86400000);
     });
     return Response.json({value:{success:true,ignored},metrics});
+   }
+   if(body.action==='recent-item'){
+    const hit=query('SELECT value FROM gh_recent267 WHERE key=?',String(body.input?.key||''))[0];
+    return Response.json({value:hit?.value?JSON.parse(hit.value):null,metrics});
    }
    if(body.action==='recent'){
     const head=privateHead267(query),now=Date.now();
