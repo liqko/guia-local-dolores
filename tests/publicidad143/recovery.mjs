@@ -3,6 +3,7 @@ import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {sqliteNamespace,confirmedEditionFixture} from './namespace.mjs';
+import {prepareAdvertiserFixture267,stamp267} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -20,12 +21,15 @@ seed('publicidad_segmentacion','G',{publicidad_id:'P',segmentacion_id:'G',ciudad
 seed('anunciantes_sedes','SED',{anunciante_id:'A',ciudad_id:'D',sede_id:'SED'});
 seed('farmacias_ciclos','C',{anunciante_id:'A',ciclo_id:'C',nombre:'Ciclo',ciudad_id:'D',fecha_inicio:'2026-10-07',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true});
 seed('farmacias_ciclo_sedes','F',{ciclo_id:'C',sede_id:'SED'});
-values.set('territorio:public:v1',JSON.stringify({version:1,ciudades:[{ciudad_id:'D',ciudad_visible:'DOLORES'}]}));
+const territoryFixture={version:1,paises:[{pais_id:'AR',nombre:'Argentina',activo:true}],provincias:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires',activo:true}],ciudades:[{ciudad_id:'D',pais_id:'AR',provincia_id:'BA',ciudad_visible:'DOLORES',activo:true}]};
+for(const [collection,id,record] of [['paises','AR',territoryFixture.paises[0]],['provincias','BA',territoryFixture.provincias[0]],['ciudades','D',territoryFixture.ciudades[0]]])seed(collection,id,record);
+for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territoryFixture));
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'}]}));
 values.set('farmacias:city:v2:D',JSON.stringify({turnos:[]}));
 values.set('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),estado:'ACTIVA',media:[rows.get('publicidad_media/M')],segmentacion:[rows.get('publicidad_segmentacion/G')]}]}));
 values.set('guide:city:v1:D',JSON.stringify({anunciantes:[{id:'A',nombre:'Farmacia Test',ciudad_id:'D',sedes:[{sede_id:'SED',ciudad_id:'D',estado:'ACTIVA'}]}]}));
-values.set('admin:catalogs:v2',JSON.stringify({moderacion_18:[]}));
+values.set('admin:catalogs:v2',JSON.stringify({moderacion_18:[],terminos_busqueda:[],terminos_busqueda_preparado:true}));
+values.set('catalogs:commerce:v1',JSON.stringify({segmentos:[],segmentos_publicos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}],prestaciones:[],terminos_busqueda:[],terminos_busqueda_preparado:true}));
 const original=globalThis.fetch;
 const savedLog=console.log;const logRows=[];console.log=(...args)=>{if(String(args[0]).startsWith('{')){try{logRows.push(JSON.parse(args[0]))}catch{}}else savedLog(...args)};
 globalThis.fetch=async(url,options={})=>{
@@ -36,15 +40,15 @@ globalThis.fetch=async(url,options={})=>{
  if(u.pathname.endsWith(':batchGet')){return Response.json(body.documents.map(name=>{const path=name.split('/documents/')[1],[c,id]=path.split('/'),row=rows.get(path);calls.push({op:'GET',c,id});const readTime='2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z';return row?{found:doc(c,id,row),readTime}:{missing:name,readTime};}));}
  if(u.pathname.endsWith(':commit')){
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const current=rows.get(path);const pre=w.currentDocument;
-   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&pre.updateTime!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
+   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&stamp267(pre.updateTime)!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
   }
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const [c,id]=path.split('/');calls.push({op:w.delete?'DELETE':'PATCH',c,id});if(w.delete){revision++;rows.delete(path);continue;}const patch=Object.fromEntries(Object.entries(w.update.fields).map(([k,v])=>[k,decode(v)]));seed(c,id,{...rows.get(path),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});}
-  return Response.json({writeResults:body.writes.map(()=>({updateTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z'}))});
+  return Response.json({commitTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z',writeResults:body.writes.map(w=>w.delete?{}:{updateTime:rows.get(w.update.name.split('/documents/')[1])._version})});
  }
  if(u.pathname.endsWith(':runQuery')){const q=body.structuredQuery,c=q.from[0].collectionId;const f=q.where.fieldFilter;calls.push({op:'query',c});return Response.json([...rows.entries()].filter(([key,row])=>key.startsWith(c+'/')&&(f.op==='ARRAY_CONTAINS'?Array.isArray(row[f.field.fieldPath])&&row[f.field.fieldPath].includes(decode(f.value)):row[f.field.fieldPath]===decode(f.value))).slice(0,q.limit).map(([key,row])=>({document:doc(c,key.split('/')[1],row)})));}
  const path=u.pathname.split('/documents/')[1], [c,id]=path.split('/').map(decodeURIComponent);const method=options.method||'GET';calls.push({op:method,c,id});
  if(method==='GET'&&!id)return Response.json({documents:[...rows.entries()].filter(([key])=>key.startsWith(c+'/')).map(([key,row])=>doc(c,key.split('/')[1],row))});
- if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&u.searchParams.get('currentDocument.updateTime')!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
+ if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&stamp267(u.searchParams.get('currentDocument.updateTime'))!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
  if(method==='DELETE'){rows.delete(c+'/'+id);return new Response(null,{status:200});}
  const row=rows.get(c+'/'+id);return row?Response.json(doc(c,id,row)):Response.json({error:{message:'not found'}},{status:404});
 };
@@ -95,15 +99,14 @@ try{
  Date.now=edition.now;
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,gold:true,funcionalidades:'PUBLICIDAD,PROMOS,MODIFICAR',promos_cant:3,funcionalidades_config:{PUBLICIDAD:{activas_max:3},PROMOS:{activas_max:3}}});
  values.set('catalogs:promos:v1',JSON.stringify({categorias:[{categoria_id:'PC',nombre:'Ofertas'}]}));
+ seed('promos','BUDGET',{promo_id:'BUDGET',anunciante_id:'A',promo:'Budget',ciudad_id:'D',categoria_id:'PC',pausado:false});
+ const reviewedId='REVIEW-ADS';
+ const reviewed={anunciante_id:'A',publicidad_id:reviewedId,titulo:'En revisión',estado:'ACTIVA',contenido_adulto:true,revision_adulto:'PENDIENTE',estado_moderacion:'PENDIENTE',relaciones_version:2,media:[],segmentacion:[{ciudad_id:'D'}]};
+ seed('publicidades',reviewedId,reviewed);
  await ok('admin','/superadmin/guide/rebuild-cache',{});
- // Preparar la autoridad de relaciones de publicación mediante su mantenimiento real.
- // No preparar la ficha ni el maestro comercial: la recuperación sigue bajo prueba.
+ // Preparar las autoridades comunes sin adelantar la ficha ni el maestro de A.
  const authorityWrites=sourceWrites();
- const roles=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
- const preparation=await roles.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-publication-relations267'})}));
- const prepared=await preparation.json();
- assert.equal(preparation.status,200,JSON.stringify(prepared));
- assert.equal(prepared.value?.ready,true,JSON.stringify(prepared));
+ await prepareAdvertiserFixture267(env);
  assert.equal(sourceWrites(),authorityWrites,'Preparar la autoridad de ensayo no modifica datos de origen');
  // El Worker vigente no entrega una ficha parcial mientras prepara la copia durable.
  const initialDetail=await as('admin','/superadmin/advertisers/A');
@@ -193,7 +196,7 @@ try{
 
  // Permission checks remain outside replay, including a formerly valid receipt.
  // Automatic recovery is bounded and retains its durable job; a later request resumes it.
- seed('promos','BUDGET',{promo_id:'BUDGET',anunciante_id:'A',promo:'Budget',ciudad_id:'D',categoria_id:'PC',pausado:false});
+
  const budget={action:'updatepromo',advertiserId:'A',operation_id:makeKey(5),payload:{promo_id:'BUDGET',promo:'Budget cambiado'}};
  broken='admin:promos:item:v91:';result=await as('owner','/promos',budget);assert.equal(result.r.status,503);const budgetWrites=sourceWrites();
  const blockedCommercial=await as('admin','/superadmin/advertisers/A/commercial',{revision_comercial:'0'.repeat(64),gold:false});assert.equal(blockedCommercial.r.status,503);assert.equal(blockedCommercial.j.previous_operation_pending,true);assert.equal(sourceWrites(),budgetWrites);assert.equal(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'),undefined);
@@ -219,7 +222,15 @@ try{
 
 
  const recentCreate={action:'createpromo',advertiserId:'A',operation_id:makeKey(8),payload:{promo:'Recientes',ciudad_id:'D',categoria_id:'PC'}};
- broken='publication:recent:';result=await as('owner','/promos',recentCreate);assert.equal(result.r.status,503);assert(rows.has('promos/PRO-'+makeKey(8)));const recentWrites=sourceWrites();broken='';env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');await env.GLD_PUBLIC_CACHE.runAlarms();result=await ok('owner','/promos',recentCreate);assert(result.j.operation_recovered);assert.equal(sourceWrites(),recentWrites);assert(values.has('publication:recent:latest:v77:promos:PRO-'+makeKey(8)));console.log('PASS failure before recent-publication copy also restores public projection and recent index without source rewrite');
+ const recentId='PRO-'+makeKey(8);
+ env.GLD_PUBLIC_CACHE.failSql=sql=>/^INSERT OR REPLACE INTO gh_recent267\b/.test(sql);
+ result=await as('owner','/promos',recentCreate);assert.equal(result.r.status,503,JSON.stringify(result.j));assert(rows.has('promos/'+recentId));
+ const recentWrites=sourceWrites();env.GLD_PUBLIC_CACHE.failSql=null;env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');await env.GLD_PUBLIC_CACHE.runAlarms();
+ result=await ok('owner','/promos',recentCreate);assert(result.j.operation_recovered);assert.equal(sourceWrites(),recentWrites);
+ const recentResponse=await env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('city-book-shared-v1')).fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'recent-item',input:{key:'promos/'+recentId}})}));
+ assert.equal(recentResponse.status,200);assert.equal((await recentResponse.json()).value?.id,recentId);
+ assert(!values.has('publication:recent:latest:v77:promos:'+recentId),'No duplicar el diario SQLite en KV');
+ console.log('PASS failure before recent-publication copy also restores public projection and recent index without source rewrite');
  const beforeStatus={...physical},sourceBeforeStatus=sourceWrites();const status=await ok('admin','/superadmin/advertisers/A/recovery-status');assert.equal(status.j.business_pending,null);assert.equal(status.j.safe_to_restore_140_for_this_advertiser,true);assert.equal(sourceWrites(),sourceBeforeStatus);assert.equal(physical.put,beforeStatus.put);assert.equal(physical.delete,beforeStatus.delete);console.log('PASS scoped recovery status is read-only with no source or KV mutations');
  console.log('PASS business recovery suite');
 
@@ -232,9 +243,7 @@ try{
  assert.equal(usageAfter.iniciales_usadas,beforeAuthorityDelete.iniciales_usadas);
  assert(!(await publicAds()).some(row=>row.publicidad_id===pubId));
 
- const reviewedId='REVIEW-ADS';
- const reviewed={anunciante_id:'A',publicidad_id:reviewedId,titulo:'En revisión',estado:'ACTIVA',contenido_adulto:true,revision_adulto:'PENDIENTE',estado_moderacion:'PENDIENTE',relaciones_version:2,media:[],segmentacion:[{ciudad_id:'D'}]};
- seed('publicidades',reviewedId,reviewed);
+
  await ok('admin','/superadmin/adult-review',{tipo:'PUBLICIDAD',id:reviewedId,decision:'RECHAZAR'});
  assert.equal(rows.get('publicidades/'+reviewedId).estado_moderacion,'RECHAZADO');
  await ok('admin','/superadmin/publicidad',{publicidad_id:reviewedId,action:'pausar'});
