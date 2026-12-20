@@ -52,6 +52,67 @@ const report=[];
  const claim=async p=>{await p.locator('#panel-reclamo.active').waitFor();await p.locator('#reclamo-anunciante:not([disabled])').waitFor();assert(!await p.locator('#reclamo-enviar').isVisible());await p.locator('#reclamo-anunciante').selectOption('EXISTENTE');assert(!await p.locator('#reclamo-enviar').isVisible());const motivo='Mi reclamo: información incorrecta & revisión';await p.locator('#reclamo-motivo').fill(motivo);const link=new URL(await p.locator('#reclamo-enviar').getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/5491150972086');assert.match(link.searchParams.get('text'),/Anunciante ID: EXISTENTE/);assert(link.searchParams.get('text').includes(motivo));assert(!link.searchParams.get('text').includes('FIXTURE-TOKEN'));await p.locator('#reclamo-envio details summary').click();assert(await p.locator('#reclamo-envio textarea').isVisible());const popup=p.waitForEvent('popup');await p.locator('#reclamo-enviar').click();const opened=await popup;await opened.waitForLoadState();assert.equal(new URL(opened.url()).pathname,'/5491150972086');assert.equal(new URL(opened.url()).searchParams.get('text'),link.searchParams.get('text'));await opened.close();await p.locator('#reclamo-motivo').fill('');assert(!await p.locator('#reclamo-enviar').isVisible());};
  const login=async p=>{await p.locator('#login-mail').fill(person.mail);await p.locator('#clave').fill('ensayo-local');await p.locator('#btnLogin').click();};
  try{
+  if(process.env.GLD_NAV_ONLY){
+   const settled=async(p)=>{await p.waitForFunction(()=>!document.querySelector('#tab-eventos-free')?.style.pointerEvents||document.querySelector('#tab-eventos-free')?.style.pointerEvents==='');await p.waitForTimeout(150);};
+   const callsFor=(c,action)=>c.filter(x=>x.action===action).length;
+   const waitLoad=async(p,action,run)=>{const pending=p.waitForResponse(r=>r.url().includes('login.liqkoargentina.workers.dev')&&(r.request().postDataJSON()?.action===action||new URL(r.url()).searchParams.get('action')===action));await run();await pending;await settled(p);};
+   await scenario('Persistencia transversal: anunciante, módulo, subpanel, recarga doble y pantalla secundaria',{stored:true,assigned:'multiple'},async(p,c,setStatus,setActions)=>{
+    p.setDefaultTimeout(10000);
+    await p.goto(origin+'/anunciantes');await openAdvertiser(p);
+    assert.match(await p.locator('#dashboard-anunciante-id').textContent(),/A$/);
+    await waitLoad(p,'getpaneldata',async()=>{await p.locator('#dashboard-navigation > summary').click();await p.locator('#tab-publicidad').click();});
+    assert(await p.locator('#publicidad-panel').isVisible());
+    await p.locator('#pub-navegacion-destino > summary').click();
+    const count=()=>({session:callsFor(c,'session'),pub:callsFor(c,'getpaneldata'),free:callsFor(c,'getFreeEventsPanelData'),permisos:callsFor(c,'permisos_panel')});
+    for(let i=0;i<2;i++){
+     const before=count();
+     await waitLoad(p,'getpaneldata',()=>p.reload());
+     assert.match(await p.locator('#dashboard-anunciante-id').textContent(),/A$/);
+     assert(await p.locator('#tab-publicidad').evaluate(el=>el.classList.contains('tab-active')));
+     assert(await p.locator('#pub-navegacion-destino').evaluate(el=>el.open));
+     assert.deepEqual(count(),{...before,session:before.session+1,pub:before.pub+1});
+    }
+    // La pantalla de notificaciones se restaura sin precargar Publicidad.
+    await p.locator('[data-notifications102]').click();
+    await p.locator('#notifications102-list').getByText('No hay notificaciones para este anunciante.').waitFor();
+    const before=count();
+    await p.reload();await p.locator('#panel-notificaciones.active').waitFor();
+    await p.locator('#notifications102-list').getByText('No hay notificaciones para este anunciante.').waitFor();
+    assert.deepEqual(count(),{...before,session:before.session+1});
+    await waitLoad(p,'getpaneldata',()=>p.getByRole('button',{name:'Volver al anunciante',exact:true}).click());
+    assert(await p.locator('#pub-navegacion-destino').evaluate(el=>el.open));
+    // Elegir deliberadamente otro anunciante inicia sin módulo ni consultas ajenas.
+    await p.locator('#btn-cambiar-anunciante').click();
+    await p.reload();await p.locator('#panel-seleccionar-anunciante.active').waitFor();
+    await p.locator('#gld-mis-anuncios > summary').click();
+    await p.getByRole('button',{name:/Anunciante B/}).click();
+    await p.locator('#panel-dashboard.active').waitFor();
+    assert.match(await p.locator('#dashboard-anunciante-id').textContent(),/B$/);
+    assert(await p.locator('#inicio-panel').isVisible());assert(!await p.locator('#publicidad-panel').isVisible());
+   });
+   await scenario('Revocación de módulo y sesión: no abrir vista guardada sin permiso',{stored:true,assigned:true},async(p,c,setStatus,setActions)=>{
+    p.setDefaultTimeout(10000);
+    await p.goto(origin+'/anunciantes');await openAdvertiser(p);
+    await waitLoad(p,'getFreeEventsPanelData',async()=>{await p.locator('#dashboard-navigation > summary').click();await p.locator('#tab-eventos-free').click();});
+    const count=callsFor(c,'getFreeEventsPanelData');setActions([]);
+    await p.reload();await p.locator('#panel-dashboard.active').waitFor();
+    assert(await p.locator('#inicio-panel').isVisible());assert(!await p.locator('#tab-eventos-free').isVisible());
+    assert.equal(callsFor(c,'getFreeEventsPanelData'),count);
+    await setStatus(401);await p.reload();await p.locator('#panel-login.active').waitFor();
+    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),null);
+    assert.equal(await p.evaluate(()=>sessionStorage.getItem('gld_anunciante_navegacion_v1')),null);
+   });
+   await scenario('Fallo transitorio de sesión conserva anunciante y navegación',{stored:true,assigned:true},async(p,c,setStatus)=>{
+    p.setDefaultTimeout(10000);await p.goto(origin+'/anunciantes');await openAdvertiser(p);
+    await waitLoad(p,'getFreeEventsPanelData',async()=>{await p.locator('#dashboard-navigation > summary').click();await p.locator('#tab-eventos-free').click();});
+    await setStatus(503);await p.reload();await p.getByRole('button',{name:'Reintentar',exact:true}).waitFor();
+    assert.equal(await p.evaluate(()=>localStorage.getItem('gld_suscriptor_token_v2')),'FIXTURE-TOKEN');
+    await setStatus(200);await waitLoad(p,'getFreeEventsPanelData',()=>p.getByRole('button',{name:'Reintentar',exact:true}).click());
+    assert(await p.locator('#eventos-free-panel').isVisible());
+   });
+   fs.mkdirSync('test-results',{recursive:true});fs.writeFileSync('test-results/reclamo-directo-navegacion.json',JSON.stringify({environment:'Chromium aislado; API simulada',report},null,2));
+   return;
+  }
   if(!process.env.GLD_ONLY_MUTATIONS||process.env.GLD_BAJA){
    for(const role of ['PROPIETARIO','ADMINISTRADOR','MANAGER'])await scenario('P4-0041-T02 '+role,{stored:true,assigned:true,role},async(p,c)=>{
     p.setDefaultTimeout(6000);

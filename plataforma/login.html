@@ -2059,6 +2059,7 @@ function overlayVisibleTop_(){
 }
 
 function mostrarPanel(panel){
+  window.gldCapturarNavegacionAnunciante_?.();
   [
     'panel-login',
     'panel-acceso-administrativo',
@@ -7856,9 +7857,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
   }
   function navWrite(update){
     if(window.GLD_ADMIN_PANEL155||restoringNavigation||!sesionSuscriptor?.suscriptor_id)return;
-    try{sessionStorage.setItem(NAV_KEY,JSON.stringify({...navRead(),...update,sid:sesionSuscriptor.suscriptor_id}));}catch(_){}
+    try{const prior=navRead();sessionStorage.setItem(NAV_KEY,JSON.stringify({...(!update.aid||prior.aid===update.aid?prior:{}),...update,sid:sesionSuscriptor.suscriptor_id}));}catch(_){}
   }
-  function navClear(){deferredNavigation=null;try{sessionStorage.removeItem(NAV_KEY);}catch(_){}}
+  function navClear(){deferredNavigation=null;if(window.GLD_ADMIN_PANEL155)return;try{sessionStorage.removeItem(NAV_KEY);}catch(_){}}
   window.gldGuardarPantallaAnunciante_=panel=>{
     if(!navScreens.has(panel)||!sesion||window.GLD_ADMIN_PANEL155||restoringNavigation)return;
     navWrite({aid:sesion.id,screen:panel});
@@ -7869,15 +7870,18 @@ document.addEventListener('DOMContentLoaded', ()=>{
   };
   window.gldGuardarSubpantallaAnunciante_=sub=>{if(sesion)navWrite({support:sub});};
   // Sólo posición de navegación, nunca datos de formularios ni credenciales.
+  const navDetailIds=['dashboard-cuenta','dashboard-informacion','dashboard-navigation','equipo-anunciante159','actividad-anuncio','ev-navegacion-imagenes','ev-navegacion-partners','act-navegacion-imagenes','pub-navegacion-tags','pub-navegacion-destino','pub-navegacion-territorio','pub-navegacion-secciones'];
+  function navigationDetails(){return navDetailIds.map(id=>document.getElementById(id)).filter(Boolean);}
   function captureNavigation(){
-    if(!sesion||window.GLD_ADMIN_PANEL155||!document.getElementById('panel-dashboard')?.classList.contains('active'))return;
+    if(!sesion||restoringNavigation||window.GLD_ADMIN_PANEL155||!document.getElementById('panel-dashboard')?.classList.contains('active'))return;
     const details={};
-    for(const node of document.querySelectorAll('#panel-dashboard details[id]')){
+    for(const node of navigationDetails()){
       if(node.closest('.hidden-panel')||node.hidden)continue;
       details[node.id]=node.open;
     }
     navWrite({aid:sesion.id,details,period:efemPeriod});
   }
+  window.gldCapturarNavegacionAnunciante_=captureNavigation;
   window.addEventListener('pagehide',captureNavigation);
   document.getElementById('panel-dashboard')?.addEventListener('toggle',captureNavigation,true);
 
@@ -8132,8 +8136,8 @@ document.addEventListener('DOMContentLoaded', ()=>{
         const oldTeam=contexto.relacion_autorizacion?.facultades_accion;
         contexto.relacion_autorizacion={...contexto.relacion_autorizacion,...rel};
         if(['equipo.consultar','equipo.asignar'].some(key=>(!Array.isArray(oldTeam)||oldTeam.includes(key))!==(!Array.isArray(rel.facultades_accion)||rel.facultades_accion.includes(key))))montarEquipo155();
-        window.updateDashboardModulesFromData?.({administracion:contexto.administracion||{}});
         aplicarFuncionalidadesConfiguradas198();
+        window.updateDashboardModulesFromData?.({administracion:contexto.administracion||{}});
       }catch(error){
         if(!vigente())return;
         if(error.status===401){
@@ -8182,6 +8186,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   async function seleccionarAnunciante_(rel){
     const id=String(rel&&rel.anunciante_id||'').trim();
     if(!id||rel.activo===false) return;
+    if(navRead().aid&&navRead().aid!==id)navClear();
     const nombre=nombreAnuncianteRelacion_(rel);
     const idAnterior=String(sesion&&sesion.id||'').trim();
     // El siguiente arranque revalida la relación y carga únicamente el anunciante nuevo.
@@ -8367,7 +8372,7 @@ document.addEventListener('DOMContentLoaded', ()=>{
   efemRenderTipoFechaOptions('FIJA');
   document.getElementById('efem-buscar')?.addEventListener('input',efemRenderList);
   for(const id of ['efem-filtro-estado','efem-filtro-ambito','efem-filtro-territorio'])document.getElementById(id)?.addEventListener('change',efemRenderList);
-  document.getElementById('efem-periods')?.addEventListener('click',event=>{const button=event.target.closest('[data-period]');if(button){efemPeriod=button.dataset.period;efemRenderList();}});
+  document.getElementById('efem-periods')?.addEventListener('click',event=>{const button=event.target.closest('[data-period]');if(button){efemPeriod=button.dataset.period;navWrite({period:efemPeriod});efemRenderList();}});
   document.getElementById('efem-new')?.addEventListener('click',()=>{efemClearForm();document.getElementById('efemerides-form-card').hidden=false;document.getElementById('efem-form-title').textContent='Nueva efeméride';window.gldActualizarAcciones155?.();document.getElementById('efem-nombre')?.focus();});
   document.getElementById('efem-tipo')?.addEventListener('change',efemUpdateConditionalFields);
   document.getElementById('efem-tipo-fecha')?.addEventListener('change',efemUpdateConditionalFields);
@@ -9029,7 +9034,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
         }else abrirCambioContrasena_();
       }else{
         deferredNavigation=null;
-        window.gldRestaurarModuloAnunciante_?.(saved);
+        await window.gldRestaurarModuloAnunciante_?.(saved);
       }
     }finally{restoringNavigation=false;}
     navWrite({aid:sesion.id,screen:document.querySelector('.panel.active')?.id.replace(/^panel-/,'')||'dashboard',...(!deferredNavigation?{tab:document.querySelector('#panel-dashboard .tab-active')?.id.replace(/^tab-/,'').replace(/-/g,'_')||'inicio'}:{})});
@@ -9742,7 +9747,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       return cargarModulo(key,{force:true});
     };
 
-    function tabAllowed(key){const tab=tabs[key];return key==='inicio'||!!tab&&!tab.hidden&&tab.style.display!=='none'&&tab.getAttribute('aria-disabled')!=='true'&&window.gldRelacionPermiteModulo(key);}
+    function tabAllowed(key){const tab=tabs[key];return key==='inicio'||!!tab&&!tab.hidden&&tab.style.display!=='none'&&tab.dataset.bloqueoFuncionalidad198!=='1'&&window.gldRelacionPermiteModulo(key);}
     function showTab(key){
       if(dashboardBusy || dashboardActionBusy || !tabAllowed(key)) return;
       setTabActive(key);
@@ -9801,14 +9806,22 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       }
     }
 
-    window.gldRestaurarModuloAnunciante_=saved=>{
+    window.gldRestaurarModuloAnunciante_=async saved=>{
+      const current=sesion;
+      // Empleo depende de la comprobación de capacidad ya iniciada por el recurso común.
+      if(saved.tab==='empleo'&&window.GLD_WORKER_CAPABILITIES){
+        await window.GLD_WORKER_CAPABILITIES.catch(()=>null);
+        if(current!==sesion||!document.getElementById('panel-dashboard')?.classList.contains('active'))return;
+        aplicarFuncionalidadesConfiguradas198();
+      }
       const key=tabAllowed(saved.tab)?saved.tab:'inicio';
       const period=String(saved.period||'');
-      if(key==='efemerides'&&document.querySelector('#efem-periods [data-period="'+( /^(?:[1-9]|1[0-2]|ANUAL)$/.test(period)?period:'')+'"]'))efemPeriod=period;
+      if(key==='efemerides'&&[...document.querySelectorAll('#efem-periods [data-period]')].some(b=>b.dataset.period===period))efemPeriod=period;
       showTab(key);
       // El equipo se abre por su propio toggle autorizado, nunca mediante otra consulta.
-      for(const node of document.querySelectorAll('#panel-dashboard details[id]')){
+      for(const node of navigationDetails()){
         if(node.id==='dashboard-informacion'||node.id==='dashboard-navigation'||node.closest('.hidden-panel')||node.hidden)continue;
+        if(node.id==='equipo-anunciante159'&&!document.getElementById('dashboard-cuenta').open)continue;
         if(typeof saved.details?.[node.id]==='boolean')node.open=saved.details[node.id];
       }
       if(key!=='modificar_datos'&&typeof saved.details?.['dashboard-navigation']==='boolean')document.getElementById('dashboard-navigation').open=saved.details['dashboard-navigation'];
