@@ -97,16 +97,26 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
     pubUiCiudades_(['D']);
    `});
    const pub=page.locator('#publicidad-panel'),search=pub.locator('input[type=search]');
-   const country=pub.locator('#pub-ciudades > details').filter({has:pub.getByText('Argentina',{exact:true})}).first();
+   const country=pub.locator('#pub-ciudades > details').filter({hasText:'Argentina'}).first();
    for(const term of ['Argentina','Buenos Aires','Dolores','']){
     await search.fill(term);
     assert.deepEqual(await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities]),['D']);
    }
-   await country.locator('summary').first().click();
+   const expand=async details=>{if(!await details.evaluate(el=>el.open))await details.locator('summary').first().click();};
+   await expand(country);
    const province=country.locator('details').filter({hasText:'Buenos Aires'}).first();
-   await province.locator('summary').first().click();
+   await expand(province);
+   await province.locator(':scope > label input').check();
+   assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
+   await expand(country);await expand(province);
+   await province.locator(':scope > label input').uncheck();
+   await expand(country);
+   await country.locator(':scope > label input').check();
+   assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
+   await expand(country);await expand(province);
    await province.locator('input[value="C"]').check();
    assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
+   await expand(country);await expand(province);
    await province.locator('input[value="C"]').uncheck();
    const radius=pub.locator('[data-pub-radius262]');
    await radius.locator('summary').click();
@@ -129,6 +139,43 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
    await radius.locator('[data-pub-radius-action262="remove"]').click();
    assert.deepEqual(await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities]),[]);
    await pub.evaluate(el=>el.remove());
+   // Actual commerce markup, including required city and duplicated/empty sede cards.
+   const commerce=readFileSync('plataforma/commerce-form.js','utf8');
+   await page.addScriptTag({content:commerce});
+   const cloneStart=source.indexOf('function addEmptySedeCard('),cloneEnd=source.indexOf('async function deleteSedeCard(',cloneStart);
+   assert(cloneStart>=0&&cloneEnd>cloneStart);
+   await page.addScriptTag({content:source.slice(cloneStart,cloneEnd)+`
+     const gldComprobarCupoSedes198_=()=>true;
+     const gldCommerceUpdateAllCounters_=()=>{};
+     const gldCopiaEditable=(row,key)=>{const copy={...row};delete copy[key];return copy;};
+     const catalogs={segmentos:Array.from({length:7},(_,i)=>({segmento_id:'S'+i,nombre:'Segmento '+i})),categorias:[],ciudades:publicidadState.ciudades,niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}],prestaciones:[],acciones:[],nodos:[],actividades:[]};
+     window.GLD_CIUDAD_ETIQUETA=GLD_CIUDAD_ETIQUETA;
+     const {buildCommerceFieldsMarkup}=GLD_COMMERCE_FORM.create({htmlEscape,gldEditEqual_:()=>true,current:()=>({catalogs,session:{id:'A'},sharedNetworks:true})});
+     const form=document.createElement('form');form.id='form-datos-comercio';
+     form.innerHTML=buildCommerceFieldsMarkup({segmento_id:'S2'},{},[{sede_id:'OLD',ciudad_id:'D',contacto_publico_elegido:'telefono'}]);document.querySelector('main').append(form);
+   `});
+   const commerceForm=page.locator('#form-datos-comercio');
+   const cards=commerceForm.locator('.commerce-sede-card');
+   await page.waitForFunction(()=>Boolean(document.querySelector('#form-datos-comercio select[name=ciudad_id]').__gldSearchWrap));
+   await cards.first().evaluate(card=>duplicateSedeCard(card));
+   await commerceForm.evaluate(()=>addEmptySedeCard());
+   await page.waitForFunction(()=>[...document.querySelectorAll('#form-datos-comercio select[name=ciudad_id]')].every(s=>s.__gldSearchWrap));
+   assert.equal(await cards.count(),3);
+   const presentation=await commerceForm.evaluate(form=>{
+    const all=[...form.querySelectorAll('.gld-search-select-input')];
+    const selects=[...form.querySelectorAll('select')].filter(s=>s.__gldSearchWrap);
+    return {count:all.length,unique:new Set(all.map(x=>x.id)).size,selects:selects.length,labels:selects.every(s=>s.__gldSearchWrap.querySelector('input').labels?.length),cities:[...form.querySelectorAll('select[name=ciudad_id]')].map(s=>s.value)};
+   });
+   assert.equal(presentation.count,presentation.selects);assert.equal(presentation.unique,presentation.count);assert(presentation.labels);
+   assert.deepEqual(presentation.cities,['D','D','']);
+   const emptyCity=cards.last().locator('select[name=ciudad_id]');
+   assert.equal(await emptyCity.evaluate(s=>s.checkValidity()),false);
+   const emptyInput=cards.last().getByRole('combobox',{name:'CIUDAD'});
+   await emptyInput.scrollIntoViewIfNeeded();await emptyInput.click();await emptyInput.fill('Castelli');
+   await cards.last().getByRole('option',{name:'Castelli',exact:true}).click();
+   assert.equal(await emptyCity.inputValue(),'C');assert.equal(await emptyCity.evaluate(s=>s.checkValidity()),true);
+   assert.deepEqual(await commerceForm.locator('select[name=ciudad_id]').evaluateAll(ss=>ss.map(s=>s.value)),['D','D','C']);
+   await commerceForm.evaluate(el=>el.remove());
    // Recheck required validity, disabled options, keyboard, and dynamically inserted labels.
    await page.evaluate(()=>{
     const section=document.createElement('section');
@@ -140,9 +187,12 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
    assert.equal(await n.evaluate(s=>s.checkValidity()),false);
    await dyn.locator('label').click();
    assert.equal(await i.getAttribute('aria-required'),'true');
+   assert.equal(await i.getAttribute('aria-invalid'),'true');
+   assert(await dyn.locator('[role=alert]').isVisible());
    assert.equal(await dyn.locator('[role=option]').count(),1);
    await i.press('ArrowDown');await i.press('Enter');
    assert.equal(await n.evaluate(s=>s.checkValidity()),true);
+   assert.equal(await i.getAttribute('aria-invalid'),null);
    await dyn.locator('.gld-search-select-chip button').click();
    assert.equal(await n.evaluate(s=>s.value),'');
    assert.equal(await n.evaluate(s=>s.checkValidity()),false);

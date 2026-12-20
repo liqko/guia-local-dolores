@@ -17,7 +17,8 @@ const escape="const htmlEscape=v=>String(v??'').replace(/[&<>\"']/g,c=>({'&':'&a
 async function mount(page,markup,source,dark){
  await page.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+styles(source)+(dark?'<style>:root{--gld-theme-surface:#20262d;--gld-theme-bg:#303943;--gld-theme-text:#f1f5f9;--gld-theme-border:#56616e;--gld-theme-link:#87bfff}</style>':'')+markup);
  await page.addScriptTag({content:calendar});await page.addScriptTag({content:labels});
- await page.evaluate(t=>{GLD_CIUDAD_ETIQUETA.set(t);Date.now=()=>Date.parse('2026-12-15T15:00:00Z');},territory);
+ await page.clock.setFixedTime(new Date('2026-12-15T15:00:00Z'));
+ await page.evaluate(t=>{GLD_CIUDAD_ETIQUETA.set(t);},territory);
 }
 async function ghCheck(page,tag,dark){
  await mount(page,'<div class="wrap"><main id="gh-fixture" class="card"><input type="checkbox" checked data-anu-fun="EFEMERIDES"><div id="fields"></div></main></div>',gh,dark);

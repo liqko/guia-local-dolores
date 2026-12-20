@@ -309,6 +309,7 @@
     .gld-search-select-input{width:100%;margin-bottom:0!important;background:var(--gld-theme-surface,#fff)}
     .gld-search-select-list{display:none;position:absolute;z-index:1000020;left:0;right:0;top:calc(100% + 3px);max-height:260px;overflow:auto;background:var(--gld-theme-surface,#fff);border:1px solid var(--gld-theme-border,#bbb);border-radius:7px;box-shadow:0 8px 24px rgba(0,0,0,.16)}
     .gld-search-select-wrap.open .gld-search-select-list{display:block}
+    .gld-search-select-error{color:var(--gld-theme-danger,#b42318);font-size:.9em;margin-top:4px}
     .gld-search-select-option{padding:9px 10px;cursor:pointer;border-bottom:1px solid var(--gld-theme-border,#eee)}
     .gld-search-select-option:last-child{border-bottom:0}
     .gld-search-select-option:hover,.gld-search-select-option.active{background:var(--gld-theme-surface,#eef7ff)}
@@ -2669,6 +2670,8 @@ function gldSyncSearchableSelect_(sel){
   if(sel.required || sel.getAttribute('aria-required')==='true') input.setAttribute('aria-required','true');
   else input.removeAttribute('aria-required');
   if(input.disabled) gldSetSearchableOpen_(sel,false);
+  const error=wrap.querySelector('.gld-search-select-error');
+  if(sel.validity.valid || input.disabled){error.textContent='';error.hidden=true;input.removeAttribute('aria-invalid');}
   if(sel.multiple){
     input.value='';
     input.placeholder=gldSelectPlaceholder_(sel);
@@ -2761,8 +2764,22 @@ let gldSearchSelectSerial_=0;
 function gldEnhanceSelect_(sel){
   if(!sel || sel.__gldSearchWrap || sel.dataset.noSearchable==='true') return;
   if(!sel.multiple && (sel.hasAttribute('data-adult-selector') || sel.hasAttribute('data-event-selector') || (sel.options.length<=5 && !sel.hasAttribute('data-search-placeholder'))))return;
+  const enclosingLabel=sel.closest('label');
+  let previous=sel.previousElementSibling;
+  while(previous?.matches('p,small,.small-muted,.events-small'))previous=previous.previousElementSibling;
+  // Cloned sede cards carry presentation markup but no listeners or runtime owner.
+  const adjacent=(enclosingLabel||sel).nextElementSibling;
+  if(sel.classList.contains('gld-search-select-native') && adjacent?.classList.contains('gld-search-select-wrap')){
+    const clonedId=adjacent.querySelector('.gld-search-select-input')?.id;
+    for(const label of [enclosingLabel,previous]){
+      if(label?.tagName==='LABEL' && label.htmlFor===clonedId){
+        if(sel.id)label.htmlFor=sel.id;else label.removeAttribute('for');
+      }
+    }
+    adjacent.remove();
+    sel.classList.remove('gld-search-select-native');sel.removeAttribute('tabindex');sel.removeAttribute('aria-hidden');
+  }
   const labels=Array.from(sel.labels||[]);
-  const previous=sel.previousElementSibling;
   if(!labels.length && previous?.tagName==='LABEL' && !previous.htmlFor && !previous.control)labels.push(previous);
   const wrap=document.createElement('div');
   wrap.className='gld-search-select-wrap';
@@ -2780,10 +2797,11 @@ function gldEnhanceSelect_(sel){
   input.setAttribute('aria-controls',list.id);
   input.setAttribute('aria-expanded','false');
   const chips=document.createElement('div'); chips.className='gld-search-select-chips';
-  const enclosingLabel=sel.closest('label');
+  const error=document.createElement('div');error.id=input.id+'-error';error.className='gld-search-select-error';error.hidden=true;error.setAttribute('role','alert');
+  input.setAttribute('aria-describedby',[sel.getAttribute('aria-describedby'),error.id].filter(Boolean).join(' '));
   if(enclosingLabel)enclosingLabel.after(wrap);
   else sel.after(wrap);
-  wrap.appendChild(input); if(sel.multiple) wrap.appendChild(chips); wrap.appendChild(list);
+  wrap.appendChild(input); if(sel.multiple) wrap.appendChild(chips); wrap.append(list,error);
   sel.classList.add('gld-search-select-native'); sel.tabIndex=-1; sel.setAttribute('aria-hidden','true'); sel.__gldSearchWrap=wrap; wrap.__gldNativeSelect=sel;
   labels.forEach(label=>{
     label.htmlFor=input.id;
@@ -2801,7 +2819,7 @@ function gldEnhanceSelect_(sel){
     if(sel.multiple)input.value='';else input.select();
     open('');
   });
-  if(sel.__gldFocusRetry){sel.removeEventListener('focus',sel.__gldFocusRetry);input.addEventListener('focus',sel.__gldFocusRetry,{once:true});}
+  if(sel.__gldFocusRetry){sel.removeEventListener('focus',sel.__gldFocusRetry);input.addEventListener('focus',sel.__gldFocusRetry,{once:true});delete sel.__gldFocusRetry;}
   input.addEventListener('click',()=>open(''));
   input.addEventListener('input',()=>open(input.value));
   input.addEventListener('keydown',e=>{
@@ -2816,7 +2834,7 @@ function gldEnhanceSelect_(sel){
     }
   });
   wrap.addEventListener('focusout',e=>{if(!wrap.contains(e.relatedTarget)){gldSyncSearchableSelect_(sel);gldSetSearchableOpen_(sel,false);}});
-  sel.addEventListener('invalid',e=>{e.preventDefault();input.focus({preventScroll:true});});
+  sel.addEventListener('invalid',e=>{e.preventDefault();input.setAttribute('aria-invalid','true');error.hidden=false;error.textContent=sel.validationMessage;input.focus({preventScroll:true});});
   sel.addEventListener('change',()=>gldSyncSearchableSelect_(sel));
   gldSyncSearchableSelect_(sel);
 }
@@ -2837,6 +2855,7 @@ function installGlobalSelectTypeSearch_(){
     const touched=new Set();
     mutations.forEach(m=>{
       if(m.target && m.target.tagName==='SELECT') touched.add(m.target);
+      if(m.type==='attributes' && m.target.tagName==='FIELDSET')m.target.querySelectorAll('select').forEach(s=>touched.add(s));
       const parent=m.target && m.target.closest ? m.target.closest('select') : null;
       if(parent) touched.add(parent);
       (m.addedNodes||[]).forEach(n=>{
@@ -2971,9 +2990,9 @@ function configureEventPartnerSelect(i){
   if(!sel.dataset.partnerGlobalBound){
     sel.dataset.partnerGlobalBound='1';
     const retry=()=>eventPartnerLoadCity_(i,document.getElementById(ids.selectId+'-ciudad').value);
-    sel.addEventListener('focus',retry,{once:true});
-    sel.__gldFocusRetry=retry;
-    sel.__gldSearchWrap?.querySelector('.gld-search-select-input').addEventListener('focus',retry,{once:true});
+    const input=sel.__gldSearchWrap?.querySelector('.gld-search-select-input');
+    if(input)input.addEventListener('focus',retry,{once:true});
+    else{sel.__gldFocusRetry=retry;sel.addEventListener('focus',retry,{once:true});}
     eventPartnerLoadCity_(i,'');
   }
   toggleExternalPartnerFields(i);

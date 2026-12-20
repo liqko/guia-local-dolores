@@ -1,3 +1,8 @@
+## 20/12/2026 — PR #180 · controles de regresión y sedes clonadas
+
+- CI sobre `38884760`: Anunciante, Usuario, Administrador y Compartido aprobados; contrato transversal y Promociones aprobados. Navegador 16/18: se corrige el locator relativo del ensayo de Publicidad; Efemérides aislado congelaba Date.now pero no new Date, se fija el reloj completo de su fixture conservando las expectativas. Auditoría integral aún falla en `tests/publicidad143/recovery.mjs:109`, HTTP 503 COMMERCE_COPY_PREPARING, defecto de preparación del fixture histórico ya documentado en el estado del Worker 272 (fuera del circuito de selectores, sin modificar Worker ni expectativas).
+- Se detecta dependencia de clonado de sedes de Información del anunciante: se retira la presentación clonada sin listeners y se reconstruye desde el select fuente con identificadores nuevos, conservando valores y etiquetas. Se muestra la validación nativa en el control accesible y se respeta deshabilitación. Ensayo de formulario real compartido y clones añadido; se mantienen los controles anteriores. Pendiente CI del nuevo candidato. Sin integración ni publicación.
+
 ## 20/12/2026 — Anunciante · PR #180 · conciliación sobre Worker 272
 
 - Se retoma `2520291d` sobre main `1da831a268e3d24ba8afae74a72a47730933c0ad`, preservando todos sus cambios concurrentes. El ensayo focal previo de selectores aprobó (50627604417); Promociones falló porque el ensayo activaba el select nativo ahora oculto, se reemplaza por interacción con el control visible. Los demás fallos previos corresponden a contratos/fixtures de Worker 269, territorio y GH; se recuperan los avances de main y no se modifica Worker.
