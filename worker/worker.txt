@@ -1966,7 +1966,7 @@ function createCache(env, localCatalog245=false) {
       if(!localCatalog245&&env.GLD_PUBLIC_CACHE&&key3.startsWith('publication:recent:latest:v77:')){
        const parts=key3.split(':');
        if(Object.hasOwn(ROLE_RECENT_AREAS155,parts[4])){
-        const item=await dailySubscribers195(env,'recent-item',undefined,{key:parts[4]+':'+parts.slice(5).join(':')});
+        const item=await dailySubscribers195(env,'recent-item',undefined,{key:parts[4]+'/'+parts.slice(5).join(':')});
         if(item)return item;
        }
       }
@@ -12124,7 +12124,8 @@ class PrivateRoles192 {
  }
  requirePrivate267(/** @type {string} */ c){
   const key=ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)||PUBLICATION_RECORDS267.has(c)?'ready:'+c:'ready:relations192';
-  if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key).length||this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
+  const found=new Set(this.query("SELECT key FROM gh_roles192_meta WHERE key IN (?,'pending')",key).map(row=>String(Reflect.get(row,'key'))));
+  if(!found.has(key)||found.has('pending'))
    throw httpError('La copia privada requiere recuperación.',503);
  }
  /** Proyectar únicamente los ámbitos afectados después de confirmar todos los hijos.
@@ -12376,11 +12377,10 @@ class PrivateRoles192 {
    }
   }
   // Una alta concurrente no puede recrear pertenencias de una cuenta eliminada.
-  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length){
-   for(const entry of body.kind==='commitPatches'?body.entries:body.kind==='patch'?[body]:[]){
-    if(!ACCOUNT_MEMBERS267.has(entry.collection)&&entry.collection!=='suscriptor_anunciante')continue;
+  const memberEntries=(body.kind==='commitPatches'?body.entries:body.kind==='patch'?[body]:[]).filter(entry=>(ACCOUNT_MEMBERS267.has(entry.collection)||entry.collection==='suscriptor_anunciante')&&String(entry.patch?.suscriptor_id||''));
+  if(memberEntries.length&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267').length){
+   for(const entry of memberEntries){
     const sid=String(entry.patch?.suscriptor_id||'');
-    if(!sid)continue;
     const account=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+sid)[0];
     const creating=body.kind==='commitPatches'&&body.entries.some(e=>e.collection==='suscriptores'&&e.id===sid&&e.options?.mustNotExist&&!e.remove);
     if(!account&&!creating)throw httpError('La cuenta ya no existe.',409);
@@ -12403,14 +12403,23 @@ class PrivateRoles192 {
   }
   // Conservar el documento completo de una relación independiente, incluso
   // cuando el commit de Firestore devuelve solamente el delta.
-  const relationBefore=new Map();
+  const relationBefore=new Map(),checkedReady=new Map();
   const relationEntries=body.kind==='commitPatches'?body.entries:body.kind==='patch'||body.kind==='delete'?[body]:[];
   for(const e of relationEntries){
    if(!PUBLICATION_RELATIONS267.has(e.collection)&&!PUBLICATION_RECORDS267.has(e.collection))continue;
    // Una copia todavía no preparada nunca autoriza una lectura privada.
    // Las escrituras de transición conservan sus precondiciones originales.
-   if(PUBLICATION_RECORDS267.has(e.collection)&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:'+e.collection).length)continue;
-   this.requirePrivate267(e.collection);
+   let isReady=checkedReady.get(e.collection);
+   if(isReady===undefined){
+    const found=new Set(this.query("SELECT key FROM gh_roles192_meta WHERE key IN (?,'pending')",'ready:'+e.collection).map(row=>String(Reflect.get(row,'key'))));
+    if(found.has('pending'))throw httpError('La copia privada requiere recuperación.',503);
+    isReady=found.has('ready:'+e.collection);
+    checkedReady.set(e.collection,isReady);
+   }
+   if(!isReady){
+    if(PUBLICATION_RECORDS267.has(e.collection))continue;
+    throw httpError('La copia privada requiere recuperación.',503);
+   }
    const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
    const before=stored?JSON.parse(stored.value):null,stamp=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',e.collection+'/'+e.id)[0]?.value;
    relationBefore.set(e.collection+'/'+e.id,before);
@@ -12510,7 +12519,9 @@ class PrivateRoles192 {
    if(body.kind==='commitPatches')body.entries.forEach((e,i)=>{
     if(!ROLE_SOURCE192.has(e.collection))return;
     if(e.remove||e.before||e.options?.mustNotExist||ACCOUNT_MEMBERS267.has(e.collection)&&e.patch?.suscriptor_id){this.put(e.collection,e.id,e.remove?null:{...e.before,...e.patch,...value[i],id:e.id});return;}
-    const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0];
+    const prev=relationBefore.has(e.collection+'/'+e.id)?relationBefore.get(e.collection+'/'+e.id):undefined;
+    if(prev){this.put(e.collection,e.id,{...prev,...value[i]});return;}
+    const stored=prev===undefined?this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',e.collection,String(e.id))[0]:null;
     if(stored&&stored.value!=='null')this.put(e.collection,e.id,{...JSON.parse(stored.value),...value[i]});
     else if(VERSIONED_SOURCE267.has(e.collection))throw httpError('La proyección privada requiere recuperación de la escritura confirmada.',503);
    });
@@ -16971,7 +16982,11 @@ class PrivateDaily195 {
     let ignored=false;
     this.state.storage.transactionSync(()=>{
      ignored=!recentChange267(query,body.input?.row,body.input?.stamp);
-     query('DELETE FROM gh_recent267 WHERE key IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at LIMIT 16)',Date.now()-11*86400000);
+     const now=Date.now();
+     if(!ignored&&(!this.lastRecentPrune273||now-this.lastRecentPrune273>=600000)){
+      query('DELETE FROM gh_recent267 WHERE key IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at LIMIT 16)',now-11*86400000);
+      this.lastRecentPrune273=now;
+     }
     });
     return Response.json({value:{success:true,ignored},metrics});
    }
@@ -17829,7 +17844,7 @@ function cityBookHistory(previous, day, value, before) {
 class GldPublicCache119 {
  /** @param {{storage:GLDPublicStorage231,id?:GLDActorId231}} state @param {GLDPublicActorEnv231} env */
  constructor(state,env){
-  this.state=state;this.env=env;this.sql=state.storage.sql;this.cached=null;
+  this.state=state;this.env=env;this.sql=state.storage.sql;this.cached=null;this.packetExists=false;this.vetoStored235=false;
   /** @type {string|undefined} */
   this.legacyFingerprint125=undefined;
   /** @type {GLDGuideJournal231|undefined} */
@@ -17867,7 +17882,7 @@ class GldPublicCache119 {
   * registro. Una copia mayor que el límite de fila usa las mismas partes de 1 MB que Efemérides.
   * @param {GLDTrackedCityStore231} def @param {GLDRecord228|null|undefined} packet
   */
- storeVeto235(def,packet){
+ prepareVetoValue235(def,packet){
   const rows=/** @type {GLDRecord228[]} */ (Array.isArray(packet?.[def.field])?packet[def.field]:[]);
   const facts=JSON.stringify(rows.map(row=>vetoFact235(def,row)).filter(Boolean));
   if(new TextEncoder().encode(facts).byteLength<=1500000){
@@ -17877,14 +17892,18 @@ class GldPublicCache119 {
     this.vetoHadChunks235=typeof prior==='string'&&prior.startsWith('{');
    }
    if(this.vetoHadChunks235){this.vetoChunks235();this.query('DELETE FROM veto_chunks235');this.vetoHadChunks235=false;}
-   this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',facts);
-   return;
+   this.vetoStored235=true;
+   return facts;
   }
   this.vetoChunks235();this.vetoHadChunks235=true;
   const parts=utf8Chunks140(facts);
   this.query('DELETE FROM veto_chunks235');
   parts.forEach((value,id)=>this.query('INSERT INTO veto_chunks235(id,value) VALUES(?,?)',id,value));
-  this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',JSON.stringify({parts:parts.length}));
+  this.vetoStored235=true;
+  return JSON.stringify({parts:parts.length});
+ }
+ storeVeto235(def,packet){
+  this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',this.prepareVetoValue235(def,packet));
  }
  /** @param {string} raw @returns {unknown[]} */
  readVetoFacts235(raw){
@@ -18607,8 +18626,14 @@ class GldPublicCache119 {
   const trace={module:def.module,source:'unknown'};
   (this.metrics.read_paths??=[]).push(trace);
   if(this.cached!==null){trace.source='memory';return this.cached;}
-  const head=this.query('SELECT value,deleted FROM packet WHERE slot=1')[0];
+  const includeVeto=this.vetoColumnsReady235&&this.vetoHadChunks235===undefined;
+  const head=this.query(includeVeto?'SELECT value,deleted,veto_facts235 FROM packet WHERE slot=1':'SELECT value,deleted FROM packet WHERE slot=1')[0];
   if(!head){trace.source='legacy-kv';const legacy=await this.legacy(key);if(def.module==='employment'&&!readOnly){this.state.storage.transactionSync(()=>this.initialize(legacy,def));this.cached=legacy;}return legacy;}
+  this.packetExists=true;
+  if(includeVeto){
+   this.vetoHadChunks235=typeof head.veto_facts235==='string'&&head.veto_facts235.startsWith('{');
+   if(head.veto_facts235!=null)this.vetoStored235=true;
+  }
   if(head.deleted){trace.source='deleted-packet';return null;}
   const stored=JSON.parse(head.value);
   if(def.module==='efemerides'&&stored.__efem_packet140&&stored.__efem_packet140.updated_at===(stored.updated_at||'')){
@@ -18640,11 +18665,14 @@ class GldPublicCache119 {
  }
  /** @param {GLDRecord228|null} packet @param {{field:string,module:string,id:string}} def */
  initialize(packet,def){
-  if(this.query('SELECT slot FROM packet WHERE slot=1').length)return;
+  if(this.packetExists)return;
+  if(this.query('SELECT slot FROM packet WHERE slot=1').length){this.packetExists=true;return;}
   const {[def.field]:rows=[],...meta}=packet||{};
   if(!Array.isArray(rows))throw Error('Invalid public cache packet');
   const snapshot=def.module==='efemerides'?this.efemSnapshot140({...meta,[def.field]:rows}):['guide','publicity','promos','events','employment'].includes(def.module)?this.guideSnapshot135({...meta,[def.field]:rows}):null;
   this.query('INSERT INTO packet(slot,value,deleted) VALUES(1,?,0)',snapshot??JSON.stringify(meta));
+  this.packetExists=true;
+  this.vetoHadChunks235=false;
   for(const [position,row]of rows.entries()){
    const id=String(row[def.id]||row.id||'');if(!id)throw Error('Public cache entity missing identifier');
    this.query('INSERT OR REPLACE INTO entities(id,value,stamp,position) VALUES(?,?,?,?)',id,JSON.stringify(row),'',position);
@@ -18680,8 +18708,10 @@ class GldPublicCache119 {
       this.query('UPDATE entities SET value=NULL,book_day=?,book_history=? WHERE id=?',bookDay,cityBookHistory(history,bookDay,null,JSON.parse(value)),id);
      }
     }else this.query('UPDATE entities SET value=NULL');
-    if(vetoLocal)this.storeVeto235(def,null);
-    if(def.module==='efemerides'&&this.efemHadChunks140){this.efemChunks140();this.query('DELETE FROM efem_chunks140');}this.query('UPDATE packet SET deleted=1 WHERE slot=1');return;
+    if(def.module==='efemerides'&&this.efemHadChunks140){this.efemChunks140();this.query('DELETE FROM efem_chunks140');}
+    if(vetoLocal)this.query('UPDATE packet SET deleted=1,veto_facts235=? WHERE slot=1',this.prepareVetoValue235(def,null));
+    else this.query('UPDATE packet SET deleted=1 WHERE slot=1');
+    return;
    }
    const {[def.field]:incoming=[],...meta}=body.value||{};
    if(!Array.isArray(incoming))throw Error('Invalid public cache packet');
@@ -18690,6 +18720,7 @@ class GldPublicCache119 {
    const identify=(/** @type {GLDRecord228|null|undefined} */ row)=>String(row?.[def.id]||row?.id||'');
    const before=new Map(baseRows.map(row=>[identify(row),row])),after=new Map(incoming.map(row=>[identify(row),row]));
    if(after.has('')||after.size!==incoming.length)throw Error('Invalid public cache entity identifiers');
+   let changedEntities=0;
    for(const id of new Set([...before.keys(),...after.keys()])){
     const a=before.get(id),b=after.get(id);if(JSON.stringify(a)===JSON.stringify(b))continue;
     const current=this.query(bookTracked?'SELECT value,stamp,position,book_day,book_history FROM entities WHERE id=?':'SELECT value,stamp,position FROM entities WHERE id=?',id)[0];
@@ -18712,12 +18743,16 @@ class GldPublicCache119 {
      const history=cityBookHistory(current?.book_history,day,b??null,currentRow??null);
      this.query('INSERT INTO entities(id,value,stamp,position,book_day,book_history) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp,book_day=excluded.book_day,book_history=excluded.book_history',id,value,source,position,day,history);
     }else this.query('INSERT INTO entities(id,value,stamp,position) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp',id,value,source,position);
+    changedEntities++;
     if(b)merged.set(id,b);else merged.delete(id);
    }
    nextPacket={...meta,[def.field]:sortPublicCity119(key,[...merged.values()])};
-   const snapshot=def.module==='efemerides'?this.efemSnapshot140(nextPacket):['guide','publicity','promos','events','employment'].includes(def.module)?this.guideSnapshot135(nextPacket):null;
-   this.query('UPDATE packet SET value=?,deleted=0 WHERE slot=1',snapshot??JSON.stringify(meta));
-   if(vetoLocal)this.storeVeto235(def,nextPacket);
+   if(changedEntities>0||!prior||vetoLocal&&!this.vetoStored235){
+    const snapshot=def.module==='efemerides'?this.efemSnapshot140(nextPacket):['guide','publicity','promos','events','employment'].includes(def.module)?this.guideSnapshot135(nextPacket):null;
+    const packetValue=snapshot??JSON.stringify(meta);
+    if(vetoLocal)this.query('UPDATE packet SET value=?,deleted=0,veto_facts235=? WHERE slot=1',packetValue,this.prepareVetoValue235(def,nextPacket));
+    else this.query('UPDATE packet SET value=?,deleted=0 WHERE slot=1',packetValue);
+   }
   });
   this.cached=nextPacket&&JSON.stringify(nextPacket).length<2000000?nextPacket:null;
   return {ok:true};
