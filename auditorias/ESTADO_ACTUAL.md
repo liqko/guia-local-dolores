@@ -1,4 +1,4 @@
-## 20/12/2026 — Optimización transversal de consumos · rama `fix/optimizacion-transversal-consumos` (en curso, sin integrar ni instalar)
+## 20/12/2026 — Optimización transversal de consumos · rama `fix/optimizacion-transversal-consumos` (candidato definitivo preparado, sin integrar ni instalar)
 
 - Base: `main` `78d8e80f`, Worker 272 (blob `7a7bb8f2cb2847e4d2dcb2fb8863666c6f925189`). No integrado, instalado ni publicado. Sin intervención sobre el corte diario.
 - **Bloque 1 completado (`publicityCommitV101` / `publicityStateV101`, commit `55976e22`)**: `publicitySaveMonthlyV101` evita leer y escribir `publicidad_estado` en ediciones ordinarias sin cambio de tipo, formato limitado ni cupos; `publicityCommitV101` omite `publicidad_estado` del lote `commitPatches` cuando no se solicita o no cambió respecto al documento previo (`before`), preservando CAS, cupos, transferencias, altas, bajas y activaciones.
@@ -9,12 +9,17 @@
   - `withPanelCacheV48.queue()`: omitidas escrituras delta KV `panel:query:v48:*` para todas las colecciones de `PUBLICATION_RELATIONS267` cuando `db.publicationRelations267` (SQLite) está activo.
   - `withPrivateCacheV46.commitPatches()`: omitidas escrituras KV obsoletas de `advertiserRelationKey104` cuando `relationshipAuthority192` (SQLite) está activo.
   - `withAuthCacheV58`: retirados el método sin consumidores `cachedAdminSettings126` y los 3 borrados KV obsoletos `auth:admin:v100:*` al mutar `superadmins` (sustituidos por `accessRecord201` SQLite).
-- **Bloque 5 completado (minimización de operaciones SQLite en guardado, confirmación y sincronización)**:
+- **Bloque 5 completado (minimización de operaciones SQLite en guardado, confirmación y sincronización, commit `e973ff59`)**:
   - `GldPublicCache119`: fusionadas las dos escrituras `UPDATE packet` (`value` + `veto_facts235`) en una única actualización en `put` y `delete`; eliminados los `SELECT slot` y `SELECT veto_facts235` redundantes reutilizando la lectura de cabecera y `packetExists`; omitido `UPDATE packet` en `put` sin entidades modificadas.
   - `PrivateRoles192`: combinada en una sola consulta `IN (?, 'pending')` la verificación de `requirePrivate267` y `execute`; evitada la lectura de `ready:status267` cuando el lote no modifica pertenencias de cuenta; reutilizada `relationBefore` para evitar releer `gh_roles192_rows` al confirmar.
   - `PrivateDaily195` (`sync-recent`): evitado el barrido de purga `DELETE FROM gh_recent267` en escrituras ignoradas y espaciada la purga a una vez cada 10 minutos por instancia; corregida la clave `c+'/'+id` en `recent-item`.
-- Pruebas aprobadas hasta Bloque 5: `tests/guia/verify-publicity-transfer271.mjs`, `tests/publicidad149/comercial255.test.mjs` + `tests/observabilidad/roles-cache192.test.mjs` (103 aprobadas, 0 fallos, 3 omitidas preexistentes).
-- Pendiente en esta rama: Bloque 6 (diagnósticos del editor, pruebas afectadas transversales, comparativa final antes/después y candidato definitivo con SHA y enlace RAW).
+- **Bloque 6 completado (validación transversal y comparativa antes/después)**:
+  - Pruebas aprobadas (0 fallos): 239 pruebas en 16 suites (`worker-unico`, `comercial255`, `ficha263`, `roles-cache192`, `suscriptores-diario195`, `acceso-unificado201`, `panel-cache-revision`, `actividades-panel-consumo`, `gh-mutaciones-invalida`, `recuperacion-sede-alcance`, `farmacias/autorizacion-ciudades`, `farmacias/proyeccion-sede`, `eventos-paquete`, `publicacion-coordinada`, `publicacion-integridad238`, `empleo-publico-local`) + 6 scripts de integración (`verify-publicity-transfer271`, `public-cache`, `verify-panel-roles`, `verify-guide-recovery`, `verify-sales-recovery267`, `verify-cache-costs`).
+  - Comparativa medida en mismo escenario (`tests/guia/verify-publicity-transfer271.mjs`, base `main` `78d8e80f` vs rama; contadores instrumentados por respuesta HTTP, no factura integral):
+    - Edición ordinaria (1 ciudad): Firestore `2/2 → 1/1` (-50%), KV put `6 → 4` (-33.3%), SQLite `admin_store` `12/7 → 6/5` (-50%/-28.6%), SQLite `public_store` `2/3 → 1/2` (-50%/-33.3%).
+    - Acumulado 7 guardados HTTP: Firestore `15/14 → 12/11` (-20.0%/-21.4%), KV put `31 → 21` (-32.3%), SQLite `admin_store` `84/37 → 54/33` (-35.7%/-10.8%), SQLite `public_store` `15/25 → 7/17` (-53.3%/-32.0%).
+  - Limitación externa local: `tests/worker/diagnosticos-editor.cjs` no pudo ejecutarse en esta VM por falta del paquete `typescript` (no instalado sin autorización); se ejecutará automáticamente en CI o con autorización.
+- Estado: candidato definitivo listo en rama `fix/optimizacion-transversal-consumos` para revisión del usuario. Pendiente autorización para integrar, instalar o publicar.
 
 ## 20/12/2026 — Publicidad · Worker 272 comprobado en producción · tipo visible en tarjetas
 

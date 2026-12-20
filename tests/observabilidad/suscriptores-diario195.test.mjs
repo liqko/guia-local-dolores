@@ -845,8 +845,9 @@ test('267: productor del diario y ruta GH conservan permisos al cambiar de ciuda
  await cache.put(key,{collection:'eventos',id:'E',retirado:true});
  await cache.put(key,moved);
  h.restart();assert.deepEqual(await route(),[]);
- assert.equal(JSON.parse(h.raw.get(key)).retirado,true);
- assert(!h.calls.some(([op])=>op==='get'||op==='list'));
+ assert.equal(h.raw.has(key),false,'con GLD_PUBLIC_CACHE activo no duplica el diario reciente en KV');
+ assert.equal(h.sql.prepare('SELECT value FROM gh_recent267 WHERE key=?').get('eventos/E')?.value,'');
+ assert(!h.calls.some(([op])=>op==='get'||op==='list'||op==='put'));
 });
 
 test('267: mantenimiento diferencial, reversión, correo y repetición sin escrituras',async t=>{
