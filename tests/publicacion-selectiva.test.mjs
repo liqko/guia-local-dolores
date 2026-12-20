@@ -64,7 +64,7 @@ test('alcance selectivo por entrada comprobada, con seguridad y cierre integral 
  };
  const required=(items,suffix)=>{const item=items.find(x=>x.test.some(p=>p.endsWith(suffix)));assert(item,suffix);return item.required;};
  const usuario='/plataforma/apariencia.js,/plataforma/carcasa.html,/plataforma/inicio.html,/plataforma/nosotros.html,/plataforma/suscriptores.html';
- const isolated=['gh-detalle-sin-ttl.test.cjs','gh-mutaciones-invalida.test.cjs','comercial255.test.mjs'];
+ const isolated=['gh-detalle-sin-ttl.test.cjs','gh-mutaciones-invalida.test.cjs','comercial255.test.mjs','territorio-altas.cjs'];
  const selected=plan(usuario);
  for(const name of isolated)assert.equal(required(selected,name),false,name);
  for(const name of ['publication-integrity.mjs','acceso-unificado201.test.mjs','interceptores-sesion-combinados.test.cjs','publicacion-selectiva.test.mjs','reclamo-directo.cjs'])assert.equal(required(selected,name),true,name);
@@ -72,6 +72,7 @@ test('alcance selectivo por entrada comprobada, con seguridad y cierre integral 
  assert(plan(usuario,{GLD_CONTROL_BASE:'base-inexistente'}).every(x=>x.required));
  assert(plan(usuario,{GLD_CONTROL_HOSTING_BASE:''}).every(x=>x.required));
  assert.equal(required(plan('/plataforma/administracion.html'),'comercial255.test.mjs'),true);
+ for(const file of ['administracion.html','ciudad-etiqueta.js'])assert.equal(required(plan('/plataforma/'+file),'territorio-altas.cjs'),true,file);
  assert(plan(derivative,{GLD_CONTROL_VERSIONED:''}).every(x=>x.required));
  const added=plan(usuario+','+derivative,{GLD_CONTROL_PREVIOUS_HOSTING_FILES:usuario});
  assert.equal(required(added,'comercial255.test.mjs'),true);
