@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 272               ║
-// ║       VERSIÓN 272 · PUBLICIDAD Y AUTORIDAD PRIVADA          ║
+// ║              GUÍA LOCAL DOLORES · WORKER 273               ║
+// ║     VERSIÓN 273 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '272';
+const WORKER_VERSION = '273';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -3756,7 +3756,7 @@ async function syncFarmCyclePreparedV2({
 
       const guide=(await cache.get("guide:city:v1:"+city))||{};
       const completeRows=await Promise.all(rows.map(async (/** @type {GLDFarmCycle231} */ c)=>({...c,sedes:(await prepareFarmSedes(cache,city,c.sedes,guide)).sedes})));
-      const sorted=sortTurnos2(completeRows);
+      const sorted=/** @type {GLDFarmCycle231[]} */ (sortTurnos2(completeRows));
       const namesRevision=(await prepareFarmSedes(cache,city,sorted.flatMap(c=>c.sedes||[]),guide)).revision;
       if(!GLD_BUSINESS143.equal(packet.ciclos||[],sorted)||packet.names_revision!==namesRevision){
         await cache.put(key,{
@@ -14968,7 +14968,7 @@ function withAuthCacheV58(db,env){
   /**
 * @param {GLDRecord228} patch
 */
-  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const creating=options.newDocument||options.mustNotExist;
+  async patch(/** @type {string} */ c,/** @type {string} */ id,patch,/** @type {GLDWriteOptions228} */ options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const creating=options.newDocument||options.mustNotExist;
    const old=creating?{row:null,p:null}:await previous(id);
    const territorial=!creating&&cityRefs146({collection:c,patch,options}).length;
    const stamp=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
@@ -17845,6 +17845,10 @@ class GldPublicCache119 {
  /** @param {{storage:GLDPublicStorage231,id?:GLDActorId231}} state @param {GLDPublicActorEnv231} env */
  constructor(state,env){
   this.state=state;this.env=env;this.sql=state.storage.sql;this.cached=null;this.packetExists=false;this.vetoStored235=false;
+  /** @type {boolean} */
+  this.vetoColumnsReady235=false;
+  /** @type {boolean|undefined} */
+  this.vetoHadChunks235=undefined;
   /** @type {string|undefined} */
   this.legacyFingerprint125=undefined;
   /** @type {GLDGuideJournal231|undefined} */
@@ -17902,6 +17906,7 @@ class GldPublicCache119 {
   this.vetoStored235=true;
   return JSON.stringify({parts:parts.length});
  }
+ /** @param {GLDTrackedCityStore231} def @param {GLDRecord228|null|undefined} packet */
  storeVeto235(def,packet){
   this.query('UPDATE packet SET veto_facts235=? WHERE slot=1',this.prepareVetoValue235(def,packet));
  }
@@ -20944,7 +20949,7 @@ GldPublicCache119.prototype.repairBusiness143=async function(cutoff=null){
     await syncPublicityPreparedV2({cache,publicityId:ref.id,current:ref.before,next:row,media,segmentacion,previousCities:[...new Set((ref.before.segmentacion||[]).map((/** @type {GLDRecord228} */ s)=>s.ciudad_id).filter(Boolean))]});
     if(row&&job.action==='guardar'&&publicationAuthority(row)==='LIBRE'){
      const now=row.actualizado||row.creado,id=ref.id;
-     if(row.estado_moderacion==='PUBLICADO'&&!row.contenido_adulto){if(now===undefined)throw Error('Falta la fecha de la publicidad recuperada.');const item={collection:'publicidades',id,nombre:row.titulo,ciudades:[...new Set(segmentacion.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id))],anunciante_id:job.aid,fecha:now,publicacion:row};for(const key of ['publication:recent:v77:'+now.slice(0,10)+':publicidades:'+id,'publication:recent:latest:v77:publicidades:'+id])if(!GLD_BUSINESS143.equal(await cache.get(key),item))await cache.put(key,item,{expirationTtl:11*86400});}
+     if(row.estado_moderacion==='PUBLICADO'&&!row.contenido_adulto){if(now===undefined)throw Error('Falta la fecha de la publicidad recuperada.');const item={collection:'publicidades',id,nombre:row.titulo,ciudades:[...new Set(segmentacion.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id))],anunciante_id:job.aid,fecha:now,publicacion:row},latest='publication:recent:latest:v77:publicidades:'+id;if(!GLD_BUSINESS143.equal(await cache.get(latest),item)){await cache.put('publication:recent:v77:'+now.slice(0,10)+':publicidades:'+id,item,{expirationTtl:11*86400});await cache.put(latest,item,{expirationTtl:11*86400});}}
      else await cache.put('publication:recent:latest:v77:publicidades:'+id,{retirado:true,collection:'publicidades',id},{expirationTtl:11*86400});
     }
    }
@@ -21149,7 +21154,7 @@ var GLD_EVENTS145=(()=>{
      const date=row.actualizado||row.fecha_carga;
      if(date===undefined)throw Error('Falta la fecha de la publicación recuperada.');
      const item={collection:'eventos',id,nombre:row.nombre_evento||id,ciudad_id:row.ciudad_id||'',ciudades:[...new Set([row.ciudad_id,...programacion.map((/** @type {GLDRecord228} */ p)=>p.ciudad_id)].filter(Boolean))],anunciante_id:job.aid,fecha:date,publicacion:row};
-     for(const key of ['publication:recent:v77:'+date.slice(0,10)+':eventos:'+id,latest])if(!GLD_BUSINESS143.equal(await cache.get(key),item))await cache.put(key,item,{expirationTtl:11*86400});
+     if(!GLD_BUSINESS143.equal(await cache.get(latest),item)){await cache.put('publication:recent:v77:'+date.slice(0,10)+':eventos:'+id,item,{expirationTtl:11*86400});await cache.put(latest,item,{expirationTtl:11*86400});}
     }else{const item={retirado:true,collection:'eventos',id};if(!GLD_BUSINESS143.equal(await cache.get(latest),item))await cache.put(latest,item,{expirationTtl:11*86400});}
    }
   }

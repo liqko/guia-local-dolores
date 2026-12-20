@@ -1,4 +1,4 @@
-## 20/12/2026 — Optimización transversal de consumos · Worker 273 · rama `fix/optimizacion-transversal-consumos` (cierre en curso, sin integrar ni instalar)
+## 20/12/2026 — Optimización transversal de consumos · Worker 273 · rama `fix/optimizacion-transversal-consumos` (candidato definitivo preparado, sin integrar ni instalar)
 
 - Base conciliada: `main` `1da831a2` (Worker 272 blob `7a7bb8f2cb2847e4d2dcb2fb8863666c6f925189`), preservando la integración concurrente de persistencia de navegación (`0179b0ed`/`1da831a2`). No integrado, instalado ni publicado. Sin intervención sobre el corte diario.
 - **Bloque 1 completado (`publicityCommitV101` / `publicityStateV101`, commit `55976e22`)**: `publicitySaveMonthlyV101` evita leer y escribir `publicidad_estado` en ediciones ordinarias sin cambio de tipo, formato limitado ni cupos; `publicityCommitV101` omite `publicidad_estado` del lote `commitPatches` cuando no se solicita o no cambió respecto al documento previo (`before`), preservando CAS, cupos, transferencias, altas, bajas y activaciones.
@@ -13,8 +13,16 @@
   - `GldPublicCache119`: fusionadas las dos escrituras `UPDATE packet` (`value` + `veto_facts235`) en una única actualización en `put` y `delete`; eliminados los `SELECT slot` y `SELECT veto_facts235` redundantes reutilizando la lectura de cabecera y `packetExists`; omitido `UPDATE packet` en `put` sin entidades modificadas.
   - `PrivateRoles192`: combinada en una sola consulta `IN (?, 'pending')` la verificación de `requirePrivate267` y `execute`; evitada la lectura de `ready:status267` cuando el lote no modifica pertenencias de cuenta; reutilizada `relationBefore` para evitar releer `gh_roles192_rows` al confirmar.
   - `PrivateDaily195` (`sync-recent`): evitado el barrido de purga `DELETE FROM gh_recent267` en escrituras ignoradas y espaciada la purga a una vez cada 10 minutos por instancia; corregida la clave `c+'/'+id` en `recent-item`.
-- **Bloque 6 completado (`20aea8cc`)**: 239 pruebas en 16 suites (0 fallos) + 6 scripts de integración; comparativa medida en `tests/guia/verify-publicity-transfer271.mjs`.
-- **En curso (cierre Worker 273)**: conciliación con `main` `1da831a2`, corrección de TS2345 línea 3760 y diagnósticos del editor, versionado a Worker 273, retiro físico de código sustituido/dependencias obsoletas y verificación de drift/alcance.
+- **Bloque 6 (`20aea8cc`) y cierre Worker 273 (conciliación `4501e17e` + commit final)**:
+  - Versionado interno actualizado a `WORKER_VERSION = '273'` y encabezado oficial en `worker/worker.txt`.
+  - Corregido el diagnóstico **TS2345 línea 3760** (`sortTurnos2(completeRows)` tipado como `GLDFarmCycle231[]`) detectado en GitHub Actions `50682821581`, más los tipados JSDoc de `withAuthCacheV58.patch` y `GldPublicCache119` (`vetoColumnsReady235`, `vetoHadChunks235`, `storeVeto235`).
+  - Eliminada la lectura KV redundante de `publication:recent:v77:*` en los bucles de recuperación de Publicidad y Eventos (`recoverBusiness143` y `GLD_EVENTS145.repair`), manteniendo compatibilidad cuando no existe `GLD_PUBLIC_CACHE`.
+  - Control de drift actualizado en `scripts/control-integral.cjs` con la huella verificada de `tests/publicidad149/comercial255.test.mjs` (`ca7d11c3bba70d96580293482f041face7453c30`).
+  - Diagnóstico obligatorio y controles afectados aprobados (0 fallos): `tests/worker/diagnosticos-editor.cjs worker/worker.txt --comparar origin/main` (**0 nuevos**, 166 vs 171 en `main`), `tests/worker/contratos-t1-231.test.cjs` (4/4), `tests/worker-unico.test.mjs` (2/2), `tests/publicacion-selectiva.test.mjs` (6/6), `tests/publication-integrity.mjs`, `tests/farmacias/proyeccion-sede.test.cjs`, `tests/observabilidad/suscriptores-diario195.test.mjs` y `tests/guia/verify-publicity-transfer271.mjs` (reportando `worker_version: "273"`), además de las 239 pruebas en 16 suites y 6 scripts de integración ya aprobados en `20aea8cc`.
+  - Comparativa medida en mismo escenario (`tests/guia/verify-publicity-transfer271.mjs`, base `main` vs candidato; contadores instrumentados por respuesta HTTP, no factura integral):
+    - Edición ordinaria (1 ciudad): Firestore `2/2 → 1/1` (-50%), KV put `6 → 4` (-33.3%), SQLite `admin_store` `12/7 → 6/5` (-50%/-28.6%), SQLite `public_store` `2/3 → 1/2` (-50%/-33.3%).
+    - Acumulado 7 guardados HTTP: Firestore `15/14 → 12/11` (-20.0%/-21.4%), KV put `31 → 21` (-32.3%), SQLite `admin_store` `84/37 → 54/33` (-35.7%/-10.8%), SQLite `public_store` `15/25 → 7/17` (-53.3%/-32.0%).
+- Estado: candidato definitivo **Worker 273** listo en rama `fix/optimizacion-transversal-consumos`. Pendiente autorización del titular para integrar, instalar o publicar.
 
 ## 20/12/2026 — Anunciante · persistencia transversal de navegación · integrada, publicación en curso
 
