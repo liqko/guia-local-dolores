@@ -11219,13 +11219,17 @@ async function availability255(/** @type {any} */ ctx,/** @type {any} */ body,/*
   const prior=direct?.retained;
   const requested=prior&&(prior.scope?geoMatches260(prior.scope,city,geography):covers255(prior.cities,city))?sections.filter(k=>!covers255(prior.sections,k)):sections;
   if(!requested.length)continue;
+  const [name,field]=adModules255.GUIA,spec=features[name];
+  if(!spec||!ctx.env.GLD_PUBLIC_CACHE)throw httpError('Sin autoridad privada confirmada para calcular disponibilidad.',503);
+  const packet=await projectCityBookRows(spec,city,now,null,currentCache);
+  const rules=fixed.reglas?.reglas?.PUBLICIDAD?.distribucion;
+  const rights=ledger.doc.rights.filter((/** @type {any} */ {right:r})=>(!r.end||r.end>=day)&&(r.scope?geoMatches260(r.scope,city,geography):covers255(r.cities,city)));
+  // Una sola reserva territorial. Las secciones adicionales exhiben las mismas unidades.
+  const capacity=capacity255(projectionRows228(packet,field).length,distribution255(rules,'GUIA',city),rights,demand,aid);
   for(const section of requested){
-   const [name,field]=adModules255[section],spec=features[name];
-   if(!spec||!ctx.env.GLD_PUBLIC_CACHE)throw httpError('Sin autoridad privada confirmada para calcular disponibilidad.',503);
-   const packet=await projectCityBookRows(spec,city,now,null,currentCache);
-   const cards=projectionRows228(packet,field).length;
-   const rights=ledger.doc.rights.filter((/** @type {any} */ {right:r})=>(!r.end||r.end>=day)&&(r.scope?geoMatches260(r.scope,city,geography):covers255(r.cities,city))&&covers255(r.sections,section));
-   output.push({ciudad_id:city,seccion:section,...capacity255(cards,distribution255(fixed.reglas?.reglas?.PUBLICIDAD?.distribucion,section,city),rights,demand,aid)});
+   const destination=distribution255(rules,section,city);
+   const enabled=destination.habilitado&&destination.maximo!==0;
+   output.push({ciudad_id:city,seccion:section,...capacity,destino_habilitado:enabled,disponible:enabled&&capacity.disponible});
   }
  }
  return output;

@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
+export {liveAvailability267,rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
 const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
@@ -767,4 +767,17 @@ test('269 · rotación por formato, precio, biblioteca y ciclo sin repeticiones'
  const cycle=[1,2,3,4].map(day=>{const pool=[...rows];w.rotateLibrary269(pool,map,day*86400000);return pool[0].publicidad_id});
  assert.equal(new Set(cycle.slice(0,3)).size,3);
  assert.equal(cycle[0],cycle[3]);
+});
+
+test('270 · una reserva territorial y una lectura de Guía para las tres secciones',async()=>{
+ const fixed={territorio_comercial260:[{ciudad_id:'D'}],reglas:{reglas:{PUBLICIDAD:{distribucion:{GUIA:{cada_tarjetas:2},EVENTOS:{cada_tarjetas:50},ACTIVIDADES:{habilitado:false}}}}}};
+ const body={ciudades_ids:['D'],formatos_publicidad:{publicidad_short:5},cobertura_funcionalidades:{extra:['EVENTOS','ACTIVIDADES']}};
+ const calls=[];
+ const env={GLD_CACHE_KV:{get:async()=>null},GLD_PUBLIC_CACHE:{idFromName:n=>n,get(name){
+  calls.push(name);
+  return {fetch:async()=>Response.json({value:{ciudad_id:'D',anunciantes:Array.from({length:100},(_,i)=>({anunciante_id:'A'+i,aprobado:true}))}})};
+ }}};
+ const rows=await w.liveAvailability267({env,report:{operations:{}}},body,{rol:'SUPERADMIN_PRINCIPAL'},fixed,{doc:{rights:[]}});
+ assert.deepEqual(calls,['public-city-v119:guide:city:v1:D']);
+ assert.deepEqual(rows.map(x=>[x.seccion,x.capacidad,x.limite_individual,x.disponible]),[['GUIA',50,5,true],['EVENTOS',50,5,true],['ACTIVIDADES',50,5,false]]);
 });
