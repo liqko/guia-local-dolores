@@ -22,7 +22,6 @@ try{
  }
  const initial={anunciante_id:'A',mes:month,guardadas:ids,activas:ids,iniciales_usadas:ids.length,renovadas:[],ediciones:{},reactivaciones:[]};
  seed('publicidad_estado','A',initial);
- await env.GLD_CACHE_KV.put('publicity:usage:v101:A',JSON.stringify(initial));
  await prepare();
  const token=(await ok('owner','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  setOwner(token);

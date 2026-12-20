@@ -1,3 +1,10 @@
+## 20/12/2026 — Publicidad · Worker 272 · candidato local sobre main 9163ab1e
+
+- Worker 271 instalado según el último registro. El candidato 272 (blob 7a7bb8f2cb2847e4d2dcb2fb8863666c6f925189) queda pendiente de autorización. Sin instalación, publicación ni cambios del corte.
+- Ediciones y reactivaciones con condiciones por tipo y ficha. Retirados los contadores heredados y su caché sin migrar ni borrar históricos. Cobertura original en edición y copia. Espacios por frecuencia y habilitación con porcentaje individual. Rotación comercial por pieza y nivel dentro de cada grupo de pertinencia.
+- Controles locales aprobados en Node 24. Diagnósticos del Worker 0, sintaxis y diferencias limpias, 44 pruebas de contratos y fichas, lógica y paginación, navegador 390 y 1280 (262 y 264), guardado HTTP 271 con recuperación, seis controles territoriales y uno de Guía. En la simulación HTTP se conservan las dos escrituras condicionadas y el reintento confirmado no agrega otra transacción.
+- Los ensayos antiguos publicidad143 de recuperación y consumo fallan también sobre 9163ab1e por falta de copia administrativa, autoridad de vínculos o edición pública confirmada en sus datos de prueba. Sin medición completa de consumo ni verificación productiva. Siguiente paso pendiente de autorización del titular.
+
 ## 20/12/2026 — Worker 271 · instalado y conciliado · verificación productiva de Publicidad pendiente
 
 - Candidato exacto `4206d3b5992eb277c46d68e5f6f2b811b1070844`, blob Worker `dd6d6dd464ad8f12b1c6945bd4252ea333da6296`. Cloudflare devuelve el código completo coincidente con el candidato tras normalizar los finales de línea del multipart; GET /__version confirma 271 activo. Sin reinstalación. Main previo `b79e62be1d04c7452a82231ce827e8615d3a881e`, candidato 8 commits por delante y ninguno por detrás. Integración autorizada exclusivamente del candidato y este registro; sin cambios del código instalado ni de los archivos de Hosting.

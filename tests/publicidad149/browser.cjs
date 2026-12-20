@@ -156,7 +156,20 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
     change(type,'COMERCIAL');const restored=ids()==='C,D'&&document.querySelector('.pub-media-url').value==='https://example.invalid/a.jpg'&&buildPublicidadPayloadFromForm_().ubicaciones.join(',')==='U';
     pubUiEditar_({publicidad_id:'FUEGO-TEST',tipo_publicidad:'COMERCIAL',titulo:'Fuego Libre',formato:'IMAGEN',media:[{url:'https://example.invalid/legacy.jpg'}],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_key:'U:ORIGINAL'}]});
     const p=buildPublicidadPayloadFromForm_(),identity=!type.disabled&&p.publicidad_id==='FUEGO-TEST'&&p.tipo_publicidad==='COMERCIAL'&&p.media[0].url==='https://example.invalid/legacy.jpg'&&p.ciudades.join(',')==='D'&&p.ubicaciones.join(',')==='U';
-    return {none,commercial,combined,campaign,restored,identity};
+    const source={publicidad_id:'MATRIX',tipo_publicidad:'COMERCIAL',titulo:'Matriz',formato:'IMAGEN',media:p.media,segmentacion:[
+     {ciudad_id:'D',ubicacion_id:'U',categoria_key:'U:ORIGINAL',activo:false},
+     {ciudad_id:'C',ubicacion_id:'E',categoria_id:'OTRA',activo:true}
+    ]};
+    pubUiEditar_(source);
+    const edit=buildPublicidadPayloadFromForm_();
+    const preserved=edit.ciudades.join()==='D,C'&&edit.ubicaciones.join()==='U,E'&&!edit.matriz_copia;
+    pubUiEditar_(source,true);
+    const copy=buildPublicidadPayloadFromForm_();
+    const exact=!copy.publicidad_id&&copy.matriz_copia.length===2&&copy.matriz_copia[0].categoria_id==='ORIGINAL'&&copy.matriz_copia[0].activo===false&&copy.matriz_copia[1].ubicacion_id==='E';
+    document.querySelector('#pub-ciudades input[value="C"]').click();
+    const changed=buildPublicidadPayloadFromForm_();
+    const explicit=changed.ciudades.join()==='D'&&changed.ubicaciones.join()==='U,E'&&!changed.matriz_copia;
+    return {none,commercial,combined,campaign,restored,identity,preserved,exact,explicit};
    });
    for(const [k,v]of Object.entries(resultAnu))assert(v,'Anunciante 262 '+k+' width '+width);
    results.push({width,GH262:'PASS',Anunciante262:'PASS',resultGH,resultAnu});await page.close();continue;
