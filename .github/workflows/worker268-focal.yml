@@ -1,17 +1,65 @@
-name: Worker 268 - recuperación privada focal
+name: Usuario - comprobación visual sobre Hosting publicado
 on:
   push:
-    branches: ['fix/worker267-regresiones-20261219']
-    paths: ['worker/worker.txt','tests/guia/verify-sales-recovery267.mjs','.github/workflows/worker268-focal.yml']
+    branches: ['fix/hosting-usuario-navegador-20261220']
+    paths: ['.github/workflows/worker268-focal.yml']
 permissions:
   contents: read
 jobs:
-  recovery:
+  visual:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --input-type=module --check < worker/worker.txt
-      - run: node tests/guia/verify-sales-recovery267.mjs
+      - run: npm install --no-save --package-lock=false playwright@1.55.0
+      - name: Comprobar colores reales y aviso con sesión local sin escrituras
+        env:
+          GLD_CHROME: /usr/bin/google-chrome
+        run: |
+          node <<'NODE'
+          const {chromium}=require('playwright');
+          const assert=require('node:assert/strict');
+          const LIVE='https://anunciantes-guialocal.web.app';
+          function ratio(a,b){function l(s){const v=s.match(/\d+/g).slice(0,3).map(n=>+n/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]}return (Math.max(l(a),l(b))+.05)/(Math.min(l(a),l(b))+.05)}
+          (async()=>{
+           const browser=await chromium.launch({executablePath:process.env.GLD_CHROME,headless:true,args:['--no-sandbox']});
+           try{
+           const ctx=await browser.newContext({serviceWorkers:'block',colorScheme:'dark',viewport:{width:1280,height:900}});
+           await ctx.addInitScript(()=>localStorage.setItem('gld_apariencia','auto'));
+           await ctx.route('**/*',route=>['GET','HEAD'].includes(route.request().method())?route.continue():route.abort());
+           const p=await ctx.newPage();
+           const theme=async(t)=>{await p.emulateMedia({colorScheme:t});await p.waitForFunction(t=>document.documentElement.dataset.gldTheme===t,t)};
+           for(const file of ['nosotros.html','inicio.html']){
+            const resp=await p.goto(LIVE+'/plataforma/'+file,{waitUntil:'domcontentloaded',timeout:45000});assert.equal(resp.status(),200);
+            for(const t of ['dark','light']){
+             await theme(t);
+             const pairs=await p.evaluate(file=>{const color=s=>getComputedStyle(document.querySelector(s)).color,bg=s=>getComputedStyle(document.querySelector(s)).backgroundColor;return file==='nosotros.html'?[['titulo',color('.hero h1'),bg('.hero')],['texto',color('.hero p'),bg('.hero')],['comparacion',color('.comp-head:nth-child(2)'),bg('.comp-head:nth-child(2)')]]:[['texto',color('.marca p'),bg('.ubicacion-wrap')],['aviso',color('#noDisponible'),bg('#noDisponible')]];},file);
+             const evidence=pairs.map(([name,fg,bg])=>({name,fg,bg,ratio:+ratio(fg,bg).toFixed(2)}));assert(evidence.every(x=>x.ratio>=4.5),JSON.stringify(evidence));
+             console.log('LIVE_COLOR',file,t,JSON.stringify(evidence));
+            }
+           }
+           const city='DOL (BUE - ARG)';
+           const resp=await p.goto(LIVE+'/descubrir?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent(city)+'&ciudad=Dolores',{waitUntil:'domcontentloaded',timeout:45000});assert.equal(resp.status(),200);
+           await p.waitForFunction(()=>typeof gldShowCityPreferencePrompt==='function'&&!document.body.classList.contains('gld-bloqueado-total'),undefined,{timeout:45000});
+           // Local-only account fixture: no credential, no production mutation.
+           for(const t of ['dark','light']){
+            await theme(t);
+            for(const favorite of [false,true]){
+             const result=await p.evaluate(({city,favorite})=>{
+              localStorage.setItem('gld_suscriptor_session_v2',JSON.stringify({suscriptor_id:'VISUAL_FIXTURE',ciudad_predeterminada_id:'OTRA'}));
+              localStorage.setItem('gld_cambio_ciudad_pendiente',JSON.stringify({suscriptor_id:'VISUAL_FIXTURE',ciudad_anterior_id:'OTRA',ciudad_destino_id:city,es_favorita:favorite,ts:Date.now()}));
+              gldShowCityPreferencePrompt(city,'Dolores');
+              const overlay=document.getElementById('gldCityPrefOverlay'),panel=overlay.querySelector('.gld-city-pref-panel'),yes=document.getElementById('gldCityPrefYes'),fav=document.getElementById('gldCityPrefFavorite');
+              return {visible:getComputedStyle(overlay).display==='flex',panel:getComputedStyle(panel).backgroundColor,ink:getComputedStyle(panel).color,primary:getComputedStyle(yes).backgroundColor,secondary:getComputedStyle(fav).backgroundColor,favoriteHidden:getComputedStyle(fav).display==='none',text:document.getElementById('gldCityPrefText').textContent};
+             },{city,favorite});
+             assert.equal(result.visible,true);assert.equal(result.panel,'rgb(241, 238, 141)');assert.equal(result.primary,'rgb(237, 158, 119)');assert.equal(result.secondary,'rgb(83, 166, 169)');assert.equal(result.favoriteHidden,favorite);assert(ratio(result.ink,result.panel)>=4.5);assert(ratio(result.ink,result.primary)>=4.5);assert(ratio(result.ink,result.secondary)>=4.5);
+             console.log('LIVE_DIALOG_LOCAL_FIXTURE',t,favorite,JSON.stringify(result));
+            }
+           }
+           const account=await ctx.request.get(LIVE+'/plataforma/suscriptores.html');assert.equal(account.status(),200);assert((await account.text()).includes('es_favorita:esFavorita===true'));
+           console.log('LIVE_ACCOUNT_SOURCE_OK');
+           }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          NODE
