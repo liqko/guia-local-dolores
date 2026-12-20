@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+`
 export function actor256(actor){verifyAdmin=async()=>actor}
-export {liveAvailability267,rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
+export {publicityActiveMonthlyV101,liveAvailability267,rotateLibrary269,routeGuideDispatch132,patchGuideAdminFieldsV2,observeKv117,invalidateGhDetailsFromWrites210,consumption136,ghSource267,requireAdvertiserScope252,privateCommerce267,recoverCommercial267,ghFixedPacket169,commercialRead267,commercialVersion267,getPreparedRelationsV1,putPreparedRelationsV1,gldPreciosNormalizar162,adConditionOverrides262,adEffectiveConditions262,adValidateConditions262,adAdministrativeUsage262,publicityScopeV101,adGeneralTypes262,adGeneralGrant262,adTypedRules262,saveFunctionalSettings245,getPublicidadCatalogs,gldRutaPreciosAdmin162,gldCoefAdmin173,gldCoefRead173,coefficientPacket256,discountCaps257,quantityRate258,quantityTable258,gldFuncValidate166,contractableId258,functionalRulesView258,gldFuncEndpoint166,gldCerrarContrato185,ghFixedForRole195,adRight255,prepareRights255,exceptions255,distribution255,progressive255,netPrice255,capacity255,commitRights255,waitAd255,commercialQuote254,geoCoverage260,quoteCities260,adScope254,vetoDependencyFact235,advertisingPlacementAllowed154,publicityContractV101,adGrant261,adCount254,adAllowed254,adStateIds261,adInitial261,publicityUsageV101,publicityRenewV101,publicityMonthV101,adTransfer269,publicitySaveMonthlyV101,routeAdminPublicityV101};
 const liveAvailability267=availability255;export function live267(packet){ghConfirmedFixed195=async()=>packet;availability255=liveAvailability267}
 export function fixture255(fixed,availability){ghConfirmedFixed195=async()=>fixed;availability255=async()=>availability}
 export function closureFixture257(){loadValidityRules155=async()=>null;projectAdvertiserAdmin155=async()=>{};commercialRevisionInternal=async()=> 'ficha-v1';}
@@ -782,4 +782,13 @@ test('270 · una reserva territorial y una lectura de Guía para las tres seccio
  const rows=await w.liveAvailability267({env,report:{operations:{}}},body,{rol:'SUPERADMIN_PRINCIPAL'},fixed,{doc:{rights:[]}});
  assert.deepEqual(calls,['public-city-v119:guide:city:v1:D']);
  assert.deepEqual(rows.map(x=>[x.seccion,x.capacidad,x.limite_individual,x.disponible]),[['GUIA',50,5,true],['EVENTOS',50,5,true],['ACTIVIDADES',50,5,false]]);
+});
+
+test('270 · confirmar la misma biblioteca con reservas no escribe ni consume',async()=>{
+ const rows=['ACTIVA','ROTACION'].map((estado,i)=>({estado,anunciante_id:'A',publicidad_id:'P'+i}));
+ let reads=0;
+ const db={queryEqual:async()=>{reads++;return rows}};
+ const result=await w.publicityActiveMonthlyV101({db,advertiserId:'A',ids:['P1','P0'],admin:{nivel:6}});
+ assert.equal(result.sin_cambios,true);
+ assert.equal(reads,1);
 });
