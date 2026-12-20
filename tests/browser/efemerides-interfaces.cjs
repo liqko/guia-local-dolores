@@ -17,8 +17,7 @@ const escape="const htmlEscape=v=>String(v??'').replace(/[&<>\"']/g,c=>({'&':'&a
 async function mount(page,markup,source,dark){
  await page.setContent('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+styles(source)+(dark?'<style>:root{--gld-theme-surface:#20262d;--gld-theme-bg:#303943;--gld-theme-text:#f1f5f9;--gld-theme-border:#56616e;--gld-theme-link:#87bfff}</style>':'')+markup);
  await page.addScriptTag({content:calendar});await page.addScriptTag({content:labels});
- await page.clock.setFixedTime(new Date('2026-12-15T15:00:00Z'));
- await page.evaluate(t=>{GLD_CIUDAD_ETIQUETA.set(t);},territory);
+ await page.evaluate(t=>{GLD_CIUDAD_ETIQUETA.set(t);Date.now=()=>Date.parse('2026-12-15T15:00:00Z');},territory);
 }
 async function ghCheck(page,tag,dark){
  await mount(page,'<div class="wrap"><main id="gh-fixture" class="card"><input type="checkbox" checked data-anu-fun="EFEMERIDES"><div id="fields"></div></main></div>',gh,dark);
@@ -52,7 +51,7 @@ async function ghCheck(page,tag,dark){
 async function anuCheck(page,tag,dark){
  const markup=slice(anu,'<div id="efemerides-panel"','<!-- Actividades -->').replace('class="hidden-panel"','');
  await mount(page,'<div class="container">'+markup+'</div>',anu,dark);
- const script=escape+'\nlet efemState='+JSON.stringify({...territory,permisos:{efemerides_grl:true,efemerides_provincial:true,efemerides_local:true,efemerides_nacional:true},efemerides:rows})+';\nlet efemPeriod="12",editingEfemActive=null;const gldEditEnd_=()=>{},gldEditBegin_=()=>{},setMsg=()=>{},buildEfemeridesPayloadFromForm_=()=>({}),efemGuardar=()=>{throw Error("Mutación no autorizada en prueba")};\n'+slice(anu,'function efemTruthy(','async function loadEfemeridesUI(')+'\n'+slice(anu,"  document.getElementById('efem-buscar')?.addEventListener","  document.getElementById('efem-refresh')?.addEventListener")+'\nefemInitFixedDays();efemRenderTipoFechaOptions("FIJA");efemRenderTipoOptions();efemRenderPaises();efemRenderProvincias();efemRenderCiudades();document.getElementById("efem-new").disabled=false;efemRenderList();';
+ const script=escape+'\nlet efemState='+JSON.stringify({...territory,permisos:{efemerides_grl:true,efemerides_provincial:true,efemerides_local:true,efemerides_nacional:true},efemerides:rows})+';\nlet efemPeriod="12",editingEfemActive=null;const navWrite=patch=>{if(patch.period!==efemPeriod)throw Error("Período de navegación incoherente");},gldEditEnd_=()=>{},gldEditBegin_=()=>{},setMsg=()=>{},buildEfemeridesPayloadFromForm_=()=>({}),efemGuardar=()=>{throw Error("Mutación no autorizada en prueba")};\n'+slice(anu,'function efemTruthy(','async function loadEfemeridesUI(')+'\n'+slice(anu,"  document.getElementById('efem-buscar')?.addEventListener","  document.getElementById('efem-refresh')?.addEventListener")+'\nefemInitFixedDays();efemRenderTipoFechaOptions("FIJA");efemRenderTipoOptions();efemRenderPaises();efemRenderProvincias();efemRenderCiudades();document.getElementById("efem-new").disabled=false;efemRenderList();';
  await page.addScriptTag({content:script});
  assert.equal(await page.locator('#efemerides-form-card').isVisible(),false);
  assert.deepEqual(await page.locator('.efem-row time').allTextContents(),['20/12/2026','21/12/2026','28/12/2026']);

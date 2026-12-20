@@ -106,12 +106,12 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
    await expand(country);
    const province=country.locator('details').filter({hasText:'Buenos Aires'}).first();
    await expand(province);
-   await province.locator(':scope > label input').check();
+   await province.getByRole('checkbox',{name:'Buenos Aires',exact:true}).check();
    assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
    await expand(country);await expand(province);
-   await province.locator(':scope > label input').uncheck();
+   await province.getByRole('checkbox',{name:'Buenos Aires',exact:true}).uncheck();
    await expand(country);
-   await country.locator(':scope > label input').check();
+   await country.getByRole('checkbox',{name:'Argentina',exact:true}).check();
    assert.deepEqual((await pub.locator('#pub-ciudades').evaluate(el=>[...el.selectedCities])).sort(),['C','D']);
    await expand(country);await expand(province);
    await province.locator('input[value="C"]').check();
@@ -176,6 +176,32 @@ const css=source.split('\n').filter(line=>/^\.gld-search-select-/.test(line.trim
    assert.equal(await emptyCity.inputValue(),'C');assert.equal(await emptyCity.evaluate(s=>s.checkValidity()),true);
    assert.deepEqual(await commerceForm.locator('select[name=ciudad_id]').evaluateAll(ss=>ss.map(s=>s.value)),['D','D','C']);
    await commerceForm.evaluate(el=>el.remove());
+   // Dynamic templates used by Activities and Events: actual functions, supplied local catalogues.
+   const cut=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i+1);assert(i>=0&&j>i);return source.slice(i,j);};
+   await page.addScriptTag({content:cut('function actividadesCrearHorarioCard_(','function actividadesAgregarHorario_(')+cut('function eventProgramacionCard_(','function renderEventProgramacion_(')+`
+    const localOptions=(selected='')=>['<option value="">Elegir</option>',...publicidadState.ciudades.map(c=>'<option value="'+c.ciudad_id+'"'+(selected===c.ciudad_id?' selected':'')+'>'+c.ciudad_visible+'</option>')].join('');
+    const actividadesState={ciudades:publicidadState.ciudades};
+    const actividadesOptionEscape_=htmlEscape,actividadesCiudadOptions_=localOptions,actividadesLugarOptions_=(tipo,city,selected)=>localOptions(selected),actividadesDiaOptions_=()=>Array.from({length:7},(_,i)=>'<option value="'+i+'">Día '+i+'</option>').join('');
+    const eventProgramacionNormalize_=row=>row,eventProgramacionKeyFromRow_=()=>'',eventProgramacionCiudadOptions_=localOptions,eventProgramacionLugarOptions_=(city,selected)=>localOptions(selected),eventProgramacionLugarByKey_=()=>null;
+    const EVENT_VIRTUAL_CITY='VIRTUAL',EVENT_VIRTUAL_PLACE='VIRTUAL';
+    const eventScopeRender145=()=>{};
+    const activity=document.createElement('section');activity.id='dynamic-activity';activity.append(actividadesCrearHorarioCard_({modalidad:'PRESENCIAL',tipo_lugar:'LUGAR',ciudad_id:'D'}));document.querySelector('main').append(activity);
+    const event=document.createElement('section');event.id='dynamic-event';event.append(eventProgramacionCard_({ciudad_id:'D',fecha:'',actividad:'',hora_desde:'',hora_hasta:'',url_virtual:'',direccion:'',detalle:'',observaciones:''},0));document.querySelector('main').append(event);
+   `});
+   for(const selector of ['#dynamic-activity .act-h-ciudad','#dynamic-activity .act-h-lugar','#dynamic-activity .act-h-dia','#dynamic-event .evp-ciudad','#dynamic-event .evp-lugar']){
+    const native=page.locator(selector);
+    await page.waitForFunction(q=>Boolean(document.querySelector(q)?.__gldSearchWrap),selector);
+    const owner=await native.evaluate(s=>s.__gldSearchWrap.querySelector('input').id);
+    const input=page.locator('input[id='+JSON.stringify(owner)+']'),label=page.locator('label[for='+JSON.stringify(owner)+']');
+    await label.scrollIntoViewIfNeeded();const y=await page.evaluate(()=>scrollY);
+    await label.click({position:{x:8,y:8}});
+    assert.equal(await input.getAttribute('aria-expanded'),'true',selector);
+    assert.equal(await page.evaluate(()=>scrollY),y,selector);
+    const term=selector.endsWith('dia')?'Día 3':'Castelli';
+    await input.fill(term);await input.press('ArrowDown');await input.press('Enter');
+    assert.equal(await native.inputValue(),selector.endsWith('dia')?'3':'C',selector);
+   }
+   await page.evaluate(()=>{document.getElementById('dynamic-activity').remove();document.getElementById('dynamic-event').remove();});
    // Recheck required validity, disabled options, keyboard, and dynamically inserted labels.
    await page.evaluate(()=>{
     const section=document.createElement('section');
