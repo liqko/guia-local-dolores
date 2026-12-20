@@ -89,6 +89,12 @@ async function cross(def,id,{visible=true,present=true,title}={}){
 const makeKey=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 let broken='';const put=env.GLD_CACHE_KV.put.bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV.put=async(key,...args)=>{if(broken&&key.startsWith(broken))throw Error('KV put() limit exceeded for the day.');return put(key,...args)};
 const sourceWrites=()=>allOperations.filter(x=>['PATCH','DELETE'].includes(x.op)).length;
+// Insertar las fixtures tardías por la autoridad real, nunca saltando la copia privada.
+async function seedConfirmed(collection,id,patch){
+ const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+ const response=await actor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'commitPatches',entries:[{collection,id,patch,options:{mustNotExist:true}}]})}));
+ const result=await response.json();assert.equal(response.status,200,JSON.stringify(result));assert(rows.has(collection+'/'+id));
+}
 const realNow=Date.now,edition=confirmedEditionFixture(env);
 async function confirmCut(){
  const writes=sourceWrites();
@@ -99,15 +105,9 @@ try{
  Date.now=edition.now;
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,gold:true,funcionalidades:'PUBLICIDAD,PROMOS,MODIFICAR',promos_cant:3,funcionalidades_config:{PUBLICIDAD:{activas_max:3},PROMOS:{activas_max:3}}});
  values.set('catalogs:promos:v1',JSON.stringify({categorias:[{categoria_id:'PC',nombre:'Ofertas'}]}));
- seed('promos','BUDGET',{promo_id:'BUDGET',anunciante_id:'A',promo:'Budget',ciudad_id:'D',categoria_id:'PC',pausado:false});
- const reviewedId='REVIEW-ADS';
- const reviewed={anunciante_id:'A',publicidad_id:reviewedId,titulo:'En revisión',estado:'ACTIVA',contenido_adulto:true,revision_adulto:'PENDIENTE',estado_moderacion:'PENDIENTE',relaciones_version:2,media:[],segmentacion:[{ciudad_id:'D'}]};
- seed('publicidades',reviewedId,reviewed);
+
+
  await ok('admin','/superadmin/guide/rebuild-cache',{});
- // Preparar las autoridades comunes sin adelantar la ficha ni el maestro de A.
- const authorityWrites=sourceWrites();
- await prepareAdvertiserFixture267(env);
- assert.equal(sourceWrites(),authorityWrites,'Preparar la autoridad de ensayo no modifica datos de origen');
  // El Worker vigente no entrega una ficha parcial mientras prepara la copia durable.
  const initialDetail=await as('admin','/superadmin/advertisers/A');
  if(initialDetail.r.status===503){
@@ -121,6 +121,11 @@ try{
   const attempts=logRows.slice(logStart).filter(row=>row.event==='gld_commerce_preparation209');
   assert(attempts.some(row=>row.status===200),'Recuperación de ficha: '+JSON.stringify(attempts.map(({status,error})=>({status,error}))));
  }else assert.equal(initialDetail.r.status,200);
+ // La ficha se recupera con la alarma real del 273, sin preparar previamente sus sedes.
+ // Sólo después preparar autoridades restantes para los guardados y lecturas del ensayo.
+ const authorityWrites=sourceWrites();
+ await prepareAdvertiserFixture267(env);
+ assert.equal(sourceWrites(),authorityWrites,'Preparar la autoridad de ensayo no modifica datos de origen');
  let before=(await ok('admin','/superadmin/advertisers/A')).j;
  assert.equal(before.success,true);
  assert(Object.keys(before.anunciante).length>0&&Object.keys(before.administracion).length>0);
@@ -197,6 +202,7 @@ try{
  // Permission checks remain outside replay, including a formerly valid receipt.
  // Automatic recovery is bounded and retains its durable job; a later request resumes it.
 
+ await seedConfirmed('promos','BUDGET',{promo_id:'BUDGET',anunciante_id:'A',promo:'Budget',ciudad_id:'D',categoria_id:'PC',pausado:false});
  const budget={action:'updatepromo',advertiserId:'A',operation_id:makeKey(5),payload:{promo_id:'BUDGET',promo:'Budget cambiado'}};
  broken='admin:promos:item:v91:';result=await as('owner','/promos',budget);assert.equal(result.r.status,503);const budgetWrites=sourceWrites();
  const blockedCommercial=await as('admin','/superadmin/advertisers/A/commercial',{revision_comercial:'0'.repeat(64),gold:false});assert.equal(blockedCommercial.r.status,503);assert.equal(blockedCommercial.j.previous_operation_pending,true);assert.equal(sourceWrites(),budgetWrites);assert.equal(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'),undefined);
@@ -244,6 +250,9 @@ try{
  assert(!(await publicAds()).some(row=>row.publicidad_id===pubId));
 
 
+ const reviewedId='REVIEW-ADS';
+ const reviewed={anunciante_id:'A',publicidad_id:reviewedId,titulo:'En revisión',estado:'ACTIVA',contenido_adulto:true,revision_adulto:'PENDIENTE',estado_moderacion:'PENDIENTE',relaciones_version:2,media:[],segmentacion:[{ciudad_id:'D'}]};
+ await seedConfirmed('publicidades',reviewedId,reviewed);
  await ok('admin','/superadmin/adult-review',{tipo:'PUBLICIDAD',id:reviewedId,decision:'RECHAZAR'});
  assert.equal(rows.get('publicidades/'+reviewedId).estado_moderacion,'RECHAZADO');
  await ok('admin','/superadmin/publicidad',{publicidad_id:reviewedId,action:'pausar'});
