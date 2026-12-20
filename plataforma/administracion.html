@@ -2298,7 +2298,7 @@ function ghAdTypedPayload261(original,issue){
    const fields=[...box.querySelectorAll('[data-gh-unidades256]')];
    if(fields.some(el=>el.value!=='')){if(fields.some(el=>el.value!==''&&(!Number.isSafeInteger(el.valueAsNumber)||el.valueAsNumber<0||el.max!==''&&el.valueAsNumber>Number(el.max))))issue('PUBLICIDAD','Las unidades deben respetar los formatos y derechos autorizados.');value.formatos_publicidad=Object.fromEntries(fields.map(el=>[el.dataset.ghUnidades256,el.value===''?0:el.valueAsNumber]));for(const k of ['activas_max','guardadas_max','posiciones','permite_imagen','permite_short','permite_carrusel'])delete value[k];}
    else if(!value.activas_max)issue('PUBLICIDAD','Indicá las unidades comerciales por formato.');
-   delete value.cruces_max;delete value.cambios_activos_por_dia_max;
+   delete value.cruces_max;
    next[type]={habilitada:true};
   }else{value.modalidad='CAMPANIA';value.posiciones=0;value.habilitada=true;next[type]=value;}
   try{GLD_AD_RULES147.validate(value)}catch(e){issue('PUBLICIDAD',GH_AD_TYPES261[type]+': '+e.message);}
@@ -3125,7 +3125,7 @@ function ghCiudadOpciones255(selected=''){
  return '<option value="">Elegir ciudad</option>'+[...cities].map(([id,name])=>'<option value="'+esc(id)+'" '+(id===selected?'selected':'')+'>'+esc(name)+'</option>').join('');
 }
 function ghExcepcion255(id='',v={}){
- return '<fieldset data-territorio255><select>'+ghCiudadOpciones255(id)+'</select><select><option value="">Heredar estado</option><option value="1" '+(v.habilitado===true?'selected':'')+'>Activo</option><option value="0" '+(v.habilitado===false?'selected':'')+'>Inactivo</option></select><label>Cada cuántas tarjetas<input type="number" placeholder="Heredar" min="1" max="50" value="'+esc(v.cada_tarjetas??'')+'"></label><label>Máximo de espacios<input type="number" min="-1" placeholder="Sin límite manual" value="'+esc(v.maximo??'')+'"></label><label>Máximo por anunciante (%)<input type="number" step="any" min="0" max="100" placeholder="Heredar" value="'+esc(v.porcentaje_individual??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar excepción</button></fieldset>';
+ return '<fieldset data-territorio255><select>'+ghCiudadOpciones255(id)+'</select><select><option value="">Heredar estado</option><option value="1" '+(v.habilitado===true?'selected':'')+'>Activo</option><option value="0" '+(v.habilitado===false?'selected':'')+'>Inactivo</option></select><label>Cada cuántas tarjetas<input type="number" placeholder="Heredar" min="1" max="50" value="'+esc(v.cada_tarjetas??'')+'"></label><label>Máximo por anunciante (%)<input type="number" step="any" min="0" max="100" placeholder="Heredar" value="'+esc(v.porcentaje_individual??'')+'"></label><button type="button" onclick="this.parentNode.remove()">Eliminar excepción</button></fieldset>';
 }
 async function ghCupo255(btn){
  const out=btn.nextElementSibling,ciudad=btn.previousElementSibling.value;
@@ -3375,9 +3375,9 @@ async function ghGuardarFunciones166(){
      distribucion[key]={porcentaje_individual:pct.valueAsNumber,habilitado:!!row.querySelector('[data-gh-pub-activo194]')?.checked,cada_tarjetas:n};
      const cities=distribucion[key].ciudades=Object.create(null);
      for(const field of row.querySelectorAll('[data-territorio255]')){
-      const [city,state]=field.querySelectorAll('select'),[freq,max,localPct]=field.querySelectorAll('input');
-      if(!city.value||cities[city.value]||!freq.validity.valid||!max.validity.valid)throw Error('Revisá la ciudad, frecuencia y límite de '+key);
-      cities[city.value]={maximo:max.value===''?null:max.valueAsNumber};
+      const [city,state]=field.querySelectorAll('select'),[freq,localPct]=field.querySelectorAll('input');
+      if(!city.value||cities[city.value]||!freq.validity.valid)throw Error('Revisá la ciudad y frecuencia de '+key);
+      cities[city.value]={};
       if(state.value) cities[city.value].habilitado=state.value==='1';
       if(!localPct.validity.valid||localPct.valueAsNumber<=0)throw Error("Revisá el porcentaje territorial");
       if(localPct.value)cities[city.value].porcentaje_individual=localPct.valueAsNumber;

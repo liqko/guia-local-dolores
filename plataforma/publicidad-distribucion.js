@@ -49,24 +49,28 @@
    if(!tiers.has(score))tiers.set(score,[]);
    tiers.get(score).push(row);
   }
-  let result=[];
-  const eligible=[];
-  let cursor=0;
-  if(tiers.size>1)for(const score of [-1,0,1,2]){
-   let tier=tiers.get(score)||[];
-   if(eligible.length&&!Number.isFinite(context.totalSlots))break;
-   if(score===2&&eligible.length){
-    tier=tier.filter(b=>level(b)===6);
-    if(!(context.totalSlots>=cursor+wheel147(tier,1,0,true)))break;
-   }
-   const end=cursor+wheel147(tier,1,0,true);
-   const start=Math.max(cursor,offset),length=Math.min(end,offset+slots)-start;
-   if(length>0)result.push(...wheel147(tier,length,start-cursor));
-   eligible.push(...tier);
-   cursor=end;
+  const cycle=[];
+  let size=0;
+  for(const score of [-1,0,1,2]){
+   if(!tiers.has(score))continue;
+   if(size&&!Number.isFinite(context.totalSlots))break;
+   const tier=tiers.get(score);
+   const groups=wheel147(score===2&&size?tier.filter(b=>level(b)===6):tier);
+   const count=groups.reduce((n,g)=>n+g.length,0);
+   if(score===2&&size&&size+count>context.totalSlots)break;
+   cycle.push(...groups);
+   size+=count;
   }
-  if(tiers.size===1)result=wheel147(ordinary,slots,offset);
-  else if(result.length<slots)result.push(...wheel147(eligible,slots-result.length,Math.max(0,offset-cursor)));
+  if(!size)return [];
+  let result=Array.from({length:slots},(_,i)=>{
+   const position=offset+i,turn=Math.floor(position/size);
+   let index=position%size;
+   for(const group of cycle){
+    if(index>=group.length){index-=group.length;continue;}
+    const pieces=group[(index+turn)%group.length].map(row=>creative(row,turn));
+    return pieces.length>1?{...pieces[0],shared:pieces}:pieces[0];
+   }
+  });
   const extra=communitySequence(pool,Math.floor((offset+result.length)/2)-Math.floor(offset/2),Math.floor(offset/2));
   let next=0;
   result=result.map((row,i)=>(offset+i+1)%2===0&&extra[next]?{...row,community:extra[next++]}:row);
@@ -86,60 +90,31 @@
   }
   return row;
  }
- function wheel147(pool,slots,offset,countOnly=false){
-  if(!pool.length)return countOnly?0:[];
-  const groups=new Map();
-  for(const b of pool){
-   const key=String(b.anunciante_id||id(b));
-   if(!groups.has(key))groups.set(key,{weight:Math.max(1,Math.floor(Number(b.posiciones)||1)),pieces:[],key});
-   groups.get(key).pieces.push(b);
-  }
-  const images=[],entries=[];
-  const add=(members,weight)=>entries.push({members,weight,credit:0,level:Math.max(...members.map(g=>level(g.pieces[0])))});
-  for(const group of groups.values()){
-   const pieces=group.pieces.sort((a,b)=>hash(id(a))-hash(id(b)));
-   const byFormat=new Map();
-   for(const b of pieces){
-    const key=b.formato||'';
-    if(!byFormat.has(key))byFormat.set(key,[]);
-    byFormat.get(key).push(b);
+ // Cada pieza ocupa un único lugar por vuelta. Las imágenes de un mismo
+ // anunciante necesitan espacios distintos dentro del nivel.
+ function wheel147(pool){
+  const groups=[];
+  for(const priority of [6,5,4]){
+   const images=new Map(),slots=[];
+   for(const row of pool.filter(b=>level(b)===priority).sort((a,b)=>hash(id(a))-hash(id(b)))){
+    if(row.formato!=='IMAGEN'){slots.push([row]);continue;}
+    const key=String(row.anunciante_id||id(row));
+    if(!images.has(key))images.set(key,[]);
+    images.get(key).push(row);
    }
-   const allocation=pieces[0].formatos_publicidad;
-   if(!allocation&&byFormat.size>group.weight){add([group],group.weight);continue;}
-   const units=[...byFormat].map(([format,rows])=>({format,pieces:rows,weight:allocation?.['publicidad_'+format.toLowerCase()]||1}));
-   if(!allocation)for(let n=units.length;n<group.weight;n++)units[n%units.length].weight++;
-   for(const unit of units)if(unit.format==='IMAGEN')images.push(unit);else add([unit],unit.weight);
+   const sets=[...images.values()];
+   const count=Math.max(Math.ceil(sets.reduce((n,g)=>n+g.length,0)/3),...sets.map(g=>g.length));
+   const shared=Array.from({length:count},()=>[]);
+   let next=0;
+   for(const rows of sets)for(const row of rows)shared[next++%count].push(row);
+   slots.push(...shared);
+   if(slots.length)groups.push(slots.sort((a,b)=>hash(id(a[0]))-hash(id(b[0]))));
   }
-  const count=Math.max(Math.ceil(images.reduce((n,g)=>n+g.weight,0)/3),...images.map(g=>g.weight));
-  const shared=Array.from({length:count},()=>[]);
-  let next=0;
-  for(const group of images.sort((a,b)=>b.weight-a.weight)){
-   for(let i=0;i<group.weight;i++)shared[next++%count].push(group);
-  }
-  for(const members of shared)add(members,1);
-  entries.sort((a,b)=>b.level-a.level||hash(id(a.members[0].pieces[0]))-hash(id(b.members[0].pieces[0])));
-  const total=entries.reduce((n,g)=>n+g.weight,0),result=[];
-  if(countOnly)return total;
-  if(!slots)return result;
-  for(let turn=0;turn<offset+slots;turn++){
-   let winner=entries[0];
-   for(const g of entries)g.credit+=g.weight;
-   // En cada vuelta completa empieza el nivel superior; los créditos conservan
-   // la participación ponderada y evitan una secuencia exclusiva por anunciante.
-   if(turn%total!==0)for(const g of entries)if(g.credit>winner.credit)winner=g;
-   winner.credit-=total;
-   const pieces=winner.members.map(g=>{
-    const n=g.turns||0;g.turns=n+1;
-    if(turn>=offset)return creative(g.pieces[n%g.pieces.length],Math.floor(n/g.pieces.length));
-   });
-   if(turn>=offset)result.push(pieces.length>1?{...pieces[0],shared:pieces}:pieces[0]);
-  }
-  return result;
+  return groups;
  }
- function pageSlots(start,size,cada,maximo=null){
-  const cap=maximo===null||maximo===-1?Infinity:maximo;
-  const offset=Math.min(cap,Math.floor(start/cada)),end=Math.min(cap,Math.floor((start+size)/cada));
-  return {offset,slots:Math.max(0,end-offset),index:n=>{const i=(start+n)/cada;return Number.isInteger(i)&&i<=cap?i-offset-1:-1;}};
+ function pageSlots(start,size,cada){
+  const offset=Math.floor(start/cada),end=Math.floor((start+size)/cada);
+  return {offset,slots:Math.max(0,end-offset),index:n=>{const i=(start+n)/cada;return Number.isInteger(i)?i-offset-1:-1;}};
  }
 function pubInternalDestination106(raw){
  const value=String(raw||'').trim();

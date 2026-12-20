@@ -1895,7 +1895,6 @@ width:100%!important;max-width:100%!important;min-width:0;box-sizing:border-box}
             <div class="small-muted" style="margin-bottom:6px">
               Marcá en cada publicidad cuáles querés mantener activas. Las que no marques quedarán pausadas cuando confirmes la selección.
             </div>
-            <div id="pub-activos-estado" class="small-muted" style="margin-bottom:10px"></div>
             <div id="publicidad-list">
               <div class="small-muted">Cargando publicidad...</div>
             </div>
@@ -2027,9 +2026,9 @@ let farmaState = {
 };
 let efemState = { permisos:null, paises:[], ciudades:[], provincias:[], efemerides:[], loaded:false };
 let actividadesState = { permisos:null, cupo:null, ciudades:[], lugares:[], sedes:[], categorias:[], actividades:[], loaded:false };
-let pubCopyScope269=null;
+let pubOriginalScope=null;
 let pubDraftRequestKey=crypto.randomUUID();
-let publicidadState = { config:null, cupo:null, cambios_activos:null, ciudades:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
+let publicidadState = { config:null, cupo:null, ciudades:[], ubicaciones:[], prioridades:[], publicidades:[], loaded:false };
 let editingEfemActive = null;
 let efemPeriod = String(Number(window.GLDEphemeridesCalendar.localDay().slice(5,7)));
 
@@ -4230,7 +4229,7 @@ function pubUiUbicaciones_(selected=[]){
   label.className='pub-check';toggle.type='checkbox';toggle.dataset.pubGroupAll='1';strong.textContent=name;
   const checks=ids.map(id=>{const el=document.createElement('input');el.type='checkbox';el.hidden=true;el.value=id;el.checked=set.has(id);return el;});
   const update=()=>{toggle.checked=checks.some(x=>x.checked);};
-  update();toggle.onchange=()=>{if(!toggle.checked)checks.forEach(x=>x.checked=false);else if(!checks.some(x=>x.checked))checks[0].checked=true;pubUiCruces_();};
+  update();toggle.onchange=()=>{if(pubOriginalScope)pubOriginalScope.placesChanged=true;if(!toggle.checked)checks.forEach(x=>x.checked=false);else if(!checks.some(x=>x.checked))checks[0].checked=true;pubUiCruces_();};
   label.append(toggle,strong);box.append(label,...checks);
  }
  if(!box.children.length)box.textContent='No hay secciones publicitarias habilitadas.';
@@ -4273,7 +4272,7 @@ function pubUiCiudades_(selected=[]){
   const a=groups.get(country);if(!a.children.has(province))a.children.set(province,node(c.provincia_visible||c.provincia||province||'Sin provincia'));
   const b=a.children.get(province);a.cities.push(String(c.ciudad_id));b.cities.push(String(c.ciudad_id));b.children.set(String(c.ciudad_id),{name,cities:[String(c.ciudad_id)]});
  }
- function apply(keys,on){const next=new Set(set);for(const k of keys)on?next.add(k):next.delete(k);if(next.size>GLD_CUPOS.runtime(max))setMsg('publicidad-msg','err','Tu cobertura permite hasta '+max+' ciudades.');else{set.clear();next.forEach(k=>set.add(k));}draw();}
+ function apply(keys,on){const next=new Set(set);for(const k of keys)on?next.add(k):next.delete(k);if(next.size>GLD_CUPOS.runtime(max))setMsg('publicidad-msg','err','Tu cobertura permite hasta '+max+' ciudades.');else{if(pubOriginalScope)pubOriginalScope.citiesChanged=true;set.clear();next.forEach(k=>set.add(k));}draw();}
  function check(input,keys){input.checked=keys.length>0&&keys.every(k=>set.has(k));input.indeterminate=!input.checked&&keys.some(k=>set.has(k));input.onchange=()=>apply(keys,input.checked);}
  const opened=new Set();
  function render(group,key,query,ancestor=false){
@@ -4284,7 +4283,7 @@ function pubUiCiudades_(selected=[]){
   const details=document.createElement('details'),summary=document.createElement('summary');details.open=!!query||opened.has(key);details.ontoggle=()=>{if(details.open)opened.add(key);else opened.delete(key);};summary.textContent=group.name;details.append(summary,label,...children);return details;
  }
  function draw(){box.replaceChildren();check(all,[...ids]);for(const [k,g] of groups){const child=render(g,k,norm(search.value));if(child)box.append(child);}pubUiCruces_();}
- GLD_AD_RULES147.radiusPicker262({host,cities,selection:()=>[...set],apply:keys=>{if(keys.length>GLD_CUPOS.runtime(max))return false;set.clear();for(const id of keys)if(ids.has(id))set.add(id);draw();return true;},label:c=>GLD_CIUDAD_ETIQUETA.label(c)});
+ GLD_AD_RULES147.radiusPicker262({host,cities,selection:()=>[...set],apply:keys=>{if(keys.length>GLD_CUPOS.runtime(max))return false;if(pubOriginalScope)pubOriginalScope.citiesChanged=true;set.clear();for(const id of keys)if(ids.has(id))set.add(id);draw();return true;},label:c=>GLD_CIUDAD_ETIQUETA.label(c)});
  search.oninput=draw;draw();
 }
 function pubUiCruces_(){
@@ -4295,8 +4294,8 @@ function pubUiTypeIndicators262(){
  const grants=publicidadState.config?.tipos_publicidad;
  if(!grants)return '';
  return '<div class="pub-quota-details">'+Object.entries(grants).map(([type,g])=>{
-  const q=publicidadState.cupos_por_tipo?.[type],r=publicidadState.cambios_activos?.por_tipo?.[type];
-  return '<p><strong>'+pubUiEsc_(pubTypeLabels261[type]||type)+'</strong> · '+(g.habilitada?'Habilitada':'No habilitada')+(q?' · Activas: '+pubUiEsc_(q.activas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.activas_max))+' · Guardadas: '+pubUiEsc_(q.guardadas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.guardadas_max)):' · Sin medición disponible')+(r?' · Renovaciones disponibles: '+pubUiEsc_(GLD_CUPOS.etiqueta(r.disponibles))+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(r.max)):'')+'</p>';
+  const q=publicidadState.cupos_por_tipo?.[type];
+  return '<p><strong>'+pubUiEsc_(pubTypeLabels261[type]||type)+'</strong> · '+(g.habilitada?'Habilitada':'No habilitada')+(q?' · Activas: '+pubUiEsc_(q.activas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.activas_max))+' · Guardadas: '+pubUiEsc_(q.guardadas)+' / '+pubUiEsc_(GLD_CUPOS.etiqueta(q.guardadas_max)):' · Sin medición disponible')+'</p>';
  }).join('')+'</div>';
 }
 function pubUiScopeSummary_(){
@@ -4309,11 +4308,17 @@ function pubUiScopeSummary_(){
  const formats=[cfg.permite_imagen?(cfg.campania_institucional?'Imagen individual independiente':'Carrusel compartido'):'',cfg.permite_carrusel?'Carrusel propio':'',cfg.permite_short?'YouTube Short':''].filter(Boolean).join(', ');
  const conditions=pubUiConditions262(),conditionLabels={titulo_max:'Título (caracteres)',cta_texto_max:'Botón (caracteres)',carrusel_imagenes_min:'Imágenes mínimas por carrusel',carrusel_imagenes_max:'Imágenes máximas por carrusel',ediciones_dia_max:'Ediciones por día',ediciones_semana_max:'Ediciones por semana',ediciones_mes_max:'Ediciones por mes',cambios_estado_semana_max:'Cambios de estado por semana'};
  const detail=[['Modalidad',cfg.campania_institucional?(pubTypeLabels261[pubUiSelectedType261()]||'Campaña de interés público'):cfg.modalidad==='DIARIA'?'Excepción por día':'Trimestral · pago anticipado'],['Desde',cfg.vigente_desde||'Sin definir'],['Último día',cfg.vigente_hasta||'Sin definir'],['Ciudades por pieza',cfg.ciudades_sin_limite?'Todas las contratadas':cfg.ciudades_max],['Cupo de activas',max],['Pausadas',paused],['Cupo de guardado',library],['Guardadas',saved],['Disponibles para guardar',GLD_CUPOS.disponibles(library,saved)],...Object.entries(conditions).filter(([key])=>conditionLabels[key]).map(([key,value])=>[conditionLabels[key],value===null||value===-1?'Sin límite configurado':value])];
- box.innerHTML=indicators+'<p><strong>'+pubUiEsc_(GLD_CUPOS.etiqueta(max))+(cfg.campania_institucional?' piezas autorizadas':' unidades contratadas')+'.</strong></p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+GLD_CUPOS.etiqueta(GLD_CUPOS.disponibles(max,active))+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(GLD_CUPOS.etiqueta(value))+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p><p>La biblioteca permite guardar el doble del cupo de activas. Cada mes calendario podés renovar hasta '+GLD_CUPOS.etiqueta(max)+' piezas, con una rectificación adicional por pieza, sin cambiar su formato o cobertura. Borrar no recupera renovaciones. Se permite una reactivación por pieza al mes.</p></details>';
+ box.innerHTML=indicators+'<p><strong>'+pubUiEsc_(GLD_CUPOS.etiqueta(max))+(cfg.campania_institucional?' piezas autorizadas':' unidades contratadas')+'.</strong></p><div class="pub-quota-main"><div><strong>'+active+'</strong><span>Activas</span></div><div><strong>'+GLD_CUPOS.etiqueta(GLD_CUPOS.disponibles(max,active))+'</strong><span>Disponibles para activar</span></div></div><details class="module-details pub-quota-details"><summary>Ver cupos y condiciones</summary><dl>'+detail.map(([label,value])=>'<div><dt>'+pubUiEsc_(label)+'</dt><dd>'+pubUiEsc_(GLD_CUPOS.etiqueta(value))+'</dd></div>').join('')+'</dl><p>Formatos contratados: '+pubUiEsc_(formats||'Sin formatos habilitados')+'.</p></details>';
 }
 
-function pubUiApplyAuthorizedScope_(seg=[]){
+function pubUiApplyAuthorizedScope_(seg=[],duplicar=false){
   const source=Array.isArray(seg)&&seg.length ? seg : [];
+  const matrix=source.map(({ciudad_id,ubicacion_id,categoria_id,categoria_key,activo})=>{
+    const prefix=ubicacion_id+':';
+    const category=categoria_id||(categoria_key?.startsWith(prefix)?categoria_key.slice(prefix.length):'GENERAL');
+    return {ciudad_id,ubicacion_id,categoria_id:category,activo};
+  });
+  pubOriginalScope=matrix.length?{duplicar,matrix}:null;
   pubUiUbicaciones_([...new Set(source.map(x=>x.ubicacion_id).filter(Boolean))]);
   pubUiCiudades_([...new Set(source.map(x=>x.ciudad_id).filter(Boolean))]);
 
@@ -4375,10 +4380,19 @@ function buildPublicidadPayloadFromForm_(){
     poster:String(row.querySelector('.pub-media-poster')?.value||'').trim()
   })).filter(x=>x.url);
 
-  const ciudades=[...document.getElementById('pub-ciudades').selectedCities],ubicaciones=pubUiSelected_('#pub-ubicaciones');
-  const unchanged=(ids,key)=>{const original=new Set(pubCopyScope269.map(s=>s[key]));return original.size===ids.length&&ids.every(id=>original.has(id));};
+  let ciudades=[...document.getElementById('pub-ciudades').selectedCities],ubicaciones=pubUiSelected_('#pub-ubicaciones');
+  const original=pubOriginalScope;
+  let copyMatrix;
+  if(original){
+    const ids=key=>[...new Set(original.matrix.map(s=>String(s[key]??'')).filter(Boolean))];
+    const cities=ids('ciudad_id'),places=ids('ubicacion_id');
+    if(!original.citiesChanged)ciudades=cities;
+    if(!original.placesChanged)ubicaciones=places;
+    const same=(a,b)=>a.length===b.length&&a.every(id=>b.includes(id));
+    if(original.duplicar&&same(cities,ciudades)&&same(places,ubicaciones))copyMatrix=original.matrix;
+  }
   return {
-    ...(pubCopyScope269&&unchanged(ciudades,'ciudad_id')&&unchanged(ubicaciones,'ubicacion_id')?{matriz_copia:pubCopyScope269}:{}),
+    ...(copyMatrix?{matriz_copia:copyMatrix}:{}),
     ...(publicidadState.config?.tipos_publicidad?{tipo_publicidad:pubUiSelectedType261()}:{}),
     contenido_adulto:document.getElementById('pub-adulto')?.value==='true',
     publicidad_id:String(document.getElementById('pub-id')?.value||'').trim(),
@@ -4396,7 +4410,6 @@ function buildPublicidadPayloadFromForm_(){
 }
 
 function pubUiReset_(){
-  pubCopyScope269=null;
   pubDraftRequestKey=crypto.randomUUID();
  document.getElementById('pub-adulto').value='false';
   gldEditEnd_('publicidad');
@@ -4453,8 +4466,7 @@ function pubUiEditar_(p,duplicar=false){
   pubUiMedia_(p.media||[]);
 
   const seg=p.segmentacion||[];
-  pubCopyScope269=duplicar&&seg.length?seg.map(({ciudad_id,ubicacion_id,categoria_id,activo})=>({ciudad_id,ubicacion_id,categoria_id,activo})):null;
-  pubUiApplyAuthorizedScope_(seg);
+  pubUiApplyAuthorizedScope_(seg,duplicar);
 
   pubDraftStart262();
   document.getElementById('pub-form-title').textContent=duplicar?'Duplicar publicidad':'Editar publicidad';
@@ -4471,25 +4483,18 @@ function pubUiDuplicar_(p){
 
 
 function pubUiActivos_(){
-  const estado=document.getElementById('pub-activos-estado');
   const btn=document.getElementById('pub-aplicar-activos');
   const list=document.getElementById('publicidad-list');
 
-  if(!estado || !btn || !list) return;
+  if(!btn || !list) return;
 
   const rows=publicidadState.publicidades||[];
-  const cp=publicidadState.cupo||{};
-  const cambios=publicidadState.cambios_activos||{};
-  const maxActivas=Number(cp.activas_max||0);
 
   if(!rows.length){
-    estado.textContent='';
     btn.disabled=true;
     return;
   }
 
-  const usados=Number(cambios.usados||0),max=Number(cambios.max??maxActivas);
-  estado.textContent=`Renovaciones de ${cambios.mes||'este mes'}: ${usados}/${max}. Consultá el resto en «Ver cupos y condiciones».`;
   btn.disabled=false;
 
   list.querySelectorAll('.pub-active-toggle').forEach(cb=>{
@@ -4540,7 +4545,6 @@ async function pubUiAplicarActivos_(){
 
       if(res.status>=200 && res.status<300 && res.json && res.json.success){
         if(Array.isArray(res.json.publicidades))publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);
-        if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;
         pubUiRefreshLocal_();
 
         setMsg(
@@ -4680,7 +4684,7 @@ function pubUiLista_(){
         if(action==='reanudar')ids.push(p.publicidad_id);
         await runDashboardAction(action==='pausar'?'Pausando publicidad…':'Reanudando publicidad…',async()=>{
           const res=await postJson(WORKER_PUBLICIDAD_URL,{action:'actualizar_activos',advertiserId:sesion.id,publicidad_ids:ids});
-          if(res.json?.success){if(res.json.publicidades)publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;pubUiRefreshLocal_();setMsg('publicidad-msg','ok',action==='pausar'?'Publicidad pausada.':'Publicidad reanudada.');}
+          if(res.json?.success){if(res.json.publicidades)publicidadState.publicidades=pubUiMergeRows262(res.json.publicidades);pubUiRefreshLocal_();setMsg('publicidad-msg','ok',action==='pausar'?'Publicidad pausada.':'Publicidad reanudada.');}
           else setMsg('publicidad-msg','err',res.json?.message||'No se pudo cambiar el estado.');
         });return;
       }
@@ -4753,7 +4757,6 @@ async function loadPublicidadUI(force=false){
       cupo:data.cupo||null,
       cupos_por_tipo:data.cupos_por_tipo||null,
       condiciones_por_tipo:data.condiciones_por_tipo||null,
-      cambios_activos:data.cambios_activos||null,
       ciudades:territorio.ciudades,
       ubicaciones:Array.isArray(data.ubicaciones)?data.ubicaciones:[],
       prioridades:Array.isArray(data.prioridades)?data.prioridades:[],
@@ -4898,7 +4901,6 @@ function initPublicidadUI_(){
 
             if(res.status>=200 && res.status<300 && res.json && res.json.success){
               pubUiReset_();
-              if(res.json.cambios_activos)publicidadState.cambios_activos=res.json.cambios_activos;
               pubUiUpsertLocal_(res.json.publicidad);
 
               setMsg(

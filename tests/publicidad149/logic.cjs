@@ -6,8 +6,9 @@ assert.doesNotThrow(()=>R.validate(cfg));assert.equal(R.days(cfg),14);
 for(const patch of [{posiciones:0},{posiciones:1.5},{ciudades_ids:[]},{ubicaciones_ids:[]},{vigente_desde:'2026-02-30'},{vigente_hasta:'2026-10-01'},{excepcion_motivo:''}])assert.throws(()=>R.validate({...cfg,...patch}));
 assert.equal(R.section({modulo:'PROMOCIONES'}),'');assert.equal(R.section({modulo:'EVENTOS'}),'Eventos');
 const ad=(aid,id,extra={})=>({reglas_version:147,anunciante_id:aid,publicidad_id:id,posiciones:1,nivel:5,...extra});
-let rows=[ad('A','A1'),ad('A','A2'),ad('A','A3'),ad('B','B1')];let seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,6);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,6);assert.equal(new Set(seq.filter(x=>x.anunciante_id==='A').map(x=>x.publicidad_id)).size,3);
-rows=[ad('A','A1',{posiciones:3}),ad('B','B1')];seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,9);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,3);
+let rows=[ad('A','A1'),ad('A','A2'),ad('A','A3'),ad('B','B1')];let seq=S(rows,12,{});
+for(let i=0;i<12;i+=4)assert.equal(new Set(seq.slice(i,i+4).map(x=>x.publicidad_id)).size,4);
+rows=[ad('A','A1',{posiciones:3}),ad('B','B1')];seq=S(rows,12,{});assert.equal(seq.filter(x=>x.anunciante_id==='A').length,6);assert.equal(seq.filter(x=>x.anunciante_id==='B').length,6);
 rows=[ad('A','z',{tags:['zunga']}),ad('B','carne',{tags:['carne'],posiciones:50}),ad('C','ropa',{busqueda147:{categoria_ids:['ROPA']}})];
 assert(S(rows,4,{query:'zungas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='A'));
 assert(S(rows,4,{query:'camperas',constrained:true,categories:['ROPA']}).every(x=>x.anunciante_id==='C'));
@@ -170,4 +171,24 @@ presentation150(path=>fs.readFileSync(path,'utf8'),assert).catch(e=>{console.err
   assert.equal(D.exceptionalHtml(linked,S(linked,2,{...c,totalSlots:2}),{...c,totalSlots:2}),'');
   assert.equal(D.exceptional(six,[],{...c,totalSlots:0}).length,20);
  }
+}
+{
+ const D=ctx.GLD_PUBLICIDAD;
+ const pool=[6,6,6,5,5].map((nivel,i)=>ad(i<2?'A':'B','piece'+i,{nivel,formato:'SHORT',posiciones:i+1}));
+ const full=S(pool,15);
+ for(let i=0;i<15;i+=5){
+  assert.deepEqual(Array.from(full.slice(i,i+5),b=>b.nivel),[6,6,6,5,5]);
+  assert.equal(new Set(full.slice(i,i+5).map(b=>b.publicidad_id)).size,5);
+ }
+ assert.notEqual(full[0].publicidad_id,full[5].publicidad_id);
+ assert.notEqual(full[3].publicidad_id,full[8].publicidad_id);
+ const pages=[0,7,14,21,28].flatMap(start=>{
+  const {slots,offset}=D.pageSlots(start,Math.min(7,30-start),2);
+  return S(pool,slots,{offset});
+ });
+ assert.deepEqual(pages,Array.from(full));
+ const images=pool.map(b=>({...b,formato:'IMAGEN'}));
+ const groups=S(images,4).map(b=>b.shared||[b]);
+ assert.equal(new Set(groups.flat().map(b=>b.publicidad_id)).size,5);
+ assert(groups.every(g=>g.length<=3&&new Set(g.map(b=>b.anunciante_id)).size===g.length));
 }
