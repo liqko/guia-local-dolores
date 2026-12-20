@@ -41,6 +41,7 @@ const report=[];
      data={success:true,eliminado:'A',token:'RENOVADO',anunciantes:[]};
     }
     if(u.pathname==='/advertiser/terms')data={success:true,aceptada:true,version:'2026-10-11',aceptacion:{usuario_id:person.suscriptor_id,version:'2026-10-11'}};
+    if(u.pathname==='/publicidad'&&action==='getpaneldata')data={success:true,config:{habilitada:true,tipo_publicidad:'COMERCIAL',modalidad:'TRIMESTRAL',permite_short:true,activas_max:2,guardadas_max:4,ciudades_max:1,ciudades_ids:['DOL'],ubicaciones_ids:['GUIA']},cupo:{activas:0,guardadas:0,activas_max:2,guardadas_max:4},ubicaciones:[{ubicacion_id:'GUIA',nombre:'Guía',modulo:'GUIA'}],prioridades:[],publicidades:[]};
     if(u.pathname==='/events-new'&&action==='getFreeEventsPanelData')data={success:true,funcionalidades:{eventos_free:true},eventos_free:[],eventos_free_cant:3,eventos_free_limites:{altas_mensuales_max:3,activas_max:3,guardadas_max:6,usados:0},advertiser:{id:'A',nombre:'Anunciante de ensayo'},categorias:[],ciudades:[]};
     return route.fulfill({status:code,json:data,headers:{'Access-Control-Allow-Origin':'*'}});
    }
