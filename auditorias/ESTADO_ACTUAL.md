@@ -1,3 +1,9 @@
+## 20/12/2026 — Anunciante · selectores desplazados · candidato implementado
+
+- Base `0d16f059384384c086cc8d6408b6d1edf06dfb14`; rama `fix/anunciante-selectores-desplazados-20261220`; código y prueba `f0a0a9cbe01a95c6002049c428d3554f8b522081`. El selector nativo oculto conservaba foco y etiquetas; se elimina su posicionamiento absoluto y el ajuste particular de Publicidad, se asocian etiquetas al control visible y se mantiene el select como autoridad de valores, change y validación. Se sincronizan estados deshabilitados y requeridos; navegación de opciones por teclado, foco sin salto y lista anclada al contenedor. Se conservan consumidores de foco existentes sin enfocar el select nativo.
+- Nuevo ensayo Chromium `tests/browser/anunciante-selectores.cjs`, incorporado al ejecutor de navegador existente; recorre controles estáticos de login con catálogos simulados, exclusiones, etiquetas, estados dinámicos, teclado, geometría y solicitudes del componente aislado. No sustituye las pruebas funcionales existentes ni una comprobación productiva autenticada.
+- Sin cambios del Worker 269, reglas comerciales de Publicidad, publicación ni persistencia. Pendientes: controles automáticos y revisión del candidato, comprobación de selectores dinámicos en recorridos reales y medición productiva, integración/publicación sólo con autorización. Sin resultados de navegador acreditados todavía.
+
 ## 20/12/2026 — Usuario · publicación visual CERRADA
 
 - Main de publicación `71c8fa1fd49b46608ae8f30d5e234557c1fd901f`. [Hosting 50620123705](https://github.com/liqko/guia-local-dolores/actions/runs/50620123705) SUCCESS. Usuario 3/3, Anunciante 3/3, Administrador 4/4, navegador 15/15, compartido 6/6. Territorio no afectado por este alcance; su discrepancia 12/9 queda pendiente para el control territorial real. No se repitieron manualmente controles aprobados.
