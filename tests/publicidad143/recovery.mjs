@@ -96,6 +96,15 @@ try{
  seed('anunciantes_administracion','A',{nivel:4,aprobado:true,gold:true,funcionalidades:'PUBLICIDAD,PROMOS,MODIFICAR',promos_cant:3,funcionalidades_config:{PUBLICIDAD:{activas_max:3},PROMOS:{activas_max:3}}});
  values.set('catalogs:promos:v1',JSON.stringify({categorias:[{categoria_id:'PC',nombre:'Ofertas'}]}));
  await ok('admin','/superadmin/guide/rebuild-cache',{});
+ // Preparar la autoridad de relaciones de publicación mediante su mantenimiento real.
+ // No preparar la ficha ni el maestro comercial: la recuperación sigue bajo prueba.
+ const authorityWrites=sourceWrites();
+ const roles=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'));
+ const preparation=await roles.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-publication-relations267'})}));
+ const prepared=await preparation.json();
+ assert.equal(preparation.status,200,JSON.stringify(prepared));
+ assert.equal(prepared.value?.ready,true,JSON.stringify(prepared));
+ assert.equal(sourceWrites(),authorityWrites,'Preparar la autoridad de ensayo no modifica datos de origen');
  // El Worker vigente no entrega una ficha parcial mientras prepara la copia durable.
  const initialDetail=await as('admin','/superadmin/advertisers/A');
  if(initialDetail.r.status===503){
@@ -103,8 +112,11 @@ try{
   assert.equal(initialDetail.j.success,false);
   assert(!initialDetail.j.anunciante&&!initialDetail.j.administracion);
   const initialWrites=sourceWrites();
+  const logStart=logRows.length;
   await env.GLD_PUBLIC_CACHE.runAlarms();
   assert.equal(sourceWrites(),initialWrites,'La preparación de la copia no modifica datos de origen');
+  const attempts=logRows.slice(logStart).filter(row=>row.event==='gld_commerce_preparation209');
+  assert(attempts.some(row=>row.status===200),'Recuperación de ficha: '+JSON.stringify(attempts.map(({status,error})=>({status,error}))));
  }else assert.equal(initialDetail.r.status,200);
  let before=(await ok('admin','/superadmin/advertisers/A')).j;
  assert.equal(before.success,true);
