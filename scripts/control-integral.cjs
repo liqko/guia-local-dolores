@@ -65,6 +65,8 @@ const groups = {
 // con fuentes de prueba modificadas o con alcance incierto es obligatorio.
 // Las huellas impiden que una declaración de dependencias quede vigente si
 // cambia el ensayo o alguno de sus auxiliares sin revisar su contrato.
+// Worker 270: las cuatro huellas revisadas corresponden a los ensayos vigentes;
+// un cambio de Worker o de sus entradas obliga a ejecutar el control, aunque el overlay sea selectivo.
 async function hostingScope(env=process.env){
  const files=env.GLD_CONTROL_HOSTING_FILES,release=env.GLD_CONTROL_HOSTING_BASE,base=env.GLD_CONTROL_BASE;
  if(!files||!base||!(release==='active'||/^[a-f0-9]{16}$/.test(release||'')))return null;
