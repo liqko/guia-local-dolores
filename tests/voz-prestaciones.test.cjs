@@ -236,6 +236,13 @@ test('buscador: regresión parcial sobre campos preparados, normalización y pre
  assert.equal(results('car'),results('CAR'));
  const rows=[{nombre:'carnicería',sinonimos:'carnicerías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'}];
  assert.equal(results('carnicerías',rows),'CARNES GUERRA|CARNICERÍA LA SEXTA');
+ const query='Hola, disculpame la molestia, quisiera encontrar una carnicería en Dolores';
+ const expected='CARNES GUERRA|CARNICERÍA LA SEXTA';
+ const territorialResults=q=>items.filter(x=>match(x,{...x.sedes[0],ciudad:'Dolores'},plan(q,rows))).map(x=>x.nombre).join('|');
+ assert.equal(territorialResults(query),expected);
+ assert.equal(territorialResults('carnicería en Dolores'),expected);
+ assert.equal(territorialResults('carnicería en Castelli'),'');
+ assert.equal(match(items[0],{...sede,ciudad:'Castelli'},plan(query,rows)),false);
  assert.equal(results('facturas',rows),'');
  const a={nombre:'Taller',nivel:5,tags:['Reparación','Mecánica'],palabras_clave:['Electricidad','Automotriz'],sedes:[sede]};
  const b={...sede,servicios_iconos:'rampa',relaciones:{actividades:[{actividad_id:'A',nombre:'Turismo'}]}};
