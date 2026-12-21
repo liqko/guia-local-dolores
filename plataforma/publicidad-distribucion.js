@@ -147,9 +147,9 @@ function pubInternalDestination106(raw){
   }else{
    const images=(media.length?media:[{url:first}]).map(m=>safeUrl(m.url)).filter(Boolean);
    if(!images.length)return '';
-   const imageHtml=url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" draggable="false" style="flex:0 0 100%;min-width:0;width:100%;height:auto;object-fit:contain;scroll-snap-align:start">';
+   const imageHtml=url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" '+(own?'draggable="false" ':'')+'style="flex:0 0 100%;'+(own?'min-width:0;':'')+'width:100%;height:auto;object-fit:contain;scroll-snap-align:start">';
    const own=format==='CARRUSEL'&&images.length>1;
-   content='<div class="banner-media" '+(own?'data-gld-own-track tabindex="0" role="group" aria-label="Imágenes del carrusel propio" ':'')+'style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;'+(own?'justify-content:flex-start;align-items:center;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;':'')+'overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(imageHtml).join('')+'</div>';
+   content='<div class="banner-media"'+(own?' data-gld-own-track tabindex="0" role="group" aria-label="Imágenes del carrusel propio"':'')+' style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;'+(own?'justify-content:flex-start;align-items:center;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;':'')+'overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(imageHtml).join('')+'</div>';
    if(own){
     const button=(dir,label,icon)=>'<button type="button" data-gld-own-step="'+dir+'" aria-label="'+label+'" '+(dir<0?'disabled ':'')+'style="min-width:44px;min-height:44px;cursor:pointer">'+icon+'</button>';
     content='<div data-gld-own-carousel style="width:min(100%,360px);min-width:0;max-width:100%">'+content+'<div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-top:6px">'+button(-1,'Imagen anterior','&#10094;')+'<span data-gld-own-position aria-live="polite" aria-atomic="true">1 / '+images.length+'</span>'+button(1,'Imagen siguiente','&#10095;')+'</div></div>';
@@ -227,7 +227,7 @@ function pubInternalDestination106(raw){
    };
    const move=delta=>{
     const i=Math.max(0,Math.min(count-1,current()+delta));
-    track.scrollTo({left:i*track.clientWidth,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+    track.scrollTo({left:i*track.clientWidth,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
    };
    prev.addEventListener('click',()=>move(-1));next.addEventListener('click',()=>move(1));
    track.addEventListener('scroll',sync,{passive:true});
