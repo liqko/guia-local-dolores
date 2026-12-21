@@ -1,3 +1,8 @@
+## 21/12/2026 — Usuario · dictado PR #181 · reapertura por demora productiva
+
+- Titular confirmó que «estoy buscando una panadería» devuelve panaderías en producción, pero observó texto reconocido visible y demora posterior de varios segundos. Código `50ce9484`: pausa condicionada a `!speaking`; speechend tardío/ausente puede dejar espera hasta máximo 15 s, y stop añadir hasta 1 s. Reproducido en prueba aislada; no se acredita aún secuencia exacta del equipo real.
+- Corrección compartida sobre main `7268424980126f2b7a34d3f59c2eb0fcd3966f62`: resultados nuevos definitivos o parciales rearman 1.800 ms sin depender de speechend; tardíos y duplicados no prorrogan pausa; nueva intervención cancela pausa. Con texto definitivo y sin parcial pendiente, cerrar y confirmar sin esperar end; con parcial, conservar finalización ordinaria y aceptar sólo definitivos. Mantiene máximo 15 s, cancelación, confirmación única y cero consultas propias. Sin cambio de búsqueda, Worker, HTML ni corte. Pruebas de voz en V8 aislado: 11/11 aprobadas, reproducción negativa confirmada. Pendiente CI nativa/Chromium y prueba física. No integrado ni publicado.
+
 ## 21/12/2026 — PR #182 · Worker 274 instalable
 
 - Titular autoriza actualizar exclusivamente la identificación interna del Worker de 273 a 274 sobre main vigente `72f34bbe`. Se preservan #181/#183 y demás avances concurrentes. Blob anterior aprobado `f8ca58777442b7e69edaf43d27f5c2cde9ca74c3`; nuevo blob `4d2fe37c41f5e1482609314433e3b6b00bc4438d`. Tres sustituciones únicas: dos encabezados y `WORKER_VERSION`. Comparación inversa exacta confirma identidad de todos los demás bytes. No se relanzan manualmente pruebas aprobadas.
