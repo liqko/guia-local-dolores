@@ -1,3 +1,8 @@
+## 21/12/2026 — PR #185 · integración autorizada; publicación selectiva
+
+- Titular autorizó ejecución directa del candidato `d378e66c`. Main vigente `939543d2` sin avances concurrentes desde su preparación. Control integral 50866846639: Anunciante 4/4, Administración, Usuario y Compartido aprobados; navegador 17/18, alta/edición de prestaciones aprobada. Único fallo navegador: dictado `tests/browser/voz-busqueda.cjs:79:222`, 0 !== 1, idéntico a Hosting #184 job 156989249564 anterior al candidato. Puerta 50866846670: recuperación comercial heredada; contrato 50866846644: baja de titularidad heredada. No se declaran aprobados ni se modifican esos controles.
+- Integración del componente y prueba focal exactos, más este registro. Alcance Hosting: `commerce-form.js`, `login.html`, `administracion.html` y derivados inmutables imprescindibles; consumidores sin cambios lógicos. Publicador vigente conserva sus controles obligatorios; no se fuerza su aprobación ni se relanzan ensayos manualmente. Publicación efectiva y cotejo del selector pendiente de resultado. Worker 274, catálogo, Firestore y corte intactos.
+
 ## 21/12/2026 — Prestaciones #167/#182 · ajuste de selector compartido
 
 - Titular detectó redundancia de tarjetas y solicitó orden dentro de los grupos. Criterio: Generales, Accesibilidad, Gastronomía, Alojamiento turístico; grupos futuros y prestaciones por nombre en español. No se crean subcatálogos ni nuevos campos.
