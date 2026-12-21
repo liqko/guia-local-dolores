@@ -21,7 +21,7 @@ async function run(){
    await page.addInitScript(()=>{}); // No navegación ni acceso a servicios externos.
    await page.setContent('<main><input type="search" id="'+id+'">'+(confirm?'<button id="'+confirm+'">Buscar</button>':'')+'</main>');
    await page.evaluate(({id,confirm})=>{
-    window.measure={inputs:0,confirms:0,starts:0,stops:0,last:''};
+    window.measure={inputs:0,confirms:0,starts:0,stops:0,aborts:0,last:''};
     const field=document.getElementById(id);
     field.addEventListener('input',()=>{measure.inputs++;measure.last=field.value});
     if(confirm)document.getElementById(confirm).addEventListener('click',()=>{measure.confirms++;measure.last=field.value});
@@ -29,9 +29,10 @@ async function run(){
      constructor(){window.rec=this;}
      start(){measure.starts++;}
      stop(){measure.stops++;this.onend?.();}
-     abort(){this.onerror?.({error:'aborted'});this.onend?.();}
+     abort(){measure.aborts++;this.onerror?.({error:'aborted'});this.onend?.();}
     };
     window.emitVoice=(...parts)=>rec.onresult({results:parts.map(transcript=>Object.assign([{transcript}],{isFinal:true}))});
+    window.emitPartial=(text,partial)=>rec.onresult({results:[Object.assign([{transcript:text}],{isFinal:true}),Object.assign([{transcript:partial}],{isFinal:false})]});
    },{id,confirm});
    await page.addScriptTag({content:source});
    await page.addScriptTag({content:mounting});
@@ -54,19 +55,28 @@ async function run(){
    await page.evaluate(text=>{rec.onspeechstart();emitVoice(text)},parts[1]);
    assert.equal(await page.evaluate(()=>measure.inputs),0);
    if(file==='inicio.html'){
-    await page.clock.runFor(14149);
+    // Actividad parcial sostenida y máximo original sin confirmar parciales.
+    for(let i=0;i<14;i++){
+     await page.evaluate(([text,n])=>emitPartial(text,'continuación '+n),[parts[1],i]);
+     await page.clock.runFor(1000);
+    }
+    await page.clock.runFor(149);
     assert.equal(await page.evaluate(()=>measure.inputs),0);
     await page.clock.runFor(1);
    }else{
-    await page.evaluate(()=>rec.onspeechend());
-    await page.clock.runFor(1799);
+    // Texto definitivo visible, speechend ausente/tardío y stop sin end.
+    await page.evaluate(()=>{rec.stop=()=>{measure.stops++;};});
+    assert.match(await status.textContent(),/Escuchando/);
+    await page.clock.runFor(1200);
+    if(file==='eventos.html')await page.evaluate(()=>rec.onspeechend());
+    await page.clock.runFor(599);
     assert.equal(await page.evaluate(()=>measure.inputs),0);
     await page.clock.runFor(1);
    }
    assert.equal(await field.inputValue(),query);
    assert.equal(await mic.getAttribute('aria-pressed'),'false');
    const spoken=await page.evaluate(()=>({...measure}));
-   assert.equal(spoken.inputs,written.inputs);assert.equal(spoken.confirms,written.confirms);assert.equal(spoken.last,written.last);assert.equal(spoken.starts,2);assert.equal(spoken.stops,1);
+   assert.equal(spoken.inputs,written.inputs);assert.equal(spoken.confirms,written.confirms);assert.equal(spoken.last,written.last);assert.equal(spoken.starts,2);assert.equal(spoken.stops,file==='inicio.html'?1:0);assert.equal(spoken.aborts,1);
    await mic.click();await page.evaluate(()=>rec.onerror({error:'not-allowed'}));assert.match(await status.textContent(),/no autorizado/);assert.equal(await mic.getAttribute('aria-pressed'),'false');
    await mic.click();await page.evaluate(()=>emitVoice('no sobrescribir'));await field.fill('búsqueda escrita');assert.equal(await mic.getAttribute('aria-pressed'),'false');assert.equal(await field.inputValue(),'búsqueda escrita');
    assert.equal(requests.length,0,file+' solicitudes inesperadas');assert.deepEqual(errors,[]);

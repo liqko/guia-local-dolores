@@ -12,19 +12,37 @@ function fixture(supported=true){
 }
 const p=(text,isFinal=true)=>Object.assign([{transcript:text}],{isFinal});
 test('voz: acción explícita, texto literal, resultado único y finalización manual',()=>{
- const a=fixture();assert.equal(a.starts,0);a.btn.click();assert.equal(a.starts,1);assert.equal(a.rec.continuous,true);
+ const a=fixture();assert.equal(a.starts,0);a.btn.click();assert.equal(a.starts,1);assert.equal(a.rec.continuous,true);assert.equal(a.rec.interimResults,true);
  const event={results:[p('Hola quiero buscar'),p('una panadería'),p('parcial',false)]};a.rec.onresult(event);a.rec.onresult(event);
  assert.equal(a.events,0);a.btn.click();assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
 });
 test('voz: pausa suficiente, reinicio temprano y segmentos conservados',()=>{
  const a=fixture();a.btn.click();a.rec.onresult({results:[p('Hola quiero buscar')]});const first=a.rec;a.advance(700);first.onend();a.advance(150);assert.equal(a.starts,2);first.onresult({results:[p('intruso')]});a.rec.onspeechstart();a.advance(2000);assert.equal(a.events,0);
- a.rec.onresult({results:[p('una panadería')]});a.rec.onspeechend();a.advance(1799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+ a.rec.onresult({results:[p('una panadería')]});a.rec.onspeechend();a.advance(1799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.stops,0);assert.equal(a.aborts,1);assert.equal(a.timers,0);
 });
 test('voz: resultado sin eventos de voz finaliza por pausa y no duplica',()=>{
- const a=fixture();a.btn.click();a.rec.onresult({results:[p('carnicería')]});a.advance(1000);a.rec.onresult({results:[p('carnicería')]});a.advance(799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'carnicería');assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+ const a=fixture();a.btn.click();a.rec.onresult({results:[p('carnicería')]});a.advance(1000);a.rec.onresult({results:[p('carnicería')]});a.advance(799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'carnicería');assert.equal(a.confirms,1);assert.equal(a.stops,0);assert.equal(a.aborts,1);assert.equal(a.timers,0);
 });
-test('voz: 15 segundos como máximo incluso si continúa hablando',()=>{
- const a=fixture();a.btn.click();a.rec.onspeechstart();a.rec.onresult({results:[p('búsqueda larga')]});a.advance(14999);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'búsqueda larga');assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+test('voz: transcripción definitiva visible, speechend ausente o tardío y end ausente',()=>{
+ for(const delayed of [false,true]){
+  const a=fixture();a.btn.click();const r=a.rec;r.onspeechstart();r.stop=()=>{};r.abort=()=>{};r.onresult({results:[p('estoy buscando una panadería')]});
+  assert.match(a.input.wrap.status.textContent,/Escuchando.*panadería/);a.advance(1200);
+  if(delayed)r.onspeechend();r.onresult({results:[p('estoy buscando una panadería')]});
+  a.advance(599);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'estoy buscando una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
+  r.onspeechend();r.onend();r.onresult({results:[p('intruso')]});assert.equal(a.confirms,1);
+ }
+});
+test('voz: parcial cambiante conserva escucha y no se confirma; final tardío durante stop',()=>{
+ const a=fixture();a.btn.click();const r=a.rec;r.onspeechstart();r.onresult({results:[p('busco',false)]});a.advance(1700);
+ r.onresult({results:[p('busco una',false)]});a.advance(1700);assert.equal(a.events,0);
+ r.onresult({results:[p('busco una panadería',false)]});r.stop=()=>{};a.advance(1799);assert.equal(a.events,0);a.advance(1);assert.equal(a.events,0);
+ r.onresult({results:[p('busco una panadería')]});r.onend();assert.equal(a.input.value,'busco una panadería');assert.equal(a.confirms,1);assert.equal(a.timers,0);
+ const b=fixture();b.input.value='texto anterior';b.btn.click();b.rec.onresult({results:[p('incompleto',false)]});b.advance(1800);assert.equal(b.input.value,'texto anterior');assert.equal(b.confirms,0);
+});
+test('voz: nueva frase cancela pausa; resultados parciales sostienen escucha hasta máximo de 15 segundos',()=>{
+ const a=fixture();a.btn.click();a.rec.onspeechstart();a.rec.onresult({results:[p('búsqueda larga')]});a.advance(1000);a.rec.onspeechstart();a.advance(999);assert.equal(a.events,0);
+ for(let i=0;i<13;i++){a.rec.onresult({results:[p('búsqueda larga'),p('continuación '+i,false)]});a.advance(1000);}
+ assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'búsqueda larga');assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
 });
 test('voz: silencio recuperable y plazo compartido; no confirma vacío',()=>{
  const a=fixture();a.input.value='texto previo';a.btn.click();a.rec.onerror({error:'no-speech'});a.advance(150);assert.equal(a.starts,2);a.advance(14850);assert.equal(a.input.value,'texto previo');assert.equal(a.confirms,0);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
