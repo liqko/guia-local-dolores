@@ -130,6 +130,14 @@ test('prestaciones: lotes técnicos, revisiones, recuperación parcial y operaci
  const before={...counts};const repeat=await run(items);assert.equal(repeat.changed,0);assert.equal(counts.reads,before.reads);assert.equal(counts.writes,before.writes);assert.equal(counts.puts,before.puts);assert.equal(counts.dels,before.dels);
  const changed=items.slice(0,20).map(x=>({...x,icono:'square'})),baseline={...counts};await run(changed);
  assert.equal(counts.gets-baseline.gets,0);assert.equal(counts.reads-baseline.reads,0);assert.equal(counts.commits-baseline.commits,1);assert.equal(counts.writes-baseline.writes,20);assert.equal(counts.puts-baseline.puts,2);assert.equal(counts.dels-baseline.dels,1);
+ const groupItem={...changed[1],grupo:'Gastronomía',esperado:{nombre:changed[1].nombre,icono:'square',activo:true,eliminado:false,grupo:'Generales'}};
+ const groupBase={...counts};await run([groupItem]);
+ assert.equal(docs.get('pr_1').grupo,'Gastronomía');
+ assert.equal(packets.get('commerce').prestaciones.find(x=>x.prestacion_id==='pr_1').grupo,'Gastronomía');
+ assert.equal(counts.gets-groupBase.gets,0);assert.equal(counts.writes-groupBase.writes,1);
+ const groupRepeat={...counts};await run([groupItem]);assert.equal(counts.writes,groupRepeat.writes);
+ await assert.rejects(run([{...groupItem,grupo:'Accesibilidad'}]),/El catálogo cambió/);
+ await assert.rejects(run([{...groupItem,grupo:'   '}]),/Grupo de prestación inválido/);
  const stale={...changed[0],icono:'clock',esperado:{nombre:changed[0].nombre,icono:'',activo:true,eliminado:false}};
  const beforeStale={...counts};await assert.rejects(run([stale]),/El catálogo cambió/);assert.equal(counts.reads,beforeStale.reads);assert.equal(counts.writes,beforeStale.writes);
  docs.set('pr_0',{...docs.get('pr_0'),nombre:'Cambio concurrente'});versions.set('pr_0','2026-12-18T18:01:00.000000000Z');
@@ -375,4 +383,22 @@ test('guía: los tags internos no se muestran en tarjetas ni fichas públicas',(
  assert.doesNotMatch(source,/class=["']tags-ficha["']/);
  assert.doesNotMatch(source,/permisoNivel_\([^\n]*['"]tags_habilitados['"]/);
  assert.match(source,/textoTags\(item\.tags\)/);
+});
+
+test('preparación #167: exige copia privada, conserva IDs y bloquea duplicados o retiradas',()=>{
+ const {prepare,known,groups}=require('../scripts/preparar-prestaciones-167.cjs');
+ const rows=known.map(prestacion_id=>({prestacion_id,nombre:prestacion_id,activo:true}));
+ const snapshot={success:true,source:'private-current',catalogos:{prestaciones:rows}};
+ assert.throws(()=>prepare({...snapshot,source:'public'}),/copia privada/);
+ const plan=prepare(snapshot);assert.equal(plan.ready,true);
+ assert.equal(plan.items.length,Object.values(groups).flat().length);
+ assert.equal(new Set(plan.items.map(x=>x.prestacion_id)).size,plan.items.length);
+ assert.ok(plan.items.every(x=>x.esperado===null&&!known.includes(x.prestacion_id)));
+ rows.push({prestacion_id:'qr_existente',nombre:'Pago con QR',activo:true});
+ const reused=prepare(snapshot);assert.equal(reused.ready,true);
+ assert.ok(reused.reused.some(x=>x.id==='qr_existente'));
+ assert.ok(!reused.items.some(x=>x.prestacion_id==='pago_qr'));
+ rows[rows.length-1].eliminado=true;assert.equal(prepare(snapshot).ready,false);
+ rows[rows.length-1].eliminado=false;rows.push({prestacion_id:'qr_otro',nombre:'Pago QR',activo:true});
+ assert.equal(prepare(snapshot).items.length,0);
 });

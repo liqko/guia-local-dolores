@@ -10099,7 +10099,17 @@ const GLD_PRESTACIONES_DEFAULT200=[
  ['reservas','Reservas','calendar-check'],['turnos','Turnos','clock'],
  ['estacionamiento','Estacionamiento','square-parking'],['wifi','Wi-Fi','wifi']
 ].map(([prestacion_id,nombre,icono])=>({prestacion_id,nombre,icono,activo:true}));
-/** @param {unknown} rows */
+// Grupo derivado únicamente para los registros históricos sin este atributo.
+const GLD_PRESTACIONES_ACCESIBILIDAD167=new Set(['acceso_silla_ruedas','ascensor_accesible','lengua_senas','bano_adaptado','carta_braille','estacionamiento_reservado','rampa_acceso']);
+/** @param {GLDRecord228} row */
+function prestacionGrupo167(row){
+ return typeof row.grupo==='string'&&row.grupo.trim()?row.grupo.trim():(GLD_PRESTACIONES_ACCESIBILIDAD167.has(String(row.prestacion_id||row.id||''))?'Accesibilidad':'Generales');
+}
+/** @param {unknown} value */
+function prestacionGrupoValido167(value){
+ return typeof value==='string'&&value.length>0&&value.length<=60&&value===value.trim()&&!/[\p{Cc}\p{Cf}]/u.test(value);
+}
+/** @param {unknown} rows @returns {(GLDRecord228 & GLDActiveRecord228 & {prestacion_id:string,grupo:string})[]} */
 function gldPrestacionesCatalogo200(rows){
  if(rows&&typeof rows!=='string'&&!Array.isArray(rows))throw TypeError('Catálogo de prestaciones inválido.');
  /** @type {Map<string,GLDRecord228 & GLDActiveRecord228 & {prestacion_id:string}>} */
@@ -10108,7 +10118,7 @@ function gldPrestacionesCatalogo200(rows){
   const id=String(row?.prestacion_id||row?.id||'').trim();
   if(id)byId.set(id,{...(byId.get(id)||{}),...row,prestacion_id:id});
  }
- return [...byId.values()].map(row=>mandatoryAssistanceDog234(row)||row.eliminado===true?{...row,activo:false}:row);
+ return [...byId.values()].map(row=>({...row,grupo:prestacionGrupo167(row),...(mandatoryAssistanceDog234(row)||row.eliminado===true?{activo:false}:{})}));
 }
 var ADMIN_KEY2 = "admin:catalogs:v2";
 var text79 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -10211,13 +10221,18 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   seen.add(id);
   const old=byId.get(id),remove=item.eliminado===true;
   if(remove&&!old)throw httpError('Prestación inexistente.',409);
-  const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo};
+  const grupo=Object.hasOwn(item,'grupo')?item.grupo:prestacionGrupo167(old||{prestacion_id:id});
+  if(!remove&&!prestacionGrupoValido167(grupo))throw httpError('Grupo de prestación inválido.',400);
+  const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo,grupo};
   if(!remove&&(typeof next.nombre!=='string'||!next.nombre.trim()||next.nombre.length>90||typeof next.icono!=='string'||!/^[a-z0-9-]{0,60}$/.test(next.icono)||typeof next.activo!=='boolean'||mandatoryAssistanceDog234(next)||old?.eliminado===true))throw httpError('Prestación inválida o retirada.',400);
   if(!Object.keys(changedFieldsV1(old,next)).length)continue;
   // El formulario envía los valores que vio, no sólo los nuevos. Un cambio
   // ajeno anterior a esta solicitud no se sobrescribe por tener la última revisión.
+  if(Object.hasOwn(item,'grupo')&&!Object.hasOwn(item,'esperado'))throw httpError('Falta la revisión esperada de la prestación.',409);
   if(Object.hasOwn(item,'esperado')){
-   const actual=old?{nombre:String(old.nombre||''),icono:String(old.icono||''),activo:active3(old),eliminado:old.eliminado===true}:null;
+   const expected=item.esperado;
+   const expectsGroup=Object.hasOwn(item,'grupo')||!!(expected&&typeof expected==='object'&&Object.hasOwn(expected,'grupo'));
+   const actual=old?{nombre:String(old.nombre||''),icono:String(old.icono||''),activo:active3(old),eliminado:old.eliminado===true,...(expectsGroup?{grupo:prestacionGrupo167(old)}:{})}:null;
    if(!sameValueV1(actual,item.esperado))throw httpError('El catálogo cambió. Actualizá y reintentá.',409);
   }
   plans.push({id,old,next});
@@ -10350,6 +10365,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
    if(typeof candidate.nombre!=='string'||!candidate.nombre.trim()||candidate.nombre.length>90)throw Error('Nombre de prestación inválido.');
    if(candidate.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(candidate.icono))throw Error('Ícono inválido.');
+   if(Object.hasOwn(item,'grupo')&&!prestacionGrupoValido167(item.grupo))throw Error('Grupo de prestación inválido.');
    if(mandatoryAssistanceDog234(candidate)&&candidate.activo!==false)throw Error('La admisión de perros de asistencia no es una prestación opcional.');
  }
   if(t==='terminos_busqueda'){
@@ -16693,6 +16709,8 @@ async function ghConfirmedFixed195(env,withTerritory=false){
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
  const {coeficientes,private_generation267,pending267,current_contract267,...visible}=fixed;
+ const catalogos=/** @type {Record<string,GLDRecord228[]>|undefined} */ (visible.catalogos);
+ if(Array.isArray(catalogos?.prestaciones))visible.catalogos={...catalogos,prestaciones:gldPrestacionesCatalogo200(catalogos.prestaciones)};
  const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
  return {...visible,reglas:functionalRulesView258(fixed.reglas),...(packet?{coeficientes:{...packet,tabla_cantidad:quantityTable258(fixed,packet.topes.cantidad)}}:{}),servicios_comerciales:services256(/** @type {GLDRecord228} */ (fixed.reglas)?.reglas,/** @type {GLDRecord228} */ (fixed.precios)?.precios)};
 }

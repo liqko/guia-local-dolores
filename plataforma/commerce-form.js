@@ -189,6 +189,24 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
           }).join('')}
         </select>
       </div>`;
+    const relationBox = (title, items, idField, inputName, selectedSet) => `
+      <div class="data-field-card" style="grid-column:1/-1">
+        <details class="multi-select-dropdown">
+          <summary>${htmlEscape(title)}</summary>
+          <div style="padding:10px 4px 2px">
+            ${(items||[]).map(item=>{
+              const id=String(item[idField]||item.id||'').trim();
+              const nombre=String(item.nombre||'').trim();
+              const descripcion=String(item.descripcion||'').trim();
+              return `<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
+                <input type="checkbox" name="${inputName}" value="${htmlEscape(id)}"${selectedSet.has(id)?' checked':''} style="width:auto;margin:2px 0 0">
+                <span><strong>${htmlEscape(nombre)}</strong>${descripcion ? `<br><span class="small-muted">${htmlEscape(descripcion)}</span>` : ''}</span>
+              </label>`;
+            }).join('')}
+          </div>
+        </details>
+      </div>`;
+
     let previousGroup='';
     COMMERCE_SEDE_FIELDS.filter(fieldName=>!/^img\d+$/.test(fieldName)).forEach(fieldName=>{
       const value = sede[fieldName] === undefined || sede[fieldName] === null ? '' : String(sede[fieldName]);
@@ -206,15 +224,24 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       // Las imágenes que se pueden CARGAR son independientes de las que el nivel publica.
       const imagenesMax=carga.imagenes===-1?10:Math.max(0,Math.min(10,carga.imagenes));
       if(isImage && imageNumber>imagenesMax) return;
-      const group=['instagram','facebook','youtube','tiktok','linkedin','x','web'].includes(fieldName)?'Redes y web':['nombre_sede','direccion','lat','lng','maps'].includes(fieldName)?'Ubicación':/^(telefono|whatsapp|mail)\d*$/.test(fieldName)?'Teléfonos y contacto':fieldName==='horarios_atencion'?'Horarios':fieldName==='servicios_iconos'?'Prestaciones y servicios':'Otros';
-      if(group!==previousGroup){html+=group==='Ubicación'?ciudadMarkup:'<div class="sede-section"><div class="sede-section-title">'+group+'</div></div>';previousGroup=group;}
+      const group=['instagram','facebook','youtube','tiktok','linkedin','x','web'].includes(fieldName)?'Redes y web':['nombre_sede','direccion','lat','lng','maps'].includes(fieldName)?'Ubicación':/^(telefono|whatsapp|mail)\d*$/.test(fieldName)?'Teléfonos y contacto':fieldName==='horarios_atencion'?'Horarios':fieldName==='servicios_iconos'?'':'Otros';
+      if(group!==previousGroup){if(group)html+=group==='Ubicación'?ciudadMarkup:'<div class="sede-section"><div class="sede-section-title">'+group+'</div></div>';previousGroup=group;}
       if(fieldName==='servicios_iconos'){
         const chosen=String(sede.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean);
-        const opts=(commerceCatalogs.prestaciones||[]).filter(x=>x.activo!==false).map(x=>[String(x.prestacion_id||x.id||''),String(x.nombre||'')]).filter(([id,nombre])=>id&&nombre);
-        const cfg=commerceCatalogs.niveles_anunciante.find(x=>String(x.nivel_id||x.id||'')==='CONFIG_GENERAL_ANUNCIANTES')||{};
-        const grupo='comercial'; // Máximo de carga del nivel 6 para todos.
-        const visible=opts;
-        html+='<div class="data-field-card" style="grid-column:1/-1"><label><strong>PRESTACIONES Y SERVICIOS DE ESTA SEDE</strong></label><p class="small-muted">Marcá las prestaciones que ofrece esta sede. Las características como accesibilidad se seleccionan en Acciones, aquí mismo.</p>'+visible.map(([id,label])=>'<label style="display:inline-flex;align-items:center;gap:6px;margin:6px 14px 6px 0"><input type="checkbox" name="servicios_iconos_opcion" value="'+id+'" '+(chosen.includes(id)?'checked':'')+'>'+htmlEscape(label)+'</label>').join('')+'<input type="hidden" name="servicios_iconos" value="'+htmlEscape(chosen.filter(id=>id!=="accesibilidad").join(','))+'"><details class="multi-select-dropdown" style="margin-top:12px"><summary>Acciones de esta sede</summary><div style="padding:10px 4px 2px">'+(commerceCatalogs.acciones||[]).map(accion=>{const id=String(accion.accion_id||accion.id||'').trim(),nombre=String(accion.nombre||'').trim(),descripcion=String(accion.descripcion||'').trim();return '<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0"><input type="checkbox" name="rel_accion" value="'+htmlEscape(id)+'" '+(accSel.has(id)?'checked':'')+' style="width:auto;margin:2px 0 0"><span><strong>'+htmlEscape(nombre)+'</strong>'+(descripcion?'<br><span class="small-muted">'+htmlEscape(descripcion)+'</span>':'')+'</span></label>';}).join('')+'</div></details></div>';
+        const groups=new Map();
+        for(const row of commerceCatalogs.prestaciones||[]){
+          const id=String(row.prestacion_id||row.id||'').trim(),nombre=String(row.nombre||'').trim();
+          if(row.activo===false||row.eliminado===true||!id||!nombre)continue;
+          const grupo=String(row.grupo||'Generales').trim()||'Generales';
+          if(!groups.has(grupo))groups.set(grupo,[]);
+          groups.get(grupo).push([id,nombre]);
+        }
+        html+=relationBox('Acciones',commerceCatalogs.acciones,'accion_id','rel_accion',accSel);
+        html+='<div class="data-field-card" style="grid-column:1/-1"><label><strong>Prestaciones</strong></label>'+
+          (groups.size?[...groups].map(([grupo,rows])=>'<details class="multi-select-dropdown"><summary>'+htmlEscape(grupo)+'</summary><div style="padding:10px 4px 2px">'+rows.map(([id,nombre])=>'<label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" name="servicios_iconos_opcion" value="'+htmlEscape(id)+'" '+(chosen.includes(id)?'checked':'')+' style="width:auto">'+htmlEscape(nombre)+'</label>').join('')+'</div></details>').join(''):'<p class="small-muted">No hay prestaciones disponibles en el catálogo cargado.</p>')+
+          '<input type="hidden" name="servicios_iconos" value="'+htmlEscape(chosen.filter(id=>id!=="accesibilidad").join(','))+'"></div>';
+        html+=relationBox('Actividades clave',commerceCatalogs.actividades_clave,'actividad_id','rel_actividad',actSel);
+        html+=relationBox('Nodos',commerceCatalogs.nodos,'nodo_id','rel_nodo',nodoSel);
         return;
       }
       if(fieldName==='horarios_atencion'){
@@ -233,33 +260,6 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
         <input type="text" name="${htmlEscape(fieldName)}" ${fieldName==='direccion'&&!ciudades.some(c=>String(c.ciudad_id)===ciudadActual)?'disabled':''} value="${htmlEscape(value)}">
       </div>`;
     });
-
-    const relationBox = (title, items, idField, inputName, selectedSet) => `
-      <div class="data-field-card" style="grid-column:1/-1">
-        <label><strong>${htmlEscape(title)}</strong></label>
-        <details class="multi-select-dropdown">
-          <summary>Seleccionar ${htmlEscape(title.toLowerCase())}</summary>
-          <div style="padding:10px 4px 2px">
-            ${(items||[]).map(item=>{
-              const id=String(item[idField]||'').trim();
-              const nombre=String(item.nombre||'').trim();
-              const descripcion=String(item.descripcion||'').trim();
-              return `<label style="display:flex;gap:8px;align-items:flex-start;margin:8px 0">
-                <input type="checkbox" name="${inputName}" value="${htmlEscape(id)}"${selectedSet.has(id)?' checked':''} style="width:auto;margin:2px 0 0">
-                <span><strong>${htmlEscape(nombre)}</strong>${descripcion ? `<br><span class="small-muted">${htmlEscape(descripcion)}</span>` : ''}</span>
-              </label>`;
-            }).join('')}
-          </div>
-        </details>
-      </div>`;
-
-    html += `<div class="info-banner" style="grid-column:1/-1">
-      <strong>Seleccioná las actividades clave y los nodos que correspondan a esta sede. Las acciones están disponibles dentro de Prestaciones y servicios.</strong><br>
-      Seleccioná solo lo que corresponda. La información podrá ser sometida a verificación por Guía Local.
-    </div>`;
-
-    html += relationBox('ACTIVIDADES CLAVE', commerceCatalogs.actividades_clave, 'actividad_id', 'rel_actividad', actSel);
-    html += relationBox('NODOS', commerceCatalogs.nodos, 'nodo_id', 'rel_nodo', nodoSel);
 
     // Imágenes al final de los campos editables de la sede, después de las relaciones.
     html += '<div class="sede-section"><div class="sede-section-title">Imágenes</div></div>';
@@ -331,7 +331,7 @@ function buildCommerceSedesPayload(formOverride,{commerceCatalogs,sesion,validat
         const prev=String(card.querySelector('[name="servicios_iconos"]')?.value||'').split(',').map(x=>x.trim()).filter(Boolean);
         const shown=[...card.querySelectorAll('[name="servicios_iconos_opcion"]')].map(x=>x.value);
         const selected=[...card.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value);
-        sede.servicios_iconos=[...new Set([...prev.filter(x=>x!=='accesibilidad'&&!shown.includes(x)),...selected])].join(',');
+        sede.servicios_iconos=[...new Set([...prev.filter(x=>x!=='accesibilidad'&&(!shown.includes(x)||selected.includes(x))),...selected])].join(',');
         return;
       }
       const input=card.querySelector(`[name="${fieldName}"]`);
