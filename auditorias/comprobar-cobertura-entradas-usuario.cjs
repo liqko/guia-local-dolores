@@ -31,14 +31,14 @@ for(const file of files){
  found+=mapped.length;total+=events.length;
 }
 const mandatory=[
- ['plataforma/suscriptores.html','btn','onclick','goToCityId(btn.dataset.goCity)'],
+ ['plataforma/suscriptores.html','btn','onclick',"goToCityId(btn.dataset.goCity,favoritasIds.has(String(btn.dataset.goCity||'').trim()))"],
  ['plataforma/suscriptores.html','btn','onclick','async()=>{'],
  ['plataforma/suscriptores.html',"el('personal-tab')",'onclick','personalEmploymentTab(false)'],
  ['plataforma/suscriptores.html',"el('employment-tab')",'onclick','personalEmploymentTab(true)'],
  ['plataforma/suscriptores.html',"el('empleo-opt-in')",'onchange','gld_empleo_opt_in'],
  ['plataforma/carcasa.html','no','onclick','no.onclick=()=>{'],
- ['plataforma/carcasa.html','favorite','onclick','favorite.onclick=async()=>{'],
- ['plataforma/carcasa.html','yes','onclick','yes.onclick=async()=>{']
+ ['plataforma/carcasa.html','favorite','onclick','favorite.onclick=()=>!favorite.hidden&&save({'],
+ ['plataforma/carcasa.html','yes','onclick','yes.onclick=()=>save({']
 ];
 for(const [file,receiver,event,marker] of mandatory){
  const source=fs.readFileSync(file,'utf8').split('\n');

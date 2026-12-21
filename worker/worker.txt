@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 274               ║
-// ║     VERSIÓN 274 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
+// ║              GUÍA LOCAL DOLORES · WORKER 275               ║
+// ║     VERSIÓN 275 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '274';
+const WORKER_VERSION = '275';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -564,25 +564,14 @@ async put(/** @type {string} */ key,/** @type {unknown} */ value){updates.set(ke
     const admin=packets?.admin;
     if(!Array.isArray(admin?.ciudades)||!Array.isArray(admin?.paises)||!Array.isArray(admin?.provincias)||!packets?.public)throw fail('Falta la copia territorial que debe confirmarse. Utilizá la recuperación autorizada.',reason);
     const rows=await res.db.listCollection('ciudades');
-    const metadata=catalogRevisionMetadata267(admin,res.report,['ciudades']);
-    const versions=metadata.catalog_source_versions267,source=new Map(),prior=new Map();
-    for(const row of rows){
-     const id=String(row.id||'');
-     if(!id||id.includes('/')||row.ciudad_id&&String(row.ciudad_id)!==id||source.has(id)||!sourceStamp119(versions['ciudades/'+id]))throw fail('La fuente no confirmó todas las revisiones territoriales.','TERRITORY_CITY_REVISION_MISSING');
-     source.set(id,row);
-    }
-    for(const row of admin.ciudades){
-     const id=String(row.ciudad_id||row.id||'');
-     if(!id||row.id&&String(row.id)!==id||prior.has(id))throw fail('La copia territorial tiene identidades inconsistentes.','TERRITORY_SOURCE_DRIFT');
-     prior.set(id,row);
-    }
-    // No certificar un catálogo desactualizado con sellos de datos diferentes.
-    const comparable=(/** @type {GLDRecord228} */ row)=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='id'));
-    const live=[...source].filter(([,row])=>row.eliminada!==true);
-    if(live.length!==prior.size||live.some(([id,row])=>!prior.has(id)||!equal(comparable(row),comparable(prior.get(id)))))throw fail('La fuente y la copia territorial no coinciden. Utilizá la reconstrucción autorizada.','TERRITORY_SOURCE_DRIFT');
-    for(const [key,stamp] of Object.entries(admin.catalog_source_versions267||{})){
-     if(key.startsWith('ciudades/')&&sourceStamp119(stamp)&&(!sourceStamp119(versions[key])||sourceStamp119(versions[key])<sourceStamp119(stamp)))throw fail('No se confirmó una revisión territorial histórica.','TERRITORY_SOURCE_DRIFT');
-    }
+    const metadata=confirmCatalogRevisions275({
+     admin,report:res.report,collection:'ciudades',idField:'ciudad_id',
+     sourceRows:rows,priorRows:admin.ciudades,
+     projectSource:list=>list.filter(row=>row.eliminada!==true),
+     missingCode:'TERRITORY_CITY_REVISION_MISSING',driftCode:'TERRITORY_SOURCE_DRIFT',
+     missingMessage:'La fuente no confirmó todas las revisiones territoriales.',
+     driftMessage:'La fuente y la copia territorial no coinciden. Utilizá la reconstrucción autorizada.'
+    });
     const next={...this.snapshot,packets:{...packets,admin:{...admin,...metadata}}};
     this.encode(next);await this.mark();this.persist(next);
     res.report.status=200;
@@ -2514,7 +2503,7 @@ async function syncPromo({ cache, current = /** @type {Record<string,unknown>|nu
   const id4 = nextId || currentId;
   const cities = [...new Set([text5(current && current.ciudad_id), text5(next && next.ciudad_id)].filter(Boolean))];
   const updatedCities = [];
-  if (!current || visible(current) || next && visible(next)) {
+  if (!current || visible(current) || next && (visible(next) || publicationAuthority(next) !== "LIBRE")) {
     for (const cityId of cities) {
       const key3 = promoCityKey(cityId);
       const packet2 = await cache.get(key3) || { version: 1, ciudad_id: cityId, updated_at: "", promos: [] };
@@ -3138,7 +3127,7 @@ async function syncActivityPreparedV2({ cache, activityId, current = /** @type {
   const currentCities = [...new Set((horarios || []).map((h) => text16(h.ciudad_id)).filter(Boolean))];
   const targets = [...new Set([...(previousCities || []).map(text16), ...currentCities].filter(Boolean))];
   const updatedCities = [];
-  if (!current || isPublic3(current) || next && isPublic3(next)) {
+  if (!current || isPublic3(current) || next && (isPublic3(next) || publicationAuthority(next) !== "LIBRE")) {
     for (const cityId of targets) {
       const key3 = activityCityKeyV2(cityId);
       const oldPacket=await cache.get(key3);
@@ -3298,7 +3287,7 @@ async function syncPublicityPreparedV2({
   const wasPublic = !!(current && publicationAuthority(current) === "LIBRE" && isActive2(current));
   const willBePublic = !!(next && publicationAuthority(next) === "LIBRE" && isActive2(next));
   const updatedCities = [];
-  if (!current || wasPublic || willBePublic) {
+  if (!current || wasPublic || willBePublic || next && publicationAuthority(next) !== "LIBRE") {
     let publicEntry = null;
     if (willBePublic) {
       const { administracion_publicacion, ...publicData } = next;
@@ -7936,6 +7925,7 @@ async function patchAdminIndex(cache, aid, patch, /** @type {unknown} */ cities)
   const directory=Reflect.get(cache,'advertiserDirectory267');
   if(directory){
    const saved=await directory({changes:[{id:text56(aid),patch:patch||{},cities}]});
+   if(saved.prepared&&saved.missing?.includes(text56(aid))&&publicationAuthority(patch)==='ELIMINADA')return;
    if(saved.needs_rebuild)throw httpError('Falta recuperar el índice del anunciante.',503);
    return;
   }
@@ -10015,7 +10005,13 @@ async function adminAdvertiserDetailV2({id,env,report,db}){
     uso_funcionalidades:await advertiserUsageV62(db,id,admin)});
   }
   const ids=activeOwners155(ownership.rows).map(row=>row.suscriptor_id);
-  const owners=db.privateRecordAuthority267&&ids.length?await dailySubscribers195(env,'contacts',undefined,{ids}):detail.propietarios;
+  const cachedOwners=Array.isArray(detail.propietarios)?detail.propietarios:[];
+  const hasCachedOwners=ids.length>0&&ids.every(sid=>cachedOwners.some(row=>String(row?.suscriptor_id||'')===sid));
+  let owners=detail.propietarios;
+  if(db.privateRecordAuthority267&&ids.length){
+   try{owners=await dailySubscribers195(env,'contacts',undefined,{ids});}
+   catch(error){if(!hasCachedOwners)throw error;owners=cachedOwners;}
+  }
   return {...detail,...await ownershipFields155(db,ownership,owners)};
  }
  return detail;
@@ -10186,20 +10182,88 @@ async function listAdminCatalogV2({ cache, tipo, cityId = "" }) {
 function catalogRevisionMetadata267(admin,report,complete=[]){
  const versions={...(/** @type {Record<string,string>} */ (admin.catalog_source_versions267||{}))};
  for(const collection of complete)for(const key of Object.keys(versions))if(key.startsWith(collection+'/'))delete versions[key];
- for(const [key,stamp] of Object.entries(report?.source_versions119||{}))if(sourceStamp119(stamp))versions[key]=stamp;
+ for(const [key,stamp] of Object.entries(report?.source_versions119||{})){const normalized=sourceStamp119(stamp);if(normalized)versions[key]=normalized;}
  return {catalog_source_versions267:versions,catalog_complete267:[...new Set([...(Array.isArray(admin.catalog_complete267)?admin.catalog_complete267:[]),...(report?complete:[])])]};
+}
+/** @param {string} collection @param {string} id */
+function catalogVirtualDefault275(collection,id){
+ return (collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id))||(collection==='funcionalidades'&&id==='EFEMERIDES');
 }
 /** @param {GLDRecord228} admin @param {string} collection @param {string} id @param {GLDRecord228|undefined} current */
 function catalogCondition267(admin,collection,id,current){
  const stamp=admin.catalog_source_versions267?.[collection+'/'+id];
  if(sourceStamp119(stamp)){if(!current)throw httpError('El identificador ya fue utilizado.',409);return {updateTime:stamp};}
- const virtual=collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id);
+ const virtual=catalogVirtualDefault275(collection,id);
  if(!current||virtual&&Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(collection))return {mustNotExist:true};
- throw httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503);
+ throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:'CATALOG_REVISION_MISSING'});
 }
 /** @param {GLDReport228|undefined} report @param {string} collection @param {string} id */
 function catalogConfirmed267(report,collection,id){
  if(!sourceStamp119(report?.source_versions119?.[collection+'/'+id]))throw httpError('Guardado pendiente de confirmar. Recuperá el catálogo.',503);
+}
+/** @param {GLDRecord228} admin @param {string} collection @param {{id:string,current:GLDRecord228|undefined}[]} items */
+function catalogRevisionGap275(admin,collection,items){
+ const versions=admin?.catalog_source_versions267;
+ const hasVersions=Boolean(versions&&typeof versions==='object'&&!Array.isArray(versions));
+ const complete=Array.isArray(admin?.catalog_complete267)&&admin.catalog_complete267.includes(collection);
+ for(const {id,current} of items){
+  if(!current)continue;
+  const stamp=hasVersions?versions[collection+'/'+id]:undefined;
+  if(sourceStamp119(stamp))continue;
+  if(catalogVirtualDefault275(collection,id)&&complete)continue;
+  return !hasVersions||!complete?'CATALOG_INCOMPLETE':'CATALOG_REVISION_MISSING';
+ }
+ return '';
+}
+/** Verificación común de identidad, sellos y ausencia de drift al recuperar revisiones de una sola colección.
+ * @param {{admin:GLDRecord228,report:GLDReport228|undefined,collection:string,idField:string,sourceRows:GLDRecord228[],priorRows:GLDRecord228[],projectSource?:(rows:GLDRecord228[])=>GLDRecord228[],projectPrior?:(rows:GLDRecord228[])=>GLDRecord228[],missingCode:string,driftCode:string,missingMessage:string,driftMessage:string}} options
+ */
+function confirmCatalogRevisions275({admin,report,collection,idField,sourceRows,priorRows,projectSource,projectPrior,missingCode,driftCode,missingMessage,driftMessage}){
+ const fail=(/** @type {string} */ message,/** @type {string} */ code)=>Object.assign(httpError(message,503),{code});
+ const metadata=catalogRevisionMetadata267(admin,report,[collection]);
+ const versions=metadata.catalog_source_versions267,source=new Map(),prior=new Map();
+ for(const row of sourceRows){
+  const id=String(row?.id||row?.[idField]||'').trim();
+  if(!id||id.includes('/')||(row?.[idField]&&String(row[idField]).trim()!==id)||source.has(id)||!sourceStamp119(versions[collection+'/'+id]))throw fail(missingMessage,missingCode);
+  source.set(id,row);
+ }
+ const projectedSource=projectSource?projectSource([...source.values()]):[...source.values()];
+ const projectedPrior=projectPrior?projectPrior(priorRows):priorRows;
+ const sourceById=new Map();
+ for(const row of projectedSource){
+  const id=String(row?.[idField]||row?.id||'').trim();
+  if(!id||sourceById.has(id))throw fail(driftMessage,driftCode);
+  sourceById.set(id,row);
+ }
+ for(const row of projectedPrior){
+  const id=String(row?.[idField]||row?.id||'').trim();
+  if(!id||(row?.id&&String(row.id).trim()!==id)||prior.has(id))throw fail(driftMessage,driftCode);
+  prior.set(id,row);
+ }
+ const comparableRow=(/** @type {GLDRecord228} */ row)=>Object.fromEntries(Object.entries(row).filter(([key])=>key!=='id'));
+ if(sourceById.size!==prior.size||[...sourceById].some(([id,row])=>!prior.has(id)||!sameValueV1(comparableRow(row),comparableRow(prior.get(id)))))throw fail(driftMessage,driftCode);
+ for(const [key,stamp] of Object.entries(admin.catalog_source_versions267||{})){
+  if(key.startsWith(collection+'/')&&sourceStamp119(stamp)&&(!sourceStamp119(versions[key])||sourceStamp119(versions[key])<sourceStamp119(stamp)))throw fail(driftMessage,driftCode);
+ }
+ return metadata;
+}
+/** Recuperación excepcional de revisiones para una sola colección administrativa, sin rebuildCatalogs ni cambios de datos.
+ * @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDReadWriteCache231,admin:GLDRecord228,tipo:string,report:GLDReport228|undefined,reason:string}} options
+ */
+async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason}){
+ const def=Object.hasOwn(defs,tipo)?defs[/** @type {keyof typeof defs} */ (tipo)]:null;
+ if(!def||!Array.isArray(admin?.[tipo])||typeof db?.listCollection!=='function')throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:reason||'CATALOG_REVISION_MISSING'});
+ const rows=await db.listCollection(def.collection);
+ const funcRule=tipo==='funcionalidades'?(await cache.get(GLD_FUNC_KEY166))?.reglas?.EFEMERIDES:undefined;
+ const project=tipo==='prestaciones'?(/** @type {GLDRecord228[]} */ list)=>gldPrestacionesCatalogo200(list):tipo==='terminos_busqueda'?(/** @type {GLDRecord228[]} */ list)=>searchTermsProjection245(list).full:tipo==='funcionalidades'?(/** @type {GLDRecord228[]} */ list)=>efemCatalog251(list,funcRule):undefined;
+ const metadata=confirmCatalogRevisions275({
+  admin,report,collection:def.collection,idField:def.idField,
+  sourceRows:rows,priorRows:admin[tipo],projectSource:project,projectPrior:project,
+  missingCode:'CATALOG_REVISION_MISSING',driftCode:'CATALOG_SOURCE_DRIFT',
+  missingMessage:'La fuente no confirmó todas las revisiones del catálogo.',
+  driftMessage:'La fuente y la copia del catálogo no coinciden. Utilizá la reconstrucción autorizada.'
+ });
+ return {...admin,...metadata};
 }
 /** @param {GLDRecord228} row */
 function mandatoryAssistanceDog234(row){
@@ -10211,7 +10275,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  if(!Array.isArray(items))throw httpError('Cambios inválidos.',400);
  const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
  if(!adminRaw||!Array.isArray(adminRaw.prestaciones)||!moduleRaw||!Array.isArray(moduleRaw.prestaciones))throw httpError('La copia privada del catálogo no está preparada.',503);
- const admin=adminRaw,modulePacket=moduleRaw;
+ let admin=adminRaw;const modulePacket=moduleRaw;
  const current=gldPrestacionesCatalogo200([...Array.isArray(modulePacket.prestaciones)?modulePacket.prestaciones:[],...Array.isArray(admin.prestaciones)?admin.prestaciones:[]]);
  const byId=new Map(current.map(x=>[x.prestacion_id,x])),seen=new Set(),plans=[];
  for(const item of items){
@@ -10238,6 +10302,9 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   plans.push({id,old,next});
  }
  if(!plans.length)return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
+ const gap=catalogRevisionGap275(admin,'prestaciones',plans.map(({id,old})=>({id,current:old})));
+ let recoveredAdmin=null;
+ if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:'prestaciones',report,reason:gap});admin=recoveredAdmin;}
  // La precondición procede de la copia confirmada; no hay batchGet ordinario.
  const entries=plans.map(({id,old,next})=>{
   const options=catalogCondition267(admin,'prestaciones',id,old);
@@ -10245,7 +10312,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
- if(entries.length)syncFixed?.('catalog:prestaciones',true);
+ const markedPending=entries.length?Boolean(syncFixed?.('catalog:prestaciones',true)):false;
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
   for(let i=0;i<entries.length;i+=500){
@@ -10257,15 +10324,21 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  if(confirmed.size){
   for(const [id,row] of confirmed)byId.set(id,{...byId.get(id),...row,prestacion_id:id});
   const rows=sortRows([...byId.values()]),now=new Date().toISOString();
-  const adminChanged=!sameValueV1(admin.prestaciones,rows),moduleChanged=!sameValueV1(modulePacket.prestaciones,rows);
-  if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,...catalogRevisionMetadata267(admin,report),version:2,updated_at:now,prestaciones:rows});
+  const metadata=catalogRevisionMetadata267(admin,report);
+  const adminChanged=!sameValueV1(adminRaw.prestaciones,rows)||!sameValueV1(adminRaw.catalog_source_versions267,metadata.catalog_source_versions267)||!sameValueV1(adminRaw.catalog_complete267,metadata.catalog_complete267);
+  const moduleChanged=!sameValueV1(modulePacket.prestaciones,rows);
+  if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,...metadata,version:2,updated_at:now,prestaciones:rows});
   if(moduleChanged)await cache.put(KEYS.commerce,{...modulePacket,updated_at:now,prestaciones:rows});
   if(adminChanged||moduleChanged)await cache.del(GH_FIXED_PACKET_KEY169);
   if(failure)throw failure;
   if(entries.length)syncFixed?.('catalog:prestaciones',false,{},rows);
   return {success:true,results:rows,changed:written,firestore_writes:written};
  }
- if(failure)throw failure;
+ if(recoveredAdmin)await cache.put(ADMIN_KEY2,recoveredAdmin);
+ if(failure){
+  if(failure?.status===409&&markedPending)syncFixed?.('catalog:prestaciones',false);
+  throw failure;
+ }
  return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
 }
 
@@ -10359,7 +10432,8 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   const termCommerce=t==='terminos_busqueda'?await cache.get(KEYS.commerce):null;
   const termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null;
   if(t==='terminos_busqueda'&&!termProjection)throw httpError('La copia de términos no está confirmada. Recuperá el catálogo por el mecanismo autorizado.',503);
-  let current = (termProjection?.full || admin[t]).find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
+  const adminRowsBase = termProjection?.full || (t === 'prestaciones' ? gldPrestacionesCatalogo200(admin[t]) : admin[t]);
+  let current = adminRowsBase.find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
   const candidate={...current,...payload};
   if(t==='prestaciones'){
    if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
@@ -10396,11 +10470,21 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   if (!Object.keys(patch).length){
    return { success: true, updated: false, tipo: t, item: current, firestore_writes: 0, firestore_reads: 0 };
   }
+  const gap=catalogRevisionGap275(admin,def.collection,[{id:id4,current}]);
+  let recoveredAdmin=null;
+  if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current);
-  if(GH_FIXED_CATALOGS169.includes(t))syncFixed?.('catalog:'+t,true);
+  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true)):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
-  const saved = await db.patch(def.collection, id4, options.mustNotExist?{...candidate,...patch}:patch, {...options,newDocument:!!options.mustNotExist});
-  catalogConfirmed267(report,def.collection,id4);
+  let saved;
+  try{
+   saved = await db.patch(def.collection, id4, options.mustNotExist?{...candidate,...patch}:patch, {...options,newDocument:!!options.mustNotExist});
+   catalogConfirmed267(report,def.collection,id4);
+  }catch(error){
+   if(recoveredAdmin&&!termCommerce)await cache.put(ADMIN_KEY2,recoveredAdmin);
+   if(error?.status===409&&markedPending)syncFixed?.('catalog:'+t,false);
+   throw error;
+  }
   const metadata=catalogRevisionMetadata267(admin,report);
   if(termCommerce&&termProjection){
    const projected=searchTermsProjection245(upsert4(termProjection.full,def.idField,saved));
@@ -10570,7 +10654,7 @@ async function commercialRead267(cache,key,field){
 /** @param {GLDSourceDb228} db @param {GLDCachePort228} cache @param {GLDReport228} report
  * @param {string} key @param {string} collection @param {string} id
  * @param {GLDRecord228} packet @param {GLDRecord228} previous
- * @param {((key:string,pending:boolean,packet?:GLDRecord228,rows?:GLDRecord228[])=>void)|undefined} [syncFixed]
+ * @param {((key:string,pending:boolean,packet?:GLDRecord228,rows?:GLDRecord228[])=>boolean|void)|undefined} [syncFixed]
  */
 async function commercialPatch254(db,cache,report,key,collection,id,packet,previous,syncFixed){
  const updateTime=commercialVersion267(previous);
@@ -12515,7 +12599,16 @@ class PrivateRoles192 {
   for(const sid of revoke)await revokeSubscriberSessions(env,sid);
   if(statusChange&&statusChange.options.statusActor267.operation!=='restablecer'&&!revoke.has(statusChange.id))await revokeSubscriberSessions(env,statusChange.id);
   // No passwords, request bodies or auth tokens are persisted in the intent.
-  const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
+  let value;
+  try{
+   value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
+  }catch(error){
+   if(error?.status===400||error?.status===403){
+    this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
+    if((statusChange||recoverablePublication)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
+   }
+   throw error;
+  }
   let statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
@@ -12606,7 +12699,7 @@ function ghMaintenance267(path,method){
  return method==='POST'&&['/superadmin/territory/rebuild-cache','/superadmin/catalogs/rebuild-cache','/superadmin/guide/rebuild-cache','/superadmin/promos/rebuild-cache','/superadmin/events/rebuild-cache','/superadmin/activities/rebuild-cache','/superadmin/publicity/rebuild-cache','/superadmin/pharmacies/rebuild-cache','/superadmin/efemerides/rebuild-cache','/superadmin/rebuild-all-cache','/superadmin/directories/rebuild-cache','/superadmin/subscribers/federation-index','/superadmin/listados/prepare','/superadmin/publicidad/prepare','/superadmin/promos/prepare'].includes(path);
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
-function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false,guardSites=false){
+function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false,guardSites=false,moderateEvents=false){
  const versions=new Map(),relationSnapshots=new Map(),libraries=new Map();
  async function reviewRelations(/** @type {string} */ collection,/** @type {string} */ id){
   if(!review&&!commercial&&!guardSites&&!libraries.size)return roleActor192(env,{kind:'publication-relations267',collection,id});
@@ -12622,7 +12715,8 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   if(!versions.has(key)){
    const found=await dailySubscribers195(env,'review-version',undefined,{key});
    if(!found)throw httpError('La bandeja privada requiere su preparación inicial autorizada.',503);
-   versions.set(key,found);
+   // La bandeja omite eventos ya resueltos. Su revisión privada permite invertir o repetir la decisión con CAS.
+   versions.set(key,moderateEvents&&c==='eventos'&&!found.doc?await version(c,id):found);
   }
   return versions.get(key);
  }
@@ -12983,8 +13077,8 @@ async function routeAdminV9(ctx) {
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if(!isTopAdmin2(auth))return json({success:false,message:'Permiso insuficiente.'},403);
     const body=await objectBody227(request2);
-    if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed}));
-    if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items}));
+    if(decodeURIComponent(m[1])==='terminos_busqueda'&&Object.hasOwn(body,'seed'))return json(await seedSearchTerms234({db,cache,items:body.seed,report:ctx.report}));
+    if(decodeURIComponent(m[1])==='prestaciones'&&Object.hasOwn(body,'items'))return json(await savePrestacionesBatch234({db,cache,items:body.items,report:ctx.report}));
     return json(await saveAdminCatalogV2({
       db,report:ctx.report,
       cache,
@@ -15996,6 +16090,16 @@ async function routeModeratorsV72(ctx){
   return null;
 }
 
+// Una ficha ausente del directorio preparado no se reconstruye para darla de baja.
+// La referencia histórica se valida por ID y la lápida exige mustNotExist.
+/** @param {GLDCachePort228} cache @param {string} collection @param {string} id @param {string} action */
+async function absentGuide275(cache,collection,id,action){
+ if(collection!=='anunciantes'||action!=='eliminar')return false;
+ const directory=Reflect.get(cache,'advertiserDirectory267');
+ if(!directory)return false;
+ const index=await directory({id});
+ return index?.prepared===true&&Array.isArray(index.results)&&index.results.length===0;
+}
 /** @param {{cache:Pick<GLDCachePort228,'get'>,collection:string,id:string}} options */
 async function publicationResidual({cache,collection,id}) {
  if(collection==='anunciantes'){
@@ -16301,7 +16405,7 @@ async function routePublicationsV77(ctx){
    if(!Object.hasOwn(kinds,c)||!id||!Object.hasOwn(states,body.action))publicationErrorV77('Acción inválida.');
    const delegated=auth.rol==='ADMIN_LOCAL';
    if(delegated&&!publicationRecentActions155(auth,c).includes(body.action)||!delegated&&!isTopAdmin2(auth))return json({success:false,message:'La restricción requiere una facultad explícita.'},403);
-   const version=await db.getVersioned(c,id),residual=!delegated&&!version.doc&&body.action==='eliminar'?await publicationResidual({cache,collection:c,id}):null,current=version.doc||residual;
+   const version=!delegated&&await absentGuide275(cache,c,id,body.action)?{doc:null,updateTime:null}:await db.getVersioned(c,id),residual=!delegated&&!version.doc&&body.action==='eliminar'?await publicationResidual({cache,collection:c,id}):null,current=version.doc||residual;
    if(!current)return json({success:false,message:'Publicación no encontrada'},404);
    const read=db.panelReadDb?db.panelReadDb():db;
    if(delegated){
@@ -18891,10 +18995,11 @@ class GldPublicCache119 {
   */
  syncFixed267(key,pending,packet,rows){
   if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+  let added=false;
   this.state.storage.transactionSync(()=>updatePrivatePart267((sql,...args)=>this.query(sql,...args),'fixed',value=>{
    const fixed=value.admin.fixed,prior=structuredClone(fixed);
    const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
-   if(pending)pendingKeys.add(key);else{
+   if(pending){added=!pendingKeys.has(key);pendingKeys.add(key);}else{
     pendingKeys.delete(key);
     if(key==='recover'&&packet){
      Object.assign(fixed,packet);pendingKeys.clear();
@@ -18910,6 +19015,7 @@ class GldPublicCache119 {
    if(Number.isSafeInteger(prior.private_generation267)||key==='recover')
     fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
   }));
+  return added;
  }
  /** @param {WebSocket} socket */
  webSocketMessage(socket){socket.close(1008,'Solo recepción');}
@@ -20119,6 +20225,7 @@ GldPublicCache119.prototype.ensureDetail267=function(){
 async function prepareCommerceAuthorities273(/** @type {any} */ source,/** @type {GLDRequestEnvironment231} */ scoped){
  await source.prepareRelationshipAuthority192();
  await roleActor192(scoped,{kind:'prepare-publication-relations267'});
+ await roleActor192(scoped,{kind:'prepare-publication-records267'});
 }
 GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} */ body){
  const aid=String(body.aid||'').trim();
@@ -20804,7 +20911,7 @@ var GLD_BUSINESS143=(()=>{
    if(review)kind=reviewKind;
    const id=String(common||review?body.id||'':promo?body.promo_id||body.id||'':body.publicidad_id||'');
    if(!id)return null;
-   const row=review?(await db.getVersioned(kind,id)).doc:await db.get(kind,id);
+   const row=common&&isTopAdmin2(auth)&&await absentGuide275(ctx.cache,kind,id,action)?null:review?(await db.getVersioned(kind,id)).doc:await db.get(kind,id);
    const residual=!row&&['borrar','eliminar'].includes(action)?await publicationResidual({cache:ctx.cache,collection:kind,id}):null;
    const owner=row||residual;
    aid=owner?String(owner.anunciante_id||owner.id_comercio||id):'';
@@ -20997,6 +21104,7 @@ GldPublicCache119.prototype.businessExecute143=async function(/** @type {GLDBusi
  const pending=(await this.businessState143()).pending;
  if(pending&&response.ok){try{await this.finishBusiness143(true,await response.clone().json());}catch(error){await this.retryBusiness143(error);return json({success:false,operation_unconfirmed:true,code:'PUBLICATION_SYNC_PENDING',message:'El cambio se guardó, pero falta confirmar la sincronización. No lo repitas.'},503);}}
  else if(pending&&response.status>=500){const error=await response.clone().json().catch(()=>({}));await this.retryBusiness143(error.message);return json({success:false,operation_unconfirmed:true,code:'PUBLICATION_SYNC_PENDING',message:'Falta confirmar la publicación. No repitas el cambio: la recuperación verificará lo ya guardado.'},503);}
+ else if(pending&&[400,403,404].includes(response.status))await this.finishBusiness143(false);
  return response;
 };
 
@@ -21244,7 +21352,7 @@ var app_main_v35_default = {
       const activityBody=path==='/commerce'&&request.method==='POST'?await GLD_ACTIONS138.readJson(request):null;
       const commerceAction=activityBody?actionOf4(url,activityBody):'';
       const guideEdit=!!env.__gldGuideActor132&&GUIDE_EDITS270.has(commerceAction);
-      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
+      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST',path==='/superadmin/moderation/resolve'||path==='/superadmin/moderation/events/resolve'):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
