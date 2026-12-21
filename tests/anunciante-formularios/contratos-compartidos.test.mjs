@@ -112,3 +112,27 @@ test('acciones visibles de ficha, sedes y efemérides se actualizan con la autor
  assert.equal(style.textContent,'');
  assert.equal(draft.disabled,false);
 });
+
+
+test('el formulario recibe las prestaciones de la ficha sin otra solicitud y conserva las relaciones por sede',()=>{
+ const begin=html.indexOf('commerceCatalogs = {',html.indexOf('const rawDatos = rawResponse.advertiser'));
+ const end=html.indexOf('};',begin);
+ assert.ok(begin>0&&end>begin);
+ const rawDatos={prestaciones:[{prestacion_id:'wifi',nombre:'Wi-Fi',grupo:'Generales'}]};
+ const catalog=new Function('rawDatos','territorio','let '+html.slice(begin,end+2)+';return commerceCatalogs;')(rawDatos,{ciudades:[]});
+ assert.deepEqual(catalog.prestaciones,rawDatos.prestaciones);
+ const shared=readFileSync(resolve(root,'plataforma/commerce-form.js'),'utf8');
+ const scope={};new Function('globalThis',shared)(scope);
+ const escape=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+ const catalogs={...catalog,niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}],prestaciones:[...catalog.prestaciones,{prestacion_id:'rampa',nombre:'Rampa',grupo:'Accesibilidad'}]};
+ const api=scope.GLD_COMMERCE_FORM.create({htmlEscape:escape,current:()=>({catalogs})});
+ const markup=api.buildCommerceFieldsMarkup({}, {}, [{servicios_iconos:'wifi,retirada'}]);
+ assert.match(markup,/<summary>Generales<\/summary>/);assert.match(markup,/<summary>Accesibilidad<\/summary>/);
+ assert.match(markup,/name="servicios_iconos_opcion" value="wifi" checked/);
+ assert.ok(markup.indexOf('<summary>Acciones</summary>')<markup.indexOf('<strong>Prestaciones</strong>'));
+ assert.ok(markup.indexOf('<strong>Prestaciones</strong>')<markup.indexOf('<summary>Actividades clave</summary>'));
+ assert.ok(markup.indexOf('<summary>Actividades clave</summary>')<markup.indexOf('<summary>Nodos</summary>'));
+ assert.ok(markup.indexOf('<summary>Nodos</summary>')<markup.indexOf('Teléfonos y contacto'));
+ assert.doesNotMatch(markup,/Las acciones están disponibles dentro de Prestaciones/);
+ assert.doesNotMatch(shared,/\bfetch\s*\(/);
+});
