@@ -1,5 +1,5 @@
 // Formulario de Información del anunciante. Los consumidores proveen su contexto.
-// PR #182: edición de prestaciones agrupadas, compatible con Worker 274 confirmado.
+// PR #185: selector agrupado, tarjetas independientes y selección histórica conservada.
 (function(root){
 const COMMERCE_DATA_FIELDS = [
   "contenido_adulto","actividad","descripcion","tags","logo","link"

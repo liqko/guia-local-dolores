@@ -13,7 +13,9 @@ const mode=process.argv[2]||'public';
 const candidate=mode==='candidate';
 const generic=process.argv.includes('--generic');
 // Sólo la publicación autorizada del dictado necesita su comprobación productiva.
-const voicePublication=mode==='public'&&require('node:child_process').execFileSync('git',['log','-1','--format=%(trailers:key=GLD-Hosting-Files,valueonly,unfold)'],{encoding:'utf8'}).trim().split(',').includes('/plataforma/busqueda-voz.js');
+const publishedFiles=mode==='public'?require('node:child_process').execFileSync('git',['log','-1','--format=%(trailers:key=GLD-Hosting-Files,valueonly,unfold)'],{encoding:'utf8'}).trim().split(','):[];
+const voicePublication=publishedFiles.includes('/plataforma/busqueda-voz.js');
+const commercePublication=publishedFiles.includes('/plataforma/commerce-form.js');
 const distributionPath='/publication/confirmed';
 const isBookPath=p=>p===distributionPath||p.startsWith('/plataforma/paquetes-ciudad/');
 const classifyBooks=rows=>{
@@ -202,6 +204,87 @@ async function fromLive(p){
   await page.locator('#gldSubscriberClose').click();
   const frame=page.frames().find(f=>f.parentFrame()===page.mainFrame()&&f.url().includes('anunciantes'));
   assert(frame,'Marco público de Guía');
+  if(commercePublication){
+   mark('prestaciones: cotejar recurso compartido y referencias publicadas');
+   const source=await readFile('plataforma/commerce-form.js');
+   const resource='/plataforma/assets/app/'+createHash('sha256').update(source).digest('hex').slice(0,20)+'-commerce-form.js';
+   const refs=[];
+   for(const name of ['login','administracion']){
+    const html=(await fromLive('/plataforma/'+name+'.html')).body.toString();
+    const matches=[...html.matchAll(/<script\b[^>]*\bsrc=["'](\/plataforma\/(?:assets\/app\/[a-f0-9]{20}-)?commerce-form\.js)(?:\?[^"']*)?["']/gi)];
+    assert.equal(matches.length,1,name+' consumidor único');
+    const ref=matches[0][1];
+    assert(ref===resource||ref==='/plataforma/commerce-form.js',name+' revisión correcta');
+    assert((await fromLive(ref)).body.equals(source),name+' bytes publicados');
+    refs.push({name,ref});
+   }
+   // Reutilizar la copia comercial ya obtenida por Carcasa; no consultar
+   // Firestore ni solicitar una copia privada o activar una publicación.
+   const catalog=book.commercialCatalog;
+   assert(Array.isArray(catalog?.prestaciones)&&catalog.prestaciones.length,'Catálogo comercial público disponible');
+   const batch=JSON.parse(await readFile('auditorias/prestaciones-167-lote.json','utf8')).items.filter(x=>x.esperado===null&&x.activo===true);
+   assert.equal(batch.length,53,'Altas previamente confirmadas por el titular');
+   const byId=new Map(catalog.prestaciones.map(x=>[String(x.prestacion_id||x.id),x]));
+   const supplemental=batch.filter(x=>!byId.has(x.prestacion_id));
+   // El corte puede no incluir las altas privadas ya confirmadas. Se usan
+   // sólo como entradas del ensayo local, no como nueva autoridad de datos.
+   for(const x of supplemental)byId.set(x.prestacion_id,x);
+   const prestaciones=[...byId.values()].filter(x=>x.activo!==false&&x.eliminado!==true);
+   assert(prestaciones.some(x=>String(x.prestacion_id||x.id)==='tarjetas'),'Registro histórico en la copia');
+   const ctx=await newContext(browser,{serviceWorkers:'block'});
+   try{
+    const pg=await ctx.newPage(),requests=[],pageErrors=[];
+    pg.on('request',req=>requests.push(req.url()));
+    pg.on('pageerror',error=>pageErrors.push(error.message));
+    await pg.route('**/*',route=>route.abort());
+    await pg.setContent('<main id="selector"></main>');
+    // Ejecutar los bytes realmente descargados desde el consumidor publicado.
+    await pg.addScriptTag({content:(await fromLive(refs[0].ref)).body.toString()});
+    const result=await pg.evaluate(prestaciones=>{
+     const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+     const catalogs={segmentos:[],categorias:[],ciudades:[],prestaciones,niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}]};
+     const api=GLD_COMMERCE_FORM.create({htmlEscape:escape,current:()=>({catalogs})});
+     const root=document.getElementById('selector');
+     const render=selected=>{
+      root.innerHTML=api.buildCommerceFieldsMarkup({}, {}, [{servicios_iconos:selected}]);
+      return [...root.querySelectorAll('details')].filter(el=>el.querySelector('[name="servicios_iconos_opcion"]'));
+     };
+     const groups=render('').map(el=>({name:el.querySelector('summary').textContent,rows:[...el.querySelectorAll('[name="servicios_iconos_opcion"]')].map(input=>({id:input.value,name:input.parentElement.textContent.trim()}))}));
+     const fresh=groups.flatMap(g=>g.rows.map(x=>x.id));
+     const credit=root.querySelector('[name="servicios_iconos_opcion"][value="tarjetas_credito"]');
+     if(!credit)throw Error('Falta crédito');
+     credit.closest('details').open=true;credit.click();
+     const newValue=api.buildCommerceSedesPayload(root,false).sedes[0].servicios_iconos;
+     render('tarjetas');
+     const historic=root.querySelector('[name="servicios_iconos_opcion"][value="tarjetas"]');
+     if(!historic)throw Error('Selección anterior ausente');
+     const prior={checked:historic.checked,label:historic.parentElement.textContent.trim(),specific:[...root.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value)};
+     historic.closest('details').open=true;historic.click();
+     root.querySelector('[name="servicios_iconos_opcion"][value="tarjetas_debito"]').click();
+     const replacement=api.buildCommerceSedesPayload(root,false).sedes[0].servicios_iconos;
+     return {groups,fresh,newValue,prior,replacement};
+    },prestaciones);
+    const order=['Generales','Accesibilidad','Gastronomía','Alojamiento turístico'];
+    const cmp=(a,b)=>a.localeCompare(b,'es',{sensitivity:'base'})||a.localeCompare(b,'es');
+    const rank=g=>order.includes(g)?order.indexOf(g):order.length;
+    const groupNames=result.groups.map(g=>g.name);
+    assert.deepEqual(groupNames,[...groupNames].sort((a,b)=>rank(a)-rank(b)||cmp(a,b)));
+    for(const group of result.groups)assert.deepEqual(group.rows,[...group.rows].sort((a,b)=>cmp(a.name,b.name)||cmp(a.id,b.id)));
+    assert.equal(new Set(result.fresh).size,result.fresh.length);
+    assert(result.fresh.includes('tarjetas_credito')&&result.fresh.includes('tarjetas_debito')&&!result.fresh.includes('tarjetas'));
+    assert.equal(result.newValue,'tarjetas_credito');
+    assert.deepEqual(result.prior,{checked:true,label:'Tarjetas (selección anterior, tipo sin especificar)',specific:['tarjetas']});
+    assert.equal(result.replacement,'tarjetas_debito');
+    assert.deepEqual(requests,[]);assert.deepEqual(pageErrors,[]);
+    report.commercePublication={refs,resource,catalogPublic:catalog.prestaciones.length,confirmedBatchInputs:supplemental.length,activeInputs:prestaciones.length,groups:result.groups.map(g=>({name:g.name,options:g.rows.length})),newOptions:result.fresh.length,legacyPreserved:true,separateCards:true,localRequests:0,scope:'recurso productivo cotejado; DOM aislado, copia pública y altas confirmadas del lote si faltan, sin sesión privada ni guardado'};
+    console.log('Selector publicado',JSON.stringify(report.commercePublication));
+   }finally{await ctx.close();}
+   // Preservar la revisión del dictado ya publicada, sin repetir su ensayo.
+   const guideHtml=(await fromLive('/plataforma/anunciantes.html')).body.toString();
+   const voiceRef=guideHtml.match(/<script\b[^>]*\bsrc=["'](\/plataforma\/(?:assets\/app\/[a-f0-9]{20}-)?busqueda-voz\.js)(?:\?[^"']*)?["']/i)?.[1];
+   assert(voiceRef,'Referencia de dictado conservada');
+   assert((await fromLive(voiceRef)).body.equals(await readFile('plataforma/busqueda-voz.js')),'Dictado #184 intacto');
+  }
   if(voicePublication){
    mark('dictado publicado: huella y referencias de los seis consumidores');
    const source=await readFile('plataforma/busqueda-voz.js'),hash=createHash('sha256').update(source).digest('hex').slice(0,20);
