@@ -10004,7 +10004,13 @@ async function adminAdvertiserDetailV2({id,env,report,db}){
     uso_funcionalidades:await advertiserUsageV62(db,id,admin)});
   }
   const ids=activeOwners155(ownership.rows).map(row=>row.suscriptor_id);
-  const owners=db.privateRecordAuthority267&&ids.length?await dailySubscribers195(env,'contacts',undefined,{ids}):detail.propietarios;
+  const cachedOwners=Array.isArray(detail.propietarios)?detail.propietarios:[];
+  const hasCachedOwners=ids.length>0&&ids.every(sid=>cachedOwners.some(row=>String(row?.suscriptor_id||'')===sid));
+  let owners=detail.propietarios;
+  if(db.privateRecordAuthority267&&ids.length){
+   try{owners=await dailySubscribers195(env,'contacts',undefined,{ids});}
+   catch(error){if(!hasCachedOwners)throw error;owners=cachedOwners;}
+  }
   return {...detail,...await ownershipFields155(db,ownership,owners)};
  }
  return detail;
@@ -12592,7 +12598,16 @@ class PrivateRoles192 {
   for(const sid of revoke)await revokeSubscriberSessions(env,sid);
   if(statusChange&&statusChange.options.statusActor267.operation!=='restablecer'&&!revoke.has(statusChange.id))await revokeSubscriberSessions(env,statusChange.id);
   // No passwords, request bodies or auth tokens are persisted in the intent.
-  const value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
+  let value;
+  try{
+   value=body.kind==='patch'?await db.patch(body.collection,body.id,body.patch,body.options||{}):body.kind==='delete'?await db.delete(body.collection,body.id,body.options||{}):await db.commitPatches(body.entries);
+  }catch(error){
+   if(error?.status===400||error?.status===403){
+    this.query('DELETE FROM gh_roles192_meta WHERE key=?','pending');
+    if((statusChange||recoverablePublication)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
+   }
+   throw error;
+  }
   let statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
   this.state.storage.transactionSync(()=>{
    confirmInventory?.();
@@ -20198,6 +20213,7 @@ GldPublicCache119.prototype.ensureDetail267=function(){
 async function prepareCommerceAuthorities273(/** @type {any} */ source,/** @type {GLDRequestEnvironment231} */ scoped){
  await source.prepareRelationshipAuthority192();
  await roleActor192(scoped,{kind:'prepare-publication-relations267'});
+ await roleActor192(scoped,{kind:'prepare-publication-records267'});
 }
 GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} */ body){
  const aid=String(body.aid||'').trim();
@@ -21076,6 +21092,7 @@ GldPublicCache119.prototype.businessExecute143=async function(/** @type {GLDBusi
  const pending=(await this.businessState143()).pending;
  if(pending&&response.ok){try{await this.finishBusiness143(true,await response.clone().json());}catch(error){await this.retryBusiness143(error);return json({success:false,operation_unconfirmed:true,code:'PUBLICATION_SYNC_PENDING',message:'El cambio se guardó, pero falta confirmar la sincronización. No lo repitas.'},503);}}
  else if(pending&&response.status>=500){const error=await response.clone().json().catch(()=>({}));await this.retryBusiness143(error.message);return json({success:false,operation_unconfirmed:true,code:'PUBLICATION_SYNC_PENDING',message:'Falta confirmar la publicación. No repitas el cambio: la recuperación verificará lo ya guardado.'},503);}
+ else if(pending&&[400,403,404].includes(response.status))await this.finishBusiness143(false);
  return response;
 };
 
