@@ -1,3 +1,25 @@
+## 21/12/2026 — Worker 275 (candidato) · cierre transversal de persistencia inmediata de catálogos
+
+- **Base y candidato único:** `main` (`95a31be8`, Worker 274) → rama `fix/gh-persistencia-catalogos-274`, único archivo oficial `worker/worker.txt` (versión interna `275`). No integrado, no instalado en Cloudflare ni publicado; la versión instalada en producción no fue modificada.
+- **Causa estructural resuelta:**
+  1. `admin:catalogs:v2` histórico previo a Worker 267 carecía de `catalog_source_versions267` y `catalog_complete267`, por lo que `catalogCondition267` rechazaba con HTTP 503 cualquier modificación de registros existentes (p. ej. `prestaciones` o `categorias`) sin un recuperador por colección.
+  2. `routeAdminV9` no pasaba `ctx.report` a `savePrestacionesBatch234` ni a `seedSearchTerms234`, perdiendo las revisiones `source_versions119` de escrituras HTTP y provocando `CATALOG_REVISION_MISSING` en ediciones siguientes.
+  3. Valores virtuales por defecto aún ausentes en Firestore (`GLD_PRESTACIONES_DEFAULT200` y `funcionalidades/EFEMERIDES`) requerían distinción explícita para emitir `mustNotExist: true` una vez certificada la colección.
+  4. Un conflicto CAS `409` dejaba `pending267` activo en `PrivateDaily195` bloqueando lecturas de GH hasta limpieza posterior.
+- **Solución consolidada en `worker/worker.txt`:**
+  - `catalogRevisionGap275`, `confirmCatalogRevisions275` y `recoverCatalogAuthority275`: reutilizan el mismo contrato de `recoverAuthority271` para recuperar excepcionalmente **sólo la colección administrativa afectada** (nunca `rebuildCatalogs`), validando identidad, revisiones de fuente, proyecciones y control de drift (`CATALOG_SOURCE_DRIFT` 503 sin escrituras).
+  - `catalogCondition267`, `catalogRevisionMetadata267`, `saveAdminCatalogV2` y `savePrestacionesBatch234`: mantienen `catalogAction245` como coordinador único, conservan CAS (`updateTime` / `mustNotExist`), persisten revisiones recuperadas incluso ante fallo de escritura posterior para evitar relecturas en reintentos, liberan `pending267` ante `409`, y actualizan inmediatamente `admin:catalogs:v2`, copias de módulo y `PrivateDaily195` (`GET /superadmin/gh/fixed`) sin depender del corte diario 01:00.
+  - `routeAdminV9`: pasa `ctx.report` a `savePrestacionesBatch234` y `seedSearchTerms234`.
+- **Controles ejecutados y aprobados (entorno local, cero acceso a producción/Firestore real):**
+  - `node --input-type=module --check < worker/worker.txt`: PASS.
+  - `node tests/worker/diagnosticos-editor.cjs worker/worker.txt`: PASS (0 diagnósticos, 0 nuevos).
+  - `node tests/guia/verify-catalog-persistence275.mjs`: PASS (recuperación por colección única sin `rebuildCatalogs`, 0 lecturas ordinarias de Firestore en altas/modificaciones/bajas posteriores, actualización inmediata de copia privada GH, persistencia de revisiones ante fallo 503, rechazo 503 ante drift, CAS 409 sin bloqueo y concurrencia real serializada por `catalogAction245`).
+  - `node --test tests/voz-prestaciones.test.cjs`: PASS (27/27; 0 lecturas Firestore en 20 ediciones ordinarias y recuperación de lotes >500).
+  - `node tests/guia/verify-publicity-transfer271.mjs`: PASS (`recoverAuthority271`, cerco territorial, CAS, cupos e idempotencia).
+  - `node --test --test-name-pattern='cerco coordinado|267: ...' tests/ciudades-gestion/delete146.test.mjs`: PASS (6/6).
+  - `node tests/guia/verify-sales-recovery267.mjs` y `node tests/publication-integrity.mjs`: PASS.
+- **Siguiente acción:** revisión y autorización expresa del titular para integrar el PR en `main`, instalar Worker 275 en Cloudflare y ejecutar la comprobación efectiva en producción (incluido el renombrado real de `bucle_magnetico` y verificación de `GET /__version`).
+
 ## 21/12/2026 — PR #185 · ajuste final solicitado por el titular
 
 - Retirar por completo del selector la opción histórica `tarjetas`, incluida la aclaración que el titular rechazó en producción. Mantener el ID oculto cuando no se modifica la selección específica de medios de pago; al editar explícitamente débito/crédito sustituir la selección antigua sin inferir ninguna aceptación. Se mantiene orden y grupos aprobados. Eliminar físicamente la rama de render anterior; prueba focal V8 aprobada. No se modifica la fuente histórica ni se accede a Firestore.
