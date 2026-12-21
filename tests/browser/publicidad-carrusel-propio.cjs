@@ -28,22 +28,54 @@ const assert=require('node:assert/strict'),fs=require('node:fs');
      },count);
      const track=page.locator('[data-gld-own-track]'),prev=page.locator('[data-gld-own-step="-1"]'),next=page.locator('[data-gld-own-step="1"]'),position=page.locator('[data-gld-own-position]');
      assert.equal(await track.locator('img').count(),count);
+     // Comprobar geometría efectiva del área útil, no la serialización CSS del motor.
+     const geometry=({i,count})=>{
+      const t=document.querySelector('[data-gld-own-track]'),r=t.getBoundingClientRect(),w=t.clientWidth,left=r.left+t.clientLeft,top=r.top+t.clientTop,right=left+w,bottom=top+t.clientHeight,epsilon=2;
+      const images=[...t.children],rects=images.map(img=>img.getBoundingClientRect()),a=rects[i],img=images[i];
+      const near=(x,y)=>Math.abs(x-y)<epsilon;
+      return w>0&&images.length===count&&img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&
+       getComputedStyle(img).objectFit==='contain'&&a.height>0&&near(a.left,left)&&near(a.right,right)&&
+       a.top>=top-epsilon&&a.bottom<=bottom+epsilon&&near(t.scrollLeft,i*w)&&near(t.scrollWidth,count*w)&&
+       rects.every((b,j)=>near(b.width,w)&&near(b.left,a.left+(j-i)*w)&&(j===i||b.right<=left+epsilon||b.left>=right-epsilon))&&
+       document.querySelector('[data-gld-own-position]').textContent===(i+1)+' / '+count;
+     };
      const verify=async i=>{
-      await page.waitForFunction(({i,count})=>{const t=document.querySelector('[data-gld-own-track]'),r=t.getBoundingClientRect(),img=t.children[i],a=img.getBoundingClientRect();return document.querySelector('[data-gld-own-position]').textContent===(i+1)+' / '+count&&img.complete&&img.naturalWidth>0&&Math.abs(a.left-r.left)<2&&Math.abs(a.right-r.right)<2&&a.top>=r.top-2&&a.bottom<=r.bottom+2;},{i,count});
+      try{await page.waitForFunction(geometry,{i,count},{timeout:6000});}
+      catch(error){
+       const state=await track.evaluate(t=>({scrollLeft:t.scrollLeft,clientWidth:t.clientWidth,scrollWidth:t.scrollWidth,rect:t.getBoundingClientRect().toJSON(),images:[...t.children].map(img=>({rect:img.getBoundingClientRect().toJSON(),loaded:img.complete,naturalWidth:img.naturalWidth})),position:t.parentElement.querySelector('[data-gld-own-position]').textContent}));
+       throw new Error(name+' '+width+' '+count+' imágenes, posición '+(i+1)+': '+JSON.stringify(state),{cause:error});
+      }
       assert.equal(await position.textContent(),(i+1)+' / '+count);
       assert.equal(await prev.isDisabled(),i===0);assert.equal(await next.isDisabled(),i===count-1);
      };
      await verify(0);
-     assert.equal(await track.evaluate(t=>getComputedStyle(t).justifyContent),'flex-start');
+     // Reproducir el centrado anterior y exigir que la misma prueba lo rechace.
+     await track.evaluate(t=>{t.style.justifyContent='center';t.scrollLeft=0;});
+     assert.equal(await page.evaluate(geometry,{i:0,count}),false,'Debe detectar imágenes inaccesibles por centrado');
+     await track.evaluate(t=>{t.style.justifyContent='flex-start';t.scrollLeft=0;});
+     await verify(0);
      for(let i=1;i<count;i++){await next.click();await verify(i);}
      for(let i=count-2;i>=0;i--){await prev.click();await verify(i);}
      if(mobile){
-      await track.scrollIntoViewIfNeeded();const rect=await track.boundingBox(),y=rect.y+Math.min(rect.height/2,150),start=rect.x+rect.width*.85,end=rect.x+rect.width*.15,cdp=await ctx.newCDPSession(page);
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start,y}]});
-      for(let step=1;step<=12;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start+(end-start)*step/12,y}]});await page.waitForTimeout(25);}
-      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await verify(1);
-     }else{await track.focus();await track.press('ArrowRight');await verify(1);}
-     assert.equal(await track.evaluate(t=>Math.round(t.scrollWidth/t.clientWidth)),count);
+      await track.scrollIntoViewIfNeeded();const rect=await track.boundingBox(),y=rect.y+Math.min(rect.height/2,150),cdp=await ctx.newCDPSession(page);
+      const swipe=async direction=>{
+       const start=rect.x+rect.width*(direction===1?.85:.15),end=rect.x+rect.width*(direction===1?.15:.85);
+       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:start,y}]});
+       for(let step=1;step<=12;step++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:start+(end-start)*step/12,y}]});await page.waitForTimeout(25);}
+       // Soltar sin inercia que salte más de una imagen.
+       await page.waitForTimeout(180);
+       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      };
+      try{
+       for(let i=1;i<count;i++){await swipe(1);await verify(i);}
+       for(let i=count-2;i>=0;i--){await swipe(-1);await verify(i);}
+      }finally{await cdp.detach();}
+     }else{
+      await track.focus();
+      for(let i=1;i<count;i++){await track.press('ArrowRight');await verify(i);}
+      for(let i=count-2;i>=0;i--){await track.press('ArrowLeft');await verify(i);}
+     }
+     console.log('PASS',name,width,count+' imágenes, ida y vuelta, geometría y controles');
     }
     assert.equal(calls.filter(url=>/firestore|workers\.dev|cloudflare|\/api\//i.test(url)).length,0);
     console.log('PASS carrusel propio',name,width,'3, 4, 5 imágenes; navegación, rotación y compartido');
