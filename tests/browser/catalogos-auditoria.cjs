@@ -91,6 +91,7 @@ async function run() {
     await add.click();
     await page.locator('[data-pr-nombre]').fill('Conexión wifi');
     await page.locator('[data-pr-icono]').fill('wifi');
+    await page.locator('[data-pr-grupo]').fill('Gastronomía');
     assert.equal(requests.length,0);
     const saveBatch=page.getByRole('button',{name:'Guardar cambios',exact:true});
     await saveBatch.click();
@@ -104,10 +105,13 @@ async function run() {
     assert.deepEqual(requests[0],requests[1]);
     const custom=page.locator('[data-prestacion-row]').filter({has:page.locator('input[data-pr-nombre][value="Conexión wifi"]')});
     await custom.locator('[data-pr-icono]').fill('square');
+    await custom.locator('[data-pr-grupo]').fill('Grupo futuro');
     await saveBatch.click();
     await page.waitForFunction(()=>GH_CATALOG_CACHE.prestaciones.some(x=>x.nombre==='Conexión wifi'&&x.icono==='square'));
     assert.equal(requests.length,3);
     assert.equal(requests[2].items[0].icono,'square');
+    assert.equal(requests[2].items[0].grupo,'Grupo futuro');
+    assert.equal(requests[2].items[0].esperado.grupo,'Gastronomía');
     await saveBatch.click();
     assert.equal(requests.length,3);
     await custom.getByRole('button',{name:'Eliminar',exact:true}).click();
@@ -134,6 +138,7 @@ async function run() {
     assert.equal(requests.length, 4);
     const shared = backend.projections.get('commerce');
     assert.equal(shared.prestaciones.find(row => row.nombre === 'Conexión wifi').icono, 'square');
+    assert.equal(shared.prestaciones.find(row => row.nombre === 'Conexión wifi').grupo, 'Grupo futuro');
     assert.equal(shared.niveles_anunciante[0].carga_comercial_sedes_max, -1);
     assert.deepEqual(backend.counts, { firestoreWrites: 3, kvReads: 6, kvWrites: 6, kvDeletes: 3 });
     console.log('Contratos Worker y catálogo de Anunciante, servicios simulados:', backend.counts);

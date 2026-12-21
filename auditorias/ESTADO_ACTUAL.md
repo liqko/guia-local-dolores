@@ -1,3 +1,10 @@
+## 21/12/2026 — Issue #167 · candidato parcial en rama independiente
+
+- Base: main 503e0203, rama `fix/issue-167-prestaciones-sedes`. Worker vigente 273; sin integración, instalación ni publicación.
+- be3f4c3f: restaura prestaciones en el formulario compartido de sedes, ordena secciones y conserva identificadores históricos. 7a79d5b4 y 2fd35be0: grupo administrable, persistencia diferencial y proyección compatible con copias anteriores; diagnóstico Worker [50830775959](https://github.com/liqko/guia-local-dolores/actions/runs/50830775959) aprobado tras corregir cuatro errores de tipado.
+- Catálogo público comprobado: 16 activas (9 generales y 7 de accesibilidad). No se comprobó la copia privada completa; no se efectuaron altas. El preparador puntual #167 genera únicamente cambios para el contrato vigente, a partir de una copia privada confirmada, y bloquea coincidencias ambiguas, retiradas y registros no cotejados. No agrega lecturas al recorrido habitual.
+- Pendiente: cotejo privado y preparación efectiva del lote, CI obligatorio del PR y verificación funcional. No declarar candidato definitivo ni publicar.
+
 ## 21/12/2026 — SEO #162 · continuidad de candidato y control Google
 
 - **Resultado posterior:** 21/12/2026 — CI SEO 50823219561 SUCCESS y diagnóstico Worker 50823246772 SUCCESS sobre df8b1528. Puerta 50823219558/job 156850921531 FAILURE antes de seleccionar etapa 01: tests/publicidad143/recovery.mjs:109, /superadmin/advertisers/A devuelve 503 en lugar de 200, copia privada requiere recuperación. Coincide con bloqueo de autoridades privadas documentado en Worker 273; no se modifica Worker ni fixture para eludirlo. La nueva ancla todavía no se ejecutó en la puerta. Control integral 50823219484 in_progress. Dependencia: resolución de recuperación comercial en intervención existente, no abrir otra rama ni publicar SEO sin autorización. Acceso al detalle de indexadas por navegador agotó plazo, no hay recuento individual.
