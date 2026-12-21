@@ -271,3 +271,26 @@ test('actividades acreditadas por nombres y actividad compuesta; etiquetas corta
  assert.match(page,/RESTAURANTE 1817/);assert.match(page,/TANO RESTO BAR/);assert.match(page,/Bar A/);assert.doesNotMatch(page,/Local C|RESTAURANTE D/);
  assert.match(xml,/categorias\/gastronomia\//);assert.match(xml,/productos-y-servicios\/pan-fresco\//);assert.doesNotMatch(xml,/productos-y-servicios\/dep\//);
 });
+
+test('las rutas de módulos sin publicaciones conservan el acceso territorial sin indexar contenido vacío',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-module-continuity-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'B',ciudad_visible:'Balcarce',provincia_id:'BUE',provincia_visible:'Buenos Aires',pais_id:'ARG'}],manifest={B:{key:'Qg',revision:1}};
+ const modules={events:{success:true,events:[]},activities:{success:true,actividades:[]},promos:{success:true,promos:[]}};
+ const generate=dir=>generarSeoPublico(dir,{edition:{cities,manifest},readBook:async()=>JSON.stringify({city:'B',revision:1,modules})});
+ await generate(root);
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+ for(const [route,dest] of [['actividades','actividades'],['eventos','eventos'],['promociones','promos']]){
+   const page=await readFile(join(root,'seo/balcarce-bue-arg',route,'index.html'),'utf8');
+   assert.match(page,/http-equiv="refresh" content="0;url=https:\/\/guialocal\.ar\/descubrir\?/);
+   assert.match(page,/ciudad_id=B/);
+   assert(page.includes('seo_destino='+dest));
+   assert(!xml.includes('<loc>https://guialocal.ar/seo/balcarce-bue-arg/'+route+'/</loc>'));
+ }
+ modules.activities.actividades=[{titulo:'Actividad publicada',nombre:'Actividad publicada'}];
+ const next=join(root,'next');await generate(next);
+ const page=await readFile(join(next,'seo/balcarce-bue-arg/actividades/index.html'),'utf8');
+ assert.doesNotMatch(page,/http-equiv="refresh"/);
+ assert.match(page,/Actividad publicada/);
+ assert.match(page,/rel="canonical" href="https:\/\/guialocal\.ar\/seo\/balcarce-bue-arg\/actividades\//);
+ assert((await readFile(join(next,'sitemap.xml'),'utf8')).includes('<loc>https://guialocal.ar/seo/balcarce-bue-arg/actividades/</loc>'));
+});
