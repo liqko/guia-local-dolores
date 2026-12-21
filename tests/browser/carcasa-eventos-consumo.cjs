@@ -12,6 +12,8 @@ const query='?pais_id=ARG&provincia_id=BUE&ciudad_id='+encodeURIComponent(CITY)+
 const mode=process.argv[2]||'public';
 const candidate=mode==='candidate';
 const generic=process.argv.includes('--generic');
+// Sólo la publicación autorizada del dictado necesita su comprobación productiva.
+const voicePublication=mode==='public'&&require('node:child_process').execFileSync('git',['log','-1','--format=%(trailers:key=GLD-Hosting-Files,valueonly,unfold)'],{encoding:'utf8'}).trim().split(',').includes('/plataforma/busqueda-voz.js');
 const distributionPath='/publication/confirmed';
 const isBookPath=p=>p===distributionPath||p.startsWith('/plataforma/paquetes-ciudad/');
 const classifyBooks=rows=>{
@@ -119,6 +121,15 @@ async function fromLive(p){
 
  try{
   const context=await newContext(browser,{viewport:{width:390,height:844},serviceWorkers:'allow'});
+  if(voicePublication)await context.addInitScript(()=>{
+   // Simula sólo el proveedor de reconocimiento, no el buscador ni sus datos.
+   window.SpeechRecognition=class{
+    constructor(){window.__gldVoiceProbe=this;this.abortedAt=null;}
+    start(){}
+    stop(){} // Reproduce un motor que omite end.
+    abort(){this.abortedAt=performance.now();}
+   };
+  });
   let rows=[],pending=[],errors=[];
   context.on('requestfinished',request=>{
    const row={url:request.url(),method:request.method(),resource:request.resourceType(),serviceWorker:!!request.serviceWorker()};
@@ -191,6 +202,46 @@ async function fromLive(p){
   await page.locator('#gldSubscriberClose').click();
   const frame=page.frames().find(f=>f.parentFrame()===page.mainFrame()&&f.url().includes('anunciantes'));
   assert(frame,'Marco público de Guía');
+  if(voicePublication){
+   mark('dictado publicado: huella y referencias de los seis consumidores');
+   const source=await readFile('plataforma/busqueda-voz.js'),hash=createHash('sha256').update(source).digest('hex').slice(0,20);
+   const resource='/plataforma/assets/app/'+hash+'-busqueda-voz.js',refs=[];
+   for(const name of ['inicio','anunciantes','eventos','actividades','empleo','promos']){
+    const html=(await fromLive('/plataforma/'+name+'.html')).body.toString();
+    const matches=[...html.matchAll(/<script\b[^>]*\bsrc=["'](\/plataforma\/(?:assets\/app\/[a-f0-9]{20}-)?busqueda-voz\.js)(?:\?[^"']*)?["']/gi)];
+    assert.equal(matches.length,1,name+' consumidor único del dictado');
+    const ref=matches[0][1];assert(ref===resource||ref==='/plataforma/busqueda-voz.js',name+' referencia a revisión publicada');
+    assert((await fromLive(ref)).body.equals(source),name+' bytes del recurso publicado');
+    refs.push({name,ref});
+   }
+   mark('dictado publicado: frase y resultados reales en Guía');
+   const input=frame.locator('#buscadorGlobal'),mic=frame.locator('.gld-voz-busqueda');
+   const ids=()=>frame.locator('#contenedor [data-card-actions]').evaluateAll(els=>els.map(el=>el.getAttribute('data-card-actions')).filter(Boolean).sort());
+   await frame.locator('#contenedor [data-card-actions]').first().waitFor({state:'attached',timeout:20000});
+   await input.fill('panadería');const written=await ids();assert(written.length>0,'Panaderías en edición real');
+   await input.fill('');
+   await mic.click();assert.equal(await mic.getAttribute('aria-pressed'),'true');
+   const phrase='estoy buscando una panadería';
+   await frame.evaluate(text=>{
+    const probe=window.__gldVoiceProbe;const field=document.getElementById('buscadorGlobal');
+    const confirm=document.getElementById('gldBuscarConfirmar');probe.inputs=0;probe.confirms=0;
+    field.addEventListener('input',()=>probe.inputs++);confirm.addEventListener('click',()=>probe.confirms++);
+    probe.onspeechstart();probe.emittedAt=performance.now();
+    probe.onresult({results:[Object.assign([{transcript:text}],{isFinal:true})]});
+   },phrase);
+   assert.match(await frame.locator('.gld-voz-estado').textContent(),/Escuchando.*panadería/);
+   await frame.waitForFunction(()=>window.__gldVoiceProbe.abortedAt!==null&&document.getElementById('buscadorGlobal').value==='estoy buscando una panadería',null,{timeout:4000});
+   const result=await frame.evaluate(()=>{const p=window.__gldVoiceProbe;return {elapsedMs:Math.round(p.abortedAt-p.emittedAt),inputs:p.inputs,confirms:p.confirms}});
+   assert(result.elapsedMs>=1750&&result.elapsedMs<=2300,'Pausa real de 1,8 s (tolerancia de planificación Chromium): '+result.elapsedMs);
+   assert.equal(result.inputs,1);assert.equal(result.confirms,1);assert.equal(await mic.getAttribute('aria-pressed'),'false');
+   assert.deepEqual(await ids(),written,'Dictado y búsqueda escrita sobre los mismos anunciantes reales');
+   const consumption=await finish('guía: dictado automático y búsqueda escrita sin nueva distribución');
+   assert.equal(consumption.workerRequests,0);assert.equal(consumption.cityBookRequests.packages,0);
+   report.voicePublication={...result,source:resource,refs,results:written.length,workerRequests:consumption.workerRequests,recognition:'eventos simulados; reloj real, interfaz y datos productivos, no micrófono físico'};
+   console.log('Dictado publicado',JSON.stringify(report.voicePublication));
+   await input.fill('');
+   await finish('guía: restaurar búsqueda inicial');
+  }
   mark('navegar módulo público');await frame.goto(origin+'/plataforma/eventos.html'+query,{waitUntil:'load'});
   await frame.waitForFunction(()=>!document.body.classList.contains('gld-modulo-preparando'),{timeout:20000});
   const count=await frame.evaluate(()=>eventosData.length);report.eventsShown=count;
