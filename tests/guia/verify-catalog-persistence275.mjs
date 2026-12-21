@@ -7,7 +7,7 @@ const w=await import('data:text/javascript;base64,'+Buffer.from(source).toString
 const worker=w.default,{GldPublicCache119,PrivateDaily195}=w;
 
 const rows=new Map(),values=new Map(),calls=[];
-let revision=0,failNextWriteFor='';
+let revision=0,failNextWriteFor='',loseResponseAfterWriteFor='';
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const env={
  SERVER_SECRET:'test-only',
@@ -91,6 +91,7 @@ globalThis.fetch=async(url,options={})=>{
   const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));
   const ver=nextVersion();
   seed(c,id,{...current,...patch,_version:ver});
+  if(loseResponseAfterWriteFor===c+'/'+id){loseResponseAfterWriteFor='';return Response.json({error:{status:'UNAVAILABLE'}},{status:503});}
   return Response.json(doc(c,id,rows.get(c+'/'+id)));
  }
  calls.push({op:method,c,id});
@@ -271,7 +272,16 @@ try{
  assert.equal(ghFixed.body.catalogos.prestaciones.find(x=>x.prestacion_id==='bucle_magnetico').nombre,'Asistencia auditiva (bucle)');
  assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,'Servicios');
 
- console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo y concurrencia real.');
+ // 8. Lost response after Firestore commit -> retry hits 409 and MUST keep pending267 protected (503, never stale GH data)
+ loseResponseAfterWriteFor='segmentos/SEG2';
+ res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Servicios Confirmados en Fuente',activo:true}});
+ assert.equal(res.status,503,JSON.stringify(res.body));
+ res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Servicios Confirmados en Fuente',activo:true}});
+ assert.equal(res.status,409,JSON.stringify(res.body));
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,503,'Un 409 tras respuesta perdida NO debe liberar pending267 ni mostrar datos desactualizados');
+
+ console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;
 }

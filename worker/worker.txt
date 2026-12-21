@@ -10306,7 +10306,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
- if(entries.length)syncFixed?.('catalog:prestaciones',true);
+ const markedPending=entries.length?Boolean(syncFixed?.('catalog:prestaciones',true)):false;
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
   for(let i=0;i<entries.length;i+=500){
@@ -10330,7 +10330,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  }
  if(recoveredAdmin)await cache.put(ADMIN_KEY2,recoveredAdmin);
  if(failure){
-  if(failure?.status===409)syncFixed?.('catalog:prestaciones',false);
+  if(failure?.status===409&&markedPending)syncFixed?.('catalog:prestaciones',false);
   throw failure;
  }
  return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
@@ -10468,7 +10468,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   let recoveredAdmin=null;
   if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current);
-  if(GH_FIXED_CATALOGS169.includes(t))syncFixed?.('catalog:'+t,true);
+  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true)):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
   let saved;
   try{
@@ -10476,7 +10476,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
    catalogConfirmed267(report,def.collection,id4);
   }catch(error){
    if(recoveredAdmin&&!termCommerce)await cache.put(ADMIN_KEY2,recoveredAdmin);
-   if(error?.status===409&&GH_FIXED_CATALOGS169.includes(t))syncFixed?.('catalog:'+t,false);
+   if(error?.status===409&&markedPending)syncFixed?.('catalog:'+t,false);
    throw error;
   }
   const metadata=catalogRevisionMetadata267(admin,report);
@@ -10648,7 +10648,7 @@ async function commercialRead267(cache,key,field){
 /** @param {GLDSourceDb228} db @param {GLDCachePort228} cache @param {GLDReport228} report
  * @param {string} key @param {string} collection @param {string} id
  * @param {GLDRecord228} packet @param {GLDRecord228} previous
- * @param {((key:string,pending:boolean,packet?:GLDRecord228,rows?:GLDRecord228[])=>void)|undefined} [syncFixed]
+ * @param {((key:string,pending:boolean,packet?:GLDRecord228,rows?:GLDRecord228[])=>boolean|void)|undefined} [syncFixed]
  */
 async function commercialPatch254(db,cache,report,key,collection,id,packet,previous,syncFixed){
  const updateTime=commercialVersion267(previous);
@@ -18969,10 +18969,11 @@ class GldPublicCache119 {
   */
  syncFixed267(key,pending,packet,rows){
   if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+  let added=false;
   this.state.storage.transactionSync(()=>updatePrivatePart267((sql,...args)=>this.query(sql,...args),'fixed',value=>{
    const fixed=value.admin.fixed,prior=structuredClone(fixed);
    const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
-   if(pending)pendingKeys.add(key);else{
+   if(pending){added=!pendingKeys.has(key);pendingKeys.add(key);}else{
     pendingKeys.delete(key);
     if(key==='recover'&&packet){
      Object.assign(fixed,packet);pendingKeys.clear();
@@ -18988,6 +18989,7 @@ class GldPublicCache119 {
    if(Number.isSafeInteger(prior.private_generation267)||key==='recover')
     fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
   }));
+  return added;
  }
  /** @param {WebSocket} socket */
  webSocketMessage(socket){socket.close(1008,'Solo recepción');}
