@@ -136,3 +136,36 @@ test('el formulario recibe las prestaciones de la ficha sin otra solicitud y con
  assert.doesNotMatch(markup,/Las acciones están disponibles dentro de Prestaciones/);
  assert.doesNotMatch(shared,/\bfetch\s*\(/);
 });
+
+test('prestaciones: grupos estables, orden alfabético y tarjetas históricas sin nuevas duplicaciones',()=>{
+ const shared=readFileSync(resolve(root,'plataforma/commerce-form.js'),'utf8');
+ const scope={};new Function('globalThis',shared)(scope);
+ const row=(prestacion_id,nombre,grupo='Generales',activo=true)=>({prestacion_id,nombre,grupo,activo});
+ const prestaciones=[
+  row('wifi','Wi-Fi'),row('otro_z','Zeta','Zona futura'),row('menu','Menú infantil','Gastronomía'),
+  row('tarjetas','Tarjetas de crédito o débito'),row('rampa','Rampa','Accesibilidad'),
+  row('credito','Otra opción','Área futura'),row('tarjetas_debito','Tarjetas de débito'),
+  row('aloj','Recepción 24 h','Alojamiento turístico'),row('efectivo','Efectivo'),
+  row('tarjetas_credito','Tarjetas de crédito'),row('acceso','Acceso sin escalones','Accesibilidad')
+ ];
+ const catalogs={segmentos:[],categorias:[],ciudades:[],niveles_anunciante:[{nivel_id:'CONFIG_GENERAL_ANUNCIANTES'}],prestaciones};
+ const api=scope.GLD_COMMERCE_FORM.create({htmlEscape:String,current:()=>({catalogs})});
+ const render=servicios_iconos=>api.buildCommerceFieldsMarkup({}, {}, [{servicios_iconos}]);
+ const fresh=render('');
+ assert.deepEqual([...fresh.matchAll(/<summary>(Generales|Accesibilidad|Gastronomía|Alojamiento turístico|Área futura|Zona futura)<\/summary>/g)].map(m=>m[1]),['Generales','Accesibilidad','Gastronomía','Alojamiento turístico','Área futura','Zona futura']);
+ assert.deepEqual([...fresh.matchAll(/name="servicios_iconos_opcion" value="([^"]+)"/g)].map(m=>m[1]),['efectivo','tarjetas_credito','tarjetas_debito','wifi','acceso','rampa','menu','aloj','credito','otro_z']);
+ assert.doesNotMatch(fresh,/name="servicios_iconos_opcion" value="tarjetas"/);
+ const historic=render('tarjetas,wifi,retirada');
+ assert.match(historic,/name="servicios_iconos_opcion" value="tarjetas" checked[^>]*>Tarjetas \(selección anterior, tipo sin especificar\)/);
+ assert.doesNotMatch(historic,/value="tarjetas_(?:credito|debito)" checked/);
+ const save=(prev,shown,selected)=>{
+  const card={querySelector:q=>q==='[name="servicios_iconos"]'?{value:prev}:null,querySelectorAll:q=>q==='[name="servicios_iconos_opcion"]'?shown.map(value=>({value})):q==='[name="servicios_iconos_opcion"]:checked'?selected.map(value=>({value})):[]};
+  return api.buildCommerceSedesPayload({querySelector:()=>null,querySelectorAll:()=>[card]},false).sedes[0].servicios_iconos;
+ };
+ assert.equal(save('tarjetas,wifi,retirada',['tarjetas','tarjetas_credito','tarjetas_debito','wifi'],['tarjetas','wifi']),'tarjetas,wifi,retirada');
+ assert.equal(save('tarjetas,wifi,retirada',['tarjetas','tarjetas_credito','tarjetas_debito','wifi'],['tarjetas_debito','wifi']),'wifi,retirada,tarjetas_debito');
+ assert.equal(save('',['tarjetas_credito','tarjetas_debito'],['tarjetas_credito']),'tarjetas_credito');
+ catalogs.prestaciones=prestaciones.map(x=>x.prestacion_id==='tarjetas_credito'?{...x,activo:false}:x);
+ assert.match(render(''),/name="servicios_iconos_opcion" value="tarjetas"/);
+ assert.doesNotMatch(shared,/\bfetch\s*\(/);
+});

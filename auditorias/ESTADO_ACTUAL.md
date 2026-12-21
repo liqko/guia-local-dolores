@@ -1,3 +1,9 @@
+## 21/12/2026 — Prestaciones #167/#182 · ajuste de selector compartido
+
+- Titular detectó redundancia de tarjetas y solicitó orden dentro de los grupos. Criterio: Generales, Accesibilidad, Gastronomía, Alojamiento turístico; grupos futuros y prestaciones por nombre en español. No se crean subcatálogos ni nuevos campos.
+- Cuando las dos opciones específicas están activas, el selector no ofrece la opción histórica combinada a nuevas selecciones. En sedes que ya la tenían se muestra únicamente como selección anterior de tipo sin especificar, editable explícitamente; no se infiere aceptación de ambas ni se pierden IDs históricos. Se conserva la opción combinada si falta alguna alternativa activa. El catálogo persistido no se modifica; no se altera visualización pública ni búsqueda. Sin consultas/escrituras adicionales, sin Worker ni corte.
+- Prueba focal ejecutada en V8 con el código exacto del componente: orden estable, grupos nuevos, exclusión de alternativa redundante, conservación de valores históricos, sustitución explícita y fallback; aprobada. Candidato en rama, pendiente control obligatorio y autorización de publicación. No repetir pruebas aprobadas manualmente.
+
 ## 21/12/2026 — PR #182 · 53 altas confirmadas en producción; catálogo activo verificado
 
 - Titular autorizó separar las 53 altas del retiro lógico de `perros_asistencia`. POST único al endpoint administrativo existente, exclusivamente ítems con `esperado:null` del lote validado. Respuesta real del Worker 274 (captura del titular 17:59:31): `success:true, results:Array(70), changed:53, firestore_writes:53`. Se confirma una escritura por alta, sin recuperación general ni repetición del lote.

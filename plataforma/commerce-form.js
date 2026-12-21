@@ -230,16 +230,29 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       if(fieldName==='servicios_iconos'){
         const chosen=String(sede.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean);
         const groups=new Map();
-        for(const row of commerceCatalogs.prestaciones||[]){
-          const id=String(row.prestacion_id||row.id||'').trim(),nombre=String(row.nombre||'').trim();
-          if(row.activo===false||row.eliminado===true||!id||!nombre)continue;
+        const rows=(commerceCatalogs.prestaciones||[]).filter(row=>row.activo!==false&&row.eliminado!==true&&String(row.prestacion_id||row.id||'').trim()&&String(row.nombre||'').trim());
+        const ids=new Set(rows.map(row=>String(row.prestacion_id||row.id||'').trim()));
+        const tarjetasSeparadas=ids.has('tarjetas_debito')&&ids.has('tarjetas_credito');
+        for(const row of rows){
+          const id=String(row.prestacion_id||row.id||'').trim();
+          let nombre=String(row.nombre||'').trim();
+          // El registro antiguo no distingue tipos: nunca inferir débito o crédito.
+          if(id==='tarjetas'&&tarjetasSeparadas){
+            if(!chosen.includes(id))continue;
+            nombre='Tarjetas (selección anterior, tipo sin especificar)';
+          }
           const grupo=String(row.grupo||'Generales').trim()||'Generales';
           if(!groups.has(grupo))groups.set(grupo,[]);
           groups.get(grupo).push([id,nombre]);
         }
+        const ordenGrupos=['Generales','Accesibilidad','Gastronomía','Alojamiento turístico'];
+        const ordenGrupo=grupo=>ordenGrupos.includes(grupo)?ordenGrupos.indexOf(grupo):ordenGrupos.length;
+        const comparar=(a,b)=>a.localeCompare(b,'es',{sensitivity:'base'})||a.localeCompare(b,'es');
+        const orderedGroups=[...groups].sort(([a],[b])=>ordenGrupo(a)-ordenGrupo(b)||comparar(a,b));
+        for(const [,items] of orderedGroups)items.sort(([idA,a],[idB,b])=>comparar(a,b)||comparar(idA,idB));
         html+=relationBox('Acciones',commerceCatalogs.acciones,'accion_id','rel_accion',accSel);
         html+='<div class="data-field-card" style="grid-column:1/-1"><label><strong>Prestaciones</strong></label>'+
-          (groups.size?[...groups].map(([grupo,rows])=>'<details class="multi-select-dropdown"><summary>'+htmlEscape(grupo)+'</summary><div style="padding:10px 4px 2px">'+rows.map(([id,nombre])=>'<label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" name="servicios_iconos_opcion" value="'+htmlEscape(id)+'" '+(chosen.includes(id)?'checked':'')+' style="width:auto">'+htmlEscape(nombre)+'</label>').join('')+'</div></details>').join(''):'<p class="small-muted">No hay prestaciones disponibles en el catálogo cargado.</p>')+
+          (orderedGroups.length?orderedGroups.map(([grupo,rows])=>'<details class="multi-select-dropdown"><summary>'+htmlEscape(grupo)+'</summary><div style="padding:10px 4px 2px">'+rows.map(([id,nombre])=>'<label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" name="servicios_iconos_opcion" value="'+htmlEscape(id)+'" '+(chosen.includes(id)?'checked':'')+' style="width:auto">'+htmlEscape(nombre)+'</label>').join('')+'</div></details>').join(''):'<p class="small-muted">No hay prestaciones disponibles en el catálogo cargado.</p>')+
           '<input type="hidden" name="servicios_iconos" value="'+htmlEscape(chosen.filter(id=>id!=="accesibilidad").join(','))+'"></div>';
         html+=relationBox('Actividades clave',commerceCatalogs.actividades_clave,'actividad_id','rel_actividad',actSel);
         html+=relationBox('Nodos',commerceCatalogs.nodos,'nodo_id','rel_nodo',nodoSel);
