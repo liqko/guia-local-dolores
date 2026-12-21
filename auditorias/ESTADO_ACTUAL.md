@@ -1,10 +1,17 @@
 ## 21/12/2026 — Issue #167 · continuación PR #182
 
-- Conserva el desarrollo de `8aca0a1b`, conciliado con main `a12a2d07`: avances SEO y registro común intactos. Worker 273 candidato, no instalado.
+- Conserva el desarrollo de `8aca0a1b`, conciliado con main `c09cb50d`: avances SEO y registro común intactos. Worker 273 candidato, no instalado.
 - Diagnóstico Worker 50832022209, cuatro áreas del integral y alta/edición de prestaciones GH aprobados. Tres fallos ajenos reproducidos y documentados en comentario #7918210379 del PR #182; véase continuidad común inmediatamente debajo. No se corrigen funcionalidades ajenas.
 - Cotejo en pantalla privada GH abierta: 16 prestaciones visibles, todas activas, coinciden con el catálogo público; ninguna de las 53 propuestas nuevas aparece allí. El aviso anterior acredita al menos una obligación histórica aún no retirada; la pantalla omite registros eliminados y obligaciones, por lo que no acredita todos los IDs retirados. El preparador puntual existente exige copia privada completa antes de emitir el lote definitivo, sin altas productivas.
 - A pedido del titular se elimina el aviso permanente sobre perros de asistencia; se conserva su exclusión, retiro por el guardado ordinario y rechazo de reincorporación. Se añade comprobación de interfaz sin consultas.
-- Pendiente: control de interfaz afectado y cotejo completo de retiradas antes de autorizar el lote. Sin integración en main, instalación, publicación ni cambios de Publicidad/corte.
+- Control del aviso retirado: CI 50843672130, job navegador 156922151048, confirmó alta/edición de prestaciones GH (incluye exclusión de perros de asistencia y ausencia de aviso, cero solicitudes). Diagnóstico 50843672385 aprobado. El resto de fallos transversales permanece fuera de alcance. Conciliación posterior: sólo conflicto documental; el código y sus pruebas no cambiaron.
+- Pendiente: cotejo completo de retiradas antes de autorizar el lote; GH dispone de `GH_CATALOG_CACHE.prestaciones` en memoria tras abrir el catálogo, pero el conector sólo expone filas renderizadas. La lectura de esa matriz completa, sin credenciales ni nuevas consultas, es el dato faltante. Sin integración en main, instalación, publicación ni cambios de Publicidad/corte.
+
+
+## 21/12/2026 — SEO #162 · publicación confirmada
+
+- `recover_seo` ejecutado por el titular sobre `a12a2d07` (incluye integración `22a9a604`), run [50844071357](https://github.com/liqko/guia-local-dolores/actions/runs/50844071357), job 156923557373 SUCCESS. Nueve pruebas SEO aprobadas, cero fallos. Firebase Hosting activó `d1dc2ed128022b33` a las 16:18:33 UTC (13:18 Argentina), anterior `41866094aab8b4a1`. Publicación exclusivamente SEO; demás trabajos de publicación omitidos, sin cambio del Worker ni corte. Registro del publicador: 72 solicitudes, 132038 bytes de carga; coordinador 13 filas leídas y 5 escritas según pasos registrados. No equivalen a factura ni a medición de visitas. No se repitió publicación.
+- Cierre de esta corrección técnica: integrada, probada y desplegada. Falta cotejo independiente de URLs públicas y seguimiento funcional de rastreo, indexación y visibilidad en Google. Mantener control previsto de Search Console; no atribuir indexación a la publicación ni cerrar objetivo SEO comercial. Bloqueos transversales ajenos siguen abiertos.
 
 ## 21/12/2026 — SEO #162 · integración selectiva autorizada
 
