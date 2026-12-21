@@ -123,6 +123,7 @@
         recognition.onend=()=>{
           if(active!==session||rec!==recognition)return;
           segments.push(...current);current=[];rec=null;awaitingFinal=false;
+          // end ya liberó el reconocimiento; finish no debe abortar una sesión cerrada.
           if(stopping)finish(true);else{if(transcript()&&pause===null)armPause();restart();}
         };
         try{recognition.start();}catch(_){cancel('No se pudo iniciar el micrófono. Podés reintentar o escribir.');}
