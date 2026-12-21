@@ -247,7 +247,7 @@ async function fromLive(p){
      const root=document.getElementById('selector');
      const render=selected=>{
       root.innerHTML=api.buildCommerceFieldsMarkup({}, {}, [{servicios_iconos:selected}]);
-      return [...root.querySelectorAll('details')].filter(el=>el.querySelector('[name="servicios_iconos_opcion"]'));
+      return [...root.querySelectorAll('details.multi-select-dropdown')].filter(el=>el.querySelector('[name="servicios_iconos_opcion"]'));
      };
      const groups=render('').map(el=>({name:el.querySelector('summary').textContent,rows:[...el.querySelectorAll('[name="servicios_iconos_opcion"]')].map(input=>({id:input.value,name:input.parentElement.textContent.trim()}))}));
      const fresh=groups.flatMap(g=>g.rows.map(x=>x.id));
@@ -257,9 +257,7 @@ async function fromLive(p){
      const newValue=api.buildCommerceSedesPayload(root,false).sedes[0].servicios_iconos;
      render('tarjetas');
      const historic=root.querySelector('[name="servicios_iconos_opcion"][value="tarjetas"]');
-     if(!historic)throw Error('Selección anterior ausente');
-     const prior={checked:historic.checked,label:historic.parentElement.textContent.trim(),specific:[...root.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value)};
-     historic.closest('details').open=true;historic.click();
+     const prior={visible:!!historic,stored:api.buildCommerceSedesPayload(root,false).sedes[0].servicios_iconos,specific:[...root.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value)};
      root.querySelector('[name="servicios_iconos_opcion"][value="tarjetas_debito"]').click();
      const replacement=api.buildCommerceSedesPayload(root,false).sedes[0].servicios_iconos;
      return {groups,fresh,newValue,prior,replacement};
@@ -273,7 +271,7 @@ async function fromLive(p){
     assert.equal(new Set(result.fresh).size,result.fresh.length);
     assert(result.fresh.includes('tarjetas_credito')&&result.fresh.includes('tarjetas_debito')&&!result.fresh.includes('tarjetas'));
     assert.equal(result.newValue,'tarjetas_credito');
-    assert.deepEqual(result.prior,{checked:true,label:'Tarjetas (selección anterior, tipo sin especificar)',specific:['tarjetas']});
+    assert.deepEqual(result.prior,{visible:false,stored:'tarjetas',specific:[]});
     assert.equal(result.replacement,'tarjetas_debito');
     assert.deepEqual(requests,[]);assert.deepEqual(pageErrors,[]);
     report.commercePublication={refs,resource,catalogPublic:catalog.prestaciones.length,confirmedBatchInputs:supplemental.length,activeInputs:prestaciones.length,groups:result.groups.map(g=>({name:g.name,options:g.rows.length})),newOptions:result.fresh.length,legacyPreserved:true,separateCards:true,localRequests:0,scope:'recurso productivo cotejado; DOM aislado, copia pública y altas confirmadas del lote si faltan, sin sesión privada ni guardado'};

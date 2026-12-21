@@ -230,17 +230,9 @@ function buildCommerceFieldsMarkup(datos, clasificacion={}, sedes=[],{commerceCa
       if(fieldName==='servicios_iconos'){
         const chosen=String(sede.servicios_iconos||'').split(',').map(x=>x.trim()).filter(Boolean);
         const groups=new Map();
-        const rows=(commerceCatalogs.prestaciones||[]).filter(row=>row.activo!==false&&row.eliminado!==true&&String(row.prestacion_id||row.id||'').trim()&&String(row.nombre||'').trim());
-        const ids=new Set(rows.map(row=>String(row.prestacion_id||row.id||'').trim()));
-        const tarjetasSeparadas=ids.has('tarjetas_debito')&&ids.has('tarjetas_credito');
-        for(const row of rows){
-          const id=String(row.prestacion_id||row.id||'').trim();
-          let nombre=String(row.nombre||'').trim();
-          // El registro antiguo no distingue tipos: nunca inferir débito o crédito.
-          if(id==='tarjetas'&&tarjetasSeparadas){
-            if(!chosen.includes(id))continue;
-            nombre='Tarjetas (selección anterior, tipo sin especificar)';
-          }
+        for(const row of commerceCatalogs.prestaciones||[]){
+          const id=String(row.prestacion_id||row.id||'').trim(),nombre=String(row.nombre||'').trim();
+          if(row.activo===false||row.eliminado===true||!id||!nombre||id==='tarjetas')continue;
           const grupo=String(row.grupo||'Generales').trim()||'Generales';
           if(!groups.has(grupo))groups.set(grupo,[]);
           groups.get(grupo).push([id,nombre]);
@@ -345,7 +337,9 @@ function buildCommerceSedesPayload(formOverride,{commerceCatalogs,sesion,validat
         const prev=String(card.querySelector('[name="servicios_iconos"]')?.value||'').split(',').map(x=>x.trim()).filter(Boolean);
         const shown=[...card.querySelectorAll('[name="servicios_iconos_opcion"]')].map(x=>x.value);
         const selected=[...card.querySelectorAll('[name="servicios_iconos_opcion"]:checked')].map(x=>x.value);
-        sede.servicios_iconos=[...new Set([...prev.filter(x=>x!=='accesibilidad'&&(!shown.includes(x)||selected.includes(x))),...selected])].join(',');
+        // Conservar la selección histórica oculta salvo edición explícita de los tipos de tarjeta.
+        const cambiaTarjeta=shown.some(id=>(id==='tarjetas_credito'||id==='tarjetas_debito')&&prev.includes(id)!==selected.includes(id));
+        sede.servicios_iconos=[...new Set([...prev.filter(x=>x!=='accesibilidad'&&!(x==='tarjetas'&&cambiaTarjeta)&&(!shown.includes(x)||selected.includes(x))),...selected])].join(',');
         return;
       }
       const input=card.querySelector(`[name="${fieldName}"]`);

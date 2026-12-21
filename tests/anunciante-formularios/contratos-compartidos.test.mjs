@@ -156,16 +156,20 @@ test('prestaciones: grupos estables, orden alfabético y tarjetas históricas si
  assert.deepEqual([...fresh.matchAll(/name="servicios_iconos_opcion" value="([^"]+)"/g)].map(m=>m[1]),['efectivo','tarjetas_credito','tarjetas_debito','wifi','acceso','rampa','menu','aloj','credito','otro_z']);
  assert.doesNotMatch(fresh,/name="servicios_iconos_opcion" value="tarjetas"/);
  const historic=render('tarjetas,wifi,retirada');
- assert.match(historic,/name="servicios_iconos_opcion" value="tarjetas" checked[^>]*>Tarjetas \(selección anterior, tipo sin especificar\)/);
+ assert.doesNotMatch(historic,/name="servicios_iconos_opcion" value="tarjetas"/);
+ assert.match(historic,/name="servicios_iconos" value="tarjetas,wifi,retirada"/);
  assert.doesNotMatch(historic,/value="tarjetas_(?:credito|debito)" checked/);
  const save=(prev,shown,selected)=>{
   const card={querySelector:q=>q==='[name="servicios_iconos"]'?{value:prev}:null,querySelectorAll:q=>q==='[name="servicios_iconos_opcion"]'?shown.map(value=>({value})):q==='[name="servicios_iconos_opcion"]:checked'?selected.map(value=>({value})):[]};
   return api.buildCommerceSedesPayload({querySelector:()=>null,querySelectorAll:()=>[card]},false).sedes[0].servicios_iconos;
  };
- assert.equal(save('tarjetas,wifi,retirada',['tarjetas','tarjetas_credito','tarjetas_debito','wifi'],['tarjetas','wifi']),'tarjetas,wifi,retirada');
- assert.equal(save('tarjetas,wifi,retirada',['tarjetas','tarjetas_credito','tarjetas_debito','wifi'],['tarjetas_debito','wifi']),'wifi,retirada,tarjetas_debito');
+ assert.equal(save('tarjetas,wifi,retirada',['tarjetas_credito','tarjetas_debito','wifi'],['wifi']),'tarjetas,wifi,retirada');
+ assert.equal(save('tarjetas,wifi,retirada',['tarjetas_credito','tarjetas_debito','wifi'],['tarjetas_debito','wifi']),'wifi,retirada,tarjetas_debito');
+ assert.equal(save('tarjetas,tarjetas_credito,wifi',['tarjetas_credito','tarjetas_debito','wifi'],['tarjetas_credito']),'tarjetas,tarjetas_credito');
+ assert.equal(save('tarjetas,tarjetas_credito',['tarjetas_credito','tarjetas_debito'],[]),'');
  assert.equal(save('',['tarjetas_credito','tarjetas_debito'],['tarjetas_credito']),'tarjetas_credito');
  catalogs.prestaciones=prestaciones.map(x=>x.prestacion_id==='tarjetas_credito'?{...x,activo:false}:x);
- assert.match(render(''),/name="servicios_iconos_opcion" value="tarjetas"/);
+ assert.doesNotMatch(render(''),/name="servicios_iconos_opcion" value="tarjetas"/);
+ assert.doesNotMatch(render('tarjetas'),/name="servicios_iconos_opcion" value="tarjetas"/);
  assert.doesNotMatch(shared,/\bfetch\s*\(/);
 });
