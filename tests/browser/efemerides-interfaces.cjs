@@ -52,13 +52,18 @@ async function anuCheck(page,tag,dark){
  const markup=slice(anu,'<div id="efemerides-panel"','<!-- Actividades -->').replace('class="hidden-panel"','');
  await mount(page,'<div class="container">'+markup+'</div>',anu,dark);
  const script=escape+'\nlet efemState='+JSON.stringify({...territory,permisos:{efemerides_grl:true,efemerides_provincial:true,efemerides_local:true,efemerides_nacional:true},efemerides:rows})+';\nlet efemPeriod="12",editingEfemActive=null;const gldEditEnd_=()=>{},gldEditBegin_=()=>{},setMsg=()=>{},buildEfemeridesPayloadFromForm_=()=>({}),efemGuardar=()=>{throw Error("Mutación no autorizada en prueba")};\n'+slice(anu,'function efemTruthy(','async function loadEfemeridesUI(')+'\n'+slice(anu,"  document.getElementById('efem-buscar')?.addEventListener","  document.getElementById('efem-refresh')?.addEventListener")+'\nefemInitFixedDays();efemRenderTipoFechaOptions("FIJA");efemRenderTipoOptions();efemRenderPaises();efemRenderProvincias();efemRenderCiudades();document.getElementById("efem-new").disabled=false;efemRenderList();';
- await page.addScriptTag({content:script});
+ // The production listener now persists the period before rendering. Mount its actual
+ // navigation functions with a local session-storage fixture (no additional requests).
+ const navigation="const NAV_KEY='gld_anunciante_navegacion_v1',sesionSuscriptor={suscriptor_id:'S'},restoringNavigation=false;const navStorage=new Map();const sessionStorage={getItem:k=>navStorage.get(k)??null,setItem:(k,v)=>navStorage.set(k,v)};\n"+slice(anu,'function navRead(','function navClear(');
+ await page.addScriptTag({content:navigation+'\n'+script});
  assert.equal(await page.locator('#efemerides-form-card').isVisible(),false);
  assert.deepEqual(await page.locator('.efem-row time').allTextContents(),['20/12/2026','21/12/2026','28/12/2026']);
  const all=await page.locator('#efem-list').innerText();assert.match(all,/Fecha móvil/);assert.match(all,/Pausada/);assert.match(all,/Dolores/i);assert.doesNotMatch(all,/internal-|ID:/);
  await page.locator('#efem-periods [data-period="upcoming"]').click();
+ assert.equal(await page.evaluate(()=>navRead().period),'upcoming');
  assert.deepEqual(await page.locator('.efem-row time').allTextContents(),['20/12/2026','21/12/2026','28/12/2026','02/01/2027']);
  await page.locator('#efem-periods [data-period="year"]').click();
+ assert.equal(await page.evaluate(()=>navRead().period),'year');
  assert.deepEqual(await page.locator('.efem-row time').allTextContents(),['02/01/2026','20/12/2026','21/12/2026','28/12/2026']);
  await page.locator('#efem-filtro-ambito').selectOption('LOCAL');assert.equal(await page.locator('.efem-row').count(),1);
  await page.locator('#efem-filtro-territorio').selectOption('LOCAL:DOL');

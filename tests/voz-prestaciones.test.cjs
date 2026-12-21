@@ -16,8 +16,15 @@ test('voz: acción explícita, texto literal, resultado único y finalización m
  const event={results:[p('Hola quiero buscar'),p('una panadería'),p('parcial',false)]};a.rec.onresult(event);a.rec.onresult(event);
  assert.equal(a.events,0);a.btn.click();assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
 });
-test('voz: quince segundos, pausa y reinicio ante fin anticipado sin perder segmentos',()=>{
- const a=fixture();a.btn.click();a.rec.onresult({results:[p('Hola quiero buscar')]});const first=a.rec;a.advance(2000);first.onend();a.advance(150);assert.equal(a.starts,2);first.onresult({results:[p('intruso')]});a.rec.onresult({results:[p('una panadería')]});a.advance(12849);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+test('voz: pausa suficiente, reinicio temprano y segmentos conservados',()=>{
+ const a=fixture();a.btn.click();a.rec.onresult({results:[p('Hola quiero buscar')]});const first=a.rec;a.advance(700);first.onend();a.advance(150);assert.equal(a.starts,2);first.onresult({results:[p('intruso')]});a.rec.onspeechstart();a.advance(2000);assert.equal(a.events,0);
+ a.rec.onresult({results:[p('una panadería')]});a.rec.onspeechend();a.advance(1799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'Hola quiero buscar una panadería');assert.equal(a.events,1);assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+});
+test('voz: resultado sin eventos de voz finaliza por pausa y no duplica',()=>{
+ const a=fixture();a.btn.click();a.rec.onresult({results:[p('carnicería')]});a.advance(1000);a.rec.onresult({results:[p('carnicería')]});a.advance(799);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'carnicería');assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
+});
+test('voz: 15 segundos como máximo incluso si continúa hablando',()=>{
+ const a=fixture();a.btn.click();a.rec.onspeechstart();a.rec.onresult({results:[p('búsqueda larga')]});a.advance(14999);assert.equal(a.events,0);a.advance(1);assert.equal(a.input.value,'búsqueda larga');assert.equal(a.confirms,1);assert.equal(a.stops,1);assert.equal(a.timers,0);
 });
 test('voz: silencio recuperable y plazo compartido; no confirma vacío',()=>{
  const a=fixture();a.input.value='texto previo';a.btn.click();a.rec.onerror({error:'no-speech'});a.advance(150);assert.equal(a.starts,2);a.advance(14850);assert.equal(a.input.value,'texto previo');assert.equal(a.confirms,0);assert.equal(a.btn.attrs['aria-pressed'],'false');assert.equal(a.timers,0);
@@ -49,11 +56,11 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
  const s=fs.readFileSync('plataforma/anunciantes.html','utf8');
  const part=s.slice(s.indexOf('function gldNormalizarTermino_'),s.indexOf('// Una ficha abierta desde la navegación actual'));
  const {plan,match}=vm.runInNewContext(part+'\n({plan:gldPlanBusqueda_,match:gldCoincideBusqueda_})',{
-  textoGlobalItem:x=>[x.nombre,...(x.tags||[]),...x.sedes.map(y=>y.nombre_sede)].join(' '),
+  textoGlobalItem:x=>[x.nombre,...(x.tags||[]),...x.sedes.flatMap(y=>[y.nombre_sede,y.ciudad])].join(' '),
   canonicalCategoriaIds:x=>x.cats||[],sedeActIds:x=>x.acts||[],permisoNivel_:n=>n===5,
   catalogosGlobales:{prestaciones:[{prestacion_id:'rampa'}]}
  });
- const rows=[{nombre:'panadería',sinonimos:'panaderías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'}];
+ const rows=[{nombre:'panadería',sinonimos:'panaderías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'},{nombre:'carnicería',sinonimos:'carnicerías',tipo:'categoria',referencia_id:'cat_carne'},{nombre:'envío a domicilio',sinonimos:'delivery',tipo:'actividad',referencia_id:'act_envio'},{nombre:'término retirado',sinonimos:'carnicería',tipo:'servicio',activo:false}];
  const item={nombre:'Panadería Centro',nivel:5},sede={nombre_sede:'Centro',servicios_iconos:'rampa'};
  const search=(q,x=item,y=null)=>match(x,y,plan(q,rows));
  assert.equal(search('Hola, quiero buscar una panadería'),true);
@@ -64,6 +71,20 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
  assert.equal(search('panadería con silla de ruedas',item,{servicios_iconos:'otra'}),false);
  assert.equal(search('facturas',item,sede),false);
  assert.equal(search('pan'),true); // Contrato del titular 10/12: coincidencias parciales.
+ const exact='Hola, disculpame la molestia, quisiera encontrar una carnicería en Dolores';
+ const carne={nombre:'El corte',nivel:5,cats:['cat_carne']},dolores={nombre_sede:'Centro',ciudad:'Dolores',servicios_iconos:'rampa',acts:['act_envio']};
+ assert.equal(JSON.stringify(plan(exact,rows).map(x=>x.phrase)),JSON.stringify(['carniceria','dolores']));
+ assert.equal(search(exact,carne,dolores),true);
+ assert.equal(search('Buenas tardes, me gustaría encontrar una carnicería en Dolores, por favor',carne,dolores),true);
+ assert.equal(search('Carnicería en Dolores, muchas gracias',carne,dolores),true);
+ assert.equal(search(exact,carne,{...dolores,ciudad:'Castelli'}),false);
+ assert.equal(search(exact,{...carne,nombre:'Carnicería',cats:[]},dolores),false);
+ assert.equal(search(exact,{...carne,ciudad:'Dolores'}),true);
+ assert.equal(search('carnicería con delivery en Dolores',carne,dolores),true);
+ assert.equal(search('carnicería con delivery en Dolores',carne,{...dolores,acts:[]}),false);
+ assert.equal(search('carnicería con rampa de acceso en Dolores',carne,dolores),true);
+ assert.equal(search('carnicería con rampa de acceso en Dolores',{...carne,nivel:3},dolores),false);
+ assert.equal(search('carnicería con productos inexistentes en Dolores',carne,dolores),false);
 });
 
 
@@ -223,6 +244,13 @@ test('buscador: regresión parcial sobre campos preparados, normalización y pre
  assert.equal(results('car'),results('CAR'));
  const rows=[{nombre:'carnicería',sinonimos:'carnicerías',tipo:'servicio'},{nombre:'rampa de acceso',sinonimos:'silla de ruedas',tipo:'prestacion',referencia_id:'rampa'},{nombre:'facturas',relacionados:'panadería',tipo:'producto'}];
  assert.equal(results('carnicerías',rows),'CARNES GUERRA|CARNICERÍA LA SEXTA');
+ const query='Hola, disculpame la molestia, quisiera encontrar una carnicería en Dolores';
+ const expected='CARNES GUERRA|CARNICERÍA LA SEXTA';
+ const territorialResults=q=>items.filter(x=>match(x,{...x.sedes[0],ciudad:'Dolores'},plan(q,rows))).map(x=>x.nombre).join('|');
+ assert.equal(territorialResults(query),expected);
+ assert.equal(territorialResults('carnicería en Dolores'),expected);
+ assert.equal(territorialResults('carnicería en Castelli'),'');
+ assert.equal(match(items[0],{...sede,ciudad:'Castelli'},plan(query,rows)),false);
  assert.equal(results('facturas',rows),'');
  const a={nombre:'Taller',nivel:5,tags:['Reparación','Mecánica'],palabras_clave:['Electricidad','Automotriz'],sedes:[sede]};
  const b={...sede,servicios_iconos:'rampa',relaciones:{actividades:[{actividad_id:'A',nombre:'Turismo'}]}};
