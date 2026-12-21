@@ -1,3 +1,10 @@
+## 21/12/2026 — PR #182 · integración autorizada, producción pendiente
+
+- Titular autorizó el cierre integral desde `f62b4a3d`, incluyendo avance pese a Efemérides, recuperación comercial y baja propia, sin declarar aprobados ni deshabilitar esos controles.
+- Integración por avance rápido de main `c09cb50d` a la historia del candidato, con sólo esta anotación adicional y alcance explícito del publicador existente: `administracion.html`, `login.html`, `commerce-form.js`. Se conservan los avances concurrentes. El Worker oficial es `worker/worker.txt`, blob `f8ca58777442b7e69edaf43d27f5c2cde9ca74c3`, versión interna 273 revisada; diagnóstico exacto del candidato 50849093972 aprobado. Control integral 50849094153: cuatro grupos aprobados, navegador fallido; puerta 50849094201 y contrato 50849094187 fallidos. No repetir ensayos manualmente ni alterar sus reglas.
+- **Instalación pendiente:** el conector Cloudflare disponible es exclusivamente de consulta y no permite instalar. El publicador Firebase conserva sus puertas vigentes; no se afirma publicación ni se fuerza una excepción mediante cambios de workflow. Debe instalarse primero el Worker candidato y cotejar su revisión, publicar sólo las tres interfaces y luego ejecutar el lote validado por el endpoint administrativo existente con sesión autorizada, verificando sus precondiciones. No introducir credenciales en repositorio, flujos nuevos ni consola de chat.
+- Lote `auditorias/prestaciones-167-lote.json`: 53 altas + retiro lógico de `perros_asistencia`, 54 cambios previstos, 69 activas esperadas; **no ejecutado**. Faltan comprobación productiva de grupos, selector, exclusión y medición real de consumos. Sin intervención sobre corte diario. El cierre productivo permanece abierto por impedimento de acceso técnico, no por falta de autorización.
+
 ## 21/12/2026 — Issue #167 · continuación PR #182
 
 - Conserva el desarrollo de `8aca0a1b`, conciliado con main `c09cb50d`: avances SEO y registro común intactos. Worker 273 candidato, no instalado.
