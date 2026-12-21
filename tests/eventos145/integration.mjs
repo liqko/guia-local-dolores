@@ -3,7 +3,7 @@ import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from '../guia/worker-instrumentado.mjs';
 import fs from 'node:fs';
 import {sqliteNamespace,confirmedEditionFixture} from '../publicidad143/namespace.mjs';
-import {prepareRelationsFixture192} from '../guia/sqlite-namespace.mjs';
+import {prepareAdvertiserFixture267,stamp267} from '../guia/sqlite-namespace.mjs';
 const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
@@ -37,15 +37,16 @@ globalThis.fetch=async(url,options={})=>{
  if(u.pathname.endsWith(':batchGet')){return Response.json(body.documents.map(name=>{const path=name.split('/documents/')[1],[c,id]=path.split('/'),row=rows.get(path);calls.push({op:'GET',c,id});const readTime='2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z';return row?{found:doc(c,id,row),readTime}:{missing:name,readTime};}));}
  if(u.pathname.endsWith(':commit')){
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const current=rows.get(path);const pre=w.currentDocument;
-   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&pre.updateTime!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
+   if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&stamp267(pre.updateTime)!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
   }
-  for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const [c,id]=path.split('/');calls.push({op:w.delete?'DELETE':'PATCH',c,id});if(w.delete){revision++;rows.delete(path);continue;}const patch=Object.fromEntries(Object.entries(w.update.fields).map(([k,v])=>[k,decode(v)]));seed(c,id,{...rows.get(path),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});}
-  return Response.json({writeResults:body.writes.map(()=>({updateTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z'}))});
+  const commitVersion='2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z';
+  for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const [c,id]=path.split('/');calls.push({op:w.delete?'DELETE':'PATCH',c,id});if(w.delete){rows.delete(path);continue;}const patch=Object.fromEntries(Object.entries(w.update.fields).map(([k,v])=>[k,decode(v)]));seed(c,id,{...rows.get(path),...patch,_version:commitVersion});}
+  return Response.json({writeResults:body.writes.map(()=>({updateTime:commitVersion}))});
  }
  if(u.pathname.endsWith(':runQuery')){const q=body.structuredQuery,c=q.from[0].collectionId;const f=q.where.fieldFilter;calls.push({op:'query',c});return Response.json([...rows.entries()].filter(([key,row])=>key.startsWith(c+'/')&&(f.op==='ARRAY_CONTAINS'?Array.isArray(row[f.field.fieldPath])&&row[f.field.fieldPath].includes(decode(f.value)):row[f.field.fieldPath]===decode(f.value))).slice(0,q.limit).map(([key,row])=>({document:doc(c,key.split('/')[1],row)})));}
  const path=u.pathname.split('/documents/')[1], [c,id]=path.split('/').map(decodeURIComponent);const method=options.method||'GET';calls.push({op:method,c,id});
  if(method==='GET'&&!id)return Response.json({documents:[...rows.entries()].filter(([key])=>key.startsWith(c+'/')).map(([key,row])=>doc(c,key.split('/')[1],row))});
- if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&u.searchParams.get('currentDocument.updateTime')!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
+ if(method==='PATCH'){if(u.searchParams.has('currentDocument.updateTime')&&stamp267(u.searchParams.get('currentDocument.updateTime'))!==(rows.get(c+'/'+id)._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});if(u.searchParams.get('currentDocument.exists')==='false'&&rows.has(c+'/'+id))return Response.json({error:{status:'ALREADY_EXISTS'}},{status:409});const patch=Object.fromEntries(Object.entries(body.fields).map(([k,v])=>[k,decode(v)]));if(patch.vinculos_ciudades&&[...u.searchParams.getAll('updateMask.fieldPaths')].some(x=>x.startsWith('vinculos_ciudades.')))patch.vinculos_ciudades={...rows.get(c+'/'+id)?.vinculos_ciudades,...patch.vinculos_ciudades};seed(c,id,{...rows.get(c+'/'+id),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});return Response.json(doc(c,id,rows.get(c+'/'+id)));}
  if(method==='DELETE'){rows.delete(c+'/'+id);return new Response(null,{status:200});}
  const row=rows.get(c+'/'+id);return row?Response.json(doc(c,id,row)):Response.json({error:{message:'not found'}},{status:404});
 };
@@ -84,7 +85,21 @@ async function cross(def,id,{visible=true,present=true,title}={}){
 
 
 const makeKey=n=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
-let broken='';const put=env.GLD_CACHE_KV.put.bind(env.GLD_CACHE_KV);env.GLD_CACHE_KV.put=async(key,...args)=>{if(broken&&key.startsWith(broken))throw Error('KV put() limit exceeded for the day.');return put(key,...args)};
+function interruptRecentSync(){
+ const cache=env.GLD_PUBLIC_CACHE,get=cache.get;
+ let interrupted=false;
+ cache.get=function(id){
+  const stub=get.call(this,id);
+  return {async fetch(request){
+   if((await request.clone().json()).action==='sync-recent'){
+    interrupted=true;
+    throw Error('Interrupción de sync-recent');
+   }
+   return stub.fetch(request);
+  }};
+ };
+ return ()=>{cache.get=get;assert(interrupted,'Se debe interrumpir sync-recent');};
+}
 const sourceWrites=()=>allOperations.filter(x=>['PATCH','DELETE'].includes(x.op)).length;
 const realNow=Date.now,edition=confirmedEditionFixture(env);
 async function confirmCut(){
@@ -99,7 +114,10 @@ try{
  values.set('territorio:public:v1',JSON.stringify({ciudades:[{ciudad_id:'D',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'E',provincia_id:'BA',pais_id:'ARG'},{ciudad_id:'F',provincia_id:'COR',pais_id:'ARG'},{ciudad_id:'B',provincia_id:'SP',pais_id:'BRA'}]}));
  values.set('catalogs:eventos:v1',JSON.stringify({categorias:['Cultura'],lugares:[],partners:[]}));
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{altas_mensuales_max:2},EVENTOS:{altas_mensuales_max:20}}}));
- await prepareRelationsFixture192(env);
+ for(const city of JSON.parse(values.get('territorio:public:v1')).ciudades)seed('ciudades',city.ciudad_id,{...city,activo:true});
+ await prepareAdvertiserFixture267(env,'A');
+ const inbox=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({op:'private-subscribers-daily195',action:'prepare-reviews267'})}));
+ assert.equal(inbox.status,200);
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
  await confirmCut();
  const event=(name,scope)=>({nombre_evento:name,categoria:'Cultura',ciudad_id:'VIRTUAL',modalidad:'VIRTUAL',tipo_lugar:'VIRTUAL',lugar:'Virtual',fecha_desde:'2027-02-23',fecha_hasta:'',url_virtual:'https://example.invalid/join',descripcion:'Evento de prueba local',acepta_responsabilidad:true,programacion:[],...(scope?{alcance_publicacion:scope}:{})});
@@ -126,10 +144,10 @@ try{
  await ok('owner','/events-new',{action:'pauseFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,pausado:true},operation_id:makeKey(9)});assert(!await visible('D',cityFreeId));
  await ok('owner','/events-new',{action:'pauseFreeEvent',advertiserId:'A',payload:{evento_id:cityFreeId,pausado:false},operation_id:makeKey(10)});assert(await visible('D',cityFreeId));console.log('PASS pause and resume preserve scope');
  // Interrupt after the authoritative write, before its recent/public copies.
- broken='publication:recent:v77:';
+ let restoreRecent=interruptRecentSync();
  result=await as('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Recover',{modo:'CIUDAD',ciudad_id:'E'}),operation_id:makeKey(11)});assert.equal(result.r.status,503,JSON.stringify(result.j));
  const recovered=[...rows.values()].find(r=>r.nombre_evento==='Recover');assert(recovered);writes=sourceWrites();
- env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');restoreRecent();await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));
  result=await ok('owner','/events-new',{action:'createVipEvent',advertiserId:'A',payload:event('Recover',{modo:'CIUDAD',ciudad_id:'E'}),operation_id:makeKey(11)});assert(result.j.operation_recovered);assert.equal(sourceWrites(),writes);await confirmCut();assert(await visible('E',recovered.evento_id));assert(!await visible('B',recovered.evento_id));console.log('PASS source-to-public recovery after eviction and replay without repeated source writes');
  await ok('owner','/events-new',{action:'deleteVipEvent',advertiserId:'A',payload:{evento_id:recovered.evento_id},operation_id:makeKey(12)});assert(!await visible('E',recovered.evento_id));console.log('PASS delete removes scoped publication');
  // Full public packets survive actor restarts; this is a fixture counter, not billing.
@@ -159,13 +177,15 @@ try{
  await ok('owner','/events-new',{action:'updateVipEvent',advertiserId:'A',payload:{evento_id:vipId,nombre_evento:'New title',revision_evento145:stale},operation_id:makeKey(15)});
  writes=sourceWrites();const conflict=await as('owner','/events-new',{action:'updateVipEvent',advertiserId:'A',payload:{evento_id:vipId,nombre_evento:'Stale title',revision_evento145:stale},operation_id:makeKey(16)});assert.equal(conflict.r.status,409);assert.equal(sourceWrites(),writes);console.log('PASS stale editor cannot overwrite a newer VIP event');
  // Existing Gran Hermano moderation keeps the selected distribution.
+ const moderationStart=allOperations.length;
  await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'RECHAZAR',operation_id:makeKey(17)});assert(!await visible('D',vipId));
  await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'APROBAR',operation_id:makeKey(18)});assert(!await visible('D',vipId));await confirmCut();assert(await visible('D',vipId));assert(!await visible('B',vipId));
  writes=sourceWrites();await ok('admin','/superadmin/moderation/resolve',{tipo:'EVENTO',id:vipId,decision:'APROBAR',operation_id:makeKey(19)});assert.equal(sourceWrites(),writes);console.log('PASS GH approve/reject preserve scope; repeated decision has no source write');
+ assert.deepEqual(allOperations.slice(moderationStart).filter(x=>['GET','query'].includes(x.op)),[]);
  // A second owner is not authorized for this advertiser's event or receipt.
  seed('suscriptores','T',{mail:'other@test.invalid',activo:true});const deniedToken=sign({sid:'T',tipo:'SUSCRIPTOR',persistent:true,sv:0});token=deniedToken;writes=sourceWrites();const denied=await call('/events-new',{action:'updateVipEvent',advertiserId:'A',payload:{evento_id:vipId,nombre_evento:'Not allowed'},operation_id:makeKey(15)});assert([401,403].includes(denied.r.status));assert.equal(sourceWrites(),writes);console.log('PASS unrelated subscriber cannot access mutation or replay');
- broken='publication:recent:v77:';
- result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Free recover',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(20)});assert.equal(result.r.status,503);const freeRecovery=[...rows.values()].find(r=>r.nombre_evento==='Free recover');assert(freeRecovery);writes=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');broken='';await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('D',freeRecovery.evento_id));await confirmCut();assert(await visible('D',freeRecovery.evento_id));
+ restoreRecent=interruptRecentSync();
+ result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Free recover',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(20)});assert.equal(result.r.status,503);const freeRecovery=[...rows.values()].find(r=>r.nombre_evento==='Free recover');assert(freeRecovery);writes=sourceWrites();env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');restoreRecent();await env.GLD_PUBLIC_CACHE.runAlarms();assert.equal(sourceWrites(),writes);assert(!await visible('D',freeRecovery.evento_id));await confirmCut();assert(await visible('D',freeRecovery.evento_id));
  await ok('owner','/events-new',{action:'deleteFreeEvent',advertiserId:'A',payload:{evento_id:freeRecovery.evento_id},operation_id:makeKey(21)});assert.equal(rows.get('eventos/'+freeRecovery.evento_id).eliminado,true);assert(!await visible('D',freeRecovery.evento_id));writes=sourceWrites();
  result=await as('owner','/events-new',{action:'createFreeEvent',advertiserId:'A',payload:{...event('Over monthly quota',{modo:'CIUDAD',ciudad_id:'D'}),confirmar_similar:true},operation_id:makeKey(22)});assert.notEqual(result.j.success,true);assert.equal(sourceWrites(),writes);console.log('PASS limited FREE recovery and deletion preserve monthly slot; delete does not restore quota');
  const authority=action=>ok('admin','/superadmin/publications/recent',{collection:'eventos',id:vipId,action});
@@ -214,6 +234,7 @@ try{
  assert(!await freshGuide(),'Alta de Guía no publicada antes del corte');
  await confirmCut();assert.equal((await freshGuide()).nombre,'Ficha de alta');
  ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
+ await prepareAdvertiserFixture267(env,guideId);
  const guidePanel=()=>ok('owner','/commerce?action=anunciante&advertiserId='+guideId);
  const editGuide=async description=>as('owner','/commerce',{action:'set_datos',advertiserId:guideId,descripcion:description,revision_datos:(await guidePanel()).j.advertiser.revision_datos});
  const editedGuide=await editGuide('Ficha editada por su titular');
@@ -253,6 +274,7 @@ try{
   assert(!await read(residualId),collection+' no publicado antes del corte');
   await confirmCut();assert(await read(residualId),collection+' tiene una copia pública residual');
   await setAuthority(collection,residualId,'eliminar');
+  assert.deepEqual(calls.filter(x=>['GET','query'].includes(x.op)),[]);
   assert.equal(rows.get(collection+'/'+residualId).administracion_publicacion.estado,'ELIMINADA');
   assert(!await read(residualId));
   const initialWrites=sourceWrites();

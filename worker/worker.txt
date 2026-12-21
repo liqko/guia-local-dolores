@@ -7925,6 +7925,7 @@ async function patchAdminIndex(cache, aid, patch, /** @type {unknown} */ cities)
   const directory=Reflect.get(cache,'advertiserDirectory267');
   if(directory){
    const saved=await directory({changes:[{id:text56(aid),patch:patch||{},cities}]});
+   if(saved.prepared&&saved.missing?.includes(text56(aid))&&publicationAuthority(patch)==='ELIMINADA')return;
    if(saved.needs_rebuild)throw httpError('Falta recuperar el índice del anunciante.',503);
    return;
   }
@@ -12698,7 +12699,7 @@ function ghMaintenance267(path,method){
  return method==='POST'&&['/superadmin/territory/rebuild-cache','/superadmin/catalogs/rebuild-cache','/superadmin/guide/rebuild-cache','/superadmin/promos/rebuild-cache','/superadmin/events/rebuild-cache','/superadmin/activities/rebuild-cache','/superadmin/publicity/rebuild-cache','/superadmin/pharmacies/rebuild-cache','/superadmin/efemerides/rebuild-cache','/superadmin/rebuild-all-cache','/superadmin/directories/rebuild-cache','/superadmin/subscribers/federation-index','/superadmin/listados/prepare','/superadmin/publicidad/prepare','/superadmin/promos/prepare'].includes(path);
 }
 /** @template {GLDSourceDb228 & GLDRelationshipAuthority192} D @param {D} db @param {GLDActorEnvironment231} env */
-function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false,guardSites=false){
+function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',review=false,guardSites=false,moderateEvents=false){
  const versions=new Map(),relationSnapshots=new Map(),libraries=new Map();
  async function reviewRelations(/** @type {string} */ collection,/** @type {string} */ id){
   if(!review&&!commercial&&!guardSites&&!libraries.size)return roleActor192(env,{kind:'publication-relations267',collection,id});
@@ -12714,7 +12715,8 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   if(!versions.has(key)){
    const found=await dailySubscribers195(env,'review-version',undefined,{key});
    if(!found)throw httpError('La bandeja privada requiere su preparación inicial autorizada.',503);
-   versions.set(key,found);
+   // La bandeja omite eventos ya resueltos. Su revisión privada permite invertir o repetir la decisión con CAS.
+   versions.set(key,moderateEvents&&c==='eventos'&&!found.doc?await version(c,id):found);
   }
   return versions.get(key);
  }
@@ -16088,6 +16090,16 @@ async function routeModeratorsV72(ctx){
   return null;
 }
 
+// Una ficha ausente del directorio preparado no se reconstruye para darla de baja.
+// La referencia histórica se valida por ID y la lápida exige mustNotExist.
+/** @param {GLDCachePort228} cache @param {string} collection @param {string} id @param {string} action */
+async function absentGuide275(cache,collection,id,action){
+ if(collection!=='anunciantes'||action!=='eliminar')return false;
+ const directory=Reflect.get(cache,'advertiserDirectory267');
+ if(!directory)return false;
+ const index=await directory({id});
+ return index?.prepared===true&&Array.isArray(index.results)&&index.results.length===0;
+}
 /** @param {{cache:Pick<GLDCachePort228,'get'>,collection:string,id:string}} options */
 async function publicationResidual({cache,collection,id}) {
  if(collection==='anunciantes'){
@@ -16393,7 +16405,7 @@ async function routePublicationsV77(ctx){
    if(!Object.hasOwn(kinds,c)||!id||!Object.hasOwn(states,body.action))publicationErrorV77('Acción inválida.');
    const delegated=auth.rol==='ADMIN_LOCAL';
    if(delegated&&!publicationRecentActions155(auth,c).includes(body.action)||!delegated&&!isTopAdmin2(auth))return json({success:false,message:'La restricción requiere una facultad explícita.'},403);
-   const version=await db.getVersioned(c,id),residual=!delegated&&!version.doc&&body.action==='eliminar'?await publicationResidual({cache,collection:c,id}):null,current=version.doc||residual;
+   const version=!delegated&&await absentGuide275(cache,c,id,body.action)?{doc:null,updateTime:null}:await db.getVersioned(c,id),residual=!delegated&&!version.doc&&body.action==='eliminar'?await publicationResidual({cache,collection:c,id}):null,current=version.doc||residual;
    if(!current)return json({success:false,message:'Publicación no encontrada'},404);
    const read=db.panelReadDb?db.panelReadDb():db;
    if(delegated){
@@ -20899,7 +20911,7 @@ var GLD_BUSINESS143=(()=>{
    if(review)kind=reviewKind;
    const id=String(common||review?body.id||'':promo?body.promo_id||body.id||'':body.publicidad_id||'');
    if(!id)return null;
-   const row=review?(await db.getVersioned(kind,id)).doc:await db.get(kind,id);
+   const row=common&&isTopAdmin2(auth)&&await absentGuide275(ctx.cache,kind,id,action)?null:review?(await db.getVersioned(kind,id)).doc:await db.get(kind,id);
    const residual=!row&&['borrar','eliminar'].includes(action)?await publicationResidual({cache:ctx.cache,collection:kind,id}):null;
    const owner=row||residual;
    aid=owner?String(owner.anunciante_id||owner.id_comercio||id):'';
@@ -21340,7 +21352,7 @@ var app_main_v35_default = {
       const activityBody=path==='/commerce'&&request.method==='POST'?await GLD_ACTIONS138.readJson(request):null;
       const commerceAction=activityBody?actionOf4(url,activityBody):'';
       const guideEdit=!!env.__gldGuideActor132&&GUIDE_EDITS270.has(commerceAction);
-      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST'):source;
+      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST',path==='/superadmin/moderation/resolve'||path==='/superadmin/moderation/events/resolve'):source;
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
