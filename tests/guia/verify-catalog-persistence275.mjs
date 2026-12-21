@@ -104,19 +104,23 @@ seed('prestaciones','bucle_magnetico',{prestacion_id:'bucle_magnetico',nombre:'B
 seed('categorias','CAT1',{categoria_id:'CAT1',nombre:'Gastronomía',activo:true});
 seed('segmentos','SEG1',{segmento_id:'SEG1',nombre:'Comercios',activo:true});
 seed('actividades_clave','ACT1',{actividad_id:'ACT1',nombre:'Panadería en fuente (drift)',activo:true});
+seed('funcionalidades','PUBLICIDAD',{funcionalidad_id:'PUBLICIDAD',nombre:'Publicidad',activo:true});
 
 // Historical KV copy BEFORE Worker 267: NO catalog_source_versions267, NO catalog_complete267
 const historicalPrestaciones=[{prestacion_id:'bucle_magnetico',nombre:'Bucle magnético',icono:'ear',activo:true,grupo:'Accesibilidad'}];
 const historicalCategorias=[{categoria_id:'CAT1',nombre:'Gastronomía',activo:true}];
 const historicalSegmentos=[{segmento_id:'SEG1',nombre:'Comercios',activo:true}];
 const historicalActividades=[{actividad_id:'ACT1',nombre:'Panadería histórica',activo:true}];
+const historicalFuncionalidades=[{funcionalidad_id:'PUBLICIDAD',nombre:'Publicidad',activo:true}];
 
+values.set('config:funcionalidades:v166',JSON.stringify({revision:1,reglas:{EFEMERIDES:{nombre:'Efemérides',activo:true}}}));
 values.set('admin:catalogs:v2',JSON.stringify({
  version:2,
  prestaciones:historicalPrestaciones,
  categorias:historicalCategorias,
  segmentos:historicalSegmentos,
  actividades_clave:historicalActividades,
+ funcionalidades:historicalFuncionalidades,
  terminos_busqueda:[],
  terminos_busqueda_preparado:true
 }));
@@ -231,6 +235,12 @@ try{
  res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG1',nombre:'Comercios Locales',activo:true}});
  assert.equal(res.status,200,JSON.stringify(res.body));
  assert.equal(readsCount('segmentos'),1,'El reintento reutiliza las revisiones recuperadas sin releer Firestore');
+
+ // 4b. Historical `funcionalidades` with global EFEMERIDES rule (no EFEMERIDES doc in Firestore) recovers cleanly
+ res=await req('POST','/superadmin/catalogs/funcionalidades',{item:{funcionalidad_id:'PUBLICIDAD',nombre:'Publicidad Destacada',activo:true}});
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(readsCount('funcionalidades'),1);
+ assert.equal(rows.get('funcionalidades/PUBLICIDAD').nombre,'Publicidad Destacada');
 
  // 5. Drift control on `actividades_clave`: source differs from KV -> rejected 503 CATALOG_SOURCE_DRIFT, 0 writes
  const writesBeforeDrift=calls.filter(x=>x.op==='PATCH'||x.op==='COMMIT_PATCH').length;
