@@ -1,3 +1,9 @@
+## 21/12/2026 — PR #182 · Worker 274 instalable
+
+- Titular autoriza actualizar exclusivamente la identificación interna del Worker de 273 a 274 sobre main vigente `72f34bbe`. Se preservan #181/#183 y demás avances concurrentes. Blob anterior aprobado `f8ca58777442b7e69edaf43d27f5c2cde9ca74c3`; nuevo blob `4d2fe37c41f5e1482609314433e3b6b00bc4438d`. Tres sustituciones únicas: dos encabezados y `WORKER_VERSION`. Comparación inversa exacta confirma identidad de todos los demás bytes. No se relanzan manualmente pruebas aprobadas.
+- Archivo oficial único: `worker/worker.txt`. Pendiente instalar en Cloudflare y cotejar versión 274 y revisión real; el conector disponible no permite escritura. Publicación #182 anterior 50850458713 fallida; diagnóstico 50850458507 aprobado. El fixture de Efemérides corregido posteriormente en #181 y sus controles no deben confundirse con los dos bloqueos de recuperación comercial y baja propia aún registrados.
+- Tras confirmar instalación, publicar exclusivamente Administración, login y commerce-form mediante el publicador vigente, preservando avances concurrentes y corte; ejecutar lote `auditorias/prestaciones-167-lote.json` con sesión autorizada, verificar 69 activas, grupos, sedes y consumos. No ejecutado ni acreditado aún; autorización integral vigente.
+
 ## 21/12/2026 — PR #183 · integración y publicación selectiva autorizadas
 
 - Titular autoriza integrar `2655f344a138146d5d521d1fc6415bfbeeb60fee` y publicar exclusivamente `/plataforma/publicidad-distribucion.js,/plataforma/anunciantes.html,/plataforma/eventos.html,/plataforma/actividades.html`, pese a los tres bloqueos heredados, sin deshabilitar controles. Candidato exacto: [50850989097](https://github.com/liqko/guia-local-dolores/actions/runs/50850989097), navegador job 156947662815: prueba específica OK (18 combinaciones); los otros cuatro grupos aprobados. Puerta 50850988918 y contrato 50850988808 fallidos.
