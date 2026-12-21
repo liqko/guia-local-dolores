@@ -1,3 +1,10 @@
+## 21/12/2026 — PR #182 · Worker 274 comprobado; publicación selectiva
+
+- Worker 274 instalado por titular y cotejado independientemente por lectura del código desplegado en Cloudflare: coincide con el blob oficial `4d2fe37c41f5e1482609314433e3b6b00bc4438d` de `72684249`, salvo salto de línea final del empaquetado. Diagnóstico 50854112913 SUCCESS. No reinstalar.
+- Publicación #182 anterior 50850458713 FAILURE antes de activar Hosting. #181 y #183 ya publicadas por sus flujos independientes (50852480277 y 50852657877 SUCCESS). Se conserva el fixture de Efemérides reparado y todos los cambios concurrentes.
+- Reactivación del publicador existente mediante commit con alcance aislado `administracion.html,login.html,commerce-form.js`. Dado que el conector GitHub no ofrece dispatch del overlay y el workflow anterior prueba un SHA obsoleto, se agrega únicamente una línea de identificación de compatibilidad 274 al encabezado del recurso compartido para disparar el push autorizado; sin cambios funcionales, controles ni workflows. Los controles automáticos obligatorios del publicador mantienen su vigencia; no se relanzan ensayos aprobados manualmente.
+- Lote aún no ejecutado: el navegador conectado sólo permite lectura, no invocaciones administrativas. Tras confirmación de Hosting deberá ejecutarse por el endpoint existente con la sesión GH autorizada, sin exponer credenciales, y comprobar resultados y consumos. No modificar corte. No declarar cierre productivo hasta acreditarlo.
+
 ## 21/12/2026 — PR #182 · Worker 274 instalable
 
 - Titular autoriza actualizar exclusivamente la identificación interna del Worker de 273 a 274 sobre main vigente `72f34bbe`. Se preservan #181/#183 y demás avances concurrentes. Blob anterior aprobado `f8ca58777442b7e69edaf43d27f5c2cde9ca74c3`; nuevo blob `4d2fe37c41f5e1482609314433e3b6b00bc4438d`. Tres sustituciones únicas: dos encabezados y `WORKER_VERSION`. Comparación inversa exacta confirma identidad de todos los demás bytes. No se relanzan manualmente pruebas aprobadas.
