@@ -1,3 +1,8 @@
+## 21/12/2026 — SEO #162 · publicación confirmada
+
+- `recover_seo` ejecutado por el titular sobre `a12a2d07` (incluye integración `22a9a604`), run [50844071357](https://github.com/liqko/guia-local-dolores/actions/runs/50844071357), job 156923557373 SUCCESS. Nueve pruebas SEO aprobadas, cero fallos. Firebase Hosting activó `d1dc2ed128022b33` a las 16:18:33 UTC (13:18 Argentina), anterior `41866094aab8b4a1`. Publicación exclusivamente SEO; demás trabajos de publicación omitidos, sin cambio del Worker ni corte. Registro del publicador: 72 solicitudes, 132038 bytes de carga; coordinador 13 filas leídas y 5 escritas según pasos registrados. No equivalen a factura ni a medición de visitas. No se repitió publicación.
+- Cierre de esta corrección técnica: integrada, probada y desplegada. Falta cotejo independiente de URLs públicas y seguimiento funcional de rastreo, indexación y visibilidad en Google. Mantener control previsto de Search Console; no atribuir indexación a la publicación ni cerrar objetivo SEO comercial. Bloqueos transversales ajenos siguen abiertos.
+
 ## 21/12/2026 — SEO #162 · integración selectiva autorizada
 
 - Titular autorizó expresamente avanzar sin condicionar SEO a los bloqueos ajenos de CI. Integrado en main `22a9a6046360e6b4fc81b3c6eaa9e74c26fbf71e` sobre `60831ae0` mediante traslado exacto de los tres blobs de `df8b1528`: generador SEO, prueba SEO y anclaje de auditoría. Comparación posterior confirma exclusivamente esos tres archivos; no se fusionó la rama completa, no se alteró Worker, interfaces ni controles.
