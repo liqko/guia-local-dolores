@@ -11343,6 +11343,19 @@ async function commercialNotice276(cache,change,syncFixed){
  syncFixed(spec.key,false,packet,rows);
  return {applied:true};
 }
+/** La ausencia confirmada no borra la última revisión conocida. El sello
+ * anterior es un límite inferior de baja, no una fecha nueva inventada.
+ * @param {GLDRecord228|null|undefined} prior @param {{doc:unknown,updateTime?:unknown}} version @param {GLDRecord228} packet
+ */
+function commercialRecoveredPacket276(prior,version,packet){
+ const stamp=sourceStamp119(version.updateTime),live=sourceStamp119(prior?.source_update_time),deleted=sourceStamp119(prior?.source_deleted276);
+ if(version.doc){
+  if(!stamp||stamp<live||stamp<=deleted)throw httpError('La recuperación contradice la revisión comercial vigente.',503);
+  return {...packet,source_update_time:stamp};
+ }
+ const floor=[live,deleted,stamp].sort().at(-1);
+ return {...packet,source_update_time:null,...(floor?{source_deleted276:floor}:{})};
+}
 /** Preparación excepcional, dentro del mismo coordinador y sobre las mismas keys.
  * @param {GLDSyncPorts231} ports
  */
@@ -11358,8 +11371,9 @@ async function recoverCommercial267({db,cache},/** @type {NonNullable<Parameters
    if(version.doc&&!sourceStamp119(version.updateTime))throw httpError('La fuente no devolvió una revisión válida.',503);
    const packet=spec.normalize(version.doc);
    if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw httpError('La revisión comercial no es válida.',503);
+   const complete=commercialRecoveredPacket276(existing,version,packet);
    const rows=await projectCommercialSettings267(cache,spec.key,packet);
-   await cache.put(spec.key,{...packet,source_update_time:version.doc?version.updateTime:null});
+   await cache.put(spec.key,complete);
    syncFixed(spec.key,false,packet,rows);
    recovered++;
    continue;
@@ -20530,14 +20544,15 @@ class GldPublicCache119 {
        const stamp=sourceStamp119(version.updateTime);
        if(version.doc&&!stamp)throw Error('Revisión comercial ausente.');
        const newer=stamp&&(sourceStamp119(prior?.source_update_time)>stamp||sourceStamp119(prior?.source_deleted276)>=stamp);
-       if(!newer){
-        const packet=spec.normalize(version.doc);
-        if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw Error('Revisión comercial inválida.');
-        const rows=await projectCommercialSettings267(cache,spec.key,packet);
-        const complete={...packet,source_update_time:stamp||null};
-        if(!GLD_BUSINESS143.equal(prior,complete))await cache.put(spec.key,complete);
-        syncFixed(spec.key,false,packet,rows);
-       }
+       if(newer&&prior?.source_pending===true)throw httpError('La revisión comercial posterior aún no está confirmada.',503);
+       const packet=spec.normalize(newer?prior:version.doc);
+       if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw Error('Revisión comercial inválida.');
+       // Un recibo superado no sustituye una imagen posterior, pero debe
+       // confirmar todas sus derivaciones antes de cerrar el diario.
+       const complete=newer?prior:commercialRecoveredPacket276(prior,version,packet);
+       const rows=await projectCommercialSettings267(cache,spec.key,packet);
+       if(!GLD_BUSINESS143.equal(prior,complete))await cache.put(spec.key,complete);
+       syncFixed(spec.key,false,packet,rows);
        this.query('DELETE FROM commercial_intent276 WHERE key=?',spec.key);
       }catch{failed=true;}
      }

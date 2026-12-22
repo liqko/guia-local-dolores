@@ -573,6 +573,64 @@ try{
  assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey).length,0,'La preparación resuelve el diario antes de recuperar otras autoridades');
  assert.equal(JSON.parse(values.get(priceKey)).revision,3);
  assert.deepEqual(calls.slice(prepStart).filter(x=>x.c==='planes_precios'&&x.id==='CATALOGO').map(x=>x.op),['PATCH'],'La preparación reutiliza el recibo, sin GET ni escritura duplicada');
+ // La revisión posterior puede estar confirmada en KV, pero no en GH.
+ // Un recibo anterior jamás debe cerrar el diario dejando el fijo pendiente.
+ const commercialAction=async(action,input={})=>{
+  const response=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://city-book-shared.internal/',{method:'POST',body:JSON.stringify({op:'city-book-catalog-action245',action,input,mark:true})}));
+  return response.json();
+ };
+ priceWrites=0;
+ env.GLD_CACHE_KV.put=async function(key,value,...args){
+  if(key===priceKey&&++priceWrites===2)throw Error('Interrupción del PUT confirmado');
+  return priorPut.call(this,key,value,...args);
+ };
+ const supersededStart=calls.length;
+ try{
+  const result=await req('POST','/superadmin/catalogs/prices',{revision:3,cambios_publicidad:{texto_comercial:[{titulo:'Anterior',contenido:'Recibo antiguo'}]}});
+  assert.equal(result.status,503,JSON.stringify(result.body));
+ }finally{env.GLD_CACHE_KV.put=priorPut;}
+ const oldReceipt=JSON.parse(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0].receipt);
+ assert.equal(oldReceipt.doc.revision,4);
+ const latest={...oldReceipt.doc,revision:5,precios:{...oldReceipt.doc.precios,texto_comercial:[{titulo:'Posterior',contenido:'Edición confirmada'}]}};
+ seed('planes_precios','CATALOGO',latest);
+ const latestStamp=rows.get('planes_precios/CATALOGO')._version;
+ fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{
+  const interrupted=await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:latest});
+  assert.equal(interrupted.ok,false,JSON.stringify(interrupted));
+ }finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal(JSON.parse(values.get(priceKey)).revision,5);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,503);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const resumed=await commercialAction('resume-commercial276');
+ assert.equal(resumed.ok,true,JSON.stringify(resumed));
+ const latestFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(latestFixed.status,200,JSON.stringify(latestFixed.body));
+ assert.equal(latestFixed.body.precios.revision,5);
+ assert.deepEqual(latestFixed.body.precios.precios.texto_comercial,latest.precios.texto_comercial);
+ assert.deepEqual(calls.slice(supersededStart).filter(x=>x.c==='planes_precios').map(x=>x.op),['PATCH']);
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey).length,0);
+ // Una creación rechazada antes del commit sobre un documento retirado
+ // deja un diario sin recibo. El GET de ausencia no debe borrar su lápida.
+ rows.delete('planes_precios/CATALOGO');
+ assert.equal((await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:null})).ok,true);
+ const absentBefore=calls.length;
+ failNextWriteFor='planes_precios/CATALOGO';
+ const failedCreate=await req('POST','/superadmin/catalogs/prices',{revision:0,cambios_publicidad:{texto_comercial:[{titulo:'No guardado',contenido:'Alta fallida'}]}});
+ assert.equal(failedCreate.status,503,JSON.stringify(failedCreate.body));
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0].receipt,null);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const absentRecovered=await commercialAction('resume-commercial276');
+ assert.equal(absentRecovered.ok,true,JSON.stringify(absentRecovered));
+ const retiredPacket=JSON.parse(values.get(priceKey));
+ assert.equal(retiredPacket.source_update_time,null);
+ assert.equal(retiredPacket.source_deleted276,latestStamp);
+ assert.equal(retiredPacket.revision,0);
+ assert.equal((await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:latest})).value.applied,false);
+ assert.equal(JSON.parse(values.get(priceKey)).revision,0);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).body.precios.revision,0);
+ assert.deepEqual(calls.slice(absentBefore).filter(x=>x.c==='planes_precios').map(x=>x.op),['GET']);
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;
