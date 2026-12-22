@@ -12345,6 +12345,30 @@ function noticeRecord276(c){
 }
 const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267,...PUBLICATION_RELATIONS267.keys(),...PUBLICATION_RECORDS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
+/** Sólo separar dominios de publicación sin dependencias mutuas. Un pendiente
+ * de identidad, permisos, titularidad, ficha raíz o naturaleza desconocida
+ * conserva la barrera global. Las escrituras ordinarias siguen serializadas.
+ * @param {string} collection @param {string} encoded
+ */
+function privatePendingAffects276(collection,encoded){
+ const groups=[
+  ['eventos','evento_programacion'],
+  ['actividades','actividad_horarios'],
+  ['publicidades','publicidad_media','publicidad_segmentacion','publicidad_estado'],
+  ['promos'],['empleos'],['efemerides_bis'],
+  ['farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes'],
+  ['solicitudes_soporte','solicitudes_soporte_mensajes']
+ ];
+ const group=groups.find(g=>g.includes(collection));
+ if(!group)return true;
+ try{
+  const refs=JSON.parse(encoded);
+  if(!Array.isArray(refs)||!refs.length)return true;
+  return refs.some(ref=>!ref||typeof ref.c!=='string'||ref.role267||ref.status267||ref.assignment||ref.commerce267||!groups.some(g=>g.includes(ref.c))||group.includes(ref.c)||
+   ref.projection267?.sid||ref.projection267?.scopes?.some(scope=>!groups.some(g=>g.includes(scope.c))||group.includes(scope.c)));
+ }catch{return true;}
+}
+
 /** @param {GLDRecord228|null|undefined} row */
 function roleProjection192(/** @type {string} */ c,row){
  if(!row)return null;
@@ -12735,8 +12759,9 @@ class PrivateRoles192 {
  }
  requirePrivate267(/** @type {string} */ c){
   const key=c==='configuracion'?'ready:role-policy267':c==='superadmins'||c==='personal_comercial'?'ready:'+c:c==='suscriptores'||ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)||PUBLICATION_RECORDS267.has(c)?'ready:'+c:'ready:relations192';
-  const found=new Set(this.query("SELECT key FROM gh_roles192_meta WHERE key IN (?,'pending')",key).map(row=>String(Reflect.get(row,'key'))));
-  if(!found.has(key)||found.has('pending'))
+  const found=this.query("SELECT key,value FROM gh_roles192_meta WHERE key IN (?,'pending')",key);
+  const pending=found.find(row=>Reflect.get(row,'key')==='pending');
+  if(!found.some(row=>Reflect.get(row,'key')===key)||pending&&privatePendingAffects276(c,pending.value))
    throw httpError('La copia privada requiere recuperación.',503);
  }
  /** Proyectar únicamente los ámbitos afectados después de confirmar todos los hijos.
