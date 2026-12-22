@@ -548,6 +548,31 @@ try{
   await roleCommand({kind:'commitPatches',entries:[{collection,id,remove:true,options:{updateTime:rows.get(collection+'/'+id)._version}}]});
   assert.deepEqual(calls.slice(start).map(r=>[r.op,r.id,!!r.pre?.updateTime]),[id,...expected].map(key=>['DELETE',key,true]));
  }
+ // La preparación automática puede llegar antes de la alarma del diario.
+ // Interrumpir el segundo PUT del precio, después del recibo y antes de
+ // confirmar la copia comercial, para distinguir recuperación de relectura.
+ const prepStart=calls.length;
+ const priorPut=env.GLD_CACHE_KV.put;
+ let priceWrites=0;
+ env.GLD_CACHE_KV.put=async function(key,value,...args){
+  if(key===priceKey&&++priceWrites===2)throw Error('Interrupción del PUT confirmado');
+  return priorPut.call(this,key,value,...args);
+ };
+ const prepPayload={revision:2,cambios_publicidad:{texto_comercial:[{titulo:'Preparación automática',contenido:'Recibo confirmado'}]}};
+ try{
+  const result=await req('POST','/superadmin/catalogs/prices',prepPayload);
+  assert.equal(result.status,503,JSON.stringify(result.body));
+ }finally{env.GLD_CACHE_KV.put=priorPut;}
+ assert.equal(rows.get('planes_precios/CATALOGO').revision,3);
+ assert.equal(JSON.parse(values.get(priceKey)).source_pending,true);
+ const pendingReceipt=sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0];
+ assert.equal(JSON.parse(pendingReceipt.receipt).doc.revision,3);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const prepareResponse=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://city-book-shared.internal/',{method:'POST',body:JSON.stringify({op:'city-book-catalog-action245',action:'prepare-commercial276',input:{},mark:true})}));
+ await prepareResponse.json();
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey).length,0,'La preparación resuelve el diario antes de recuperar otras autoridades');
+ assert.equal(JSON.parse(values.get(priceKey)).revision,3);
+ assert.deepEqual(calls.slice(prepStart).filter(x=>x.c==='planes_precios'&&x.id==='CATALOGO').map(x=>x.op),['PATCH'],'La preparación reutiliza el recibo, sin GET ni escritura duplicada');
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;

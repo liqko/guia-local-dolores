@@ -20174,35 +20174,40 @@ class GldPublicCache119 {
     /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
     const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     commercialWriter276.set(report,this);
+    // Resolver primero el diario de escrituras, incluso cuando la preparación
+    // comercial se inicia antes de la alarma de recuperación.
+    const resumeCommercialIntents276=async()=>{
+     commercialJournal276(this);
+     let failed=false;
+     for(const intent of this.query('SELECT key AS name,receipt AS value FROM commercial_intent276')){
+      const spec=commercialSpecs276().find(s=>s.key===intent.name);
+      if(!spec){failed=true;continue;}
+      try{
+       const prior=await cache.get(spec.key);
+       const version=intent.value?JSON.parse(intent.value):await db.getVersioned(spec.collection,spec.id);
+       const stamp=sourceStamp119(version.updateTime);
+       if(version.doc&&!stamp)throw Error('Revisión comercial ausente.');
+       const newer=stamp&&(sourceStamp119(prior?.source_update_time)>stamp||sourceStamp119(prior?.source_deleted276)>=stamp);
+       if(!newer){
+        const packet=spec.normalize(version.doc);
+        if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw Error('Revisión comercial inválida.');
+        const rows=await projectCommercialSettings267(cache,spec.key,packet);
+        const complete={...packet,source_update_time:stamp||null};
+        if(!GLD_BUSINESS143.equal(prior,complete))await cache.put(spec.key,complete);
+        syncFixed(spec.key,false,packet,rows);
+       }
+       this.query('DELETE FROM commercial_intent276 WHERE key=?',spec.key);
+      }catch{failed=true;}
+     }
+     if(failed)throw httpError('Quedan guardados comerciales por confirmar.',503);
+    };
     switch(body.action){
      case 'resume-commercial276':{
-      commercialJournal276(this);
       if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
       const more=seedPrivateBackups276((sql,...args)=>this.query(sql,...args),false,false);
       const retry=await flushIndexes276((sql,...args)=>this.query(sql,...args),this.env,report);
       value={retry:more||retry};
-      let failed=false;
-      for(const intent of this.query('SELECT key AS name,receipt AS value FROM commercial_intent276')){
-       const spec=commercialSpecs276().find(s=>s.key===intent.name);
-       if(!spec){failed=true;continue;}
-       try{
-        const prior=await cache.get(spec.key);
-        const version=intent.value?JSON.parse(intent.value):await db.getVersioned(spec.collection,spec.id);
-        const stamp=sourceStamp119(version.updateTime);
-        if(version.doc&&!stamp)throw Error('Revisión comercial ausente.');
-        const newer=stamp&&(sourceStamp119(prior?.source_update_time)>stamp||sourceStamp119(prior?.source_deleted276)>=stamp);
-        if(!newer){
-         const packet=spec.normalize(version.doc);
-         if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw Error('Revisión comercial inválida.');
-         const rows=await projectCommercialSettings267(cache,spec.key,packet);
-         const complete={...packet,source_update_time:stamp||null};
-         if(!GLD_BUSINESS143.equal(prior,complete))await cache.put(spec.key,complete);
-         syncFixed(spec.key,false,packet,rows);
-        }
-        this.query('DELETE FROM commercial_intent276 WHERE key=?',spec.key);
-       }catch{failed=true;}
-      }
-      if(failed)throw httpError('Quedan guardados comerciales por confirmar.',503);
+      await resumeCommercialIntents276();
       break;
      }
      case 'modular-notice276':value=await modularNotice276(cache,input);break;
@@ -20239,6 +20244,7 @@ class GldPublicCache119 {
       if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
       if(await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
       seedPrivateBackups276((sql,...args)=>this.query(sql,...args),false,true);
+      await resumeCommercialIntents276();
       value=await recoverCommercial267({db,cache},syncFixed);
       value.private_recovery=await roleActor192(scoped,{kind:'commerce267',action:'recover',input:{}});
       break;
