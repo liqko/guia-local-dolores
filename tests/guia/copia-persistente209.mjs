@@ -393,6 +393,7 @@ try{
  };
  const removeLocalChild=()=>rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-X'");
  removeLocalChild();
+ rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_meta WHERE key='farmacias_ciclo_sedes/F-X'");
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  const listBeforeRestore=allOperations.length;
  const privateList=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value:'C-X',limit:501})}));
@@ -400,6 +401,7 @@ try{
  assert.equal((await privateList.json()).value[0].sede_id,'SED-X','Un listado no puede certificar una ausencia causada por pérdida local');
  assert.equal(allOperations.length,listBeforeRestore);
  assert.equal((await privateChild()).sede_id,'SED-X');
+ assert.equal([...rolesActor.state.storage.sql.exec("SELECT value FROM gh_roles192_meta WHERE key='farmacias_ciclo_sedes/F-X'")][0].value,'2026-12-21T16:40:00.000000012Z'.replace('2026-12-21T16:40:00',new Date(instant(12).seconds*1000).toISOString().slice(0,19)));
  seed('farmacias_ciclo_sedes','F-X',{...externalChild,_version:new Date(instant(12).seconds*1000).toISOString().slice(0,19)+'.000000012Z'});
  loseCascade=true;
  await assert.rejects(notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing),/503/);
@@ -415,15 +417,16 @@ try{
  assert.equal(await privateChild(),null);assert.deepEqual((await projectedCycle()).participantes,[]);
  await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,41,42));
  assert.equal((await privateChild()).sede_id,'SED-X');assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
- assert.deepEqual(allOperations.slice(externalStart),['DELETE','GET'].map(op=>({op,c:'farmacias_ciclo_sedes',id:'F-X'})),'Una sola baja y una comprobación excepcional tras respuesta perdida');
+ assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Una sola baja de hijo con cerco de padre y comprobación excepcional tras respuesta perdida');
  const favorite={id:'FV',suscriptor_id:'S',anunciante_id:'A'};
  await notify('suscriptor_favoritos','FV',missing,snapshot(favorite,50,50));
  seed('suscriptor_favoritos','FV',{...favorite,_version:new Date(instant(50).seconds*1000).toISOString().slice(0,19)+'.000000050Z'});
+ rows.delete('suscriptores/S');
  const beforeClose=allOperations.length;
  await accountNotice(changed,missing);
  await accountNotice(changed,missing);
  assert.equal(rows.has('suscriptor_favoritos/FV'),false);
- assert.deepEqual(allOperations.slice(beforeClose),[{op:'DELETE',c:'suscriptor_favoritos',id:'FV'}]);
+ assert.deepEqual(allOperations.slice(beforeClose),[{op:'DELETE',c:'suscriptor_favoritos',id:'FV'},{op:'DELETE',c:'suscriptores',id:'S'}]);
  // Retirar una ficha independiente, sin tocar los derechos ni las demás fichas.
  const bRoot=rows.get('anunciantes/B');
  const bSite={id:'B-SITE',sede_id:'B-SITE',anunciante_id:'B',ciudad_id:'D',nombre_sede:'Sede B',activo:true};
@@ -433,16 +436,29 @@ try{
   seed(collection,id,{...data,_version:exact(n)});
   await notify(collection,id,missing,snapshot(data,n,n));
  }
+ // La raíz ya se recreó antes de que se procese su baja anterior.
+ const recreatedB={...bRoot,nombre:'Cuenta recreada'};
+ seed('anunciantes','B',{...recreatedB,_version:exact(65)});
+ const raceStart=allOperations.length;
+ await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ assert.deepEqual(allOperations.slice(raceStart),[{op:'GET',c:'anunciantes',id:'B'}],'El conflicto sólo verifica la raíz; no borra hijos');
+ for(const key of ['anunciantes/B','anunciantes_administracion/B','anunciantes_sedes/B-SITE','promos/B-PROMO','suscriptor_anunciante/RB'])assert.ok(rows.has(key));
+ await notify('anunciantes','B',missing,snapshot(recreatedB,65,65));
+ const bMaster=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:B').fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'B'})}));
+ assert.equal(bMaster.status,200);assert.equal((await bMaster.json()).response.advertiser.datos.nombre,'Cuenta recreada');
+ const oldRace=allOperations.length;
+ await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ assert.equal(allOperations.length,oldRace,'La baja obsoleta no vuelve a bloquear la generación nueva');
  rows.delete('anunciantes/B');
  const closeStart=allOperations.length;
- await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ await notify('anunciantes','B',snapshot(recreatedB,65,65),missing);
  for(const key of ['anunciantes_administracion/B','anunciantes_sedes/B-SITE','promos/B-PROMO','suscriptor_anunciante/RB'])
   assert.equal(rows.has(key),false,'Dependencia no retirada: '+key);
  assert.ok(rows.has('anunciantes/A'));assert.ok(rows.has('anunciantes_administracion/A'));
  const deletes=allOperations.slice(closeStart);
  assert.equal(deletes.filter(x=>x.op==='DELETE'&&x.c==='anunciantes'&&x.id==='B').length,1,'Cerco de ausencia en el commit de hijos');
  const duplicateStart=allOperations.length;
- await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ await notify('anunciantes','B',snapshot(recreatedB,65,65),missing);
  assert.equal(allOperations.length,duplicateStart);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');

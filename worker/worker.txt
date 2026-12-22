@@ -10274,28 +10274,28 @@ async function applyFirestoreNotice276(event,env){
   if(advertiser&&doc?.anunciante_id&&doc.anunciante_id!==id)return new Response(null,{status:422});
   const masterCommand={op:'commerce-master-update209',aid:id,changes:[{c,id,row:doc,stamp267:stamp}]};
   const roleCommand={kind:'notice276',collection:c,id,stamp,row:doc,created:event.created,credentialChanged:event.credentialChanged===true,verifier:event.verifier};
-  // Una raíz recreada debe establecer su generación antes de que lleguen
-  // sus nuevos hijos; el maestro sigue exigiendo administración confirmada.
-  if(advertiser&&doc)await roleActor192(env,roleCommand);
-  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,roleCommand);
+  // Resolver primero la autoridad privada. Un conflicto de recreación no
+  // puede publicar una lápida de raíz ni impedir el siguiente aviso.
+  const related=await roleActor192(env,roleCommand);
+  const superseded=related.superseded===true;
+  const change=advertiser&&!superseded?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):related;
   if(!change.applied){
-   if(advertiser&&doc)await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
-   return Response.json(change);
+   if(advertiser&&!superseded)await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
+   return Response.json({applied:false});
   }
-  const related=advertiser&&!doc?await roleActor192(env,roleCommand):change;
   const removedChildren=related.children276||[];
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
   noteSource119(env,c,id,doc||before,stamp);
   // Una baja física lleva el updateTime de la imagen anterior, no uno nuevo.
-  if(!doc){let deleted=noticeDeletedRoots276.get(report);if(!deleted)noticeDeletedRoots276.set(report,deleted=new Map());deleted.set(c+'/'+id,stamp);}
-  if(c==='anunciantes_sedes'&&!doc){
+  if(!doc&&!superseded){let deleted=noticeDeletedRoots276.get(report);if(!deleted)noticeDeletedRoots276.set(report,deleted=new Map());deleted.set(c+'/'+id,stamp);}
+  if(c==='anunciantes_sedes'&&!doc&&!superseded){
    const aid=String((change.previous||before)?.anunciante_id||'');
    if(aid)guideDependencyRemovals276.set(report,new Map([[aid,new Set([id])]]));
   }
   const db=withPanelCacheV48({...roleSourceDb192(createDb(env),env),subscriberRelations:async sid=>(await roleActor192(env,{kind:'read-relations',sid})).rows},env,report);
-  if(advertiser)noticeMaster276.set(report,change.master);
-  if(c==='suscriptores'){
+  if(advertiser&&!superseded)noticeMaster276.set(report,change.master);
+  if(c==='suscriptores'&&!superseded){
    if(!doc)await favoriteProjectionCommand(env,id,{action:'invalidate',deleted:true});
    await dailySubscribers195(env,'sync-subscriber',undefined,{sid:id,row:doc?rowOf(doc):null,stamp,removed276:!doc});
   }
@@ -10304,8 +10304,10 @@ async function applyFirestoreNotice276(event,env){
     await favoriteProjectionCommand(env,sid,{action:'notice276',id,stamp,row:doc?.suscriptor_id===sid?doc:null});
    }
   }
-  db.repairPanelGuide132(c,id,change.previous||before,doc);
+  if(!superseded)db.repairPanelGuide132(c,id,change.previous||before,doc);
   for(const child of removedChildren){
+   if(superseded&&child.collection==='suscriptor_favoritos'&&child.row.suscriptor_id)
+    await favoriteProjectionCommand(env,String(child.row.suscriptor_id),{action:'notice276',id:child.id,stamp:child.stamp,row:null});
    noteSource119(env,child.collection,child.id,child.row,child.stamp);
    db.repairPanelGuide132(child.collection,child.id,child.row,null);
    if(PUBLICATION_COLLECTIONS.has(child.collection)||child.collection==='farmacias_ciclos'){
@@ -10314,8 +10316,12 @@ async function applyFirestoreNotice276(event,env){
    }
   }
   await db.flushLoginCache();
-  await projectNotice276(env,db,c,id,change.previous||before,doc,change.master,removedChildren);
-  if(advertiser&&!doc){
+  if(!superseded)await projectNotice276(env,db,c,id,change.previous||before,doc,change.master,removedChildren);
+  if(superseded){
+   for(const child of removedChildren)
+    if(child.collection!=='farmacias_ciclo_sedes'&&(GUIDE_SOURCE132.has(child.collection)||PUBLICATION_RELATIONS267.has(child.collection)||PUBLICATION_COLLECTIONS.has(child.collection)||child.collection==='farmacias_ciclos'))
+     await projectNotice276(env,db,child.collection,child.id,child.row,null,null,removedChildren);
+  }else if(advertiser&&!doc){
    for(const child of removedChildren)if(PUBLICATION_COLLECTIONS.has(child.collection)||child.collection==='farmacias_ciclos')
     await projectNotice276(env,db,child.collection,child.id,child.row,null,null,removedChildren);
   }
@@ -10323,7 +10329,7 @@ async function applyFirestoreNotice276(event,env){
    const cycles=new Map(),removedCycles=new Set(removedChildren.filter(x=>x.collection==='farmacias_ciclos').map(x=>x.id));
    for(const child of removedChildren.filter(x=>x.collection==='farmacias_ciclo_sedes')){
     const cycleId=String(child.row.ciclo_id||''),siteId=String(child.row.sede_id||'');
-    if(cycleId&&siteId&&!removedCycles.has(cycleId)&&!(c==='farmacias_ciclos'&&cycleId===id)){
+    if(cycleId&&siteId&&!removedCycles.has(cycleId)&&!(c==='farmacias_ciclos'&&cycleId===id&&!superseded)){
      if(!cycles.has(cycleId))cycles.set(cycleId,new Set());
      cycles.get(cycleId).add(siteId);
     }
@@ -10333,7 +10339,7 @@ async function applyFirestoreNotice276(event,env){
   }
   if(related.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:related.scopes});
   await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
-  if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
+  if(advertiser&&!superseded)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
   return Response.json({applied:true});
  }
  const cache=createCache(env);
@@ -12685,15 +12691,25 @@ class PrivateRoles192 {
  /** @param {string} c @param {string} id @param {GLDReport228} report */
  async restoreData276(c,id,report){
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
-  const fence=this.query("SELECT b.digest AS value FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN ('pending',?))",c,id,'notice276/'+c+'/'+id)[0];
+  const key=c+'/'+id;
+  const fence=this.query("SELECT b.digest AS value,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND (m.key IS NULL OR m.value=b.stamp) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN ('pending',?,?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.deleted')=1)",c,id,'notice276/'+key,'cascade276/'+key,'farm-generation276/'+key)[0];
   if(!fence)return;
-  const name='private:backup:v276:record:'+await publicationBodyDigest232(c+'/'+id);
+  const stamp=sourceStamp119(Reflect.get(fence,'stamp'));
+  if(!stamp)throw httpError('El respaldo no confirma una revisión vigente.',503);
+  const name='private:backup:v276:record:'+await publicationBodyDigest232(key);
   const encoded=await openPrivate276(this.env,report,name,fence.value);
   if(!encoded)throw httpError('El respaldo privado no corresponde a la revisión vigente.',503);
   const doc=JSON.parse(encoded);
   if(!doc||doc.id&&doc.id!==id||Object.hasOwn(doc,'clave'))throw httpError('El respaldo privado no es válido.',503);
-  // El actor de roles mantiene la cola durante la comprobación y el INSERT.
-  this.query("INSERT OR IGNORE INTO gh_roles192_rows(collection,id,value) SELECT b.collection,b.id,? FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest=?",encoded,c,id,fence.value);
+  const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
+  if(stored&&stored.value!==encoded)throw httpError('El registro local contradice el respaldo vigente.',503);
+  // El manifiesto confirmado permanece en SQLite cuando se pierden la fila
+  // y su revisión. Las dos se restauran juntas bajo la cola de roles.
+  // Una baja elimina el manifiesto en la misma transacción; KV solo no basta.
+  this.state.storage.transactionSync(()=>{
+   this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
+   this.query("INSERT OR IGNORE INTO gh_roles192_rows(collection,id,value) SELECT b.collection,b.id,? FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest=?",encoded,c,id,fence.value);
+  });
  }
  /** Recuperar filas perdidas antes de certificar un listado o una baja.
   * La ausencia de una fila respaldada no prueba la baja de su fuente.
@@ -12701,11 +12717,11 @@ class PrivateRoles192 {
   */
  async restoreMissingData276(c,report){
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
-  const missing=this.query("SELECT b.id AS id FROM role_backup276 b LEFT JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id WHERE b.collection=? AND r.id IS NULL ORDER BY b.id LIMIT 9",c);
+  const missing=this.query("SELECT b.id AS id FROM role_backup276 b LEFT JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND (r.id IS NULL OR m.key IS NULL) ORDER BY b.id LIMIT 9",c);
   for(const item of missing.slice(0,8)){
    const id=String(Reflect.get(item,'id'));
    await this.restoreData276(c,id,report);
-   if(!this.query('SELECT id FROM gh_roles192_rows WHERE collection=? AND id=?',c,id).length)
+   if(!this.query("SELECT r.id FROM gh_roles192_rows r JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=? AND r.value<>'null'",c,id).length)
     throw httpError('La autoridad privada tiene un respaldo sin vigencia confirmada.',503);
   }
   if(missing.length>8)throw httpError('La restauración privada continúa por lotes.',503);
@@ -12744,6 +12760,7 @@ class PrivateRoles192 {
   if(stamp){
    this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
    this.farmGeneration276(c,id,row,stamp,created276);
+   if(row&&privateData276(c))this.query('UPDATE role_backup276 SET stamp=? WHERE collection=? AND id=? AND digest IS NOT NULL AND stamp<>?',stamp,c,id,stamp);
   }else if(row)throw httpError('Falta confirmar la revisión privada de '+c+'.',503);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
  }
@@ -12778,7 +12795,11 @@ class PrivateRoles192 {
    for(const row of rows){
     const id=String(row.id);stale.delete(id);this.put(c,id,row);this.revision267(c,id,env);
    }
-   for(const id of stale){this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);}
+   for(const id of stale){
+    this.query('DELETE FROM role_backup276 WHERE collection=? AND id=?',c,id);
+    this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);
+    this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);
+   }
   });
   return true;
  }
@@ -12908,9 +12929,10 @@ class PrivateRoles192 {
     // Nunca repetir la escritura ni releer el origen en este caso.
     const current=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',ref.c+'/'+ref.id)[0];
     const currentStamp=sourceStamp119(current?.value);
-    if(currentStamp>ref.confirmed276.stamp){
-     const saved=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
-     row=saved?JSON.parse(saved.value):null;
+    const saved=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
+    if(currentStamp>ref.confirmed276.stamp||currentStamp===ref.confirmed276.stamp&&saved?.value==='null'){
+     if(!saved)throw httpError('Falta la fila de la revisión privada más reciente.',503);
+     row=JSON.parse(saved.value);
      noteSource119(env,ref.c,ref.id,row,currentStamp);
     }else{
      row=ref.confirmed276.doc;
@@ -13132,18 +13154,25 @@ class PrivateRoles192 {
     return {done:true};
    }
    if(c!=='anunciantes')this.requirePrivate267(c);
-   const hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
+   const queued=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',pending)[0];
+   const saved=queued&&JSON.parse(queued.value);
+   if(saved?.token===token)return saved;
+   const obsolete=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','superseded276/'+key)[0]?.value;
+   if(obsolete&&token<=obsolete)return {applied:false,superseded:true};
+   let hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
+   if(!hit&&privateData276(c)){
+    await this.restoreData276(c,id,env.__gldRequestReport119);
+    hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
+    if(!hit&&this.query('SELECT id FROM role_backup276 WHERE collection=? AND id=?',c,id).length)
+     throw httpError('El registro anterior requiere restauración antes de aplicar el aviso.',503);
+   }
    const previous=hit?JSON.parse(hit.value):null;
    const status=c==='suscriptores'?this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+id)[0]:null;
    const prior=sourceStamp119(status?JSON.parse(status.value).updateTime:this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0]?.value);
    if(prior){
     const cursor=prior+(previous?'W':'Z');
-    if(token<cursor)return {applied:false};
-    if(token===cursor){
-     const retry=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',pending)[0];
-     const saved=retry&&JSON.parse(retry.value);
-     return saved?.token===token?saved:{applied:false};
-    }
+    if(token<cursor)return {applied:false,superseded:true};
+    if(token===cursor)return {applied:false};
    }
    const owner=PUBLICATION_RELATIONS267.get(c);
    if(row&&c!=='anunciantes'){
@@ -13203,7 +13232,6 @@ class PrivateRoles192 {
    if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c))
     edges.push(['farmacias_ciclo_sedes',c==='anunciantes_sedes'?'sede_id':'ciclo_id']);
    if(!row&&c==='suscriptores'){
-    if(!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
     for(const member of ACCOUNT_MEMBERS267)edges.push([member,'suscriptor_id']);
    }
    const seenChildren276=new Set();
@@ -13233,36 +13261,81 @@ class PrivateRoles192 {
    const intent='cascade276/'+key;
    if(new TextEncoder().encode(JSON.stringify(children)).length>1000000)
     throw httpError('La baja requiere una capacidad mayor de diario privado.',503);
-   if(c==='anunciantes'&&!row){
-    for(const sid of new Set(children.filter(x=>x.collection==='suscriptor_anunciante').map(x=>String(x.row.suscriptor_id||'')).filter(Boolean)))
-     if(!(await subscriberSessionState(env,sid)).deleted)await revokeSubscriberSessions(env,sid);
-   }
+   let superseded=false;
+   /** @type {typeof children} */
+   const removed=[];
    if(edges.length){
     const uncertain=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',intent)[0];
+    /** @type {Map<string,string>} */
+    const attempted=new Map();
+    if(uncertain){
+     // Compatibilidad con el diario anterior, que guardaba sólo el token.
+     if(uncertain.value===token)for(const child of children)attempted.set(child.collection+'/'+child.id,child.stamp);
+     else{
+      const stored=JSON.parse(uncertain.value);
+      if(stored.token!==token||!Array.isArray(stored.attempted))throw httpError('Hay otra baja pendiente.',503);
+      for(const pair of stored.attempted)attempted.set(pair[0],pair[1]);
+     }
+    }
+    const recreated=async()=>{
+     const live=await db.getVersioned(c,id);
+     if(!live.doc)return false;
+     const revision=sourceStamp119(live.updateTime);
+     if(!revision||live.doc.id&&live.doc.id!==id||revision<=stamp)throw httpError('La baja no coincide con la generación vigente.',503);
+     return true;
+    };
+    // Sólo un resultado incierto o un conflicto confirmado autorizan
+    // contrastar el origen. El camino normal conserva el commit condicionado.
+    if(uncertain)superseded=await recreated();
     const batch=[];
     for(const child of children){
-     if(uncertain){
-      // La respuesta pudo perderse después de confirmar. Sólo en ese caso
-      // contrastar la fila y nunca sustituir su precondición por otra nueva.
+     const ref=child.collection+'/'+child.id;
+     if(attempted.get(ref)===child.stamp){
       const live=await db.getVersioned(child.collection,child.id);
-      if(!live.doc)continue;
-      if(sourceStamp119(live.updateTime)!==child.stamp)throw httpError('La dependencia cambió. Se espera su aviso.',503);
+      if(!live.doc){removed.push(child);continue;}
+      if(!superseded&&sourceStamp119(live.updateTime)!==child.stamp)throw httpError('La dependencia cambió. Se espera su aviso.',503);
      }
-     batch.push({collection:child.collection,id:child.id,before:child.row,confirmedBefore267:true,remove:true,options:{updateTime:child.stamp}});
+     if(!superseded)batch.push(child);
     }
-    if(batch.length){
-     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,token);
-     const size=c==='anunciantes'?499:500;
-     for(let start=0;start<batch.length;start+=size){
-      /** @type {GLDSourceMutation231[]} */
-      const entries=batch.slice(start,start+size);
-      // Una baja de raíz externa sólo autoriza quitar hijos mientras la
-      // raíz siga ausente. La precondición del mismo commit impide borrar
-      // dependencias de una ficha recreada concurrentemente.
-      if(c==='anunciantes')entries.push({collection:c,id,before:null,confirmedBefore267:true,remove:true,options:{mustNotExist:true}});
-      await db.commitPatches(entries);
+    if(!superseded&&c==='anunciantes'){
+     for(const sid of new Set(children.filter(x=>x.collection==='suscriptor_anunciante').map(x=>String(x.row.suscriptor_id||'')).filter(Boolean)))
+      if(!(await subscriberSessionState(env,sid)).deleted)await revokeSubscriberSessions(env,sid);
+    }
+    for(let start=0;!superseded&&start<batch.length;start+=499){
+     const group=batch.slice(start,start+499);
+     for(const child of group)attempted.set(child.collection+'/'+child.id,child.stamp);
+     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,JSON.stringify({token,attempted:[...attempted]}));
+     /** @type {GLDSourceMutation231[]} */
+     const entries=group.map(child=>({collection:child.collection,id:child.id,before:child.row,confirmedBefore267:true,remove:true,options:{updateTime:child.stamp}}));
+     // La ausencia del padre pertenece al mismo commit que cada baja de hijo.
+     // No hay una ventana entre verificar la raíz y eliminar sus dependencias.
+     entries.push({collection:c,id,before:null,confirmedBefore267:true,remove:true,options:{mustNotExist:true}});
+     try{await db.commitPatches(entries);removed.push(...group);}
+     catch(error){
+      if(errorStatus227(error)!==409||!await recreated())throw error;
+      superseded=true;
      }
     }
+   }
+   if(c==='suscriptores'&&!row&&!superseded&&!(await subscriberSessionState(env,id)).deleted)
+    await revokeSubscriberSessions(env,id,{deleted:true});
+   if(superseded){
+    // Una recreación confirmada hace obsoleta la baja de raíz, no los hijos
+    // ya eliminados por commits anteriores. Conservar sus derivaciones.
+    if(c==='anunciantes')for(const sid of new Set(removed.filter(x=>x.collection==='suscriptor_anunciante').map(x=>String(x.row.suscriptor_id||'')).filter(Boolean)))
+     if(!(await subscriberSessionState(env,sid)).deleted)await revokeSubscriberSessions(env,sid);
+    const result={applied:removed.length>0,superseded:true,token,previous,scopes:[],children276:removed};
+    this.state.storage.transactionSync(()=>{
+     for(const child of removed){
+      this.put(child.collection,child.id,null);
+      this.farmGeneration276(child.collection,child.id,null,child.stamp,null);
+     }
+     this.farmGeneration276(c,id,null,stamp,null);
+     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','superseded276/'+key,token);
+     this.query('DELETE FROM gh_roles192_meta WHERE key=?',intent);
+     if(removed.length)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',pending,JSON.stringify(result));
+    });
+    return result;
    }
    noteSource119(env,c,id,row||previous,stamp);
    if(c==='suscriptores'){
@@ -13344,10 +13417,10 @@ class PrivateRoles192 {
    for(const id of ids){
     const read=()=>this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
     let row=read();
-    if(!row&&privateData276(c)){
+    if((!row||row.value!=='null'&&!sourceStamp119(Reflect.get(row,'stamp')))&&privateData276(c)){
      await this.restoreData276(c,id,env.__gldRequestReport119);
      row=read();
-     if(!row&&this.query('SELECT id FROM role_backup276 WHERE collection=? AND id=?',c,id).length)
+     if((!row||!sourceStamp119(Reflect.get(row,'stamp')))&&this.query('SELECT id FROM role_backup276 WHERE collection=? AND id=?',c,id).length)
       throw httpError('La fila privada requiere restauración confirmada.',503);
     }
     if(!row||row.value==='null'){
@@ -13703,7 +13776,8 @@ class PrivateRoles192 {
   // ni imágenes de autenticación. El diario preexistente conserva el alcance.
   const receipts=refs.map(ref=>{
    if(!(ref.publication267||ref.commerce267||SUPPORT_SOURCE267.has(ref.c))||ref.guardOnly267)return ref;
-   const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);
+   const report=env.__gldRequestReport119,key=ref.c+'/'+ref.id;
+   const stamp=sourceStamp119(Object.hasOwn(inboxTypes267,ref.c)?report&&exactProfile267.get(report)?.[key]:report?.source_versions119?.[key]);
    if(!stamp)return ref;
    let doc;
    if(body.kind==='commitPatches'){
