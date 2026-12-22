@@ -21036,6 +21036,95 @@ function validGhDetail232(detail,aid=''){
  }
  return true;
 }
+
+/** Respaldo independiente de proyecciones privadas, nunca autoridad de acceso.
+ * El manifiesto queda en SQLite junto a la imagen vigente; KV sólo contiene
+ * su copia cifrada. Una réplica anterior o un manifiesto ausente no autorizan
+ * restaurar. No se consulta KV en lecturas ordinarias con copia íntegra.
+ * @param {GldPublicCache119} actor
+ */
+function privateBackupTable276(actor){
+ actor.query('CREATE TABLE IF NOT EXISTS private_backup276(kind TEXT PRIMARY KEY,value TEXT NOT NULL)');
+}
+/** @param {GldPublicCache119} actor @param {string} kind */
+function privateBackupFence276(actor,kind){
+ privateBackupTable276(actor);
+ const row=actor.query('SELECT value FROM private_backup276 WHERE kind=?',kind)[0];
+ if(!row)return null;
+ try{return JSON.parse(row.value);}catch{return null;}
+}
+/** @param {GldPublicCache119} actor @param {string} kind */
+function invalidatePrivateBackup276(actor,kind){
+ privateBackupTable276(actor);
+ actor.query('DELETE FROM private_backup276 WHERE kind=?',kind);
+}
+/** @param {string} s */
+function backupBytes276(s){
+ const bin=atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'='));
+ return Uint8Array.from(bin,x=>x.charCodeAt(0));
+}
+/** @param {GLDActorEnvironment231} env */
+async function privateBackupKey276(env){
+ const secret=String(env.SERVER_SECRET||'');
+ if(!secret)throw Error('Falta la clave de respaldo privado.');
+ const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'HKDF',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('Guia Local private backup 276'),info:new TextEncoder().encode('private projections only')},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+/** @param {GldPublicCache119} actor @param {'master'|'detail'} kind @param {string} aid @param {string} encoded @param {GLDReport228} report @param {()=>void} write */
+async function persistPrivateBackup276(actor,kind,aid,encoded,report,write){
+ const digest=await publicationBodyDigest232(encoded);
+ const prior=privateBackupFence276(actor,kind);
+ const pending={aid,digest,ready:false};
+ actor.state.storage.transactionSync(()=>{
+  write();
+  if(prior?.aid!==aid||prior.digest!==digest||prior.ready!==true)
+   actor.query('INSERT OR REPLACE INTO private_backup276(kind,value) VALUES(?,?)',kind,JSON.stringify(pending));
+ });
+ if(prior?.aid===aid&&prior.digest===digest&&prior.ready===true)return;
+ try{
+  const key=await privateBackupKey276(actor.env),iv=crypto.getRandomValues(new Uint8Array(12)),name='private:backup:v276:'+kind+':'+aid;
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(name+':'+digest)},key,new TextEncoder().encode(encoded));
+  const kv=observeKv117(actor.env,report).GLD_CACHE_KV;
+  await kv.put(name,JSON.stringify({digest,iv:b642(iv),cipher:b642(new Uint8Array(data))}));
+  actor.query('UPDATE private_backup276 SET value=? WHERE kind=? AND value=?',JSON.stringify({...pending,ready:true}),kind,JSON.stringify(pending));
+ }catch(error){
+  // Una copia vigente ya confirmada no se revierte por cuota del respaldo.
+  // La misma preparación durable reintenta exclusivamente este componente.
+  await actor.requestCommercePreparation209(aid,kind==='detail');
+  throw error;
+ }
+}
+/** @param {GldPublicCache119} actor @param {'master'|'detail'} kind @param {string} aid @param {GLDReport228} report */
+async function restorePrivateBackup276(actor,kind,aid,report){
+ const fence=privateBackupFence276(actor,kind);
+ if(fence?.aid!==aid||fence.ready!==true||!/^[a-f0-9]{64}$/.test(fence.digest))return null;
+ if(await actor.pendingRecovery268())return null;
+ if(kind==='detail'){
+  // Un cambio de titularidad, permiso o cualquier dependencia invalida
+  // el respaldo antes de iniciar una nueva preparación del detalle.
+  if(actor.commercePreparation209===undefined)actor.commercePreparation209=await actor.state.storage.get('commerce-preparation209')||null;
+  if(actor.commercePreparation209?.adminDetail)return null;
+ }
+ try{
+  const name='private:backup:v276:'+kind+':'+aid,kv=observeKv117(actor.env,report).GLD_CACHE_KV;
+  const raw=await kv.get(name);
+  if(!raw)return null;
+  const packet=JSON.parse(raw);
+  if(packet.digest!==fence.digest)return null;
+  const key=await privateBackupKey276(actor.env);
+  const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:backupBytes276(packet.iv),additionalData:new TextEncoder().encode(name+':'+fence.digest)},key,backupBytes276(packet.cipher));
+  const encoded=new TextDecoder().decode(data);
+  if(await publicationBodyDigest232(encoded)!==fence.digest)return null;
+  const restored=JSON.parse(encoded);
+  if(kind==='master'?!validCommerceMaster268(restored,aid):!validGhDetail232(restored,aid))return null;
+  const current=privateBackupFence276(actor,kind);
+  if(current?.digest!==fence.digest||current?.aid!==aid||current.ready!==true)return null;
+  if(kind==='master')actor.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
+  else actor.query('INSERT INTO gh_advertiser_detail204(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
+  return restored;
+ }catch{return null;}
+}
+
 GldPublicCache119.prototype.ensureDetail267=function(){
  if(!this.ghDetailTable204){this.query('CREATE TABLE IF NOT EXISTS gh_advertiser_detail204(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.ghDetailTable204=true;}
 };
@@ -21051,6 +21140,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
  this.ensureDetail267();
  const governed=Number(WORKER_VERSION)>=232;
  if(body.op==='gh-detail-invalidate204'){
+  invalidatePrivateBackup276(this,'detail');
   if(governed)await this.requestCommercePreparation209(aid,true);
   else this.query('DELETE FROM gh_advertiser_detail204 WHERE slot=1');
   return Response.json({success:true,detail:null,metrics:this.metrics});
@@ -21074,6 +21164,9 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
    }catch{/* Una copia ilegible nunca se distribuye. */}
   }
   if(governed&&!preparing){
+   /** @type {GLDReport228} */ const backupReport={operations:{}};
+   const recovered=await restorePrivateBackup276(this,'detail',aid,backupReport);
+   if(recovered)return Response.json({detail:recovered,prepared:false,restored276:true,metrics:this.metrics,kv:backupReport.kv});
    await this.requestCommercePreparation209(aid,true);
    return Response.json({error:'La ficha administrativa todavía no dispone de una copia íntegra.',code:'COMMERCE_COPY_PREPARING',metrics:this.metrics},{status:503});
   }
@@ -21105,6 +21198,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
     samePublicValueInternal(previous.sedes.slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))),sites.rows.slice().sort((a,b)=>String(a.id).localeCompare(String(b.id))))&&
     samePublicValueInternal(previous.relaciones.map(r=>r.id).sort(),relations.rows.map(r=>String(r.id)).sort())&&
     samePublicValueInternal(previous.propietarios.map(r=>r.suscriptor_id).sort(),[...new Set(activeOwners155(relations.rows).map(r=>String(r.suscriptor_id)))].sort())){
+   await persistPrivateBackup276(this,'detail',aid,prior.value,report,()=>{});
    return Response.json({detail:previous,prepared:false,metrics:this.metrics,operations:report.operations,kv:report.kv,nested:report.admin_store126});
   }
   const read={...source,get:async(/** @type {string} */ c,/** @type {string} */ id)=>c==='anunciantes'&&id===aid?root.doc:source.get(c,id),
@@ -21117,8 +21211,12 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
    const next={...detail,copia_confirmada_en:previous?.copia_confirmada_en};
    if(!prior||prior.value!==JSON.stringify(next)){
     if(governed)Object.assign(detail,{copia_confirmada_en:new Date().toISOString()});
-    this.query('INSERT INTO gh_advertiser_detail204(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',JSON.stringify(detail));
-   }else Object.assign(detail,{copia_confirmada_en:previous.copia_confirmada_en});
+    const encoded=JSON.stringify(detail);
+    await persistPrivateBackup276(this,'detail',aid,encoded,report,()=>this.query('INSERT INTO gh_advertiser_detail204(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',encoded));
+   }else {
+    Object.assign(detail,{copia_confirmada_en:previous.copia_confirmada_en});
+    await persistPrivateBackup276(this,'detail',aid,prior.value,report,()=>{});
+   }
   }
   report.status=200;report.consumption=consumption136(report);
   return Response.json({detail,prepared:true,metrics:this.metrics,operations:report.operations,kv:report.kv,nested:report.admin_store126});
@@ -21142,9 +21240,14 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('La copia no pertenece al anunciante.');
  this.guideAid132=aid;
  if(!this.commerceTable209){this.query('CREATE TABLE IF NOT EXISTS commerce_master209(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.commerceTable209=true;}
- const stored=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
+ let stored=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
  let response=null;
  try{response=stored?JSON.parse(stored.value):null;}catch{}
+ const backupReport=body.report||{operations:{}};
+ if(!validCommerceMaster268(response,aid)&&body.op==='commerce-master-read209'){
+  response=await restorePrivateBackup276(this,'master',aid,backupReport);
+  if(response)stored={value:JSON.stringify(response)};
+ }
  // El cursor queda en la misma fila durable. Nunca se expone en la respuesta del panel.
  let cursor=response?.noticeCursor276;
  if(cursor)delete response.noticeCursor276;
@@ -21154,10 +21257,17 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   if(stamp){
    const token=stamp+(change?.row?'W':'Z');
    if(body.notice276==='done'){
-    if(cursor?.token===token&&cursor.pending)this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',JSON.stringify({...response,noticeCursor276:{token}}));
+    if(cursor?.token===token&&cursor.pending){
+     const encoded=JSON.stringify({...response,noticeCursor276:{token}});
+     await persistPrivateBackup276(this,'master',aid,encoded,backupReport,()=>this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',encoded));
+    }
     return {done:true};
    }
-   if(body.notice276&&cursor?.token>=token)return cursor.token===token&&cursor.pending?{applied:true,master:response}:{applied:false};
+   if(body.notice276&&cursor?.token>=token){
+    // Un fallo de KV posterior al commit local debe poder completar su copia.
+    if(stored&&cursor.token===token)await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
+    return cursor.token===token&&cursor.pending?{applied:true,master:response}:{applied:false};
+   }
    if(!cursor||token>=cursor.token)cursor={token,...(body.notice276?{pending:true}:{})};
   }
 
@@ -21219,7 +21329,14 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
      }
      detail.estado_publico=advertiserPublicState155(detail.administracion,detail.anunciante,detail.sedes);
      const encoded=JSON.stringify(detail);
-     if(encoded!==prior.value)this.query('UPDATE gh_advertiser_detail204 SET value=? WHERE slot=1',encoded);
+     if(encoded!==prior.value){
+      // Sólo el detalle íntegramente revalidado puede respaldarse.
+      this.state.storage.transactionSync(()=>{
+       invalidatePrivateBackup276(this,'detail');
+       this.query('UPDATE gh_advertiser_detail204 SET value=? WHERE slot=1',encoded);
+      });
+      await this.requestCommercePreparation209(aid,true);
+     }
     }
    }
   }
@@ -21238,11 +21355,17 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
    if(!validGhDetail232(detail,aid))throw httpError('La ficha administrativa requiere confirmación previa.',503);
    const prior=response?.advertiser;
    const ordered=(/** @type {GLDRecord228[]} */ rows)=>rows.slice().sort((a,b)=>String(a.id||a.sede_id).localeCompare(String(b.id||b.sede_id)));
-   if(validCommerceMaster268(response,aid)&&response?.success===true&&samePublicValueInternal(prior.datos,detail.anunciante)&&samePublicValueInternal(prior.administracion,detail.administracion)&&samePublicValueInternal(ordered(prior.sedes),ordered(detail.sedes)))return response;
+   if(validCommerceMaster268(response,aid)&&response?.success===true&&samePublicValueInternal(prior.datos,detail.anunciante)&&samePublicValueInternal(prior.administracion,detail.administracion)&&samePublicValueInternal(ordered(prior.sedes),ordered(detail.sedes))){
+    await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
+    return response;
+   }
    const confirmed=await commercePanelDataV3({db:{get:async c=>c==='anunciantes'?detail.anunciante:detail.administracion,queryEqual:async()=>detail.sedes,listCollection:async()=>[]},advertiserId:aid,catalogs:prior||{}});
    response=confirmed;
   }else{
-   if(validCommerceMaster268(response,aid))return response;
+   if(validCommerceMaster268(response,aid)){
+    await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
+    return response;
+   }
    const report=body.report||{operations:{}};
    const scoped=requestCache121(observeKv117(this.env,report),report);
    const source=requestDb119(roleSourceDb192(observeDbV41(createDb(scoped),report),scoped),report);
@@ -21255,7 +21378,19 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   if(!validCommerceMaster268(response,aid))throw httpError('No se confirmó una copia comercial íntegra.',503);
  }else throw Error('Operación de copia inválida.');
  const encoded=JSON.stringify(cursor?{...response,noticeCursor276:cursor}:response);
- if(!stored||stored.value!==encoded)this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
+ if(!stored||stored.value!==encoded||body.op==='commerce-master-update209'){
+  if(response.success===false){
+   // La baja prevalece incluso si KV no está disponible. No permitir
+   // recuperar el detalle de una ficha eliminada.
+   this.ensureDetail267();
+   this.state.storage.transactionSync(()=>{
+    invalidatePrivateBackup276(this,'detail');
+    invalidatePrivateBackup276(this,'master');
+    this.query('DELETE FROM gh_advertiser_detail204 WHERE slot=1');
+    this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
+   });
+  }else await persistPrivateBackup276(this,'master',aid,encoded,backupReport,()=>this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',encoded));
+ }
  return body.notice276?{applied:true,master:response}:response;
 };
 GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDCommerceMasterCommand231} */ body){
