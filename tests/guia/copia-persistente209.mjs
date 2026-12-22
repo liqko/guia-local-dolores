@@ -263,6 +263,11 @@ try{
  assert.equal(allOperations.length,afterMigration);
  // Baja de sede con un vínculo de Farmacias: no consultar la fuente, y no
  // conservar la relación ni la sede proyectada del ciclo.
+ // El fixture habilita source-bootstrap para preparar actores. Separar
+ // expresamente esa preparación inicial de la baja ordinaria medida.
+ const farmKey='farmacias:city:v2:D',farmActor=env.GLD_PUBLIC_CACHE.get('public-city-v119:'+farmKey);
+ const preparedFarm=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
+ assert.equal(preparedFarm.status,200);assert((await preparedFarm.json()).value.ciclos.some(x=>x.ciclo_id==='C'));
  const sitePanel=(await owner()).j.advertiser;
  const removedSite=await ok('owner','/commerce',{action:'delete_sede',advertiserId:'A',sede_id:'SED',revision_sede:sitePanel.revision_sedes.SED});
  assert.deepEqual(removedSite.calls.filter(x=>['GET','query'].includes(x.op)),[]);
@@ -270,7 +275,6 @@ try{
  assert.equal(rows.has('anunciantes_sedes/SED'),false);
  assert.equal(rows.has('farmacias_ciclo_sedes/F'),false);
  assert(rows.has('farmacias_ciclos/C'),'La baja de sede no elimina el ciclo');
- const farmKey='farmacias:city:v2:D',farmActor=env.GLD_PUBLIC_CACHE.get('public-city-v119:'+farmKey);
  const farmResult=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
  assert.equal(farmResult.status,200);
  const farmPacket=(await farmResult.json()).value;
