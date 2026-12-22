@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {sqliteNamespace,prepareAdvertiserFixture267,stamp267} from './sqlite-namespace.mjs';
-const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0;
+const rows=new Map(),values=new Map(),calls=[],allOperations=[];let revision=0,loseCascade=false;
 const nativePush=calls.push.bind(calls);calls.push=(...entries)=>{allOperations.push(...entries);return nativePush(...entries);};
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const env={SERVER_SECRET:'test-only',FIREBASE_PROJECT_ID:'test',FIREBASE_CLIENT_EMAIL:'test@test.invalid',FIREBASE_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),GLD_CACHE_KV:{async get(k){return values.get(k)??null},async put(k,v){values.set(k,v)},async delete(k){values.delete(k)},async list({prefix}){return {keys:[...values.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true}}}};
@@ -41,6 +41,7 @@ globalThis.fetch=async(url,options={})=>{
    if(pre?.exists===false&&current||pre?.exists===true&&!current||pre?.updateTime&&stamp267(pre.updateTime)!==(current?._version||'2026-10-12T12:00:00.000000Z'))return Response.json({error:{status:'FAILED_PRECONDITION'}},{status:409});
   }
   for(const w of body.writes){const name=w.delete||w.update.name;const path=name.split('/documents/')[1];const [c,id]=path.split('/');calls.push({op:w.delete?'DELETE':'PATCH',c,id});if(w.delete){revision++;rows.delete(path);continue;}const patch=Object.fromEntries(Object.entries(w.update.fields).map(([k,v])=>[k,decode(v)]));seed(c,id,{...rows.get(path),...patch,_version:'2026-10-12T12:00:00.'+String(++revision).padStart(6,'0')+'Z'});}
+  if(loseCascade){loseCascade=false;throw Error('Respuesta perdida después del commit de baja');}
   return Response.json({commitTime:'2026-10-12T12:00:00.'+String(revision).padStart(6,'0')+'Z',writeResults:body.writes.map(w=>w.delete?{}:{updateTime:rows.get(w.update.name.split('/documents/')[1])._version})});
  }
  if(u.pathname.endsWith(':runQuery')){const q=body.structuredQuery,c=q.from[0].collectionId;const f=q.where.fieldFilter;calls.push({op:'query',c});return Response.json([...rows.entries()].filter(([key,row])=>key.startsWith(c+'/')&&(f.op==='ARRAY_CONTAINS'?Array.isArray(row[f.field.fieldPath])&&row[f.field.fieldPath].includes(decode(f.value)):row[f.field.fieldPath]===decode(f.value))).slice(0,q.limit).map(([key,row])=>({document:doc(c,key.split('/')[1],row)})));}
@@ -335,7 +336,7 @@ try{
  assert.equal((await attempt('local-replacement')).j.success,true);
  assert.equal(allOperations.length,start);
  // Avisos externos: baja de sede, aislamiento de sus participantes y
- // recreación con otra generación. No se ejecuta ninguna mutación de origen.
+ // recreación con otra generación. Sólo se elimina la dependencia con revisión exacta.
  const externalStart=allOperations.length,missing={exists:false};
  const instant=n=>({seconds:1797876000,nanoseconds:n});
  const snapshot=(data,birth,version)=>({exists:true,createTime:instant(birth),updateTime:instant(version),data:()=>data});
@@ -351,6 +352,11 @@ try{
   assert.equal(result.status,200);return (await result.json()).value.ciclos.find(x=>x.ciclo_id==='C-X');
  };
  assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
+ seed('farmacias_ciclo_sedes','F-X',{...externalChild,_version:new Date(instant(12).seconds*1000).toISOString().slice(0,19)+'.000000012Z'});
+ loseCascade=true;
+ await assert.rejects(notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing),/503/);
+ assert.equal(rows.has('farmacias_ciclo_sedes/F-X'),false);
+ env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
  assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
  const rolesActor=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
@@ -365,7 +371,7 @@ try{
  assert.equal(await privateChild(),null);assert.deepEqual((await projectedCycle()).participantes,[]);
  await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,41,42));
  assert.equal((await privateChild()).sede_id,'SED-X');assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
- assert.equal(allOperations.length,externalStart,'Avisos y bajas de proyección no consultan ni mutan la fuente');
+ assert.deepEqual(allOperations.slice(externalStart),['DELETE','GET'].map(op=>({op,c:'farmacias_ciclo_sedes',id:'F-X'})),'Una sola baja y una comprobación excepcional tras respuesta perdida');
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}

@@ -12565,7 +12565,7 @@ class PrivateRoles192 {
   * @param {string} c @param {string} id @param {GLDRecord228|null|undefined} row @param {string} stamp @param {unknown} created
   */
  farmGeneration276(c,id,row,stamp,created){
-  if(!['anunciantes_sedes','farmacias_ciclos'].includes(c)||row===undefined||!stamp)return;
+  if(!['anunciantes_sedes','farmacias_ciclos','eventos','actividades','publicidades'].includes(c)||row===undefined||!stamp)return;
   const key='farm-generation276/'+c+'/'+id;
   const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0];
   if(row===null){
@@ -12978,6 +12978,17 @@ class PrivateRoles192 {
      return saved?.token===token?saved:{applied:false};
     }
    }
+   const owner=PUBLICATION_RELATIONS267.get(c);
+   if(row&&owner&&owner[0]!=='anunciantes'){
+    const [parent,field]=owner;
+    if(!row[field])throw httpError('Dependencia sin padre.',400);
+    const fence=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/'+parent+'/'+row[field])[0];
+    if(fence){
+     const generation=JSON.parse(fence.value),birth=sourceStamp119(body.created);
+     if(generation.deleted||!birth)throw httpError('Falta confirmar la generación de la publicación.',503);
+     if(birth<generation.created)return {applied:false};
+    }
+   }
    if(c==='farmacias_ciclo_sedes'&&row){
     const childBirth=sourceStamp119(body.created);
     for(const [parent,identity] of /** @type {[string,unknown][]} */ ([['anunciantes_sedes',row.sede_id],['farmacias_ciclos',row.ciclo_id]])){
@@ -12998,20 +13009,41 @@ class PrivateRoles192 {
      }
     }
    }
-   // Retirar de la autoridad privada todos los hijos conocidos de un padre
-   // borrado externamente. Sus sellos exactos permanecen como lápidas; no se
-   // inventan revisiones ni se inicia una eliminación de origen sin confirmar.
-   const farmChildren276=[];
-   if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c)){
-    this.requirePrivate267('farmacias_ciclo_sedes');
-    const field=c==='anunciantes_sedes'?'sede_id':'ciclo_id';
-    const children=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",'farmacias_ciclo_sedes',id);
-    for(const child of children){
-     const childStamp=sourceStamp119(Reflect.get(child,'stamp'));
-     if(!childStamp)throw httpError('Vínculo de Farmacias sin revisión confirmada.',503);
-     farmChildren276.push({id:String(Reflect.get(child,'id')),row:JSON.parse(child.value),stamp:childStamp});
+   // Sólo relaciones de propiedad exclusiva. Nunca borrar historiales ni un
+   // hijo cuya versión cambió entre la copia privada y el commit condicionado.
+   const children=[];
+   const edges=!row?[...PUBLICATION_RELATIONS267].filter(([child,[parent]])=>parent===c&&child!=='anunciantes_sedes').map(([child,[,field]])=>[child,field]):[];
+   if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c))
+    edges.push(['farmacias_ciclo_sedes',c==='anunciantes_sedes'?'sede_id':'ciclo_id']);
+   for(const [collection,field] of edges){
+    this.requirePrivate267(collection);
+    const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,id);
+    for(const dep of deps){
+     const revision=sourceStamp119(Reflect.get(dep,'stamp')),childId=String(Reflect.get(dep,'id')),before=JSON.parse(dep.value);
+     if(!revision||!childId||childId.includes('/')||before[field]!==id||before.id&&before.id!==childId)throw httpError('Dependencia sin identidad o revisión confirmada.',503);
+     children.push({collection,id:childId,row:before,stamp:revision});
     }
    }
+   const intent='cascade276/'+key;
+   if(edges.length){
+    const uncertain=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',intent)[0];
+    const batch=[];
+    for(const child of children){
+     if(uncertain){
+      // La respuesta pudo perderse después de confirmar. Sólo en ese caso
+      // contrastar la fila y nunca sustituir su precondición por otra nueva.
+      const live=await db.getVersioned(child.collection,child.id);
+      if(!live.doc)continue;
+      if(sourceStamp119(live.updateTime)!==child.stamp)throw httpError('La dependencia cambió. Se espera su aviso.',503);
+     }
+     batch.push({collection:child.collection,id:child.id,before:child.row,confirmedBefore267:true,remove:true,options:{updateTime:child.stamp}});
+    }
+    if(batch.length){
+     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,token);
+     for(let start=0;start<batch.length;start+=500)await db.commitPatches(batch.slice(start,start+500));
+    }
+   }
+   const farmChildren276=children.filter(child=>child.collection==='farmacias_ciclo_sedes');
    noteSource119(env,c,id,row||previous,stamp);
    if(c==='suscriptores'){
     if(row&&(body.credentialChanged||previous&&previous.mail!==row.mail||row.activo===false||row.suspendido_gh===true))
@@ -13032,7 +13064,8 @@ class PrivateRoles192 {
    this.state.storage.transactionSync(()=>{
     this.put(c,id,row);
     this.revision267(c,id,env,row,body.created);
-    for(const child of farmChildren276)this.put('farmacias_ciclo_sedes',child.id,null);
+    for(const child of children)this.put(child.collection,child.id,null);
+    if(edges.length)this.query('DELETE FROM gh_roles192_meta WHERE key=?',intent);
     if(c==='suscriptores'){
      this.status267(id,row,stamp);
      if(!row)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
