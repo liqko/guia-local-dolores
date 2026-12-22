@@ -19,7 +19,7 @@ function block(start,end){
    window.fetch=async(url,params)=>{
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
-    return Response.json({success:true,lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3}]}});
+    return Response.json({success:true,copies:{active:1,backup:2,privateReady:true,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3}]}});
    };
    function informarAltura(){}
    function ghNavWrite(){}
@@ -42,6 +42,8 @@ function block(start,end){
    assert.deepEqual(await page.evaluate(()=>calls),[]);
    await page.evaluate(()=>{ghConsultarEstado.click();ghConsultarEstado.click()});
    await page.waitForFunction(()=>!ghConsultarEstado.disabled,null,{timeout:2000});
+   assert.match(await panel.innerText(),/4 fichas en el directorio/);
+   assert.match(await panel.innerText(),/pendientes: 3/);
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
    assert.deepEqual(await page.evaluate(()=>calls),['GET']);
    await page.locator('#ghRecuperacion229Btn').click();

@@ -22815,13 +22815,38 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   report.result=result;report.status=result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
+/** Lectura explícita de metadatos del mismo actor. Ninguna enumeración de fichas o paquetes.
+ * @param {any} actor @param {any} result
+ */
+function systemCopies276(actor,result){
+ const metrics=result.metrics??={rows_read:0,rows_written:0};
+ const sql=actor.state.storage.sql;
+ const query=(/** @type {string} */ statement,.../** @type {any[]} */ args)=>{
+  const cursor=sql.exec(statement,...args),rows=[...cursor];
+  metrics.rows_read+=cursor.rowsRead??rows.length;
+  return rows;
+ };
+ const tables=new Set(query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('city_book_state','hosting_cut_files223','private_subscribers_daily195','gh_parts267','city_book_recovery','city_book_shared')").map(r=>r.name));
+ const get=(/** @type {string} */ table,/** @type {string} */ statement,.../** @type {any[]} */ args)=>{
+  try{return tables.has(table)?query(statement,...args)[0]??null:null;}catch{return null;}
+ };
+ const active=get('city_book_state','SELECT cutoff FROM city_book_state WHERE slot=1')?.cutoff??null;
+ const backup=get('hosting_cut_files223',"SELECT json_extract(body,'$.cutoff') AS cutoff FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=0",'/confirmed/previous.json')?.cutoff??null;
+ const head=get('private_subscribers_daily195',"SELECT cutoff,json_extract(value,'$.preparado') AS ready,json_extract(value,'$.admin.resumen.anunciantes') AS advertisers FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
+ const fixed=get('gh_parts267',"SELECT json_array_length(value,'$.pending267') AS pending,json_extract(value,'$.private_generation267') AS generation FROM gh_parts267 WHERE key='fixed'");
+ const recovering=get('city_book_recovery','SELECT 1 AS found FROM city_book_recovery LIMIT 1');
+ const changes=active&&get('city_book_shared','SELECT 1 AS found FROM city_book_shared WHERE day>? LIMIT 1',active);
+ return {...result,copies:{active,backup,privateReady:head?.ready===1,advertisers:head?.advertisers??null,
+  pending:fixed?.pending??null,generation:fixed?.generation??null,recovering:!!recovering,sharedPending:!!changes}};
+}
+
 // Recuperación manual desde Gran Hermano: reabre el corte vigente en el mismo coordinador y ejecuta sólo las etapas pendientes.
 /** @param {any} actor @param {{action:string,by?:string}} input */
 async function hostingManual229(actor,input){
  if(!hostingConfig223(actor.env))throw Error('El corte automático de Cloudflare no está habilitado.');
  const coordinator=hostingActor223(actor);
  const latest=await coordinator.dispatch({action:'latest-cut',cutoff:scheduledBookCut153(Date.now())});
- if(input.action==='manual-status')return coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff});
+ if(input.action==='manual-status')return systemCopies276(actor,await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}));
  if(actor.hostingWakePromise223||actor.hostingManual153)return {...await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso.'}};
  const cutoff=Date.now();
  actor.hostingManual153=true;
@@ -22834,7 +22859,7 @@ async function hostingManual229(actor,input){
  const ok=s.public.phase==='done';
  const message=ok?'Actualización recuperada y confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||'La actualización sigue pendiente.'));
  const saved=await coordinator.dispatch({action:'manual-result',cutoff,ok,message});
- return {...after,state:saved.state,result:{ok,message}};
+ return systemCopies276(actor,{...after,state:saved.state,result:{ok,message}});
 }
 
 // Recuperación manual del corte diario desde Gran Hermano (sólo administrador principal).

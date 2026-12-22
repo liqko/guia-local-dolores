@@ -868,9 +868,13 @@ function ghRecuperacion229Mostrar(data){
     const origen={public:'Usuario',private:'Gran Hermano',distribution:'Distribución'}[incident.part]||'Publicación';
     lineas.push(origen+' · incidencia del '+fecha(incident.at)+(incident.resolved_at?' resuelta el '+fecha(incident.resolved_at):' pendiente de resolución'));
   }
-  for(const [name,confirmed] of [['Usuario',data?.lastConfirmed],['Anunciante',null],['Gran Hermano',data?.lastPrivate]]){
-    lineas.push(name+' · '+(confirmed?'última edición confirmada el '+fecha(confirmed.confirmedAt):'vigencia sin confirmar')+' · respaldo sin verificar');
-  }
+  const copies=data?.copies||{};
+  lineas.push('Usuario · edición activa: '+fecha(copies.active)+' · respaldo registrado: '+fecha(copies.backup));
+  lineas.push('Anunciante · '+(Number.isSafeInteger(copies.advertisers)?copies.advertisers+' fichas en el directorio':'directorio sin confirmar')+' · vigencia y respaldo por ficha sin verificar');
+  lineas.push('Gran Hermano · '+(copies.privateReady?'copia privada preparada':'copia sin confirmar')+(Number.isSafeInteger(copies.generation)?' · revisión '+copies.generation:'')+' · sin respaldo independiente registrado');
+  if(Number.isSafeInteger(copies.pending))lineas.push('Actualizaciones de configuración pendientes: '+copies.pending);
+  if(copies.recovering)lineas.push('Hay publicaciones en recuperación.');
+  if(copies.sharedPending)lineas.push('Hay cambios compartidos para el próximo corte.');
   for(const [name,part] of [['Usuario',pub],['Gran Hermano',priv]]){
     if(part.phase!=='done'&&part.error)lineas.push(name+' · motivo del último fallo: '+part.error+(part.attempts>=3?' (reintentos automáticos agotados)':''));
   }
