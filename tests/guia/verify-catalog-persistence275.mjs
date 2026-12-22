@@ -248,12 +248,53 @@ try{
  assert.equal(readsCount('funcionalidades'),1);
  assert.equal(rows.get('funcionalidades/PUBLICIDAD').nombre,'Publicidad Destacada');
 
- // 5. Drift control on `actividades_clave`: source differs from KV -> rejected 503 CATALOG_SOURCE_DRIFT, 0 writes
+ // 5. Drift: reparar sólo el registro afectado, sin aplicar una mutación preparada sobre datos obsoletos.
  const writesBeforeDrift=calls.filter(x=>x.op==='PATCH'||x.op==='COMMIT_PATCH').length;
  res=await req('POST','/superadmin/catalogs/actividades_clave',{item:{actividad_id:'ACT1',nombre:'Panadería modificada',activo:true}});
- assert.equal(res.status,503,JSON.stringify(res.body));
- assert.match(res.body.message,/no coinciden/);
+ assert.equal(res.status,409,JSON.stringify(res.body));
+ assert.match(res.body.message,/Se recuperaron los registros confirmados/);
  assert.equal(calls.filter(x=>x.op==='PATCH'||x.op==='COMMIT_PATCH').length,writesBeforeDrift,'Sin escrituras ante drift');
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert.equal(adminKv.actividades_clave.find(x=>x.actividad_id==='ACT1').nombre,rows.get('actividades_clave/ACT1').nombre);
+ assert.equal(adminKv.catalog_source_versions267['actividades_clave/ACT1'],rows.get('actividades_clave/ACT1')._version);
+ assert(!adminKv.catalog_complete267.includes('actividades_clave'));
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.catalogos.actividades_clave.find(x=>x.actividad_id==='ACT1').nombre,rows.get('actividades_clave/ACT1').nombre);
+ const readsAfterDrift=readsCount();
+ res=await req('POST','/superadmin/catalogs/actividades_clave',{item:{actividad_id:'ACT1',nombre:'Panadería modificada',activo:true}});
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(readsCount(),readsAfterDrift,'La nueva edición reutiliza la revisión recuperada');
+
+ // 5b. Prestaciones: copia histórica divergente del registro solicitado y de otro no solicitado.
+ const fixturePrest={prestacion_id:'prestacion_drift',nombre:'Valor anterior',icono:'',activo:true,grupo:'Generales'};
+ const fixtureOther={prestacion_id:'prestacion_ajena',nombre:'Otra anterior',icono:'',activo:true,grupo:'Generales'};
+ seed('prestaciones',fixturePrest.prestacion_id,{...fixturePrest,nombre:'Valor confirmado'});
+ seed('prestaciones',fixtureOther.prestacion_id,{...fixtureOther,nombre:'Otra confirmada'});
+ for(const key of ['admin:catalogs:v2','catalogs:commerce:v1']){
+  const p=JSON.parse(values.get(key));p.prestaciones.push(fixturePrest,fixtureOther);
+  if(key==='admin:catalogs:v2')p.catalog_complete267=p.catalog_complete267.filter(x=>x!=='prestaciones');
+  values.set(key,JSON.stringify(p));
+ }
+ const payload=(nombre,esperado)=>({items:[{...fixturePrest,nombre,esperado:{nombre:esperado,icono:'',activo:true,eliminado:false,grupo:'Generales'}}]});
+ const callsBeforePrestDrift=calls.length;
+ res=await req('POST','/superadmin/catalogs/prestaciones',payload('Edición solicitada','Valor anterior'));
+ assert.equal(res.status,409,JSON.stringify(res.body));
+ assert.deepEqual(calls.slice(callsBeforePrestDrift).map(x=>[x.op,x.c]),[['LIST','prestaciones']]);
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert.equal(adminKv.prestaciones.find(x=>x.prestacion_id===fixturePrest.prestacion_id).nombre,'Valor confirmado');
+ assert.equal(adminKv.prestaciones.find(x=>x.prestacion_id===fixtureOther.prestacion_id).nombre,'Otra anterior');
+ assert.equal(adminKv.catalog_source_versions267['prestaciones/'+fixturePrest.prestacion_id],rows.get('prestaciones/'+fixturePrest.prestacion_id)._version);
+ assert.equal(adminKv.catalog_source_versions267['prestaciones/'+fixtureOther.prestacion_id],undefined);
+ assert(!adminKv.catalog_complete267.includes('prestaciones'));
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200);
+ assert.equal(ghFixed.body.catalogos.prestaciones.find(x=>x.prestacion_id===fixturePrest.prestacion_id).nombre,'Valor confirmado');
+ const readsAfterPrestDrift=readsCount();
+ res=await req('POST','/superadmin/catalogs/prestaciones',payload('Edición solicitada','Valor confirmado'));
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(readsCount(),readsAfterPrestDrift);
+ assert.equal(rows.get('prestaciones/'+fixturePrest.prestacion_id).nombre,'Edición solicitada');
 
  // 6. 409 CAS conflict: Firestore modified out-of-band -> rejects 409, does NOT overwrite, and does NOT leave GH fixed locked
  rows.get('categorias/CAT1')._version=nextVersion();
