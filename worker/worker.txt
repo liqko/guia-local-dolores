@@ -18655,7 +18655,7 @@ function cityBookHistory(previous, day, value, before) {
 /** @typedef {{aid:string,attempts:number,adminDetail?:boolean,commerce?:boolean}} GLDCommercePreparation231 */
 /** @typedef {{collection:string,id:string}} GLDGuideReferenceId231 */
 /** @typedef {{removed:true,keys?:undefined,hash?:undefined}|{removed?:false,keys:string[],hash:string}} GLDGuideExpectation231 */
-/** @typedef {GLDGuideReferenceId231 & {checks:GLDGuideExpectation231[],before:GLDRecord228}} GLDGuideReference231 */
+/** @typedef {GLDGuideReferenceId231 & {checks:GLDGuideExpectation231[],before:GLDRecord228,confirmed276?:{doc:GLDRecord228,updateTime:string}}} GLDGuideReference231 */
 /** @typedef {{aid:string,operation_id:string,references:GLDGuideReference231[],attempts:number}} GLDGuideJob231 */
 /** @typedef {{operation_id:string,applied:boolean,at:number,references:GLDGuideReferenceId231[]}} GLDGuideReceipt231 */
 /** @typedef {{pending:GLDGuideJob231|null,receipts:GLDGuideReceipt231[],action_kind138?:boolean}} GLDGuideJournal231 */
@@ -21427,15 +21427,15 @@ async function routeGuideDispatch132(ctx){
  const headers=new Headers(response.headers);headers.set('X-GLD-Session-Token',renewal.token);headers.set('X-GLD-Session-Kind',renewal.kind);headers.set('Cache-Control','no-store');
  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
 }
-/** @template {GLDSourceDb228} T @param {T} db @param {{__gldGuideActor132?:Pick<GldPublicCache119,'beginGuide132'>}} env */
+/** @template {GLDSourceDb228} T @param {T} db @param {GLDActorEnvironment231 & {__gldGuideActor132?:Pick<GldPublicCache119,'beginGuide132'|'confirmGuideRoot276'>}} env */
 function guideJournalDb132(db,env){
  const actor=env.__gldGuideActor132;
  if(!actor)return db;
  const begin=(/** @type {GLDSourceMutation231[]} */ entries)=>actor.beginGuide132(entries.filter(e=>GUIDE_SOURCE132.has(e.collection)));
  return {...db,
-  async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){await begin(entries);return db.commitPatches(entries);},
+  async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){await begin(entries);const result=await db.commitPatches(entries);for(let i=0;i<entries.length;i++){const e=entries[i];if(e.collection==='anunciantes'&&!e.remove)await actor.confirmGuideRoot276(e.id,result[i],env);}return result;},
   /** @param {GLDWriteOptions228} [options] */
-  async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={}){const before=GUIDE_SOURCE132.has(collection)&&!options.mustNotExist?(await db.getVersioned(collection,id)).doc:null;await begin([{collection,id,patch,before}]);return db.patch(collection,id,patch,options);},
+  async patch(/** @type {string} */ collection,/** @type {string} */ id,/** @type {GLDRecord228} */ patch,options={}){const before=GUIDE_SOURCE132.has(collection)&&!options.mustNotExist?(await db.getVersioned(collection,id)).doc:null;await begin([{collection,id,patch,before}]);const result=await db.patch(collection,id,patch,options);if(collection==='anunciantes')await actor.confirmGuideRoot276(id,result,env);return result;},
   /**
 * @param {string} id
 */
@@ -21463,7 +21463,7 @@ GldPublicCache119.prototype.beginGuide132=async function(entries){
   const expectedKeys=Object.keys(e.patch||{});
   /** @type {GLDGuideExpectation231} */
   const expectation=e.remove?{removed:true}:{keys:expectedKeys,hash:await fieldRevisionInternal(e.patch||{},expectedKeys)};
-  if(existing){existing.checks.push(expectation);continue;}
+  if(existing){existing.checks.push(expectation);delete existing.confirmed276;continue;}
   const before=e.before||{};
   const fields=['anunciante_id','estado_moderacion','revision_adulto','aprobado','ciudad_id'];
   job.references.push({collection:e.collection,id:String(e.id),checks:[expectation],before:Object.fromEntries(fields.filter(k=>before[k]!==undefined).map(k=>[k,before[k]]))});
@@ -21478,6 +21478,22 @@ GldPublicCache119.prototype.beginGuide132=async function(entries){
  const saved=this.state.storage.put('guide-intent-v132',journal);
  const alarm=this.state.storage.setAlarm(Date.now()+60000);
  await Promise.all([saved,alarm]);this.guidePending132=job;
+};
+/** Guardar únicamente una imagen devuelta por una escritura confirmada, con
+ * su revisión exacta. El diario preexistente permite recuperarla sin releer
+ * el origen si falla una derivación posterior.
+ * @param {unknown} id @param {GLDRecord228|null|undefined} doc @param {GLDActorEnvironment231} env
+ */
+GldPublicCache119.prototype.confirmGuideRoot276=async function(id,doc,env){
+ const job=await this.guideJob132(),journal=this.guideState132;
+ const ref=job?.references.find(x=>x.collection==='anunciantes'&&x.id===String(id));
+ const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.['anunciantes/'+id]);
+ if(!ref||!journal||!doc||String(doc.id||doc.anunciante_id)!==String(id)||!stamp||Object.hasOwn(doc,'clave'))return;
+ // Evitar ampliar el límite ya aprobado del diario, ni guardar credenciales.
+ const confirmed={doc:structuredClone(doc),updateTime:stamp};
+ ref.confirmed276=confirmed;
+ if(new TextEncoder().encode(JSON.stringify(journal)).length>120000){delete ref.confirmed276;return;}
+ await this.state.storage.put('guide-intent-v132',journal);
 };
 GldPublicCache119.prototype.finishGuide132=async function(applied=true){
  const job=await this.guideJob132(),journal=this.guideState132;
@@ -21515,13 +21531,21 @@ GldPublicCache119.prototype.repairGuide132=async function(){
  const source=requestDb119(roleSourceDb192(observeDbV41(createDb(env),report),env),report);
  const db=withPanelCacheV48(withPrivateCacheV46(source,env),env,report),cache=createCache(env);
  try{
-  /** @type {Map<string,GLDGuideReferenceId231 & {checks?:GLDGuideExpectation231[],before:GLDRecord228}>} */
+  /** @type {Map<string,GLDGuideReferenceId231 & {checks?:GLDGuideExpectation231[],before:GLDRecord228,confirmed276?:{doc:GLDRecord228,updateTime:string}}>} */
   const refs=new Map(job.references.map(ref=>[ref.collection+'/'+ref.id,ref]));
   const recovered267=new Map();
   let sourceMatches132=true;
   for(const ref of refs.values()){
    // Sólo la raíz modificada puede requerir reconciliación excepcional del origen.
-   const version=ref.collection==='anunciantes'?await source.getVersioned(ref.collection,ref.id):await roleActor192(env,{kind:'version267',collection:ref.collection,id:ref.id});
+   let version;
+   if(ref.collection==='anunciantes'&&ref.confirmed276){
+    // Si llegó un aviso más reciente, prevalece sobre el recibo del guardado.
+    this.ensureDetail267();
+    const stored=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
+    const detail=stored?JSON.parse(stored.value):null;
+    const revision=sourceStamp119(detail?.source267?.['anunciantes/'+ref.id]);
+    version=revision>ref.confirmed276.updateTime&&detail?.anunciante?{doc:detail.anunciante,updateTime:revision}:ref.confirmed276;
+   }else version=ref.collection==='anunciantes'?await source.getVersioned(ref.collection,ref.id):await roleActor192(env,{kind:'version267',collection:ref.collection,id:ref.id});
    const row=version.doc;
    noteSource119(env,ref.collection,ref.id,row,version.updateTime);
    recovered267.set(ref.collection+"/"+ref.id,row);
@@ -21544,8 +21568,8 @@ GldPublicCache119.prototype.repairGuide132=async function(){
 GldPublicCache119.prototype.pendingRecovery268=async function(){
  const guide=await this.guideJob132(),business=(await this.businessState143()).pending;
  if(!guide&&!business)return null;
- // Preserve the six automatic retries. A new demand can rearm an exhausted
- // journal once, without resetting attempts or shortening an active backoff.
+ // El diario persiste y se rearma si falta la alarma (incluye diarios históricos).
+ // No acortar un intervalo vigente ni repetir la mutación original.
  if(await this.state.storage.getAlarm()===null){
   const exhausted=Number(guide?.attempts||business?.attempts||0)>=6;
   await this.state.storage.setAlarm(Date.now()+(exhausted?60000:1000));
@@ -21611,7 +21635,7 @@ GldPublicCache119.prototype.alarm=async function(){
   job.attempts=(job.attempts||0)+1;
   journal.pending=job;
   await this.state.storage.put('guide-intent-v132',journal);
-  if(job.attempts>=6){if(!this.commercePreparation209&&!(await this.businessState143()).pending)await this.state.storage.deleteAlarm();}else if(GLD_BUSINESS143.quotaError(error)){const next=new Date();next.setUTCHours(24,2,0,0);await this.state.storage.setAlarm(next.getTime());}else await this.state.storage.setAlarm(Date.now()+Math.min(3600000,60000*2**Math.min(job.attempts,6)));
+  await this.state.storage.setAlarm(recoveryRetryAt276(job.attempts,error));
   console.error('gld_guide_recovery_retry',errorMessage227(error));
  }finally{release();}
 };
@@ -21806,18 +21830,19 @@ GldPublicCache119.prototype.finishBusiness143=async function(/** @type {boolean}
  if(Number(WORKER_VERSION)>=232&&this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
  if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();
 };
+/** Reintentos persistentes con costo acotado: tras seis fallos, uno por día.
+ * No se reenvía la mutación de origen. La cuota también espera su renovación.
+ * @param {number} attempts @param {unknown} error
+ */
+function recoveryRetryAt276(attempts,error,now=Date.now()){
+ if(GLD_BUSINESS143.quotaError(error)){const next=new Date(now);next.setUTCHours(24,2,0,0);return next.getTime();}
+ return now+(attempts>=6?86400000:Math.min(3600000,60000*2**Math.max(0,attempts)));
+}
 GldPublicCache119.prototype.retryBusiness143=async function(/** @type {unknown} */ error){
  const state=await this.businessState143();if(!state.pending)return;
  const next=structuredClone({...state,pending:state.pending});next.pending.attempts++;next.pending.last_error=errorMessage227(error).slice(0,300);
  await this.storeBusiness143(next);
- if(next.pending.attempts>=6){
-  if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
-  if(!this.commercePreparation209&&!await this.guideJob132())await this.state.storage.deleteAlarm();
-  return;
- }
- let at=Date.now()+Math.min(3600000,60000*2**next.pending.attempts);
- if(GLD_BUSINESS143.quotaError(error)){const d=new Date();d.setUTCHours(24,2,0,0);at=d.getTime();}
- await this.state.storage.setAlarm(at);
+ await this.state.storage.setAlarm(recoveryRetryAt276(next.pending.attempts,error));
 };
 GldPublicCache119.prototype.repairBusiness143=async function(cutoff=null){
  const state=await this.businessState143(),job=state.pending;if(!job)return;
