@@ -31,6 +31,7 @@ const groups = {
     ['Estado del sistema y emisor autenticado','node',['--test','tests/guia/estado-sistema.test.mjs','scripts/firestore-notices/relay.test.mjs']],
   ],
   navegador: [
+    ['Actividades: cupos y apariencia de Anunciante en escritorio y móvil','node',['tests/browser/actividades-apariencia.cjs']],
     ['Cambio de ciudad y favoritas en móvil y escritorio','node',['tests/browser/ciudad-favorita.cjs'],{"inputs":["plataforma/carcasa.html"],"verified":{"tests/browser/ciudad-favorita.cjs":"0ff00510e5e8c200c8909a011f19d190d1e0ead1"}}],
     ['Publicidad: carrusel propio en Guía, Eventos y Actividades','node',['tests/browser/publicidad-carrusel-propio.cjs']],
     ['Publicidad #150: campañas, adicionales y edición comercial GH en escritorio y móvil','node',['tests/publicidad149/browser.cjs','--gh150']],

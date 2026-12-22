@@ -45,14 +45,17 @@
     .panel{display:none}
     .panel.active{display:block}
     .blocked { background:var(--gld-theme-surface,#f4f6f4); border:1px solid var(--gld-theme-border,#dfe8df); }
-    .info-banner{background:var(--gld-theme-soft,#fffbe5);border:1px solid #f5c26b;padding:10px;border-radius:6px;margin-top:8px}
+    .info-banner{background:var(--gld-theme-soft,#fffbe5);border:1px solid var(--gld-theme-border,#f5c26b);color:var(--gld-theme-text,#263238);padding:10px;border-radius:6px;margin-top:8px}
     .small-muted{font-size:0.95em;color:var(--gld-theme-text,#555)}
     .record-id{font-size:.82em;color:var(--gld-theme-link,#667085);margin-top:3px;font-family:Consolas,"Courier New",monospace;overflow-wrap:anywhere}
     .small-warning{font-size:0.9em;color:var(--gld-theme-danger,#a33);margin-top:6px}
     .muted-note{font-size:0.95em;color:var(--gld-theme-text,#444);margin-top:6px}
 
     /* Promos */
-    .box{border:1px solid var(--gld-theme-border,#ddd);padding:12px;border-radius:6px;margin-bottom:12px;background:var(--gld-theme-surface,#fafafa)}
+    .box{border:1px solid var(--gld-theme-border,#ddd);padding:12px;border-radius:6px;margin-bottom:12px;background:var(--gld-theme-surface,#fafafa);color:var(--gld-theme-text,#263238)}
+    .act-horario-card{border-radius:10px;margin:10px 0;min-width:0}
+    .act-horario-head{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+    .act-horario-head .act-remove-horario{margin:0;width:auto}
     table{width:100%;border-collapse:collapse;margin-top:8px}
     th,td{padding:8px;border-bottom:1px solid var(--gld-theme-border,#eee);text-align:left;vertical-align:top}
     tr:hover{filter:brightness(.985)}
@@ -3417,9 +3420,8 @@ function actividadesLugarOptions_(tipo,ciudadId,selected=''){
 
 function actividadesCrearHorarioCard_(h={}){
   const wrap=document.createElement('div');
-  wrap.className='act-horario-card';
+  wrap.className='act-horario-card box';
   wrap.dataset.horarioId=String(h.actividad_horario_id||h.id||'').trim();
-  wrap.style.cssText='border:1px solid #e5e5e5;border-radius:10px;padding:12px;margin:10px 0;background:#fafafa';
 
   const tipo=String(h.tipo_lugar||'').toUpperCase();
   const modalidad=String(h.modalidad||(tipo.includes('VIRTUAL')||tipo.includes('ONLINE')?'VIRTUAL':'PRESENCIAL')).toUpperCase();
@@ -3427,9 +3429,9 @@ function actividadesCrearHorarioCard_(h={}){
   let selectedLugar=tipo==='SEDE' ? String(h.sede_id||'') : String(h.lugar_id||'');
 
   wrap.innerHTML=`
-    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:10px">
+    <div class="act-horario-head">
       <strong>Día / lugar / horario</strong>
-      <button type="button" class="btn-danger act-remove-horario" style="margin:0;width:auto">Quitar</button>
+      <button type="button" class="btn-danger act-remove-horario">Quitar</button>
     </div>
     <div class="data-fields-grid">
       <div class="data-field-card"><label><strong>Modalidad <span class="req" aria-label="obligatorio">*</span></strong></label><select class="act-h-modalidad" aria-required="true"><option value="PRESENCIAL"${modalidad==='PRESENCIAL'?' selected':''}>Presencial</option><option value="VIRTUAL"${modalidad==='VIRTUAL'?' selected':''}>Virtual</option><option value="MIXTO"${modalidad==='MIXTO'?' selected':''}>Mixta · Presencial y virtual</option></select></div>
@@ -3719,6 +3721,8 @@ function actividadesRefreshLocal_(rows){
   actividadesState.cupo={
     ...(actividadesState.cupo||{}),
     max,
+    maxVisual:actividadesState.cupo?.maxVisual??actividadesState.cupo?.max??max,
+    totalMaxVisual:actividadesState.cupo?.totalMaxVisual??actividadesState.cupo?.totalMax??GLD_CUPOS.guardado(actividadesState.cupo?.max??max),
     activas,
     total:actividadesState.actividades.length,
     totalMax:GLD_CUPOS.guardado(max)
@@ -3746,12 +3750,13 @@ function actividadesRenderLista_(){
   const rows=Array.isArray(actividadesState.actividades)?actividadesState.actividades:[];
   const cupo=actividadesState.cupo||{};
   if(st){
-    const max=Math.max(0,Number(cupo.max||0));
+    const max=Number(cupo.maxVisual??cupo.max??0);
     const activas=Math.max(0,Number(cupo.activas||0));
     const total=Math.max(0,Number(cupo.total||0));
-    const totalMax=GLD_CUPOS.guardado(cupo.max);
-    st.textContent=max>0
-      ? `Cupo asignado: ${max} | Activas: ${activas} | Disponibles: ${Math.max(0,max-activas)} | Pausadas: ${actividadesState.actividades.filter(a=>a.activo===false||String(a.estado||'').toUpperCase()==='PAUSADA').length} | Cupo de guardado: ${totalMax} | Guardadas: ${total} | Disponibles para guardar: ${Math.max(0,totalMax-total)}`
+    const totalMax=cupo.totalMaxVisual??cupo.totalMax??GLD_CUPOS.guardado(cupo.max);
+    const pausadas=rows.filter(a=>a.activo===false||String(a.estado||'').toUpperCase()==='PAUSADA').length;
+    st.textContent=max>0||max===-1
+      ? textoCupoPublicacion({max,activas,total,totalMax,pausadas})
       : 'Sin cupo configurado.';
   }
 
@@ -6042,6 +6047,7 @@ function calcularCupoPublicacion(items, permitido){
   const totalMax=GLD_CUPOS.guardado(max);
   return {
     max,
+    maxVisual:Number(permitido)===-1?-1:max,
     activas,
     total:rows.length,
     pausadas:rows.filter(publicacionPausada).length,
@@ -6052,7 +6058,14 @@ function calcularCupoPublicacion(items, permitido){
 }
 
 function textoCupoPublicacion(cupo){
-  return `Cupo asignado: ${cupo.max} | Activas: ${cupo.activas} | Disponibles: ${Math.max(0,cupo.max-cupo.activas)} | Pausadas: ${cupo.pausadas} | Cupo de guardado: ${cupo.totalMax} | Guardadas: ${cupo.total} | Disponibles para guardar: ${Math.max(0,cupo.totalMax-cupo.total)}`;
+  // La API histórica expande -1 al máximo seguro y deriva el cupo de guardado.
+  // Normalizar sólo las etiquetas; los límites y validaciones conservan sus valores.
+  const asignado=Number(cupo.maxVisual??cupo.max);
+  const max=asignado===Number.MAX_SAFE_INTEGER?-1:asignado;
+  const guardado=Number(cupo.totalMax??0);
+  const totalMax=guardado===Number.MAX_SAFE_INTEGER||(asignado===Number.MAX_SAFE_INTEGER&&guardado===GLD_CUPOS.guardado(asignado))?-1:guardado;
+  const etiqueta=GLD_CUPOS.etiqueta;
+  return `Cupo asignado: ${etiqueta(max)} | Activas: ${cupo.activas} | Disponibles: ${etiqueta(GLD_CUPOS.disponibles(max,cupo.activas))} | Pausadas: ${cupo.pausadas} | Cupo de guardado: ${etiqueta(totalMax)} | Guardadas: ${cupo.total} | Disponibles para guardar: ${etiqueta(GLD_CUPOS.disponibles(totalMax,cupo.total))}`;
 }
 
 
@@ -7044,7 +7057,7 @@ function renderEventsCards(events){
     const fechaHastaTxt = htmlEscape(formatDateForTable(e.fecha_hasta || ''));
     const horaTxt = htmlEscape(formatTimeForTable(e.hora2 || e.hora || ''));
     const isPaused = publicacionPausada(e);
-    const estadoTxt = '<span style="color:'+(eventExpired146(e)?'#805500':isPaused?'#c00':'#060')+';font-weight:800">'+eventStatus146(e)+'</span>';
+    const estadoTxt = '<span style="color:'+(eventExpired146(e)?'var(--gld-theme-warn,#805500)':isPaused?'var(--gld-theme-danger,#c00)':'var(--gld-theme-success,#060)')+';font-weight:800">'+eventStatus146(e)+'</span>';
     const pauseBtnText = isPaused ? 'Reanudar' : 'Pausar';
 
     html += `
