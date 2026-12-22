@@ -9,7 +9,7 @@ const collections=[
  'publicidad_ubicaciones','publicidad_categorias','segmentos','niveles_anunciante','terminos_busqueda',
  'prestaciones','funcionalidades','categorias','actividades_clave','acciones','nodos','eventos_categorias',
  'actividades_categorias','eventos_moderacion_palabras','publicidad_segmentacion','publicidad_media',
- 'evento_programacion','actividad_horarios','anunciantes_sedes','efemerides_bis','publicidades',
+ 'evento_programacion','actividad_horarios','anunciantes','anunciantes_sedes','efemerides_bis','publicidades',
  'publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante',
  'farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','anunciantes_administracion',
  'solicitudes_soporte','solicitudes_soporte_mensajes','paises','provincias','ciudades'

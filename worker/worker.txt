@@ -7846,7 +7846,7 @@ function gldConfiguracionPanel205(admin,packet){
  }));
 }
 /**
- * @typedef {{op:string,aid:unknown,ensure?:boolean,changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
+ * @typedef {{op:string,aid:unknown,ensure?:boolean,notice276?:'apply'|'done',changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
  * @typedef {{success:false,advertiser?:undefined}|{success:true,advertiser:GLDRecord228 & {administracion?:GLDAdvertiserFeatures231,sedes?:GLDRecord228[],datos?:GLDRecord228}}} GLDCommerceMasterResponse231
  * @param {{db:Pick<GLDSourceDb228,'get'> & {commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>},cache:GLDCachePort228,advertiserId:unknown,includeCatalogs?:boolean}} options
  */
@@ -10184,19 +10184,24 @@ async function firestoreNotice276(request,env){
  const entry=Object.entries(defs).find(([,def])=>def.collection===event.collection);
  if(!entry){
   const {collection:c,id,row,before}=event,stamp=sourceStamp119(event.version);
-  if(!noticeRecord276(c)||!stamp||typeof id!=='string'||!id||id.includes('/')||
+  if(c!=='anunciantes'&&!noticeRecord276(c)||!stamp||typeof id!=='string'||!id||id.includes('/')||
      [row,before].some(r=>r!==null&&(!r||typeof r!=='object'||Array.isArray(r)||r.id&&r.id!==id)))return new Response(null,{status:422});
   const doc=row===null?null:{...row,id};
-  const change=await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc});
+  const advertiser=c==='anunciantes';
+  if(advertiser&&doc?.anunciante_id&&doc.anunciante_id!==id)return new Response(null,{status:422});
+  const masterCommand={op:'commerce-master-update209',aid:id,changes:[{c,id,row:doc,stamp267:stamp}]};
+  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc});
   if(!change.applied)return Response.json(change);
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
   noteSource119(env,c,id,doc||before,stamp);
   const db=withPanelCacheV48(roleSourceDb192(createDb(env),env),env,report);
+  if(advertiser)noticeMaster276.set(report,change.master);
   db.repairPanelGuide132(c,id,change.previous||before,doc);
   await db.flushLoginCache();
   if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
-  await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
+  if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
+  else await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
   return Response.json({applied:true});
  }
  const cache=createCache(env);
@@ -14896,6 +14901,7 @@ function withPrivateCacheV46(db,env){
 return withPrivateCacheV46;
 })();
 
+const noticeMaster276=new WeakMap();
 var withPanelCacheV48 = (() => {
 /** Lecturas privadas del panel. Listas por propietario. */
 /** @type {Record<string,string|string[]>} */
@@ -15033,7 +15039,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     const scopeChanges=[];
     const scopes=new Map();
     for(const [aid,changes]of masterChanges){
-     const confirmed=await commerceMasterActor209(env,report,{op:'commerce-master-update209',aid,changes});
+     const confirmed=noticeMaster276.get(report)??await commerceMasterActor209(env,report,{op:'commerce-master-update209',aid,changes});
      const relevant=changes.filter((/** @type {any} */ x)=>x.c==='anunciantes'||x.c==='anunciantes_sedes');
      if(!relevant.length)continue;
      const stamp=relevant.map((/** @type {any} */ x)=>sourceStamp119(x.stamp267)).filter(Boolean).sort().at(-1);
@@ -20502,7 +20508,22 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  const stored=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
  let response=null;
  try{response=stored?JSON.parse(stored.value):null;}catch{}
+ // El cursor queda en la misma fila durable. Nunca se expone en la respuesta del panel.
+ let cursor=response?.noticeCursor276;
+ if(cursor)delete response.noticeCursor276;
  if(body.op==='commerce-master-update209'){
+  const change=body.changes?.find(x=>x.c==='anunciantes'&&String(x.id)===aid);
+  const stamp=sourceStamp119(change?.stamp267);
+  if(stamp){
+   const token=stamp+(change?.row?'W':'Z');
+   if(body.notice276==='done'){
+    if(cursor?.token===token&&cursor.pending)this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',JSON.stringify({...response,noticeCursor276:{token}}));
+    return {done:true};
+   }
+   if(body.notice276&&cursor?.token>=token)return cursor.token===token&&cursor.pending?{applied:true,master:response}:{applied:false};
+   if(!cursor||token>=cursor.token)cursor={token,...(body.notice276?{pending:true}:{})};
+  }
+
   // A confirmed write must never bootstrap its copy by reading Firestore.
   if(!validCommerceMaster268(response,aid)||response?.success===false&&body.changes?.some(change=>change.c==='anunciantes'&&change.row)){
    this.ensureDetail267();
@@ -20596,9 +20617,9 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
   }
   if(!validCommerceMaster268(response,aid))throw httpError('No se confirmó una copia comercial íntegra.',503);
  }else throw Error('Operación de copia inválida.');
- const encoded=JSON.stringify(response);
+ const encoded=JSON.stringify(cursor?{...response,noticeCursor276:cursor}:response);
  if(!stored||stored.value!==encoded)this.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
- return response;
+ return body.notice276?{applied:true,master:response}:response;
 };
 GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDCommerceMasterCommand231} */ body){
  /** @type {GLDReport228} */

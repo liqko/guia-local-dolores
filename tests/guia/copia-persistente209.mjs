@@ -238,6 +238,21 @@ try{
  assert.equal(allOperations.length,afterMigration);assert.deepEqual(physical,physicalAfter,'Completed migration must not rescan the index or sources');
  for(const aid of ids){const response=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid})}));assert.equal(response.status,200);}
  assert.equal(allOperations.length,afterMigration);
+ const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
+ env.GLD_FIRESTORE_NOTICE_SECRET='local-fixture-not-a-production-secret';
+ const send=(url,options)=>worker.fetch(new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
+ const notifyProfile=(before,after)=>relay({document:'anunciantes/A',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ const profileSnapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...rows.get('anunciantes/A'),nombre:'Comercio '+n})});
+ const start=allOperations.length;
+ await notifyProfile(profileSnapshot(1),profileSnapshot(2));
+ await notifyProfile(profileSnapshot(1),profileSnapshot(2));
+ await notifyProfile(profileSnapshot(0),profileSnapshot(1));
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');
+ const finalMaster=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:A').fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+ const updated=(await finalMaster.json()).response;
+ assert.equal(updated.advertiser.datos.nombre,'Comercio 2');
+ assert.equal(updated.noticeCursor276,undefined);
+ assert.equal(allOperations.length,start);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}
