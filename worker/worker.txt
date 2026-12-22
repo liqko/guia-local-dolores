@@ -10354,7 +10354,7 @@ function mergeNoticeReport276(target,source,journal){
  const stats=target.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
  stats.calls++;
  stats.rows_read+=journal?.rows_read??0;stats.rows_written+=journal?.rows_written??0;
- (stats.components??=[]).push({module:'notice-inbox276',operation:'journal',rows_read:journal?.rows_read??null,rows_written:journal?.rows_written??null,legacy_gets:0});
+ (stats.components??=[]).push({module:'notice-inbox276',operation:'journal',rows_read:journal?.rows_read??null,rows_written:journal?.rows_written??null,legacy_gets:0,status:null});
 }
 /** Diario durable de avisos. Usa la clase y el binding existentes, con identidad separada
  * para no ocupar las alarmas de publicación, roles o anunciantes.
@@ -10371,7 +10371,7 @@ async function noticeInboxSchedule276(actor){
  if(next==null){if(await actor.state.storage.getAlarm()!==null)await actor.state.storage.deleteAlarm();return;}
  const at=Math.max(Date.now()+1000,Number(next));
  const existing=await actor.state.storage.getAlarm();
- if(existing===null||existing>at)await actor.state.storage.setAlarm(at);
+ if(existing===null||existing>at||existing<at-1000)await actor.state.storage.setAlarm(at);
 }
 /** @param {GldPublicCache119} actor @param {any} entry */
 async function noticeInboxRun276(actor,entry){
@@ -10414,7 +10414,7 @@ async function noticeInboxReceive276(actor,event){
  // Armar la alarma antes del commit del diario. Después de una caída no
  // depende de que Eventarc vuelva a entregar el aviso.
  if(await actor.state.storage.getAlarm()===null)await actor.state.storage.setAlarm(Date.now()+1000);
- let entry=actor.query('SELECT job,entity,token,attempts FROM notice_jobs276 WHERE job=?',job)[0];
+ let entry=/** @type {{job:string,entity:string,token:string,attempts:number}|undefined} */ (/** @type {unknown} */ (actor.query('SELECT job,entity,token,attempts FROM notice_jobs276 WHERE job=?',job)[0]));
  if(!entry){
   const serialized=JSON.stringify(event);
   actor.state.storage.transactionSync(()=>{
