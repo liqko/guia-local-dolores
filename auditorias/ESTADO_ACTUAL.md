@@ -1,3 +1,69 @@
+## 22/12/2026 — Estado operativo vigente · sincronización transversal y Estado del sistema · ABIERTO
+
+**Base y alcance.** Rama [codex/sincro-276](https://github.com/liqko/guia-local-dolores/tree/codex/sincro-276) desde main 3360126774c8e8c497618532b1a75427f6a008c4. Última instalación documentada 275 (ver 21/12). Worker 276 preparado parcialmente en worker/worker.txt. Sin integración, instalación, publicación, activación ni pruebas contra producción. #170 excluido. Traspasos del Paso 4 consultados al inicio y al final, sin atribuirles avances de esta tarea.
+
+**Cambios.** 06aab76, 67969f3 y 07189d2 separan Estado del sistema de Inicio en GH, con consulta explícita, actualización y publicación selectiva. Se reutilizan estado del corte, resultado e incidencias, referencia pública previa, preparación privada, cantidad de anunciantes, generación, recuperación y pendientes disponibles en el actor. El directorio no certifica cada ficha. Sin respaldo independiente confirmado para Anunciante y GH. Se conservan «Completar datos comerciales faltantes» y recuperaciones hasta demostrar la sustitución efectiva.
+
+96b216d acota la comprobación de revisiones al lote afectado sin certificar filas ajenas. d00a871, 68175d2, dba789e, 816c707, ebcc4a6 y cb92f95 incorporan recepción y derivaciones. scripts/firestore-notices registra localmente 53 disparadores con reintento para 51 colecciones detectadas en código. Sin sondeo ni reconstrucción programada. Requiere GLD_NOTICE_URL HTTPS y GLD_FIRESTORE_NOTICE_SECRET compartido de al menos 32 caracteres. POST /internal/firestore-notice comprueba firma, hora, proyecto y base predeterminada. El adaptador quita clave y prepara el verificador de Suscriptores. No registrar cargas. Falta validar tamaños, tipos nativos, permisos, región, entorno Node 22 y entrega efectiva del proveedor.
+
+### Inventario estático y dependencias
+
+| Fuentes | Copia, dependencia o destino |
+|---|---|
+| publicidad_ubicaciones, publicidad_categorias, segmentos, niveles_anunciante, terminos_busqueda, prestaciones, funcionalidades, categorias, actividades_clave, acciones, nodos, eventos_categorias, actividades_categorias, eventos_moderacion_palabras | catalogAction245, versiones por documento, KV administrativo y módulos consumidores, fijo GH mediante syncFixed267 |
+| configuracion/roles_permisos_v155, planes_precios/CATALOGO, configuracion_plataforma/{FUNCIONALIDADES, COEFICIENTES_COMERCIALES, PUBLICIDAD_COMPROMISOS} | Solo esos documentos de permisos, precios y configuración comercial |
+| lugares, promos_categorias, publicidad_prioridades | KV de Eventos y Actividades, Promos y Publicidad respectivamente |
+| paises, provincias, ciudades | Jerarquía territorial, coordinador GLD_ACTIONS138 con diario y alarma, copias administrativa y pública territorial |
+| anunciantes, anunciantes_sedes, anunciantes_administracion | Maestro 209, panel, directorio privado, Guía por anunciante y sede |
+| eventos, evento_programacion, actividades, actividad_horarios, publicidades, publicidad_media, publicidad_segmentacion, promos, empleos | Registro privado y proyección de publicación por titular de la relación, con revisión de padre anterior y nuevo |
+| publicidad_estado, publicidad_espera, solicitudes_anunciante, solicitudes_soporte, solicitudes_soporte_mensajes | Estado y colas privadas, solicitudes y conversaciones. Pendiente verificar transiciones y bajas encadenadas |
+| efemerides_bis, farmacias_ciclos, farmacias_ciclo_sedes, farmacias_participantes | Efemérides y ciclos preparados, relación ciclo-sede. Pendiente validar todas las dependencias de participantes |
+| suscriptores, superadmins, suscriptor_anunciante, suscriptor_favoritos, suscriptor_identidades, personal_comercial, terminos_anunciantes | Directorio privado, acceso, vínculos, favoritos, personal e historial de aceptación. Verificar revocación y retención por caso |
+
+El inventario deriva del repositorio. No se enumeró Firestore vivo. Los disparadores definidos no acreditan cobertura funcional. Se mantiene el calendario público de 01:00 y 13:00 y las excepciones existentes. Falta comprobar visibilidad efectiva antes y después de ambos cortes y restauración desde la referencia previa.
+
+### Evidencia local y siguiente acción
+
+- Catálogos y c9d664d pasan CAS, concurrencia, respuesta perdida, firma incorrecta, duplicados, baja, recreación, revisión antigua e interrupción de escritura SQL del fijo GH seguida de reentrega. Empleos y Ciudades verifican bajas y avisos atrasados. Precios y Lugares comprueban copias. Copia persistente 209 y roles pasan, incluido inicio de sesión con clave nueva y rechazo de la anterior. Recuperación de ventas 267 probada con alarma. La prueba de avisos usa eventos simulados y SQLite local.
+- Control integral por bloques en desarrollo, Administrador 9/9, navegador 18/18, Usuario 3/3, compartido 11/12 con la baja territorial corregida y repetida 16/16. Estado del sistema probado en Chromium a 390 y 1280 px. Última selección de contratos, consumo, territorio, ingreso, suscriptores y Worker único 82/82. Integridad de publicación incluye Administración. Diagnósticos Cloudflare sin errores. Buscador de ciudades conserva 11 fallos reproducidos en la base por extracción antigua de ciuSelect. Sin relajar las pruebas.
+- Auditoría local con 1.223 árboles sin truncamiento, 224 con ramas abiertas, 94 alertas altas automáticas pendientes de clasificación. Coberturas Usuario, Anunciante/GH, Worker y eventos dinámicos ejecutadas. No hay certificado de cierre.
+- **Siguiente bloque**. Comprobar concurrencia entre confirmación SQL y derivaciones KV, reintentos tras caída en cada paso, bloqueo global del fijo por pendientes, bajas directas de padres con hijos y restauración con marcas de baja. Faltan recorridos completos desde ambos paneles y Firestore para cada colección. En Prestaciones el aislamiento general aborda divergencias ajenas. Un cambio anterior al alta del disparador no genera un aviso retroactivo. Queda identificar la divergencia del 21/12 y verificar la persistencia de bucle_magnetico. No certificar sustitución de recuperaciones ni aprobación integral. La comprobación posterior en producción requiere autorización expresa.
+
+### Consumo del receptor local · 22/12 UTC · Worker 276
+
+3fc9b83 y tests/guia/medir-avisos.mjs correlacionan por request_id con gld_firestore_observation. Cada fila corresponde a un intento de aviso simulado y una solicitud Worker, Firestore lecturas/escrituras/eliminaciones 0/0/0 en el receptor. Se excluye la mutación de origen. KV en orden GET/PUT/DELETE/LIST. DO son llamadas del simulador. SQL cuenta filas devueltas y cambiadas incluidas bajas y operaciones del almacenamiento simulado, sin medir filas examinadas facturables. Bytes de cuerpos HTTP entrada/salida. Tiempo local de recepción en ms y CPU del proceso Node 24 en µs, sin equivalencia con CPU facturada. No incluye pantalla completa ni emisor.
+
+Subtotal bruto ilustrativo en USD sin descontar cuotas. Por millón, Worker 0,30, DO 0,15, KV GET 0,50 y demás 5, SQL devueltas 0,001 y modificadas 1. Día hipotético de 1.000 intentos iguales y mes de 30 días, sin inferir tráfico real. Referencias [Workers y KV](https://developers.cloudflare.com/workers/platform/pricing/), [DO](https://developers.cloudflare.com/durable-objects/platform/pricing/) y [Firestore](https://firebase.google.com/docs/firestore/pricing/). Si la tarifa de origen por millón es 1,80 por escritura o 0,20 por baja, sumar por mutación única USD 0,00000180 o 0,00000020 respectivamente, sin repetir por reentrega. Sin medir ejecución del emisor, Eventarc, CPU Worker, duración DO, almacenamiento, transferencia facturada ni volumen real. Falta costo total extremo a extremo.
+
+| Colección | UTC | HTTP | KV | DO | SQL | Bytes | ms | CPU µs | USD/intento | USD/día | USD/mes |
+|---|---|---:|---|---:|---|---|---:|---:|---:|---:|---:|
+| segmentos | 13:57:27.023 | 401 | 0/0/0/0 | 0 | 0/0 | 284/0 | 1.064 | 1314 | 0.000000300 | 0.000300 | 0.00900 |
+| segmentos | 13:57:27.024 | 200 | 2/2/1/0 | 1 | 2/4 | 284/16 | 1.612 | 1620 | 0.000020452 | 0.020452 | 0.61356 |
+| segmentos | 13:57:27.026 | 200 | 1/0/0/0 | 1 | 2/0 | 284/17 | 1.056 | 1407 | 0.000000952 | 0.000952 | 0.02856 |
+| segmentos | 13:57:27.028 | 200 | 2/2/1/0 | 1 | 2/4 | 153/16 | 1.232 | 1483 | 0.000020452 | 0.020452 | 0.61356 |
+| segmentos | 13:57:27.030 | 200 | 1/0/0/0 | 1 | 0/0 | 284/17 | 0.643 | 657 | 0.000000950 | 0.000950 | 0.02850 |
+| segmentos | 13:57:27.032 | 200 | 2/2/1/0 | 1 | 2/4 | 284/16 | 1.129 | 1134 | 0.000020452 | 0.020452 | 0.61356 |
+| segmentos | 13:57:27.033 | 200 | 1/0/0/0 | 1 | 0/0 | 153/17 | 0.618 | 862 | 0.000000950 | 0.000950 | 0.02850 |
+| segmentos | 13:57:27.034 | 503 | 2/2/1/0 | 1 | 2/3 | 277/59 | 1.286 | 1290 | 0.000019452 | 0.019452 | 0.58356 |
+| segmentos | 13:57:27.036 | 200 | 1/0/0/0 | 1 | 2/1 | 277/17 | 0.918 | 1057 | 0.000001952 | 0.001952 | 0.05856 |
+| empleos | 13:57:27.057 | 200 | 0/2/0/0 | 2 | 1/4 | 295/16 | 3.424 | 4059 | 0.000014601 | 0.014601 | 0.43803 |
+| empleos | 13:57:27.061 | 200 | 0/2/0/0 | 2 | 3/4 | 393/16 | 1.579 | 2433 | 0.000014603 | 0.014603 | 0.43809 |
+| empleos | 13:57:27.063 | 200 | 0/0/0/0 | 1 | 3/0 | 295/17 | 0.779 | 882 | 0.000000453 | 0.000453 | 0.01359 |
+| empleos | 13:57:27.065 | 200 | 0/2/0/0 | 2 | 3/3 | 295/16 | 1.245 | 1497 | 0.000013603 | 0.013603 | 0.40809 |
+| empleos | 13:57:27.066 | 200 | 0/0/0/0 | 1 | 3/0 | 393/17 | 0.647 | 1036 | 0.000000453 | 0.000453 | 0.01359 |
+| ciudades | 13:57:27.068 | 200 | 2/2/0/0 | 2 | 2/11 | 367/16 | 4.129 | 4127 | 0.000022602 | 0.022602 | 0.67806 |
+| ciudades | 13:57:27.072 | 200 | 0/2/0/0 | 2 | 2/7 | 265/16 | 1.322 | 1376 | 0.000017602 | 0.017602 | 0.52806 |
+| ciudades | 13:57:27.073 | 200 | 0/0/0/0 | 1 | 0/0 | 367/17 | 1.025 | 1828 | 0.000000450 | 0.000450 | 0.01350 |
+| ciudades | 13:57:27.075 | 200 | 0/2/0/0 | 2 | 2/7 | 265/16 | 1.136 | 1456 | 0.000017602 | 0.017602 | 0.52806 |
+| planes_precios | 13:57:27.076 | 200 | 1/1/1/0 | 1 | 2/3 | 249/16 | 1.905 | 2052 | 0.000013952 | 0.013952 | 0.41856 |
+| lugares | 13:57:27.078 | 200 | 3/3/0/0 | 1 | 0/2 | 193/16 | 0.901 | 901 | 0.000018950 | 0.018950 | 0.56850 |
+| anunciantes | 13:53:23.789 | 200 | 3/1/0/0 | 7 | 6/9 | 1010/16 | 6.807 | 8236 | 0.000016856 | 0.016856 | 0.50568 |
+| anunciantes | 13:53:23.797 | 200 | 0/0/0/0 | 1 | 1/0 | 1010/17 | 0.815 | 830 | 0.000000451 | 0.000451 | 0.01353 |
+| anunciantes | 13:53:23.798 | 200 | 0/0/0/0 | 1 | 1/0 | 1010/17 | 0.581 | 580 | 0.000000451 | 0.000451 | 0.01353 |
+| suscriptores | 13:53:23.814 | 200 | 0/2/0/0 | 5 | 11/5 | 1458/16 | 3.196 | 3678 | 0.000016061 | 0.016061 | 0.48183 |
+| suscriptores | 13:53:23.832 | 200 | 0/0/0/0 | 1 | 3/0 | 1458/17 | 1.188 | 1205 | 0.000000453 | 0.000453 | 0.01359 |
+| suscriptores | 13:53:23.851 | 200 | 0/2/0/0 | 6 | 12/6 | 1483/16 | 3.526 | 3606 | 0.000017212 | 0.017212 | 0.51636 |
+
 ## 21/12/2026 — Worker 275 integrado e instalado · guardado bloqueado por divergencia y topes comerciales pendientes
 
 - **Estado operativo vigente.** [PR #186](https://github.com/liqko/guia-local-dolores/pull/186) integrado en `main` por `0d2c4012` con padres `95a31be8` y `d4fcf0f9`. Árbol idéntico al aprobado en la [auditoría integral](https://github.com/liqko/guia-local-dolores/actions/runs/50926263918). Sin repetir pruebas, reinstalar, consultar Firestore directamente ni modificar el corte.
