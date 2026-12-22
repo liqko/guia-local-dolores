@@ -27,7 +27,7 @@ seed('farmacias_ciclo_sedes','F',{ciclo_id:'C',sede_id:'SED'});
 const territoryFixture={version:1,paises:[{pais_id:'AR',nombre:'Argentina',activo:true}],provincias:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires',activo:true}],ciudades:[{ciudad_id:'D',pais_id:'AR',provincia_id:'BA',ciudad_visible:'DOLORES',activo:true}]};
 for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territoryFixture));
 values.set('catalogs:publicidad:v1',JSON.stringify({categorias:[{categoria_id:'CAT'}],ubicaciones:[{ubicacion_id:'U',modulo:'GUIA'}]}));
-values.set('farmacias:city:v2:D',JSON.stringify({turnos:[]}));
+values.set('farmacias:city:v2:D',JSON.stringify({version:2,ciudad_id:'D',ciclos:[{...rows.get('farmacias_ciclos/C'),participantes:[rows.get('farmacias_ciclo_sedes/F')],sedes:[rows.get('anunciantes_sedes/SED')]}]}));
 values.set('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),estado:'ACTIVA',media:[rows.get('publicidad_media/M')],segmentacion:[rows.get('publicidad_segmentacion/G')]}]}));
 values.set('guide:city:v1:D',JSON.stringify({anunciantes:[{id:'A',nombre:'Farmacia Test',ciudad_id:'D',sedes:[{sede_id:'SED',ciudad_id:'D',estado:'ACTIVA'}]}]}));
 values.set('admin:catalogs:v2',JSON.stringify({moderacion_18:[]}));
@@ -261,6 +261,21 @@ try{
  assert.equal(allOperations.length,afterMigration);assert.deepEqual(physical,physicalAfter,'Completed migration must not rescan the index or sources');
  for(const aid of ids){const response=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid})}));assert.equal(response.status,200);}
  assert.equal(allOperations.length,afterMigration);
+ // Baja de sede con un vínculo de Farmacias: no consultar la fuente, y no
+ // conservar la relación ni la sede proyectada del ciclo.
+ const sitePanel=(await owner()).j.advertiser;
+ const removedSite=await ok('owner','/commerce',{action:'delete_sede',advertiserId:'A',sede_id:'SED',revision_sede:sitePanel.revision_sedes.SED});
+ assert.deepEqual(removedSite.calls.filter(x=>['GET','query'].includes(x.op)),[]);
+ assert.deepEqual(removedSite.calls.filter(x=>x.op==='DELETE').map(x=>x.c+'/'+x.id).sort(),['anunciantes_sedes/SED','farmacias_ciclo_sedes/F']);
+ assert.equal(rows.has('anunciantes_sedes/SED'),false);
+ assert.equal(rows.has('farmacias_ciclo_sedes/F'),false);
+ assert(rows.has('farmacias_ciclos/C'),'La baja de sede no elimina el ciclo');
+ const farmKey='farmacias:city:v2:D',farmActor=env.GLD_PUBLIC_CACHE.get('public-city-v119:'+farmKey);
+ const farmResult=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
+ assert.equal(farmResult.status,200);
+ const farmPacket=(await farmResult.json()).value;
+ const remainingCycle=farmPacket.ciclos.find(x=>x.ciclo_id==='C');
+ assert(remainingCycle);assert.deepEqual(remainingCycle.participantes,[]);assert.deepEqual(remainingCycle.sedes,[]);
  const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
  env.GLD_FIRESTORE_NOTICE_SECRET='local-fixture-not-a-production-secret';
  const send=(url,options)=>measureNotice(worker,new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
