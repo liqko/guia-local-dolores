@@ -27,6 +27,8 @@ const groups = {
     ['Publicidad 263: recuperación de fichas administrativas e indicadores por tipo','node',['--test','tests/publicidad149/ficha263.test.mjs'],{"inputs":["worker/"],"verified":{"tests/publicidad149/ficha263.test.mjs":"1f7ce26309ac24c1182d7820d4429ab4187450a9","tests/observabilidad/worker-source.mjs":"dc1e8bd9aa4c91f7141f60318e4053c32014bbee"}}],
     ['Publicidad 261: distribución y formatos por tipo','node',['tests/publicidad149/logic.cjs']],
     ['Circuitos de Paso 4','node',['--test','tests/paso4-circuitos.test.cjs']],
+    ['Persistencia y recuperación de catálogos y avisos','node',['tests/guia/verify-catalog-persistence275.mjs']],
+    ['Estado del sistema y emisor autenticado','node',['--test','tests/guia/estado-sistema.test.mjs','scripts/firestore-notices/relay.test.mjs']],
   ],
   navegador: [
     ['Cambio de ciudad y favoritas en móvil y escritorio','node',['tests/browser/ciudad-favorita.cjs'],{"inputs":["plataforma/carcasa.html"],"verified":{"tests/browser/ciudad-favorita.cjs":"0ff00510e5e8c200c8909a011f19d190d1e0ead1"}}],
@@ -44,6 +46,7 @@ const groups = {
     ['Carga, recarga y actualización de Guía en navegador aislado','node',['tests/browser/paquete-ciudad.cjs']],
     ['Creación, edición, baja y recuperación de Promociones en navegador aislado','node',['tests/browser/promociones-mutaciones.cjs']],
     ['Alta y edición de prestaciones y cupos de Gran Hermano','node',['tests/browser/catalogos-auditoria.cjs']],
+    ['Estado del sistema: acceso, consulta y recuperación en ambos tamaños','node',['tests/browser/estado-sistema.cjs']],
     ['Carga diferida de galerías de Usuario','node',['tests/browser/guia-galeria-consumo.cjs']],
     ['Caché segura de Guía, versión y datos privados','node',['--test','tests/browser/descubrir-sin-descarga-repetida.cjs']],
     ['Descargas iniciales, navegación y modo sin conexión','node',['--test','tests/browser/sw-descargas-cache.cjs']],
