@@ -13254,6 +13254,7 @@ class PrivateRoles192 {
      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,token);
      const size=c==='anunciantes'?499:500;
      for(let start=0;start<batch.length;start+=size){
+      /** @type {GLDSourceMutation231[]} */
       const entries=batch.slice(start,start+size);
       // Una baja de raíz externa sólo autoriza quitar hijos mientras la
       // raíz siga ausente. La precondición del mismo commit impide borrar
@@ -21769,6 +21770,12 @@ async function prepareCommerceAuthorities273(/** @type {any} */ source,/** @type
  await roleActor192(scoped,{kind:'prepare-publication-relations267'});
  await roleActor192(scoped,{kind:'prepare-publication-records267'});
 }
+/** @param {GldPublicCache119} actor */
+function confirmedAdvertiserGone276(actor){
+ if(!actor.query("SELECT name FROM sqlite_master WHERE type='table' AND name='commerce_master209'").length)return false;
+ const stored=actor.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
+ try{const row=stored&&JSON.parse(stored.value);return row?.success===false&&row.error==='anunciante_no_encontrado'&&String(row.noticeCursor276?.token||'').endsWith('Z');}catch{return false;}
+}
 GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} */ body){
  const aid=String(body.aid||'').trim();
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('Copia administrativa solicitada para otro anunciante.');
@@ -21782,7 +21789,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
   return Response.json({success:true,detail:null,metrics:this.metrics});
  }
  const preparing=body.op==='gh-detail-prepare204';
- if(confirmedAdvertiserGone276(this))return Response.json({error:'La ficha fue retirada.',metrics:this.metrics},{status:404});
+ if(preparing&&confirmedAdvertiserGone276(this))return Response.json({error:'La ficha fue retirada.',metrics:this.metrics},{status:404});
  if(body.op!=='gh-detail-read204'&&!preparing)throw Error('Operación administrativa no admitida.');
  if(!preparing){
   const stored=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
@@ -21801,6 +21808,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
    }catch{/* Una copia ilegible nunca se distribuye. */}
   }
   if(governed&&!preparing){
+   if(confirmedAdvertiserGone276(this))return Response.json({error:'La ficha fue retirada.',metrics:this.metrics},{status:404});
    /** @type {GLDReport228} */ const backupReport={operations:{}};
    const recovered=await restorePrivateBackup276(this,'detail',aid,backupReport);
    if(recovered)return Response.json({detail:recovered,prepared:false,restored276:true,metrics:this.metrics,kv:backupReport.kv,nested:backupReport.admin_store126});
@@ -22043,12 +22051,6 @@ GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDComm
  }catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error)||'COMMERCE_COPY_UNAVAILABLE',metrics:this.metrics,operations:report.operations,kv:report.kv},{status:503});}
 };
 
-/** @param {GldPublicCache119} actor */
-function confirmedAdvertiserGone276(actor){
- if(!actor.query("SELECT name FROM sqlite_master WHERE type='table' AND name='commerce_master209'").length)return false;
- const stored=actor.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
- try{const row=stored&&JSON.parse(stored.value);return row?.success===false&&row.error==='anunciante_no_encontrado'&&String(row.noticeCursor276?.token||'').endsWith('Z');}catch{return false;}
-}
 // Initial preparation is durable maintenance, separate from reading a ficha.
 GldPublicCache119.prototype.requestCommercePreparation209=async function(/** @type {GLDCommonPorts228['aid']} */ aid,adminDetail=false){
  if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;

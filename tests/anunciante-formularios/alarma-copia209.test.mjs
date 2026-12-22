@@ -7,7 +7,11 @@ const start=source.indexOf('GldPublicCache119.prototype.requestCommercePreparati
 const end=source.indexOf('GldPublicCache119.prototype.runCommercePreparation209=',start);
 assert(start>=0&&end>start);
 const actor=class {};
-Function('GldPublicCache119',source.slice(start,end))(actor);
+const guardStart=source.indexOf('function confirmedAdvertiserGone276(');
+const guardEnd=source.indexOf('\nGldPublicCache119.prototype.ghDetail204=',guardStart);
+assert(guardStart>=0&&guardEnd>guardStart);
+Function('GldPublicCache119',source.slice(guardStart,guardEnd)+'\n'+source.slice(start,end))(actor);
+actor.prototype.query=()=>[]; // Sin tabla maestra en las pruebas de programación inicial.
 
 test('la lectura comercial conserva la alarma de recuperación y rearma si se perdió',async()=>{
  const current=new actor();

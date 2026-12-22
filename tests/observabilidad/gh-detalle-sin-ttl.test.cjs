@@ -42,6 +42,8 @@ function setup(existingStore=null){
  actor.state={storage:{transactionSync:fn=>fn(),get:async k=>store.get(k),put:async(k,v)=>store.set(k,structuredClone(v)),delete:async k=>store.delete(k),getAlarm:async()=>store.get('alarm')??null,setAlarm:async v=>store.set('alarm',v)}};
  actor.query=(sql,...params)=>{
   calls.sql++;
+  if(sql.includes('sqlite_master')&&sql.includes('commerce_master209'))return store.has('master')?[{name:'commerce_master209'}]:[];
+  if(sql.includes('FROM commerce_master209'))return store.has('master')?[{value:store.get('master')}]:[];
   if(sql.includes('private_backup276')){
    const fence='fence:'+params[0];
    if(sql.startsWith('CREATE '))return [];
@@ -129,3 +131,15 @@ test('el respaldo independiente sólo restaura la edición confirmada y rechaza 
  await operation(h.actor,'gh-detail-invalidate204');
  assert(!h.store.has('fence:detail'));
 });
+
+ test('Una baja confirmada cancela la preparación sin releer ni restaurar la ficha anterior',async()=>{
+ const h=setup();await prepare(h.actor);
+ await operation(h.actor,'gh-detail-invalidate204');
+ h.store.set('master',JSON.stringify({success:false,error:'anunciante_no_encontrado',noticeCursor276:{token:'2026-12-12T04:00:00.000000000ZZ'}}));
+ h.store.delete('detail');h.store.delete('fence:detail');
+ assert.equal(await h.actor.runCommercePreparation209(),true);
+ assert.equal(h.store.has('commerce-preparation209'),false);
+ await operation(h.actor,'gh-detail-read204',404);
+ assert.equal(h.calls.build,1);
+ assert.equal(h.store.has('commerce-preparation209'),false);
+ });
