@@ -8,7 +8,7 @@ const w=await import('data:text/javascript;base64,'+Buffer.from(source).toString
 const worker=w.default,{GldPublicCache119,PrivateDaily195}=w;
 
 const rows=new Map(),values=new Map(),calls=[];
-let revision=0,failNextWriteFor='',loseResponseAfterWriteFor='';
+let revision=0,failNextWriteFor='',loseResponseAfterWriteFor='',failNextKvPut='';
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const env={
  SERVER_SECRET:'test-only',
@@ -17,7 +17,7 @@ const env={
  FIREBASE_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),
  GLD_CACHE_KV:{
   async get(k){return values.get(k)??null;},
-  async put(k,v){values.set(k,v);},
+  async put(k,v){if(failNextKvPut===k){failNextKvPut='';throw Error('Interrupción simulada de KV');}values.set(k,v);},
   async delete(k){values.delete(k);},
   async list({prefix}){return {keys:[...values.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}
  }
@@ -289,6 +289,7 @@ try{
  assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,'Servicios');
 
  // 8. Lost response after Firestore commit -> retry hits 409 and MUST keep pending267 protected (503, never stale GH data)
+ const {_version:priorStamp,...priorRow}=rows.get('segmentos/SEG2');
  loseResponseAfterWriteFor='segmentos/SEG2';
  res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Servicios Confirmados en Fuente',activo:true}});
  assert.equal(res.status,503,JSON.stringify(res.body));
@@ -305,6 +306,9 @@ try{
  const { _version, ...confirmed }=rows.get('segmentos/SEG2');
  const previousCalls=calls.length;
  assert.equal((await notice(_version,confirmed,'wrong'))[0],401);
+ assert.deepEqual(await notice(priorStamp,priorRow),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,503,'Un aviso duplicado anterior no confirma una escritura posterior incierta');
  assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":true}']);
  assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":false}']);
  ghFixed=await req('GET','/superadmin/gh/fixed');
@@ -328,6 +332,21 @@ try{
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,revised.nombre);
  assert.equal(calls.length,previousCalls);
+ // El guardado ordinario puede caer entre la confirmación administrativa y la copia modular.
+ // La reentrega vigente debe completar ambos destinos y no modificar nuevamente Firestore.
+ failNextKvPut='catalogs:commerce:v1';
+ res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Cambio confirmado antes de caída KV',activo:true}});
+ assert.equal(res.status,503,JSON.stringify(res.body));
+ const {_version:interruptedStamp,...interrupted}=rows.get('segmentos/SEG2');
+ assert.equal(JSON.parse(values.get('admin:catalogs:v2')).catalog_source_versions267['segmentos/SEG2'],interruptedStamp);
+ assert.notEqual(JSON.parse(values.get('catalogs:commerce:v1')).segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ const callsAfterInterruption=calls.length;
+ assert.deepEqual(await notice(interruptedStamp,interrupted),[200,'{"applied":false}']);
+ assert.equal(JSON.parse(values.get('catalogs:commerce:v1')).segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200);
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ assert.equal(calls.length,callsAfterInterruption,'La recuperación no accede a Firestore');
  const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
  const role=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
  const roleCommand=async command=>{
