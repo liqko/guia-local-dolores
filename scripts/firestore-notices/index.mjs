@@ -1,6 +1,7 @@
 import {onDocumentWritten} from 'firebase-functions/v2/firestore';
 import {defineSecret,defineString} from 'firebase-functions/params';
 import {relay} from './relay.mjs';
+import {randomUUID} from 'node:crypto';
 
 const secret=defineSecret('GLD_FIRESTORE_NOTICE_SECRET');
 const destination=defineString('GLD_NOTICE_URL');
@@ -16,5 +17,19 @@ const collections=[
  'farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','anunciantes_administracion',
  'suscriptores','superadmins','suscriptor_anunciante','suscriptor_favoritos','suscriptor_identidades','personal_comercial','terminos_anunciantes','lugares','promos_categorias','publicidad_prioridades','publicidad_espera','solicitudes_soporte','solicitudes_soporte_mensajes','paises','provincias','ciudades'
 ];
+async function deliver276(event,path){
+ const started_at=new Date().toISOString(),start=performance.now(),attempt_id=randomUUID();
+ let measured=null,confirmed=false;
+ try{measured=await relay(event,destination.value(),secret.value());confirmed=true;}
+ catch(error){measured=error?.noticeMetrics276??null;throw error;}
+ finally{
+  // Una ejecución del disparador no equivale a un evento facturado.
+  // No se registran IDs de documentos, imágenes, URL ni excepciones.
+  console.log(JSON.stringify({event:'gld_notice_emitter276',attempt_id,started_at,operation:path.split('/')[0],confirmed,
+   measured:{function_invocations:1,wall_ms:Math.round((performance.now()-start)*1000)/1000,bytes_sent:measured?.bytes_sent??null,http_status:measured?.status??null},
+   receiver_request_id:measured?.receiver_request_id??null,
+   billed:{eventarc_events:null,function_cpu_seconds:null,function_gib_seconds:null,network_bytes:null}}));
+ }
+}
 export const changes=Object.fromEntries([...collections.map(c=>c+'/{id}'),'configuracion/roles_permisos_v155','planes_precios/CATALOGO','configuracion_plataforma/FUNCIONALIDADES','configuracion_plataforma/COEFICIENTES_COMERCIALES','configuracion_plataforma/PUBLICIDAD_COMPROMISOS'].map(path=>[path.replace(/[^a-zA-Z0-9]/g,''),
- onDocumentWritten({document:path,database:'(default)',region,serviceAccount,retry:true,secrets:[secret],minInstances:0,timeoutSeconds:60},event=>relay(event,destination.value(),secret.value()))]));
+ onDocumentWritten({document:path,database:'(default)',region,serviceAccount,retry:true,secrets:[secret],minInstances:0,timeoutSeconds:60},event=>deliver276(event,path))]));
