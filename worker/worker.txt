@@ -11898,11 +11898,31 @@ function storeCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {string
  const revision=sourceStamp119(stamp);
  if(!revision)throw httpError('Falta la revisión comercial confirmada.',503);
  actor.query('INSERT INTO private_commerce267(id,value,stamp) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,stamp=excluded.stamp WHERE stamp<>excluded.stamp',id,JSON.stringify(doc),revision);
+ if(actor.env.SERVER_SECRET&&actor.env.GLD_CACHE_KV)actor.query("INSERT OR REPLACE INTO role_backup276(collection,id,generation,stamp) SELECT 'commerce',?,?,? WHERE changes()>0",id,crypto.randomUUID(),revision);
+}
+/** @param {PrivateRoles192} actor @param {string} id */
+function removeCommerce276(actor,id){
+ actor.query("DELETE FROM role_backup276 WHERE collection='commerce' AND id=?",id);
+ actor.query('DELETE FROM private_commerce267 WHERE id=?',id);
+}
+/** @param {PrivateRoles192} actor @param {GLDReport228} report @param {string} id */
+async function restoreCommercialRow276(actor,report,id){
+ const key='deleted276/'+(id===adInventory255?'configuracion_plataforma':adWait255)+'/'+id;
+ const fence=actor.query("SELECT digest AS value,stamp FROM role_backup276 WHERE collection='commerce' AND id=? AND digest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key='pending' OR (key=? AND value>=stamp))",id,key)[0];
+ if(!fence)return false;
+ const stamp=sourceStamp119(Reflect.get(fence,'stamp'));
+ const name='private:backup:v276:record:'+await publicationBodyDigest232('commerce/'+id);
+ const encoded=await openPrivate276(actor.env,report,name,fence.value);
+ if(!encoded||!stamp)throw httpError('Respaldo de inventario sin confirmar.',503);
+ const doc=JSON.parse(encoded);
+ if(id===adInventory255?!Array.isArray(doc?.rights):doc?.id!==id)throw httpError('Identidad comercial inválida.',503);
+ actor.query("INSERT OR IGNORE INTO private_commerce267(id,value,stamp) SELECT id,?,stamp FROM role_backup276 WHERE collection='commerce' AND id=? AND stamp=? AND digest=?",encoded,id,stamp,fence.value);
+ return true;
 }
 function restoreCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp){
  if(!doc){
   if(id===adInventory255)throw httpError('Falta confirmar el inventario comercial.',503);
-  actor.query('DELETE FROM private_commerce267 WHERE id=?',id);return;
+  removeCommerce276(actor,id);return;
  }
  if(id===adInventory255&&!Array.isArray(doc.rights))throw httpError('Inventario comercial inválido.',503);
  storeCommerce267(actor,id,doc,stamp);
@@ -11934,6 +11954,8 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
    if(confirmed.length)actor.state.storage.transactionSync(()=>{for(const v of confirmed)restoreCommerce267(actor,v.id,v.doc,v.stamp);});
    return {inventory:true,prepared:false,recovered:confirmed.length};
   }
+  if(await restoreCommercialRow276(actor,report,adInventory255))return {inventory:true,prepared:false,recovered:1};
+  if(query('SELECT value FROM gh_roles192_meta WHERE key=?','deleted276/'+collection+'/'+adInventory255).length)throw httpError('Inventario retirado.',503);
   const inventory=await prepareRights255(db,cache);
   const rows=await db.listCollection(adWait255);
   const ids=new Set(rows.map((/** @type {any} */ row)=>row.id));
@@ -11944,7 +11966,7 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
     store(row.id,row,stamp(adWait255,row.id));
    }
    for(const row of query('SELECT id FROM private_commerce267 WHERE id<>?',adInventory255))
-    if(!ids.has(row.id))query('DELETE FROM private_commerce267 WHERE id=?',row.id);
+    if(!ids.has(row.id))removeCommerce276(actor,row.id);
   });
   return {inventory:true,waiting:rows.length};
  }
@@ -11960,13 +11982,14 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
   if(stamp<prior||stamp<=deleted||stamp===prior&&row)return {applied:false};
   actor.state.storage.transactionSync(()=>{
    if(!row){
-    query('DELETE FROM private_commerce267 WHERE id=?',id);
+    removeCommerce276(actor,id);
     query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
    }else restoreCommerce267(actor,id,{...row,id},stamp);
   });
   return {applied:true};
  }
- const inventory=read(adInventory255);
+ let inventory=read(adInventory255);
+ if(!inventory&&await restoreCommercialRow276(actor,report,adInventory255))inventory=read(adInventory255);
  if(!Array.isArray(inventory?.doc?.rights))throw httpError('Recuperá la copia comercial privada.',503);
  if(action==='inventory')return inventory;
  if(action==='commit-rights'){
@@ -11979,7 +12002,8 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
  });
  const {id}=input;
  if(!/^[a-f0-9]{64}$/.test(id))throw httpError('Solicitud inválida.',400);
- const prior=read(id);
+ let prior=read(id);
+ if(!prior&&await restoreCommercialRow276(actor,report,id))prior=read(id);
  if(action==='wait-update'&&!prior)throw httpError('Solicitud inexistente.',404);
  const estado=action==='wait-add'?'PENDIENTE':input.estado;
  if(prior?.doc.estado===estado)return {updated:false};
@@ -12599,10 +12623,12 @@ class PrivateRoles192 {
  async flushBackups276(report){
   if(!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
   const rows=this.query("SELECT b.collection,b.id,b.generation,r.value,m.value AS stamp FROM role_backup276 b JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.digest IS NULL AND r.value<>'null' LIMIT 9");
+  if(rows.length<9&&this.query("SELECT id FROM role_backup276 WHERE collection='commerce' AND digest IS NULL LIMIT 1").length)
+   rows.push(...this.query("SELECT b.collection,b.id,b.generation,r.value,r.stamp FROM role_backup276 b JOIN private_commerce267 r ON b.id=r.id AND b.stamp=r.stamp WHERE b.collection='commerce' AND b.digest IS NULL LIMIT 9"));
   let retry=rows.length>8;
   for(const item of rows.slice(0,8)){
    const c=Reflect.get(item,'collection'),id=Reflect.get(item,'id'),generation=Reflect.get(item,'generation'),stamp=sourceStamp119(Reflect.get(item,'stamp'));
-   if(!stamp||!privateData276(c))continue;
+   if(!stamp||c!=='commerce'&&!privateData276(c))continue;
    try{
     const digest=await publicationBodyDigest232(item.value);
     const name='private:backup:v276:record:'+await publicationBodyDigest232(c+'/'+id);

@@ -265,6 +265,16 @@ try{
  assert.ok(JSON.parse(values.get('admin:functional-settings:v1')).reglas);
  assert.ok(JSON.parse(values.get('catalogs:planes-prices:v1')).precios);
  assert.equal(allOperations.slice(beforeKick).some(x=>x.op==='PATCH'||x.op==='DELETE'),false);
+ const inventoryBefore=allOperations.length;
+ const inventoryActor='internal-role-directory-v192';
+ const inventorySql=env.GLD_PUBLIC_CACHE.get(inventoryActor).state.storage.sql;
+ const savedInventory=inventorySql.exec("SELECT value,stamp FROM private_commerce267 WHERE id='PUBLICIDAD_COMPROMISOS'")[0];
+ inventorySql.exec("DELETE FROM private_commerce267 WHERE id='PUBLICIDAD_COMPROMISOS'");
+ env.GLD_PUBLIC_CACHE.evict(inventoryActor);
+ const restoredInventory=await env.GLD_PUBLIC_CACHE.get(inventoryActor).fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'commerce267',action:'inventory',input:{}})}));
+ assert.equal(restoredInventory.status,200,await restoredInventory.clone().text());
+ assert.deepEqual(inventorySql.exec("SELECT value,stamp FROM private_commerce267 WHERE id='PUBLICIDAD_COMPROMISOS'")[0],savedInventory);
+ assert.equal(allOperations.length,inventoryBefore);
  const afterMigration=allOperations.length,physicalAfter={...physical};
  const migrationActor=env.GLD_PUBLIC_CACHE.get('commerce-migration-v209');
  await migrationActor.fetch(new Request('https://migration.internal/',{method:'POST',body:JSON.stringify({op:'commerce-migration-start209'})}));
