@@ -51,6 +51,14 @@ export async function relay(event,endpoint,secret,send=fetch){
  const size=Buffer.byteLength(body);
  if(size>2097152)throw Error('Aviso supera capacidad del receptor; no confirmado');
  const headers={'Content-Type':'application/json','Content-Length':String(size),'X-GLD-Signature':createHmac('sha256',secret).update(body).digest('hex')};
- const response=await send(url,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(30000)});
- if(!response.ok||typeof (await response.json()).applied!=='boolean')throw Error('Aviso sin confirmar '+response.status);
+ let response;
+ try{
+  response=await send(url,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(30000)});
+  if(!response.ok||typeof (await response.json()).applied!=='boolean')throw Error('Aviso sin confirmar '+response.status);
+  return {bytes_sent:size,status:response.status,receiver_request_id:response.headers?.get('X-GLD-Request-Id')||null};
+ }catch(error){
+  // Adjuntar sólo contadores técnicos. No registrar el cuerpo ni la URL.
+  if(error&&typeof error==='object')Object.assign(error,{noticeMetrics276:{bytes_sent:size,status:response?.status??null,receiver_request_id:response?.headers?.get('X-GLD-Request-Id')||null}});
+  throw error;
+ }
 }
