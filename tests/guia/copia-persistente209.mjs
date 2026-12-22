@@ -146,7 +146,8 @@ try{
  assert.deepEqual(applied267.calls.filter(call=>['GET','query'].includes(call.op)),[]);
  measuring270=false;
  assert.deepEqual(keys270.filter(([method])=>method==='get').map(([,key])=>key).sort(),['admin:functional-settings:v1','catalogs:commerce:v1','guide:advertiser:v2:A','territorio:public:v1']);
- assert.equal(physical.put-beforeSave270.put,1,'Una única proyección de Guía para ficha y sede');
+ assert.deepEqual(keys270.filter(([method])=>method==='put').map(([,key])=>key).sort(),['guide:advertiser:v2:A','private:backup:v276:master:A']);
+ assert.equal(physical.put-beforeSave270.put,2,'Una proyección de Guía y un respaldo independiente del maestro, sin duplicar ninguna');
  assert.equal(physical.delete-beforeSave270.delete,0,'La autoridad SQLite no invalida duplicados KV');
  assert.equal(physical.get-beforeSave270.get,4,'Reglas, territorio, catálogo y base de Guía');
  const immediate267=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
@@ -261,6 +262,16 @@ try{
  assert.equal(allOperations.length,afterMigration);assert.deepEqual(physical,physicalAfter,'Completed migration must not rescan the index or sources');
  for(const aid of ids){const response=await env.GLD_PUBLIC_CACHE.get('guide-save-v132:'+aid).fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid})}));assert.equal(response.status,200);}
  assert.equal(allOperations.length,afterMigration);
+ // Respaldo independiente: pérdida real de la fila SQLite, no sólo caché de memoria.
+ const backupActor=env.GLD_PUBLIC_CACHE.get('guide-save-v132:A'),masterBackupKey='private:backup:v276:master:A';
+ const previousBackup=values.get(masterBackupKey);
+ assert(previousBackup);assert(!previousBackup.includes('Guardado recuperable'));
+ const beforeRestore=allOperations.length;
+ backupActor.state.storage.sql.exec('DELETE FROM commerce_master209 WHERE slot=1');
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');
+ const restoredMaster=await backupActor.fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+ assert.equal(restoredMaster.status,200);assert.equal((await restoredMaster.json()).response.advertiser.datos.descripcion,'Guardado recuperable');
+ assert.equal(allOperations.length,beforeRestore);
  // Baja de sede con un vínculo de Farmacias: no consultar la fuente, y no
  // conservar la relación ni la sede proyectada del ciclo.
  // El fixture habilita source-bootstrap para preparar actores. Separar
@@ -275,6 +286,18 @@ try{
  assert.equal(rows.has('anunciantes_sedes/SED'),false);
  assert.equal(rows.has('farmacias_ciclo_sedes/F'),false);
  assert(rows.has('farmacias_ciclos/C'),'La baja de sede no elimina el ciclo');
+ const latestBackup=values.get(masterBackupKey);assert(latestBackup&&latestBackup!==previousBackup);
+ const removedSource=allOperations.length;
+ backupActor.state.storage.sql.exec('DELETE FROM commerce_master209 WHERE slot=1');
+ values.set(masterBackupKey,previousBackup);
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');
+ const staleMaster=await backupActor.fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+ assert.equal(staleMaster.status,503,'No restaurar una sede eliminada desde una copia anterior');
+ assert.equal(allOperations.length,removedSource);
+ values.set(masterBackupKey,latestBackup);
+ const freshMaster=await backupActor.fetch(new Request('https://master.internal/',{method:'POST',body:JSON.stringify({op:'commerce-master-read209',aid:'A'})}));
+ assert.equal(freshMaster.status,200);assert(!(await freshMaster.json()).response.advertiser.sedes.some(s=>s.sede_id==='SED'));
+ assert.equal(allOperations.length,removedSource);
  const farmResult=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
  assert.equal(farmResult.status,200);
  const farmPacket=(await farmResult.json()).value;
