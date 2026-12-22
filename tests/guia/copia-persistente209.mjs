@@ -334,6 +334,38 @@ try{
  assert.equal((await attempt('test-password')).j.success,false);
  assert.equal((await attempt('local-replacement')).j.success,true);
  assert.equal(allOperations.length,start);
+ // Avisos externos: baja de sede, aislamiento de sus participantes y
+ // recreación con otra generación. No se ejecuta ninguna mutación de origen.
+ const externalStart=allOperations.length,missing={exists:false};
+ const instant=n=>({seconds:1797876000,nanoseconds:n});
+ const snapshot=(data,birth,version)=>({exists:true,createTime:instant(birth),updateTime:instant(version),data:()=>data});
+ const notify=(collection,id,before,after)=>relay({document:collection+'/'+id,database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ const externalSite={id:'SED-X',sede_id:'SED-X',anunciante_id:'A',ciudad_id:'D',nombre_sede:'Farmacia externa',activo:true};
+ const externalCycle={...rows.get('farmacias_ciclos/C'),id:'C-X',ciclo_id:'C-X'};
+ const externalChild={id:'F-X',ciclo_id:'C-X',sede_id:'SED-X',orden:1,activo:true};
+ await notify('anunciantes_sedes','SED-X',missing,snapshot(externalSite,10,10));
+ await notify('farmacias_ciclos','C-X',missing,snapshot(externalCycle,11,11));
+ await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,12,12));
+ const projectedCycle=async()=>{
+  const result=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
+  assert.equal(result.status,200);return (await result.json()).value.ciclos.find(x=>x.ciclo_id==='C-X');
+ };
+ assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
+ await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
+ assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
+ const rolesActor=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
+ const privateChild=async()=>{
+  const result=await rolesActor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
+  assert.equal(result.status,200);return (await result.json()).value.doc;
+ };
+ assert.equal(await privateChild(),null);
+ env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
+ await notify('anunciantes_sedes','SED-X',missing,snapshot(externalSite,30,30));
+ await notify('farmacias_ciclo_sedes','F-X',snapshot(externalChild,12,12),snapshot({...externalChild,orden:2},12,40));
+ assert.equal(await privateChild(),null);assert.deepEqual((await projectedCycle()).participantes,[]);
+ await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,41,42));
+ assert.equal((await privateChild()).sede_id,'SED-X');assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
+ assert.equal(allOperations.length,externalStart,'Avisos y bajas de proyección no consultan ni mutan la fuente');
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}
