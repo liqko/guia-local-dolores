@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from '../observabilidad/worker-source.mjs';
+import {aggregateConsumption276} from '../../scripts/consumos276.mjs';
 const {systemCopies276}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {systemCopies276};').toString('base64'));
 test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválido y edición activa',()=>{
  const db=new DatabaseSync(':memory:');
@@ -36,4 +37,28 @@ test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválid
  assert.equal(status().copies.active,100);
  assert.equal(status().copies.backup,null);
  db.close();
+});
+
+test('consumos 276: intentos únicos, corte horario ART, cantidades desconocidas y tarifas explícitas',()=>{
+ const a={event:'gld_firestore_observation',request_id:'a',started_at:'2026-12-22T02:59:00Z',method:'POST',path:'/commerce',action:'save_ficha',consumption:{schema:136,firestore:{read_calls:1,documents_returned:3,billed_reads:null,billed_writes:0},cloudflare:{worker_requests:1,kv:{get_calls:2},storage_bytes:10},coverage:{missing:['firestore-billed-operations']}}};
+ const b={...a,request_id:'b',started_at:'2026-12-22T03:01:00Z',consumption:{...a.consumption,cloudflare:{...a.consumption.cloudflare,worker_requests:0,storage_bytes:20}}};
+ const e={event:'gld_notice_emitter276',attempt_id:'c',started_at:b.started_at,operation:'prestaciones',measured:{function_invocations:1,bytes_sent:120},billed:{eventarc_events:null}};
+ const result=aggregateConsumption276([a,a,b,e],{currency:'USD',tariffs:{
+  'cloudflare.kv.get_calls':{domain:'worker',rate:0.001},
+  'firestore.billed_reads':{domain:'worker',rate:0.002,proxy:'firestore.documents_returned'},
+  'billed.eventarc_events':{domain:'emitter',rate:0.01}
+ }});
+ assert.equal(result.duplicates,1);
+ assert.equal(result.day['2026-12-21'].attempts,1);assert.equal(result.day['2026-12-22'].attempts,2);
+ const month=result.month['2026-12'];
+ assert.equal(month.measured['cloudflare.worker_requests'],1);
+ assert.equal(month.snapshots['cloudflare.storage_bytes'].value,20);
+ assert.equal(month.unknown['firestore.billed_reads'],2);
+ assert.equal(month.estimated_units['firestore.billed_reads'],6);
+ assert.equal(month.estimated_cost['firestore.billed_reads'],0.012);
+ assert.equal(month.missing_cost['billed.eventarc_events'],1);
+ assert.equal(month.partial_subtotal,0.016);assert.equal(month.complete,false);
+ assert.equal(result.operation['emisor:prestaciones'].measured['measured.function_invocations'],1);
+ assert.throws(()=>aggregateConsumption276([a,{...a,action:'otra'}]),/incompatible/);
+ assert.throws(()=>aggregateConsumption276([a],{currency:'USD',tariffs:{'cloudflare.storage_bytes':{domain:'worker',rate:0.01}}}),/inválido/);
 });
