@@ -841,7 +841,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(area==='Farmacias'&&['crear','modificar','eliminar','activar','desactivar'].includes(verb)){
     h.rows.farmacias_ciclos??=new Map();
     h.rows.farmacias_ciclo_sedes??=new Map();
-    h.rows.anunciantes_sedes.set('S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city,activo:true});
+    h.seedPreparedRelation('anunciantes_sedes','S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city,activo:true});
     if(verb==='crear'){
      const newId='CIC-NEW-'+city+'-'+Math.random().toString(36).slice(2,6);
      return {path:'/superadmin/farmacias',body:{action:'crear',ciudad_id:city,payload:{ciclo_id:newId,ciudad_id:city,fecha_inicio:'2027-02-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id:newId};
@@ -1676,8 +1676,8 @@ test('252: deniega catálogos aunque la sesión anterior incluya facultades y el
 test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de inactivos) y consumo de consulta',async t=>{
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  h.rows.farmacias_ciclos=new Map();h.rows.farmacias_ciclo_sedes=new Map();h.rows.anunciantes_sedes=new Map();
- h.rows.anunciantes_sedes.set('SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Centro',activo:true});
- h.rows.anunciantes_sedes.set('SEDE-F2',{id:'SEDE-F2',sede_id:'SEDE-F2',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Sur',activo:true});
+ h.seedPreparedRelation('anunciantes_sedes','SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Centro',activo:true});
+ h.seedPreparedRelation('anunciantes_sedes','SEDE-F2',{id:'SEDE-F2',sede_id:'SEDE-F2',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Sur',activo:true});
  const origDo=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...origDo,get(name){
   if(name.startsWith('public-city-v119:farmacias:city:v2:'))return {fetch:async()=>Response.json({rows:[]})};
