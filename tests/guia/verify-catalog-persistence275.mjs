@@ -318,6 +318,16 @@ try{
  assert.deepEqual(await notice(rows.get('segmentos/SEG2')._version,confirmed),[200,'{"applied":true}']);
  assert.deepEqual(await notice(_version,null),[200,'{"applied":false}']);
  assert.equal(calls.length,previousCalls);
+ const revised={...confirmed,nombre:'Cambio con interrupción'};
+ seed('segmentos','SEG2',revised);
+ const newer=rows.get('segmentos/SEG2')._version;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267');
+ try{assert.equal((await notice(newer,revised))[0],503);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal((await notice(newer,revised))[0],200);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,revised.nombre);
+ assert.equal(calls.length,previousCalls);
  const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
  const role=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
  const roleCommand=async command=>{
