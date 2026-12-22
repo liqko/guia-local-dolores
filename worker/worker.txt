@@ -10217,7 +10217,7 @@ async function firestoreNotice276(request,env){
  if(!Number.isSafeInteger(event?.sent)||Math.abs(Date.now()-event.sent)>300000||event.project!==env.FIREBASE_PROJECT_ID||event.database!=='(default)')return new Response(null,{status:403});
  const validImage=(/** @type {unknown} */ value)=>value===null||!!value&&typeof value==='object'&&!Array.isArray(value)&&!Object.hasOwn(value,'clave');
  if(typeof event.collection!=='string'||typeof event.id!=='string'||!event.id||event.id.includes('/')||
-    !sourceStamp119(event.version)||!validImage(event.row)||event.before!==undefined&&!validImage(event.before))return new Response(null,{status:422});
+    !sourceStamp119(event.version)||event.created!==undefined&&(!sourceStamp119(event.created)||sourceStamp119(event.created)>sourceStamp119(event.version))||!validImage(event.row)||event.before!==undefined&&!validImage(event.before))return new Response(null,{status:422});
  if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador de avisos.',503);
  // Sólo el receptor autenticado puede entregar trabajos al actor interno.
  const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276));
@@ -10273,7 +10273,7 @@ async function applyFirestoreNotice276(event,env){
   if(c==='configuracion'&&id!==ROLE_POLICY_ID155||c==='suscriptores'&&doc?.suscriptor_id&&id!==doc.suscriptor_id)return new Response(null,{status:422});
   if(advertiser&&doc?.anunciante_id&&doc.anunciante_id!==id)return new Response(null,{status:422});
   const masterCommand={op:'commerce-master-update209',aid:id,changes:[{c,id,row:doc,stamp267:stamp}]};
-  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc,credentialChanged:event.credentialChanged===true,verifier:event.verifier});
+  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc,created:event.created,credentialChanged:event.credentialChanged===true,verifier:event.verifier});
   if(!change.applied)return Response.json(change);
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
@@ -10292,8 +10292,14 @@ async function applyFirestoreNotice276(event,env){
    }
   }
   db.repairPanelGuide132(c,id,change.previous||before,doc);
+  for(const child of change.farmChildren276||[]){
+   noteSource119(env,'farmacias_ciclo_sedes',child.id,child.row,child.stamp);
+   db.repairPanelGuide132('farmacias_ciclo_sedes',child.id,child.row,null);
+  }
   await db.flushLoginCache();
   await projectNotice276(env,db,c,id,change.previous||before,doc,change.master);
+  if(c==='anunciantes_sedes')for(const cycleId of new Set((change.farmChildren276||[]).map((/** @type {any} */ child)=>String(child.row.ciclo_id||'')).filter(Boolean)))
+   await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
   if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
   if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
   else await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
@@ -12496,7 +12502,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'private-query267',collection:string,field:string,value:unknown,limit:number}
  * | {kind:'publication-relations267',collection:string,id:string,snapshot?:boolean}
  * | {kind:'support267',collection:string,field:string,value:string}
- * | {kind:'notice276',collection:string,id:string,stamp:string,row:GLDRecord228|null,credentialChanged?:boolean,verifier?:{salt:string,digest:string}}
+ * | {kind:'notice276',collection:string,id:string,stamp:string,row:GLDRecord228|null,created?:string,credentialChanged?:boolean,verifier?:{salt:string,digest:string}}
  * | {kind:'notice-done276',collection:string,id:string,stamp:string,row:GLDRecord228|null}
  * | {kind:'version267',collection:string,id:string}
  * | {kind:'commerce267',action:string,input:GLDRecord228}
@@ -12543,12 +12549,32 @@ class PrivateRoles192 {
   doc.vinculos_ciudades=Object.fromEntries(Object.keys(row.vinculos_ciudades||{}).map(k=>[k,true]));
   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify({doc,updateTime}));
  }
- /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env @param {GLDRecord228|null|undefined} [row] */
- revision267(c,id,env,row){
+ /** Registrar una barrera de generación sólo para padres de Farmacias retirados.
+  * La fecha de creación autenticada del hijo es independiente de su último update.
+  * @param {string} c @param {string} id @param {GLDRecord228|null|undefined} row @param {string} stamp @param {unknown} created
+  */
+ farmGeneration276(c,id,row,stamp,created){
+  if(!['anunciantes_sedes','farmacias_ciclos'].includes(c)||row===undefined||!stamp)return;
+  const key='farm-generation276/'+c+'/'+id;
+  const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0];
+  if(row===null){
+   this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,JSON.stringify({deleted:true,stamp}));
+  }else if(previous){
+   const old=JSON.parse(previous.value);
+   if(old.deleted){
+    const birth=sourceStamp119(created);
+    this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,JSON.stringify({deleted:false,created:birth&&birth<=stamp?birth:stamp}));
+   }
+  }
+ }
+ /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env @param {GLDRecord228|null|undefined} [row] @param {unknown} [created276] */
+ revision267(c,id,env,row,created276){
   if(!VERSIONED_SOURCE267.has(c)&&c!=='personal_comercial'&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
   const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119(Object.hasOwn(inboxTypes267,c)?(report&&exactProfile267.get(report)?.[key]):report?.source_versions119?.[key]);
-  if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
-  else if(row)throw httpError('Falta confirmar la revisión privada de '+c+'.',503);
+  if(stamp){
+   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
+   this.farmGeneration276(c,id,row,stamp,created276);
+  }else if(row)throw httpError('Falta confirmar la revisión privada de '+c+'.',503);
   else this.query('DELETE FROM gh_roles192_meta WHERE key=?',key);
  }
  /** Recuperación excepcional: conservar cada fila confirmada y leer sólo las incompletas.
@@ -12941,6 +12967,40 @@ class PrivateRoles192 {
      return saved?.token===token?saved:{applied:false};
     }
    }
+   if(c==='farmacias_ciclo_sedes'&&row){
+    const childBirth=sourceStamp119(body.created);
+    for(const [parent,identity] of [['anunciantes_sedes',row.sede_id],['farmacias_ciclos',row.ciclo_id]]){
+     if(!identity)throw httpError('Vínculo de Farmacias incompleto.',400);
+     const parentId=String(identity);
+     this.requirePrivate267(parent);
+     const parentRow=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',parent,parentId)[0];
+     const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/'+parent+'/'+parentId)[0];
+     const generation=marker?JSON.parse(marker.value):null;
+     if(!parentRow||parentRow.value==='null'||generation?.deleted){
+      // El alta del padre puede llegar después: el diario de avisos conserva
+      // este aviso sin bloquear a otras entidades, no se pierde ni se publica.
+      throw httpError('El padre del vínculo de Farmacias aún no está confirmado.',503);
+     }
+     if(generation?.created){
+      if(!childBirth)throw httpError('Falta confirmar la generación del vínculo de Farmacias.',503);
+      if(childBirth<generation.created)return {applied:false};
+     }
+    }
+   }
+   // Retirar de la autoridad privada todos los hijos conocidos de un padre
+   // borrado externamente. Sus sellos exactos permanecen como lápidas; no se
+   // inventan revisiones ni se inicia una eliminación de origen sin confirmar.
+   const farmChildren276=[];
+   if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c)){
+    this.requirePrivate267('farmacias_ciclo_sedes');
+    const field=c==='anunciantes_sedes'?'sede_id':'ciclo_id';
+    const children=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",'farmacias_ciclo_sedes',id);
+    for(const child of children){
+     const childStamp=sourceStamp119(Reflect.get(child,'stamp'));
+     if(!childStamp)throw httpError('Vínculo de Farmacias sin revisión confirmada.',503);
+     farmChildren276.push({id:String(Reflect.get(child,'id')),row:JSON.parse(child.value),stamp:childStamp});
+    }
+   }
    noteSource119(env,c,id,row||previous,stamp);
    if(c==='suscriptores'){
     if(row&&(body.credentialChanged||previous&&previous.mail!==row.mail||row.activo===false||row.suspendido_gh===true))
@@ -12957,10 +13017,11 @@ class PrivateRoles192 {
     for(const sid of new Set([previous?.suscriptor_id,row?.suscriptor_id].filter(Boolean)))await revokeSubscriberSessions(env,String(sid));
    }
    const field=PUBLICATION_RELATIONS267.get(c)?.[1];
-   const result={applied:true,token,previous,scopes:[]};
+   const result={applied:true,token,previous,scopes:[],...(farmChildren276.length?{farmChildren276}:{})};
    this.state.storage.transactionSync(()=>{
     this.put(c,id,row);
-    this.revision267(c,id,env,row);
+    this.revision267(c,id,env,row,body.created);
+    for(const child of farmChildren276)this.put('farmacias_ciclo_sedes',child.id,null);
     if(c==='suscriptores'){
      this.status267(id,row,stamp);
      if(!row)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
@@ -13356,7 +13417,7 @@ class PrivateRoles192 {
     const previous=relationBefore.get(ref.c+'/'+ref.id);
     doc=entry.remove?null:{...previous,...entry.before,...entry.patch,...value[index],id:ref.id};
    }else doc=body.kind==='delete'?null:value;
-   if(doc&&(!doc.id||String(doc.id)!==ref.id||Object.hasOwn(doc,'clave')))return ref;
+   if(doc===undefined||doc&&(!doc.id||String(doc.id)!==ref.id||Object.hasOwn(doc,'clave')))return ref;
    return {...ref,confirmed276:{doc:doc||null,stamp}};
   });
   if(receipts.some(ref=>'confirmed276' in ref)){
