@@ -21117,6 +21117,22 @@ async function restorePrivateBackup276(actor,kind,aid,report){
   if(await publicationBodyDigest232(encoded)!==fence.digest)return null;
   const restored=JSON.parse(encoded);
   if(kind==='master'?!validCommerceMaster268(restored,aid):!validGhDetail232(restored,aid))return null;
+  // Comparar exclusivamente autoridades privadas vigentes. Una revocación o
+  // baja que ya cambió SQLite de roles, pero aún no su proyección, invalida
+  // cualquier restauración anterior. El respaldo jamás escribe permisos.
+  const scoped=new Proxy(actor.env,{get:(target,key)=>key==='__gldRequestReport119'?report:Reflect.get(target,key,target)});
+  const [relations,sites]=await Promise.all([
+   roleActor192(scoped,{kind:'read-relations',aid}),
+   roleActor192(scoped,{kind:'publication-relations267',collection:'anunciantes_sedes',id:aid,snapshot:true})
+  ]);
+  if(!relations?.administration?.[aid]||!relations.source267||!Array.isArray(sites?.rows)||!sites.source267)return null;
+  const ordered=(/** @type {GLDRecord228[]} */ rows)=>rows.slice().sort((a,b)=>String(a.id||a.sede_id).localeCompare(String(b.id||b.sede_id)));
+  if(kind==='master'){
+   if(!restored.success||!samePublicValueInternal(restored.advertiser.administracion,relations.administration[aid])||!samePublicValueInternal(ordered(restored.advertiser.sedes),ordered(sites.rows)))return null;
+  }else{
+   const {['anunciantes/'+aid]:root,...dependencies}=restored.source267;
+   if(!samePublicValueInternal(dependencies,{...relations.source267,...sites.source267}))return null;
+  }
   const current=privateBackupFence276(actor,kind);
   if(current?.digest!==fence.digest||current?.aid!==aid||current.ready!==true)return null;
   if(kind==='master')actor.query('INSERT INTO commerce_master209(slot,value) VALUES(1,?) ON CONFLICT(slot) DO UPDATE SET value=excluded.value',encoded);
@@ -21166,9 +21182,9 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
   if(governed&&!preparing){
    /** @type {GLDReport228} */ const backupReport={operations:{}};
    const recovered=await restorePrivateBackup276(this,'detail',aid,backupReport);
-   if(recovered)return Response.json({detail:recovered,prepared:false,restored276:true,metrics:this.metrics,kv:backupReport.kv});
+   if(recovered)return Response.json({detail:recovered,prepared:false,restored276:true,metrics:this.metrics,kv:backupReport.kv,nested:backupReport.admin_store126});
    await this.requestCommercePreparation209(aid,true);
-   return Response.json({error:'La ficha administrativa todavía no dispone de una copia íntegra.',code:'COMMERCE_COPY_PREPARING',metrics:this.metrics},{status:503});
+   return Response.json({error:'La ficha administrativa todavía no dispone de una copia íntegra.',code:'COMMERCE_COPY_PREPARING',metrics:this.metrics,kv:backupReport.kv,nested:backupReport.admin_store126},{status:503});
   }
  }
  /** @type {GLDHttpReport228} */
