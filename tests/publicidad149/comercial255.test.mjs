@@ -730,9 +730,20 @@ test('267: proyección diferencial de Guía, reparación parcial y repetición d
  rows.set(city,{...rows.get(city),anunciantes:[]});
  assert.equal((await project()).changed,true);assert.deepEqual(writes,[city,base,city]);
  let stored=JSON.stringify({success:true,advertiser:{id:'A',datos:{id:'A'},administracion:{id:'A',nivel:3},sedes:[],revision_datos:'a'.repeat(64)}}),sqlWrites=0;
- const actor={guideAid132:'A',commerceTable209:true,query(sql,...args){if(sql.startsWith('SELECT'))return [{value:stored}];sqlWrites++;stored=args[0];return [];}};
+ const backup=new Map(),fences=new Map();
+ const actor={guideAid132:'A',commerceTable209:true,env:{SERVER_SECRET:'test-secret',GLD_CACHE_KV:{get:async k=>backup.get(k)||null,put:async(k,v)=>backup.set(k,v)}},state:{storage:{transactionSync:fn=>fn()}},query(sql,...args){
+  if(sql.includes('private_backup276')){
+   if(sql.startsWith('CREATE'))return [];
+   if(sql.startsWith('SELECT'))return fences.has(args[0])?[{value:fences.get(args[0])}]:[];
+   if(sql.startsWith('INSERT')){fences.set(args[0],args[1]);return [];}
+   if(sql.startsWith('UPDATE')){if(fences.get(args[1])===args[2])fences.set(args[1],args[0]);return [];}
+  }
+  if(sql.startsWith('SELECT'))return [{value:stored}];
+  if(stored!==args[0]){sqlWrites++;stored=args[0];}return [];
+ }};
  const apply=()=>w.GldPublicCache119.prototype.commerceMaster209.call(actor,{op:'commerce-master-update209',aid:'A',changes:[{c:'anunciantes_administracion',id:'A',row:{id:'A',nivel:4}}]});
- await apply();await apply();assert.equal(sqlWrites,1);
+ await apply();const archived=backup.get('private:backup:v276:master:A');assert(archived);
+ await apply();assert.equal(sqlWrites,1);assert.equal(backup.get('private:backup:v276:master:A'),archived,'Un reintento idéntico no cifra ni escribe de nuevo');
 });
 
 test('267: consumos indirectos de ficha e invalidación se acumulan sin reiniciar KV',async()=>{
