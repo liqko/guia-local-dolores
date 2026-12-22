@@ -8853,6 +8853,9 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adm
   const prepared=current&&!hasParts?await getPreparedRelationsV1({cache,type:"farm",id,current,load}):null;
   let participantes=current?(hasParts?await db.queryEqual("farmacias_ciclo_sedes","ciclo_id",id,500):prepared.participantes):[];
   let sedes=prepared?.sedes||[],participantsChanged=false;
+  /** @type {GLDSourceMutation231[]} */
+  const entries=[];
+  const participantIndexes=new Map();
 
   if(Array.isArray(payload.participantes)){
     const nuevos=payload.participantes.map((/** @type {GLDRecord228} */ p,/** @type {number} */ i)=>({
@@ -8876,20 +8879,24 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adm
     }
 
     const existentes=participantes;
-    const keep=new Set(nuevos.map((/** @type {{ sede_id: string; }} */ p)=>id+"__"+p.sede_id));
-
+    if(existentes.length>=500||new Set(existentes.map(r=>text(r.sede_id))).size!==existentes.length)
+     throw httpError('No se pueden confirmar todos los vínculos del ciclo.',409);
+    const keep=new Set(nuevos.map(p=>p.sede_id));
     for(const r of existentes){
       const rid=text(r.id||(id+"__"+text(r.sede_id)));
-      if(rid&&!keep.has(rid)){await db.delete("farmacias_ciclo_sedes",rid);participantsChanged=true;}
+      if(rid&&!keep.has(text(r.sede_id))){entries.push({collection:'farmacias_ciclo_sedes',id:rid,before:r,remove:true});participantsChanged=true;}
     }
-
     participantes=[];
     for(const p of nuevos){
       const previous=existentes.find((/** @type {GLDRecord228} */ r)=>text(r.sede_id)===p.sede_id);
       const patch=changedFieldsV1(previous,p);
-      const saved=Object.keys(patch).length?await db.patch("farmacias_ciclo_sedes",id+"__"+p.sede_id,patch,{mustExist:!!previous,newDocument:!previous}):previous;
-      if(Object.keys(patch).length)participantsChanged=true;
-      participantes.push(saved);
+      const rid=text(previous?.id)||id+'__'+p.sede_id;
+      if(Object.keys(patch).length){
+       participantIndexes.set(participantes.length,entries.length);
+       entries.push({collection:'farmacias_ciclo_sedes',id:rid,before:previous||null,patch,options:{mustExist:!!previous,newDocument:!previous}});
+       participantsChanged=true;
+      }
+      participantes.push(previous||{...p,id:rid});
     }
   }else{
     if(!sameValueV1(current?.ciudad_id,city)){
@@ -8918,9 +8925,15 @@ async function farmSaveCycleV3({db,cache,advertiserId,body,allowedCityIds=[],adm
   const fields=Object.keys(payload).filter(k=>!["id","ciclo_id","anunciante_id","participantes"].includes(k));
   if(!current&&db.prepareNewPanelList)await db.prepareNewPanelList('farmacias_ciclo_sedes','ciclo_id',id);
   const patch=changedFieldsV1(current,doc,{touch:participantsChanged,fields:current?fields:null});
-  const saved=Object.keys(patch).length?await db.patch("farmacias_ciclos",id,patch,{mustExist:!!current,newDocument:!current,...(expectedUpdateTime?{updateTime:expectedUpdateTime}:{})}):current;
+  const rootIndex=Object.keys(patch).length?entries.length:-1;
+  if(rootIndex>=0)entries.push({collection:'farmacias_ciclos',id,before:current,patch,options:{mustExist:!!current,newDocument:!current,...(expectedUpdateTime?{updateTime:expectedUpdateTime}:{})}});
+  if(entries.length>500)throw httpError('El ciclo excede el límite de guardado conjunto.',409);
+  // El padre y todos sus vínculos nacen/cambian en el mismo commit.
+  const committed=entries.length?await db.commitPatches(entries):[];
+  const saved=rootIndex>=0?committed[rootIndex]:current;
+  for(const [index,entryIndex] of participantIndexes)participantes[index]=committed[entryIndex];
 
-  if(!Object.keys(patch).length&&!participantsChanged)return{success:true,ciclo_id:id,ciclo:{...saved,participantes,sedes},updated:false};
+  if(!entries.length)return{success:true,ciclo_id:id,ciclo:{...saved,participantes,sedes},updated:false};
   await syncFarmCyclePreparedV2({
     cache,
     cycleId:id,
