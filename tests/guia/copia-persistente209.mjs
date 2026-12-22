@@ -1,6 +1,6 @@
 import {measureNotice} from './medir-avisos.mjs';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,createHmac} from 'node:crypto';
+import {generateKeyPairSync,createHash,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
 const hasConfirmedDistribution=true; // Contrato vigente, independiente del número de versión.
 import fs from 'node:fs';
@@ -147,8 +147,8 @@ try{
  assert.deepEqual(applied267.calls.filter(call=>['GET','query'].includes(call.op)),[]);
  measuring270=false;
  assert.deepEqual(keys270.filter(([method])=>method==='get').map(([,key])=>key).sort(),['admin:functional-settings:v1','catalogs:commerce:v1','guide:advertiser:v2:A','territorio:public:v1']);
- assert.deepEqual(keys270.filter(([method])=>method==='put').map(([,key])=>key).sort(),['guide:advertiser:v2:A','private:backup:v276:master:A']);
- assert.equal(physical.put-beforeSave270.put,2,'Una proyección de Guía y un respaldo independiente del maestro, sin duplicar ninguna');
+ assert.deepEqual(keys270.filter(([method])=>method==='put').map(([,key])=>key).sort(),['guide:advertiser:v2:A','private:backup:v276:master:A','private:backup:v276:record:'+createHash('sha256').update('anunciantes_sedes/SED').digest('hex')]);
+ assert.equal(physical.put-beforeSave270.put,3,'Una proyección de Guía y respaldos independientes de maestro y sede sin duplicados');
  assert.equal(physical.delete-beforeSave270.delete,0,'La autoridad SQLite no invalida duplicados KV');
  assert.equal(physical.get-beforeSave270.get,4,'Reglas, territorio, catálogo y base de Guía');
  const immediate267=await worker.fetch(new Request('https://test.invalid/superadmin/advertisers/A',{headers:{Authorization:'Bearer '+adminToken}}),env);
@@ -361,6 +361,15 @@ try{
   assert.equal(result.status,200);return (await result.json()).value.ciclos.find(x=>x.ciclo_id==='C-X');
  };
  assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
+ const rolesActor=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
+ const privateChild=async()=>{
+  const result=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
+  assert.equal(result.status,200);return (await result.json()).value.doc;
+ };
+ const removeLocalChild=()=>rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-X'");
+ removeLocalChild();
+ env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
+ assert.equal((await privateChild()).sede_id,'SED-X');
  seed('farmacias_ciclo_sedes','F-X',{...externalChild,_version:new Date(instant(12).seconds*1000).toISOString().slice(0,19)+'.000000012Z'});
  loseCascade=true;
  await assert.rejects(notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing),/503/);
@@ -368,12 +377,8 @@ try{
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
  assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
- const rolesActor=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
- const privateChild=async()=>{
-  const result=await rolesActor.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
-  assert.equal(result.status,200);return (await result.json()).value.doc;
- };
  assert.equal(await privateChild(),null);
+ removeLocalChild();assert.equal(await privateChild(),null,'La baja invalida el respaldo anterior');
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',missing,snapshot(externalSite,30,30));
  await notify('farmacias_ciclo_sedes','F-X',snapshot(externalChild,12,12),snapshot({...externalChild,orden:2},12,40));

@@ -73,7 +73,7 @@ export function aggregateConsumption276(records,configuration={}){
   seen.set(key,encoded);
   const day=normalizeDay(row.started_at),month=day.slice(0,7);
   if(domain==='backup'){
-   if(!['get','put'].includes(row.method)||!['master','detail','gh'].includes(row.kind))throw Error('Desglose de KV inválido');
+   if(!['get','put'].includes(row.method)||!['master','detail','gh','record'].includes(row.kind))throw Error('Desglose de KV inválido');
    const m=empty(),key='cloudflare.kv.'+row.method+'_calls';
    m.attempts=1;m.measured[key]=1;m.measured.failures=row.ok?0:1;
    for(const field of ['bytes','wall_ms'])if(valid(row[field]))m.measured[field]=row[field];else m.unknown[field]=1;

@@ -12563,11 +12563,18 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'delete',collection:string,id:string,options?:GLDWriteOptions228}
  * | {kind:'commitPatches',authorizedRetirements?:number[],entries:GLDSourceMutation231[]}} GLDPrivateRoleCommand231
  */
+// Las decisiones de acceso y las credenciales nunca proceden del respaldo de datos.
+/** @param {string} c */
+function privateData276(c){
+ return PUBLICATION_RECORDS267.has(c)||PUBLICATION_RELATIONS267.has(c)||SUPPORT_SOURCE267.has(c);
+}
 class PrivateRoles192 {
  /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,getAlarm?:()=>Promise<number|null>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
   this.state=state;this.env=env;this.sourceFactory=sourceFactory;this.tail=Promise.resolve();
   this.metrics={rows_read:0,rows_written:0,alarm_set_calls:0,alarm_cancel_calls:0};
+  state.storage.sql.exec('CREATE TABLE IF NOT EXISTS role_backup276(collection TEXT,id TEXT,generation TEXT NOT NULL,digest TEXT,stamp TEXT,PRIMARY KEY(collection,id))');
+  state.storage.sql.exec('CREATE INDEX IF NOT EXISTS role_dirty276 ON role_backup276(collection,id) WHERE digest IS NULL');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_rows (collection TEXT NOT NULL,id TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(collection,id))');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_roles192_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_roles192_relation_sid ON gh_roles192_rows(collection,json_extract(value,'$.suscriptor_id'))");
@@ -12583,7 +12590,43 @@ class PrivateRoles192 {
  /**
 * @param {GLDRecord228 | null | undefined} row
 */
- put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));}
+ put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));
+  if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
+  if(!row||Object.hasOwn(row,'clave'))this.query('DELETE FROM role_backup276 WHERE collection=? AND id=?',c,id);
+  else this.query('INSERT OR REPLACE INTO role_backup276(collection,id,generation) SELECT ?,?,? WHERE changes()>0',c,id,crypto.randomUUID());
+ }
+ /** @param {GLDReport228} report */
+ async flushBackups276(report){
+  if(!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
+  const rows=this.query("SELECT b.collection,b.id,b.generation,r.value,m.value AS stamp FROM role_backup276 b JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.digest IS NULL AND r.value<>'null' LIMIT 9");
+  let retry=rows.length>8;
+  for(const item of rows.slice(0,8)){
+   const c=Reflect.get(item,'collection'),id=Reflect.get(item,'id'),generation=Reflect.get(item,'generation'),stamp=sourceStamp119(Reflect.get(item,'stamp'));
+   if(!stamp||!privateData276(c))continue;
+   try{
+    const digest=await publicationBodyDigest232(item.value);
+    const name='private:backup:v276:record:'+await publicationBodyDigest232(c+'/'+id);
+    await sealPrivate276(this.env,report,name,item.value,digest);
+    this.query('UPDATE role_backup276 SET stamp=?,digest=? WHERE collection=? AND id=? AND generation=?',stamp,digest,c,id,generation);
+   }catch{retry=true;}
+  }
+  if(retry&&this.state.storage.setAlarm&&!(await this.state.storage.getAlarm?.())){
+   this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);
+  }
+ }
+ /** @param {string} c @param {string} id @param {GLDReport228} report */
+ async restoreData276(c,id,report){
+  if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
+  const fence=this.query("SELECT b.digest AS value FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN ('pending',?))",c,id,'notice276/'+c+'/'+id)[0];
+  if(!fence)return;
+  const name='private:backup:v276:record:'+await publicationBodyDigest232(c+'/'+id);
+  const encoded=await openPrivate276(this.env,report,name,fence.value);
+  if(!encoded)throw httpError('El respaldo privado no corresponde a la revisión vigente.',503);
+  const doc=JSON.parse(encoded);
+  if(!doc||doc.id&&doc.id!==id||Object.hasOwn(doc,'clave'))throw httpError('El respaldo privado no es válido.',503);
+  // El actor de roles mantiene la cola durante la comprobación y el INSERT.
+  this.query("INSERT OR IGNORE INTO gh_roles192_rows(collection,id,value) SELECT b.collection,b.id,? FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest=?",encoded,c,id,fence.value);
+ }
  /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
  status267(sid,row,stamp){
   const updateTime=sourceStamp119(stamp),key='status267/'+sid;
@@ -13157,19 +13200,25 @@ class PrivateRoles192 {
    const c=body.collection,ids=body.kind==='version267'?[body.id]:body.ids;
    if(!VERSIONED_SOURCE267.has(c)||!Array.isArray(ids)||ids.length>500||ids.some(id=>typeof id!=='string'||!id||id.includes('/')))throw httpError('Referencia privada inválida.',400);
    this.requirePrivate267(c);
-   const result=ids.map(id=>{
-    const row=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
+   const result=[];
+   for(const id of ids){
+    const read=()=>this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
+    let row=read();
+    if(!row&&privateData276(c)){
+     await this.restoreData276(c,id,env.__gldRequestReport119);
+     row=read();
+    }
     if(!row||row.value==='null'){
      if(c==='farmacias_ciclo_sedes'){
       const removed=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id)[0]?.value);
-      if(removed)return {doc:null,updateTime:removed};
+      if(removed){result.push({doc:null,updateTime:removed});continue;}
      }
-     return {doc:null};
+     result.push({doc:null});continue;
     }
     const updateTime=Reflect.get(row,'stamp');
     if(!sourceStamp119(updateTime))throw httpError('Recuperá la revisión de la ficha privada.',503);
-    return {doc:JSON.parse(row.value),updateTime};
-   });
+    result.push({doc:JSON.parse(row.value),updateTime});
+   }
    return body.kind==='version267'?result[0]:result;
   }
   if(body.kind==='private-query267'){
@@ -13552,6 +13601,7 @@ class PrivateRoles192 {
   try{
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
+   if(this.metrics.rows_written||body.kind==='recover-status267')await this.flushBackups276(report);
    const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267','prepare-publication-relations267','prepare-publication-records267'].includes(body.kind)||body.kind==='patch'&&(body.options?.status267||PUBLICATION_RELATIONS267.has(body.collection))||body.kind==='delete'&&PUBLICATION_RELATIONS267.has(body.collection)||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267||PUBLICATION_RELATIONS267.has(e.collection))
     ?this.pendingStatus267()?.projection267:null;
    return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,action_store138:report.action_store138,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
