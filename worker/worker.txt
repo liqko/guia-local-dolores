@@ -10340,38 +10340,42 @@ async function catalogNotice276(cache,input,syncFixed){
  if(!Array.isArray(admin?.[tipo]))throw httpError('Falta la base privada.',503);
  const path=def.collection+'/'+id;
  const metadata=noticeRevision276(admin,path,stamp,row);
+ const fixed=GH_FIXED_CATALOGS169.includes(tipo);
  if(!metadata){
-  // Si la respuesta se perdió entre KV y SQLite, reanudar sólo la revisión vigente.
+  // Una reentrega puede completar proyecciones de la revisión vigente, nunca
+  // confirmar una escritura posterior cuya respuesta se perdió.
   const current=sourceStamp119(admin.catalog_source_versions267?.[path]);
   const removed=sourceStamp119(admin.catalog_deleted276?.[path]);
-  if(GH_FIXED_CATALOGS169.includes(tipo)&&(row?stamp===current&&stamp>removed:stamp===removed&&stamp>=current))
-   syncFixed('catalog:'+tipo,false,{ids276:[id]},sortRows(admin[tipo]));
-  return {applied:false};
+  if(!(row?stamp===current&&stamp>removed:stamp===removed&&stamp>=current))return {applied:false};
+  if(fixed&&syncFixed('catalog:'+tipo,false,{ids276:[id],checkReplay276:true,noticeStamp276:stamp})!==true)return {applied:false};
  }
  const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
  if(def.moduleKey&&!Array.isArray(modulePacket?.[def.moduleField]))throw httpError('Falta la copia modular.',503);
- let rows=admin[tipo].filter((/** @type {GLDRecord228} */ item)=>String(item[def.idField]||item.id)!==id);
- if(row!==null){
-  rows.push({...row,id,[def.idField]:id});
- }else{
-  if(catalogVirtualDefault275(def.collection,id))rows.push({id,[def.idField]:id,activo:false,eliminado:true});
+ // Cuando el sello ya se confirmó, la copia administrativa es la autoridad;
+ // no sustituir sus valores con una imagen antigua recibida del disparador.
+ let rows=metadata?admin[tipo].filter((/** @type {GLDRecord228} */ item)=>String(item[def.idField]||item.id)!==id):admin[tipo];
+ if(metadata){
+  if(row!==null)rows.push({...row,id,[def.idField]:id});
+  else if(catalogVirtualDefault275(def.collection,id))rows.push({id,[def.idField]:id,activo:false,eliminado:true});
+  if(tipo==='prestaciones')rows=gldPrestacionesCatalogo200(rows);
+  if(tipo==='funcionalidades')rows=efemCatalog251(rows,modulePacket.panel_function_rules210?.reglas?.EFEMERIDES);
  }
- if(tipo==='prestaciones')rows=gldPrestacionesCatalogo200(rows);
- if(tipo==='funcionalidades')rows=efemCatalog251(rows,modulePacket.panel_function_rules210?.reglas?.EFEMERIDES);
  rows=sortRows(rows);
  const now=new Date().toISOString();
  if(tipo==='terminos_busqueda'){
-  await persistSearchTerms245(cache,admin,modulePacket,searchTermsProjection245(rows),metadata);
+  await persistSearchTerms245(cache,admin,modulePacket,searchTermsProjection245(rows),metadata||undefined);
  }else{
+  let moduleChanged=false;
   if(def.moduleKey){
    const projected=rows.filter((/** @type {GLDRecord228} */ item)=>tipo==='prestaciones'||active3(item)||tipo==='niveles_anunciante'&&item.nivel_id==='CONFIG_GENERAL_ANUNCIANTES');
-   if(!sameValueV1(projected,modulePacket[def.moduleField]))await cache.put(def.moduleKey,{...modulePacket,updated_at:now,[def.moduleField]:projected});
+   moduleChanged=!sameValueV1(projected,sortRows(modulePacket[def.moduleField]));
+   if(moduleChanged)await cache.put(def.moduleKey,{...modulePacket,updated_at:now,[def.moduleField]:projected});
   }
-  if(GH_FIXED_CATALOGS169.includes(tipo))await cache.del(GH_FIXED_PACKET_KEY169);
-  await cache.put(ADMIN_KEY2,{...admin,...metadata,updated_at:now,[tipo]:rows});
+  if(fixed&&(metadata||moduleChanged))await cache.del(GH_FIXED_PACKET_KEY169);
+  if(metadata)await cache.put(ADMIN_KEY2,{...admin,...metadata,updated_at:now,[tipo]:rows});
  }
- if(GH_FIXED_CATALOGS169.includes(tipo))syncFixed('catalog:'+tipo,false,{ids276:[id]},rows);
- return {applied:true};
+ if(fixed)syncFixed('catalog:'+tipo,false,{ids276:[id]},rows);
+ return {applied:!!metadata};
 }
 var ADMIN_KEY2 = "admin:catalogs:v2";
 var text79 = (/** @type {unknown} */ v) => String(v ?? "").trim();
@@ -10581,7 +10585,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
- const scope276={ids276:entries.map(e=>e.id)};
+ const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,sourceStamp119(Reflect.get(e.options,'updateTime'))]))};
  const markedPending=entries.length?Boolean(syncFixed?.('catalog:prestaciones',true,scope276)):false;
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
@@ -10675,7 +10679,7 @@ async function seedSearchTerms234({db,cache,items,syncFixed,report}){
   const patch={termino_id:id,nombre:name,tipo:kind,sinonimos:row.sinonimos,relacionados:row.relacionados,referencia_id:ref,activo:true,actualizado_en:new Date().toISOString()};
   pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
  }
- if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id)});admin=await invalidateSearchTerms245(cache,admin);}
+ if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,'']))});admin=await invalidateSearchTerms245(cache,admin);}
  const saved=[];
  for(let i=0;i<pending.length;i+=400){
   const batch=await db.commitPatches(pending.slice(i,i+400));
@@ -10744,7 +10748,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   let recoveredAdmin=null;
   if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap,ids:[id4]});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current,!!recoveredAdmin);
-  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4]})):false;
+  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:sourceStamp119(Reflect.get(options,'updateTime'))}})):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
   let saved;
   try{
@@ -17179,7 +17183,7 @@ async function ghConfirmedFixed195(env,withTerritory=false){
 }
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
- const {coeficientes,private_generation267,pending267,current_contract267,...visible}=fixed;
+ const {coeficientes,private_generation267,pending267,pendingBases276,current_contract267,...visible}=fixed;
  const catalogos=/** @type {Record<string,GLDRecord228[]>|undefined} */ (visible.catalogos);
  if(Array.isArray(catalogos?.prestaciones))visible.catalogos={...catalogos,prestaciones:gldPrestacionesCatalogo200(catalogos.prestaciones)};
  const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
@@ -19369,15 +19373,34 @@ class GldPublicCache119 {
   */
  syncFixed267(key,pending,packet,rows){
   if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+  const ids=key.startsWith('catalog:')&&Array.isArray(packet?.ids276)?packet.ids276:[];
+  const keys=ids.length?ids.map(id=>key+'/'+id):[key];
+  if(packet?.checkReplay276===true){
+   const stored=this.query("SELECT value FROM gh_parts267 WHERE key='fixed'")[0];
+   if(!stored)return true;
+   const fixed=JSON.parse(stored.value),stamp=sourceStamp119(packet.noticeStamp276);
+   const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
+   const bases=fixed.pendingBases276||{};
+   return keys.every(k=>!pendingKeys.has(k)||Object.hasOwn(bases,k)&&stamp>sourceStamp119(bases[k]));
+  }
   let added=false;
   this.state.storage.transactionSync(()=>updatePrivatePart267((sql,...args)=>this.query(sql,...args),'fixed',value=>{
    const fixed=value.admin.fixed,prior=structuredClone(fixed);
    const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
-   const keys=key.startsWith('catalog:')&&Array.isArray(packet?.ids276)?packet.ids276.map(id=>key+'/'+id):[key];
-   if(pending){added=keys.every(k=>!pendingKeys.has(k));for(const k of keys)pendingKeys.add(k);}else{
-    for(const k of keys)pendingKeys.delete(k);
+   const bases={...fixed.pendingBases276};
+   const baseline=/** @type {Record<string,string>|undefined} */ (packet?.base276);
+   if(pending){
+    added=keys.every(k=>!pendingKeys.has(k));
+    for(let i=0;i<keys.length;i++){
+     const k=keys[i];
+     if(!pendingKeys.has(k)&&baseline&&Object.hasOwn(baseline,ids[i]))bases[k]=sourceStamp119(baseline[ids[i]]);
+     pendingKeys.add(k);
+    }
+   }else{
+    for(const k of keys){pendingKeys.delete(k);delete bases[k];}
     if(key==='recover'&&packet){
      Object.assign(fixed,packet);pendingKeys.clear();
+     for(const k of Object.keys(bases))delete bases[k];
     }else if(packet){
      if(key===GLD_PRECIOS_CLAVE162)fixed.precios={revision:packet.revision,precios:packet.precios};
      else if(key===GLD_COEF_KEY173)fixed.coeficientes=coefficientPacket256(packet);
@@ -19386,6 +19409,8 @@ class GldPublicCache119 {
     }
    }
    fixed.pending267=[...pendingKeys];
+   if(Object.keys(bases).length)fixed.pendingBases276=bases;
+   else delete fixed.pendingBases276;
    if(GLD_BUSINESS143.equal(prior,fixed)&&key!=='recover')return;
    if(Number.isSafeInteger(prior.private_generation267)||key==='recover')
     fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
