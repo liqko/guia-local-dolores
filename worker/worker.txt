@@ -12020,9 +12020,15 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
  if(action==='notice276'){
   const {id,row}=input,stamp=sourceStamp119(input.version);
   if(!stamp||!id||id.includes('/')||(id===adInventory255)!==(input.collection===collection))throw httpError('Referencia comercial inválida.',400);
-  const prior=sourceStamp119(query('SELECT stamp FROM private_commerce267 WHERE id=?',id)[0]?.stamp);
+  const live=query('SELECT stamp FROM private_commerce267 WHERE id=?',id)[0];
+  const backup=query("SELECT stamp FROM role_backup276 WHERE collection='commerce' AND id=?",id)[0];
+  const prior=[sourceStamp119(live?.stamp),sourceStamp119(backup?.stamp)].sort().at(-1);
   const key='deleted276/'+input.collection+'/'+id,deleted=sourceStamp119(query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0]?.value);
-  if(stamp<prior||stamp<=deleted||stamp===prior&&row)return {applied:false};
+  if(stamp<prior||stamp<=deleted)return {applied:false};
+  if(stamp===prior&&row){
+   if(!live&&!(await restoreCommercialRow276(actor,report,id)))throw httpError('La revisión comercial requiere restauración.',503);
+   return {applied:false};
+  }
   actor.state.storage.transactionSync(()=>{
    if(!row){
     removeCommerce276(actor,id);
@@ -12663,8 +12669,13 @@ class PrivateRoles192 {
 */
  put(/** @type {string} */ c,/** @type {string} */ id,row){this.query('INSERT INTO gh_roles192_rows(collection,id,value) VALUES(?,?,?) ON CONFLICT(collection,id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',c,String(id),JSON.stringify(roleProjection192(c,row)));
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
-  if(!row||Object.hasOwn(row,'clave'))this.query('DELETE FROM role_backup276 WHERE collection=? AND id=?',c,id);
-  else this.query('INSERT OR REPLACE INTO role_backup276(collection,id,generation) SELECT ?,?,? WHERE changes()>0',c,id,crypto.randomUUID());
+  if(!row||Object.hasOwn(row,'clave')){
+   this.query('DELETE FROM role_backup276 WHERE collection=? AND id=?',c,id);
+   this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)','record-removed276/'+c+'/'+id,'1');
+  }else{
+   this.query('INSERT OR REPLACE INTO role_backup276(collection,id,generation) SELECT ?,?,? WHERE changes()>0',c,id,crypto.randomUUID());
+   this.query('DELETE FROM gh_roles192_meta WHERE key=?','record-removed276/'+c+'/'+id);
+  }
  }
  /** @param {GLDReport228} report */
  async flushBackups276(report,seed=false,resume=false){
@@ -12692,7 +12703,7 @@ class PrivateRoles192 {
  async restoreData276(c,id,report){
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
   const key=c+'/'+id;
-  const fence=this.query("SELECT b.digest AS value,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND (m.key IS NULL OR m.value=b.stamp) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN ('pending',?,?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.deleted')=1)",c,id,'notice276/'+key,'cascade276/'+key,'farm-generation276/'+key)[0];
+  const fence=this.query("SELECT b.digest AS value,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND (m.key IS NULL OR m.value=b.stamp) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN ('pending',?,?,?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.deleted')=1)",c,id,'notice276/'+key,'cascade276/'+key,'record-removed276/'+key,'farm-generation276/'+key)[0];
   if(!fence)return;
   const stamp=sourceStamp119(Reflect.get(fence,'stamp'));
   if(!stamp)throw httpError('El respaldo no confirma una revisión vigente.',503);
@@ -12725,6 +12736,10 @@ class PrivateRoles192 {
     throw httpError('La autoridad privada tiene un respaldo sin vigencia confirmada.',503);
   }
   if(missing.length>8)throw httpError('La restauración privada continúa por lotes.',503);
+  // Una revisión sin fila, manifiesto ni lápida no demuestra ausencia.
+  const prefix=c+'/';
+  if(this.query("SELECT m.key FROM gh_roles192_meta m LEFT JOIN gh_roles192_rows r ON r.collection=? AND r.id=substr(m.key,?) LEFT JOIN gh_roles192_meta d ON d.key='record-removed276/'||m.key WHERE m.key>=? AND m.key<? AND r.id IS NULL AND d.key IS NULL LIMIT 1",c,prefix.length+1,prefix,prefix.slice(0,-1)+'0').length)
+   throw httpError('La autoridad privada tiene un registro sin copia ni baja confirmada.',503);
  }
  /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
  status267(sid,row,stamp){
@@ -12796,6 +12811,7 @@ class PrivateRoles192 {
     const id=String(row.id);stale.delete(id);this.put(c,id,row);this.revision267(c,id,env);
    }
    for(const id of stale){
+    if(privateData276(c))this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)','record-removed276/'+c+'/'+id,'1');
     this.query('DELETE FROM role_backup276 WHERE collection=? AND id=?',c,id);
     this.query('DELETE FROM gh_roles192_rows WHERE collection=? AND id=?',c,id);
     this.query('DELETE FROM gh_roles192_meta WHERE key=?',c+'/'+id);
@@ -12919,7 +12935,8 @@ class PrivateRoles192 {
    let row;
    if(ref.confirmed276&&ref.commerce267){
     const present=this.query('SELECT value,stamp FROM private_commerce267 WHERE id=?',ref.id)[0];
-    const currentStamp=sourceStamp119(present&&Reflect.get(present,'stamp'));
+    const backup=this.query("SELECT stamp FROM role_backup276 WHERE collection='commerce' AND id=?",ref.id)[0];
+    const currentStamp=[sourceStamp119(present&&Reflect.get(present,'stamp')),sourceStamp119(backup&&Reflect.get(backup,'stamp'))].sort().at(-1);
     const deleted=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','deleted276/'+ref.c+'/'+ref.id)[0]?.value);
     if(deleted>=ref.confirmed276.stamp||currentStamp>ref.confirmed276.stamp)continue;
     row=ref.confirmed276.doc;
@@ -12928,8 +12945,11 @@ class PrivateRoles192 {
     // La respuesta del commit ya fue registrada antes de la derivación.
     // Nunca repetir la escritura ni releer el origen en este caso.
     const current=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',ref.c+'/'+ref.id)[0];
-    const currentStamp=sourceStamp119(current?.value);
+    const backup=this.query('SELECT stamp FROM role_backup276 WHERE collection=? AND id=?',ref.c,ref.id)[0];
+    const currentStamp=[sourceStamp119(current?.value),sourceStamp119(backup&&Reflect.get(backup,'stamp'))].sort().at(-1);
     const saved=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
+    const retired=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','record-removed276/'+ref.c+'/'+ref.id).length;
+    if(retired&&(!currentStamp||currentStamp>=ref.confirmed276.stamp)&&!saved)continue;
     if(currentStamp>ref.confirmed276.stamp||currentStamp===ref.confirmed276.stamp&&saved?.value==='null'){
      if(!saved)throw httpError('Falta la fila de la revisión privada más reciente.',503);
      row=JSON.parse(saved.value);
@@ -12942,13 +12962,15 @@ class PrivateRoles192 {
    if(ref.status267)projection=await this.prepareStatusProjection267(ref.id,row,db,env);
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
-   rows.push({...ref,row});
+   const prior=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
+   rows.push({...ref,row,before276:prior?JSON.parse(prior.value):null});
   }
   this.state.storage.transactionSync(()=>{
    for(const ref of rows){if(ref.guardOnly267)continue;if(ref.commerce267){restoreCommerce267(this,ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);continue;}this.put(ref.c,ref.id,ref.row);if(ref.c==='suscriptores')this.status267(ref.id,ref.row,env.__gldRequestReport119?.source_versions119?.['suscriptores/'+ref.id]);this.revision267(ref.c,ref.id,env,ref.row);}
    projection=this.withPublicationScopes267(projection,refs,env);
    this.finishStatusSource267(projection);
   });
+  await invalidateGhDetailsFromWrites210(env,rows.filter(ref=>!ref.guardOnly267&&!ref.commerce267).map(ref=>({collection:ref.c,id:ref.id,before:ref.before276,row:ref.row})));
   if(!projection&&refs.length&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
  }
  /** @param {string} c @param {string} id @param {GLDRecord228|null} before */
@@ -13022,6 +13044,8 @@ class PrivateRoles192 {
  /** @param {{sid?:string,aid?:string}} body */
  readRelations192(body){
   // A read cannot initiate preparation or reconcile an uncertain mutation.
+  this.requireCascadeClear276('suscriptor_anunciante');
+  this.requireCascadeClear276('anunciantes_administracion');
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length||
      this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
    throw httpError('La autoridad privada de vínculos no está confirmada.',503);
@@ -13100,7 +13124,14 @@ class PrivateRoles192 {
    throw httpError('La identidad de la asignación interna no es inequívoca.',503);
   return rows[0]||null;
  }
- requirePrivate267(/** @type {string} */ c){
+ /** @param {string} c */
+ requireCascadeClear276(c){
+  const prefix='cascade-block276/'+c+'/';
+  if(this.query('SELECT key FROM gh_roles192_meta WHERE key>=? AND key<? LIMIT 1',prefix,prefix.slice(0,-1)+'0').length)
+   throw httpError('Hay una baja encadenada pendiente de confirmación.',503);
+ }
+ requirePrivate267(/** @type {string} */ c,allowCascade=false){
+  if(!allowCascade)this.requireCascadeClear276(c);
   const key=c==='configuracion'?'ready:role-policy267':c==='superadmins'||c==='personal_comercial'?'ready:'+c:c==='suscriptores'||ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)||PUBLICATION_RECORDS267.has(c)?'ready:'+c:'ready:relations192';
   const found=this.query("SELECT key,value FROM gh_roles192_meta WHERE key IN (?,'pending')",key);
   const pending=found.find(row=>Reflect.get(row,'key')==='pending');
@@ -13153,7 +13184,7 @@ class PrivateRoles192 {
     this.query("DELETE FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.token')=?",pending,token);
     return {done:true};
    }
-   if(c!=='anunciantes')this.requirePrivate267(c);
+   if(c!=='anunciantes')this.requirePrivate267(c,true);
    const queued=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',pending)[0];
    const saved=queued&&JSON.parse(queued.value);
    if(saved?.token===token)return saved;
@@ -13190,7 +13221,7 @@ class PrivateRoles192 {
    if(row&&owner&&owner[0]!=='anunciantes'){
     const [parent,field]=owner;
     if(!row[field])throw httpError('Dependencia sin padre.',400);
-    this.requirePrivate267(parent);
+    this.requirePrivate267(parent,true);
     if(!this.query("SELECT id FROM gh_roles192_rows WHERE collection=? AND id=? AND value<>'null'",parent,String(row[field])).length)
      throw httpError('La publicación vinculada aún no está confirmada.',503);
     const fence=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/'+parent+'/'+row[field])[0];
@@ -13205,7 +13236,7 @@ class PrivateRoles192 {
     for(const [parent,identity] of /** @type {[string,unknown][]} */ ([['anunciantes_sedes',row.sede_id],['farmacias_ciclos',row.ciclo_id]])){
      if(!identity)throw httpError('Vínculo de Farmacias incompleto.',400);
      const parentId=String(identity);
-     this.requirePrivate267(parent);
+     this.requirePrivate267(parent,true);
      const parentRow=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',parent,parentId)[0];
      const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/'+parent+'/'+parentId)[0];
      const generation=marker?JSON.parse(marker.value):null;
@@ -13237,7 +13268,7 @@ class PrivateRoles192 {
    const seenChildren276=new Set();
    const targets276=edges.map(([collection,field])=>({collection,field,parentId:id}));
    for(const {collection,field,parentId} of targets276){
-    this.requirePrivate267(collection);
+    this.requirePrivate267(collection,true);
     await this.restoreMissingData276(collection,env.__gldRequestReport119);
     const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,parentId);
     for(const dep of deps){
@@ -13304,7 +13335,11 @@ class PrivateRoles192 {
     for(let start=0;!superseded&&start<batch.length;start+=499){
      const group=batch.slice(start,start+499);
      for(const child of group)attempted.set(child.collection+'/'+child.id,child.stamp);
-     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,JSON.stringify({token,attempted:[...attempted]}));
+     this.state.storage.transactionSync(()=>{
+      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,JSON.stringify({token,attempted:[...attempted]}));
+      for(const collection of new Set([c,...group.map(child=>child.collection)]))
+       this.query('INSERT OR IGNORE INTO gh_roles192_meta(key,value) VALUES(?,?)','cascade-block276/'+collection+'/'+key,intent);
+     });
      /** @type {GLDSourceMutation231[]} */
      const entries=group.map(child=>({collection:child.collection,id:child.id,before:child.row,confirmedBefore267:true,remove:true,options:{updateTime:child.stamp}}));
      // La ausencia del padre pertenece al mismo commit que cada baja de hijo.
@@ -13332,7 +13367,7 @@ class PrivateRoles192 {
      }
      this.farmGeneration276(c,id,null,stamp,null);
      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','superseded276/'+key,token);
-     this.query('DELETE FROM gh_roles192_meta WHERE key=?',intent);
+     this.query("DELETE FROM gh_roles192_meta WHERE key=? OR (key LIKE 'cascade-block276/%' AND value=?)",intent,intent);
      if(removed.length)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',pending,JSON.stringify(result));
     });
     return result;
@@ -13360,7 +13395,7 @@ class PrivateRoles192 {
      this.put(child.collection,child.id,null);
      this.farmGeneration276(child.collection,child.id,null,child.stamp,null);
     }
-    if(edges.length)this.query('DELETE FROM gh_roles192_meta WHERE key=?',intent);
+    if(edges.length)this.query("DELETE FROM gh_roles192_meta WHERE key=? OR (key LIKE 'cascade-block276/%' AND value=?)",intent,intent);
     if(c==='suscriptores'){
      this.status267(id,row,stamp);
      if(!row)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
@@ -13424,6 +13459,8 @@ class PrivateRoles192 {
       throw httpError('La fila privada requiere restauración confirmada.',503);
     }
     if(!row||row.value==='null'){
+     if(!row&&privateData276(c)&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id).length&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','record-removed276/'+c+'/'+id).length)
+      throw httpError('La revisión privada no acredita la ausencia del registro.',503);
      if(c==='farmacias_ciclo_sedes'){
       const removed=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id)[0]?.value);
       if(removed){result.push({doc:null,updateTime:removed});continue;}
@@ -13501,6 +13538,7 @@ class PrivateRoles192 {
   if(body.kind==='prepare-relations')return this.prepareRelations192(db,env);
   if(body.kind==='prepare-status267')return this.prepareStatus267(db,env);
   if(body.kind==='owner-account267'){
+   this.requireCascadeClear276('suscriptores');
    const sid=body.sid;
    if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
    if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:status267')[0]?.value!=='2'||this.pendingStatus267())throw httpError('La cuenta requiere preparación o recuperación.',503);
@@ -13511,6 +13549,7 @@ class PrivateRoles192 {
    return {...status,doc:{...JSON.parse(account.value),...status.doc,id:sid,suscriptor_id:sid}};
   }
   if(body.kind==='status267'){
+   this.requireCascadeClear276('suscriptores');
    const sid=body.sid;
    if(!sid||sid.includes('/'))throw httpError('Cuenta inválida.',400);
    const protectedAccount=!!this.readAdminAssignment155(sid);
@@ -13596,6 +13635,7 @@ class PrivateRoles192 {
    if(body.entries.length>500)throw httpError('La baja excede el límite de un commit atómico.',409);
   }
   const entries=body.kind==='commitPatches'?body.entries:[{collection:body.collection,id:body.id}];
+  for(const collection of new Set(entries.map(e=>e.collection)))this.requireCascadeClear276(collection);
   for(const e of body.kind==='commitPatches'?body.entries:[body]){
    if(e.collection==='suscriptores'&&e.options?.status267){
     const actor=e.options.statusActor267;

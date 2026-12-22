@@ -406,11 +406,18 @@ try{
  loseCascade=true;
  await assert.rejects(notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing),/503/);
  assert.equal(rows.has('farmacias_ciclo_sedes/F-X'),false);
+ const blockedStart=allOperations.length;
+ removeLocalChild();
+ const readBlocked=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
+ assert.equal(readBlocked.status,503,'La baja incierta no permite restaurar el hijo retirado');
+ assert.equal([...rolesActor.state.storage.sql.exec("SELECT id FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-X'")].length,0);
+ assert.equal(allOperations.length,blockedStart,'La barrera de lectura no consulta el origen');
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
  assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
  assert.equal(await privateChild(),null);
  removeLocalChild();assert.equal(await privateChild(),null,'La baja invalida el respaldo anterior');
+ assert.equal([...rolesActor.state.storage.sql.exec("SELECT value FROM gh_roles192_meta WHERE key='record-removed276/farmacias_ciclo_sedes/F-X'")][0].value,'1');
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',missing,snapshot(externalSite,30,30));
  await notify('farmacias_ciclo_sedes','F-X',snapshot(externalChild,12,12),snapshot({...externalChild,orden:2},12,40));
@@ -460,6 +467,23 @@ try{
  const duplicateStart=allOperations.length;
  await notify('anunciantes','B',snapshot(recreatedB,65,65),missing);
  assert.equal(allOperations.length,duplicateStart);
+ // Un aviso comercial atrasado no puede reemplazar un respaldo posterior
+ // cuando se pierde la fila SQL que contenía su revisión.
+ const waitId='e'.repeat(64),wait={id:waitId,estado:'ATENDIDA',consentimiento:true};
+ await notify('publicidad_espera',waitId,missing,snapshot(wait,70,72));
+ const rolesAfter=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
+ const sqlAfter=rolesAfter.state.storage.sql;
+ assert.equal([...sqlAfter.exec("SELECT stamp FROM role_backup276 WHERE collection='commerce' AND id=?",waitId)][0].stamp,exact(72));
+ sqlAfter.exec('DELETE FROM private_commerce267 WHERE id=?',waitId);
+ const waitStart=allOperations.length;
+ await notify('publicidad_espera',waitId,missing,snapshot({...wait,estado:'PENDIENTE'},70,71));
+ const waitResponse=await rolesAfter.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'commerce267',action:'wait-list',input:{}})}));
+ assert.equal(waitResponse.status,200);
+ assert.equal((await waitResponse.json()).value.find(x=>x.id===waitId).estado,'ATENDIDA');
+ assert.equal(allOperations.length,waitStart);
+ await notify('publicidad_espera',waitId,snapshot(wait,70,72),missing);
+ await notify('publicidad_espera',waitId,missing,snapshot(wait,70,72));
+ assert.equal([...sqlAfter.exec('SELECT id FROM private_commerce267 WHERE id=?',waitId)].length,0,'La baja gana a una reentrega de su revisión');
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}
