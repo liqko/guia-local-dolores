@@ -10251,6 +10251,8 @@ async function applyFirestoreNotice276(event,env){
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
   noteSource119(env,c,id,doc||before,stamp);
+  // Una baja física lleva el updateTime de la imagen anterior, no uno nuevo.
+  if(!doc){let deleted=noticeDeletedRoots276.get(report);if(!deleted)noticeDeletedRoots276.set(report,deleted=new Map());deleted.set(c+'/'+id,stamp);}
   const db=withPanelCacheV48({...roleSourceDb192(createDb(env),env),subscriberRelations:async sid=>(await roleActor192(env,{kind:'read-relations',sid})).rows},env,report);
   if(advertiser)noticeMaster276.set(report,change.master);
   if(c==='suscriptores'){
@@ -16786,7 +16788,7 @@ async function syncPublicationReviewV77({db,cache,collection,id,current,next,pre
  if(collection==='empleos')return syncEmpleo109({cache,current,next});
  if(collection==='promos')return syncPromo({cache,current,next});
  if(collection==='anunciantes')return patchGuideAdvertiserDataFromCacheV2({cache,advertiserId:id,patch:next});
- if(collection==='eventos')return syncEventV2({db,cache,current,next});
+ if(collection==='eventos')return syncEventV2({db,cache,current,next,previousProgramacion:previousCities.map(ciudad_id=>({ciudad_id}))});
  if(collection==='actividades'){const horarios=await getPreparedRelationsV1({db:db,cache,type:'activity',id,current,load:()=>db.queryEqual('actividad_horarios','actividad_id',id,500)});return syncActivityPreparedV2({cache,activityId:id,current,next,horarios,previousCities:[...new Set([...previousCities,current.ciudad_id,...horarios.map((/** @type {GLDRecord228} */ h)=>h.ciudad_id)].filter(Boolean))]});}
  if(collection==='publicidades'){const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({db:db,cache,type:'publicity-media',id,current,load:()=>db.queryEqual('publicidad_media','publicidad_id',id,500)}),getPreparedRelationsV1({db:db,cache,type:'publicity-seg',id,current,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)})]);return syncPublicityPreparedV2({cache,publicityId:id,current,next,media,segmentacion,previousCities:[...new Set([...previousCities,...segmentacion.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id)].filter(Boolean))]});}
 }
@@ -18505,6 +18507,8 @@ function sourceStamp119(value){
 }
 // El sello agregado del padre también cambia con una sede. No sirve como precondición del perfil.
 const exactProfile267=new WeakMap();
+/** @type {WeakMap<object,Map<string,string>>} */
+const noticeDeletedRoots276=new WeakMap();
 /** @param {object} report @param {string} key @param {string} stamp */
 function profileStamp267(report,key,stamp){
  let map=exactProfile267.get(report);
@@ -19427,7 +19431,7 @@ class GldPublicCache119 {
   }
  }
  /**
-  * @param {{key:string,distributionRead?:boolean} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'city-book-veto-read235',at:number,city?:string,place?:{provincia_id:string,pais_id:string}|null}|{op:'city-book-veto-prepare235'}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>})} body
+  * @param {{key:string,distributionRead?:boolean} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'city-book-veto-read235',at:number,city?:string,place?:{provincia_id:string,pais_id:string}|null}|{op:'city-book-veto-prepare235'}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>,deleted276?:Record<string,string>})} body
   */
  async handle(body){
   const {key,op}=body,def=cityDefinition119(key);if(!def)throw Error('Invalid public cache key');
@@ -19473,16 +19477,19 @@ class GldPublicCache119 {
     const a=before.get(id),b=after.get(id);if(JSON.stringify(a)===JSON.stringify(b))continue;
     const current=this.query(bookTracked?'SELECT value,stamp,position,book_day,book_history FROM entities WHERE id=?':'SELECT value,stamp,position FROM entities WHERE id=?',id)[0];
     const stamp=sourceStamp119(body.stamps?.[id]);
-    // A late projection cannot revive an entity deleted by a newer source write.
-    if(current?.stamp&&(!stamp||stamp<current.stamp))continue;
+    const deleted=!!stamp&&!b&&sourceStamp119(body.deleted276?.[id])===stamp;
+    const cursor=stamp+(deleted?':deleted':'');
+    // La baja firmada vence a la imagen viva de igual revisión.
+    // La marca se conserva en SQLite: un aviso atrasado no revive la tarjeta.
+    if(current?.stamp&&(!stamp||cursor<current.stamp))continue;
     const currentRow=current?.value?JSON.parse(current.value):undefined;
-    if(stamp&&current?.stamp===stamp){
+    if(stamp&&current?.stamp===cursor){
      if(samePublicValueInternal(currentRow,b))continue;
      // Equal source revision with incompatible contents requires a fresh repair.
      throw Error('Public cache conflict');
     }
     if(!stamp&&!samePublicValueInternal(currentRow,a)&&!samePublicValueInternal(currentRow,b))throw Error('Public cache conflict');
-    const value=b?JSON.stringify(b):null,source=stamp||current?.stamp||'',position=current?.position??Date.now();
+    const value=b?JSON.stringify(b):null,source=stamp?cursor:current?.stamp||'',position=current?.position??Date.now();
     if(bookDay!==null){
      const cutoff=body.authorityCutoffs?.[id];
      // Sólo las bajas administrativas acreditadas antes de un corte todavía abierto pueden alcanzarlo.
@@ -20314,11 +20321,14 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   if(!def)throw Error('Invalid public cache key');
   /** @type {Record<string,string>} */ const stamps=Object.create(null);
   /** @type {Record<string,number>} */ const authorityCutoffs=Object.create(null);
+  /** @type {Record<string,string>} */ const deleted276=Object.create(null);
   const newRows=value?.[def.field]||[];
   if(!Array.isArray(newRows))throw Error('Invalid public cache packet');
   for(const row of [...(bases.get(key)?.[def.field]||[]),...newRows]){
    const id=String(row[def.id]||row.id||''),sourceId=def.collection+'/'+def.sourceId(id);
    stamps[id]=report.source_versions119?.[sourceId]||'';
+   const deletion=noticeDeletedRoots276.get(report)?.get(sourceId);
+   if(deletion)deleted276[id]=deletion;
    if(report.authorityCutoffs?.[sourceId])authorityCutoffs[id]=report.authorityCutoffs[sourceId];
   }
   const stub=bindingActor.get(bindingActor.idFromName('public-city-v119:'+key));
@@ -20327,7 +20337,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
-  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
+  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,deleted276,distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
