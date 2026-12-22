@@ -238,6 +238,10 @@ try{
  assert.equal(firstReady.status,200);assert.equal((await firstReady.json()).response.advertiser.datos.nombre,'Primera copia');
  // Install-time migration uses only the existing index, in resumable batches.
 
+ const catalog=JSON.parse(values.get('admin:catalogs:v2'));
+ values.set('admin:catalogs:v2',JSON.stringify({...catalog,funcionalidades:[]}));
+ seed('configuracion_plataforma','PUBLICIDAD_COMPROMISOS',{rights:[]});
+ seed('configuracion_plataforma','COEFICIENTES_COMERCIALES',{revision:7});
  const expectedMigrationIds=['A','B','FIRST',...ids];
  const background=[],beforeKick=allOperations.length;
  const kick=await worker.fetch(new Request('https://test.invalid/'),env,{waitUntil:promise=>background.push(promise)});
@@ -256,6 +260,11 @@ try{
  await env.GLD_PUBLIC_CACHE.runAlarms();
  checkpoint=await env.GLD_PUBLIC_CACHE.stored('commerce-migration-v209','commerce-migration209');
  assert.equal(checkpoint.cursor,expectedMigrationIds.length);assert.equal(checkpoint.done,true);
+ assert.equal(checkpoint.commercialReady276,true);
+ assert.equal(JSON.parse(values.get('admin:commercial-coefficients:v173')).revision,7);
+ assert.ok(JSON.parse(values.get('admin:functional-settings:v1')).reglas);
+ assert.ok(JSON.parse(values.get('catalogs:planes-prices:v1')).precios);
+ assert.equal(allOperations.slice(beforeKick).some(x=>x.op==='PATCH'||x.op==='DELETE'),false);
  const afterMigration=allOperations.length,physicalAfter={...physical};
  const migrationActor=env.GLD_PUBLIC_CACHE.get('commerce-migration-v209');
  await migrationActor.fetch(new Request('https://migration.internal/',{method:'POST',body:JSON.stringify({op:'commerce-migration-start209'})}));

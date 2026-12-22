@@ -507,6 +507,27 @@ try{
  assert.equal((await req('GET','/superadmin/gh/fixed')).status,200);
  assert.equal(sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value,fixedBefore);
  assert.equal(calls.length,originalCalls);
+ for(const uncertain of [true,false]){
+  const start=calls.length,revision=uncertain?0:1;
+  if(uncertain)loseResponseAfterWriteFor='planes_precios/CATALOGO';
+  else{
+   fixedWrites=0;
+   env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+  }
+  const payload={revision,cambios_publicidad:{texto_comercial:[{titulo:'Recuperación',contenido:'Prueba '+revision}]}};
+  try{
+   const result=await req('POST','/superadmin/catalogs/prices',payload);
+   assert.equal(result.status,503,JSON.stringify(result.body));
+  }finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+  assert.equal(rows.get('planes_precios/CATALOGO').revision,revision+1);
+  env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+  await env.GLD_PUBLIC_CACHE.runAlarms();
+  const recovered=await req('GET','/superadmin/gh/fixed');
+  assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+  assert.equal(recovered.body.precios.revision,revision+1);
+  assert.deepEqual(recovered.body.precios.precios.texto_comercial,payload.cambios_publicidad.texto_comercial);
+  assert.deepEqual(calls.slice(start).map(x=>x.op),uncertain?['PATCH','GET']:['PATCH']);
+ }
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;
