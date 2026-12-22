@@ -128,7 +128,13 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  const result=await read({sid:'S624'});assert.equal(result.rows[0].activo,false);assert.equal(result.administration.A.nivel,6);assert.equal(result.administration.A.funcionalidades,'PROMOS');assert.equal(h.calls.length,calls);
  h.failCommit();await assert.rejects(h.sourceDb.patch('suscriptor_anunciante','R1',{activo:false}));
  const writes=h.writes.length;await assert.rejects(read({sid:'S1'}),e=>e.status===503);assert.equal(h.calls.length,calls);
+ h.restart();h.failDetailOnce();await assert.rejects(prepare(),/Interrupción de confirmación GH/);
+ assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
+ assert.deepEqual(JSON.parse(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get().value)[0].projection267.detailAids276,['A']);
+ await assert.rejects(read({sid:'S1'}),e=>e.status===503);
  h.restart();await prepare();assert.equal((await read({sid:'S1'})).rows[0].activo,false);assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
+ assert.equal(h.detailJobs.get('A').adminDetail,true);assert.deepEqual(h.detailCalls,['A','A']);
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
  t.diagnostic(JSON.stringify({relations:625,source_reads_preparation:calls,source_reads_routine:0,recovery_reads:1,repeated_writes:0}));
 });
 
