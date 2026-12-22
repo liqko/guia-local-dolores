@@ -7,10 +7,26 @@ const derive=promisify(pbkdf2);
 function instant(t){
  return new Date(t.seconds*1000).toISOString().slice(0,19)+'.'+String(t.nanoseconds).padStart(9,'0')+'Z';
 }
+// Igual que fromFs del Worker: timestamp RFC3339, arrays y mapas recursivos.
+// No llamar a toJSON de tipos nativos antes de reconocerlos.
+function sourceValue(v){
+ if(v==null)return null;
+ if(typeof v==='number')return Number.isFinite(v)?v:null;
+ if(typeof v==='bigint')return Number(v);
+ if(typeof v==='string'||typeof v==='boolean')return v;
+ if(Array.isArray(v))return v.map(sourceValue);
+ if(typeof v==='object'){
+  if(typeof v.toMillis==='function'&&Number.isInteger(v.seconds)&&Number.isInteger(v.nanoseconds)){
+   return instant(v).replace(/(?:\.0{9}|(\.\d{3})0{6}|(\.\d{6})0{3})Z$/,'$1$2Z');
+  }
+  // Referencias, GeoPoint y bytes no son representados por fromFs.
+  const prototype=Object.getPrototypeOf(v);
+  if(prototype===Object.prototype||prototype===null)return Object.fromEntries(Object.entries(v).map(([k,value])=>[k,sourceValue(value)]));
+ }
+ return null;
+}
 function documentData(snapshot){
- if(!snapshot.exists)return null;
- return JSON.parse(JSON.stringify(snapshot.data(),(_,v)=>
-  v&&typeof v.toMillis==='function'&&Number.isInteger(v.nanoseconds)?instant(v):v));
+ return snapshot.exists?sourceValue(snapshot.data()):null;
 }
 export async function relay(event,endpoint,secret,send=fetch){
  const {before,after}=event.data;
