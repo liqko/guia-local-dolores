@@ -3417,9 +3417,9 @@ function actividadesLugarOptions_(tipo,ciudadId,selected=''){
 
 function actividadesCrearHorarioCard_(h={}){
   const wrap=document.createElement('div');
-  wrap.className='act-horario-card';
+  wrap.className='act-horario-card box';
   wrap.dataset.horarioId=String(h.actividad_horario_id||h.id||'').trim();
-  wrap.style.cssText='border:1px solid #e5e5e5;border-radius:10px;padding:12px;margin:10px 0;background:#fafafa';
+  wrap.style.cssText='border-radius:10px;margin:10px 0';
 
   const tipo=String(h.tipo_lugar||'').toUpperCase();
   const modalidad=String(h.modalidad||(tipo.includes('VIRTUAL')||tipo.includes('ONLINE')?'VIRTUAL':'PRESENCIAL')).toUpperCase();
@@ -3718,7 +3718,7 @@ function actividadesRefreshLocal_(rows){
   const activas=actividadesState.actividades.filter(a=>a.activo!==false && String(a.estado||'').toUpperCase()!=='PAUSADA').length;
   actividadesState.cupo={
     ...(actividadesState.cupo||{}),
-    max,
+    max: Number(actividadesState.cupo?.max)===-1?-1:max,
     activas,
     total:actividadesState.actividades.length,
     totalMax:GLD_CUPOS.guardado(max)
@@ -3746,12 +3746,13 @@ function actividadesRenderLista_(){
   const rows=Array.isArray(actividadesState.actividades)?actividadesState.actividades:[];
   const cupo=actividadesState.cupo||{};
   if(st){
-    const max=Math.max(0,Number(cupo.max||0));
+    const max=Number(cupo.max||0);
     const activas=Math.max(0,Number(cupo.activas||0));
     const total=Math.max(0,Number(cupo.total||0));
     const totalMax=GLD_CUPOS.guardado(cupo.max);
-    st.textContent=max>0
-      ? `Cupo asignado: ${max} | Activas: ${activas} | Disponibles: ${Math.max(0,max-activas)} | Pausadas: ${actividadesState.actividades.filter(a=>a.activo===false||String(a.estado||'').toUpperCase()==='PAUSADA').length} | Cupo de guardado: ${totalMax} | Guardadas: ${total} | Disponibles para guardar: ${Math.max(0,totalMax-total)}`
+    const pausadas=rows.filter(a=>a.activo===false||String(a.estado||'').toUpperCase()==='PAUSADA').length;
+    st.textContent=max>0||max===-1
+      ? textoCupoPublicacion({max,activas,total,totalMax,pausadas})
       : 'Sin cupo configurado.';
   }
 
@@ -6042,6 +6043,7 @@ function calcularCupoPublicacion(items, permitido){
   const totalMax=GLD_CUPOS.guardado(max);
   return {
     max,
+    maxVisual:Number(permitido)===-1?-1:max,
     activas,
     total:rows.length,
     pausadas:rows.filter(publicacionPausada).length,
@@ -6052,7 +6054,13 @@ function calcularCupoPublicacion(items, permitido){
 }
 
 function textoCupoPublicacion(cupo){
-  return `Cupo asignado: ${cupo.max} | Activas: ${cupo.activas} | Disponibles: ${Math.max(0,cupo.max-cupo.activas)} | Pausadas: ${cupo.pausadas} | Cupo de guardado: ${cupo.totalMax} | Guardadas: ${cupo.total} | Disponibles para guardar: ${Math.max(0,cupo.totalMax-cupo.total)}`;
+  // La API histórica expande -1 al máximo seguro y deriva el cupo de guardado.
+  // Normalizar sólo las etiquetas; los límites y validaciones conservan sus valores.
+  const asignado=Number(cupo.maxVisual??cupo.max);
+  const max=asignado===Number.MAX_SAFE_INTEGER?-1:asignado;
+  const totalMax=asignado===Number.MAX_SAFE_INTEGER&&Number(cupo.totalMax)===GLD_CUPOS.guardado(asignado)?-1:cupo.totalMax;
+  const etiqueta=GLD_CUPOS.etiqueta;
+  return `Cupo asignado: ${etiqueta(max)} | Activas: ${cupo.activas} | Disponibles: ${etiqueta(GLD_CUPOS.disponibles(max,cupo.activas))} | Pausadas: ${cupo.pausadas} | Cupo de guardado: ${etiqueta(totalMax)} | Guardadas: ${cupo.total} | Disponibles para guardar: ${etiqueta(GLD_CUPOS.disponibles(totalMax,cupo.total))}`;
 }
 
 
