@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac,pbkdf2Sync} from 'node:crypto';
 import {relay} from './relay.mjs';
+import {readFileSync} from 'node:fs';
 
 const secret='x'.repeat(32),endpoint='https://example.invalid/internal/firestore-notice';
 class Timestamp {
@@ -48,4 +49,39 @@ test('clave no sale en ninguna imagen y conserva verificador',async()=>{
 test('rechazo o respuesta sin confirmación provoca reintento del emisor',async()=>{
  await assert.rejects(relay(event(null,{id:'bucle_magnetico'}),endpoint,secret,receive(()=>{},503,{})),/Aviso sin confirmar 503/);
  await assert.rejects(relay(event(null,{id:'bucle_magnetico'}),endpoint,secret,receive(()=>{},200,{})),/Aviso sin confirmar 200/);
+});
+
+test('rechaza tamaños, revisiones, destino y proyecto inválidos sin enviar ni registrar datos',async()=>{
+ let requests=0;
+ const send=async()=>{requests++;throw Error('No debe enviar');};
+ await assert.rejects(relay(event(null,{nombre:'x'.repeat(2097152)}),endpoint,secret,send),/supera capacidad/);
+ await assert.rejects(relay(event(null,{}),endpoint+'?secret=x',secret,send),/Configuración/);
+ await assert.rejects(relay({...event(null,{}),project:''},endpoint,secret,send),/Ruta Firestore/);
+ await assert.rejects(relay(event(null,null),endpoint,secret,send),/Ruta Firestore/);
+ const invalid=event(null,{});
+ invalid.data.after.updateTime=new Timestamp(1700000000,1000000000);
+ await assert.rejects(relay(invalid,endpoint,secret,send),/Revisión/);
+ assert.equal(requests,0);
+});
+test('los 53 disparadores tienen rutas únicas, reintento, base y credenciales explícitas',()=>{
+ const source=readFileSync(new URL('./index.mjs',import.meta.url),'utf8');
+ const registered=[];
+ const defineSecret=name=>({name,value:()=>secret});
+ const defineString=name=>({name,value:()=>endpoint});
+ const onDocumentWritten=(options,handler)=>{registered.push({options,handler});return {options,handler};};
+ const factory=new Function('defineSecret','defineString','onDocumentWritten','relay',source.replace(/^import .*;\s*$/gm,'').replace('export const changes=','const changes=')+'\nreturn changes;');
+ const changes=factory(defineSecret,defineString,onDocumentWritten,relay);
+ assert.equal(registered.length,53);
+ assert.equal(Object.keys(changes).length,53);
+ assert.equal(new Set(registered.map(r=>r.options.document)).size,53);
+ for(const {options} of registered){
+  assert.match(options.document,/^[a-z_]+\/(?:\{id\}|[A-Za-z0-9_]+)$/);
+  assert.equal(options.database,'(default)');
+  assert.equal(options.retry,true);
+  assert.equal(options.region.name,'GLD_NOTICE_REGION');
+  assert.equal(options.serviceAccount.name,'GLD_NOTICE_SERVICE_ACCOUNT');
+  assert.deepEqual(options.secrets.map(s=>s.name),['GLD_FIRESTORE_NOTICE_SECRET']);
+  assert.equal(options.minInstances,0);
+  assert.equal(options.timeoutSeconds,60);
+ }
 });
