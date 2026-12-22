@@ -765,10 +765,10 @@ test('267: cambio puntual con 10 y 10000 cuentas, repetición, baja y respuesta 
    return report.admin_store126;
   };
   const row={id:'S1',nombre:'Cambio',fecha_nacimiento:''},stamp='2026-11-12T05:00:00Z';
-  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:1});
+  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:2},'Fila y manifiesto de respaldo');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   await assert.rejects(mutate({...row,nombre:'otra'},stamp));
-  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,2);
+  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,4,'Directorio y cabecera con sus dos manifiestos');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   assert.deepEqual(h.calls,[]);
   h.restart();const value=await h.op('read');

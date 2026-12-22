@@ -11281,7 +11281,7 @@ async function commercialPatch254(db,cache,report,key,collection,id,packet,previ
  syncFixed?.(key,false,packet,rows);
  if(actor){
   actor.query('DELETE FROM commercial_intent276 WHERE key=?',key);
-  if(!actor.query('SELECT key FROM commercial_intent276 LIMIT 1').length)await actor.state.storage.deleteAlarm();
+  // La alarma compartida también puede tener índices privados pendientes.
  }
 }
 function commercialSpecs276(){return [
@@ -17916,7 +17916,7 @@ function splitPrivate267(q,value,versions,advertisers){
   const id=String(row.id||row.anunciante_id||'');
   if(!id||id.includes('/')||seen.has(id))throw Error('Identidad del anunciante inválida.');
   seen.add(id);
-  q('INSERT OR IGNORE INTO gh_advertisers267(id,value) VALUES(?,?)',id,JSON.stringify(row));
+  writeIndex276(q,'advertisers','INSERT OR IGNORE INTO gh_advertisers267(id,value) VALUES(?,?)',id,JSON.stringify(row));
  }
  summary.resumen.anunciantes=q('SELECT COUNT(*) AS n FROM gh_advertisers267')[0].n;
  seen.clear();
@@ -17924,16 +17924,16 @@ function splitPrivate267(q,value,versions,advertisers){
   const id=String(row.suscriptor_id||row.id||'');
   if(!id||id.includes('/')||seen.has(id))throw Error('Identidad privada inválida.');
   seen.add(id);
-  q('INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',id,sourceStamp119(versions[id]),JSON.stringify(row));
+  writeIndex276(q,'directory','INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING',id,sourceStamp119(versions[id]),JSON.stringify(row));
  }
- for(const [id,stamp] of Object.entries(versions))if(!seen.has(id)&&sourceStamp119(stamp))q("INSERT OR IGNORE INTO gh_directory267(id,stamp,value) VALUES(?,?,'')",id,sourceStamp119(stamp));
+ for(const [id,stamp] of Object.entries(versions))if(!seen.has(id)&&sourceStamp119(stamp))writeIndex276(q,'directory',"INSERT OR IGNORE INTO gh_directory267(id,stamp,value) VALUES(?,?,'')",id,sourceStamp119(stamp));
  summary.resumen.suscriptores=q("SELECT COUNT(*) AS n FROM gh_directory267 WHERE value<>''")[0].n;
  privatePart267(q,'fixed',fixed);
  privatePart267(q,'support',support);
  privatePart267(q,'territory',{territory,territory_public});
  if(!admin.reviewReady267)privatePart267(q,'reviews',reviews);
  for(const row of recent||[])recentChange267(q,row,row.fecha);
- q('INSERT OR REPLACE INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,1)',meta.corte,JSON.stringify({...meta,layout267:1,admin:summary}));
+ writeIndex276(q,'head','INSERT OR REPLACE INTO private_subscribers_daily195(cutoff,value,published) VALUES(?,?,1)',meta.corte,JSON.stringify({...meta,layout267:1,admin:summary}));
 }
 /** @param {PrivateQuery267} q @param {any} row @param {unknown} revision */
 function recentChange267(q,row,revision){
@@ -17950,7 +17950,7 @@ function recentChange267(q,row,revision){
    throw Error('La revisión del diario contiene datos incompatibles.');
   return true;
  }
- q('INSERT OR REPLACE INTO gh_recent267(key,stamp,at,value) VALUES(?,?,?,?)',key,stamp,at,encoded);
+ writeIndex276(q,'recent','INSERT OR REPLACE INTO gh_recent267(key,stamp,at,value) VALUES(?,?,?,?)',key,stamp,at,encoded);
  return true;
 }
 /** @param {PrivateQuery267} q @param {string} part @param {(value:any)=>void} mutate */
@@ -17965,7 +17965,7 @@ function updatePrivatePart267(q,part,mutate){
  mutate(head);
  if(part==='territory'){privatePart267(q,part,{territory:admin.territory,territory_public:admin.territory_public});delete admin.territory;delete admin.territory_public;}
  else {privatePart267(q,part,admin.fixed);delete admin.fixed;}
- if(before!==JSON.stringify(head))q('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
+ if(before!==JSON.stringify(head))writeIndex276(q,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
 }
 /** Preparación excepcional: reutiliza exactamente las consultas de la bandeja.
  * @param {GLDSourceDb228} db @param {GLDReport228} report
@@ -18015,21 +18015,73 @@ function reconcileDirectories267(q,head,advertisers,subscribers,versions){
   const id=String(row.id||'');
   if(!id||id.includes('/')||seen.has(id))throw Error('Anunciante inválido.');
   seen.add(id);remaining.delete(id);
-  q('INSERT INTO gh_advertisers267(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',id,JSON.stringify(row));
+  writeIndex276(q,'advertisers','INSERT INTO gh_advertisers267(id,value) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',id,JSON.stringify(row));
  }
- for(const id of remaining)q('DELETE FROM gh_advertisers267 WHERE id=?',id);
+ for(const id of remaining)writeIndex276(q,'advertisers','DELETE FROM gh_advertisers267 WHERE id=?',id);
  seen.clear();
  for(const row of subscribers){
   const id=String(row.id||''),stamp=sourceStamp119(versions['suscriptores/'+id]);
   if(!id||id.includes('/')||seen.has(id)||!stamp)throw Error('Falta revisión de cuenta.');
   seen.add(id);accounts.delete(id);
-  q('INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value WHERE stamp<excluded.stamp OR (stamp=excluded.stamp AND value<>excluded.value AND length(value)>0)',id,stamp,JSON.stringify(row));
+  writeIndex276(q,'directory','INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value WHERE stamp<excluded.stamp OR (stamp=excluded.stamp AND value<>excluded.value AND length(value)>0)',id,stamp,JSON.stringify(row));
  }
- for(const id of accounts)q("UPDATE gh_directory267 SET value='' WHERE id=?",id);
+ for(const id of accounts)writeIndex276(q,'directory',"UPDATE gh_directory267 SET value='' WHERE id=?",id);
  const counts=head.admin.resumen;
  counts.suscriptores=q("SELECT count(*) AS n FROM gh_directory267 WHERE value<>''")[0].n;
  counts.anunciantes=advertisers.length;
- q('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',JSON.stringify(head),head.corte,JSON.stringify(head));
+ writeIndex276(q,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',JSON.stringify(head),head.corte,JSON.stringify(head));
+}
+// Las claves de índice se eligen exclusivamente en el servidor.
+const indexes276=new Map([
+ ['head',['private_subscribers_daily195','cutoff','value,published']],
+ ['directory',['gh_directory267','id','stamp,value']],
+ ['advertisers',['gh_advertisers267','id','value']],
+ ['reviews',['gh_reviews267','key','stamp,value']],
+ ['recent',['gh_recent267','key','stamp,at,value']]
+]);
+/** @param {PrivateQuery267} q @param {string} kind @param {string} sql @param {any[]} args */
+function writeIndex276(q,kind,sql,...args){
+ q(sql,...args);
+ const id=String(sql.startsWith('INSERT')?args[0]:kind==='head'?args[1]:args.at(-1));
+ if(sql.startsWith('DELETE'))q('DELETE FROM gh_index_backup276 WHERE kind=? AND id=?',kind,id);
+ else q('INSERT OR REPLACE INTO gh_index_backup276(kind,id,generation) SELECT ?,?,? WHERE changes()>0',kind,id,crypto.randomUUID());
+}
+/** @param {PrivateQuery267} q @param {GLDActorEnvironment231} env @param {GLDReport228} report */
+async function flushIndexes276(q,env,report){
+ if(!env.SERVER_SECRET||!env.GLD_CACHE_KV)return false;
+ const work=q('SELECT kind,id,generation FROM gh_index_backup276 WHERE digest IS NULL LIMIT 9');
+ let retry=work.length>8;
+ for(const {kind,id,generation} of work.slice(0,8)){
+  const spec=indexes276.get(kind);
+  if(!spec)continue;
+  const [table,key,columns]=spec;
+  const row=q('SELECT '+columns+' FROM '+table+' WHERE '+key+'=?',id)[0];
+  if(!row)continue;
+  try{
+   const encoded=JSON.stringify(row),digest=await publicationBodyDigest232(encoded);
+   const name='private:backup:v276:gh:index:'+await publicationBodyDigest232(kind+'/'+id);
+   await sealPrivate276(env,report,name,encoded,digest);
+   q('UPDATE gh_index_backup276 SET digest=? WHERE kind=? AND id=? AND generation=?',digest,kind,id,generation);
+  }catch{retry=true;}
+ }
+ return retry;
+}
+/** @param {PrivateQuery267} q @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {string} kind @param {string} [target] */
+async function repairIndex276(q,env,report,kind,target){
+ const spec=indexes276.get(kind);
+ if(!spec||!env.SERVER_SECRET||!env.GLD_CACHE_KV)return false;
+ const [table,key,columns]=spec;
+ const missing=q('SELECT b.id,b.generation,b.digest FROM gh_index_backup276 b WHERE b.kind=?'+(target?' AND b.id=?':'')+' AND b.digest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM '+table+' r WHERE r.'+key+'=b.id) LIMIT 8',kind,...(target?[target]:[]));
+ for(const {id,generation,digest} of missing){
+  const name='private:backup:v276:gh:index:'+await publicationBodyDigest232(kind+'/'+id);
+  const encoded=await openPrivate276(env,report,name,digest);
+  if(!encoded)throw httpError('El índice privado requiere una copia válida.',503);
+  const row=JSON.parse(encoded),fields=columns.split(',');
+  if(kind==='head'&&Number(JSON.parse(row.value).corte)!==Number(id))throw httpError('Corte privado incompatible.',503);
+  if(kind==='recent'&&row.at<Date.now()-11*86400000)continue;
+  q('INSERT OR IGNORE INTO '+table+'('+key+','+columns+') SELECT id,'+fields.map(()=>'?').join(',')+' FROM gh_index_backup276 WHERE kind=? AND id=? AND generation=? AND digest=?',...fields.map(k=>row[k]),kind,id,generation,digest);
+ }
+ return missing.length>0;
 }
 class PrivateDaily195 {
  /** @param {{storage:{transactionSync:(fn:()=>void)=>void,sql:{exec:(statement:string,...args:(string|number|undefined)[])=>Iterable<{value:string,cutoff:number,published:number,counts:string,metadata:string}> & {rowsRead?:number,rowsWritten?:number}}}}} state @param {GLDRequestEnvironment231} env */
@@ -18038,6 +18090,8 @@ class PrivateDaily195 {
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_directory267(id TEXT PRIMARY KEY, stamp TEXT NOT NULL,value TEXT NOT NULL)');
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_birth267 ON gh_directory267(substr(json_extract(value,'$.fecha_nacimiento'),6,5)) WHERE value<>''");
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_mail267 ON gh_directory267(lower(trim(json_extract(value,'$.mail')))) WHERE value<>''");
+  state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_index_backup276(kind TEXT,id TEXT,generation TEXT NOT NULL,digest TEXT,PRIMARY KEY(kind,id))');
+  state.storage.sql.exec('CREATE INDEX IF NOT EXISTS gh_index_dirty276 ON gh_index_backup276(kind,id) WHERE digest IS NULL');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_backup276(part TEXT PRIMARY KEY,generation TEXT NOT NULL,digest TEXT)');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_parts267(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_recent267(key TEXT PRIMARY KEY,stamp TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
@@ -18061,6 +18115,7 @@ class PrivateDaily195 {
      if(body.action==='directory'){
       const mail=body.input?.mail;
       const rows=typeof mail==='string'?query("SELECT value FROM gh_directory267 WHERE value<>'' AND lower(trim(json_extract(value,'$.mail')))=?",mail):query("SELECT value FROM gh_directory267 WHERE value<>''");
+      if(typeof mail!=='string'&&rows.length<head.admin.resumen.suscriptores)return null;
       return {preparado:true,results:sort7(rows.map(r=>JSON.parse(r.value)))};
      }
      if(body.action==='read-fixed'){
@@ -18100,20 +18155,24 @@ class PrivateDaily195 {
    if(body.action==='contacts'){
     const ids=body.input?.ids;
     if(!privateHead267(query)||!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id||id.includes('/')))throw Error('Contactos privados no disponibles.');
-    const value=[...new Set(ids)].map(id=>{
-     const row=query('SELECT value FROM gh_directory267 WHERE id=?',id)[0];
+    const value=await Promise.all([...new Set(ids)].map(async id=>{
+     const read=()=>query('SELECT value FROM gh_directory267 WHERE id=?',id)[0];
+     let row=read();
+     if(!row&&id&&await repairIndex276(query,this.env,report,'directory',String(id)))row=read();
      return contactSummary159(row?.value?JSON.parse(row.value):null,id);
-    });
-    return Response.json({value,metrics});
+    }));
+    return Response.json({value,metrics,kv:report.kv});
    }
    if(body.action==='advertisers'){
     const head=privateHead267(query,true),changes=body.input?.changes;
     if(!head?.layout267)return Response.json({value:{prepared:false,needs_rebuild:true},metrics});
     if(!changes){
      const target=body.input?.id;
-     const rows=target===undefined?query('SELECT value FROM gh_advertisers267'):query('SELECT value FROM gh_advertisers267 WHERE id=?',String(target));
+     let rows=target===undefined?query('SELECT value FROM gh_advertisers267'):query('SELECT value FROM gh_advertisers267 WHERE id=?',String(target));
+     if(rows.length<(target===undefined?head.admin.resumen.anunciantes:1)&&await repairIndex276(query,this.env,report,'advertisers',target===undefined?undefined:String(target)))
+      rows=target===undefined?query('SELECT value FROM gh_advertisers267'):query('SELECT value FROM gh_advertisers267 WHERE id=?',String(target));
      const results=sortByName(rows.map(r=>JSON.parse(r.value)));
-     return Response.json({value:{prepared:true,version:2,results,...(body.input?.migration268===true&&target===undefined?{total:head.admin.resumen.anunciantes}:{})},metrics});
+     return Response.json({kv:report.kv,value:{prepared:true,version:2,results,...(body.input?.migration268===true&&target===undefined?{total:head.admin.resumen.anunciantes}:{})},metrics});
     }
     if(!Array.isArray(changes))throw Error('Cambios de anunciantes inválidos.');
     const missing=[];let changed=false,added=0;
@@ -18122,7 +18181,7 @@ class PrivateDaily195 {
       if(typeof id!=='string'||!id||id.includes('/')||row&&row.id!==id)throw Error('Anunciante inválido.');
       const prior=query('SELECT value FROM gh_advertisers267 WHERE id=?',id)[0];
       if(remove===true){
-       if(prior){query('DELETE FROM gh_advertisers267 WHERE id=?',id);changed=true;added--;}
+       if(prior){writeIndex276(query,'advertisers','DELETE FROM gh_advertisers267 WHERE id=?',id);changed=true;added--;}
        continue;
       }
       if(!prior&&!row){missing.push(id);continue;}
@@ -18132,12 +18191,12 @@ class PrivateDaily195 {
        if(Object.hasOwn(commercial,key))next[key]=commercial[key];
       if(Array.isArray(cities))next.ciudad_ids=[...new Set(cities.map(text56).filter(Boolean))];
       if(GLD_ACTIONS138.equal(current,next))continue;
-      query('INSERT OR REPLACE INTO gh_advertisers267(id,value) VALUES(?,?)',id,JSON.stringify(next));
+      writeIndex276(query,'advertisers','INSERT OR REPLACE INTO gh_advertisers267(id,value) VALUES(?,?)',id,JSON.stringify(next));
       changed=true;if(!prior)added++;
      }
      if(added){
       head.admin.resumen.anunciantes+=added;
-      query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
+      writeIndex276(query,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
      }
     });
     return Response.json({value:{prepared:true,success:true,changed,...(missing.length?{missing,needs_rebuild:true}:{})},metrics});
@@ -18148,15 +18207,18 @@ class PrivateDaily195 {
      ignored=!recentChange267(query,body.input?.row,body.input?.stamp);
      const now=Date.now();
      if(!ignored&&(!this.lastRecentPrune273||now-this.lastRecentPrune273>=600000)){
-      query('DELETE FROM gh_recent267 WHERE key IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at LIMIT 16)',now-11*86400000);
+      query("DELETE FROM gh_index_backup276 WHERE kind='recent' AND id IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at,key LIMIT 16)",now-11*86400000);
+      query('DELETE FROM gh_recent267 WHERE key IN (SELECT key FROM gh_recent267 WHERE at<? ORDER BY at,key LIMIT 16)',now-11*86400000);
       this.lastRecentPrune273=now;
      }
     });
     return Response.json({value:{success:true,ignored},metrics});
    }
    if(body.action==='recent-item'){
-    const hit=query('SELECT value FROM gh_recent267 WHERE key=?',String(body.input?.key||''))[0];
-    return Response.json({value:hit?.value?JSON.parse(hit.value):null,metrics});
+    const id=String(body.input?.key||''),read=()=>query('SELECT value FROM gh_recent267 WHERE key=?',id)[0];
+     let hit=read();
+     if(id&&!hit&&await repairIndex276(query,this.env,report,'recent',id))hit=read();
+    return Response.json({value:hit?.value?JSON.parse(hit.value):null,metrics,kv:report.kv});
    }
    if(body.action==='recent'){
     const head=privateHead267(query),now=Date.now();
@@ -18166,7 +18228,12 @@ class PrivateDaily195 {
    }
    if(['read','read-dashboard','read-fixed','read-inbox','directory'].includes(body.action)){
     let value=latest();
-    if(!value&&body.action!=='directory'&&await restoreGhParts276(query,this.env,report))value=latest();
+    if(!value&&body.action==='directory'&&await repairIndex276(query,this.env,report,'directory'))value=latest();
+    if(!value&&body.action!=='directory'){
+     await repairIndex276(query,this.env,report,'head');
+     await restoreGhParts276(query,this.env,report);
+     value=latest();
+    }
     const result=value||{preparado:false,results:null};
     if(value?.admin?.supportSource267&&(body.action==='read-dashboard'||body.action==='read'||body.action==='read-inbox'&&body.input?.support)){
      value.admin.inbox.support=await supportQueue267(observeKv117(this.env,report));
@@ -18191,8 +18258,10 @@ class PrivateDaily195 {
      this.reviewsTable267=true;
     }
     if(body.action==='review-version'){
-     const hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',String(body.input?.key||''))[0];
-     return Response.json({value:hit?{doc:hit.value?JSON.parse(hit.value).row:null,updateTime:Reflect.get(hit,'stamp')}:query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length?{doc:null,updateTime:null}:null,metrics});
+     const id=String(body.input?.key||''),read=()=>query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',id)[0];
+     let hit=read();
+     if(id&&!hit&&await repairIndex276(query,this.env,report,'reviews',id))hit=read();
+     return Response.json({value:hit?{doc:hit.value?JSON.parse(hit.value).row:null,updateTime:Reflect.get(hit,'stamp')}:query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length?{doc:null,updateTime:null}:null,metrics,kv:report.kv});
     }
     if(body.action==='prepare-reviews267'){
      if(query('SELECT stamp FROM gh_reviews267 WHERE key=?','@prepared267').length){
@@ -18208,27 +18277,27 @@ class PrivateDaily195 {
         const scope=row.estado_moderacion==='PENDIENTE'?await reviewScope267(c,row,()=>roleActor192(env,{kind:'publication-relations267',collection:c==='publicidades'?'publicidad_segmentacion':'anunciantes_sedes',id})):[String(row.ciudad_id||'')];
         encoded=JSON.stringify({c,id,row,stamp,scope});
        }
-       query('UPDATE gh_reviews267 SET stamp=?,value=? WHERE key=?',stamp,encoded,key);
+       writeIndex276(query,'reviews','UPDATE gh_reviews267 SET stamp=?,value=? WHERE key=?',stamp,encoded,key);
       }
       return Response.json({value:{ready:true,prepared:missing.length>0},metrics,operations:report.operations,kv:report.kv,nested:report.admin_store126});
      }
      const env=observeKv117(this.env,report),source=observeDbV41(createDb(env),report),found=await prepareReviewRows267(source,report);
      this.state.storage.transactionSync(()=>{
-      for(const existing of query("SELECT key FROM gh_reviews267 WHERE key NOT GLOB '@*' AND value<>''"))if(!found.has(String(Reflect.get(existing,'key'))))query("UPDATE gh_reviews267 SET value='' WHERE key=?",String(Reflect.get(existing,'key')));
+      for(const existing of query("SELECT key FROM gh_reviews267 WHERE key NOT GLOB '@*' AND value<>''"))if(!found.has(String(Reflect.get(existing,'key'))))writeIndex276(query,'reviews',"UPDATE gh_reviews267 SET value='' WHERE key=?",String(Reflect.get(existing,'key')));
       for(const [key,change] of found){
        const hit=query('SELECT stamp FROM gh_reviews267 WHERE key=?',key)[0];if(hit&&Reflect.get(hit,'stamp')>change.stamp)continue;
        if(change.c==='publicidades'&&Number(change.row?.relaciones_version)!==2){
         const scope=query('SELECT value FROM gh_reviews267 WHERE key=?','@scope267/'+change.id)[0];
         if(scope){const p=JSON.parse(scope.value);change.scope=p.scope;change.scopeStamp267=p.stamp;}
        }
-       query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,change.stamp,JSON.stringify(change));
+       writeIndex276(query,'reviews','INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,change.stamp,JSON.stringify(change));
       }
       const head=privateHead267(query);
       if(head){
        head.admin.reviewReady267=true;
        query("DELETE FROM gh_backup276 WHERE part='reviews'");
        query("DELETE FROM gh_parts267 WHERE key='reviews'");
-       query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
+       writeIndex276(query,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
       }
       query('INSERT INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)','@prepared267','1','');
      });
@@ -18252,7 +18321,7 @@ class PrivateDaily195 {
        if(saved){const p=JSON.parse(saved.value);change.scope=p.scope;change.scopeStamp267=p.stamp;}
       }
       const encoded=inboxPending267(c,row)?JSON.stringify(change):'';
-      query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
+      writeIndex276(query,'reviews','INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',key,stamp,encoded);
      }
      for(const relation of scopeChanges){
       const {c,id,scope,stamp}=relation;
@@ -18263,16 +18332,16 @@ class PrivateDaily195 {
        const record=query('SELECT value FROM gh_advertisers267 WHERE id=?',id)[0];
        if(record){
         const row=JSON.parse(record.value),cities=scope||[];
-        if(!GLD_ACTIONS138.equal(row.ciudad_ids,cities))query('UPDATE gh_advertisers267 SET value=? WHERE id=?',JSON.stringify({...row,ciudad_ids:cities}),id);
+        if(!GLD_ACTIONS138.equal(row.ciudad_ids,cities))writeIndex276(query,'advertisers','UPDATE gh_advertisers267 SET value=? WHERE id=?',JSON.stringify({...row,ciudad_ids:cities}),id);
        }
-       query("INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,'')",scopeKey,stamp);
+       writeIndex276(query,'reviews',"INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,'')",scopeKey,stamp);
       }
       if(c==='publicidades'){
        // Guardar también si el padre todavía no entró en la bandeja.
        // La revisión exacta del padre permanece en su fila original.
        const scopeKey='@scope267/'+id,saved=query('SELECT stamp FROM gh_reviews267 WHERE key=?',scopeKey)[0];
        if(saved&&Reflect.get(saved,'stamp')>=stamp)continue;
-       query('INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',scopeKey,stamp,JSON.stringify({scope,stamp}));
+       writeIndex276(query,'reviews','INSERT OR REPLACE INTO gh_reviews267(key,stamp,value) VALUES(?,?,?)',scopeKey,stamp,JSON.stringify({scope,stamp}));
       }
       const key=c+'/'+id,hit=query('SELECT stamp,value FROM gh_reviews267 WHERE key=?',key)[0];
       if(!hit?.value)continue; // No existe una revisión pendiente.
@@ -18280,7 +18349,7 @@ class PrivateDaily195 {
       if(c==='publicidades'&&Number(prior.row?.relaciones_version)===2)continue;
       if(prior.scopeStamp267&&prior.scopeStamp267>=stamp)continue;
       const next={...prior,scope:c==='anunciantes'&&scope?.length===0&&prior.row?.ciudad_id?[String(prior.row.ciudad_id)]:scope,scopeStamp267:stamp};
-      query('UPDATE gh_reviews267 SET value=? WHERE key=?',JSON.stringify(next),key);
+      writeIndex276(query,'reviews','UPDATE gh_reviews267 SET value=? WHERE key=?',JSON.stringify(next),key);
      }
     });
     return Response.json({value:{success:true},metrics});
@@ -18297,11 +18366,11 @@ class PrivateDaily195 {
      result.changed=!GLD_ACTIONS138.equal(prior,row);
      if(!result.changed&&(!stamp||known===stamp))return;
      if(known&&(!stamp||known===stamp)&&!(body.input?.removed276===true&&!row&&stamp))throw Error('Revisión de cuenta incompatible.');
-     if(!result.changed&&hit)query('UPDATE gh_directory267 SET stamp=? WHERE id=?',stamp,sid);
-     else query('INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value',sid,stamp,row?JSON.stringify(row):'');
+     if(!result.changed&&hit)writeIndex276(query,'directory','UPDATE gh_directory267 SET stamp=? WHERE id=?',stamp,sid);
+     else writeIndex276(query,'directory','INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value',sid,stamp,row?JSON.stringify(row):'');
      if(head&&!!prior!==!!row){
       head.admin.resumen.suscriptores+=row?1:-1;
-      query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
+      writeIndex276(query,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
      }
     });
     return Response.json({value:result,metrics});
@@ -18319,7 +18388,8 @@ class PrivateDaily195 {
     const [index,advertisers,recent]=await Promise.all([cache.get(ADMIN_SUBSCRIBERS_KEY),cache.get(ADMIN_ADVERTISERS_KEY),recentPublicationsAtCut232(scoped,cache,Date.now(),0,true)]);
     this.state.storage.transactionSync(()=>{
      splitPrivate267(query,{...legacyEdition,admin:{...legacyEdition.admin,recent:recent.items}},index?.source_versions267||{},advertisers?.results);
-     query('DELETE FROM private_subscribers_daily195 WHERE cutoff<>?',old.cutoff);
+     query("DELETE FROM gh_index_backup276 WHERE kind='head' AND id<>?",String(old.cutoff));
+    query('DELETE FROM private_subscribers_daily195 WHERE cutoff<>?',old.cutoff);
     });
     return Response.json({value:{success:true,prepared:true,revision:old.cutoff},metrics,kv:report.kv});
    }
@@ -18338,11 +18408,11 @@ class PrivateDaily195 {
          const {doc,updateTime}=records[i];
          const row=doc?subscriberRow(doc):null;
          if(row&&row.id!==ids[i])throw httpError('Identidad privada incompatible.',503);
-         query('UPDATE gh_directory267 SET stamp=?,value=? WHERE id=?',sourceStamp119(updateTime),row?JSON.stringify(row):'',ids[i]);
+         writeIndex276(query,'directory','UPDATE gh_directory267 SET stamp=?,value=? WHERE id=?',sourceStamp119(updateTime),row?JSON.stringify(row):'',ids[i]);
          if(!row)stored.admin.resumen.suscriptores--;
         }
         const encoded=JSON.stringify(stored);
-        query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',encoded,old.cutoff,encoded);
+        writeIndex276(query,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=? AND value<>?',encoded,old.cutoff,encoded);
        });
       }
      }
@@ -18398,6 +18468,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
 
    this.state.storage.transactionSync(()=>{
     splitPrivate267(query,value,index.source_versions267||{},admin.seedAdvertisers267);
+    query("DELETE FROM gh_index_backup276 WHERE kind='head' AND id<>?",String(revision));
     query('DELETE FROM private_subscribers_daily195 WHERE cutoff<>?',revision);
    });
    await flushGhBackup276(query,this.env,report);
@@ -19990,7 +20061,13 @@ class GldPublicCache119 {
   }
   if(internalHost==='private-daily.internal'){
    if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
-   return this.privateDaily195.fetch(await request.json());
+   const response=await this.privateDaily195.fetch(await request.json());
+   const result=await response.json();
+   // Agrupar cambios de un mismo índice en la alarma compartida. Nunca
+   // transferir la cola histórica durante una operación interactiva.
+   if(result.metrics?.rows_written&&this.env.SERVER_SECRET&&this.env.GLD_CACHE_KV&&this.state.storage.getAlarm&&await this.state.storage.getAlarm()===null)
+    await this.state.storage.setAlarm(Date.now()+1000);
+   return Response.json(result,{status:response.status});
   }
   if(internalHost==='territory-commit.internal'){
    if(!this.actions138)this.actions138=new GLD_ACTIONS138.Coordinator(this.state,this.env);
@@ -20043,7 +20120,8 @@ class GldPublicCache119 {
     switch(body.action){
      case 'resume-commercial276':{
       commercialJournal276(this);
-      let failed=false;
+      if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+      let failed=await flushIndexes276((sql,...args)=>this.query(sql,...args),this.env,report);
       for(const intent of this.query('SELECT key AS name,receipt AS value FROM commercial_intent276')){
        const spec=commercialSpecs276().find(s=>s.key===intent.name);
        if(!spec){failed=true;continue;}
@@ -20078,7 +20156,7 @@ class GldPublicCache119 {
        head.admin.supportSource267=true;
        this.query("DELETE FROM gh_backup276 WHERE part='support'");
        this.query("DELETE FROM gh_parts267 WHERE key='support'");
-       this.query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
+       writeIndex276((sql,...args)=>this.query(sql,...args),'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
       });
       value={success:true};break;
      }

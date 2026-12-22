@@ -107,6 +107,7 @@ try{
  const gh=()=>ok('admin','/superadmin/advertisers/A'),owner=()=>ok('owner','/commerce?action=anunciante&advertiserId=A');
  let g=(await gh()).j;
  // GH, Anunciante y Usuario deben leer copias calientes sin volver a guardarlas.
+ await env.GLD_PUBLIC_CACHE.runAlarms(); // Terminar el respaldo pendiente de la preparación inicial antes de medir la consulta.
  const ghBaseline={...physical},sourceBaseline=allOperations.length;
  const warmGh=(await gh()).j;
  assert.equal(warmGh.anunciante.nombre,g.anunciante.nombre,'GH conserva la ficha sin reconstruir');
@@ -274,6 +275,20 @@ try{
  const restoredInventory=await env.GLD_PUBLIC_CACHE.get(inventoryActor).fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'commerce267',action:'inventory',input:{}})}));
  assert.equal(restoredInventory.status,200,await restoredInventory.clone().text());
  assert.deepEqual(inventorySql.exec("SELECT value,stamp FROM private_commerce267 WHERE id='PUBLICIDAD_COMPROMISOS'")[0],savedInventory);
+ assert.equal(allOperations.length,inventoryBefore);
+ const sharedId='city-book-shared-v1',indexDb=env.GLD_PUBLIC_CACHE.get(sharedId).state.storage.sql;
+ const indexQuery=async(action,input)=>{
+  const res=await env.GLD_PUBLIC_CACHE.get(sharedId).fetch(new Request('https://private-daily.internal/',{method:'POST',body:JSON.stringify({action,input})}));
+  assert.equal(res.status,200);return (await res.json()).value;
+ };
+ for(let n=0;n<15&&indexDb.exec('SELECT id FROM gh_index_backup276 WHERE digest IS NULL LIMIT 1').length;n++)await env.GLD_PUBLIC_CACHE.runAlarms();
+ assert.equal(indexDb.exec('SELECT id FROM gh_index_backup276 WHERE digest IS NULL LIMIT 1').length,0);
+ const reviewKey='@sites267/A',reviewBefore=indexDb.exec('SELECT value,stamp FROM gh_reviews267 WHERE key=?',reviewKey)[0];
+ indexDb.exec('DELETE FROM gh_reviews267 WHERE key=?',reviewKey);
+ env.GLD_PUBLIC_CACHE.evict(sharedId);
+ await indexQuery('review-version',{key:reviewKey});
+ assert.deepEqual(indexDb.exec('SELECT value,stamp FROM gh_reviews267 WHERE key=?',reviewKey)[0],reviewBefore);
+ assert.ok(reviewBefore);
  assert.equal(allOperations.length,inventoryBefore);
  const afterMigration=allOperations.length,physicalAfter={...physical};
  const migrationActor=env.GLD_PUBLIC_CACHE.get('commerce-migration-v209');
