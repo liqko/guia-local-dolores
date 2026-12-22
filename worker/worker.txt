@@ -13237,13 +13237,13 @@ class PrivateRoles192 {
   for(const site of siteRemovals){
    this.requirePrivate267('farmacias_ciclo_sedes');
    const links=this.query("SELECT id FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.sede_id')=?",'farmacias_ciclo_sedes',String(site.id));
-   if(links.some(link=>!relationEntries.some(e=>e.collection==='farmacias_ciclo_sedes'&&String(e.id)===String(link.id)&&'remove' in e&&e.remove)))throw httpError('Cambió la participación de la sede en Farmacias.',409);
+   if(links.some(link=>!relationEntries.some(e=>e.collection==='farmacias_ciclo_sedes'&&String(e.id)===String(Reflect.get(link,'id'))&&'remove' in e&&e.remove)))throw httpError('Cambió la participación de la sede en Farmacias.',409);
   }
   // Un nuevo vínculo no puede referirse a una sede retirada ni a un ciclo
   // inexistente. Las altas de ciclo y sus vínculos comparten el mismo commit.
   for(const entry of relationEntries){
    if(entry.collection!=='farmacias_ciclo_sedes'||'remove' in entry&&entry.remove||body.kind==='delete')continue;
-   const old=relationBefore.get(entry.collection+'/'+entry.id),next={...old,...entry.patch};
+   const old=relationBefore.get(entry.collection+'/'+entry.id),next={...old,...('patch' in entry?entry.patch:{})};
    if(!next.sede_id||!next.ciclo_id)throw httpError('Vínculo de Farmacias incompleto.',409);
    for(const [collection,id] of [['anunciantes_sedes',String(next.sede_id)],['farmacias_ciclos',String(next.ciclo_id)]]){
     this.requirePrivate267(collection);
