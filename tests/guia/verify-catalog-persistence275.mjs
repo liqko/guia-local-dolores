@@ -295,6 +295,51 @@ try{
  assert.equal(res.status,409,JSON.stringify(res.body));
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,503,'Un 409 tras respuesta perdida NO debe liberar pending267 ni mostrar datos desactualizados');
+ env.GLD_FIRESTORE_NOTICE_SECRET='test-only-notice-key-never-used-outside-fixture';
+ const notice=async(version,row,key=env.GLD_FIRESTORE_NOTICE_SECRET)=>{
+  const body=JSON.stringify({sent:Date.now(),database:'(default)',project:'test',collection:'segmentos',id:'SEG2',version,row});
+  const response=await worker.fetch(new Request('https://test.invalid/internal/firestore-notice',{method:'POST',body,headers:{'Content-Length':String(Buffer.byteLength(body)),'X-GLD-Signature':createHmac('sha256',key).update(body).digest('hex')}}),env);
+  return [response.status,await response.text()];
+ };
+ const { _version, ...confirmed }=rows.get('segmentos/SEG2');
+ const previousCalls=calls.length;
+ assert.equal((await notice(_version,confirmed,'wrong'))[0],401);
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,confirmed.nombre);
+ rows.delete('segmentos/SEG2');
+ assert.deepEqual(await notice(_version,null),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert(!ghFixed.body.catalogos.segmentos.some(x=>x.segmento_id==='SEG2'));
+ seed('segmentos','SEG2',confirmed);
+ assert.deepEqual(await notice(rows.get('segmentos/SEG2')._version,confirmed),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,null),[200,'{"applied":false}']);
+ assert.equal(calls.length,previousCalls);
+ const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
+ const role=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
+ const roleCommand=async command=>{
+  const response=await role.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...command})}));
+  const result=await response.json();
+  assert(response.ok,JSON.stringify(result));
+  return result.value;
+ };
+ await roleCommand({kind:'prepare-publication-records267'});
+ const originalCalls=calls.length;
+ const send=(url,options)=>worker.fetch(new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
+ const forward=(before,after)=>relay({document:'empleos/SEG2',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ const absent={exists:false},snapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({empleo_id:'SEG2',nombre:'Servicios',revision:n})});
+ const version=()=>roleCommand({kind:'version267',collection:'empleos',id:'SEG2'});
+ await forward(absent,snapshot(1));
+ assert.equal((await version()).doc.revision,1);
+ await forward(snapshot(1),snapshot(2));
+ await forward(absent,snapshot(1));
+ assert.equal((await version()).doc.revision,2);
+ await forward(snapshot(2),absent);
+ await forward(snapshot(1),snapshot(2));
+ assert.equal((await version()).doc,null);
+ assert.equal(calls.length,originalCalls);
 
  console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{

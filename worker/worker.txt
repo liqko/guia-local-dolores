@@ -10116,6 +10116,84 @@ function gldPrestacionesCatalogo200(rows){
  }
  return [...byId.values()].map(row=>({...row,grupo:prestacionGrupo167(row),...(mandatoryAssistanceDog234(row)||row.eliminado===true?{activo:false}:{})}));
 }
+/** Entrega privada desde el disparador Firestore. La firma cubre fecha, proyecto y documento.
+ * @param {Request} request @param {GLDActorEnvironment231} env
+ */
+async function firestoreNotice276(request,env){
+ const secret=Reflect.get(env,'GLD_FIRESTORE_NOTICE_SECRET');
+ if(typeof secret!=='string'||secret.length<32||request.method!=='POST')return new Response(null,{status:404});
+ const signature=request.headers.get('X-GLD-Signature')||'';
+ if(!/^[a-f0-9]{64}$/.test(signature))return new Response(null,{status:401});
+ const length=Number(request.headers.get('Content-Length'));
+ if(!length||length>2097152)return new Response(null,{status:413});
+ const bytes=await request.arrayBuffer();
+ const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+ const mac=Uint8Array.from(signature.match(/../g)||[],x=>parseInt(x,16));
+ if(!await crypto.subtle.verify('HMAC',key,mac,bytes))return new Response(null,{status:401});
+ const event=JSON.parse(new TextDecoder().decode(bytes));
+ if(!Number.isSafeInteger(event?.sent)||Math.abs(Date.now()-event.sent)>300000||event.project!==env.FIREBASE_PROJECT_ID||event.database!=='(default)')return new Response(null,{status:403});
+ const entry=Object.entries(defs).find(([,def])=>def.collection===event.collection);
+ if(!entry){
+  const {collection:c,id,row,before}=event,stamp=sourceStamp119(event.version);
+  if(!noticeRecord276(c)||!stamp||typeof id!=='string'||!id||id.includes('/')||
+     [row,before].some(r=>r!==null&&(!r||typeof r!=='object'||Array.isArray(r)||r.id&&r.id!==id)))return new Response(null,{status:422});
+  const doc=row===null?null:{...row,id};
+  const change=await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc});
+  if(!change.applied)return Response.json(change);
+  const report=env.__gldRequestReport119;
+  if(!report)throw httpError('Falta el contexto de la notificación.',503);
+  noteSource119(env,c,id,doc||before,stamp);
+  const db=withPanelCacheV48(roleSourceDb192(createDb(env),env),env,report);
+  db.repairPanelGuide132(c,id,change.previous||before,doc);
+  await db.flushLoginCache();
+  if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
+  await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
+  return Response.json({applied:true});
+ }
+ const cache=createCache(env);
+ if(!cache.catalogAction245)return new Response(null,{status:503});
+ return Response.json(await cache.catalogAction245('notice276',{...event,tipo:entry[0]}));
+}
+
+/** @param {GLDCachePort228} cache @param {{tipo:string,id:string,row:GLDRecord228|null,version:string}} input @param {NonNullable<Parameters<typeof commercialPatch254>[8]>} syncFixed */
+async function catalogNotice276(cache,input,syncFixed){
+ const {tipo,id,row}=input,stamp=sourceStamp119(input.version);
+ const def=defs[/** @type {keyof typeof defs} */ (tipo)];
+ if(!def||!stamp||typeof id!=='string'||!id.trim()||id!==id.trim()||id.includes('/')||
+    row!==null&&(!row||typeof row!=='object'||Array.isArray(row)||row.id&&row.id!==id||row[def.idField]&&row[def.idField]!==id))throw httpError('Notificación inválida.',400);
+ const admin=await cache.get(ADMIN_KEY2);
+ if(!Array.isArray(admin?.[tipo]))throw httpError('Falta la base privada.',503);
+ const path=def.collection+'/'+id,versions={...admin.catalog_source_versions267},deleted={...admin.catalog_deleted276};
+ // Una baja lleva el updateTime del documento eliminado. Desempata a favor de la baja.
+ const prior=sourceStamp119(versions[path]),removed=sourceStamp119(deleted[path]);
+ if(stamp<prior||stamp<=removed||stamp===prior&&row!==null)return {applied:false};
+ const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
+ if(def.moduleKey&&!Array.isArray(modulePacket?.[def.moduleField]))throw httpError('Falta la copia modular.',503);
+ let rows=admin[tipo].filter((/** @type {GLDRecord228} */ item)=>String(item[def.idField]||item.id)!==id);
+ if(row!==null){
+  rows.push({...row,id,[def.idField]:id});versions[path]=stamp;delete deleted[path];
+ }else{
+  delete versions[path];deleted[path]=stamp;
+  if(catalogVirtualDefault275(def.collection,id))rows.push({id,[def.idField]:id,activo:false,eliminado:true});
+ }
+ if(tipo==='prestaciones')rows=gldPrestacionesCatalogo200(rows);
+ if(tipo==='funcionalidades')rows=efemCatalog251(rows,modulePacket.panel_function_rules210?.reglas?.EFEMERIDES);
+ rows=sortRows(rows);
+ const metadata={catalog_source_versions267:versions,catalog_deleted276:deleted};
+ const now=new Date().toISOString();
+ if(tipo==='terminos_busqueda'){
+  await persistSearchTerms245(cache,admin,modulePacket,searchTermsProjection245(rows),metadata);
+ }else{
+  if(def.moduleKey){
+   const projected=rows.filter((/** @type {GLDRecord228} */ item)=>tipo==='prestaciones'||active3(item)||tipo==='niveles_anunciante'&&item.nivel_id==='CONFIG_GENERAL_ANUNCIANTES');
+   if(!sameValueV1(projected,modulePacket[def.moduleField]))await cache.put(def.moduleKey,{...modulePacket,updated_at:now,[def.moduleField]:projected});
+  }
+  if(GH_FIXED_CATALOGS169.includes(tipo))await cache.del(GH_FIXED_PACKET_KEY169);
+  await cache.put(ADMIN_KEY2,{...admin,...metadata,updated_at:now,[tipo]:rows});
+ }
+ if(GH_FIXED_CATALOGS169.includes(tipo))syncFixed('catalog:'+tipo,false,{},rows);
+ return {applied:true};
+}
 var ADMIN_KEY2 = "admin:catalogs:v2";
 var text79 = (/** @type {unknown} */ v) => String(v ?? "").trim();
 var defs = {
@@ -10272,7 +10350,7 @@ async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids
   const relevant=(/** @type {GLDRecord228} */ row)=>wanted.has(String(row?.id||'').trim())||wanted.has(String(row?.[def.idField]||'').trim());
   const scoped=(/** @type {Record<string,string>} */ stamps)=>Object.fromEntries(Object.entries(stamps).filter(([key])=>!key.startsWith(prefix)||wanted.has(key.slice(prefix.length))));
   report.source_versions119=scoped(report.source_versions119||{});
-  const versions=scoped(admin.catalog_source_versions267||{});
+  const versions=scoped(/** @type {Record<string,string>} */ (admin.catalog_source_versions267||{}));
   confirmCatalogRevisions275({...check,admin:{...admin,catalog_source_versions267:versions},sourceRows:rows.filter(relevant),priorRows:admin[tipo].filter(relevant)});
   return {...admin,...catalogRevisionMetadata267(admin,report)};
  }
@@ -11846,6 +11924,10 @@ const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidade
 // Registros modificables de publicaciones y estado de uso en la autoridad
 // versionada existente. Los listados de presentación son proyecciones.
 const PUBLICATION_RECORDS267=new Set(['efemerides_bis','publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','anunciantes_sedes','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes']);
+/** @param {string} c */
+function noticeRecord276(c){
+ return PUBLICATION_RECORDS267.has(c)||PUBLICATION_RELATIONS267.has(c)||SUPPORT_SOURCE267.has(c)||c==='anunciantes_administracion';
+}
 const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267,...PUBLICATION_RELATIONS267.keys(),...PUBLICATION_RECORDS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
 /** @param {GLDRecord228|null|undefined} row */
@@ -11871,6 +11953,8 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'private-query267',collection:string,field:string,value:unknown,limit:number}
  * | {kind:'publication-relations267',collection:string,id:string,snapshot?:boolean}
  * | {kind:'support267',collection:string,field:string,value:string}
+ * | {kind:'notice276',collection:string,id:string,stamp:string,row:GLDRecord228|null}
+ * | {kind:'notice-done276',collection:string,id:string,stamp:string,row:GLDRecord228|null}
  * | {kind:'version267',collection:string,id:string}
  * | {kind:'commerce267',action:string,input:GLDRecord228}
  * | {kind:'prepare-relations'}
@@ -12277,6 +12361,38 @@ class PrivateRoles192 {
   return {rows,revision:withRevision?await wholeRevisionInternal({rows,stamps:records.map(r=>Reflect.get(r,'stamp'))}):'',source267:Object.fromEntries(records.map(r=>[c+'/'+Reflect.get(r,'id'),sourceStamp119(Reflect.get(r,'stamp'))]))};
  }
  async execute(/** @type {GLDPrivateRoleCommand231 & {revoke?:GLDRelationRevocation155}} */ body,/** @type {GLDSourceDb228} */ db,env=this.env){
+  if(body.kind==='notice276'||body.kind==='notice-done276'){
+   const {collection:c,id,row,stamp}=body,key=c+'/'+id,pending='notice276/'+key;
+   if(!noticeRecord276(c)||!sourceStamp119(stamp)||!id||id.includes('/'))throw httpError('Aviso inválido.',400);
+   const token=stamp+(row?'W':'Z');
+   if(body.kind==='notice-done276'){
+    this.query("DELETE FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.token')=?",pending,token);
+    return {done:true};
+   }
+   this.requirePrivate267(c);
+   const hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
+   const previous=hit?JSON.parse(hit.value):null;
+   const prior=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0]?.value);
+   if(prior){
+    const cursor=prior+(previous?'W':'Z');
+    if(token<cursor)return {applied:false};
+    if(token===cursor){
+     const retry=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',pending)[0];
+     const saved=retry&&JSON.parse(retry.value);
+     return saved?.token===token?saved:{applied:false};
+    }
+   }
+   noteSource119(env,c,id,row||previous,stamp);
+   const field=PUBLICATION_RELATIONS267.get(c)?.[1];
+   const result={applied:true,token,previous,scopes:[]};
+   this.state.storage.transactionSync(()=>{
+    this.put(c,id,row);
+    this.revision267(c,id,env,row);
+    result.scopes=this.withPublicationScopes267(null,[{c,id,previousParent267:field?previous?.[field]:undefined}],env)?.scopes||[];
+    this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',pending,JSON.stringify(result));
+   });
+   return result;
+  }
   if(body.kind==='recover-status267'){
    await this.recover(db,env);
    return {ready:true};
@@ -18961,6 +19077,7 @@ class GldPublicCache119 {
     /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
     const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
     switch(body.action){
+     case 'notice276':value=await catalogNotice276(cache,input,syncFixed);break;
      case 'sync-support':{
       if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
       this.state.storage.transactionSync(()=>{
@@ -21351,6 +21468,7 @@ var app_main_v35_default = {
     try{
       if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors()});
       const url=new URL(request.url),path=clean(url.pathname);
+      if(path==='/internal/firestore-notice')return await traced(await firestoreNotice276(request,env));
       if(path==='/permissions/signal')return permissionSignalRoute155(request,env);
       if(path==='/internal/hosting-coordination')return await traced(await hostingExternal223(request,env));
       if(path==='/internal/city-books')return await traced(await routeCityBookCut({request,env,report}));

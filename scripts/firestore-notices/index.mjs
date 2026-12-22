@@ -1,0 +1,18 @@
+import {onDocumentWritten} from 'firebase-functions/v2/firestore';
+import {defineSecret,defineString} from 'firebase-functions/params';
+import {relay} from './relay.mjs';
+
+const secret=defineSecret('GLD_FIRESTORE_NOTICE_SECRET');
+const destination=defineString('GLD_NOTICE_URL');
+// Un disparador por colección. Las colecciones de cuentas y credenciales quedan fuera.
+const collections=[
+ 'publicidad_ubicaciones','publicidad_categorias','segmentos','niveles_anunciante','terminos_busqueda',
+ 'prestaciones','funcionalidades','categorias','actividades_clave','acciones','nodos','eventos_categorias',
+ 'actividades_categorias','eventos_moderacion_palabras','publicidad_segmentacion','publicidad_media',
+ 'evento_programacion','actividad_horarios','anunciantes_sedes','efemerides_bis','publicidades',
+ 'publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante',
+ 'farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','anunciantes_administracion',
+ 'solicitudes_soporte','solicitudes_soporte_mensajes'
+];
+export const changes=Object.fromEntries(collections.map(c=>[c.replaceAll('_',''),
+ onDocumentWritten({document:c+'/{id}',retry:true,secrets:[secret]},event=>relay(event,destination.value(),secret.value()))]));
