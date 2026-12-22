@@ -216,8 +216,10 @@ try{
  }
  env.GLD_PUBLIC_CACHE.failSql=null;
  const recoveryStart=allOperations.length;
+ env.GLD_PUBLIC_CACHE.evict('guide-save-v132:A');
  await env.GLD_PUBLIC_CACHE.runAlarms();
  const recovered=(await owner()).j.advertiser;
+ assert.equal(allOperations.slice(recoveryStart).filter(x=>['GET','query'].includes(x.op)&&x.c==='anunciantes').length,0,'Recuperar la raíz confirmada desde el recibo durable');
  assert.equal(recovered.datos.descripcion,'Guardado recuperable');
  assert.equal(allOperations.slice(recoveryStart).filter(x=>['PATCH','DELETE'].includes(x.op)).length,0,'Recovery must not repeat the source mutation');
  assert.equal(await env.GLD_PUBLIC_CACHE.job('guide-save-v132:A'),undefined);
