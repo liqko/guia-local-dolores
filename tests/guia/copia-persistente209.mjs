@@ -120,6 +120,26 @@ try{
  const base270=(await (await send270({op:'get'})).json()).value;
  const initial270=await send270({op:'put',base:base270,value:{...base270,version:2}});
  assert.equal(initial270.status,200);
+ // Copia aislada: una baja física tiene el mismo updateTime que su imagen viva.
+ // No usar el actor de D: las mediciones del guardado ordinario se mantienen.
+ const tombstoneKey='guide:city:v1:TEST-276',tombstoneActor=env.GLD_PUBLIC_CACHE.get('public-city-v119:'+tombstoneKey);
+ const cityCommand=async body=>{
+  const response=await tombstoneActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:tombstoneKey,...body})}));
+  assert.equal(response.status,200,await response.clone().text());return response.json();
+ };
+ const oldRevision='2026-12-21T18:00:00.000000001Z',newRevision='2026-12-21T18:00:00.000000002Z';
+ const empty={version:2,ciudad_id:'TEST-276',anunciantes:[]};
+ const live={...empty,anunciantes:[{id:'TOMB',nombre:'Vigente',ciudad_id:'TEST-276'}]};
+ const cold=await cityCommand({op:'get'});
+ await cityCommand({op:'put',base:cold.value,value:live,stamps:{TOMB:oldRevision}});
+ await cityCommand({op:'put',base:live,value:empty,stamps:{TOMB:oldRevision},deleted276:{TOMB:oldRevision}});
+ env.GLD_PUBLIC_CACHE.evict('public-city-v119:'+tombstoneKey);
+ await cityCommand({op:'put',base:empty,value:live,stamps:{TOMB:oldRevision}});
+ assert.deepEqual((await cityCommand({op:'get'})).value.anunciantes,[]);
+ await cityCommand({op:'put',base:empty,value:live,stamps:{TOMB:newRevision}});
+ assert.equal((await cityCommand({op:'get'})).value.anunciantes[0].id,'TOMB');
+ await cityCommand({op:'put',base:live,value:empty,stamps:{TOMB:oldRevision},deleted276:{TOMB:oldRevision}});
+ assert.equal((await cityCommand({op:'get'})).value.anunciantes[0].id,'TOMB');
  const beforeSave270={...physical};
  measuring270=true;
  const applied267=await ok('admin','/superadmin/advertisers/A/save',{commercial:{revision_comercial:g.revision_comercial,funcionalidades_config:{EVENTOS:{cantidad:9}}},profile:{revision_perfil:g.revision_perfil,pet:true},sedes:[{sede_id:'SED',revision_sede:g.revision_sedes.SED,actividad_ids:['ACT']} ]});
