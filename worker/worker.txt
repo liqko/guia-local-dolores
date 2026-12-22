@@ -7835,8 +7835,20 @@ async function commerceDeleteSedeV3({db,advertiserId,body}){
   const version=await db.getVersioned('anunciantes_sedes',id),current=version.doc;
   if(!current||text(current.anunciante_id)!==text(advertiserId))throw new Error("La sede no pertenece al anunciante.");
   if(!version.updateTime||!body.revision_sede||body.revision_sede!==await wholeRevisionInternal(current))throw httpError('La sede cambió desde que la abriste. Volvé a cargarla antes de eliminar.',409);
-  await db.commitPatches([{collection:'anunciantes_sedes',id,before:current,remove:true,options:{updateTime:version.updateTime}}]);
-  return{success:true,deleted:true,sede_id:id,previous:current};
+  // Confirmar las dependencias desde la autoridad privada; la baja es un
+  // único commit condicionado y no deja vínculos activos de una sede ausente.
+  const links=await db.queryEqual('farmacias_ciclo_sedes','sede_id',id,500);
+  if(links.length>=500)throw httpError('No se puede confirmar la baja completa de la sede.',409);
+  const ids=links.map(row=>String(row.id||''));
+  if(ids.some(key=>!key||key.includes('/'))||new Set(ids).size!==ids.length)throw httpError('Vínculo de farmacia inválido.',409);
+  const versions=ids.length&&db.getVersionedMany?await db.getVersionedMany('farmacias_ciclo_sedes',ids):await Promise.all(ids.map(key=>db.getVersioned('farmacias_ciclo_sedes',key)));
+  const dependencies=ids.map((key,index)=>{
+   const v=versions[index];
+   if(!v?.updateTime||v.doc?.sede_id!==id||!v.doc.ciclo_id)throw httpError('Cambió un vínculo de Farmacias. Actualizá la ficha.',409);
+   return {collection:'farmacias_ciclo_sedes',id:key,before:v.doc,remove:true,options:{updateTime:v.updateTime}};
+  });
+  await db.commitPatches([...dependencies,{collection:'anunciantes_sedes',id,before:current,remove:true,options:{updateTime:version.updateTime}}]);
+  return{success:true,deleted:true,sede_id:id,previous:current,farmCycles276:[...new Set(dependencies.map(entry=>String(entry.before.ciclo_id)))]};
 }
 return {commercePanelDataV3,commerceSetDatosV3,commerceSetSedesV3,commerceDeleteSedeV3};
 })();
@@ -8202,7 +8214,9 @@ async function routePanelV10(ctx) {
     if (action === "delete_sede") {
       const out2 = await commerceDeleteSedeV3({ db, advertiserId: aid, body });
       await patchGuideAdvertiserSedesFromCacheV2({ cache, advertiserId: aid, deletedSedeId: out2.sede_id });
-      return json(out2);
+      const {farmCycles276,...result}=out2;
+      for(const cycleId of farmCycles276)await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
+      return json(result);
     }
     return null;
   }
@@ -12973,7 +12987,13 @@ class PrivateRoles192 {
    this.requirePrivate267(c);
    const result=ids.map(id=>{
     const row=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
-    if(!row||row.value==='null')return {doc:null};
+    if(!row||row.value==='null'){
+     if(c==='farmacias_ciclo_sedes'){
+      const removed=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id)[0]?.value);
+      if(removed)return {doc:null,updateTime:removed};
+     }
+     return {doc:null};
+    }
     const updateTime=Reflect.get(row,'stamp');
     if(!sourceStamp119(updateTime))throw httpError('Recuperá la revisión de la ficha privada.',503);
     return {doc:JSON.parse(row.value),updateTime};
@@ -13197,6 +13217,27 @@ class PrivateRoles192 {
     if(PUBLICATION_COLLECTIONS.has(e.collection)&&before)/** @type {GLDSourceMutation231} */ (e).confirmedBefore267=true;
     e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
    }else e.options={...e.options,...(before?{updateTime:stamp}:{mustNotExist:true})};
+  }
+  // Validar dentro de la misma cola que no apareció un vínculo de Farmacias
+  // entre la lectura privada del formulario y el commit de la baja.
+  const siteRemovals=relationEntries.filter(e=>e.collection==='anunciantes_sedes'&&('remove' in e&&e.remove||body.kind==='delete'));
+  for(const site of siteRemovals){
+   this.requirePrivate267('farmacias_ciclo_sedes');
+   const links=this.query("SELECT id FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$.sede_id')=?",'farmacias_ciclo_sedes',String(site.id));
+   if(links.some(link=>!relationEntries.some(e=>e.collection==='farmacias_ciclo_sedes'&&String(e.id)===String(link.id)&&'remove' in e&&e.remove)))throw httpError('Cambió la participación de la sede en Farmacias.',409);
+  }
+  // Un nuevo vínculo no puede referirse a una sede retirada ni a un ciclo
+  // inexistente. Las altas de ciclo y sus vínculos comparten el mismo commit.
+  for(const entry of relationEntries){
+   if(entry.collection!=='farmacias_ciclo_sedes'||'remove' in entry&&entry.remove||body.kind==='delete')continue;
+   const old=relationBefore.get(entry.collection+'/'+entry.id),next={...old,...entry.patch};
+   if(!next.sede_id||!next.ciclo_id)throw httpError('Vínculo de Farmacias incompleto.',409);
+   for(const [collection,id] of [['anunciantes_sedes',String(next.sede_id)],['farmacias_ciclos',String(next.ciclo_id)]]){
+    this.requirePrivate267(collection);
+    const other=relationEntries.find(e=>e.collection===collection&&String(e.id)===id);
+    const exists=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',collection,id)[0];
+    if(other&&'remove' in other&&other.remove||(!exists||exists.value==='null')&&!other)throw httpError('La sede o el ciclo ya no existe.',409);
+   }
   }
   /** @type {{c:string,id:string,publication267?:boolean,commerce267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
   const refs=[...new Map(entries.filter(e=>ROLE_SOURCE192.has(e.collection)).map(e=>[e.collection+'/'+e.id,{c:e.collection,id:String(e.id),...(PUBLICATION_RELATIONS267.has(e.collection)||PUBLICATION_RECORDS267.has(e.collection)?{publication267:true}:{})}])).values()];
@@ -21431,7 +21472,7 @@ async function routeGuideDispatch132(ctx){
 function guideJournalDb132(db,env){
  const actor=env.__gldGuideActor132;
  if(!actor)return db;
- const begin=(/** @type {GLDSourceMutation231[]} */ entries)=>actor.beginGuide132(entries.filter(e=>GUIDE_SOURCE132.has(e.collection)));
+ const begin=(/** @type {GLDSourceMutation231[]} */ entries)=>actor.beginGuide132(entries.filter(e=>GUIDE_SOURCE132.has(e.collection)||e.collection==='farmacias_ciclo_sedes'&&e.remove===true));
  return {...db,
   async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){await begin(entries);const result=await db.commitPatches(entries);for(let i=0;i<entries.length;i++){const e=entries[i];if(e.collection==='anunciantes'&&!e.remove)await actor.confirmGuideRoot276(e.id,result[i],env);}return result;},
   /** @param {GLDWriteOptions228} [options] */
@@ -21465,7 +21506,7 @@ GldPublicCache119.prototype.beginGuide132=async function(entries){
   const expectation=e.remove?{removed:true}:{keys:expectedKeys,hash:await fieldRevisionInternal(e.patch||{},expectedKeys)};
   if(existing){existing.checks.push(expectation);delete existing.confirmed276;continue;}
   const before=e.before||{};
-  const fields=['anunciante_id','estado_moderacion','revision_adulto','aprobado','ciudad_id'];
+  const fields=['anunciante_id','estado_moderacion','revision_adulto','aprobado','ciudad_id','ciclo_id','sede_id'];
   job.references.push({collection:e.collection,id:String(e.id),checks:[expectation],before:Object.fromEntries(fields.filter(k=>before[k]!==undefined).map(k=>[k,before[k]]))});
  }
  // No intervening await: SQLite Durable Object storage coalesces these writes
@@ -21554,7 +21595,7 @@ GldPublicCache119.prototype.repairGuide132=async function(){
     }else version=revision>ref.confirmed276.updateTime&&detail?.anunciante?{doc:detail.anunciante,updateTime:revision}:ref.confirmed276;
    }else version=ref.collection==='anunciantes'?await source.getVersioned(ref.collection,ref.id):await roleActor192(env,{kind:'version267',collection:ref.collection,id:ref.id});
    const row=version.doc;
-   noteSource119(env,ref.collection,ref.id,row,version.updateTime);
+   noteSource119(env,ref.collection,ref.id,row||ref.before,version.updateTime);
    recovered267.set(ref.collection+"/"+ref.id,row);
    for(const check of ref.checks||[])if(check.removed===true?!!row:!row||await fieldRevisionInternal(row,check.keys)!==check.hash)sourceMatches132=false;
    await db.repairPrivateGuide132(ref.collection,ref.id,row);
@@ -21568,6 +21609,8 @@ GldPublicCache119.prototype.repairGuide132=async function(){
   await syncGuideAdvertiserV2({db:source,cache,advertiserId:job.aid,confirmed});
   await syncAdvertiserIndexV2({db:source,cache,advertiserId:job.aid,confirmed});
   await db.flushLoginCache();
+  const farmCycles=new Set(job.references.filter(ref=>ref.collection==='farmacias_ciclo_sedes').map(ref=>String(ref.before.ciclo_id||'')).filter(Boolean));
+  for(const cycleId of farmCycles)await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
   await this.finishGuide132(sourceMatches132);report.status=200;
  }finally{delete report.source_versions119;delete report.source_parents119;report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;console.log(JSON.stringify(finishObservationV42(report)));}
 };
