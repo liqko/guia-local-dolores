@@ -374,11 +374,11 @@ test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consult
  const c=vm.createContext({document,Date,Number,Object,Boolean,fetch(){throw Error('No debe consultar')}});
  vm.runInContext(code,c);
  c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'copia_diaria',publicaciones_preparado_en:'2026-11-12T14:00:00Z'},true);
- assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],true);assert.match(nodes.get('ghSesionConexionEstado').textContent,/última copia diaria/);
+ assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],true);assert.match(nodes.get('ghVigenciaSistema').textContent,/última copia diaria/);
  c.ghMostrarIndicadoresInicio195({eventos_vip:0,eventos_free:2,actividades:null});
  assert.equal(nodes.get('stEvtPub').textContent,0);assert.equal(nodes.get('stEvtFreePub').textContent,2);assert.equal(nodes.get('stActPub').textContent,'—');
- c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:day},true);
- assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],false);
+ c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:Date.now()},true);
+ assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],false);
 });
 
 test('267: fila histórica confirmada se mantiene vigente sin cortes ni reconstrucción',async t=>{

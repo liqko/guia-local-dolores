@@ -159,7 +159,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
 
   <div id="app">
     <div id="ghSesionConexionEstado" role="status" class="muted"></div>
-    <style>#ghSesionConexionEstado[data-atrasada]{color:#8f1725;background:#fff0f2;border:1px solid #a3152b;border-radius:6px;padding:8px 12px;font-weight:700}</style>
+    <style>#ghSesionConexionEstado[data-atrasada],#ghVigenciaSistema[data-atrasada]{color:#8f1725;background:#fff0f2;border:1px solid #a3152b;border-radius:6px;padding:8px 12px;font-weight:700}</style>
     <div class="card admin-hero"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h1>Panel de administración general</h1><div class="muted">Guía Local · Autorizaciones, anunciantes y cupos</div></div><button class="sec" id="btnSalir">Salir</button></div></div>
     <div class="card"><nav id="ghTabs" aria-label="Navegación de Gran Hermano">
       <div class="tabs gh-nav-principal">
@@ -193,6 +193,7 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
     </nav></div>
     <section id="view-sistema" class="view">
       <h2>Estado del sistema</h2>
+      <div id="ghVigenciaSistema" role="status" class="muted"></div>
     <div id="ghRecuperacion229" class="card" hidden>
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap">
         <strong>Publicación de la Guía · cortes 01:00 y 13:00</strong>
@@ -828,7 +829,7 @@ async function login(){
 }
 
 function ghMostrarVigenciaInicio195(entry,showPublications){
-  const status=document.getElementById('ghSesionConexionEstado');
+  const status=document.getElementById(showPublications?'ghVigenciaSistema':'ghSesionConexionEstado');
   const date=value=>{
     const parsed=new Date(value??NaN);
     return Number.isFinite(parsed.getTime())?parsed.toLocaleString('es-AR',{timeZone:'America/Argentina/Buenos_Aires'}):'';
@@ -863,28 +864,37 @@ function ghRecuperacion229Mostrar(data){
   if(data?.lastPrivate)lineas.push('Último corte privado confirmado: '+fecha(data.lastPrivate.cutoff)+'.');
   if(data?.notices?.pending)lineas.push('Hay un aviso de publicación pendiente.');
   if(data?.intent?.exhausted)lineas.push('Se agotaron los reintentos de actualización.');
-  const motivo=pub.phase!=='done'&&pub.error||priv.phase!=='done'&&priv.error;
-  if(motivo)lineas.push('Motivo del último fallo: '+motivo+(pub.attempts>=3?' (reintentos automáticos agotados)':''));
+  for(const incident of data?.notices?.incidents||[]){
+    const origen={public:'Usuario',private:'Gran Hermano',distribution:'Distribución'}[incident.part]||'Publicación';
+    lineas.push(origen+' · incidencia del '+fecha(incident.at)+(incident.resolved_at?' resuelta el '+fecha(incident.resolved_at):' pendiente de resolución'));
+  }
+  for(const [name,confirmed] of [['Usuario',data?.lastConfirmed],['Anunciante',null],['Gran Hermano',data?.lastPrivate]]){
+    lineas.push(name+' · '+(confirmed?'última edición confirmada el '+fecha(confirmed.confirmedAt):'vigencia sin confirmar')+' · respaldo sin verificar');
+  }
+  for(const [name,part] of [['Usuario',pub],['Gran Hermano',priv]]){
+    if(part.phase!=='done'&&part.error)lineas.push(name+' · motivo del último fallo: '+part.error+(part.attempts>=3?' (reintentos automáticos agotados)':''));
+  }
   if(data?.busy)lineas.push('Hay una actualización en curso.');
   const r=data?.result||manual.result;
   if(r)lineas.push('Resultado de la actualización'+(manual.at?' del '+fecha(r.at??manual.at):'')+': '+(r.message||(r.ok?'confirmada':'pendiente')));
   node.textContent='';
   for(const l of lineas){const p=document.createElement('div');p.textContent=l;node.appendChild(p);}
-  document.getElementById('ghRecuperacion229Btn').disabled=false;
+  document.getElementById('ghRecuperacion229Btn').disabled=Boolean(data?.busy);
 }
 async function ghRecuperacion229(ejecutar){
   const node=document.getElementById('ghRecuperacion229Estado'),btn=document.getElementById('ghRecuperacion229Btn');
   const consultar=document.getElementById('ghConsultarEstado');
-  if(btn.disabled)return;
+  if(consultar.disabled||ejecutar&&btn.disabled)return;
+  const session=TOKEN;
   consultar.disabled=true;
   btn.disabled=true;node.textContent=ejecutar?'Publicando cambios pendientes…':'Consultando…';
   try{
     const r=await fetch(TERRITORY_API_ORIGIN+'/superadmin/publication/daily-recovery',{method:ejecutar?'POST':'GET',headers:{Authorization:'Bearer '+TOKEN,...(ejecutar?{'Content-Type':'application/json'}:{})},...(ejecutar?{body:JSON.stringify({confirmar:true})}:{})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok||j.success!==true)throw Error(j.message||'No se pudo consultar la actualización.');
-    ghRecuperacion229Mostrar(j);
-  }catch(e){node.textContent=e.message||String(e);btn.disabled=false;}
-  finally{btn.disabled=consultar.disabled=false;}
+    if(session===TOKEN)ghRecuperacion229Mostrar(j);
+  }catch(e){if(session===TOKEN){node.textContent=e.message||String(e);btn.disabled=false;}}
+  finally{consultar.disabled=false;if(session!==TOKEN)btn.disabled=false;}
 }
 // Sin resumen (copia diaria ausente o error) la versión del Worker es desconocida: se muestra y la ruta responde.
 function ghRecuperacion229Preparar(workerInfo,sinResumen=false){
