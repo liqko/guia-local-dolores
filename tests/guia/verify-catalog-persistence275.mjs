@@ -1,3 +1,4 @@
+import {measureNotice} from './medir-avisos.mjs';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import {source} from '../observabilidad/worker-source.mjs';
@@ -298,7 +299,7 @@ try{
  env.GLD_FIRESTORE_NOTICE_SECRET='test-only-notice-key-never-used-outside-fixture';
  const notice=async(version,row,key=env.GLD_FIRESTORE_NOTICE_SECRET)=>{
   const body=JSON.stringify({sent:Date.now(),database:'(default)',project:'test',collection:'segmentos',id:'SEG2',version,row});
-  const response=await worker.fetch(new Request('https://test.invalid/internal/firestore-notice',{method:'POST',body,headers:{'Content-Length':String(Buffer.byteLength(body)),'X-GLD-Signature':createHmac('sha256',key).update(body).digest('hex')}}),env);
+  const response=await measureNotice(worker,new Request('https://test.invalid/internal/firestore-notice',{method:'POST',body,headers:{'Content-Length':String(Buffer.byteLength(body)),'X-GLD-Signature':createHmac('sha256',key).update(body).digest('hex')}}),env);
   return [response.status,await response.text()];
  };
  const { _version, ...confirmed }=rows.get('segmentos/SEG2');
@@ -327,7 +328,7 @@ try{
  };
  await roleCommand({kind:'prepare-publication-records267'});
  const originalCalls=calls.length;
- const send=(url,options)=>worker.fetch(new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
+ const send=(url,options)=>measureNotice(worker,new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
  const employment='EMP-'+createHmac('sha256',env.SERVER_SECRET).update('employment:PERSONA:ADMIN').digest('base64url').slice(0,32);
  const forward=(before,after)=>relay({document:'empleos/'+employment,database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
  const absent={exists:false},snapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({empleo_id:employment,ciudad_ids:[],nombre:'Servicios',revision:n})});

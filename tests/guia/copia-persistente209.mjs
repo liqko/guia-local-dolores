@@ -1,3 +1,4 @@
+import {measureNotice} from './medir-avisos.mjs';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import worker,{GldPublicCache119} from './worker-instrumentado.mjs';
@@ -240,7 +241,7 @@ try{
  assert.equal(allOperations.length,afterMigration);
  const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
  env.GLD_FIRESTORE_NOTICE_SECRET='local-fixture-not-a-production-secret';
- const send=(url,options)=>worker.fetch(new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
+ const send=(url,options)=>measureNotice(worker,new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
  const notifyProfile=(before,after)=>relay({document:'anunciantes/A',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
  const profileSnapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...rows.get('anunciantes/A'),nombre:'Comercio '+n})});
  const start=allOperations.length;
