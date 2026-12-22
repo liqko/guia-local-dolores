@@ -62,3 +62,23 @@ test('consumos 276: intentos únicos, corte horario ART, cantidades desconocidas
  assert.throws(()=>aggregateConsumption276([a,{...a,action:'otra'}]),/incompatible/);
  assert.throws(()=>aggregateConsumption276([a],{currency:'USD',tariffs:{'cloudflare.storage_bytes':{domain:'worker',rate:0.01}}}),/inválido/);
 });
+
+test('costos de respaldos, recepción y reintentos sin duplicar el subtotal',()=>{
+ const started_at='2026-12-22T18:00:00Z',measured={function_invocations:1};
+ const io={event:'gld_private_io276',attempt_id:'kv',started_at,kind:'master',method:'put',ok:true,bytes:93,wall_ms:5};
+ const first={event:'gld_notice_emitter276',operation:'empleos',attempt_id:'uno',started_at,event_key:'a',measured};
+ const second={...first,attempt_id:'dos',started_at:'2026-12-22T18:00:01Z'};
+ const request={request_id:'r',path:'/internal/firestore-notice',started_at,consumption:{schema:136,cloudflare:{kv:{put_calls:1}}}};
+ const result=aggregateConsumption276([second,io,first,request,second,io],{currency:'USD',tariffs:{
+  'cloudflare.kv.put_calls':{domain:'worker',rate:5},
+  'measured.function_invocations':{domain:'emitter',rate:1}
+ }});
+ assert.equal(result.month['2026-12'].partial_subtotal,7);
+ assert.equal(result.duplicates,2);
+ const d=result.breakdown.day['2026-12-22'];
+ assert.equal(d['respaldo master'].estimated_cost['cloudflare.kv.put_calls'],5);
+ assert.equal(d['respaldo master'].measured.bytes,93);
+ assert.equal(d['reentrega observada'].attempts,1);
+ assert.equal(d['primera entrega observada'].attempts,1);
+ assert.equal(d['recepción'].partial_subtotal,5);
+});

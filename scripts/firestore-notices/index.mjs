@@ -1,7 +1,7 @@
 import {onDocumentWritten} from 'firebase-functions/v2/firestore';
 import {defineSecret,defineString} from 'firebase-functions/params';
 import {relay} from './relay.mjs';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 
 const secret=defineSecret('GLD_FIRESTORE_NOTICE_SECRET');
 const destination=defineString('GLD_NOTICE_URL');
@@ -19,14 +19,17 @@ const collections=[
 ];
 async function deliver276(event,path){
  const started_at=new Date().toISOString(),start=performance.now(),attempt_id=randomUUID();
+ const event_key=event.id&&event.source?createHash('sha256').update(JSON.stringify([event.source,event.id])).digest('hex'):null;
+ const cpu=process.cpuUsage();
  let measured=null,confirmed=false;
  try{measured=await relay(event,destination.value(),secret.value());confirmed=true;}
  catch(error){measured=error?.noticeMetrics276??null;throw error;}
  finally{
   // Una ejecución del disparador no equivale a un evento facturado.
   // No se registran IDs de documentos, imágenes, URL ni excepciones.
-  console.log(JSON.stringify({event:'gld_notice_emitter276',attempt_id,started_at,operation:path.split('/')[0],confirmed,
-   measured:{function_invocations:1,wall_ms:Math.round((performance.now()-start)*1000)/1000,bytes_sent:measured?.bytes_sent??null,http_status:measured?.status??null},
+  const elapsed=process.cpuUsage(cpu);
+  console.log(JSON.stringify({event:'gld_notice_emitter276',event_key,attempt_id,started_at,operation:path.split('/')[0],confirmed,
+   measured:{function_invocations:1,process_cpu_us:elapsed.user+elapsed.system,wall_ms:Math.round((performance.now()-start)*1000)/1000,bytes_sent:measured?.bytes_sent??null,http_status:measured?.status??null},
    receiver_request_id:measured?.receiver_request_id??null,
    billed:{eventarc_events:null,function_cpu_seconds:null,function_gib_seconds:null,network_bytes:null}}));
  }

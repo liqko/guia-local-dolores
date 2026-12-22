@@ -21266,17 +21266,31 @@ async function privateBackupKey276(env){
  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'HKDF',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('Guia Local private backup 276'),info:new TextEncoder().encode('private projections only')},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
+/** Atribución de KV ya incluido en la solicitud. Sin claves, identidad ni contenido.
+ * @param {string} name @param {'put'|'get'} method @param {()=>Promise<string|null>} run
+ */
+async function measureBackup276(name,method,run){
+ const started_at=new Date().toISOString(),start=Date.now();
+ let result,ok=false;
+ try{result=await run();ok=true;return result;}
+ finally{
+  const kind=name.split(':')[3];
+  console.log(JSON.stringify({event:'gld_private_io276',worker_version:WORKER_VERSION,attempt_id:crypto.randomUUID(),started_at,kind,method,ok,
+   bytes:ok?(result?.length??0):null,wall_ms:Date.now()-start}));
+ }
+}
 /** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {string} name @param {string} encoded @param {string} digest */
 async function sealPrivate276(env,report,name,encoded,digest){
   const key=await privateBackupKey276(env),iv=crypto.getRandomValues(new Uint8Array(12));
   const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(name+':'+digest)},key,new TextEncoder().encode(encoded));
   const kv=/** @type {GLDKvTextStore231} */ (observeKv117(env,report).GLD_CACHE_KV);
-  await kv.put(name,JSON.stringify({digest,iv:b642(iv),cipher:b642(new Uint8Array(data))}));
+  const payload=JSON.stringify({digest,iv:b642(iv),cipher:b642(new Uint8Array(data))});
+  await measureBackup276(name,'put',async()=>{await kv.put(name,payload);return payload;});
 }
 /** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {string} name @param {string} digest */
 async function openPrivate276(env,report,name,digest){
   const kv=/** @type {GLDKvTextStore231} */ (observeKv117(env,report).GLD_CACHE_KV);
-  const raw=await kv.get(name);
+  const raw=await measureBackup276(name,'get',()=>kv.get(name));
   if(!raw)return null;
   const packet=JSON.parse(raw);
   if(packet.digest!==digest)return null;
