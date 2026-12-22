@@ -10337,6 +10337,50 @@ async function projectNotice276(env,db,c,id,before,row,master){
 
 
 const NOTICE_INBOX276='firestore-notice-inbox-v276';
+
+/** La raíz y los cambios de una sola ficha comparten la cola de sus guardados.
+ * No tomar simultáneamente dos actores de anunciante durante un traslado.
+ * @param {any} event
+ */
+function noticeOwner276(event){
+ if(event.collection==='anunciantes'||event.collection==='anunciantes_administracion')return event.id;
+ if(event.collection!=='anunciantes_sedes')return null;
+ const owners=[...new Set([event.before?.anunciante_id,event.row?.anunciante_id].filter(Boolean).map(String))];
+ return owners.length===1?owners[0]:null;
+}
+/** @param {GLDReport228} report */
+function noticeCounters276(report){
+ return {operations:report.operations,kv:report.kv,public_store:report.public_store,admin_store126:report.admin_store126,auth_store201:report.auth_store201,commerce_store209:report.commerce_store209,gh_detail_store204:report.gh_detail_store204,private_favorites_store:report.private_favorites_store,action_store138:report.action_store138};
+}
+/** @param {any} event @param {GLDActorEnvironment231} env */
+async function dispatchNoticeProjection276(event,env){
+ const aid=noticeOwner276(event);
+ if(!aid)return applyFirestoreNotice276(event,env);
+ const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid));
+ const response=await stub.fetch(new Request('https://advertiser-notice.internal/',{method:'POST',body:JSON.stringify(event)}));
+ if(!response.ok)throw httpError('La ficha no confirmó la sincronización.',503);
+ const result=await response.json();
+ if(env.__gldRequestReport119)mergeNoticeReport276(env.__gldRequestReport119,result.report,{calls:1,rows_read:0,rows_written:0});
+ return new Response(result.body,{status:result.status});
+}
+/** @param {GldPublicCache119} actor @param {any} event */
+async function applyOwnedNotice276(actor,event){
+ const aid=noticeOwner276(event);
+ if(!aid||String(actor.state.id)!==String(actor.env.GLD_PUBLIC_CACHE.idFromName('guide-save-v132:'+aid)))return new Response(null,{status:403});
+ actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};
+ /** @type {GLDReport228} */
+ const report={operations:{}};
+ // Reutilizar las llamadas locales de recuperación para evitar reentrar
+ // al mismo actor mientras conserva la cola de guardado.
+ const owner={aid,actor};
+ const scoped=new Proxy(actor.env,{get:(target,key)=>key==='__gldPublicationRecoveryOwner'?owner:Reflect.get(target,key,target)});
+ const env=coordinatedCities119(requestCache121(observeKv117(scoped,report),report,false),report);
+ let status=503,body=null;
+ try{const response=await applyFirestoreNotice276(event,env);status=response.status;body=await response.text();}
+ catch(error){status=errorStatus227(error)===400?400:503;body=JSON.stringify({success:false,message:'La ficha no confirmó la sincronización.'});}
+ return Response.json({status,body,report:noticeCounters276(report)});
+}
+
 /** Une exclusivamente contadores de la ejecución interna, nunca documentos ni credenciales.
  * @param {GLDReport228} target @param {any} source @param {any} journal
  */
@@ -10384,7 +10428,7 @@ async function noticeInboxRun276(actor,entry){
   const parts=actor.query('SELECT part,body FROM notice_parts276 WHERE job=? ORDER BY part',entry.job);
   if(!parts.length||parts.some((p,i)=>p.part!==i))throw httpError('Diario de aviso incompleto.',503);
   const event=JSON.parse(parts.map(p=>p.body).join(''));
-  const response=await applyFirestoreNotice276(event,env);
+  const response=await dispatchNoticeProjection276(event,env);
   status=response.status;body=await response.text();
   // No confirmar una respuesta parcial, ni retirar una operación por una
   // inconsistencia que pueda resolverse con recuperación o preparación privada.
@@ -10405,8 +10449,7 @@ async function noticeInboxRun276(actor,entry){
  });
  report.status=status;
  // No exportar source_versions, imágenes ni identificadores de documentos.
- const counters={operations:report.operations,kv:report.kv,public_store:report.public_store,admin_store126:report.admin_store126,auth_store201:report.auth_store201,commerce_store209:report.commerce_store209,gh_detail_store204:report.gh_detail_store204,private_favorites_store:report.private_favorites_store,action_store138:report.action_store138};
- return {status,body:body||null,report:counters};
+ return {status,body:body||null,report:noticeCounters276(report)};
 }
 /** @param {GldPublicCache119} actor @param {any} event */
 async function noticeInboxReceive276(actor,event){
@@ -19594,6 +19637,10 @@ class GldPublicCache119 {
   this.requestTail127=new Promise(resolve=>{release=()=>resolve(undefined);});
   await previous;
   try{
+   if(internalHost==='advertiser-notice.internal'){
+    if(request.method!=='POST')return new Response(null,{status:405});
+    return await applyOwnedNotice276(this,await request.json());
+   }
    if(internalHost==='firestore-notices.internal'){
     if(String(this.state.id)!==String(this.env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276)))return new Response(null,{status:403});
     if(request.method==='GET'&&new URL(request.url).pathname==='/status')return Response.json(noticeInboxStatus276(this));
