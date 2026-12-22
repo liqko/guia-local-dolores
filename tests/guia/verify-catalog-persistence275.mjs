@@ -338,6 +338,13 @@ try{
  assert.equal(res.status,409,JSON.stringify(res.body));
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,503,'Un 409 tras respuesta perdida NO debe liberar pending267 ni mostrar datos desactualizados');
+ const callsBeforeScoped=calls.length;
+ const independent=await req('GET','/superadmin/catalogs/prestaciones?confirmado=1');
+ assert.equal(independent.status,200,JSON.stringify(independent.body));
+ assert(independent.body.results.some(x=>x.prestacion_id==='bucle_magnetico'));
+ assert.equal((await req('GET','/superadmin/catalogs/segmentos?confirmado=1')).status,503,'El ámbito pendiente no puede aparecer confirmado');
+ assert.equal((await req('GET','/superadmin/catalogs/prices')).status,200,'Los precios independientes no quedan bloqueados');
+ assert.equal(calls.length,callsBeforeScoped,'No hay lectura directa ni recuperación al consultar otro ámbito');
  env.GLD_FIRESTORE_NOTICE_SECRET='test-only-notice-key-never-used-outside-fixture';
  const notice=async(version,row,key=env.GLD_FIRESTORE_NOTICE_SECRET)=>{
   const body=JSON.stringify({sent:Date.now(),database:'(default)',project:'test',collection:'segmentos',id:'SEG2',version,row});
