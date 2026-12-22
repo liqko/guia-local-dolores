@@ -254,6 +254,22 @@ try{
  assert.equal(updated.advertiser.datos.nombre,'Comercio 2');
  assert.equal(updated.noticeCursor276,undefined);
  assert.equal(allOperations.length,start);
+ const account=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...rows.get('suscriptores/S'),nombre:'Suscriptor '+n})});
+ const accountNotice=(before,after)=>relay({document:'suscriptores/S',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,(url,options)=>{
+  assert(!options.body.includes('test-password'));
+  return send(url,options);
+ });
+ await accountNotice(account(1),account(2));
+ await accountNotice(account(0),account(1));
+ const sid=JSON.parse(values.get('auth:sid:v58:S'));
+ assert.equal(sid.data.nombre,'Suscriptor 2');
+ assert(!Object.hasOwn(sid.data,'clave'));
+ const changed={...account(3),data:()=>({...account(3).data(),clave:'local-replacement'})};
+ await accountNotice(account(2),changed);
+ const attempt=clave=>as('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave});
+ assert.equal((await attempt('test-password')).j.success,false);
+ assert.equal((await attempt('local-replacement')).j.success,true);
+ assert.equal(allOperations.length,start);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}

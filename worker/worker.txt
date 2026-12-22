@@ -6675,6 +6675,16 @@ async function favoriteProjectionCommand(env,sid,command){
 async function executeFavoriteProjection({sid,command,db,load,save}){
   const collection='suscriptor_favoritos';
   const normalize=(/** @type {GLDRecord228} */ row)=>({...row,id:text(row.id),suscriptor_id:text(row.suscriptor_id)});
+  if(command.action==='notice276'){
+    const prior=await load();
+    if(!prior||prior.dirty)return {success:true};
+    if(prior.sid!==sid)throw httpError('Identidad de favoritos inválida.',503);
+    const row=/** @type {GLDRecord228|null} */ (command.row);
+    const rows=prior.rows.filter(item=>item.id!==command.id);
+    if(row)rows.push(normalize(row));
+    if(!sameValueV1(prior.rows,rows))await save({...prior,rows});
+    return {success:true};
+  }
   if(command.action==='invalidate'){
     const next={sid,dirty:command.deleted!==true,rows:[]},prior=await load();
     if(!prior||prior.sid!==sid||prior.dirty!==next.dirty||prior.rows.length)await save(next);
@@ -10187,6 +10197,15 @@ async function firestoreNotice276(request,env){
   if(!action)throw httpError('Falta el coordinador.',503);
   return Response.json(await action('modular-notice276',event));
  }
+ if(event.collection==='terminos_anunciantes'){
+  const cache=createCache(env),version=event.id;
+  const archived=await cache.get(TERMS_VERSION_KEY(version));
+  const terms=event.before||event.row;
+  if(!terms||terms.version!==version||terms.hash!==await termsHashV81(terms)||archived&&archived.hash!==terms.hash)
+   throw httpError('Versión histórica incompatible.',409);
+  if(!archived?.archivada)await cache.put(TERMS_VERSION_KEY(version),{...terms,archivada:true});
+  return Response.json({applied:!archived?.archivada});
+ }
  if(event.collection===adWait255||event.collection==='configuracion_plataforma'&&event.id===adInventory255){
   return Response.json(await roleActor192(env,{kind:'commerce267',action:'notice276',input:event}));
  }
@@ -10201,15 +10220,25 @@ async function firestoreNotice276(request,env){
      [row,before].some(r=>r!==null&&(!r||typeof r!=='object'||Array.isArray(r)||r.id&&r.id!==id)))return new Response(null,{status:422});
   const doc=row===null?null:{...row,id};
   const advertiser=c==='anunciantes';
+  if(c==='configuracion'&&id!==ROLE_POLICY_ID155||c==='suscriptores'&&doc?.suscriptor_id&&id!==doc.suscriptor_id)return new Response(null,{status:422});
   if(advertiser&&doc?.anunciante_id&&doc.anunciante_id!==id)return new Response(null,{status:422});
   const masterCommand={op:'commerce-master-update209',aid:id,changes:[{c,id,row:doc,stamp267:stamp}]};
-  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc});
+  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc,credentialChanged:event.credentialChanged===true,verifier:event.verifier});
   if(!change.applied)return Response.json(change);
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
   noteSource119(env,c,id,doc||before,stamp);
-  const db=withPanelCacheV48(roleSourceDb192(createDb(env),env),env,report);
+  const db=withPanelCacheV48({...roleSourceDb192(createDb(env),env),subscriberRelations:async sid=>(await roleActor192(env,{kind:'read-relations',sid})).rows},env,report);
   if(advertiser)noticeMaster276.set(report,change.master);
+  if(c==='suscriptores'){
+   if(!doc)await favoriteProjectionCommand(env,id,{action:'invalidate',deleted:true});
+   await dailySubscribers195(env,'sync-subscriber',undefined,{sid:id,row:doc?rowOf(doc):null,stamp,removed276:!doc});
+  }
+  if(c==='suscriptor_favoritos'){
+   for(const sid of new Set([before?.suscriptor_id,doc?.suscriptor_id,change.previous?.suscriptor_id].filter(Boolean))){
+    await favoriteProjectionCommand(env,sid,{action:'notice276',id,stamp,row:doc?.suscriptor_id===sid?doc:null});
+   }
+  }
   db.repairPanelGuide132(c,id,change.previous||before,doc);
   await db.flushLoginCache();
   await projectNotice276(env,db,c,id,change.previous||before,doc,change.master);
@@ -10235,8 +10264,14 @@ async function projectNotice276(env,db,c,id,before,row,master){
    const packet=master||await commerceMasterActor209(env,report,{op:'commerce-master-read209',aid});
    const a=packet.advertiser;
    if(!a&&c!=='anunciantes')continue;
-   await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed:{advertiser:a?.datos||null,admin:a?.administracion||null,sedes:a?.sedes||[]}});
-   if(!a)await cache.del(guideAdvertiserKey(aid));
+   const confirmed={advertiser:a?.datos||null,admin:a?.administracion||null,sedes:a?.sedes||[]};
+   await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed});
+   if(a)await syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed});
+   else{
+    await cache.del(guideAdvertiserKey(aid));
+    const result=await dailySubscribers195(env,'advertisers',undefined,{changes:[{id:aid,remove:true}]});
+    if(!result.prepared)throw httpError('Falta el directorio privado.',503);
+   }
   }
   return;
  }
@@ -10303,8 +10338,16 @@ async function catalogNotice276(cache,input,syncFixed){
     row!==null&&(!row||typeof row!=='object'||Array.isArray(row)||row.id&&row.id!==id||row[def.idField]&&row[def.idField]!==id))throw httpError('Notificación inválida.',400);
  const admin=await cache.get(ADMIN_KEY2);
  if(!Array.isArray(admin?.[tipo]))throw httpError('Falta la base privada.',503);
- const metadata=noticeRevision276(admin,def.collection+'/'+id,stamp,row);
- if(!metadata)return {applied:false};
+ const path=def.collection+'/'+id;
+ const metadata=noticeRevision276(admin,path,stamp,row);
+ if(!metadata){
+  // Si la respuesta se perdió entre KV y SQLite, reanudar sólo la revisión vigente.
+  const current=sourceStamp119(admin.catalog_source_versions267?.[path]);
+  const removed=sourceStamp119(admin.catalog_deleted276?.[path]);
+  if(GH_FIXED_CATALOGS169.includes(tipo)&&(row?stamp===current&&stamp>removed:stamp===removed&&stamp>=current))
+   syncFixed('catalog:'+tipo,false,{ids276:[id]},sortRows(admin[tipo]));
+  return {applied:false};
+ }
  const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
  if(def.moduleKey&&!Array.isArray(modulePacket?.[def.moduleField]))throw httpError('Falta la copia modular.',503);
  let rows=admin[tipo].filter((/** @type {GLDRecord228} */ item)=>String(item[def.idField]||item.id)!==id);
@@ -12092,7 +12135,7 @@ const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidade
 const PUBLICATION_RECORDS267=new Set(['efemerides_bis','publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','anunciantes_sedes','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes']);
 /** @param {string} c */
 function noticeRecord276(c){
- return PUBLICATION_RECORDS267.has(c)||PUBLICATION_RELATIONS267.has(c)||SUPPORT_SOURCE267.has(c)||c==='anunciantes_administracion';
+ return ROLE_SOURCE192.has(c)||c==='configuracion';
 }
 const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267,...PUBLICATION_RELATIONS267.keys(),...PUBLICATION_RECORDS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
@@ -12119,7 +12162,7 @@ function roleProjection192(/** @type {string} */ c,row){
  * | {kind:'private-query267',collection:string,field:string,value:unknown,limit:number}
  * | {kind:'publication-relations267',collection:string,id:string,snapshot?:boolean}
  * | {kind:'support267',collection:string,field:string,value:string}
- * | {kind:'notice276',collection:string,id:string,stamp:string,row:GLDRecord228|null}
+ * | {kind:'notice276',collection:string,id:string,stamp:string,row:GLDRecord228|null,credentialChanged?:boolean,verifier?:{salt:string,digest:string}}
  * | {kind:'notice-done276',collection:string,id:string,stamp:string,row:GLDRecord228|null}
  * | {kind:'version267',collection:string,id:string}
  * | {kind:'commerce267',action:string,input:GLDRecord228}
@@ -12168,7 +12211,7 @@ class PrivateRoles192 {
  }
  /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env @param {GLDRecord228|null|undefined} [row] */
  revision267(c,id,env,row){
-  if(!VERSIONED_SOURCE267.has(c)&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
+  if(!VERSIONED_SOURCE267.has(c)&&c!=='personal_comercial'&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
   const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119(Object.hasOwn(inboxTypes267,c)?(report&&exactProfile267.get(report)?.[key]):report?.source_versions119?.[key]);
   if(stamp)this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
   else if(row)throw httpError('Falta confirmar la revisión privada de '+c+'.',503);
@@ -12485,7 +12528,7 @@ class PrivateRoles192 {
   return rows[0]||null;
  }
  requirePrivate267(/** @type {string} */ c){
-  const key=ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)||PUBLICATION_RECORDS267.has(c)?'ready:'+c:'ready:relations192';
+  const key=c==='configuracion'?'ready:role-policy267':c==='superadmins'||c==='personal_comercial'?'ready:'+c:c==='suscriptores'||ACCOUNT_MEMBERS267.has(c)?'ready:status267':SUPPORT_SOURCE267.has(c)||PUBLICATION_RELATIONS267.has(c)||PUBLICATION_RECORDS267.has(c)?'ready:'+c:'ready:relations192';
   const found=new Set(this.query("SELECT key FROM gh_roles192_meta WHERE key IN (?,'pending')",key).map(row=>String(Reflect.get(row,'key'))));
   if(!found.has(key)||found.has('pending'))
    throw httpError('La copia privada requiere recuperación.',503);
@@ -12538,7 +12581,8 @@ class PrivateRoles192 {
    this.requirePrivate267(c);
    const hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
    const previous=hit?JSON.parse(hit.value):null;
-   const prior=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0]?.value);
+   const status=c==='suscriptores'?this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+id)[0]:null;
+   const prior=sourceStamp119(status?JSON.parse(status.value).updateTime:this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0]?.value);
    if(prior){
     const cursor=prior+(previous?'W':'Z');
     if(token<cursor)return {applied:false};
@@ -12549,14 +12593,34 @@ class PrivateRoles192 {
     }
    }
    noteSource119(env,c,id,row||previous,stamp);
+   if(c==='suscriptores'){
+    if(row&&(body.credentialChanged||previous&&previous.mail!==row.mail||row.activo===false||row.suspendido_gh===true))
+     await revokeSubscriberSessions(env,id);
+    if(!row&&!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
+    await withAuthCacheV58(db,env).syncNotice276(id,row,previous?.mail,body.verifier);
+   }
+   if(c==='superadmins'){
+    const sid=String(row?.suscriptor_id||previous?.suscriptor_id||id);
+    await accessRecord201(env,sid,{action:'invalidate-admin'});
+    await revokeSubscriberSessions(env,sid);
+   }
+   if(c==='suscriptor_anunciante'){
+    for(const sid of new Set([previous?.suscriptor_id,row?.suscriptor_id].filter(Boolean)))await revokeSubscriberSessions(env,String(sid));
+   }
    const field=PUBLICATION_RELATIONS267.get(c)?.[1];
    const result={applied:true,token,previous,scopes:[]};
    this.state.storage.transactionSync(()=>{
     this.put(c,id,row);
     this.revision267(c,id,env,row);
+    if(c==='suscriptores'){
+     this.status267(id,row,stamp);
+     if(!row)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',key,stamp);
+    }
+    if(c==='configuracion'&&row)this.readRolePolicy155();
     result.scopes=this.withPublicationScopes267(null,[{c,id,previousParent267:field?previous?.[field]:undefined}],env)?.scopes||[];
     this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',pending,JSON.stringify(result));
    });
+   if(c==='configuracion')notifyPermissionSignal155(this.state);
    return result;
   }
   if(body.kind==='recover-status267'){
@@ -15308,6 +15372,14 @@ function withAuthCacheV58(db,env){
  async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?.mail_key?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};const row=await db.get('suscriptores',id);return {row,p:null};}
  return {...db,
   projectsSubscribers267:true,
+  /** @param {string} id @param {GLDRecord228|null} row @param {unknown} oldMail @param {{salt:string,digest:string}|undefined} verifier */
+  async syncNotice276(id,row,oldMail,verifier){
+   if(row&&Object.hasOwn(row,'clave'))throw httpError('Aviso de cuenta inválido.',400);
+   if(row&&oldMail&&norm(oldMail)!==norm(row.mail))await put(await mailKey(oldMail),{deleted:true});
+   if(!row||!verifier||!row.mail)return this.syncStatusAuth267(id,row,oldMail);
+   if(!/^[a-f0-9]{32}$/.test(verifier.salt)||!/^[a-f0-9]{64}$/.test(verifier.digest))throw httpError('Verificador de cuenta inválido.',400);
+   await store(row,verifier);
+  },
   /** @param {string} id @param {GLDRecord228|null} row @param {unknown} oldMail */
   async syncStatusAuth267(id,row,oldMail){
    if(!row){
@@ -17375,9 +17447,13 @@ class PrivateDaily195 {
     if(!Array.isArray(changes))throw Error('Cambios de anunciantes inválidos.');
     const missing=[];let changed=false,added=0;
     this.state.storage.transactionSync(()=>{
-     for(const {id,row,commercial,patch,cities} of changes){
+     for(const {id,row,commercial,patch,cities,remove} of changes){
       if(typeof id!=='string'||!id||id.includes('/')||row&&row.id!==id)throw Error('Anunciante inválido.');
       const prior=query('SELECT value FROM gh_advertisers267 WHERE id=?',id)[0];
+      if(remove===true){
+       if(prior){query('DELETE FROM gh_advertisers267 WHERE id=?',id);changed=true;added--;}
+       continue;
+      }
       if(!prior&&!row){missing.push(id);continue;}
       const current=prior?JSON.parse(prior.value):null;
       const next=row||updateIndexRow(current,patch||{});
@@ -17547,7 +17623,7 @@ class PrivateDaily195 {
      const prior=hit?.value?JSON.parse(hit.value):null;
      result.changed=!GLD_ACTIONS138.equal(prior,row);
      if(!result.changed&&(!stamp||known===stamp))return;
-     if(known&&(!stamp||known===stamp))throw Error('Revisión de cuenta incompatible.');
+     if(known&&(!stamp||known===stamp)&&!(body.input?.removed276===true&&!row&&stamp))throw Error('Revisión de cuenta incompatible.');
      if(!result.changed&&hit)query('UPDATE gh_directory267 SET stamp=? WHERE id=?',stamp,sid);
      else query('INSERT INTO gh_directory267(id,stamp,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,value=excluded.value',sid,stamp,row?JSON.stringify(row):'');
      if(head&&!!prior!==!!row){
