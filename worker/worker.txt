@@ -10199,6 +10199,7 @@ async function firestoreNotice276(request,env){
   if(advertiser)noticeMaster276.set(report,change.master);
   db.repairPanelGuide132(c,id,change.previous||before,doc);
   await db.flushLoginCache();
+  await projectNotice276(env,db,c,id,change.previous||before,doc,change.master);
   if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
   if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
   else await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
@@ -10207,6 +10208,52 @@ async function firestoreNotice276(request,env){
  const cache=createCache(env);
  if(!cache.catalogAction245)return new Response(null,{status:503});
  return Response.json(await cache.catalogAction245('notice276',{...event,tipo:entry[0]}));
+}
+
+/** Alimenta el material del próximo corte. Sólo admite relaciones de la autoridad privada.
+ * @param {GLDActorEnvironment231} env @param {GLDSourceDb228} db @param {string} c @param {string} id
+ * @param {any} before @param {any} row @param {any} master
+ */
+async function projectNotice276(env,db,c,id,before,row,master){
+ const cache=createCache(env),report=env.__gldRequestReport119;
+ const parents=(/** @type {string} */ field)=>new Set([before?.[field],row?.[field]].filter(Boolean).map(String));
+ if(GUIDE_SOURCE132.has(c)){
+  for(const aid of c==='anunciantes_sedes'?parents('anunciante_id'):[id]){
+   const packet=master||await commerceMasterActor209(env,report,{op:'commerce-master-read209',aid});
+   const a=packet.advertiser;
+   if(!a&&c!=='anunciantes')continue;
+   await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed:{advertiser:a?.datos||null,admin:a?.administracion||null,sedes:a?.sedes||[]}});
+   if(!a)await cache.del(guideAdvertiserKey(aid));
+  }
+  return;
+ }
+ if(c==='efemerides_bis')return syncEfemeridePreparedV2({cache,efemerideId:id,previous:before,next:row});
+ const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
+ if(c==='farmacias_ciclos'||c==='farmacias_ciclo_sedes'){
+  for(const cycleId of c==='farmacias_ciclos'?[id]:parents('ciclo_id')){
+   const next=c==='farmacias_ciclos'?row:(await version('farmacias_ciclos',cycleId)).doc;
+   const participantes=next?await roleActor192(env,{kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value:cycleId,limit:500}):[];
+   const ids=[...new Set(participantes.map((/** @type {any} */ p)=>p.sede_id).filter(Boolean))];
+   const sites=ids.length?await roleActor192(env,{kind:'versions267',collection:'anunciantes_sedes',ids}):[];
+   const sedes=sites.map((/** @type {any} */ v)=>v.doc).filter(Boolean);
+   if(sedes.length!==ids.length)throw httpError('Falta una sede del ciclo.',503);
+   await syncFarmCyclePreparedV2({cache,cycleId,current:c==='farmacias_ciclos'?before:next,next,participantes,sedes});
+  }
+  return;
+ }
+ const relation=PUBLICATION_RELATIONS267.get(c);
+ if(!relation&&!PUBLICATION_COLLECTIONS.has(c))return;
+ const collection=relation?relation[0]:c;
+ for(const target of relation?parents(relation[1]):[id]){
+  const next=relation?(await version(collection,target)).doc:row;
+  if(relation&&!next)continue;
+  const previous=relation?next:before;
+  if(!next&&!previous)continue;
+  const current=previous||next;
+  if(relation&&hasEmbeddedRelationsV2(({evento_programacion:'event',actividad_horarios:'activity',publicidad_media:'publicity-media',publicidad_segmentacion:'publicity-seg'})[c],next))continue;
+  const relations={...db,queryEqual:async()=>{throw httpError('Falta la relación privada.',503);}};
+  await syncPublicationReviewV77({db:relations,cache,collection,id:target,current,next});
+ }
 }
 
 /** @param {GLDCachePort228} cache @param {{tipo:string,id:string,row:GLDRecord228|null,version:string}} input @param {NonNullable<Parameters<typeof commercialPatch254>[8]>} syncFixed */

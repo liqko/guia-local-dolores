@@ -328,9 +328,10 @@ try{
  await roleCommand({kind:'prepare-publication-records267'});
  const originalCalls=calls.length;
  const send=(url,options)=>worker.fetch(new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
- const forward=(before,after)=>relay({document:'empleos/SEG2',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
- const absent={exists:false},snapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({empleo_id:'SEG2',nombre:'Servicios',revision:n})});
- const version=()=>roleCommand({kind:'version267',collection:'empleos',id:'SEG2'});
+ const employment='EMP-'+createHmac('sha256',env.SERVER_SECRET).update('employment:PERSONA:ADMIN').digest('base64url').slice(0,32);
+ const forward=(before,after)=>relay({document:'empleos/'+employment,database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ const absent={exists:false},snapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({empleo_id:employment,ciudad_ids:[],nombre:'Servicios',revision:n})});
+ const version=()=>roleCommand({kind:'version267',collection:'empleos',id:employment});
  await forward(absent,snapshot(1));
  assert.equal((await version()).doc.revision,1);
  await forward(snapshot(1),snapshot(2));
@@ -339,6 +340,7 @@ try{
  await forward(snapshot(2),absent);
  await forward(snapshot(1),snapshot(2));
  assert.equal((await version()).doc,null);
+ assert.equal(JSON.parse(values.get('employment:record:v109:'+employment)).row,null);
  assert.equal(calls.length,originalCalls);
  for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territory));
  const city=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...territory.ciudades[0],activa:true,revision:n})});
