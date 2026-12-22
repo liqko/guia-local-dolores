@@ -10164,6 +10164,11 @@ function noticeRevision276(admin,path,stamp,row){
  else{delete versions[path];deleted[path]=stamp;}
  return {catalog_source_versions267:versions,catalog_deleted276:deleted};
 }
+/** @param {unknown} live @param {unknown} removed */
+function noticeBase276(live,removed){
+ const stamp=sourceStamp119(live),tombstone=sourceStamp119(removed);
+ return stamp|| (tombstone?tombstone+':deleted':'');
+}
 
 /** Entrega privada desde el disparador Firestore. La firma cubre fecha, proyecto y documento.
  * @param {Request} request @param {GLDActorEnvironment231} env
@@ -10176,11 +10181,16 @@ async function firestoreNotice276(request,env){
  const length=Number(request.headers.get('Content-Length'));
  if(!length||length>2097152)return new Response(null,{status:413});
  const bytes=await request.arrayBuffer();
+ if(bytes.byteLength!==length||bytes.byteLength>2097152)return new Response(null,{status:413});
  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
  const mac=Uint8Array.from(signature.match(/../g)||[],x=>parseInt(x,16));
  if(!await crypto.subtle.verify('HMAC',key,mac,bytes))return new Response(null,{status:401});
- const event=JSON.parse(new TextDecoder().decode(bytes));
+ let event;
+ try{event=JSON.parse(new TextDecoder().decode(bytes));}catch{return new Response(null,{status:400});}
  if(!Number.isSafeInteger(event?.sent)||Math.abs(Date.now()-event.sent)>300000||event.project!==env.FIREBASE_PROJECT_ID||event.database!=='(default)')return new Response(null,{status:403});
+ const validImage=(/** @type {unknown} */ value)=>value===null||!!value&&typeof value==='object'&&!Array.isArray(value)&&!Object.hasOwn(value,'clave');
+ if(typeof event.collection!=='string'||typeof event.id!=='string'||!event.id||event.id.includes('/')||
+    !sourceStamp119(event.version)||!validImage(event.row)||event.before!==undefined&&!validImage(event.before))return new Response(null,{status:422});
  if(GLD_ACTIONS138.isTerritory276(event.collection)){
   if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador territorial.',503);
   const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(GLD_ACTIONS138.actorName));
@@ -10353,7 +10363,7 @@ async function catalogNotice276(cache,input,syncFixed){
   const current=sourceStamp119(admin.catalog_source_versions267?.[path]);
   const removed=sourceStamp119(admin.catalog_deleted276?.[path]);
   if(!(row?stamp===current&&stamp>removed:stamp===removed&&stamp>=current))return {applied:false};
-  if(fixed&&syncFixed('catalog:'+tipo,false,{ids276:[id],checkReplay276:true,noticeStamp276:stamp})!==true)return {applied:false};
+  if(fixed&&syncFixed('catalog:'+tipo,false,{ids276:[id],checkReplay276:true,noticeStamp276:stamp,noticeDeleted276:row===null})!==true)return {applied:false};
  }
  const modulePacket=def.moduleKey?await cache.get(def.moduleKey):null;
  if(def.moduleKey&&!Array.isArray(modulePacket?.[def.moduleField]))throw httpError('Falta la copia modular.',503);
@@ -10637,7 +10647,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
- const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,sourceStamp119(Reflect.get(e.options,'updateTime'))||sourceStamp119(admin.catalog_deleted276?.['prestaciones/'+e.id])]))};
+ const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,noticeBase276(Reflect.get(e.options,'updateTime'),admin.catalog_deleted276?.['prestaciones/'+e.id])]))};
  const markedPending=entries.length?Boolean(syncFixed?.('catalog:prestaciones',true,scope276)):false;
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
@@ -10731,7 +10741,7 @@ async function seedSearchTerms234({db,cache,items,syncFixed,report}){
   const patch={termino_id:id,nombre:name,tipo:kind,sinonimos:row.sinonimos,relacionados:row.relacionados,referencia_id:ref,activo:true,actualizado_en:new Date().toISOString()};
   pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
  }
- if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,sourceStamp119(admin.catalog_deleted276?.['terminos_busqueda/'+p.id])]))});admin=await invalidateSearchTerms245(cache,admin);}
+ if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,noticeBase276(null,admin.catalog_deleted276?.['terminos_busqueda/'+p.id])]))});admin=await invalidateSearchTerms245(cache,admin);}
  const saved=[];
  for(let i=0;i<pending.length;i+=400){
   const batch=await db.commitPatches(pending.slice(i,i+400));
@@ -10800,7 +10810,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   let recoveredAdmin=null;
   if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap,ids:[id4],syncFixed});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current,!!recoveredAdmin);
-  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:sourceStamp119(Reflect.get(options,'updateTime'))||sourceStamp119(admin.catalog_deleted276?.[def.collection+'/'+id4])}})):false;
+  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:noticeBase276(Reflect.get(options,'updateTime'),admin.catalog_deleted276?.[def.collection+'/'+id4])}})):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
   let saved;
   try{
@@ -10984,7 +10994,7 @@ async function commercialRead267(cache,key,field){
  */
 async function commercialPatch254(db,cache,report,key,collection,id,packet,previous,syncFixed){
  const updateTime=commercialVersion267(previous);
- syncFixed?.(key,true,{base276:{[key]:sourceStamp119(updateTime)||sourceStamp119(previous.source_deleted276)}});
+ syncFixed?.(key,true,{base276:{[key]:noticeBase276(updateTime,previous.source_deleted276)}});
  // Una operación interrumpida nunca deja una copia antigua como confirmada.
  await cache.put(key,{...previous,source_pending:true});
  const pendingAt=Date.now();
@@ -11018,7 +11028,7 @@ async function commercialNotice276(cache,change,syncFixed){
  const replay=row!==null?stamp===version:stamp===deleted;
  if(replay){
   // Una notificación anterior a una escritura incierta no confirma esa escritura.
-  if(prior?.source_pending===true||syncFixed(spec.key,false,{checkReplay276:true,noticeStamp276:stamp})!==true)return {applied:false};
+  if(prior?.source_pending===true||syncFixed(spec.key,false,{checkReplay276:true,noticeStamp276:stamp,noticeDeleted276:row===null})!==true)return {applied:false};
   // La revisión y la imagen ya confirmadas son la autoridad de la recuperación.
   const packet=spec.normalize(prior);
   const rows=await projectCommercialSettings267(cache,spec.key,packet);
@@ -11027,7 +11037,7 @@ async function commercialNotice276(cache,change,syncFixed){
  }
  const packet=spec.normalize(row);
  if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw httpError('Revisión comercial inválida.',400);
- syncFixed(spec.key,true,{base276:{[spec.key]:version||deleted}});
+ syncFixed(spec.key,true,{base276:{[spec.key]:noticeBase276(version,deleted)}});
  const rows=await projectCommercialSettings267(cache,spec.key,packet);
  await cache.put(spec.key,{...packet,source_update_time:row?stamp:null,...(!row?{source_deleted276:stamp}:{})});
  syncFixed(spec.key,false,packet,rows);
@@ -19445,7 +19455,12 @@ class GldPublicCache119 {
    const fixed=JSON.parse(stored.value),stamp=sourceStamp119(packet.noticeStamp276);
    const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
    const bases=fixed.pendingBases276||{};
-   return keys.every(k=>!pendingKeys.has(k)||Object.hasOwn(bases,k)&&stamp>sourceStamp119(bases[k]));
+   return keys.every(k=>{
+    if(!pendingKeys.has(k))return true;
+    if(!Object.hasOwn(bases,k))return false;
+    const raw=String(bases[k]||''),wasDeleted=raw.endsWith(':deleted'),base=sourceStamp119(wasDeleted?raw.slice(0,-8):raw);
+    return stamp>base||stamp===base&&packet.noticeDeleted276===true&&!wasDeleted;
+   });
   }
   let added=false;
   this.state.storage.transactionSync(()=>updatePrivatePart267((sql,...args)=>this.query(sql,...args),'fixed',value=>{
@@ -19458,7 +19473,10 @@ class GldPublicCache119 {
     for(let i=0;i<keys.length;i++){
      const k=keys[i];
      const identity=scopedIds?ids[i]:key;
-     if(!pendingKeys.has(k)&&baseline&&Object.hasOwn(baseline,identity))bases[k]=sourceStamp119(baseline[identity]);
+     if(!pendingKeys.has(k)&&baseline&&Object.hasOwn(baseline,identity)){
+      const raw=String(baseline[identity]||'');
+      bases[k]=raw.endsWith(':deleted')?noticeBase276(null,raw.slice(0,-8)):noticeBase276(raw,null);
+     }
      pendingKeys.add(k);
     }
    }else{
