@@ -445,6 +445,14 @@ try{
  try{await assert.rejects(auxiliary('planes_precios/CATALOGO',priceChange,5),/Aviso sin confirmar 503/);}
  finally{env.GLD_PUBLIC_CACHE.failSql=null;}
  assert.equal(JSON.parse(values.get(priceKey)).revision,2);
+ const noticeState=async()=>{
+  const stub=env.GLD_PUBLIC_CACHE.get('firestore-notice-inbox-v276');
+  const response=await stub.fetch(new Request('https://firestore-notices.internal/status'));
+  assert.equal(response.status,200);const state=await response.json();
+  assert.equal(state.metrics.rows_written,0);
+  return state;
+ };
+ const pendingNotice=await noticeState();assert.equal(pendingNotice.prepared,true);assert.equal(pendingNotice.pending,1);assert.equal(pendingNotice.maxAttempts,1);
  // Sin reentrega del emisor: reinicio del actor y alarma sobre el diario persistido.
  const advanceNoticeAlarm=async()=>{
   const originalNow=Date.now;
@@ -453,6 +461,7 @@ try{
   finally{Date.now=originalNow;}
  };
  await advanceNoticeAlarm();
+ assert.equal((await noticeState()).pending,0);
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
  assert.equal(ghFixed.body.precios.revision,2);
