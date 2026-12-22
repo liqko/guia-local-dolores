@@ -12620,12 +12620,13 @@ class PrivateRoles192 {
   else this.query('INSERT OR REPLACE INTO role_backup276(collection,id,generation) SELECT ?,?,? WHERE changes()>0',c,id,crypto.randomUUID());
  }
  /** @param {GLDReport228} report */
- async flushBackups276(report){
+ async flushBackups276(report,seed=false,resume=false){
   if(!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
+  const more=(seed||resume)&&seedPrivateBackups276(this.query.bind(this),true,seed);
   const rows=this.query("SELECT b.collection,b.id,b.generation,r.value,m.value AS stamp FROM role_backup276 b JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.digest IS NULL AND r.value<>'null' LIMIT 9");
   if(rows.length<9&&this.query("SELECT id FROM role_backup276 WHERE collection='commerce' AND digest IS NULL LIMIT 1").length)
    rows.push(...this.query("SELECT b.collection,b.id,b.generation,r.value,r.stamp FROM role_backup276 b JOIN private_commerce267 r ON b.id=r.id AND b.stamp=r.stamp WHERE b.collection='commerce' AND b.digest IS NULL LIMIT 9"));
-  let retry=rows.length>8;
+  let retry=more||rows.length>8;
   for(const item of rows.slice(0,8)){
    const c=Reflect.get(item,'collection'),id=Reflect.get(item,'id'),generation=Reflect.get(item,'generation'),stamp=sourceStamp119(Reflect.get(item,'stamp'));
    if(!stamp||c!=='commerce'&&!privateData276(c))continue;
@@ -13091,6 +13092,9 @@ class PrivateRoles192 {
    if(row&&owner&&owner[0]!=='anunciantes'){
     const [parent,field]=owner;
     if(!row[field])throw httpError('Dependencia sin padre.',400);
+    this.requirePrivate267(parent);
+    if(!this.query("SELECT id FROM gh_roles192_rows WHERE collection=? AND id=? AND value<>'null'",parent,String(row[field])).length)
+     throw httpError('La publicación vinculada aún no está confirmada.',503);
     const fence=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/'+parent+'/'+row[field])[0];
     if(fence){
      const generation=JSON.parse(fence.value),birth=sourceStamp119(body.created);
@@ -13645,7 +13649,8 @@ class PrivateRoles192 {
   try{
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
-   if(this.metrics.rows_written||body.kind==='recover-status267')await this.flushBackups276(report);
+   const seed=body.kind==='commerce267'&&body.action==='recover';
+   if(seed||this.metrics.rows_written||body.kind==='recover-status267')await this.flushBackups276(report,seed,body.kind==='recover-status267');
    const statusProjection=['recover-status267','prepare-status267','prepare-authorization','prepare-relations','prepare-support267','prepare-publication-relations267','prepare-publication-records267'].includes(body.kind)||body.kind==='patch'&&(body.options?.status267||PUBLICATION_RELATIONS267.has(body.collection))||body.kind==='delete'&&PUBLICATION_RELATIONS267.has(body.collection)||body.kind==='commitPatches'&&body.entries.some(e=>e.options?.status267||PUBLICATION_RELATIONS267.has(e.collection))
     ?this.pendingStatus267()?.projection267:null;
    return Response.json({value,statusProjection,operations:report.operations,metrics:this.metrics,auth_store201:report.auth_store201,action_store138:report.action_store138,kv:report.kv,source_versions:report.source_versions119||{},profiles267:exactProfile267.get(report),invalidations});
@@ -18057,6 +18062,37 @@ const indexes276=new Map([
  ['reviews',['gh_reviews267','key','stamp,value']],
  ['recent',['gh_recent267','key','stamp,at,value']]
 ]);
+// Avance acotado sobre SQLite histórico. Los cambios concurrentes entran
+// directamente por sus productores, sin reiniciar el cursor ni leer Firestore.
+/** @param {PrivateQuery267} q @param {boolean} roles @param {boolean} start */
+function seedPrivateBackups276(q,roles,start){
+ if(!q("SELECT name FROM sqlite_master WHERE type='table' AND name='backup_progress276'").length)q('CREATE TABLE IF NOT EXISTS backup_progress276(name TEXT PRIMARY KEY,pos INTEGER NOT NULL)');
+ const sources=roles?['gh_roles192_rows','private_commerce267']:['gh_parts267',...Array.from(indexes276.values(),x=>x[0])];
+ if(start)for(const table of sources){
+  if(q("SELECT name FROM sqlite_master WHERE type='table' AND name=?",table).length)
+   q('INSERT OR IGNORE INTO backup_progress276(name,pos) VALUES(?,0)',table);
+ }
+ let left=32;
+ for(const {name,pos} of q('SELECT name,pos FROM backup_progress276 WHERE pos>=0 ORDER BY name')){
+  if(!sources.includes(name))throw Error('Almacén privado desconocido.');
+  if(!left)return true;
+  const index=[...indexes276].find(([,spec])=>spec[0]===name);
+  const select=index?index[1][1]+' AS id':name==='gh_parts267'?'key AS id':name==='private_commerce267'?'id,stamp':"id,collection,json_type(value,'$.clave') AS sensitive,value='null' AS removed";
+  const rows=q('SELECT rowid AS cursor,'+select+' FROM '+name+' WHERE rowid>? ORDER BY rowid LIMIT ?',pos,left);
+  for(const item of rows){
+   if(index){
+    if(item.id!=='@prepared267')q('INSERT OR IGNORE INTO gh_index_backup276(kind,id,generation) VALUES(?,?,?)',index[0],String(item.id),crypto.randomUUID());
+   }else if(name==='gh_parts267')q('INSERT OR IGNORE INTO gh_backup276(part,generation) VALUES(?,?)',item.id,crypto.randomUUID());
+   else if(name==='private_commerce267'){
+    if(sourceStamp119(item.stamp))q("INSERT OR IGNORE INTO role_backup276(collection,id,generation,stamp) VALUES('commerce',?,?,?)",item.id,crypto.randomUUID(),item.stamp);
+   }else if(!item.sensitive&&!item.removed&&privateData276(item.collection))
+    q('INSERT OR IGNORE INTO role_backup276(collection,id,generation) VALUES(?,?,?)',item.collection,item.id,crypto.randomUUID());
+  }
+  q('UPDATE backup_progress276 SET pos=? WHERE name=?',rows.length<left?-1:rows[rows.length-1].cursor,name);
+  left-=rows.length;
+ }
+ return left===0;
+}
 /** @param {PrivateQuery267} q @param {string} kind @param {string} sql @param {any[]} args */
 function writeIndex276(q,kind,sql,...args){
  q(sql,...args);
@@ -20139,7 +20175,10 @@ class GldPublicCache119 {
      case 'resume-commercial276':{
       commercialJournal276(this);
       if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
-      let failed=await flushIndexes276((sql,...args)=>this.query(sql,...args),this.env,report);
+      const more=seedPrivateBackups276((sql,...args)=>this.query(sql,...args),false,false);
+      const retry=await flushIndexes276((sql,...args)=>this.query(sql,...args),this.env,report);
+      value={retry:more||retry};
+      let failed=false;
       for(const intent of this.query('SELECT key AS name,receipt AS value FROM commercial_intent276')){
        const spec=commercialSpecs276().find(s=>s.key===intent.name);
        if(!spec){failed=true;continue;}
@@ -20194,6 +20233,9 @@ class GldPublicCache119 {
      case 'prices':{const response=await saveCommercialPrices267({db,cache,body:input.body,report,syncFixed});value={status:response.status,data:await response.json()};break;}
      case 'coefficients':{const response=await saveCommercialCoefficients267({db,cache,payload:input.payload,report,syncFixed});value={status:response.status,data:await response.json()};break;}
      case 'prepare-commercial276':{
+      if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
+      if(await this.state.storage.getAlarm()===null)await this.state.storage.setAlarm(Date.now()+1000);
+      seedPrivateBackups276((sql,...args)=>this.query(sql,...args),false,true);
       value=await recoverCommercial267({db,cache},syncFixed);
       value.private_recovery=await roleActor192(scoped,{kind:'commerce267',action:'recover',input:{}});
       break;
@@ -22304,12 +22346,12 @@ GldPublicCache119.prototype.alarm=async function(){
  this.requestTail127=new Promise(resolve=>{release=()=>resolve(undefined);});await previous;
  try{
   this.metrics={rows_read:0,rows_written:0,legacy_gets:0};
-  if(String(this.state.id)===String(this.env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED))){
+  if(this.state.id&&String(this.state.id)===String(this.env.GLD_PUBLIC_CACHE.idFromName(CITY_BOOK_SHARED))){
    const result=await (await this.catalogAction245({action:'resume-commercial276',input:{},mark:true})).json();
    const report=/** @type {GLDHttpReport228} */ ({event:'gld_commercial_recovery276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/recover',operations:result.operations,kv:result.kv,admin_store126:{calls:1,...this.metrics},status:result.status});
    report.consumption=consumption136(report);
    console.log(JSON.stringify(finishObservationV42(report)));
-   if(!result.ok)await this.state.storage.setAlarm(Date.now()+60000);
+   if(!result.ok||result.value?.retry)await this.state.storage.setAlarm(Date.now()+60000);
    return;
   }
   if(await this.state.storage.get('commerce-migration209'))return await this.commerceMigrationStep209();
