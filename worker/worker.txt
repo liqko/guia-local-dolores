@@ -12688,7 +12688,7 @@ class PrivateRoles192 {
  async recover(/** @type {GLDSourceDb228} */ db,env=this.env,mode='any'){
   const marker=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending')[0];
   if(!marker)return;
-  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,commerce267?:boolean,guardOnly267?:boolean,previousParent267?:string}[]} */
+  /** @type {{c:string,id:string,assignment?:{sid:string,revision:string},status267?:string,projection267?:any,publication267?:boolean,commerce267?:boolean,guardOnly267?:boolean,previousParent267?:string,confirmed276?:{doc:GLDRecord228|null,stamp:string}}[]} */
   const refs=JSON.parse(marker.value),status=refs.some(ref=>ref.status267||ref.publication267||ref.commerce267);
   if(refs.some((/** @type {any} */ ref)=>ref.role267)){
    if(mode==='no-status')throw httpError('Hay una modificación de roles pendiente de recuperación.',503);
@@ -12699,7 +12699,21 @@ class PrivateRoles192 {
   if(refs.some(ref=>ref.projection267))return;
   const rows=[];let projection=null;
   for(const ref of refs){
-   const row=(ref.status267||ref.publication267||ref.commerce267)&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
+   let row;
+   if(ref.confirmed276&&ref.publication267&&!ref.guardOnly267){
+    // La respuesta del commit ya fue registrada antes de la derivación.
+    // Nunca repetir la escritura ni releer el origen en este caso.
+    const current=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',ref.c+'/'+ref.id)[0];
+    const currentStamp=sourceStamp119(current?.value);
+    if(currentStamp>ref.confirmed276.stamp){
+     const saved=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
+     row=saved?JSON.parse(saved.value):null;
+     noteSource119(env,ref.c,ref.id,row,currentStamp);
+    }else{
+     row=ref.confirmed276.doc;
+     noteSource119(env,ref.c,ref.id,row,ref.confirmed276.stamp);
+    }
+   }else row=(ref.status267||ref.publication267||ref.commerce267)&&db.getVersionedMany?(await db.getVersionedMany(ref.c,[ref.id]))[0].doc:await db.get(ref.c,ref.id);
    if(ref.status267)projection=await this.prepareStatusProjection267(ref.id,row,db,env);
    if(ref.assignment&&row?.access_revision===ref.assignment.revision&&row.activo===true)
     await accessRecord201(env,ref.assignment.sid,{action:'policy',policy:{activo:true,revision:ref.assignment.revision}});
@@ -13328,6 +13342,26 @@ class PrivateRoles192 {
     if((statusChange||recoverablePublication)&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
    }
    throw error;
+  }
+  // Registrar recibos sólo de publicaciones/relaciones, nunca contraseñas
+  // ni imágenes de autenticación. El diario preexistente conserva el alcance.
+  const receipts=refs.map(ref=>{
+   if(!ref.publication267||ref.guardOnly267)return ref;
+   const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.[ref.c+'/'+ref.id]);
+   if(!stamp)return ref;
+   let doc;
+   if(body.kind==='commitPatches'){
+    const index=body.entries.findIndex(e=>e.collection===ref.c&&e.id===ref.id),entry=body.entries[index];
+    if(!entry)return ref;
+    const previous=relationBefore.get(ref.c+'/'+ref.id);
+    doc=entry.remove?null:{...previous,...entry.before,...entry.patch,...value[index],id:ref.id};
+   }else doc=body.kind==='delete'?null:value;
+   if(doc&&(!doc.id||String(doc.id)!==ref.id||Object.hasOwn(doc,'clave')))return ref;
+   return {...ref,confirmed276:{doc:doc||null,stamp}};
+  });
+  if(receipts.some(ref=>'confirmed276' in ref)){
+   const encoded=JSON.stringify(receipts);
+   if(new TextEncoder().encode(encoded).length<=120000)this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)','pending',encoded);
   }
   let statusProjection=statusChange?await this.prepareStatusProjection267(String(statusChange.id),body.kind==='patch'?value:null,db,env):null;
   this.state.storage.transactionSync(()=>{
