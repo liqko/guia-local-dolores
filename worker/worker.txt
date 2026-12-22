@@ -10280,6 +10280,10 @@ async function applyFirestoreNotice276(event,env){
   noteSource119(env,c,id,doc||before,stamp);
   // Una baja física lleva el updateTime de la imagen anterior, no uno nuevo.
   if(!doc){let deleted=noticeDeletedRoots276.get(report);if(!deleted)noticeDeletedRoots276.set(report,deleted=new Map());deleted.set(c+'/'+id,stamp);}
+  if(c==='anunciantes_sedes'&&!doc){
+   const aid=String((change.previous||before)?.anunciante_id||'');
+   if(aid)guideDependencyRemovals276.set(report,new Map([[aid,new Set([id])]]));
+  }
   const db=withPanelCacheV48({...roleSourceDb192(createDb(env),env),subscriberRelations:async sid=>(await roleActor192(env,{kind:'read-relations',sid})).rows},env,report);
   if(advertiser)noticeMaster276.set(report,change.master);
   if(c==='suscriptores'){
@@ -18742,6 +18746,8 @@ const exactProfile267=new WeakMap();
 const noticeDeletedRoots276=new WeakMap();
 /** @type {WeakMap<object,Map<string,Set<string>>>} */
 const farmDependencyRemovals276=new WeakMap();
+/** @type {WeakMap<object,Map<string,Set<string>>>} */
+const guideDependencyRemovals276=new WeakMap();
 /** @param {object} report @param {string} key @param {string} stamp */
 function profileStamp267(report,key,stamp){
  let map=exactProfile267.get(report);
@@ -19674,7 +19680,7 @@ class GldPublicCache119 {
   }
  }
  /**
-  * @param {{key:string,distributionRead?:boolean} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'city-book-veto-read235',at:number,city?:string,place?:{provincia_id:string,pais_id:string}|null}|{op:'city-book-veto-prepare235'}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>,deleted276?:Record<string,string>,farmRemovals276?:Record<string,string[]>})} body
+  * @param {{key:string,distributionRead?:boolean} & ({op:'city-book-changes',from:number,to:number}|{op:'city-book-read',to:number,ids?:string[]|null,current?:boolean}|{op:'city-book-veto-read235',at:number,city?:string,place?:{provincia_id:string,pais_id:string}|null}|{op:'city-book-veto-prepare235'}|{op:'get'|'put'|'delete',value?:GLDRecord228|null,base?:GLDRecord228|null,stamps?:Record<string,string>,authorityCutoffs?:Record<string,number>,deleted276?:Record<string,string>,farmRemovals276?:Record<string,string[]>,guideRemovals276?:Record<string,string[]>})} body
   */
  async handle(body){
   const {key,op}=body,def=cityDefinition119(key);if(!def)throw Error('Invalid public cache key');
@@ -19718,7 +19724,8 @@ class GldPublicCache119 {
    let changedEntities=0;
    for(const id of new Set([...before.keys(),...after.keys()])){
     const a=before.get(id);let b=after.get(id);
-    const removals=def.module==='farmacias'&&Array.isArray(body.farmRemovals276?.[id])?new Set(body.farmRemovals276[id]):null;
+    const dependentIds=def.module==='farmacias'?body.farmRemovals276?.[id]:def.module==='guide'?body.guideRemovals276?.[id]:null;
+    const removals=Array.isArray(dependentIds)?new Set(dependentIds):null;
     if(!removals?.size&&JSON.stringify(a)===JSON.stringify(b))continue;
     const current=this.query(bookTracked?'SELECT value,stamp,position,book_day,book_history FROM entities WHERE id=?':'SELECT value,stamp,position FROM entities WHERE id=?',id)[0];
     const stamp=sourceStamp119(body.stamps?.[id]);
@@ -19733,7 +19740,11 @@ class GldPublicCache119 {
      // el sello exacto, incluso si otro dato del ciclo cambió entretanto.
      if(!currentRow)continue;
      const filter=(/** @type {any[]} */ rows)=>Array.isArray(rows)?rows.filter(row=>!removals.has(String(row.sede_id||row.id||''))):rows;
-     b={...currentRow,participantes:filter(currentRow.participantes),sedes:filter(currentRow.sedes)};
+     if(def.module==='guide'){
+      const seats=filter(currentRow.sedes);
+      if(samePublicValueInternal(seats,currentRow.sedes))continue;
+      b=!b&&Array.isArray(seats)&&!seats.length?undefined:{...currentRow,sedes:seats};
+     }else b={...currentRow,participantes:filter(currentRow.participantes),sedes:filter(currentRow.sedes)};
      if(samePublicValueInternal(currentRow,b))continue;
     }else if(current?.stamp&&(!stamp||cursor<current.stamp))continue;
     if(!removals?.size&&stamp&&current?.stamp===cursor){
@@ -20596,7 +20607,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
-  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,deleted276,...(def.module==='farmacias'&&farmDependencyRemovals276.has(report)?{farmRemovals276:Object.fromEntries([...farmDependencyRemovals276.get(report)].map(([id,sites])=>[id,[...sites]]))}:{}),distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
+  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,deleted276,...(def.module==='farmacias'&&farmDependencyRemovals276.has(report)?{farmRemovals276:Object.fromEntries([...farmDependencyRemovals276.get(report)].map(([id,sites])=>[id,[...sites]]))}:{}),...(def.module==='guide'&&guideDependencyRemovals276.has(report)?{guideRemovals276:Object.fromEntries([...guideDependencyRemovals276.get(report)].map(([id,sites])=>[id,[...sites]]))}:{}),distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
