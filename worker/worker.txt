@@ -10306,15 +10306,15 @@ async function projectNotice276(env,db,c,id,before,row,master){
 
 // Colecciones auxiliares leídas por rebuildCatalogs, sin editor de catálogo administrativo.
 const modularCatalogs276={
- lugares:{keys:[KEYS.eventos,KEYS.actividades],field:'lugares'},
- promos_categorias:{keys:[KEYS.promos],field:'categorias'},
- publicidad_prioridades:{keys:[KEYS.publicidad],field:'prioridades'}
+ lugares:{keys:[KEYS.eventos,KEYS.actividades],field:'lugares',idField:'lugar_id'},
+ promos_categorias:{keys:[KEYS.promos],field:'categorias',idField:'categoria_id'},
+ publicidad_prioridades:{keys:[KEYS.publicidad],field:'prioridades',idField:'prioridad_id'}
 };
 /** @param {GLDCachePort228} cache @param {any} input */
 async function modularNotice276(cache,input){
  const {id,row,collection}=input,stamp=sourceStamp119(input.version);
  const def=modularCatalogs276[/** @type {keyof typeof modularCatalogs276} */ (collection)];
- if(!def||!id||id.includes('/')||!stamp||row&&row.id&&row.id!==id)throw httpError('Cambio de catálogo inválido.',400);
+ if(!def||typeof id!=='string'||!id||id.includes('/')||!stamp||row!==null&&(!row||typeof row!=='object'||Array.isArray(row)||row.id&&row.id!==id||row[def.idField]&&row[def.idField]!==id))throw httpError('Cambio de catálogo inválido.',400);
  const admin=await cache.get(ADMIN_KEY2);
  if(!admin)throw httpError('Falta la base privada.',503);
  const metadata=noticeRevision276(admin,collection+'/'+id,stamp,row);
@@ -10323,9 +10323,9 @@ async function modularNotice276(cache,input){
  for(const key of def.keys){
   const packet=await cache.get(key);
   if(!Array.isArray(packet?.[def.field]))throw httpError('Falta el catálogo preparado.',503);
-  const rows=remove(packet[def.field],'id',id);
-  if(row&&active3(row))rows.push({...row,id});
-  if(!sameValueV1(rows,packet[def.field]))await cache.put(key,{...packet,updated_at,[def.field]:rows});
+  const oldRows=/** @type {GLDRecord228[]} */ (packet[def.field]);
+  const rows=row&&active3(row)?upsert(oldRows,def.idField,{...row,id,[def.idField]:id}):remove(oldRows,def.idField,id);
+  if(!sameValueV1(rows,oldRows))await cache.put(key,{...packet,updated_at,[def.field]:rows});
  }
  await cache.put(ADMIN_KEY2,{...admin,...metadata});
  return {applied:true};
@@ -10631,7 +10631,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
- const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,sourceStamp119(Reflect.get(e.options,'updateTime'))]))};
+ const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,sourceStamp119(Reflect.get(e.options,'updateTime'))||sourceStamp119(admin.catalog_deleted276?.['prestaciones/'+e.id])]))};
  const markedPending=entries.length?Boolean(syncFixed?.('catalog:prestaciones',true,scope276)):false;
  try{
   // El máximo de Firestore se aplica a cada commit, nunca al catálogo.
@@ -10725,7 +10725,7 @@ async function seedSearchTerms234({db,cache,items,syncFixed,report}){
   const patch={termino_id:id,nombre:name,tipo:kind,sinonimos:row.sinonimos,relacionados:row.relacionados,referencia_id:ref,activo:true,actualizado_en:new Date().toISOString()};
   pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
  }
- if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,'']))});admin=await invalidateSearchTerms245(cache,admin);}
+ if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,sourceStamp119(admin.catalog_deleted276?.['terminos_busqueda/'+p.id])]))});admin=await invalidateSearchTerms245(cache,admin);}
  const saved=[];
  for(let i=0;i<pending.length;i+=400){
   const batch=await db.commitPatches(pending.slice(i,i+400));
@@ -10794,7 +10794,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   let recoveredAdmin=null;
   if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap,ids:[id4],syncFixed});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current,!!recoveredAdmin);
-  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:sourceStamp119(Reflect.get(options,'updateTime'))}})):false;
+  const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:sourceStamp119(Reflect.get(options,'updateTime'))||sourceStamp119(admin.catalog_deleted276?.[def.collection+'/'+id4])}})):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
   let saved;
   try{
@@ -10978,7 +10978,7 @@ async function commercialRead267(cache,key,field){
  */
 async function commercialPatch254(db,cache,report,key,collection,id,packet,previous,syncFixed){
  const updateTime=commercialVersion267(previous);
- syncFixed?.(key,true);
+ syncFixed?.(key,true,{base276:{[key]:sourceStamp119(updateTime)||sourceStamp119(previous.source_deleted276)}});
  // Una operación interrumpida nunca deja una copia antigua como confirmada.
  await cache.put(key,{...previous,source_pending:true});
  const pendingAt=Date.now();
@@ -11008,9 +11008,20 @@ async function commercialNotice276(cache,change,syncFixed){
  const spec=commercialSpecs276().find(s=>s.collection===collection&&s.id===id);
  if(!spec||!stamp||row!==null&&(!row||typeof row!=='object'||Array.isArray(row)))throw httpError('Cambio comercial inválido.',400);
  const prior=await cache.get(spec.key),version=sourceStamp119(prior?.source_update_time),deleted=sourceStamp119(prior?.source_deleted276);
- if(stamp<version||stamp<=deleted||stamp===version&&row!==null&&!prior?.source_pending)return {applied:false};
+ if(stamp<version||stamp<deleted||row!==null&&stamp===deleted)return {applied:false};
+ const replay=row!==null?stamp===version:stamp===deleted;
+ if(replay){
+  // Una notificación anterior a una escritura incierta no confirma esa escritura.
+  if(prior?.source_pending===true||syncFixed(spec.key,false,{checkReplay276:true,noticeStamp276:stamp})!==true)return {applied:false};
+  // La revisión y la imagen ya confirmadas son la autoridad de la recuperación.
+  const packet=spec.normalize(prior);
+  const rows=await projectCommercialSettings267(cache,spec.key,packet);
+  syncFixed(spec.key,false,packet,rows);
+  return {applied:false};
+ }
  const packet=spec.normalize(row);
  if(!Number.isSafeInteger(packet.revision)||packet.revision<0)throw httpError('Revisión comercial inválida.',400);
+ syncFixed(spec.key,true,{base276:{[spec.key]:version||deleted}});
  const rows=await projectCommercialSettings267(cache,spec.key,packet);
  await cache.put(spec.key,{...packet,source_update_time:row?stamp:null,...(!row?{source_deleted276:stamp}:{})});
  syncFixed(spec.key,false,packet,rows);
@@ -19440,7 +19451,8 @@ class GldPublicCache119 {
     added=keys.every(k=>!pendingKeys.has(k));
     for(let i=0;i<keys.length;i++){
      const k=keys[i];
-     if(!pendingKeys.has(k)&&baseline&&Object.hasOwn(baseline,ids[i]))bases[k]=sourceStamp119(baseline[ids[i]]);
+     const identity=scopedIds?ids[i]:key;
+     if(!pendingKeys.has(k)&&baseline&&Object.hasOwn(baseline,identity))bases[k]=sourceStamp119(baseline[identity]);
      pendingKeys.add(k);
     }
    }else{
