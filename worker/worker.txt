@@ -13128,6 +13128,10 @@ class PrivateRoles192 {
    const edges=!row?[...PUBLICATION_RELATIONS267].filter(([child,[parent]])=>parent===c&&child!=='anunciantes_sedes').map(([child,[,field]])=>[child,field]):[];
    if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c))
     edges.push(['farmacias_ciclo_sedes',c==='anunciantes_sedes'?'sede_id':'ciclo_id']);
+   if(!row&&c==='suscriptores'){
+    if(!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
+    for(const member of ACCOUNT_MEMBERS267)edges.push([member,'suscriptor_id']);
+   }
    for(const [collection,field] of edges){
     this.requirePrivate267(collection);
     const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,id);
@@ -13161,7 +13165,6 @@ class PrivateRoles192 {
    if(c==='suscriptores'){
     if(row&&(body.credentialChanged||previous&&previous.mail!==row.mail||row.activo===false||row.suspendido_gh===true))
      await revokeSubscriberSessions(env,id);
-    if(!row&&!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
     await withAuthCacheV58(db,env).syncNotice276(id,row,previous?.mail,body.verifier);
    }
    if(c==='superadmins'){

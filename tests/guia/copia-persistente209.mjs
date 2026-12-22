@@ -411,6 +411,14 @@ try{
  await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,41,42));
  assert.equal((await privateChild()).sede_id,'SED-X');assert.equal((await projectedCycle()).participantes[0].sede_id,'SED-X');
  assert.deepEqual(allOperations.slice(externalStart),['DELETE','GET'].map(op=>({op,c:'farmacias_ciclo_sedes',id:'F-X'})),'Una sola baja y una comprobación excepcional tras respuesta perdida');
+ const favorite={id:'FV',suscriptor_id:'S',anunciante_id:'A'};
+ await notify('suscriptor_favoritos','FV',missing,snapshot(favorite,50,50));
+ seed('suscriptor_favoritos','FV',{...favorite,_version:new Date(instant(50).seconds*1000).toISOString().slice(0,19)+'.000000050Z'});
+ const beforeClose=allOperations.length;
+ await accountNotice(changed,missing);
+ await accountNotice(changed,missing);
+ assert.equal(rows.has('suscriptor_favoritos/FV'),false);
+ assert.deepEqual(allOperations.slice(beforeClose),[{op:'DELETE',c:'suscriptor_favoritos',id:'FV'}]);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}
