@@ -46,8 +46,9 @@ export async function relay(event,endpoint,secret,send=fetch){
   verifier={salt:salt.toString('hex'),digest:digest.toString('hex')};
  }
  for(const data of [old,row])if(data)delete data.clave;
+ const snapshot=after.exists?after:before;
  const body=JSON.stringify({sent:Date.now(),project:event.project,database:event.database,collection,id,
-  version:instant((after.exists?after:before).updateTime),before:old,row,verifier,...(credentialChanged?{credentialChanged}:{})});
+  version:instant(snapshot.updateTime),...(snapshot.createTime?{created:instant(snapshot.createTime)}:{}),before:old,row,verifier,...(credentialChanged?{credentialChanged}:{})});
  const size=Buffer.byteLength(body);
  if(size>2097152)throw Error('Aviso supera capacidad del receptor; no confirmado');
  const headers={'Content-Type':'application/json','Content-Length':String(size),'X-GLD-Signature':createHmac('sha256',secret).update(body).digest('hex')};
