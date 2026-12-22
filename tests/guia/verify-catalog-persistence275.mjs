@@ -102,6 +102,7 @@ globalThis.fetch=async(url,options={})=>{
 // Seed Firestore collections (bucle_magnetico exists in Firestore; virtual default 'wifi' does NOT exist in Firestore yet)
 seed('prestaciones','bucle_magnetico',{prestacion_id:'bucle_magnetico',nombre:'Bucle magnético',icono:'ear',activo:true,grupo:'Accesibilidad'});
 seed('categorias','CAT1',{categoria_id:'CAT1',nombre:'Gastronomía',activo:true});
+seed('categorias','CAT2',{categoria_id:'CAT2',nombre:'Indumentaria',activo:true});
 seed('segmentos','SEG1',{segmento_id:'SEG1',nombre:'Comercios',activo:true});
 seed('actividades_clave','ACT1',{actividad_id:'ACT1',nombre:'Panadería en fuente (drift)',activo:true});
 seed('funcionalidades','PUBLICIDAD',{funcionalidad_id:'PUBLICIDAD',nombre:'Publicidad',activo:true});
@@ -216,6 +217,10 @@ try{
  assert.equal(res.status,200,JSON.stringify(res.body));
  assert.equal(readsCount('categorias'),1);
  assert.equal(readsCount('segmentos'),0);
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert(!adminKv.catalog_complete267.includes('categorias'));
+ assert.equal(adminKv.catalog_source_versions267['categorias/CAT2'],undefined);
+ rows.delete('categorias/CAT2'); // retirar la divergencia externa antes del alta ordinaria
  const readsBeforeCat=readsCount();
  res=await req('POST','/superadmin/catalogs/categorias',{item:{categoria_id:'CAT2',nombre:'Indumentaria',activo:true}});
  assert.equal(res.status,200,JSON.stringify(res.body));

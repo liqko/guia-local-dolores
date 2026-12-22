@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 275               ║
-// ║     VERSIÓN 275 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
+// ║              GUÍA LOCAL DOLORES · WORKER 276               ║
+// ║     VERSIÓN 276 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '275';
+const WORKER_VERSION = '276';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -10190,11 +10190,11 @@ function catalogVirtualDefault275(collection,id){
  return (collection==='prestaciones'&&GLD_PRESTACIONES_DEFAULT200.some(row=>row.prestacion_id===id))||(collection==='funcionalidades'&&id==='EFEMERIDES');
 }
 /** @param {GLDRecord228} admin @param {string} collection @param {string} id @param {GLDRecord228|undefined} current */
-function catalogCondition267(admin,collection,id,current){
+function catalogCondition267(admin,collection,id,current,verified=false){
  const stamp=admin.catalog_source_versions267?.[collection+'/'+id];
  if(sourceStamp119(stamp)){if(!current)throw httpError('El identificador ya fue utilizado.',409);return {updateTime:stamp};}
  const virtual=catalogVirtualDefault275(collection,id);
- if(!current||virtual&&Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(collection))return {mustNotExist:true};
+ if(!current||virtual&&(verified||Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(collection)))return {mustNotExist:true};
  throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:'CATALOG_REVISION_MISSING'});
 }
 /** @param {GLDReport228|undefined} report @param {string} collection @param {string} id */
@@ -10248,22 +10248,34 @@ function confirmCatalogRevisions275({admin,report,collection,idField,sourceRows,
  return metadata;
 }
 /** Recuperación excepcional de revisiones para una sola colección administrativa, sin rebuildCatalogs ni cambios de datos.
- * @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDReadWriteCache231,admin:GLDRecord228,tipo:string,report:GLDReport228|undefined,reason:string}} options
+ * @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDReadWriteCache231,admin:GLDRecord228,tipo:string,report:GLDReport228|undefined,reason:string,ids:string[]}} options
  */
-async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason}){
+async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids}){
  const def=Object.hasOwn(defs,tipo)?defs[/** @type {keyof typeof defs} */ (tipo)]:null;
  if(!def||!Array.isArray(admin?.[tipo])||typeof db?.listCollection!=='function')throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:reason||'CATALOG_REVISION_MISSING'});
  const rows=await db.listCollection(def.collection);
  const funcRule=tipo==='funcionalidades'?(await cache.get(GLD_FUNC_KEY166))?.reglas?.EFEMERIDES:undefined;
  const project=tipo==='prestaciones'?(/** @type {GLDRecord228[]} */ list)=>gldPrestacionesCatalogo200(list):tipo==='terminos_busqueda'?(/** @type {GLDRecord228[]} */ list)=>searchTermsProjection245(list).full:tipo==='funcionalidades'?(/** @type {GLDRecord228[]} */ list)=>efemCatalog251(list,funcRule):undefined;
- const metadata=confirmCatalogRevisions275({
+ const check={
   admin,report,collection:def.collection,idField:def.idField,
   sourceRows:rows,priorRows:admin[tipo],projectSource:project,projectPrior:project,
   missingCode:'CATALOG_REVISION_MISSING',driftCode:'CATALOG_SOURCE_DRIFT',
   missingMessage:'La fuente no confirmó todas las revisiones del catálogo.',
   driftMessage:'La fuente y la copia del catálogo no coinciden. Utilizá la reconstrucción autorizada.'
- });
- return {...admin,...metadata};
+ };
+ try{return {...admin,...confirmCatalogRevisions275(check)};}
+ catch(error){
+  if(!report||!['CATALOG_SOURCE_DRIFT','CATALOG_REVISION_MISSING'].includes(String(/** @type {any} */ (error)?.code)))throw error;
+  // La lectura excepcional ya realizada no autoriza asociar sellos ajenos
+  // a filas locales divergentes. Conservar sólo los confirmados para este lote.
+  const wanted=new Set(ids),prefix=def.collection+'/';
+  const relevant=(/** @type {GLDRecord228} */ row)=>wanted.has(String(row?.id||'').trim())||wanted.has(String(row?.[def.idField]||'').trim());
+  const scoped=(/** @type {Record<string,string>} */ stamps)=>Object.fromEntries(Object.entries(stamps).filter(([key])=>!key.startsWith(prefix)||wanted.has(key.slice(prefix.length))));
+  report.source_versions119=scoped(report.source_versions119||{});
+  const versions=scoped(admin.catalog_source_versions267||{});
+  confirmCatalogRevisions275({...check,admin:{...admin,catalog_source_versions267:versions},sourceRows:rows.filter(relevant),priorRows:admin[tipo].filter(relevant)});
+  return {...admin,...catalogRevisionMetadata267(admin,report)};
+ }
 }
 /** @param {GLDRecord228} row */
 function mandatoryAssistanceDog234(row){
@@ -10304,10 +10316,10 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  if(!plans.length)return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
  const gap=catalogRevisionGap275(admin,'prestaciones',plans.map(({id,old})=>({id,current:old})));
  let recoveredAdmin=null;
- if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:'prestaciones',report,reason:gap});admin=recoveredAdmin;}
+ if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:'prestaciones',report,reason:gap,ids:plans.map(plan=>plan.id)});admin=recoveredAdmin;}
  // La precondición procede de la copia confirmada; no hay batchGet ordinario.
  const entries=plans.map(({id,old,next})=>{
-  const options=catalogCondition267(admin,'prestaciones',id,old);
+  const options=catalogCondition267(admin,'prestaciones',id,old,!!recoveredAdmin);
   const before=options.mustNotExist?null:old;
   return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
@@ -10472,8 +10484,8 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   }
   const gap=catalogRevisionGap275(admin,def.collection,[{id:id4,current}]);
   let recoveredAdmin=null;
-  if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap});admin=recoveredAdmin;}
-  const options=catalogCondition267(admin,def.collection,id4,current);
+  if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap,ids:[id4]});admin=recoveredAdmin;}
+  const options=catalogCondition267(admin,def.collection,id4,current,!!recoveredAdmin);
   const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true)):false;
   if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
   let saved;
