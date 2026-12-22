@@ -355,7 +355,14 @@ try{
  assert.equal(cities()[0].revision,3);
  assert.equal(calls.length,originalCalls);
 
- console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
+ const auxiliary=(document,data,n=4)=>relay({document,database:'(default)',project:'test',data:{before:absent,after:{...snapshot(n),data:()=>data}}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await auxiliary('planes_precios/CATALOGO',fixed.precios);
+ assert.equal(JSON.parse(values.get('catalogs:planes-prices:v1')).revision,1);
+ for(const key of ['eventos','actividades'])values.set('catalogs:'+key+':v1',JSON.stringify({lugares:[]}));
+ await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
+ for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares[0].nombre,'Dolores');
+ assert.equal(calls.length,originalCalls);
+ console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;
 }

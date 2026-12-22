@@ -12,7 +12,7 @@ const collections=[
  'evento_programacion','actividad_horarios','anunciantes','anunciantes_sedes','efemerides_bis','publicidades',
  'publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante',
  'farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','anunciantes_administracion',
- 'solicitudes_soporte','solicitudes_soporte_mensajes','paises','provincias','ciudades'
+ 'lugares','promos_categorias','publicidad_prioridades','publicidad_espera','solicitudes_soporte','solicitudes_soporte_mensajes','paises','provincias','ciudades'
 ];
-export const changes=Object.fromEntries(collections.map(c=>[c.replaceAll('_',''),
- onDocumentWritten({document:c+'/{id}',retry:true,secrets:[secret]},event=>relay(event,destination.value(),secret.value()))]));
+export const changes=Object.fromEntries([...collections.map(c=>c+'/{id}'),'planes_precios/CATALOGO','configuracion_plataforma/FUNCIONALIDADES','configuracion_plataforma/COEFICIENTES_COMERCIALES','configuracion_plataforma/PUBLICIDAD_COMPROMISOS'].map(path=>[path.replace(/[^a-zA-Z0-9]/g,''),
+ onDocumentWritten({document:path,retry:true,secrets:[secret]},event=>relay(event,destination.value(),secret.value()))]));
