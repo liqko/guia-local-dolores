@@ -11104,7 +11104,7 @@ async function gldRutaPreciosAdmin162(ctx){
    const packet=cache.catalogAction245?await cache.catalogAction245('read-prices',{}):await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');
    return json({success:true,revision:packet.revision,precios:packet.precios,source:'commercial-current'});
   }
-  const fixed=await ghConfirmedFixed195(env);
+  const fixed=await ghConfirmedFixed195(env,false,[GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'catalog:funcionalidades']);
   const packet=fixed.precios;
   if(!packet?.precios||!Number.isSafeInteger(packet.revision))throw httpError('La edición privada no contiene precios confirmados.',503);
   return json({success:true,revision:packet.revision,precios:packet.precios,servicios_comerciales:services256(fixed.reglas?.reglas,packet.precios),reglas:functionalRulesView258(fixed.reglas),cobertura_publicidad_destinos:fixed.cobertura_publicidad_destinos,source:'private-current'});
@@ -11416,7 +11416,7 @@ async function gldFuncEndpoint166(ctx){
  if(!auth.ok)return json({success:false,message:auth.message},401);
  if(request.method==='GET'){
   if(!commercialPermission155(auth,'consultar'))return json({success:false,message:'Permiso insuficiente'},403);
-  const p=(await ghConfirmedFixed195(env)).reglas;
+  const p=(await ghConfirmedFixed195(env,false,[GLD_FUNC_KEY166,'catalog:funcionalidades'])).reglas;
   if(!p?.reglas)throw httpError('Catálogo comercial todavía no preparado.',503);
   return json({success:true,...functionalRulesView258(p),source:'private-current'});
  }
@@ -11853,7 +11853,7 @@ async function gldCoefAdmin173(ctx){
  if(path==='/superadmin/sales/coefficients'){
   if(!principal)return json({success:false,message:'Solo Gran Hermano principal administra coeficientes.'},403);
   if(request.method==='GET'){
-   const fixed=await ghConfirmedFixed195(env);
+   const fixed=await ghConfirmedFixed195(env,false,[GLD_COEF_KEY173,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'catalog:funcionalidades']);
    const coef=fixed.coeficientes;
    if(!coef||!Number.isSafeInteger(coef.revision))throw httpError('Los coeficientes no están incluidos en la edición privada confirmada.',503);
    const packet=coefficientPacket256(coef);
@@ -13504,6 +13504,13 @@ async function routeAdminV9(ctx) {
     if (!auth.ok) return json({ success: false, message: auth.message }, 401);
     if(!isTopAdmin2(auth))return json({success:false,message:'Catálogo reservado al principal.'},403);
     const type=decodeURIComponent(m[1]),cityId=text80(url.searchParams.get("ciudad_id"));
+    if(url.searchParams.get('confirmado')==='1'&&GH_FIXED_CATALOGS169.includes(type)){
+     const fixed=await ghConfirmedFixed195(env,false,['catalog:'+type,...(type==='funcionalidades'?[GLD_FUNC_KEY166]:[])]);
+     const rows=fixed.catalogos?.[type];
+     if(!Array.isArray(rows))throw httpError('La copia confirmada de este catálogo no está disponible.',503);
+     const results=type==='prestaciones'?gldPrestacionesCatalogo200(rows):sortRows(rows);
+     return json({success:true,tipo:type,results,source:'private-current',...(type==='niveles_anunciante'?{vigencia_reglas:advertiserValidityRules155(rows)}:{})});
+    }
     const result=await listAdminCatalogV2({cache,tipo:type,cityId});
     return json(result);
   }
@@ -17238,11 +17245,16 @@ function availablePrivateEdition232(read){
  return read?.preparado?read:{preparado:false,results:null};
 }
 /** @param {GLDActorEnvironment231} env */
-/** @param {any} packet @param {GLDActorEnvironment231} env */
-async function ghFixedFromEdition267(packet,env,withTerritory=false){
+/** @param {any} packet @param {GLDActorEnvironment231} env @param {boolean} withTerritory @param {string[]} scopes */
+async function ghFixedFromEdition267(packet,env,withTerritory=false,scopes=[]){
  const fixed=packet?.admin?.fixed;
  if(!packet?.preparado||fixed?.version!==169)throw httpError('La copia privada confirmada de configuración no está disponible.',503);
- if(Array.isArray(fixed.pending267)&&fixed.pending267.length)throw httpError('Hay una actualización privada pendiente de confirmar. Utilizá la recuperación autorizada.',503);
+ // El paquete agregado y los contratos conservan su barrera completa.
+ // Una consulta administrativa puntual sólo depende de sus propios ámbitos.
+ const pending=Array.isArray(fixed.pending267)?fixed.pending267:[];
+ const known=[GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,GLD_COEF_KEY173,...GH_FIXED_CATALOGS169.map(tipo=>'catalog:'+tipo)];
+ const conflicts=(/** @type {unknown} */ key)=>typeof key!=='string'||!known.some(scope=>key===scope||key.startsWith(scope+'/'))||!scopes.length||scopes.some(scope=>key===scope||key.startsWith(scope+'/'));
+ if(pending.some(conflicts))throw httpError('Hay una actualización privada pendiente de confirmar en esta configuración. Utilizá la recuperación autorizada.',503);
  // Una edición histórica íntegra sigue siendo legible. El ingreso no reconstruye catálogos.
  if(!Number.isSafeInteger(fixed.private_generation267)&&(!fixed.catalogos||!fixed.reglas?.reglas||!fixed.precios?.precios||!fixed.coeficientes))throw httpError('La configuración privada requiere recuperación autorizada.',503);
  const current=fixed;
@@ -17251,8 +17263,9 @@ async function ghFixedFromEdition267(packet,env,withTerritory=false){
  if(!Array.isArray(territory?.ciudades))throw httpError('La copia territorial comercial no está preparada.',503);
  return {...current,territorio_comercial260:territory.ciudades};
 }
-async function ghConfirmedFixed195(env,withTerritory=false){
- return ghFixedFromEdition267(availablePrivateEdition232(await dailySubscribers195(env,'read-fixed',undefined,{territory:withTerritory})),env,withTerritory);
+/** @param {GLDActorEnvironment231} env @param {boolean} withTerritory @param {string[]} scopes */
+async function ghConfirmedFixed195(env,withTerritory=false,scopes=[]){
+ return ghFixedFromEdition267(availablePrivateEdition232(await dailySubscribers195(env,'read-fixed',undefined,{territory:withTerritory})),env,withTerritory,scopes);
 }
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
