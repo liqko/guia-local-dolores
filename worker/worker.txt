@@ -67,7 +67,7 @@ const WORKER_VERSION = '276';
 /** @typedef {(value:unknown)=>unknown} GLDCanonicalValue228 */
 /** @typedef {{key?:string,observation?:{execution_id?:string},origin_request_id?:string,aid?:string}} GLDBusinessObservation231 */
 /** @typedef {GLDKvTextStore231 & {list?:(options:{prefix:string,limit?:number,cursor?:string})=>Promise<{keys:{name:string}[],list_complete:boolean,cursor?:string}>}} GLDKvNamespace231 */
-/** @typedef {GLDLocalCommerceEnv231 & {__gldGuideActor132?:GLDLocalCommerceActor231 & Pick<GldPublicCache119,'beginGuide132'>,__gldBusinessActor143?:GLDLocalCommerceActor231 & Pick<GldPublicCache119,'beginBusiness143'>,GLD_CACHE_KV?:GLDKvNamespace231,__gldCatalogScope126?:object}} GLDRequestEnvironment231 */
+/** @typedef {GLDLocalCommerceEnv231 & {__gldGuideActor132?:GLDLocalCommerceActor231 & Pick<GldPublicCache119,'beginGuide132'|'confirmGuideRoot276'>,__gldBusinessActor143?:GLDLocalCommerceActor231 & Pick<GldPublicCache119,'beginBusiness143'>,GLD_CACHE_KV?:GLDKvNamespace231,__gldCatalogScope126?:object}} GLDRequestEnvironment231 */
 /** @typedef {{waitUntil:(work:Promise<unknown>)=>void}} GLDExecutionContext231 */
 /** @typedef {string | Uint8Array | number[]} GLDBase64Input228 */
 /** @typedef {{nullValue:null}|{stringValue:string}|{booleanValue:boolean}|{integerValue:string}|{doubleValue:number}|{arrayValue:{values:GLDFirestoreValue228[]}}|{mapValue:{fields:Record<string,GLDFirestoreValue228>}}} GLDFirestoreValue228 */
@@ -21487,7 +21487,8 @@ GldPublicCache119.prototype.beginGuide132=async function(entries){
 GldPublicCache119.prototype.confirmGuideRoot276=async function(id,doc,env){
  const job=await this.guideJob132(),journal=this.guideState132;
  const ref=job?.references.find(x=>x.collection==='anunciantes'&&x.id===String(id));
- const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.['anunciantes/'+id]);
+ const report=env.__gldRequestReport119;
+ const stamp=sourceStamp119(report&&exactProfile267.get(report)?.['anunciantes/'+id]);
  if(!ref||!journal||!doc||String(doc.id||doc.anunciante_id)!==String(id)||!stamp||Object.hasOwn(doc,'clave'))return;
  // Evitar ampliar el límite ya aprobado del diario, ni guardar credenciales.
  const confirmed={doc:structuredClone(doc),updateTime:stamp};
@@ -21544,7 +21545,13 @@ GldPublicCache119.prototype.repairGuide132=async function(){
     const stored=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
     const detail=stored?JSON.parse(stored.value):null;
     const revision=sourceStamp119(detail?.source267?.['anunciantes/'+ref.id]);
-    version=revision>ref.confirmed276.updateTime&&detail?.anunciante?{doc:detail.anunciante,updateTime:revision}:ref.confirmed276;
+    const storedMaster=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
+    const master=storedMaster?JSON.parse(storedMaster.value):null;
+    const token=String(master?.noticeCursor276?.token||'');
+    // Una baja posterior prevalece aun si el detalle anterior sigue archivado.
+    if(token.endsWith('Z')&&token>=ref.confirmed276.updateTime+'W'&&master?.success===false){
+     version={doc:null,updateTime:sourceStamp119(token.slice(0,-1))};
+    }else version=revision>ref.confirmed276.updateTime&&detail?.anunciante?{doc:detail.anunciante,updateTime:revision}:ref.confirmed276;
    }else version=ref.collection==='anunciantes'?await source.getVersioned(ref.collection,ref.id):await roleActor192(env,{kind:'version267',collection:ref.collection,id:ref.id});
    const row=version.doc;
    noteSource119(env,ref.collection,ref.id,row,version.updateTime);
