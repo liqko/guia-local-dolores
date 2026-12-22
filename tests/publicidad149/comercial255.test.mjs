@@ -75,6 +75,18 @@ test('Dos cierres sobre la misma revisión sólo comprometen una vez',async()=>{
  assert.notEqual((await cache.catalogAction245('inventory',{})).updateTime,inventory.updateTime);
  assert.deepEqual(counts(),[2,2]);sql.close();
 });
+test('Espera confirmada recupera el recibo sin releer ni repetir un guardado tras una interrupción SQL',async()=>{
+ const ctx=await coordinator267(),{cache,sql,counts}=ctx;
+ const id='1'.repeat(64),revision=(await cache.catalogAction245('inventory',{})).updateTime;
+ sql.exec("CREATE TRIGGER fail_wait BEFORE INSERT ON private_commerce267 WHEN NEW.id='"+id+"' BEGIN SELECT RAISE(ABORT,'interrupción SQL'); END");
+ await assert.rejects(cache.catalogAction245('wait-add',{id,revision,data:{estado:'PENDIENTE'}}),/interrupción SQL/);
+ assert.deepEqual(counts(),[2,1]);
+ sql.exec('DROP TRIGGER fail_wait');
+ await ctx.recover();
+ assert.equal((await cache.catalogAction245('wait-list',{}))[0].id,id);
+ assert.deepEqual(counts(),[2,1]);
+ sql.close();
+});
 test('Espera voluntaria sin reserva, sin duplicados y sin consulta ajena',async()=>{
  w.fixture255(fixed,[{disponible:false,seccion:'GUIA'}]);
  const ctx={env:{},...await coordinator267()}, {records,cache,counts,sql}=ctx;
