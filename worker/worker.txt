@@ -87,7 +87,7 @@ const WORKER_VERSION = '276';
 /** @typedef {{module:string,operation:string,rows_read:number|null,rows_written:number|null,legacy_gets:number|null,status:number|null,reads?:unknown}} GLDPublicStoreOperation231 */
 /** @typedef {{calls:number,rows_read:number,rows_written:number,legacy_gets:number,legacy_lists:number,components?:GLDPublicStoreOperation231[]}} GLDPublicStoreMetrics231 */
 /** @typedef {{calls:number,rows_read:number,rows_written:number,failures:number,unreported:number}} GLDHostingCoordCounters231 */
-/** @typedef {{operations:Record<string,GLDOperationCounter228>,kv?:GLDKvCounter228,source_versions119?:Record<string,string>,source_parents119?:Record<string,string>,authorityCutoffs?:Record<string,number>,action_store138?:GLDStoreCounter228,commerce_store209?:GLDStoreCounter228 & {kv?:{get_calls:number,put_calls:number,delete_calls:number,list_calls:number}},gh_detail_store204?:GLDGhCounter228,private_favorites_store?:GLDStoreCounter228,consumption?:ReturnType<typeof consumption136>,error?:string,source?:string,publication_cutoff232?:number,publication_revision232?:number,publication_hosting_status232?:number|null,action?:string,cache_checks?:object[],public_blocked?:number,prepared?:number,total?:number|null,advertiser_id?:string,origin_request_id?:string,child_request_id?:string,execution_id?:string,aud_claim?:string,cloudflare_ray?:string,totals?:GLDObservationTotals231,message?:string,cache_optimization?:{reads_reused:number,lists_reused:number,writes_unchanged:number,catalogs_reused:number,login_records_reused?:number},database_reuse?:{get:number,versioned:number,queries:number},public_store?:GLDPublicStoreMetrics231,public_cache_backend?:'legacy-kv'|'coordinated-sqlite',public_actor_reads_reused?:number,publication_recovery?:{attempted:number,recovered:number,pending:number},admin_store126?:GLDStoreCounter228,auth_store201?:GLDStoreCounter228,hosting_coord223?:GLDHostingCoordCounters231,private_daily195?:{status:'committed'|'pending'|'staged',cutoff:number,reason?:'PRIVATE_EDITION_COMMIT_FAILED'|'PRIVATE_EDITION_PREPARE_FAILED'}}} GLDReport228 */
+/** @typedef {{operations:Record<string,GLDOperationCounter228>,kv?:GLDKvCounter228,source_versions119?:Record<string,string>,source_parents119?:Record<string,string>,internal276?:boolean,authorityCutoffs?:Record<string,number>,action_store138?:GLDStoreCounter228,commerce_store209?:GLDStoreCounter228 & {kv?:{get_calls:number,put_calls:number,delete_calls:number,list_calls:number}},gh_detail_store204?:GLDGhCounter228,private_favorites_store?:GLDStoreCounter228,consumption?:ReturnType<typeof consumption136>,error?:string,source?:string,publication_cutoff232?:number,publication_revision232?:number,publication_hosting_status232?:number|null,action?:string,cache_checks?:object[],public_blocked?:number,prepared?:number,total?:number|null,advertiser_id?:string,origin_request_id?:string,child_request_id?:string,execution_id?:string,aud_claim?:string,cloudflare_ray?:string,totals?:GLDObservationTotals231,message?:string,cache_optimization?:{reads_reused:number,lists_reused:number,writes_unchanged:number,catalogs_reused:number,login_records_reused?:number},database_reuse?:{get:number,versioned:number,queries:number},public_store?:GLDPublicStoreMetrics231,public_cache_backend?:'legacy-kv'|'coordinated-sqlite',public_actor_reads_reused?:number,publication_recovery?:{attempted:number,recovered:number,pending:number},admin_store126?:GLDStoreCounter228,auth_store201?:GLDStoreCounter228,hosting_coord223?:GLDHostingCoordCounters231,private_daily195?:{status:'committed'|'pending'|'staged',cutoff:number,reason?:'PRIVATE_EDITION_COMMIT_FAILED'|'PRIVATE_EDITION_PREPARE_FAILED'}}} GLDReport228 */
 /** @typedef {GLDReport228 & {event:string,worker_version:string,request_id:string,started_at:string,path:string,method:string,status:number}} GLDHttpReport228 */
 /** @typedef {{importe:number|null,publico:boolean,descuento_porcentaje:number|null,descuento_texto:string}} GLDPriceRow228 */
 /** @typedef {{nombre:string,descripcion:string,asociacion_tipo:'nivel'|'funcionalidad',asociacion_id:string,niveles_habilitados?:number[],importe:number|null,descuento_porcentaje:number|null,descuento_texto:string,modalidad_cobro:string,activo:boolean}} GLDAdditionalPrice228 */
@@ -10354,7 +10354,7 @@ function mergeNoticeReport276(target,source,journal){
   if(source.cache_checks?.length)(target.cache_checks??=[]).push(...source.cache_checks);
  }
  const stats=target.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
- stats.calls++;
+ stats.calls+=journal?.calls??1;
  stats.rows_read+=journal?.rows_read??0;stats.rows_written+=journal?.rows_written??0;
  (stats.components??=[]).push({module:'notice-inbox276',operation:'journal',rows_read:journal?.rows_read??null,rows_written:journal?.rows_written??null,legacy_gets:0,status:null});
 }
@@ -10441,11 +10441,12 @@ async function noticeInboxAlarm276(actor){
  // Mantener una alarma incluso si una ejecución termina abruptamente.
  await actor.state.storage.setAlarm(Date.now()+60000);
  const jobs=actor.query("SELECT j.job,j.entity,j.token,j.attempts FROM notice_jobs276 j WHERE j.retry_at<=? AND NOT EXISTS(SELECT 1 FROM notice_jobs276 p WHERE p.entity=j.entity AND p.token<j.token) ORDER BY j.retry_at,j.job LIMIT 8",Date.now());
+ const prelude={...actor.metrics};
  let measured={...actor.metrics};
  for(const job of jobs){
   const outcome=await noticeInboxRun276(actor,job);
   const report=/** @type {GLDHttpReport228} */ ({event:'gld_notice_recovery276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/firestore-notice',method:'ALARM',status:outcome.status,operations:{}});
-  const delta={rows_read:actor.metrics.rows_read-measured.rows_read,rows_written:actor.metrics.rows_written-measured.rows_written};
+  const delta={calls:0,rows_read:actor.metrics.rows_read-measured.rows_read,rows_written:actor.metrics.rows_written-measured.rows_written};
   // Contabilizar el diario además de las derivaciones, sin duplicar el lote.
   mergeNoticeReport276(report,outcome.report,delta);
   measured={...actor.metrics};
@@ -10453,6 +10454,11 @@ async function noticeInboxAlarm276(actor){
   console.log(JSON.stringify(finishObservationV42(report)));
  }
  await noticeInboxSchedule276(actor);
+ // La alarma del lote se factura una vez, no una vez por aviso procesado.
+ const overhead=/** @type {GLDHttpReport228} */ ({event:'gld_notice_alarm276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/firestore-notice/alarm',method:'ALARM',status:200,operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}});
+ mergeNoticeReport276(overhead,null,{calls:1,rows_read:prelude.rows_read+actor.metrics.rows_read-measured.rows_read,rows_written:prelude.rows_written+actor.metrics.rows_written-measured.rows_written});
+ overhead.consumption=consumption136(overhead);
+ console.log(JSON.stringify(finishObservationV42(overhead)));
 }
 
 /** Consulta explícita de Estado del sistema. No prepara ni repara fuentes.
@@ -21599,7 +21605,7 @@ function consumptionBase136(report){
  const count=(obj,key)=>obj?obj[key]??null:0;
  return {schema:136,request_id:report.request_id,version:report.worker_version,
   firestore:{read_calls:totals.read_calls,documents_returned:totals.documents_returned,write_calls:totals.write_calls,delete_calls:totals.delete_calls,write_responses:Math.max(0,totals.write_calls-writeFailures),delete_responses:Math.max(0,totals.delete_calls-deleteFailures),write_failures:writeFailures,delete_failures:deleteFailures,billed_reads:totals.read_calls?null:0,billed_writes:totals.write_calls?null:0,billed_deletes:totals.delete_calls?null:0,failures:totals.failures},
-  cloudflare:{worker_requests:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written'),alarm_set_calls:adminStore?.alarm_set_calls??0,alarm_cancel_calls:adminStore?.alarm_cancel_calls??0},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
+  cloudflare:{worker_requests:report.internal276||['ALARM','RECOVER','REPLAY'].includes(report.method)?0:1,kv:{get_calls:kv?.get_calls??null,put_calls:kv?.put_calls??null,delete_calls:kv?.delete_calls??null,list_calls:kv?.list_calls??null,failures:kv?.failures??null},public_store:{calls:count(publicStore,'calls'),reads_reused:report.public_actor_reads_reused||0,rows_read:count(publicStore,'rows_read'),rows_written:count(publicStore,'rows_written'),legacy_gets:count(publicStore,'legacy_gets'),legacy_lists:count(publicStore,'legacy_lists'),components:publicStore?.components??[]},admin_store:{calls:count(adminStore,'calls'),rows_read:count(adminStore,'rows_read'),rows_written:count(adminStore,'rows_written'),alarm_set_calls:adminStore?.alarm_set_calls??0,alarm_cancel_calls:adminStore?.alarm_cancel_calls??0},auth_store:{calls:count(authStore,'calls'),rows_read:count(authStore,'rows_read'),rows_written:count(authStore,'rows_written'),failures:count(authStore,'failures')},cpu_ms:null,do_duration_gbs:null,storage_bytes:null},
   coverage:{status:'INCOMPLETO',missing:[...absent,'worker-cpu','durable-object-billed-duration','persistent-storage-size','browser-preflight-and-external-assets'],operation_counters:absent.length?'INCOMPLETO':'REGISTRADOS',scope:'This HTTP response; not the entire browser action or the account invoice.'}};
 }
 
@@ -22032,6 +22038,7 @@ var app_main_v35_default = {
     /** @type {GLDHttpReport228} */
     const report={event:'gld_firestore_observation',worker_version:WORKER_VERSION,started_at:new Date().toISOString(),status:500,request_id:crypto.randomUUID(),method:request.method,path:observationPathV41(clean(new URL(request.url).pathname)),operations:{}};
     observationLink214(request,report,env.__gldBusinessActor143?.businessCommand143);
+    report.internal276=!!(env.__gldGuideActor132||env.__gldBusinessActor143);
     const endpoint=new URL(request.url);
     const visibilityBatch=request.method==='GET'&&report.path==='/guide'&&endpoint.searchParams.get('vista')==='visibilidad-lote';
     const distributionRead=Number(WORKER_VERSION)>=232&&request.method==='GET'&&
