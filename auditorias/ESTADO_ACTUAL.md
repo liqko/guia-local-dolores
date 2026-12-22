@@ -1,3 +1,41 @@
+## 22/12/2026 — PR #188 · Worker 276 · revisión abierta
+
+**Continuidad.** [Cambios desde 36f76226](https://github.com/liqko/guia-local-dolores/compare/36f76226...566fd7d) en la misma rama. Se conservan los 89 commits sobre main c5e7dec2 y se agregan 11 bloques de código y pruebas. Worker 725b58d6dba70ab712f5e46924d565d3d2a4b1a7. Sin integración, instalación, publicación, activación ni acceso directo a Firestore. Última versión instalada documentada 275. #170 excluido. Traspasos de Paso 4 consultados sin modificar expedientes ajenos.
+
+**Respaldo y restauración.** 8acf42a, 1ef5ccf, 8166fbf, 38142a7 y 3df2812 extienden AES-GCM y HKDF del maestro y detalle a partes de GH, registros de publicaciones, relaciones, soporte, inventario, espera, cabecera diaria, directorio, anunciantes, revisiones y recientes. El recorrido histórico avanza con cursores sobre SQLite, hasta 32 filas por paso y lotes de hasta ocho respaldos. Las bajas invalidan la elegibilidad local. Pruebas con pérdidas locales, reinicio y recuperación selectiva de fijo, inventario y participante de farmacia. Paquete alterado rechazado con 503, sin insertar la fila. Tras borrar el vínculo y quitar la marca de baja en el ensayo, el respaldo anterior no repuso al participante. El manifiesto vigente y la autoridad local son necesarios. No se reconstruyen permisos a partir de una copia antigua.
+
+**Guardados y recuperación.** b9aea80 y 0dc3a3e incorporan diario comercial por clave, alarma y recibos confirmados. En precio, respuesta perdida produjo PATCH y una comprobación GET excepcional. Fallo SQL posterior al recibo produjo sólo PATCH. Espera recuperó el recibo tras fallo SQL. Se retiraron botón, manejador y acción de «Completar datos comerciales faltantes». La preparación sigue a la migración privada y usa el coordinador comercial. La prueba 256 de inventario sin documento previo ejecutó dos preparaciones y confirmó un listado y una creación condicionada, conservando derechos comprados e históricos. Se conservan las operaciones autorizadas de publicación y los cortes de 01 y 13 h. La prueba de Prestaciones incorpora la dependencia del diario sin alterar las condiciones de concurrencia. La divergencia real no se verificó en producción.
+
+**Bajas.** bbb6548, 251b2d0 y 566fd7d aplican revisiones de origen a programación, horarios, segmentación, medios, vínculos de farmacia y pertenencias de cuenta según recorrido. La baja de sede con respuesta perdida, reinicio y reentrega realizó un DELETE y un GET excepcional. Se rechazó el hijo de la generación anterior tras recrear la sede. La baja externa duplicada de suscriptor revocó acceso antes de procesar dependencias y produjo una única eliminación del favorito en el doble. Se conserva el historial de cupos.
+
+### Consumos locales y estimaciones brutas
+
+Muestra de desarrollo del 22/12 entre las 20:05 y 20:10 UTC, Node 24, dobles de origen, KV y actores con SQLite. Se combinaron verify-catalog-persistence275 y copia-persistente209, esta última con el caso de cuenta de 566fd7d. Se midieron 45 recepciones, 19 482 bytes de entrada y 912 de salida de cuerpos, 188,523 ms acumulados y 195 157 µs de CPU del proceso local. Las llamadas al doble de Firestore no certifican documentos facturados. Las filas SQL son contadores instrumentados. El GET de recepción correspondió a confirmación incierta. Reapertura preparada de ficha sin lecturas de origen.
+
+ae504e0 y scripts/consumos276.mjs separan intentos, alarmas, reentregas y E/S privada. Las filas de respaldo incluyen operaciones directas de actores y pueden estar comprendidas en otras filas. **No sumar** los desgloses. Una lectura de respaldo puede ser rechazada. No equivale a una restauración completa. El guion indica sin atribución.
+
+| Operación | Intentos | Firestore L/E/B | Worker | KV GET/PUT/DELETE/LIST | Bytes KV | DO/SQL leídas/escritas | USD/intento | USD/día | USD/mes |
+|---|---:|---|---:|---|---:|---|---:|---:|---:|
+| respaldo gh | 50 | —/—/— | — | —/50/—/— | 195677 | — | 0.000005000 | 0.005000 | 0.15000 |
+| recepción | 45 | 1/0/2 | 45 | 49/70/9/0 | — | 174/293/359 | 0.000018209 | 0.018209 | 0.54626 |
+| respaldo record | 24 | —/—/— | — | —/24/—/— | 6425 | — | 0.000005000 | 0.005000 | 0.15000 |
+| reintento interno | 2 | 0/0/0 | 0 | 4/3/1/0 | — | 2/6/9 | 0.000015653 | 0.015653 | 0.46959 |
+| alarma | 2 | 0/0/0 | 0 | 0/0/0/0 | — | 2/4/0 | 0.000000152 | 0.000152 | 0.00456 |
+| lectura de respaldo gh | 3 | —/—/— | — | 3/—/—/— | 21487 | — | 0.000000500 | 0.000500 | 0.01500 |
+| respaldo detail | 14 | —/—/— | — | —/14/—/— | 35097 | — | 0.000005000 | 0.005000 | 0.15000 |
+| respaldo master | 20 | —/—/— | — | —/20/—/— | 55131 | — | 0.000005000 | 0.005000 | 0.15000 |
+| lectura de respaldo record | 2 | —/—/— | — | 2/—/—/— | 421 | — | 0.000000500 | 0.000500 | 0.01500 |
+| lectura de respaldo master | 3 | —/—/— | — | 3/—/—/— | 10090 | — | 0.000000500 | 0.000500 | 0.01500 |
+| alarma comercial e índices | 8 | 1/0/0 | 0 | 2/23/2/0 | — | 8/52/31 | 0.000019856 | 0.019856 | 0.59569 |
+
+**Supuestos.** Subtotales por intento a partir de contadores × USD por millón, sin descontar cuotas. Firestore lectura 0,60, escritura 1,80, baja 0,20. Worker 0,30, DO 0,15, SQLite lectura 0,001 y escritura 1. KV GET 0,50 y PUT/DELETE/LIST 5. Cada escenario diario supone 1 000 intentos de esa clase y el mensual 30 000. Sin medir en proveedor la CPU facturable, GB·s, almacenamiento, transferencia, entrega Eventarc, ejecución regional del emisor ni distribución efectiva de reintentos. El emisor registra identidad de evento resumida, intento, bytes, CPU y tiempo. No extrapolar la CPU de Node a producción ni usar estos subtotales como factura integral.
+
+**Pruebas por bloque.** Pasaron copia-persistente209, verify-sales-recovery267, verify-catalog-persistence275, estado-sistema (9), comercial255 (42), suscriptores-diario195 (53) y publicación (25). En roles-cache192 se corrigió el contador SQL y se revalidó el caso afectado, con tres omisiones preexistentes. [Control integral de 3df2812](https://github.com/liqko/guia-local-dolores/actions/runs/51157262442) aprobado en los cinco grupos y [auditoría](https://github.com/liqko/guia-local-dolores/actions/runs/51157262355) aprobada.
+
+**CI del código 566fd7d.** [Control integral](https://github.com/liqko/guia-local-dolores/actions/runs/51157960057) y [auditoría](https://github.com/liqko/guia-local-dolores/actions/runs/51157960406) aprobados, incluidos navegador y resultado obligatorio. Aprobados diagnóstico del Worker, contrato de publicación, copia por ciudad y auditoría de caché. Medición productiva omitida.
+
+**Pendientes para el doble control.** No se acredita cobertura exhaustiva de pérdida de cada almacén, manifiestos y permisos, ni equivalencia de la inicialización comercial con origen totalmente ausente. Falta verificar todos los guardados inciertos frente a ediciones posteriores y la recuperación de cada derivación. La baja externa de anunciante no resuelve íntegramente sedes, publicaciones y vínculos. Faltan comprobar territorio, referencias divergentes dentro de un mismo grupo y recreaciones concurrentes. No se autoriza inferir bajas de históricos, derechos o registros compartidos a partir de la sola ausencia de un padre. Quedan pendientes costo integral y comprobación efectiva en producción después de autorización. El PR sigue abierto.
+
 ## 22/12/2026 — PR #187 · Actividades de Anunciante: publicación selectiva confirmada
 
 - **Integración.** [PR #187](https://github.com/liqko/guia-local-dolores/pull/187), candidato `f651a56b`, integrado sobre `main` vigente mediante `550e6f242519418572b12c4856d69e112747f47a`. Árbol idéntico al candidato aprobado; sin conflictos.
@@ -5,7 +43,7 @@
 - **Validación.** Control integral, contrato transversal y auditoría del candidato aprobados, incluyendo navegador en escritorio y móvil (390 y 320 px), temas claro y oscuro, y representación de cupos ilimitados. El control obligatorio previo al despliegue y la comprobación productiva automática de Carcasa y Eventos también aprobaron. No se lanzaron suites duplicadas manualmente.
 - **Alcance de la verificación productiva.** Publicación confirmada por Hosting y hashes preservados de la edición activa. El conector de navegador disponible sólo permite leer la pestaña autenticada ya abierta, que conserva la edición anterior; no permite recargarla ni cambiar tema o viewport. Por tanto, la comprobación visual de Actividades en una sesión autenticada recargada de producción no está acreditada. No confundir publicación efectiva y pruebas de candidato con esa comprobación funcional.
 
-## 22/12/2026 — Estado operativo vigente · sincronización transversal y Estado del sistema · ABIERTO
+## 22/12/2026 — Antecedentes · sincronización transversal y Estado del sistema · ABIERTO
 
 **Base y alcance.** Rama [codex/sincro-276](https://github.com/liqko/guia-local-dolores/tree/codex/sincro-276) desde main 3360126774c8e8c497618532b1a75427f6a008c4. Última instalación documentada 275 (ver 21/12). Worker 276 preparado parcialmente en worker/worker.txt. Sin integración, instalación, publicación, activación ni pruebas contra producción. #170 excluido. Traspasos del Paso 4 consultados al inicio y al final, sin atribuirles avances de esta tarea.
 
