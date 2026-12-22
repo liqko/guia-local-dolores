@@ -10191,6 +10191,19 @@ async function firestoreNotice276(request,env){
  const validImage=(/** @type {unknown} */ value)=>value===null||!!value&&typeof value==='object'&&!Array.isArray(value)&&!Object.hasOwn(value,'clave');
  if(typeof event.collection!=='string'||typeof event.id!=='string'||!event.id||event.id.includes('/')||
     !sourceStamp119(event.version)||!validImage(event.row)||event.before!==undefined&&!validImage(event.before))return new Response(null,{status:422});
+ if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador de avisos.',503);
+ // Sólo el receptor autenticado puede entregar trabajos al actor interno.
+ const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276));
+ const response=await stub.fetch(new Request('https://firestore-notices.internal/',{method:'POST',body:JSON.stringify(event)}));
+ const result=await response.json();
+ if(env.__gldRequestReport119)mergeNoticeReport276(env.__gldRequestReport119,result.report,result.metrics);
+ return new Response(result.body,{status:result.status,headers:{'Content-Type':'application/json'}});
+}
+
+/** Proyección del aviso ya autenticado. No vuelve a validar la caducidad al recuperar.
+ * @param {any} event @param {GLDActorEnvironment231} env
+ */
+async function applyFirestoreNotice276(event,env){
  if(GLD_ACTIONS138.isTerritory276(event.collection)){
   if(!env.GLD_PUBLIC_CACHE)throw httpError('Falta el coordinador territorial.',503);
   const actor=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(GLD_ACTIONS138.actorName));
@@ -10318,6 +10331,122 @@ async function projectNotice276(env,db,c,id,before,row,master){
   const priorCities=relation?[before,row].filter(r=>r&&String(r[relation[1]])===target).map(r=>String(r.ciudad_id||'')).filter(Boolean):[];
   await syncPublicationReviewV77({db:relations,cache,collection,id:target,current,next,previousCities:priorCities});
  }
+}
+
+
+const NOTICE_INBOX276='firestore-notice-inbox-v276';
+/** Une exclusivamente contadores de la ejecución interna, nunca documentos ni credenciales.
+ * @param {GLDReport228} target @param {any} source @param {any} journal
+ */
+function mergeNoticeReport276(target,source,journal){
+ if(source){
+  for(const [key,raw]of Object.entries(source.operations||{})){
+   const entry=/** @type {GLDOperationCounter228} */ (raw);
+   const stat=target.operations[key]??={...entry,calls:0,documents_returned:0,failures:0};
+   for(const field of /** @type {const} */ (['calls','documents_returned','failures']))stat[field]+=Number(entry[field]||0);
+  }
+  if(source.kv)mergeKvMetrics267(target,source.kv);
+  for(const field of /** @type {const} */ (['public_store','admin_store126','auth_store201','commerce_store209','gh_detail_store204','private_favorites_store','action_store138'])){
+   if(source[field])Object.assign(target,{[field]:source[field]});
+  }
+  if(source.cache_checks?.length)(target.cache_checks??=[]).push(...source.cache_checks);
+ }
+ const stats=target.public_store??={calls:0,rows_read:0,rows_written:0,legacy_gets:0,legacy_lists:0};
+ stats.calls++;
+ stats.rows_read+=journal?.rows_read??0;stats.rows_written+=journal?.rows_written??0;
+ (stats.components??=[]).push({module:'notice-inbox276',operation:'journal',rows_read:journal?.rows_read??null,rows_written:journal?.rows_written??null,legacy_gets:0});
+}
+/** Diario durable de avisos. Usa la clase y el binding existentes, con identidad separada
+ * para no ocupar las alarmas de publicación, roles o anunciantes.
+ * @param {GldPublicCache119} actor
+ */
+function noticeInboxTables276(actor){
+ actor.query("CREATE TABLE IF NOT EXISTS notice_jobs276(job TEXT PRIMARY KEY,entity TEXT NOT NULL,token TEXT NOT NULL,retry_at INTEGER NOT NULL,attempts INTEGER NOT NULL)");
+ actor.query("CREATE INDEX IF NOT EXISTS notice_jobs276_entity ON notice_jobs276(entity,token)");
+ actor.query("CREATE TABLE IF NOT EXISTS notice_parts276(job TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(job,part))");
+}
+/** @param {GldPublicCache119} actor */
+async function noticeInboxSchedule276(actor){
+ const next=actor.query("SELECT MIN(j.retry_at) AS at FROM notice_jobs276 j WHERE NOT EXISTS(SELECT 1 FROM notice_jobs276 p WHERE p.entity=j.entity AND p.token<j.token)")[0]?.at;
+ if(next==null){if(await actor.state.storage.getAlarm()!==null)await actor.state.storage.deleteAlarm();return;}
+ const at=Math.max(Date.now()+1000,Number(next));
+ const existing=await actor.state.storage.getAlarm();
+ if(existing===null||existing>at)await actor.state.storage.setAlarm(at);
+}
+/** @param {GldPublicCache119} actor @param {any} entry */
+async function noticeInboxRun276(actor,entry){
+ const report=/** @type {GLDHttpReport228} */ ({event:'gld_notice_recovery276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/firestore-notice',method:'ALARM',status:503,operations:{}});
+ const env=coordinatedCities119(requestCache121(observeKv117(actor.env,report),report,false),report);
+ let body=null,status=503;
+ try{
+  const parts=actor.query('SELECT part,body FROM notice_parts276 WHERE job=? ORDER BY part',entry.job);
+  if(!parts.length||parts.some((p,i)=>p.part!==i))throw httpError('Diario de aviso incompleto.',503);
+  const event=JSON.parse(parts.map(p=>p.body).join(''));
+  const response=await applyFirestoreNotice276(event,env);
+  status=response.status;body=await response.text();
+  // No confirmar una respuesta parcial, ni retirar una operación por una
+  // inconsistencia que pueda resolverse con recuperación o preparación privada.
+  if(response.ok&&typeof JSON.parse(body).applied!=='boolean')throw httpError('Aviso sin confirmación.',503);
+ }catch(error){
+  status=errorStatus227(error)===400?400:503;
+  body=JSON.stringify({success:false,message:'Aviso no confirmado.'});
+ }
+ const final=status===200||[400,401,403,404,413,422].includes(status);
+ actor.state.storage.transactionSync(()=>{
+  if(final){
+   actor.query('DELETE FROM notice_parts276 WHERE job=?',entry.job);
+   actor.query('DELETE FROM notice_jobs276 WHERE job=?',entry.job);
+  }else{
+   const attempts=Number(entry.attempts||0)+1;
+   actor.query('UPDATE notice_jobs276 SET attempts=?,retry_at=? WHERE job=?',attempts,Date.now()+Math.min(3600000,1000*2**Math.min(attempts,12)),entry.job);
+  }
+ });
+ report.status=status;
+ // No exportar source_versions, imágenes ni identificadores de documentos.
+ const counters={operations:report.operations,kv:report.kv,public_store:report.public_store,admin_store126:report.admin_store126,auth_store201:report.auth_store201,commerce_store209:report.commerce_store209,gh_detail_store204:report.gh_detail_store204,private_favorites_store:report.private_favorites_store,action_store138:report.action_store138};
+ return {status,body:body||null,report:counters};
+}
+/** @param {GldPublicCache119} actor @param {any} event */
+async function noticeInboxReceive276(actor,event){
+ actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};
+ noticeInboxTables276(actor);
+ const entity=event.collection+'/'+event.id,token=sourceStamp119(event.version)+(event.row?'W':'Z'),job=entity+'/'+token;
+ // Armar la alarma antes del commit del diario. Después de una caída no
+ // depende de que Eventarc vuelva a entregar el aviso.
+ if(await actor.state.storage.getAlarm()===null)await actor.state.storage.setAlarm(Date.now()+1000);
+ let entry=actor.query('SELECT job,entity,token,attempts FROM notice_jobs276 WHERE job=?',job)[0];
+ if(!entry){
+  const serialized=JSON.stringify(event);
+  actor.state.storage.transactionSync(()=>{
+   actor.query('INSERT INTO notice_jobs276(job,entity,token,retry_at,attempts) VALUES(?,?,?,?,0)',job,entity,token,Date.now());
+   for(let offset=0,part=0;offset<serialized.length;part++){
+    let end=Math.min(offset+32768,serialized.length);
+    if(end<serialized.length&&serialized.charCodeAt(end-1)>=0xd800&&serialized.charCodeAt(end-1)<=0xdbff)end--;
+    actor.query('INSERT INTO notice_parts276(job,part,body) VALUES(?,?,?)',job,part,serialized.slice(offset,end));offset=end;
+   }
+  });
+  entry={job,entity,token,attempts:0};
+ }
+ const predecessor=actor.query('SELECT job FROM notice_jobs276 WHERE entity=? AND token<? ORDER BY token LIMIT 1',entity,token)[0];
+ const outcome=predecessor?{status:503,body:JSON.stringify({success:false,message:'Aviso anterior pendiente.'})}:await noticeInboxRun276(actor,entry);
+ await noticeInboxSchedule276(actor);
+ return Response.json({...outcome,metrics:actor.metrics});
+}
+/** @param {GldPublicCache119} actor */
+async function noticeInboxAlarm276(actor){
+ actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};
+ noticeInboxTables276(actor);
+ // Mantener una alarma incluso si una ejecución termina abruptamente.
+ await actor.state.storage.setAlarm(Date.now()+60000);
+ const jobs=actor.query("SELECT j.job,j.entity,j.token,j.attempts FROM notice_jobs276 j WHERE j.retry_at<=? AND NOT EXISTS(SELECT 1 FROM notice_jobs276 p WHERE p.entity=j.entity AND p.token<j.token) ORDER BY j.retry_at,j.job LIMIT 8",Date.now());
+ for(const job of jobs){
+  const outcome=await noticeInboxRun276(actor,job);
+  const report=/** @type {GLDHttpReport228} */ ({event:'gld_notice_recovery276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/firestore-notice',method:'ALARM',status:outcome.status,operations:{}});
+  mergeNoticeReport276(report,outcome.report,null);
+  report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;
+  console.log(JSON.stringify(finishObservationV42(report)));
+ }
+ await noticeInboxSchedule276(actor);
 }
 
 // Colecciones auxiliares leídas por rebuildCatalogs, sin editor de catálogo administrativo.
@@ -19390,7 +19519,13 @@ class GldPublicCache119 {
   let release=()=>{};
   this.requestTail127=new Promise(resolve=>{release=()=>resolve(undefined);});
   await previous;
-  try{return await this.process127(request);}finally{release();}
+  try{
+   if(internalHost==='firestore-notices.internal'){
+    if(String(this.state.id)!==String(this.env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276)))return new Response(null,{status:403});
+    return await noticeInboxReceive276(this,await request.json());
+   }
+   return await this.process127(request);
+  }finally{release();}
  }
  /** Ejecuta lectura, fuente e invalidación en la cola requestTail127 del mismo coordinador del corte.
   * @param {{action:string,input:any,mark?:boolean}} body
@@ -21314,6 +21449,11 @@ GldPublicCache119.prototype.guideSave132=async function(/** @type {{aid:unknown,
  return response;
 };
 GldPublicCache119.prototype.alarm=async function(){
+ if(this.state.id&&String(this.state.id)===String(this.env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276))){
+  const previous=this.requestTail127||Promise.resolve();let release=()=>{};
+  this.requestTail127=new Promise(resolve=>{release=()=>resolve(undefined);});await previous;
+  try{return await noticeInboxAlarm276(this);}finally{release();}
+ }
  // La alarma pertenece al actor ya existente de roles, también tras un reinicio.
  // No retener requestTail127 durante las proyecciones externas: evitan reentrada.
  if(this.state.id&&String(this.state.id)===String(this.env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192'))){
