@@ -445,7 +445,14 @@ try{
  try{await assert.rejects(auxiliary('planes_precios/CATALOGO',priceChange,5),/Aviso sin confirmar 503/);}
  finally{env.GLD_PUBLIC_CACHE.failSql=null;}
  assert.equal(JSON.parse(values.get(priceKey)).revision,2);
- await auxiliary('planes_precios/CATALOGO',priceChange,5);
+ // Sin reentrega del emisor: reinicio del actor y alarma sobre el diario persistido.
+ const advanceNoticeAlarm=async()=>{
+  const originalNow=Date.now;
+  Date.now=()=>originalNow()+60000;
+  try{env.GLD_PUBLIC_CACHE.evict('firestore-notice-inbox-v276');await env.GLD_PUBLIC_CACHE.runAlarms();}
+  finally{Date.now=originalNow;}
+ };
+ await advanceNoticeAlarm();
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
  assert.equal(ghFixed.body.precios.revision,2);
@@ -468,7 +475,7 @@ try{
  failNextKvPut='catalogs:actividades:v1';
  await assert.rejects(auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'}),/Aviso sin confirmar 503/);
  assert.equal(JSON.parse(values.get('catalogs:eventos:v1')).lugares.length,1);
- await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
+ await advanceNoticeAlarm();
  for(const key of ['eventos','actividades']){
   const places=JSON.parse(values.get('catalogs:'+key+':v1')).lugares;
   assert.equal(places.length,1);assert.equal(places[0].nombre,'Dolores');
