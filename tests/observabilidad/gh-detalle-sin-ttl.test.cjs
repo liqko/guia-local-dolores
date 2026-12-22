@@ -11,10 +11,11 @@ const preparationEnd=source.indexOf('\nconst commerceMigrationBindings209=',prep
 assert(start>0&&end>start&&preparation>0&&preparationEnd>preparation,'La copia y su preparación deben existir en el actor real');
 function setup(existingStore=null){
  const store=existingStore||new Map(),calls={build:0,select:0,insert:0,delete:0,sql:0};
- let incomplete=false;
+ let incomplete=false,relationStamp=null;
  class GldPublicCache119{}
  const stamp='2026-12-12T04:00:00.000000000Z',hash='1'.repeat(64);
- const ctx={sourceStamp119:v=>v===stamp?stamp:'',roleActor192:async()=>({rows:[],source267:{}}),
+ const ctx={sourceStamp119:v=>v===stamp?stamp:'',roleActor192:async(_env,body)=>body.kind==='read-relations'?{rows:[],administration:{A1:{id:'A1'}},source267:{'anunciantes_administracion/A1':relationStamp||stamp}}:{rows:[],source267:{}},
+  samePublicValueInternal:(a,b)=>JSON.stringify(a)===JSON.stringify(b),
   httpError:msg=>Error(msg),GldPublicCache119,Response,JSON,String,Date,Error,Object,Array,Number,Math,
   crypto:webcrypto,TextEncoder,TextDecoder,Uint8Array,atob,btoa,
   publicationBodyDigest232:async body=>createHash('sha256').update(body).digest('hex'),
@@ -56,7 +57,7 @@ function setup(existingStore=null){
   if(sql.startsWith('CREATE '))return [];
   throw Error('SQL no esperado: '+sql);
  };
- return {actor,calls,store,incomplete:v=>{incomplete=v;}};
+ return {actor,calls,store,incomplete:v=>{incomplete=v;},changeRelation:()=>{relationStamp='2026-12-12T04:01:00.000000000Z';}};
 }
 async function operation(actor,op='gh-detail-read204',status=200){const response=await actor.ghDetail204({op,aid:'A1'});assert.equal(response.status,status);return response.json();}
 async function prepare(actor){const absent=await operation(actor,'gh-detail-read204',503);assert.equal(absent.code,'COMMERCE_COPY_PREPARING');await actor.runCommercePreparation209();}
@@ -121,6 +122,10 @@ test('el respaldo independiente sólo restaura la edición confirmada y rechaza 
  assert(!h.store.has('detail'));
  await h.actor.runCommercePreparation209();assert.equal((await operation(h.actor)).detail.revision,3);
  // Una revocación/invalidez confirmada elimina el manifiesto, no restaura por antigüedad.
- await operation(h.actor,'gh-detail-invalidate204');h.store.delete('detail');
+ // Incluso si aún no se recibió la invalidación de la proyección, una
+ // revisión privada distinta impide restaurar los vínculos anteriores.
+ h.changeRelation();h.store.delete('detail');
  await operation(h.actor,'gh-detail-read204',503);assert(!h.store.has('detail'));
+ await operation(h.actor,'gh-detail-invalidate204');
+ assert(!h.store.has('fence:detail'));
 });
