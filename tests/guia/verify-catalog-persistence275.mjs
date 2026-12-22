@@ -494,6 +494,19 @@ try{
  await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
  for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares.length,0);
  assert.equal(calls.length,originalCalls);
+ const backupKey='private:backup:v276:gh:fixed',backup=values.get(backupKey);
+ assert.ok(backup&&!backup.includes('catalogos'));
+ const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1'),sql=shared.state.storage.sql;
+ const fixedBefore=sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value;
+ sql.exec("DELETE FROM gh_parts267 WHERE key='fixed'");
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ values.set(backupKey,JSON.stringify({...JSON.parse(backup),cipher:'AA'}));
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,503);
+ assert.equal(sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'").length,0);
+ values.set(backupKey,backup);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,200);
+ assert.equal(sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value,fixedBefore);
+ assert.equal(calls.length,originalCalls);
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;

@@ -17758,6 +17758,34 @@ function privateHead267(q,legacy=false){
 /** @param {PrivateQuery267} q @param {string} key @param {unknown} data */
 function privatePart267(q,key,data){
  q('INSERT INTO gh_parts267(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify(data));
+ // El cambio y la pérdida de elegibilidad anterior comparten transacción.
+ q("INSERT OR REPLACE INTO gh_backup276(part,generation,digest) SELECT ?,?,NULL WHERE changes()>0",key,crypto.randomUUID());
+}
+/** @param {PrivateQuery267} q @param {GLDActorEnvironment231} env @param {GLDReport228} report */
+async function flushGhBackup276(q,env,report){
+ if(!env.SERVER_SECRET||!env.GLD_CACHE_KV)return;
+ for(const {part,generation,value} of q("SELECT part,generation,value FROM gh_backup276 JOIN gh_parts267 ON key=part WHERE digest IS NULL")){
+  if(!value||part==='fixed'&&JSON.parse(value).pending267?.length)continue;
+  const digest=await publicationBodyDigest232(value);
+  await sealPrivate276(env,report,'private:backup:v276:gh:'+part,value,digest);
+  q('UPDATE gh_backup276 SET digest=? WHERE part=? AND generation=?',digest,part,generation);
+ }
+}
+/** @param {PrivateQuery267} q @param {GLDActorEnvironment231} env @param {GLDReport228} report */
+async function restoreGhParts276(q,env,report){
+ let restored=false;
+ for(const {part,generation,digest} of q("SELECT part,generation,digest FROM gh_backup276 WHERE digest IS NOT NULL AND NOT EXISTS(SELECT 1 FROM gh_parts267 WHERE key=part)")){
+  if(!/^[a-f0-9]{64}$/.test(digest))continue;
+  try{
+   const encoded=await openPrivate276(env,report,'private:backup:v276:gh:'+part,digest);
+   if(!encoded)continue;
+   const value=JSON.parse(encoded);
+   if(!value||part==='fixed'&&(value.version!==169||value.pending267?.length))continue;
+   q("INSERT OR IGNORE INTO gh_parts267(key,value) SELECT part,? FROM gh_backup276 WHERE part=? AND generation=? AND digest=?",encoded,part,generation,digest);
+   restored=true;
+  }catch{/* Nunca sustituir por una versión sin autenticar. */}
+ }
+ return restored;
 }
 /** @param {PrivateQuery267} q @param {any} value @param {Record<string,string>} versions @param {GLDRecord228[]} advertisers */
 function splitPrivate267(q,value,versions,advertisers){
@@ -17892,6 +17920,7 @@ class PrivateDaily195 {
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_directory267(id TEXT PRIMARY KEY, stamp TEXT NOT NULL,value TEXT NOT NULL)');
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_birth267 ON gh_directory267(substr(json_extract(value,'$.fecha_nacimiento'),6,5)) WHERE value<>''");
   state.storage.sql.exec("CREATE INDEX IF NOT EXISTS gh_mail267 ON gh_directory267(lower(trim(json_extract(value,'$.mail')))) WHERE value<>''");
+  state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_backup276(part TEXT PRIMARY KEY,generation TEXT NOT NULL,digest TEXT)');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_parts267(key TEXT PRIMARY KEY,value TEXT NOT NULL)');
   state.storage.sql.exec('CREATE TABLE IF NOT EXISTS gh_recent267(key TEXT PRIMARY KEY,stamp TEXT NOT NULL,at INTEGER NOT NULL,value TEXT NOT NULL)');
   state.storage.sql.exec('CREATE INDEX IF NOT EXISTS gh_recent_expiry267 ON gh_recent267(at)');
@@ -18018,7 +18047,8 @@ class PrivateDaily195 {
     return Response.json({value:{corte:head.corte,items:rows.map(r=>JSON.parse(r.value))},metrics});
    }
    if(['read','read-dashboard','read-fixed','read-inbox','directory'].includes(body.action)){
-    const value=latest();
+    let value=latest();
+    if(!value&&body.action!=='directory'&&await restoreGhParts276(query,this.env,report))value=latest();
     const result=value||{preparado:false,results:null};
     if(value?.admin?.supportSource267&&(body.action==='read-dashboard'||body.action==='read'||body.action==='read-inbox'&&body.input?.support)){
      value.admin.inbox.support=await supportQueue267(observeKv117(this.env,report));
@@ -18034,7 +18064,7 @@ class PrivateDaily195 {
       }catch{/* Un resumen dañado no invalida la copia privada. */}
      }
     }
-    return Response.json({value:result,metrics,nested:report.admin_store126});
+    return Response.json({value:result,metrics,kv:report.kv,nested:report.admin_store126});
    }
    if(['sync-inbox','review-version','prepare-reviews267'].includes(body.action)){
     if(!this.reviewsTable267){
@@ -18078,6 +18108,7 @@ class PrivateDaily195 {
       const head=privateHead267(query);
       if(head){
        head.admin.reviewReady267=true;
+       query("DELETE FROM gh_backup276 WHERE part='reviews'");
        query("DELETE FROM gh_parts267 WHERE key='reviews'");
        query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
       }
@@ -18159,6 +18190,7 @@ class PrivateDaily195 {
    }
    if(body.action==='sync-territory'){
     this.state.storage.transactionSync(()=>syncTerritory269(query,body.input));
+    await flushGhBackup276(query,this.env,report);
     return Response.json({value:{success:true},metrics});
    }
    if(body.action!=='prepare-current267')throw Error('La autoridad privada sólo se prepara mediante mantenimiento autorizado.');
@@ -18250,6 +18282,7 @@ listCollection(/** @type {string} */ c){if(!lists.has(c))lists.set(c,nativeSourc
     splitPrivate267(query,value,index.source_versions267||{},admin.seedAdvertisers267);
     query('DELETE FROM private_subscribers_daily195 WHERE cutoff<>?',revision);
    });
+   await flushGhBackup276(query,this.env,report);
    return Response.json({value:{success:true,prepared:true,revision,recovery267:'private-current267'},metrics,kv:report.kv,operations:report.operations});
   }catch(error){return Response.json({error:errorMessage227(error),metrics,kv:report.kv,operations:report.operations},{status:503});}
   finally{release();}
@@ -19138,6 +19171,9 @@ class GldPublicCache119 {
   // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
   if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
   const sharedResult=this.cityBookShared(body);
+  /** @type {GLDReport228} */
+  const backupReport={operations:{}};
+  if(body.op==='city-book-mark-shared'&&body.territory)await flushGhBackup276((sql,...args)=>this.query(sql,...args),this.env,backupReport);
   const proof=body.op==='city-book-archive-read232'&&'fallbackProof276' in sharedResult?sharedResult.fallbackProof276:null;
   const fallbackInvalid=!!(proof?.digest&&await publicationBodyDigest232(proof.body)!==proof.digest);
   if(body.op==='city-book-archive-save232'&&body.city){
@@ -19181,7 +19217,7 @@ class GldPublicCache119 {
  if(fallbackInvalid)return Response.json({archived:true,checkpoint:Reflect.get(sharedResult,'activeCheckpoint'),activeDigest:Reflect.get(sharedResult,'activeDigest'),failedCutoff:Reflect.get(sharedResult,'failedCutoff'),metrics:this.metrics});
  // La prueba interna no forma parte de la respuesta y no duplica el cuerpo.
  if('fallbackProof276' in sharedResult){const {fallbackProof276,...visible}=sharedResult;return Response.json({...visible,metrics:this.metrics});}
- return Response.json({...sharedResult,metrics:this.metrics});
+ return Response.json({...sharedResult,metrics:this.metrics,kv:backupReport.kv});
  }
  /** @param {GLDPublicCheckpoint232} checkpoint @param {string} known */
  confirmedCommercialForCity241(checkpoint,known){
@@ -19895,6 +19931,7 @@ class GldPublicCache119 {
        const head=privateHead267((sql,...args)=>this.query(sql,...args));
        if(!head||head.admin.supportSource267)return;
        head.admin.supportSource267=true;
+       this.query("DELETE FROM gh_backup276 WHERE part='support'");
        this.query("DELETE FROM gh_parts267 WHERE key='support'");
        this.query('UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
       });
@@ -19926,6 +19963,7 @@ class GldPublicCache119 {
      default:throw httpError('Acción de catálogo inválida.',400);
     }
    }
+   if(this.privateDaily195&&body.action!=='read-prices')await flushGhBackup276((sql,...args)=>this.query(sql,...args),this.env,report);
    ok=true;status=200;
   }catch(e){error=errorMessage227(e);status=httpFailureStatus228(e);}
   return Response.json({ok,status,value,error,adminCatalog245,metrics:this.metrics,operations:report.operations,kv:report.kv});
@@ -21228,6 +21266,26 @@ async function privateBackupKey276(env){
  const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'HKDF',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('Guia Local private backup 276'),info:new TextEncoder().encode('private projections only')},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
+/** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {string} name @param {string} encoded @param {string} digest */
+async function sealPrivate276(env,report,name,encoded,digest){
+  const key=await privateBackupKey276(env),iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(name+':'+digest)},key,new TextEncoder().encode(encoded));
+  const kv=/** @type {GLDKvTextStore231} */ (observeKv117(env,report).GLD_CACHE_KV);
+  await kv.put(name,JSON.stringify({digest,iv:b642(iv),cipher:b642(new Uint8Array(data))}));
+}
+/** @param {GLDActorEnvironment231} env @param {GLDReport228} report @param {string} name @param {string} digest */
+async function openPrivate276(env,report,name,digest){
+  const kv=/** @type {GLDKvTextStore231} */ (observeKv117(env,report).GLD_CACHE_KV);
+  const raw=await kv.get(name);
+  if(!raw)return null;
+  const packet=JSON.parse(raw);
+  if(packet.digest!==digest)return null;
+  const key=await privateBackupKey276(env);
+  const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:backupBytes276(packet.iv),additionalData:new TextEncoder().encode(name+':'+digest)},key,backupBytes276(packet.cipher));
+  const encoded=new TextDecoder().decode(data);
+  if(await publicationBodyDigest232(encoded)!==digest)return null;
+  return encoded;
+}
 /** @param {GldPublicCache119} actor @param {'master'|'detail'} kind @param {string} aid @param {string} encoded @param {GLDReport228} report @param {()=>void} write */
 async function persistPrivateBackup276(actor,kind,aid,encoded,report,write){
  const digest=await publicationBodyDigest232(encoded);
@@ -21240,10 +21298,7 @@ async function persistPrivateBackup276(actor,kind,aid,encoded,report,write){
  });
  if(prior?.aid===aid&&prior.digest===digest&&prior.ready===true)return;
  try{
-  const key=await privateBackupKey276(actor.env),iv=crypto.getRandomValues(new Uint8Array(12)),name='private:backup:v276:'+kind+':'+aid;
-  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(name+':'+digest)},key,new TextEncoder().encode(encoded));
-  const kv=observeKv117(actor.env,report).GLD_CACHE_KV;
-  await kv.put(name,JSON.stringify({digest,iv:b642(iv),cipher:b642(new Uint8Array(data))}));
+  await sealPrivate276(actor.env,report,'private:backup:v276:'+kind+':'+aid,encoded,digest);
   actor.query('UPDATE private_backup276 SET value=? WHERE kind=? AND value=?',JSON.stringify({...pending,ready:true}),kind,JSON.stringify(pending));
  }catch(error){
   // Una copia vigente ya confirmada no se revierte por cuota del respaldo.
@@ -21264,15 +21319,8 @@ async function restorePrivateBackup276(actor,kind,aid,report){
   if(actor.commercePreparation209?.adminDetail)return null;
  }
  try{
-  const name='private:backup:v276:'+kind+':'+aid,kv=observeKv117(actor.env,report).GLD_CACHE_KV;
-  const raw=await kv.get(name);
-  if(!raw)return null;
-  const packet=JSON.parse(raw);
-  if(packet.digest!==fence.digest)return null;
-  const key=await privateBackupKey276(actor.env);
-  const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:backupBytes276(packet.iv),additionalData:new TextEncoder().encode(name+':'+fence.digest)},key,backupBytes276(packet.cipher));
-  const encoded=new TextDecoder().decode(data);
-  if(await publicationBodyDigest232(encoded)!==fence.digest)return null;
+  const encoded=await openPrivate276(actor.env,report,'private:backup:v276:'+kind+':'+aid,fence.digest);
+  if(!encoded)return null;
   const restored=JSON.parse(encoded);
   if(kind==='master'?!validCommerceMaster268(restored,aid):!validGhDetail232(restored,aid))return null;
   // Comparar exclusivamente autoridades privadas vigentes. Una revocación o
