@@ -428,10 +428,48 @@ try{
 
  const auxiliary=(document,data,n=4)=>relay({document,database:'(default)',project:'test',data:{before:absent,after:{...snapshot(n),data:()=>data}}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
  await auxiliary('planes_precios/CATALOGO',fixed.precios);
- assert.equal(JSON.parse(values.get('catalogs:planes-prices:v1')).revision,1);
- for(const key of ['eventos','actividades'])values.set('catalogs:'+key+':v1',JSON.stringify({lugares:[]}));
+ const priceKey='catalogs:planes-prices:v1';
+ assert.equal(JSON.parse(values.get(priceKey)).revision,1);
+ // Una caída entre confirmación KV y SQLite no obliga a escribir de nuevo la fuente.
+ const priceChange={...fixed.precios,revision:2};
+ // Fallar únicamente la segunda actualización del fijo: la primera registra el pendiente.
+ let fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{await assert.rejects(auxiliary('planes_precios/CATALOGO',priceChange,5),/Aviso sin confirmar 503/);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal(JSON.parse(values.get(priceKey)).revision,2);
+ await auxiliary('planes_precios/CATALOGO',priceChange,5);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.precios.revision,2);
+ // La baja lleva el mismo sello que la generación eliminada. Repetirla tras
+ // caída SQL debe completar el fijo sin resucitar la versión anterior.
+ const priceSnapshot={...snapshot(5),data:()=>priceChange};
+ const deletePrice=()=>relay({document:'planes_precios/CATALOGO',database:'(default)',project:'test',data:{before:priceSnapshot,after:absent}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{await assert.rejects(deletePrice(),/Aviso sin confirmar 503/);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ await deletePrice();
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.precios.revision,0);
+ await auxiliary('planes_precios/CATALOGO',priceChange,5);
+ assert.equal(JSON.parse(values.get(priceKey)).revision,0);
+ // Catálogos auxiliares históricos sin id genérico: actualizarlos sin duplicación.
+ for(const key of ['eventos','actividades'])values.set('catalogs:'+key+':v1',JSON.stringify({lugares:[{lugar_id:'D',nombre:'Anterior'}]}));
+ failNextKvPut='catalogs:actividades:v1';
+ await assert.rejects(auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'}),/Aviso sin confirmar 503/);
+ assert.equal(JSON.parse(values.get('catalogs:eventos:v1')).lugares.length,1);
  await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
- for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares[0].nombre,'Dolores');
+ for(const key of ['eventos','actividades']){
+  const places=JSON.parse(values.get('catalogs:'+key+':v1')).lugares;
+  assert.equal(places.length,1);assert.equal(places[0].nombre,'Dolores');
+ }
+ const placeSnapshot={...snapshot(4),data:()=>({lugar_id:'D',nombre:'Dolores'})};
+ await relay({document:'lugares/D',database:'(default)',project:'test',data:{before:placeSnapshot,after:absent}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
+ for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares.length,0);
  assert.equal(calls.length,originalCalls);
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
