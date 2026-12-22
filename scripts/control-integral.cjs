@@ -18,7 +18,7 @@ const groups = {
     ['Acceso por roles y niveles','node',['tests/guia/verify-panel-roles.mjs']],
   ],
   administrador: [
-    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-detalle-sin-ttl.test.cjs":"880a229caa7b7de8bc16ce2f613abd1cd01e85c0"}}],
+    ['Detalle GH sin caducidad de 120 segundos', 'node',['--test','tests/observabilidad/gh-detalle-sin-ttl.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-detalle-sin-ttl.test.cjs":"91b8de9473658b5d6a908a1dbc4d070530cff4f1"}}],
     ['Invalidación real al guardar datos, eventos y propietarios', 'node',['--test','tests/observabilidad/gh-mutaciones-invalida.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/gh-mutaciones-invalida.test.cjs":"8696350705450bd76864d65df360cb6c9ab2afab"}}],
     ['Controles de acceso y revocaciones','node',['--test','tests/observabilidad/acceso-unificado201.test.mjs']],
     ['Revisión de la copia privada con cambios concurrentes','node',['--test','tests/observabilidad/panel-cache-revision.test.cjs'],{"inputs":["worker/"],"verified":{"tests/observabilidad/panel-cache-revision.test.cjs":"2c4e0782296766066e0c06198b90dac0f4aa4e54"}}],

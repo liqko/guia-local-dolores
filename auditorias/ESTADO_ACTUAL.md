@@ -1,3 +1,7 @@
+## 22/12/2026 — PR #188 · continuidad de controles de a0093137
+
+En a0093137 aprobaron los diagnósticos, copias por ciudad, caché y los grupos Usuario, Administrador y Anunciante. Los controles de publicación selectiva y contrato señalaron una huella desactualizada del ensayo GH sin TTL; se actualiza exclusivamente la huella del fixture revisado y aprobado, sin ampliar exclusiones ni alterar la lógica de selección. Pendiente confirmar CI del nuevo SHA. La protección por precondición impide eliminar dependencias de una raíz recreada, pero la resolución integral de ese conflicto y la pérdida simultánea de la autoridad de vigencia y su fila no quedan acreditadas. No se certifica cierre definitivo ni se autoriza instalación.
+
 ## 22/12/2026 — PR #188 · corrección de los controles de 2f130f54
 
 El grupo Anunciante 4/4 aprobó el circuito de copia privada y bajas de raíz sobre 2f130f54. Control de caché, copias por ciudad y auditoría aprobados. El diagnóstico detectó TS2741 al inferir el tipo de la precondición de ausencia. Los controles Administrador y contrato fallaron porque los ensayos aislados no incluían el nuevo auxiliar de lápida. Se corrige la anotación del lote y se extrae el auxiliar real en los ensayos; se añade comprobación de cancelación sin releer raíz. Se evita consultar la lápida en lecturas calientes de detalle. Los resultados de estos controles corresponden al SHA anterior; la validación de este cambio está pendiente. Sin instalación, publicación ni datos reales.
