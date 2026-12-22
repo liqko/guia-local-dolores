@@ -2531,7 +2531,7 @@ async function syncPromo({ cache, current = /** @type {Record<string,unknown>|nu
   const id4 = nextId || currentId;
   const cities = [...new Set([text5(current && current.ciudad_id), text5(next && next.ciudad_id)].filter(Boolean))];
   const updatedCities = [];
-  if (!current || visible(current) || next && (visible(next) || publicationAuthority(next) !== "LIBRE")) {
+  if (!current || !next || visible(current) || next && (visible(next) || publicationAuthority(next) !== "LIBRE")) {
     for (const cityId of cities) {
       const key3 = promoCityKey(cityId);
       const packet2 = await cache.get(key3) || { version: 1, ciudad_id: cityId, updated_at: "", promos: [] };
@@ -2702,7 +2702,7 @@ async function syncEventV2({ db, cache, current = /** @type {Record<string, unkn
   const nextCities = eventCities(next, programacion);
   const cities = [.../* @__PURE__ */ new Set([...previous?.ciudades || [], ...eventCities(current, previousProgramacion), ...nextCities])];
   const updatedCities = [];
-  if (!current || published(current) || next && published(next)) {
+  if (!current || !next || published(current) || next && published(next)) {
     for (const cityId of cities) {
       const key3 = eventsCityKey(cityId);
       const packet2 = await cache.get(key3) || { version: 2, ciudad_id: cityId, updated_at: "", events: [] };
@@ -3155,7 +3155,7 @@ async function syncActivityPreparedV2({ cache, activityId, current = /** @type {
   const currentCities = [...new Set((horarios || []).map((h) => text16(h.ciudad_id)).filter(Boolean))];
   const targets = [...new Set([...(previousCities || []).map(text16), ...currentCities].filter(Boolean))];
   const updatedCities = [];
-  if (!current || isPublic3(current) || next && (isPublic3(next) || publicationAuthority(next) !== "LIBRE")) {
+  if (!current || !next || isPublic3(current) || next && (isPublic3(next) || publicationAuthority(next) !== "LIBRE")) {
     for (const cityId of targets) {
       const key3 = activityCityKeyV2(cityId);
       const oldPacket=await cache.get(key3);
@@ -3315,7 +3315,7 @@ async function syncPublicityPreparedV2({
   const wasPublic = !!(current && publicationAuthority(current) === "LIBRE" && isActive2(current));
   const willBePublic = !!(next && publicationAuthority(next) === "LIBRE" && isActive2(next));
   const updatedCities = [];
-  if (!current || wasPublic || willBePublic || next && publicationAuthority(next) !== "LIBRE") {
+  if (!current || !next || wasPublic || willBePublic || next && publicationAuthority(next) !== "LIBRE") {
     let publicEntry = null;
     if (willBePublic) {
       const { administracion_publicacion, ...publicData } = next;
@@ -3759,7 +3759,7 @@ async function syncFarmCyclePreparedV2({
   const updatedCities=[];
   const wasActive=!!(current&&current.activo!==false);
   const willBeActive=!!(next&&next.activo!==false);
-  if(!current||wasActive||willBeActive){
+  if(!current||!next||wasActive||willBeActive){
     const prepared=await prepareFarmSedes(cache,nextCity||text24(current&&current.ciudad_id),sedes);
     sedes=prepared.sedes;
     for(const city of targets){
@@ -10280,12 +10280,15 @@ async function projectNotice276(env,db,c,id,before,row,master){
  if(c==='farmacias_ciclos'||c==='farmacias_ciclo_sedes'){
   for(const cycleId of c==='farmacias_ciclos'?[id]:parents('ciclo_id')){
    const next=c==='farmacias_ciclos'?row:(await version('farmacias_ciclos',cycleId)).doc;
-   const participantes=next?await roleActor192(env,{kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value:cycleId,limit:500}):[];
+   const participantes=next?await roleActor192(env,{kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value:cycleId,limit:501}):[];
+   if(participantes.length>500)throw httpError('El ciclo supera la capacidad de recuperación.',503);
    const ids=[...new Set(participantes.map((/** @type {any} */ p)=>p.sede_id).filter(Boolean))];
    const sites=ids.length?await roleActor192(env,{kind:'versions267',collection:'anunciantes_sedes',ids}):[];
+   // version267 distingue copia no preparada (503) de sede ausente confirmada.
+   // La baja de una sede no debe bloquear el ciclo ni conservar un participante huérfano.
+   const available=new Set(ids.filter((_,i)=>sites[i]?.doc));
    const sedes=sites.map((/** @type {any} */ v)=>v.doc).filter(Boolean);
-   if(sedes.length!==ids.length)throw httpError('Falta una sede del ciclo.',503);
-   await syncFarmCyclePreparedV2({cache,cycleId,current:c==='farmacias_ciclos'?before:next,next,participantes,sedes});
+   await syncFarmCyclePreparedV2({cache,cycleId,current:c==='farmacias_ciclos'?before:next,next,participantes:participantes.filter((/** @type {any} */ p)=>available.has(p.sede_id)),sedes});
   }
   return;
  }
@@ -10300,7 +10303,10 @@ async function projectNotice276(env,db,c,id,before,row,master){
   const current=previous||next;
   if(relation&&hasEmbeddedRelationsV2(({evento_programacion:'event',actividad_horarios:'activity',publicidad_media:'publicity-media',publicidad_segmentacion:'publicity-seg'})[c],next))continue;
   const relations={...db,queryEqual:async()=>{throw httpError('Falta la relación privada.',503);}};
-  await syncPublicationReviewV77({db:relations,cache,collection,id:target,current,next});
+  // Una relación retirada o trasladada ya no aparece en la consulta SQL vigente.
+  // Conservar la cobertura anterior del aviso para eliminar la tarjeta de esa ciudad.
+  const priorCities=relation?[before,row].filter(r=>r&&String(r[relation[1]])===target).map(r=>String(r.ciudad_id||'')).filter(Boolean):[];
+  await syncPublicationReviewV77({db:relations,cache,collection,id:target,current,next,previousCities:priorCities});
  }
 }
 
@@ -16594,14 +16600,14 @@ async function writePublicationModeration(db,/** @type {string} */ collection,/*
  if(version.doc.revision_definitiva)throw httpError('La revisión definitiva no puede reemplazarse por esta operación.',403);
  return db.patch(collection,id,patch,{mustExist:true,updateTime:version.updateTime,[PUBLICATION_AUTHORITY_WRITE]:true});
 }
-/** @param {{db:Pick<GLDSourceDb228,'queryEqual'>,cache:GLDCachePort228,collection:string,id:string,current:GLDRecord228,next:GLDRecord228|null}} options */
-async function syncPublicationReviewV77({db,cache,collection,id,current,next}){
+/** @param {{db:Pick<GLDSourceDb228,'queryEqual'|'publicationRelations267'>,cache:GLDCachePort228,collection:string,id:string,current:GLDRecord228,next:GLDRecord228|null,previousCities?:string[]}} options */
+async function syncPublicationReviewV77({db,cache,collection,id,current,next,previousCities=[]}){
  if(collection==='empleos')return syncEmpleo109({cache,current,next});
  if(collection==='promos')return syncPromo({cache,current,next});
  if(collection==='anunciantes')return patchGuideAdvertiserDataFromCacheV2({cache,advertiserId:id,patch:next});
  if(collection==='eventos')return syncEventV2({db,cache,current,next});
- if(collection==='actividades'){const horarios=await getPreparedRelationsV1({db:db,cache,type:'activity',id,current,load:()=>db.queryEqual('actividad_horarios','actividad_id',id,500)});return syncActivityPreparedV2({cache,activityId:id,current,next,horarios,previousCities:[...new Set([current.ciudad_id,...horarios.map((/** @type {GLDRecord228} */ h)=>h.ciudad_id)].filter(Boolean))]});}
- if(collection==='publicidades'){const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({db:db,cache,type:'publicity-media',id,current,load:()=>db.queryEqual('publicidad_media','publicidad_id',id,500)}),getPreparedRelationsV1({db:db,cache,type:'publicity-seg',id,current,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)})]);return syncPublicityPreparedV2({cache,publicityId:id,current,next,media,segmentacion,previousCities:[...new Set(segmentacion.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id).filter(Boolean))]});}
+ if(collection==='actividades'){const horarios=await getPreparedRelationsV1({db:db,cache,type:'activity',id,current,load:()=>db.queryEqual('actividad_horarios','actividad_id',id,500)});return syncActivityPreparedV2({cache,activityId:id,current,next,horarios,previousCities:[...new Set([...previousCities,current.ciudad_id,...horarios.map((/** @type {GLDRecord228} */ h)=>h.ciudad_id)].filter(Boolean))]});}
+ if(collection==='publicidades'){const [media,segmentacion]=await Promise.all([getPreparedRelationsV1({db:db,cache,type:'publicity-media',id,current,load:()=>db.queryEqual('publicidad_media','publicidad_id',id,500)}),getPreparedRelationsV1({db:db,cache,type:'publicity-seg',id,current,load:()=>db.queryEqual('publicidad_segmentacion','publicidad_id',id,500)})]);return syncPublicityPreparedV2({cache,publicityId:id,current,next,media,segmentacion,previousCities:[...new Set([...previousCities,...segmentacion.map((/** @type {GLDRecord228} */ s)=>s.ciudad_id)].filter(Boolean))]});}
 }
 const PUBLICATION_TERMS_V77='2026-10-11';
 /**
