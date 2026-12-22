@@ -10463,7 +10463,7 @@ function noticeInboxStatus276(actor){
  const exists=actor.query("SELECT name FROM sqlite_master WHERE type='table' AND name='notice_jobs276'").length>0;
  if(!exists)return {prepared:false,pending:0,due:0,maxAttempts:0,metrics:actor.metrics};
  const row=actor.query('SELECT COUNT(*) AS pending,COALESCE(SUM(CASE WHEN retry_at<=? THEN 1 ELSE 0 END),0) AS due,COALESCE(MAX(attempts),0) AS maxAttempts FROM notice_jobs276',Date.now())[0];
- return {prepared:true,pending:Number(row?.pending??0),due:Number(row?.due??0),maxAttempts:Number(row?.maxAttempts??0),metrics:actor.metrics};
+ return {prepared:true,pending:Number(row?Reflect.get(row,'pending'):0),due:Number(row?Reflect.get(row,'due'):0),maxAttempts:Number(row?Reflect.get(row,'maxAttempts'):0),metrics:actor.metrics};
 }
 /** @param {GLDActorEnvironment231} env */
 async function noticeInboxState276(env){
@@ -18891,15 +18891,9 @@ class GldPublicCache119 {
  async respondCityBookShared232(body){
   // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
   if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
-  let sharedResult=this.cityBookShared(body);
-  if(body.op==='city-book-archive-read232'&&'fallbackProof276' in sharedResult){
-   const {fallbackProof276,...visible}=sharedResult;
-   const proof=/** @type {{body:string,digest:string}} */ (fallbackProof276);
-   if(proof.digest&&await publicationBodyDigest232(proof.body)!==proof.digest){
-    const {book,vetoDeps,vetoMissing,stale,...unavailable}=visible;
-    sharedResult={...unavailable,checkpoint:visible.activeCheckpoint};
-   }else sharedResult=visible;
-  }
+  const sharedResult=this.cityBookShared(body);
+  const proof=body.op==='city-book-archive-read232'&&'fallbackProof276' in sharedResult?sharedResult.fallbackProof276:null;
+  const fallbackInvalid=!!(proof?.digest&&await publicationBodyDigest232(proof.body)!==proof.digest);
   if(body.op==='city-book-archive-save232'&&body.city){
    const edition=this.cityBookShared({op:'city-book-archive-missing232'});
    // Los cambios ordinarios y urgentes preparan sus actores al escribir o recorrer el diario.
@@ -18931,13 +18925,16 @@ class GldPublicCache119 {
    }
    if(!ready?.done)this.query('INSERT INTO city_book_once224(name,to_day,done) VALUES(?,?,1) ON CONFLICT(name) DO UPDATE SET done=1',name,cityBookDay(Date.now()));
   }
-  if(body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
+  if(!fallbackInvalid&&body.op==='city-book-archive-read232'&&'vetoMissing' in sharedResult&&sharedResult.vetoMissing?.length){
    throw Error('Faltan dependencias de vigencia de la edición confirmada; se requiere la recuperación autorizada.');
   }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
   try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}
   catch(error){console.error(JSON.stringify({event:'gld_cut223_failure',part:'distribution',cutoff:sharedResult.failedCutoff,message:errorMessage227(error)}));}
  }
+ if(fallbackInvalid)return Response.json({archived:true,checkpoint:Reflect.get(sharedResult,'activeCheckpoint'),activeDigest:Reflect.get(sharedResult,'activeDigest'),failedCutoff:Reflect.get(sharedResult,'failedCutoff'),metrics:this.metrics});
+ // La prueba interna no forma parte de la respuesta y no duplica el cuerpo.
+ if('fallbackProof276' in sharedResult){const {fallbackProof276,...visible}=sharedResult;return Response.json({...visible,metrics:this.metrics});}
  return Response.json({...sharedResult,metrics:this.metrics});
  }
  /** @param {GLDPublicCheckpoint232} checkpoint @param {string} known */
