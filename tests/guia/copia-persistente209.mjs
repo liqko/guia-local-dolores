@@ -437,6 +437,18 @@ try{
  assert.equal(recovery.status,200,await recovery.clone().text());
  assert.equal((await privateChild()).orden,1);
  assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Una sola baja de hijo con cerco de padre y comprobación excepcional tras respuesta perdida');
+ const laterChild={...externalChild,_version:new Date(instant(42).seconds*1000).toISOString().slice(0,19)+'.000000042Z'};
+ seed('farmacias_ciclo_sedes','F-X',laterChild);
+ removeLocalChild();
+ rolesActor.state.storage.sql.exec("DELETE FROM role_backup276 WHERE collection='farmacias_ciclo_sedes' AND id='F-X'");
+ const lostManifestStart=allOperations.length;
+ const readMissing=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
+ assert.equal(readMissing.status,503);
+ assert.equal(allOperations.length,lostManifestStart);
+ const reconcile=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'prepare-publication-records267'})}));
+ assert.equal(reconcile.status,200,await reconcile.clone().text());
+ assert.equal((await privateChild()).orden,1);
+ assert.deepEqual(allOperations.slice(lostManifestStart),[{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Sólo la identidad sin manifiesto requiere reconciliación');
  const favorite={id:'FV',suscriptor_id:'S',anunciante_id:'A'};
  await notify('suscriptor_favoritos','FV',missing,snapshot(favorite,50,50));
  seed('suscriptor_favoritos','FV',{...favorite,_version:new Date(instant(50).seconds*1000).toISOString().slice(0,19)+'.000000050Z'});

@@ -135,6 +135,14 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  h.restart();await prepare();assert.equal((await read({sid:'S1'})).rows[0].activo,false);assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
  assert.equal(h.detailJobs.get('A').adminDetail,true);assert.deepEqual(h.detailCalls,['A','A']);
  assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+ const repairStart=h.calls.length;
+ h.sql.prepare("DELETE FROM gh_roles192_rows WHERE collection='suscriptor_anunciante' AND id='R1'").run();
+ await assert.rejects(read({sid:'S1'}),e=>e.status===503);
+ assert.equal(h.calls.length,repairStart,'Una consulta normal no recupera permisos');
+ assert.equal((await prepare()).prepared,true);
+ assert.deepEqual(h.calls.slice(repairStart),[['get','suscriptor_anunciante','R1']]);
+ assert.equal((await read({sid:'S1'})).rows[0].activo,false,'La autoridad vigente no recupera el permiso revocado');
+ assert.equal(h.writes.length,writes);
  t.diagnostic(JSON.stringify({relations:625,source_reads_preparation:calls,source_reads_routine:0,recovery_reads:1,repeated_writes:0}));
 });
 

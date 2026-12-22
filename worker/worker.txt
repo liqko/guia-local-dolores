@@ -12741,9 +12741,69 @@ class PrivateRoles192 {
   }
   if(missing.length>8)throw httpError('La restauración privada continúa por lotes.',503);
   // Una revisión sin fila, manifiesto ni lápida no demuestra ausencia.
+  this.requireKnownAuthority276(c);
+ }
+ /** @param {string} c @param {number} [limit] */
+ missingKnownAuthority276(c,limit=9){
   const prefix=c+'/';
-  if(this.query("SELECT m.key FROM gh_roles192_meta m LEFT JOIN gh_roles192_rows r ON r.collection=? AND r.id=substr(m.key,?) LEFT JOIN gh_roles192_meta d ON d.key='record-removed276/'||m.key WHERE m.key>=? AND m.key<? AND r.id IS NULL AND d.key IS NULL LIMIT 1",c,prefix.length+1,prefix,prefix.slice(0,-1)+'0').length)
-   throw httpError('La autoridad privada tiene un registro sin copia ni baja confirmada.',503);
+  return this.query("SELECT substr(m.key,?) AS id,m.value AS stamp FROM gh_roles192_meta m LEFT JOIN gh_roles192_rows r ON r.collection=? AND r.id=substr(m.key,?) LEFT JOIN gh_roles192_meta d ON d.key='record-removed276/'||m.key WHERE m.key>=? AND m.key<? AND r.id IS NULL AND d.key IS NULL LIMIT ?",prefix.length+1,c,prefix.length+1,prefix,prefix.slice(0,-1)+'0',limit);
+ }
+ /** @param {string} c */
+ requireKnownAuthority276(c){
+  if(this.missingKnownAuthority276(c,1).length)throw httpError('La autoridad privada tiene un registro sin copia ni baja confirmada.',503);
+ }
+ /** Conciliación excepcional en preparación, sin relistar colecciones ni
+  * restaurar permisos de KV. La revisión previa o el manifiesto identifican
+  * las únicas filas recuperables. Sin ningún testigo no se infiere vigencia.
+  * @param {string} c @param {GLDSourceDb228} db @param {GLDActorEnvironment231} env
+  */
+ async recoverKnownAuthority276(c,db,env){
+  if(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)return false;
+  this.requireCascadeClear276(c);
+  const report=env.__gldRequestReport119;
+  const known=new Map();
+  for(const entry of this.missingKnownAuthority276(c))known.set(String(Reflect.get(entry,'id')),sourceStamp119(Reflect.get(entry,'stamp')));
+  if(privateData276(c)){
+   for(const entry of this.query("SELECT b.id AS id,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND (r.id IS NULL OR m.key IS NULL) LIMIT 9",c))
+    known.set(String(Reflect.get(entry,'id')),[known.get(String(Reflect.get(entry,'id')))||'',sourceStamp119(Reflect.get(entry,'stamp'))].sort().at(-1));
+  }
+  for(const entry of this.query("SELECT r.id AS id FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.value<>'null' AND m.key IS NULL LIMIT 9",c)){
+   const id=String(Reflect.get(entry,'id'));if(!known.has(id))known.set(id,'');
+  }
+  if(!known.size)return false;
+  const ids=[];
+  for(const [id] of [...known].slice(0,8)){
+   if(!id||id.includes('/'))throw httpError('Identidad privada inválida.',503);
+   if(privateData276(c))try{await this.restoreData276(c,id,report);}catch{/* Se requiere confirmar la fuente de esa identidad. */}
+   const row=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=?",c,id)[0];
+   if(!row||row.value!=='null'&&!sourceStamp119(Reflect.get(row,'stamp')))ids.push(id);
+  }
+  if(ids.length){
+   if(!db.getVersionedMany)throw httpError('Falta la conciliación puntual de la autoridad.',503);
+   const records=await db.getVersionedMany(c,ids);
+   if(records.length!==ids.length)throw httpError('Recuperación privada incompleta.',503);
+   this.state.storage.transactionSync(()=>{
+    for(let i=0;i<ids.length;i++){
+     const id=ids[i],{doc,updateTime}=records[i],stamp=sourceStamp119(updateTime);
+     const removed=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?','record-removed276/'+c+'/'+id)[0]?.value);
+     const expected=known.get(id)||'';
+     if(doc&&(!stamp||stamp<expected||removed&&stamp<=removed||doc.id&&doc.id!==id||c==='suscriptor_anunciante'&&(!doc.suscriptor_id||!doc.anunciante_id)))
+      throw httpError('La fuente no confirma la revisión privada vigente.',503);
+     this.put(c,id,doc);
+     if(doc){
+      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',c+'/'+id,stamp);
+      this.farmGeneration276(c,id,doc,stamp,null);
+      if(privateData276(c)&&this.env.SERVER_SECRET&&this.env.GLD_CACHE_KV)this.query('INSERT OR REPLACE INTO role_backup276(collection,id,generation,stamp) VALUES(?,?,?,?)',c,id,crypto.randomUUID(),stamp);
+     }else if(expected){
+      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',c+'/'+id,expected);
+      if(privateData276(c))this.markRemoved276(c,id,expected);
+      this.farmGeneration276(c,id,null,expected,null);
+     }
+    }
+   });
+  }
+  if(known.size>8)throw httpError('La conciliación privada continúa por lotes.',503);
+  return true;
  }
  /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
  status267(sid,row,stamp){
@@ -12959,8 +13019,11 @@ class PrivateRoles192 {
     const currentStamp=[sourceStamp119(current?.value),backupStamp,retiredStamp].sort().at(-1);
     const read=()=>this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',ref.c,ref.id)[0];
     let saved=read();
-    if(retired&&(!saved||saved.value==='null')&&(!retiredStamp||retiredStamp>=ref.confirmed276.stamp))continue;
-    if(currentStamp>ref.confirmed276.stamp||currentStamp===ref.confirmed276.stamp&&saved?.value==='null'){
+    if(retired&&(!saved||saved.value==='null')&&(!retiredStamp||retiredStamp>=ref.confirmed276.stamp)){
+     if(!retiredStamp)throw httpError('Falta confirmar la revisión de baja para recuperar sus derivaciones.',503);
+     row=null;
+     noteSource119(env,ref.c,ref.id,ref.confirmed276.doc,retiredStamp);
+    }else if(currentStamp>ref.confirmed276.stamp||currentStamp===ref.confirmed276.stamp&&saved?.value==='null'){
      if(!saved&&backupStamp===currentStamp&&backupStamp>ref.confirmed276.stamp){
       await this.restoreData276(ref.c,ref.id,env.__gldRequestReport119,backupStamp);
       saved=read();
@@ -13070,7 +13133,11 @@ class PrivateRoles192 {
   await this.recover(db,env);
   await this.prepareRolePolicy155(db,env);
   const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192')[0]?.value;
-  if(!force&&ready==='268')return {ready:true,prepared:false};
+  if(!force&&ready==='268'){
+   let prepared=false;
+   for(const c of RELATION_SOURCE192)if(await this.recoverKnownAuthority276(c,db,env))prepared=true;
+   return {ready:true,prepared};
+  }
   let prepared=false;
   for(const c of RELATION_SOURCE192)if(await this.prepareCollection268(c,db,env,!!ready&&!force))prepared=true;
   this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value','ready:relations192','268');
@@ -13081,6 +13148,8 @@ class PrivateRoles192 {
   // A read cannot initiate preparation or reconcile an uncertain mutation.
   this.requireCascadeClear276('suscriptor_anunciante');
   this.requireCascadeClear276('anunciantes_administracion');
+  this.requireKnownAuthority276('suscriptor_anunciante');
+  this.requireKnownAuthority276('anunciantes_administracion');
   if(!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:relations192').length||
      this.query('SELECT value FROM gh_roles192_meta WHERE key=?','pending').length)
    throw httpError('La autoridad privada de vínculos no está confirmada.',503);
@@ -13312,6 +13381,7 @@ class PrivateRoles192 {
    const targets276=edges.map(([collection,field])=>({collection,field,parentId:id}));
    for(const {collection,field,parentId} of targets276){
     this.requirePrivate267(collection,true);
+    if(RELATION_SOURCE192.has(collection)||ACCOUNT_MEMBERS267.has(collection))this.requireKnownAuthority276(collection);
     await this.restoreMissingData276(collection,env.__gldRequestReport119);
     const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,parentId);
     for(const dep of deps){
@@ -13469,7 +13539,10 @@ class PrivateRoles192 {
    let prepared=false;
    for(const c of body.kind==='prepare-support267'?SUPPORT_SOURCE267:body.kind==='prepare-publication-records267'?PUBLICATION_RECORDS267:PUBLICATION_RELATIONS267.keys()){
     const ready=this.query('SELECT value FROM gh_roles192_meta WHERE key=?','ready:'+c)[0]?.value;
-    if(ready==='268')continue;
+    if(ready==='268'){
+     if(await this.recoverKnownAuthority276(c,db,env))prepared=true;
+     continue;
+    }
     if(await this.prepareCollection268(c,db,env,!!ready))prepared=true;
     this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value','ready:'+c,'268');
    }
@@ -13502,7 +13575,7 @@ class PrivateRoles192 {
       throw httpError('La fila privada requiere restauración confirmada.',503);
     }
     if(!row||row.value==='null'){
-     if(!row&&privateData276(c)&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id).length&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','record-removed276/'+c+'/'+id).length)
+     if(!row&&(privateData276(c)||RELATION_SOURCE192.has(c))&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id).length&&!this.query('SELECT value FROM gh_roles192_meta WHERE key=?','record-removed276/'+c+'/'+id).length)
       throw httpError('La revisión privada no acredita la ausencia del registro.',503);
      if(c==='farmacias_ciclo_sedes'){
       const removed=sourceStamp119(this.query('SELECT value FROM gh_roles192_meta WHERE key=?',c+'/'+id)[0]?.value);
