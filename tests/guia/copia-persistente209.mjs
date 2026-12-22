@@ -394,6 +394,11 @@ try{
  const removeLocalChild=()=>rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-X'");
  removeLocalChild();
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
+ const listBeforeRestore=allOperations.length;
+ const privateList=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value:'C-X',limit:501})}));
+ assert.equal(privateList.status,200);
+ assert.equal((await privateList.json()).value[0].sede_id,'SED-X','Un listado no puede certificar una ausencia causada por pérdida local');
+ assert.equal(allOperations.length,listBeforeRestore);
  assert.equal((await privateChild()).sede_id,'SED-X');
  seed('farmacias_ciclo_sedes','F-X',{...externalChild,_version:new Date(instant(12).seconds*1000).toISOString().slice(0,19)+'.000000012Z'});
  loseCascade=true;
@@ -419,6 +424,26 @@ try{
  await accountNotice(changed,missing);
  assert.equal(rows.has('suscriptor_favoritos/FV'),false);
  assert.deepEqual(allOperations.slice(beforeClose),[{op:'DELETE',c:'suscriptor_favoritos',id:'FV'}]);
+ // Retirar una ficha independiente, sin tocar los derechos ni las demás fichas.
+ const bRoot=rows.get('anunciantes/B');
+ const bSite={id:'B-SITE',sede_id:'B-SITE',anunciante_id:'B',ciudad_id:'D',nombre_sede:'Sede B',activo:true};
+ const bPromo={id:'B-PROMO',promo_id:'B-PROMO',anunciante_id:'B',ciudad_id:'D',titulo:'Promo B',estado:'INACTIVA'};
+ const exact=n=>new Date(instant(n).seconds*1000).toISOString().slice(0,19)+'.'+String(n).padStart(9,'0')+'Z';
+ for(const [collection,id,data,n] of [['anunciantes_sedes','B-SITE',bSite,60],['promos','B-PROMO',bPromo,61]]){
+  seed(collection,id,{...data,_version:exact(n)});
+  await notify(collection,id,missing,snapshot(data,n,n));
+ }
+ rows.delete('anunciantes/B');
+ const closeStart=allOperations.length;
+ await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ for(const key of ['anunciantes_administracion/B','anunciantes_sedes/B-SITE','promos/B-PROMO','suscriptor_anunciante/RB'])
+  assert.equal(rows.has(key),false,'Dependencia no retirada: '+key);
+ assert.ok(rows.has('anunciantes/A'));assert.ok(rows.has('anunciantes_administracion/A'));
+ const deletes=allOperations.slice(closeStart);
+ assert.equal(deletes.filter(x=>x.op==='DELETE'&&x.c==='anunciantes'&&x.id==='B').length,1,'Cerco de ausencia en el commit de hijos');
+ const duplicateStart=allOperations.length;
+ await notify('anunciantes','B',snapshot(bRoot,1,62),missing);
+ assert.equal(allOperations.length,duplicateStart);
  console.log(JSON.stringify({preparedReopen:{firestoreReads:sourceReads.length,advertiserRowsRead:warmReport.commerce_store209.rows_read,advertiserRowsWritten:warmReport.commerce_store209.rows_written,kv:warmReport.kv,auth:warmReport.auth_store201},after121Seconds:true,afterEviction:true,adminChangesVisible:true,globalRulesVisible:true,multiAccountIsolation:true,recoveryWithoutRepeatingMutation:true,initializationOutsideReads:true,migrationCheckpointRecovery:true}));
  console.log('PASS ficha completa: GH y anunciante confirman juntos; validación tardía no deja cambios parciales; concurrencia200/409; permisos conservados; caché administrativa coherente.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}

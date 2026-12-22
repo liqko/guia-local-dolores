@@ -10273,8 +10273,17 @@ async function applyFirestoreNotice276(event,env){
   if(c==='configuracion'&&id!==ROLE_POLICY_ID155||c==='suscriptores'&&doc?.suscriptor_id&&id!==doc.suscriptor_id)return new Response(null,{status:422});
   if(advertiser&&doc?.anunciante_id&&doc.anunciante_id!==id)return new Response(null,{status:422});
   const masterCommand={op:'commerce-master-update209',aid:id,changes:[{c,id,row:doc,stamp267:stamp}]};
-  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,{kind:'notice276',collection:c,id,stamp,row:doc,created:event.created,credentialChanged:event.credentialChanged===true,verifier:event.verifier});
-  if(!change.applied)return Response.json(change);
+  const roleCommand={kind:'notice276',collection:c,id,stamp,row:doc,created:event.created,credentialChanged:event.credentialChanged===true,verifier:event.verifier};
+  // Una raíz recreada debe establecer su generación antes de que lleguen
+  // sus nuevos hijos; el maestro sigue exigiendo administración confirmada.
+  if(advertiser&&doc)await roleActor192(env,roleCommand);
+  const change=advertiser?await commerceMasterActor209(env,env.__gldRequestReport119,{...masterCommand,notice276:'apply'}):await roleActor192(env,roleCommand);
+  if(!change.applied){
+   if(advertiser&&doc)await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
+   return Response.json(change);
+  }
+  const related=advertiser&&!doc?await roleActor192(env,roleCommand):change;
+  const removedChildren=related.children276||[];
   const report=env.__gldRequestReport119;
   if(!report)throw httpError('Falta el contexto de la notificación.',503);
   noteSource119(env,c,id,doc||before,stamp);
@@ -10296,24 +10305,35 @@ async function applyFirestoreNotice276(event,env){
    }
   }
   db.repairPanelGuide132(c,id,change.previous||before,doc);
-  for(const child of change.farmChildren276||[]){
-   noteSource119(env,'farmacias_ciclo_sedes',child.id,child.row,child.stamp);
-   db.repairPanelGuide132('farmacias_ciclo_sedes',child.id,child.row,null);
+  for(const child of removedChildren){
+   noteSource119(env,child.collection,child.id,child.row,child.stamp);
+   db.repairPanelGuide132(child.collection,child.id,child.row,null);
+   if(PUBLICATION_COLLECTIONS.has(child.collection)||child.collection==='farmacias_ciclos'){
+    let deleted=noticeDeletedRoots276.get(report);if(!deleted)noticeDeletedRoots276.set(report,deleted=new Map());
+    deleted.set(child.collection+'/'+child.id,child.stamp);
+   }
   }
   await db.flushLoginCache();
-  await projectNotice276(env,db,c,id,change.previous||before,doc,change.master);
-  if(c==='anunciantes_sedes'&&change.farmChildren276?.length){
-   const cycles=new Map();
-   for(const child of change.farmChildren276){
-    const cycleId=String(child.row.ciclo_id||'');
-    if(cycleId)cycles.set(cycleId,new Set([id]));
+  await projectNotice276(env,db,c,id,change.previous||before,doc,change.master,removedChildren);
+  if(advertiser&&!doc){
+   for(const child of removedChildren)if(PUBLICATION_COLLECTIONS.has(child.collection)||child.collection==='farmacias_ciclos')
+    await projectNotice276(env,db,child.collection,child.id,child.row,null,null,removedChildren);
+  }
+  if(!doc&&removedChildren.length){
+   const cycles=new Map(),removedCycles=new Set(removedChildren.filter(x=>x.collection==='farmacias_ciclos').map(x=>x.id));
+   for(const child of removedChildren.filter(x=>x.collection==='farmacias_ciclo_sedes')){
+    const cycleId=String(child.row.ciclo_id||''),siteId=String(child.row.sede_id||'');
+    if(cycleId&&siteId&&!removedCycles.has(cycleId)&&!(c==='farmacias_ciclos'&&cycleId===id)){
+     if(!cycles.has(cycleId))cycles.set(cycleId,new Set());
+     cycles.get(cycleId).add(siteId);
+    }
    }
    farmDependencyRemovals276.set(report,cycles);
    for(const cycleId of cycles.keys())await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
   }
-  if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
+  if(related.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:related.scopes});
+  await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
   if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
-  else await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
   return Response.json({applied:true});
  }
  const cache=createCache(env);
@@ -10323,9 +10343,9 @@ async function applyFirestoreNotice276(event,env){
 
 /** Alimenta el material del próximo corte. Sólo admite relaciones de la autoridad privada.
  * @param {GLDActorEnvironment231} env @param {GLDSourceDb228} db @param {string} c @param {string} id
- * @param {any} before @param {any} row @param {any} master
+ * @param {any} before @param {any} row @param {any} master @param {any[]} [removedChildren]
  */
-async function projectNotice276(env,db,c,id,before,row,master){
+async function projectNotice276(env,db,c,id,before,row,master,removedChildren=[]){
  const cache=createCache(env),report=env.__gldRequestReport119;
  const parents=(/** @type {string} */ field)=>new Set([before?.[field],row?.[field]].filter(Boolean).map(String));
  if(GUIDE_SOURCE132.has(c)){
@@ -10334,7 +10354,7 @@ async function projectNotice276(env,db,c,id,before,row,master){
    const a=packet.advertiser;
    if(!a&&c!=='anunciantes')continue;
    const confirmed={advertiser:a?.datos||null,admin:a?.administracion||null,sedes:a?.sedes||[]};
-   await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed});
+   await syncGuideAdvertiserV2({db,cache,advertiserId:aid,confirmed,affectedCityIds:removedChildren.filter(x=>x.collection==='anunciantes_sedes').map(x=>String(x.row.ciudad_id||'')).filter(Boolean)});
    if(a)await syncAdvertiserIndexV2({db,cache,advertiserId:aid,confirmed});
    else{
     await cache.del(guideAdvertiserKey(aid));
@@ -10374,7 +10394,10 @@ async function projectNotice276(env,db,c,id,before,row,master){
   const relations={...db,queryEqual:async()=>{throw httpError('Falta la relación privada.',503);}};
   // Una relación retirada o trasladada ya no aparece en la consulta SQL vigente.
   // Conservar la cobertura anterior del aviso para eliminar la tarjeta de esa ciudad.
-  const priorCities=relation?[before,row].filter(r=>r&&String(r[relation[1]])===target).map(r=>String(r.ciudad_id||'')).filter(Boolean):[];
+  const priorCities=relation?[before,row].filter(r=>r&&String(r[relation[1]])===target).map(r=>String(r.ciudad_id||'')).filter(Boolean):removedChildren.filter(x=>{
+   const parent=PUBLICATION_RELATIONS267.get(x.collection);
+   return parent?.[0]===collection&&String(x.row[parent[1]])===target;
+  }).map(x=>String(x.row.ciudad_id||'')).filter(Boolean);
   await syncPublicationReviewV77({db:relations,cache,collection,id:target,current,next,previousCities:priorCities});
  }
 }
@@ -11919,6 +11942,15 @@ async function restoreCommercialRow276(actor,report,id){
  actor.query("INSERT OR IGNORE INTO private_commerce267(id,value,stamp) SELECT id,?,stamp FROM role_backup276 WHERE collection='commerce' AND id=? AND stamp=? AND digest=?",encoded,id,stamp,fence.value);
  return true;
 }
+/** @param {PrivateRoles192} actor @param {GLDReport228} report */
+async function restoreMissingCommercial276(actor,report){
+ const missing=actor.query("SELECT b.id AS id FROM role_backup276 b LEFT JOIN private_commerce267 r ON r.id=b.id WHERE b.collection='commerce' AND r.id IS NULL ORDER BY b.id LIMIT 9");
+ for(const item of missing.slice(0,8)){
+  if(!await restoreCommercialRow276(actor,report,String(Reflect.get(item,'id'))))
+   throw httpError('La copia comercial requiere un respaldo vigente.',503);
+ }
+ if(missing.length>8)throw httpError('La restauración comercial continúa por lotes.',503);
+}
 function restoreCommerce267(/** @type {PrivateRoles192} */ actor,/** @type {string} */ id,/** @type {any} */ doc,/** @type {unknown} */ stamp){
  if(!doc){
   if(id===adInventory255)throw httpError('Falta confirmar el inventario comercial.',503);
@@ -11952,9 +11984,14 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
     confirmed.push({id,doc:v.doc,stamp:sourceStamp119(v.updateTime)||stamp(c,id)});
    }
    if(confirmed.length)actor.state.storage.transactionSync(()=>{for(const v of confirmed)restoreCommerce267(actor,v.id,v.doc,v.stamp);});
+   await restoreMissingCommercial276(actor,report);
    return {inventory:true,prepared:false,recovered:confirmed.length};
   }
-  if(await restoreCommercialRow276(actor,report,adInventory255))return {inventory:true,prepared:false,recovered:1};
+  if(await restoreCommercialRow276(actor,report,adInventory255)){
+   await restoreMissingCommercial276(actor,report);
+   return {inventory:true,prepared:false,recovered:1};
+  }
+  if(query("SELECT id FROM role_backup276 WHERE collection='commerce' AND id=?",adInventory255).length)throw httpError('El inventario requiere restauración confirmada.',503);
   if(query('SELECT value FROM gh_roles192_meta WHERE key=?','deleted276/'+collection+'/'+adInventory255).length)throw httpError('Inventario retirado.',503);
   const inventory=await prepareRights255(db,cache);
   const rows=await db.listCollection(adWait255);
@@ -11996,14 +12033,18 @@ async function privateCommerce267(/** @type {PrivateRoles192} */ actor,/** @type
   if(input.options?.updateTime!==inventory.updateTime)throw httpError('Cambió el inventario publicitario.',409);
   return ()=>store(adInventory255,{rights:input.patch.rights},stamp(collection,adInventory255));
  }
- if(action==='wait-list')return query('SELECT value,stamp FROM private_commerce267 WHERE id<>?',adInventory255).map(row=>{
-  if(!sourceStamp119(row.stamp))throw httpError('Espera pendiente de recuperación.',503);
-  return JSON.parse(row.value);
- });
+ if(action==='wait-list'){
+  await restoreMissingCommercial276(actor,report);
+  return query('SELECT value,stamp FROM private_commerce267 WHERE id<>?',adInventory255).map(row=>{
+   if(!sourceStamp119(row.stamp))throw httpError('Espera pendiente de recuperación.',503);
+   return JSON.parse(row.value);
+  });
+ }
  const {id}=input;
  if(!/^[a-f0-9]{64}$/.test(id))throw httpError('Solicitud inválida.',400);
  let prior=read(id);
  if(!prior&&await restoreCommercialRow276(actor,report,id))prior=read(id);
+ if(!prior&&query("SELECT id FROM role_backup276 WHERE collection='commerce' AND id=?",id).length)throw httpError('La espera requiere restauración confirmada.',503);
  if(action==='wait-update'&&!prior)throw httpError('Solicitud inexistente.',404);
  const estado=action==='wait-add'?'PENDIENTE':input.estado;
  if(prior?.doc.estado===estado)return {updated:false};
@@ -12519,7 +12560,7 @@ const PUBLICATION_RELATIONS267=new Map([['publicidad_segmentacion',['publicidade
 const PUBLICATION_RECORDS267=new Set(['efemerides_bis','publicidades','publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante','anunciantes_sedes','farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes']);
 /** @param {string} c */
 function noticeRecord276(c){
- return ROLE_SOURCE192.has(c)||c==='configuracion';
+ return ROLE_SOURCE192.has(c)||c==='configuracion'||c==='anunciantes';
 }
 const VERSIONED_SOURCE267=new Set([...RELATION_SOURCE192,...SUPPORT_SOURCE267,...ACCOUNT_MEMBERS267,...PUBLICATION_RELATIONS267.keys(),...PUBLICATION_RECORDS267]);
 const ROLE_SOURCE192=new Set(['superadmins','personal_comercial','suscriptores',...VERSIONED_SOURCE267]);
@@ -12654,6 +12695,21 @@ class PrivateRoles192 {
   // El actor de roles mantiene la cola durante la comprobación y el INSERT.
   this.query("INSERT OR IGNORE INTO gh_roles192_rows(collection,id,value) SELECT b.collection,b.id,? FROM role_backup276 b JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id AND m.value=b.stamp WHERE b.collection=? AND b.id=? AND b.digest=?",encoded,c,id,fence.value);
  }
+ /** Recuperar filas perdidas antes de certificar un listado o una baja.
+  * La ausencia de una fila respaldada no prueba la baja de su fuente.
+  * @param {string} c @param {GLDReport228} report
+  */
+ async restoreMissingData276(c,report){
+  if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
+  const missing=this.query("SELECT b.id AS id FROM role_backup276 b LEFT JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id WHERE b.collection=? AND r.id IS NULL ORDER BY b.id LIMIT 9",c);
+  for(const item of missing.slice(0,8)){
+   const id=String(Reflect.get(item,'id'));
+   await this.restoreData276(c,id,report);
+   if(!this.query('SELECT id FROM gh_roles192_rows WHERE collection=? AND id=?',c,id).length)
+    throw httpError('La autoridad privada tiene un respaldo sin vigencia confirmada.',503);
+  }
+  if(missing.length>8)throw httpError('La restauración privada continúa por lotes.',503);
+ }
  /** @param {string} sid @param {GLDRecord228|null|undefined} row @param {unknown} stamp */
  status267(sid,row,stamp){
   const updateTime=sourceStamp119(stamp),key='status267/'+sid;
@@ -12668,7 +12724,7 @@ class PrivateRoles192 {
   * @param {string} c @param {string} id @param {GLDRecord228|null|undefined} row @param {string} stamp @param {unknown} created
   */
  farmGeneration276(c,id,row,stamp,created){
-  if(!['anunciantes_sedes','farmacias_ciclos','eventos','actividades','publicidades'].includes(c)||row===undefined||!stamp)return;
+  if(!['anunciantes','anunciantes_sedes','farmacias_ciclos','eventos','actividades','publicidades'].includes(c)||row===undefined||!stamp)return;
   const key='farm-generation276/'+c+'/'+id;
   const previous=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',key)[0];
   if(row===null){
@@ -12683,7 +12739,7 @@ class PrivateRoles192 {
  }
  /** @param {string} c @param {string} id @param {GLDActorEnvironment231} env @param {GLDRecord228|null|undefined} [row] @param {unknown} [created276] */
  revision267(c,id,env,row,created276){
-  if(!VERSIONED_SOURCE267.has(c)&&c!=='personal_comercial'&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
+  if(!VERSIONED_SOURCE267.has(c)&&c!=='anunciantes'&&c!=='personal_comercial'&&c!=='superadmins'&&!(c==='configuracion'&&id===ROLE_POLICY_ID155))return;
   const key=c+'/'+id,report=env.__gldRequestReport119,stamp=sourceStamp119(Object.hasOwn(inboxTypes267,c)?(report&&exactProfile267.get(report)?.[key]):report?.source_versions119?.[key]);
   if(stamp){
    this.query('INSERT INTO gh_roles192_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,stamp);
@@ -13055,11 +13111,12 @@ class PrivateRoles192 {
   }
   return {...(projection||{token:crypto.randomUUID()}),scopes};
  }
- /** @param {string} c @param {string} id */
- async publicationSnapshot267(c,id,withRevision=true){
+ /** @param {string} c @param {string} id @param {GLDReport228} [report] */
+ async publicationSnapshot267(c,id,withRevision=true,report={operations:{}}){
   const relation=c==='publicidades'?['publicidad_estado','anunciante_id']:PUBLICATION_RELATIONS267.get(c);
   if(!relation||typeof id!=='string'||!id||id.includes('/'))throw httpError('Referencia de publicación inválida.',400);
   this.requirePrivate267(c);
+  await this.restoreMissingData276(c,report);
   const records=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+relation[1]+"')=? ORDER BY r.id",c,id);
   if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La relación requiere recuperar su revisión.',503);
   const rows=records.map(r=>JSON.parse(r.value));
@@ -13074,7 +13131,7 @@ class PrivateRoles192 {
     this.query("DELETE FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.token')=?",pending,token);
     return {done:true};
    }
-   this.requirePrivate267(c);
+   if(c!=='anunciantes')this.requirePrivate267(c);
    const hit=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,id)[0];
    const previous=hit?JSON.parse(hit.value):null;
    const status=c==='suscriptores'?this.query('SELECT value FROM gh_roles192_meta WHERE key=?','status267/'+id)[0]:null;
@@ -13089,6 +13146,18 @@ class PrivateRoles192 {
     }
    }
    const owner=PUBLICATION_RELATIONS267.get(c);
+   if(row&&c!=='anunciantes'){
+    const aid=c==='anunciantes_administracion'?id:String(row.anunciante_id||'');
+    const rootFence=aid&&this.query('SELECT value FROM gh_roles192_meta WHERE key=?','farm-generation276/anunciantes/'+aid)[0];
+    if(rootFence){
+     const generation=JSON.parse(rootFence.value),birth=sourceStamp119(body.created);
+     if(generation.deleted)throw httpError('La ficha propietaria está retirada o pendiente de recreación.',503);
+     if(generation.created){
+      if(!birth)throw httpError('Falta confirmar la generación de la ficha propietaria.',503);
+      if(birth<generation.created)return {applied:false};
+     }
+    }
+   }
    if(row&&owner&&owner[0]!=='anunciantes'){
     const [parent,field]=owner;
     if(!row[field])throw httpError('Dependencia sin padre.',400);
@@ -13124,24 +13193,50 @@ class PrivateRoles192 {
    }
    // Sólo relaciones de propiedad exclusiva. Nunca borrar historiales ni un
    // hijo cuya versión cambió entre la copia privada y el commit condicionado.
+   /** @type {{collection:string,id:string,row:GLDRecord228,stamp:string}[]} */
    const children=[];
    const edges=!row?[...PUBLICATION_RELATIONS267].filter(([child,[parent]])=>parent===c&&child!=='anunciantes_sedes').map(([child,[,field]])=>[child,field]):[];
+   if(!row&&c==='anunciantes'){
+    for(const child of ['anunciantes_administracion','suscriptor_anunciante','anunciantes_sedes','eventos','actividades','publicidades','promos','empleos','farmacias_ciclos','farmacias_participantes'])
+     edges.push([child,child==='anunciantes_administracion'?'id':'anunciante_id']);
+   }
    if(!row&&['anunciantes_sedes','farmacias_ciclos'].includes(c))
     edges.push(['farmacias_ciclo_sedes',c==='anunciantes_sedes'?'sede_id':'ciclo_id']);
    if(!row&&c==='suscriptores'){
     if(!(await subscriberSessionState(env,id)).deleted)await revokeSubscriberSessions(env,id,{deleted:true});
     for(const member of ACCOUNT_MEMBERS267)edges.push([member,'suscriptor_id']);
    }
-   for(const [collection,field] of edges){
+   const seenChildren276=new Set();
+   const targets276=edges.map(([collection,field])=>({collection,field,parentId:id}));
+   for(const {collection,field,parentId} of targets276){
     this.requirePrivate267(collection);
-    const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,id);
+    await this.restoreMissingData276(collection,env.__gldRequestReport119);
+    const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,parentId);
     for(const dep of deps){
      const revision=sourceStamp119(Reflect.get(dep,'stamp')),childId=String(Reflect.get(dep,'id')),before=JSON.parse(dep.value);
-     if(!revision||!childId||childId.includes('/')||before[field]!==id||before.id&&before.id!==childId)throw httpError('Dependencia sin identidad o revisión confirmada.',503);
+     if(!revision||!childId||childId.includes('/')||before[field]!==parentId||before.id&&before.id!==childId)throw httpError('Dependencia sin identidad o revisión confirmada.',503);
+     if(seenChildren276.has(collection+'/'+childId))continue;
+     seenChildren276.add(collection+'/'+childId);
+     // La baja de raíz no borra derechos adquiridos, historial contractual
+     // ni publicaciones sujetas a una resolución administrativa definitiva.
+     if(c==='anunciantes'&&(collection==='anunciantes_administracion'&&before.contratacion_actual||
+        PUBLICATION_COLLECTIONS.has(collection)&&(publicationAuthority(before)!=='LIBRE'||before.revision_definitiva===true)))continue;
      children.push({collection,id:childId,row:before,stamp:revision});
+     if(c==='anunciantes'){
+      for(const [dependent,[parent,foreignKey]] of PUBLICATION_RELATIONS267)
+       if(parent===collection)targets276.push({collection:dependent,field:foreignKey,parentId:childId});
+      if(['anunciantes_sedes','farmacias_ciclos'].includes(collection))
+       targets276.push({collection:'farmacias_ciclo_sedes',field:collection==='anunciantes_sedes'?'sede_id':'ciclo_id',parentId:childId});
+     }
     }
    }
    const intent='cascade276/'+key;
+   if(new TextEncoder().encode(JSON.stringify(children)).length>1000000)
+    throw httpError('La baja requiere una capacidad mayor de diario privado.',503);
+   if(c==='anunciantes'&&!row){
+    for(const sid of new Set(children.filter(x=>x.collection==='suscriptor_anunciante').map(x=>String(x.row.suscriptor_id||'')).filter(Boolean)))
+     if(!(await subscriberSessionState(env,sid)).deleted)await revokeSubscriberSessions(env,sid);
+   }
    if(edges.length){
     const uncertain=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',intent)[0];
     const batch=[];
@@ -13157,10 +13252,17 @@ class PrivateRoles192 {
     }
     if(batch.length){
      this.query('INSERT OR REPLACE INTO gh_roles192_meta(key,value) VALUES(?,?)',intent,token);
-     for(let start=0;start<batch.length;start+=500)await db.commitPatches(batch.slice(start,start+500));
+     const size=c==='anunciantes'?499:500;
+     for(let start=0;start<batch.length;start+=size){
+      const entries=batch.slice(start,start+size);
+      // Una baja de raíz externa sólo autoriza quitar hijos mientras la
+      // raíz siga ausente. La precondición del mismo commit impide borrar
+      // dependencias de una ficha recreada concurrentemente.
+      if(c==='anunciantes')entries.push({collection:c,id,before:null,confirmedBefore267:true,remove:true,options:{mustNotExist:true}});
+      await db.commitPatches(entries);
+     }
     }
    }
-   const farmChildren276=children.filter(child=>child.collection==='farmacias_ciclo_sedes');
    noteSource119(env,c,id,row||previous,stamp);
    if(c==='suscriptores'){
     if(row&&(body.credentialChanged||previous&&previous.mail!==row.mail||row.activo===false||row.suspendido_gh===true))
@@ -13176,11 +13278,14 @@ class PrivateRoles192 {
     for(const sid of new Set([previous?.suscriptor_id,row?.suscriptor_id].filter(Boolean)))await revokeSubscriberSessions(env,String(sid));
    }
    const field=PUBLICATION_RELATIONS267.get(c)?.[1];
-   const result={applied:true,token,previous,scopes:[],...(farmChildren276.length?{farmChildren276}:{})};
+   const result={applied:true,token,previous,scopes:[],...(children.length?{children276:children}:{})};
    this.state.storage.transactionSync(()=>{
-    this.put(c,id,row);
+    this.put(c,id,c==='anunciantes'&&row?{id}:row);
     this.revision267(c,id,env,row,body.created);
-    for(const child of children)this.put(child.collection,child.id,null);
+    for(const child of children){
+     this.put(child.collection,child.id,null);
+     this.farmGeneration276(child.collection,child.id,null,child.stamp,null);
+    }
     if(edges.length)this.query('DELETE FROM gh_roles192_meta WHERE key=?',intent);
     if(c==='suscriptores'){
      this.status267(id,row,stamp);
@@ -13219,13 +13324,14 @@ class PrivateRoles192 {
    return {ready:true,prepared};
   }
   if(body.kind==='publication-relations267'){
-   const packet=await this.publicationSnapshot267(body.collection,body.id,body.snapshot===true);
+   const packet=await this.publicationSnapshot267(body.collection,body.id,body.snapshot===true,env.__gldRequestReport119);
    return body.snapshot?packet:packet.rows;
   }
   if(body.kind==='support267'){
    const {collection:c,field,value}=body;
    if(!SUPPORT_SOURCE267.has(c)||field!==(c==='solicitudes_soporte'?'estado':'solicitud_id'))throw httpError('Consulta privada inválida.',400);
    this.requirePrivate267(c);
+   await this.restoreMissingData276(c,env.__gldRequestReport119);
    const values=field==='estado'&&value==='ABIERTAS'?['PENDIENTE','EN_ATENCION']:[value];
    return values.flatMap(v=>this.query("SELECT value FROM gh_roles192_rows WHERE collection=? AND json_extract(value,'$."+field+"')=? ORDER BY id LIMIT 500",c,v).map(row=>JSON.parse(row.value)));
   }
@@ -13240,6 +13346,8 @@ class PrivateRoles192 {
     if(!row&&privateData276(c)){
      await this.restoreData276(c,id,env.__gldRequestReport119);
      row=read();
+     if(!row&&this.query('SELECT id FROM role_backup276 WHERE collection=? AND id=?',c,id).length)
+      throw httpError('La fila privada requiere restauración confirmada.',503);
     }
     if(!row||row.value==='null'){
      if(c==='farmacias_ciclo_sedes'){
@@ -13258,11 +13366,12 @@ class PrivateRoles192 {
    const {collection:c,field,value,limit}=body;
    if(!(PUBLICATION_RECORDS267.has(c)||c==='solicitudes_soporte'&&field==='suscriptor_id')||!['owner_id','tipo','pais_id','provincia_id','anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo'].includes(field)||(typeof value!=='string'&&typeof value!=='boolean'&&typeof value!=='number')||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
    this.requirePrivate267(c);
+   await this.restoreMissingData276(c,env.__gldRequestReport119);
    const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id LIMIT ?",c,typeof value==='boolean'?Number(value):value,limit);
    if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La consulta privada requiere recuperación.',503);
    return records.map(r=>JSON.parse(r.value));
   }
-  if(body.kind==='publication-library267')return (await this.publicationSnapshot267('publicidades',body.aid,false)).rows;
+  if(body.kind==='publication-library267')return (await this.publicationSnapshot267('publicidades',body.aid,false,env.__gldRequestReport119)).rows;
   if(body.kind==='commerce267'){
    if(body.action==='recover')await this.prepareRelations192(db,env);
    return privateCommerce267(this,db,body.action==='recover'?createCache(env):null,env.__gldRequestReport119,body.action,body.input);
@@ -13276,6 +13385,7 @@ class PrivateRoles192 {
    }
    if(!VERSIONED_SOURCE267.has(c)||ACCOUNT_MEMBERS267.has(c))throw httpError('Listado sin autoridad privada de GH.',503);
    this.requirePrivate267(c);
+   await this.restoreMissingData276(c,env.__gldRequestReport119);
    return this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? ORDER BY r.id",c).map(row=>{if(row.value!=='null'&&!sourceStamp119(Reflect.get(row,'stamp')))throw httpError('El listado privado requiere recuperar su revisión.',503);return JSON.parse(row.value);}).filter(Boolean);
   }
   if(body.kind==='read-role-policy'){
@@ -13400,7 +13510,7 @@ class PrivateRoles192 {
    if(!root.remove&&!(root.collection==='eventos'&&root.options?.quotaReceiptOnly&&root.patch?.eliminado===true))continue;
    for(const [collection,[parent,field]] of PUBLICATION_RELATIONS267){
     if(parent!==root.collection||parent==='anunciantes')continue;
-    const packet=await this.publicationSnapshot267(collection,root.id,false);
+    const packet=await this.publicationSnapshot267(collection,root.id,false,env.__gldRequestReport119);
     for(const row of packet.rows){
      const id=String(row.id||''),updateTime=packet.source267[collection+'/'+id];
      if(!id||id.includes('/')||!updateTime||row[field]!==root.id)throw httpError('Relación sin revisión válida.',409);
@@ -13449,13 +13559,13 @@ class PrivateRoles192 {
   if(body.kind==='commitPatches')for(const entry of body.entries){
    for(const guard of entry.relationGuards267||[]){
     if(guard.collection==='publicidades'&&entry.collection==='publicidad_estado'&&guard.id===entry.id){
-     const current=await this.publicationSnapshot267('publicidades',guard.id);
+     const current=await this.publicationSnapshot267('publicidades',guard.id,true,env.__gldRequestReport119);
      if(current.revision!==guard.revision)throw httpError('La biblioteca cambió durante la rectificación.',409);
      continue;
     }
     if((PUBLICATION_RELATIONS267.get(guard.collection)?.[0]!==entry.collection&&!(guard.collection==='anunciantes_sedes'&&entry.collection==='anunciantes_administracion'))||guard.id!==entry.id||!entry.confirmedBefore267||!sourceStamp119(entry.options?.updateTime)||body.entries.some(e=>e.collection===guard.collection))
      throw httpError('Confirmación de relaciones inválida.',403);
-    const current=await this.publicationSnapshot267(guard.collection,guard.id);
+    const current=await this.publicationSnapshot267(guard.collection,guard.id,true,env.__gldRequestReport119);
     if(current.revision!==guard.revision)throw httpError('Las relaciones cambiaron mientras revisabas la publicación.',409);
    }
   }
@@ -21672,6 +21782,7 @@ GldPublicCache119.prototype.ghDetail204=async function(/** @type {GLDRecord228} 
   return Response.json({success:true,detail:null,metrics:this.metrics});
  }
  const preparing=body.op==='gh-detail-prepare204';
+ if(confirmedAdvertiserGone276(this))return Response.json({error:'La ficha fue retirada.',metrics:this.metrics},{status:404});
  if(body.op!=='gh-detail-read204'&&!preparing)throw Error('Operación administrativa no admitida.');
  if(!preparing){
   const stored=this.query('SELECT value FROM gh_advertiser_detail204 WHERE slot=1')[0];
@@ -21932,9 +22043,19 @@ GldPublicCache119.prototype.commerceRequest209=async function(/** @type {GLDComm
  }catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error)||'COMMERCE_COPY_UNAVAILABLE',metrics:this.metrics,operations:report.operations,kv:report.kv},{status:503});}
 };
 
+/** @param {GldPublicCache119} actor */
+function confirmedAdvertiserGone276(actor){
+ if(!actor.query("SELECT name FROM sqlite_master WHERE type='table' AND name='commerce_master209'").length)return false;
+ const stored=actor.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
+ try{const row=stored&&JSON.parse(stored.value);return row?.success===false&&row.error==='anunciante_no_encontrado'&&String(row.noticeCursor276?.token||'').endsWith('Z');}catch{return false;}
+}
 // Initial preparation is durable maintenance, separate from reading a ficha.
 GldPublicCache119.prototype.requestCommercePreparation209=async function(/** @type {GLDCommonPorts228['aid']} */ aid,adminDetail=false){
  if(this.commercePreparation209===undefined)this.commercePreparation209=await this.state.storage.get('commerce-preparation209')||null;
+ if(confirmedAdvertiserGone276(this)){
+  if(this.commercePreparation209)await this.state.storage.delete('commerce-preparation209');
+  this.commercePreparation209=null;return;
+ }
  if(this.commercePreparation209){
   const job=this.commercePreparation209;
   if(String(job.aid)!==String(aid))throw httpError('La preparación pertenece a otro anunciante.',503);
@@ -21961,6 +22082,9 @@ GldPublicCache119.prototype.runCommercePreparation209=async function(){
  const job=this.commercePreparation209===undefined?await this.state.storage.get('commerce-preparation209'):this.commercePreparation209;
  if(!job)return;
  this.commercePreparation209=job;
+ if(confirmedAdvertiserGone276(this)){
+  await this.state.storage.delete('commerce-preparation209');this.commercePreparation209=null;return true;
+ }
  /** @type {GLDHttpReport228} */
  const report={event:'gld_commerce_preparation209',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),method:'ALARM',path:'/internal/commerce/prepare',operations:{},status:500};
  try{
