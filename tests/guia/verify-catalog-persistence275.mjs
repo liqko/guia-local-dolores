@@ -340,6 +340,18 @@ try{
  await forward(snapshot(1),snapshot(2));
  assert.equal((await version()).doc,null);
  assert.equal(calls.length,originalCalls);
+ for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territory));
+ const city=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...territory.ciudades[0],activa:true,revision:n})});
+ const cityChange=(before,after)=>relay({document:'ciudades/D',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await cityChange(city(1),city(2));
+ const cities=()=>JSON.parse(values.get('territorio:admin:v1')).ciudades;
+ assert.equal(cities()[0].revision,2);
+ await cityChange(city(2),absent);
+ await cityChange(city(1),city(2));
+ assert.equal(cities().length,0);
+ await cityChange(absent,city(3));
+ assert.equal(cities()[0].revision,3);
+ assert.equal(calls.length,originalCalls);
 
  console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{

@@ -12,7 +12,7 @@ const collections=[
  'evento_programacion','actividad_horarios','anunciantes_sedes','efemerides_bis','publicidades',
  'publicidad_estado','eventos','actividades','promos','empleos','solicitudes_anunciante',
  'farmacias_ciclos','farmacias_ciclo_sedes','farmacias_participantes','anunciantes_administracion',
- 'solicitudes_soporte','solicitudes_soporte_mensajes'
+ 'solicitudes_soporte','solicitudes_soporte_mensajes','paises','provincias','ciudades'
 ];
 export const changes=Object.fromEntries(collections.map(c=>[c.replaceAll('_',''),
  onDocumentWritten({document:c+'/{id}',retry:true,secrets:[secret]},event=>relay(event,destination.value(),secret.value()))]));
