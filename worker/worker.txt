@@ -10298,8 +10298,15 @@ async function applyFirestoreNotice276(event,env){
   }
   await db.flushLoginCache();
   await projectNotice276(env,db,c,id,change.previous||before,doc,change.master);
-  if(c==='anunciantes_sedes')for(const cycleId of new Set((change.farmChildren276||[]).map((/** @type {any} */ child)=>String(child.row.ciclo_id||'')).filter(Boolean)))
-   await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
+  if(c==='anunciantes_sedes'&&change.farmChildren276?.length){
+   const cycles=new Map();
+   for(const child of change.farmChildren276){
+    const cycleId=String(child.row.ciclo_id||'');
+    if(cycleId)cycles.set(cycleId,new Set([id]));
+   }
+   farmDependencyRemovals276.set(report,cycles);
+   for(const cycleId of cycles.keys())await projectNotice276(env,db,'farmacias_ciclo_sedes','',{ciclo_id:cycleId},null,null);
+  }
   if(change.scopes?.length)await dailySubscribers195(env,'sync-inbox',undefined,{changes:[],scopeChanges:change.scopes});
   if(advertiser)await commerceMasterActor209(env,report,{...masterCommand,notice276:'done'});
   else await roleActor192(env,{kind:'notice-done276',collection:c,id,stamp,row:doc});
@@ -12969,7 +12976,7 @@ class PrivateRoles192 {
    }
    if(c==='farmacias_ciclo_sedes'&&row){
     const childBirth=sourceStamp119(body.created);
-    for(const [parent,identity] of [['anunciantes_sedes',row.sede_id],['farmacias_ciclos',row.ciclo_id]]){
+    for(const [parent,identity] of /** @type {[string,unknown][]} */ ([['anunciantes_sedes',row.sede_id],['farmacias_ciclos',row.ciclo_id]])){
      if(!identity)throw httpError('Vínculo de Farmacias incompleto.',400);
      const parentId=String(identity);
      this.requirePrivate267(parent);
@@ -18733,6 +18740,8 @@ function sourceStamp119(value){
 const exactProfile267=new WeakMap();
 /** @type {WeakMap<object,Map<string,string>>} */
 const noticeDeletedRoots276=new WeakMap();
+/** @type {WeakMap<object,Map<string,Set<string>>>} */
+const farmDependencyRemovals276=new WeakMap();
 /** @param {object} report @param {string} key @param {string} stamp */
 function profileStamp267(report,key,stamp){
  let map=exactProfile267.get(report);
@@ -19708,22 +19717,32 @@ class GldPublicCache119 {
    if(after.has('')||after.size!==incoming.length)throw Error('Invalid public cache entity identifiers');
    let changedEntities=0;
    for(const id of new Set([...before.keys(),...after.keys()])){
-    const a=before.get(id),b=after.get(id);if(JSON.stringify(a)===JSON.stringify(b))continue;
+    const a=before.get(id);let b=after.get(id);
+    const removals=def.module==='farmacias'&&Array.isArray(body.farmRemovals276?.[id])?new Set(body.farmRemovals276[id]):null;
+    if(!removals?.size&&JSON.stringify(a)===JSON.stringify(b))continue;
     const current=this.query(bookTracked?'SELECT value,stamp,position,book_day,book_history FROM entities WHERE id=?':'SELECT value,stamp,position FROM entities WHERE id=?',id)[0];
     const stamp=sourceStamp119(body.stamps?.[id]);
     const deleted=!!stamp&&!b&&sourceStamp119(body.deleted276?.[id])===stamp;
     const cursor=stamp+(deleted?':deleted':'');
     // La baja firmada vence a la imagen viva de igual revisión.
     // La marca se conserva en SQLite: un aviso atrasado no revive la tarjeta.
-    if(current?.stamp&&(!stamp||cursor<current.stamp))continue;
     const currentRow=current?.value?JSON.parse(current.value):undefined;
-    if(stamp&&current?.stamp===cursor){
+    if(removals?.size){
+     // Baja de una dependencia, no una nueva revisión del padre. Aplicar
+     // únicamente la sustracción comprobada a la fila vigente y conservar
+     // el sello exacto, incluso si otro dato del ciclo cambió entretanto.
+     if(!currentRow)continue;
+     const filter=(/** @type {any[]} */ rows)=>Array.isArray(rows)?rows.filter(row=>!removals.has(String(row.sede_id||row.id||''))):rows;
+     b={...currentRow,participantes:filter(currentRow.participantes),sedes:filter(currentRow.sedes)};
+     if(samePublicValueInternal(currentRow,b))continue;
+    }else if(current?.stamp&&(!stamp||cursor<current.stamp))continue;
+    if(!removals?.size&&stamp&&current?.stamp===cursor){
      if(samePublicValueInternal(currentRow,b))continue;
      // Equal source revision with incompatible contents requires a fresh repair.
      throw Error('Public cache conflict');
     }
-    if(!stamp&&!samePublicValueInternal(currentRow,a)&&!samePublicValueInternal(currentRow,b))throw Error('Public cache conflict');
-    const value=b?JSON.stringify(b):null,source=stamp?cursor:current?.stamp||'',position=current?.position??Date.now();
+    if(!removals?.size&&!stamp&&!samePublicValueInternal(currentRow,a)&&!samePublicValueInternal(currentRow,b))throw Error('Public cache conflict');
+    const value=b?JSON.stringify(b):null,source=removals?.size?current?.stamp||'':stamp?cursor:current?.stamp||'',position=current?.position??Date.now();
     if(bookDay!==null){
      const cutoff=body.authorityCutoffs?.[id];
      // Sólo las bajas administrativas acreditadas antes de un corte todavía abierto pueden alcanzarlo.
@@ -20577,7 +20596,7 @@ function coordinatedCities119(env,/** @type {GLDReport228} */ report,shareReads=
   /** @type {GLDPublicStoreOperation231} */
   const component={module:def.module,operation:op,rows_read:null,rows_written:null,legacy_gets:null,reads:null,status:null};
   (stats.components??=[]).push(component);
-  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,deleted276,distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
+  const response=await stub.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key,op,value,base:bases.get(key)||null,stamps,authorityCutoffs,deleted276,...(def.module==='farmacias'&&farmDependencyRemovals276.has(report)?{farmRemovals276:Object.fromEntries([...farmDependencyRemovals276.get(report)].map(([id,sites])=>[id,[...sites]]))}:{}),distributionRead,privateSave267:privateSave267&&def.module==='guide'})}));
   component.status=response.status;
   const result=await response.json();
   Object.assign(component,{rows_read:result.metrics?.rows_read??null,rows_written:result.metrics?.rows_written??null,legacy_gets:result.metrics?.legacy_gets??null,reads:result.metrics?.read_paths??null});
