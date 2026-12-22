@@ -21240,6 +21240,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  if(!aid||this.guideAid132&&this.guideAid132!==aid)throw Error('La copia no pertenece al anunciante.');
  this.guideAid132=aid;
  if(!this.commerceTable209){this.query('CREATE TABLE IF NOT EXISTS commerce_master209(slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');this.commerceTable209=true;}
+ /** @type {Pick<GLDPublicSqlRow231,'value'>|undefined} */
  let stored=this.query('SELECT value FROM commerce_master209 WHERE slot=1')[0];
  let response=null;
  try{response=stored?JSON.parse(stored.value):null;}catch{}
@@ -21259,13 +21260,14 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
    if(body.notice276==='done'){
     if(cursor?.token===token&&cursor.pending){
      const encoded=JSON.stringify({...response,noticeCursor276:{token}});
-     await persistPrivateBackup276(this,'master',aid,encoded,backupReport,()=>this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',encoded));
+     if(response?.success===false)this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',encoded);
+     else await persistPrivateBackup276(this,'master',aid,encoded,backupReport,()=>this.query('UPDATE commerce_master209 SET value=? WHERE slot=1',encoded));
     }
     return {done:true};
    }
    if(body.notice276&&cursor?.token>=token){
     // Un fallo de KV posterior al commit local debe poder completar su copia.
-    if(stored&&cursor.token===token)await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
+    if(stored&&cursor.token===token&&response?.success===true)await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
     return cursor.token===token&&cursor.pending?{applied:true,master:response}:{applied:false};
    }
    if(!cursor||token>=cursor.token)cursor={token,...(body.notice276?{pending:true}:{})};
