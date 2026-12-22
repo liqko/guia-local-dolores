@@ -403,6 +403,15 @@ try{
   assert(response.ok,JSON.stringify(result));
   return result.value;
  };
+ seed('actividades','A-CASCADE',{actividad_id:'A-CASCADE',anunciante_id:'A'});
+ seed('actividad_horarios','H-CASCADE',{actividad_id:'A-CASCADE',actividad_horario_id:'H-CASCADE'});
+ seed('publicidades','AD-CASCADE',{publicidad_id:'AD-CASCADE',anunciante_id:'A'});
+ seed('publicidad_segmentacion','S-CASCADE',{publicidad_id:'AD-CASCADE',ciudad_id:'D'});
+ seed('publicidad_media','M-CASCADE',{publicidad_id:'AD-CASCADE',media_id:'M-CASCADE'});
+ seed('eventos','E-CASCADE',{evento_id:'E-CASCADE',anunciante_id:'A'});
+ seed('evento_programacion','P-CASCADE',{evento_id:'E-CASCADE',evento_programacion_id:'P-CASCADE'});
+ seed('evento_programacion','P-OTHER',{evento_id:'E-OTHER',evento_programacion_id:'P-OTHER'});
+ await roleCommand({kind:'prepare-publication-relations267'});
  await roleCommand({kind:'prepare-publication-records267'});
  const originalCalls=calls.length;
  const send=(url,options)=>measureNotice(worker,new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
@@ -527,6 +536,17 @@ try{
   assert.equal(recovered.body.precios.revision,revision+1);
   assert.deepEqual(recovered.body.precios.precios.texto_comercial,payload.cambios_publicidad.texto_comercial);
   assert.deepEqual(calls.slice(start).map(x=>x.op),uncertain?['PATCH','GET']:['PATCH']);
+ }
+ const beforeCascade=calls.length;
+ const removed=await roleCommand({kind:'commitPatches',entries:[{collection:'eventos',id:'E-CASCADE',remove:true,options:{updateTime:rows.get('eventos/E-CASCADE')._version}}]});
+ assert.equal(removed.length,1);
+ assert.deepEqual(calls.slice(beforeCascade).map(r=>[r.op,r.id,!!r.pre?.updateTime]),[['DELETE','E-CASCADE',true],['DELETE','P-CASCADE',true]]);
+ assert.ok(rows.has('evento_programacion/P-OTHER'));
+ assert.equal((await roleCommand({kind:'version267',collection:'evento_programacion',id:'P-CASCADE'})).doc,null);
+ for(const [collection,id,expected] of [['actividades','A-CASCADE',['H-CASCADE']],['publicidades','AD-CASCADE',['S-CASCADE','M-CASCADE']]]){
+  const start=calls.length;
+  await roleCommand({kind:'commitPatches',entries:[{collection,id,remove:true,options:{updateTime:rows.get(collection+'/'+id)._version}}]});
+  assert.deepEqual(calls.slice(start).map(r=>[r.op,r.id,!!r.pre?.updateTime]),[id,...expected].map(key=>['DELETE',key,true]));
  }
  console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{

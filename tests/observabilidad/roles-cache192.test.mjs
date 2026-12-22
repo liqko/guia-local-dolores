@@ -2165,6 +2165,10 @@ test('267: biblioteca completa y revisiones por lote desde autoridad confirmada 
  h.rows.publicidades=new Map([['P1',{id:'P1',publicidad_id:'P1',anunciante_id:'A',estado:'ACTIVA',formato:'IMAGEN'}],['P2',{id:'P2',publicidad_id:'P2',anunciante_id:'A',estado:'PAUSADA',formato:'SHORT'}]]);
  h.rows.publicidad_estado=new Map([['A',{id:'A',guardadas:['P1','P2'],activas:['P1']}]]);
  await assert.rejects(run({kind:'publication-library267',aid:'A'}),/recuperación/);
+ for(const c of ['evento_programacion','actividad_horarios','anunciantes_sedes'])h.rows[c]??=new Map();
+ h.rows.publicidad_media=new Map([['M2',{id:'M2',publicidad_id:'P2',media_id:'M2'}]]);
+ h.rows.publicidad_segmentacion=new Map();
+ await run({kind:'prepare-publication-relations267'});
  await run({kind:'prepare-publication-records267'});const n=h.calls.length;
  const library=()=>run({kind:'publication-library267',aid:'A'}),versions=ids=>run({kind:'versions267',collection:'publicidades',ids});
  assert.deepEqual((await library()).map(p=>p.id),['P1','P2']);
@@ -2174,6 +2178,7 @@ test('267: biblioteca completa y revisiones por lote desde autoridad confirmada 
  assert.equal((await library())[0].tipo_publicidad,'COMERCIAL');
  await assert.rejects(h.sourceDb.patch('publicidades','P1',{estado:'PAUSADA'},{updateTime:p1.updateTime}),/cambió/);
  await h.sourceDb.delete('publicidades','P2',{updateTime:p2.updateTime});
+ assert.equal((await run({kind:'version267',collection:'publicidad_media',id:'M2'})).doc,null);
  h.restart();assert.deepEqual((await library()).map(p=>p.id),['P1']);
  assert.deepEqual(await run({kind:'prepare-publication-records267'}),{ready:true,prepared:false});
  assert.equal(h.calls.length,n);

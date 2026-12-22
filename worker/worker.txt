@@ -5203,7 +5203,7 @@ async function deleteEventV3({ db, cache, advertiserId, payload, level = "VIP" }
   if (!current || current.eliminado || text30(current.anunciante_id || current.id_anunciante) !== text30(advertiserId) || !wanted) throw new Error("El evento no pertenece al anunciante.");
   const programas = await getPreparedRelationsV1({db:db,cache,type:'event',id:eventId,current,load:()=>db.queryEqual("evento_programacion", "evento_id", eventId, 500)});
   if(db.rememberPanelRows)db.rememberPanelRows('evento_programacion',programas);
-  for (const p of Number(current.programacion_version)===2?[]:programas) {
+  for (const p of db.publicationRelations267||Number(current.programacion_version)===2?[]:programas) {
     const pid = text30(p.evento_programacion_id || p.id);
     if (pid) await db.delete("evento_programacion", pid);
   }
@@ -8483,7 +8483,7 @@ async function activityActionV3({ db, cache, advertiserId, action, activityId })
   if (action === "eliminar") {
     for (const h of hs) {
       const hid = text61(h.actividad_horario_id || h.id);
-      if (hid && Number(current.horarios_version)!==2) await db.delete("actividad_horarios", hid);
+      if (hid && !db.publicationRelations267 && Number(current.horarios_version)!==2) await db.delete("actividad_horarios", hid);
     }
     await db.delete("actividades", activityId, { mustExist: true });
     await syncActivityPreparedV2({ cache, activityId, current, next: null, horarios: [], previousCities: cities });
@@ -13386,6 +13386,24 @@ class PrivateRoles192 {
   }
   if(body.kind==='subscriber')return this.subscriber(String(body.sid),db,body.preparedOnly267);
   if(!['patch','delete','commitPatches'].includes(body.kind))throw Error('Operación privada no admitida');
+  // Incluir en el mismo commit las relaciones de propiedad exclusiva que
+  // todavía existan, incluso al retirar documentos migrados a formato embebido.
+  const requested=body.kind==='commitPatches'?body.entries.length:0;
+  if(body.kind==='commitPatches')for(const root of body.entries.slice()){
+   if(!root.remove&&!(root.collection==='eventos'&&root.options?.quotaReceiptOnly&&root.patch?.eliminado===true))continue;
+   for(const [collection,[parent,field]] of PUBLICATION_RELATIONS267){
+    if(parent!==root.collection||parent==='anunciantes')continue;
+    const packet=await this.publicationSnapshot267(collection,root.id,false);
+    for(const row of packet.rows){
+     const id=String(row.id||''),updateTime=packet.source267[collection+'/'+id];
+     if(!id||id.includes('/')||!updateTime||row[field]!==root.id)throw httpError('Relación sin revisión válida.',409);
+     const present=body.entries.find(e=>e.collection===collection&&e.id===id);
+     if(present&&!present.remove)throw httpError('Cambios incompatibles con la baja.',409);
+     if(!present)body.entries.push({collection,id,before:row,remove:true,confirmedBefore267:true,options:{updateTime}});
+    }
+   }
+   if(body.entries.length>500)throw httpError('La baja excede el límite de un commit atómico.',409);
+  }
   const entries=body.kind==='commitPatches'?body.entries:[{collection:body.collection,id:body.id}];
   for(const e of body.kind==='commitPatches'?body.entries:[body]){
    if(e.collection==='suscriptores'&&e.options?.status267){
@@ -13615,7 +13633,7 @@ class PrivateRoles192 {
    this.finishStatusSource267(statusProjection);
   });
   if(recoverablePublication&&!statusProjection&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
-  return value;
+  return body.kind==='commitPatches'&&body.entries.length>requested?value.slice(0,requested):value;
  }
  /** @param {GLDPrivateRoleCommand231} body */
  async fetch(body){
