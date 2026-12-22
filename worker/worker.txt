@@ -10441,14 +10441,40 @@ async function noticeInboxAlarm276(actor){
  // Mantener una alarma incluso si una ejecución termina abruptamente.
  await actor.state.storage.setAlarm(Date.now()+60000);
  const jobs=actor.query("SELECT j.job,j.entity,j.token,j.attempts FROM notice_jobs276 j WHERE j.retry_at<=? AND NOT EXISTS(SELECT 1 FROM notice_jobs276 p WHERE p.entity=j.entity AND p.token<j.token) ORDER BY j.retry_at,j.job LIMIT 8",Date.now());
+ let measured={...actor.metrics};
  for(const job of jobs){
   const outcome=await noticeInboxRun276(actor,job);
   const report=/** @type {GLDHttpReport228} */ ({event:'gld_notice_recovery276',worker_version:WORKER_VERSION,request_id:crypto.randomUUID(),started_at:new Date().toISOString(),path:'/internal/firestore-notice',method:'ALARM',status:outcome.status,operations:{}});
-  mergeNoticeReport276(report,outcome.report,null);
+  const delta={rows_read:actor.metrics.rows_read-measured.rows_read,rows_written:actor.metrics.rows_written-measured.rows_written};
+  // Contabilizar el diario además de las derivaciones, sin duplicar el lote.
+  mergeNoticeReport276(report,outcome.report,delta);
+  measured={...actor.metrics};
   report.consumption=consumption136(report);report.consumption.cloudflare.worker_requests=0;
   console.log(JSON.stringify(finishObservationV42(report)));
  }
  await noticeInboxSchedule276(actor);
+}
+
+/** Consulta explícita de Estado del sistema. No prepara ni repara fuentes.
+ * @param {GldPublicCache119} actor
+ */
+function noticeInboxStatus276(actor){
+ actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};
+ const exists=actor.query("SELECT name FROM sqlite_master WHERE type='table' AND name='notice_jobs276'").length>0;
+ if(!exists)return {prepared:false,pending:0,due:0,maxAttempts:0,metrics:actor.metrics};
+ const row=actor.query('SELECT COUNT(*) AS pending,COALESCE(SUM(CASE WHEN retry_at<=? THEN 1 ELSE 0 END),0) AS due,COALESCE(MAX(attempts),0) AS maxAttempts FROM notice_jobs276',Date.now())[0];
+ return {prepared:true,pending:Number(row?.pending??0),due:Number(row?.due??0),maxAttempts:Number(row?.maxAttempts??0),metrics:actor.metrics};
+}
+/** @param {GLDActorEnvironment231} env */
+async function noticeInboxState276(env){
+ if(!env.GLD_PUBLIC_CACHE)return null;
+ const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276));
+ const response=await stub.fetch(new Request('https://firestore-notices.internal/status'));
+ if(!response.ok)throw httpError('No se confirmó el diario de avisos.',503);
+ const value=await response.json();
+ if(env.__gldRequestReport119)mergeNoticeReport276(env.__gldRequestReport119,null,value.metrics);
+ const {metrics,...state}=value;
+ return state;
 }
 
 // Colecciones auxiliares leídas por rebuildCatalogs, sin editor de catálogo administrativo.
@@ -18865,7 +18891,15 @@ class GldPublicCache119 {
  async respondCityBookShared232(body){
   // Las dependencias quedan preparadas antes de aceptar el archivo; si fallan, el archivo se rechaza y el publicador lo reintenta.
   if(body.op==='city-book-archive-save232')await this.seedVetoDeps235(body.body);
-  const sharedResult=this.cityBookShared(body);
+  let sharedResult=this.cityBookShared(body);
+  if(body.op==='city-book-archive-read232'&&'fallbackProof276' in sharedResult){
+   const {fallbackProof276,...visible}=sharedResult;
+   const proof=/** @type {{body:string,digest:string}} */ (fallbackProof276);
+   if(proof.digest&&await publicationBodyDigest232(proof.body)!==proof.digest){
+    const {book,vetoDeps,vetoMissing,stale,...unavailable}=visible;
+    sharedResult={...unavailable,checkpoint:visible.activeCheckpoint};
+   }else sharedResult=visible;
+  }
   if(body.op==='city-book-archive-save232'&&body.city){
    const edition=this.cityBookShared({op:'city-book-archive-missing232'});
    // Los cambios ordinarios y urgentes preparan sus actores al escribir o recorrer el diario.
@@ -18936,12 +18970,15 @@ class GldPublicCache119 {
   const revisions=checkpoint.gh_summary?.revisions;
   const chunkSize=65536;
   /** @param {string} path */
-  const readBody=path=>{
+  const readArchive=path=>{
    const rows=this.query('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',path);
    if(rows.length<2||rows[0].part!==-1||rows.slice(1).some((row,index)=>row.part!==index))return null;
-   const body=rows.slice(1).map(row=>row.body).join('');
-   return (body.length+':'+(rows.length-1))===String(rows[0].body).split(':').slice(0,2).join(':')?body:null;
+   const body=rows.slice(1).map(row=>row.body).join(''),marker=String(rows[0].body).split(':');
+   if((body.length+':'+(rows.length-1))!==marker.slice(0,2).join(':'))return null;
+   return {body,digest:marker[2]||''};
   };
+  /** @param {string} path */
+  const readBody=path=>readArchive(path)?.body??null;
   /** @param {string} city @param {number} revision */
   const read=(city,revision)=>{
    if(!Number.isSafeInteger(revision)||revision<1)return null;
@@ -19019,8 +19056,10 @@ class GldPublicCache119 {
    const digest=String(marker?.body??'').split(':')[2];
    const activeDigest=/^[a-f0-9]{64}$/.test(digest)?digest:null;
    if(previous?.gh_summary?.revisions&&Object.hasOwn(previous.gh_summary.revisions,city)){
-    const priorRevision=previous.gh_summary.revisions[city],priorBook=read(city,priorRevision);
-    if(priorBook)return {archived:true,checkpoint:previous,activeCheckpoint:checkpoint,activeDigest,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff};
+    const priorRevision=previous.gh_summary.revisions[city],proof=readArchive(archiveCityPath232(city,priorRevision));
+    let priorBook=null;
+    try{const parsed=proof&&JSON.parse(proof.body);if(validArchivedCity232(parsed,city,priorRevision))priorBook=parsed;}catch{/* Respaldo no restaurable. */}
+    if(priorBook)return {archived:true,checkpoint:previous,activeCheckpoint:checkpoint,activeDigest,revision:priorRevision,book:priorBook,stale:true,failedCutoff:checkpoint.cutoff,fallbackProof276:proof};
    }
    return {archived,checkpoint,activeDigest,...(archived?{failedCutoff:checkpoint.cutoff}:{})};
   }
@@ -19554,6 +19593,8 @@ class GldPublicCache119 {
   try{
    if(internalHost==='firestore-notices.internal'){
     if(String(this.state.id)!==String(this.env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276)))return new Response(null,{status:403});
+    if(request.method==='GET'&&new URL(request.url).pathname==='/status')return Response.json(noticeInboxStatus276(this));
+    if(request.method!=='POST')return new Response(null,{status:405});
     return await noticeInboxReceive276(this,await request.json());
    }
    return await this.process127(request);
@@ -23206,7 +23247,10 @@ async function hostingRecoveryRoute229(request,env){
   }
  }
  try{
-  return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'})});
+  const state=await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'});
+  // Un fallo de un diario no debe ocultar el estado de los cortes independientes.
+  let noticeRecovery=null;try{noticeRecovery=await noticeInboxState276(env);}catch{/* No presentar ausencia de evidencia como cero pendientes. */}
+  return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...state,noticeRecovery});
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }
 
