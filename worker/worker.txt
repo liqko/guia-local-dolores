@@ -12717,11 +12717,11 @@ class PrivateRoles192 {
    this.metrics.alarm_set_calls++;await this.state.storage.setAlarm(Date.now()+60000);
   }
  }
- /** @param {string} c @param {string} id @param {GLDReport228} report @param {string} [recoveryStamp] */
- async restoreData276(c,id,report,recoveryStamp=''){
+ /** @param {string} c @param {string} id @param {GLDReport228} report @param {string} [recoveryStamp] @param {boolean} [cascadeNoticeRecovery] */
+ async restoreData276(c,id,report,recoveryStamp='',cascadeNoticeRecovery=false){
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
   const key=c+'/'+id;
-  const fence=this.query("SELECT b.digest AS value,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND (m.key IS NULL OR m.value=b.stamp) AND (NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key='pending') OR (?<>'' AND b.stamp=?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN (?,?,?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.deleted')=1)",c,id,recoveryStamp,recoveryStamp,'notice276/'+key,'cascade276/'+key,'record-removed276/'+key,'farm-generation276/'+key)[0];
+  const fence=this.query("SELECT b.digest AS value,b.stamp AS stamp FROM role_backup276 b LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND b.id=? AND b.digest IS NOT NULL AND (m.key IS NULL OR m.value=b.stamp) AND (NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key='pending') OR (?<>'' AND b.stamp=?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key IN (?,?)) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta n WHERE n.key=? AND NOT (?=1 AND m.value IS NOT NULL AND m.value=b.stamp AND json_extract(n.value,'$.token')=b.stamp||'W')) AND NOT EXISTS(SELECT 1 FROM gh_roles192_meta WHERE key=? AND json_extract(value,'$.deleted')=1)",c,id,recoveryStamp,recoveryStamp,'cascade276/'+key,'record-removed276/'+key,'notice276/'+key,cascadeNoticeRecovery?1:0,'farm-generation276/'+key)[0];
   if(!fence)return;
   const stamp=sourceStamp119(Reflect.get(fence,'stamp'));
   if(!stamp)throw httpError('El respaldo no confirma una revisión vigente.',503);
@@ -12743,13 +12743,28 @@ class PrivateRoles192 {
  /** Recuperar filas perdidas antes de certificar un listado o una baja.
   * La ausencia de una fila respaldada no prueba la baja de su fuente.
   * @param {string} c @param {GLDReport228} report
+  * @param {string[]} [excluded]
+  * @param {{intent:string,token:string,field:string,parentId:string}} [cascade]
   */
- async restoreMissingData276(c,report,/** @type {string[]} */ excluded=[]){
+ async restoreMissingData276(c,report,excluded=[],cascade){
   if(!privateData276(c)||!this.env.SERVER_SECRET||!this.env.GLD_CACHE_KV)return;
   const missing=this.query("SELECT b.id AS id FROM role_backup276 b LEFT JOIN gh_roles192_rows r ON r.collection=b.collection AND r.id=b.id LEFT JOIN gh_roles192_meta m ON m.key=b.collection||'/'||b.id WHERE b.collection=? AND (r.id IS NULL OR m.key IS NULL) AND b.id NOT IN (SELECT value FROM json_each(?)) ORDER BY b.id LIMIT 9",c,JSON.stringify(excluded));
+  // Sólo el reintento autenticado de la misma baja puede recuperar la
+  // imagen ya confirmada de un hijo cuyo aviso espera sus derivaciones.
+  // No autoriza restaurar desde un aviso de baja, ni sin revisión SQL vigente.
+  let journal=null;
+  if(cascade&&missing.length){
+   const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',cascade.intent)[0];
+   if(stored){
+    try{journal=JSON.parse(stored.value);}catch{}
+    if(journal?.token!==cascade.token||!Array.isArray(journal.affected276)||!Array.isArray(journal.targets276)||
+       !journal.targets276.some(([collection,field,parentId])=>collection===c&&field===cascade.field&&parentId===cascade.parentId))journal=null;
+   }
+  }
   for(const item of missing.slice(0,8)){
    const id=String(Reflect.get(item,'id'));
-   await this.restoreData276(c,id,report);
+   const confirmedChild=!!(cascade&&journal?.affected276.some(([collection,identity,fields])=>collection===c&&identity===id&&fields?.[cascade.field]===cascade.parentId));
+   await this.restoreData276(c,id,report,'',confirmedChild);
    if(!this.query("SELECT r.id FROM gh_roles192_rows r JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND r.id=? AND r.value<>'null'",c,id).length)
     throw httpError('La autoridad privada tiene un respaldo sin vigencia confirmada.',503);
   }
@@ -13469,7 +13484,7 @@ class PrivateRoles192 {
     this.requirePrivate267(collection,true);
     const excluded=this.requireCascadeClear276(collection,{field,value:parentId},intent);
     if(RELATION_SOURCE192.has(collection)||ACCOUNT_MEMBERS267.has(collection))this.requireKnownAuthority276(collection,excluded);
-    await this.restoreMissingData276(collection,env.__gldRequestReport119,excluded);
+    await this.restoreMissingData276(collection,env.__gldRequestReport119,excluded,{intent,token,field,parentId});
     const deps=this.query("SELECT r.id AS id,r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id",collection,parentId);
     for(const dep of deps){
      const revision=sourceStamp119(Reflect.get(dep,'stamp')),childId=String(Reflect.get(dep,'id')),before=JSON.parse(dep.value);
