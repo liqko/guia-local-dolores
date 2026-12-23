@@ -456,6 +456,12 @@ try{
  assert.equal((await versionOf('F-Z')).status,503);
  assert.equal((await queryCycle('C-Y')).status,503,'El diario conserva el ámbito del aviso aun sin la fila');
  assert.equal([...rolesActor.state.storage.sql.exec("SELECT id FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-Z'")].length,0,'La consulta ordinaria no restaura el hijo bloqueado');
+ // El manifiesto no basta si el aviso no acredita exactamente su revisión.
+ const lateNotice=[...rolesActor.state.storage.sql.exec("SELECT value FROM gh_roles192_meta WHERE key='notice276/farmacias_ciclo_sedes/F-Z'")][0].value;
+ rolesActor.state.storage.sql.exec("UPDATE gh_roles192_meta SET value=? WHERE key='notice276/farmacias_ciclo_sedes/F-Z'",JSON.stringify({...JSON.parse(lateNotice),token:null}));
+ await assert.rejects(notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing),/503/);
+ assert.equal([...rolesActor.state.storage.sql.exec("SELECT id FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-Z'")].length,0);
+ rolesActor.state.storage.sql.exec("UPDATE gh_roles192_meta SET value=? WHERE key='notice276/farmacias_ciclo_sedes/F-Z'",lateNotice);
  assert.deepEqual(allOperations.slice(blockedStart),[{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'}]);
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
