@@ -13249,6 +13249,35 @@ class PrivateRoles192 {
    throw httpError('La identidad de la asignación interna no es inequívoca.',503);
   return rows[0]||null;
  }
+ /** @param {string} id @param {GLDRecord228|null|undefined} row */
+ cascadeFields276(id,row){
+  const fields=['id','owner_id','tipo','pais_id','provincia_id','anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','evento_id','actividad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo','solicitud_id'];
+  return Object.fromEntries(fields.filter(field=>field==='id'||row&&Object.hasOwn(row,field)).map(field=>[field,field==='id'?id:row[field]]));
+ }
+ /** Un aviso autenticado puede cambiar el conjunto de dependencias mientras
+  * la baja está pendiente. Conservar sus ámbitos antes de publicar la fila.
+  * @param {string} c @param {string} id @param {GLDRecord228|null} before @param {GLDRecord228|null} row
+  */
+ trackCascadeNotice276(c,id,before,row){
+  const prefix='cascade-block276/'+c+'/';
+  for(const marker of this.query('SELECT value FROM gh_roles192_meta WHERE key>=? AND key<?',prefix,prefix.slice(0,-1)+'0')){
+   const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',marker.value)[0];
+   let journal;
+   try{journal=stored&&JSON.parse(stored.value);}catch{}
+   if(!Array.isArray(journal?.affected276)||!Array.isArray(journal?.targets276))continue;
+   if(!journal.affected276.some(item=>item[0]===c&&item[1]===id)&&
+      !journal.targets276.some(([collection,field,parentId])=>collection===c&&(before?.[field]===parentId||row?.[field]===parentId)))continue;
+   const affected=new Map(journal.affected276.map(item=>[JSON.stringify(item),item]));
+   const priorSize=affected.size;
+   for(const image of [before,row])if(image){
+    const item=[c,id,this.cascadeFields276(id,image)];affected.set(JSON.stringify(item),item);
+   }
+   if(affected.size===priorSize)continue;
+   const encoded=JSON.stringify({...journal,affected276:[...affected.values()]});
+   if(new TextEncoder().encode(encoded).length>1000000)throw httpError('La baja requiere una capacidad mayor de diario privado.',503);
+   this.query('UPDATE gh_roles192_meta SET value=? WHERE key=?',encoded,marker.value);
+  }
+ }
  /** Consultar el mismo diario de baja por identidad o ámbito relacional.
   * Un listado completo nunca omite una baja incierta. Una consulta acotada
   * sólo puede excluir identidades cuya pertenencia al ámbito fue descartada.
@@ -13261,15 +13290,14 @@ class PrivateRoles192 {
   const markers=this.query('SELECT value FROM gh_roles192_meta WHERE key>=? AND key<?',prefix,prefix.slice(0,-1)+'0').filter(x=>x.value!==exceptIntent);
   if(!markers.length)return [];
   const blocked=()=>{throw httpError('Hay una baja encadenada pendiente de confirmación.',503);};
-  if(!scope)return blocked();
   const excluded=new Set();
   const comparable=(/** @type {unknown} */ value)=>typeof value==='boolean'?Number(value):value;
   const matches=(/** @type {any} */ row,/** @type {string} */ field,/** @type {unknown} */ value)=>row&&Object.hasOwn(row,field)&&comparable(row[field])===comparable(value);
-  let images=scope.rows||[];
-  if(scope.write){
-   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,String(scope.id||''))[0];
+  let images=scope?.rows||[];
+  if(scope?.id){
+   const stored=this.query('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',c,scope.id)[0];
    const previous=stored?JSON.parse(stored.value):null;
-   images=[...(previous?[previous]:[]),{...previous,...scope.patch,id:scope.id}];
+   images=[...images,...(previous?[previous]:[]),...(scope.write?[{...previous,...scope.patch,id:scope.id}]:[])];
   }
   for(const marker of markers){
    const stored=this.query('SELECT value FROM gh_roles192_meta WHERE key=?',marker.value)[0];
@@ -13280,11 +13308,11 @@ class PrivateRoles192 {
    for(const [collection,id,fields] of journal.affected276){
     if(collection!==c)continue;
     excluded.add(String(id));
-    if(scope.id===id||scope.field&&matches(fields,scope.field,scope.value))return blocked();
+    if(!scope||scope.id===id||scope.field&&matches(fields,scope.field,scope.value))return blocked();
    }
    for(const [collection,field,parentId] of journal.targets276){
     if(collection!==c)continue;
-    if(scope.field===field&&comparable(scope.value)===comparable(parentId)||images.some(row=>matches(row,field,parentId)))return blocked();
+    if(scope?.field===field&&comparable(scope.value)===comparable(parentId)||images.some(row=>matches(row,field,parentId)))return blocked();
    }
   }
   return [...excluded];
@@ -13473,10 +13501,8 @@ class PrivateRoles192 {
     // El alcance se conserva aunque una fila desaparezca o cambie de dueño
     // entre intentos. Sólo campos de selección, nunca credenciales ni cuerpos.
     const affected=new Map(),targets=new Map();
-    const fields=['id','owner_id','tipo','pais_id','provincia_id','anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','evento_id','actividad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo','solicitud_id'];
     for(const entry of [{collection:c,id,row:previous},...children]){
-     const values=Object.fromEntries(fields.filter(field=>field==='id'||entry.row&&Object.hasOwn(entry.row,field)).map(field=>[field,field==='id'?entry.id:entry.row[field]]));
-     const item=[entry.collection,entry.id,values];affected.set(JSON.stringify(item),item);
+     const item=[entry.collection,entry.id,this.cascadeFields276(entry.id,entry.row)];affected.set(JSON.stringify(item),item);
     }
     for(const target of targets276){
      const item=[target.collection,target.field,target.parentId];targets.set(JSON.stringify(item),item);
@@ -13575,6 +13601,7 @@ class PrivateRoles192 {
    const field=PUBLICATION_RELATIONS267.get(c)?.[1];
    const result={applied:true,token,previous,scopes:[],...(children.length?{children276:children}:{})};
    this.state.storage.transactionSync(()=>{
+    this.trackCascadeNotice276(c,id,previous,row);
     this.put(c,id,c==='anunciantes'&&row?{id}:row);
     this.revision267(c,id,env,row,body.created);
     for(const child of children){

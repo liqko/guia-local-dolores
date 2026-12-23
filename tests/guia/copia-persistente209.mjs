@@ -439,8 +439,27 @@ try{
  assert.equal(independentWrite.status,200,await independentWrite.clone().text());
  assert.equal(rows.get('farmacias_ciclo_sedes/F-Y').orden,2);
  assert.deepEqual(allOperations.slice(blockedStart),[{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'}]);
+ // Un aviso de otro hijo de la sede pendiente cambia el ámbito de la baja.
+ // Su ciclo no puede certificarse hasta conciliarlo, aunque el otro hijo
+ // de ese ciclo sigue siendo consultable por su identidad independiente.
+ const lateChild={...independentChild,id:'F-Z',sede_id:'SED-X'};
+ seed('farmacias_ciclo_sedes','F-Z',{...lateChild,_version:new Date(instant(16).seconds*1000).toISOString().slice(0,19)+'.000000016Z'});
+ await assert.rejects(notify('farmacias_ciclo_sedes','F-Z',missing,snapshot(lateChild,16,16)),/503/);
+ assert.equal((await versionOf('F-Z')).status,503);
+ assert.equal((await versionOf('F-Y')).status,200);
+ const lateLocal=rolesActor.state.storage.sql.exec("SELECT value FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-Z'")[0];
+ assert.ok(lateLocal);
+ rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-Z'");
+ assert.equal((await versionOf('F-Z')).status,503);
+ assert.equal((await queryCycle('C-Y')).status,503,'El diario conserva el ámbito del aviso aun sin la fila');
+ rolesActor.state.storage.sql.exec("INSERT INTO gh_roles192_rows(collection,id,value) VALUES('farmacias_ciclo_sedes','F-Z',?)",lateLocal.value);
+ assert.deepEqual(allOperations.slice(blockedStart),[{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'}]);
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
+ assert.equal(rows.has('farmacias_ciclo_sedes/F-Z'),false);
+ assert.equal(rows.get('farmacias_ciclo_sedes/F-Y').orden,2);
+ assert.equal((await versionOf('F-Z')).status,200);
+ assert.deepEqual((await (await queryCycle('C-Y')).json()).value.map(x=>x.id),['F-Y']);
  assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
  assert.equal(await privateChild(),null);
  removeLocalChild();assert.equal(await privateChild(),null,'La baja invalida el respaldo anterior');
@@ -463,7 +482,7 @@ try{
  const recovery=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'recover-status267'})}));
  assert.equal(recovery.status,200,await recovery.clone().text());
  assert.equal((await privateChild()).orden,1);
- assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Una sola baja de hijo con cerco de padre y comprobación excepcional tras respuesta perdida');
+ assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-Z'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'}],'Bajas condicionadas de las dependencias confirmadas y sólo comprobaciones excepcionales tras respuesta perdida');
  const laterChild={...externalChild,_version:new Date(instant(42).seconds*1000).toISOString().slice(0,19)+'.000000042Z'};
  seed('farmacias_ciclo_sedes','F-X',laterChild);
  removeLocalChild();
