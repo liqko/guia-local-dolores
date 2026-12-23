@@ -381,6 +381,13 @@ try{
  await notify('anunciantes_sedes','SED-X',missing,snapshot(externalSite,10,10));
  await notify('farmacias_ciclos','C-X',missing,snapshot(externalCycle,11,11));
  await notify('farmacias_ciclo_sedes','F-X',missing,snapshot(externalChild,12,12));
+ const independentSite={...externalSite,id:'SED-Y',sede_id:'SED-Y'};
+ const independentCycle={...externalCycle,id:'C-Y',ciclo_id:'C-Y'};
+ const independentChild={...externalChild,id:'F-Y',ciclo_id:'C-Y',sede_id:'SED-Y'};
+ for(const [collection,id,data,n] of [['anunciantes_sedes','SED-Y',independentSite,13],['farmacias_ciclos','C-Y',independentCycle,14],['farmacias_ciclo_sedes','F-Y',independentChild,15]]){
+  await notify(collection,id,missing,snapshot(data,n,n));
+  seed(collection,id,{...data,_version:new Date(instant(n).seconds*1000).toISOString().slice(0,19)+'.'+String(n).padStart(9,'0')+'Z'});
+ }
  const projectedCycle=async()=>{
   const result=await farmActor.fetch(new Request('https://public-cache.internal/',{method:'POST',body:JSON.stringify({key:farmKey,op:'get'})}));
   assert.equal(result.status,200);return (await result.json()).value.ciclos.find(x=>x.ciclo_id==='C-X');
@@ -410,8 +417,28 @@ try{
  removeLocalChild();
  const readBlocked=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'version267',collection:'farmacias_ciclo_sedes',id:'F-X'})}));
  assert.equal(readBlocked.status,503,'La baja incierta no permite restaurar el hijo retirado');
+ const scoped=body=>env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...body})}));
+ const versionOf=id=>scoped({kind:'version267',collection:'farmacias_ciclo_sedes',id});
+ const queryCycle=value=>scoped({kind:'private-query267',collection:'farmacias_ciclo_sedes',field:'ciclo_id',value,limit:501});
+ const unrelated=await versionOf('F-Y');
+ assert.equal(unrelated.status,200,await unrelated.clone().text());
+ assert.equal((await unrelated.json()).value.doc.sede_id,'SED-Y');
+ rolesActor.state.storage.sql.exec("DELETE FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-Y'");
+ const independentList=await queryCycle('C-Y');
+ assert.equal(independentList.status,200,await independentList.clone().text());
+ assert.deepEqual((await independentList.json()).value.map(x=>x.id),['F-Y'],'Un listado independiente restaura únicamente la fila vigente, no la baja incierta');
+ assert.equal((await queryCycle('C-X')).status,503,'La consulta afectada no puede certificar una ausencia falsa');
+ assert.equal((await scoped({kind:'versions267',collection:'farmacias_ciclo_sedes',ids:['F-Y','F-X']})).status,503);
+ assert.equal((await scoped({kind:'list-private267',collection:'farmacias_ciclo_sedes'})).status,503);
+ assert.equal((await scoped({kind:'patch',collection:'farmacias_ciclo_sedes',id:'F-Z',patch:{ciclo_id:'C-Y',sede_id:'SED-X'},options:{mustNotExist:true}})).status,503,'No se admite crear una dependencia nueva del padre incierto');
+ assert.equal((await scoped({kind:'patch',collection:'farmacias_ciclo_sedes',id:'F-X',patch:{orden:2}})).status,503);
  assert.equal([...rolesActor.state.storage.sql.exec("SELECT id FROM gh_roles192_rows WHERE collection='farmacias_ciclo_sedes' AND id='F-X'")].length,0);
- assert.equal(allOperations.length,blockedStart,'La barrera de lectura no consulta el origen');
+ assert.equal(allOperations.length,blockedStart,'La barrera de lectura y la restauración independiente no consultan el origen');
+ // El guardado de otro registro de la misma colección conserva su CAS.
+ const independentWrite=await scoped({kind:'patch',collection:'farmacias_ciclo_sedes',id:'F-Y',patch:{orden:2},options:{updateTime:rows.get('farmacias_ciclo_sedes/F-Y')._version}});
+ assert.equal(independentWrite.status,200,await independentWrite.clone().text());
+ assert.equal(rows.get('farmacias_ciclo_sedes/F-Y').orden,2);
+ assert.deepEqual(allOperations.slice(blockedStart),[{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'}]);
  env.GLD_PUBLIC_CACHE.evict('internal-role-directory-v192');
  await notify('anunciantes_sedes','SED-X',snapshot(externalSite,10,10),missing);
  assert.deepEqual((await projectedCycle()).participantes,[]);assert.deepEqual((await projectedCycle()).sedes,[]);
@@ -436,7 +463,7 @@ try{
  const recovery=await env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192').fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',kind:'recover-status267'})}));
  assert.equal(recovery.status,200,await recovery.clone().text());
  assert.equal((await privateChild()).orden,1);
- assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Una sola baja de hijo con cerco de padre y comprobación excepcional tras respuesta perdida');
+ assert.deepEqual(allOperations.slice(externalStart),[{op:'DELETE',c:'farmacias_ciclo_sedes',id:'F-X'},{op:'DELETE',c:'anunciantes_sedes',id:'SED-X'},{op:'PATCH',c:'farmacias_ciclo_sedes',id:'F-Y'},{op:'GET',c:'anunciantes_sedes',id:'SED-X'},{op:'GET',c:'farmacias_ciclo_sedes',id:'F-X'}],'Una sola baja de hijo con cerco de padre y comprobación excepcional tras respuesta perdida');
  const laterChild={...externalChild,_version:new Date(instant(42).seconds*1000).toISOString().slice(0,19)+'.000000042Z'};
  seed('farmacias_ciclo_sedes','F-X',laterChild);
  removeLocalChild();
