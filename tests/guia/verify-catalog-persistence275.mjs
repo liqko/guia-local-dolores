@@ -1,3 +1,4 @@
+import {measureNotice} from './medir-avisos.mjs';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,createHmac} from 'node:crypto';
 import {source} from '../observabilidad/worker-source.mjs';
@@ -7,7 +8,7 @@ const w=await import('data:text/javascript;base64,'+Buffer.from(source).toString
 const worker=w.default,{GldPublicCache119,PrivateDaily195}=w;
 
 const rows=new Map(),values=new Map(),calls=[];
-let revision=0,failNextWriteFor='',loseResponseAfterWriteFor='';
+let revision=0,failNextWriteFor='',loseResponseAfterWriteFor='',failNextKvPut='';
 const {privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const env={
  SERVER_SECRET:'test-only',
@@ -16,7 +17,7 @@ const env={
  FIREBASE_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),
  GLD_CACHE_KV:{
   async get(k){return values.get(k)??null;},
-  async put(k,v){values.set(k,v);},
+  async put(k,v){if(failNextKvPut===k){failNextKvPut='';throw Error('Interrupción simulada de KV');}values.set(k,v);},
   async delete(k){values.delete(k);},
   async list({prefix}){return {keys:[...values.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true};}
  }
@@ -102,6 +103,7 @@ globalThis.fetch=async(url,options={})=>{
 // Seed Firestore collections (bucle_magnetico exists in Firestore; virtual default 'wifi' does NOT exist in Firestore yet)
 seed('prestaciones','bucle_magnetico',{prestacion_id:'bucle_magnetico',nombre:'Bucle magnético',icono:'ear',activo:true,grupo:'Accesibilidad'});
 seed('categorias','CAT1',{categoria_id:'CAT1',nombre:'Gastronomía',activo:true});
+seed('categorias','CAT2',{categoria_id:'CAT2',nombre:'Indumentaria',activo:true});
 seed('segmentos','SEG1',{segmento_id:'SEG1',nombre:'Comercios',activo:true});
 seed('actividades_clave','ACT1',{actividad_id:'ACT1',nombre:'Panadería en fuente (drift)',activo:true});
 seed('funcionalidades','PUBLICIDAD',{funcionalidad_id:'PUBLICIDAD',nombre:'Publicidad',activo:true});
@@ -216,6 +218,10 @@ try{
  assert.equal(res.status,200,JSON.stringify(res.body));
  assert.equal(readsCount('categorias'),1);
  assert.equal(readsCount('segmentos'),0);
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert(!adminKv.catalog_complete267.includes('categorias'));
+ assert.equal(adminKv.catalog_source_versions267['categorias/CAT2'],undefined);
+ rows.delete('categorias/CAT2'); // retirar la divergencia externa antes del alta ordinaria
  const readsBeforeCat=readsCount();
  res=await req('POST','/superadmin/catalogs/categorias',{item:{categoria_id:'CAT2',nombre:'Indumentaria',activo:true}});
  assert.equal(res.status,200,JSON.stringify(res.body));
@@ -242,12 +248,53 @@ try{
  assert.equal(readsCount('funcionalidades'),1);
  assert.equal(rows.get('funcionalidades/PUBLICIDAD').nombre,'Publicidad Destacada');
 
- // 5. Drift control on `actividades_clave`: source differs from KV -> rejected 503 CATALOG_SOURCE_DRIFT, 0 writes
+ // 5. Drift: reparar sólo el registro afectado, sin aplicar una mutación preparada sobre datos obsoletos.
  const writesBeforeDrift=calls.filter(x=>x.op==='PATCH'||x.op==='COMMIT_PATCH').length;
  res=await req('POST','/superadmin/catalogs/actividades_clave',{item:{actividad_id:'ACT1',nombre:'Panadería modificada',activo:true}});
- assert.equal(res.status,503,JSON.stringify(res.body));
- assert.match(res.body.message,/no coinciden/);
+ assert.equal(res.status,409,JSON.stringify(res.body));
+ assert.match(res.body.message,/Se recuperaron los registros confirmados/);
  assert.equal(calls.filter(x=>x.op==='PATCH'||x.op==='COMMIT_PATCH').length,writesBeforeDrift,'Sin escrituras ante drift');
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert.equal(adminKv.actividades_clave.find(x=>x.actividad_id==='ACT1').nombre,rows.get('actividades_clave/ACT1').nombre);
+ assert.equal(adminKv.catalog_source_versions267['actividades_clave/ACT1'],rows.get('actividades_clave/ACT1')._version);
+ assert(!adminKv.catalog_complete267.includes('actividades_clave'));
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.catalogos.actividades_clave.find(x=>x.actividad_id==='ACT1').nombre,rows.get('actividades_clave/ACT1').nombre);
+ const readsAfterDrift=readsCount();
+ res=await req('POST','/superadmin/catalogs/actividades_clave',{item:{actividad_id:'ACT1',nombre:'Panadería modificada',activo:true}});
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(readsCount(),readsAfterDrift,'La nueva edición reutiliza la revisión recuperada');
+
+ // 5b. Prestaciones: copia histórica divergente del registro solicitado y de otro no solicitado.
+ const fixturePrest={prestacion_id:'prestacion_drift',nombre:'Valor anterior',icono:'',activo:true,grupo:'Generales'};
+ const fixtureOther={prestacion_id:'prestacion_ajena',nombre:'Otra anterior',icono:'',activo:true,grupo:'Generales'};
+ seed('prestaciones',fixturePrest.prestacion_id,{...fixturePrest,nombre:'Valor confirmado'});
+ seed('prestaciones',fixtureOther.prestacion_id,{...fixtureOther,nombre:'Otra confirmada'});
+ for(const key of ['admin:catalogs:v2','catalogs:commerce:v1']){
+  const p=JSON.parse(values.get(key));p.prestaciones.push(fixturePrest,fixtureOther);
+  if(key==='admin:catalogs:v2')p.catalog_complete267=p.catalog_complete267.filter(x=>x!=='prestaciones');
+  values.set(key,JSON.stringify(p));
+ }
+ const payload=(nombre,esperado)=>({items:[{...fixturePrest,nombre,esperado:{nombre:esperado,icono:'',activo:true,eliminado:false,grupo:'Generales'}}]});
+ const callsBeforePrestDrift=calls.length;
+ res=await req('POST','/superadmin/catalogs/prestaciones',payload('Edición solicitada','Valor anterior'));
+ assert.equal(res.status,409,JSON.stringify(res.body));
+ assert.deepEqual(calls.slice(callsBeforePrestDrift).map(x=>[x.op,x.c]),[['LIST','prestaciones']]);
+ adminKv=JSON.parse(values.get('admin:catalogs:v2'));
+ assert.equal(adminKv.prestaciones.find(x=>x.prestacion_id===fixturePrest.prestacion_id).nombre,'Valor confirmado');
+ assert.equal(adminKv.prestaciones.find(x=>x.prestacion_id===fixtureOther.prestacion_id).nombre,'Otra anterior');
+ assert.equal(adminKv.catalog_source_versions267['prestaciones/'+fixturePrest.prestacion_id],rows.get('prestaciones/'+fixturePrest.prestacion_id)._version);
+ assert.equal(adminKv.catalog_source_versions267['prestaciones/'+fixtureOther.prestacion_id],undefined);
+ assert(!adminKv.catalog_complete267.includes('prestaciones'));
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200);
+ assert.equal(ghFixed.body.catalogos.prestaciones.find(x=>x.prestacion_id===fixturePrest.prestacion_id).nombre,'Valor confirmado');
+ const readsAfterPrestDrift=readsCount();
+ res=await req('POST','/superadmin/catalogs/prestaciones',payload('Edición solicitada','Valor confirmado'));
+ assert.equal(res.status,200,JSON.stringify(res.body));
+ assert.equal(readsCount(),readsAfterPrestDrift);
+ assert.equal(rows.get('prestaciones/'+fixturePrest.prestacion_id).nombre,'Edición solicitada');
 
  // 6. 409 CAS conflict: Firestore modified out-of-band -> rejects 409, does NOT overwrite, and does NOT leave GH fixed locked
  rows.get('categorias/CAT1')._version=nextVersion();
@@ -283,6 +330,7 @@ try{
  assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,'Servicios');
 
  // 8. Lost response after Firestore commit -> retry hits 409 and MUST keep pending267 protected (503, never stale GH data)
+ const {_version:priorStamp,...priorRow}=rows.get('segmentos/SEG2');
  loseResponseAfterWriteFor='segmentos/SEG2';
  res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Servicios Confirmados en Fuente',activo:true}});
  assert.equal(res.status,503,JSON.stringify(res.body));
@@ -290,8 +338,300 @@ try{
  assert.equal(res.status,409,JSON.stringify(res.body));
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,503,'Un 409 tras respuesta perdida NO debe liberar pending267 ni mostrar datos desactualizados');
+ const callsBeforeScoped=calls.length;
+ const independent=await req('GET','/superadmin/catalogs/prestaciones?confirmado=1');
+ assert.equal(independent.status,200,JSON.stringify(independent.body));
+ assert(independent.body.results.some(x=>x.prestacion_id==='bucle_magnetico'));
+ assert.equal((await req('GET','/superadmin/catalogs/segmentos?confirmado=1')).status,503,'El ámbito pendiente no puede aparecer confirmado');
+ assert.equal((await req('GET','/superadmin/catalogs/prices')).status,200,'Los precios independientes no quedan bloqueados');
+ assert.equal(calls.length,callsBeforeScoped,'No hay lectura directa ni recuperación al consultar otro ámbito');
+ env.GLD_FIRESTORE_NOTICE_SECRET='test-only-notice-key-never-used-outside-fixture';
+ const notice=async(version,row,key=env.GLD_FIRESTORE_NOTICE_SECRET)=>{
+  const body=JSON.stringify({sent:Date.now(),database:'(default)',project:'test',collection:'segmentos',id:'SEG2',version,row});
+  const response=await measureNotice(worker,new Request('https://test.invalid/internal/firestore-notice',{method:'POST',body,headers:{'Content-Length':String(Buffer.byteLength(body)),'X-GLD-Signature':createHmac('sha256',key).update(body).digest('hex')}}),env);
+  return [response.status,await response.text()];
+ };
+ const { _version, ...confirmed }=rows.get('segmentos/SEG2');
+ const previousCalls=calls.length;
+ assert.equal((await notice(_version,confirmed,'wrong'))[0],401);
+ assert.deepEqual(await notice(priorStamp,priorRow),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,503,'Un aviso duplicado anterior no confirma una escritura posterior incierta');
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,confirmed.nombre);
+ rows.delete('segmentos/SEG2');
+ assert.deepEqual(await notice(_version,null),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,confirmed),[200,'{"applied":false}']);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert(!ghFixed.body.catalogos.segmentos.some(x=>x.segmento_id==='SEG2'));
+ seed('segmentos','SEG2',confirmed);
+ assert.deepEqual(await notice(rows.get('segmentos/SEG2')._version,confirmed),[200,'{"applied":true}']);
+ assert.deepEqual(await notice(_version,null),[200,'{"applied":false}']);
+ assert.equal(calls.length,previousCalls);
+ const revised={...confirmed,nombre:'Cambio con interrupción'};
+ seed('segmentos','SEG2',revised);
+ const newer=rows.get('segmentos/SEG2')._version;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267');
+ try{assert.equal((await notice(newer,revised))[0],503);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal((await notice(newer,revised))[0],200);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,revised.nombre);
+ assert.equal(calls.length,previousCalls);
+ // El guardado ordinario puede caer entre la confirmación administrativa y la copia modular.
+ // La reentrega vigente debe completar ambos destinos y no modificar nuevamente Firestore.
+ failNextKvPut='catalogs:commerce:v1';
+ res=await req('POST','/superadmin/catalogs/segmentos',{item:{segmento_id:'SEG2',nombre:'Cambio confirmado antes de caída KV',activo:true}});
+ assert.equal(res.status,503,JSON.stringify(res.body));
+ const {_version:interruptedStamp,...interrupted}=rows.get('segmentos/SEG2');
+ assert.equal(JSON.parse(values.get('admin:catalogs:v2')).catalog_source_versions267['segmentos/SEG2'],interruptedStamp);
+ assert.notEqual(JSON.parse(values.get('catalogs:commerce:v1')).segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ const callsAfterInterruption=calls.length;
+ assert.deepEqual(await notice(interruptedStamp,interrupted),[200,'{"applied":false}']);
+ assert.equal(JSON.parse(values.get('catalogs:commerce:v1')).segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200);
+ assert.equal(ghFixed.body.catalogos.segmentos.find(x=>x.segmento_id==='SEG2').nombre,interrupted.nombre);
+ assert.equal(calls.length,callsAfterInterruption,'La recuperación no accede a Firestore');
+ const {relay}=await import('../../scripts/firestore-notices/relay.mjs');
+ const role=env.GLD_PUBLIC_CACHE.get('internal-role-directory-v192');
+ const roleCommand=async command=>{
+  const response=await role.fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...command})}));
+  const result=await response.json();
+  assert(response.ok,JSON.stringify(result));
+  return result.value;
+ };
+ seed('actividades','A-CASCADE',{actividad_id:'A-CASCADE',anunciante_id:'A'});
+ seed('actividad_horarios','H-CASCADE',{actividad_id:'A-CASCADE',actividad_horario_id:'H-CASCADE'});
+ seed('publicidades','AD-CASCADE',{publicidad_id:'AD-CASCADE',anunciante_id:'A'});
+ seed('publicidad_segmentacion','S-CASCADE',{publicidad_id:'AD-CASCADE',ciudad_id:'D'});
+ seed('publicidad_media','M-CASCADE',{publicidad_id:'AD-CASCADE',media_id:'M-CASCADE'});
+ seed('eventos','E-CASCADE',{evento_id:'E-CASCADE',anunciante_id:'A'});
+ seed('evento_programacion','P-CASCADE',{evento_id:'E-CASCADE',evento_programacion_id:'P-CASCADE'});
+ seed('evento_programacion','P-OTHER',{evento_id:'E-OTHER',evento_programacion_id:'P-OTHER'});
+ await roleCommand({kind:'prepare-publication-relations267'});
+ await roleCommand({kind:'prepare-publication-records267'});
+ const originalCalls=calls.length;
+ const send=(url,options)=>measureNotice(worker,new Request(url,{...options,headers:{...options.headers,'Content-Length':String(Buffer.byteLength(options.body))}}),env);
+ const employment='EMP-'+createHmac('sha256',env.SERVER_SECRET).update('employment:PERSONA:ADMIN').digest('base64url').slice(0,32);
+ const forward=(before,after)=>relay({document:'empleos/'+employment,database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ const absent={exists:false},snapshot=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({empleo_id:employment,ciudad_ids:[],nombre:'Servicios',revision:n})});
+ const version=()=>roleCommand({kind:'version267',collection:'empleos',id:employment});
+ await forward(absent,snapshot(1));
+ assert.equal((await version()).doc.revision,1);
+ await forward(snapshot(1),snapshot(2));
+ await forward(absent,snapshot(1));
+ assert.equal((await version()).doc.revision,2);
+ await forward(snapshot(2),absent);
+ await forward(snapshot(1),snapshot(2));
+ assert.equal((await version()).doc,null);
+ assert.equal(JSON.parse(values.get('employment:record:v109:'+employment)).row,null);
+ assert.equal(calls.length,originalCalls);
+ for(const scope of ['admin','public'])values.set('territorio:'+scope+':v1',JSON.stringify(territory));
+ const city=n=>({exists:true,updateTime:{seconds:1797876000,nanoseconds:n},data:()=>({...territory.ciudades[0],activa:true,revision:n})});
+ const cityChange=(before,after)=>relay({document:'ciudades/D',database:'(default)',project:'test',data:{before,after}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await cityChange(city(1),city(2));
+ const cities=()=>JSON.parse(values.get('territorio:admin:v1')).ciudades;
+ assert.equal(cities()[0].revision,2);
+ await cityChange(city(2),absent);
+ await cityChange(city(1),city(2));
+ assert.equal(cities().length,0);
+ await cityChange(absent,city(3));
+ assert.equal(cities()[0].revision,3);
+ assert.equal(calls.length,originalCalls);
 
- console.log('PASS Worker 275 catálogos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
+ const auxiliary=(document,data,n=4)=>relay({document,database:'(default)',project:'test',data:{before:absent,after:{...snapshot(n),data:()=>data}}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await auxiliary('planes_precios/CATALOGO',fixed.precios);
+ const priceKey='catalogs:planes-prices:v1';
+ assert.equal(JSON.parse(values.get(priceKey)).revision,1);
+ // Una caída entre confirmación KV y SQLite no obliga a escribir de nuevo la fuente.
+ const priceChange={...fixed.precios,revision:2};
+ // Fallar únicamente la segunda actualización del fijo: la primera registra el pendiente.
+ let fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{await assert.rejects(auxiliary('planes_precios/CATALOGO',priceChange,5),/Aviso sin confirmar 503/);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal(JSON.parse(values.get(priceKey)).revision,2);
+ const noticeState=async()=>{
+  const stub=env.GLD_PUBLIC_CACHE.get('firestore-notice-inbox-v276');
+  const response=await stub.fetch(new Request('https://firestore-notices.internal/status'));
+  assert.equal(response.status,200);const state=await response.json();
+  assert.equal(state.metrics.rows_written,0);
+  return state;
+ };
+ const pendingNotice=await noticeState();assert.equal(pendingNotice.prepared,true);assert.equal(pendingNotice.pending,1);assert.equal(pendingNotice.maxAttempts,1);
+ // Sin reentrega del emisor: reinicio del actor y alarma sobre el diario persistido.
+ const advanceNoticeAlarm=async()=>{
+  const originalNow=Date.now;
+  Date.now=()=>originalNow()+60000;
+  try{env.GLD_PUBLIC_CACHE.evict('firestore-notice-inbox-v276');await env.GLD_PUBLIC_CACHE.runAlarms();}
+  finally{Date.now=originalNow;}
+ };
+ await advanceNoticeAlarm();
+ assert.equal((await noticeState()).pending,0);
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.precios.revision,2);
+ // La baja lleva el mismo sello que la generación eliminada. Repetirla tras
+ // caída SQL debe completar el fijo sin resucitar la versión anterior.
+ const priceSnapshot={...snapshot(5),data:()=>priceChange};
+ const deletePrice=()=>relay({document:'planes_precios/CATALOGO',database:'(default)',project:'test',data:{before:priceSnapshot,after:absent}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=sql=>sql.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{await assert.rejects(deletePrice(),/Aviso sin confirmar 503/);}
+ finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ await deletePrice();
+ ghFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(ghFixed.status,200,JSON.stringify(ghFixed.body));
+ assert.equal(ghFixed.body.precios.revision,0);
+ await auxiliary('planes_precios/CATALOGO',priceChange,5);
+ assert.equal(JSON.parse(values.get(priceKey)).revision,0);
+ // Catálogos auxiliares históricos sin id genérico: actualizarlos sin duplicación.
+ for(const key of ['eventos','actividades'])values.set('catalogs:'+key+':v1',JSON.stringify({lugares:[{lugar_id:'D',nombre:'Anterior'}]}));
+ failNextKvPut='catalogs:actividades:v1';
+ await assert.rejects(auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'}),/Aviso sin confirmar 503/);
+ assert.equal(JSON.parse(values.get('catalogs:eventos:v1')).lugares.length,1);
+ await advanceNoticeAlarm();
+ for(const key of ['eventos','actividades']){
+  const places=JSON.parse(values.get('catalogs:'+key+':v1')).lugares;
+  assert.equal(places.length,1);assert.equal(places[0].nombre,'Dolores');
+ }
+ const placeSnapshot={...snapshot(4),data:()=>({lugar_id:'D',nombre:'Dolores'})};
+ await relay({document:'lugares/D',database:'(default)',project:'test',data:{before:placeSnapshot,after:absent}},'https://test.invalid/internal/firestore-notice',env.GLD_FIRESTORE_NOTICE_SECRET,send);
+ await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
+ for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares.length,0);
+ assert.equal(calls.length,originalCalls);
+ const backupKey='private:backup:v276:gh:fixed',backup=values.get(backupKey);
+ assert.ok(backup&&!backup.includes('catalogos'));
+ const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1'),sql=shared.state.storage.sql;
+ const fixedBefore=sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value;
+ sql.exec("DELETE FROM gh_parts267 WHERE key='fixed'");
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ values.set(backupKey,JSON.stringify({...JSON.parse(backup),cipher:'AA'}));
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,503);
+ assert.equal(sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'").length,0);
+ values.set(backupKey,backup);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,200);
+ assert.equal(sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value,fixedBefore);
+ assert.equal(calls.length,originalCalls);
+ for(const uncertain of [true,false]){
+  const start=calls.length,revision=uncertain?0:1;
+  if(uncertain)loseResponseAfterWriteFor='planes_precios/CATALOGO';
+  else{
+   fixedWrites=0;
+   env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+  }
+  const payload={revision,cambios_publicidad:{texto_comercial:[{titulo:'Recuperación',contenido:'Prueba '+revision}]}};
+  try{
+   const result=await req('POST','/superadmin/catalogs/prices',payload);
+   assert.equal(result.status,503,JSON.stringify(result.body));
+  }finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+  assert.equal(rows.get('planes_precios/CATALOGO').revision,revision+1);
+  env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+  await env.GLD_PUBLIC_CACHE.runAlarms();
+  const recovered=await req('GET','/superadmin/gh/fixed');
+  assert.equal(recovered.status,200,JSON.stringify(recovered.body));
+  assert.equal(recovered.body.precios.revision,revision+1);
+  assert.deepEqual(recovered.body.precios.precios.texto_comercial,payload.cambios_publicidad.texto_comercial);
+  assert.deepEqual(calls.slice(start).map(x=>x.op),uncertain?['PATCH','GET']:['PATCH']);
+ }
+ const beforeCascade=calls.length;
+ const removed=await roleCommand({kind:'commitPatches',entries:[{collection:'eventos',id:'E-CASCADE',remove:true,options:{updateTime:rows.get('eventos/E-CASCADE')._version}}]});
+ assert.equal(removed.length,1);
+ assert.deepEqual(calls.slice(beforeCascade).map(r=>[r.op,r.id,!!r.pre?.updateTime]),[['DELETE','E-CASCADE',true],['DELETE','P-CASCADE',true]]);
+ assert.ok(rows.has('evento_programacion/P-OTHER'));
+ assert.equal((await roleCommand({kind:'version267',collection:'evento_programacion',id:'P-CASCADE'})).doc,null);
+ for(const [collection,id,expected] of [['actividades','A-CASCADE',['H-CASCADE']],['publicidades','AD-CASCADE',['S-CASCADE','M-CASCADE']]]){
+  const start=calls.length;
+  await roleCommand({kind:'commitPatches',entries:[{collection,id,remove:true,options:{updateTime:rows.get(collection+'/'+id)._version}}]});
+  assert.deepEqual(calls.slice(start).map(r=>[r.op,r.id,!!r.pre?.updateTime]),[id,...expected].map(key=>['DELETE',key,true]));
+ }
+ // La preparación automática puede llegar antes de la alarma del diario.
+ // Interrumpir el segundo PUT del precio, después del recibo y antes de
+ // confirmar la copia comercial, para distinguir recuperación de relectura.
+ const prepStart=calls.length;
+ const priorPut=env.GLD_CACHE_KV.put;
+ let priceWrites=0;
+ env.GLD_CACHE_KV.put=async function(key,value,...args){
+  if(key===priceKey&&++priceWrites===2)throw Error('Interrupción del PUT confirmado');
+  return priorPut.call(this,key,value,...args);
+ };
+ const prepPayload={revision:2,cambios_publicidad:{texto_comercial:[{titulo:'Preparación automática',contenido:'Recibo confirmado'}]}};
+ try{
+  const result=await req('POST','/superadmin/catalogs/prices',prepPayload);
+  assert.equal(result.status,503,JSON.stringify(result.body));
+ }finally{env.GLD_CACHE_KV.put=priorPut;}
+ assert.equal(rows.get('planes_precios/CATALOGO').revision,3);
+ assert.equal(JSON.parse(values.get(priceKey)).source_pending,true);
+ const pendingReceipt=sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0];
+ assert.equal(JSON.parse(pendingReceipt.receipt).doc.revision,3);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const prepareResponse=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://city-book-shared.internal/',{method:'POST',body:JSON.stringify({op:'city-book-catalog-action245',action:'prepare-commercial276',input:{},mark:true})}));
+ await prepareResponse.json();
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey).length,0,'La preparación resuelve el diario antes de recuperar otras autoridades');
+ assert.equal(JSON.parse(values.get(priceKey)).revision,3);
+ assert.deepEqual(calls.slice(prepStart).filter(x=>x.c==='planes_precios'&&x.id==='CATALOGO').map(x=>x.op),['PATCH'],'La preparación reutiliza el recibo, sin GET ni escritura duplicada');
+ // La revisión posterior puede estar confirmada en KV, pero no en GH.
+ // Un recibo anterior jamás debe cerrar el diario dejando el fijo pendiente.
+ const commercialAction=async(action,input={})=>{
+  const response=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://city-book-shared.internal/',{method:'POST',body:JSON.stringify({op:'city-book-catalog-action245',action,input,mark:true})}));
+  return response.json();
+ };
+ priceWrites=0;
+ env.GLD_CACHE_KV.put=async function(key,value,...args){
+  if(key===priceKey&&++priceWrites===2)throw Error('Interrupción del PUT confirmado');
+  return priorPut.call(this,key,value,...args);
+ };
+ const supersededStart=calls.length;
+ try{
+  const result=await req('POST','/superadmin/catalogs/prices',{revision:3,cambios_publicidad:{texto_comercial:[{titulo:'Anterior',contenido:'Recibo antiguo'}]}});
+  assert.equal(result.status,503,JSON.stringify(result.body));
+ }finally{env.GLD_CACHE_KV.put=priorPut;}
+ const oldReceipt=JSON.parse(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0].receipt);
+ assert.equal(oldReceipt.doc.revision,4);
+ const latest={...oldReceipt.doc,revision:5,precios:{...oldReceipt.doc.precios,texto_comercial:[{titulo:'Posterior',contenido:'Edición confirmada'}]}};
+ seed('planes_precios','CATALOGO',latest);
+ const latestStamp=rows.get('planes_precios/CATALOGO')._version;
+ fixedWrites=0;
+ env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO gh_parts267')&&++fixedWrites===2;
+ try{
+  const interrupted=await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:latest});
+  assert.equal(interrupted.ok,false,JSON.stringify(interrupted));
+ }finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ assert.equal(JSON.parse(values.get(priceKey)).revision,5);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).status,503);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const resumed=await commercialAction('resume-commercial276');
+ assert.equal(resumed.ok,true,JSON.stringify(resumed));
+ const latestFixed=await req('GET','/superadmin/gh/fixed');
+ assert.equal(latestFixed.status,200,JSON.stringify(latestFixed.body));
+ assert.equal(latestFixed.body.precios.revision,5);
+ assert.deepEqual(latestFixed.body.precios.precios.texto_comercial,latest.precios.texto_comercial);
+ assert.deepEqual(calls.slice(supersededStart).filter(x=>x.c==='planes_precios').map(x=>x.op),['PATCH']);
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey).length,0);
+ // Una creación rechazada antes del commit sobre un documento retirado
+ // deja un diario sin recibo. El GET de ausencia no debe borrar su lápida.
+ rows.delete('planes_precios/CATALOGO');
+ assert.equal((await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:null})).ok,true);
+ const absentBefore=calls.length;
+ failNextWriteFor='planes_precios/CATALOGO';
+ const failedCreate=await req('POST','/superadmin/catalogs/prices',{revision:0,cambios_publicidad:{texto_comercial:[{titulo:'No guardado',contenido:'Alta fallida'}]}});
+ assert.equal(failedCreate.status,503,JSON.stringify(failedCreate.body));
+ assert.equal(sql.exec('SELECT receipt FROM commercial_intent276 WHERE key=?',priceKey)[0].receipt,null);
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const absentRecovered=await commercialAction('resume-commercial276');
+ assert.equal(absentRecovered.ok,true,JSON.stringify(absentRecovered));
+ const retiredPacket=JSON.parse(values.get(priceKey));
+ assert.equal(retiredPacket.source_update_time,null);
+ assert.equal(retiredPacket.source_deleted276,latestStamp);
+ assert.equal(retiredPacket.revision,0);
+ assert.equal((await commercialAction('commercial-notice276',{collection:'planes_precios',id:'CATALOGO',version:latestStamp,row:latest})).value.applied,false);
+ assert.equal(JSON.parse(values.get(priceKey)).revision,0);
+ assert.equal((await req('GET','/superadmin/gh/fixed')).body.precios.revision,0);
+ assert.deepEqual(calls.slice(absentBefore).filter(x=>x.c==='planes_precios').map(x=>x.op),['GET']);
+ console.log('PASS catálogos y avisos: recuperación por colección sin rebuildCatalogs, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;
 }

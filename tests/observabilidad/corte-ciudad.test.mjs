@@ -575,7 +575,7 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     });
     for(const [city,{key,revision}] of Object.entries(staged.manifest)){
       const body=await readFile(join(stage,'plataforma/paquetes-ciudad',key,'completo-'+revision+'.json'),'utf8');
-      const saved=await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-archive-save232',city,revision,body})}));
+      const saved=await shared.fetch(new Request('https://test.invalid/',{method:'POST',body:JSON.stringify({op:'city-book-archive-save232',city,revision,body,digest:createHash('sha256').update(body).digest('hex')})}));
       assert.equal(saved.status,200,await saved.text());
     }
     originalReleaseVersion=coordinator.releaseVersion;
@@ -679,6 +679,14 @@ test('el publicador procesa el corte ordinario y la diferencia urgente con el Wo
     assert.equal(fallback.revision,staged.manifest.DOL.revision);
     assert(!fallback.modules.guide.results.some(row=>row.anunciante_id==='retirar'||row.anunciante_id==='alta'));
     assert.equal(sharedSql("SELECT kind FROM hosting_notice232 WHERE part='distribution'").at(0)?.kind,'failed');
+    // Un respaldo con igual longitud, JSON válido y contenido adulterado no se restaura.
+    const oldPath='/confirmed/city/'+key+'/'+oldRevision;
+    const marker=sharedSql('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',oldPath)[0].body;
+    assert.match(marker,/:[a-f0-9]{64}$/);
+    const damaged=marker.slice(0,-1)+(marker.endsWith('0')?'1':'0');
+    sharedSql('UPDATE hosting_cut_files223 SET body=? WHERE cutoff=0 AND path=? AND part=-1',damaged,oldPath);
+    const corrupt=await queryCity('');assert.equal(corrupt.status,503);
+    sharedSql('UPDATE hosting_cut_files223 SET body=? WHERE cutoff=0 AND path=? AND part=-1',marker,oldPath);
     sharedSql('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,?,?)',activePath,chunks[0].part,chunks[0].body);
 
     t.mock.method(globalThis,'fetch',async()=>assert.fail('No se admite consulta externa ordinaria.'));

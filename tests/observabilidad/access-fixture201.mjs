@@ -50,7 +50,24 @@ export function setupRoles192(t,implementation,versionedAccounts=false){
   return {...db,async listCollection(c){const result=await db.listCollection(c);for(const row of result)publish(c,row.id);return result;},async get(c,id){const row=await db.get(c,id);if(row)publish(c,id);return row;},...(versionedAccounts?{async getVersionedMany(c,ids){return Promise.all(ids.map(async id=>{const doc=await db.get(c,id);publish(c,id);return {doc,updateTime:doc?version(c,id):undefined};}));}}:{}),async patch(c,id,patch,options){check(c,id,options);const n=writes.length;try{return await db.patch(c,id,patch,options);}finally{if(writes.length>n)publish(c,id,true);}},async commitPatches(entries){for(const e of entries)check(e.collection,e.id,e.options);const n=writes.length;try{return await db.commitPatches(entries);}finally{if(writes.length>n)for(const e of entries)publish(e.collection,e.id,true);}}};
  };
  let actor=new implementation.PrivateRoles192(state,env,sourceFactory);
- env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){assert.equal(name,'internal-role-directory-v192');return {fetch:async req=>actor.fetch(await req.json())};}};
+ const details=new Map(),detailJobs=new Map(),detailCalls=[];let failDetail=false;
+ t.after(()=>{for(const value of details.values())value.sql.close();});
+ env.GLD_PUBLIC_CACHE={idFromName:name=>name,get(name){
+  if(name.startsWith('guide-save-v132:')){
+   const aid=name.slice('guide-save-v132:'.length);
+   if(!details.has(aid)){
+    const detailSql=new DatabaseSync(':memory:');let detailAlarm=null;
+    const storage={sql:{exec(statement,...args){const p=detailSql.prepare(statement);if(p.columns().length){const rows=p.all(...args);return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});}const result=p.run(...args);return Object.assign([],{rowsRead:0,rowsWritten:result.changes});}},transactionSync(fn){detailSql.exec('BEGIN');try{const value=fn();detailSql.exec('COMMIT');return value;}catch(error){detailSql.exec('ROLLBACK');throw error;}},
+     async get(key){assert.equal(key,'commerce-preparation209');return detailJobs.get(aid);},async put(key,value){assert.equal(key,'commerce-preparation209');detailJobs.set(aid,structuredClone(value));},async delete(key){assert.equal(key,'commerce-preparation209');detailJobs.delete(aid);},async getAlarm(){return detailAlarm;},async setAlarm(at){detailAlarm=at;}};
+    details.set(aid,{sql:detailSql,actor:new implementation.GldPublicCache119({id:name,storage},env)});
+   }
+   return {fetch:async req=>{const body=await req.json();assert.equal(body.op,'gh-detail-invalidate204');assert.equal(body.aid,aid);detailCalls.push(aid);
+    if(failDetail){failDetail=false;return Response.json({error:'Interrupción de confirmación GH'},{status:503});}
+    return details.get(aid).actor.ghDetail204(body);
+   }};
+  }
+  assert.equal(name,'internal-role-directory-v192');return {fetch:async req=>actor.fetch(await req.json())};
+ }};
  env.GLD_PUBLIC_CACHE=accessBinding201(implementation,env,env.GLD_PUBLIC_CACHE,t);
  const sourceDb=implementation.roleSourceDb192(db,env);
  const call=async(path,params={},auth=true,body=null,claims={})=>{
@@ -64,5 +81,5 @@ export function setupRoles192(t,implementation,versionedAccounts=false){
    return {status:response.status,body:await response.json(),report};
   }catch(error){if(!error.status)throw error;return {status:error.status,body:{message:error.message},report};}
  };
- return {sql,env,db,sourceDb,rows,calls,writes,commits,conditions,roleSignals,alarms,seedPreparedRelation(c,id,row){rows[c].set(id,row);actor.put(c,id,row);const report={source_versions119:{[c+'/'+id]:version(c,id)}};implementation.exactProfile267?.set(report,report.source_versions119);actor.revision267(c,id,{__gldRequestReport119:report});},async alarm(){const durable=new implementation.GldPublicCache119(state,env);durable.privateRoles192=actor;await durable.alarm();},call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,sourceFactory);},failCommit(){failAfterCommit=true;},failBeforeCommit(){failBeforeCommit=true;},pauseReads(p){pause=p;}};
+ return {sql,env,db,sourceDb,rows,calls,writes,commits,conditions,roleSignals,alarms,detailJobs,detailCalls,failDetailOnce(){failDetail=true;},seedPreparedRelation(c,id,row){rows[c].set(id,row);actor.put(c,id,row);const report={source_versions119:{[c+'/'+id]:version(c,id)}};implementation.exactProfile267?.set(report,report.source_versions119);actor.revision267(c,id,{__gldRequestReport119:report});},async alarm(){const durable=new implementation.GldPublicCache119(state,env);durable.privateRoles192=actor;await durable.alarm();},call,setTerritory(data){territory=structuredClone(data);setTerritory(territory);},holdCommit(fn){holdCommit=fn;},restart(){actor=new implementation.PrivateRoles192(state,env,sourceFactory);},failCommit(){failAfterCommit=true;},failBeforeCommit(){failBeforeCommit=true;},pauseReads(p){pause=p;}};
 }

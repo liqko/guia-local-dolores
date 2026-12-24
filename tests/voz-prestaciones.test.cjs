@@ -1,5 +1,11 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 const source=fs.readFileSync('plataforma/busqueda-voz.js','utf8');
+// Extraer la dependencia real del Worker, sin duplicar su lógica en los fixtures VM.
+function noticeBaseSource276(worker){
+ const start=worker.indexOf('function noticeBase276('),end=worker.indexOf('\n}',start);
+ assert.ok(start>=0&&end>start,'noticeBase276 ausente del Worker');
+ return worker.slice(start,end+2)+'\n';
+}
 function fixture(supported=true){
  let rec,events=0,confirms=0,starts=0,now=0,seq=0,stops=0,aborts=0;const timers=new Map(),listeners={};let observer;
  const make=()=>({dataset:{},attrs:{},listeners:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this.listeners[k]=fn;this[k]=fn},before(el){this.wrap=el},append(...els){this.children=els},after(el){this.status=el},isConnected:true,disabled:false,readOnly:false,maxLength:100,value:'',dispatchEvent(e){assert.equal(e.type,'input');events++;this.listeners.input?.(e)}});
@@ -109,7 +115,7 @@ test('buscador: lenguaje natural, sinónimos y prestación declarada y autorizad
 test('catálogo: carga inicial completa, recuperación, no duplicación ni sobrescritura y retiro del botón',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8'),admin=fs.readFileSync('plataforma/administracion.html','utf8');
  const section=(s,a,b)=>{const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j);};
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function catalogRevisionMetadata267(','/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+section(worker,'function termKey234(','async function saveAdminCatalogV2');
+ const src=noticeBaseSource276(worker)+worker.match(/^var text79 =.*$/m)[0]+'\n'+section(worker,'function active3(','async function listAdminCatalogV2')+section(worker,'function catalogRevisionMetadata267(','/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+section(worker,'function termKey234(','async function saveAdminCatalogV2');
  const {seed,key}=vm.runInNewContext(src+'\n({seed:seedSearchTerms234,key:termKey234})',{
   ADMIN_KEY2:'admin',KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',sourceStamp119:x=>x||'',
   httpError:(m,status)=>Object.assign(Error(m),{status}),gldPrestacionesCatalogo200:rows=>rows||[],sameValueV1:(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -157,7 +163,7 @@ test('catálogo: carga inicial completa, recuperación, no duplicación ni sobre
 test('prestaciones: lotes técnicos, revisiones, recuperación parcial y operaciones reales',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)+1));
- const save=vm.runInNewContext(part('function comparable(', '// reconstruccion/worker/modules/promos-v2.js')+part('const GLD_PRESTACIONES_DEFAULT200=', '// PRECIOS UNIFICADOS:')+'\nsavePrestacionesBatch234',{KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',sourceStamp119:x=>x||'',httpError:(m,status)=>Object.assign(Error(m),{status})});
+ const save=vm.runInNewContext(noticeBaseSource276(worker)+part('function comparable(', '// reconstruccion/worker/modules/promos-v2.js')+part('const GLD_PRESTACIONES_DEFAULT200=', '// PRECIOS UNIFICADOS:')+'\nsavePrestacionesBatch234',{KEYS:{commerce:'commerce'},GH_FIXED_PACKET_KEY169:'fixed',sourceStamp119:x=>x||'',httpError:(m,status)=>Object.assign(Error(m),{status})});
  const docs=new Map(),packets=new Map([['admin:catalogs:v2',{prestaciones:[],catalog_complete267:['prestaciones']}],['commerce',{prestaciones:[]}]]),counts={gets:0,reads:0,commits:0,writes:0,kvGets:0,puts:0,dels:0};let failureAt=0;const report={source_versions119:{}};const stamp='2026-12-18T18:00:00.000000000Z',versions=new Map();
  const clone=x=>JSON.parse(JSON.stringify(x));
  const db={async getVersionedMany(){counts.gets++;throw Error('Lectura ordinaria prohibida');},async commitPatches(entries){counts.commits++;assert.ok(entries.length<=500);if(counts.commits===failureAt)throw Error('interrumpido');for(const e of entries){if((e.options.updateTime??(e.options.mustNotExist?'new':''))!==(versions.get(e.id)||'new'))throw Error('El catálogo cambió');}return entries.map(e=>{counts.writes++;const row={...docs.get(e.id),...e.patch,id:e.id};docs.set(e.id,row);versions.set(e.id,stamp);report.source_versions119[e.collection+'/'+e.id]=stamp;return clone(row);});}};
@@ -330,7 +336,7 @@ test('catálogo comercial: preparación reutiliza fuentes existentes y no confun
 test('catálogo comercial: productor completo, recuperación del corte sin nuevas reglas y reutilización',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>worker.slice(worker.indexOf(a),worker.indexOf(b,worker.indexOf(a)+1));
- const src=worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function catalogRevisionMetadata267(', '/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+part('function searchTermsProjection245(', 'async function seedSearchTerms234(')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
+ const src=noticeBaseSource276(worker)+worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function catalogRevisionMetadata267(', '/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+part('function searchTermsProjection245(', 'async function seedSearchTerms234(')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */');
  const cutoff=Date.parse('2026-12-11T04:00:00.000Z'),limit='2026-12-11T04:00:00.000000000Z';
  const terms=[{id:'a',termino_id:'a',nombre:'Carne',activo:true},{id:'b',termino_id:'b',nombre:'Retirado',activo:false}];
  const base={segmentos:[],categorias:[],actividades_clave:[],acciones:[],nodos:[],niveles_anunciante:[],prestaciones:[],otro:'conservar'};
@@ -369,7 +375,7 @@ test('catálogo comercial: Guía protegida utiliza el mismo validador sin otra s
 test('catálogos: corte, seed y edición serializan las dos copias con escritores ajenos',async()=>{
  const worker=fs.readFileSync('worker/worker.txt','utf8');
  const part=(a,b)=>{const i=worker.indexOf(a),j=worker.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return worker.slice(i,j)};
- const src=part('const CITY_BOOK_EPOCH153=', 'function cityBookHistory(')+worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function catalogRevisionMetadata267(', '/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+part('function termKey234(', '// PRECIOS UNIFICADOS:')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */')+'\nclass Actor {\n'+part(' async fetch(request){\n  const internalHost=', ' async process127(')+'\nasync process127(request){return this.catalogAction245(await request.json())}\n}\n({Actor,seed:seedSearchTerms234,save:saveAdminCatalogV2,prepare:prepareCommercialCatalog232})';
+ const src=part('const commercialWriter276=', 'function commercialJournal276(')+noticeBaseSource276(worker)+part('const CITY_BOOK_EPOCH153=', 'function cityBookHistory(')+worker.match(/^var text79 =.*$/m)[0]+'\n'+part('function active3(', 'async function listAdminCatalogV2')+part('function catalogRevisionMetadata267(', '/** @param {GLDRecord228} row */\nfunction mandatoryAssistanceDog234')+part('function termKey234(', '// PRECIOS UNIFICADOS:')+part('async function projectCommercialCatalog232(', '/** @param {GLDRequestEnvironment231} env */')+part('async function prepareCommercialCatalog232(', '/** @param {GLDHostingEnv231} env @param {number} cutoff */')+'\nclass Actor {\n'+part(' async fetch(request){\n  const internalHost=', ' async process127(')+'\nasync process127(request){return this.catalogAction245(await request.json())}\n}\n({Actor,seed:seedSearchTerms234,save:saveAdminCatalogV2,prepare:prepareCommercialCatalog232})';
  const clone=x=>x===undefined?undefined:JSON.parse(JSON.stringify(x));
  const cutoff=Date.parse('2026-12-11T04:00:00Z'),stamp='2026-12-11T04:00:00.000000000Z';
  const row={id:'a',termino_id:'a',nombre:'Carne',tipo:'producto',activo:true};

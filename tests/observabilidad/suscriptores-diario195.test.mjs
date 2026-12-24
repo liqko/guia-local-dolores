@@ -374,11 +374,11 @@ test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consult
  const c=vm.createContext({document,Date,Number,Object,Boolean,fetch(){throw Error('No debe consultar')}});
  vm.runInContext(code,c);
  c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'copia_diaria',publicaciones_preparado_en:'2026-11-12T14:00:00Z'},true);
- assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],true);assert.match(nodes.get('ghSesionConexionEstado').textContent,/última copia diaria/);
+ assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],true);assert.match(nodes.get('ghVigenciaSistema').textContent,/última copia diaria/);
  c.ghMostrarIndicadoresInicio195({eventos_vip:0,eventos_free:2,actividades:null});
  assert.equal(nodes.get('stEvtPub').textContent,0);assert.equal(nodes.get('stEvtFreePub').textContent,2);assert.equal(nodes.get('stActPub').textContent,'—');
- c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:day},true);
- assert.equal(nodes.get('ghSesionConexionEstado')['data-atrasada'],false);
+ c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:Date.now()},true);
+ assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],false);
 });
 
 test('267: fila histórica confirmada se mantiene vigente sin cortes ni reconstrucción',async t=>{
@@ -765,10 +765,10 @@ test('267: cambio puntual con 10 y 10000 cuentas, repetición, baja y respuesta 
    return report.admin_store126;
   };
   const row={id:'S1',nombre:'Cambio',fecha_nacimiento:''},stamp='2026-11-12T05:00:00Z';
-  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:1});
+  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:2},'Fila y manifiesto de respaldo');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   await assert.rejects(mutate({...row,nombre:'otra'},stamp));
-  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,2);
+  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,4,'Directorio y cabecera con sus dos manifiestos');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   assert.deepEqual(h.calls,[]);
   h.restart();const value=await h.op('read');
