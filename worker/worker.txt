@@ -7879,7 +7879,7 @@ function gldConfiguracionPanel205(admin,packet){
  }));
 }
 /**
- * @typedef {{op:string,aid:unknown,ensure?:boolean,notice276?:'apply'|'done',changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string}[]}} GLDCommerceMasterCommand231
+ * @typedef {{op:string,aid:unknown,ensure?:boolean,notice276?:'apply'|'done',recoverySid?:string,changes?:{c:string,id:unknown,row?:GLDRecord228|null,stamp267?:string,retirement?:GLDRecord228}[]}} GLDCommerceMasterCommand231
  * @typedef {{success:false,advertiser?:undefined}|{success:true,advertiser:GLDRecord228 & {administracion?:GLDAdvertiserFeatures231,sedes?:GLDRecord228[],datos?:GLDRecord228}}} GLDCommerceMasterResponse231
  * @param {{db:Pick<GLDSourceDb228,'get'> & {commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>},cache:GLDCachePort228,advertiserId:unknown,includeCatalogs?:boolean}} options
  */
@@ -14261,7 +14261,11 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
   if(guideId&&entry.id!==guideId||entry.options?.updateTime&&entry.options.updateTime!==updateTime)throw httpError('La ficha cambió durante la edición.',409);
   return {...entry,before:doc,options:{...entry.options,updateTime},confirmedBefore267:true};
  }
- const version=(/** @type {string} */ collection,/** @type {string} */ id)=>roleActor192(env,{kind:'version267',collection,id});
+ const version=async(/** @type {string} */ collection,/** @type {string} */ id)=>{
+  const result=await roleActor192(env,{kind:'version267',collection,id});
+  noteSource119(env,collection,id,result.doc,result.updateTime);
+  return result;
+ };
  const library=(/** @type {string} */ aid)=>{
   if(!libraries.has(aid))libraries.set(aid,roleActor192(env,{kind:'publication-relations267',collection:'publicidades',id:aid,snapshot:true}));
   return libraries.get(aid);
@@ -16361,9 +16365,11 @@ function withPanelCacheV48(db,env,report){
     return copy(known.get(k)||null);
   }
   function queue(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228|null|undefined} */ old,/** @type {GLDRecord228|null|undefined} */ row){
+    const retired=c==='anunciantes'&&row&&publicationAuthority(row)==='ELIMINADA'&&retirement249(row).baja_propia
+     ?{id,anunciante_id:id,administracion_publicacion:retirement249(row),ciudad_id:row.ciudad_id,ciudad_ids:row.ciudad_ids}:undefined;
     if(PUBLICATION_COLLECTIONS.has(c)&&publicationAuthority(row)==='ELIMINADA')row=null;
     if(inboxPending267(c,old)||inboxPending267(c,row)||inboxChanges267.has(c+'/'+id))inboxChanges267.set(c+'/'+id,{c,id,row});
-    directoryChanges102.set(c+'/'+id,{c,id,row,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
+    directoryChanges102.set(c+'/'+id,{c,id,row,retirement:retired,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
       ownerContactChanged:c==='suscriptores'&&['nombre','mail','whatsapp','telefono'].some(k=>old?.[k]!==row?.[k])});
     if((db.privateRecordAuthority267&&VERSIONED_SOURCE267.has(c))||(c==='anunciantes_sedes'||typeof PUBLICATION_RELATIONS267!=='undefined'&&PUBLICATION_RELATIONS267.has(c))&&db.publicationRelations267){
       known.set(c+'/'+text(id),copy(row));
@@ -22358,6 +22364,13 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
  // El cursor queda en la misma fila durable. Nunca se expone en la respuesta del panel.
  let cursor=response?.noticeCursor276;
  if(cursor)delete response.noticeCursor276;
+ if(body.op==='commerce-master-read209'&&body.recoverySid){
+  if(response?.success)return {active:true};
+  const doc=cursor?.retirement;
+  if(doc?.id===aid&&doc.administracion_publicacion?.por===body.recoverySid&&cursor.token?.endsWith('Z'))
+   return {doc,updateTime:cursor.token.slice(0,-1)};
+  return {doc:null};
+ }
  if(body.op==='commerce-master-update209'){
   const change=body.changes?.find(x=>x.c==='anunciantes'&&String(x.id)===aid);
   const stamp=sourceStamp119(change?.stamp267);
@@ -22376,7 +22389,7 @@ GldPublicCache119.prototype.commerceMaster209=async function(/** @type {GLDComme
     if(stored&&cursor.token===token&&response?.success===true)await persistPrivateBackup276(this,'master',aid,stored.value,backupReport,()=>{});
     return cursor.token===token&&cursor.pending?{applied:true,master:response}:{applied:false};
    }
-   if(!cursor||token>=cursor.token)cursor={token,...(body.notice276?{pending:true}:{})};
+   if(!cursor||token>=cursor.token)cursor={token,...(body.notice276?{pending:true}:{}),...(!change?.row&&change?.retirement?{retirement:change.retirement}:{})};
   }
 
   // A confirmed write must never bootstrap its copy by reading Firestore.
@@ -23917,16 +23930,19 @@ async function deleteOwnListing249({db,cache,env,request}){
  if(!session.ok||session.admin_panel)throw httpError('Ingresá con tu cuenta personal.',403);
  const body=await GLD_ACTIONS138.readJson(request),aid=String(body.advertiserId||'').trim(),sid=String(session.sid);
  if(!aid||aid.includes('/')||body.confirmar!==aid||!session.sid)throw httpError('Confirmá el anuncio que querés eliminar.',400);
- const root=await db.getVersioned('anunciantes',aid);
  const denied=()=>httpError('Solo el propietario puede eliminar su anuncio.',403);
+ if(body.recuperar!==true&&!session.auth?.some((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id)===aid&&roleName159(row.rol)==='PROPIETARIO'&&activeSessionRelation155(row)))throw denied();
+ const recovery=body.recuperar===true?await commerceMasterActor209(env,/** @type {GLDReport228|undefined} */ (env.__gldRequestReport119),{op:'commerce-master-read209',aid,recoverySid:sid}):null;
+ if(recovery?.active)throw httpError('No existe una baja confirmada.',409);
+ const root=recovery||await db.getVersioned('anunciantes',aid);
  if(!root.doc||!root.updateTime)throw denied();
  const prior=retirement249(root.doc);
  const replay=publicationAuthority(root.doc)==='ELIMINADA';
  // Una recuperación iniciada al volver a ingresar jamás inicia una baja.
  if(body.recuperar===true&&!replay)throw httpError('No existe una baja confirmada.',409);
  if(replay&&(prior?.por!==sid||!prior?.baja_propia))throw denied();
+ if(replay)noteSource119(env,'anunciantes',aid,root.doc,root.updateTime);
  const authority=replay?prior:{estado:'ELIMINADA',por:sid,baja_propia:crypto.randomUUID(),actualizado:new Date().toISOString()};
- if(!replay&&!session.auth?.some((/** @type {GLDRecord228} */ row)=>String(row.anunciante_id)===aid&&roleName159(row.rol)==='PROPIETARIO'&&activeSessionRelation155(row)))throw denied();
  const snapshot=replay?null:await ownershipSnapshot155(db,aid);
  if(snapshot){
   const owners=activeOwners155(snapshot.rows);
