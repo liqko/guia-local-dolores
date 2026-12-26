@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 276               ║
-// ║     VERSIÓN 276 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
+// ║              GUÍA LOCAL DOLORES · WORKER 277               ║
+// ║     VERSIÓN 277 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '276';
+const WORKER_VERSION = '277';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -16,7 +16,7 @@ const WORKER_VERSION = '276';
 /** @typedef {GLDSubscriberSession231 & {db:GLDSourceDb228}} GLDSubscriberAccess231 */
 /** @typedef {GLDSubscriberAccess231 & {body:GLDRecord228}} GLDSubscriberMutation231 */
 /** @typedef {GLDSourceDb228 & {cachedSubscriberProjection:(sid:string)=>Promise<GLDSubscriberView228|null>}} GLDSubscriberProjectionDb231 */
-/** @typedef {GLDCommerceDb231 & GLDSubscriberProjectionDb231 & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {panelAdministration?:(aid:string)=>Promise<(GLDRecord228 & GLDAdvertiserFeatures231)|null>,commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>}} GLDPrivateRouteDb231 */
+/** @typedef {GLDCommerceDb231 & GLDSubscriberProjectionDb231 & Pick<ReturnType<typeof withAuthCacheV58>,'loginAccount'> & {credentialVersion?:(id:string)=>ReturnType<GLDSourceDb228['getVersioned']>,panelAdministration?:(aid:string)=>Promise<(GLDRecord228 & GLDAdvertiserFeatures231)|null>,commerceMasterRead209?:(aid:unknown)=>Promise<GLDCommerceMasterResponse231|null>}} GLDPrivateRouteDb231 */
 /** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDPrivateRouteDb231,cache:GLDCachePort228,report?:GLDHttpReport228}} GLDPrivateRoute231 */
 /** @typedef {{db:GLDSourceDb228,cache:GLDCachePort228}} GLDSyncPorts231 */
 /** @typedef {GLDRecord228 & {icono?:string,nombre?:string,vigencia_con_titular_modo?:string,vigencia_sin_titular_modo?:string,vigencia_con_titular_dias?:number,vigencia_sin_titular_dias?:number}} GLDCatalogItem231 */
@@ -6670,8 +6670,8 @@ async function favoriteProjectionCommand(env,sid,command){
     return result.value;
   }catch(error){if(stats)stats.failures=(stats.failures??0)+1;throw error;}
 }
-/** @typedef {{sid:string,dirty:boolean,rows:GLDRecord228[]}} GLDFavoriteProjection231 */
-/** @param {{sid:string,command:GLDRecord228,db:Pick<GLDSourceDb228,'queryEqual'|'commitPatches'>,load:()=>Promise<GLDFavoriteProjection231|null>,save:(packet:GLDFavoriteProjection231)=>Promise<void>}} options */
+/** @typedef {{sid:string,dirty:boolean,rows:GLDRecord228[],pending?:GLDRecord228[]}} GLDFavoriteProjection231 */
+/** @param {{sid:string,command:GLDRecord228,db:Pick<GLDSourceDb228,'queryEqual'|'commitPatches'> & {subscriberFavorites?:(sid:string)=>Promise<GLDRecord228[]>},load:()=>Promise<GLDFavoriteProjection231|null>,save:(packet:GLDFavoriteProjection231)=>Promise<void>}} options */
 async function executeFavoriteProjection({sid,command,db,load,save}){
   const collection='suscriptor_favoritos';
   const normalize=(/** @type {GLDRecord228} */ row)=>({...row,id:text(row.id),suscriptor_id:text(row.suscriptor_id)});
@@ -6700,7 +6700,18 @@ async function executeFavoriteProjection({sid,command,db,load,save}){
     const source=await db.queryEqual(collection,'suscriptor_id',sid,501);
     if(source.length>500)throw httpError('El listado excede el límite de preparación.',503);
     if(source.some((/** @type {GLDRecord228} */ row)=>text(row.suscriptor_id)!==sid||!text(row.id)))throw httpError('Registro de favorito inválido.',503);
-    packet={sid,dirty:false,rows:source.map(normalize)};
+    const candidates=new Map((packet?.rows||[]).map(row=>[row.id,row]));
+    if(db.subscriberFavorites&&source.some(row=>!candidates.has(row.id)&&!packet?.pending?.some(p=>p.id===row.id))){
+     for(const row of await db.subscriberFavorites(sid))if(row.suscriptor_id===sid&&!candidates.has(row.id))candidates.set(row.id,row);
+    }
+    const rows=source.map(member=>{
+     const proposed=packet?.pending?.find(p=>p.id===member.id&&p.actualizado&&p.actualizado===member.actualizado);
+     const row=member.tipo?member:proposed||candidates.get(member.id);
+     if(!row||row.suscriptor_id!==sid||!row.tipo||!row.referencia_id||member.actualizado&&row.actualizado!==member.actualizado)
+      throw httpError('Falta conciliar un favorito de la cuenta.',503);
+     return normalize(row);
+    });
+    packet={sid,dirty:false,rows};
   }
   const active=(/** @type {GLDRecord228} */ row)=>row.activo===undefined||row.activo===true;
   const matches=(/** @type {GLDRecord228} */ row)=>typeOf(row.tipo)===tipo&&text(row.referencia_id)===ref;
@@ -6735,8 +6746,8 @@ async function executeFavoriteProjection({sid,command,db,load,save}){
   }
   if(!entries.length){if(cold)await save(packet);return value;}
   // Durable intent BEFORE committing; lost acknowledgement or projection write
-  // failure forces source recovery, never a second blind Firestore mutation.
-  await save({...packet,dirty:true});
+  // failure reconciles the private membership index before any new mutation.
+  await save({...packet,dirty:true,pending:entries.flatMap(e=>e.patch?[{...e.patch,id:e.id}]:[])});
   await db.commitPatches(entries);
   const rows=new Map(packet.rows.map((/** @type {GLDRecord228} */ row)=>[row.id,row]));
   for(const entry of entries){if(entry.remove)rows.delete(entry.id);else rows.set(entry.id,normalize({...rows.get(entry.id),...entry.patch,id:entry.id}));}
@@ -7264,7 +7275,7 @@ async function federatedAccess240(ctx,body,action){
  if(!local)return {success:false,message:'Mail o clave incorrectos.'};
  const sid=String(local.suscriptor_id||local.id||'');
  if(!sid)return {success:false,message:'Cuenta no disponible.'};
- const version=await db.getVersioned('suscriptores',sid),row=version.doc;
+ const version=await (db.credentialVersion?.(sid)??db.getVersioned('suscriptores',sid)),row=version.doc;
  if(!federatedLocalActive245(row)||!version.updateTime||String(row?.mail||'').trim().toLowerCase()!==mail||String(row?.clave||'').trim()!==password)
   return {success:false,message:'Cuenta no disponible o modificada. Volvé a ingresar.'};
  const state=await subscriberSessionState(env,sid);
@@ -9987,7 +9998,7 @@ async function adminSearchAdvertisersV2({ cache, url, auth }) {
 /** @param {{cache:GLDCachePort228,url:URL,env:GLDRecord228,auth?:GLDAdministrativeActions231}} options */
 async function adminSearchSubscribersV2({ cache, url, env, auth }) {
   const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
-  if(!packet?.preparado)throw httpError('El listado diario de suscriptores todavía no está preparado.',503);
+  if(!packet?.preparado)throw httpError('El directorio privado de suscriptores requiere recuperación.',503);
   const delegated=auth?.rol==='ADMIN_LOCAL';
   const cities=delegated?adminCityIdsV71(auth.ciudades):[];
   if(delegated&&(!auth.permisos?.acciones?.includes('Suscriptores.consultar')||!cities.length||url.searchParams.get('ciudad_id')&&!cities.includes(String(url.searchParams.get('ciudad_id')))))throw httpError('Consulta fuera de tus facultades o jurisdicción.',403);
@@ -10177,7 +10188,7 @@ function gldPrestacionesCatalogo200(rows){
  const byId=new Map(GLD_PRESTACIONES_DEFAULT200.map(x=>[x.prestacion_id,x]));
  for(const row of Array.isArray(rows)?rows:[]){
   const id=String(row?.prestacion_id||row?.id||'').trim();
-  if(id)byId.set(id,{...(byId.get(id)||{}),...row,prestacion_id:id});
+  if(id&&byId.get(id)?.eliminado!==true)byId.set(id,{...(byId.get(id)||{}),...row,prestacion_id:id});
  }
  return [...byId.values()].map(row=>({...row,grupo:prestacionGrupo167(row),...(mandatoryAssistanceDog234(row)||row.eliminado===true?{activo:false}:{})}));
 }
@@ -10813,12 +10824,25 @@ function confirmCatalogRevisions275({admin,report,collection,idField,sourceRows,
  return metadata;
 }
 /** Recuperación excepcional de revisiones para una sola colección administrativa, sin rebuildCatalogs ni cambios de datos en la fuente.
- * @param {{db:Pick<GLDSourceDb228,'listCollection'>,cache:GLDCachePort228,admin:GLDRecord228,tipo:string,report:GLDReport228|undefined,reason:string,ids:string[],syncFixed?:Parameters<typeof commercialPatch254>[8]}} options
+ * @param {{db:Pick<GLDSourceDb228,'getVersionedMany'>,cache:GLDCachePort228,admin:GLDRecord228,tipo:string,report:GLDReport228|undefined,reason:string,ids:string[],syncFixed?:Parameters<typeof commercialPatch254>[8]}} options
  */
 async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids,syncFixed}){
  const def=Object.hasOwn(defs,tipo)?defs[/** @type {keyof typeof defs} */ (tipo)]:null;
- if(!def||!Array.isArray(admin?.[tipo])||typeof db?.listCollection!=='function')throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:reason||'CATALOG_REVISION_MISSING'});
- const rows=await db.listCollection(def.collection);
+ if(!def||!Array.isArray(admin?.[tipo])||typeof db?.getVersionedMany!=='function')throw Object.assign(httpError('Falta la revisión confirmada del catálogo. Utilizá la recuperación autorizada.',503),{code:reason||'CATALOG_REVISION_MISSING'});
+ if(!report)throw httpError('Falta el registro de revisiones.',503);
+ const wanted=new Set(ids),prefix=def.collection+'/';
+ const rows=/** @type {GLDRecord228[]} */ ([]);
+ const missing=[...wanted].filter(id=>!sourceStamp119(admin.catalog_source_versions267?.[prefix+id])&&
+  !(catalogVirtualDefault275(def.collection,id)&&Array.isArray(admin.catalog_complete267)&&admin.catalog_complete267.includes(def.collection)));
+ for(let offset=0;offset<missing.length;offset+=100){
+  const keys=missing.slice(offset,offset+100),records=await db.getVersionedMany(def.collection,keys);
+  for(const [i,record] of records.entries()){
+   // readTime de una ausencia nunca es una revisión de escritura.
+   if(!record.doc){if(report.source_versions119)delete report.source_versions119[prefix+keys[i]];continue;}
+   rows.push(record.doc);
+  }
+ }
+ const affected=new Set(missing);
  const funcRule=tipo==='funcionalidades'?(await cache.get(GLD_FUNC_KEY166))?.reglas?.EFEMERIDES:undefined;
  const project=tipo==='prestaciones'?(/** @type {GLDRecord228[]} */ list)=>gldPrestacionesCatalogo200(list):tipo==='terminos_busqueda'?(/** @type {GLDRecord228[]} */ list)=>searchTermsProjection245(list).full:tipo==='funcionalidades'?(/** @type {GLDRecord228[]} */ list)=>efemCatalog251(list,funcRule):undefined;
  const check={
@@ -10828,15 +10852,9 @@ async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids
   missingMessage:'La fuente no confirmó todas las revisiones del catálogo.',
   driftMessage:'La fuente y la copia del catálogo no coinciden. Utilizá la reconstrucción autorizada.'
  };
- try{return {...admin,...confirmCatalogRevisions275(check)};}
- catch(error){
-  if(!report||!['CATALOG_SOURCE_DRIFT','CATALOG_REVISION_MISSING'].includes(String(/** @type {any} */ (error)?.code)))throw error;
-  // La lectura excepcional ya realizada no autoriza asociar sellos ajenos
-  // a filas locales divergentes. Conservar sólo los confirmados para este lote.
-  const wanted=new Set(ids),prefix=def.collection+'/';
-  const relevant=(/** @type {GLDRecord228} */ row)=>wanted.has(String(row?.id||'').trim())||wanted.has(String(row?.[def.idField]||'').trim());
-  const scoped=(/** @type {Record<string,string>} */ stamps)=>Object.fromEntries(Object.entries(stamps).filter(([key])=>!key.startsWith(prefix)||wanted.has(key.slice(prefix.length))));
-  report.source_versions119=scoped(report.source_versions119||{});
+  const relevant=(/** @type {GLDRecord228} */ row)=>affected.has(String(row?.id||'').trim())||affected.has(String(row?.[def.idField]||'').trim());
+  const scoped=(/** @type {Record<string,string>} */ stamps)=>Object.fromEntries(Object.entries(stamps).filter(([key])=>!key.startsWith(prefix)||affected.has(key.slice(prefix.length))));
+
   const versions=scoped(/** @type {Record<string,string>} */ (admin.catalog_source_versions267||{}));
   try{
    confirmCatalogRevisions275({...check,admin:{...admin,catalog_source_versions267:versions},sourceRows:rows.filter(relevant),priorRows:admin[tipo].filter(relevant)});
@@ -10848,7 +10866,7 @@ async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids
    const currentRows=/** @type {GLDRecord228[]} */ (admin[tipo]);
    let nextRows=[...currentRows],nextAdmin=admin;
    const repaired=[];
-   for(const id of wanted){
+   for(const id of affected){
     const matching=rows.filter(row=>String(row.id||row[def.idField]||'').trim()===id);
     if(matching.length!==1)continue;
     const row=matching[0],path=prefix+id,stamp=sourceStamp119(report.source_versions119?.[path]);
@@ -10877,7 +10895,6 @@ async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids
    throw Object.assign(httpError('La fuente y la copia no coincidían. Se recuperaron los registros confirmados; actualizá y reintentá.',409),{code:'CATALOG_SOURCE_DRIFT_RECOVERED'});
   }
   return {...admin,...catalogRevisionMetadata267(admin,report)};
- }
 }
 /** @param {GLDRecord228} row */
 function mandatoryAssistanceDog234(row){
@@ -10890,7 +10907,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  const [adminRaw,moduleRaw]=await Promise.all([cache.get(ADMIN_KEY2),cache.get(KEYS.commerce)]);
  if(!adminRaw||!Array.isArray(adminRaw.prestaciones)||!moduleRaw||!Array.isArray(moduleRaw.prestaciones))throw httpError('La copia privada del catálogo no está preparada.',503);
  let admin=adminRaw;const modulePacket=moduleRaw;
- const current=gldPrestacionesCatalogo200([...Array.isArray(modulePacket.prestaciones)?modulePacket.prestaciones:[],...Array.isArray(admin.prestaciones)?admin.prestaciones:[]]);
+ const current=gldPrestacionesCatalogo200(admin.prestaciones).filter(row=>!admin.catalog_deleted276?.['prestaciones/'+row.prestacion_id]||row.eliminado===true);
  const byId=new Map(current.map(x=>[x.prestacion_id,x])),seen=new Set(),plans=[];
  for(const item of items){
   if(!item||typeof item!=='object'||Array.isArray(item))throw httpError('Prestación inválida.',400);
@@ -10898,7 +10915,7 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id)||seen.has(id))throw httpError('Identificador inválido o duplicado.',400);
   seen.add(id);
   const old=byId.get(id),remove=item.eliminado===true;
-  if(remove&&!old)throw httpError('Prestación inexistente.',409);
+  if(admin.catalog_deleted276?.["prestaciones/"+id]||remove&&!old)throw httpError('Prestación inexistente.',409);
   const grupo=Object.hasOwn(item,'grupo')?item.grupo:prestacionGrupo167(old||{prestacion_id:id});
   if(!remove&&!prestacionGrupoValido167(grupo))throw httpError('Grupo de prestación inválido.',400);
   const next=remove?{prestacion_id:id,activo:false,eliminado:true}:{prestacion_id:id,nombre:item.nombre,icono:item.icono??'',activo:item.activo,grupo};
@@ -10918,12 +10935,12 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
  if(!plans.length)return {success:true,results:sortRows(current),changed:0,firestore_writes:0};
  const gap=catalogRevisionGap275(admin,'prestaciones',plans.map(({id,old})=>({id,current:old})));
  let recoveredAdmin=null;
- if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:'prestaciones',report,reason:gap,ids:plans.map(plan=>plan.id),syncFixed});admin=recoveredAdmin;}
+ if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:'prestaciones',report,reason:gap,ids:plans.filter(plan=>plan.old).map(plan=>plan.id),syncFixed});admin=recoveredAdmin;}
  // La precondición procede de la copia confirmada; no hay batchGet ordinario.
  const entries=plans.map(({id,old,next})=>{
   const options=catalogCondition267(admin,'prestaciones',id,old,!!recoveredAdmin);
   const before=options.mustNotExist?null:old;
-  return {collection:'prestaciones',id,before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
+  return {collection:'prestaciones',id,before,remove:next.eliminado===true&&!!before,patch:changedFieldsV1(before,{...next,actualizado_en:new Date().toISOString()}),options};
  }),confirmed=new Map();
  let written=0,failure;
  const scope276={ids276:entries.map(e=>e.id),base276:Object.fromEntries(entries.map(e=>[e.id,noticeBase276(Reflect.get(e.options,'updateTime'),admin.catalog_deleted276?.['prestaciones/'+e.id])]))};
@@ -10937,9 +10954,17 @@ async function savePrestacionesBatch234({db,cache,items,syncFixed,report}){
   }
  }catch(error){failure=error;}
  if(confirmed.size){
-  for(const [id,row] of confirmed)byId.set(id,{...byId.get(id),...row,prestacion_id:id});
+  const deleted={...admin.catalog_deleted276};
+  for(const [id,row] of confirmed){
+   if(row){byId.set(id,{...byId.get(id),...row,prestacion_id:id});continue;}
+   const path='prestaciones/'+id;
+   deleted[path]=admin.catalog_source_versions267[path];
+   byId.delete(id);
+   if(catalogVirtualDefault275('prestaciones',id))byId.set(id,{prestacion_id:id,grupo:prestacionGrupo167({prestacion_id:id}),activo:false,eliminado:true});
+  }
   const rows=sortRows([...byId.values()]),now=new Date().toISOString();
-  const metadata=catalogRevisionMetadata267(admin,report);
+  const metadata={...catalogRevisionMetadata267(admin,report),catalog_deleted276:deleted};
+  for(const [id,row] of confirmed)if(!row)delete metadata.catalog_source_versions267["prestaciones/"+id];
   const adminChanged=!sameValueV1(adminRaw.prestaciones,rows)||!sameValueV1(adminRaw.catalog_source_versions267,metadata.catalog_source_versions267)||!sameValueV1(adminRaw.catalog_complete267,metadata.catalog_complete267);
   const moduleChanged=!sameValueV1(modulePacket.prestaciones,rows);
   if(adminChanged)await cache.put(ADMIN_KEY2,{...admin,...metadata,version:2,updated_at:now,prestaciones:rows});
@@ -11005,7 +11030,8 @@ async function seedSearchTerms234({db,cache,items,syncFixed,report}){
  if(cache.catalogAction245)return cache.catalogAction245('seed-terms',{items});
  if(!Array.isArray(items)||!items.length||items.length>5000)throw httpError('Carga inicial inválida.',400);
  let admin=await cache.get(ADMIN_KEY2)||{version:2};const commerce=await cache.get(KEYS.commerce)||{};
- const source=searchTermsProjection245(await db.listCollection('terminos_busqueda')).full;
+ const source=preparedSearchTerms245(admin,commerce)?.full;
+ if(!source)throw httpError('La copia de términos no está confirmada.',503);
  const byId=new Map(source.map(x=>[String(x.termino_id||x.id),x]));
  const semantic=x=>[x.tipo,termKey234(x.nombre),String(x.referencia_id||'')].join('|');
  const seen=new Set([...byId.values()].map(semantic)),pending=[],ids=new Set(byId.keys());
@@ -11021,14 +11047,15 @@ async function seedSearchTerms234({db,cache,items,syncFixed,report}){
   pending.push({collection:'terminos_busqueda',id,patch,options:{mustNotExist:true}});
  }
  if(pending.length){syncFixed?.('catalog:terminos_busqueda',true,{ids276:pending.map(p=>p.id),base276:Object.fromEntries(pending.map(p=>[p.id,noticeBase276(null,admin.catalog_deleted276?.['terminos_busqueda/'+p.id])]))});admin=await invalidateSearchTerms245(cache,admin);}
- const saved=[];
- for(let i=0;i<pending.length;i+=400){
+ const saved=[];let failure;
+ try{for(let i=0;i<pending.length;i+=400){
   const batch=await db.commitPatches(pending.slice(i,i+400));
   for(const row of batch){saved.push(row);byId.set(String(row.termino_id),row);}
- }
+ }}catch(error){failure=error;}
  const projected=searchTermsProjection245([...byId.values()]);
- await persistSearchTerms245(cache,admin,commerce,projected,catalogRevisionMetadata267(admin,report,['terminos_busqueda']));
- syncFixed?.('catalog:terminos_busqueda',false,{ids276:pending.map(p=>p.id)},projected.full);
+ await persistSearchTerms245(cache,admin,commerce,projected,catalogRevisionMetadata267(admin,report));
+ syncFixed?.('catalog:terminos_busqueda',false,{ids276:saved.map(p=>p.id)},projected.full);
+ if(failure)throw failure;
  return {success:true,results:projected.full,added:saved.length,seeded:true,seed_processed:items.length};
 }
 
@@ -11040,6 +11067,10 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   if (!item || typeof item !== "object") throw new Error("Item inválido.");
   const id4 = text79(item[def.idField] || item.id);
   if (!id4) throw new Error("Falta " + def.idField + ".");
+  if(t==='prestaciones'){
+   const result=await savePrestacionesBatch234({db,cache,items:[{...item,prestacion_id:id4}],syncFixed,report});
+   return {...result,tipo:t,item:result.results.find((/** @type {any} */ row)=>row.prestacion_id===id4)};
+  }
   const payload = { ...item, [def.idField]: id4, actualizado_en: (/* @__PURE__ */ new Date()).toISOString() };
   if (t === "nodos" && cityId && !text79(payload.ciudad_id)) payload.ciudad_id = text79(cityId);
   let admin = await cache.get(ADMIN_KEY2);
@@ -11047,16 +11078,9 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   const termCommerce=t==='terminos_busqueda'?await cache.get(KEYS.commerce):null;
   const termProjection=termCommerce?preparedSearchTerms245(admin,termCommerce):null;
   if(t==='terminos_busqueda'&&!termProjection)throw httpError('La copia de términos no está confirmada. Recuperá el catálogo por el mecanismo autorizado.',503);
-  const adminRowsBase = termProjection?.full || (t === 'prestaciones' ? gldPrestacionesCatalogo200(admin[t]) : admin[t]);
+  const adminRowsBase = termProjection?.full || admin[t];
   let current = adminRowsBase.find((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) === id4);
   const candidate={...current,...payload};
-  if(t==='prestaciones'){
-   if(!/^[a-z0-9][a-z0-9_-]{0,48}$/.test(id4))throw Error('Identificador de prestación inválido.');
-   if(typeof candidate.nombre!=='string'||!candidate.nombre.trim()||candidate.nombre.length>90)throw Error('Nombre de prestación inválido.');
-   if(candidate.icono!==undefined&&!/^[a-z0-9-]{0,60}$/.test(candidate.icono))throw Error('Ícono inválido.');
-   if(Object.hasOwn(item,'grupo')&&!prestacionGrupoValido167(item.grupo))throw Error('Grupo de prestación inválido.');
-   if(mandatoryAssistanceDog234(candidate)&&candidate.activo!==false)throw Error('La admisión de perros de asistencia no es una prestación opcional.');
- }
   if(t==='terminos_busqueda'){
     const {nombre,tipo:kind,sinonimos,relacionados,referencia_id,activo}=candidate;
     if(!/^[a-z0-9_-]{1,80}$/.test(id4)||typeof nombre!=='string'||!nombre.trim()||nombre.length>100)throw Error('Término inválido.');
@@ -11090,7 +11114,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   if(gap){recoveredAdmin=await recoverCatalogAuthority275({db,cache,admin,tipo:t,report,reason:gap,ids:[id4],syncFixed});admin=recoveredAdmin;}
   const options=catalogCondition267(admin,def.collection,id4,current,!!recoveredAdmin);
   const markedPending=GH_FIXED_CATALOGS169.includes(t)?Boolean(syncFixed?.('catalog:'+t,true,{ids276:[id4],base276:{[id4]:noticeBase276(Reflect.get(options,'updateTime'),admin.catalog_deleted276?.[def.collection+'/'+id4])}})):false;
-  if(termCommerce)admin=await invalidateSearchTerms245(cache,admin);
+  // La revisión previa se conserva hasta confirmar la escritura condicionada.
   let saved;
   try{
    saved = await db.patch(def.collection, id4, options.mustNotExist?{...candidate,...patch}:patch, {...options,newDocument:!!options.mustNotExist});
@@ -11107,7 +11131,7 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
    syncFixed?.('catalog:'+t,false,{ids276:[id4]},projected.full);
    return {success:true,tipo:t,item:saved,firestore_writes:1,firestore_reads:0};
   }
-  const adminRows = upsert4(t==='prestaciones'?gldPrestacionesCatalogo200(admin[t]):(Array.isArray(admin[t]) ? admin[t] : []), def.idField, saved);
+  const adminRows = upsert4(admin[t], def.idField, saved);
   await cache.put(ADMIN_KEY2, {
     ...admin,...metadata,
     version: 2,
@@ -11116,8 +11140,8 @@ async function saveAdminCatalogV2({ db, cache, tipo, item, cityId = "",syncFixed
   });
   if (def.moduleKey && def.moduleField) {
     const modulePacket = await cache.get(def.moduleKey) || {};
-    let rows = (t==='prestaciones'?gldPrestacionesCatalogo200(modulePacket[def.moduleField]):(Array.isArray(modulePacket[def.moduleField]) ? modulePacket[def.moduleField] : [])).filter((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) !== id4);
-    if (active3(saved) || t==='prestaciones' || (t==='niveles_anunciante' && id4==='CONFIG_GENERAL_ANUNCIANTES')) rows.push(saved);
+    let rows = (Array.isArray(modulePacket[def.moduleField]) ? modulePacket[def.moduleField] : []).filter((/** @type {GLDRecord228} */ x) => text79(x[def.idField] || x.id) !== id4);
+    if (active3(saved) || (t==='niveles_anunciante' && id4==='CONFIG_GENERAL_ANUNCIANTES')) rows.push(saved);
     await cache.put(def.moduleKey, {
       ...modulePacket,
       updated_at: (/* @__PURE__ */ new Date()).toISOString(),
@@ -11797,7 +11821,7 @@ async function projectCommercialSettings267(cache,key,packet){
 
 // Paquete FIJO de Gran Hermano, sin datos dinamicos ni personales.
 const GH_FIXED_PACKET_KEY169='admin:gh:fixed:v169';
-const GH_FIXED_CATALOGS169=['prestaciones','terminos_busqueda','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','moderacion_18'];
+const GH_FIXED_CATALOGS169=['nodos','prestaciones','terminos_busqueda','segmentos','niveles_anunciante','funcionalidades','categorias','actividades_clave','acciones','eventos_categorias','actividades_categorias','moderacion_18'];
 /** @param {{cache:GLDCachePort228,db:GLDSourceDb228,current?:boolean}} options */
 async function ghFixedPacket169({cache,db,current=false}){
  if(!current){
@@ -12617,7 +12641,12 @@ function privatePendingAffects276(collection,encoded){
 /** @param {GLDRecord228|null|undefined} row */
 function roleProjection192(/** @type {string} */ c,row){
  if(!row)return null;
- if(ACCOUNT_MEMBERS267.has(c))return row.suscriptor_id?{id:String(row.id||''),suscriptor_id:String(row.suscriptor_id)}:null;
+ if(ACCOUNT_MEMBERS267.has(c)){
+  if(!row.suscriptor_id)return null;
+  const member={id:String(row.id||''),suscriptor_id:String(row.suscriptor_id)};
+  // Sólo conservar el sello que permite conciliar una escritura sin respuesta.
+  return c==='suscriptor_favoritos'&&sourceStamp119(row.actualizado)?{...member,actualizado:row.actualizado}:member;
+ }
  if(c!=='suscriptores')return structuredClone(row);
  return Object.fromEntries(['id','suscriptor_id','nombre','mail','activo'].filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]]));
 }
@@ -13707,12 +13736,14 @@ class PrivateRoles192 {
   }
   if(body.kind==='private-query267'){
    const {collection:c,field,value,limit}=body;
-   if(!(PUBLICATION_RECORDS267.has(c)||c==='solicitudes_soporte'&&field==='suscriptor_id')||!['owner_id','tipo','pais_id','provincia_id','anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo'].includes(field)||(typeof value!=='string'&&typeof value!=='boolean'&&typeof value!=='number')||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
+   if(!(PUBLICATION_RECORDS267.has(c)||(c==='solicitudes_soporte'||ACCOUNT_MEMBERS267.has(c))&&field==='suscriptor_id')||!['owner_id','tipo','pais_id','provincia_id','anunciante_id','ciudad_id','sede_id','ciclo_id','publicidad_id','estado','estado_moderacion','suscriptor_id','aprobado','revision_adulto','activo'].includes(field)||(typeof value!=='string'&&typeof value!=='boolean'&&typeof value!=='number')||!Number.isInteger(limit)||limit<1||limit>1000)throw httpError('Consulta privada inválida.',400);
    const excluded=this.requirePrivate267(c,false,{field,value});
    await this.restoreMissingData276(c,env.__gldRequestReport119,excluded);
    const records=this.query("SELECT r.value AS value,m.value AS stamp FROM gh_roles192_rows r LEFT JOIN gh_roles192_meta m ON m.key=r.collection||'/'||r.id WHERE r.collection=? AND json_extract(r.value,'$."+field+"')=? ORDER BY r.id LIMIT ?",c,typeof value==='boolean'?Number(value):value,limit);
    if(records.some(r=>!sourceStamp119(Reflect.get(r,'stamp'))))throw httpError('La consulta privada requiere recuperación.',503);
-   return records.map(r=>JSON.parse(r.value));
+   const rows=records.map(r=>JSON.parse(r.value));
+
+   return rows;
   }
   if(body.kind==='publication-library267')return (await this.publicationSnapshot267('publicidades',body.aid,false,env.__gldRequestReport119)).rows;
   if(body.kind==='commerce267'){
@@ -14338,7 +14369,7 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     const row=await roleActor192(env,{kind:'read-admin-assignment',sid:String(value)});
     return row?[row]:[];
    }
-   if(PUBLICATION_RECORDS267.has(c)||c==='solicitudes_soporte'&&field==='suscriptor_id')return roleActor192(env,{kind:'private-query267',collection:c,field,value,limit});
+   if(PUBLICATION_RECORDS267.has(c)||(c==='solicitudes_soporte'||ACCOUNT_MEMBERS267.has(c))&&field==='suscriptor_id')return roleActor192(env,{kind:'private-query267',collection:c,field,value,limit});
    if(c==='suscriptores'&&field==='mail'){
     const mail=String(value||'').trim().toLowerCase();
     if(!mail||!Number.isInteger(limit)||limit<1)return [];
@@ -14347,6 +14378,21 @@ function ghSource267(db,env,commercial=false,/** @type {string} */ guideId='',re
     return directory.results.slice(0,limit);
    }
    throw httpError('Consulta sin índice privado de GH.',503);
+  }
+ };
+}
+// El puerto de escritura conserva sus guardas. Las lecturas de registros y
+// relaciones usan el mismo actor privado que Administración antes de requestDb119.
+/** @template {GLDSourceDb228} D @param {D} source @param {ReturnType<typeof ghSource267>} authority */
+function panelSource267(source,authority){
+ return {...source,privateRecordAuthority267:true,
+  get:(/** @type {string} */ c,/** @type {string} */ id)=>c===SUBSCRIBER_IDENTITIES240?source.get(c,id):VERSIONED_SOURCE267.has(c)||c==='anunciantes'||c==='superadmins'?authority.get(c,id):source.get(c,id),
+  getVersioned:(/** @type {string} */ c,/** @type {string} */ id)=>VERSIONED_SOURCE267.has(c)||c==='anunciantes'?authority.getVersioned(c,id):source.getVersioned(c,id),
+  getVersionedMany:(/** @type {string} */ c,/** @type {string[]} */ ids)=>VERSIONED_SOURCE267.has(c)?authority.getVersionedMany(c,ids):source.getVersionedMany?source.getVersionedMany(c,ids):Promise.all(ids.map(id=>source.getVersioned(c,id))),
+  queryEqual:(/** @type {string} */ c,/** @type {string} */ field,/** @type {unknown} */ value,limit=1000,operator='EQUAL')=>{
+   if(!VERSIONED_SOURCE267.has(c)&&c!=='anunciantes'&&c!=='superadmins')return source.queryEqual(c,field,value,limit);
+   if(operator!=='EQUAL')throw httpError('Operador sin índice privado.',400);
+   return authority.queryEqual(c,field,value,limit);
   }
  };
 }
@@ -16172,8 +16218,7 @@ function withPrivateCacheV46(db,env){
       const key=favoriteKey(sid);
       const {packet,rev}=await read(key);
       if(packet&&Array.isArray(packet.data)&&!dirty.has(key))return remember('suscriptor_favoritos',await overlayFavorites(sid,packet.data,packet,rev));
-      const rows=remember('suscriptor_favoritos',await db.queryEqual('suscriptor_favoritos','suscriptor_id',sid,500));
-      await save(key,rows,rev);return remember('suscriptor_favoritos',await overlayFavorites(sid,rows,null,rev));
+      return []; // El índice privado distingue ausencia de copia y ausencia de favoritos.
     },
     cachedAdvertiserRelations104,
     loginRelations(/** @type {GLDCommonPorts228['sid']} */ sid,/** @type {unknown} */ authorizationVersion){return relationRows(sid,100,authorizationVersion);},
@@ -16258,7 +16303,10 @@ function withPanelCacheV48(db,env,report){
      if(rows.length>limit)throw httpError('La relación excede la capacidad de la consulta.',503);
      return remember(c,rows);
     }
-    if(db.privateRecordAuthority267&&(PUBLICATION_RECORDS267.has(c)||SUPPORT_SOURCE267.has(c)))return remember(c,await db.queryEqual(c,field,value,limit));
+    if(db.privateRecordAuthority267){
+      if(!VERSIONED_SOURCE267.has(c)&&c!=='anunciantes'&&c!=='superadmins')throw httpError('Consulta sin índice privado.',503);
+      return remember(c,await db.queryEqual(c,field,value,limit));
+    }
     if(!matchesField(c,field)||!trackedQueryValue130(field,value)||Number(limit)!==500){if(report)(report.cache_checks??=[]).push({collection:c,field,cache:"panel",result:"not_supported"});return db.queryEqual(c,field,value,limit);}
     const key=queryKey(c,value,field);
     if(pending.has(key))return copy(await pending.get(key));
@@ -16276,7 +16324,9 @@ function withPanelCacheV48(db,env,report){
   /** @param {{advertiserId?:string}} [scope] */
   async function panelGet(/** @type {string} */ c,/** @type {string} */ id,scope={}){
     const itemKey=c+'/'+text(id);
-    if(db.privateRecordAuthority267&&(VERSIONED_SOURCE267.has(c)||c==='anunciantes'))return directGet();
+    if(db.privateRecordAuthority267&&c!=='anunciantes'&&!VERSIONED_SOURCE267.has(c)&&c!=='superadmins'&&c!=='suscriptores')throw httpError('Registro sin autoridad privada.',503);
+    if(db.privateRecordAuthority267&&c==='suscriptores')return roleActor192(env,{kind:'owner-account267',sid:id}).then(v=>v.doc);
+    if(db.privateRecordAuthority267&&(c!=='anunciantes'||!env.GLD_PUBLIC_CACHE))return directGet();
     if(fields[c]&&known.has(itemKey))return copy(known.get(itemKey));
     if(scope.advertiserId&&matchesField(c,'anunciante_id')){
       const listKey=queryKey(c,scope.advertiserId,'anunciante_id'),packet=await read(listKey);
@@ -16299,7 +16349,7 @@ function withPanelCacheV48(db,env,report){
   const advertiserLists116=['eventos','actividades','promos','publicidades','farmacias_ciclos'];
   const initialized116=new Set();
   async function prepareNewAdvertiserPanels116(/** @type {string} */ id){
-    id=text(id);if(!id||initialized116.has(id))return;initialized116.add(id);
+    id=text(id);if(db.privateRecordAuthority267||!id||initialized116.has(id))return;initialized116.add(id);
     for(const c of advertiserLists116){const key=queryKey(c,id,'anunciante_id');if(!await read(key))await requiredSave(key,{version:48,data:[],revision:''});}
   }
   /** @param {string} c @param {string} id */
@@ -16307,7 +16357,7 @@ function withPanelCacheV48(db,env,report){
     if(!fields[c])return null;
     const k=c+'/'+text(id);
     // Creaciones declaradas por el módulo no requieren leer un ID recién generado.
-    if(!known.has(k)&&!options.newDocument&&!options.mustNotExist){const old=await db.get(c,id);known.set(k,copy(old));}
+    if(!known.has(k)&&!options.newDocument&&!options.mustNotExist)known.set(k,copy(await panelGet(c,id)));
     return copy(known.get(k)||null);
   }
   function queue(/** @type {string} */ c,/** @type {string} */ id,/** @type {GLDRecord228|null|undefined} */ old,/** @type {GLDRecord228|null|undefined} */ row){
@@ -16315,7 +16365,7 @@ function withPanelCacheV48(db,env,report){
     if(inboxPending267(c,old)||inboxPending267(c,row)||inboxChanges267.has(c+'/'+id))inboxChanges267.set(c+'/'+id,{c,id,row});
     directoryChanges102.set(c+'/'+id,{c,id,row,previousAdvertiser:old?.anunciante_id,previousPublicity:old?.publicidad_id,
       ownerContactChanged:c==='suscriptores'&&['nombre','mail','whatsapp','telefono'].some(k=>old?.[k]!==row?.[k])});
-    if((c==='anunciantes_sedes'||typeof PUBLICATION_RELATIONS267!=='undefined'&&PUBLICATION_RELATIONS267.has(c))&&db.publicationRelations267){
+    if((db.privateRecordAuthority267&&VERSIONED_SOURCE267.has(c))||(c==='anunciantes_sedes'||typeof PUBLICATION_RELATIONS267!=='undefined'&&PUBLICATION_RELATIONS267.has(c))&&db.publicationRelations267){
       known.set(c+'/'+text(id),copy(row));
       return;
     }
@@ -16442,7 +16492,7 @@ async function cachedPanelRows(/** @type {string} */ c,/** @type {string} */ fie
     /**
 * @param {unknown} value
 */
-    async prepareNewPanelList(/** @type {string} */ c,/** @type {string} */ field,value){if(matchesField(c,field))await optionalSave(queryKey(c,value,field),{data:[],revision:''});},
+    async prepareNewPanelList(/** @type {string} */ c,/** @type {string} */ field,value){if(!db.privateRecordAuthority267&&matchesField(c,field))await optionalSave(queryKey(c,value,field),{data:[],revision:''});},
     /** @param {{advertiserId?:string}} [scope] */
     panelReadDb(scope={}){return {...db,commerceMasterRead209:readCommerceMaster,get:(/** @type {string} */ c,/** @type {string} */ id)=>panelGet(c,id,scope),queryEqual:panelQuery};},
     flushLoginCache:flush,
@@ -16470,7 +16520,7 @@ return withPanelCacheV48;
 })();
 
 // Private authentication projection. Passwords never stored in KV or public responses.
-/** @template {Pick<GLDSourceDb228,'get'|'queryEqual'|'commitPatches'|'patch'|'delete'>} D @param {D & GLDRelationshipAuthority192} db @param {GLDRequestEnvironment231} env */
+/** @template {Pick<GLDSourceDb228,'get'|'getVersioned'|'queryEqual'|'commitPatches'|'patch'|'delete'>} D @param {D & GLDRelationshipAuthority192} db @param {GLDRequestEnvironment231} env */
 function withAuthCacheV58(db,env){
  const kv=env.GLD_CACHE_KV,rawRows=new Map(),enc=new TextEncoder();
  const text=(/** @type {unknown} */ v)=>String(v??'').trim(),norm=(/** @type {unknown} */ v)=>text(v).toLowerCase();
@@ -16493,8 +16543,21 @@ function withAuthCacheV58(db,env){
  async function store(row,prior){const stamp=sourceStamp119(env.__gldRequestReport119?.source_versions119?.['suscriptores/'+(row.suscriptor_id||row.id)]);
  const p={...await packet(row,prior),...(stamp?{stamp267:stamp}:{})},key=await mailKey(row.mail);await put(key,p);await put(sidKey(row.suscriptor_id||row.id),{mail_key:key,data:p.data});return p;}
  /** @param {string} id */
- async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?.mail_key?await load(index.mail_key):null;if(p?.data)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};const row=await db.get('suscriptores',id);return {row,p:null};}
+ async function previous(id,cacheOnly=false){if(rawRows.has(text(id)))return {row:rawRows.get(text(id)),p:null};const index=await load(sidKey(id));const p=index?.mail_key?await load(index.mail_key):null;if(p?.data&&text(p.data.suscriptor_id||p.data.id)===text(id)&&!p.deleted)return {row:p.data,p};if(cacheOnly)return {row:null,p:null};if(index?.deleted)return {row:null,p:null};
+ if(index?.data&&text(index.data.suscriptor_id||index.data.id)===text(id))return {row:index.data,p:null};
+ const result=await dailySubscribers195(/** @type {GLDActorEnvironment231} */ (env),'profile',undefined,{sid:id});
+ if(!Array.isArray(result)||result.length!==1)throw httpError('Falta la copia privada de la cuenta.',503);
+ return {row:result[0],p:null};}
  return {...db,
+  async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
+   if(c!=='suscriptores')return db.getVersioned(c,id);
+   const old=await previous(id);
+   if(!old.row)return {doc:null,updateTime:undefined};
+   const updateTime=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
+   if(!updateTime)throw httpError('Falta la revisión privada de la cuenta.',503);
+   return {doc:structuredClone(old.row),updateTime};
+  },
+  credentialVersion:(/** @type {string} */ id)=>db.getVersioned('suscriptores',id),
   projectsSubscribers267:true,
   /** @param {string} id @param {GLDRecord228|null} row @param {unknown} oldMail @param {{salt:string,digest:string}|undefined} verifier */
   async syncNotice276(id,row,oldMail,verifier){
@@ -16550,7 +16613,7 @@ function withAuthCacheV58(db,env){
    return {admin:access.state.deleted||admin?.rol!=='SUPERADMIN_PRINCIPAL'&&access.policy&&(!access.policy.activo||admin?.access_revision!==access.policy.revision)?null:structuredClone(admin),state:access.state};
   },
   async loginAdmin(/** @type {string} */ id){return (await this.loginAdminBundle(id)).admin;},
-  async cachedSubscriberProjection(/** @type {string} */ id){const index=await load(sidKey(id));if(index?.data){const {clave,...data}=index.data;return structuredClone(data);}const old=await previous(id);if(!old.row)return null;if(!old.p&&Object.hasOwn(old.row,'clave'))await store(old.row);const {clave,...data}=old.row;return structuredClone(data);},
+  async cachedSubscriberProjection(/** @type {string} */ id){const index=await load(sidKey(id));if(index?.deleted)return null;if(index?.data&&text(index.data.suscriptor_id||index.data.id)===text(id)){const {clave,...data}=index.data;return structuredClone(data);}const old=await previous(id);if(!old.row)return null;const {clave,...data}=old.row;return structuredClone(data);},
   async get(/** @type {string} */ c,/** @type {string} */ id){const row=await db.get(c,id);if(c==='suscriptores'&&row)rawRows.set(text(id),row);return row;},
   async commitPatches(/** @type {GLDSourceMutation231[]} */ entries){
    for(const entry of entries)if(entry.collection==='superadmins'){
@@ -16573,6 +16636,7 @@ function withAuthCacheV58(db,env){
    const old=creating?{row:null,p:null}:await previous(id);
    const territorial=!creating&&cityRefs146({collection:c,patch,options}).length;
    const stamp=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
+   if(!creating&&!old.p?.digest&&!old.row?.clave&&!patch.clave)throw httpError('Falta confirmar el verificador de la cuenta.',503);
    if(territorial&&(!old.row||!stamp))throw httpError('La cuenta requiere recuperar su revisión territorial.',503);
    if(territorial&&options.updateTime&&sourceStamp119(options.updateTime)!==stamp)throw httpError('Cambió la cuenta.',409);
    const result=territorial?(await db.commitPatches([{collection:c,id,patch,before:old.row,confirmedBefore267:true,options:{...options,updateTime:stamp}}]))[0]:await db.patch(c,id,patch,options);
@@ -18681,14 +18745,16 @@ class PrivateDaily195 {
     });
     return Response.json({value:{prepared:true,success:true,anunciantes:advRows.length,suscriptores:subRows.length,updated_at:new Date().toISOString()},metrics,operations:report.operations});
    }
-   if(body.action==='contacts'){
-    const ids=body.input?.ids;
+   if(body.action==='contacts'||body.action==='profile'){
+    const ids=body.action==='profile'?[body.input?.sid]:body.input?.ids;
     if(!privateHead267(query)||!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id||id.includes('/')))throw Error('Contactos privados no disponibles.');
     const value=await Promise.all([...new Set(ids)].map(async id=>{
      const read=()=>query('SELECT value FROM gh_directory267 WHERE id=?',id)[0];
      let row=read();
      if(!row&&id&&await repairIndex276(query,this.env,report,'directory',String(id)))row=read();
-     return contactSummary159(row?.value?JSON.parse(row.value):null,id);
+     const account=row?.value?JSON.parse(row.value):null;
+     if(account&&String(account.suscriptor_id||account.id)!==id)throw Error('Identidad de cuenta incompatible.');
+     return body.action==='profile'?account:contactSummary159(account,id);
     }));
     return Response.json({value,metrics,kv:report.kv});
    }
@@ -19046,7 +19112,7 @@ async function syncSubscriberDirectory195(env,previous,next){
 async function prepareBirthdaysV91(env,db,cache,request){
  // Compatibility endpoint: reads only. It cannot prepare or activate an edition.
  const packet=availablePrivateEdition232(await dailySubscribers195(env,'read'));
- if(!packet?.preparado)throw httpError('El listado se incorpora con la publicación diaria de la 01:00. Todavía no hay una edición vigente.',503);
+ if(!packet?.preparado)throw httpError('El directorio privado requiere recuperación.',503);
  return {success:true,...birthdayList195(packet),ya_preparado:true};
 }
 function calendarDaysV83(now=new Date()){
@@ -19183,7 +19249,8 @@ async function registrationTerritoryV84(cache,body){
 async function routeSubscriberTerritoryV84(ctx){
  const {path,request,env,db,cache}=ctx;if(path==='/suscriptores/territory-schema'&&request.method==='GET')return json({success:true,version:84});if(path!=='/suscriptores/territory')return null;
  const auth=await verifySubscriberSession(env,request);if(!auth.ok)return json({success:false,message:'Iniciá sesión para consultar tus datos.'},401);
- const current=await db.cachedSubscriberProjection(auth.sid);if(!current||(current.activo!==undefined&&!truthy4(current.activo)))return json({success:false,message:'Cuenta no activa.'},403);
+ const version=request.method==='POST'?await db.getVersioned('suscriptores',auth.sid):null;
+ const current=version?/** @type {GLDSubscriberView228|null} */ (version.doc):await db.cachedSubscriberProjection(auth.sid);if(!current||(current.activo!==undefined&&!truthy4(current.activo)))return json({success:false,message:'Cuenta no activa.'},403);
  if(request.method==='GET')return json({success:true,suscriptor:publicProfile(current)});
  if(request.method!=='POST')return json({success:false,message:'Método inválido.'},405);
  const body=await request.json().catch(()=>null);if(!body||typeof body!=='object'||Array.isArray(body))throw httpError('Solicitud inválida.',400);
@@ -19210,7 +19277,8 @@ async function routeSubscriberTerritoryV84(ctx){
  if(Object.keys(links).length){patch.vinculos_ciudades=links;fields.push(...Object.keys(links).map(city=>'vinculos_ciudades.`'+city.replace(/\\/g,'\\\\').replace(/`/g,'\\`')+'`'));}
  if(!fields.length)return json({success:true,updated:false,suscriptor:publicProfile(current)});
  patch.actualizado_en=new Date().toISOString();fields.push('actualizado_en');
- const saved=await db.patch('suscriptores',auth.sid,patch,{mustExist:true,fieldPaths:fields});
+ if(!version?.updateTime)throw httpError('Falta la revisión privada de la cuenta.',503);
+ const saved=await db.patch('suscriptores',auth.sid,patch,{mustExist:true,fieldPaths:fields,updateTime:version.updateTime});
  if(!Reflect.get(db,'projectsSubscribers267'))await upsertSubscriberIndexV2({cache,subscriber:saved});
  return json({success:true,updated:true,suscriptor:publicProfile(saved)});
 }
@@ -19407,8 +19475,7 @@ async function routeEmpleo109(/** @type {any} */ ctx){
  const aid=String(body.anunciante_id||url.searchParams.get('anunciante_id')||''),owner=await empOwner109(ctx,aid);
  if(path==='/empleo/panel'&&request.method==='GET'){
   if(aid&&!advertiserActionAllowed155(owner.session,aid,'empleo',advertiserActionRoute155('/empleo','GET','',{})?.actions||['consultar']))throw httpError('No tenés permiso para consultar Empleo.',403);
-  const hit=await cache.get('employment:record:v109:'+owner.record);let row=hit?.row||null;
-  if(!hit){row=await db.get('empleos',owner.record);await cache.put('employment:record:v109:'+owner.record,{row});}
+  const row=await empRead109(ctx).get('empleos',owner.record);
   let matches=[];if(row&&!row.eliminado&&Date.parse(row.hasta)>Date.now()&&!row.pausado){const packets=await Promise.all(row.ciudad_ids.map((/** @type {any} */ c)=>empCityRows109(cache,env,c)));const pool=[...new Map(packets.flat().map((/** @type {any} */ r)=>[r.empleo_id,r])).values()];matches=pool.map((/** @type {any} */ r)=>({...r,coincidencia:empMatch109(row,r)})).filter((/** @type {any} */ r)=>r.coincidencia>0).sort((/** @type {any} */ a,/** @type {any} */ b)=>b.coincidencia-a.coincidencia).slice(0,30);}
   const ticket=row?await cache.get('support:record:v73:REV-'+(await hmac(env,JSON.stringify(['EMPLEO',row.empleo_id]))).slice(0,28)):null;
   const read=empRead109(ctx),datos=aid?await read.get('anunciantes',aid):null,sedes=aid?await read.queryEqual('anunciantes_sedes','anunciante_id',aid,500):[];
@@ -20643,8 +20710,10 @@ class GldPublicCache119 {
     value=await prepareCommercialCatalog232(scoped,input.cutoff,raw,async input=>this.cityBookShared(input));
    }else{
     const source=observeDbV41(createDb(scoped),report),db=requestDb119(source,report);
+    /** @type {any} */
+    let confirmedFixed;
     /** @type {NonNullable<Parameters<typeof commercialPatch254>[8]>} */
-    const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows);
+    const syncFixed=(key,pending,packet,rows)=>this.syncFixed267(key,pending,packet,rows,fixed=>{confirmedFixed=fixed;});
     commercialWriter276.set(report,this);
     // Resolver primero el diario de escrituras, incluso cuando la preparación
     // comercial se inicia antes de la alarma de recuperación.
@@ -20725,16 +20794,43 @@ class GldPublicCache119 {
      case 'read-prices':{const packet=await commercialRead267(cache,GLD_PRECIOS_CLAVE162,'precios');value={revision:packet.revision,precios:packet.precios};break;}
      default:throw httpError('Acción de catálogo inválida.',400);
     }
+    if(confirmedFixed)await this.publishCommercial267(confirmedFixed,raw);
    }
    if(this.privateDaily195&&body.action!=='read-prices')await flushGhBackup276((sql,...args)=>this.query(sql,...args),this.env,report);
    ok=true;status=200;
   }catch(e){error=errorMessage227(e);status=httpFailureStatus228(e);}
   return Response.json({ok,status,value,error,adminCatalog245,metrics:this.metrics,operations:report.operations,kv:report.kv});
  }
+ /** @param {any} fixed @param {GLDCachePort228} cache */
+ async publishCommercial267(fixed,cache){
+  // La respuesta pública pasa por los mismos filtros que la Guía. No se
+  // distribuyen el paquete administrativo, sus sellos ni sus claves privadas.
+  const catalogs=fixed.catalogos;
+  const nodes=catalogs.nodos??(await cache.get(KEYS.commerce))?.nodos;
+  const commerce=Object.fromEntries(Object.entries({...catalogs,nodos:nodes}).map(([k,list])=>[k,
+   Array.isArray(list)&&k!=='prestaciones'?list.filter(row=>active3(row)||k==='niveles_anunciante'&&row.nivel_id==='CONFIG_GENERAL_ANUNCIANTES'):list]));
+  const projected=new Map([[KEYS.commerce,commerce],[GLD_PRECIOS_CLAVE162,fixed.precios],[GLD_FUNC_KEY166,fixed.reglas],[ADMIN_KEY2,catalogs]]);
+  const data=await projectCommercialCatalog232(this.env,null,{...cache,get:async key=>projected.get(key)});
+  const revision=await commercialCatalogRevision232(data),body=JSON.stringify(data);
+  if(new TextEncoder().encode(body).length>1800000)throw httpError('El catálogo excede la capacidad segura.',503);
+  ghPublishedTable219(this.state.storage.sql);
+  this.state.storage.transactionSync(()=>{
+   const head=this.query('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0];
+   const prior=head&&JSON.parse(head.metadata).catalogRevision;
+   if(prior===revision&&this.query('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1','/confirmed/catalog/'+prior)[0]?.body===body)return;
+   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
+   const path='/confirmed/catalog/'+(head?revision:'transition');
+   const encoded=head?body:JSON.stringify({approvedAt:Date.now(),approvedBy:'GH',revision,data});
+   this.query('INSERT INTO hosting_cut_files223(cutoff,path,part,body) VALUES(0,?,-1,?) ON CONFLICT(cutoff,path,part) DO UPDATE SET body=excluded.body WHERE body<>excluded.body',path,encoded);
+   if(!head)return;
+   this.query("UPDATE city_book_gh_summary219 SET metadata=json_set(metadata,'$.catalogRevision',?),value=json_set(value,'$.catalogRevision',?) WHERE slot=1",revision,revision);
+   if(prior&&prior!==revision)this.query("DELETE FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1 AND NOT EXISTS (SELECT 1 FROM hosting_cut_files223 WHERE cutoff=0 AND path='/confirmed/previous.json' AND part=0 AND json_extract(body,'$.gh_summary.catalogRevision')=?)",'/confirmed/catalog/'+prior,prior);
+  });
+ }
  /** Actualización diferencial de la copia privada en el mismo almacenamiento ya existente.
   * @param {string} key @param {boolean} pending @param {GLDRecord228} [packet] @param {GLDRecord228[]} [rows]
   */
- syncFixed267(key,pending,packet,rows){
+ syncFixed267(key,pending,packet,rows,confirm=/** @type {((fixed:any)=>void)|undefined} */ (undefined)){
   if(!this.privateDaily195)this.privateDaily195=new PrivateDaily195(this.state,this.env);
   const scopedIds=key.startsWith('catalog:')&&Array.isArray(packet?.ids276);
   const ids=scopedIds?/** @type {string[]} */ (packet.ids276):[];
@@ -20787,6 +20883,7 @@ class GldPublicCache119 {
    if(GLD_BUSINESS143.equal(prior,fixed)&&key!=='recover')return;
    if(Number.isSafeInteger(prior.private_generation267)||key==='recover')
     fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
+   if(!pending&&packet&&(key==='recover'||key===GLD_PRECIOS_CLAVE162||key===GLD_FUNC_KEY166||key.startsWith('catalog:')&&rows&&defs[/** @type {keyof typeof defs} */ (key.slice(8))]?.moduleKey===KEYS.commerce))confirm?.(fixed);
   }));
   return added;
  }
@@ -20813,7 +20910,9 @@ GldPublicCache119.prototype.privateFavoritesProjection=async function(/** @type 
   const sid=String(body.sid||'').trim();
   if(!sid)throw httpError('Identidad inválida.',400);
   const scoped=new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:Reflect.get(t,k,t)});
-  const db=roleSourceDb192(observeDbV41(createDb(scoped),report),scoped);
+  const source=roleSourceDb192(observeDbV41(createDb(scoped),report),scoped);
+  const authority=ghSource267(source,scoped);
+  const db={...authority,subscriberFavorites:withPrivateCacheV46(authority,scoped).subscriberFavorites};
   const load=async()=>{const row=query('SELECT value FROM packet WHERE slot=1')[0];return row?JSON.parse(row.value):null;};
   const save=async (/** @type {unknown} */ packet)=>{query('INSERT INTO packet(slot,value,deleted) VALUES(1,?,0) ON CONFLICT(slot) DO UPDATE SET value=excluded.value,deleted=0',JSON.stringify(packet));};
   const value=await executeFavoriteProjection({sid,command:body,db,load,save});
@@ -23391,7 +23490,9 @@ var app_main_v35_default = {
       const activityBody=path==='/commerce'&&request.method==='POST'?await GLD_ACTIONS138.readJson(request):null;
       const commerceAction=activityBody?actionOf4(url,activityBody):'';
       const guideEdit=!!env.__gldGuideActor132&&GUIDE_EDITS270.has(commerceAction);
-      const privateSource=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method)?ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST',path==='/superadmin/moderation/resolve'||path==='/superadmin/moderation/events/resolve'):source;
+      const administrative=guideEdit||commerceAction==='set_actividad'||path.startsWith('/superadmin/')&&path!=='/superadmin/session/login'&&!ghMaintenance267(path,request.method);
+      const authority=ghSource267(source,env,path.startsWith('/superadmin/sales/'),env.__gldGuideActor132?.guideAid132,['/superadmin/adult-review','/superadmin/moderation/resolve','/superadmin/moderation/events/resolve','/superadmin/publications/blocked'].includes(path),path==='/superadmin/free-event-exceptions'&&request.method==='POST',path==='/superadmin/moderation/resolve'||path==='/superadmin/moderation/events/resolve');
+      const privateSource=administrative?authority:ghMaintenance267(path,request.method)?source:panelSource267(source,authority);
       const panelDb=withPanelCacheV48(withAuthCacheV58(withPrivateCacheV46(requestDb119(privateSource,report),env),env),env,report);
       observedDb=panelDb;
       const db=GLD_BUSINESS143.journal(guideJournalDb132(panelDb,env),env);
@@ -24218,10 +24319,9 @@ async function commercialCatalogRevision232(data){
 /** @param {GLDActorEnvironment231} env @param {GLDCityBookCutCommand231} data @param {(url:string|URL,options?:RequestInit)=>Promise<Response>} read @param {(step:Record<string,unknown>)=>void} observe @param {Map<string,string>} [verified] */
 async function archivePublicCommit232(env,data,read,observe,verified){
  if(Number(WORKER_VERSION)<232||!['commit-public','commit-urgent'].includes(data.op))return;
- if(data.op==='commit-public'&&data.gh_summary?.catalog===undefined)throw Error('Falta el catálogo comercial preparado en el corte.');
+ // Los cortes conservan la última revisión comercial confirmada por GH.
  if(!hasCityBookActor(env)||!data.gh_summary?.manifest)throw Error('No hay manifiesto válido para confirmar la edición.');
- const catalog=data.gh_summary.catalog;
- if(catalog&&await commercialCatalogRevision232(catalog.data)!==catalog.revision)throw Error('La huella del catálogo comercial no coincide con la preparación.');
+ delete data.gh_summary.catalog;
  await archivePublicBooks232(env,data.gh_summary.revisions,read,observe,verified,data.gh_summary.manifest);
  // Initial migration of reduced eligibility is an authorized preparation step, never a listing request.
  if(data.op==='commit-public'){
@@ -24375,9 +24475,9 @@ const APPROVED_COMMERCIAL_DIGEST232='3e916d6b34ec9468b162559a8bd2c337a435a142f52
 /** @type {GLDRecord228|null} */
 const APPROVED_COMMERCIAL_COPY232={"success":true,"segmentos":[{"id":"SEG01","nombre":"INDUSTRIAS - COMERCIOS - SERVICIOS","orden":1,"creado_en":"2026-09-30T19:11:50.991Z","actualizado_en":"2026-09-30T19:11:52.195Z","activo":true,"segmento_id":"SEG01"},{"id":"SEG02","segmento_id":"SEG02","activo":true,"orden":2,"nombre":"ORGANIZACIÓN NO GUBERNAMENTAL"},{"id":"SEG03","nombre":"GOBIERNO","segmento_id":"SEG03","orden":3,"activo":true}],"segmentos_publicos":[{"id":"SEG01","nombre":"INDUSTRIAS - COMERCIOS - SERVICIOS","orden":1,"creado_en":"2026-09-30T19:11:50.991Z","actualizado_en":"2026-09-30T19:11:52.195Z","activo":true,"segmento_id":"SEG01"},{"id":"SEG02","segmento_id":"SEG02","activo":true,"orden":2,"nombre":"ORGANIZACIÓN NO GUBERNAMENTAL"},{"id":"SEG03","nombre":"GOBIERNO","segmento_id":"SEG03","orden":3,"activo":true}],"categorias":[{"id":"CAT001","activo":true,"nombre":"Actividad Física/Deportiva","orden":1,"categoria_id":"CAT001","visible":"CAT001 - Actividad Física/Deportiva"},{"id":"CAT002","visible":"CAT002 - Alimentos y Bebidas","categoria_id":"CAT002","orden":2,"activo":true,"nombre":"Alimentos y Bebidas"},{"id":"CAT003","orden":3,"visible":"CAT003 - Inmobiliarias - Alquiler/Alojamiento Temporal/Turístico","categoria_id":"CAT003","nombre":"Inmobiliarias - Alquiler/Alojamiento Temporal/Turístico","activo":true},{"id":"CAT004","categoria_id":"CAT004","activo":true,"visible":"CAT004 - B2B - Servicios para Empresas","orden":4,"nombre":"B2B - Servicios para Empresas"},{"id":"CAT005","orden":5,"categoria_id":"CAT005","nombre":"Bancos/Servicios Financieros/Seguros","activo":true,"visible":"CAT005 - Bancos/Servicios Financieros/Seguros"},{"id":"CAT006","activo":true,"categoria_id":"CAT006","nombre":"Belleza y Bienestar","orden":6,"visible":"CAT006 - Belleza y Bienestar"},{"id":"CAT007","categoria_id":"CAT007","visible":"CAT007 - Bicicletas/Motos/Rodados/Servicios","activo":true,"orden":7,"nombre":"Bicicletas/Motos/Rodados/Servicios"},{"id":"CAT008","orden":8,"visible":"CAT008 - Educación y Capacitación","nombre":"Educación y Capacitación","activo":true,"categoria_id":"CAT008"},{"id":"CAT009","activo":true,"orden":9,"visible":"CAT009 - Electrónica/Tecnología/Servicio Técnico","categoria_id":"CAT009","nombre":"Electrónica/Tecnología/Servicio Técnico"},{"id":"CAT010","activo":true,"categoria_id":"CAT010","nombre":"Gastronomía/Cafeterías/Heladerías","visible":"CAT010 - Gastronomía/Cafeterías/Heladerías","orden":10},{"id":"CAT011","nombre":"Hogar y Deco","activo":true,"orden":11,"visible":"CAT011 - Hogar y Deco","categoria_id":"CAT011"},{"id":"CAT012","orden":12,"visible":"CAT012 - Industrias/Fábricas","nombre":"Industrias/Fábricas","categoria_id":"CAT012","activo":true},{"id":"CAT013","categoria_id":"CAT013","visible":"CAT013 - Máquinas y Herramientas","activo":true,"nombre":"Máquinas y Herramientas","orden":13},{"id":"CAT014","visible":"CAT014 - Materiales Construcción/Eléctricos/Sanitarios","orden":14,"categoria_id":"CAT014","nombre":"Materiales Construcción/Eléctricos/Sanitarios","activo":true},{"id":"CAT015","visible":"CAT015 - Medios de Comunicación","orden":15,"categoria_id":"CAT015","nombre":"Medios de Comunicación","activo":true},{"id":"CAT016","activo":true,"orden":16,"visible":"CAT016 - Oficios","categoria_id":"CAT016","nombre":"Oficios"},{"id":"CAT017","categoria_id":"CAT017","activo":true,"orden":17,"visible":"CAT017 - Organismo Público Municipal","nombre":"Organismo Público Municipal"},{"id":"CAT018","nombre":"Organismo Público Nacional","categoria_id":"CAT018","orden":18,"visible":"CAT018 - Organismo Público Nacional","activo":true},{"id":"CAT019","activo":true,"categoria_id":"CAT019","nombre":"Organismo Público Provincial","orden":19,"visible":"CAT019 - Organismo Público Provincial"},{"id":"CAT020","nombre":"Organización Social/Deportiva","visible":"CAT020 - Organización Social/Deportiva","orden":20,"activo":true,"categoria_id":"CAT020"},{"id":"CAT021","categoria_id":"CAT021","activo":true,"nombre":"Otras Actividades y Servicios Turísticos","visible":"CAT021 - Otras Actividades y Servicios Turísticos","orden":21},{"id":"CAT022","orden":22,"categoria_id":"CAT022","nombre":"Otros Comercios/Servicios","visible":"CAT022 - Otros Comercios/Servicios","activo":true},{"id":"CAT023","activo":true,"categoria_id":"CAT023","nombre":"Punto de Interés turístico/social/cultural/deportivo/histórico","orden":23,"visible":"CAT023 - Punto de Interés turístico/social/cultural/deportivo/histórico"},{"id":"CAT024","activo":true,"categoria_id":"CAT024","visible":"CAT024 - Recreación/Entretenimiento/Cultura","orden":24,"nombre":"Recreación/Entretenimiento/Cultura"},{"id":"CAT025","orden":25,"nombre":"Ropa/Calzado/ Accesorios","categoria_id":"CAT025","visible":"CAT025 - Ropa/Calzado/ Accesorios","activo":true},{"id":"CAT026","orden":26,"nombre":"Salud Humana","activo":true,"visible":"CAT026 - Salud Humana","categoria_id":"CAT026"},{"id":"CAT027","nombre":"Salud/Bienestar Animal","orden":27,"activo":true,"visible":"CAT027 - Salud/Bienestar Animal","categoria_id":"CAT027"},{"id":"CAT028","activo":true,"nombre":"Seguridad - Incendios","visible":"CAT028 - Seguridad - Incendios","orden":28,"categoria_id":"CAT028"},{"id":"CAT029","orden":29,"visible":"CAT029 - Servicios Profesionales","nombre":"Servicios Profesionales","activo":true,"categoria_id":"CAT029"},{"id":"CAT030","visible":"CAT030 - Transporte Carga y Pasajeros","categoria_id":"CAT030","activo":true,"nombre":"Transporte Carga y Pasajeros","orden":30},{"id":"CAT031","activo":true,"visible":"CAT031 - Farmacias","nombre":"Farmacias","categoria_id":"CAT031","orden":40}],"actividades_clave":[{"id":"ACT007","actividad_id":"ACT007","activo":true,"actualizado_en":"2026-11-01T20:50:59.023Z","insignia":"","descripcion":"Comisarías, bomberos, defensa civil y servicios vinculados. Servicios Públicos","visible":"ACT007 - EMERGENCIAS - SEGURIDAD - SERVICIOS PÚBLICOS","orden":"","nombre":"EMERGENCIAS - SEGURIDAD - SERVICIOS PÚBLICOS"},{"id":"ACT001","visible":"ACT001 - TURISMO","descripcion":"Actividades, servicios o propuestas vinculadas al turismo - Hoteles, cabañas, alquiler turístico y alojamiento temporal -Restaurantes, bares, cafeterías, heladerías y similares","orden":1,"insignia":"","activo":true,"nombre":"TURISMO","actividad_id":"ACT001"},{"id":"ACT002","activo":true,"nombre":"LLEGAR Y MOVERSE EN LA CIUDAD","orden":2,"actividad_id":"ACT002","descripcion":"Transporte, terminales, movilidad y servicios para desplazarse","visible":"ACT002 - LLEGAR Y MOVERSE EN LA CIUDAD","insignia":""},{"id":"ACT003","actividad_id":"ACT003","nombre":"PRODUCCIÓN LOCAL","activo":true,"orden":3,"visible":"ACT003 - PRODUCCIÓN LOCAL","insignia":"","descripcion":"Productores, elaboradores y actividades productivas locales"},{"id":"ACT004","descripcion":"Centros, instituciones y servicios de salud humana - Veterinarias y servicios de salud animal -Farmacias y servicios farmacéuticos","visible":"ACT004 - SALUD HUMANA - SALUD ANIMAL","orden":4,"actividad_id":"ACT004","insignia":"","activo":true,"nombre":"SALUD HUMANA - SALUD ANIMAL"},{"id":"ACT005","insignia":"","orden":5,"actividad_id":"ACT005","nombre":"EDUCACIÓN - CULTURA - DEPORTE Y ACTIVIDAD FÍSICA","activo":true,"visible":"ACT005 - EDUCACIÓN - CULTURA - DEPORTE Y ACTIVIDAD FÍSICA","descripcion":"Instituciones y servicios educativos o de capacitación - Museos, teatros, espacios culturales, artistas y propuestas culturales -"},{"id":"ACT006","descripcion":"Sitios de interés turístico, social, cultural, deportivo o histórico o sedes  de  eventos de gran concurrencia","nombre":"PUNTO DE INTERÉS/EVENTOS","orden":6,"activo":true,"insignia":"","visible":"ACT006 - PUNTO DE INTERÉS/EVENTOS","actividad_id":"ACT006"}],"acciones":[{"id":"ACC001","accion_id":"ACC001","insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1786889811/scjanucodtyoqc7vun39.png","descripcion":"Establecimiento que admite mascotas","activo":true,"orden":10,"nombre":"PET FRIENDLY"},{"id":"ACC002","activo":true,"insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1786889845/zjc73urynvy3aqrnfvub.png","nombre":"LGBTQ+ FRIENDLY","orden":20,"accion_id":"ACC002","descripcion":"Espacio que declara una política inclusiva hacia la comunidad LGBTQ+"},{"id":"ACC003","activo":true,"insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1786890108/xemwacpcgrp5drodwfwj.png","nombre":"ECO FRIENDLY","orden":30,"accion_id":"ACC003","descripcion":"Implementa prácticas orientadas al cuidado ambiental"},{"id":"ACC004","orden":40,"activo":true,"descripcion":"Desarrolla acciones con impacto económico, social y ambiental","insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1786889866/eyfui7zlebldsz0ppezo.png","accion_id":"ACC004","nombre":"TRIPLE IMPACTO"},{"id":"ACC005","insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1786890128/pimsc0doxdd3tfytifrn.png","orden":50,"nombre":"ACCESIBLE","descripcion":"Cuenta con condiciones de accesibilidad para personas con discapacidad o movilidad reducida","accion_id":"ACC005","activo":true}],"nodos":[{"id":"NOD002","ciudad_id":"DOL (BUE - ARG)","visible":"NOD002 - PARQUE TERMAL","actualizado_en":"2026-10-09T22:51:11.334Z","nodo_id":"NOD002","insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321348/qd2bxjoxantdtga68gpe.png","activo":true,"nombre":"PARQUE TERMAL","anunciante_id":"","descripcion":"Complejo Parque Termal Dolores","tipo":"COMPLEJO"},{"id":"NOD001","insignia":"https://res.cloudinary.com/dw3oovvb1/image/upload/v1761321346/sscp4cce5choco4iplun.png","nombre":"TERMALES MALL","nodo_id":"NOD001","tipo":"CENTRO COMERCIAL","activo":true,"visible":"NOD001 - TERMALES MALL","ciudad_id":"DOL (BUE - ARG)","descripcion":"Centro Comercial dentro del Parque Termal Dolores","anunciante_id":"","actualizado_en":"2026-10-09T22:51:28.260Z"}],"niveles_anunciante":[{"id":"6","favoritos_habilitados":true,"descripcion_habilitada":true,"insignias_nodos_habilitadas":true,"actualizado_en":"2026-11-13T22:24:13.744Z","adicionales_habilitados":true,"numero":6,"servicios_iconos_habilitados":false,"redes_enlaces_max":6,"mail_habilitado":true,"verificado_habilitado":true,"prioridad":1,"orden":1,"insignias_actividades_habilitadas":true,"compartir_habilitado":true,"nivel_id":"6","destacado":true,"activo":true,"imagenes_max":5,"tags_habilitados":true,"mapa_habilitado":true,"contactos_visibles_max":0,"horarios_habilitados":false,"direccion_habilitada":true,"whatsapp_habilitado":true,"imagenes_habilitadas":true,"telefono_habilitado":true,"galeria_habilitada":true,"actividad_habilitada":false,"redes_visibles_max":6,"nombre":"Comercial Black","gold_habilitado":true,"logo_habilitado":true,"web_habilitada":true},{"id":"5","descripcion_habilitada":true,"imagenes_habilitadas":true,"compartir_habilitado":true,"favoritos_habilitados":true,"nombre":"Comercial Nivel 5","activo":true,"adicionales_habilitados":true,"nivel_id":"5","web_habilitada":true,"actualizado_en":"2026-11-13T22:24:11.830Z","mail_habilitado":true,"redes_visibles_max":6,"actividad_habilitada":false,"horarios_habilitados":false,"imagenes_max":5,"insignias_nodos_habilitadas":true,"orden":2,"verificado_habilitado":true,"whatsapp_habilitado":true,"prioridad":2,"insignias_actividades_habilitadas":true,"redes_enlaces_max":6,"tags_habilitados":true,"telefono_habilitado":true,"contactos_visibles_max":0,"gold_habilitado":false,"logo_habilitado":true,"galeria_habilitada":true,"numero":5,"servicios_iconos_habilitados":false,"direccion_habilitada":true,"mapa_habilitado":true},{"id":"4","activo":true,"redes_enlaces_max":3,"compartir_habilitado":true,"mail_habilitado":true,"insignias_nodos_habilitadas":true,"redes_visibles_max":3,"descripcion_max":500,"logo_habilitado":true,"destacado":false,"whatsapp_habilitado":true,"horarios_habilitados":false,"orden":3,"servicios_iconos_habilitados":false,"tags_habilitados":true,"contactos_visibles_max":0,"adicionales_max":150,"insignias_actividades_habilitadas":true,"favoritos_habilitados":true,"gold_habilitado":false,"adicionales_habilitados":true,"prioridad":3,"creado_en":"2026-09-30T19:15:49.754Z","numero":4,"sedes_publicadas_max":20,"nombre":"Comercial Nivel 4","tags_max":0,"telefono_habilitado":true,"mapa_habilitado":true,"verificado_habilitado":true,"descripcion_habilitada":true,"actualizado_en":"2026-11-13T22:24:09.929Z","imagenes_habilitadas":true,"imagenes_max":3,"direccion_habilitada":true,"web_habilitada":true,"nivel_id":"4","actividad_habilitada":false,"galeria_habilitada":true},{"id":"3","tags_habilitados":false,"descripcion_max":500,"adicionales_max":150,"redes_visibles_max":0,"direccion_habilitada":true,"destacado":false,"whatsapp_habilitado":true,"orden":4,"contactos_visibles_max":1,"telefono_habilitado":true,"insignias_nodos_habilitadas":true,"horarios_habilitados":false,"imagenes_max":0,"sedes_publicadas_max":0,"compartir_habilitado":false,"logo_habilitado":false,"descripcion_habilitada":false,"nombre":"Comercial Gratuito","servicios_iconos_habilitados":false,"web_habilitada":true,"mapa_habilitado":false,"galeria_habilitada":false,"numero":3,"creado_en":"2026-09-30T19:12:29.646Z","imagenes_habilitadas":false,"tags_max":0,"nivel_id":"3","gold_habilitado":false,"actualizado_en":"2026-11-13T22:24:08.242Z","favoritos_habilitados":false,"actividad_habilitada":false,"insignias_actividades_habilitadas":false,"redes_enlaces_max":0,"verificado_habilitado":false,"mail_habilitado":true,"prioridad":4,"activo":true,"adicionales_habilitados":false},{"id":"2","direccion_habilitada":false,"horarios_habilitados":false,"telefono_habilitado":true,"mail_habilitado":true,"redes_visibles_max":6,"logo_habilitado":true,"adicionales_habilitados":true,"insignias_actividades_habilitadas":true,"destacado":true,"tags_habilitados":true,"prioridad":5,"favoritos_habilitados":true,"imagenes_habilitadas":true,"sedes_publicadas_max":10,"orden":5,"verificado_habilitado":true,"contacto_modo":"libre","actividad_habilitada":false,"actualizado_en":"2026-11-13T22:24:05.674Z","gold_habilitado":false,"imagenes_max":3,"servicios_iconos_habilitados":false,"nivel_id":"2","whatsapp_habilitado":true,"insignias_nodos_habilitadas":true,"descripcion_habilitada":true,"contactos_visibles_max":0,"compartir_habilitado":true,"imagenes_destino":"ampliar","web_habilitada":true,"galeria_habilitada":true,"activo":true,"logo_destino":"ninguno","numero":2,"insignias_habilitadas":true,"redes_enlaces_max":6,"mapa_habilitado":false,"nombre":"ONG / Institución"},{"id":"1","actualizado_en":"2026-11-13T22:24:02.981Z","whatsapp_habilitado":true,"direccion_habilitada":false,"sedes_publicadas_max":50,"logo_destino":"web","verificado_habilitado":true,"mapa_habilitado":false,"web_habilitada":true,"telefono_habilitado":true,"adicionales_max":150,"tags_max":300,"actividad_habilitada":false,"descripcion_habilitada":true,"horarios_habilitados":false,"descripcion_max":500,"activo":true,"galeria_habilitada":true,"imagenes_habilitadas":true,"destacado":true,"nombre":"GOBIERNO","orden":6,"numero":1,"redes_enlaces_max":6,"tags_habilitados":true,"logo_habilitado":true,"servicios_iconos_habilitados":false,"gold_habilitado":true,"imagenes_destino":"ampliar","redes_carga_max":6,"compartir_habilitado":true,"insignias_actividades_habilitadas":false,"adicionales_habilitados":true,"insignias_nodos_habilitadas":false,"insignias_habilitadas":true,"redes_visibles_max":6,"contacto_modo":"libre","favoritos_habilitados":true,"contactos_visibles_max":0,"nivel_id":"1","mail_habilitado":false,"contactos_enlace":true,"imagenes_max":3,"prioridad":6},{"id":"CONFIG_GENERAL_ANUNCIANTES","nombre":"Configuración general de carga de anunciantes","carga_comercial_tags_max":1000,"activo":false,"actualizado_en":"2026-11-13T22:24:15.664Z","carga_comercial_sedes_max":50,"nivel_id":"CONFIG_GENERAL_ANUNCIANTES","carga_comercial_imagenes_max":6,"carga_comercial_descripcion_max":700,"carga_tags_max":300,"carga_adicionales_max":150,"carga_sedes_max":20,"carga_redes_max":6,"carga_imagenes_max":5,"carga_descripcion_max":500}],"alta_anunciante_completa":true,"prestaciones":[{"prestacion_id":"tarjetas","nombre":"Tarjetas de crédito o débito","icono":"credit-card","activo":true},{"prestacion_id":"efectivo","nombre":"Efectivo","icono":"wallet","activo":true},{"prestacion_id":"transferencia","nombre":"Transferencia","icono":"money-bill-transfer","activo":true},{"prestacion_id":"delivery","nombre":"Envío a domicilio","icono":"truck","activo":true},{"prestacion_id":"retiro","nombre":"Retiro en local","icono":"bag-shopping","activo":true},{"prestacion_id":"reservas","nombre":"Reservas","icono":"calendar-check","activo":true},{"prestacion_id":"turnos","nombre":"Turnos","icono":"clock","activo":true},{"prestacion_id":"estacionamiento","nombre":"Estacionamiento","icono":"square-parking","activo":true},{"prestacion_id":"wifi","nombre":"Wi-Fi","icono":"wifi","activo":true}],"source":"kv","precios":{"niveles":{"1":0,"2":0,"3":0,"4":10000,"5":20000,"6":30000},"funcionalidades":{"eventos_free":0,"eventos_vip":7500,"actividades":7500,"promociones":5000,"publicidad_imagen":3000,"publicidad_carrusel":5000,"publicidad_short":8000}},"precios_detalle":{"niveles":{"1":{"importe":0,"descuento_porcentaje":0,"descuento_texto":""},"2":{"importe":0,"descuento_porcentaje":0,"descuento_texto":""},"3":{"importe":0,"descuento_porcentaje":0,"descuento_texto":""},"4":{"importe":10000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"5":{"importe":20000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"6":{"importe":30000,"descuento_porcentaje":25,"descuento_texto":"PROMO LANZAMIENTO!"}},"funcionalidades":{"eventos_free":{"importe":0,"descuento_porcentaje":0,"descuento_texto":""},"eventos_vip":{"importe":7500,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"actividades":{"importe":7500,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"promociones":{"importe":5000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"publicidad_imagen":{"importe":3000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"publicidad_carrusel":{"importe":5000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!"},"publicidad_short":{"importe":8000,"descuento_porcentaje":25,"descuento_texto":"PROMO LANZAMIENTO!"}},"adicionales":{"AD_E30E625EEAAF4AD2B911":{"nombre":"Rotación automática","descripcion":"Permite que cada espacio publicitario contratado alterne automáticamente entre diferentes anuncios del mismo anunciante, ya sean imágenes, carruseles completos o Shorts. Así puede mostrar distintos contenidos sin contratar nuevos espacios, respetando las condiciones de cada formato.","asociacion_tipo":"funcionalidad","asociacion_id":"publicidad","importe":3000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!","modalidad_cobro":"unidad","niveles_habilitados":[6]},"AD_3A12D17019B54AEE86FA":{"nombre":"Ampliación de cobertura por funcionalidades","descripcion":"Permite ampliar la exhibición de la publicidad contratada a otras secciones de Guía Local, como Eventos y Actividades, además de la Guía general. \nLa cobertura se establece según las funcionalidades seleccionadas en la contratación. \nEl valor corresponde a cada funcionalidad agregada","asociacion_tipo":"funcionalidad","asociacion_id":"publicidad","importe":1000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!","modalidad_cobro":"funcionalidad_destino","niveles_habilitados":[5,6]},"AD_C9C054A269FB43F1857F":{"nombre":"Ampliación de cobertura geográfica","descripcion":"Permite ampliar la exhibición de la publicidad contratada a otras ciudades de Guía Local. El importe indicado corresponde a cada ciudad adicional y se multiplica por la cantidad de ciudades contratadas. Para coberturas por región, provincia o todo el país, consultá por paquetes y condiciones comerciales especiales.","asociacion_tipo":"funcionalidad","asociacion_id":"publicidad","importe":1000,"descuento_porcentaje":20,"descuento_texto":"PROMO LANZAMIENTO!","modalidad_cobro":"unidad","niveles_habilitados":[6]}}},"funcionalidades_parametros":{"EVENTOS_FREE":{"activo":true,"altas_mensuales_max":4,"activas_max":2,"ediciones_max":1,"descripcion_max":200,"guardadas_max":4,"nombre_evento_max":100,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":2,"cambios_estado_semana_max":2,"imagenes_max":0,"enlaces_max":0},"EVENTOS":{"activo":true,"activas_max":5,"descripcion_max":500,"imagenes_max":3,"guardadas_max":10,"nombre_evento_max":200,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":5,"cambios_estado_semana_max":2,"enlaces_max":1},"ACTIVIDADES":{"activo":true,"activas_max":5,"guardadas_max":10,"descripcion_max":300,"imagenes_max":3,"nombre_max":150,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":5,"cambios_estado_semana_max":2},"PROMOS":{"activo":true,"activas_max":5,"guardadas_max":10,"descripcion_max":300,"condiciones_max":120,"imagenes_max":1,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":5,"cambios_estado_semana_max":2},"PUBLICIDAD":{"activo":true,"activas_max":1,"guardadas_max":3,"titulo_max":100,"descripcion_max":200,"cta_texto_max":100,"carrusel_imagenes_min":3,"carrusel_imagenes_max":5,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":5,"cambios_estado_semana_max":2},"EMPLEO":{"activo":true,"ofertas_activas_max":5,"busquedas_activas_max":1,"vigencia_dias":30,"ediciones_max":1,"descripcion_max":500,"guardadas_max":5,"titulo_max":200,"enlaces_max":1,"ediciones_dia_max":1,"ediciones_semana_max":2,"ediciones_mes_max":5,"cambios_estado_semana_max":2}},"cobertura_publicidad_destinos":[{"id":"EVENTOS","nombre":"Eventos"},{"id":"ACTIVIDADES","nombre":"Actividades"}]};
 /** @param {GLDRequestEnvironment231} env @param {((admin:GLDRecord228,commerce:GLDRecord228)=>Promise<GLDRecord228[]>)|null} [prepareTerms] */
-async function projectCommercialCatalog232(env,prepareTerms=null){
+async function projectCommercialCatalog232(env,prepareTerms=null,cache=createCache(env)){
  const path='/catalogs/public/guide',url=new URL(path,'https://public-cache.internal');
- const cache=createCache(env),keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
+ const keys=[KEYS.commerce,GLD_PRECIOS_CLAVE162,GLD_FUNC_KEY166,'admin:catalogs:v2'];
  const [commerce,prices,settings,admin]=await Promise.all(keys.map(key=>cache.get(key)));
  if(prices?.source_pending===true||settings?.source_pending===true)throw Error('La configuración comercial requiere recuperación.');
  if(!commerce||!['segmentos','categorias','actividades_clave','acciones','nodos','niveles_anunciante','prestaciones'].every(key=>Array.isArray(commerce[key]))||
@@ -24417,23 +24517,7 @@ async function prepareCommercialCatalog232(env,cutoff,projectionCache,readShared
  const data=await projectCommercialCatalog232(env,async(admin,commerce)=>{
   const ready=preparedSearchTerms245(admin,commerce);
   if(ready)return ready.active;
-  // Preparación normal desde la fuente persistida sólo cuando falta su proyección completa.
-  // No es una modificación de reglas: se conserva la generación y el límite del corte.
-  const report=env.__gldRequestReport119;
-  if(!report)throw Error('No se puede acreditar la preparación de términos.');
-  const db=observeDbV41(createDb(env),report);
-  const rows=await db.listCollection('terminos_busqueda');
-  const projected=searchTermsProjection245(rows);
-  const limit=sourceStamp119(new Date(cutoff).toISOString());
-  for(const row of projected.full){
-   const stamp=report.source_versions119?.['terminos_busqueda/'+String(row.id||row.termino_id)];
-   if(!stamp||stamp>limit)throw Error('Un término no acredita su vigencia al cierre del corte.');
-  }
-  const current=await state();
-  if(current.later||current.generation!==before.generation)throw Error('Cambió una regla pública durante la preparación comercial.');
-  // Materializar la copia derivada, no registrar una alta/edición ficticia posterior al corte.
-  await persistSearchTerms245(projectionCache,admin,commerce,projected,catalogRevisionMetadata267(admin,report,['terminos_busqueda']));
-  return projected.active;
+  throw Error('Falta la copia confirmada de términos de búsqueda.');
  });
  const after=await state();
  if(after.later||after.generation!==before.generation)throw Error('Cambió una regla pública durante la preparación comercial.');
@@ -24459,7 +24543,7 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   return fetch(url,options);
  };
  try{
-  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),commercialCatalog:()=>prepareCommercialCatalog232(scoped,cutoff,createCache(preparedEnv)),verified,verifyBase:async(path,hash,rawHash)=>(await hostingCoord223(scoped,{action:'verify-base',path,hash,rawHash})).ok===true,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
+  const result=await GLD_PUBLICADOR223.runCloudflareCut223({cutoff,historical,beforePrepare:()=>preservePublicEdition232(scoped,fetch,observe),verified,verifyBase:async(path,hash,rawHash)=>(await hostingCoord223(scoped,{action:'verify-base',path,hash,rawHash})).ok===true,verifyFiles:Number(WORKER_VERSION)>=232,coord:(/** @type {GLDRecord228} */ input)=>hostingCoord223(scoped,input),read,hostingToken:(/** @type {(step:GLDRecord228)=>void} */ observe)=>hostingToken223(env,observe),observe:(/** @type {GLDRecord228} */ step)=>report.hosting.push(step),alert:(/** @type {string} */ part,/** @type {unknown} */ error)=>console.error(JSON.stringify({event:'gld_cut223_failure',cutoff,part,message:errorMessage227(error)}))});
   report.result=result;report.status=result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }

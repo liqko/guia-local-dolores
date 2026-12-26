@@ -238,7 +238,7 @@ test('ninguna preparación desde pantalla puede crear, publicar ni refrescar una
  const h=setup(t,people),count=h.calls.length;
  await assert.rejects(h.op('initial'));assert.equal(h.calls.length,count);assert.equal(h.sql.prepare('SELECT * FROM private_subscribers_daily195').all().length,0);
  const db=new Proxy({},{get(){throw Error('La pantalla no puede leer la fuente');}});
- await assert.rejects(w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid')),/publicación diaria/);assert.equal(h.calls.length,count);
+ await assert.rejects(w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid')),/directorio privado requiere recuperación/);assert.equal(h.calls.length,count);
  await h.op('prepare-current267');await assert.rejects(h.op('initial'));assert.equal((await h.op('read')).preparado,true);
  const n=h.calls.length;const read=await w.prepareBirthdaysV91(h.env,db,{},new Request('https://test.invalid'));assert.equal(read.preparado,true);assert.equal(h.calls.length,n);
  h.setClock(day+86400000+1000);
