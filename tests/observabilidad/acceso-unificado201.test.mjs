@@ -62,7 +62,9 @@ test('fuente de identidad distinta no se incorpora, y ausencia de rol se recuerd
 });
 test('login repetido conserva contraseña y permisos; cambio de clave actualiza el verificador y revoca sesiones',async t=>{
  const h=setup(t);let subscriber={id:'P',suscriptor_id:'P',mail:'p@example.invalid',clave:'original123',activo:true};let admin={id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true};let calls=0;
- const sourceDb={queryEqual:async(c)=>{calls++;return c==='suscriptores'?[subscriber]:[admin];},get:async(c)=>{calls++;return c==='suscriptores'?subscriber:admin;},patch:async(c,id,patch)=>{subscriber={...subscriber,...patch};return subscriber;}};
+ const stamp='2026-12-15T00:00:00.000000000Z';
+ h.env.__gldRequestReport119.source_versions119={'suscriptores/P':stamp};
+ const sourceDb={getVersioned:async()=>({doc:{id:'P',mail:subscriber.mail},updateTime:stamp}),queryEqual:async(c)=>{calls++;return c==='suscriptores'?[subscriber]:[admin];},get:async(c)=>{calls++;return c==='suscriptores'?subscriber:admin;},patch:async(c,id,patch,options)=>{assert.equal(options.updateTime,stamp);subscriber={...subscriber,...patch};return subscriber;}};
  const db=w.withAuthCacheV58(sourceDb,h.env),body={mail:subscriber.mail,clave:subscriber.clave};let logged=await w.superadminLoginV2({env:h.env,db,body});assert(logged.success);const n=calls;assert((await w.superadminLoginV2({env:h.env,db,body})).success);assert.equal(calls,n);
  assert.equal((await w.superadminLoginV2({env:h.env,db,body:{...body,clave:'incorrecta'}})).success,false);
  await w.changeSubscriberPasswordV2({env:h.env,db,request:h.request(await w.issueSession(h.env,{sid:'P',sv:0,auth:[]})),body:{clave_actual:'original123',clave_nueva:'nueva123456'}});

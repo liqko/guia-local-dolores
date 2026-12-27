@@ -1,4 +1,29 @@
-## 26/12/2026 — Estado operativo vigente · arquitectura de paneles en revisión
+## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
+
+Se conservaron los cuatro commits hasta 3cba498b. Candidato 277, Worker 5f124d57ece8e378668c4e967737f625c3563b8f. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
+
+**Alcance en el inventario existente.** Se consultaron las cadenas de dependencias del Paso 3 y el inventario operativo del Paso 4 de ejecución. En el corte histórico e6362836, 160 de 987 acciones tienen al menos una ruta enlazada con catálogo, suscriptor, comercio, favoritos, identidad, registro o ingreso según su literal. Entre ellas hay 83 con precios, 83 con reglas, 32 con suscriptores y 23 con comercio. Hay solapamientos. Los resultados siguientes corresponden a mecanismos compartidos de P4-0015, P4-0047 y P4-0024 a P4-0027. El enlace estático no prueba la ejecución de cada pantalla. No se reclasificaron las intervenciones históricas como terminadas.
+
+**Comprobaciones locales afectadas.** El simulador de catálogos comprobó alta externa con colisión, modificación con sello antiguo y baja externa. Hubo una lectura puntual por conflicto y ninguna sobrescritura de la fuente. Se cotejaron las copias administrativa, privada y pública. Se recuperó un guardado cuya respuesta se perdió mediante la alarma existente y se verificó que el siguiente intento no volvió a leer el origen. Dos confirmaciones territoriales sin cambios a las 01 y 13 de Argentina conservaron el catálogo posterior. Se comprobaron el distribuidor y dos cortes sin cambios. El ensayo de roles verificó cambio de clave, rechazo de la antigua, baja con revisión obsoleta, recuperación, baja atómica de cuenta, vínculo, identidad y favorito y conservación de otra cuenta. Los controles afectados de credenciales y estado pasaron y el editor informó cero diagnósticos.
+
+**Consumo del mismo subconjunto de 81 respuestas de catálogos**, emparejadas por método, ruta, acción y estado. Incluye rechazos, fallos simulados y reintentos. Las filas SQL son contadores del simulador. Las solicitudes adicionales de los ensayos nuevos se excluyen del cotejo.
+
+| Operación | 276 | 277 anterior | 277 actual |
+|---|---:|---:|---:|
+| Lecturas de Firestore por llamada | 7 | 7 | 9 |
+| Escrituras y bajas de Firestore | 23 y 1 | 23 y 1 | 23 y 1 |
+| KV GET, PUT, DELETE | 82, 92, 27 | 82, 92, 27 | 82, 98, 27 |
+| Solicitudes Worker y llamadas a actores | 81 y 163 | 81 y 163 | 81 y 163 |
+| Filas SQL leídas | 316 | 338 | 321 |
+| Filas SQL escritas | 351 | 400 | 395 |
+
+Los dos accesos adicionales al origen y los seis PUT adicionales aparecen en conflictos 409. En las 57 respuestas 200, Firestore, KV y llamadas a actores coinciden con 276. SQL pasa de 236/265 a 237/295. La confirmación pública requiere mantener el cuerpo y su referencia. Se evita releer la revisión en el actor vigente y se reutiliza la fila anterior si el respaldo no la necesita.
+
+**Subtotal orientativo.** Con los precios por millón registrados en este documento y una unidad por llamada a Firestore, las 81 respuestas pasan de USD 0,001081866 a USD 0,001157071 antes de cuotas. La diferencia es USD 0,000075205. El componente eliminado del 276, ejecutado dos veces con datos preparados y red desactivada, realizó cuatro GET de KV y una llamada a actor por preparación, sin filas SQL devueltas ni modificadas. Eliminar dos preparaciones diarias evita ocho GET y dos llamadas, equivalentes a USD 0,00000430 diarios bajo los mismos supuestos. No se descuenta un ahorro diario de una muestra sin frecuencia conocida. Faltan CPU facturable, GB·s, índices y almacenamiento real, reintentos, distribución y Hosting, cuotas y carga comparable de producción. No se acredita neutralidad económica.
+
+**Condiciones de cierre pendientes.** La conciliación requiere una señal y un identificador. Un cambio externo silencioso sin aviso, conflicto ni registro pendiente no puede descubrirse sólo con la copia local. No se dispone de una verificación productiva de cuentas históricas ni de cobertura dinámica completa de los tres paneles. Mantener la integración bloqueada hasta completar el doble control y resolver el balance económico.
+
+## 26/12/2026 — Antecedentes · arquitectura de paneles en revisión
 
 **Producción sigue en 276.** Se comprobó el encabezado de login en Cloudflare. Base main 58e169a5, Worker 2e18bfcbb28b89ae7c606b3bfba2a21db64c2543. Candidato 277 en la rama arquitectura-paneles-277, Worker 07bdb8f1f17141a8d23da0b33234287e4daa03f3. Sin integración, instalación, cambios de cron ni modificaciones productivas. La instrucción vigente excluye activar el emisor, recuperar los topes descartados o intervenir sobre #170.
 

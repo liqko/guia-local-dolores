@@ -219,6 +219,21 @@ try{
   await assert.rejects(verified.credentialVersion('U'),e=>e.status===409);
   assert.equal(repairs,1);
   assert(!JSON.stringify([...kv]).includes(user.clave));
+  const key=[...kv.keys()].find(k=>k.startsWith('auth:mail:'));
+  kv.set(key,JSON.stringify({version:58,deleted:true}));
+  assert.equal((await auth().loginAccount(user.mail,user.clave)).id,'U');
+  assert.equal(repairs,2);
+  kv.set(key,JSON.stringify({version:58,data:{mail:user.mail},salt:'bad',digest:'bad'}));
+  assert.equal(await auth().loginAccount(user.mail,'wrong'),null);
+  assert.equal((await auth().loginAccount(user.mail,user.clave)).id,'U');
+  assert.equal(repairs,3);
+  authRevision='2026-12-01T00:00:00Z';
+  user.clave='';kv.delete(key);
+  for(let n=0;n<2;n++)assert.equal(await auth().loginAccount(user.mail,'wrong'),null);
+  assert.equal(repairs,4,'La ausencia comprobada de clave no dispara consultas sucesivas');
+  user.clave='new-password';authRevision='2026-12-03T00:00:00Z';
+  assert.equal((await auth().loginAccount(user.mail,user.clave)).id,'U');
+  assert.equal(repairs,5);
   const panel=db.panelReadDb();
   assert.deepEqual(await panel.queryEqual('empleos','owner_id','U',1),[record]);
   await assert.rejects(panel.queryEqual('sin_indice','id','U'),e=>e.status===503);
@@ -714,7 +729,7 @@ try{
  assert.equal(JSON.parse(values.get(priceKey)).revision,0);
  assert.equal((await req('GET','/superadmin/gh/fixed')).body.precios.revision,0);
  assert.deepEqual(calls.slice(absentBefore).filter(x=>x.c==='planes_precios').map(x=>x.op),['GET']);
- env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO hosting_cut_files223');
+ env.GLD_PUBLIC_CACHE.failSql=statement=>/^(INSERT INTO|UPDATE OR IGNORE) hosting_cut_files223/.test(statement);
  try{
   const failed=await req('POST','/superadmin/catalogs/prestaciones',{items:[{prestacion_id:'rampa_final',nombre:'Rampa final',icono:'',activo:true,grupo:'Accesibilidad',esperado:null}]});
   assert.equal(failed.status,503,JSON.stringify(failed.body));
@@ -728,6 +743,55 @@ try{
  assert.equal(pending(),0);
  assert((await req('GET','/catalogs/public/guide')).body.prestaciones.some(item=>item.prestacion_id==='rampa_final'));
  assert.deepEqual(calls.slice(start),[]);
+ // Un conflicto de alta, edición o baja debe actualizar las tres proyecciones antes del 409.
+ const external='CAT_EXT',pathExternal='categorias/'+external;
+ const editExternal=nombre=>req('POST','/superadmin/catalogs/categorias',{item:{categoria_id:external,nombre,activo:true}});
+ const checkExternal=async expected=>{
+  const admin=JSON.parse(values.get('admin:catalogs:v2'));
+  const privateRows=(await req('GET','/superadmin/gh/fixed')).body.catalogos.categorias;
+  const publicRows=(await req('GET','/catalogs/public/guide')).body.categorias;
+  for(const list of [admin.categorias,privateRows,publicRows])assert.deepEqual(list.filter(r=>r.categoria_id===external).map(r=>r.nombre),expected);
+  assert.equal(admin.catalog_source_versions267[pathExternal],rows.get(pathExternal)?._version);
+ };
+ const beginExternal=calls.length;
+ for(const nombre of ['Alta externa','Modificación externa']){
+  seed('categorias',external,{categoria_id:external,nombre,activo:true});
+  assert.equal((await editExternal('Formulario anterior')).status,409);
+  await checkExternal([nombre]);
+ }
+ rows.delete(pathExternal);
+ assert.equal((await editExternal('No reponer')).status,409);
+ await checkExternal([]);
+ assert.equal((await editExternal('No reponer')).status,409);
+ assert(!rows.has(pathExternal));
+ assert.deepEqual(calls.slice(beginExternal).map(x=>[x.op,x.id]),Array(3).fill(['POINT',external]));
+ assert.equal(JSON.parse(book.exec('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0].metadata).cutoff,1234);
+ // Recuperación automática de respuesta perdida sin avisos ni reenvío del formulario.
+ loseResponseAfterWriteFor='categorias/CAT1';
+ const lost=await req('POST','/superadmin/catalogs/categorias',{item:{categoria_id:'CAT1',nombre:'Confirmada sin aviso',activo:true}});
+ assert.equal(lost.status,503);
+ const startLost=calls.length;
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ assert.deepEqual(calls.slice(startLost).map(x=>[x.op,x.id]),[['POINT','CAT1']]);
+ const reopenedCat=await req('GET','/catalogs/public/guide');
+ assert.equal(reopenedCat.body.categorias.find(r=>r.categoria_id==='CAT1').nombre,'Confirmada sin aviso');
+ assert.equal((await req('GET','/superadmin/gh/fixed')).body.catalogos.categorias.find(r=>r.categoria_id==='CAT1').nombre,'Confirmada sin aviso');
+ await commercialAction('resume-commercial276');
+ assert.equal(calls.length,startLost+1);
+ const checkpointRevision=()=>JSON.parse(book.exec('SELECT metadata FROM city_book_gh_summary219 WHERE slot=1')[0].metadata).catalogRevision;
+ const immediate=checkpointRevision();
+ assert.notEqual(immediate,edition.catalogRevision);
+ const archivePath='/confirmed/catalog/'+immediate;
+ const confirmedBody=book.exec('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',archivePath)[0].body;
+ for(const hour of [4,16]){
+  const cutoff=Date.UTC(2026,11,22,hour);
+  const result=await env.GLD_PUBLIC_CACHE.get('city-book-shared-v1').fetch(new Request('https://city-book-shared.internal/',{method:'POST',body:JSON.stringify({op:'city-book-commit',archive:true,cutoff,gh_summary:{cutoff,manifest:{},cities:{},revisions:{},catalogRevision:edition.catalogRevision}})}));
+  assert.equal(result.status,200,await result.text());
+  assert.equal(checkpointRevision(),immediate);
+  assert.equal(book.exec('SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? AND part=-1',archivePath)[0].body,confirmedBody);
+ }
+ assert.equal(calls.length,startLost+1);
  console.log('PASS catálogos y avisos: recuperación puntual por ID sin listados, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;

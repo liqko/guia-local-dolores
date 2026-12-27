@@ -99,6 +99,9 @@ try{
  values.set('admin:functional-settings:v1',JSON.stringify({revision:1,reglas:{EVENTOS_FREE:{activo:true,altas_mensuales_max:3}}}));
  seed('eventos','VIP',{anunciante_id:'A',evento_id:'VIP',nivel:'VIP',programacion_version:2});
  seed('eventos','FREE',{anunciante_id:'A',evento_id:'FREE',nivel:'FREE',programacion_version:2});
+ seed('suscriptor_favoritos','MF',{suscriptor_id:'M',tipo:'EVENTO',referencia_id:'VIP'});
+ seed('suscriptor_identidades','MI',{suscriptor_id:'M',kind:'provider',provider:'google.com'});
+ seed('suscriptor_identidades','DI',{suscriptor_id:'D',kind:'mail'});
  await prepareAdvertiserFixture267(env,'A','B','C');
  ownerToken=(await ok('owner','/suscriptores',{action:'login',mail:'m@test.invalid',clave:'test-password'})).j.token;
  let denied=await as('owner','/commerce?action=anunciante&advertiserId=A');assert.equal(denied.r.status,403);
@@ -127,5 +130,29 @@ try{
  assert.equal(reopened.calls.length,0,'Reabrir la ficha preparada no debe consultar Firestore');
 
  denied=await as('public','/commerce?action=permisos_panel&advertiserId=A');assert.equal(denied.r.status,401);
+ const loginM=clave=>as('public','/suscriptores',{action:'login',mail:'m@test.invalid',clave});
+ ownerToken=(await loginM('test-password')).j.token;
+ const changed=await ok('owner','/suscriptores',{action:'cambiar_clave',clave_actual:'test-password',clave_nueva:'segunda-clave'});
+ assert.deepEqual(changed.calls.map(x=>x.op),['PATCH']);
+ assert.equal((await loginM('test-password')).j.success,false);
+ ownerToken=(await loginM('segunda-clave')).j.token;
+ const removeM=clave_actual=>as('owner','/suscriptores',{action:'eliminar_cuenta',confirmar_eliminacion:true,clave_actual});
+ assert.equal((await removeM('test-password')).j.success,false);
+ assert(rows.has('suscriptores/M')&&rows.has('suscriptor_anunciante/RM'));
+ rows.get('suscriptores/M').nombre='Cambio concurrente';
+ rows.get('suscriptores/M')._version=stamp(999);
+ const conflict=await removeM('segunda-clave');
+ assert.equal(conflict.r.status,409);
+ for(const key of ['suscriptores/M','suscriptor_anunciante/RM','suscriptor_favoritos/MF','suscriptor_identidades/MI'])assert(rows.has(key));
+ await env.GLD_PUBLIC_CACHE.runAlarms();
+ ownerToken=(await loginM('segunda-clave')).j.token;
+ const removed=await removeM('segunda-clave');
+ assert.equal(removed.r.status,200,JSON.stringify(removed.j));
+ assert(!removed.calls.some(x=>['GET','query'].includes(x.op)));
+ assert(!rows.has('suscriptores/M')&&!rows.has('suscriptor_anunciante/RM'));
+ assert(!rows.has('suscriptor_favoritos/MF')&&!rows.has('suscriptor_identidades/MI'));
+ assert(rows.has('suscriptor_identidades/DI'));
+ assert(rows.has('suscriptores/D')&&rows.has('suscriptor_anunciante/RD'));
+ assert.equal((await loginM('segunda-clave')).j.success,false);
  console.log('PASS manager can read assigned panel capabilities but cannot read/edit ficha; administrator can edit; unrelated advertisers and anonymous requests remain denied.');
 }finally{globalThis.fetch=original;delete globalThis.__circuitCapture;}
