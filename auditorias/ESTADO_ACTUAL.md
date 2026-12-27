@@ -1,6 +1,6 @@
 ## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
 
-Se conservaron los seis commits hasta c2e6eb5a. Candidato 277, Worker cb8e94988d1a5afecc8beae7d5da671571caade7. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
+Se conservaron los siete commits hasta 26b0ae8c. Candidato 277, Worker 237719f3e920d1e176ccf0d7891cba318ee7a2f5. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
 
 **Corrección puntual de cuentas históricas.** Cuando falta la revisión, el guardado de perfil y preferencias obtiene el sello de la autoridad privada de la cuenta y conserva el detalle territorial. La prueba local bloqueó las lecturas de origen y comprobó cuatro guardados con precondición, recuperación desde el directorio, reapertura, rechazo de revisiones inválidas o ajenas y conflicto sin escritura. Pasó también el control compartido de cambio de clave y revocación de sesiones. Cero diagnósticos del editor. Se mantienen las condiciones de cierre pendientes.
 
@@ -12,18 +12,20 @@ Se conservaron los seis commits hasta c2e6eb5a. Candidato 277, Worker cb8e94988d
 
 **Consumo del mismo subconjunto de 81 respuestas de catálogos**, emparejadas por método, ruta, acción y estado. Incluye rechazos, fallos simulados y reintentos. Las filas SQL son contadores del simulador. Las solicitudes adicionales de los ensayos nuevos se excluyen del cotejo.
 
-| Operación | 276 | 277 anterior | 277 actual |
-|---|---:|---:|---:|
-| Lecturas de Firestore por llamada | 7 | 7 | 9 |
-| Escrituras y bajas de Firestore | 23 y 1 | 23 y 1 | 23 y 1 |
-| KV GET, PUT, DELETE | 82, 92, 27 | 82, 92, 27 | 82, 98, 27 |
-| Solicitudes Worker y llamadas a actores | 81 y 163 | 81 y 163 | 81 y 163 |
-| Filas SQL leídas | 316 | 338 | 321 |
-| Filas SQL escritas | 351 | 400 | 395 |
+| Operación | 276 | 277 anterior | 26b0ae8c | 277 optimizado |
+|---|---:|---:|---:|---:|
+| Lecturas de Firestore por llamada | 7 | 7 | 9 | 9 |
+| Escrituras y bajas de Firestore | 23 y 1 | 23 y 1 | 23 y 1 | 23 y 1 |
+| KV GET, PUT, DELETE | 82, 92, 27 | 82, 92, 27 | 82, 98, 27 | 82, 96, 27 |
+| Solicitudes Worker y llamadas a actores | 81 y 163 | 81 y 163 | 81 y 163 | 81 y 163 |
+| Filas SQL leídas | 316 | 338 | 321 | 318 |
+| Filas SQL escritas | 351 | 400 | 395 | 356 |
 
-Los dos accesos adicionales al origen y los seis PUT adicionales aparecen en conflictos 409. En las 57 respuestas 200, Firestore, KV y llamadas a actores coinciden con 276. SQL pasa de 236/265 a 237/295. La confirmación pública requiere mantener el cuerpo y su referencia. Se evita releer la revisión en el actor vigente y se reutiliza la fila anterior si el respaldo no la necesita.
+**Corrección económica desde 26b0ae8c.** El simulador de tests/guia/verify-catalog-persistence275.mjs del 27/12 a las 17:57 UTC comprobó una marca por guardado comercial serializado, con las dependencias de veto intactas. En dos conflictos con cambios de sello únicamente, la revisión administrativa se actualizó sin invalidar la edición pública. El respaldo cifrado quedó suspendido mientras la escritura era incierta y se reutilizó al confirmar que los datos eran idénticos. Se comprobaron también los cambios reales, la recuperación tras interrupción y la restauración autenticada. Cero diagnósticos del editor.
 
-**Subtotal orientativo.** Con los precios por millón registrados en este documento y una unidad por llamada a Firestore, las 81 respuestas pasan de USD 0,001081866 a USD 0,001157071 antes de cuotas. La diferencia es USD 0,000075205. El componente eliminado del 276, ejecutado dos veces con datos preparados y red desactivada, realizó cuatro GET de KV y una llamada a actor por preparación, sin filas SQL devueltas ni modificadas. Eliminar dos preparaciones diarias evita ocho GET y dos llamadas, equivalentes a USD 0,00000430 diarios bajo los mismos supuestos. No se descuenta un ahorro diario de una muestra sin frecuencia conocida. Faltan CPU facturable, GB·s, índices y almacenamiento real, reintentos, distribución y Hosting, cuotas y carga comparable de producción. No se acredita neutralidad económica.
+La diferencia con la muestra guardada de 26b0ae8c es de 39 escrituras SQL, 3 lecturas SQL y 2 PUT menos. En la traza previa se contaron 68 incrementos de revisión compartida y en la corregida 42. Las inserciones de marcas varían porque la clave combina tipo y milisegundo. La repetición de la base dio 399 escrituras frente a las 395 históricas. En las 57 respuestas 200 se midieron 236 lecturas y 274 escrituras SQL. Se conservan el cuerpo y la referencia de cada publicación modificada, la lectura inicial de la referencia y la recuperación de dos discrepancias de contenido. Los cuatro PUT adicionales frente al 276 corresponden a dos revisiones administrativas y dos respaldos con datos corregidos. Las dos lecturas puntuales adicionales de Firestore se mantienen en conflictos 409.
+
+**Subtotal orientativo.** Con los precios por millón registrados en este documento y una unidad por llamada a Firestore, las 81 respuestas pasan de USD 0,001081866 en 276 a USD 0,001157071 antes de la corrección y USD 0,001108068 después. La diferencia frente al 276 es de USD 0,000026202 antes de cuotas. El componente eliminado del 276, ejecutado dos veces con datos preparados y red desactivada, realizó cuatro GET de KV y una llamada a actor por preparación, sin filas SQL devueltas ni modificadas. Eliminar dos preparaciones diarias evita ocho GET y dos llamadas, equivalentes a USD 0,00000430 diarios bajo los mismos supuestos. No se descuenta un ahorro diario de una muestra sin frecuencia conocida. Faltan CPU facturable, GB·s, índices y almacenamiento real, reintentos, distribución y Hosting, cuotas y carga comparable de producción. No se acredita neutralidad económica.
 
 **Condiciones de cierre pendientes.** La conciliación requiere una señal y un identificador. Un cambio externo silencioso sin aviso, conflicto ni registro pendiente no puede descubrirse sólo con la copia local. No se dispone de una verificación productiva de cuentas históricas ni de cobertura dinámica completa de los tres paneles. Mantener la integración bloqueada hasta completar el doble control y resolver el balance económico.
 

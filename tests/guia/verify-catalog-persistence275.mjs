@@ -394,6 +394,11 @@ try{
  assert.equal(rows.get('prestaciones/'+fixturePrest.prestacion_id).nombre,'Edición solicitada');
 
  // 6. 409 CAS conflict: Firestore modified out-of-band -> rejects 409, does NOT overwrite, and does NOT leave GH fixed locked
+ const commercialRevision=()=>book.exec('SELECT revision FROM city_book_shared_revision WHERE slot=1')[0].revision;
+ const fixedDigest=()=>book.exec("SELECT digest FROM gh_backup276 WHERE part='fixed'")[0].digest;
+ const backupKey='private:backup:v276:gh:fixed',conflictBackup=values.get(backupKey),beforeConflict=commercialRevision();
+ const beforeFixed=book.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value;
+ assert.equal(fixedDigest(),JSON.parse(conflictBackup).digest);
  rows.get('categorias/CAT1')._version=nextVersion();
  res=await req('POST','/superadmin/catalogs/categorias',{item:{categoria_id:'CAT1',nombre:'Intento obsoleto',activo:true}});
  assert.equal(res.status,409,JSON.stringify(res.body));
@@ -410,6 +415,12 @@ try{
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,200,'Un 409 en savePrestacionesBatch234 no deja pending267 bloqueando GH');
 
+ assert.equal(commercialRevision(),beforeConflict,'Un cambio de sello no invalida la edición pública');
+ assert.equal(values.get(backupKey),conflictBackup,'Sin volver a cifrar ni escribir un respaldo idéntico');
+ assert.equal(fixedDigest(),JSON.parse(conflictBackup).digest);
+ assert.equal(book.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value,beforeFixed);
+ for(const key of ['categorias/CAT1','prestaciones/wifi'])
+  assert.equal(JSON.parse(values.get('admin:catalogs:v2')).catalog_source_versions267[key],rows.get(key)._version);
  // 7. True simultaneous concurrent writes serialized by catalogAction245 preserve BOTH updates and BOTH revisions with 0 reads
  const readsBeforeConcurrent=readsCount();
  const [c1,c2]=await Promise.all([
@@ -418,6 +429,9 @@ try{
  ]);
  assert.equal(c1.status,200,JSON.stringify(c1.body));
  assert.equal(c2.status,200,JSON.stringify(c2.body));
+ assert.equal(commercialRevision(),beforeConflict+2,'Una marca por guardado con dos copias comerciales');
+ assert.notEqual(values.get(backupKey),conflictBackup);
+ assert.equal(fixedDigest(),JSON.parse(values.get(backupKey)).digest);
  assert.equal(readsCount(),readsBeforeConcurrent,'Escrituras concurrentes ordinarias = 0 lecturas Firestore');
  adminKv=JSON.parse(values.get('admin:catalogs:v2'));
  assert.equal(adminKv.catalog_source_versions267['prestaciones/bucle_magnetico'],rows.get('prestaciones/bucle_magnetico')._version);
@@ -435,6 +449,7 @@ try{
  assert.equal(res.status,409,JSON.stringify(res.body));
  ghFixed=await req('GET','/superadmin/gh/fixed');
  assert.equal(ghFixed.status,503,'Un 409 tras respuesta perdida NO debe liberar pending267 ni mostrar datos desactualizados');
+ assert.doesNotMatch(fixedDigest()||'',/^[a-f0-9]{64}$/,'Un respaldo anterior no es elegible durante un guardado incierto');
  const callsBeforeScoped=calls.length;
  const independent=await req('GET','/superadmin/catalogs/prestaciones?confirmado=1');
  assert.equal(independent.status,200,JSON.stringify(independent.body));
@@ -601,7 +616,7 @@ try{
  await auxiliary('lugares/D',{lugar_id:'D',nombre:'Dolores'});
  for(const key of ['eventos','actividades'])assert.equal(JSON.parse(values.get('catalogs:'+key+':v1')).lugares.length,0);
  assert.equal(calls.length,originalCalls);
- const backupKey='private:backup:v276:gh:fixed',backup=values.get(backupKey);
+ const backup=values.get(backupKey);
  assert.ok(backup&&!backup.includes('catalogos'));
  const shared=env.GLD_PUBLIC_CACHE.get('city-book-shared-v1'),sql=shared.state.storage.sql;
  const fixedBefore=sql.exec("SELECT value FROM gh_parts267 WHERE key='fixed'")[0].value;

@@ -60,7 +60,7 @@ const WORKER_VERSION = '277';
 /** @typedef {{path:string,request:Request,url:URL,env:GLDRecord228,db:GLDSourceDb228,cache:GLDCachePort228,report:GLDHttpReport228}} GLDAdminRoute231 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db?:GLDSourceDb228|Record<string,()=>Promise<never>>,cityBookCutoff?:number}} GLDPublicRoute231 */
 /** @typedef {{cache:GLDCachePort228,cityId:unknown}} GLDCityRead231 */
-/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'|'subscriberDirectory267'|'ensureGuideBaseInternal'>>} GLDCachePort228 */
+/** @typedef {Pick<ReturnType<typeof createCache>,'get'|'put'|'del'> & {putRevision267?:ReturnType<typeof createCache>['put']} & Partial<Pick<ReturnType<typeof createCache>,'efemBookSync239'|'catalogAction245'|'subscriberDirectory267'|'ensureGuideBaseInternal'>>} GLDCachePort228 */
 /** @typedef {{sids?:string[],aids?:string[]}} GLDRelationRevocation155 */
 /** @typedef {Pick<ReturnType<typeof createDb>,'get'|'getVersioned'|'queryEqual'|'listCollection'|'listPage102'> & Partial<Pick<ReturnType<typeof createDb>,'getVersionedMany'>> & {publicationRelations267?:(collection:string,id:string)=>Promise<GLDRecord228[]>} & {[K in 'patch'|'delete'|'commitPatches']:(...args:[...Parameters<ReturnType<typeof createDb>[K]>,revoke?:GLDRelationRevocation155])=>ReturnType<ReturnType<typeof createDb>[K]>}} GLDSourceDb228 */
 /** @typedef {{path:string,request:Request,url:URL,cache:GLDCachePort228,db:GLDSourceDb228,advertiserId:string,cityId:string,subscriberId:string,aid:string,sid:string,report:GLDHttpReport228}} GLDCommonPorts228 */
@@ -10864,7 +10864,7 @@ async function recoverCatalogAuthority275({db,cache,admin,tipo,report,reason,ids
    await persistCatalogNoticeProjection276(cache,tipo,admin,modulePacket,projected,changed?metadata:undefined,syncFixed,affected);
    if(resume)return {...admin,...metadata,[tipo]:projected};
   }else{
-   if(changed)await cache.put(ADMIN_KEY2,{...admin,...metadata});
+   if(changed)await (cache.putRevision267??cache.put)(ADMIN_KEY2,{...admin,...metadata});
    if(GH_FIXED_CATALOGS169.includes(tipo))syncFixed?.('catalog:'+tipo,false,{ids276:affected});
   }
   throw Object.assign(httpError('La fuente y la copia no coincidían. Se recuperaron los registros confirmados. Actualizá y reintentá.',409),{code:'CATALOG_SOURCE_DRIFT_RECOVERED'});
@@ -18509,11 +18509,17 @@ function privateHead267(q,legacy=false){
  return head;
 }
 /** @param {PrivateQuery267} q @param {string} key @param {unknown} data */
-function privatePart267(q,key,data,publish=false){
+function privatePart267(q,key,data,change=/** @type {boolean|'hold'|'release'|void} */ (false)){
  q('INSERT INTO gh_parts267(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value',key,JSON.stringify(data));
  // El cambio y la pérdida de elegibilidad anterior comparten transacción.
  // Una edición pública pendiente sobrevive a cambios privados posteriores.
- q("INSERT INTO gh_backup276(part,generation,digest) SELECT ?,?,? WHERE changes()>0 ON CONFLICT(part) DO UPDATE SET generation=excluded.generation,digest=CASE WHEN gh_backup276.digest='publish' THEN 'publish' ELSE excluded.digest END",key,crypto.randomUUID(),publish?'publish':null);
+ // Un sello suspendido no autoriza restaurar mientras la escritura sea incierta.
+ q(`INSERT INTO gh_backup276(part,generation,digest) SELECT ?,?,? WHERE changes()>0
+    ON CONFLICT(part) DO UPDATE SET generation=excluded.generation,digest=CASE
+     WHEN gh_backup276.digest='publish' THEN 'publish'
+     WHEN ?='hold' AND length(gh_backup276.digest)=64 THEN 'pending:'||gh_backup276.digest
+     WHEN ?='release' AND gh_backup276.digest LIKE 'pending:%' THEN substr(gh_backup276.digest,9)
+     ELSE excluded.digest END`,key,crypto.randomUUID(),change===true?'publish':null,String(change),String(change));
 }
 /** @param {PrivateQuery267} q @param {GLDActorEnvironment231} env @param {GLDReport228} report */
 async function flushGhBackup276(q,env,report,publish=/** @type {((fixed:any)=>Promise<void>)|undefined} */ (undefined)){
@@ -18594,7 +18600,7 @@ function recentChange267(q,row,revision){
  writeIndex276(q,'recent','INSERT OR REPLACE INTO gh_recent267(key,stamp,at,value) VALUES(?,?,?,?)',key,stamp,at,encoded);
  return true;
 }
-/** @param {PrivateQuery267} q @param {string} part @param {(value:any)=>boolean|void} mutate */
+/** @param {PrivateQuery267} q @param {string} part @param {(value:any)=>boolean|void|'hold'|'release'} mutate */
 function updatePrivatePart267(q,part,mutate){
  const head=privateHead267(q);
  if(!head)return;
@@ -18603,9 +18609,9 @@ function updatePrivatePart267(q,part,mutate){
  const data=JSON.parse(stored.value);
  if(part==='territory')Object.assign(admin,data);
  else admin.fixed=data;
- const publish=mutate(head)===true;
+ const change=mutate(head);
  if(part==='territory'){privatePart267(q,part,{territory:admin.territory,territory_public:admin.territory_public});delete admin.territory;delete admin.territory_public;}
- else {privatePart267(q,part,admin.fixed,publish);delete admin.fixed;}
+ else {privatePart267(q,part,admin.fixed,change);delete admin.fixed;}
  if(before!==JSON.stringify(head))writeIndex276(q,'head','UPDATE private_subscribers_daily195 SET value=? WHERE cutoff=?',JSON.stringify(head),head.corte);
 }
 /** Preparación excepcional: reutiliza exactamente las consultas de la bandeja.
@@ -20779,8 +20785,17 @@ class GldPublicCache119 {
   const report={operations:{}};
   const scoped=requestCache121(observeKv117(this.env,report),report);
   const raw=createCache(scoped,true);
-  const mark=(/** @type {any} */ input)=>this.cityBookShared(input);
+  // La cola serializa la operación completa. Una marca cubre las dos copias
+  // comerciales, pero cada dependencia de veto debe registrarse por separado.
+  let commercialMarked=false;
+  const mark=(/** @type {any} */ input)=>{
+   if(input.kind==='commercial'&&commercialMarked&&!input.dep)return;
+   this.cityBookShared(input);
+   if(input.kind==='commercial')commercialMarked=true;
+  };
   const cache=body.mark===true&&body.action!=='prepare-cut'?{...raw,
+   // El sello privado por sí solo no modifica los datos públicos.
+   putRevision267:raw.put,
    put:async(/** @type {string} */ key,/** @type {unknown} */ value,/** @type {GLDKvWriteOptions228|undefined} */ options=undefined)=>{await sharedKvWrite235(scoped,scoped.GLD_CACHE_KV,key,()=>raw.put(key,value,options),value,mark);},
    del:async(/** @type {string} */ key)=>{await sharedKvWrite235(scoped,scoped.GLD_CACHE_KV,key,()=>raw.del(key),null,mark);}
   }:raw;
@@ -20982,6 +20997,10 @@ class GldPublicCache119 {
    if(Object.keys(bases).length)fixed.pendingBases276=bases;
    else delete fixed.pendingBases276;
    if(GLD_BUSINESS143.equal(prior,fixed)&&key!=='recover')return;
+   // Sólo cambió la barrera de escritura. Al cancelar sin datos nuevos,
+   // la copia vuelve a ser idéntica a la que ya se respaldó.
+   if(pending&&key.startsWith('catalog:')&&Array.isArray(prior.pending267)&&!prior.pending267.length&&!prior.pendingBases276)return 'hold';
+   if(!pending&&!pendingKeys.size&&key.startsWith('catalog:')&&!rows)return 'release';
    if(Number.isSafeInteger(prior.private_generation267)||key==='recover')
     fixed.private_generation267=(Number.isSafeInteger(prior.private_generation267)?prior.private_generation267:0)+1;
    if(!pending&&packet&&(key==='recover'||key===GLD_PRECIOS_CLAVE162||key===GLD_FUNC_KEY166||key.startsWith('catalog:')&&rows&&defs[/** @type {keyof typeof defs} */ (key.slice(8))]?.moduleKey===KEYS.commerce)){
