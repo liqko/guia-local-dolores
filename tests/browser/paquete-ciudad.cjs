@@ -241,7 +241,8 @@ const {installMeasurement} = require('../../scripts/auditar-en-vivo.cjs');
     for(const button of ['#next','#prev','#today']){await pharmacy.locator(button).click();await pharmacy.locator('#list').getByText('Farmacia de prueba',{exact:true}).first().waitFor();}
     assert.equal(attempts.length,beforeDates,'Cambiar fecha no consulta Worker');assert.deepEqual(packages,[]);await pharmacy.close();
     // Sin sondeos en sesión abierta: confirmar veto público al reingresar.
-    const active=await ctx.newPage();await active.clock.install({time:new Date()});
+    // Cruzar el corte siguiente en todos los horarios de ejecución.
+    const active=await ctx.newPage();await active.clock.install({time:new Date(published.cutoff+12*3600000-300000)});
     await active.goto(origin+'/plataforma/carcasa.html?pais_id=ar&provincia_id=ba&ciudad_id=dolores&ciudad=Dolores');
     await active.bringToFront();
     const activeGuide=active.frameLocator('#moduloCentralFrame').locator('#contenedor');

@@ -1,3 +1,63 @@
+## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
+
+Se conservaron los siete commits hasta 26b0ae8c. Candidato 277, Worker 237719f3e920d1e176ccf0d7891cba318ee7a2f5. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
+
+**Corrección puntual de cuentas históricas.** Cuando falta la revisión, el guardado de perfil y preferencias obtiene el sello de la autoridad privada de la cuenta y conserva el detalle territorial. La prueba local bloqueó las lecturas de origen y comprobó cuatro guardados con precondición, recuperación desde el directorio, reapertura, rechazo de revisiones inválidas o ajenas y conflicto sin escritura. Pasó también el control compartido de cambio de clave y revocación de sesiones. Cero diagnósticos del editor. Se mantienen las condiciones de cierre pendientes.
+
+**Alcance en el inventario existente.** Se consultaron las cadenas de dependencias del Paso 3 y el inventario operativo del Paso 4 de ejecución. En el corte histórico e6362836, 160 de 987 acciones tienen al menos una ruta enlazada con catálogo, suscriptor, comercio, favoritos, identidad, registro o ingreso según su literal. Entre ellas hay 83 con precios, 83 con reglas, 32 con suscriptores y 23 con comercio. Hay solapamientos. Los resultados siguientes corresponden a mecanismos compartidos de P4-0015, P4-0047 y P4-0024 a P4-0027. El enlace estático no prueba la ejecución de cada pantalla. No se reclasificaron las intervenciones históricas como terminadas.
+
+**Comprobaciones locales afectadas.** El simulador de catálogos comprobó alta externa con colisión, modificación con sello antiguo y baja externa. Hubo una lectura puntual por conflicto y ninguna sobrescritura de la fuente. Se cotejaron las copias administrativa, privada y pública. Se recuperó un guardado cuya respuesta se perdió mediante la alarma existente y se verificó que el siguiente intento no volvió a leer el origen. Dos confirmaciones territoriales sin cambios a las 01 y 13 de Argentina conservaron el catálogo posterior. Se comprobaron el distribuidor y dos cortes sin cambios. El ensayo de roles verificó cambio de clave, rechazo de la antigua, baja con revisión obsoleta, recuperación, baja atómica de cuenta, vínculo, identidad y favorito y conservación de otra cuenta. Los controles afectados de credenciales y estado pasaron y el editor informó cero diagnósticos.
+
+**Reingreso tras el corte.** El control de navegador de da2728fe falló también en Chromium local. Al cruzar el corte, el temporizador de turnos volvía a pedir confirmación. Farmacias y Efemérides reutilizan la edición recibida para recalcular la vista de la misma ciudad. La prueba de Chromium ahora arranca cinco minutos antes del corte siguiente. Pasó con cero sondeos en diez minutos y una sola confirmación al recargar, con el veto aplicado. No se incluye este ahorro en la muestra de catálogos.
+
+**Consumo del mismo subconjunto de 81 respuestas de catálogos**, emparejadas por método, ruta, acción y estado. Incluye rechazos, fallos simulados y reintentos. Las filas SQL son contadores del simulador. Las solicitudes adicionales de los ensayos nuevos se excluyen del cotejo.
+
+| Operación | 276 | 277 anterior | 26b0ae8c | 277 optimizado |
+|---|---:|---:|---:|---:|
+| Lecturas de Firestore por llamada | 7 | 7 | 9 | 9 |
+| Escrituras y bajas de Firestore | 23 y 1 | 23 y 1 | 23 y 1 | 23 y 1 |
+| KV GET, PUT, DELETE | 82, 92, 27 | 82, 92, 27 | 82, 98, 27 | 82, 96, 27 |
+| Solicitudes Worker y llamadas a actores | 81 y 163 | 81 y 163 | 81 y 163 | 81 y 163 |
+| Filas SQL leídas | 316 | 338 | 321 | 318 |
+| Filas SQL escritas | 351 | 400 | 395 | 356 |
+
+**Corrección económica desde 26b0ae8c.** El simulador de tests/guia/verify-catalog-persistence275.mjs del 27/12 a las 17:57 UTC comprobó una marca por guardado comercial serializado, con las dependencias de veto intactas. En dos conflictos con cambios de sello únicamente, la revisión administrativa se actualizó sin invalidar la edición pública. El respaldo cifrado quedó suspendido mientras la escritura era incierta y se reutilizó al confirmar que los datos eran idénticos. Se comprobaron también los cambios reales, la recuperación tras interrupción y la restauración autenticada. Cero diagnósticos del editor.
+
+La diferencia con la muestra guardada de 26b0ae8c es de 39 escrituras SQL, 3 lecturas SQL y 2 PUT menos. En la traza previa se contaron 68 incrementos de revisión compartida y en la corregida 42. Las inserciones de marcas varían porque la clave combina tipo y milisegundo. La repetición de la base dio 399 escrituras frente a las 395 históricas. En las 57 respuestas 200 se midieron 236 lecturas y 274 escrituras SQL. Se conservan el cuerpo y la referencia de cada publicación modificada, la lectura inicial de la referencia y la recuperación de dos discrepancias de contenido. Los cuatro PUT adicionales frente al 276 corresponden a dos revisiones administrativas y dos respaldos con datos corregidos. Las dos lecturas puntuales adicionales de Firestore se mantienen en conflictos 409.
+
+**Subtotal orientativo.** Con los precios por millón registrados en este documento y una unidad por llamada a Firestore, las 81 respuestas pasan de USD 0,001081866 en 276 a USD 0,001157071 antes de la corrección y USD 0,001108068 después. La diferencia frente al 276 es de USD 0,000026202 antes de cuotas. El componente eliminado del 276, ejecutado dos veces con datos preparados y red desactivada, realizó cuatro GET de KV y una llamada a actor por preparación, sin filas SQL devueltas ni modificadas. Eliminar dos preparaciones diarias evita ocho GET y dos llamadas, equivalentes a USD 0,00000430 diarios bajo los mismos supuestos. No se descuenta un ahorro diario de una muestra sin frecuencia conocida. Faltan CPU facturable, GB·s, índices y almacenamiento real, reintentos, distribución y Hosting, cuotas y carga comparable de producción. No se acredita neutralidad económica.
+
+**Condiciones de cierre pendientes.** La conciliación requiere una señal y un identificador. Un cambio externo silencioso sin aviso, conflicto ni registro pendiente no puede descubrirse sólo con la copia local. No se dispone de una verificación productiva de cuentas históricas ni de cobertura dinámica completa de los tres paneles. Mantener la integración bloqueada hasta completar el doble control y resolver el balance económico.
+
+## 26/12/2026 — Antecedentes · arquitectura de paneles en revisión
+
+**Producción sigue en 276.** Se comprobó el encabezado de login en Cloudflare. Base main 58e169a5, Worker 2e18bfcbb28b89ae7c606b3bfba2a21db64c2543. Candidato 277 en la rama arquitectura-paneles-277, Worker 07bdb8f1f17141a8d23da0b33234287e4daa03f3. Sin integración, instalación, cambios de cron ni modificaciones productivas. La instrucción vigente excluye activar el emisor, recuperar los topes descartados o intervenir sobre #170.
+
+**Cambios del candidato.** Paneles de publicaciones y soporte consultan el actor privado. Preferencias territoriales toman la revisión de la cuenta. Una ficha sin perfil en KV puede consultar el directorio privado por ID. Favoritos coteja la pertenencia antes de recuperar datos. Los catálogos concilian revisiones ausentes por ID en lotes de hasta 100. Prestaciones elimina documentos existentes y evita reenviar filas ocultas. La confirmación comercial reutiliza el archivo de Cloudflare y conserva el corte territorial.
+
+**Controles locales.** Navegador 20/20 y compartido 12/12. En Anunciante fallaron inicialmente los dos ensayos de preparación de fichas. Ambos pasaron tras conectar la consulta privada por ID. Última ejecución conjunta de catálogos, voz, suscriptores, acceso y revisión de paneles 111/111, sin diagnósticos del editor. Los ensayos ampliados de reapertura pública con edición territorial previa, rechazo de consultas sin índice, aislamiento de favoritos y formulario con filas ocultas pasaron también. Tres comparaciones históricas de PR125 quedaron omitidas por sus condiciones de ejecución. Sin verificaciones directas en Firestore.
+
+**PR #189 en borrador.** La baja propia conserva el comprobante mínimo en el cursor privado para reintentar la retirada tras una interrupción. Pasaron los dos ensayos de baja y la integración de Eventos con cortes simulados dentro del mismo mes. Pendiente la revisión integral del PR.
+**Consumo.** Observabilidad del 276 entre 25/12 20:00 y 26/12 20:00 UTC, con worker_version 276 y presencia de consumption.firestore.read_calls. Siete rutas y 19 eventos, suma de lecturas igual a cero. Cinco eventos de suscriptores, cinco de publicación confirmada, tres de robots, tres de raíz y uno cada uno de términos, Guía pública y tablero de administración. No se extrapola a otras acciones. En los ensayos de catálogo una revisión histórica ausente exige una recuperación por ID. La publicación inmediata añade trabajo SQL al modificar un catálogo y retira la preparación del corte. Falta demostrar el balance económico real.
+
+**Continuidad del PR #189 desde d525fe6a.** El puerto de paneles delega las lecturas individuales, por lote y listados en la autoridad privada. El guardado de Guía y su recuperación omiten la migración general del actor. En el ensayo de roles desaparecieron tres listados al guardar la ficha. El índice privado de identidades conserva el tipo y proveedor de la reserva. La vinculación coteja la revisión de la contraseña comprobada con la de la cuenta y utiliza esa precondición al escribir. Si falta el verificador se exige una coincidencia única en Cloudflare antes de recuperar por ID. Un favorito sin presentación se recupera por ID tras comprobar pertenencia y se guarda en el paquete existente. La publicación pendiente comparte la fila del respaldo fijo y la alarma de recuperación existente.
+
+**Controles afectados, sólo simulación.** Acceso y suscriptores 82/82, tres pruebas específicas de federación tras endurecer el cotejo, ficha persistente, roles, baja interrumpida, catálogos con fallo SQL y reinicio, recuperación de favoritos, intento con revisión de cuenta modificada y editor sin diagnósticos. Sin acceso directo a Firestore. Los ensayos de alta y recuperación no acreditan que todas las cuentas históricas tengan verificador.
+
+**Comparación de contadores HTTP.** Se emparejaron en orden método, ruta, acción y estado de los registros locales existentes con los nuevos. Se excluyeron solicitudes añadidas. Las referencias 277 son ensayos previos del candidato y no constituyen una medición del 276. Se sumaron las operaciones observadas de los actores. Pueden incluir trabajo interno de una misma acción.
+
+| Ensayo y referencia | Respuestas | Lecturas Firestore antes → ahora | Llamadas a actores | Filas leídas | Filas escritas |
+|---|---:|---:|---:|---:|---:|
+| Catálogos 276 | 81 | 7 → 7 | 163 → 163 | 316 → 338 | 351 → 400 |
+| Catálogos 277 | 83 | 7 → 7 | 165 → 165 | 342 → 342 | 400 → 400 |
+| Ficha persistente 277 | 62 | 5 → 5 | 413 → 414 | 742 → 744 | 534 → 534 |
+| Roles 277 | 21 | 5 → 2 | 75 → 77 | 121 → 120 | 33 → 22 |
+| Baja interrumpida 277 | 13 | 5 → 3 | 81 → 84 | 126 → 132 | 46 → 46 |
+
+Las escrituras y bajas de Firestore y las llamadas GET, PUT y DELETE de KV se mantuvieron en cada comparación. Las lecturas incluyen recuperaciones y avisos. En roles quedan dos ingresos sin verificador, cada uno con una recuperación individual. En catálogos faltan los ahorros del corte diferido sobre la misma carga. Las filas del simulador no son unidades facturadas. No se suman las dos referencias de catálogos.
+
+**Pendiente antes de integrar.** Falta acreditar cobertura de credenciales e identidades históricas, comportamiento transversal en los tres paneles y doble control técnico. No se demuestra neutralidad económica sin carga representativa, cortes, alarmas, CPU, duración de actores, almacenamiento, tráfico, Hosting y cuotas facturadas. La versión candidata no está instalada. La comprobación productiva queda pendiente. Mantener el borrador sin integración ni publicación.
+
 ## 24/12/2026 — PR #188 · estado operativo vigente posterior a Hosting (14:46 ART)
 
 - Worker 276 vigente; PR #188 cerrado e integrado en [3aafb9ea](https://github.com/liqko/guia-local-dolores/commit/3aafb9eadc7c97874ecd83ac50e315937db627a0). El segundo intento del [control y despliegue 51619690404](https://github.com/liqko/guia-local-dolores/actions/runs/51619690404) aprobó el control de seguridad (job 159573238329) y el despliegue aislado de Gran Hermano (job 159574900465), preservando los hashes activos y sin preparar catálogo/paquetes ni confirmar otro corte. Estas etapas quedan cerradas; no repetirlas.

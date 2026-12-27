@@ -88,7 +88,7 @@ async function run() {
       document.getElementById('cupos').innerHTML=ghInfoAnuncianteCuposRender_(GH_CATALOG_CACHE.niveles_anunciante);
     ` });
     // La obligación legal no aparece como prestación ni como aviso permanente.
-    await page.evaluate(()=>ghRenderPrestaciones_(document.getElementById('cfgPrestaciones'),[
+    await page.evaluate(()=>ghRenderPrestaciones_(document.getElementById('cfgPrestaciones'),GH_CATALOG_CACHE.prestaciones=[
       {prestacion_id:'perros_asistencia',nombre:'Perros de asistencia',activo:false},
       {prestacion_id:'perro_historico',nombre:'Perro guía',activo:false},
       {prestacion_id:'wifi',nombre:'Wi-Fi',icono:'wifi',activo:true}
@@ -97,7 +97,9 @@ async function run() {
     assert.equal(await page.locator('[data-pr-nombre]').inputValue(),'Wi-Fi');
     assert.doesNotMatch(await page.locator('#cfgPrestaciones').innerText(),/perros? (?:de asistencia|guía)/i);
     assert.equal(requests.length,0);
-    await page.evaluate(()=>ghRenderCatalogo(GH_CATALOGOS[0],GH_CATALOG_CACHE.prestaciones));
+    await page.evaluate(()=>ghGuardarPrestaciones_());
+    assert.equal(requests.length,0,'Guardar sin edición no debe reenviar prestaciones ocultas');
+    await page.evaluate(()=>ghRenderCatalogo(GH_CATALOGOS[0],GH_CATALOG_CACHE.prestaciones=[]));
     const add = page.getByRole('button', { name: '+ Agregar prestación' });
     await add.click();
     await page.locator('[data-pr-nombre]').fill('Conexión wifi');

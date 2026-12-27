@@ -101,7 +101,8 @@ function interruptRecentSync(){
  return ()=>{cache.get=get;assert(interrupted,'Se debe interrumpir sync-recent');};
 }
 const sourceWrites=()=>allOperations.filter(x=>['PATCH','DELETE'].includes(x.op)).length;
-const realNow=Date.now,edition=confirmedEditionFixture(env);
+// Los cortes simulados deben permanecer en el mismo mes para probar el cupo tras la baja.
+const realNow=Date.now,edition=confirmedEditionFixture(env,Date.parse('2026-12-02T12:00:00Z'));
 async function confirmCut(){
  const writes=sourceWrites();
  await edition.advance();
