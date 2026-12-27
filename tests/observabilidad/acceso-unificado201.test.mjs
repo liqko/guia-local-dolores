@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {source} from './worker-source.mjs';
 import {accessBinding201} from './access-fixture201.mjs';
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,stageAdvertiserSaveInternal,updateAdvertiserProfileV2,fieldRevisionInternal,PROFILE_REVISION_FIELDS_INTERNAL,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2};\n//# sourceURL=worker-access-test.js').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {accessRecord201,subscriberSessionState,revokeSubscriberSessions,verifyAdminUncached138,verifySubscriberSessionRaw143,withAuthCacheV58,withPrivateCacheV46,requestDb119,ownershipSnapshot155,subscriberLoginV2,stageAdvertiserSaveInternal,updateAdvertiserProfileV2,fieldRevisionInternal,PROFILE_REVISION_FIELDS_INTERNAL,superadminLoginV2,issue2,issueSession,verifyAdminPanel155,routeDiagnosticsV87,changeSubscriberPasswordV2,panelSource267,updateSubscriberProfileV2,updateSubscriberCityV2,routeSubscriberTerritoryV84};\n//# sourceURL=worker-access-test.js').toString('base64'));
 function setup(t){
  const raw=new Map(),gets=[];let checkpoint=null;
  const report={operations:{},kv:{get_calls:0,put_calls:0,delete_calls:0,list_calls:0,failures:0}};
@@ -59,6 +59,61 @@ test('fuente de identidad distinta no se incorpora, y ausencia de rol se recuerd
  const h=setup(t);let calls=0;const db=w.withAuthCacheV58({get:async()=>{calls++;return null;},queryEqual:async()=>{calls++;return[];}},h.env);
  assert.equal(await db.loginAdmin('P'),null);assert.equal(await db.loginAdmin('P'),null);assert.equal(calls,2);
  const current=await h.access('P');await assert.rejects(h.access('P',{action:'admin',generation:current.generation,admin:{id:'OTHER',rol:'SUPERADMIN_PRINCIPAL'}}));assert.equal((await h.access('P')).admin,null);
+});
+test('cuenta histórica recupera revisión privada para perfil y preferencias sin leer Firestore',async t=>{
+ const h=setup(t),{env,report}=h,sid='P',key='auth:sid:v58:P';
+ const token=await w.issueSession(env,{sid,sv:0,auth:[]});
+ const request=h.request(token),cache={get:async()=>({ciudades:[{ciudad_id:'A'},{ciudad_id:'B'}]})};
+ let row={id:sid,suscriptor_id:sid,mail:'p@example.invalid',activo:true,nombre:'Ana',vinculos_ciudades:{A:{condicion:'RESIDENTE'}}};
+ let revision='2026-12-15T00:00:00.000000000Z',reads=0,writes=0,syncs=0;
+ const binding=env.GLD_PUBLIC_CACHE,get=binding.get.bind(binding);
+ binding.get=name=>name!=='city-book-shared-v1'?get(name):{fetch:async req=>{
+  const {action,input}=await req.json();
+  if(action==='profile')return Response.json({value:[row]});
+  assert.equal(action,'sync-subscriber');assert.equal(input.stamp,revision);syncs++;
+  return Response.json({value:{success:true}});
+ }};
+ const forbidden=async()=>assert.fail('Lectura de Firestore');
+ const save=async(c,id,patch,options)=>{
+  assert.equal(c,'suscriptores');assert.equal(id,sid);assert.equal(options.updateTime,revision);
+  revision='2026-12-15T00:00:0'+(++writes)+'.000000000Z';
+  report.source_versions119={'suscriptores/P':revision};
+  row={...row,...patch,vinculos_ciudades:{...row.vinculos_ciudades,...patch.vinculos_ciudades}};
+  return structuredClone(row);
+ };
+ const sourceDb={getVersioned:forbidden,get:forbidden,queryEqual:forbidden,patch:save,commitPatches:async([e])=>{
+  assert.equal(e.before.vinculos_ciudades.A.condicion,'RESIDENTE');
+  return [await save(e.collection,e.id,e.patch,e.options)];
+ }};
+ const open=(authority={getVersioned:async(c,id)=>{
+  assert.equal(c,'suscriptores');assert.equal(id,sid);reads++;
+  return {doc:{id,mail:row.mail,activo:true,vinculos_ciudades:{A:true}},updateTime:revision};
+ }})=>{
+  report.source_versions119={};
+  return w.withAuthCacheV58(w.panelSource267(sourceDb,authority),env);
+ };
+ h.seed(key,{version:58,data:row,mail_key:'historic'});
+ h.seed('historic',{version:58,data:row,salt:'a'.repeat(32),digest:'b'.repeat(64)});
+ const profile=await w.updateSubscriberProfileV2({env,request,db:open(),body:{nombre:'Ana María',fecha_nacimiento:'1990-01-01'}});
+ assert.equal(profile.suscriptor.nombre,'Ana María');assert.equal(reads,1);
+ const city=await w.updateSubscriberCityV2({env,request,db:open(),cache,body:{ciudad_id:'A'}});
+ assert.equal(city.suscriptor.ciudad_predeterminada_id,'A');assert.equal(reads,1);
+ h.seed(key,{version:58,data:row});
+ const post=new Request('https://fixture.invalid/suscriptores/territory',{method:'POST',headers:request.headers,body:JSON.stringify({ciudad_id:'B',condicion_ciudad:'VISITANTE_TURISTA'})});
+ const territory=await w.routeSubscriberTerritoryV84({env,db:open(),cache,request:post,path:'/suscriptores/territory'});
+ assert.equal((await territory.json()).updated,true);
+ const saved=await open().cachedSubscriberProjection(sid);
+ assert.equal(saved.vinculos_ciudades.B.condicion,'VISITANTE_TURISTA');assert.equal(saved.vinculos_ciudades.A.condicion,'RESIDENTE');
+ assert.equal(saved.fecha_nacimiento,'1990-01-01');assert.equal(reads,2);
+ for(const value of [{doc:null},{doc:{id:'X',mail:row.mail},updateTime:revision},{doc:row,updateTime:'invalid'}])
+  await assert.rejects(open({getVersioned:async()=>value}).getVersioned('suscriptores',sid),e=>e.status===503);
+ await assert.rejects(open().patch('suscriptores',sid,{nombre:'Otro'},{updateTime:'2026-01-01T00:00:00Z'}),e=>e.status===409);
+ h.raw.delete(key);
+ const basic=await w.updateSubscriberProfileV2({env,request,db:open(),body:{whatsapp:'123456789'}});
+ assert.equal(basic.suscriptor.whatsapp,'123456789');
+ assert.equal((await open().cachedSubscriberProjection(sid)).ciudad_predeterminada_id,'B');
+ await assert.rejects(w.withAuthCacheV58(sourceDb,env).getVersioned('suscriptores',sid),e=>e.status===503);
+ assert.equal(writes,4);assert.equal(syncs,4);
 });
 test('login repetido conserva contraseña y permisos; cambio de clave actualiza el verificador y revoca sesiones',async t=>{
  const h=setup(t);let subscriber={id:'P',suscriptor_id:'P',mail:'p@example.invalid',clave:'original123',activo:true};let admin={id:'P',suscriptor_id:'P',rol:'SUPERADMIN_PRINCIPAL',activo:true};let calls=0;

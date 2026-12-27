@@ -1,6 +1,8 @@
 ## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
 
-Se conservaron los cuatro commits hasta 3cba498b. Candidato 277, Worker 5f124d57ece8e378668c4e967737f625c3563b8f. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
+Se conservaron los seis commits hasta c2e6eb5a. Candidato 277, Worker cb8e94988d1a5afecc8beae7d5da671571caade7. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
+
+**Corrección puntual de cuentas históricas.** Cuando falta la revisión, el guardado de perfil y preferencias obtiene el sello de la autoridad privada de la cuenta y conserva el detalle territorial. La prueba local bloqueó las lecturas de origen y comprobó cuatro guardados con precondición, recuperación desde el directorio, reapertura, rechazo de revisiones inválidas o ajenas y conflicto sin escritura. Pasó también el control compartido de cambio de clave y revocación de sesiones. Cero diagnósticos del editor. Se mantienen las condiciones de cierre pendientes.
 
 **Alcance en el inventario existente.** Se consultaron las cadenas de dependencias del Paso 3 y el inventario operativo del Paso 4 de ejecución. En el corte histórico e6362836, 160 de 987 acciones tienen al menos una ruta enlazada con catálogo, suscriptor, comercio, favoritos, identidad, registro o ingreso según su literal. Entre ellas hay 83 con precios, 83 con reglas, 32 con suscriptores y 23 con comercio. Hay solapamientos. Los resultados siguientes corresponden a mecanismos compartidos de P4-0015, P4-0047 y P4-0024 a P4-0027. El enlace estático no prueba la ejecución de cada pantalla. No se reclasificaron las intervenciones históricas como terminadas.
 

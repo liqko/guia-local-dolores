@@ -16571,14 +16571,26 @@ function withAuthCacheV58(db,env){
  const result=await dailySubscribers195(/** @type {GLDActorEnvironment231} */ (env),'profile',undefined,{sid:id});
  if(!Array.isArray(result)||result.length!==1)throw httpError('Falta la copia privada de la cuenta.',503);
  return {row:result[0],p:null};}
+ /** @param {string} id @param {Awaited<ReturnType<typeof previous>>} old */
+ async function accountRevision(id,old){
+  const stamp=sourceStamp119(old.p?.stamp267)||sourceStamp119(env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
+  if(stamp)return stamp;
+  if(!Reflect.get(db,'privateRecordAuthority267'))throw httpError('Falta la revisión privada de la cuenta.',503);
+  // owner-account267 sólo proyecta las claves de los vínculos. Conservar el detalle privado.
+  const {doc,updateTime}=await db.getVersioned('suscriptores',id);
+  if(!doc||text(doc.suscriptor_id||doc.id)!==id||!sourceStamp119(updateTime))throw httpError('Falta la revisión privada de la cuenta.',503);
+  if(norm(doc.mail)!==norm(old.row.mail)||truthy4(doc.suspendido_gh)||doc.activo!==undefined&&!truthy4(doc.activo))throw httpError('La cuenta cambió.',409);
+  noteSource119(env,'suscriptores',id,doc,updateTime);
+  return sourceStamp119(updateTime);
+ }
  return {...db,
   async getVersioned(/** @type {string} */ c,/** @type {string} */ id){
    if(c!=='suscriptores')return db.getVersioned(c,id);
    const old=await previous(id);
    if(!old.row)return {doc:null,updateTime:undefined};
-   const updateTime=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
-   if(!updateTime)throw httpError('Falta la revisión privada de la cuenta.',503);
-   return {doc:structuredClone(old.row),updateTime};
+   const updateTime=await accountRevision(id,old);
+   const {clave,...doc}=old.row;
+   return {doc:structuredClone(doc),updateTime};
   },
   async credentialVersion(/** @type {string} */ id){
    const proof=proofs.get(id);
@@ -16691,20 +16703,18 @@ function withAuthCacheV58(db,env){
 */
   async patch(/** @type {string} */ c,/** @type {string} */ id,patch,/** @type {GLDWriteOptions228} */ options={}){if(c==='superadmins'){await accessRecord201(env,text(patch.suscriptor_id||id),{action:'invalidate-admin'});}if(c!=='suscriptores'||options.status267===true)return db.patch(c,id,patch,options);const creating=options.newDocument||options.mustNotExist;
    const old=creating?{row:null,p:null}:await previous(id);
-   if(!creating&&old.row&&old.p?.local!==false&&!validVerifier(old.p)&&!old.row.clave&&!patch.clave&&Reflect.get(db,'recoverCredential267')){
-    const verified=await recoverVerifier(id,old.row);
-    old.p=verified;
-    if('data' in verified)old.row=verified.data;
-   }
    const territorial=!creating&&cityRefs146({collection:c,patch,options}).length;
-   const stamp=sourceStamp119(old.p?.stamp267||env.__gldRequestReport119?.source_versions119?.['suscriptores/'+id]);
-   if(!creating&&old.p?.local!==false&&!old.p?.digest&&!old.row?.clave&&!patch.clave)throw httpError('Falta confirmar el verificador de la cuenta.',503);
-   if(territorial&&(!old.row||!stamp))throw httpError('La cuenta requiere recuperar su revisión territorial.',503);
-   if(territorial&&options.updateTime&&sourceStamp119(options.updateTime)!==stamp)throw httpError('Cambió la cuenta.',409);
-   const result=territorial?(await db.commitPatches([{collection:c,id,patch,before:old.row,confirmedBefore267:true,options:{...options,updateTime:stamp}}]))[0]:await db.patch(c,id,patch,options);
+   if(!creating&&!patch.clave&&(territorial||Reflect.get(db,'privateRecordAuthority267'))){
+    if(!old.row)throw httpError('Falta la copia privada de la cuenta.',503);
+    const stamp=await accountRevision(id,old);
+    if(options.updateTime&&sourceStamp119(options.updateTime)!==stamp)throw httpError('Cambió la cuenta.',409);
+    options={...options,updateTime:stamp};
+   }
+   const result=territorial?(await db.commitPatches([{collection:c,id,patch,before:old.row,confirmedBefore267:true,options}]))[0]:await db.patch(c,id,patch,options);
    const row={...old.row,...patch,...result,id:text(id)};
    if(old.row?.mail&&norm(old.row.mail)!==norm(row.mail))await put(await mailKey(old.row.mail),{deleted:true});
    if(old.p?.local===false&&!text(row.clave))await this.syncStatusAuth267(id,{...row,clave:null},old.row?.mail);
+   else if(!validVerifier(old.p)&&!text(row.clave))await this.syncStatusAuth267(id,row,old.row?.mail);
    else await store(row,old.p);
    await syncSubscriberDirectory195(env,old.row,row);
    rawRows.set(text(id),row);
