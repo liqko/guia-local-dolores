@@ -4,7 +4,7 @@ import {generateKeyPairSync,createHmac} from 'node:crypto';
 import {source} from '../observabilidad/worker-source.mjs';
 import {sqliteNamespace} from './sqlite-namespace.mjs';
 
-const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {panelSource267,withPanelCacheV48,requestDb119,executeFavoriteProjection};').toString('base64'));
+const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {withAuthCacheV58,panelSource267,withPanelCacheV48,requestDb119,executeFavoriteProjection};').toString('base64'));
 const worker=w.default,{GldPublicCache119,PrivateDaily195}=w;
 
 const rows=new Map(),values=new Map(),calls=[];
@@ -195,6 +195,30 @@ try{
   const raw={get:forbidden,getVersioned:forbidden,queryEqual:forbidden,patch:async(c,id,patch)=>{writes.push([c,id]);return {...record,...patch};}};
   const report={operations:{}};
   const db=w.withPanelCacheV48(w.requestDb119(w.panelSource267(raw,authority),report),{},report);
+  const port=w.panelSource267({...raw,listCollection:forbidden,listPage102:forbidden,getVersionedMany:forbidden},{
+   ...authority,get:async()=>null,listCollection:async()=>[],listPage102:async()=>{throw Object.assign(Error(),{status:503});},getVersionedMany:async()=>[],
+   queryEqual:async()=>[]
+  });
+  assert.equal(await port.get('suscriptor_identidades','provider-1'),null);
+  assert.deepEqual(await port.listCollection('suscriptores'),[]);
+  assert.deepEqual(await port.getVersionedMany('sin_indice',[]),[]);
+  await assert.rejects(port.listPage102('sin_indice'),e=>e.status===503);
+  const kv=new Map(),authEnv={SERVER_SECRET:'fixture',GLD_CACHE_KV:{get:async k=>kv.get(k),put:async(k,v)=>kv.set(k,v)},__gldRequestReport119:report};
+  const user={id:'U',mail:'u@test.invalid',clave:'fixture-password',activo:true};
+  let repairs=0,authRevision="2026-12-01T00:00:00Z";
+  const auth=()=>w.withAuthCacheV58({...port,getVersioned:async()=>({doc:{mail:user.mail},updateTime:authRevision}),queryEqual:async(c,f,v)=>v===user.mail?[{id:'U',mail:v}]:[],recoverCredential267:async id=>{
+   assert.equal(id,'U');repairs++;report.source_versions119={'suscriptores/U':'2026-12-01T00:00:00Z'};return user;
+  }},authEnv);
+  assert.equal(await auth().loginAccount('other@test.invalid','invalid'),null);
+  assert.equal(await auth().loginAccount(user.mail,'wrong'),null);
+  const verified=auth();
+  assert.equal((await verified.loginAccount(user.mail,user.clave)).id,'U');
+  assert.equal((await verified.credentialVersion('U')).doc.clave,undefined);
+  await assert.rejects(auth().credentialVersion('U'),e=>e.status===503);
+  authRevision='2026-12-02T00:00:00Z';
+  await assert.rejects(verified.credentialVersion('U'),e=>e.status===409);
+  assert.equal(repairs,1);
+  assert(!JSON.stringify([...kv]).includes(user.clave));
   const panel=db.panelReadDb();
   assert.deepEqual(await panel.queryEqual('empleos','owner_id','U',1),[record]);
   await assert.rejects(panel.queryEqual('sin_indice','id','U'),e=>e.status===503);
@@ -211,6 +235,11 @@ try{
   assert.equal(saved.dirty,false);
   favorites.db.subscriberFavorites=async()=>[{...row,suscriptor_id:'OTRA'}];
   await assert.rejects(w.executeFavoriteProjection(favorites),e=>e.status===503);
+  favorites.db.recoverFavorites=async ids=>{assert.deepEqual(ids,['F']);return [row];};
+  assert.deepEqual((await w.executeFavoriteProjection(favorites)).favoritos,[row]);
+  favorites.load=async()=>saved;
+  favorites.db.recoverFavorites=forbidden;
+  assert.deepEqual((await w.executeFavoriteProjection(favorites)).favoritos,[row]);
  }
  // 1. Rename existing Firestore doc `bucle_magnetico` on historical KV copy (no revisions yet) via savePrestacionesBatch234
  let res=await req('POST','/superadmin/catalogs/prestaciones',{
@@ -685,6 +714,20 @@ try{
  assert.equal(JSON.parse(values.get(priceKey)).revision,0);
  assert.equal((await req('GET','/superadmin/gh/fixed')).body.precios.revision,0);
  assert.deepEqual(calls.slice(absentBefore).filter(x=>x.c==='planes_precios').map(x=>x.op),['GET']);
+ env.GLD_PUBLIC_CACHE.failSql=statement=>statement.startsWith('INSERT INTO hosting_cut_files223');
+ try{
+  const failed=await req('POST','/superadmin/catalogs/prestaciones',{items:[{prestacion_id:'rampa_final',nombre:'Rampa final',icono:'',activo:true,grupo:'Accesibilidad',esperado:null}]});
+  assert.equal(failed.status,503,JSON.stringify(failed.body));
+ }finally{env.GLD_PUBLIC_CACHE.failSql=null;}
+ const pending=()=>sql.exec("SELECT part FROM gh_backup276 WHERE part='fixed' AND digest='publish'").length;
+ assert.equal(pending(),1);
+ const start=calls.length;
+ env.GLD_PUBLIC_CACHE.evict('city-book-shared-v1');
+ const replay=await commercialAction('resume-commercial276');
+ assert.equal(replay.ok,true,JSON.stringify(replay));
+ assert.equal(pending(),0);
+ assert((await req('GET','/catalogs/public/guide')).body.prestaciones.some(item=>item.prestacion_id==='rampa_final'));
+ assert.deepEqual(calls.slice(start),[]);
  console.log('PASS catálogos y avisos: recuperación puntual por ID sin listados, 0 lecturas ordinarias en altas/modificaciones/bajas, copia privada GH inmediata, control de drift, CAS 409 sin bloqueo, respuesta perdida protegida y concurrencia real.');
 }finally{
  globalThis.fetch=originalFetch;

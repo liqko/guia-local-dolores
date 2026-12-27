@@ -1,6 +1,6 @@
 ## 26/12/2026 — Estado operativo vigente · arquitectura de paneles en revisión
 
-**Producción sigue en 276.** Se comprobó el encabezado de login en Cloudflare. Base main 58e169a5, Worker 2e18bfcbb28b89ae7c606b3bfba2a21db64c2543. Candidato 277 en la rama arquitectura-paneles-277, Worker 74c6cd0f7333c4ad0fa1e3a2ad47d09dd29c2935. Sin integración, instalación, cambios de cron ni modificaciones productivas. La instrucción vigente excluye activar el emisor, recuperar los topes descartados o intervenir sobre #170.
+**Producción sigue en 276.** Se comprobó el encabezado de login en Cloudflare. Base main 58e169a5, Worker 2e18bfcbb28b89ae7c606b3bfba2a21db64c2543. Candidato 277 en la rama arquitectura-paneles-277, Worker 07bdb8f1f17141a8d23da0b33234287e4daa03f3. Sin integración, instalación, cambios de cron ni modificaciones productivas. La instrucción vigente excluye activar el emisor, recuperar los topes descartados o intervenir sobre #170.
 
 **Cambios del candidato.** Paneles de publicaciones y soporte consultan el actor privado. Preferencias territoriales toman la revisión de la cuenta. Una ficha sin perfil en KV puede consultar el directorio privado por ID. Favoritos coteja la pertenencia antes de recuperar datos. Los catálogos concilian revisiones ausentes por ID en lotes de hasta 100. Prestaciones elimina documentos existentes y evita reenviar filas ocultas. La confirmación comercial reutiliza el archivo de Cloudflare y conserva el corte territorial.
 
@@ -9,7 +9,23 @@
 **PR #189 en borrador.** La baja propia conserva el comprobante mínimo en el cursor privado para reintentar la retirada tras una interrupción. Pasaron los dos ensayos de baja y la integración de Eventos con cortes simulados dentro del mismo mes. Pendiente la revisión integral del PR.
 **Consumo.** Observabilidad del 276 entre 25/12 20:00 y 26/12 20:00 UTC, con worker_version 276 y presencia de consumption.firestore.read_calls. Siete rutas y 19 eventos, suma de lecturas igual a cero. Cinco eventos de suscriptores, cinco de publicación confirmada, tres de robots, tres de raíz y uno cada uno de términos, Guía pública y tablero de administración. No se extrapola a otras acciones. En los ensayos de catálogo una revisión histórica ausente exige una recuperación por ID. La publicación inmediata añade trabajo SQL al modificar un catálogo y retira la preparación del corte. Falta demostrar el balance económico real.
 
-**Pendiente antes de integrar.** Resolver el ingreso sin verificador en KV y la validación federada sin perder prueba de identidad. Comprobar que todas las rutas ordinarias ajenas a las colecciones cubiertas por panelSource267 queden libres de accesos al origen. Conciliar favoritos históricos cuando faltan tanto el paquete como los datos de presentación y verificar la recuperación tras una interrupción entre copias privadas y archivo público. Verificar permisos, bajas y concurrencia en el conjunto completo. Faltan doble control técnico, comparación económica y comprobación productiva autorizada de los tres paneles. No aprobar ni publicar parcialmente.
+**Continuidad del PR #189 desde d525fe6a.** El puerto de paneles delega las lecturas individuales, por lote y listados en la autoridad privada. El guardado de Guía y su recuperación omiten la migración general del actor. En el ensayo de roles desaparecieron tres listados al guardar la ficha. El índice privado de identidades conserva el tipo y proveedor de la reserva. La vinculación coteja la revisión de la contraseña comprobada con la de la cuenta y utiliza esa precondición al escribir. Si falta el verificador se exige una coincidencia única en Cloudflare antes de recuperar por ID. Un favorito sin presentación se recupera por ID tras comprobar pertenencia y se guarda en el paquete existente. La publicación pendiente comparte la fila del respaldo fijo y la alarma de recuperación existente.
+
+**Controles afectados, sólo simulación.** Acceso y suscriptores 82/82, tres pruebas específicas de federación tras endurecer el cotejo, ficha persistente, roles, baja interrumpida, catálogos con fallo SQL y reinicio, recuperación de favoritos, intento con revisión de cuenta modificada y editor sin diagnósticos. Sin acceso directo a Firestore. Los ensayos de alta y recuperación no acreditan que todas las cuentas históricas tengan verificador.
+
+**Comparación de contadores HTTP.** Se emparejaron en orden método, ruta, acción y estado de los registros locales existentes con los nuevos. Se excluyeron solicitudes añadidas. Las referencias 277 son ensayos previos del candidato y no constituyen una medición del 276. Se sumaron las operaciones observadas de los actores. Pueden incluir trabajo interno de una misma acción.
+
+| Ensayo y referencia | Respuestas | Lecturas Firestore antes → ahora | Llamadas a actores | Filas leídas | Filas escritas |
+|---|---:|---:|---:|---:|---:|
+| Catálogos 276 | 81 | 7 → 7 | 163 → 163 | 316 → 338 | 351 → 400 |
+| Catálogos 277 | 83 | 7 → 7 | 165 → 165 | 342 → 342 | 400 → 400 |
+| Ficha persistente 277 | 62 | 5 → 5 | 413 → 414 | 742 → 744 | 534 → 534 |
+| Roles 277 | 21 | 5 → 2 | 75 → 77 | 121 → 120 | 33 → 22 |
+| Baja interrumpida 277 | 13 | 5 → 3 | 81 → 84 | 126 → 132 | 46 → 46 |
+
+Las escrituras y bajas de Firestore y las llamadas GET, PUT y DELETE de KV se mantuvieron en cada comparación. Las lecturas incluyen recuperaciones y avisos. En roles quedan dos ingresos sin verificador, cada uno con una recuperación individual. En catálogos faltan los ahorros del corte diferido sobre la misma carga. Las filas del simulador no son unidades facturadas. No se suman las dos referencias de catálogos.
+
+**Pendiente antes de integrar.** Falta acreditar cobertura de credenciales e identidades históricas, comportamiento transversal en los tres paneles y doble control técnico. No se demuestra neutralidad económica sin carga representativa, cortes, alarmas, CPU, duración de actores, almacenamiento, tráfico, Hosting y cuotas facturadas. La versión candidata no está instalada. La comprobación productiva queda pendiente. Mantener el borrador sin integración ni publicación.
 
 ## 24/12/2026 — PR #188 · estado operativo vigente posterior a Hosting (14:46 ART)
 
