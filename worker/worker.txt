@@ -2448,11 +2448,11 @@ async function getGuideCity({ cache, cityId }) {
 function projectInterestLocations277(cards,city){
  const rows=new Map();
  for(const card of cards||[]){
-  if(!card||!publicAllowed(card)||!gldPublicacionAdmisible206(card)||adultFlag(card.contenido_adulto)||!ids3(card.categoria_ids||card.categoria_id).includes('CAT023'))continue;
+  if(!card||card.bloqueado18||card.revision_definitiva||!publicAllowed(card)||!gldPublicacionAdmisible206(card)||adultFlag(card.contenido_adulto)||!ids3(card.categoria_ids||card.categoria_id).includes('CAT023'))continue;
   const aid=String(card.id||card.anunciante_id||'').trim(),name=String(card.nombre||'').trim();
   if(!aid||!name)continue;
   for(const site of (Array.isArray(card.sedes)?card.sedes:[])){
-   if(!site||!active3(site)||!active(site.estado)||String(site.ciudad_id||card.ciudad_id||'')!==city)continue;
+   if(!site||site.bloqueado18||site.revision_definitiva||adultFlag(site.contenido_adulto)||!gldPublicacionAdmisible206(site)||!active3(site)||!active(site.estado)||String(site.ciudad_id||card.ciudad_id||'')!==city)continue;
    const sid=String(site.sede_id||site.id||'').trim();
    if(!sid)continue;
    const id='PI:'+sid,siteName=String(site.nombre_sede||'').trim();
@@ -2475,6 +2475,22 @@ async function resolveInterestLocation277(cache,city,id,memo=new Map()){
  return (await memo.get(city)).find(row=>row.lugar_id===id)||null;
 }
 
+// Lectura operativa mínima, exclusivamente para formularios autenticados.
+// La edición pública se sigue resolviendo en routeCityDistribution232.
+/** @param {Pick<GLDCachePort228,'get'>} cache @param {string} city */
+async function interestPacketFromCache277(cache,city){
+ const packet=await cache.get(guideCityKey(city));
+ return {puntos_interes_preparados:!!packet&&Array.isArray(packet.anunciantes),puntos_interes:projectInterestLocations277(packet?.anunciantes,city)};
+}
+/** @param {GLDPrivateRoute231 & {report:GLDReport228}} ctx */
+async function routeInterestPanel277({url,request,env,cache,report}){
+ const city=String(url.searchParams.get('ciudad_id')||'').trim(),aid=String(url.searchParams.get('advertiserId')||'').trim(),module=String(url.searchParams.get('modulo')||'');
+ if(!city||city.length>160||city==='VIRTUAL'||!aid||!['eventos','eventos_free','actividades'].includes(module))return json({success:false,message:'Solicitud de lugares inválida.'},400);
+ const auth=await requirePanel(env,request,aid,module);
+ if(auth.response)return auth.response;
+ report.source='prepared-interest-locations';
+ return json({success:true,ciudad_id:city,...await interestPacketFromCache277(cache,city)},200,{'Cache-Control':'private, no-store'});
+}
 // reconstruccion/worker/modules/guide.js
 /** @param {{url:URL,cache:GLDCachePort228,at?:number}} options */
 async function guidePublic({ url, cache, at = undefined }) {
@@ -2484,12 +2500,8 @@ async function guidePublic({ url, cache, at = undefined }) {
   const all = Array.isArray(out2.anunciantes) ? out2.anunciantes : [];
   // En el corte, la vigencia se evalúa al instante del corte sin leer Firestore.
   const rows = at === undefined ? all : all.filter((/** @type {GLDRecord228} */ card) => guideCardVisible155(card, at));
-  const interestOnly=url.searchParams.get('vista')==='puntos-interes';
-  const interestRequested=interestOnly||url.searchParams.get('puntos_interes')==='1';
-  const interest=interestRequested?{puntos_interes_preparados:!out2.cold,puntos_interes:projectInterestLocations277(rows,cityId)}:{};
-  if(interestOnly)return publicJson({success:true,ciudad_id:cityId,...interest});
-  if(url.searchParams.get('compact')==='1'){const {anunciantes,...meta}=out2;return publicJson({...meta,...interest,results:rows});}
-  return publicJson({ ...out2, ...interest, results: rows, data: rows });
+  if(url.searchParams.get('compact')==='1'){const {anunciantes,...meta}=out2;return publicJson({...meta,results:rows});}
+  return publicJson({ ...out2, results: rows, data: rows });
 }
 
 // reconstruccion/worker/core/promos-read-model.js
@@ -17435,6 +17447,7 @@ async function routeCityDistribution232(ctx,read=fetch,load){
  if(name==='events')return json({...edition,events:safe,data:safe,ciudad_id:city},200,headers);
  const commercial=/** @type {{commercial?:{cutoff:number,revision:string,data?:GLDRecord228}|null}} */ (stored).commercial;
  const extra=catalogKnown!==null?{confirmedCutoff:checkpoint.cutoff,stale:stored.stale===true,commercial:commercial?.cutoff===checkpoint.cutoff?commercial:null}:{};
+ if(name==='guide'&&visibility==='puntos-interes')return json({success:true,ciudad_id:city,puntos_interes_preparados:true,puntos_interes:projectInterestLocations277(safe,city)},200,headers);
  if(name==='guide'&&query.get('compact')!=='1')return json({...edition,results:safe,data:safe,anunciantes:safe,ciudad_id:city,...extra},200,headers);
  return json({...edition,[spec.field]:safe,ciudad_id:city,...extra},200,headers);
 }
@@ -23620,7 +23633,8 @@ var app_main_v35_default = {
     report.internal276=!!(env.__gldGuideActor132||env.__gldBusinessActor143);
     const endpoint=new URL(request.url);
     const visibilityBatch=request.method==='GET'&&report.path==='/guide'&&endpoint.searchParams.get('vista')==='visibilidad-lote';
-    const distributionRead=Number(WORKER_VERSION)>=232&&request.method==='GET'&&
+    const interestPanelRead=request.method==='GET'&&endpoint.pathname==='/catalogs/panel/interest-locations';
+    const distributionRead=interestPanelRead||Number(WORKER_VERSION)>=232&&request.method==='GET'&&
       (Boolean(cityDistributionModule232(clean(endpoint.pathname),endpoint.searchParams))||['/publication/confirmed','/catalogs/public/guide','/superadmin/ephemerides/upcoming'].includes(clean(endpoint.pathname)));
     if(!distributionRead&&execution?.waitUntil&&!env.__gldGuideActor132&&!env.__gldBusinessActor143)commerceMigrationKick209(request,env,execution);
     const completeEdition=distributionRead&&endpoint.pathname==='/publication/confirmed'&&endpoint.searchParams.has('ciudad_id');
@@ -23663,6 +23677,7 @@ var app_main_v35_default = {
       if(Number(WORKER_VERSION)>=232&&request.method==='GET'&&['/territory/public','/empleo/catalogo'].includes(path))return await traced(await publishedTerritory232(path,env));
       if(Number(WORKER_VERSION)>=232&&path==='/catalogs/public/guide'&&request.method==='GET')return await traced(await confirmedCommercialCatalog232(env,restoreApprovedCommercial232));
       if(Number(WORKER_VERSION)>=232&&path==='/publication/confirmed'&&request.method==='GET')return await traced(await (url.searchParams.has('ciudad_id')?confirmedCityCopy232(env,url.searchParams.get('ciudad_id')||'',report,url.searchParams.get('known'),Number(url.searchParams.get('from')),url.searchParams.get('catalog_known')):confirmedCityIndex232(env)));
+      if(interestPanelRead)return await traced(await routeInterestPanel277({url,request,env,cache:createCache(env),report}));
       const source=roleSourceDb192(observeDbV41(createDb(env),report),env);
       const action=await observationActionV43(request,url,report);
       if(action)report.action=action;
