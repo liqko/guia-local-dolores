@@ -2786,6 +2786,47 @@ function toggleExternalPartnerFields(i){
   wrap.classList.toggle('open', sel.value === EVENT_PARTNER_OTHER_VALUE);
 }
 
+// PI: una proyección compartida por los selectores; la sede sigue siendo la fuente.
+// Los módulos comparten la carga de la ciudad y nunca consultan Firestore.
+const interestCityCache277=new Map();
+function interestId277(row){return String(row?.lugar_id||row?.id||'').startsWith('PI:');}
+function interestPacket277(data){
+  if(!Object.hasOwn(data||{},'puntos_interes_preparados'))throw new Error('La generación automática de Puntos de interés requiere el Worker actualizado.');
+  if(data.puntos_interes_preparados!==true)return {ready:false,rows:[]};
+  if(!Array.isArray(data.puntos_interes))throw new Error('La copia de Puntos de interés es inválida.');
+  return {ready:true,rows:data.puntos_interes};
+}
+function mergeInterestRows277(base,city,packet){
+  const rows=(base||[]).filter(o=>String(o.ciudad_id||'')!==city||!interestId277(o));
+  if(packet.ready){
+    const seen=new Set();
+    for(const row of packet.rows||[]){
+      const id=String(row.lugar_id||'');
+      if(!interestId277(row)||!id||seen.has(id)||String(row.ciudad_id||'')!==city)continue;
+      seen.add(id);rows.push(row);
+    }
+  }
+  return rows;
+}
+async function loadInterestCity277(city){
+  if(!city||city==='VIRTUAL')return {ready:true,rows:[]};
+  if(!interestCityCache277.has(city)){
+    const pending=(async()=>{
+      const url=new URL(WORKER_ORIGIN+'/guide');
+      url.searchParams.set('ciudad_id',city);url.searchParams.set('vista','puntos-interes');
+      const response=await fetch(url.toString(),{mode:'cors'});
+      if(!response.ok)throw new Error('No se pudieron cargar los Puntos de interés.');
+      return interestPacket277(await response.json());
+    })();
+    interestCityCache277.set(city,pending);
+    pending.catch(()=>{if(interestCityCache277.get(city)===pending)interestCityCache277.delete(city);});
+  }
+  return interestCityCache277.get(city);
+}
+function resetInterestCache277(){
+  interestCityCache277.clear();eventPartnerCityCache_.clear();eventPartnerAllPromise_=null;
+}
+
 const eventPartnerCityCache_ = new Map();
 function eventPartnerEligible_(p){
   return [1,2,4,5,6].includes(Number(p.nivel));
@@ -2794,11 +2835,12 @@ async function eventPartnerCityRows_(cityId){
   if(!eventPartnerCityCache_.has(cityId)){
     const pending=(async()=>{
       const url=new URL(WORKER_ORIGIN+'/guide');
-      url.searchParams.set('ciudad_id',cityId);
+      url.searchParams.set('ciudad_id',cityId);url.searchParams.set('puntos_interes','1');
       const response=await fetch(url.toString(),{mode:'cors'});
       if(!response.ok) throw new Error('No se pudo cargar la lista de partners.');
       const data=await response.json();
       if(data.success===false) throw new Error(data.message||'No se pudo cargar la lista de partners.');
+      interestCityCache277.set(cityId,Promise.resolve(interestPacket277(data)));
       return (data.anunciantes||data.results||[]).filter(eventPartnerEligible_);
     })().catch(error=>{eventPartnerCityCache_.delete(cityId);throw error;});
     eventPartnerCityCache_.set(cityId,pending);
@@ -3013,6 +3055,12 @@ async function setEventPlaceSelection(evento){
   else if(lugarId) key = 'lugar:' + lugarId;
 
   await loadEventPlacesForCity(ciudadId, key);
+  // Referencia retirada: sólo conservar la selección de un evento existente, no ofrecerla para altas.
+  if(interestId277(evento)&&editingEventId&&key&&!evLists.lugares.some(o=>o.key===key)){
+    const label=String(evento.lugar||evento.lugar_texto||lugarId);
+    evLists.lugares.push({key,tipo:'lugar',lugar_id:lugarId,sede_id:'',ciudad_id:ciudadId,lugar:label,nombre_visible:label,direccion:String(evento.direccion||''),llegar:String(evento.llegar||evento.maps||'')});
+    refreshEventPlacesByCity(key);
+  }
 
   if(!key){
     const lugarTexto = String((evento && evento.lugar) || '').trim().toLowerCase();
@@ -3105,6 +3153,10 @@ async function loadEventosPanelData(){
     eventScopeAdvertiserCity145=String(data.advertiser?.ciudad_id||data.advertiser?.ciudad_ids?.[0]||sesion?.ciudad_id||'').trim();
     eventScopeRender145('ev');eventScopeRender145('evf');
     evLists.partners=await eventPartnerAllRows_();
+    // Los partners ya cargaron estas mismas ciudades: no se repite ninguna solicitud.
+    for(const city of catalog.ciudades){
+      const id=String(city.ciudad_id||'');if(id)catalog.lugares=mergeInterestRows277(catalog.lugares,id,await loadInterestCity277(id));
+    }
 
     evLists.lugaresTodos=catalog.lugares.map(o=>{
       const tipo=String(o.tipo || '').trim();
@@ -3402,10 +3454,10 @@ function actividadesSedeLabel_(s){
   return address&&!name.toLowerCase().includes(address.toLowerCase())?name+' · '+address:name;
 }
 
-function actividadesLugarOptions_(tipo,ciudadId,selected=''){
+function actividadesLugarOptions_(tipo,ciudadId,selected='',listedRows=null){
   const rows = tipo==='SEDE'
     ? (actividadesState.sedes||[]).filter(x=>!ciudadId || String(x.ciudad_id||'')===ciudadId)
-    : (actividadesState.lugares||[]).filter(x=>!ciudadId || String(x.ciudad_id||'')===ciudadId);
+    : (listedRows||actividadesState.lugares||[]).filter(x=>!ciudadId || String(x.ciudad_id||'')===ciudadId);
 
   const valueKey=tipo==='SEDE'?'sede_id':'lugar_id';
   const labelKey=tipo==='SEDE'?'nombre_sede':'nombre';
@@ -3495,7 +3547,28 @@ function actividadesCrearHorarioCard_(h={}){
       const ayuda=t==='LUGAR'
         ? '<div class="small-muted" style="margin-bottom:6px">Elegí un espacio ya cargado en Guía Local.</div>'
         : '';
-      lugarWrap.innerHTML=`<label><strong>${label}</strong></label>${ayuda}<select class="act-h-lugar" aria-required="true">${actividadesLugarOptions_(t,cid,selectedLugar)}</select>`;
+      const state=actividadesState;
+      const saved=t==='LUGAR'&&!!h.actividad_horario_id&&interestId277(h)&&String(h.lugar_id)===selectedLugar&&String(h.ciudad_id)===cid?h:null;
+      const initial=t==='LUGAR'?(state.lugares||[]).filter(o=>!interestId277(o)):null;
+      if(saved)initial.push({lugar_id:saved.lugar_id,ciudad_id:cid,nombre:saved.lugar_texto||saved.lugar_id,direccion:saved.direccion||'',maps:saved.maps||''});
+      lugarWrap.innerHTML=`<label><strong>${label}</strong></label>${ayuda}<select class="act-h-lugar" aria-required="true">${actividadesLugarOptions_(t,cid,selectedLugar,initial)}</select>`;
+      const select=lugarWrap.querySelector('.act-h-lugar');
+      if(saved)select.__historicalPlace277=saved;
+      if(t==='LUGAR'&&cid&&cid!=='VIRTUAL'){
+        select.disabled=true;
+        loadInterestCity277(cid).then(packet=>{
+          if(state!==actividadesState||lugarWrap.querySelector('.act-h-lugar')!==select)return;
+          state.lugares=mergeInterestRows277(state.lugares,cid,packet);
+          const rows=[...state.lugares];
+          if(saved&&!rows.some(o=>String(o.lugar_id)===selectedLugar&&String(o.ciudad_id)===cid))rows.push({lugar_id:saved.lugar_id,ciudad_id:cid,nombre:saved.lugar_texto||saved.lugar_id,direccion:saved.direccion||'',maps:saved.maps||''});
+          select.innerHTML=actividadesLugarOptions_(t,cid,selectedLugar,rows);
+          select.disabled=false;gldRefreshSearchableSelect_(select);
+          if(!packet.ready)setMsg('actividades-msg','err','La copia de Puntos de interés de esta ciudad todavía no está preparada.');
+        }).catch(error=>{
+          if(state!==actividadesState||lugarWrap.querySelector('.act-h-lugar')!==select)return;
+          select.disabled=false;setMsg('actividades-msg','err',error.message||String(error));
+        });
+      }
       return;
     }
 
@@ -3888,8 +3961,9 @@ function actividadesHorarioPayload_(card,index){
       if(src){ out.direccion=src.direccion||''; out.maps=src.maps||''; }
     }else{
       out.lugar_id=value;
-      const src=(actividadesState.lugares||[]).find(x=>String(x.lugar_id||'')===value);
-      if(src){ out.direccion=src.direccion||''; out.maps=src.maps||''; }
+      const historical=sel?.__historicalPlace277;
+      const src=historical&&String(historical.lugar_id)===value?historical:(actividadesState.lugares||[]).find(x=>String(x.lugar_id||'')===value&&String(x.ciudad_id||'')===ciudad_id);
+      if(src){ out.direccion=src.direccion||''; out.maps=src.maps||'';if(historical===src&&Object.hasOwn(src,'lugar_texto'))out.lugar_texto=src.lugar_texto; }
     }
   }else{
     out.lugar_texto=String(card.querySelector('.act-h-lugar-texto')?.value||'').trim();
@@ -6780,6 +6854,7 @@ function eventProgramacionGeneralPlace_(){
 function eventProgramacionCard_(row,index){
   const data=eventProgramacionNormalize_(row);
   const selectedKey=eventProgramacionKeyFromRow_(data);
+  const historical=!!(editingEventId&&interestId277(data)&&selectedKey&&!eventProgramacionLugarByKey_(selectedKey));
   const card=document.createElement('div');
   card.className='ev-programacion-card';
   card.innerHTML=`
@@ -6805,7 +6880,9 @@ function eventProgramacionCard_(row,index){
   const city=card.querySelector('.evp-ciudad');
   const place=card.querySelector('.evp-lugar');
   const address=card.querySelector('.evp-address');
+  if(historical){const label=data.lugar_texto||data.lugar_id;place.add(new Option(label,selectedKey,true,true));card.__historicalPlace277={...data,tipo:'lugar',nombre_visible:label,key:selectedKey};}
   city.addEventListener('change',()=>{
+    delete card.__historicalPlace277;
     place.innerHTML=eventProgramacionLugarOptions_(city.value,'');
     if(city.value===EVENT_VIRTUAL_CITY)place.value=EVENT_VIRTUAL_PLACE;
     address.textContent='';
@@ -6848,7 +6925,7 @@ function readEventProgramacionFromUI_(){
   return Array.from(document.querySelectorAll('#ev-programacion-list .ev-programacion-card')).map((card,index)=>{
     const city=String(card.querySelector('.evp-ciudad')?.value||'').trim();
     const key=String(card.querySelector('.evp-lugar')?.value||'').trim();
-    const place=eventProgramacionLugarByKey_(key);
+    const place=eventProgramacionLugarByKey_(key)||(card.__historicalPlace277?.key===key?card.__historicalPlace277:null);
     return {
       fecha:String(card.querySelector('.evp-fecha')?.value||'').trim(),
       hora_desde:String(card.querySelector('.evp-hora-desde')?.value||'').trim(),
@@ -7440,7 +7517,8 @@ function selectedFreePlace_(){
   if(eventModeValue_('evf')==='VIRTUAL')return eventVirtualPlace_();
   const key=String(document.getElementById('evf-lugar')?.value||'').trim();
   const city=String(document.getElementById('evf-ciudad')?.value||'').trim();
-  return evFreePlacesAll.find(o=>o.key===key && o.ciudad_id===city) || null;
+  const historical=document.getElementById('evf-lugar')?.__historicalPlace277;
+  return evFreePlacesAll.find(o=>o.key===key && o.ciudad_id===city)||(historical?.key===key&&historical.ciudad_id===city?historical:null);
 }
 function syncFreePlaceAddress_(){
   const field=document.getElementById('evf-direccion');
@@ -7449,13 +7527,29 @@ function syncFreePlaceAddress_(){
   field.value=place ? place.direccion : '';
   field.readOnly=!!place && !!place.direccion;
 }
-function refreshFreeEventPlaces_(preferredName='',preferredKey=''){
+async function refreshFreeEventPlaces_(preferredName='',preferredKey='',historical=null){
   const sel=document.getElementById('evf-lugar');
   const city=document.getElementById('evf-ciudad');
   if(!sel) return;
 
   const ciudadId=String(city?.value||'').trim();
   const currentName=String(preferredName||'').trim();
+  const loadId=(sel.__interestLoad277||0)+1;sel.__interestLoad277=loadId;
+  if(ciudadId&&ciudadId!=='VIRTUAL'){
+    sel.innerHTML='<option value="">Cargando lugares...</option>';gldRefreshSearchableSelect_(sel);
+    try{
+      const packet=await loadInterestCity277(ciudadId);
+      if(sel.__interestLoad277!==loadId||String(city?.value||'').trim()!==ciudadId)return;
+      evFreePlacesAll=mergeInterestRows277(evFreePlacesAll,ciudadId,{...packet,rows:normalizeFreePlaces_(packet.rows)});
+      if(!packet.ready)setMsg('eventos-free-msg','err','La copia de Puntos de interés de esta ciudad todavía no está preparada.');
+    }catch(error){
+      if(sel.__interestLoad277!==loadId)return;
+      evFreePlacesAll=mergeInterestRows277(evFreePlacesAll,ciudadId,{ready:false,rows:[]});
+      setMsg('eventos-free-msg','err',error.message||String(error));
+    }
+  }
+  if(sel.__interestLoad277!==loadId)return;
+  delete sel.__historicalPlace277;
   sel.innerHTML=ciudadId
     ? '<option value="">Seleccioná un lugar</option>'
     : '<option value="">Primero seleccioná una ciudad</option>';
@@ -7488,6 +7582,9 @@ function refreshFreeEventPlaces_(preferredName='',preferredKey=''){
       sel.value=exact.value;
       const otherInput=document.getElementById('evf-lugar-otro');
       if(otherInput) otherInput.value='';
+    }else if(ciudadId&&historical&&interestId277(historical)&&preferredKey){
+      const row={key:preferredKey,ciudad_id:ciudadId,nombre:currentName,tipo_lugar:'LUGAR',sede_id:'',lugar_id:String(historical.lugar_id),direccion:String(historical.direccion||''),maps:String(historical.maps||historical.llegar||'')};
+      sel.__historicalPlace277=row;sel.add(new Option(currentName,preferredKey,true,true));
     }else if(ciudadId){
       sel.value=EVENT_FREE_OTHER_PLACE;
       const otherInput=document.getElementById('evf-lugar-otro');
@@ -7499,7 +7596,7 @@ function refreshFreeEventPlaces_(preferredName='',preferredKey=''){
   gldRefreshSearchableSelect_(sel);
 }
 
-function fillFreeEventCatalogs_(data){
+async function fillFreeEventCatalogs_(data){
   const cats=Array.isArray(data && data.categorias) ? data.categorias : [];
   const cities=Array.isArray(data && data.ciudades) ? data.ciudades : [];
   evFreePlacesAll=normalizeFreePlaces_(data && data.lugares);
@@ -7520,7 +7617,7 @@ function fillFreeEventCatalogs_(data){
     if(current && Array.from(citySel.options).some(o=>o.value===current)) citySel.value=current;
   }
 
-  refreshFreeEventPlaces_('');
+  await refreshFreeEventPlaces_('');
   toggleFreeOtherFields_();
   gldRefreshAllSearchableSelects_();
 }
@@ -7707,7 +7804,7 @@ function renderFreeEvents_(events){
         setCategoryValues_('evf-categoria','evf-categoria-otra',found.categoria||'');
         eventModeLoad_('evf',found);
         document.getElementById('evf-ciudad').value=found.ciudad_id||'';
-        refreshFreeEventPlaces_(found.lugar||'',found.sede_id ? 'sede:'+found.sede_id : (found.lugar_id ? 'lugar:'+found.lugar_id : ''));
+        await refreshFreeEventPlaces_(found.lugar||found.lugar_id||'',found.sede_id ? 'sede:'+found.sede_id : (found.lugar_id ? 'lugar:'+found.lugar_id : ''),found);
         const address=document.getElementById('evf-direccion');
         if(address && !address.readOnly) address.value=String(found.direccion||'');
         toggleFreeOtherFields_();eventModeSync_('evf');
@@ -7804,7 +7901,7 @@ async function loadEventosFreePanelData(){
     evLists.ciudades=catalog.ciudades;
     eventScopeAdvertiserCity145=String(data.advertiser?.ciudad_id||data.advertiser?.ciudad_ids?.[0]||sesion?.ciudad_id||'').trim();
     eventScopeRender145('ev');eventScopeRender145('evf');
-    fillFreeEventCatalogs_(catalog);
+    await fillFreeEventCatalogs_(catalog);
 
     const events=Array.isArray(data.eventos_free)?data.eventos_free:[];
     window.__lastFreeEvents=events;
@@ -9524,6 +9621,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
 
     window.resetDashboardModuleRuntime = function(){
       Object.values(moduleRuntime).forEach(resetRuntimeState);
+      resetInterestCache277();
       evLists = { categorias:[], ciudades:[], lugaresPublicos:[], sedesEventos:[], lugares:[], lugaresTodos:[], partners:[] };
       promoState = { advertiser:null, sedes:[], ciudades:[], categorias:[], promos:[] };
       farmaState = { ciudades:[], farmacias:[], farmaciasTodas:[], ciclos:[], participantesTodos:[], ciclo:null, participantes:[] };
@@ -9730,6 +9828,7 @@ document.getElementById('promo-refresh')?.addEventListener('click',async()=>{
       }
 
       if(force && state.status==='loading' && state.promise) return state.promise;
+      if(force&&['eventos','eventos_free','actividades'].includes(key))resetInterestCache277();
 
       state.status='loading';
       setDashboardBusy(true,key);
