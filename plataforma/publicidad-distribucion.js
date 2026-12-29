@@ -147,7 +147,13 @@ function pubInternalDestination106(raw){
   }else{
    const images=(media.length?media:[{url:first}]).map(m=>safeUrl(m.url)).filter(Boolean);
    if(!images.length)return '';
-   content='<div class="banner-media" style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" style="flex:0 0 100%;width:100%;height:auto;object-fit:contain;scroll-snap-align:start">').join('')+'</div>';
+   const imageHtml=url=>'<img src="'+(window.GLD_MEDIA?.imageAttr?window.GLD_MEDIA.imageAttr(url):esc(url))+'" alt="Publicidad" loading="lazy" '+(own?'draggable="false" ':'')+'style="flex:0 0 100%;'+(own?'min-width:0;':'')+'width:100%;height:auto;object-fit:contain;scroll-snap-align:start">';
+   const own=format==='CARRUSEL'&&images.length>1;
+   content='<div class="banner-media"'+(own?' data-gld-own-track tabindex="0" role="group" aria-label="Imágenes del carrusel propio"':'')+' style="width:min(100%,360px);max-width:100%;aspect-ratio:auto;height:auto;display:flex;'+(own?'justify-content:flex-start;align-items:center;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;':'')+'overflow-x:auto;scroll-snap-type:x mandatory">'+images.map(imageHtml).join('')+'</div>';
+   if(own){
+    const button=(dir,label,icon)=>'<button type="button" data-gld-own-step="'+dir+'" aria-label="'+label+'" '+(dir<0?'disabled ':'')+'style="min-width:44px;min-height:44px;cursor:pointer">'+icon+'</button>';
+    content='<div data-gld-own-carousel style="width:min(100%,360px);min-width:0;max-width:100%">'+content+'<div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-top:6px">'+button(-1,'Imagen anterior','&#10094;')+'<span data-gld-own-position aria-live="polite" aria-atomic="true">1 / '+images.length+'</span>'+button(1,'Imagen siguiente','&#10095;')+'</div></div>';
+   }
   }
   const ficha=b.cta_tipo==='FICHA_ANUNCIANTE'&&String(b.anunciante_id||'').trim();
   const linked=['EVENTO','ACTIVIDAD'].includes(b.cta_tipo)&&/^https:\/\/anunciantes-guialocal\.web\.app\/plataforma\/(?:eventos|actividades)\.html\?/.test(b.cta||'');
@@ -206,7 +212,34 @@ function pubInternalDestination106(raw){
   for(let i=0;i<groups;i++)html+=strip(pieces.slice(Math.floor(i*pieces.length/groups),Math.floor((i+1)*pieces.length/groups)),'Nivel 6',i);
   return html;
  }
+ function initOwnCarousels(){
+  document.querySelectorAll('[data-gld-own-carousel]').forEach(carousel=>{
+   if(carousel.dataset.wired)return;
+   const track=carousel.querySelector('[data-gld-own-track]'),prev=carousel.querySelector('[data-gld-own-step="-1"]'),next=carousel.querySelector('[data-gld-own-step="1"]'),position=carousel.querySelector('[data-gld-own-position]');
+   if(!track||!prev||!next||!position)return;
+   carousel.dataset.wired='1';
+   const count=track.children.length;
+   const current=()=>Math.max(0,Math.min(count-1,Math.round(track.scrollLeft/(track.clientWidth||1))));
+   const sync=()=>{
+    const i=current(),label=(i+1)+' / '+count;
+    if(position.textContent!==label)position.textContent=label;
+    prev.disabled=i===0;next.disabled=i===count-1;
+   };
+   const move=delta=>{
+    const i=Math.max(0,Math.min(count-1,current()+delta));
+    track.scrollTo({left:i*track.clientWidth,behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+   };
+   prev.addEventListener('click',()=>move(-1));next.addEventListener('click',()=>move(1));
+   track.addEventListener('scroll',sync,{passive:true});
+   track.addEventListener('keydown',e=>{
+    if(e.target!==track||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+    e.preventDefault();move(e.key==='ArrowLeft'?-1:1);
+   });
+   sync();
+  });
+ }
  function init(){
+  initOwnCarousels();
   document.querySelectorAll('video[data-gld-publicidad-native]').forEach(video=>{if(video.dataset.wired)return;video.dataset.wired='1';if(typeof IntersectionObserver!=='undefined')new IntersectionObserver(entries=>{for(const entry of entries)if(!entry.isIntersecting)video.pause();},{threshold:0.01}).observe(video);});
   document.querySelectorAll('[data-gld-publicidad-video]').forEach(frame=>{
    if(frame.dataset.wired)return;frame.dataset.wired='1';const src=frame.getAttribute('src');let seen=false;

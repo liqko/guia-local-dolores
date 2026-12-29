@@ -28,6 +28,7 @@ const appLink = (city,extra={}) => {
   for(const [k,v] of Object.entries(extra))if(v)u.searchParams.set(k,v);
   return u.href;
 };
+const seoStyles=":root{color-scheme:light dark;--gld-brand-yellow:#F1EE8D;--gld-brand-coral:#ED9E77;--gld-brand-aqua:#53A6A9;--bg:#eaf0ea;--surface:#fff;--ink:#263238;--muted:#465961;--link:#004d73;--border:#c6d0d3;--warm:#f5e1d4}\n@media(prefers-color-scheme:dark){:root{--bg:#111820;--surface:#202b35;--ink:#e6edf3;--muted:#b8c7d2;--link:#a8dcff;--border:#526778;--warm:#43342b}}\n*{box-sizing:border-box}body{font:16px/1.55 Manrope,\"Segoe UI\",Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0;overflow-wrap:anywhere}a{color:var(--link);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--link);outline-offset:3px}\n.seo-wrap{width:min(100%,980px);margin:auto;padding:0 16px}.seo-brand{background:var(--warm);border-bottom:4px solid var(--gld-brand-aqua)}.seo-brand .seo-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:12px}.seo-brand-link{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--link);font-size:1.2rem;font-weight:800}.seo-brand-link img{width:48px;height:48px;object-fit:contain}.seo-slogan{font-size:.88rem;color:var(--muted)}.seo-nav{display:flex;gap:12px;flex-wrap:wrap;font-size:.9rem}.seo-info,.seo-detalles{background:var(--surface);border:1px solid var(--border);border-radius:.75rem;padding:clamp(16px,3vw,28px);margin:16px 0;box-shadow:0 2px 6px #00000012}h1,h2,h3{line-height:1.25;color:var(--link)}h1{font-size:clamp(1.5rem,4vw,2rem);margin:0 0 12px}p{margin:.6rem 0}ul{padding-inline-start:1.25rem}li{margin:.5rem 0}.seo-cta{display:inline-flex;align-items:center;min-height:44px;border-radius:.6rem;background:var(--gld-brand-aqua);color:#10282c;font-weight:700;padding:9px 16px;text-decoration:none}.seo-list{list-style:none;padding:0;display:grid;gap:12px}.seo-list>li{border:1px solid var(--border);border-radius:.75rem;padding:14px;margin:0;background:var(--surface)}.seo-list>li>a{font-weight:750;display:block}.seo-contact{border-top:1px solid var(--border);margin:12px 0;padding-top:8px}.seo-contact p{margin:.25rem 0;white-space:pre-line}.seo-footer{padding-block:16px 24px;color:var(--muted);font-size:.9rem}.seo-footer a{font-weight:600}@media(max-width:480px){.seo-wrap{padding-inline:10px}.seo-brand .seo-wrap{align-items:flex-start}.seo-nav{width:100%}.seo-cta{width:100%;justify-content:center}}";
 const html = ({title,description,canonical,body,structured,destination}) => '<!doctype html>\n'+
   '<html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
   '<title>'+escapeHtml(title)+'</title><meta name="description" content="'+escapeHtml(description)+'">'+
@@ -36,11 +37,11 @@ const html = ({title,description,canonical,body,structured,destination}) => '<!d
   '<meta property="og:description" content="'+escapeHtml(description)+'">'+
   '<meta property="og:url" content="'+canonical+'">'+
   (structured?'<script type="application/ld+json">'+JSON.stringify(structured).replace(/</g,'\\u003c')+'</script>':'')+
-  '<style>body{font:16px/1.55 system-ui,sans-serif;color:#24343c;margin:0;padding:0}a{color:#006699}.seo-info{max-width:960px;margin:auto;padding:14px 22px}h1{line-height:1.2;margin:.4em 0}.seo-detalles{max-width:960px;margin:auto;padding:16px 22px}li{margin:.6rem 0}</style></head><body>'+
-  '<header class="seo-info"><a href="'+ORIGIN+'/">Guía Local</a></header><main><section class="seo-info"><h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p><p><a href="'+escapeHtml(destination)+'">Abrir Guía Local en pantalla completa</a></p></section>'+
-  '<section class="seo-detalles" aria-label="Información publicada">'+body+'</section>'+
-  '</main>'+
-  '<footer class="seo-info"><a href="'+escapeHtml(destination)+'">Continuar en Guía Local</a></footer></body></html>';
+  '<style>'+seoStyles+'</style></head><body>'+ 
+  '<header class="seo-brand"><div class="seo-wrap"><div><a class="seo-brand-link" href="'+ORIGIN+'/"><img src="/plataforma/assets/marca/logo-nuevo-ar.webp" alt="" width="48" height="48">Guía Local</a><div class="seo-slogan">Todo lo que ofrece la ciudad, en un solo lugar</div></div><nav class="seo-nav" aria-label="Navegación principal"><a href="'+ORIGIN+'/seo/">Todas las ciudades</a><a href="'+escapeHtml(destination)+'">Guía</a></nav></div></header>'+
+  '<main class="seo-wrap"><section class="seo-info"><h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p><p><a class="seo-cta" href="'+escapeHtml(destination)+'">Abrir en Guía Local</a></p></section>'+
+  '<section class="seo-detalles" aria-label="Información publicada">'+body+'</section></main>'+
+  '<footer class="seo-wrap seo-footer"><a href="'+escapeHtml(destination)+'">Continuar en Guía Local</a></footer></body></html>';
 // Un único documento de redirección para alias y módulos temporalmente vacíos.
 const redirectHtml=(title,target)=>'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>'+escapeHtml(title)+'</title><link rel="canonical" href="'+escapeHtml(target)+'"><meta http-equiv="refresh" content="0;url='+escapeHtml(target)+'"></head><body><p><a href="'+escapeHtml(target)+'">'+escapeHtml(title)+'</a></p></body></html>';
 const advertiserName=row=>String(row.nombre||row.titulo||row.nombre_sede||row.nombre_ref||'').trim();
@@ -113,9 +114,50 @@ const completeTags=(value,max)=>{
   }
   return unique(visible.split(/[;,|#]+/).map(v=>v.trim()));
 };
+// Sólo datos de las sedes de la copia pública y con autorización explícita de nivel.
+// En contacto único se reproduce la prioridad de Guía, sin publicar alternativas adicionales.
+const seoContact=(row,city,rule)=>{
+  const allowed=k=>classification.flag(rule[k])===true;
+  const permit=k=>classification.flag(rule[k])!==false;
+  const rawMax=rule.sedes_publicadas_max;
+  const max=rawMax===undefined||rawMax===null||rawMax===''?(Number(row.nivel)===3?1:0):Number(rawMax);
+  const source=Array.isArray(row.sedes)?row.sedes:[];
+  const limited=Number.isSafeInteger(max)&&max>0?source.slice(0,max):source;
+  const sedes=limited.filter(s=>String(s.ciudad_id||'')===String(city.ciudad_id));
+  const mode=rule.contacto_modo;
+  const single=mode==='direccion_o_alternativa'||(Number(row.nivel)===3&&mode!=='libre');
+  const val=(s,k)=>typeof s[k]==='string'?s[k].trim():'';
+  const rawContactMax=Number(rule.contactos_visibles_max);
+  const limit=Number.isSafeInteger(rawContactMax)&&rawContactMax>0?Math.min(rawContactMax,20):Infinity;
+  return sedes.map(s=>{
+    const fields=[];
+    const dir=val(s,'direccion');
+    // No usar el contacto global como sustituto: podría corresponder a otra sede.
+    if(single){
+      if(permit('direccion_habilitada')&&(dir||row.direccion)){
+        if(dir&&allowed('direccion_habilitada'))fields.push(['Dirección',dir]);
+      }else{
+        const order=['telefono','whatsapp','instagram','facebook','youtube','tiktok','linkedin','x'];
+        const available=k=>['telefono','whatsapp'].includes(k)?permit(k+'_habilitado'):Number(rule.redes_visibles_max??1)>0;
+        const candidate=k=>available(k)&&(val(s,k)||row[k]);
+        const chosen=order.find(k=>k===s.contacto_publico_elegido&&candidate(k))||order.find(candidate);
+        if(['telefono','whatsapp'].includes(chosen)&&allowed(chosen+'_habilitado')&&val(s,chosen))fields.push([chosen==='telefono'?'Teléfono':'WhatsApp',val(s,chosen)]);
+      }
+    }else{
+      let slots=0;
+      const add=(label,key,permission)=>{if(!permit(permission))return;const v=val(s,key);if(!v&&!row[key])return;if(slots++<limit&&v&&allowed(permission))fields.push([label,v]);};
+      add('Dirección','direccion','direccion_habilitada');
+      if(permit('direccion_habilitada')&&(dir||row.direccion)&&s.maps&&permit('mapa_habilitado')&&classification.flag(rule.contactos_enlace)!==false)slots++;
+      for(const [key,label] of [['telefono','Teléfono'],['whatsapp','WhatsApp']])for(const suffix of ['','2','3','4','5'])add(label,key+suffix,key+'_habilitado');
+    }
+    if(allowed('horarios_habilitados')&&val(s,'horarios_atencion'))fields.push(['Horarios de atención',val(s,'horarios_atencion')]);
+    return {name:val(s,'nombre_sede'),fields};
+  }).filter(x=>x.fields.length);
+};
+const contactHtml=contacts=>contacts.map(s=>'<div class="seo-contact">'+(s.name?'<strong>'+escapeHtml(s.name)+'</strong>':'')+s.fields.map(([label,value])=>'<p><strong>'+escapeHtml(label)+':</strong> '+escapeHtml(value)+'</p>').join('')+'</div>').join('');
 const commercialProjection=(row,city,catalog)=>{
   const rule=classification.findLevel(catalog?.niveles,row.nivel);
-  if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[]};
+  if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[],contacts:[]};
   const allowed=k=>classification.flag(rule[k])===true;
   const limits=classification.rules(rule,row.nivel);
   const description=allowed('descripcion_habilitada')?String(row.descripcion||'').slice(0,limits.descripcion_max).trim():'';
@@ -130,7 +172,7 @@ const commercialProjection=(row,city,catalog)=>{
     if((Array.isArray(s.acciones)?s.acciones:[]).some(a=>/accesib|accesible|movilidad reducida|silla de ruedas/i.test(String(a.nombre||a.descripcion||a.accion_id||''))))result.push(names.get('accesibilidad')||'Accesibilidad');
     return result;
   })):[];
-  return {description,tags,prestaciones};
+  return {description,tags,prestaciones,contacts:seoContact(row,city,rule)};
 };
 const commercialLabels=(row,dimensions)=>unique(dimensions.filter(d=>d.folder!=='productos-y-servicios'&&d.folder!=='prestaciones').flatMap(d=>d.values.get(row)||[]));
 const seoDimensions=[
@@ -215,13 +257,13 @@ const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
 const safeRows = (items,caption,base,projection,dimensions) => {
   if(!items.length)return '';
-  return '<ul>'+items.map(x=>{
+  return '<ul class="seo-list">'+items.map(x=>{
     const name=advertiserName(x)||caption;
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
     const visible=projection(x);
     const desc=unique([...commercialLabels(x,dimensions),visible.description,...visible.prestaciones]).join(' · ');
-    return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
+    return '<li>'+title+(desc?'<p>'+escapeHtml(desc)+'</p>':'')+contactHtml(visible.contacts)+'</li>';
   }).join('')+'</ul>';
 };
 // Indexar los mismos nombres, categorías y etiquetas que llegan del paquete público.
@@ -373,7 +415,8 @@ export async function generarSeoPublico(hostingDir,options={}){
           (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
           details.map(v=>'<p>'+escapeHtml(v)+'</p>').join('')+
           (visible.prestaciones.length?'<p>Prestaciones: '+escapeHtml(visible.prestaciones.join(' · '))+'</p>':'')+
-          '<p><a href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
+          contactHtml(visible.contacts)+
+          '<p><a class="seo-cta" href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
         await write(path+'/index.html',html({title,description,canonical,body,
           structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description,mainEntity:{'@type':'Thing',name,url:canonical,description}},destination}));
       }

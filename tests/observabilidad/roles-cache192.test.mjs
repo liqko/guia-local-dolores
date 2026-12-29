@@ -128,7 +128,21 @@ test('P4-0025: autoridad preparada de vínculos, más de 500, lectura sin Firest
  const result=await read({sid:'S624'});assert.equal(result.rows[0].activo,false);assert.equal(result.administration.A.nivel,6);assert.equal(result.administration.A.funcionalidades,'PROMOS');assert.equal(h.calls.length,calls);
  h.failCommit();await assert.rejects(h.sourceDb.patch('suscriptor_anunciante','R1',{activo:false}));
  const writes=h.writes.length;await assert.rejects(read({sid:'S1'}),e=>e.status===503);assert.equal(h.calls.length,calls);
+ h.restart();h.failDetailOnce();await assert.rejects(prepare(),/Interrupción de confirmación GH/);
+ assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
+ assert.deepEqual(JSON.parse(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get().value)[0].projection267.detailAids276,['A']);
+ await assert.rejects(read({sid:'S1'}),e=>e.status===503);
  h.restart();await prepare();assert.equal((await read({sid:'S1'})).rows[0].activo,false);assert.equal(h.writes.length,writes);assert.equal(h.calls.length,calls+1);
+ assert.equal(h.detailJobs.get('A').adminDetail,true);assert.deepEqual(h.detailCalls,['A','A']);
+ assert.equal(h.sql.prepare("SELECT value FROM gh_roles192_meta WHERE key='pending'").get(),undefined);
+ const repairStart=h.calls.length;
+ h.sql.prepare("DELETE FROM gh_roles192_rows WHERE collection='suscriptor_anunciante' AND id='R1'").run();
+ await assert.rejects(read({sid:'S1'}),e=>e.status===503);
+ assert.equal(h.calls.length,repairStart,'Una consulta normal no recupera permisos');
+ assert.equal((await prepare()).prepared,true);
+ assert.deepEqual(h.calls.slice(repairStart),[['get','suscriptor_anunciante','R1']]);
+ assert.equal((await read({sid:'S1'})).rows[0].activo,false,'La autoridad vigente no recupera el permiso revocado');
+ assert.equal(h.writes.length,writes);
  t.diagnostic(JSON.stringify({relations:625,source_reads_preparation:calls,source_reads_routine:0,recovery_reads:1,repeated_writes:0}));
 });
 
@@ -841,7 +855,7 @@ test('PR125: alta individual, recuperación y retiro de cada facultad, rechazo d
    if(area==='Farmacias'&&['crear','modificar','eliminar','activar','desactivar'].includes(verb)){
     h.rows.farmacias_ciclos??=new Map();
     h.rows.farmacias_ciclo_sedes??=new Map();
-    h.rows.anunciantes_sedes.set('S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city,activo:true});
+    h.seedPreparedRelation('anunciantes_sedes','S-'+city,{id:'S-'+city,sede_id:'S-'+city,ciudad_id:city,anunciante_id:'AN-BASE',nombre_sede:'Farmacia '+city,activo:true});
     if(verb==='crear'){
      const newId='CIC-NEW-'+city+'-'+Math.random().toString(36).slice(2,6);
      return {path:'/superadmin/farmacias',body:{action:'crear',ciudad_id:city,payload:{ciclo_id:newId,ciudad_id:city,fecha_inicio:'2027-02-01',hora_inicio:'08:00',duracion_horas:24,farmacias_por_turno:1,activo:true,participantes:[{sede_id:'S-'+city,orden:1,activo:true}]}},id:newId};
@@ -1676,8 +1690,8 @@ test('252: deniega catálogos aunque la sesión anterior incluya facultades y el
 test('250: Farmacias delegadas (alta, edición, desactivación, recuperación de inactivos) y consumo de consulta',async t=>{
  const h=setup(t);await worker.roleActor192(h.env,{kind:'prepare-authorization'});
  h.rows.farmacias_ciclos=new Map();h.rows.farmacias_ciclo_sedes=new Map();h.rows.anunciantes_sedes=new Map();
- h.rows.anunciantes_sedes.set('SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Centro',activo:true});
- h.rows.anunciantes_sedes.set('SEDE-F2',{id:'SEDE-F2',sede_id:'SEDE-F2',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Sur',activo:true});
+ h.seedPreparedRelation('anunciantes_sedes','SEDE-F1',{id:'SEDE-F1',sede_id:'SEDE-F1',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Centro',activo:true});
+ h.seedPreparedRelation('anunciantes_sedes','SEDE-F2',{id:'SEDE-F2',sede_id:'SEDE-F2',ciudad_id:'DOL',anunciante_id:'AN-BASE',nombre_sede:'Farmacia Sur',activo:true});
  const origDo=h.env.GLD_PUBLIC_CACHE;
  h.env.GLD_PUBLIC_CACHE={...origDo,get(name){
   if(name.startsWith('public-city-v119:farmacias:city:v2:'))return {fetch:async()=>Response.json({rows:[]})};
@@ -2165,6 +2179,10 @@ test('267: biblioteca completa y revisiones por lote desde autoridad confirmada 
  h.rows.publicidades=new Map([['P1',{id:'P1',publicidad_id:'P1',anunciante_id:'A',estado:'ACTIVA',formato:'IMAGEN'}],['P2',{id:'P2',publicidad_id:'P2',anunciante_id:'A',estado:'PAUSADA',formato:'SHORT'}]]);
  h.rows.publicidad_estado=new Map([['A',{id:'A',guardadas:['P1','P2'],activas:['P1']}]]);
  await assert.rejects(run({kind:'publication-library267',aid:'A'}),/recuperación/);
+ for(const c of ['evento_programacion','actividad_horarios','anunciantes_sedes'])h.rows[c]??=new Map();
+ h.rows.publicidad_media=new Map([['M2',{id:'M2',publicidad_id:'P2',media_id:'M2'}]]);
+ h.rows.publicidad_segmentacion=new Map();
+ await run({kind:'prepare-publication-relations267'});
  await run({kind:'prepare-publication-records267'});const n=h.calls.length;
  const library=()=>run({kind:'publication-library267',aid:'A'}),versions=ids=>run({kind:'versions267',collection:'publicidades',ids});
  assert.deepEqual((await library()).map(p=>p.id),['P1','P2']);
@@ -2174,6 +2192,7 @@ test('267: biblioteca completa y revisiones por lote desde autoridad confirmada 
  assert.equal((await library())[0].tipo_publicidad,'COMERCIAL');
  await assert.rejects(h.sourceDb.patch('publicidades','P1',{estado:'PAUSADA'},{updateTime:p1.updateTime}),/cambió/);
  await h.sourceDb.delete('publicidades','P2',{updateTime:p2.updateTime});
+ assert.equal((await run({kind:'version267',collection:'publicidad_media',id:'M2'})).doc,null);
  h.restart();assert.deepEqual((await library()).map(p=>p.id),['P1']);
  assert.deepEqual(await run({kind:'prepare-publication-records267'}),{ready:true,prepared:false});
  assert.equal(h.calls.length,n);

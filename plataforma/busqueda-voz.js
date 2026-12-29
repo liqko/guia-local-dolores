@@ -5,6 +5,7 @@
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   let active=null;
   const MAX_LISTEN_MS=15000;
+  const SPEECH_PAUSE_MS=1800;
   window.addEventListener('pagehide',()=>active?.cancel('Dictado cancelado.'));
   function mount(input,options={}){
     if(!Recognition||!input||input.dataset.gldVozMounted)return null;
@@ -32,7 +33,7 @@
         return;
       }
       if(!input.isConnected||input.disabled||input.readOnly)return;
-      let rec=null,deadline=null,retry=null,watchdog=null,stopping=false,segments=[],current=[];
+      let rec=null,deadline=null,retry=null,watchdog=null,pause=null,stopping=false,awaitingFinal=false,segments=[],current=[];
       const session={input,stop,cancel};
       active=session;
       button.setAttribute('aria-pressed','true');
@@ -42,7 +43,7 @@
       function finish(accept,message){
         if(active!==session)return;
         active=null;
-        clearTimeout(deadline);clearTimeout(retry);clearTimeout(watchdog);
+        clearTimeout(deadline);clearTimeout(retry);clearTimeout(watchdog);clearPause();
         const recognition=rec;rec=null;
         if(recognition){try{recognition.abort();}catch(_){}}
         button.setAttribute('aria-pressed','false');
@@ -56,9 +57,16 @@
         }else status.textContent=message||'No se reconoció ninguna palabra. Podés reintentar o escribir.';
       }
       function cancel(message){finish(false,message);}
+      function clearPause(){clearTimeout(pause);pause=null;}
+      function armPause(){
+        if(active!==session||stopping)return;
+        clearPause();
+        // Texto definitivo disponible: no esperar speechend/end del motor.
+        pause=setTimeout(()=>{if(transcript()&&!awaitingFinal)finish(true);else stop();},SPEECH_PAUSE_MS);
+      }
       function stop(){
         if(active!==session||stopping)return;
-        stopping=true;clearTimeout(deadline);clearTimeout(retry);
+        stopping=true;clearTimeout(deadline);clearTimeout(retry);clearPause();
         if(!rec){finish(true);return;}
         status.textContent='Finalizando dictado…';
         // Algunos navegadores no emiten end tras stop; liberar el micrófono igualmente.
@@ -74,20 +82,39 @@
         if(!input.isConnected||input.disabled||input.readOnly){cancel('Dictado cancelado.');return;}
         let recognition;
         try{recognition=new Recognition();}catch(_){cancel('No se pudo iniciar el micrófono. Podés escribir la búsqueda.');return;}
-        rec=recognition;current=[];
-        recognition.lang='es-AR';recognition.continuous=true;recognition.interimResults=false;recognition.maxAlternatives=1;
+        rec=recognition;current=[];awaitingFinal=false;
+        let interim='';
+        recognition.lang='es-AR';recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
+        recognition.onspeechstart=()=>{
+          if(active!==session||rec!==recognition||stopping)return;
+          awaitingFinal=true;clearPause();
+        };
+        recognition.onspeechend=()=>{
+          if(active!==session||rec!==recognition||stopping)return;
+          if(pause===null)armPause();
+        };
         recognition.onresult=e=>{
           if(active!==session||rec!==recognition)return;
-          current=Array.from(e.results).filter(result=>result.isFinal).map(result=>String(result[0]?.transcript||'').trim()).filter(Boolean);
-          if(!stopping)status.textContent='Escuchando…'+(transcript()?' '+transcript():'');
+          const previous=current.join(' '),previousInterim=interim;
+          const results=Array.from(e.results);
+          current=results.filter(result=>result.isFinal).map(result=>String(result[0]?.transcript||'').trim()).filter(Boolean);
+          interim=results.filter(result=>!result.isFinal).map(result=>String(result[0]?.transcript||'').trim()).filter(Boolean).join(' ');
+          if(!stopping){
+            // Resultados nuevos son actividad aunque speechend se demore o falte.
+            // Los parciales prolongan escucha, nunca se confirman como texto definitivo.
+            if((current.join(' ')!==previous||interim!==previousInterim)&&(current.length||interim)){
+              awaitingFinal=!!interim;armPause();
+            }
+            status.textContent='Escuchando…'+(transcript()?' '+transcript():'');
+          }
         };
         recognition.onerror=e=>{
           if(active!==session||rec!==recognition)return;
           if(e.error==='no-speech'){
-            // El navegador puede finalizar por silencio antes de los 15 segundos.
-            segments.push(...current);current=[];rec=null;
+            // Una interrupción temprana no reinicia el plazo de pausa ni el máximo.
+            segments.push(...current);current=[];rec=null;awaitingFinal=false;
             try{recognition.abort();}catch(_){}
-            if(stopping)finish(true);else restart();
+            if(stopping)finish(true);else{if(transcript()&&pause===null)armPause();restart();}
             return;
           }
           const message=e.error==='not-allowed'||e.error==='service-not-allowed'?'Micrófono no autorizado. Podés escribir la búsqueda.':e.error==='audio-capture'?'Micrófono no disponible. Podés reintentar o escribir.':e.error==='aborted'?'Dictado cancelado.':'No se pudo reconocer la voz. Podés reintentar o escribir.';
@@ -95,8 +122,9 @@
         };
         recognition.onend=()=>{
           if(active!==session||rec!==recognition)return;
-          segments.push(...current);current=[];rec=null;
-          if(stopping)finish(true);else restart();
+          segments.push(...current);current=[];rec=null;awaitingFinal=false;
+          // end ya liberó el reconocimiento; finish no debe abortar una sesión cerrada.
+          if(stopping)finish(true);else{if(transcript()&&pause===null)armPause();restart();}
         };
         try{recognition.start();}catch(_){cancel('No se pudo iniciar el micrófono. Podés reintentar o escribir.');}
       }

@@ -8,7 +8,7 @@ export function sqliteNamespace(env,Actor=GldPublicCache119){
    if(failSql?.(sql))throw Error('Injected selected SQL failure');
    if(fail&&/^(INSERT|UPDATE)/.test(sql))throw Error('Injected public SQL failure');
    const stmt=database.prepare(sql);let rows=[],changed=0;
-   if(/^SELECT/.test(sql))rows=stmt.all(...args);else{const result=stmt.run(...args);if(/^(INSERT|UPDATE|DELETE|REPLACE)/i.test(sql))changed=Number(result.changes);}
+   if(/^(SELECT|PRAGMA\s+table_info\b)/i.test(sql))rows=stmt.all(...args);else{const result=stmt.run(...args);if(/^(INSERT|UPDATE|DELETE|REPLACE)/i.test(sql))changed=Number(result.changes);}
    counts.read+=rows.length;counts.written+=changed;
    return Object.assign(rows,{rowsRead:rows.length,rowsWritten:changed});
   }};

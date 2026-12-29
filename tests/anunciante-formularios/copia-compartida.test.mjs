@@ -4,9 +4,9 @@ import {source} from '../observabilidad/worker-source.mjs';
 const w=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {commerceMaster205,withPanelCacheV48,createCache};').toString('base64'));
 function fixture(){
  const values=new Map(),sourceRows=new Map(),ops=[],sourceOps=[];
- const masters=new Map(),actors=new Map();let failWrite=false;
+ const masters=new Map(),actors=new Map(),fences=new Map();let failWrite=false;
  const masterKey=aid=>'test:master:'+aid;
- const env={GLD_CACHE_KV:{
+ const env={SERVER_SECRET:'test-private-backup',GLD_CACHE_KV:{
   async get(key){ops.push(['get',key]);return values.get(key)??null;},
   async put(key,value,options){ops.push(['put',key,options]);assert.equal(options?.expirationTtl,undefined);values.set(key,value);},
   async delete(key){ops.push(['delete',key]);values.delete(key);},
@@ -34,7 +34,21 @@ function fixture(){
  };
  env.GLD_PUBLIC_CACHE={idFromName:x=>x,get(name){const aid=name.split(':').at(-1);if(!actors.has(aid))actors.set(aid,{
   ensureDetail267(){},metrics:{rows_read:0,rows_written:0},guideJob132:async()=>null,repairGuide132:async()=>{},
-  query(sql,value){if(sql.includes('gh_advertiser_detail204'))return [];if(sql.startsWith('SELECT')){this.metrics.rows_read++;ops.push(['master-get',aid]);return masters.has(aid)?[{value:JSON.stringify(masters.get(aid))}]:[];}if(sql.startsWith('INSERT')){if(failWrite)throw Error('Escritura interrumpida');this.metrics.rows_written++;masters.set(aid,JSON.parse(value));ops.push(['master-put',aid]);}return [];},
+  env,state:{storage:{transactionSync:fn=>fn()}},
+  query(sql,...args){const value=args[0];
+   if(sql.includes('private_backup276')){
+    const key=aid+':'+value;
+    if(sql.startsWith('CREATE'))return [];
+    if(sql.startsWith('SELECT'))return fences.has(key)?[{value:fences.get(key)}]:[];
+    if(sql.startsWith('INSERT')){fences.set(key,args[1]);return [];}
+    if(sql.startsWith('UPDATE')){const k=aid+':'+args[1];if(fences.get(k)===args[2])fences.set(k,value);return [];}
+    if(sql.startsWith('DELETE')){fences.delete(key);return [];}
+   }
+   if(sql.includes('gh_advertiser_detail204'))return [];
+   if(sql.startsWith('SELECT')){this.metrics.rows_read++;ops.push(['master-get',aid]);return masters.has(aid)?[{value:JSON.stringify(masters.get(aid))}]:[];}
+   if(sql.startsWith('INSERT')){if(failWrite)throw Error('Escritura interrumpida');if(JSON.stringify(masters.get(aid))!==value){this.metrics.rows_written++;masters.set(aid,JSON.parse(value));ops.push(['master-put',aid]);}}
+   return [];
+  },
   commerceMaster209:w.GldPublicCache119.prototype.commerceMaster209,
   commerceRequest209:w.GldPublicCache119.prototype.commerceRequest209,
   ghDetail204:async()=>Response.json({detail:null,metrics:{rows_read:0,rows_written:0}})

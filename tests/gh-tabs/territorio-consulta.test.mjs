@@ -6,12 +6,12 @@ import vm from 'node:vm';
 // No network, credentials, or production data are used by this client test.
 const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
 const block=(start,end)=>{const a=html.indexOf(start),b=html.indexOf(end,a);assert(a>=0&&b>a,start);return html.slice(a,b);};
-const source=[block('function ghTerritoryApply195(j){','\nfunction ghDetalleEvento'),block('const GH_CITY_EDIT_PENDING=','async function ghEliminarCiudad146'),block('const GH_VIEW_GRUPOS=','function ghTerrId_'),block('function ghSelectConfig(name){',"document.getElementById('ghCotizarNombre')"),block('function ghTerrId_','async function buscarSus(')].join('\n');
+const source=[block('function ghTerritoryApply195(j){','\nfunction ghDetalleEvento'),block('const GH_CITY_EDIT_PENDING=','async function ghEliminarCiudad146'),block('const GH_VIEW_GRUPOS=','function ghTerrId_'),block('function ghSelectConfig(name){',"document.getElementById('ghCoefPanel173')"),block('function ghTerrId_','async function buscarSus(')].join('\n');
 function fixture(territory={paises:[{pais_id:'AR',nombre:'Argentina'}],provincias:[{provincia_id:'BA',pais_id:'AR',nombre:'Buenos Aires'}],ciudades:[{ciudad_id:'DOL',nombre:'Dolores',ciudad_visible:'Dolores',pais_id:'AR',provincia_id:'BA',activa:true},{ciudad_id:'CHA',nombre:'Chascomús',pais_id:'AR',provincia_id:'BA',activa:false}]}){
- const nodes=new Map(),requests=[],alerts=[];const get=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',innerHTML:'',textContent:'',style:{},dataset:{},hidden:false,classList:{toggle(){}},setAttribute(){},children:[],replaceChildren(){this.controls={}},querySelector(k){return this.controls?this.controls[k]??={}:{} }});return nodes.get(id);};
+ const nodes=new Map(),requests=[],alerts=[];const get=id=>{if(!nodes.has(id))nodes.set(id,{id,value:'',innerHTML:'',textContent:'',style:{},dataset:{},hidden:false,classList:{toggle(){}},setAttribute(){},children:[],querySelectorAll(){return []},replaceChildren(){this.controls={}},querySelector(k){return this.controls?this.controls[k]??={value:'',after(){},validity:{valid:true,badInput:false}}:{} }});return nodes.get(id);};
  const context={crypto:globalThis.crypto,GH_DAILY_ENTRY195:{territory},GH_CITIES:[],GH_COUNTRIES:[],GH_PROVINCES:[],GH_ADMIN_ACCESS:{rol:'SUPERADMIN_PRINCIPAL'},TOKEN:'test-only',TERRITORY_API_ORIGIN:'https://fixture.invalid',GH_CATALOGOS:[],GH_CATALOG_CACHE:{},CSS:{escape:x=>x},
   ghNavRead:()=>({cfg:'territorio'}),ghNavWrite(){},informarAltura(){},ghNorm:v=>String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''),ghEliminarCiudad146(){},esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('"','&quot;'),alert:m=>alerts.push(m),confirm:()=>false,window:{GLD_CIUDAD_ETIQUETA:{subscribe(){},set(){return true},attrs(){return ''},label(x,c){return [x.nombre,c?.provincias[0]?.nombre,c?.paises[0]?.nombre].join(' ')}},scrollTo(){}},
-  document:{getElementById:get,querySelector:s=>s==='#ghTabs [data-gh-submenu="administracion"]'?{querySelector:()=>null,querySelectorAll:()=>[{dataset:{view:'configuracion'},hidden:false,style:{}}]}:s.startsWith('#cfgTabs [data-cfg=')?{dataset:{cfg:'territorio'}}:s==='#cfgTabs .active'?{dataset:{cfg:'territorio'}}:null,querySelectorAll:()=>[]},
+  document:{createElement:()=>({}),getElementById:get,querySelector:s=>s==='#ghTabs [data-gh-submenu="administracion"]'?{querySelector:()=>null,querySelectorAll:()=>[{dataset:{view:'configuracion'},hidden:false,style:{}}]}:s.startsWith('#cfgTabs [data-cfg=')?{dataset:{cfg:'territorio'}}:s==='#cfgTabs .active'?{dataset:{cfg:'territorio'}}:null,querySelectorAll:()=>[]},
   fetch:async(...args)=>{requests.push(args);throw Error('Unexpected network request');}
  };
  const ctx=vm.createContext(context);vm.runInContext(source,ctx);return {ctx,nodes,requests,alerts,get,async settle(){await Promise.resolve();await Promise.resolve();await Promise.resolve();}};
@@ -54,7 +54,7 @@ test('cancelar una desactivación no envía escrituras',async()=>{
 test('las vistas se reubican sin duplicación y la administración contiene ambos grupos operativos',()=>{
  const nav=block('<nav id="ghTabs"','</nav>');
  const primary=nav.slice(0,nav.indexOf('data-gh-submenu="administracion"'));
- for(const view of ['inicio','configuracion','soporte','ventas','pruebas'])assert.match(primary,new RegExp('data-view="'+view+'"'));
+ for(const view of ['inicio','sistema','configuracion','soporte','ventas','pruebas'])assert.match(primary,new RegExp('data-view="'+view+'"'));
  assert.doesNotMatch(primary,/data-gh-group="(?:funcionalidades|especiales)"/);
  const administration=nav.slice(nav.indexOf('data-gh-submenu="administracion"'),nav.indexOf('data-gh-submenu="funcionalidades"'));
  for(const view of ['anunciantes','suscriptores','moderadores'])assert.match(administration,new RegExp('data-view="'+view+'"'));

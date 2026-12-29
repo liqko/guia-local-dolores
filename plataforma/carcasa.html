@@ -1801,7 +1801,7 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       }
       return `<article class="farma-turno-card" data-gld-content="${farmaEsc(t.sede_id||'')}" data-gld-module="farmacias"><div class="farma-turno-name">${farmaEsc(nombre)}</div>${horario?`<div class="farma-turno-time">${horario}</div>`:''}${t.direccion?`<div class="farma-turno-dir">${farmaEsc(t.direccion)}</div>`:''}${t.observaciones?`<div class="farma-turno-dir">${farmaEsc(t.observaciones)}</div>`:''}<div class="farma-turno-actions">${farmaContactLinks(t)}</div></article>`;
     }
-    async function cargarFarmaciasTurnoGuia(){
+    async function cargarFarmaciasTurnoGuia({confirmed}={}){
       const generation=++farmaRenderGeneration,city=String(ciudadSeleccionada||'');
       clearTimeout(farmaTimer);
       const today=document.getElementById('farmaTurnoHoy'),upcoming=document.getElementById('farmaTurnoSemanaContenido');
@@ -1809,14 +1809,14 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       if(farmaShownCity!==city){today.innerHTML='<div class="farma-state">Cargando farmacia de turno...</div>';upcoming.innerHTML='';farmaShownCity=city;}
 
       try{
-        const packet=await publicFarmCycle(city);
+        const packet=confirmed??await publicFarmCycle(city);
         if(generation!==farmaRenderGeneration||city!==String(ciudadSeleccionada||''))return;
         const view=GLDFarmCycle.turns(packet);
         today.innerHTML=view.current.length?view.current.map(farmaCardHtml).join(''):'<div class="farma-state">No hay turno vigente informado.</div>';
         upcoming.innerHTML=view.next.length?view.next.map(farmaCardHtml).join(''):'<div class="farma-state">No hay próximo turno informado.</div>';
         // Turnos recalculados localmente: no hay actualizaciones de red temporizadas.
         const delay=Math.min(60000,Math.max(50,view.boundary-Date.now()+50));
-        farmaTimer=setTimeout(()=>{if(!document.hidden)cargarFarmaciasTurnoGuia();},delay);
+        farmaTimer=setTimeout(()=>{if(!document.hidden&&city===String(ciudadSeleccionada||''))cargarFarmaciasTurnoGuia({confirmed:packet});},delay);
       }catch(e){
         if(generation!==farmaRenderGeneration||city!==String(ciudadSeleccionada||''))return;
         upcoming.innerHTML='';gldMostrarReintento(today,'No se pudo actualizar la información de farmacias.',cargarFarmaciasTurnoGuia);
@@ -1908,18 +1908,18 @@ body{line-height:1.55;-webkit-font-smoothing:antialiased;}
       return `<article class="efem-hoy-card ${tipoClase}"><div class="efem-hoy-head"><span class="efem-hoy-badge ${tipoClase}">${tipo}</span><div class="efem-hoy-name">${nombre}</div></div>${descripcion?`<div class="efem-hoy-desc">${descripcion}</div>`:''}${imagen?`<img class="efem-hoy-img" src="${efemEsc(imagen)}" alt="${nombre}" loading="lazy" onerror="this.style.display='none'">`:''}</article>`;
     }
     let efemGeneration=0,efemTimer=null;
-    async function cargarEfemeridesHoyGuia(){
+    async function cargarEfemeridesHoyGuia({confirmed}={}){
       const generation=++efemGeneration,city=String(ciudadSeleccionada||'');clearTimeout(efemTimer);
       const section=document.getElementById('efemeridesHoySection'),fechaBox=document.getElementById('efemeridesHoyFecha'),list=document.getElementById('efemeridesHoyLista');if(!section||!fechaBox||!list)return;
       section.classList.remove('oculta');fechaBox.textContent='';list.innerHTML='<div class="efem-state">Cargando efemérides de hoy...</div>';
       if(!city){list.innerHTML='<div class="efem-state error">No hay ciudad seleccionada.</div>';return;}
       try{
-        const data=await window.GLD_PAQUETE_CIUDAD.module(city,'ephemerides');if(generation!==efemGeneration||city!==String(ciudadSeleccionada||''))return;
+        const data=confirmed??await window.GLD_PAQUETE_CIUDAD.module(city,'ephemerides');if(generation!==efemGeneration||city!==String(ciudadSeleccionada||''))return;
         if(data?.success!==true||!Array.isArray(data.efemerides))throw Error('No hay una edición vigente de efemérides disponible.');
         const now=new Date(),hoy=farmaIsoDate(now),rows=data.efemerides.filter(row=>GLDEphemeridesCalendar.matches(row,now));
         fechaBox.textContent=efemHoyFechaHumana(hoy);list.innerHTML=rows.length?rows.map(efemHoyCardHtml).join(''):'<div class="efem-state">No hay efemérides cargadas para hoy.</div>';
         const tomorrow=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1).getTime();
-        efemTimer=setTimeout(()=>{if(!document.hidden)cargarEfemeridesHoyGuia();},Math.max(50,tomorrow-Date.now()+50));
+        efemTimer=setTimeout(()=>{if(!document.hidden&&city===String(ciudadSeleccionada||''))cargarEfemeridesHoyGuia({confirmed:data});},Math.max(50,tomorrow-Date.now()+50));
       }catch(e){if(generation!==efemGeneration||city!==String(ciudadSeleccionada||''))return;gldMostrarReintento(list,'No se pudo actualizar el calendario de efemérides.',cargarEfemeridesHoyGuia);}
     }
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)cargarEfemeridesHoyGuia();else clearTimeout(efemTimer);});

@@ -165,13 +165,14 @@ try{
   ownerToken=initialOwner;
   assert.equal(rows.get('anunciantes/A').administracion_publicacion,undefined);
   const {source}=await import('../observabilidad/worker-source.mjs');
-  const {coordinatedCities119}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {coordinatedCities119};').toString('base64'));
+  const {coordinatedCities119,dailySubscribers195}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {coordinatedCities119};').toString('base64'));
   const readPublic=async()=>{
    const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
    const guide=JSON.parse(await store.get('guide:city:v1:D'));
    const ads=JSON.parse(await store.get('publicity:city:v2:D'));
    return [guide.anunciantes.map(r=>r.id),ads.publicidades.map(r=>r.id)];
   };
+  const readRecent=()=>dailySubscribers195(env,'recent-item',undefined,{key:'anunciantes/A'});
   const store=coordinatedCities119(env,{operations:{}}).GLD_CACHE_KV;
   await store.get('guide:city:v1:D');
   await store.put('guide:city:v1:D',values.get('guide:city:v1:D'));
@@ -179,7 +180,7 @@ try{
   await store.put('publicity:city:v2:D',JSON.stringify({publicidades:[{...rows.get('publicidades/P'),nivel:6,cta_tipo:'FICHA_ANUNCIANTE',media:[],segmentacion:[{ciudad_id:'D',ubicacion_id:'U',categoria_id:'GENERAL'}]}]}));
   assert.deepEqual(await readPublic(),[['A','B'],['P']]);
 
-  const key='publication:recent:latest:v77:anunciantes:A';
+  const key='publicity:private:v101:P';
   if(process.argv.includes('--interrumpir')){
    const write=env.GLD_CACHE_KV.put;
    let interrupted=false;
@@ -198,7 +199,8 @@ try{
    ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
    await ok('owner',path,{...body,recuperar:true});
    assert.equal(rows.get('anunciantes/A')._version,version);
-   assert.ok(values.has(key));
+   assert.equal(JSON.parse(values.get(key)).eliminada,true);
+   assert.equal(await readRecent(),null);
    assert.deepEqual(rows.get('suscriptores/S'),subscriber);
    assert.deepEqual(await readPublic(),[['B'],[]]);
    console.log('PASS recuperación tras interrupción de KV');
@@ -208,6 +210,7 @@ try{
   const result=await ok('owner',path,body);
   console.log('KV baja',Object.fromEntries(Object.keys(before).map(k=>[k,physical[k]-before[k]])));
   assert.deepEqual(await readPublic(),[['B'],[]]);
+  assert.equal(await readRecent(),null);
   assert.deepEqual(result.j.anunciantes.map(r=>r.anunciante_id),['B']);
   for(const id of ['M','D'])assert.equal(rows.get('suscriptor_anunciante/A-'+id).activo,false);
   assert.equal(rows.get('suscriptor_anunciante/B-S').activo,true);
@@ -224,7 +227,8 @@ try{
   ownerToken=(await ok('public','/suscriptores',{action:'login',mail:'persona@test.invalid',clave:'test-password'})).j.token;
   await ok('owner',path,{...body,recuperar:true});
   assert.equal(rows.get('anunciantes/A')._version,version);
-  assert.ok(values.has(key));
+  assert.equal(JSON.parse(values.get(key)).eliminada,true);
+  assert.equal(await readRecent(),null);
   console.log('PASS baja y recuperación');
   process.exit(0);
  }

@@ -51,6 +51,8 @@ const territory={ciudades:[{ciudad_id:'D',ciudad_visible:'Dolores',provincia_id:
 const fixed={version:169,private_generation267:1,reglas:{revision:1,reglas:{PUBLICIDAD:{activo:true,contratable:true,niveles_habilitados:[6],distribucion:{GUIA:{habilitado:true,cada_tarjetas:1,ciudades:{}}}}}},precios:{revision:1,precios:{niveles:{6:{importe:100}},funcionalidades:{publicidad_imagen:{importe:50}},adicionales:{}}},coeficientes:{revision:1,topes:{individual:100,cantidad:100,importe:100,total:100},progresivo:null},cobertura_publicidad_destinos:[]};
 seed('anunciantes_administracion','A',{nivel:'3',aprobado:true,funcionalidades:[]});
 seed('configuracion_plataforma','PUBLICIDAD_COMPROMISOS',{rights:[]});
+for(const [key,value] of [['admin:commercial-coefficients:v173',fixed.coeficientes],['admin:functional-settings:v1',fixed.reglas],['catalogs:planes-prices:v1',fixed.precios]])
+ values.set(key,JSON.stringify({...value,source_update_time:'2026-11-01T00:00:00.000000000Z'}));
 const card={id:'A',nombre:'Comercio',ciudad_id:'D',aprobado:true,nivel:'3',estado_moderacion:'PUBLICADO'};
 const baseKey='guide:advertiser:v2:A',cityKey='guide:city:v1:D',aid='guide-save-v132:A',shared='city-book-shared-v1';
 values.set('territorio:public:v1',JSON.stringify(territory));
