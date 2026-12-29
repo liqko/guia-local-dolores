@@ -175,9 +175,31 @@ const seoContact=(row,city,rule)=>{
     return digits.length>=7&&digits.length<=15?(key==='whatsapp'?'https://wa.me/'+digits:'tel:'+(v.trim().startsWith('+')?'+':'')+digits):'';
   };
   const networkField=(key,v,href)=>[socialNames[key],v,href];
+  // Reproducir la separación de redes comunes y particulares de Guía.
+  // De lo contrario, una red común no visible podría aparecer por la preferencia de otra sede.
+  const configured=row.redes_web_comunes?.habilitado===true?row.redes_web_comunes:{};
+  const common={};
+  for(const key of socialKeys){
+    const values=limited.map(s=>val(s,key));
+    const explicit=val(configured,key);
+    if(values.length&&values.every(v=>v&&v===values[0]))common[key]=values[0];
+    else if(explicit&&values.every(v=>!v||v===explicit))common[key]=explicit;
+  }
+  const networks=(source,excludeCommon=false)=>{
+    let shown=0,linked=0;const fields=[];
+    const favorite=String(source.red_social_preferida||source.red_principal||'').toLowerCase().trim();
+    const order=[...socialKeys].sort((a,b)=>Number(b===favorite)-Number(a===favorite));
+    for(const key of order){
+      const v=val(source,key);
+      if(!v||(excludeCommon&&v===common[key])||shown>=socialMax)continue;
+      const href=linked<socialLinks?seoWeb(v):'';
+      fields.push(networkField(key,v,href));shown++;if(href)linked++;
+    }
+    return fields;
+  };
   const rawContactMax=Number(rule.contactos_visibles_max);
   const limit=Number.isSafeInteger(rawContactMax)&&rawContactMax>0?Math.min(rawContactMax,20):Infinity;
-  return sedes.map(s=>{
+  const contacts=sedes.map(s=>{
     const fields=[];
     const dir=val(s,'direccion');
     // No usar el contacto global como sustituto: podría corresponder a otra sede.
@@ -201,17 +223,16 @@ const seoContact=(row,city,rule)=>{
       for(const [key,label] of [['telefono','Teléfono'],['whatsapp','WhatsApp']])for(const suffix of ['','2','3','4','5'])add(label,key+suffix,key+'_habilitado',v=>phoneHref(key,v));
       for(const suffix of ['','2','3'])add('Correo electrónico','mail'+suffix,'mail_habilitado',v=>clickable&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v)?'mailto:'+v:'');
       add('Sitio web','web','web_habilitada',v=>clickable?seoWeb(v):'','link');
-      // Redes de sede: publicar como máximo los límites explícitos y nunca una red global no acreditada.
-      let shown=0,linked=0;
-      const favorite=String(s.red_social_preferida||s.red_principal||'').toLowerCase().trim();
-      const order=[...socialKeys].sort((a,b)=>Number(b===favorite)-Number(a===favorite));
-      for(const key of order){const v=val(s,key);if(!v||shown>=socialMax)continue;
-        const href=linked<socialLinks?seoWeb(v):'';fields.push(networkField(key,v,href));shown++;if(href)linked++;
-      }
+      fields.push(...networks(s,true));
     }
     if(allowed('horarios_habilitados')&&val(s,'horarios_atencion'))fields.push(['Horarios de atención',val(s,'horarios_atencion')]);
     return {name:val(s,'nombre_sede'),fields};
   }).filter(x=>x.fields.length);
+  if(!single&&sedes.length){
+    const fields=networks(common);
+    if(fields.length)contacts.push({name:'Redes del anunciante',fields});
+  }
+  return contacts;
 };
 const contactHtml=contacts=>contacts.map(s=>'<div class="seo-contact">'+(s.name?'<strong>'+escapeHtml(s.name)+'</strong>':'')+s.fields.map(([label,value,href])=>'<p><strong>'+escapeHtml(label)+':</strong> '+(href?'<a href="'+escapeHtml(href)+'">'+escapeHtml(value)+'</a>':escapeHtml(value))+'</p>').join('')+'</div>').join('');
 const logoHtml=media=>media.logo?'<img class="seo-business-logo" src="'+escapeHtml(media.logo)+'" alt="Logo comercial" width="90" height="90" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'';

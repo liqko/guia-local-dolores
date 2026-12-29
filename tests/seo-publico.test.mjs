@@ -332,6 +332,7 @@ test('SEO comercial conserva permisos explícitos de medios, enlaces y territori
  const rows=[
   {anunciante_id:'media',nivel:5,nombre:'Comercio con información',logo:'https://example.org/logo.webp',categorias:['Alimentos'],descripcion:'Descripción pública',sedes:[{ciudad_id:'A',direccion:'Calle 100',telefono:'+54 2245 123456',whatsapp:'+54 2245 234567',mail:'publico@example.org',web:'https://example.org/comercio',instagram:'https://instagram.com/publico',facebook:'https://facebook.com/extra',img1:'https://example.org/imagen-1.webp',img2:'https://example.org/imagen-2.jpg',img3:'https://example.org/imagen-3.jpg',horarios_atencion:'Lunes 9 a 18'},{ciudad_id:'B',direccion:'NO-OTRA-CIUDAD',img1:'https://example.org/no-otra-ciudad.webp'}]},
   {anunciante_id:'restricted',nivel:3,nombre:'Comercio gratuito',categorias:['Alimentos'],logo:'https://example.org/no-logo.webp',sedes:[{ciudad_id:'A',direccion:'Calle 200',telefono:'999-PRIVADO',web:'https://example.org/no-web',img1:'https://example.org/no-img.webp',instagram:'https://instagram.com/no-red'}]},
+  {anunciante_id:'comun',nivel:5,nombre:'Comercio con sedes',categorias:['Alimentos'],sedes:[{ciudad_id:'A',instagram:'https://instagram.com/comun',facebook:'https://facebook.com/comun-no-visible',red_social_preferida:'facebook'},{ciudad_id:'A',instagram:'https://instagram.com/comun',facebook:'https://facebook.com/comun-no-visible'}]},
   {anunciante_id:'unsafe',nivel:5,nombre:'Comercio seguro',categorias:['Alimentos'],logo:'javascript:alert(1)',sedes:[{ciudad_id:'A',web:'javascript:alert(1)',img1:'javascript:alert(1)',img2:'https://example.org/archivo.mp4'}]}
  ];
  const catalog={niveles:[{nivel_id:'5',logo_habilitado:true,imagenes_habilitadas:true,imagenes_max:2,direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,mail_habilitado:true,web_habilitada:true,contactos_enlace:true,horarios_habilitados:true,descripcion_habilitada:true,redes_visibles_max:1,redes_enlaces_max:1},{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,logo_habilitado:false,imagenes_habilitadas:false,web_habilitada:false,redes_visibles_max:0}],prestaciones:[]};
@@ -346,6 +347,7 @@ test('SEO comercial conserva permisos explícitos de medios, enlaces y territori
  assert.match(media,/href="mailto:publico@example.org"/);
  assert.match(media,/href="https:\/\/example.org\/comercio"/);
  assert.match(media,/href="https:\/\/instagram.com\/publico"/);
+ const common=await page('comun');assert.match(common,/instagram.com\/comun/);assert.doesNotMatch(common,/comun-no-visible/);
  assert.doesNotMatch(restricted,/no-logo|no-img|no-web|no-red|999-PRIVADO/);
  assert.doesNotMatch(unsafe,/(?:src|href)="javascript:/i);
  assert.doesNotMatch(category,/imagen-1.webp|imagen-2.jpg|no-logo|no-red|999-PRIVADO/);
