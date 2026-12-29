@@ -858,42 +858,47 @@ const GH_RECUPERACION229_FASES={pending:'pendiente de preparar',staged:'preparad
 function ghRecuperacion229Mostrar(data){
   const node=document.getElementById('ghRecuperacion229Estado');
   const formato=new Intl.DateTimeFormat('es-AR',{timeZone:'America/Argentina/Buenos_Aires',dateStyle:'short',timeStyle:'medium',hourCycle:'h23'});
-  const fecha=v=>Number.isFinite(v)&&Number.isFinite(new Date(v).getTime())?formato.format(v)+' (ART)':'sin dato';
-  const s=data?.state||{},pub=s.public||{},priv=s.private||{},manual=s.manual||{};
-  const lineas=[
-    'Actualización: '+fecha(s.cutoff)+': publicación '+(GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato')+'; copia de Gran Hermano '+(GH_RECUPERACION229_FASES[priv.phase]||priv.phase||'sin dato')+'.',
-    'Último corte confirmado: '+(data?.lastConfirmed?fecha(data.lastConfirmed.cutoff)+' · Confirmación: '+fecha(data.lastConfirmed.confirmedAt):'sin confirmación registrada')+'.',
-  ];
-  if(data?.lastPrivate)lineas.push('Último corte privado confirmado: '+fecha(data.lastPrivate.cutoff)+'.');
-  if(data?.notices?.pending)lineas.push('Hay un aviso de publicación pendiente.');
-  if(data?.intent?.exhausted)lineas.push('Se agotaron los reintentos de actualización.');
-  for(const incident of data?.notices?.incidents||[]){
-    const origen={public:'Usuario',private:'Gran Hermano',distribution:'Distribución'}[incident.part]||'Publicación';
-    lineas.push(origen+' · incidencia del '+fecha(incident.at)+(incident.resolved_at?' resuelta el '+fecha(incident.resolved_at):' pendiente de resolución'));
-  }
-  const copies=data?.copies||{};
-  lineas.push('Usuario · edición activa: '+fecha(copies.active)+' · respaldo registrado: '+fecha(copies.backup));
+  const fecha=v=>Number.isFinite(v)&&v>0&&Number.isFinite(new Date(v).getTime())?formato.format(v)+' (ART)':'sin dato';
+  const s=data?.state||{},pub=s.public||{},copies=data?.copies||{},manual=s.manual||{};
+  const phase=GH_RECUPERACION229_FASES[pub.phase]||pub.phase||'sin dato';
+  const count=v=>Number.isSafeInteger(v)&&v>=0?String(v):'sin confirmar';
+  const sections={'Gran Hermano':[],Anunciante:[],Usuario:[],Respaldos:[]},history=[];
+  const gh=sections['Gran Hermano'],an=sections.Anunciante,us=sections.Usuario,back=sections.Respaldos;
+  gh.push('Copia privada: '+(copies.privateReady?'preparada':'sin confirmar')+' · revisión '+count(copies.generation));
+  gh.push('Actualizaciones de configuración pendientes: '+count(copies.pending));
+  if(copies.privateCutoff)gh.push('Última preparación registrada: '+fecha(copies.privateCutoff));
+  const inbox=data?.noticeRecovery;
+  gh.push('Sincronización de registros: '+(inbox?.prepared===true?count(inbox.pending)+' pendientes · '+count(inbox.due)+' listos para reintentar':inbox?.prepared===false?'diario sin registros':'sin confirmar'));
+  gh.push('Entrega de avisos de publicación: '+(data?.noticesConfigured===true?(data?.notices?.pending?'pendiente':'sin aviso pendiente') : data?.noticesConfigured===false?'canal no configurado':'sin confirmar'));
+  an.push('Directorio: '+count(copies.advertisers)+' fichas · vigencia individual sin verificar');
+  us.push('Corte '+fecha(s.cutoff)+': '+phase);
+  us.push('Edición activa: '+fecha(copies.active));
+  us.push('Último corte confirmado: '+fecha(data?.lastConfirmed?.cutoff)+' · confirmación: '+fecha(data?.lastConfirmed?.confirmedAt));
+  if(copies.sharedPending)us.push('Cambios compartidos pendientes de publicación.');
+  if(copies.recovering)us.push('Hay publicaciones en recuperación.');
+  if(data?.intent?.exhausted)us.push('Reintentos agotados: requiere intervención.');
+  if(pub.phase!=='done'&&pub.phase!=='superseded'&&pub.error)us.push('Último fallo: '+pub.error);
+  if(data?.busy)us.push('Actualización en curso.');
   const respaldo=copies.backupStructure;
-  if(respaldo?.state==='estructura_presente'||respaldo?.state==='estructura_incompleta')
-    lineas.push('Respaldo Usuario · fragmentos presentes en '+(respaldo.cities-respaldo.missing)+' de '+respaldo.cities+' ciudades · integridad del contenido aún no comprobada.');
-  else if(respaldo)lineas.push('Respaldo Usuario · '+({sin_referencia:'sin referencia',referencia_incompleta:'referencia incompleta',referencia_invalida:'referencia inválida'}[respaldo.state]||'sin verificación')+'.');
-  lineas.push('Anunciante · '+(Number.isSafeInteger(copies.advertisers)?copies.advertisers+' fichas en el directorio':'directorio sin confirmar')+' · vigencia y respaldo por ficha sin verificar');
-  lineas.push('Gran Hermano · '+(copies.privateReady?'copia privada preparada':'copia sin confirmar')+(Number.isSafeInteger(copies.generation)?' · revisión '+copies.generation:'')+' · sin respaldo independiente registrado');
-  if(Number.isSafeInteger(copies.pending))lineas.push('Actualizaciones de configuración pendientes: '+copies.pending);
-  if(copies.recovering)lineas.push('Hay publicaciones en recuperación.');
-  const notices=data?.noticeRecovery;
-  if(notices?.prepared===true&&Number.isSafeInteger(notices.pending))lineas.push('Sincronización automática · '+notices.pending+' avisos pendientes'+(notices.pending?' · '+notices.due+' listos para reintentar · máximo '+notices.maxAttempts+' intentos':'')+'.');
-  else if(notices?.prepared===false)lineas.push('Sincronización automática · diario aún sin registros.');
-  else lineas.push('Sincronización automática · estado del diario sin confirmar.');
-  if(copies.sharedPending)lineas.push('Hay cambios compartidos para el próximo corte.');
-  for(const [name,part] of [['Usuario',pub],['Gran Hermano',priv]]){
-    if(part.phase!=='done'&&part.error)lineas.push(name+' · motivo del último fallo: '+part.error+(part.attempts>=3?' (reintentos automáticos agotados)':''));
+  back.push('Usuario · edición anterior: '+fecha(copies.backup));
+  back.push(respaldo?.state==='estructura_presente'||respaldo?.state==='estructura_incompleta'?'Fragmentos presentes: '+(respaldo.cities-respaldo.missing)+' de '+respaldo.cities+' ciudades. Integridad y recuperación no comprobadas.':'Referencia del respaldo: '+(respaldo?.state||'sin confirmar'));
+  back.push('Gran Hermano y Anunciante: '+(copies.privateBackupStatus||'disponibilidad de respaldos privados no comprobada en esta consulta'));
+  for(const incident of data?.notices?.incidents||[]){
+    const target=incident.part==='private'?gh:us;
+    const label=incident.part==='distribution'?'Distribución':incident.part==='private'?'Copia privada':'Publicación';
+    const detail=label+' · '+fecha(incident.at)+' · '+(incident.cause||'causa original no registrada');
+    if(incident.resolved_at||incident.status==='resolved'||incident.status==='superseded')history.push(detail+' · '+(incident.resolved_at?'resuelta el '+fecha(incident.resolved_at):'superada por edición posterior'));
+    else target.push(detail+' · pendiente de resolución');
   }
-  if(data?.busy)lineas.push('Hay una actualización en curso.');
-  const r=data?.result||manual.result;
-  if(r)lineas.push('Resultado de la actualización'+(manual.at?' del '+fecha(r.at??manual.at):'')+': '+(r.message||(r.ok?'confirmada':'pendiente')));
+  if(data?.lastPrivate)history.push('Último corte privado histórico: '+fecha(data.lastPrivate.cutoff));
+  const result=data?.result||manual.result;
+  if(result)(result.ok?history:us).push('Actualización manual: '+(result.message||(result.ok?'confirmada':'pendiente'))+' · '+fecha(result.at??manual.at));
   node.textContent='';
-  for(const l of lineas){const p=document.createElement('div');p.textContent=l;node.appendChild(p);}
+  const append=(parent,lines)=>{for(const line of lines){const p=document.createElement('div');p.textContent=line;parent.appendChild(p);}};
+  for(const [name,lines] of Object.entries(sections)){
+    const section=document.createElement('section');section.className='card';const heading=document.createElement('h3');heading.textContent=name;section.appendChild(heading);append(section,lines);node.appendChild(section);
+  }
+  const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Antecedentes resueltos y detalles técnicos';details.appendChild(summary);append(details,history.length?history:['Sin antecedentes disponibles.']);node.appendChild(details);
   document.getElementById('ghRecuperacion229Btn').disabled=Boolean(data?.busy);
 }
 async function ghRecuperacion229(ejecutar){
