@@ -2442,6 +2442,39 @@ async function getGuideCity({ cache, cityId }) {
   if (!packet2) return { success: true, ciudad_id: city, anunciantes: [], cold: true };
   return { success: true, ...packet2, anunciantes:(packet2.anunciantes||[]).map(tarjetaConRedesComunes) };
 }
+// Ubicaciones PI: una proyección de la Guía preparada, no otra autoridad de sedes.
+// CAT023 selecciona el anunciante; las actividades clave siguen siendo atributos de cada sede.
+/** @param {GLDRecord228[]|null|undefined} cards @param {string} city */
+function projectInterestLocations277(cards,city){
+ const rows=new Map();
+ for(const card of cards||[]){
+  if(!card||!publicAllowed(card)||!gldPublicacionAdmisible206(card)||adultFlag(card.contenido_adulto)||!ids3(card.categoria_ids||card.categoria_id).includes('CAT023'))continue;
+  const aid=String(card.id||card.anunciante_id||'').trim(),name=String(card.nombre||'').trim();
+  if(!aid||!name)continue;
+  for(const site of (Array.isArray(card.sedes)?card.sedes:[])){
+   if(!site||!active3(site)||!active(site.estado)||String(site.ciudad_id||card.ciudad_id||'')!==city)continue;
+   const sid=String(site.sede_id||site.id||'').trim();
+   if(!sid)continue;
+   const id='PI:'+sid,siteName=String(site.nombre_sede||'').trim();
+   const label=siteName&&siteName.toLowerCase()!==name.toLowerCase()?name+' — '+siteName:name;
+   const activityIds=[...new Set([...ids3(site.actividad_ids),...(Array.isArray(site.actividades)?site.actividades.map((/** @type {GLDRecord228} */ a)=>String(a?.actividad_id||a?.id||'').trim()):[])].filter(Boolean))];
+   rows.set(id,{id,lugar_id:id,tipo:'lugar',ciudad_id:city,nombre:label,nombre_visible:label,direccion:String(site.direccion||'').trim(),maps:String(site.maps||site.llegar||'').trim(),lat:site.lat??'',lng:site.lng??'',activo:true,categoria_id:'CAT023',actividad_ids:activityIds,sede_origen_id:sid,anunciante_origen_id:aid});
+  }
+ }
+ return [...rows.values()];
+}
+/** @param {unknown} id */
+function isInterestLocation277(id){return String(id||'').startsWith('PI:');}
+/** @param {Pick<GLDCachePort228,'get'>} cache @param {string} city @param {string} id @param {Map<string,Promise<ReturnType<typeof projectInterestLocations277>>>} memo */
+async function resolveInterestLocation277(cache,city,id,memo=new Map()){
+ if(!memo.has(city))memo.set(city,(async()=>{
+  const packet=await cache.get(guideCityKey(city));
+  if(!packet||!Array.isArray(packet.anunciantes))throw httpError('La copia de lugares de la ciudad todavía no está preparada.',503);
+  return projectInterestLocations277(packet.anunciantes,city);
+ })());
+ return (await memo.get(city)).find(row=>row.lugar_id===id)||null;
+}
+
 // reconstruccion/worker/modules/guide.js
 /** @param {{url:URL,cache:GLDCachePort228,at?:number}} options */
 async function guidePublic({ url, cache, at = undefined }) {
@@ -2451,8 +2484,12 @@ async function guidePublic({ url, cache, at = undefined }) {
   const all = Array.isArray(out2.anunciantes) ? out2.anunciantes : [];
   // En el corte, la vigencia se evalúa al instante del corte sin leer Firestore.
   const rows = at === undefined ? all : all.filter((/** @type {GLDRecord228} */ card) => guideCardVisible155(card, at));
-  if(url.searchParams.get('compact')==='1'){const {anunciantes,...meta}=out2;return publicJson({...meta,results:rows});}
-  return publicJson({ ...out2, results: rows, data: rows });
+  const interestOnly=url.searchParams.get('vista')==='puntos-interes';
+  const interestRequested=interestOnly||url.searchParams.get('puntos_interes')==='1';
+  const interest=interestRequested?{puntos_interes_preparados:!out2.cold,puntos_interes:projectInterestLocations277(rows,cityId)}:{};
+  if(interestOnly)return publicJson({success:true,ciudad_id:cityId,...interest});
+  if(url.searchParams.get('compact')==='1'){const {anunciantes,...meta}=out2;return publicJson({...meta,...interest,results:rows});}
+  return publicJson({ ...out2, ...interest, results: rows, data: rows });
 }
 
 // reconstruccion/worker/core/promos-read-model.js
@@ -4758,8 +4795,8 @@ function id(prefix) {
 function cityExists2(territory, /** @type {string} */ cid) {
   return (territory && territory.ciudades || []).some((/** @type {GLDRecord228} */ c) => text30(c.ciudad_id || c.id) === text30(cid));
 }
-/** @param {GLDSyncPorts231 & {advertiserId:string,row:GLDRecord228,fallbackCity?:unknown,allowVirtualLinkless?:boolean}} options */
-async function validateLocation({ db, cache, advertiserId, row, fallbackCity = "", allowVirtualLinkless=false }) {
+/** @param {GLDSyncPorts231 & {advertiserId:string,row:GLDRecord228,fallbackCity?:unknown,allowVirtualLinkless?:boolean,interestMemo?:Map<string,Promise<ReturnType<typeof projectInterestLocations277>>>}} options */
+async function validateLocation({ db, cache, advertiserId, row, fallbackCity = "", allowVirtualLinkless=false,interestMemo=new Map() }) {
   const city = text30(row.ciudad_id || fallbackCity);
   const mode=text30(row.modalidad).toUpperCase();
   const tipo=text30(row.tipo_lugar).toUpperCase();
@@ -4790,8 +4827,7 @@ async function validateLocation({ db, cache, advertiserId, row, fallbackCity = "
     return city;
   }
   if (lugarId) {
-    const catalog = await getEventosCatalogs(cache);
-    const lugar = (catalog.lugares || []).find((/** @type {GLDRecord228} */ l) => text30(l.lugar_id || l.id) === lugarId);
+    const lugar = isInterestLocation277(lugarId)?await resolveInterestLocation277(cache,city,lugarId,interestMemo):(await getEventosCatalogs(cache)).lugares?.find((/** @type {GLDRecord228} */ l) => text30(l.lugar_id || l.id) === lugarId);
     if (!lugar || text30(lugar.ciudad_id) !== city) throw new Error("El lugar no pertenece a la ciudad.");
     return city;
   }
@@ -4807,6 +4843,7 @@ async function validateEvent({ db, cache, advertiserId, data, validateLocations 
   if (!text30(data.fecha_desde)) throw new Error("Falta fecha del evento.");
   if (!validateLocations) return;
   const programacion = Array.isArray(data.programacion) ? data.programacion : [];
+  const interestMemo=new Map();
   const programIds = programacion.map((/** @type {GLDRecord228} */ p) => text30(p?.evento_programacion_id || p?.id)).filter(Boolean);
   if (new Set(programIds).size !== programIds.length) throw new Error("Instancia repetida en la programación.");
   if (programacion.length) {
@@ -4816,10 +4853,10 @@ async function validateEvent({ db, cache, advertiserId, data, validateLocations 
       const previous = previousProgramacion.find((p) => text30(p.evento_programacion_id || p.id) === text30(row.evento_programacion_id || row.id));
       const placeKeys = ["ciudad_id", "modalidad", "tipo_lugar", "sede_id", "lugar_id", "lugar_texto", "lugar", "direccion", "maps", "url_virtual", "link_virtual", "enlace_virtual", "web"];
       if (previous && placeKeys.every((k) => text30(previous[k]) === text30(row[k]))) continue;
-      await validateLocation({ db, cache, advertiserId, row:{modalidad:data.modalidad,url_virtual:data.url_virtual,...row}, fallbackCity: data.ciudad_id,allowVirtualLinkless:level==="FREE" });
+      await validateLocation({ db, cache, advertiserId, row:{modalidad:data.modalidad,url_virtual:data.url_virtual,...row}, fallbackCity: data.ciudad_id,allowVirtualLinkless:level==="FREE",interestMemo });
     }
   } else {
-    await validateLocation({ db, cache, advertiserId, row: data, fallbackCity: data.ciudad_id,allowVirtualLinkless:level==="FREE" });
+    await validateLocation({ db, cache, advertiserId, row: data, fallbackCity: data.ciudad_id,allowVirtualLinkless:level==="FREE",interestMemo });
   }
 }
 /** @param {{db:Pick<GLDSourceDb228,'queryEqual'|'patch'|'delete'>,eventId:string,programacion:GLDRecord228[]|null|undefined,fallbackCity:unknown,previous?:GLDRecord228[],embedded?:boolean}} options */
@@ -6077,6 +6114,7 @@ function buildGuideCardBaseV2({ advertiser, admin, sedes, catalogs, territory, c
       x: text41(s.x),
       linkedin: text41(s.linkedin),
       estado: text41(s.estado),
+      ...(Object.hasOwn(s,"activo")||Object.hasOwn(s,"activa")?{activo:active3(s)}:{}),
       actividades: relObjects2(s.actividad_ids, actMap, "actividad_id"),
       acciones: relObjects2(s.accion_ids, actionMap, "accion_id"),
       nodos: relObjects2(s.nodo_ids, nodeMap, "nodo_id"),
@@ -8029,6 +8067,7 @@ function sedePublic(/** @type {GLDRecord228 & {actividad_ids?:string[],accion_id
     x: text56(raw.x),
     linkedin: text56(raw.linkedin),
     estado: text56(raw.estado),
+    ...(Object.hasOwn(raw,"activo")||Object.hasOwn(raw,"activa")?{activo:active3(raw)}:{}),
     actividades: relObjects3(raw.actividad_ids, actMap, "actividad_id"),
     acciones: relObjects3(raw.accion_ids, accMap, "accion_id"),
     nodos: relObjects3(raw.nodo_ids, nodeMap, "nodo_id"),
@@ -8322,8 +8361,8 @@ function enabled2(admin) {
   const raw = Array.isArray(configured) ? configured : text61(configured).split(/[;,|\n]/);
   return raw.map((/** @type {unknown} */ x) => text61(x).toUpperCase()).includes("ACTIVIDADES");
 }
-/** @param {GLDSyncPorts231 & {advertiserId:string,h:GLDRecord228}} options */
-async function validateHorario({ db, cache, advertiserId, h }) {
+/** @param {GLDSyncPorts231 & {advertiserId:string,h:GLDRecord228,interestMemo?:Map<string,Promise<ReturnType<typeof projectInterestLocations277>>>}} options */
+async function validateHorario({ db, cache, advertiserId, h,interestMemo=new Map() }) {
   const city=text61(h&&h.ciudad_id),type=text61(h?.tipo_lugar).toUpperCase();
   const mode=text61(h?.modalidad||(type.includes('VIRTUAL')||type.includes('ONLINE')?'VIRTUAL':'PRESENCIAL')).toUpperCase();
   if(!['PRESENCIAL','VIRTUAL','MIXTO'].includes(mode))throw new Error('Elegí modalidad presencial, virtual o mixta.');
@@ -8349,9 +8388,8 @@ async function validateHorario({ db, cache, advertiserId, h }) {
     return;
   }
   if(text61(h.lugar_id)){
-    /** @type {{lugares?: any[]}} */
-    const catalogs=await getActividadesCatalogs(cache);
-    const lugar=(catalogs.lugares||[]).find(row=>text61(row.lugar_id||row.id)===text61(h.lugar_id));
+    const id=text61(h.lugar_id);
+    const lugar=isInterestLocation277(id)?await resolveInterestLocation277(cache,city,id,interestMemo):(await getActividadesCatalogs(cache)).lugares?.find((/** @type {GLDRecord228} */ row)=>text61(row.lugar_id||row.id)===id);
     if(!lugar||text61(lugar.ciudad_id)!==city)throw new Error('El lugar no corresponde a la ciudad.');
     return;
   }
@@ -8393,12 +8431,13 @@ async function activitySaveV3({ db, cache, advertiserId, body }) {
   const horarios = Array.isArray(payload.horarios) ? payload.horarios : [];
   const scheduleIds = horarios.map((/** @type {GLDRecord228} */ h) => text61(h?.actividad_horario_id || h?.id)).filter(Boolean);
   if (new Set(scheduleIds).size !== scheduleIds.length) throw new Error("Horario repetido en la operación.");
+  const interestMemo=new Map();
   for (const [i, h] of horarios.entries()) {
     const requested = text61(h.actividad_horario_id || h.id);
     const previous = requested ? oldSchedules.find((/** @type {GLDRecord228} */ p) => text61(p.actividad_horario_id || p.id) === requested) : oldSchedules[i];
     const placeKeys = ["ciudad_id", "modalidad", "tipo_lugar", "sede_id", "lugar_id", "lugar_texto", "direccion", "maps", "url_virtual", "link_virtual", "enlace_virtual", "web"];
     if (previous && placeKeys.every((k) => text61(previous[k]) === text61(h[k]))) continue;
-    await validateHorario({ db, cache, advertiserId, h });
+    await validateHorario({ db, cache, advertiserId, h,interestMemo });
   }
   const advertiser=await db.get("anunciantes",advertiserId);
   const previousCities = [...new Set(oldSchedules.map((/** @type {GLDRecord228} */ h) => text61(h.ciudad_id)).filter(Boolean))];
