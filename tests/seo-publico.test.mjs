@@ -325,3 +325,32 @@ test('entrada SEO con identidad Guía Local y contactos públicos limitados por 
  const xml=await readFile(join(root,'sitemap.xml'),'utf8');
  assert(xml.includes('https://guialocal.ar/'+base+'/anunciantes/'+createHash('sha256').update('a').digest('hex')+'/'));
 });
+
+test('SEO comercial conserva permisos explícitos de medios, enlaces y territorialidad',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-media-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const city={ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'};
+ const rows=[
+  {anunciante_id:'media',nivel:5,nombre:'Comercio con información',logo:'https://example.org/logo.webp',categorias:['Alimentos'],descripcion:'Descripción pública',sedes:[{ciudad_id:'A',direccion:'Calle 100',telefono:'+54 2245 123456',whatsapp:'+54 2245 234567',mail:'publico@example.org',web:'https://example.org/comercio',instagram:'https://instagram.com/publico',facebook:'https://facebook.com/extra',img1:'https://example.org/imagen-1.webp',img2:'https://example.org/imagen-2.jpg',img3:'https://example.org/imagen-3.jpg',horarios_atencion:'Lunes 9 a 18'},{ciudad_id:'B',direccion:'NO-OTRA-CIUDAD',img1:'https://example.org/no-otra-ciudad.webp'}]},
+  {anunciante_id:'restricted',nivel:3,nombre:'Comercio gratuito',categorias:['Alimentos'],logo:'https://example.org/no-logo.webp',sedes:[{ciudad_id:'A',direccion:'Calle 200',telefono:'999-PRIVADO',web:'https://example.org/no-web',img1:'https://example.org/no-img.webp',instagram:'https://instagram.com/no-red'}]},
+  {anunciante_id:'unsafe',nivel:5,nombre:'Comercio seguro',categorias:['Alimentos'],logo:'javascript:alert(1)',sedes:[{ciudad_id:'A',web:'javascript:alert(1)',img1:'javascript:alert(1)',img2:'https://example.org/archivo.mp4'}]}
+ ];
+ const catalog={niveles:[{nivel_id:'5',logo_habilitado:true,imagenes_habilitadas:true,imagenes_max:2,direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,mail_habilitado:true,web_habilitada:true,contactos_enlace:true,horarios_habilitados:true,descripcion_habilitada:true,redes_visibles_max:1,redes_enlaces_max:1},{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,logo_habilitado:false,imagenes_habilitadas:false,web_habilitada:false,redes_visibles_max:0}],prestaciones:[]};
+ const generate=()=>generarSeoPublico(root,{edition:{cities:[city],manifest:{A:{key:'QQ',revision:1}}},catalog,readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ await generate();
+ const base='seo/dolores-bue-arg',page=id=>readFile(join(root,base,'anunciantes',createHash('sha256').update(id).digest('hex'),'index.html'),'utf8');
+ const media=await page('media'),restricted=await page('restricted'),unsafe=await page('unsafe'),category=await readFile(join(root,base,'categorias/alimentos/index.html'),'utf8');
+ assert.match(media,/class="seo-business-logo" src="https:\/\/example.org\/logo.webp"/);
+ assert.match(media,/imagen-1.webp/);assert.match(media,/imagen-2.jpg/);
+ assert.doesNotMatch(media,/imagen-3.jpg|NO-OTRA-CIUDAD|no-otra-ciudad|facebook.com\/extra/);
+ assert.match(media,/href="https:\/\/wa.me\/542245234567"/);
+ assert.match(media,/href="mailto:publico@example.org"/);
+ assert.match(media,/href="https:\/\/example.org\/comercio"/);
+ assert.match(media,/href="https:\/\/instagram.com\/publico"/);
+ assert.doesNotMatch(restricted,/no-logo|no-img|no-web|no-red|999-PRIVADO/);
+ assert.doesNotMatch(unsafe,/(?:src|href)="javascript:/i);
+ assert.doesNotMatch(category,/imagen-1.webp|imagen-2.jpg|no-logo|no-red|999-PRIVADO/);
+ assert.match(category,/Calle 100/);assert.match(category,/Calle 200/);
+ catalog.niveles[0].logo_habilitado=false;catalog.niveles[0].imagenes_habilitadas=false;catalog.niveles[0].contactos_enlace=false;
+ await generate();const after=await page('media');
+ assert.doesNotMatch(after,/https:\/\/example.org\/logo.webp|imagen-1.webp|href="https:\/\/wa.me\/|href="mailto:/);
+});
