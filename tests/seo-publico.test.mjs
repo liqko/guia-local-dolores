@@ -303,7 +303,7 @@ test('entrada SEO con identidad Guía Local y contactos públicos limitados por 
   {anunciante_id:'b',nombre:'Comercio B',nivel:5,categorias:['Alimentos'],sedes:[{ciudad_id:'A',direccion:'Calle B',telefono:'333-PERMITIDO',whatsapp:'444-EXCESO',horarios_atencion:'Martes 10 a 19'},{ciudad_id:'B',direccion:'OTRA-CIUDAD'}]},
   {anunciante_id:'c',nombre:'Comercio C',nivel:6,categorias:['Alimentos'],sedes:[{ciudad_id:'A',direccion:'NO-AUTORIZADA',telefono:'555-NO-AUTORIZADO'}]}
  ];
- const catalog={niveles:[{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:false,sedes_publicadas_max:1},{nivel_id:'5',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:true,contactos_visibles_max:2},{nivel_id:'6',direccion_habilitada:false}],prestaciones:[]};
+ const catalog={niveles:[{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:false,sedes_publicadas_max:0},{nivel_id:'5',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:true,contactos_visibles_max:2},{nivel_id:'6',direccion_habilitada:false}],prestaciones:[]};
  const calls=[];
  await generarSeoPublico(root,{edition:{cities,manifest:{A:{key:'QQ',revision:1}}},catalog,readBook:async path=>{calls.push(path);return JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}});}});
  assert.equal(calls.length,1);

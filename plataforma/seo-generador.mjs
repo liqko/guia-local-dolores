@@ -120,9 +120,11 @@ const seoContact=(row,city,rule)=>{
   const allowed=k=>classification.flag(rule[k])===true;
   const permit=k=>classification.flag(rule[k])!==false;
   const rawMax=rule.sedes_publicadas_max;
-  const max=rawMax===undefined||rawMax===null||rawMax===''?(Number(row.nivel)===3?1:0):Number(rawMax);
+  const fallbackMax=Number(row.nivel)===3?1:0;
+  const candidateMax=rawMax===undefined||rawMax===null||rawMax===''?fallbackMax:Number(rawMax);
+  const max=Number.isSafeInteger(candidateMax)&&candidateMax>=0?Math.min(candidateMax,10000):fallbackMax;
   const source=Array.isArray(row.sedes)?row.sedes:[];
-  const limited=Number.isSafeInteger(max)&&max>0?source.slice(0,max):source;
+  const limited=max>0?source.slice(0,max):source;
   const sedes=limited.filter(s=>String(s.ciudad_id||'')===String(city.ciudad_id));
   const mode=rule.contacto_modo;
   const single=mode==='direccion_o_alternativa'||(Number(row.nivel)===3&&mode!=='libre');
@@ -133,7 +135,7 @@ const seoContact=(row,city,rule)=>{
     const fields=[];
     const dir=val(s,'direccion');
     // No usar el contacto global como sustituto: podría corresponder a otra sede.
-    if(single){
+    if(single&&s===limited[0]){
       if(permit('direccion_habilitada')&&(dir||row.direccion)){
         if(dir&&allowed('direccion_habilitada'))fields.push(['Dirección',dir]);
       }else{
@@ -143,7 +145,7 @@ const seoContact=(row,city,rule)=>{
         const chosen=order.find(k=>k===s.contacto_publico_elegido&&candidate(k))||order.find(candidate);
         if(['telefono','whatsapp'].includes(chosen)&&allowed(chosen+'_habilitado')&&val(s,chosen))fields.push([chosen==='telefono'?'Teléfono':'WhatsApp',val(s,chosen)]);
       }
-    }else{
+    }else if(!single){
       let slots=0;
       const add=(label,key,permission)=>{if(!permit(permission))return;const v=val(s,key);if(!v&&!row[key])return;if(slots++<limit&&v&&allowed(permission))fields.push([label,v]);};
       add('Dirección','direccion','direccion_habilitada');
