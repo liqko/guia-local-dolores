@@ -19,7 +19,7 @@ const code=source.slice(a,b)+source.slice(c,d);
  const page=await browser.newPage({viewport:{width,height:900},serviceWorkers:'block'});
  const requests=[],errors=[];
  page.on('pageerror',e=>errors.push(String(e)));
- await page.route('**/*',r=>{if(r.request().url()==='https://fixture.invalid/')return r.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+styles+'</style></head><body>'+markup+'</body></html>'});requests.push(r.request().url());return r.abort()});
+ await page.route('**/*',r=>{if(r.request().url()==='https://fixture.invalid/')return r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>'+styles+'</style></head><body>'+markup+'</body></html>'});requests.push(r.request().url());return r.abort()});
  await page.goto('https://fixture.invalid/');
  await page.addScriptTag({content:appearance});
  await page.evaluate(t=>document.documentElement.dataset.gldTheme=t,theme);
