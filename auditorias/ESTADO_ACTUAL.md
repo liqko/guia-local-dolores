@@ -1,3 +1,21 @@
+## 30/12/2026 — PR #193 · corrección puntual sobre 400e374
+
+Continúa el candidato 278. Se preservan la versión 277 integrada e instalada y los horarios de los cortes. El control anterior de identidad de 254dbdb se reproduce en 400e374. Sus evidencias y sumas permanecen intactas.
+
+- La lectura system-status278 queda en el contrato de entrada del actor y se resuelve antes del ejecutor de mutaciones. Los diagnósticos completos corresponden a las corridas automáticas del PR para este cambio.
+- Cada fallo tras un cierre abre otro episodio con su propia causa e identificadores. Las repeticiones mientras está abierto se agrupan. La consulta devuelve las últimas 30 incidencias y, si quedan fuera, la abierta más reciente de publicación y de distribución. No purga el archivo.
+- El actor registra si existió un canal. Conserva pendientes, reintentos y acuses al perderlo. La migración desde 277 sin canal, intentos ni entregas clasifica los avisos sin intentar como locales. Es una inferencia ante la falta de una marca histórica de configuración. Con evidencia de emisor conserva también los que esperan el primer intento.
+- [Diez controles focalizados y dos tamaños de pantalla](evidencias/278/control-puntual.txt). Por cada orden de llegada de Cron y dos POST, hubo una preparación, un despliegue simulado y una confirmación. Las solicitudes manuales que encontraron el corte activo recibieron estado ocupado. Se comprobó la liberación del bloqueo y la alarma siguiente. El ensayo utiliza sesión local, SQLite y sustitutos de las etapas externas, sin red.
+
+**Comparación frente a 400e374.** [Mediciones](evidencias/278/recorridos.json) y [ensayo reproducible](evidencias/278/recorridos.mjs). Tras dos episodios y 500 antecedentes de prueba, la consulta pasó de 503 a 33 filas devueltas y de 5 a 6 sentencias, con cero escrituras. El JSON de incidencias pasó de 60 627 a 3 631 bytes. Se conservaron 502 episodios frente a 501. Registrar la recurrencia y cerrarla requiere 2 y 3 escrituras respectivamente frente a 1 y 1 cuando se perdía. Al reiniciar sin emisor, 400e374 pasaba de dos avisos pendientes a cero y la corrección conserva los cuatro de los dos episodios. Los duplicados no agregan escrituras de avisos. El ensayo excluye el costo de inicialización de índices y la marca de canal. Las filas devueltas por SQLite no acreditan facturación de Cloudflare.
+
+```sh
+node --test --test-name-pattern='06/12|reincidencia|temporalmente|ventana|migración|Anunciante|emisor configurado|concurrencia real|canal heredado' tests/guia/estado-sistema.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node auditorias/evidencias/278/recorridos.mjs > /tmp/recorridos-278.json && diff -u auditorias/evidencias/278/recorridos.json /tmp/recorridos-278.json
+sha256sum -c auditorias/evidencias/278/SHA256SUMS-puntual
+```
+
 ## 30/12/2026 — Worker 278 · entrega a doble control de Dirección Técnica
 
 | Estado | Versión | Evidencia |

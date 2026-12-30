@@ -97,7 +97,8 @@ test('06/12 histórico, fallo y reintento del 29/12 sin emisor ni entregas ficti
  const cutoff=Date.UTC(2026,11,29,4),old=Date.UTC(2026,11,6,4);
  const options={notices:true,now:()=>cutoff+60000};
  const create=delivery=>new GLD_PUBLICADOR223.HostingCoordinator223(storage,{...options,delivery});
- create(true);
+ // Esquema 277 sin emisor, antes de que se distinguiera el historial local.
+ q('CREATE TABLE hosting_notice232(seq INTEGER PRIMARY KEY,id TEXT UNIQUE,cutoff INTEGER,part TEXT,kind TEXT,at INTEGER,next INTEGER,attempts DEFAULT 0,delivered DEFAULT 0,receipt,confirmed_at)');
  for(const part of ['private','public','distribution']){
   q("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,'failed',?,?)",old+':'+part+':failed',old,part,old,old);
  }
@@ -174,4 +175,121 @@ test('29/12 Hosting debe devolver exactamente el índice esperado antes del comm
  installed=expected;
  await run();
  assert.equal(commits,1);
+});
+
+test('reincidencia del mismo corte conserva episodios, causas y claves de entrega independientes',async t=>{
+ const storage=local278(t),cutoff=Date.UTC(2026,11,29,4);
+ let now=cutoff+1;
+ const actor=new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true,delivery:true,now:()=>now});
+ const send=(action,data={})=>actor.dispatch({action,cutoff,...data});
+ const {token}=await send('acquire',{owner:'daily:'+cutoff});
+ const q=storage.sql.exec;
+ for(const error of ['primera','segunda']){
+  q('INSERT OR REPLACE INTO hosting_cut223 VALUES(?,?)',cutoff,JSON.stringify({cutoff,public:{phase:'released',attempts:1}}));
+  await send('public-fail',{token,error});
+  await send('public-fail',{token,error:'reintento'});
+  const {notices}=await send('manual-status');
+  assert.equal(notices.incidents.filter(i=>i.status==='open').length,1);
+  assert.equal(notices.incidents[0].cause,error);
+  now++;
+  await send('public-done',{token});
+ }
+ assert.deepEqual((await send('manual-status')).notices.incidents.map(i=>[i.cause,i.status]),[['segunda','resolved'],['primera','resolved']]);
+ const ids=q('SELECT id FROM hosting_notice232 ORDER BY seq').map(r=>r.id);
+ assert.equal(new Set(ids).size,4);
+ for(const id of ids){
+  assert.equal((await send('notice-pending')).notice.id,id);
+  await send('notice-ack',{noticeId:id,noticeReceipt:'acuse'});
+ }
+ assert.equal((await send('notice-pending')).notice,null);
+});
+test('canal temporalmente ausente conserva pendientes, orden, intentos y resolución posterior',async t=>{
+ const storage=local278(t),cutoff=Date.UTC(2026,11,29,4);
+ let now=cutoff+500;
+ const create=delivery=>new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true,delivery,now:()=>now});
+ let actor=create(true);
+ const send=(action,data={})=>actor.dispatch({action,cutoff,...data});
+ await send('distribution-fail232');
+ const {notice}=await send('notice-pending');
+ actor=create(false);
+ let {notices}=await send('manual-status');
+ assert(notices.unavailable);
+ assert.equal(notices.pending.id,notice.id);
+ assert.equal((await send('notice-pending')).notice,null);
+ actor=create(true);
+ const {nextAt}=await send('notice-retry',{noticeId:notice.id});
+ actor=create(false);
+ const {token}=await send('acquire',{owner:'daily:'+cutoff});
+ storage.sql.exec('INSERT INTO hosting_cut223 VALUES(?,?)',cutoff,JSON.stringify({cutoff,public:{phase:'released',attempts:1}}));
+ await send('public-done',{token});
+ now=nextAt;
+ actor=create(true);
+ const retry=(await send('notice-pending')).notice;
+ assert.equal(retry.id,notice.id);
+ assert.equal(retry.attempts,1);
+ await send('notice-ack',{noticeId:notice.id,noticeReceipt:'ok'});
+ assert.equal((await send('notice-pending')).notice.kind,'resolved');
+});
+test('ventana de 30 antecedentes conserva el archivo y muestra el fallo abierto anterior',async t=>{
+ const storage=local278(t),cutoff=Date.UTC(2026,11,29,4);
+ const actor=new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true});
+ await actor.dispatch({action:'distribution-fail232',cutoff});
+ for(let i=1;i<=500;i++)storage.sql.exec("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,closed_at,delivered) VALUES(?,?,'public','failed',?,?,?,2)",String(i),cutoff-i,cutoff,cutoff,cutoff+1);
+ const {notices,metrics}=await actor.dispatch({action:'manual-status',cutoff});
+ assert.equal(notices.incidents.length,31);
+ assert.equal(notices.incidents.at(-1).status,'open');
+ assert.equal(metrics.rows_written,0);
+ assert.equal(storage.sql.exec('SELECT count(*) n FROM hosting_notice232')[0].n,501);
+});
+
+for(const first of ['Cron','manual'])test('concurrencia real del coordinador con dos POST y Cron, primero '+first,{timeout:5000},async t=>{
+ // Exponer el ejecutor en memoria para sustituir solo preparación, despliegue y confirmación externos.
+ const code=source.replace('return {HostingCoordinator223,createWebPublisher','return {executeDaily223,HostingCoordinator223,createWebPublisher');
+ const {default:worker,GldPublicCache119,hostingRecoveryRoute229,GLD_PUBLICADOR223:publisher}=await import('data:text/javascript;base64,'+Buffer.from(code+'\nexport {hostingRecoveryRoute229,GLD_PUBLICADOR223};').toString('base64'));
+ const storage=local278(t);
+ let alarm=null;
+ Object.assign(storage,{getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at;},get:async()=>null,put:async()=>{}});
+ const url='https://fixture.invalid/superadmin/publication/daily-recovery',headers={Authorization:'Bearer local'};
+ const env={GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_HOSTING_CLIENT_EMAIL:'local',GLD_HOSTING_PRIVATE_KEY:'local',GLD_CACHE_KV:{},
+  __gldBusinessActor143:{businessCommand143:{url,headers,identity:{kind:'admin',value:{ok:true,rol:'SUPERADMIN_PRINCIPAL'}}}},
+  GLD_PUBLIC_CACHE:{idFromName:id=>id,get:id=>id==='city-book-shared-v1'?actor:{fetch:async()=>Response.json({})}}};
+ const actor=new GldPublicCache119({storage},env);
+ const entered=Promise.withResolvers(),resume=Promise.withResolvers();
+ const counts={prepare:0,deploy:0,confirm:0};
+ t.mock.method(globalThis,'fetch',()=>assert.fail('red externa'));
+ t.mock.method(publisher,'runCloudflareCut223',options=>publisher.executeDaily223({...options,
+  prepare:async()=>{counts.prepare++;entered.resolve();await resume.promise;return {mode:'data',files:[['/summary.json','{}'],['/plan.json','{}']]};},
+  deploy:async()=>{counts.deploy++;return {version:'sites/anunciantes-guialocal/versions/local'};},
+  confirm:async()=>{counts.confirm++;}
+ }));
+ const cron=()=>worker.scheduled({},env);
+ const manual=async()=>{
+  const response=await hostingRecoveryRoute229(new Request(url,{method:'POST',headers,body:'{"confirmar":true}'}),env);
+  const data=await response.json();
+  assert.equal(response.status,200,data.message);
+  return data;
+ };
+ const run=first==='Cron'?cron():manual();
+ await Promise.race([entered.promise,run.then(()=>assert.fail('terminó antes de preparar'))]);
+ const joined=first==='manual'?cron():null;
+ const blocked=await Promise.all(first==='Cron'?[manual(),manual()]:[manual()]);
+ resume.resolve();
+ const result=await run;
+ if(joined)await joined;
+ assert(blocked.every(r=>r.busy===true&&r.result.ok===false));
+ if(first==='manual')assert.equal(result.result.ok,true,result.result.message);
+ assert.deepEqual(counts,{prepare:1,deploy:1,confirm:1});
+ assert.equal(storage.sql.exec("SELECT count(*) n FROM hosting_cut223 WHERE json_extract(value,'$.public.phase')='done'")[0].n,1);
+ assert.equal(storage.sql.exec('SELECT * FROM hosting_lease223').length,0);
+ assert(alarm>Date.now());
+});
+test('canal heredado con intentos previos no pierde la cola en la migración',async t=>{
+ const storage=local278(t),q=storage.sql.exec,cutoff=Date.UTC(2026,11,29,4);
+ q('CREATE TABLE hosting_notice232(seq INTEGER PRIMARY KEY,id TEXT UNIQUE,cutoff INTEGER,part TEXT,kind TEXT,at INTEGER,next INTEGER,attempts DEFAULT 0,delivered DEFAULT 0,receipt,confirmed_at)');
+ for(const attempts of [2,0])q("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,attempts) VALUES(?,?,'public','failed',?,?,?)",String(attempts),cutoff-attempts,cutoff,cutoff,attempts);
+ const coord=new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true,delivery:false});
+ const {notices}=await coord.dispatch({action:'manual-status',cutoff});
+ assert(notices.unavailable);
+ assert.equal(notices.pending.attempts,2);
+ assert.equal(q('SELECT count(*) n FROM hosting_notice232 WHERE delivered=0')[0].n,2);
 });

@@ -19,7 +19,7 @@ function block(start,end){
    window.fetch=async(url,params)=>{
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
-    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticesConfigured:false,copies:{active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
+    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticesConfigured:false,copies:{active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{unavailable:params.method==='POST',pending:params.method==='POST'?{attempts:1}:null,incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
    };
    function informarAltura(){}
    function ghNavWrite(){}
@@ -59,6 +59,8 @@ function block(start,end){
    await page.locator('#ghRecuperacion229Btn').click();
    await page.waitForFunction(()=>!ghConsultarEstado.disabled);
    assert.deepEqual(await page.evaluate(()=>calls),['GET','POST']);
+   assert.match(await estado.innerText(),/canal temporalmente no disponible.*hay avisos pendientes/);
+   assert.doesNotMatch(await estado.innerText(),/canal no configurado/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});
    assert(!await panel.isVisible());
    await page.close();
