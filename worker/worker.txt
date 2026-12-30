@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 277               ║
-// ║     VERSIÓN 277 · OPTIMIZACIÓN TRANSVERSAL DE CONSUMOS     ║
+// ║              GUÍA LOCAL DOLORES · WORKER 278               ║
+// ║     VERSIÓN 278 · ESTADO DEL SISTEMA Y RECUPERACIÓN        ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '277';
+const WORKER_VERSION = '278';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -12666,6 +12666,7 @@ function roleProjection192(/** @type {string} */ c,row){
 function privateData276(c){
  return PUBLICATION_RECORDS267.has(c)||PUBLICATION_RELATIONS267.has(c)||SUPPORT_SOURCE267.has(c);
 }
+/** @typedef {GLDPrivateRoleCommand231 | {kind:'system-status278'}} GLDPrivateRoleRequest278 */
 class PrivateRoles192 {
  /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,getAlarm?:()=>Promise<number|null>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
@@ -14140,7 +14141,7 @@ class PrivateRoles192 {
   if(recoverablePublication&&!statusProjection&&this.state.storage.deleteAlarm){this.metrics.alarm_cancel_calls++;await this.state.storage.deleteAlarm();}
   return body.kind==='commitPatches'&&body.entries.length>requested?value.slice(0,requested):value;
  }
- /** @param {GLDPrivateRoleCommand231} body */
+ /** @param {GLDPrivateRoleRequest278} body */
  async fetch(body){
   const prior=this.tail;let release=()=>{};this.tail=new Promise(resolve=>{release=()=>resolve(undefined);});await prior;
   /** @type {GLDReport228} */
@@ -14148,6 +14149,14 @@ class PrivateRoles192 {
   const invalidations=[];
   const env=observeKv117(new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)}),report);
   try{
+   if(body.kind==='system-status278'){
+    const available=(/** @type {string} */ collection)=>{
+     try{this.requirePrivate267(collection);return true;}catch{return false;}
+    };
+    const ready=available('anunciantes'),accounts=available('suscriptores');
+    const backup=this.query("SELECT EXISTS(SELECT 1 FROM role_backup276 WHERE digest IS NULL) AS pending,EXISTS(SELECT 1 FROM role_backup276) AS tracked")[0];
+    return Response.json({value:{ready,accounts,backup},metrics:this.metrics});
+   }
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
    const seed=body.kind==='commerce267'&&body.action==='recover';
@@ -14162,7 +14171,7 @@ class PrivateRoles192 {
 /** @param {GLDActorEnvironment231} env @param {GLDRecord228} body @param {PrivateRoles192|null} [local] */
 async function roleActor192(env,body,local=null){
  if(!env.GLD_PUBLIC_CACHE)throw Object.assign(Error('Falta el almacén privado de roles. No se hizo una lectura directa alternativa.'),{status:503});
- const response=local?await local.fetch(/** @type {GLDPrivateRoleCommand231} */(body)):await env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192')).fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...body})})),result=await response.json();
+ const response=local?await local.fetch(/** @type {GLDPrivateRoleRequest278} */(body)):await env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName('internal-role-directory-v192')).fetch(new Request('https://private-roles.internal/',{method:'POST',body:JSON.stringify({op:'private-roles192',...body})})),result=await response.json();
  const report=env.__gldRequestReport119;
  if(report){
   const metrics=report.admin_store126??={calls:0,rows_read:0,rows_written:0};metrics.calls++;
@@ -24364,6 +24373,8 @@ function observeHostingCoordinator230(input,metrics,ok){
 function hostingActor223(actor){
  if(!actor.hostingCoordinator223)actor.hostingCoordinator223=new GLD_PUBLICADOR223.HostingCoordinator223(actor.state.storage,{
   notices:Number(WORKER_VERSION)>=232,
+  delivery:typeof actor.env.GLD_PUBLICATION_NOTICES?.fetch==='function',
+  unavailable:actor.env.GLD_PUBLICATION_NOTICES!==undefined,
   releaseVersion:(/** @type {{expected:string,version:string,beforeSubmit:()=>Promise<void>,urgent?:boolean}} */ options)=>observeHosting223('activate',async observe=>{
    if(options.urgent)await preservePublicEdition232(localHostingEnv223(actor),fetch,observe);
    return GLD_PUBLICADOR223.createWebPublisher().releaseHostingVersion({...options,token:await hostingToken223(actor.env,observe),observe});
@@ -24534,7 +24545,7 @@ async function confirmUrgentIntent223(actor,intent){
 /** @param {GLDHostingActor231} actor */
 async function deliverPublicationNotices232(actor){
  const delivery=actor.env.GLD_PUBLICATION_NOTICES;
- if(!delivery||Number(WORKER_VERSION)<232)return null;
+ if(typeof delivery?.fetch!=='function'||Number(WORKER_VERSION)<232)return null;
  const coord=hostingActor223(actor);
  for(let attempt=0;attempt<4;attempt++){
   const {notice,nextAt}=/** @type {{notice:{id:string,cutoff:number,part:string,kind:string,at:number}|null,nextAt:number|null}} */ (await coord.dispatch({action:'notice-pending'}));
@@ -24701,7 +24712,7 @@ function systemCopies276(actor,result){
   metrics.rows_read+=cursor.rowsRead??rows.length;
   return rows;
  };
- const tables=new Set(query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('city_book_state','hosting_cut_files223','private_subscribers_daily195','gh_parts267','city_book_recovery','city_book_shared')").map(r=>r.name));
+ const tables=new Set(query("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('city_book_state','hosting_cut_files223','private_subscribers_daily195','gh_parts267','gh_backup276','gh_index_backup276','city_book_recovery','city_book_shared')").map(r=>r.name));
  const get=(/** @type {string} */ table,/** @type {string} */ statement,.../** @type {any[]} */ args)=>{
   try{return tables.has(table)?query(statement,...args)[0]??null:null;}catch{return null;}
  };
@@ -24725,11 +24736,13 @@ function systemCopies276(actor,result){
    }
   }catch{backup=null;backupStructure={state:'referencia_invalida',cities:null,missing:null};}
  }
- const head=get('private_subscribers_daily195',"SELECT cutoff,json_extract(value,'$.preparado') AS ready,json_extract(value,'$.admin.resumen.anunciantes') AS advertisers FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
- const fixed=get('gh_parts267',"SELECT json_array_length(value,'$.pending267') AS pending,json_extract(value,'$.private_generation267') AS generation FROM gh_parts267 WHERE key='fixed'");
+ const head=get('private_subscribers_daily195',"SELECT cutoff,(json_extract(value,'$.preparado')=1 AND json_extract(value,'$.layout267')=1 AND json_extract(value,'$.corte')=cutoff) AS ready,json_extract(value,'$.admin.resumen.anunciantes') AS advertisers FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
+ const fixed=get('gh_parts267',"SELECT json_extract(value,'$.version') AS version,json_array_length(value,'$.pending267') AS pending,json_extract(value,'$.private_generation267') AS generation FROM gh_parts267 WHERE key='fixed'");
+ const parts=get('gh_backup276',"SELECT count(*) AS tracked,count(*) FILTER(WHERE digest IS NULL OR length(digest)<>64) AS pending FROM gh_backup276");
+ const indexes=get('gh_index_backup276',"SELECT EXISTS(SELECT 1 FROM gh_index_backup276 WHERE digest IS NULL) AS pending,EXISTS(SELECT 1 FROM gh_index_backup276) AS tracked");
  const recovering=get('city_book_recovery','SELECT 1 AS found FROM city_book_recovery LIMIT 1');
  const changes=active&&get('city_book_shared','SELECT 1 AS found FROM city_book_shared WHERE day>? LIMIT 1',active);
- return {...result,copies:{active,backup,backupStructure,privateReady:head?.ready===1,advertisers:head?.advertisers??null,
+ return {...result,copies:{active,backup,backupStructure,privateReady:head?.ready===1&&fixed?.version===169&&fixed.pending===0,privateCutoff:head?.cutoff??null,parts,indexes,advertisers:head?.advertisers??null,
   pending:fixed?.pending??null,generation:fixed?.generation??null,recovering:!!recovering,sharedPending:!!changes}};
 }
 
@@ -24740,7 +24753,7 @@ async function hostingManual229(actor,input){
  const coordinator=hostingActor223(actor);
  const latest=await coordinator.dispatch({action:'latest-cut',cutoff:scheduledBookCut153(Date.now())});
  if(input.action==='manual-status')return systemCopies276(actor,await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}));
- if(actor.hostingWakePromise223||actor.hostingManual153)return {...await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso.'}};
+ if(actor.hostingWakePromise223||actor.hostingManual153)return systemCopies276(actor,{...await coordinator.dispatch({action:'manual-status',cutoff:latest.cutoff}),busy:true,result:{ok:false,message:'Hay una actualización en curso.'}});
  const cutoff=Date.now();
  actor.hostingManual153=true;
  let failure='';
@@ -24752,7 +24765,7 @@ async function hostingManual229(actor,input){
  const ok=s.public.phase==='done';
  const message=ok?'Actualización recuperada y confirmada.':(after.intent&&after.intent.until>Date.now()?'La activación anterior todavía puede completarse en Firebase; se vuelve a comprobar automáticamente a las '+new Date(after.intent.until).toLocaleTimeString('es-AR',{timeZone:'America/Argentina/Buenos_Aires',hourCycle:'h23',hour:'2-digit',minute:'2-digit'})+' (ART).':(failure||s.public.error||'La actualización sigue pendiente.'));
  const saved=await coordinator.dispatch({action:'manual-result',cutoff,ok,message});
- return systemCopies276(actor,{...after,state:saved.state,result:{ok,message}});
+ return systemCopies276(actor,{...after,state:saved.state,result:saved.state.manual?.result});
 }
 
 // Recuperación manual del corte diario desde Gran Hermano (sólo administrador principal).
@@ -24778,8 +24791,9 @@ async function hostingRecoveryRoute229(request,env){
  try{
   const state=await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'});
   // Un fallo de un diario no debe ocultar el estado de los cortes independientes.
+  let roles=null;try{roles=await roleActor192(env,{kind:'system-status278'});}catch{/* Actor independiente. */}
   let noticeRecovery=null;try{noticeRecovery=await noticeInboxState276(env);}catch{/* No presentar ausencia de evidencia como cero pendientes. */}
-  return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...state,noticeRecovery});
+  return json({success:true,...(Number(WORKER_VERSION)>=232?{noticesConfigured:typeof env.GLD_PUBLICATION_NOTICES?.fetch==='function'}:{}),...state,noticeRecovery,roles},200,{'Cache-Control':'no-store'});
  }catch(error){return json({success:false,message:errorMessage227(error)},409);}
 }
 
@@ -26621,7 +26635,7 @@ function isReleaseRejected(error) {
 var retry = (part, now, error) => ({ ...part, attempts: Math.max(1, part.attempts), nextAt: now + backoff(part.attempts), error: errorText(error) });
 /**
  * @preserve
- * @typedef {{now?:()=>number,uuid?:()=>string,notices?:boolean,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,authorizeRelease?:(input:GLDHostingCommand231,authorize:()=>void)=>Promise<void>,releaseConfirmed?:(version:string)=>Promise<boolean>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
+ * @typedef {{now?:()=>number,uuid?:()=>string,notices?:boolean,delivery?:boolean,unavailable?:boolean,releaseVersion:Function,inspectVersion:Function,confirmIntent?:(intent:any)=>Promise<void>,authorizeRelease?:(input:GLDHostingCommand231,authorize:()=>void)=>Promise<void>,releaseConfirmed?:(version:string)=>Promise<boolean>,arm?:(at:number)=>Promise<void>,alert?:(part:string,error:unknown)=>void,observe?:(input:{action:string,cutoff?:number},metrics:{rows_read:number,rows_written:number},ok:boolean)=>void}} GLDHostingCoordinatorOptions230
  */
 var HostingCoordinator223 = class {
   /**
@@ -26629,7 +26643,7 @@ var HostingCoordinator223 = class {
    * @param {any} storage
    * @param {GLDHostingCoordinatorOptions230} options
    */
-  constructor(storage, { now = Date.now, uuid = () => crypto.randomUUID(), notices = false, releaseVersion, inspectVersion, confirmIntent = async (_intent) => {
+  constructor(storage, { now = Date.now, uuid = () => crypto.randomUUID(), notices = false, delivery = false, unavailable = false, releaseVersion, inspectVersion, confirmIntent = async (_intent) => {
   }, authorizeRelease, releaseConfirmed, arm = async (_at) => {
   }, alert = (_part, _error) => {
   }, observe = () => {
@@ -26637,6 +26651,8 @@ var HostingCoordinator223 = class {
     this.storage = storage;
     this.sql = storage.sql;
     this.notices = notices;
+    this.delivery = delivery;
+    this.queueNotices = delivery || unavailable;
     this.now = now;
     this.uuid = uuid;
     this.releaseVersion = releaseVersion;
@@ -26653,6 +26669,30 @@ var HostingCoordinator223 = class {
     if (notices) {
       this.sql.exec("CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0,receipt TEXT,confirmed_at INTEGER)");
       const columns = [...this.sql.exec("PRAGMA table_info(hosting_notice232)")];
+      // delivered=2 conserva el historial local sin simular un acuse ni reenviar al activar el canal.
+      if (!columns.some((row) => row.name === "cause")) this.sql.exec("ALTER TABLE hosting_notice232 ADD COLUMN cause TEXT");
+      if (!columns.some(row=>row.name==="closed_at")) storage.transactionSync(()=>{
+        this.sql.exec("ALTER TABLE hosting_notice232 ADD COLUMN closed_at INTEGER");
+        // Antes de que un reintento limpie el error del corte heredado.
+        this.sql.exec(`UPDATE hosting_notice232 AS f SET
+          cause=COALESCE(cause,(SELECT json_extract(value,'$.'||f.part||'.error') FROM hosting_cut223 WHERE cutoff=f.cutoff)),
+          closed_at=(SELECT at FROM hosting_notice232 WHERE id=CAST(f.cutoff AS TEXT)||':'||f.part||':resolved')
+          WHERE f.kind='failed'`);
+      });
+      this.sql.exec("CREATE INDEX IF NOT EXISTS hosting_open278 ON hosting_notice232(part,cutoff) WHERE kind='failed' AND closed_at IS NULL");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS hosting_episode278 ON hosting_notice232(part,cutoff,seq) WHERE kind='failed'");
+      this.sql.exec("CREATE INDEX IF NOT EXISTS hosting_history278 ON hosting_notice232(seq) WHERE kind='failed'");
+      // Recordar el canal entre reinicios, incluso antes del primer intento.
+      this.sql.exec("CREATE TABLE IF NOT EXISTS hosting_channel278(slot INTEGER PRIMARY KEY)");
+      if(!this.queueNotices)this.queueNotices=[...this.sql.exec("SELECT 1 FROM hosting_channel278 LIMIT 1")].length>0;
+      if(!this.queueNotices && columns.some(row=>row.name==="closed_at")){
+        this.queueNotices=[...this.sql.exec("SELECT 1 FROM hosting_notice232 WHERE delivered IN (0,1) LIMIT 1")].length>0;
+      }else if(!this.queueNotices){
+        // Solo el esquema anterior sin evidencia de emisor acumulaba avisos locales.
+        this.queueNotices=[...this.sql.exec("SELECT 1 FROM hosting_notice232 WHERE delivered=1 OR attempts>0 LIMIT 1")].length>0;
+        if(!this.queueNotices)this.sql.exec("UPDATE hosting_notice232 SET delivered=2 WHERE delivered=0 AND attempts=0");
+      }
+      if(this.queueNotices)this.sql.exec("INSERT OR IGNORE INTO hosting_channel278 VALUES(1)");
       if (!columns.some((row) => row.name === "receipt")) this.sql.exec("ALTER TABLE hosting_notice232 ADD COLUMN receipt TEXT");
       if (!columns.some((row) => row.name === "confirmed_at")) this.sql.exec("ALTER TABLE hosting_notice232 ADD COLUMN confirmed_at INTEGER");
       this.sql.exec("CREATE INDEX IF NOT EXISTS hosting_notice_pending232 ON hosting_notice232(delivered,seq)");
@@ -26680,7 +26720,7 @@ var HostingCoordinator223 = class {
    * @preserve
    * @overload
    * @param {{action:'manual-status',cutoff:number}} input
-   * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,lastPrivate:{cutoff:number,confirmedAt:number|null}|null,notices:{pending:any,lastConfirmed:any,incidents:any[]}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
+   * @returns {Promise<{state:GLDHostingPersistedCut231,lastConfirmed:{cutoff:number,confirmedAt:number|null}|null,lastPrivate:{cutoff:number,confirmedAt:number|null}|null,notices:{pending:any,lastConfirmed:any,incidents:any[],unavailable:boolean}|null,busy:boolean,intent:{exhausted:boolean,until:number}|null,metrics:{rows_read:number,rows_written:number}}>}
    */
   /**
    * @preserve
@@ -26877,22 +26917,32 @@ var HostingCoordinator223 = class {
           this.reconciling = false;
         }
       };
-      const pendingNotice = () => this.notices ? q("SELECT id,cutoff,part,kind,at,next,attempts FROM hosting_notice232 WHERE delivered=0 ORDER BY seq LIMIT 1")[0] ?? null : null;
+      const pendingNotice = () => this.notices && this.queueNotices ? q("SELECT id,cutoff,part,kind,at,next,attempts FROM hosting_notice232 WHERE delivered=0 ORDER BY seq LIMIT 1")[0] ?? null : null;
       /** @preserve @param {'public'|'private'|'distribution'} part @param {boolean} resolved */
-      const notice = (part, resolved) => {
+      const notice = (part, resolved, cause = /** @type {string|null|undefined} */ (null)) => {
         if (!this.notices || !validCut(cutoff)) return;
         if (resolved) {
-          q("INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) SELECT CAST(cutoff AS TEXT)||':'||part||':resolved',cutoff,part,'resolved',?,? FROM hosting_notice232 WHERE kind='failed' AND part=? AND cutoff<=? ORDER BY seq", now, now, part, cutoff);
+          if(this.queueNotices)q(`INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next)
+            SELECT substr(id,1,length(id)-6)||'resolved',cutoff,part,'resolved',?,?
+            FROM hosting_notice232 WHERE kind='failed' AND closed_at IS NULL AND delivered<>2
+            AND part=? AND cutoff<=? ORDER BY seq`,now,now,part,cutoff);
+          q("UPDATE hosting_notice232 SET closed_at=? WHERE kind='failed' AND closed_at IS NULL AND part=? AND cutoff<=?",now,part,cutoff);
           return;
         }
-        q("INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)", cutoff + ":" + part + ":failed", cutoff, part, "failed", now, now);
+        const previous=q("SELECT id,seq,closed_at,cause FROM hosting_notice232 WHERE kind='failed' AND part=? AND cutoff=? ORDER BY seq DESC LIMIT 1",part,cutoff)[0];
+        if(previous && previous.closed_at===null){
+          if(cause && !previous.cause)q("UPDATE hosting_notice232 SET cause=? WHERE seq=?",cause,previous.seq);
+          return;
+        }
+        const id=cutoff+":"+part+(previous?":"+previous.seq:"")+":failed";
+        q("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,delivered,cause) VALUES(?,?,?,?,?,?,?,?)",id,cutoff,part,"failed",now,now,this.queueNotices?0:2,cause||null);
       };
       if (input.action === "distribution-fail232") {
-        notice("distribution", false);
+        notice("distribution", false, "Contenido de la edición activa no disponible en el archivo de distribución.");
         return done({ ok: true });
       }
       if (input.action === "notice-pending") {
-        const pending = pendingNotice();
+        const pending = this.delivery?pendingNotice():null;
         return done({ notice: pending && pending.next <= now ? pending : null, nextAt: pending?.next ?? null });
       }
       if (["notice-ack", "notice-retry"].includes(input.action)) {
@@ -26964,15 +27014,30 @@ var HostingCoordinator223 = class {
           return { cutoff: cut.cutoff, confirmedAt: cut[part].confirmedAt ?? null };
         };
         const held = lease();
+        const lastConfirmed=last("public"),lastPrivate=last("private");
+        const pending=pendingNotice();
         const notices = this.notices ? {
-          incidents: ["public", "private", "distribution"].flatMap((part) => q(
-            "SELECT f.cutoff,f.part,f.at,r.at AS resolved_at FROM hosting_notice232 f LEFT JOIN hosting_notice232 r ON r.id=CAST(f.cutoff AS TEXT)||':'||f.part||':resolved' WHERE f.kind='failed' AND f.part=? ORDER BY f.seq DESC LIMIT 1",
-            part
-          )),
-          pending: pendingNotice(),
+          unavailable:this.queueNotices&&(!this.delivery||pending?.attempts>0),
+          // Ventana reciente más la incidencia abierta más nueva de cada circuito activo.
+          incidents: q(`WITH recent AS (
+            SELECT seq FROM hosting_notice232 WHERE kind='failed' ORDER BY seq DESC LIMIT 30
+          ), visible AS (
+            SELECT seq FROM recent
+            UNION SELECT (SELECT seq FROM hosting_notice232 WHERE kind='failed' AND closed_at IS NULL AND part='public' ORDER BY cutoff DESC LIMIT 1)
+            UNION SELECT (SELECT seq FROM hosting_notice232 WHERE kind='failed' AND closed_at IS NULL AND part='distribution' ORDER BY cutoff DESC LIMIT 1)
+          )
+          SELECT cutoff,part,at,closed_at AS resolved_at,cause FROM hosting_notice232
+          WHERE seq IN (SELECT seq FROM visible) ORDER BY seq DESC`).map(f=>{
+              const confirmed=f.part==="private"?lastPrivate:lastConfirmed;
+              const covered=confirmed && (confirmed.cutoff>f.cutoff ||
+                confirmed.cutoff===f.cutoff && (confirmed.confirmedAt??0)>f.at);
+              const resolved_at=f.resolved_at??(covered&&confirmed&&confirmed.confirmedAt>=f.at?confirmed.confirmedAt:null);
+              return {...f,resolved_at,status:resolved_at?'resolved':covered||f.part==='private'?'superseded':'open'};
+            }),
+          pending,
           lastConfirmed: q("SELECT id,cutoff,part,kind,receipt,confirmed_at FROM hosting_notice232 WHERE delivered=1 AND confirmed_at IS NOT NULL ORDER BY seq DESC LIMIT 1")[0] ?? null
         } : null;
-        return done({ state: current2, notices, lastConfirmed: last("public"), lastPrivate: last("private"), busy: !!(held && held.expires > now) || !!this.activating, intent: held?.intent ? { exhausted: exhausted(held), until: held.expires } : null });
+        return done({ state: current2, notices, lastConfirmed, lastPrivate, busy: !!(held && held.expires > now) || !!this.activating, intent: held?.intent ? { exhausted: exhausted(held), until: held.expires } : null });
       }
       if (input.action === "manual-open") {
         const s2 = state();
@@ -27174,7 +27239,7 @@ var HostingCoordinator223 = class {
             s.public = { ...s.public, attempts: MAX_ATTEMPTS, stopped: true };
             save(s);
           }
-          notice("public", false);
+          notice("public", false, s.public.error);
         });
         return done({ state: s, held: !!current.intent });
       }

@@ -1,3 +1,56 @@
+## 30/12/2026 — PR #193 · corrección puntual sobre 400e374
+
+Continúa el candidato 278. Se preservan la versión 277 integrada e instalada y los horarios de los cortes. El control anterior de identidad de 254dbdb se reproduce en 400e374. Sus evidencias y sumas permanecen intactas.
+
+- La lectura system-status278 queda en el contrato de entrada del actor y se resuelve antes del ejecutor de mutaciones. Los diagnósticos completos corresponden a las corridas automáticas del PR para este cambio.
+- Cada fallo tras un cierre abre otro episodio con su propia causa e identificadores. Las repeticiones mientras está abierto se agrupan. La consulta devuelve las últimas 30 incidencias y, si quedan fuera, la abierta más reciente de publicación y de distribución. No purga el archivo.
+- El actor registra si existió un canal. Conserva pendientes, reintentos y acuses al perderlo. La migración desde 277 sin canal, intentos ni entregas clasifica los avisos sin intentar como locales. Es una inferencia ante la falta de una marca histórica de configuración. Con evidencia de emisor conserva también los que esperan el primer intento.
+- [Diez controles focalizados y dos tamaños de pantalla](evidencias/278/control-puntual.txt). Por cada orden de llegada de Cron y dos POST, hubo una preparación, un despliegue simulado y una confirmación. Las solicitudes manuales que encontraron el corte activo recibieron estado ocupado. Se comprobó la liberación del bloqueo y la alarma siguiente. El ensayo utiliza sesión local, SQLite y sustitutos de las etapas externas, sin red.
+
+**Comparación frente a 400e374.** [Mediciones](evidencias/278/recorridos.json) y [ensayo reproducible](evidencias/278/recorridos.mjs). Tras dos episodios y 500 antecedentes de prueba, la consulta pasó de 503 a 33 filas devueltas y de 5 a 6 sentencias, con cero escrituras. El JSON de incidencias pasó de 60 627 a 3 631 bytes. Se conservaron 502 episodios frente a 501. Registrar la recurrencia y cerrarla requiere 2 y 3 escrituras respectivamente frente a 1 y 1 cuando se perdía. Al reiniciar sin emisor, 400e374 pasaba de dos avisos pendientes a cero y la corrección conserva los cuatro de los dos episodios. Los duplicados no agregan escrituras de avisos. El ensayo excluye el costo de inicialización de índices y la marca de canal. Las filas devueltas por SQLite no acreditan facturación de Cloudflare.
+
+```sh
+node --test --test-name-pattern='06/12|reincidencia|temporalmente|ventana|migración|Anunciante|emisor configurado|concurrencia real|canal heredado' tests/guia/estado-sistema.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node auditorias/evidencias/278/recorridos.mjs > /tmp/recorridos-278.json && diff -u auditorias/evidencias/278/recorridos.json /tmp/recorridos-278.json
+sha256sum -c auditorias/evidencias/278/SHA256SUMS-puntual
+```
+
+## 30/12/2026 — Worker 278 · entrega a doble control de Dirección Técnica
+
+| Estado | Versión | Evidencia |
+|---|---|---|
+| Instalada | 277 | Cloudflare Observability, lectura de código de `login` en este control. Encabezado y constante WORKER_VERSION coinciden. No se afirma identidad binaria con Git. |
+| Integrada en main | 277 | `118c5341dd065a2358208c9317f6a4e5173d3212`, blob `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. PR #189 fusionado el 27/12. |
+| Candidata | 278 | `254dbdb12168a13a960f4ee0bdbed0ea73a6b149` en `worker-278-estado-sistema`. Primer padre `35b5584a`, segundo padre igual al main comprobado. Entrega posterior limitada al registro y evidencias. |
+
+[Correspondencia de las 22 pruebas históricas, alcance y reproducción](evidencias/278/README.md) · [156 resultados originales](evidencias/278/pruebas.txt) · [móvil](evidencias/278/panel-390.png) · [escritorio](evidencias/278/panel-1280.png) · [comparación 277/278](evidencias/278/economia.json).
+
+Se conservó el lote aprobado sin repetirlo. Se capturó el panel con el ensayo visual aislado y se añadieron comprobaciones de cobertura y costo en memoria. Tras la recuperación sin emisor, la cola pasa de dos a cero avisos y el historial de dos filas a una. En la muestra se devuelven cinco filas en 277 y siete en 278 incluyendo la nueva consulta de roles. No se midió facturación real. La equivalencia con la antigua ejecución integral es parcial para concurrencia HTTP y costos de extremo a extremo. El vigilante del próximo corte y las proyecciones privadas inmediatas sustituyen contratos históricos.
+
+Entrega autorizada solo para push de la rama y apertura de PR. Pendiente el control independiente. Sin integración de 278, instalación, publicación productiva, servicios nuevos, consultas a Firestore ni cambios en cortes diarios.
+
+## 30/12/2026 — Worker 278 · Estado del sistema · candidato local para revisión técnica
+
+Rama `worker-278-estado-sistema` desde `35b5584a`, conciliada con `main` `118c5341dd065a2358208c9317f6a4e5173d3212` y cotejada de nuevo contra origen. Se conservan el panel administrativo previo y los cambios concurrentes de Anunciante, voz, buscador y control integral. Worker base 277 `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. Candidato 278 `3241ada88933d76a5c9b7c809a9fc4fc9fd5b66f`. Administración `39542c58e5b996dbfa6b3ba9bc0a4c731b502325`. Versión instalada sin comprobar en esta intervención.
+
+**Incidencias y entrega.** El coordinador conserva la primera causa disponible, migra las resoluciones y respeta los recibos existentes. Sin emisor, los registros quedan solo en el historial local (delivered=2), sin acuse ficticio ni reenvío posterior. El cierre usa un índice parcial de fallos abiertos. La consulta separa los cortes privados retirados y los fallos cubiertos por una confirmación posterior. No atribuye una causa desconocida. El aviso del 06/12 se reprodujo con datos locales, incluyendo una migración con acuse y otra sin emisor. La conciliación de las filas reales queda pendiente de ejecución en el entorno instalado.
+
+**29/12.** Según el diagnóstico ya confirmado, Hosting aún no devolvía el índice esperado y el reintento fue satisfactorio. Se conserva la comparación completa. El ensayo local con igual fecha y distinta revisión produjo cero confirmaciones y el reintento con el índice correcto produjo una.
+
+**Panel y consumo.** El administrador principal consulta bajo demanda. Gran Hermano distingue la preparación inicial de las actualizaciones pendientes. Anunciante consulta la disponibilidad de fichas y cuentas mediante una llamada adicional al actor de roles existente. Usuario separa edición activa, última confirmación y pendientes. Respaldos distingue estructura pública y registros privados locales. No se comprueba restaurabilidad ni vigencia individual. El historial se lee al consultar y su costo crece con la cantidad de incidencias. Sin sondeo periódico ni consultas nuevas a Firestore o KV. La migración inicial escribe metadatos locales. En las pruebas de lectura posteriores hubo cero escrituras en los indicadores y en el estado del coordinador. Se comprobaron reintentos, deduplicación y tarifas de prueba. Sin medición de facturación real.
+
+**Controles locales.** Node 24.22.3, 156 aprobados, 0 fallos y 0 omitidos en la selección vigente. Chromium 390 y 1280 px aprobado con tráfico simulado, acceso restringido, cero llamadas al abrir, un GET ante doble clic, un POST manual, historial desplegable y sin desborde horizontal del estado. Sintaxis del Worker y diferencias Git aprobadas.
+
+```sh
+node --test tests/guia/estado-sistema.test.mjs scripts/firestore-notices/relay.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/observabilidad/suscriptores-diario195.test.mjs tests/publicacion-integridad238.test.mjs tests/publicacion-coordinada.test.mjs tests/publicacion-reglas206.test.cjs tests/observabilidad/acceso-unificado201.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node --input-type=module --check < worker/worker.txt
+git diff --check origin/main
+```
+
+**Límite de la entrega.** En un intento adicional la suite histórica `tests/publicacion-worker226.test.mjs` no arrancó porque importa el retirado `entregas/worker226.mjs` y presupone el corte privado diario. No se regeneró ese artefacto ni se incluye en los 156. No se ejecutó el control integral completo. Sin acceso directo a Firestore, servicios nuevos, instalación, publicación, push ni cambios en producción. Pendientes de revisión técnica y autorización la instalación y la comprobación autenticada de los datos reales.
+
 ## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
 
 Se conservaron los siete commits hasta 26b0ae8c. Candidato 277, Worker 237719f3e920d1e176ccf0d7891cba318ee7a2f5. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
