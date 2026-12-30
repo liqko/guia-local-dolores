@@ -1,3 +1,34 @@
+## 30/12/2026 — PR #193 · validación autenticada de Estado del sistema · Worker 278
+
+Se completó la consulta productiva con el rol principal. Esta entrada sustituye la limitación de acceso del registro anterior. No se pulsó «Actualizar ahora», no se ejecutó un corte ni se restauraron datos. La validación detectó pendientes que impiden acreditar un cierre sin observaciones.
+
+**Por qué aparecía el 19/12.** La pestaña que permanecía abierta aún ejecutaba la presentación anterior. Antes y después del primer GET decía «Copia diaria: 19/12/2026, 01:00:33 · Publicaciones: 30/12/2026, 01:00:00». La leyenda anterior usaba entrada.preparado_en. La respuesta ya confirmaba la edición pública de las 13. Al recargar únicamente el documento se conservó la sesión y desapareció «Copia diaria». En la versión publicada, el segundo GET mostró la preparación inicial del 19/12 01:00:00 ART (privateCutoff, clave de la edición privada) y el último corte privado histórico de la misma hora. La fila privada persiste y recibe cambios incrementales. La fecha de preparación no mide el último cambio de cada ficha ni la vigencia de la publicación pública. Referencias en [Administración](https://github.com/liqko/guia-local-dolores/blob/6a0e4cd3fab60312805161b31340f77aa372f085/plataforma/administracion.html#L834-L914) y [Worker](https://github.com/liqko/guia-local-dolores/blob/6a0e4cd3fab60312805161b31340f77aa372f085/worker/worker.txt#L18484-L18491).
+
+**Estado observado en producción, horas ART.** Se revisaron las cuatro tarjetas y se desplegaron los antecedentes. Chromium autenticado, escritorio de 1200 px y ancho móvil de 400 px CSS mediante zoom, sin desborde horizontal de tarjetas (1085/1085 y 327/327 px, ancho visible/contenido). No se utilizó un teléfono físico.
+
+| Apartado | Resultado y límites |
+|---|---|
+| Gran Hermano | Copia preparada, revisión 3, 0 actualizaciones de configuración pendientes. Diario de sincronización sin registros. Canal de avisos de publicación no configurado. No se mostró una cola pendiente ni se probó entrega externa. |
+| Anunciante | Copia y cuentas disponibles. 306 fichas en el directorio administrativo. El indicador no certifica la vigencia de cada ficha. |
+| Usuario | Antes de consultar, el resumen inicial todavía indicaba 30/12 01:00. El estado efectivo mostró 30/12 13:00, confirmado a las 13:01:33. El GET de /publication/confirmed y el índice de Hosting coincidieron en 1798646400000 y las 13 revisiones por ciudad. Persiste la diferencia inicial entre el resumen y el estado consultado. |
+| Respaldos | Edición anterior del 30/12 01:00 con fragmentos de 13/13 ciudades. Configuración de GH y registros privados de Anunciante sin pendientes locales. Índices de GH pendientes de respaldo. No se certifica integridad ni restauración. |
+
+**Conciliación histórica.** Los 15 avisos visibles estaban resueltos y los 15 indicaban «causa original no registrada». El 06/12 se abrió a las 01:00:17 y se resolvió a las 01:01:40. No se pudo acreditar su causa. El 29/12 se abrió a las 01:00:52 y se resolvió a las 01:01:52. Cloudflare sí conserva para ese fallo «Hosting todavía no confirma el índice del corte», corroborado en el registro de publicación anterior. El segundo aviso del 29/12, 13:01:00 a 13:01:47, carece de causa acreditada. El 30/12 el aviso de las 13:01:00 se resolvió a las 13:01:33. Los avisos heredados preceden a la conservación de causas del 278. Su migración solo puede recuperar el error que quedara en el corte. No se provocaron fallos nuevos ni se atribuyó una causa por semejanza.
+
+**Consumo efectivo.** Cloudflare Observability, cloudflare-workers, 2026-12-30 22:43:00–22:50:15 UTC, filtro path = /superadmin/publication/daily-recovery, agrupado por worker_version, status y method. Dos GET 200 en 278, ningún POST. Filas leídas según suma y máximo de los contadores por solicitud, sin escrituras en estos cuatro componentes.
+
+| Contador | Total | Por GET |
+|---|---:|---:|
+| hosting_coord223.rows_read | 462 | 231 |
+| admin_store126.rows_read | 20 | 10 |
+| consumption.cloudflare.auth_store.rows_read | 2 | 1 |
+| consumption.cloudflare.public_store.rows_read | 6 | 3 |
+| Subtotal observado | 490 | 245 |
+
+Cero llamadas de lectura, escritura o eliminación en los contadores Firestore y cero get, put, delete o list de KV. Alcance limitado a esta ruta, sin contar ingreso, recarga ni publicación. No equivale a facturación.
+
+**Seguimiento técnico.** El indicador de índices se activa con al menos una fila de gh_index_backup276 sin digest. La consulta no revela cantidad ni antigüedad. En el código instalado la alarma del actor compartido puede retornar por HOSTING_WAKE_MARK223 antes de llegar a resume-commercial276, que ejecuta flushIndexes276. Es un riesgo identificado por lectura del código, no una causa confirmada de este pendiente. No se alteraron Worker, alarmas, datos, horarios ni servicios. La actualización manual pública no es un mecanismo de reparación de esos índices.
+
 ## 30/12/2026 — PR #193 · Worker 278 operativo y Administración publicada · validación privada pendiente
 
 **Producción verificada.** Worker 278 integrado en `6a0e4cd3fab60312805161b31340f77aa372f085` desde `1241fa42`, blob oficial `b7b424b0a348133ba3638cec861bee027fcddadb`. Cloudflare Observability confirmó la versión del script login y las marcas de consulta de roles, canal, episodios e historial limitado. [Identificación activa](https://login.liqkoargentina.workers.dev/__version) HTTP 200, Worker 278. El coordinador 278 participó en la publicación. No hubo reinstalación.
