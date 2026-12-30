@@ -1,3 +1,17 @@
+## 30/12/2026 — Worker 278 · entrega a doble control de Dirección Técnica
+
+| Estado | Versión | Evidencia |
+|---|---|---|
+| Instalada | 277 | Cloudflare Observability, lectura de código de `login` en este control. Encabezado y constante WORKER_VERSION coinciden. No se afirma identidad binaria con Git. |
+| Integrada en main | 277 | `118c5341dd065a2358208c9317f6a4e5173d3212`, blob `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. PR #189 fusionado el 27/12. |
+| Candidata | 278 | `254dbdb12168a13a960f4ee0bdbed0ea73a6b149` en `worker-278-estado-sistema`. Primer padre `35b5584a`, segundo padre igual al main comprobado. Entrega posterior limitada al registro y evidencias. |
+
+[Correspondencia de las 22 pruebas históricas, alcance y reproducción](evidencias/278/README.md) · [156 resultados originales](evidencias/278/pruebas.txt) · [móvil](evidencias/278/panel-390.png) · [escritorio](evidencias/278/panel-1280.png) · [comparación 277/278](evidencias/278/economia.json).
+
+Se conservó el lote aprobado sin repetirlo. Se capturó el panel con el ensayo visual aislado y se añadieron comprobaciones de cobertura y costo en memoria. Tras la recuperación sin emisor, la cola pasa de dos a cero avisos y el historial de dos filas a una. En la muestra se devuelven cinco filas en 277 y siete en 278 incluyendo la nueva consulta de roles. No se midió facturación real. La equivalencia con la antigua ejecución integral es parcial para concurrencia HTTP y costos de extremo a extremo. El vigilante del próximo corte y las proyecciones privadas inmediatas sustituyen contratos históricos.
+
+Entrega autorizada solo para push de la rama y apertura de PR. Pendiente el control independiente. Sin integración de 278, instalación, publicación productiva, servicios nuevos, consultas a Firestore ni cambios en cortes diarios.
+
 ## 30/12/2026 — Worker 278 · Estado del sistema · candidato local para revisión técnica
 
 Rama `worker-278-estado-sistema` desde `35b5584a`, conciliada con `main` `118c5341dd065a2358208c9317f6a4e5173d3212` y cotejada de nuevo contra origen. Se conservan el panel administrativo previo y los cambios concurrentes de Anunciante, voz, buscador y control integral. Worker base 277 `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. Candidato 278 `3241ada88933d76a5c9b7c809a9fc4fc9fd5b66f`. Administración `39542c58e5b996dbfa6b3ba9bc0a4c731b502325`. Versión instalada sin comprobar en esta intervención.
