@@ -19,7 +19,7 @@ function block(start,end){
    window.fetch=async(url,params)=>{
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
-    return Response.json({success:true,copies:{active:1,backup:2,privateReady:true,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3}]}});
+    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticesConfigured:false,copies:{active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
    };
    function informarAltura(){}
    function ghNavWrite(){}
@@ -45,6 +45,16 @@ function block(start,end){
    assert.match(await panel.innerText(),/4 fichas en el directorio/);
    assert.match(await panel.innerText(),/pendientes: 3/);
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
+   const estado=panel.locator('#ghRecuperacion229Estado');
+   assert.deepEqual(await estado.locator('h3').allTextContents(),['Gran Hermano','Anunciante','Usuario','Respaldos']);
+   assert.match(await estado.innerText(),/canal no configurado/);
+   assert.match(await estado.innerText(),/Cuentas: requiere revisión/);
+   assert.match(await estado.innerText(),/registros privados: pendiente de respaldo/);
+   assert.doesNotMatch(await estado.innerText(),/Hosting todavía/);
+   await estado.locator('summary').click();
+   assert.match(await estado.innerText(),/Hosting todavía.*resuelta el/);
+   assert.match(await estado.innerText(),/corte privado retirado/);
+   assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.deepEqual(await page.evaluate(()=>calls),['GET']);
    await page.locator('#ghRecuperacion229Btn').click();
    await page.waitForFunction(()=>!ghConsultarEstado.disabled);

@@ -1,3 +1,24 @@
+## 30/12/2026 — Worker 278 · Estado del sistema · candidato local para revisión técnica
+
+Rama `worker-278-estado-sistema` desde `35b5584a`, conciliada con `main` `118c5341dd065a2358208c9317f6a4e5173d3212` y cotejada de nuevo contra origen. Se conservan el panel administrativo previo y los cambios concurrentes de Anunciante, voz, buscador y control integral. Worker base 277 `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. Candidato 278 `3241ada88933d76a5c9b7c809a9fc4fc9fd5b66f`. Administración `39542c58e5b996dbfa6b3ba9bc0a4c731b502325`. Versión instalada sin comprobar en esta intervención.
+
+**Incidencias y entrega.** El coordinador conserva la primera causa disponible, migra las resoluciones y respeta los recibos existentes. Sin emisor, los registros quedan solo en el historial local (delivered=2), sin acuse ficticio ni reenvío posterior. El cierre usa un índice parcial de fallos abiertos. La consulta separa los cortes privados retirados y los fallos cubiertos por una confirmación posterior. No atribuye una causa desconocida. El aviso del 06/12 se reprodujo con datos locales, incluyendo una migración con acuse y otra sin emisor. La conciliación de las filas reales queda pendiente de ejecución en el entorno instalado.
+
+**29/12.** Según el diagnóstico ya confirmado, Hosting aún no devolvía el índice esperado y el reintento fue satisfactorio. Se conserva la comparación completa. El ensayo local con igual fecha y distinta revisión produjo cero confirmaciones y el reintento con el índice correcto produjo una.
+
+**Panel y consumo.** El administrador principal consulta bajo demanda. Gran Hermano distingue la preparación inicial de las actualizaciones pendientes. Anunciante consulta la disponibilidad de fichas y cuentas mediante una llamada adicional al actor de roles existente. Usuario separa edición activa, última confirmación y pendientes. Respaldos distingue estructura pública y registros privados locales. No se comprueba restaurabilidad ni vigencia individual. El historial se lee al consultar y su costo crece con la cantidad de incidencias. Sin sondeo periódico ni consultas nuevas a Firestore o KV. La migración inicial escribe metadatos locales. En las pruebas de lectura posteriores hubo cero escrituras en los indicadores y en el estado del coordinador. Se comprobaron reintentos, deduplicación y tarifas de prueba. Sin medición de facturación real.
+
+**Controles locales.** Node 24.22.3, 156 aprobados, 0 fallos y 0 omitidos en la selección vigente. Chromium 390 y 1280 px aprobado con tráfico simulado, acceso restringido, cero llamadas al abrir, un GET ante doble clic, un POST manual, historial desplegable y sin desborde horizontal del estado. Sintaxis del Worker y diferencias Git aprobadas.
+
+```sh
+node --test tests/guia/estado-sistema.test.mjs scripts/firestore-notices/relay.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/observabilidad/suscriptores-diario195.test.mjs tests/publicacion-integridad238.test.mjs tests/publicacion-coordinada.test.mjs tests/publicacion-reglas206.test.cjs tests/observabilidad/acceso-unificado201.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node --input-type=module --check < worker/worker.txt
+git diff --check origin/main
+```
+
+**Límite de la entrega.** En un intento adicional la suite histórica `tests/publicacion-worker226.test.mjs` no arrancó porque importa el retirado `entregas/worker226.mjs` y presupone el corte privado diario. No se regeneró ese artefacto ni se incluye en los 156. No se ejecutó el control integral completo. Sin acceso directo a Firestore, servicios nuevos, instalación, publicación, push ni cambios en producción. Pendientes de revisión técnica y autorización la instalación y la comprobación autenticada de los datos reales.
+
 ## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
 
 Se conservaron los siete commits hasta 26b0ae8c. Candidato 277, Worker 237719f3e920d1e176ccf0d7891cba318ee7a2f5. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.
