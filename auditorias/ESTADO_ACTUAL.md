@@ -1,3 +1,124 @@
+## 31/12/2026 — Estado del sistema · Worker 279 candidato · verificación productiva pendiente
+
+**Versiones.** La última instalación comprobada y la interfaz publicada corresponden al 278. La base integrada en main es `9c11afe9701b89abc068c010d9e2c3a99e76c9e8`. Rama [worker-279-cierre-estado](https://github.com/liqko/guia-local-dolores/tree/worker-279-cierre-estado). [Worker candidato](https://github.com/liqko/guia-local-dolores/blob/8a1743c3ee6ae965ebe4744114d823167aeef083/worker/worker.txt), SHA-256 `f050e6fe2abe3b29a2324c31329131d312b3119e366e01577ca87a6dba2f41cd`. Sin integración, instalación, publicación, servicios nuevos ni acceso directo a Firestore.
+
+**Cambios.** Inicio excluye los conteos de otra edición cuando el índice activo difiere. Estado espera la consulta explícita del coordinador. Los cortes continúan a las 01 y 13 ART. Las fechas privadas corresponden a cambios locales registrados desde el 279. No se reutiliza el 19/12. Se separan las operaciones compartidas de los pendientes propios. El primer reintento fallido registra desde cuándo la sincronización sigue sin confirmarse. Las fechas previas sin evidencia quedan sin verificar.
+
+Se retiraron el emisor externo de publicación y sus comandos. Las columnas heredadas y los antecedentes se conservan para compatibilidad. Siguen activos la recepción interna, el reintento y la protección de generaciones. Se muestran las incidencias abiertas públicas y de distribución junto con una ventana de 30 episodios recientes. Se recupera en lectura la causa acreditada del 29/12 a la 01 únicamente si coinciden corte, circuito, segundo del aviso y segundo de la resolución. El 06/12 y el 29/12 de las 13 siguen sin causa acreditada. Véase el registro productivo del 30/12.
+
+**Índices y respaldos.** La alarma de Hosting retornaba antes de procesar índices y Cron podía aplazar el vigilante. Se reserva el plazo más cercano y se sellan hasta ocho índices por turno bajo control de generación. El estado agrupa pendientes por resumen, directorio, fichas, revisiones y cambios recientes. Las referencias sin fila permanecen visibles y no bloquean otras copias. Se separan escritura, presencia de fragmentos e integridad. No se certifica restauración ni un respaldo completo por la sola presencia de archivos o sellos. Se desconoce qué grupos siguen pendientes en producción.
+
+**Pruebas locales acumuladas por recorrido afectado.** Node 24, SQLite en memoria y dobles de servicios. 159 aprobadas, cero fallos y tres comparaciones históricas PR125 omitidas por la propia suite. No se suman reejecuciones.
+
+| Control | Resultado |
+|---|---|
+| `node --test tests/guia/estado-sistema.test.mjs` | 14 aprobadas, incluidos ambos órdenes de Cron y manual, recurrencia, causa, migración y ventana histórica |
+| `node --test tests/observabilidad/{suscriptores-diario195,roles-cache192,corte-ciudad}.test.mjs` | 127 aprobadas de 130. Se revalidó el resumen con cambio de edición y los costes de actualización |
+| `node --test tests/publicacion-coordinada.test.mjs` | 18 aprobadas |
+| `node tests/guia/copia-persistente209.mjs` | PASS adicional de persistencia, permisos, recuperación y concurrencia |
+| `GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs` | [390 px](evidencias/279/estado-279-simulado-390.png) y [1280 px](evidencias/279/estado-279-simulado-1280.png) simulados. Cuatro apartados, historial, ausencia de evidencia, sincronización fallida, acceso principal, GET único y POST explícito |
+| Sintaxis y [diagnósticos de editor](https://github.com/liqko/guia-local-dolores/actions/runs/52979328823) | Worker completo aprobado en GitHub Actions. Comprobados el coordinador y los cinco scripts locales de la página |
+
+**Economía local.** La consulta no inicia escrituras de datos, lecturas de origen ni operaciones KV. Agrega lecturas SQLite de marcas y del origen de los grupos pendientes. Inicio coteja el índice activo cuando existe. El control de 10 y 10.000 cuentas mantiene dos filas leídas por cambio puntual y pasa de dos a tres escritas al persistir la fecha. La baja pasa de cuatro a seis. Repetir el cambio o recibir uno anterior sigue con cero escrituras. El ensayo con nueve referencias sin origen y diez recuperables produjo dos lotes de 8 y 2 PUT KV simulados, con 16 y 4 escrituras SQLite lógicas de sello y fecha. Una sola preparación, despliegue y confirmación simulados por escenario. No hay envíos externos. Estos valores no estiman filas facturadas, CPU ni coste productivo. Las 245 filas observadas el 30/12 corresponden al 278.
+
+**Pendiente para cerrar.** Tras revisión e integración autorizada, confirmar instalación manual por el titular mediante /__version y publicar solo la interfaz autorizada. Contrastar «Consultar estado» con el índice confirmado, revisar historia y fechas, verificar la reducción de índices por grupo tras las alarmas y medir consumos reales. Comprobar integridad por evidencia independiente antes de declarar un respaldo válido. Para revertir, conservar la versión 278 y la interfaz de la base indicada sin purgar datos ni cambiar horarios.
+
+## 30/12/2026 — PR #193 · validación autenticada de Estado del sistema · Worker 278
+
+Se completó la consulta productiva con el rol principal. Esta entrada sustituye la limitación de acceso del registro anterior. No se pulsó «Actualizar ahora», no se ejecutó un corte ni se restauraron datos. La validación detectó pendientes que impiden acreditar un cierre sin observaciones.
+
+**Por qué aparecía el 19/12.** La pestaña que permanecía abierta aún ejecutaba la presentación anterior. Antes y después del primer GET decía «Copia diaria: 19/12/2026, 01:00:33 · Publicaciones: 30/12/2026, 01:00:00». La leyenda anterior usaba entrada.preparado_en. La respuesta ya confirmaba la edición pública de las 13. Al recargar únicamente el documento se conservó la sesión y desapareció «Copia diaria». En la versión publicada, el segundo GET mostró la preparación inicial del 19/12 01:00:00 ART (privateCutoff, clave de la edición privada) y el último corte privado histórico de la misma hora. La fila privada persiste y recibe cambios incrementales. La fecha de preparación no mide el último cambio de cada ficha ni la vigencia de la publicación pública. Referencias en [Administración](https://github.com/liqko/guia-local-dolores/blob/6a0e4cd3fab60312805161b31340f77aa372f085/plataforma/administracion.html#L834-L914) y [Worker](https://github.com/liqko/guia-local-dolores/blob/6a0e4cd3fab60312805161b31340f77aa372f085/worker/worker.txt#L18484-L18491).
+
+**Estado observado en producción, horas ART.** Se revisaron las cuatro tarjetas y se desplegaron los antecedentes. Chromium autenticado, escritorio de 1200 px y ancho móvil de 400 px CSS mediante zoom, sin desborde horizontal de tarjetas (1085/1085 y 327/327 px, ancho visible/contenido). No se utilizó un teléfono físico.
+
+| Apartado | Resultado y límites |
+|---|---|
+| Gran Hermano | Copia preparada, revisión 3, 0 actualizaciones de configuración pendientes. Diario de sincronización sin registros. Canal de avisos de publicación no configurado. No se mostró una cola pendiente ni se probó entrega externa. |
+| Anunciante | Copia y cuentas disponibles. 306 fichas en el directorio administrativo. El indicador no certifica la vigencia de cada ficha. |
+| Usuario | Antes de consultar, el resumen inicial todavía indicaba 30/12 01:00. El estado efectivo mostró 30/12 13:00, confirmado a las 13:01:33. El GET de /publication/confirmed y el índice de Hosting coincidieron en 1798646400000 y las 13 revisiones por ciudad. Persiste la diferencia inicial entre el resumen y el estado consultado. |
+| Respaldos | Edición anterior del 30/12 01:00 con fragmentos de 13/13 ciudades. Configuración de GH y registros privados de Anunciante sin pendientes locales. Índices de GH pendientes de respaldo. No se certifica integridad ni restauración. |
+
+**Conciliación histórica.** Los 15 avisos visibles estaban resueltos y los 15 indicaban «causa original no registrada». El 06/12 se abrió a las 01:00:17 y se resolvió a las 01:01:40. No se pudo acreditar su causa. El 29/12 se abrió a las 01:00:52 y se resolvió a las 01:01:52. Cloudflare sí conserva para ese fallo «Hosting todavía no confirma el índice del corte», corroborado en el registro de publicación anterior. El segundo aviso del 29/12, 13:01:00 a 13:01:47, carece de causa acreditada. El 30/12 el aviso de las 13:01:00 se resolvió a las 13:01:33. Los avisos heredados preceden a la conservación de causas del 278. Su migración solo puede recuperar el error que quedara en el corte. No se provocaron fallos nuevos ni se atribuyó una causa por semejanza.
+
+**Consumo efectivo.** Cloudflare Observability, cloudflare-workers, 2026-12-30 22:43:00–22:50:15 UTC, filtro path = /superadmin/publication/daily-recovery, agrupado por worker_version, status y method. Dos GET 200 en 278, ningún POST. Filas leídas según suma y máximo de los contadores por solicitud, sin escrituras en estos cuatro componentes.
+
+| Contador | Total | Por GET |
+|---|---:|---:|
+| hosting_coord223.rows_read | 462 | 231 |
+| admin_store126.rows_read | 20 | 10 |
+| consumption.cloudflare.auth_store.rows_read | 2 | 1 |
+| consumption.cloudflare.public_store.rows_read | 6 | 3 |
+| Subtotal observado | 490 | 245 |
+
+Cero llamadas de lectura, escritura o eliminación en los contadores Firestore y cero get, put, delete o list de KV. Alcance limitado a esta ruta, sin contar ingreso, recarga ni publicación. No equivale a facturación.
+
+**Seguimiento técnico.** El indicador de índices se activa con al menos una fila de gh_index_backup276 sin digest. La consulta no revela cantidad ni antigüedad. En el código instalado la alarma del actor compartido puede retornar por HOSTING_WAKE_MARK223 antes de llegar a resume-commercial276, que ejecuta flushIndexes276. Es un riesgo identificado por lectura del código, no una causa confirmada de este pendiente. No se alteraron Worker, alarmas, datos, horarios ni servicios. La actualización manual pública no es un mecanismo de reparación de esos índices.
+
+## 30/12/2026 — PR #193 · Worker 278 operativo y Administración publicada · validación privada pendiente
+
+**Producción verificada.** Worker 278 integrado en `6a0e4cd3fab60312805161b31340f77aa372f085` desde `1241fa42`, blob oficial `b7b424b0a348133ba3638cec861bee027fcddadb`. Cloudflare Observability confirmó la versión del script login y las marcas de consulta de roles, canal, episodios e historial limitado. [Identificación activa](https://login.liqkoargentina.workers.dev/__version) HTTP 200, Worker 278. El coordinador 278 participó en la publicación. No hubo reinstalación.
+
+**Publicación acreditada.** [Ejecución 52841385016](https://github.com/liqko/guia-local-dolores/actions/runs/52841385016) sobre `b532890300ac6833338ee5b50c54e489fbafdd0f`. [Control previo 163575667519](https://github.com/liqko/guia-local-dolores/actions/runs/52841385016/job/163575667519) y [publicación 163577386611](https://github.com/liqko/guia-local-dolores/actions/runs/52841385016/job/163577386611) aprobados. El 30/12 a las 18:18:30 ART pasó de `749e4190354766d5` a `2952ec458c7a6539` conservando los hashes activos salvo `/plataforma/administracion.html`. [Administración](https://anunciantes-guialocal.web.app/plataforma/administracion) HTTP 200, 891606 bytes. SHA-256 `43486c67c0f006d6d4229db674df8d5476543721b2872910077511c9a1ebd1d2` idéntico al [preparado](evidencias/278/publicacion.json). El [índice público](https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json) respondió 200 con 13 ciudades y corte del 30/12 a las 13:00 ART. No se modificaron horarios ni se lanzó un corte manual.
+
+**Medición real de publicación.** El despliegue informó 9 solicitudes, 343100 bytes en cuerpos de solicitudes, 279449 en respuestas y 163664 de subida. En Cloudflare, evento gld_hosting_coordinator entre 21:18 y 21:19 UTC, versión 278, se observaron acquire 2/1, renew 2/1, activate 7/2 y release 2/1 (filas leídas/escritas). Total 13/5. Estos contadores no miden el uso autenticado del panel ni la factura.
+
+**Incidencias reales.** Cloudflare Observability, conjunto cloudflare-workers, evento gld_cut223 del 29/12 con Worker 277. Una respuesta 503 entre 04:00 y 04:01 UTC y una 200 entre 04:01 y 04:45 UTC. El evento gld_cut223_failure de publicación registró «Hosting todavía no confirma el índice del corte». El corte de las 13 ART también dio 200. Se acredita la recuperación en registros operativos. Para el 06/12 la consulta de eventos de corte entre 03 UTC y 03 UTC del día siguiente no devolvió datos. No se infiere resolución ni ausencia del aviso.
+
+**Verificación funcional delimitada.** La pantalla pública de ingreso se abrió y el GET de estado sin sesión devolvió 401. El ensayo aislado con el HTML descargado de producción y respuestas simuladas pasó en Chromium a 390 y 1280 px para Gran Hermano, Anunciante, Usuario y Respaldos, con consulta única, antecedentes, gestión visual del canal y restricción de rol. El POST del ensayo fue simulado. La validación productiva completa sigue abierta por falta de sesión de administrador principal. Quedan por comprobar las cuatro vistas autenticadas, la conciliación y causas conservadas del 06/12 y 29/12, pendientes de entrega, copias privadas, actualización, disponibilidad de respaldos y consumo del GET autenticado. Sin acceso directo a Firestore ni alta de servicios.
+
+## 30/12/2026 — PR #193 · corrección puntual sobre 400e374
+
+Continúa el candidato 278. Se preservan la versión 277 integrada e instalada y los horarios de los cortes. El control anterior de identidad de 254dbdb se reproduce en 400e374. Sus evidencias y sumas permanecen intactas.
+
+- La lectura system-status278 queda en el contrato de entrada del actor y se resuelve antes del ejecutor de mutaciones. Los diagnósticos completos corresponden a las corridas automáticas del PR para este cambio.
+- Cada fallo tras un cierre abre otro episodio con su propia causa e identificadores. Las repeticiones mientras está abierto se agrupan. La consulta devuelve las últimas 30 incidencias y, si quedan fuera, la abierta más reciente de publicación y de distribución. No purga el archivo.
+- El actor registra si existió un canal. Conserva pendientes, reintentos y acuses al perderlo. La migración desde 277 sin canal, intentos ni entregas clasifica los avisos sin intentar como locales. Es una inferencia ante la falta de una marca histórica de configuración. Con evidencia de emisor conserva también los que esperan el primer intento.
+- [Diez controles focalizados y dos tamaños de pantalla](evidencias/278/control-puntual.txt). Por cada orden de llegada de Cron y dos POST, hubo una preparación, un despliegue simulado y una confirmación. Las solicitudes manuales que encontraron el corte activo recibieron estado ocupado. Se comprobó la liberación del bloqueo y la alarma siguiente. El ensayo utiliza sesión local, SQLite y sustitutos de las etapas externas, sin red.
+
+**Comparación frente a 400e374.** [Mediciones](evidencias/278/recorridos.json) y [ensayo reproducible](evidencias/278/recorridos.mjs). Tras dos episodios y 500 antecedentes de prueba, la consulta pasó de 503 a 33 filas devueltas y de 5 a 6 sentencias, con cero escrituras. El JSON de incidencias pasó de 60 627 a 3 631 bytes. Se conservaron 502 episodios frente a 501. Registrar la recurrencia y cerrarla requiere 2 y 3 escrituras respectivamente frente a 1 y 1 cuando se perdía. Al reiniciar sin emisor, 400e374 pasaba de dos avisos pendientes a cero y la corrección conserva los cuatro de los dos episodios. Los duplicados no agregan escrituras de avisos. El ensayo excluye el costo de inicialización de índices y la marca de canal. Las filas devueltas por SQLite no acreditan facturación de Cloudflare.
+
+```sh
+node --test --test-name-pattern='06/12|reincidencia|temporalmente|ventana|migración|Anunciante|emisor configurado|concurrencia real|canal heredado' tests/guia/estado-sistema.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node auditorias/evidencias/278/recorridos.mjs > /tmp/recorridos-278.json && diff -u auditorias/evidencias/278/recorridos.json /tmp/recorridos-278.json
+sha256sum -c auditorias/evidencias/278/SHA256SUMS-puntual
+```
+
+## 30/12/2026 — Worker 278 · entrega a doble control de Dirección Técnica
+
+| Estado | Versión | Evidencia |
+|---|---|---|
+| Instalada | 277 | Cloudflare Observability, lectura de código de `login` en este control. Encabezado y constante WORKER_VERSION coinciden. No se afirma identidad binaria con Git. |
+| Integrada en main | 277 | `118c5341dd065a2358208c9317f6a4e5173d3212`, blob `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. PR #189 fusionado el 27/12. |
+| Candidata | 278 | `254dbdb12168a13a960f4ee0bdbed0ea73a6b149` en `worker-278-estado-sistema`. Primer padre `35b5584a`, segundo padre igual al main comprobado. Entrega posterior limitada al registro y evidencias. |
+
+[Correspondencia de las 22 pruebas históricas, alcance y reproducción](evidencias/278/README.md) · [156 resultados originales](evidencias/278/pruebas.txt) · [móvil](evidencias/278/panel-390.png) · [escritorio](evidencias/278/panel-1280.png) · [comparación 277/278](evidencias/278/economia.json).
+
+Se conservó el lote aprobado sin repetirlo. Se capturó el panel con el ensayo visual aislado y se añadieron comprobaciones de cobertura y costo en memoria. Tras la recuperación sin emisor, la cola pasa de dos a cero avisos y el historial de dos filas a una. En la muestra se devuelven cinco filas en 277 y siete en 278 incluyendo la nueva consulta de roles. No se midió facturación real. La equivalencia con la antigua ejecución integral es parcial para concurrencia HTTP y costos de extremo a extremo. El vigilante del próximo corte y las proyecciones privadas inmediatas sustituyen contratos históricos.
+
+Entrega autorizada solo para push de la rama y apertura de PR. Pendiente el control independiente. Sin integración de 278, instalación, publicación productiva, servicios nuevos, consultas a Firestore ni cambios en cortes diarios.
+
+## 30/12/2026 — Worker 278 · Estado del sistema · candidato local para revisión técnica
+
+Rama `worker-278-estado-sistema` desde `35b5584a`, conciliada con `main` `118c5341dd065a2358208c9317f6a4e5173d3212` y cotejada de nuevo contra origen. Se conservan el panel administrativo previo y los cambios concurrentes de Anunciante, voz, buscador y control integral. Worker base 277 `237719f3e920d1e176ccf0d7891cba318ee7a2f5`. Candidato 278 `3241ada88933d76a5c9b7c809a9fc4fc9fd5b66f`. Administración `39542c58e5b996dbfa6b3ba9bc0a4c731b502325`. Versión instalada sin comprobar en esta intervención.
+
+**Incidencias y entrega.** El coordinador conserva la primera causa disponible, migra las resoluciones y respeta los recibos existentes. Sin emisor, los registros quedan solo en el historial local (delivered=2), sin acuse ficticio ni reenvío posterior. El cierre usa un índice parcial de fallos abiertos. La consulta separa los cortes privados retirados y los fallos cubiertos por una confirmación posterior. No atribuye una causa desconocida. El aviso del 06/12 se reprodujo con datos locales, incluyendo una migración con acuse y otra sin emisor. La conciliación de las filas reales queda pendiente de ejecución en el entorno instalado.
+
+**29/12.** Según el diagnóstico ya confirmado, Hosting aún no devolvía el índice esperado y el reintento fue satisfactorio. Se conserva la comparación completa. El ensayo local con igual fecha y distinta revisión produjo cero confirmaciones y el reintento con el índice correcto produjo una.
+
+**Panel y consumo.** El administrador principal consulta bajo demanda. Gran Hermano distingue la preparación inicial de las actualizaciones pendientes. Anunciante consulta la disponibilidad de fichas y cuentas mediante una llamada adicional al actor de roles existente. Usuario separa edición activa, última confirmación y pendientes. Respaldos distingue estructura pública y registros privados locales. No se comprueba restaurabilidad ni vigencia individual. El historial se lee al consultar y su costo crece con la cantidad de incidencias. Sin sondeo periódico ni consultas nuevas a Firestore o KV. La migración inicial escribe metadatos locales. En las pruebas de lectura posteriores hubo cero escrituras en los indicadores y en el estado del coordinador. Se comprobaron reintentos, deduplicación y tarifas de prueba. Sin medición de facturación real.
+
+**Controles locales.** Node 24.22.3, 156 aprobados, 0 fallos y 0 omitidos en la selección vigente. Chromium 390 y 1280 px aprobado con tráfico simulado, acceso restringido, cero llamadas al abrir, un GET ante doble clic, un POST manual, historial desplegable y sin desborde horizontal del estado. Sintaxis del Worker y diferencias Git aprobadas.
+
+```sh
+node --test tests/guia/estado-sistema.test.mjs scripts/firestore-notices/relay.test.mjs tests/observabilidad/corte-ciudad.test.mjs tests/observabilidad/suscriptores-diario195.test.mjs tests/publicacion-integridad238.test.mjs tests/publicacion-coordinada.test.mjs tests/publicacion-reglas206.test.cjs tests/observabilidad/acceso-unificado201.test.mjs
+GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs
+node --input-type=module --check < worker/worker.txt
+git diff --check origin/main
+```
+
+**Límite de la entrega.** En un intento adicional la suite histórica `tests/publicacion-worker226.test.mjs` no arrancó porque importa el retirado `entregas/worker226.mjs` y presupone el corte privado diario. No se regeneró ese artefacto ni se incluye en los 156. No se ejecutó el control integral completo. Sin acceso directo a Firestore, servicios nuevos, instalación, publicación, push ni cambios en producción. Pendientes de revisión técnica y autorización la instalación y la comprobación autenticada de los datos reales.
+
 ## 27/12/2026 — Estado operativo vigente · PR #189 en borrador
 
 Se conservaron los siete commits hasta 26b0ae8c. Candidato 277, Worker 237719f3e920d1e176ccf0d7891cba318ee7a2f5. La última versión productiva comprobada sigue siendo 276. Sin integración, instalación, despliegue ni consultas de verificación a Firestore.

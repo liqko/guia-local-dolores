@@ -204,7 +204,7 @@ test('guía: destacado abre su ficha, volver restaura resultados y búsqueda aba
  assert.ok(start>=0&&end>start);
  const handlers={},buttonHandlers={},inputHandlers={},buscadorGlobal={value:'',addEventListener:(name,fn)=>inputHandlers[name]=fn};
  const aviso={hidden:true,querySelector:()=>({})},destacadasBar={innerHTML:''};
- const controls={fichaCompartidaAviso:aviso,verTodaGuia:{addEventListener:(name,fn)=>buttonHandlers.back=fn},gldBuscarConfirmar:{addEventListener:(name,fn)=>buttonHandlers.search=fn},gldFiltrosAmpliados:{open:true,addEventListener(){}}};
+ const controls={fichaCompartidaAviso:aviso,verTodaGuia:{addEventListener:(name,fn)=>buttonHandlers.back=fn},gldBuscarConfirmar:{addEventListener:(name,fn)=>buttonHandlers.search=fn},gldFiltrosAmpliados:{open:true,addEventListener(){}},gldBusquedaRapida:{open:true,addEventListener(){}}};
  const doc={getElementById:id=>controls[id],addEventListener:(name,fn)=>handlers[name]=fn};
  const fichaCompartida=new Map(),normalizar=s=>s.toLowerCase().trim(),serviciosData=[{id:'black',nombre:'Destacado',nivel:6,segmentos:['otro'],sedes:[]},{id:'guerra',nombre:'Guerra',nivel:3,segmentos:['comercio'],sedes:[]}];
  const window={GLD_PAGINACION:{pageCount:(n,size)=>Math.max(1,Math.ceil(n/size)),clamp:(p,t)=>Math.max(1,Math.min(p,t)),slice:(a,p,s)=>a.slice((p-1)*s,p*s)}};

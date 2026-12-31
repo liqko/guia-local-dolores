@@ -19,7 +19,7 @@ function block(start,end){
    window.fetch=async(url,params)=>{
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
-    return Response.json({success:true,copies:{active:1,backup:2,privateReady:true,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3}]}});
+    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticeRecovery:{pending:0},copies:{indexes:[{kind:'directory',pending:2}],parts:{pending:0},active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
    };
    function informarAltura(){}
    function ghNavWrite(){}
@@ -45,10 +45,35 @@ function block(start,end){
    assert.match(await panel.innerText(),/4 fichas en el directorio/);
    assert.match(await panel.innerText(),/pendientes: 3/);
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
+   const estado=panel.locator('#ghRecuperacion229Estado');
+   assert.deepEqual(await estado.locator('h3').allTextContents(),['Gran Hermano','Anunciante','Usuario','Respaldos']);
+   assert.doesNotMatch(await estado.innerText(),/canal|preparación inicial|revisión [0-9]|diario/i);
+   assert.match(await estado.innerText(),/Cuentas: requiere revisión/);
+   assert.match(await estado.innerText(),/Anunciante · Pendiente · pendientes: 1/);
+   assert.doesNotMatch(await estado.innerText(),/Hosting todavía/);
+   await estado.locator('summary').click();
+   assert.match(await estado.innerText(),/Hosting todavía.*resuelta el/);
+   assert.match(await estado.innerText(),/corte privado retirado/);
+   assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.deepEqual(await page.evaluate(()=>calls),['GET']);
    await page.locator('#ghRecuperacion229Btn').click();
    await page.waitForFunction(()=>!ghConsultarEstado.disabled);
    assert.deepEqual(await page.evaluate(()=>calls),['GET','POST']);
+   assert.match(await estado.innerText(),/Próximo corte: .* (01|13):00:00/);
+   assert.match(await estado.innerText(),/Directorio: 2/);
+   await page.evaluate(()=>ghRecuperacion229Mostrar({}));
+   assert.doesNotMatch(await estado.innerText(),/Operativo|disponible|01\/01\/70/);
+   await page.evaluate(()=>{
+    const cutoff=ghCorteEsperado278();
+    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
+      lastConfirmed:{cutoff,confirmedAt:cutoff},state:{public:{phase:'done'}},
+      roles:{ready:true,accounts:true,pending:0,backup:{pending:0}},noticeRecovery:{pending:0}});
+   });
+   assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
+   assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
+   assert.match(await estado.innerText(),/Último respaldo íntegro confirmado en cada apartado: sin verificar/);
+   await page.evaluate(()=>ghRecuperacion229Mostrar({noticeRecovery:{maxAttempts:1,pending:1,failedAt:Date.UTC(2026,11,31,4)}}));
+   assert.match(await estado.innerText(),/sin confirmar desde 31\/12\/26, 01:00:00/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});
    assert(!await panel.isVisible());
    await page.close();

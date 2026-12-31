@@ -14,7 +14,7 @@ const DAY=86400000,LEASE_MS=20*60000,MAX_ATTEMPTS=3;
  * @typedef {{phase:'draft'|'finalized',version:string,base:string}} GLDHostingPersistedCheckpoint231
  * @typedef {GLDHostingCutPart231 & {claim?:{expires:number,token:string}|null,startedAt?:number,confirmedAt?:number,error?:string|null}} GLDHostingPrivateCut231
  * @typedef {GLDHostingCutPart231 & {checkpoint?:GLDHostingPersistedCheckpoint231,mode?:'data'|'watermark'|'none',verify?:boolean,preparedAt?:number,bytes?:number,version?:string|null,releasedAt?:number,confirmedAt?:number,stopped?:boolean,error?:string|null}} GLDHostingPublicCut231
- * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,selection?:boolean,noticeId?:string,noticeReceipt?:string,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
+ * @typedef {{action:string,cutoff?:number,owner?:string,token?:string,expected?:string,version?:string|null,urgentSummary?:GLDHostingUrgentSummary231,scope?:unknown,reason?:unknown,until?:unknown,exception?:string,requireException?:boolean,selection?:boolean,territoryCode?:string,baseProofs?:[string,string][],candidateProofs?:[string,string][],historical?:boolean,mode?:'data'|'watermark'|'none',files?:[string,string][],verify?:boolean,checkpoint?:GLDHostingPersistedCheckpoint231,by?:unknown,ok?:boolean,message?:unknown,error?:unknown,rebase?:boolean,permanent?:boolean}} GLDHostingCommand231
  * @typedef {{cutoff:number,private:GLDHostingPrivateCut231,public:GLDHostingPublicCut231,manual?:{by?:string,at?:number,count?:number,result?:{at:number,ok:boolean,message:string}}}} GLDHostingPersistedCut231
  */
 /**
@@ -126,11 +126,7 @@ export class HostingCoordinator223 {
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_cut_files223 (cutoff INTEGER NOT NULL,path TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(cutoff,path,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_lease223 (slot INTEGER PRIMARY KEY,value TEXT NOT NULL)');
   if(notices){
-   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,delivered INTEGER NOT NULL DEFAULT 0,receipt TEXT,confirmed_at INTEGER)');
-   const columns=[...this.sql.exec('PRAGMA table_info(hosting_notice232)')];
-   if(!columns.some(row=>row.name==='receipt'))this.sql.exec('ALTER TABLE hosting_notice232 ADD COLUMN receipt TEXT');
-   if(!columns.some(row=>row.name==='confirmed_at'))this.sql.exec('ALTER TABLE hosting_notice232 ADD COLUMN confirmed_at INTEGER');
-   this.sql.exec('CREATE INDEX IF NOT EXISTS hosting_notice_pending232 ON hosting_notice232(delivered,seq)');
+   this.sql.exec('CREATE TABLE IF NOT EXISTS hosting_notice232 (seq INTEGER PRIMARY KEY,id TEXT UNIQUE NOT NULL,cutoff INTEGER NOT NULL,part TEXT NOT NULL,kind TEXT NOT NULL,at INTEGER NOT NULL,next INTEGER NOT NULL,delivered INTEGER NOT NULL DEFAULT 2)');
   }
  }
  /**
@@ -294,34 +290,17 @@ export class HostingCoordinator223 {
     return false;
    }finally{this.reconciling=false;}
   };
-  const pendingNotice=()=>this.notices?q('SELECT id,cutoff,part,kind,at,next,attempts FROM hosting_notice232 WHERE delivered=0 ORDER BY seq LIMIT 1')[0]??null:null;
   /** @preserve @param {'public'|'private'|'distribution'} part @param {boolean} resolved */
   const notice=(part,resolved)=>{
    if(!this.notices||!validCut(cutoff))return;
    if(resolved){
     // A successful later edition also resolves failures of superseded cuts.
-    q("INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) SELECT CAST(cutoff AS TEXT)||':'||part||':resolved',cutoff,part,'resolved',?,? FROM hosting_notice232 WHERE kind='failed' AND part=? AND cutoff<=? ORDER BY seq",now,now,part,cutoff);
+    q("INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next,delivered) SELECT CAST(cutoff AS TEXT)||':'||part||':resolved',cutoff,part,'resolved',?,0,2 FROM hosting_notice232 WHERE kind='failed' AND part=? AND cutoff<=? ORDER BY seq",now,part,cutoff);
     return;
    }
-   q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next) VALUES(?,?,?,?,?,?)',cutoff+':'+part+':failed',cutoff,part,'failed',now,now);
+   q('INSERT OR IGNORE INTO hosting_notice232(id,cutoff,part,kind,at,next,delivered) VALUES(?,?,?,?,?,0,2)',cutoff+':'+part+':failed',cutoff,part,'failed',now);
   };
   if(input.action==='distribution-fail232'){notice('distribution',false);return done({ok:true});}
-  if(input.action==='notice-pending'){
-   const pending=pendingNotice();
-   return done({notice:pending&&pending.next<=now?pending:null,nextAt:pending?.next??null});
-  }
-  if(['notice-ack','notice-retry'].includes(input.action)){
-   const pending=pendingNotice();
-   if(!pending||pending.id!==input.noticeId)throw Error('Aviso pendiente distinto.');
-   if(input.action==='notice-ack'){
-    if(typeof input.noticeReceipt!=='string'||!input.noticeReceipt.trim()||input.noticeReceipt.length>512)throw Error('Constancia de entrega inválida.');
-    q('UPDATE hosting_notice232 SET delivered=1,receipt=?,confirmed_at=? WHERE id=?',input.noticeReceipt,now,pending.id);
-    return done({ok:true,nextAt:null});
-   }
-   const nextAt=now+Math.min(3600000,60000*2**Math.min(6,Number(pending.attempts)));
-   q('UPDATE hosting_notice232 SET attempts=attempts+1,next=? WHERE id=?',nextAt,pending.id);
-   return done({ok:true,nextAt});
-  }
   if(input.action==='reconcile'){const old=lease();return done({resolved:!old?.intent||await reconcile(old)});}
   if(input.action==='latest-cut'){
     if(!validCut(cutoff)||cutoff>now)throw Error('Corte inválido');
@@ -371,8 +350,6 @@ export class HostingCoordinator223 {
    const notices=this.notices?{
     incidents:['public','private','distribution'].flatMap(part=>q(
      "SELECT f.cutoff,f.part,f.at,r.at AS resolved_at FROM hosting_notice232 f LEFT JOIN hosting_notice232 r ON r.id=CAST(f.cutoff AS TEXT)||':'||f.part||':resolved' WHERE f.kind='failed' AND f.part=? ORDER BY f.seq DESC LIMIT 1",part)),
-    pending:pendingNotice(),
-    lastConfirmed:q('SELECT id,cutoff,part,kind,receipt,confirmed_at FROM hosting_notice232 WHERE delivered=1 AND confirmed_at IS NOT NULL ORDER BY seq DESC LIMIT 1')[0]??null
    }:null;
    return done({state:current,notices,lastConfirmed:last('public'),lastPrivate:last('private'),busy:!!(held&&held.expires>now)||!!this.activating,intent:held?.intent?{exhausted:exhausted(held),until:held.expires}:null});
   }
