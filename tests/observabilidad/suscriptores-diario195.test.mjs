@@ -367,14 +367,14 @@ test('267: indicadores públicos inválidos no condicionan la vigencia de los tr
   const n=h.calls.length,panel=await w.dailyDashboard195(h.env,auth);assert.equal(panel.status,200);assert.deepEqual((await panel.json()).resumen,expected);assert.equal(h.calls.length,n);
  }
 });
-test('GH 222: presentación muestra fecha, origen, cero y aviso rojo sin consultas',async()=>{
+test('GH 279: presentación evita fechar el resumen privado y conserva cero y advertencia sin consultas',async()=>{
  const html=await readFile(new URL('../../plataforma/administracion.html',import.meta.url),'utf8');
  const code=html.slice(html.indexOf('function ghMostrarVigenciaInicio195('),html.indexOf('async function abrirApp('));
  const nodes=new Map(),document={getElementById(id){if(!nodes.has(id))nodes.set(id,{textContent:'',toggleAttribute(name,value){this[name]=value}});return nodes.get(id)}};
  const c=vm.createContext({document,Date,Number,Object,Boolean,fetch(){throw Error('No debe consultar')}});
  vm.runInContext(code,c);
  c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'copia_diaria',publicaciones_preparado_en:'2026-11-12T14:00:00Z'},true);
- assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],true);assert.match(nodes.get('ghVigenciaSistema').textContent,/última copia diaria/);
+ assert.equal(nodes.get('ghVigenciaSistema')['data-atrasada'],true);assert.match(nodes.get('ghVigenciaSistema').textContent,/Publicación sin verificar/);
  c.ghMostrarIndicadoresInicio195({eventos_vip:0,eventos_free:2,actividades:null});
  assert.equal(nodes.get('stEvtPub').textContent,0);assert.equal(nodes.get('stEvtFreePub').textContent,2);assert.equal(nodes.get('stActPub').textContent,'—');
  c.ghMostrarVigenciaInicio195({corte:day,preparado_en:'2026-11-12T14:00:00Z',publicaciones_origen:'publicacion_confirmada',publicaciones_corte:Date.now()},true);

@@ -19,7 +19,7 @@ function block(start,end){
    window.fetch=async(url,params)=>{
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
-    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticesConfigured:false,copies:{active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{unavailable:params.method==='POST',pending:params.method==='POST'?{attempts:1}:null,incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
+    return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticeRecovery:{pending:0},copies:{indexes:[{kind:'directory',pending:2}],parts:{pending:0},active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
    };
    function informarAltura(){}
    function ghNavWrite(){}
@@ -47,9 +47,9 @@ function block(start,end){
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
    const estado=panel.locator('#ghRecuperacion229Estado');
    assert.deepEqual(await estado.locator('h3').allTextContents(),['Gran Hermano','Anunciante','Usuario','Respaldos']);
-   assert.match(await estado.innerText(),/canal no configurado/);
+   assert.doesNotMatch(await estado.innerText(),/canal|preparación inicial|revisión [0-9]|diario/i);
    assert.match(await estado.innerText(),/Cuentas: requiere revisión/);
-   assert.match(await estado.innerText(),/registros privados: pendiente de respaldo/);
+   assert.match(await estado.innerText(),/Anunciante · Pendiente · pendientes: 1/);
    assert.doesNotMatch(await estado.innerText(),/Hosting todavía/);
    await estado.locator('summary').click();
    assert.match(await estado.innerText(),/Hosting todavía.*resuelta el/);
@@ -59,8 +59,8 @@ function block(start,end){
    await page.locator('#ghRecuperacion229Btn').click();
    await page.waitForFunction(()=>!ghConsultarEstado.disabled);
    assert.deepEqual(await page.evaluate(()=>calls),['GET','POST']);
-   assert.match(await estado.innerText(),/canal temporalmente no disponible.*hay avisos pendientes/);
-   assert.doesNotMatch(await estado.innerText(),/canal no configurado/);
+   assert.match(await estado.innerText(),/Próximo corte: .* (01|13):00:00/);
+   assert.match(await estado.innerText(),/Directorio: 2/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});
    assert(!await panel.isVisible());
    await page.close();
