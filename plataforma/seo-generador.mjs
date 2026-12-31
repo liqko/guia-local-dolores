@@ -28,7 +28,8 @@ const appLink = (city,extra={}) => {
   for(const [k,v] of Object.entries(extra))if(v)u.searchParams.set(k,v);
   return u.href;
 };
-const html = ({title,description,canonical,body,structured,destination}) => '<!doctype html>\n'+
+const seoStyles=":root{color-scheme:light dark;--gld-brand-yellow:#F1EE8D;--gld-brand-coral:#ED9E77;--gld-brand-aqua:#53A6A9;--bg:#eaf0ea;--surface:#fff;--ink:#263238;--muted:#465961;--link:#004d73;--border:#c6d0d3;--warm:#f5e1d4}\n@media(prefers-color-scheme:dark){:root{--bg:#111820;--surface:#202b35;--ink:#e6edf3;--muted:#b8c7d2;--link:#a8dcff;--border:#526778;--warm:#43342b}}\n*{box-sizing:border-box}body{font:16px/1.55 Manrope,\"Segoe UI\",Arial,sans-serif;background:var(--bg);color:var(--ink);margin:0;overflow-wrap:anywhere}a{color:var(--link);text-underline-offset:3px}a:focus-visible{outline:3px solid var(--link);outline-offset:3px}\n.seo-wrap{width:min(100%,980px);margin:auto;padding:0 16px}.seo-brand{background:var(--warm);border-bottom:4px solid var(--gld-brand-aqua)}.seo-brand .seo-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-block:12px}.seo-brand-link{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--link);font-size:1.2rem;font-weight:800}.seo-brand-link img{width:48px;height:48px;object-fit:contain}.seo-slogan{font-size:.88rem;color:var(--muted)}.seo-nav{display:flex;gap:12px;flex-wrap:wrap;font-size:.9rem}.seo-info,.seo-detalles{background:var(--surface);border:1px solid var(--border);border-radius:.75rem;padding:clamp(16px,3vw,28px);margin:16px 0;box-shadow:0 2px 6px #00000012}h1,h2,h3{line-height:1.25;color:var(--link)}h1{font-size:clamp(1.5rem,4vw,2rem);margin:0 0 12px}p{margin:.6rem 0}ul{padding-inline-start:1.25rem}li{margin:.5rem 0}.seo-cta{display:inline-flex;align-items:center;min-height:44px;border-radius:.6rem;background:var(--gld-brand-aqua);color:#10282c;font-weight:700;padding:9px 16px;text-decoration:none}.seo-list{list-style:none;padding:0;display:grid;gap:12px}.seo-list>li{border:1px solid var(--border);border-radius:.75rem;padding:14px;margin:0;background:var(--surface)}.seo-list>li>a{font-weight:750;display:block}.seo-contact{border-top:1px solid var(--border);margin:12px 0;padding-top:8px}.seo-contact p{margin:.25rem 0;white-space:pre-line}.seo-footer{padding-block:16px 24px;color:var(--muted);font-size:.9rem}.seo-footer a{font-weight:600}@media(max-width:480px){.seo-wrap{padding-inline:10px}.seo-brand .seo-wrap{align-items:flex-start}.seo-nav{width:100%}.seo-cta{width:100%;justify-content:center}}\n.seo-advertiser{display:grid;gap:16px}.seo-business-head{display:flex;gap:16px;align-items:flex-start}.seo-business-logo{width:90px;height:90px;object-fit:contain;background:#fff;border:1px solid var(--border);border-radius:12px;flex:none}.seo-business-head>div{min-width:0}.seo-business-head h2{margin:0;font-size:1.18rem}.seo-business-head h2 a{text-decoration:none}.seo-business-head p{margin:.25rem 0;color:var(--muted)}.seo-description{white-space:pre-line}.seo-pills{display:flex;gap:6px;flex-wrap:wrap;list-style:none;padding:0;margin:.6rem 0}.seo-pills li{margin:0;background:var(--warm);border:1px solid var(--border);padding:3px 9px;border-radius:14px;font-size:.83rem}.seo-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:10px;margin:12px 0}.seo-gallery img{width:100%;height:160px;object-fit:contain;background:var(--bg);border-radius:10px}.seo-contact{display:grid;gap:3px}.seo-contact p{overflow-wrap:anywhere}.seo-subtitle{margin:.75rem 0 .25rem;font-size:1.05rem}.seo-related{border-top:1px solid var(--border);padding-top:12px;margin-top:16px}.seo-related ul{display:flex;gap:8px 16px;flex-wrap:wrap;list-style:none;padding:0}.seo-related li{margin:0}.seo-nav a,.seo-related a{display:inline-block;padding:6px 0}.seo-info>p:empty{display:none}.seo-list>li{padding:16px}.seo-list .seo-contact{margin:4px 0;padding-top:6px}.seo-list .seo-business-logo{width:64px;height:64px}@media(max-width:480px){.seo-business-head{gap:10px}.seo-business-logo{width:64px;height:64px}.seo-gallery{grid-template-columns:repeat(2,minmax(0,1fr))}.seo-gallery img{height:120px}}";
+const html = ({title,description,canonical,body,structured,destination,summary=description,entryLabel='Abrir en Guía Local'}) => '<!doctype html>\n'+
   '<html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
   '<title>'+escapeHtml(title)+'</title><meta name="description" content="'+escapeHtml(description)+'">'+
   '<meta name="robots" content="index,follow"><link rel="canonical" href="'+canonical+'">'+
@@ -36,11 +37,11 @@ const html = ({title,description,canonical,body,structured,destination}) => '<!d
   '<meta property="og:description" content="'+escapeHtml(description)+'">'+
   '<meta property="og:url" content="'+canonical+'">'+
   (structured?'<script type="application/ld+json">'+JSON.stringify(structured).replace(/</g,'\\u003c')+'</script>':'')+
-  '<style>body{font:16px/1.55 system-ui,sans-serif;color:#24343c;margin:0;padding:0}a{color:#006699}.seo-info{max-width:960px;margin:auto;padding:14px 22px}h1{line-height:1.2;margin:.4em 0}.seo-detalles{max-width:960px;margin:auto;padding:16px 22px}li{margin:.6rem 0}</style></head><body>'+
-  '<header class="seo-info"><a href="'+ORIGIN+'/">Guía Local</a></header><main><section class="seo-info"><h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(description)+'</p><p><a href="'+escapeHtml(destination)+'">Abrir Guía Local en pantalla completa</a></p></section>'+
-  '<section class="seo-detalles" aria-label="Información publicada">'+body+'</section>'+
-  '</main>'+
-  '<footer class="seo-info"><a href="'+escapeHtml(destination)+'">Continuar en Guía Local</a></footer></body></html>';
+  '<style>'+seoStyles+'</style></head><body>'+ 
+  '<header class="seo-brand"><div class="seo-wrap"><div><a class="seo-brand-link" href="'+ORIGIN+'/"><img src="/plataforma/assets/marca/logo-nuevo-ar.webp" alt="" width="48" height="48">Guía Local</a><div class="seo-slogan">Todo lo que ofrece la ciudad, en un solo lugar</div></div><nav class="seo-nav" aria-label="Navegación principal"><a href="'+ORIGIN+'/seo/">Todas las ciudades</a><a href="'+escapeHtml(destination)+'">Guía</a></nav></div></header>'+
+  '<main class="seo-wrap"><section class="seo-info"><h1>'+escapeHtml(title.split(' |')[0])+'</h1><p>'+escapeHtml(summary)+'</p><p><a class="seo-cta" href="'+escapeHtml(destination)+'">'+escapeHtml(entryLabel)+'</a></p></section>'+
+  '<section class="seo-detalles" aria-label="Información publicada">'+body+'</section></main>'+
+  '<footer class="seo-wrap seo-footer"><a href="'+escapeHtml(destination)+'">Continuar en Guía Local</a></footer></body></html>';
 // Un único documento de redirección para alias y módulos temporalmente vacíos.
 const redirectHtml=(title,target)=>'<!doctype html><html lang="es"><head><meta charset="utf-8"><title>'+escapeHtml(title)+'</title><link rel="canonical" href="'+escapeHtml(target)+'"><meta http-equiv="refresh" content="0;url='+escapeHtml(target)+'"></head><body><p><a href="'+escapeHtml(target)+'">'+escapeHtml(title)+'</a></p></body></html>';
 const advertiserName=row=>String(row.nombre||row.titulo||row.nombre_sede||row.nombre_ref||'').trim();
@@ -113,16 +114,143 @@ const completeTags=(value,max)=>{
   }
   return unique(visible.split(/[;,|#]+/).map(v=>v.trim()));
 };
+// Sólo datos de las sedes de la copia pública y con autorización explícita de nivel.
+// En contacto único se reproduce la prioridad de Guía, sin publicar alternativas adicionales.
+const seoPublicSedes=(row,city,rule)=>{
+  const raw=rule.sedes_publicadas_max;
+  const fallback=Number(row.nivel)===3?1:0;
+  const candidate=raw===undefined||raw===null||raw===''?fallback:Number(raw);
+  const max=Number.isSafeInteger(candidate)&&candidate>=0?Math.min(candidate,10000):fallback;
+  const all=Array.isArray(row.sedes)?row.sedes:[];
+  const limited=max?all.slice(0,max):all;
+  // Sólo asociar datos de sede cuando la pertenencia territorial está acreditada.
+  const local=limited.filter(s=>String(s.ciudad_id||'')===String(city.ciudad_id));
+  return {limited,local};
+};
+const seoWeb=value=>{
+  if(typeof value!=='string'||!value.trim())return '';
+  try{const raw=value.trim(),u=new URL(/^https?:\/\//i.test(raw)?raw:/^[a-z][a-z0-9+.-]*:/i.test(raw)?'':raw.startsWith('//')?'https:'+raw:'https://'+raw);
+    return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&u.hostname.includes('.')?u.href:'';
+  }catch{return '';}
+};
+// El mismo tipo de dirección de imagen pública que usa Guía, sin resolver redes ni consultar APIs.
+const seoImage=value=>{
+  if(typeof value!=='string'||!value.trim())return '';
+  try{
+    const u=new URL(value.trim(),ORIGIN);
+    if(u.protocol!=='https:'||u.username||u.password)return '';
+    if(['drive.google.com','docs.google.com'].includes(u.hostname)){
+      const id=u.pathname.match(/^\/file\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]+)(?:\/|$)/)?.[1]||(['/', '/open','/uc','/thumbnail'].includes(u.pathname)?u.searchParams.get('id'):'');
+      return id&&/^[A-Za-z0-9_-]+$/.test(id)?(id==='1q04mtX9xZEa3Q9o9y1gLLAkdIvSs-XpB'?ORIGIN+'/plataforma/assets/marca/logo-nuevo-ar.webp':'https://lh3.googleusercontent.com/d/'+id):'';
+    }
+    return /\.(?:png|jpe?g|gif|webp|bmp|svg|ico)$/i.test(u.pathname)||(u.hostname==='lh3.googleusercontent.com'&&/^\/d\/[A-Za-z0-9_-]+(?:=s\d+)?$/.test(u.pathname))?u.href:'';
+  }catch{return '';}
+};
+const seoMedia=(row,city,rule,limits)=>{
+  const {local}=seoPublicSedes(row,city,rule);
+  const allowed=k=>classification.flag(rule[k])===true;
+  const logo=allowed('logo_habilitado')?seoImage(row.logo):'';
+  const galleryEnabled=classification.flag(rule.imagenes_habilitadas);
+  const gallery=galleryEnabled===true||(galleryEnabled===null&&allowed('galeria_habilitada'));
+  // Mismo orden de posiciones y tope por sede que la tarjeta de Guía.
+  const images=gallery?unique(local.flatMap(s=>Array.from({length:limits.imagenes_max},(_,i)=>seoImage(s['img'+(i+1)])))):[];
+  return {logo,images};
+};
+const seoContact=(row,city,rule)=>{
+  const allowed=k=>classification.flag(rule[k])===true;
+  const permit=k=>classification.flag(rule[k])!==false;
+  const {limited,local:sedes}=seoPublicSedes(row,city,rule);
+  const mode=rule.contacto_modo;
+  const single=mode==='direccion_o_alternativa'||(Number(row.nivel)===3&&mode!=='libre');
+  const val=(s,k)=>typeof s[k]==='string'?s[k].trim():'';
+  const clickable=allowed('contactos_enlace');
+  const socialKeys=['instagram','facebook','youtube','tiktok','linkedin','x'];
+  const socialNames={instagram:'Instagram',facebook:'Facebook',youtube:'YouTube',tiktok:'TikTok',linkedin:'LinkedIn',x:'X'};
+  const rawVisible=rule.redes_visibles_max,rawLinks=rule.redes_enlaces_max;
+  const explicitLimit=v=>v===null||v===undefined||String(v).trim()===''?0:Math.max(0,Math.min(20,Math.floor(Number(v)||0)));
+  const socialMax=explicitLimit(rawVisible),socialLinks=explicitLimit(rawLinks);
+  const phoneHref=(key,v)=>{
+    if(!clickable)return '';
+    const digits=v.replace(/[^0-9]/g,'');
+    return digits.length>=7&&digits.length<=15?(key==='whatsapp'?'https://wa.me/'+digits:'tel:'+(v.trim().startsWith('+')?'+':'')+digits):'';
+  };
+  const networkField=(key,v,href)=>[socialNames[key],v,href];
+  // Reproducir la separación de redes comunes y particulares de Guía.
+  // De lo contrario, una red común no visible podría aparecer por la preferencia de otra sede.
+  const configured=row.redes_web_comunes?.habilitado===true?row.redes_web_comunes:{};
+  const common={};
+  for(const key of socialKeys){
+    const values=limited.map(s=>val(s,key));
+    const explicit=val(configured,key);
+    if(values.length&&values.every(v=>v&&v===values[0]))common[key]=values[0];
+    else if(explicit&&values.every(v=>!v||v===explicit))common[key]=explicit;
+  }
+  const networks=(source,excludeCommon=false)=>{
+    let shown=0,linked=0;const fields=[];
+    const favorite=String(source.red_social_preferida||source.red_principal||'').toLowerCase().trim();
+    const order=[...socialKeys].sort((a,b)=>Number(b===favorite)-Number(a===favorite));
+    for(const key of order){
+      const v=val(source,key);
+      if(!v||(excludeCommon&&v===common[key])||shown>=socialMax)continue;
+      const href=linked<socialLinks?seoWeb(v):'';
+      fields.push(networkField(key,v,href));shown++;if(href)linked++;
+    }
+    return fields;
+  };
+  const rawContactMax=Number(rule.contactos_visibles_max);
+  const limit=Number.isSafeInteger(rawContactMax)&&rawContactMax>0?Math.min(rawContactMax,20):Infinity;
+  const contacts=sedes.map(s=>{
+    const fields=[];
+    const dir=val(s,'direccion');
+    // No usar el contacto global como sustituto: podría corresponder a otra sede.
+    if(single&&s===limited[0]){
+      if(permit('direccion_habilitada')&&(dir||row.direccion)){
+        if(dir&&allowed('direccion_habilitada'))fields.push(['Dirección',dir]);
+      }else{
+        const order=['telefono','whatsapp','instagram','facebook','youtube','tiktok','linkedin','x'];
+        const available=k=>['telefono','whatsapp'].includes(k)?permit(k+'_habilitado'):Number(rule.redes_visibles_max??1)>0;
+        const candidate=k=>available(k)&&(val(s,k)||row[k]);
+        const chosen=order.find(k=>k===s.contacto_publico_elegido&&candidate(k))||order.find(candidate);
+        if(['telefono','whatsapp'].includes(chosen)&&allowed(chosen+'_habilitado')&&val(s,chosen))fields.push([chosen==='telefono'?'Teléfono':'WhatsApp',val(s,chosen),phoneHref(chosen,val(s,chosen))]);
+        else if(socialKeys.includes(chosen)&&socialMax>0&&val(s,chosen))fields.push(networkField(chosen,val(s,chosen),clickable&&socialLinks>0?seoWeb(val(s,chosen)):''));
+
+      }
+    }else if(!single){
+      let slots=0;
+      const add=(label,key,permission,hrefFor=()=>'',globalKey=key)=>{if(!permit(permission))return;const v=val(s,key);if(!v&&!row[globalKey])return;if(slots++<limit&&v&&allowed(permission))fields.push([label,v,hrefFor(v)]);};
+      add('Dirección','direccion','direccion_habilitada');
+      if(permit('direccion_habilitada')&&(dir||row.direccion)&&s.maps&&permit('mapa_habilitado')&&classification.flag(rule.contactos_enlace)!==false)slots++;
+      for(const [key,label] of [['telefono','Teléfono'],['whatsapp','WhatsApp']])for(const suffix of ['','2','3','4','5'])add(label,key+suffix,key+'_habilitado',v=>phoneHref(key,v));
+      for(const suffix of ['','2','3'])add('Correo electrónico','mail'+suffix,'mail_habilitado',v=>clickable&&/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(v)?'mailto:'+v:'');
+      add('Sitio web','web','web_habilitada',v=>clickable?seoWeb(v):'','link');
+      fields.push(...networks(s,true));
+    }
+    if(allowed('horarios_habilitados')&&val(s,'horarios_atencion'))fields.push(['Horarios de atención',val(s,'horarios_atencion')]);
+    return {name:val(s,'nombre_sede'),fields};
+  }).filter(x=>x.fields.length);
+  if(!single&&sedes.length){
+    const fields=networks(common);
+    if(fields.length)contacts.push({name:'Redes del anunciante',fields});
+  }
+  return contacts;
+};
+const contactHtml=contacts=>contacts.map(s=>'<div class="seo-contact">'+(s.name?'<strong>'+escapeHtml(s.name)+'</strong>':'')+s.fields.map(([label,value,href])=>'<p><strong>'+escapeHtml(label)+':</strong> '+(href?'<a href="'+escapeHtml(href)+'">'+escapeHtml(value)+'</a>':escapeHtml(value))+'</p>').join('')+'</div>').join('');
+const logoHtml=media=>media.logo?'<img class="seo-business-logo" src="'+escapeHtml(media.logo)+'" alt="Logo comercial" width="90" height="90" loading="lazy" decoding="async" referrerpolicy="no-referrer">':'';
+const galleryHtml=media=>media.images.length?'<h2 class="seo-subtitle">Imágenes</h2><div class="seo-gallery">'+media.images.map((src,i)=>'<img src="'+escapeHtml(src)+'" alt="Imagen comercial '+(i+1)+'" loading="lazy" decoding="async" referrerpolicy="no-referrer">').join('')+'</div>':'';
+const pillsHtml=values=>values.length?'<ul class="seo-pills">'+values.map(value=>'<li>'+escapeHtml(value)+'</li>').join('')+'</ul>':'';
+const businessHtml=(visible,categories,{title='',gallery=false}={})=>'<div class="seo-advertiser"><div class="seo-business-head">'+logoHtml(visible.media)+'<div>'+title+pillsHtml(categories)+'</div></div>'+
+  (visible.description?'<p class="seo-description">'+escapeHtml(visible.description)+'</p>':'')+
+  (visible.prestaciones.length?'<div><strong>Prestaciones</strong>'+pillsHtml(visible.prestaciones)+'</div>':'')+
+  (visible.contacts.length?'<div><h2 class="seo-subtitle">Datos de contacto y atención</h2>'+contactHtml(visible.contacts)+'</div>':'')+
+  (gallery?galleryHtml(visible.media):'')+'</div>';
 const commercialProjection=(row,city,catalog)=>{
   const rule=classification.findLevel(catalog?.niveles,row.nivel);
-  if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[]};
+  if(!Object.keys(rule).length)return {description:'',tags:[],prestaciones:[],contacts:[],media:{logo:'',images:[]}};
   const allowed=k=>classification.flag(rule[k])===true;
   const limits=classification.rules(rule,row.nivel);
   const description=allowed('descripcion_habilitada')?String(row.descripcion||'').slice(0,limits.descripcion_max).trim():'';
   const tags=allowed('tags_habilitados')?completeTags(row.tags,limits.tags_max):[];
-  const max=Number(rule.sedes_publicadas_max);
-  const all=citySedes(row,city);
-  const sedes=Number.isSafeInteger(max)&&max>0?all.slice(0,max):all;
+  const {local:sedes}=seoPublicSedes(row,city,rule);
   const names=new Map((catalog.prestaciones||[]).map(p=>[String(p.prestacion_id||p.id||''),String(p.nombre||'').trim()]));
   const prestaciones=allowed('servicios_iconos_habilitados')?unique(sedes.flatMap(s=>{
     const ids=String(s.servicios_iconos||'').split(',').map(v=>v.trim()).filter(v=>v!=='accesibilidad');
@@ -130,7 +258,7 @@ const commercialProjection=(row,city,catalog)=>{
     if((Array.isArray(s.acciones)?s.acciones:[]).some(a=>/accesib|accesible|movilidad reducida|silla de ruedas/i.test(String(a.nombre||a.descripcion||a.accion_id||''))))result.push(names.get('accesibilidad')||'Accesibilidad');
     return result;
   })):[];
-  return {description,tags,prestaciones};
+  return {description,tags,prestaciones,contacts:seoContact(row,city,rule),media:seoMedia(row,city,rule,limits)};
 };
 const commercialLabels=(row,dimensions)=>unique(dimensions.filter(d=>d.folder!=='productos-y-servicios'&&d.folder!=='prestaciones').flatMap(d=>d.values.get(row)||[]));
 const seoDimensions=[
@@ -215,13 +343,12 @@ const advertiserId=row=>String(row.anunciante_id||row.id||'').trim();
 const advertiserPath=(base,row)=>base+'/anunciantes/'+createHash('sha256').update(advertiserId(row)).digest('hex');
 const safeRows = (items,caption,base,projection,dimensions) => {
   if(!items.length)return '';
-  return '<ul>'+items.map(x=>{
+  return '<ul class="seo-list">'+items.map(x=>{
     const name=advertiserName(x)||caption;
     const label=escapeHtml(name);
     const title=advertiserId(x)&&advertiserName(x)?'<a href="'+ORIGIN+'/'+advertiserPath(base,x)+'/">'+label+'</a>':label;
     const visible=projection(x);
-    const desc=unique([...commercialLabels(x,dimensions),visible.description,...visible.prestaciones]).join(' · ');
-    return '<li>'+title+(desc?': '+escapeHtml(desc):'')+'</li>';
+    return '<li>'+businessHtml(visible,commercialLabels(x,dimensions),{title:'<h2>'+title+'</h2>'})+'</li>';
   }).join('')+'</ul>';
 };
 // Indexar los mismos nombres, categorías y etiquetas que llegan del paquete público.
@@ -366,16 +493,13 @@ export async function generarSeoPublico(hostingDir,options={}){
         const description=unique([name+' en '+place,...categories,visible.description]).join(' · ').slice(0,160);
         // Las clasificaciones son buscables; los campos comerciales respetan el nivel publicado.
         
-        const details=unique([visible.description]);
         const destination=appLink(city,{anunciante_id:id});
         const related=dimensions.filter(d=>d.folder!=='productos-y-servicios').flatMap(d=>(d.byRow.get(row)||[]).map(([k,g])=>link(base+'/'+d.folder+'/'+k,g.name)));
-        const body=back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+(related.length?'<ul>'+related.join('')+'</ul>':'')+
-          (categories.length?'<p>'+escapeHtml(categories.join(' · '))+'</p>':'')+
-          details.map(v=>'<p>'+escapeHtml(v)+'</p>').join('')+
-          (visible.prestaciones.length?'<p>Prestaciones: '+escapeHtml(visible.prestaciones.join(' · '))+'</p>':'')+
-          '<p><a href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>';
+        const body=businessHtml(visible,categories,{gallery:true})+
+          '<p><a class="seo-cta" href="'+escapeHtml(destination)+'">Consultar la ficha de '+escapeHtml(name)+'</a></p>'+
+          '<nav class="seo-related" aria-label="Explorar Guía Local">'+back+'<p><a href="'+ORIGIN+'/'+base+'/comercios-y-servicios/">Todos los comercios y servicios de '+escapeHtml(town)+'</a></p>'+(related.length?'<ul>'+related.join('')+'</ul>':'')+'</nav>';
         await write(path+'/index.html',html({title,description,canonical,body,
-          structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description,mainEntity:{'@type':'Thing',name,url:canonical,description}},destination}));
+          structured:{'@context':'https://schema.org','@type':'WebPage',name:title,url:canonical,description,mainEntity:{'@type':'Thing',name,url:canonical,description}},destination,summary:place,entryLabel:'Abrir ficha en Guía Local'}));
       }
       const title='Comercios y servicios en '+town+' | Guía Local';
       const description='Comercios, profesionales y servicios en '+place+': '+guide.length+' anuncios publicados en Guía Local.';
@@ -455,7 +579,8 @@ export async function generarSeoPublico(hostingDir,options={}){
     }
   }
   const directoryTitle='Ciudades de Guía Local | Comercios, eventos y servicios';
-  await write('seo/index.html','<!doctype html><html lang="es"><head><link rel="icon" type="image/webp" href="/plataforma/assets/marca/logo-nuevo-ar.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+directoryTitle+'</title><meta name="robots" content="index,follow"><link rel="canonical" href="'+ORIGIN+'/seo/"></head><body><main><h1>Ciudades de Guía Local</h1><p>Consultá los comercios, servicios y publicaciones disponibles por ciudad.</p><ul>'+cityLinks.join('')+'</ul><p><a href="'+ORIGIN+'/">Inicio de Guía Local</a></p></main></body></html>');
+  const directoryDescription='Consultá los comercios, servicios y publicaciones disponibles por ciudad.';
+  await write('seo/index.html',html({title:directoryTitle,description:directoryDescription,canonical:ORIGIN+'/seo/',body:'<ul>'+cityLinks.join('')+'</ul>',destination:ORIGIN+'/descubrir',structured:{'@context':'https://schema.org','@type':'CollectionPage',name:directoryTitle,url:ORIGIN+'/seo/'}}));
   const xml='<?xml version="1.0" encoding="UTF-8"?>\n'+(options.fingerprint?'<!-- gld-seo-sha256 '+options.fingerprint+' -->\n':'')+
     (aliasUrls.size?'<!-- gld-seo-aliases '+Buffer.from(JSON.stringify([...aliasUrls].sort())).toString('base64url')+' -->\n':'')+
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+

@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   overlay_paneles:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Paneles') && !contains(github.event.head_commit.message, 'GLD-SEO-Only')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -50,7 +50,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/overlay-paneles.mjs
   overlay_contraste_transversal:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-SEO-Only')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -70,7 +70,7 @@ jobs:
           export NODE_PATH="$RUNNER_TEMP/gld-hosting/node_modules"
           node scripts/overlay-contraste-transversal.mjs
   overlay_contraste_anunciantes:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-SEO-Only')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -113,7 +113,7 @@ jobs:
           node scripts/publicar-urgencia.mjs
   control_integral_previo:
     name: Control de seguridad antes de publicar
-    if: github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')
+    if: github.event_name == 'push' && (contains(github.event.head_commit.message, 'GLD-SEO-Only') || (!contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Anunciantes') && !contains(github.event.head_commit.message, 'GLD-Overlay-Contraste-Transversal') && !contains(github.event.head_commit.message, 'GLD-Overlay-Paneles')))
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
@@ -151,7 +151,7 @@ jobs:
           retention-days: 14
   build_and_deploy:
     needs: [control_integral_previo]
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.control_integral_previo.result == 'success' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' && !contains(github.event.head_commit.message, 'GLD-SEO-Only') && needs.control_integral_previo.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -367,7 +367,8 @@ jobs:
           exit 1
 
   recover_seo:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.recover_seo
+    needs: [control_integral_previo]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.recover_seo) || (github.event_name == 'push' && contains(github.event.head_commit.message, 'GLD-SEO-Only') && needs.control_integral_previo.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -377,9 +378,25 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Comprobar alcance SEO del push
+        if: github.event_name == 'push'
+        env:
+          GLD_SEO_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'GLD_SEO_SCOPE'
+          import {execFileSync} from 'node:child_process';
+          const before=process.env.GLD_SEO_BEFORE, after=process.env.GITHUB_SHA;
+          if(!/^[a-f0-9]{40}$/.test(before||'')||!/^[a-f0-9]{40}$/.test(after||''))throw Error('Referencias SEO inválidas');
+          const changed=execFileSync('git',['diff','--name-only','--no-renames','-z',before,after,'--'],{encoding:'utf8'}).split('\0').filter(Boolean);
+          const allowed=new Set(['plataforma/seo-generador.mjs','tests/seo-publico.test.mjs','tests/browser/seo-visual.mjs','.github/workflows/seo-publico.yml','.github/workflows/firebase-hosting-merge.yml']);
+          if(!changed.includes('plataforma/seo-generador.mjs')||changed.some(path=>!allowed.has(path)))throw Error('Publicación SEO aislada rechazada: '+JSON.stringify(changed));
+          console.log('Alcance SEO aislado verificado: '+JSON.stringify(changed));
+          GLD_SEO_SCOPE
       - name: Regenerar y recuperar SEO desde la edición instalada
         id: seo
         env:

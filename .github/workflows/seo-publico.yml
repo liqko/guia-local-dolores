@@ -5,6 +5,7 @@ on:
       - 'plataforma/seo-generador.mjs'
       - 'tests/seo-publico.test.mjs'
       - '.github/workflows/seo-publico.yml'
+      - 'tests/browser/seo-visual.mjs'
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,3 +19,16 @@ jobs:
           node-version: '24'
       - name: Verificar páginas y sitemap de prueba
         run: node --test tests/seo-publico.test.mjs
+      - name: Preparar Chromium para prueba SEO visual
+        run: npm install --no-save --package-lock=false playwright@1.55.0
+      - name: Verificar páginas SEO en escritorio y móvil
+        env:
+          GLD_CHROME: /usr/bin/google-chrome
+        run: node tests/browser/seo-visual.mjs
+      - name: Conservar capturas y resultados SEO
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seo-visual
+          path: test-results/seo-visual/
+          retention-days: 14

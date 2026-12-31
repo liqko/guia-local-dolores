@@ -294,3 +294,92 @@ test('las rutas de módulos sin publicaciones conservan el acceso territorial si
  assert.match(page,/rel="canonical" href="https:\/\/guialocal\.ar\/seo\/balcarce-bue-arg\/actividades\//);
  assert((await readFile(join(next,'sitemap.xml'),'utf8')).includes('<loc>https://guialocal.ar/seo/balcarce-bue-arg/actividades/</loc>'));
 });
+
+test('entrada SEO con identidad Guía Local y contactos públicos limitados por nivel y sede',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-entry-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const cities=[{ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'}];
+ const rows=[
+  {anunciante_id:'a',nombre:'Comercio A',nivel:3,categorias:['Alimentos'],sedes:[{ciudad_id:'A',direccion:'Calle & <prueba>',telefono:'111-PRIVADO',whatsapp:'222-PRIVADO',horarios_atencion:'Lunes 9 a 18'},{ciudad_id:'A',direccion:'SEGUNDA-SEDE'}]},
+  {anunciante_id:'b',nombre:'Comercio B',nivel:5,categorias:['Alimentos'],sedes:[{ciudad_id:'A',direccion:'Calle B',telefono:'333-PERMITIDO',whatsapp:'444-EXCESO',horarios_atencion:'Martes 10 a 19'},{ciudad_id:'B',direccion:'OTRA-CIUDAD'}]},
+  {anunciante_id:'c',nombre:'Comercio C',nivel:6,categorias:['Alimentos'],sedes:[{ciudad_id:'A',direccion:'NO-AUTORIZADA',telefono:'555-NO-AUTORIZADO'}]}
+ ];
+ const catalog={niveles:[{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:false,sedes_publicadas_max:0},{nivel_id:'5',direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,horarios_habilitados:true,contactos_visibles_max:2},{nivel_id:'6',direccion_habilitada:false}],prestaciones:[]};
+ const calls=[];
+ await generarSeoPublico(root,{edition:{cities,manifest:{A:{key:'QQ',revision:1}}},catalog,readBook:async path=>{calls.push(path);return JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}});}});
+ assert.equal(calls.length,1);
+ const base='seo/dolores-bue-arg',page=id=>readFile(join(root,base,'anunciantes',createHash('sha256').update(id).digest('hex'),'index.html'),'utf8');
+ const a=await page('a'),b=await page('b'),c=await page('c'),category=await readFile(join(root,base,'categorias/alimentos/index.html'),'utf8');
+ for(const html of [a,b,c,category]){
+   assert.match(html,/class="seo-brand"/);
+   assert.match(html,/logo-nuevo-ar\.webp/);
+   assert.match(html,/Todo lo que ofrece la ciudad, en un solo lugar/);
+   assert.match(html,/prefers-color-scheme:dark/);
+   assert.match(html,/class="seo-cta"/);
+   assert.doesNotMatch(html,/<iframe\b|<meta http-equiv="refresh"/i);
+   assert.doesNotMatch(html,/111-PRIVADO|222-PRIVADO|SEGUNDA-SEDE|Lunes 9 a 18|444-EXCESO|OTRA-CIUDAD|NO-AUTORIZADA|555-NO-AUTORIZADO/);
+ }
+ assert.match(a,/Calle &amp; &lt;prueba&gt;/);
+ assert.match(b,/333-PERMITIDO/);assert.match(b,/Martes 10 a 19/);
+ assert.match(category,/Calle B/);assert.match(category,/Calle &amp; &lt;prueba&gt;/);
+ assert.match(a,/anunciante_id=a/);
+ const xml=await readFile(join(root,'sitemap.xml'),'utf8');
+ assert(xml.includes('https://guialocal.ar/'+base+'/anunciantes/'+createHash('sha256').update('a').digest('hex')+'/'));
+});
+
+test('SEO comercial conserva permisos explícitos de medios, enlaces y territorialidad',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'gld-seo-media-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const city={ciudad_id:'A',ciudad_visible:'Dolores',provincia_id:'BUE',pais_id:'ARG'};
+ const rows=[
+  {anunciante_id:'media',nivel:5,nombre:'Comercio con información',logo:'https://example.org/logo.webp',categorias:['Alimentos'],descripcion:'Descripción pública',sedes:[{ciudad_id:'A',direccion:'Calle 100',telefono:'+54 2245 123456',whatsapp:'+54 2245 234567',mail:'publico@example.org',web:'https://example.org/comercio',instagram:'https://instagram.com/publico',facebook:'https://facebook.com/extra',img1:'https://example.org/imagen-1.webp',img2:'https://example.org/imagen-2.jpg',img3:'https://example.org/imagen-3.jpg',horarios_atencion:'Lunes 9 a 18'},{ciudad_id:'B',direccion:'NO-OTRA-CIUDAD',img1:'https://example.org/no-otra-ciudad.webp'}]},
+  {anunciante_id:'restricted',nivel:3,nombre:'Comercio gratuito',categorias:['Alimentos'],logo:'https://example.org/no-logo.webp',sedes:[{ciudad_id:'A',direccion:'Calle 200',telefono:'999-PRIVADO',web:'https://example.org/no-web',img1:'https://example.org/no-img.webp',instagram:'https://instagram.com/no-red'}]},
+  {anunciante_id:'comun',nivel:5,nombre:'Comercio con sedes',categorias:['Alimentos'],sedes:[{ciudad_id:'A',instagram:'https://instagram.com/comun',facebook:'https://facebook.com/comun-no-visible',red_social_preferida:'facebook'},{ciudad_id:'A',instagram:'https://instagram.com/comun',facebook:'https://facebook.com/comun-no-visible'}]},
+  {anunciante_id:'unsafe',nivel:5,nombre:'Comercio seguro',categorias:['Alimentos'],logo:'javascript:alert(1)',sedes:[{ciudad_id:'A',web:'javascript:alert(1)',img1:'javascript:alert(1)',img2:'https://example.org/archivo.mp4'}]}
+ ];
+ const catalog={niveles:[{nivel_id:'5',logo_habilitado:true,imagenes_habilitadas:true,imagenes_max:2,direccion_habilitada:true,telefono_habilitado:true,whatsapp_habilitado:true,mail_habilitado:true,web_habilitada:true,contactos_enlace:true,horarios_habilitados:true,descripcion_habilitada:true,redes_visibles_max:1,redes_enlaces_max:1},{nivel_id:'3',direccion_habilitada:true,telefono_habilitado:true,logo_habilitado:false,imagenes_habilitadas:false,web_habilitada:false,redes_visibles_max:0}],prestaciones:[]};
+ const generate=()=>generarSeoPublico(root,{edition:{cities:[city],manifest:{A:{key:'QQ',revision:1}}},catalog,readBook:async()=>JSON.stringify({city:'A',revision:1,modules:{guide:{success:true,results:rows}}})});
+ await generate();
+ const base='seo/dolores-bue-arg',page=id=>readFile(join(root,base,'anunciantes',createHash('sha256').update(id).digest('hex'),'index.html'),'utf8');
+ const media=await page('media'),restricted=await page('restricted'),unsafe=await page('unsafe'),category=await readFile(join(root,base,'categorias/alimentos/index.html'),'utf8');
+ assert.match(media,/class="seo-business-logo" src="https:\/\/example.org\/logo.webp"/);
+ assert.match(media,/imagen-1.webp/);assert.match(media,/imagen-2.jpg/);
+ assert.doesNotMatch(media,/imagen-3.jpg|NO-OTRA-CIUDAD|no-otra-ciudad|facebook.com\/extra/);
+ assert.match(media,/href="https:\/\/wa.me\/542245234567"/);
+ assert.match(media,/href="mailto:publico@example.org"/);
+ assert.match(media,/href="https:\/\/example.org\/comercio"/);
+ assert.match(media,/href="https:\/\/instagram.com\/publico"/);
+ const common=await page('comun');assert.match(common,/instagram.com\/comun/);assert.doesNotMatch(common,/comun-no-visible/);
+ assert.doesNotMatch(restricted,/no-logo|no-img|no-web|no-red|999-PRIVADO/);
+ assert.doesNotMatch(unsafe,/(?:src|href)="javascript:/i);
+ assert.doesNotMatch(category,/imagen-1.webp|imagen-2.jpg|no-logo|no-red|999-PRIVADO/);
+ assert.match(category,/Calle 100/);assert.match(category,/Calle 200/);
+ catalog.niveles[0].logo_habilitado=false;catalog.niveles[0].imagenes_habilitadas=false;catalog.niveles[0].contactos_enlace=false;
+ await generate();const after=await page('media');
+ assert.doesNotMatch(after,/https:\/\/example.org\/logo.webp|imagen-1.webp|href="https:\/\/wa.me\/|href="mailto:/);
+});
+
+test('publicación SEO aislada excluye el despliegue general y rechaza cambios ajenos',async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const workflow=await readFile(new URL('../.github/workflows/firebase-hosting-merge.yml',import.meta.url),'utf8');
+  const recoveryStart=workflow.indexOf('\n  recover_seo:\n');
+  const general=workflow.slice(workflow.indexOf('\n  build_and_deploy:\n'),recoveryStart);
+  const recovery=workflow.slice(recoveryStart);
+  assert(recoveryStart>0&&general.length>0);
+  assert.match(general,/!contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\)/);
+  assert.match(recovery,/needs: \[control_integral_previo\]/);
+  assert.match(recovery,/github\.event_name == 'push' && contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\) && needs\.control_integral_previo\.result == 'success'/);
+  assert.match(recovery,/github\.event_name == 'workflow_dispatch' && inputs\.recover_seo/);
+  assert(recovery.indexOf('Comprobar alcance SEO del push')<recovery.indexOf('Regenerar y recuperar SEO'));
+  const script=recovery.match(/<<'GLD_SEO_SCOPE'\n([\s\S]*?)\n\s+GLD_SEO_SCOPE/)[1].split('\n').map(line=>line.slice(10)).join('\n');
+  const root=await mkdtemp(join(tmpdir(),'gld-seo-scope-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+  git('init','-q');git('config','user.email','fixture@example.org');git('config','user.name','SEO fixture');
+  await mkdir(join(root,'plataforma'));await mkdir(join(root,'worker'));await writeFile(join(root,'plataforma','seo-generador.mjs'),'before');await writeFile(join(root,'worker','worker.txt'),'before');git('add','.');git('commit','-qm','base');
+  const before=git('rev-parse','HEAD');
+  const run=(from,to)=>execFileSync(process.execPath,['--input-type=module','-e',script],{cwd:root,encoding:'utf8',env:{...process.env,GLD_SEO_BEFORE:from,GITHUB_SHA:to},stdio:['ignore','pipe','pipe']});
+  await writeFile(join(root,'plataforma','seo-generador.mjs'),'after');git('add','.');git('commit','-qm','seo');const seo=git('rev-parse','HEAD');
+  assert.match(run(before,seo),/Alcance SEO aislado verificado/);
+  assert.throws(()=>run(seo,seo));
+  assert.throws(()=>run('invalid',seo));
+  await writeFile(join(root,'worker','worker.txt'),'after');git('add','.');git('commit','-qm','worker');const mixed=git('rev-parse','HEAD');
+  assert.throws(()=>run(before,mixed),/Publicación SEO aislada rechazada/);
+});
