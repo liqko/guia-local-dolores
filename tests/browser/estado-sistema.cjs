@@ -65,9 +65,9 @@ function block(start,end){
    assert.doesNotMatch(await estado.innerText(),/Operativo|disponible|01\/01\/70/);
    await page.evaluate(()=>{
     const cutoff=ghCorteEsperado278();
-    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,pending:0,times:{advertisers:cutoff}},
+    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
       lastConfirmed:{cutoff,confirmedAt:cutoff},state:{public:{phase:'done'}},
-      roles:{ready:true,accounts:true,pending:0},noticeRecovery:{pending:0}});
+      roles:{ready:true,accounts:true,pending:0,backup:{pending:0}},noticeRecovery:{pending:0}});
    });
    assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
    assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
