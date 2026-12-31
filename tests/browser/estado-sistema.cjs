@@ -15,8 +15,15 @@ function block(start,end){
    await page.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi,''));
    await page.addScriptTag({content:`
    const GH_ADMIN_ACCESS={rol:'SUPERADMIN_PRINCIPAL'},TOKEN='fixture',TERRITORY_API_ORIGIN='https://fixture.invalid';
-   const calls=[];
+   const calls=[],details280=[];
    window.fetch=async(url,params)=>{
+    if(url.includes('?detalle=')){
+      const query=new URL(url).searchParams;
+      const group=query.get('detalle'),offset=Number(query.get('desde'));
+      details280.push([params.method,group,offset]);
+      if(group==='fixed'&&details280.length===1)return Response.json({success:false},{status:503});
+      return Response.json({success:true,items:[{type:group,id:'A'+offset,name:'Ficha <img src=x>',since:Date.UTC(2026,11,30,4),cities:['Dolores']}],next:offset===0?40:null});
+    }
     calls.push(params.method);
     await new Promise(resolve=>setTimeout(resolve,30));
     return Response.json({success:true,roles:{ready:true,accounts:false,backup:{pending:1}},noticeRecovery:{pending:0},copies:{indexes:[{kind:'directory',pending:2}],parts:{pending:0},active:Date.now(),backup:2,privateReady:false,pending:3,advertisers:4},lastConfirmed:{cutoff:1,confirmedAt:2},state:{public:{phase:'done'},private:{phase:'pending'}},notices:{incidents:[{part:'distribution',at:3},{part:'public',at:4,resolved_at:5,cause:'Hosting todavía no confirma el índice del corte'},{part:'private',at:2,status:'superseded'}]}});
@@ -49,13 +56,26 @@ function block(start,end){
    assert.deepEqual(await estado.locator('h3').allTextContents(),['Gran Hermano','Anunciante','Usuario','Respaldos']);
    assert.doesNotMatch(await estado.innerText(),/canal|preparación inicial|revisión [0-9]|diario/i);
    assert.match(await estado.innerText(),/Cuentas: requiere revisión/);
-   assert.match(await estado.innerText(),/Anunciante · Pendiente · pendientes: 1/);
+   assert.match(await estado.innerText(),/Anunciante · Pendiente/);
+   assert.match(await estado.innerText(),/Registros pendientes: 1/);
    assert.doesNotMatch(await estado.innerText(),/Hosting todavía/);
-   await estado.locator('summary').click();
+   await estado.getByText(/Antecedentes resueltos/).click();
    assert.match(await estado.innerText(),/Hosting todavía.*resuelta el/);
    assert.match(await estado.innerText(),/corte privado retirado/);
    assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    assert.deepEqual(await page.evaluate(()=>calls),['GET']);
+   assert.deepEqual(await page.evaluate(()=>details280),[]);
+   const expand=estado.getByText('Cambios pendientes: 3',{exact:true});
+   await expand.click();
+   await estado.getByRole('button',{name:'Reintentar'}).click({timeout:3000});
+   await estado.getByText(/Ficha <img src=x>.*A0/).waitFor({timeout:3000});
+   assert.equal(await estado.locator('img').count(),0);
+   await expand.click();await expand.click();
+   await estado.getByRole('button',{name:'Ver más'}).click({timeout:3000});
+   await estado.getByText(/Ficha <img src=x>.*A40/).waitFor({timeout:3000});
+   assert.match(await estado.innerText(),/El detalle ya no coincide/);
+   assert.deepEqual(await page.evaluate(()=>details280),[['GET','fixed',0],['GET','fixed',0],['GET','fixed',40]]);
+   assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.locator('#ghRecuperacion229Btn').click();
    await page.waitForFunction(()=>!ghConsultarEstado.disabled);
    assert.deepEqual(await page.evaluate(()=>calls),['GET','POST']);
@@ -71,7 +91,7 @@ function block(start,end){
    });
    assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
    assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
-   assert.match(await estado.innerText(),/Último respaldo íntegro confirmado en cada apartado: sin verificar/);
+   assert.match(await estado.innerText(),/Integridad y restauración sin verificar/);
    await page.evaluate(()=>ghRecuperacion229Mostrar({noticeRecovery:{maxAttempts:1,pending:1,failedAt:Date.UTC(2026,11,31,4)}}));
    assert.match(await estado.innerText(),/sin confirmar desde 31\/12\/26, 01:00:00/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});

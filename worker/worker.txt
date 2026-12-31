@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 279               ║
-// ║     VERSIÓN 279 · ESTADO DEL SISTEMA Y RECUPERACIÓN        ║
+// ║              GUÍA LOCAL DOLORES · WORKER 280               ║
+// ║     VERSIÓN 280 · ESTADO DEL SISTEMA Y RECUPERACIÓN        ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '279';
+const WORKER_VERSION = '280';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -10581,19 +10581,27 @@ async function noticeInboxAlarm276(actor){
 /** Consulta explícita de Estado del sistema. No prepara ni repara fuentes.
  * @param {GldPublicCache119} actor
  */
-function noticeInboxStatus276(actor){
+function noticeInboxStatus276(actor,offset=-1){
  actor.metrics={rows_read:0,rows_written:0,legacy_gets:0};
  const exists=actor.query("SELECT sql FROM sqlite_master WHERE type='table' AND name='notice_jobs276'")[0];
+ if(offset>=0){
+  const since=exists&&String(Reflect.get(exists,'sql')).includes('failed_at')?'failed_at':'NULL';
+  const rows=exists?actor.query('SELECT entity,attempts,'+since+' AS since FROM notice_jobs276 ORDER BY job LIMIT 41 OFFSET ?',offset):[];
+  return {...page280(rows.map((/** @type {any} */ r)=>{
+   const [c,id]=r.entity.split('/');
+   return {c,id:ACCOUNT_MEMBERS267.has(c)?'Identidad protegida':id,aid:c==='anunciantes'?id:null,sid:c==='suscriptores'?id:null,attempts:r.attempts,since:r.since};
+  }),offset),metrics:actor.metrics};
+ }
  if(!exists)return {prepared:false,pending:0,maxAttempts:0,metrics:actor.metrics};
  const since=String(Reflect.get(exists,'sql')).includes('failed_at')?'min(failed_at)':'NULL';
  const row=actor.query('SELECT '+since+' AS failedAt,COUNT(*) AS pending,COALESCE(MAX(attempts),0) AS maxAttempts FROM notice_jobs276')[0];
  return {prepared:true,failedAt:row?Reflect.get(row,'failedAt'):null,pending:Number(row?Reflect.get(row,'pending'):0),maxAttempts:Number(row?Reflect.get(row,'maxAttempts'):0),metrics:actor.metrics};
 }
 /** @param {GLDActorEnvironment231} env */
-async function noticeInboxState276(env){
+async function noticeInboxState276(env,offset=-1){
  if(!env.GLD_PUBLIC_CACHE)return null;
  const stub=env.GLD_PUBLIC_CACHE.get(env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276));
- const response=await stub.fetch(new Request('https://firestore-notices.internal/status'));
+ const response=await stub.fetch(new Request('https://firestore-notices.internal/status'+(offset>=0?'?desde='+offset:'')));
  if(!response.ok)throw httpError('No se confirmó el diario de avisos.',503);
  const value=await response.json();
  if(env.__gldRequestReport119)mergeNoticeReport276(env.__gldRequestReport119,null,value.metrics);
@@ -12672,7 +12680,7 @@ function roleProjection192(/** @type {string} */ c,row){
 function privateData276(c){
  return PUBLICATION_RECORDS267.has(c)||PUBLICATION_RELATIONS267.has(c)||SUPPORT_SOURCE267.has(c);
 }
-/** @typedef {GLDPrivateRoleCommand231 | {kind:'system-status278'}} GLDPrivateRoleRequest278 */
+/** @typedef {GLDPrivateRoleCommand231 | {kind:'system-status278',group?:string,offset?:number}} GLDPrivateRoleRequest278 */
 class PrivateRoles192 {
  /** @param {GLDPrivateActorState231 & {storage:{transactionSync:(fn:()=>void)=>void,setAlarm?:(at:number)=>Promise<void>,getAlarm?:()=>Promise<number|null>,deleteAlarm?:()=>Promise<void>}}} state @param {GLDActorEnvironment231} env @param {((report:GLDReport228) => GLDSourceDb228)|null} [sourceFactory] */
  constructor(state,env,sourceFactory=null){
@@ -14159,14 +14167,16 @@ class PrivateRoles192 {
   const env=observeKv117(new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)}),report);
   try{
    if(body.kind==='system-status278'){
+    if(body.group)return Response.json({value:roleDetails280(this.query.bind(this),body.group,body.offset||0),metrics:this.metrics});
     const available=(/** @type {string} */ collection)=>{
      try{this.requirePrivate267(collection);return true;}catch{return false;}
     };
     const ready=available('anunciantes'),accounts=available('suscriptores');
+    const blocked=(!ready||!accounts)&&this.query("SELECT 1 FROM gh_roles192_meta WHERE key GLOB 'cascade-block276/*' LIMIT 1").length>0;
     const backup=this.query("SELECT count(*) AS pending FROM role_backup276 WHERE digest IS NULL")[0];
     const pending=this.query("SELECT json_array_length(value) AS n FROM gh_roles192_meta WHERE key='pending'")[0];
     const times=Object.fromEntries(this.query('SELECT name,at FROM status279').map(r=>[Reflect.get(r,'name'),Reflect.get(r,'at')]));
-    return Response.json({value:{ready,accounts,backup,times,pending:pending?Reflect.get(pending,"n"):0},metrics:this.metrics});
+    return Response.json({value:{ready,accounts,blocked,backup,times,pending:pending?Reflect.get(pending,"n"):0},metrics:this.metrics});
    }
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
@@ -18476,7 +18486,7 @@ async function ghConfirmedFixed195(env,withTerritory=false,scopes=[]){
 }
 /** @param {GLDRecord228} fixed @param {GLDRecord228} auth */
 function ghFixedForRole195(fixed,auth){
- const {coeficientes,private_generation267,pending267,pendingBases276,current_contract267,...visible}=fixed;
+ const {coeficientes,private_generation267,pending267,pendingBases276,pendingSince280,current_contract267,...visible}=fixed;
  const catalogos=/** @type {Record<string,GLDRecord228[]>|undefined} */ (visible.catalogos);
  if(Array.isArray(catalogos?.prestaciones))visible.catalogos={...catalogos,prestaciones:gldPrestacionesCatalogo200(catalogos.prestaciones)};
  const packet=auth.rol==='SUPERADMIN_PRINCIPAL'&&Number.isSafeInteger(/** @type {GLDRecord228} */ (coeficientes)?.revision)?coefficientPacket256(coeficientes):null;
@@ -20122,7 +20132,7 @@ class GldPublicCache119 {
    throw Error('Faltan dependencias de vigencia de la edición confirmada; se requiere la recuperación autorizada.');
   }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
-  try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}
+  try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff,scope:body.op==='city-book-archive-read232'?String(Reflect.get(body,'city')||''):'Catálogo comercial'});}
   catch(error){console.error(JSON.stringify({event:'gld_cut223_failure',part:'distribution',cutoff:sharedResult.failedCutoff,message:errorMessage227(error)}));}
  }
  if(fallbackInvalid)return Response.json({archived:true,checkpoint:Reflect.get(sharedResult,'activeCheckpoint'),activeDigest:Reflect.get(sharedResult,'activeDigest'),failedCutoff:Reflect.get(sharedResult,'failedCutoff'),metrics:this.metrics});
@@ -20764,7 +20774,7 @@ class GldPublicCache119 {
   const internalHost=new URL(request.url).hostname;
   if(internalHost==='permissions-signal.internal')return openPermissionSignal155(this.state);
   if(internalHost==='hosting-coordinator.internal'){
-   try{const input=await request.json();return Response.json(input.action==='wake'?await hostingWake223(this):input.action==='verify-base'?await checkHostingProof238(this,input):['manual-status','manual-run'].includes(input.action)?await hostingManual229(this,input):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error),metrics:error&&typeof error==='object'&&'metrics' in error?error.metrics:undefined},{status:503});}
+   try{const input=await request.json();return Response.json(input.action==='detail280'?detail280(this,input):input.action==='wake'?await hostingWake223(this):input.action==='verify-base'?await checkHostingProof238(this,input):['manual-status','manual-run'].includes(input.action)?await hostingManual229(this,input):await hostingActor223(this).dispatch(input));}catch(error){return Response.json({error:errorMessage227(error),code:errorCode227(error),metrics:error&&typeof error==='object'&&'metrics' in error?error.metrics:undefined},{status:503});}
   }
   if(internalHost==='subscriber-mail.internal'){
    try{
@@ -20809,7 +20819,7 @@ class GldPublicCache119 {
    }
    if(internalHost==='firestore-notices.internal'){
     if(String(this.state.id)!==String(this.env.GLD_PUBLIC_CACHE.idFromName(NOTICE_INBOX276)))return new Response(null,{status:403});
-    if(request.method==='GET'&&new URL(request.url).pathname==='/status')return Response.json(noticeInboxStatus276(this));
+    if(request.method==='GET'&&new URL(request.url).pathname==='/status')return Response.json(noticeInboxStatus276(this,Number(new URL(request.url).searchParams.get('desde')??-1)));
     if(request.method!=='POST')return new Response(null,{status:405});
     return await noticeInboxReceive276(this,await request.json());
    }
@@ -21007,7 +21017,7 @@ class GldPublicCache119 {
   this.state.storage.transactionSync(()=>updatePrivatePart267((sql,...args)=>this.query(sql,...args),'fixed',value=>{
    const fixed=value.admin.fixed,prior=structuredClone(fixed);
    const pendingKeys=new Set(Array.isArray(fixed.pending267)?fixed.pending267:[]);
-   const bases={...fixed.pendingBases276};
+   const bases={...fixed.pendingBases276},since={...fixed.pendingSince280};
    const baseline=/** @type {Record<string,string>|undefined} */ (packet?.base276);
    if(pending){
     added=keys.every(k=>!pendingKeys.has(k));
@@ -21018,6 +21028,7 @@ class GldPublicCache119 {
       const raw=String(baseline[identity]||'');
       bases[k]=raw.endsWith(':deleted')?noticeBase276(null,raw.slice(0,-8)):noticeBase276(raw,null);
      }
+     if(!pendingKeys.has(k))since[k]=Date.now();
      pendingKeys.add(k);
     }
    }else{
@@ -21033,6 +21044,8 @@ class GldPublicCache119 {
     }
    }
    fixed.pending267=[...pendingKeys];
+   for(const k of Object.keys(since))if(!pendingKeys.has(k))delete since[k];
+   if(Object.keys(since).length)fixed.pendingSince280=since;else delete fixed.pendingSince280;
    if(Object.keys(bases).length)fixed.pendingBases276=bases;
    else delete fixed.pendingBases276;
    if(GLD_BUSINESS143.equal(prior,fixed)&&key!=='recover')return;
@@ -24720,6 +24733,138 @@ async function runCut223(env,cutoff,historical=false,trigger='scheduled'){
   report.result=result;report.status=result.public==='done'?200:503;return result;
  }finally{console.log(JSON.stringify(finishObservationV42(report)));}
 }
+/** Solo se devuelven referencias, nombres de presentación y hechos acreditados.
+ * @param {any} row */
+function label280(row){
+ const item=row?.row??row;
+ const name=[item?.nombre,item?.titulo,item?.nombre_comercial,item?.razon_social].find(x=>typeof x==='string'&&x.trim());
+ return name?.trim().slice(0,180)||null;
+}
+/** @param {any[]} rows @param {number} offset */
+function page280(rows,offset){
+ return {items:rows.slice(0,40),next:rows.length>40?offset+40:null};
+}
+/** @param {PrivateQuery267} q @param {string} group @param {number} offset */
+function roleDetails280(q,group,offset){
+ const sources={
+  roles:`SELECT json_extract(j.value,'$.c') AS c,json_extract(j.value,'$.id') AS id,
+   json_extract(j.value,'$.projection267.sid') AS sid FROM gh_roles192_meta m,json_each(m.value) j
+   WHERE m.key='pending' ORDER BY j.key`,
+  blocks:`SELECT DISTINCT json_extract(a.value,'$[0]') AS c,json_extract(a.value,'$[1]') AS id,NULL AS sid
+   FROM gh_roles192_meta b JOIN gh_roles192_meta m ON m.key=b.value,json_each(m.value,'$.affected276') a
+   WHERE b.key GLOB 'cascade-block276/*' ORDER BY c,id`,
+  records:"SELECT collection AS c,id,NULL AS sid FROM role_backup276 WHERE digest IS NULL ORDER BY collection,id"
+ };
+ const source=group==='roles'?sources.roles:group==='blocks'?sources.blocks:sources.records;
+ const rows=q(`SELECT p.c,p.id,p.sid,json_extract(r.value,'$.suscriptor_id') AS owner,
+  json_extract(r.value,'$.anunciante_id') AS aid,coalesce(json_extract(r.value,'$.nombre'),json_extract(r.value,'$.titulo')) AS name
+  FROM (${source} LIMIT 41 OFFSET ?) p LEFT JOIN gh_roles192_rows r ON r.collection=p.c AND r.id=p.id`,offset);
+ const page=page280(rows,offset);
+ for(const r of page.items){
+  if(r.c==='anunciantes')r.aid=r.id;
+  r.sid=r.sid||r.owner||(r.c==='suscriptores'?r.id:null);
+  if(ACCOUNT_MEMBERS267.has(r.c))r.id=r.sid||'Cuenta sin identificar';
+ }
+ return page;
+}
+/** @param {any} actor @param {any} input */
+function detail280(actor,input){
+ const {group,offset}=input,metrics={rows_read:0,rows_written:0};
+ /** @type {PrivateQuery267} */
+ const q=(sql,...args)=>{
+  const cursor=actor.state.storage.sql.exec(sql,...args),rows=[...cursor];
+  metrics.rows_read+=cursor.rowsRead??rows.length;return rows;
+ };
+ const has=(/** @type {string} */ name)=>q("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name).length>0;
+ let page=page280([],offset);
+ if(input.page)page=input.page;
+ else if(group==='fixed'){
+  const fixed=JSON.parse(q("SELECT value FROM gh_parts267 WHERE key='fixed'")[0]?.value||'{}');
+  const keys=fixed.pending267||[];
+  const settings=new Map([[GLD_PRECIOS_CLAVE162,'Precios de planes'],[GLD_COEF_KEY173,'Coeficientes comerciales'],[GLD_FUNC_KEY166,'Reglas de funcionalidades']]);
+  page=page280(keys.slice(offset,offset+41).map((/** @type {string} */ key)=>{
+   const [type,id]=key.split('/'),list=fixed.catalogos?.[type.slice(8)];
+   const name=id&&Array.isArray(list)?label280(list.find(x=>x.id===id)):null;
+   return {id:key,name:name||settings.get(key)||null,since:fixed.pendingSince280?.[key]??null};
+  }),offset);
+ }else if(group==='parts'){
+  page=page280(q("SELECT part AS id,CASE WHEN digest='publish' THEN 'publish' WHEN digest LIKE 'pending:%' THEN 'hold' ELSE 'queued' END AS reason FROM gh_backup276 WHERE digest IS NULL OR length(digest)<>64 ORDER BY part LIMIT 41 OFFSET ?",offset),offset);
+ }else if(indexes276.has(group)){
+  const [table,key]=indexes276.get(group)||[];
+  const stamp=['reviews','recent','directory'].includes(group)?'s.stamp':'NULL';
+  const fields=group==='head'?"NULL AS name,NULL AS aid":`CASE WHEN json_valid(s.value) THEN coalesce(json_extract(s.value,'$.row.nombre'),json_extract(s.value,'$.row.titulo'),json_extract(s.value,'$.nombre'),json_extract(s.value,'$.titulo')) END AS name,
+   CASE WHEN json_valid(s.value) THEN coalesce(json_extract(s.value,'$.row.anunciante_id'),json_extract(s.value,'$.anunciante_id')) END AS aid`;
+  const source=has(table);
+  const sql=source?`SELECT b.id,s.${key} IS NULL AS missing,${stamp} AS stamp,${fields} FROM gh_index_backup276 b LEFT JOIN ${table} s ON s.${key}=b.id`:
+   'SELECT b.id,1 AS missing FROM gh_index_backup276 b';
+  page=page280(q(sql+' WHERE b.kind=? AND b.digest IS NULL ORDER BY b.id LIMIT 41 OFFSET ?',group,offset),offset);
+ }else if(group==='recovery'){
+  page=page280(q('SELECT aid AS id,aid,since FROM city_book_recovery ORDER BY since,aid LIMIT 41 OFFSET ?',offset),offset);
+ }else if(group==='shared'){
+  page=page280(q("SELECT kind AS id,day AS since FROM city_book_shared WHERE day>(SELECT cutoff FROM city_book_state WHERE slot=1) ORDER BY day,kind LIMIT 41 OFFSET ?",offset),offset);
+ }else if(group==='fragments'){
+  const prev=JSON.parse(q("SELECT body FROM hosting_cut_files223 WHERE cutoff=0 AND path='/confirmed/previous.json' AND part=0")[0]?.body||'null');
+  const paths=archiveCompletePaths232(q);
+  page=page280(Object.entries(prev?.gh_summary?.revisions||{}).filter(([city,rev])=>!paths.has(archiveCityPath232(city,Number(rev))))
+   .slice(offset,offset+41).map(([city,rev])=>({city,id:String(rev)})),offset);
+ }else if(group==='edition'){
+  // Solo una preparación local completa del corte pendiente acredita el alcance de los cambios.
+  const parts=q("SELECT part,body FROM hosting_cut_files223 WHERE cutoff=? AND path='/summary.json' AND part>=0 ORDER BY part",input.cutoff);
+  if(parts.length&&parts.every((r,i)=>r.part===i)){
+   const summary=JSON.parse(parts.map(r=>r.body).join(''));
+   if(summary.cutoff===input.cutoff){
+    const rows=[];let seen=0;
+    outer:for(const [city,cityData] of Object.entries(summary.cities||{})){
+     const data=/** @type {any} */(cityData);
+     const start=seen;
+     for(const key of ['eventos_vip','eventos_free','actividades','publicidad'])if(Array.isArray(data[key]))for(const id of data[key]){
+      if(typeof id==='string'&&seen++>=offset)rows.push({city,c:key,id});
+      if(rows.length===41)break outer;
+     }
+     if(start===seen&&seen++>=offset)rows.push({city,id:'Edición preparada'});
+     if(rows.length===41)break;
+
+    }
+    page=page280(rows,offset);
+   }
+  }
+ }
+ // Resolver en lote, sin traer perfiles completos ni leer una colección por ficha.
+ const lookup=(/** @type {string} */ table,/** @type {string} */ field)=>{
+  const ids=[...new Set(page.items.map(r=>r[field]).filter(Boolean))];
+  if(!ids.length||!has(table))return new Map();
+  const sql=table==='gh_advertisers267'?",json_extract(value,'$.ciudad_ids') AS cities":"";
+  return new Map(q("SELECT id,json_extract(value,'$.nombre') AS name"+sql+" FROM "+table+" WHERE value<>'' AND id IN (SELECT value FROM json_each(?))",JSON.stringify(ids)).map(r=>[r.id,r]));
+ };
+ const profiles=lookup('gh_advertisers267','aid'),accounts=lookup('gh_directory267','sid');
+ const cities=new Map();
+ if(page.items.length&&(profiles.size||page.items.some(r=>r.city))&&has('gh_parts267')){
+  for(const row of q("SELECT coalesce(json_extract(j.value,'$.ciudad_id'),json_extract(j.value,'$.id')) AS id,json_extract(j.value,'$.nombre') AS name FROM gh_parts267 g,json_each(g.value,'$.territory.ciudades') j WHERE g.key='territory'"))cities.set(row.id,row.name||row.id);
+ }
+ const items=page.items.map(r=>{
+  const profile=profiles.get(r.aid);
+  const ids=r.city?[r.city]:JSON.parse(profile?.cities||'[]');
+  return {id:String(r.id),type:r.c||group,name:typeof r.name==='string'?r.name.slice(0,180):null,
+   advertiser:r.aid?profile?.name||r.aid:null,account:r.sid?accounts.get(r.sid)?.name||r.sid:null,
+   cities:ids.map((/** @type {string} */ id)=>cities.get(id)||id),since:r.since||null,
+   sourceAt:r.stamp?Date.parse(r.stamp):null,missing:!!r.missing,reason:r.reason||null,attempts:r.attempts??null};
+ });
+ return {items,next:page.next,metrics};
+}
+const groups280=new Set([...indexes276.keys(),'parts','fixed','shared','fragments','recovery','edition','roles','blocks','records','sync']);
+/** @param {URL} url @param {GLDActorEnvironment231} env */
+async function statusPage280(url,env){
+ const group=url.searchParams.get('detalle')||'',offset=Number(url.searchParams.get('desde')||0),cutoff=Number(url.searchParams.get('corte'));
+ if(!groups280.has(group)||!Number.isSafeInteger(offset)||offset<0||offset%40||group==='edition'&&(!Number.isSafeInteger(cutoff)||cutoff<=0||cutoff>Date.now()))
+  return json({success:false,message:'Detalle inválido.'},400);
+ let page;
+ if(group==='roles'||group==='blocks'||group==='records')page=await roleActor192(env,{kind:'system-status278',group,offset});
+ if(group==='sync')page=await noticeInboxState276(env,offset);
+ if((group==='sync'||group==='roles'||group==='blocks'||group==='records')&&!page?.items)throw Error('Detalle no disponible.');
+ const result=await hostingCoord223(env,{action:'detail280',group,offset,cutoff,page});
+ return json({success:true,items:result.items,next:result.next},200,{'Cache-Control':'no-store'});
+}
+
 /** Lectura explícita de metadatos del mismo actor. Ninguna enumeración de fichas o paquetes.
  * @param {any} actor @param {any} result
  */
@@ -24801,7 +24946,7 @@ async function hostingManual229(actor,input){
 async function hostingRecoveryRoute229(request,env){
  const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
  if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal'},403);
- if(!['GET','POST'].includes(request.method))return json({success:false,message:'Método no permitido'},405);
+ if(!['GET','POST'].includes(request.method)||request.method==='POST'&&new URL(request.url).searchParams.has('detalle'))return json({success:false,message:'Método no permitido'},405);
  if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
  if(request.method==='POST'){
   const body=await request.json().catch(()=>null);
@@ -24817,6 +24962,10 @@ async function hostingRecoveryRoute229(request,env){
   }
  }
  try{
+  const url=new URL(request.url);
+  if(url.searchParams.has('detalle')){
+   try{return await statusPage280(url,env);}catch{return json({success:false,message:'No se pudo verificar el detalle.'},503,{'Cache-Control':'no-store'});}
+  }
   const state=await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'});
   // Un fallo de un diario no debe ocultar el estado de los cortes independientes.
   let roles=null;try{roles=await roleActor192(env,{kind:'system-status278'});}catch{/* Actor independiente. */}
@@ -26944,7 +27093,8 @@ var HostingCoordinator223 = class {
         q("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,delivered,cause) VALUES(?,?,?,?,?,?,?,?)",id,cutoff,part,"failed",now,0,2,cause||null);
       };
       if (input.action === "distribution-fail232") {
-        notice("distribution", false, "Contenido de la edición activa no disponible en el archivo de distribución.");
+        const place=typeof input.scope==='string'&&input.scope?' Referencia: '+input.scope.slice(0,160):'';
+        notice("distribution", false, "Contenido de la edición activa no disponible en el archivo de distribución."+place);
         return done({ ok: true });
       }
       if (input.action === "reconcile") {
@@ -27022,7 +27172,7 @@ var HostingCoordinator223 = class {
               const known=f.part==='public'&&f.cutoff===Date.UTC(2026,11,29,4)&&
                 Math.floor((f.at-f.cutoff)/1000)===52&&Math.floor((resolved_at-f.cutoff)/1000)===112;
               const cause=f.cause||(known?'Hosting todavía no confirma el índice del corte':null);
-              return {...f,cause,resolved_at,status:resolved_at?'resolved':covered||f.part==='private'?'superseded':'open'};
+              return {...f,cause,...(known?{retryConfirmed:true}:{}),resolved_at,status:resolved_at?'resolved':covered||f.part==='private'?'superseded':'open'};
             })
         } : null;
         return done({ state: current2, notices, lastConfirmed, lastPrivate, busy: !!(held && held.expires > now) || !!this.activating, intent: held?.intent ? { exhausted: exhausted(held), until: held.expires } : null });

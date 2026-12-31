@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from '../observabilidad/worker-source.mjs';
 import {aggregateConsumption276} from '../../scripts/consumos276.mjs';
-const {systemCopies276,GLD_PUBLICADOR223,PrivateRoles192}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {systemCopies276,GLD_PUBLICADOR223};').toString('base64'));
+const {issue2,GldPublicCache119,PrivateDaily195,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223,PrivateRoles192}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {issue2,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223};').toString('base64'));
 test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválido y edición activa',()=>{
  const db=new DatabaseSync(':memory:');
  const actor={state:{storage:{sql:{exec:(statement,...args)=>db.prepare(statement).all(...args)}}}};
@@ -302,5 +302,102 @@ test('causa acreditada del 29/12 solo en el episodio exacto',async t=>{
  const actor=new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true});
  for(const c of [cutoff,cutoff+43200000])storage.sql.exec("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,closed_at) VALUES(?,?,'public','failed',?,0,?)",String(c),c,c+52341,c+112499);
  const {notices}=await actor.dispatch({action:'manual-status',cutoff});
+ assert.deepEqual(notices.incidents.map(i=>!!i.retryConfirmed),[false,true]);
  assert.deepEqual(notices.incidents.map(i=>i.cause),[null,'Hosting todavía no confirma el índice del corte']);
+});
+
+function setup280(t){
+ const storage=local278(t),q=storage.sql.exec,kv=new Map();
+ const env={SERVER_SECRET:'local',GLD_CACHE_KV:{put:async(k,v)=>kv.set(k,v),get:async k=>kv.get(k)??null}};
+ const actor=new GldPublicCache119({storage},env);
+ new PrivateDaily195({storage},env);
+ q('CREATE TABLE gh_reviews267(key TEXT PRIMARY KEY,stamp TEXT,value TEXT)');
+ const read=(group,offset=0,params={})=>detail280(actor,{group,offset,...params});
+ return {actor,q,env,kv,read};
+}
+test('280: 33 fichas, 6 cambios y 3 revisiones, identificación y apertura de cada sello',async t=>{
+ const {actor,q,env,kv,read}=setup280(t);
+ const stamp='2026-12-31T15:00:00Z',expected=new Set();
+ for(const [kind,n] of [['advertisers',33],['recent',6],['reviews',3]]){
+  for(let i=0;i<n;i++){
+   const id=kind==='advertisers'?'A'+i:'eventos/E'+i;
+   q('INSERT INTO gh_index_backup276 VALUES(?,?,?,NULL)',kind,id,'g');
+   const row={nombre:kind+i,anunciante_id:'A0',mail:'privado',clave:'secreto'};
+   if(kind==='advertisers')q('INSERT INTO gh_advertisers267 VALUES(?,?)',id,JSON.stringify(row));
+   if(kind==='recent')q('INSERT INTO gh_recent267 VALUES(?,?,?,?)',id,stamp,Date.parse(stamp),JSON.stringify(row));
+   if(kind==='reviews')q('INSERT INTO gh_reviews267 VALUES(?,?,?)',id,stamp,JSON.stringify({row}));
+  }
+  const result=read(kind);
+  assert.equal(result.items.length,n);
+  assert.equal(result.metrics.rows_written,0);
+  assert.doesNotMatch(JSON.stringify(result),/privado|secreto/);
+  for(const item of result.items){assert(item.name);expected.add(kind+'/'+item.id);}
+ }
+ assert.equal(expected.size,42);
+ const batches=[];
+ do{
+  const before=kv.size,more=await flushIndexes276(q,env,{operations:{}});
+  batches.push(kv.size-before);
+  if(!more)break;
+ }while(batches.length<8);
+ assert.deepEqual(batches,[8,8,8,8,8,2]);
+ assert.equal(systemCopies276(actor,{}).copies.indexes.length,0);
+ const restored=new Set();
+ for(const [key,packet] of kv){
+  const digest=JSON.parse(packet).digest;
+  const row=q('SELECT kind,id FROM gh_index_backup276 WHERE digest=?',digest)[0];
+  const data=await openPrivate276(env,{operations:{}},key,digest);
+  assert(data);
+  const payload=JSON.parse(JSON.parse(data).value);
+  assert.equal((payload.row||payload).nombre,row.kind+row.id.match(/\d+$/)[0]);
+  restored.add(row.kind+'/'+row.id);
+ }
+ assert.deepEqual(restored,expected);
+});
+test('280: origen faltante, escritura concurrente y fallo KV permanecen pendientes',async t=>{
+ const {q,env,read}=setup280(t);
+ for(const id of ['A','B','C'])q("INSERT INTO gh_index_backup276 VALUES('advertisers',?,'g',NULL)",id);
+ for(const id of ['A','B'])q("INSERT INTO gh_advertisers267 VALUES(?,?)",id,JSON.stringify({nombre:id}));
+ let writes=0;
+ env.GLD_CACHE_KV.put=async()=>{if(writes++)throw Error('sin confirmar');q("UPDATE gh_index_backup276 SET generation='nuevo' WHERE id='A'");};
+ assert.equal(await flushIndexes276(q,env,{operations:{}}),true);
+ assert.deepEqual(read('advertisers').items.map(r=>[r.id,r.missing]),[['A',false],['B',false],['C',true]]);
+});
+test('280: detalle privado por página, autoridad principal, sin mutación ni lecturas externas',async t=>{
+ const {q,actor,env}=setup280(t);
+ for(let i=0;i<43;i++)q("INSERT INTO gh_index_backup276 VALUES('directory',?,'g',NULL)",String(i));
+ let calls=0;
+ Object.assign(env,{GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_PUBLIC_CACHE:{idFromName:k=>k,get:id=>{if(id.startsWith('private-access-v201:'))return {fetch:async()=>Response.json({value:{state:{version:0}}})};calls++;return actor;}}});
+ const run=async(query,rol='SUPERADMIN_PRINCIPAL',method='GET')=>{
+  const url='https://fixture.invalid/superadmin/publication/daily-recovery?'+query,headers={Authorization:'Bearer '+await issue2(env,{sid:'P',rol,persistent:true,sv:0})};
+  env.__gldBusinessActor143={businessCommand143:{url,headers,identity:{kind:'admin',value:{ok:true,rol}}}};
+  return hostingRecoveryRoute229(new Request(url,{headers,method}),env);
+ };
+ t.mock.method(globalThis,'fetch',()=>assert.fail('red externa'));
+ assert.equal((await run('detalle=directory','ADMIN_LOCAL','POST')).status,403);
+ assert.equal((await run('detalle=directory',undefined,'POST')).status,405);
+ for(const bad of ['detalle=unknown','detalle=directory&desde=-1','detalle=directory&desde=1','detalle=edition&corte=NaN'])assert.equal((await run(bad)).status,400);
+ assert.equal(calls,0);
+ const a=await (await run('detalle=directory')).json(),b=await (await run('detalle=directory&desde=40')).json();
+ assert.deepEqual([a.next,a.items.length,b.next,b.items.length,calls],[40,40,null,3,2]);
+ assert.equal(new Set([...a.items,...b.items].map(r=>r.id)).size,43);
+});
+test('280: configuración, relación cuenta-ficha, ciudad y publicación sin volcar documentos',t=>{
+ const {q,read}=setup280(t);
+ const roles=local278(t),r=roles.sql.exec;
+ new PrivateRoles192({storage:roles},{});
+ r("INSERT INTO gh_roles192_meta VALUES('pending',?)",JSON.stringify([{c:'suscriptor_anunciante',id:'R'}]));
+ r("INSERT INTO gh_roles192_rows VALUES('suscriptor_anunciante','R',?)",JSON.stringify({suscriptor_id:'S',anunciante_id:'A',clave:'secreto'}));
+ q("INSERT INTO gh_directory267 VALUES('S','',?)",JSON.stringify({nombre:'Cuenta de prueba',mail:'privado'}));
+ q("INSERT INTO gh_advertisers267 VALUES('A',?)",JSON.stringify({nombre:'Panadería',ciudad_ids:['C']}));
+ q("INSERT INTO gh_parts267 VALUES('territory',?)",JSON.stringify({territory:{ciudades:[{ciudad_id:'C',nombre:'Dolores'}]}}));
+ q("INSERT INTO gh_parts267 VALUES('fixed',?)",JSON.stringify({pending267:['catalog:rubros/R','otra'],catalogos:{rubros:[{id:'R',nombre:'Pan'}]},pendingSince280:{'catalog:rubros/R':123}}));
+ const result=read('roles',0,{page:roleDetails280(r,'roles',0)}).items[0];
+ assert.deepEqual([result.advertiser,result.account,result.cities],['Panadería','Cuenta de prueba',['Dolores']]);
+ assert.doesNotMatch(JSON.stringify(result),/secreto|privado/);
+ assert.deepEqual(read('fixed').items.map(i=>[i.name,i.since]),[['Pan',123],[null,null]]);
+ q('CREATE TABLE hosting_cut_files223(cutoff,path,part,body)');
+ q("INSERT INTO hosting_cut_files223 VALUES(100,'/summary.json',0,?)",JSON.stringify({cutoff:100,cities:{C:{eventos_free:['E'],publicidad:['P']}}}));
+ assert.deepEqual(read('edition',0,{cutoff:100}).items.map(i=>[i.cities[0],i.type,i.id]),[['Dolores','eventos_free','E'],['Dolores','publicidad','P']]);
+ assert.equal(read('edition',0,{cutoff:99}).items.length,0);
 });
