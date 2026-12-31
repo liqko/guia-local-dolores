@@ -1,3 +1,24 @@
+## 31/12/2026 — PR #194 · Worker 279 instalado y Administración publicada · cierre abierto
+
+**Producción.** [Integración](https://github.com/liqko/guia-local-dolores/commit/0eadac90b3c0433c2bb5d45ac23a3ab89a45083f) de `3b454c33`. El [identificador activo](https://login.liqkoargentina.workers.dev/__version) y el código del script login en Cloudflare confirman la versión 279. Están presentes status279, failed_at, indexesBackup y gld_index_backup279. No aparecen GLD_PUBLICATION_NOTICES ni deliverPublicationNotices232. No se reinstaló el Worker.
+
+**Publicación selectiva.** [Orden](evidencias/279/publicacion.json) en `db00e05ff249eef3337a1d7016ca49a68ff00ed6`, [control previo](https://github.com/liqko/guia-local-dolores/actions/runs/52999756421/job/164102724307) y [publicación](https://github.com/liqko/guia-local-dolores/actions/runs/52999756421/job/164104085732) aprobados. Hosting pasó de `d2e4cd1521a5b867` a `f23878479cf99eea` a las 13:32:23 ART. Única ruta autorizada y aplicada `/plataforma/administracion.html`. El publicador registró 9 solicitudes, 343565 bytes de cuerpos de solicitud, 279449 de respuesta y 164129 de subida. [Documento servido](https://anunciantes-guialocal.web.app/plataforma/administracion) HTTP 200, 893126 bytes, SHA-256 `2cbff891ae0e3b45d5dc374e8ee5ce6f8bf852a1787d94b062c4b3eb3ecb6cef`. El SHA preparado en el JSON corresponde al HTML fuente. Hosting transforma referencias de recursos y el icono. Se verificaron los 26 recursos con huella y la coincidencia del bloque de Estado del sistema. La versión anterior queda identificada para reversión selectiva.
+
+**Consulta autenticada del administrador principal a las 13:33 ART.** Tras recargar, el resumen esperó la consulta explícita. Las cuatro tarjetas midieron 1097 px visibles y de contenido en Chrome de 1212 px. No se pulsó «Actualizar ahora».
+
+| Apartado | Evidencia productiva |
+|---|---|
+| Gran Hermano | Operativo. Última actualización efectiva del 31/12 a las 13:30:39 ART. Cero cambios pendientes. Sin preparación inicial, revisión, diario ni canal externo visibles. |
+| Anunciante | Directorio y cuentas disponibles, 306 fichas y cero cambios pendientes. Fecha efectiva sin verificar. No se atribuye a la primera consulta ni al corte privado del 19/12. |
+| Usuario | Corte del 31/12 a las 13 confirmado a las 13:01:43. El [índice](https://anunciantes-guialocal.web.app/plataforma/paquetes-ciudad/publicacion.json) y el [Worker](https://login.liqkoargentina.workers.dev/publication/confirmed) coinciden en 1798732800000 y en el manifiesto de 13 ciudades. Hay cambios compartidos pendientes para el próximo corte del 01/01/2027 a la 01 ART. |
+| Respaldos | GH conserva 42 pendientes, 33 fichas, 6 cambios recientes y 3 revisiones. Anunciante registra cero. Usuario conserva la edición del 31/12 a la 01, cero fragmentos pendientes en 13 ciudades. Las tres fechas de escritura y la integridad siguen sin verificar. |
+
+**Incidencias.** 16 de 16 antecedentes resueltos, ninguno activo. El aviso del 29/12 de 01:00:52 a 01:01:52 muestra «Hosting todavía no confirma el índice del corte». Siguen sin causa registrada el 06/12 y el 29/12 de las 13.
+
+**Consumo efectivo del GET.** Cloudflare Observability, cloudflare-workers, path = /superadmin/publication/daily-recovery entre 16:32:50 y 16:33:40 UTC. Un GET 200 del 279 y ningún POST. Sumas de rows_read y rows_written en hosting_coord223, admin_store126, consumption.cloudflare.auth_store y consumption.cloudflare.public_store, respectivamente 382/0, 10/0, 1/0 y 3/0. Total 396 filas leídas y 0 escritas. El GET del 278 registró 245, diferencia de 151 en el coordinador en observaciones con distinto estado. Cero llamadas en consumption.firestore para leer, escribir o eliminar y en consumption.cloudflare.kv para get, put, delete y list. Se excluyen ingreso, recarga, alarmas y facturación.
+
+**Seguimiento abierto.** El evento gld_cut223 de las 13 fue del 278, HTTP 200. El GET de estado no ejecuta la cola. Se programó una comprobación única para el 01/01/2027 a las 01:15 ART tras el siguiente corte ordinario. Contrastar alarmas gld_index_backup279, escrituras y fallos con una nueva consulta de pendientes y fechas. El cero de pendientes no certifica integridad. No se autoriza adelantar publicaciones ni modificar horarios.
+
 ## 31/12/2026 — Estado del sistema · Worker 279 candidato · verificación productiva pendiente
 
 **Versiones.** La última instalación comprobada y la interfaz publicada corresponden al 278. La base integrada en main es `9c11afe9701b89abc068c010d9e2c3a99e76c9e8`. Rama [worker-279-cierre-estado](https://github.com/liqko/guia-local-dolores/tree/worker-279-cierre-estado). [Worker candidato](https://github.com/liqko/guia-local-dolores/blob/8a1743c3ee6ae965ebe4744114d823167aeef083/worker/worker.txt), SHA-256 `f050e6fe2abe3b29a2324c31329131d312b3119e366e01577ca87a6dba2f41cd`. Sin integración, instalación, publicación, servicios nuevos ni acceso directo a Firestore.
