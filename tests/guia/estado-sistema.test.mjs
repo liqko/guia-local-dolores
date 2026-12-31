@@ -20,7 +20,7 @@ test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválid
  CREATE TABLE city_book_shared(day,kind);
  INSERT INTO city_book_shared VALUES(101,'catalog');`);
  const result=status();
- assert.deepEqual(result.copies,{active:100,backup:50,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,advertisers:1,pending:1,recovering:false,sharedPending:true});
+ assert.deepEqual(result.copies,{active:100,backup:50,archivedAt:null,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,advertisers:1,pending:1,recovering:false,sharedPending:true});
  db.exec("UPDATE gh_parts267 SET value=json_set(value,'$.pending267',json('[]'))");
  assert.equal(status().copies.privateReady,true);
  assert(result.metrics.rows_read>0);
@@ -217,6 +217,15 @@ for(const first of ['Cron','manual'])test('concurrencia real del coordinador con
   __gldBusinessActor143:{businessCommand143:{url,headers,identity:{kind:'admin',value:{ok:true,rol:'SUPERADMIN_PRINCIPAL'}}}},
   GLD_PUBLIC_CACHE:{idFromName:id=>id,get:id=>id==='city-book-shared-v1'?actor:{fetch:async()=>Response.json({})}}};
  const actor=new GldPublicCache119({storage},env);
+ const q=storage.sql.exec,keys=new Set();
+ env.SERVER_SECRET='test';
+ env.GLD_CACHE_KV.put=async k=>{keys.add(k);};
+ q('CREATE TABLE gh_index_backup276(kind,id,generation,digest,PRIMARY KEY(kind,id))');
+ q('CREATE TABLE gh_directory267(id PRIMARY KEY,stamp,value)');
+ for(let i=0;i<19;i++){
+  q("INSERT INTO gh_index_backup276 VALUES('directory',?,'initial',NULL)",String(i));
+  if(i>=9)q("INSERT INTO gh_directory267 VALUES(?,'stamp','{}')",String(i));
+ }
  const entered=Promise.withResolvers(),resume=Promise.withResolvers();
  const counts={prepare:0,deploy:0,confirm:0};
  t.mock.method(globalThis,'fetch',()=>assert.fail('red externa'));
@@ -244,7 +253,18 @@ for(const first of ['Cron','manual'])test('concurrencia real del coordinador con
  assert.deepEqual(counts,{prepare:1,deploy:1,confirm:1});
  assert.equal(storage.sql.exec("SELECT count(*) n FROM hosting_cut223 WHERE json_extract(value,'$.public.phase')='done'")[0].n,1);
  assert.equal(storage.sql.exec('SELECT * FROM hosting_lease223').length,0);
- assert(alarm>Date.now());
+ assert(alarm>Date.now()&&alarm<=Date.now()+60000);
+ storage.get=async key=>key==='hosting-cut-wake223';
+ const tick=async()=>{alarm=null;await actor.alarm();};
+ await tick();
+ assert.equal(keys.size,8);
+ assert(alarm<=Date.now()+60000);
+ await tick();
+ assert.equal(keys.size,10);
+ assert.equal(q('SELECT COUNT(*) AS n FROM gh_index_backup276 WHERE digest IS NULL')[0].n,9);
+ assert(q("SELECT at FROM status279 WHERE name='indexesBackup'")[0].at>0);
+ assert.equal(alarm,Math.floor((Date.now()-14400000)/43200000)*43200000+14400000+43200000+60000);
+ assert.deepEqual(counts,{prepare:1,deploy:1,confirm:1});
 });
 test('canal heredado con intentos previos no pierde la cola en la migración',async t=>{
  const storage=local278(t),q=storage.sql.exec,cutoff=Date.UTC(2026,11,29,4);

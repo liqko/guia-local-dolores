@@ -346,6 +346,8 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  const intraday=await panel();assert.deepEqual(counts(intraday),confirmed);assert.equal(intraday.entrada.publicaciones_corte,day+1);
  put(next,confirmed);checkCopy(await panel(),legacyPacket);
  put(day,confirmed);
+ checkCopy(await panel(),legacyPacket); // El resumen anterior no acredita la edición activa.
+ h.sql.prepare('UPDATE city_book_state SET cutoff=?').run(day);
  let j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
  h.setClock(next+1000);j=await panel();assert.equal(j.entrada.pendiente_corte,false);assert.deepEqual(counts(j),confirmed);
  put(day,'{');j=await panel();checkCopy(j,legacyPacket);assert.equal(j.entrada.pendiente_corte,false);
@@ -354,7 +356,9 @@ test('GH 221: transición de copia 219, resumen ausente/corrupto/atrasado/futuro
  if(confirmedOnly){assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,day);}
  else checkCopy(j,fresh);
  assert.equal(j.entrada.pendiente_corte,false);
- put(next,confirmed);j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,next);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
+ put(next,confirmed);checkCopy(await panel(),fresh);
+ h.sql.prepare('UPDATE city_book_state SET cutoff=?').run(next);
+ j=await panel();assert.deepEqual(counts(j),confirmed);assert.equal(j.entrada.publicaciones_corte,next);assert.equal(j.entrada.publicaciones_origen,'publicacion_confirmada');
  h.restart();assert.deepEqual(counts(await panel()),confirmed);
 });
 
@@ -765,10 +769,10 @@ test('267: cambio puntual con 10 y 10000 cuentas, repetición, baja y respuesta 
    return report.admin_store126;
   };
   const row={id:'S1',nombre:'Cambio',fecha_nacimiento:''},stamp='2026-11-12T05:00:00Z';
-  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:2},'Fila y manifiesto de respaldo');
+  assert.deepEqual(await mutate(row,stamp),{calls:1,rows_read:2,rows_written:3},'Fila, manifiesto y fecha de actualización efectiva');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   await assert.rejects(mutate({...row,nombre:'otra'},stamp));
-  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,4,'Directorio y cabecera con sus dos manifiestos');
+  assert.equal((await mutate(null,'2026-11-12T06:00:00Z')).rows_written,6,'Directorio y cabecera con manifiestos y marcas efectivas');
   assert.equal((await mutate(row,stamp)).rows_written,0);
   assert.deepEqual(h.calls,[]);
   h.restart();const value=await h.op('read');
