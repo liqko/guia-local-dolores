@@ -10471,16 +10471,19 @@ function mergeNoticeReport276(target,source,journal){
  stats.rows_read+=journal?.rows_read??0;stats.rows_written+=journal?.rows_written??0;
  (stats.components??=[]).push({module:'notice-inbox276',operation:'journal',rows_read:journal?.rows_read??null,rows_written:journal?.rows_written??null,legacy_gets:0,status:null});
 }
+const noticeSchemas279=new WeakSet();
 /** Diario durable de avisos. Usa la clase y el binding existentes, con identidad separada
  * para no ocupar las alarmas de publicación, roles o anunciantes.
  * @param {GldPublicCache119} actor
  */
 function noticeInboxTables276(actor){
- actor.query("CREATE TABLE IF NOT EXISTS notice_jobs276(job TEXT PRIMARY KEY,entity TEXT NOT NULL,token TEXT NOT NULL,retry_at INTEGER NOT NULL,attempts INTEGER NOT NULL)");
+ if(noticeSchemas279.has(actor))return;
+ actor.query("CREATE TABLE IF NOT EXISTS notice_jobs276(job TEXT PRIMARY KEY,entity TEXT NOT NULL,token TEXT NOT NULL,retry_at INTEGER NOT NULL,attempts INTEGER NOT NULL,failed_at INTEGER)");
  if(!actor.query('PRAGMA table_info(notice_jobs276)').some(r=>Reflect.get(r,'name')==='failed_at'))
   actor.query('ALTER TABLE notice_jobs276 ADD COLUMN failed_at INTEGER');
  actor.query("CREATE INDEX IF NOT EXISTS notice_jobs276_entity ON notice_jobs276(entity,token)");
  actor.query("CREATE TABLE IF NOT EXISTS notice_parts276(job TEXT NOT NULL,part INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(job,part))");
+ noticeSchemas279.add(actor);
 }
 /** @param {GldPublicCache119} actor */
 async function noticeInboxSchedule276(actor){
@@ -24751,11 +24754,11 @@ function systemCopies276(actor,result){
      backupStructure={state:missing?'estructura_incompleta':'estructura_presente',cities:entries.length,missing};
     }
    }
-  }catch{backup=null;backupStructure={state:'referencia_invalida',cities:null,missing:null};}
+  }catch{backup=null;archivedAt=null;backupStructure={state:'referencia_invalida',cities:null,missing:null};}
  }
  const head=get('private_subscribers_daily195',"SELECT cutoff,(json_extract(value,'$.preparado')=1 AND json_extract(value,'$.layout267')=1 AND json_extract(value,'$.corte')=cutoff) AS ready,json_extract(value,'$.admin.resumen.anunciantes') AS advertisers FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
  const fixed=get('gh_parts267',"SELECT json_extract(value,'$.version') AS version,json_array_length(value,'$.pending267') AS pending FROM gh_parts267 WHERE key='fixed'");
- const parts=get('gh_backup276',"SELECT count(*) AS tracked,count(*) FILTER(WHERE digest IS NULL OR length(digest)<>64) AS pending FROM gh_backup276");
+ const parts=get('gh_backup276',"SELECT count(*) AS pending FROM gh_backup276 WHERE digest IS NULL OR length(digest)<>64");
  const indexes=tables.has('gh_index_backup276')?query("SELECT kind,count(*) AS pending FROM gh_index_backup276 WHERE digest IS NULL GROUP BY kind"):null;
  for(const group of indexes||[]){
   const spec=indexes276.get(group.kind);

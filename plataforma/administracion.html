@@ -191,6 +191,14 @@ body{background:var(--gld-theme-bg,#edf2f5);color:var(--ink)}.wrap{max-width:140
       </div>
       
     </nav></div>
+    <style>
+      #ghRecuperacion229Estado .card {margin:12px 0;padding:16px}
+      #ghRecuperacion229Estado .card h3 {margin:0 0 6px}
+      #ghRecuperacion229Estado details {padding:10px 0}
+      #ghRecuperacion229Estado summary {cursor:pointer;font-weight:600}
+      #ghRecuperacion229Estado details div {padding:8px 0;border-bottom:1px solid #d6dee6}
+      #ghRecuperacion229Estado .respaldo {margin-top:12px;font-weight:600}
+    </style>
     <section id="view-sistema" class="view">
       <h2>Estado del sistema</h2>
       <div id="ghVigenciaSistema" role="status" class="muted"></div>
@@ -856,12 +864,11 @@ function ghRecuperacion229Mostrar(data){
   const syncFailure=inbox?.maxAttempts>0;
   const pending=inbox?.pending;
   const sync=(lines,ready,changes,updated,error)=>{
-    const total=Number.isSafeInteger(changes)&&Number.isSafeInteger(pending)?changes+pending:null;
-    const state=error||syncFailure?'Error':total>0?'Pendiente':ready&&total===0?'Operativo':'Sin verificar';
-    lines.push(state,'Última actualización efectiva: '+fecha(updated),'Cambios pendientes: '+count(total));
+    const state=error||syncFailure?'Error':changes>0||pending>0?'Pendiente':ready&&changes===0&&pending===0?'Operativo':'Sin verificar';
+    lines.push(state,'Última actualización efectiva: '+fecha(updated),'Cambios pendientes: '+count(changes));
     if(error)lines.push(error);
     if(syncFailure)lines.push('Sincronización compartida sin confirmar desde '+fecha(inbox.failedAt)+' · reintentos en curso.');
-    else if(pending>0)lines.push('Incluye '+pending+' cambios compartidos por sincronizar.');
+    if(pending!==0)lines.push('Cambios compartidos por sincronizar: '+count(pending));
   };
   sync(gh,copies.privateReady,copies.pending,Math.max(t.parts||0,t.indexes||0,t.advertisers||0),
     open.some(i=>i.part==='private')?'Incidencia privada activa':copies.privateReady===false&&copies.pending===0?'Configuración privada no disponible · inicio sin verificar':'');
@@ -903,12 +910,12 @@ function ghRecuperacion229Mostrar(data){
   for(const i of indexes||[])back.push((groups[i.kind]||i.kind)+': '+count(i.pending)+(i.missing>0?' · faltan '+i.missing+' registros de origen':i.missing===null?' · origen sin verificar':''));
   privateBackup('Anunciante',roles?.backup?.pending,roles?.times?.rolesBackup);
   const respaldo=copies.backupStructure;
-  back.push('Usuario · '+(respaldo?.missing>0||respaldo?.state==='referencia_invalida'?'Error':'Sin verificar')+' · edición archivada: '+fecha(copies.backup),
+  back.push('Usuario · '+(respaldo?.missing>0||['referencia_invalida','referencia_incompleta'].includes(respaldo?.state)?'Error':'Sin verificar')+' · edición archivada: '+fecha(copies.backup),
     'Última escritura confirmada: '+fecha(copies.archivedAt),
     'Fragmentos pendientes: '+count(respaldo?.missing)+' · ciudades: '+count(respaldo?.cities),
     'Último respaldo íntegro confirmado en cada apartado: sin verificar. La escritura y la presencia de fragmentos no acreditan una restauración.');
 
-  for(const incident of data?.notices?.incidents||[]){
+  for(const incident of incidents){
     const target=incident.part==='private'?gh:us;
     const label=incident.part==='distribution'?'Distribución':incident.part==='private'?'Copia privada':'Publicación';
     const detail=label+' · corte '+fecha(incident.cutoff)+' · aviso '+fecha(incident.at)+' · '+(incident.cause||'causa original no registrada');
@@ -919,7 +926,16 @@ function ghRecuperacion229Mostrar(data){
   const result=data?.result||manual.result;
   if(result)(result.ok||pub.phase==='done'||pub.phase==='superseded'?history:us).push('Actualización manual: '+(result.message||(result.ok?'confirmada':'pendiente'))+' · '+fecha(result.at??manual.at));
   node.textContent='';
-  const append=(parent,lines)=>{for(const line of lines){const p=document.createElement('div');p.textContent=line;if(/^(Operativo|Pendiente|Error|Sin verificar)$/.test(line)){p.style.fontWeight="700";p.style.color=({Operativo:"#146341",Error:"#982235",Pendiente:"#815100"})[line]||"#485565";}parent.appendChild(p);}};
+  const colors={Operativo:'#146341',Error:'#982235',Pendiente:'#815100','Sin verificar':'#485565'};
+  const append=(parent,lines)=>{
+    for(const line of lines){
+      const p=document.createElement('div');
+      p.textContent=line;
+      if(Object.hasOwn(colors,line)){p.style.fontWeight='700';p.style.color=colors[line];}
+      if(lines===back&&/^(Gran Hermano|Anunciante|Usuario) ·/.test(line))p.className='respaldo';
+      parent.appendChild(p);
+    }
+  };
   for(const [name,lines] of Object.entries(sections)){
     const section=document.createElement('section');section.className='card';const heading=document.createElement('h3');heading.textContent=name;section.appendChild(heading);append(section,lines);node.appendChild(section);
   }

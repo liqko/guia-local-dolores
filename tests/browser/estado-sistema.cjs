@@ -61,6 +61,19 @@ function block(start,end){
    assert.deepEqual(await page.evaluate(()=>calls),['GET','POST']);
    assert.match(await estado.innerText(),/Próximo corte: .* (01|13):00:00/);
    assert.match(await estado.innerText(),/Directorio: 2/);
+   await page.evaluate(()=>ghRecuperacion229Mostrar({}));
+   assert.doesNotMatch(await estado.innerText(),/Operativo|disponible|01\/01\/70/);
+   await page.evaluate(()=>{
+    const cutoff=ghCorteEsperado278();
+    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,pending:0,times:{advertisers:cutoff}},
+      lastConfirmed:{cutoff,confirmedAt:cutoff},state:{public:{phase:'done'}},
+      roles:{ready:true,accounts:true,pending:0},noticeRecovery:{pending:0}});
+   });
+   assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
+   assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
+   assert.match(await estado.innerText(),/Último respaldo íntegro confirmado en cada apartado: sin verificar/);
+   await page.evaluate(()=>ghRecuperacion229Mostrar({noticeRecovery:{maxAttempts:1,pending:1,failedAt:Date.UTC(2026,11,31,4)}}));
+   assert.match(await estado.innerText(),/sin confirmar desde 31\/12\/26, 01:00:00/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});
    assert(!await panel.isVisible());
    await page.close();

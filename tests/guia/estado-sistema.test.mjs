@@ -88,7 +88,12 @@ test('costos de respaldos, recepción y reintentos sin duplicar el subtotal',()=
 function local278(t){
  const db=new DatabaseSync(':memory:');
  t.after(()=>db.close());
- const sql={exec:(sql,...args)=>db.prepare(sql).all(...args)};
+ const sql={exec:(sql,...args)=>{
+  const statement=db.prepare(sql);
+  if(!statement.columns().length)return Object.assign([],{rowsRead:0,rowsWritten:statement.run(...args).changes});
+  const rows=statement.all(...args);
+  return Object.assign(rows,{rowsRead:rows.length,rowsWritten:0});
+ }};
  return {sql,transactionSync:fn=>fn()};
 }
 
@@ -136,6 +141,18 @@ test('Anunciante verifica las autoridades locales sin leer origen ni escribir',a
  const {value,metrics}=await read();
  assert.equal(value.ready,true);
  assert.equal(value.accounts,true);
+ assert.equal(value.pending,0);
+ assert.deepEqual(value.times,{});
+ actor.put('anunciantes','A',{id:'A'});
+ const updated=(await read()).value.times.roles;
+ assert(updated>0);
+ actor.put('anunciantes','A',{id:'A'});
+ assert.equal((await read()).value.times.roles,updated);
+ storage.sql.exec("INSERT INTO gh_roles192_meta VALUES('pending','[{},{}]')");
+ const blocked=await read();
+ assert.equal(blocked.value.pending,2);
+ assert.equal(blocked.value.ready,false);
+ assert.equal(blocked.metrics.rows_written,0);
  assert.equal(metrics.rows_written,0);
 });
 
@@ -261,6 +278,9 @@ for(const first of ['Cron','manual'])test('concurrencia real del coordinador con
  assert(alarm<=Date.now()+60000);
  await tick();
  assert.equal(keys.size,10);
+ const snapshot=systemCopies276(actor,{});
+ assert.deepEqual(snapshot.copies.indexes.map(i=>[i.kind,i.pending,i.missing]),[['directory',9,9]]);
+ assert.equal(snapshot.metrics.rows_written,0);
  assert.equal(q('SELECT COUNT(*) AS n FROM gh_index_backup276 WHERE digest IS NULL')[0].n,9);
  assert(q("SELECT at FROM status279 WHERE name='indexesBackup'")[0].at>0);
  assert.equal(alarm,Math.floor((Date.now()-14400000)/43200000)*43200000+14400000+43200000+60000);
