@@ -14172,10 +14172,11 @@ class PrivateRoles192 {
      try{this.requirePrivate267(collection);return true;}catch{return false;}
     };
     const ready=available('anunciantes'),accounts=available('suscriptores');
+    const blocked=(!ready||!accounts)&&this.query("SELECT 1 FROM gh_roles192_meta WHERE key GLOB 'cascade-block276/*' LIMIT 1").length>0;
     const backup=this.query("SELECT count(*) AS pending FROM role_backup276 WHERE digest IS NULL")[0];
     const pending=this.query("SELECT json_array_length(value) AS n FROM gh_roles192_meta WHERE key='pending'")[0];
     const times=Object.fromEntries(this.query('SELECT name,at FROM status279').map(r=>[Reflect.get(r,'name'),Reflect.get(r,'at')]));
-    return Response.json({value:{ready,accounts,backup,times,pending:pending?Reflect.get(pending,"n"):0},metrics:this.metrics});
+    return Response.json({value:{ready,accounts,blocked,backup,times,pending:pending?Reflect.get(pending,"n"):0},metrics:this.metrics});
    }
    const source=this.sourceFactory?this.sourceFactory(report):createDb(env),db=observeDbV41(source,report);
    const value=await this.execute(body,db,env);
@@ -20131,7 +20132,7 @@ class GldPublicCache119 {
    throw Error('Faltan dependencias de vigencia de la edición confirmada; se requiere la recuperación autorizada.');
   }
  if(Number(WORKER_VERSION)>=232&&'failedCutoff' in sharedResult&&sharedResult.failedCutoff){
-  try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff});}
+  try{await hostingActor223(this).dispatch({action:'distribution-fail232',cutoff:sharedResult.failedCutoff,scope:body.op==='city-book-archive-read232'?String(Reflect.get(body,'city')||''):'Catálogo comercial'});}
   catch(error){console.error(JSON.stringify({event:'gld_cut223_failure',part:'distribution',cutoff:sharedResult.failedCutoff,message:errorMessage227(error)}));}
  }
  if(fallbackInvalid)return Response.json({archived:true,checkpoint:Reflect.get(sharedResult,'activeCheckpoint'),activeDigest:Reflect.get(sharedResult,'activeDigest'),failedCutoff:Reflect.get(sharedResult,'failedCutoff'),metrics:this.metrics});
@@ -24745,18 +24746,23 @@ function page280(rows,offset){
 }
 /** @param {PrivateQuery267} q @param {string} group @param {number} offset */
 function roleDetails280(q,group,offset){
- const rows=group==='roles'?q(`SELECT json_extract(j.value,'$.c') AS c,json_extract(j.value,'$.id') AS id,
-  json_extract(j.value,'$.projection267.sid') AS sid FROM gh_roles192_meta m,json_each(m.value) j
-  WHERE m.key='pending' ORDER BY j.key LIMIT 41 OFFSET ?`,offset):
-  q("SELECT collection AS c,id FROM role_backup276 WHERE digest IS NULL ORDER BY collection,id LIMIT 41 OFFSET ?",offset);
+ const sources={
+  roles:`SELECT json_extract(j.value,'$.c') AS c,json_extract(j.value,'$.id') AS id,
+   json_extract(j.value,'$.projection267.sid') AS sid FROM gh_roles192_meta m,json_each(m.value) j
+   WHERE m.key='pending' ORDER BY j.key`,
+  blocks:`SELECT DISTINCT json_extract(a.value,'$[0]') AS c,json_extract(a.value,'$[1]') AS id,NULL AS sid
+   FROM gh_roles192_meta b JOIN gh_roles192_meta m ON m.key=b.value,json_each(m.value,'$.affected276') a
+   WHERE b.key GLOB 'cascade-block276/*' ORDER BY c,id`,
+  records:"SELECT collection AS c,id,NULL AS sid FROM role_backup276 WHERE digest IS NULL ORDER BY collection,id"
+ };
+ const source=group==='roles'?sources.roles:group==='blocks'?sources.blocks:sources.records;
+ const rows=q(`SELECT p.c,p.id,p.sid,json_extract(r.value,'$.suscriptor_id') AS owner,
+  json_extract(r.value,'$.anunciante_id') AS aid,coalesce(json_extract(r.value,'$.nombre'),json_extract(r.value,'$.titulo')) AS name
+  FROM (${source} LIMIT 41 OFFSET ?) p LEFT JOIN gh_roles192_rows r ON r.collection=p.c AND r.id=p.id`,offset);
  const page=page280(rows,offset);
- // Las claves de credenciales e identidades no son nombres de cuenta.
  for(const r of page.items){
-  const stored=q('SELECT value FROM gh_roles192_rows WHERE collection=? AND id=?',r.c,r.id)[0];
-  const doc=stored&&JSON.parse(stored.value);
-  r.aid=r.c==='anunciantes'?r.id:doc?.anunciante_id;
-  r.sid=r.sid||doc?.suscriptor_id||(r.c==='suscriptores'?r.id:null);
-  r.name=label280(doc);
+  if(r.c==='anunciantes')r.aid=r.id;
+  r.sid=r.sid||r.owner||(r.c==='suscriptores'?r.id:null);
   if(ACCOUNT_MEMBERS267.has(r.c))r.id=r.sid||'Cuenta sin identificar';
  }
  return page;
@@ -24775,10 +24781,11 @@ function detail280(actor,input){
  else if(group==='fixed'){
   const fixed=JSON.parse(q("SELECT value FROM gh_parts267 WHERE key='fixed'")[0]?.value||'{}');
   const keys=fixed.pending267||[];
+  const settings=new Map([[GLD_PRECIOS_CLAVE162,'Precios de planes'],[GLD_COEF_KEY173,'Coeficientes comerciales'],[GLD_FUNC_KEY166,'Reglas de funcionalidades']]);
   page=page280(keys.slice(offset,offset+41).map((/** @type {string} */ key)=>{
    const [type,id]=key.split('/'),list=fixed.catalogos?.[type.slice(8)];
    const name=id&&Array.isArray(list)?label280(list.find(x=>x.id===id)):null;
-   return {id:key,name,since:fixed.pendingSince280?.[key]??null};
+   return {id:key,name:name||settings.get(key)||null,since:fixed.pendingSince280?.[key]??null};
   }),offset);
  }else if(group==='parts'){
   page=page280(q("SELECT part AS id,CASE WHEN digest='publish' THEN 'publish' WHEN digest LIKE 'pending:%' THEN 'hold' ELSE 'queued' END AS reason FROM gh_backup276 WHERE digest IS NULL OR length(digest)<>64 ORDER BY part LIMIT 41 OFFSET ?",offset),offset);
@@ -24806,14 +24813,19 @@ function detail280(actor,input){
   if(parts.length&&parts.every((r,i)=>r.part===i)){
    const summary=JSON.parse(parts.map(r=>r.body).join(''));
    if(summary.cutoff===input.cutoff){
-    const rows=[];
-    for(const [city,cityData] of Object.entries(summary.cities||{})){
+    const rows=[];let seen=0;
+    outer:for(const [city,cityData] of Object.entries(summary.cities||{})){
      const data=/** @type {any} */(cityData);
-     for(const key of Object.keys(data))if(Array.isArray(data[key]))for(const id of data[key])
-      if(typeof id==='string')rows.push({city,c:key,id});
-     if(!rows.some(r=>r.city===city))rows.push({city,id:'Edición preparada'});
+     const start=seen;
+     for(const key of ['eventos_vip','eventos_free','actividades','publicidad'])if(Array.isArray(data[key]))for(const id of data[key]){
+      if(typeof id==='string'&&seen++>=offset)rows.push({city,c:key,id});
+      if(rows.length===41)break outer;
+     }
+     if(start===seen&&seen++>=offset)rows.push({city,id:'Edición preparada'});
+     if(rows.length===41)break;
+
     }
-    page=page280(rows.slice(offset,offset+41),offset);
+    page=page280(rows,offset);
    }
   }
  }
@@ -24839,16 +24851,16 @@ function detail280(actor,input){
  });
  return {items,next:page.next,metrics};
 }
-const groups280=new Set([...indexes276.keys(),'parts','fixed','shared','fragments','recovery','edition','roles','records','sync']);
+const groups280=new Set([...indexes276.keys(),'parts','fixed','shared','fragments','recovery','edition','roles','blocks','records','sync']);
 /** @param {URL} url @param {GLDActorEnvironment231} env */
 async function statusPage280(url,env){
  const group=url.searchParams.get('detalle')||'',offset=Number(url.searchParams.get('desde')||0),cutoff=Number(url.searchParams.get('corte'));
  if(!groups280.has(group)||!Number.isSafeInteger(offset)||offset<0||offset%40||group==='edition'&&(!Number.isSafeInteger(cutoff)||cutoff<=0||cutoff>Date.now()))
   return json({success:false,message:'Detalle inválido.'},400);
  let page;
- if(group==='roles'||group==='records')page=await roleActor192(env,{kind:'system-status278',group,offset});
+ if(group==='roles'||group==='blocks'||group==='records')page=await roleActor192(env,{kind:'system-status278',group,offset});
  if(group==='sync')page=await noticeInboxState276(env,offset);
- if((group==='sync'||group==='roles'||group==='records')&&!page?.items)throw Error('Detalle no disponible.');
+ if((group==='sync'||group==='roles'||group==='blocks'||group==='records')&&!page?.items)throw Error('Detalle no disponible.');
  const result=await hostingCoord223(env,{action:'detail280',group,offset,cutoff,page});
  return json({success:true,items:result.items,next:result.next},200,{'Cache-Control':'no-store'});
 }
@@ -24934,7 +24946,7 @@ async function hostingManual229(actor,input){
 async function hostingRecoveryRoute229(request,env){
  const auth=await requireAdmin(env,request);if(!auth)return json({success:false,message:'Sesión administrativa requerida'},401);
  if(auth.rol!=='SUPERADMIN_PRINCIPAL')return json({success:false,message:'Exclusivo del administrador principal'},403);
- if(!['GET','POST'].includes(request.method))return json({success:false,message:'Método no permitido'},405);
+ if(!['GET','POST'].includes(request.method)||request.method==='POST'&&new URL(request.url).searchParams.has('detalle'))return json({success:false,message:'Método no permitido'},405);
  if(env.GLD_CUT_EXECUTOR!=='cloudflare'||env.GLD_HOSTING_COORDINATION!=='1'||!env.GLD_PUBLIC_CACHE)return json({success:false,message:'El corte automático de Cloudflare no está habilitado.'},503);
  if(request.method==='POST'){
   const body=await request.json().catch(()=>null);
@@ -24951,7 +24963,9 @@ async function hostingRecoveryRoute229(request,env){
  }
  try{
   const url=new URL(request.url);
-  if(request.method==='GET'&&url.searchParams.has('detalle'))return await statusPage280(url,env);
+  if(url.searchParams.has('detalle')){
+   try{return await statusPage280(url,env);}catch{return json({success:false,message:'No se pudo verificar el detalle.'},503,{'Cache-Control':'no-store'});}
+  }
   const state=await hostingCoord223(env,request.method==='POST'?{action:'manual-run',by:String(auth.email||auth.sid||'')}:{action:'manual-status'});
   // Un fallo de un diario no debe ocultar el estado de los cortes independientes.
   let roles=null;try{roles=await roleActor192(env,{kind:'system-status278'});}catch{/* Actor independiente. */}
@@ -27079,7 +27093,8 @@ var HostingCoordinator223 = class {
         q("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,delivered,cause) VALUES(?,?,?,?,?,?,?,?)",id,cutoff,part,"failed",now,0,2,cause||null);
       };
       if (input.action === "distribution-fail232") {
-        notice("distribution", false, "Contenido de la edición activa no disponible en el archivo de distribución.");
+        const place=typeof input.scope==='string'&&input.scope?' Referencia: '+input.scope.slice(0,160):'';
+        notice("distribution", false, "Contenido de la edición activa no disponible en el archivo de distribución."+place);
         return done({ ok: true });
       }
       if (input.action === "reconcile") {
