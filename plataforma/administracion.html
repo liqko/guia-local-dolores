@@ -871,6 +871,7 @@ function ghRecuperacion229Mostrar(data){
     const id=group==='head'?'Resumen administrativo':['parts','shared'].includes(group)?label(r.id):r.id;
     const title=[r.name,r.type!==group?label(r.type):'',id].filter(Boolean).join(' · ');
     const facts=[title];
+    if(!r.name&&!r.advertiser&&!r.account&&['roles','records','advertisers','directory','reviews','blocks'].includes(group))facts.push('Nombre sin verificar');
     if(r.advertiser)facts.push('Ficha: '+r.advertiser);
     if(r.account)facts.push('Cuenta: '+r.account);
     if(r.cities?.length)facts.push((group==='recovery'?'Ciudades de la ficha: ':'Ciudad: ')+r.cities.join(', '));
@@ -884,8 +885,8 @@ function ghRecuperacion229Mostrar(data){
     facts.push(r.missing?'Falta el registro de origen. '+admin:r.reason==='hold'?'Escritura pendiente de conciliación. '+admin:r.reason==='publish'?'Falta publicar la configuración. '+admin:reasons[group]||'Respaldo pendiente de escritura. '+(group==='records'||group==='parts'?admin:'Procesamiento automático por lotes.'));
     return facts.join(' · ');
   }
-  const detail=(title,group,cutoff)=>({title,group,cutoff});
-  const counter=(title,n,group)=>n>0?detail(title+': '+count(n),group):title+': '+count(n);
+  const detail=(title,group,cutoff,expectedCount)=>({title,group,cutoff,expectedCount});
+  const counter=(title,n,group)=>n>0?detail(title+': '+count(n),group,null,n):title+': '+count(n);
   const sync=(lines,ready,changes,updated,group,error)=>{
     const unavailable=ready===false&&!changes;
     const state=error||unavailable?'Error':changes>0?'Pendiente':ready&&changes===0&&inbox?.pending===0?'Operativo':'Sin verificar';
@@ -893,13 +894,14 @@ function ghRecuperacion229Mostrar(data){
     if(unavailable)lines.push((group==='fixed'?'Configuración privada sin confirmar. ':'Directorio o cuentas sin confirmar. ')+admin);
   };
   sync(gh,copies.privateReady,copies.pending,Math.max(t.parts||0,t.indexes||0,t.advertisers||0),'fixed',open.some(i=>i.part==='private'));
-  sync(an,roles&&roles.ready&&roles.accounts,roles?.pending,Math.max(t.advertisers||0,roles?.times?.roles||0),'roles',false);
+  sync(an,roles&&roles.ready&&roles.accounts,roles?.pending,Math.max(t.advertisers||0,roles?.times?.roles||0),'roles',roles?.blocked);
+  if(inbox?.maxAttempts>0)an[0]='Error';
   if(roles?.blocked)an.push(detail('Bajas sin confirmar','blocks'));
   const availability=v=>v===true?'disponible':v===false?'requiere revisión':'sin verificar';
   an.push('Directorio: '+availability(roles?.ready)+' · Cuentas: '+availability(roles?.accounts),
     Number.isSafeInteger(copies.advertisers)?copies.advertisers+' fichas en el directorio administrativo':'Cantidad de fichas sin verificar');
   if(inbox?.pending>0||inbox?.maxAttempts>0){
-    gh.push(detail('Sincronización compartida · '+count(inbox.pending)+' pendientes','sync'));
+    gh.push(detail('Sincronización compartida · '+count(inbox.pending)+' pendientes','sync',null,inbox.pending));
     if(inbox.maxAttempts>0)gh.push('Cambio sin confirmar desde '+fecha(inbox.failedAt)+' · '+auto);
     gh[0]=inbox.maxAttempts>0?'Error':gh[0]==='Error'?'Error':'Pendiente';
     an.push('Ver sincronización compartida en Gran Hermano.');
@@ -933,7 +935,7 @@ function ghRecuperacion229Mostrar(data){
   const total=indexes&&Number.isSafeInteger(cfg)?indexes.reduce((n,i)=>n+i.pending,cfg):null;
   backup('Gran Hermano',total,Math.max(t.partsBackup||0,t.indexesBackup||0),indexes?.some(i=>i.missing>0));
   if(cfg>0)back.push(counter('Configuración',cfg,'parts'));
-  for(const i of indexes||[])back.push(detail(label(i.kind)+': '+i.pending+(i.missing>0?' · faltan '+i.missing+' registros de origen':''),i.kind));
+  for(const i of indexes||[])if(i.pending>0)back.push(detail(label(i.kind)+': '+i.pending+(i.missing>0?' · faltan '+i.missing+' registros de origen':''),i.kind,null,i.pending));
   backup('Anunciante',roles?.backup?.pending,roles?.times?.rolesBackup);
   if(roles?.backup?.pending>0)back.push(counter('Registros pendientes',roles.backup.pending,'records'));
   const b=copies.backupStructure;
@@ -948,18 +950,19 @@ function ghRecuperacion229Mostrar(data){
     const component=i.part==='distribution'?'Distribución':i.part==='private'?'Copia privada':'Publicación';
     const consequence=i.part==='distribution'?'Distribución afectada':i.part==='private'?'Copia privada sin confirmar':'Corte sin confirmación en ese momento';
     const text=component+' · corte '+fecha(i.cutoff)+' · aviso '+fecha(i.at)+' · '+(i.cause||'causa original no registrada')+' · '+consequence;
-    if(resolved(i))history.push(text+' · '+(i.resolved_at?'resuelta el '+fecha(i.resolved_at):i.part==='private'?'corte privado retirado':'superada por edición posterior')+' · Sin acción pendiente.');
+    if(resolved(i))history.push(text+(i.retryConfirmed?' · Reintento satisfactorio':'')+' · '+(i.resolved_at?'resuelta el '+fecha(i.resolved_at):i.part==='private'?'corte privado retirado':'superada por edición posterior')+' · Sin acción pendiente.');
     else{
       target.push(text+' · activa, pendiente de resolución · '+(i.part==='public'&&!exhausted&&(data.busy||pub.nextAt>Date.now())?auto:admin));
       if(i.part!=='private'&&i.cutoff&& !target.some(x=>x.cutoff===i.cutoff))target.push(detail('Alcance del corte de '+fecha(i.cutoff),'edition',i.cutoff));
     }
   }
   const result=data?.result||manual.result;
-  if(result)(result.ok||pub.phase==='done'||pub.phase==='superseded'?history:us).push('Actualización manual: '+(result.message||(result.ok?'confirmada':'pendiente'))+' · '+fecha(result.at??manual.at)+(result.ok?'':' · '+admin));
+  const finished=result?.ok||pub.phase==='done'||pub.phase==='superseded';
+  if(result)(finished?history:us).push('Actualización manual: '+(result.message||(result.ok?'confirmada':'pendiente'))+' · '+fecha(result.at??manual.at)+(finished?'':' · '+admin));
   node.replaceChildren();
   const colors={Operativo:'#146341',Error:'#982235',Pendiente:'#815100','Sin verificar':'#485565'};
   const el=(parent,tag,text)=>{const p=document.createElement(tag);p.textContent=text;parent.appendChild(p);return p;};
-  function expand(parent,{title,group,cutoff}){
+  function expand(parent,{title,group,cutoff,expectedCount}){
     const box=el(parent,'details','');
     el(box,'summary',title);
     const list=el(box,'div',''),notice=el(box,'span',''),more=el(box,'button','Ver más');
@@ -978,6 +981,7 @@ function ghRecuperacion229Mostrar(data){
         if(!valid())return;
         for(const row of page.items)el(list,'p',describe(group,row));
         notice.textContent=page.items.length?'':group==='edition'?'No hay desglose acreditado para este corte. '+admin:'La cola cambió. Volvé a consultar el estado.';
+        if(page.next==null&&Number.isSafeInteger(expectedCount)&&offset+page.items.length!==expectedCount)notice.textContent='El detalle ya no coincide con el recuento. Volvé a consultar el estado.';
         if(Number.isSafeInteger(page.next)&&page.next>offset){offset=page.next;more.textContent='Ver más';more.hidden=false;}
       }catch{
         if(valid()){notice.textContent='Detalle sin verificar. ';more.textContent='Reintentar';more.hidden=false;}

@@ -73,6 +73,7 @@ function block(start,end){
    await expand.click();await expand.click();
    await estado.getByRole('button',{name:'Ver más'}).click({timeout:3000});
    await estado.getByText(/Ficha <img src=x>.*A40/).waitFor({timeout:3000});
+   assert.match(await estado.innerText(),/El detalle ya no coincide/);
    assert.deepEqual(await page.evaluate(()=>details280),[['GET','fixed',0],['GET','fixed',0],['GET','fixed',40]]);
    assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.locator('#ghRecuperacion229Btn').click();

@@ -302,6 +302,7 @@ test('causa acreditada del 29/12 solo en el episodio exacto',async t=>{
  const actor=new GLD_PUBLICADOR223.HostingCoordinator223(storage,{notices:true});
  for(const c of [cutoff,cutoff+43200000])storage.sql.exec("INSERT INTO hosting_notice232(id,cutoff,part,kind,at,next,closed_at) VALUES(?,?,'public','failed',?,0,?)",String(c),c,c+52341,c+112499);
  const {notices}=await actor.dispatch({action:'manual-status',cutoff});
+ assert.deepEqual(notices.incidents.map(i=>!!i.retryConfirmed),[false,true]);
  assert.deepEqual(notices.incidents.map(i=>i.cause),[null,'Hosting todavía no confirma el índice del corte']);
 });
 
