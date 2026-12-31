@@ -356,3 +356,28 @@ test('SEO comercial conserva permisos explícitos de medios, enlaces y territori
  await generate();const after=await page('media');
  assert.doesNotMatch(after,/https:\/\/example.org\/logo.webp|imagen-1.webp|href="https:\/\/wa.me\/|href="mailto:/);
 });
+
+test('publicación SEO aislada excluye el despliegue general y rechaza cambios ajenos',async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const workflow=await readFile(new URL('../.github/workflows/firebase-hosting-merge.yml',import.meta.url),'utf8');
+  const general=workflow.slice(workflow.indexOf('  build_and_deploy:'),workflow.indexOf('  recover_seo:'));
+  const recovery=workflow.slice(workflow.indexOf('  recover_seo:'));
+  assert.match(general,/!contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\)/);
+  assert.match(recovery,/needs: \[control_integral_previo\]/);
+  assert.match(recovery,/github\.event_name == 'push' && contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\) && needs\.control_integral_previo\.result == 'success'/);
+  assert.match(recovery,/github\.event_name == 'workflow_dispatch' && inputs\.recover_seo/);
+  assert(recovery.indexOf('Comprobar alcance SEO del push')<recovery.indexOf('Regenerar y recuperar SEO'));
+  const script=recovery.match(/<<'GLD_SEO_SCOPE'\n([\s\S]*?)\n\s+GLD_SEO_SCOPE/)[1].split('\n').map(line=>line.slice(10)).join('\n');
+  const root=await mkdtemp(join(tmpdir(),'gld-seo-scope-'));t.after(()=>rm(root,{recursive:true,force:true}));
+  const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+  git('init','-q');git('config','user.email','fixture@example.org');git('config','user.name','SEO fixture');
+  await mkdir(join(root,'plataforma'));await mkdir(join(root,'worker'));await writeFile(join(root,'plataforma','seo-generador.mjs'),'before');await writeFile(join(root,'worker','worker.txt'),'before');git('add','.');git('commit','-qm','base');
+  const before=git('rev-parse','HEAD');
+  const run=(from,to)=>execFileSync(process.execPath,['--input-type=module','-e',script],{cwd:root,encoding:'utf8',env:{...process.env,GLD_SEO_BEFORE:from,GITHUB_SHA:to},stdio:['ignore','pipe','pipe']});
+  await writeFile(join(root,'plataforma','seo-generador.mjs'),'after');git('add','.');git('commit','-qm','seo');const seo=git('rev-parse','HEAD');
+  assert.match(run(before,seo),/Alcance SEO aislado verificado/);
+  assert.throws(()=>run(seo,seo));
+  assert.throws(()=>run('invalid',seo));
+  await writeFile(join(root,'worker','worker.txt'),'after');git('add','.');git('commit','-qm','worker');const mixed=git('rev-parse','HEAD');
+  assert.throws(()=>run(before,mixed),/Publicación SEO aislada rechazada/);
+});
