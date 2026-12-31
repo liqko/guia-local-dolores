@@ -1,3 +1,28 @@
+## 31/12/2026 — Estado del sistema · Worker 279 candidato · verificación productiva pendiente
+
+**Versiones.** La última instalación comprobada y la interfaz publicada corresponden al 278. La base integrada en main es `9c11afe9701b89abc068c010d9e2c3a99e76c9e8`. Rama [worker-279-cierre-estado](https://github.com/liqko/guia-local-dolores/tree/worker-279-cierre-estado). [Worker candidato](https://github.com/liqko/guia-local-dolores/blob/8a1743c3ee6ae965ebe4744114d823167aeef083/worker/worker.txt), SHA-256 `f050e6fe2abe3b29a2324c31329131d312b3119e366e01577ca87a6dba2f41cd`. Sin integración, instalación, publicación, servicios nuevos ni acceso directo a Firestore.
+
+**Cambios.** Inicio excluye los conteos de otra edición cuando el índice activo difiere. Estado espera la consulta explícita del coordinador. Los cortes continúan a las 01 y 13 ART. Las fechas privadas corresponden a cambios locales registrados desde el 279. No se reutiliza el 19/12. Se separan las operaciones compartidas de los pendientes propios. El primer reintento fallido registra desde cuándo la sincronización sigue sin confirmarse. Las fechas previas sin evidencia quedan sin verificar.
+
+Se retiraron el emisor externo de publicación y sus comandos. Las columnas heredadas y los antecedentes se conservan para compatibilidad. Siguen activos la recepción interna, el reintento y la protección de generaciones. Se muestran las incidencias abiertas públicas y de distribución junto con una ventana de 30 episodios recientes. Se recupera en lectura la causa acreditada del 29/12 a la 01 únicamente si coinciden corte, circuito, segundo del aviso y segundo de la resolución. El 06/12 y el 29/12 de las 13 siguen sin causa acreditada. Véase el registro productivo del 30/12.
+
+**Índices y respaldos.** La alarma de Hosting retornaba antes de procesar índices y Cron podía aplazar el vigilante. Se reserva el plazo más cercano y se sellan hasta ocho índices por turno bajo control de generación. El estado agrupa pendientes por resumen, directorio, fichas, revisiones y cambios recientes. Las referencias sin fila permanecen visibles y no bloquean otras copias. Se separan escritura, presencia de fragmentos e integridad. No se certifica restauración ni un respaldo completo por la sola presencia de archivos o sellos. Se desconoce qué grupos siguen pendientes en producción.
+
+**Pruebas locales acumuladas por recorrido afectado.** Node 24, SQLite en memoria y dobles de servicios. 159 aprobadas, cero fallos y tres comparaciones históricas PR125 omitidas por la propia suite. No se suman reejecuciones.
+
+| Control | Resultado |
+|---|---|
+| `node --test tests/guia/estado-sistema.test.mjs` | 14 aprobadas, incluidos ambos órdenes de Cron y manual, recurrencia, causa, migración y ventana histórica |
+| `node --test tests/observabilidad/{suscriptores-diario195,roles-cache192,corte-ciudad}.test.mjs` | 127 aprobadas de 130. Se revalidó el resumen con cambio de edición y los costes de actualización |
+| `node --test tests/publicacion-coordinada.test.mjs` | 18 aprobadas |
+| `node tests/guia/copia-persistente209.mjs` | PASS adicional de persistencia, permisos, recuperación y concurrencia |
+| `GLD_CHROME=/usr/bin/chromium node tests/browser/estado-sistema.cjs` | [390 px](evidencias/279/estado-279-simulado-390.png) y [1280 px](evidencias/279/estado-279-simulado-1280.png) simulados. Cuatro apartados, historial, ausencia de evidencia, sincronización fallida, acceso principal, GET único y POST explícito |
+| Sintaxis y [diagnósticos de editor](https://github.com/liqko/guia-local-dolores/actions/runs/52979328823) | Worker completo aprobado en GitHub Actions. Comprobados el coordinador y los cinco scripts locales de la página |
+
+**Economía local.** La consulta no inicia escrituras de datos, lecturas de origen ni operaciones KV. Agrega lecturas SQLite de marcas y del origen de los grupos pendientes. Inicio coteja el índice activo cuando existe. El control de 10 y 10.000 cuentas mantiene dos filas leídas por cambio puntual y pasa de dos a tres escritas al persistir la fecha. La baja pasa de cuatro a seis. Repetir el cambio o recibir uno anterior sigue con cero escrituras. El ensayo con nueve referencias sin origen y diez recuperables produjo dos lotes de 8 y 2 PUT KV simulados, con 16 y 4 escrituras SQLite lógicas de sello y fecha. Una sola preparación, despliegue y confirmación simulados por escenario. No hay envíos externos. Estos valores no estiman filas facturadas, CPU ni coste productivo. Las 245 filas observadas el 30/12 corresponden al 278.
+
+**Pendiente para cerrar.** Tras revisión e integración autorizada, confirmar instalación manual por el titular mediante /__version y publicar solo la interfaz autorizada. Contrastar «Consultar estado» con el índice confirmado, revisar historia y fechas, verificar la reducción de índices por grupo tras las alarmas y medir consumos reales. Comprobar integridad por evidencia independiente antes de declarar un respaldo válido. Para revertir, conservar la versión 278 y la interfaz de la base indicada sin purgar datos ni cambiar horarios.
+
 ## 30/12/2026 — PR #193 · validación autenticada de Estado del sistema · Worker 278
 
 Se completó la consulta productiva con el rol principal. Esta entrada sustituye la limitación de acceso del registro anterior. No se pulsó «Actualizar ahora», no se ejecutó un corte ni se restauraron datos. La validación detectó pendientes que impiden acreditar un cierre sin observaciones.
