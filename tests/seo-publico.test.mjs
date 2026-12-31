@@ -360,8 +360,10 @@ test('SEO comercial conserva permisos explícitos de medios, enlaces y territori
 test('publicación SEO aislada excluye el despliegue general y rechaza cambios ajenos',async t=>{
   const {execFileSync}=await import('node:child_process');
   const workflow=await readFile(new URL('../.github/workflows/firebase-hosting-merge.yml',import.meta.url),'utf8');
-  const general=workflow.slice(workflow.indexOf('  build_and_deploy:'),workflow.indexOf('  recover_seo:'));
-  const recovery=workflow.slice(workflow.indexOf('  recover_seo:'));
+  const recoveryStart=workflow.indexOf('\n  recover_seo:\n');
+  const general=workflow.slice(workflow.indexOf('\n  build_and_deploy:\n'),recoveryStart);
+  const recovery=workflow.slice(recoveryStart);
+  assert(recoveryStart>0&&general.length>0);
   assert.match(general,/!contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\)/);
   assert.match(recovery,/needs: \[control_integral_previo\]/);
   assert.match(recovery,/github\.event_name == 'push' && contains\(github\.event\.head_commit\.message, 'GLD-SEO-Only'\) && needs\.control_integral_previo\.result == 'success'/);
