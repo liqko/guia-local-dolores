@@ -49,7 +49,7 @@ function block(start,end){
    assert.deepEqual(await page.evaluate(()=>calls),[]);
    await page.evaluate(()=>{ghConsultarEstado.click();ghConsultarEstado.click()});
    await page.waitForFunction(()=>!ghConsultarEstado.disabled,null,{timeout:2000});
-   assert.match(await panel.innerText(),/4 fichas en el directorio/);
+   assert.doesNotMatch(await panel.innerText(),/4 fichas|Cantidad de fichas|[0-9]+ cuentas/i);
    assert.match(await panel.innerText(),/pendientes: 3/);
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
    const estado=panel.locator('#ghRecuperacion229Estado');
@@ -85,10 +85,15 @@ function block(start,end){
    assert.doesNotMatch(await estado.innerText(),/Operativo|disponible|01\/01\/70/);
    await page.evaluate(()=>{
     const cutoff=ghCorteEsperado278();
-    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
+    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0,fixedSeal:1},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
       lastConfirmed:{cutoff,confirmedAt:cutoff},state:{public:{phase:'done'}},
       roles:{ready:true,accounts:true,pending:0,backup:{pending:0}},noticeRecovery:{pending:0}});
    });
+   assert.match(await estado.innerText(),/Último corte registrado: .*confirmada/);
+   assert.match(await estado.innerText(),/Configuración principal con sello/);
+   assert.match(await estado.innerText(),/Sin constancia de escritura/);
+   assert.match(await estado.innerText(),/todos los fragmentos previstos/);
+   assert.doesNotMatch(await estado.innerText(),/4 fichas|2 ciudades|0 pendientes/);
    assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
    assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
    assert.match(await estado.innerText(),/Integridad y restauración sin verificar/);

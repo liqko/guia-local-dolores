@@ -882,28 +882,28 @@ function ghRecuperacion229Mostrar(data){
     }
     if(r.sourceAt)facts.push('Fecha de origen: '+fecha(r.sourceAt));
     if(r.attempts!=null)facts.push('Intentos: '+r.attempts);
-    facts.push(r.missing?'Falta el registro de origen. '+admin:r.reason==='hold'?'Escritura pendiente de conciliación. '+admin:r.reason==='publish'?'Falta publicar la configuración. '+admin:reasons[group]||'Respaldo pendiente de escritura. '+(group==='records'||group==='parts'?admin:'Procesamiento automático por lotes.'));
+    facts.push(r.missing?'Falta el registro de origen. '+admin:r.reason==='invalid'?'Sello de recuperación inválido. '+admin:r.reason==='hold'?'Escritura pendiente de conciliación. '+admin:r.reason==='publish'?'Falta publicar la configuración. '+admin:reasons[group]||'Respaldo pendiente de escritura. '+(group==='records'||group==='parts'?admin:'Procesamiento automático por lotes.'));
     return facts.join(' · ');
   }
   const detail=(title,group,cutoff,expectedCount)=>({title,group,cutoff,expectedCount});
   const counter=(title,n,group)=>n>0?detail(title+': '+count(n),group,null,n):title+': '+count(n);
   const sync=(lines,ready,changes,updated,group,error)=>{
     const unavailable=ready===false&&!changes;
-    const state=error||unavailable?'Error':changes>0?'Pendiente':ready&&changes===0&&inbox?.pending===0?'Operativo':'Sin verificar';
-    lines.push(state,'Última actualización efectiva: '+fecha(updated),counter('Cambios pendientes',changes,group));
-    if(unavailable)lines.push((group==='fixed'?'Configuración privada sin confirmar. ':'Directorio o cuentas sin confirmar. ')+admin);
+    const state=error||unavailable||inbox?.maxAttempts>0?'Error':changes>0||inbox?.pending>0?'Pendiente':ready&&changes===0&&inbox?.pending===0?'Operativo':'Sin verificar';
+    lines.push(state);
+    if(state==='Operativo')lines.push('Copia disponible · sin cambios pendientes.');
+    else if(changes>0)lines.push(counter('Cambios pendientes',changes,group));
+    else if(!ready)lines.push((group==='fixed'?'Configuración privada sin confirmar. ':'Directorio o cuentas sin confirmar. ')+admin);
+    if(updated>0&&updated<=Date.now())lines.push('Último cambio registrado: '+fecha(updated));
   };
   sync(gh,copies.privateReady,copies.pending,Math.max(t.parts||0,t.indexes||0,t.advertisers||0),'fixed',open.some(i=>i.part==='private'));
   sync(an,roles&&roles.ready&&roles.accounts,roles?.pending,Math.max(t.advertisers||0,roles?.times?.roles||0),'roles',roles?.blocked);
-  if(inbox?.maxAttempts>0)an[0]='Error';
   if(roles?.blocked)an.push(detail('Bajas sin confirmar','blocks'));
-  const availability=v=>v===true?'disponible':v===false?'requiere revisión':'sin verificar';
-  an.push('Directorio: '+availability(roles?.ready)+' · Cuentas: '+availability(roles?.accounts),
-    Number.isSafeInteger(copies.advertisers)?copies.advertisers+' fichas en el directorio administrativo':'Cantidad de fichas sin verificar');
+  if(roles?.ready===false)an.push('Directorio: requiere revisión');
+  if(roles?.accounts===false)an.push('Cuentas: requiere revisión');
   if(inbox?.pending>0||inbox?.maxAttempts>0){
     gh.push(detail('Sincronización compartida · '+count(inbox.pending)+' pendientes','sync',null,inbox.pending));
     if(inbox.maxAttempts>0)gh.push('Cambio sin confirmar desde '+fecha(inbox.failedAt)+' · '+auto);
-    gh[0]=inbox.maxAttempts>0?'Error':gh[0]==='Error'?'Error':'Pendiente';
     an.push('Ver sincronización compartida en Gran Hermano.');
   }else if(!inbox)gh.push('Sincronización sin verificar. Volvé a consultar el estado.');
   const confirmed=data?.lastConfirmed,expected=ghCorteEsperado278();
@@ -918,33 +918,46 @@ function ghRecuperacion229Mostrar(data){
   const banner=document.getElementById('ghVigenciaSistema');
   banner.toggleAttribute('data-atrasada',Boolean(error||late));
   banner.textContent='Consulta finalizada · horarios de Argentina';
-  us.push(state,'Última publicación confirmada: '+fecha(confirmed?.cutoff),'Confirmación: '+fecha(confirmed?.confirmedAt),'Próximo corte: '+fecha(expected+43200000));
+  const executed=s.cutoff||confirmed?.cutoff;
+  us.push(state);
+  if(executed)us.push('Último corte registrado: '+fecha(executed)+' · '+(failed?'fallido':pub.phase?phase:'resultado no registrado'));
+  if(confirmed?.cutoff&&confirmed.cutoff!==executed)us.push('Última edición confirmada: '+fecha(confirmed.cutoff));
+  us.push(confirmed?.confirmedAt>=confirmed?.cutoff&&confirmed?.confirmedAt<=Date.now()?'Confirmación: '+fecha(confirmed.confirmedAt):'Sin confirmación válida. '+admin,'Próximo corte: '+fecha(expected+43200000));
+  if(verified&&waiting)us.push('Edición confirmada disponible.');
+  if(!copies.active)us.push('No se pudo identificar la edición activa. '+admin);
   if(mismatch)us.push('El índice activo difiere de la edición confirmada. '+admin);
   if(late)us.push('Falta confirmar el corte de '+fecha(expected));
   if(copies.sharedPending)us.push(detail('Cambios compartidos · próximo corte automático','shared'));
   if(copies.recovering)us.push(detail(labels.recovery,'recovery'));
   if(data?.busy)us.push('Actualización en curso.');
   if(late||failed||exhausted||mismatch||pub.phase&&pub.phase!=='done'){
-    us.push('Corte de '+fecha(s.cutoff)+' · '+phase+(failed?' · '+failed:'')+' · '+(exhausted||mismatch?admin:data?.busy?'En ejecución automática.':pub.nextAt>Date.now()?auto:admin));
+    us.push((failed?failed+' · ':'')+(exhausted||mismatch?admin:data?.busy?'En ejecución automática.':pub.nextAt>Date.now()?auto:admin));
     if(s.cutoff)us.push(detail('Consultar ciudades y contenido preparados','edition',s.cutoff));
   }
   const indexes=Array.isArray(copies.indexes)?copies.indexes:null,cfg=copies.parts?.pending;
   const backup=(title,n,at,problem=false)=>{
-    back.push(title+' · '+(problem?'Error':n>0?'Pendiente':n===0?'Sin pendientes':'Sin verificar')+(at?' · Escritura: '+fecha(at):''));
+    const status=problem?'Error':n>0?'Pendiente':n===0?'Sin pendientes':'Sin datos de respaldo';
+    back.push(title+' · '+status);
+    if(at>0&&at<=Date.now())back.push('Última escritura: '+fecha(at));
+    else if(title!=='Usuario')back.push('Sin constancia de escritura. '+admin);
   };
   const total=indexes&&Number.isSafeInteger(cfg)?indexes.reduce((n,i)=>n+i.pending,cfg):null;
-  backup('Gran Hermano',total,Math.max(t.partsBackup||0,t.indexesBackup||0),indexes?.some(i=>i.missing>0));
+  backup('Gran Hermano',total,Math.max(t.partsBackup||0,t.indexesBackup||0),indexes?.some(i=>i.missing>0)||cfg===0&&copies.parts?.fixedSeal===0);
+  if(copies.parts?.fixedSeal===1)back.push('Configuración principal con sello de recuperación registrado.');
+  else if(cfg===0)back.push('Falta el sello de la configuración principal. '+admin);
+  if(total===0&&((t.parts>t.partsBackup)||(Math.max(t.indexes||0,t.advertisers||0)>t.indexesBackup)))back.push('Hay cambios posteriores a la escritura de su respaldo. '+admin);
   if(cfg>0)back.push(counter('Configuración',cfg,'parts'));
   for(const i of indexes||[])if(i.pending>0)back.push(detail(label(i.kind)+': '+i.pending+(i.missing>0?' · faltan '+i.missing+' registros de origen':''),i.kind,null,i.pending));
   backup('Anunciante',roles?.backup?.pending,roles?.times?.rolesBackup);
+  if(roles?.backup?.pending===0&&roles.times?.rolesBackup&&roles.times.roles>roles.times.rolesBackup)back.push('Hay cambios posteriores a la última escritura de respaldo. '+admin);
   if(roles?.backup?.pending>0)back.push(counter('Registros pendientes',roles.backup.pending,'records'));
   const b=copies.backupStructure;
   backup('Usuario',b?.missing,copies.archivedAt,b?.missing>0||['referencia_invalida','referencia_incompleta'].includes(b?.state));
   if(copies.backup)back.push('Edición archivada: '+fecha(copies.backup));
   if(b?.missing>0)back.push(counter('Fragmentos pendientes',b.missing,'fragments'));
-  else if(b?.state==='estructura_presente')back.push(count(b.cities)+' ciudades con fragmentos presentes.');
+  else if(b?.state==='estructura_presente'&&b.cities>0&&b.missing===0)back.push('Archivo disponible con todos los fragmentos previstos.');
   else back.push('Referencia de archivo sin confirmar. '+admin);
-  back.push('Integridad y restauración sin verificar. La escritura no acredita una copia íntegra.');
+  back.push('Integridad y restauración sin verificar. El panel comprueba colas y estructura. Para confirmar la recuperación hace falta validar el contenido y ensayar la restauración.');
   for(const i of incidents){
     const target=i.part==='private'?gh:us;
     const component=i.part==='distribution'?'Distribución':i.part==='private'?'Copia privada':'Publicación';
@@ -952,7 +965,8 @@ function ghRecuperacion229Mostrar(data){
     const text=component+' · corte '+fecha(i.cutoff)+' · aviso '+fecha(i.at)+' · '+(i.cause||'causa original no registrada')+' · '+consequence;
     if(resolved(i))history.push(text+(i.retryConfirmed?' · Reintento satisfactorio':'')+' · '+(i.resolved_at?'resuelta el '+fecha(i.resolved_at):i.part==='private'?'corte privado retirado':'superada por edición posterior')+' · Sin acción pendiente.');
     else{
-      target.push(text+' · activa, pendiente de resolución · '+(i.part==='public'&&!exhausted&&(data.busy||pub.nextAt>Date.now())?auto:admin));
+      const hours=Math.floor((Date.now()-i.at)/3600000);
+      target.push(text+' · Registros afectados no identificados en el aviso'+(i.at>0&&hours>=0?' · '+(hours?hours+' h':'menos de 1 h'):'')+' · activa, pendiente de resolución · '+(i.part==='public'&&!exhausted&&(data.busy||pub.nextAt>Date.now())?auto:admin));
       if(i.part!=='private'&&i.cutoff&& !target.some(x=>x.cutoff===i.cutoff))target.push(detail('Alcance del corte de '+fecha(i.cutoff),'edition',i.cutoff));
     }
   }

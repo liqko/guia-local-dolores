@@ -1,3 +1,18 @@
+## Estado del sistema · candidato 281 sobre 280 · revisión abierta
+
+Cambio limitado a ghRecuperacion229Mostrar y a la respuesta de Estado del sistema del Worker. El único consumo de copies.advertisers en las interfaces estaba en ese renderizador. Se retira la extracción JSON de la estadística, sin eliminar el resumen de Inicio ni tocar las fuentes de Anunciantes. El listado de fichas pendientes de respaldo se conserva. Sin nuevas consultas, servicios ni lecturas de KV. La revisión del formato del sello usa el mismo recorrido de gh_backup276 que contaba pendientes.
+
+| Indicador | Fuente y alcance |
+|---|---|
+| Corte y confirmación | Estado público del coordinador y lastConfirmed contrastados con city_book_state. Próximo horario calculado según los cortes de 01 y 13 ART. |
+| Gran Hermano | Cabecera publicada private_subscribers_daily195 y configuración fixed de gh_parts267. status279 fecha cambios registrados. |
+| Anunciante | Disponibilidad comprobada por requirePrivate267, bloqueos y cola de gh_roles192_meta. La ausencia de cambios pendientes no proporciona una fecha histórica. |
+| Sincronización e incidencias | noticeRecovery, city_book_shared, city_book_recovery y episodios del coordinador. El contenido preparado no identifica por sí solo la causa del fallo. |
+| Respaldos privados | gh_backup276, gh_index_backup276, role_backup276 y escrituras de status279. El formato del sello de configuración debe satisfacer el criterio de restoreGhParts276. Sin lectura de los objetos no se acredita su disponibilidad actual ni la restauración. |
+| Archivo público | Referencia anterior, edición activa y secuencia de fragmentos por revisión en hosting_cut_files223. Comprobación estructural sin reconstruir contenido. |
+
+Controles locales de la propuesta con 18 pruebas de estado y navegador en 390 y 1280 px sobre datos simulados. Sin instalación ni publicación. Sigue pendiente la comprobación de contenido recuperable en producción. Un reintento de lectura de todas las copias tendría consumo adicional y queda fuera de esta intervención.
+
 ## 01/01/2027 — Corte de la 01:00 ART confirmado con Worker 280 · cierre abierto
 
 Cloudflare Observability entre 03:59 y 04:13 UTC registró un gld_cut223 con worker_version 280 y estado 200. El corte posterior a la recuperación del 279 ya corresponde al 280, integrado en main por #195 (2c450bab). El evento registró 128 filas leídas y 124 escritas en hosting_coord223, cero PUT y cero fallos KV. No aparecieron eventos gld_index_backup279 ni gld_private_io276 en esa ventana. Estas métricas corresponden al evento del corte, sin estimar el costo total.

@@ -20,7 +20,11 @@ test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválid
  CREATE TABLE city_book_shared(day,kind);
  INSERT INTO city_book_shared VALUES(101,'catalog');`);
  const result=status();
- assert.deepEqual(result.copies,{active:100,backup:50,archivedAt:null,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,advertisers:1,pending:1,recovering:false,sharedPending:true});
+ assert.deepEqual(result.copies,{active:100,backup:50,archivedAt:null,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,pending:1,recovering:false,sharedPending:true});
+ db.exec("CREATE TABLE gh_backup276(part,digest); INSERT INTO gh_backup276 VALUES('fixed','"+'z'.repeat(64)+"')");
+ assert.deepEqual({...status().copies.parts},{pending:1,fixedSeal:0});
+ db.exec("UPDATE gh_backup276 SET digest='"+'a'.repeat(64)+"'");
+ assert.deepEqual({...status().copies.parts},{pending:0,fixedSeal:1});
  db.exec("UPDATE gh_parts267 SET value=json_set(value,'$.pending267',json('[]'))");
  assert.equal(status().copies.privateReady,true);
  assert(result.metrics.rows_read>0);

@@ -1,10 +1,10 @@
 // ╔════════════════════════════════════════════════════════════╗
-// ║              GUÍA LOCAL DOLORES · WORKER 280               ║
-// ║     VERSIÓN 280 · ESTADO DEL SISTEMA Y RECUPERACIÓN        ║
+// ║              GUÍA LOCAL DOLORES · WORKER 281               ║
+// ║     VERSIÓN 281 · ESTADO DEL SISTEMA Y RECUPERACIÓN        ║
 // ╚════════════════════════════════════════════════════════════╝
 // Comprobación sin Firestore ni KV: GET /__version
 // No se eliminan registros históricos de Firestore.
-const WORKER_VERSION = '280';
+const WORKER_VERSION = '281';
 /** @typedef {{todas_provincias?:unknown,todas_ciudades?:unknown,provincias?:unknown,ciudades?:unknown}} GLDEfemPermissionConfig231 */
 /** @typedef {Record<string,unknown> & {EFEMERIDES?:GLDRecord228,EFEMERIDES_LOCAL?:GLDEfemPermissionConfig231,EFEMERIDES_PROVINCIAL?:GLDEfemPermissionConfig231}} GLDEfemPermissionMap231 */
 /** @typedef {Record<string,unknown> & {funcionalidades?:unknown,funcionalidades_config?:GLDEfemPermissionMap231}} GLDEfemPermissionAdmin231 */
@@ -24788,7 +24788,7 @@ function detail280(actor,input){
    return {id:key,name:name||settings.get(key)||null,since:fixed.pendingSince280?.[key]??null};
   }),offset);
  }else if(group==='parts'){
-  page=page280(q("SELECT part AS id,CASE WHEN digest='publish' THEN 'publish' WHEN digest LIKE 'pending:%' THEN 'hold' ELSE 'queued' END AS reason FROM gh_backup276 WHERE digest IS NULL OR length(digest)<>64 ORDER BY part LIMIT 41 OFFSET ?",offset),offset);
+  page=page280(q("SELECT part AS id,CASE WHEN digest='publish' THEN 'publish' WHEN digest LIKE 'pending:%' THEN 'hold' WHEN digest IS NOT NULL THEN 'invalid' ELSE 'queued' END AS reason FROM gh_backup276 WHERE "+pendingPart281+" ORDER BY part LIMIT 41 OFFSET ?",offset),offset);
  }else if(indexes276.has(group)){
   const [table,key]=indexes276.get(group)||[];
   const stamp=['reviews','recent','directory'].includes(group)?'s.stamp':'NULL';
@@ -24851,6 +24851,8 @@ function detail280(actor,input){
  });
  return {items,next:page.next,metrics};
 }
+// Mismo criterio de formato que restoreGhParts276. El sello no acredita la lectura de KV.
+const pendingPart281="digest IS NULL OR length(digest)<>64 OR digest GLOB '*[^a-f0-9]*'";
 const groups280=new Set([...indexes276.keys(),'parts','fixed','shared','fragments','recovery','edition','roles','blocks','records','sync']);
 /** @param {URL} url @param {GLDActorEnvironment231} env */
 async function statusPage280(url,env){
@@ -24901,9 +24903,9 @@ function systemCopies276(actor,result){
    }
   }catch{backup=null;archivedAt=null;backupStructure={state:'referencia_invalida',cities:null,missing:null};}
  }
- const head=get('private_subscribers_daily195',"SELECT cutoff,(json_extract(value,'$.preparado')=1 AND json_extract(value,'$.layout267')=1 AND json_extract(value,'$.corte')=cutoff) AS ready,json_extract(value,'$.admin.resumen.anunciantes') AS advertisers FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
+ const head=get('private_subscribers_daily195',"SELECT cutoff,(json_extract(value,'$.preparado')=1 AND json_extract(value,'$.layout267')=1 AND json_extract(value,'$.corte')=cutoff) AS ready FROM private_subscribers_daily195 WHERE published=1 ORDER BY cutoff DESC LIMIT 1");
  const fixed=get('gh_parts267',"SELECT json_extract(value,'$.version') AS version,json_array_length(value,'$.pending267') AS pending FROM gh_parts267 WHERE key='fixed'");
- const parts=get('gh_backup276',"SELECT count(*) AS pending FROM gh_backup276 WHERE digest IS NULL OR length(digest)<>64");
+ const parts=get('gh_backup276',"SELECT count(*) FILTER (WHERE "+pendingPart281+") AS pending,count(*) FILTER (WHERE part='fixed' AND NOT ("+pendingPart281+")) AS fixedSeal FROM gh_backup276");
  const indexes=tables.has('gh_index_backup276')?query("SELECT kind,count(*) AS pending FROM gh_index_backup276 WHERE digest IS NULL GROUP BY kind"):null;
  for(const group of indexes||[]){
   const spec=indexes276.get(group.kind);
@@ -24915,7 +24917,7 @@ function systemCopies276(actor,result){
  const times=tables.has('status279')?Object.fromEntries(query('SELECT name,at FROM status279').map(r=>[r.name,r.at])):{};
  const recovering=get('city_book_recovery','SELECT 1 AS found FROM city_book_recovery LIMIT 1');
  const changes=active&&get('city_book_shared','SELECT 1 AS found FROM city_book_shared WHERE day>? LIMIT 1',active);
- return {...result,copies:{active,backup,archivedAt,backupStructure,privateReady:head?.ready===1&&fixed?.version===169&&fixed.pending===0,times,parts,indexes,advertisers:head?.advertisers??null,
+ return {...result,copies:{active,backup,archivedAt,backupStructure,privateReady:head?.ready===1&&fixed?.version===169&&fixed.pending===0,times,parts,indexes,
   pending:fixed?.pending??null,recovering:!!recovering,sharedPending:!!changes}};
 }
 
