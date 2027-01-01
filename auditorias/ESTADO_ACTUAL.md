@@ -1,3 +1,11 @@
+## [PR #196](https://github.com/liqko/guia-local-dolores/pull/196) · 281 · ensayo de recuperación sobre a4169110
+
+**Presupuesto previo.** Consultar estado y abrir los desplegables no ejecutan ensayos. Cada paso solicitado por el administrador principal implica una petición autenticada y una llamada al actor de datos, además del control de acceso. Para N objetos privados con sello hacen falta N GET de KV, hasta ocho por paso y sin PUT. El recorrido inverso lee hasta 41 filas de origen y busca hasta 40 referencias locales por paso. Usuario lee la referencia y los fragmentos de una ciudad y los contrasta de nuevo contra cambios concurrentes, sin KV. El costo monetario depende de volumen, cuotas y CPU. No se ejecutó el ensayo en producción.
+
+**Control local.** En los 42 registros sintéticos (33 fichas, 6 cambios y 3 revisiones) se comprobaron seis lotes de 8, 8, 8, 8, 8 y 2 GET. SQLite de prueba devolvió 178 filas, sin escrituras del ensayo. Es un recuento de filas devueltas por el simulador, no facturación de Cloudflare. El ensayo en el panel presenta las lecturas por lote. No hay barrido automático ni persistencia de resultados.
+
+**Alcance de la evidencia.** La búsqueda inversa identifica orígenes sin referencia. El ensayo privado abre objetos con openPrivate276, valida la estructura, comprueba restricciones de recuperación y compara el contenido con el origen. El ensayo público reconstruye la ciudad activa o anterior, valida longitud, huella, identidad, revisión y contrato de módulos. Cada resultado se limita a los registros y al momento de lectura. No acredita una restauración escrita, la totalidad de una edición sin recorrerla ni la identidad de los 42 históricos. Sin acceso directo a Firestore ni cambios en las demás pantallas.
+
 ## Estado del sistema · candidato 281 sobre 280 · revisión abierta
 
 Cambio limitado a ghRecuperacion229Mostrar y a la respuesta de Estado del sistema del Worker. El único consumo de copies.advertisers en las interfaces estaba en ese renderizador. Se retira la extracción JSON de la estadística, sin eliminar el resumen de Inicio ni tocar las fuentes de Anunciantes. El listado de fichas pendientes de respaldo se conserva. Sin nuevas consultas, servicios ni lecturas de KV. La revisión del formato del sello usa el mismo recorrido de gh_backup276 que contaba pendientes.

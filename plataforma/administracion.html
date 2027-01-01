@@ -984,7 +984,8 @@ function ghRecuperacion229Mostrar(data){
     const box=el(parent,'details','');
     el(box,'summary',title);
     const list=el(box,'div',''),notice=el(box,'span',''),more=el(box,'button','Ver más');
-    const step=cutoff?'Comprobar una ciudad · solo lectura local':'Comprobar hasta 8 registros · hasta 8 lecturas KV';
+    const map=group.startsWith('mapa-');
+    const step=map?'Revisar hasta 40 orígenes · solo lectura local':cutoff?'Comprobar una ciudad · solo lectura local':'Comprobar hasta 8 registros · hasta 8 lecturas KV';
     if(test)more.textContent=step;
     more.type='button';more.hidden=!test;notice.setAttribute('role','status');
     let offset=0,started=false,busy=false;
@@ -1002,10 +1003,10 @@ function ghRecuperacion229Mostrar(data){
         if(test){
           if(!Number.isSafeInteger(page.reads)||!Number.isSafeInteger(page.rows)||page.items.some(r=>!r.status))throw Error();
           const batch=el(list,'details',''),failed=page.items.filter(r=>r.status!=='ok');
-          const result=!page.items.length?'Sin registros para comprobar':failed.length?failed.length+' con problemas · revisión administrativa':cutoff?'Edición reconstruida y validada para esta ciudad':'Origen y respaldo idénticos · recuperación en memoria correcta';
+          const result=!page.items.length?'Sin registros aplicables en este lote':failed.length?failed.length+' con problemas · revisión administrativa':map?'Referencias presentes para este lote':cutoff?'Edición reconstruida y validada para esta ciudad':'Origen y respaldo idénticos · recuperación en memoria correcta';
           el(batch,'summary',result+' · '+fecha(Date.now()));
           batch.open=failed.length>0;
-          for(const row of page.items)el(batch,'p',row.id+' · '+(row.status==='ok'?'Comprobado':row.status+(cutoff?'':' · origen '+(row.primary?'legible':'sin validar')+' · respaldo '+(row.secondary?'legible':'sin validar'))));
+          for(const row of page.items)el(batch,'p',row.id+' · '+(row.status==='ok'?'Comprobado':row.status+(cutoff||map?'':' · origen '+(row.primary?'legible':'sin validar')+' · respaldo '+(row.secondary?'legible':'sin validar'))));
           el(batch,'p','Consumo del ensayo: '+page.reads+' lecturas KV y '+page.rows+' filas locales.');
           const next=Number.isSafeInteger(page.next)&&page.next>offset;
           notice.textContent=next?'Quedan registros. ':'Fin del recorrido. ';
@@ -1025,6 +1026,11 @@ function ghRecuperacion229Mostrar(data){
   }
   for(const [name,lines] of Object.entries(sections)){
     const section=el(node,'section','');section.className='card';el(section,'h3',name);
+    if(lines===back){
+      const coverage=el(section,'details','');
+      el(coverage,'summary','Buscar orígenes sin respaldo registrado');
+      for(const [group,title] of Object.entries({config:'Configuración',head:'Resumen',advertisers:'Fichas',directory:'Directorio',recent:'Cambios',reviews:'Revisiones',roles:'Registros privados',commerce:'Inventario comercial'}))expand(coverage,proof(title,'mapa-'+group));
+    }
     for(const line of lines){
       if(typeof line==='object'){expand(section,line);continue;}
       const p=el(section,'div',line);

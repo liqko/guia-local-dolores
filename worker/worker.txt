@@ -14167,7 +14167,7 @@ class PrivateRoles192 {
   const env=observeKv117(new Proxy(this.env,{get:(t,k)=>k==='__gldRequestReport119'?report:k==='__gldRoleInvalidations192'?invalidations:Reflect.get(t,k,t)}),report);
   try{
    if(body.kind==='system-status278'){
-    if(body.group==='privados'){
+    if(body.group&&roleProof281(body.group)){
      const value=await proof281(this,body.group,body.offset||0,0);
      return Response.json({value,metrics:value.metrics});
     }
@@ -24852,7 +24852,8 @@ function detail280(actor,input){
 // Mismo criterio de formato que restoreGhParts276. El sello no acredita la lectura de KV.
 const pendingPart281="digest IS NULL OR length(digest)<>64 OR digest GLOB '*[^a-f0-9]*'";
 // Ensayo de lectura aislado. Nunca llama a las rutas de reparación que escriben.
-const proofs281=new Set(['config','indices','privados','actual','anterior']);
+const proofs281=new Set(['config','indices','privados','actual','anterior','mapa-config','mapa-roles','mapa-commerce',...Array.from(indexes276.keys(),k=>'mapa-'+k)]);
+const roleProof281=(/** @type {string} */ group)=>['privados','mapa-roles','mapa-commerce'].includes(group);
 /** @param {PrivateQuery267} q @param {string} path */
 function readArchive281(q,path){
  const rows=q('SELECT part,body FROM hosting_cut_files223 WHERE cutoff=0 AND path=? ORDER BY part',path);
@@ -24872,6 +24873,23 @@ async function proof281(actor,group,offset,cutoff){
  /** @type {GLDReport228} */
  const report={operations:{}};
  const items=[];
+ if(group.startsWith('mapa-')){
+  // Recorrido inverso del conjunto que admite seedPrivateBackups276, con cursor local.
+  const kind=group.slice(5),role=kind==='roles',commercial=kind==='commerce',part=kind==='config';
+  const spec=indexes276.get(kind);
+  const [table,key]=role?['gh_roles192_rows','id']:commercial?['private_commerce267','id']:part?['gh_parts267','key']:spec||[];
+  if(!table)throw Error('Fuente desconocida');
+  const select=role?",collection,value='null' AS removed,CASE WHEN json_valid(value) THEN json_type(value,'$.clave') END AS sensitive":commercial?',stamp':'';
+  const source=q('SELECT rowid AS pos,'+key+' AS id,json_valid(value) AS readable'+select+' FROM '+table+' WHERE rowid>? ORDER BY rowid LIMIT 41',offset);
+  for(const r of source.slice(0,40)){
+   if(r.id==='@prepared267'||role&&(r.sensitive||r.removed||!privateData276(r.collection))||commercial&&!sourceStamp119(r.stamp))continue;
+   const exists=part?q('SELECT 1 FROM gh_backup276 WHERE part=?',r.id):
+    role||commercial?q('SELECT 1 FROM role_backup276 WHERE collection=? AND id=?',commercial?'commerce':r.collection,r.id):
+    q('SELECT 1 FROM gh_index_backup276 WHERE kind=? AND id=?',kind,String(r.id));
+   items.push({id:(role?r.collection+' / ':'')+r.id,status:!r.readable?'Origen ilegible':exists.length?'ok':'Falta la referencia de respaldo'});
+  }
+  return {items,next:source.length>40?source[39].pos:null,reads:0,metrics};
+ }
  if(group==='actual'||group==='anterior'){
   const checkpoint=()=>{
    const active=q('SELECT cutoff FROM city_book_state WHERE slot=1')[0]?.cutoff;
@@ -24893,7 +24911,7 @@ async function proof281(actor,group,offset,cutoff){
     status='Contenido o revisión inválidos';
     try{if(validArchivedCity232(JSON.parse(file.body),city,revision))status='ok';}catch{}
    }
-   if(JSON.stringify(checkpoint())!==JSON.stringify(cities)||readArchive281(q,path)?.body!==file.body)throw Error('Archivo modificado');
+   if(JSON.stringify(checkpoint())!==JSON.stringify(cities)||JSON.stringify(readArchive281(q,path))!==JSON.stringify(file))throw Error('Archivo modificado');
   }
   return {items:[{id:city,status}],next:offset+1<cities.length?offset+1:null,reads:0,metrics};
  }
@@ -24922,7 +24940,7 @@ async function proof281(actor,group,offset,cutoff){
    const valid=raw=>{
     try{
      const value=JSON.parse(raw);
-     if(!value||typeof value!=='object')return false;
+     if(!value||typeof value!=='object'||Array.isArray(value))return false;
      if(part)return id!=='fixed'||value.version===169&&!value.pending267?.length;
      if(commercial)return id===adInventory255?Array.isArray(value.rights):value.id===id;
      if(role)return (!value.id||value.id===id)&&!Object.hasOwn(value,'clave');
@@ -24936,7 +24954,8 @@ async function proof281(actor,group,offset,cutoff){
    if(!/^[a-f0-9]{64}$/.test(digest))continue;
    const name='private:backup:v276:'+(part?'gh:'+id:(role?'record:':'gh:index:')+await publicationBodyDigest232(kind+'/'+id));
    const restored=await openPrivate276(actor.env,report,name,digest);
-   if(!restored||!valid(restored)){rec.status='Respaldo ausente, inválido o vencido';continue;}
+   if(!restored){rec.status='Objeto ausente o huella diferente';continue;}
+   if(!valid(restored)){rec.status='Contenido inválido o vencido';continue;}
    rec.secondary=true;
    if(role){
     const key=kind+'/'+id;
@@ -24948,7 +24967,7 @@ async function proof281(actor,group,offset,cutoff){
   }catch{rec.status='Falló la lectura o la autenticación';}
  }
  if(JSON.stringify(rows)!==JSON.stringify(list()))throw Error('Cambió el manifiesto');
- return {items,next:rows.length>8?rows[7].pos:null,reads:report.kv?.get_calls||0,metrics};
+ return {items,next:rows.length>8?rows[7].pos:null,reads:report.kv?.get_calls||0,metrics,kv:report.kv};
 }
 const groups280=new Set([...indexes276.keys(),'parts','fixed','shared','fragments','recovery','edition','roles','blocks','records','sync']);
 /** @param {URL} url @param {GLDActorEnvironment231} env */
@@ -24956,7 +24975,8 @@ async function statusPage280(url,env){
  const group=url.searchParams.get('detalle')||'',offset=Number(url.searchParams.get('desde')||0),cutoff=Number(url.searchParams.get('corte'));
  if(proofs281.has(group)){
   if(!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(cutoff)||cutoff<0||cutoff>Date.now())return json({success:false},400);
-  const result=group==='privados'?await roleActor192(env,{kind:'system-status278',group,offset}):await hostingCoord223(env,{action:'proof281',group,offset,cutoff});
+  const result=roleProof281(group)?await roleActor192(env,{kind:'system-status278',group,offset}):await hostingCoord223(env,{action:'proof281',group,offset,cutoff});
+  if(result?.kv&&env.__gldRequestReport119)mergeKvMetrics267(env.__gldRequestReport119,result.kv);
   if(!Array.isArray(result?.items))throw Error('No se pudo ensayar la recuperación');
   return json({success:true,items:result.items,next:result.next,reads:result.reads,rows:result.metrics.rows_read},200,{'Cache-Control':'no-store'});
  }

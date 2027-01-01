@@ -321,7 +321,7 @@ function setup280(t){
 }
 test('280: 33 fichas, 6 cambios y 3 revisiones, identificación y apertura de cada sello',async t=>{
  const {actor,q,env,kv,read}=setup280(t);
- const stamp='2026-12-31T15:00:00Z',expected=new Set();
+ const stamp=new Date().toISOString(),expected=new Set();
  for(const [kind,n] of [['advertisers',33],['recent',6],['reviews',3]]){
   for(let i=0;i<n;i++){
    const id=kind==='advertisers'?'A'+i:'eventos/E'+i;
@@ -346,6 +346,19 @@ test('280: 33 fichas, 6 cambios y 3 revisiones, identificación y apertura de ca
  }while(batches.length<8);
  assert.deepEqual(batches,[8,8,8,8,8,2]);
  assert.equal(systemCopies276(actor,{}).copies.indexes.length,0);
+ const reads=[];
+ let cursor=0,returned=0;
+ do{
+  const page=await proof281(actor,'indices',cursor,0);
+  assert(page.items.every(item=>item.status==='ok'));
+  assert.equal(page.metrics.rows_written,0);
+  returned+=page.metrics.rows_read;
+  reads.push(page.reads);
+  cursor=page.next;
+ }while(cursor!==null&&reads.length<8);
+ assert.equal(cursor,null);
+ assert.deepEqual(reads,[8,8,8,8,8,2]);
+ assert.equal(returned,178);
  const restored=new Set();
  for(const [key,packet] of kv){
   const digest=JSON.parse(packet).digest;
@@ -371,9 +384,9 @@ test('280: detalle privado por página, autoridad principal, sin mutación ni le
  const {q,actor,env}=setup280(t);
  for(let i=0;i<43;i++)q("INSERT INTO gh_index_backup276 VALUES('directory',?,'g',NULL)",String(i));
  let calls=0;
- Object.assign(env,{GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_PUBLIC_CACHE:{idFromName:k=>k,get:id=>{if(id.startsWith('private-access-v201:'))return {fetch:async()=>Response.json({value:{state:{version:0}}})};calls++;return actor;}}});
+ Object.assign(env,{GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_PUBLIC_CACHE:{idFromName:k=>k,get:id=>{if(id==='internal-role-directory-v192')return {fetch:async()=>Response.json({value:{roles:{ADMINISTRADOR:[]}}})};if(id.startsWith('private-access-v201:'))return {fetch:async()=>Response.json({value:{state:{version:0}}})};calls++;return actor;}}});
  const run=async(query,rol='SUPERADMIN_PRINCIPAL',method='GET')=>{
-  const url='https://fixture.invalid/superadmin/publication/daily-recovery?'+query,headers={Authorization:'Bearer '+await issue2(env,{sid:'P',rol,persistent:true,sv:0})};
+  const url='https://fixture.invalid/superadmin/publication/daily-recovery?'+query,headers={Authorization:'Bearer '+await issue2(env,{sid:'P',rol,perfil:'ADMINISTRADOR',persistent:true,sv:0})};
   env.__gldBusinessActor143={businessCommand143:{url,headers,identity:{kind:'admin',value:{ok:true,rol}}}};
   return hostingRecoveryRoute229(new Request(url,{headers,method}),env);
  };
@@ -385,6 +398,11 @@ test('280: detalle privado por página, autoridad principal, sin mutación ni le
  const a=await (await run('detalle=directory')).json(),b=await (await run('detalle=directory&desde=40')).json();
  assert.deepEqual([a.next,a.items.length,b.next,b.items.length,calls],[40,40,null,3,2]);
  assert.equal(new Set([...a.items,...b.items].map(r=>r.id)).size,43);
+ assert.equal((await run('detalle=indices','ADMIN_LOCAL')).status,403);
+ assert.equal((await run('detalle=indices',undefined,'POST')).status,405);
+ const proof=await (await run('detalle=indices')).json();
+ assert.deepEqual([proof.items.length,proof.reads],[8,0]);
+ assert.equal((await run('detalle=mapa-desconocido')).status,400);
 });
 test('280: configuración, relación cuenta-ficha, ciudad y publicación sin volcar documentos',t=>{
  const {q,read}=setup280(t);
@@ -469,4 +487,19 @@ test('281: reconstrucción de ciudad activa y anterior, huella, revisión y cort
   q("DELETE FROM hosting_cut_files223 WHERE path=? AND part=0",path);
   assert.match(await verify(),/fragmentos/);
  }
+});
+
+test('281: el recorrido inverso descubre orígenes sin referencia y excluye datos reservados',async t=>{
+ const {q,actor,env}=setup280(t);
+ for(let i=0;i<41;i++)q("INSERT INTO gh_advertisers267 VALUES(?,?)",'A'+i,'{}');
+ const first=await proof281(actor,'mapa-advertisers',0,0);
+ assert.equal(first.items.length,40);
+ assert.equal(first.reads,0);
+ assert.match(first.items[0].status,/Falta/);
+ assert.equal((await proof281(actor,'mapa-advertisers',first.next,0)).items.length,1);
+ const storage=local278(t),r=storage.sql.exec,roles=new PrivateRoles192({storage},env);
+ r("INSERT INTO gh_roles192_rows VALUES('eventos','reservado',?),('eventos','E','{}')",JSON.stringify({clave:'privado'}));
+ const result=await proof281(roles,'mapa-roles',0,0);
+ assert.equal(result.items.length,1);
+ assert.doesNotMatch(JSON.stringify(result),/reservado|privado/);
 });
