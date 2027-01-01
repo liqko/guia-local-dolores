@@ -1,3 +1,11 @@
+## 01/01/2027 — Corte de la 01:00 ART confirmado con Worker 280 · cierre abierto
+
+Cloudflare Observability entre 03:59 y 04:13 UTC registró un gld_cut223 con worker_version 280 y estado 200. El corte posterior a la recuperación del 279 ya corresponde al 280, integrado en main por #195 (2c450bab). El evento registró 128 filas leídas y 124 escritas en hosting_coord223, cero PUT y cero fallos KV. No aparecieron eventos gld_index_backup279 ni gld_private_io276 en esa ventana. Estas métricas corresponden al evento del corte, sin estimar el costo total.
+
+**Consulta del administrador principal tras el corte, horas ART.** Gran Hermano operativo, actualizado el 31/12 a las 13:46:03. Anunciante con directorio y cuentas disponibles, 306 fichas y fecha efectiva sin verificar. Ambos con cero cambios pendientes. Usuario operativo, edición del 01/01 a la 01:00 confirmada a la 01:01:00. Próximo corte a las 13:00.
+
+**Respaldos.** Gran Hermano y Anunciante siguen con cero pendientes. Última escritura del primero el 31/12 a las 13:57:30 y del segundo sin verificar. Usuario archivó la edición del 31/12 a las 13:00 con escritura el 01/01 a la 01:00:58 y cero fragmentos pendientes en 13 ciudades. La cola inicial de 42 (33 fichas, 6 cambios recientes y 3 revisiones) ya se había vaciado por alarma el 31/12, según el registro siguiente. Las 44 escrituras previamente acreditadas no identifican los 42 originales. Sigue sin verificarse la integridad y restauración individual. Solo se pulsaron Estado del sistema y Consultar estado.
+
 ## 31/12/2026 — [PR #195](https://github.com/liqko/guia-local-dolores/pull/195) · doble control abierto
 
 **Producción · Worker 279.** El recuento de las 13:33 ART era de 33 fichas, 6 cambios recientes y 3 revisiones. A las 13:44 eran 33, 7 y 3. Cloudflare Observability del 31/12 entre 16:52 y 16:58 UTC registró seis alarmas gld_index_backup279 con estado 200, de 8, 8, 8, 8, 8 y 4 PUT, cero fallos KV y 595 filas leídas y 132 escritas en admin_store126. gld_private_io276 registró 44 put de tipo gh con ok verdadero. La recuperación se produjo por alarma antes del siguiente corte.
