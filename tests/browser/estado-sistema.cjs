@@ -21,6 +21,7 @@ function block(start,end){
       const query=new URL(url).searchParams;
       const group=query.get('detalle'),offset=Number(query.get('desde'));
       details280.push([params.method,group,offset]);
+      if(group==='config')return Response.json({success:true,items:[{id:'fixed',status:offset?'Sin sello válido':'ok',primary:true,secondary:false}],next:offset?null:8,reads:1,rows:4});
       if(group==='fixed'&&details280.length===1)return Response.json({success:false},{status:503});
       return Response.json({success:true,items:[{type:group,id:'A'+offset,name:'Ficha <img src=x>',since:Date.UTC(2026,11,30,4),cities:['Dolores']}],next:offset===0?40:null});
     }
@@ -96,7 +97,18 @@ function block(start,end){
    assert.doesNotMatch(await estado.innerText(),/4 fichas|2 ciudades|0 pendientes/);
    assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
    assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
-   assert.match(await estado.innerText(),/Integridad y restauración sin verificar/);
+   assert.match(await estado.innerText(),/Ensayo de recuperación en memoria/);
+   const proof=estado.locator('details').filter({hasText:'Gran Hermano · configuración'}).first();
+   const before=await page.evaluate(()=>details280.length);
+   await proof.locator('summary').first().click();
+   assert.equal(await page.evaluate(()=>details280.length),before);
+   const run=proof.getByRole('button',{name:/hasta 8 lecturas KV/});
+   await run.click({timeout:2000});
+   await proof.getByText(/Origen y respaldo idénticos/).waitFor({timeout:2000});
+   await run.click({timeout:2000});
+   await proof.getByText(/Sin sello válido/).waitFor({timeout:2000});
+   assert.equal(await page.evaluate(()=>details280.length),before+2);
+   assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.evaluate(()=>ghRecuperacion229Mostrar({noticeRecovery:{maxAttempts:1,pending:1,failedAt:Date.UTC(2026,11,31,4)}}));
    assert.match(await estado.innerText(),/sin confirmar desde 31\/12\/26, 01:00:00/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});

@@ -957,7 +957,11 @@ function ghRecuperacion229Mostrar(data){
   if(b?.missing>0)back.push(counter('Fragmentos pendientes',b.missing,'fragments'));
   else if(b?.state==='estructura_presente'&&b.cities>0&&b.missing===0)back.push('Archivo disponible con todos los fragmentos previstos.');
   else back.push('Referencia de archivo sin confirmar. '+admin);
-  back.push('Integridad y restauración sin verificar. El panel comprueba colas y estructura. Para confirmar la recuperación hace falta validar el contenido y ensayar la restauración.');
+  const proof=(title,group,cutoff)=>({...detail(title,group,cutoff),test:true});
+  back.push('Ensayo de recuperación en memoria · no modifica datos. Cada paso consulta un lote. Los resultados se limitan a los registros comprobados.');
+  back.push(proof('Gran Hermano · configuración','config'),proof('Gran Hermano · índices','indices'),proof('Anunciante · registros privados','privados'));
+  if(copies.active)back.push(proof('Usuario · edición activa','actual',copies.active));
+  if(copies.backup)back.push(proof('Usuario · edición anterior','anterior',copies.backup));
   for(const i of incidents){
     const target=i.part==='private'?gh:us;
     const component=i.part==='distribution'?'Distribución':i.part==='private'?'Copia privada':'Publicación';
@@ -976,11 +980,13 @@ function ghRecuperacion229Mostrar(data){
   node.replaceChildren();
   const colors={Operativo:'#146341',Error:'#982235',Pendiente:'#815100','Sin verificar':'#485565'};
   const el=(parent,tag,text)=>{const p=document.createElement(tag);p.textContent=text;parent.appendChild(p);return p;};
-  function expand(parent,{title,group,cutoff,expectedCount}){
+  function expand(parent,{title,group,cutoff,expectedCount,test}){
     const box=el(parent,'details','');
     el(box,'summary',title);
     const list=el(box,'div',''),notice=el(box,'span',''),more=el(box,'button','Ver más');
-    more.type='button';more.hidden=true;notice.setAttribute('role','status');
+    const step=cutoff?'Comprobar una ciudad · solo lectura local':'Comprobar hasta 8 registros · hasta 8 lecturas KV';
+    if(test)more.textContent=step;
+    more.type='button';more.hidden=!test;notice.setAttribute('role','status');
     let offset=0,started=false,busy=false;
     const valid=()=>box.isConnected&&session===TOKEN&&GH_ADMIN_ACCESS?.rol==='SUPERADMIN_PRINCIPAL';
     async function load(){
@@ -993,16 +999,29 @@ function ghRecuperacion229Mostrar(data){
         const page=await response.json();
         if(!response.ok||!page.success||!Array.isArray(page.items))throw Error();
         if(!valid())return;
+        if(test){
+          if(!Number.isSafeInteger(page.reads)||!Number.isSafeInteger(page.rows)||page.items.some(r=>!r.status))throw Error();
+          const batch=el(list,'details',''),failed=page.items.filter(r=>r.status!=='ok');
+          const result=!page.items.length?'Sin registros para comprobar':failed.length?failed.length+' con problemas · revisión administrativa':cutoff?'Edición reconstruida y validada para esta ciudad':'Origen y respaldo idénticos · recuperación en memoria correcta';
+          el(batch,'summary',result+' · '+fecha(Date.now()));
+          batch.open=failed.length>0;
+          for(const row of page.items)el(batch,'p',row.id+' · '+(row.status==='ok'?'Comprobado':row.status+(cutoff?'':' · origen '+(row.primary?'legible':'sin validar')+' · respaldo '+(row.secondary?'legible':'sin validar'))));
+          el(batch,'p','Consumo del ensayo: '+page.reads+' lecturas KV y '+page.rows+' filas locales.');
+          const next=Number.isSafeInteger(page.next)&&page.next>offset;
+          notice.textContent=next?'Quedan registros. ':'Fin del recorrido. ';
+          if(next){offset=page.next;more.textContent=step;more.hidden=false;}
+          return;
+        }
         for(const row of page.items)el(list,'p',describe(group,row));
         notice.textContent=page.items.length?'':group==='edition'?'No hay desglose acreditado para este corte. '+admin:'La cola cambió. Volvé a consultar el estado.';
         if(page.next==null&&Number.isSafeInteger(expectedCount)&&offset+page.items.length!==expectedCount)notice.textContent='El detalle ya no coincide con el recuento. Volvé a consultar el estado.';
         if(Number.isSafeInteger(page.next)&&page.next>offset){offset=page.next;more.textContent='Ver más';more.hidden=false;}
       }catch{
-        if(valid()){notice.textContent='Detalle sin verificar. ';more.textContent='Reintentar';more.hidden=false;}
+        if(valid()){notice.textContent='Detalle sin verificar. ';more.textContent=test?step:'Reintentar';more.hidden=false;}
       }finally{busy=false;}
     }
     more.onclick=load;
-    box.ontoggle=()=>{if(box.open&&!started)load();};
+    box.ontoggle=()=>{if(!test&&box.open&&!started)load();};
   }
   for(const [name,lines] of Object.entries(sections)){
     const section=el(node,'section','');section.className='card';el(section,'h3',name);
