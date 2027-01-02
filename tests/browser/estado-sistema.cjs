@@ -21,6 +21,7 @@ function block(start,end){
       const query=new URL(url).searchParams;
       const group=query.get('detalle'),offset=Number(query.get('desde'));
       details280.push([params.method,group,offset]);
+      if(group==='config')return Response.json({success:true,items:[{id:'fixed',status:offset?'Sin sello válido':'ok',primary:true,secondary:false}],next:offset?null:8,reads:1,rows:4});
       if(group==='fixed'&&details280.length===1)return Response.json({success:false},{status:503});
       return Response.json({success:true,items:[{type:group,id:'A'+offset,name:'Ficha <img src=x>',since:Date.UTC(2026,11,30,4),cities:['Dolores']}],next:offset===0?40:null});
     }
@@ -49,7 +50,7 @@ function block(start,end){
    assert.deepEqual(await page.evaluate(()=>calls),[]);
    await page.evaluate(()=>{ghConsultarEstado.click();ghConsultarEstado.click()});
    await page.waitForFunction(()=>!ghConsultarEstado.disabled,null,{timeout:2000});
-   assert.match(await panel.innerText(),/4 fichas en el directorio/);
+   assert.doesNotMatch(await panel.innerText(),/4 fichas|Cantidad de fichas|[0-9]+ cuentas/i);
    assert.match(await panel.innerText(),/pendientes: 3/);
    assert.match(await panel.innerText(),/Distribución.*pendiente de resolución/);
    const estado=panel.locator('#ghRecuperacion229Estado');
@@ -85,13 +86,29 @@ function block(start,end){
    assert.doesNotMatch(await estado.innerText(),/Operativo|disponible|01\/01\/70/);
    await page.evaluate(()=>{
     const cutoff=ghCorteEsperado278();
-    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
+    ghRecuperacion229Mostrar({copies:{active:cutoff,privateReady:true,advertisers:4,pending:0,times:{advertisers:cutoff},parts:{pending:0,fixedSeal:1},indexes:[],backup:cutoff-43200000,backupStructure:{state:'estructura_presente',missing:0,cities:2}},
       lastConfirmed:{cutoff,confirmedAt:cutoff},state:{public:{phase:'done'}},
       roles:{ready:true,accounts:true,pending:0,backup:{pending:0}},noticeRecovery:{pending:0}});
    });
+   assert.match(await estado.innerText(),/Último corte registrado: .*confirmada/);
+   assert.match(await estado.innerText(),/Configuración principal con sello/);
+   assert.match(await estado.innerText(),/Sin constancia de escritura/);
+   assert.match(await estado.innerText(),/todos los fragmentos previstos/);
+   assert.doesNotMatch(await estado.innerText(),/4 fichas|2 ciudades|0 pendientes/);
    assert.equal(await estado.getByText('Operativo',{exact:true}).count(),3);
    assert.doesNotMatch(await estado.innerText(),/Última actualización efectiva: sin verificar/);
-   assert.match(await estado.innerText(),/Integridad y restauración sin verificar/);
+   assert.match(await estado.innerText(),/Ensayo de recuperación en memoria/);
+   const proof=estado.locator('details').filter({hasText:'Gran Hermano · configuración'}).first();
+   const before=await page.evaluate(()=>details280.length);
+   await proof.locator('summary').first().click();
+   assert.equal(await page.evaluate(()=>details280.length),before);
+   const run=proof.getByRole('button',{name:/hasta 8 lecturas KV/});
+   await run.click({timeout:2000});
+   await proof.getByText(/Origen y respaldo idénticos/).waitFor({timeout:2000});
+   await run.click({timeout:2000});
+   await proof.getByText(/Sin sello válido/).waitFor({timeout:2000});
+   assert.equal(await page.evaluate(()=>details280.length),before+2);
+   assert(await estado.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
    await page.evaluate(()=>ghRecuperacion229Mostrar({noticeRecovery:{maxAttempts:1,pending:1,failedAt:Date.UTC(2026,11,31,4)}}));
    assert.match(await estado.innerText(),/sin confirmar desde 31\/12\/26, 01:00:00/);
    await page.evaluate(()=>{ghGoView('inicio');GH_ADMIN_ACCESS.rol='ADMIN_LOCAL';ghGoView('sistema')});

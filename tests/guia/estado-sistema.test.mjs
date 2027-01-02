@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {source} from '../observabilidad/worker-source.mjs';
 import {aggregateConsumption276} from '../../scripts/consumos276.mjs';
-const {issue2,GldPublicCache119,PrivateDaily195,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223,PrivateRoles192}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {issue2,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223};').toString('base64'));
+const {issue2,proof281,flushGhBackup276,publicationBodyDigest232,archiveCityPath232,GldPublicCache119,PrivateDaily195,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223,PrivateRoles192}=await import('data:text/javascript;base64,'+Buffer.from(source+'\nexport {issue2,proof281,flushGhBackup276,publicationBodyDigest232,archiveCityPath232,detail280,roleDetails280,hostingRecoveryRoute229,flushIndexes276,openPrivate276,systemCopies276,GLD_PUBLICADOR223};').toString('base64'));
 test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválido y edición activa',()=>{
  const db=new DatabaseSync(':memory:');
  const actor={state:{storage:{sql:{exec:(statement,...args)=>db.prepare(statement).all(...args)}}}};
@@ -20,7 +20,11 @@ test('Estado usa metadatos locales y separa ausencia de copia, respaldo inválid
  CREATE TABLE city_book_shared(day,kind);
  INSERT INTO city_book_shared VALUES(101,'catalog');`);
  const result=status();
- assert.deepEqual(result.copies,{active:100,backup:50,archivedAt:null,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,advertisers:1,pending:1,recovering:false,sharedPending:true});
+ assert.deepEqual(result.copies,{active:100,backup:50,archivedAt:null,backupStructure:{state:'referencia_incompleta',cities:null,missing:null},privateReady:false,times:{},parts:null,indexes:null,pending:1,recovering:false,sharedPending:true});
+ db.exec("CREATE TABLE gh_backup276(part,digest); INSERT INTO gh_backup276 VALUES('fixed','"+'z'.repeat(64)+"')");
+ assert.deepEqual({...status().copies.parts},{pending:1,fixedSeal:0});
+ db.exec("UPDATE gh_backup276 SET digest='"+'a'.repeat(64)+"'");
+ assert.deepEqual({...status().copies.parts},{pending:0,fixedSeal:1});
  db.exec("UPDATE gh_parts267 SET value=json_set(value,'$.pending267',json('[]'))");
  assert.equal(status().copies.privateReady,true);
  assert(result.metrics.rows_read>0);
@@ -317,7 +321,7 @@ function setup280(t){
 }
 test('280: 33 fichas, 6 cambios y 3 revisiones, identificación y apertura de cada sello',async t=>{
  const {actor,q,env,kv,read}=setup280(t);
- const stamp='2026-12-31T15:00:00Z',expected=new Set();
+ const stamp=new Date().toISOString(),expected=new Set();
  for(const [kind,n] of [['advertisers',33],['recent',6],['reviews',3]]){
   for(let i=0;i<n;i++){
    const id=kind==='advertisers'?'A'+i:'eventos/E'+i;
@@ -342,6 +346,19 @@ test('280: 33 fichas, 6 cambios y 3 revisiones, identificación y apertura de ca
  }while(batches.length<8);
  assert.deepEqual(batches,[8,8,8,8,8,2]);
  assert.equal(systemCopies276(actor,{}).copies.indexes.length,0);
+ const reads=[];
+ let cursor=0,returned=0;
+ do{
+  const page=await proof281(actor,'indices',cursor,0);
+  assert(page.items.every(item=>item.status==='ok'));
+  assert.equal(page.metrics.rows_written,0);
+  returned+=page.metrics.rows_read;
+  reads.push(page.reads);
+  cursor=page.next;
+ }while(cursor!==null&&reads.length<8);
+ assert.equal(cursor,null);
+ assert.deepEqual(reads,[8,8,8,8,8,2]);
+ assert.equal(returned,178);
  const restored=new Set();
  for(const [key,packet] of kv){
   const digest=JSON.parse(packet).digest;
@@ -367,9 +384,9 @@ test('280: detalle privado por página, autoridad principal, sin mutación ni le
  const {q,actor,env}=setup280(t);
  for(let i=0;i<43;i++)q("INSERT INTO gh_index_backup276 VALUES('directory',?,'g',NULL)",String(i));
  let calls=0;
- Object.assign(env,{GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_PUBLIC_CACHE:{idFromName:k=>k,get:id=>{if(id.startsWith('private-access-v201:'))return {fetch:async()=>Response.json({value:{state:{version:0}}})};calls++;return actor;}}});
+ Object.assign(env,{GLD_CUT_EXECUTOR:'cloudflare',GLD_HOSTING_COORDINATION:'1',GLD_PUBLIC_CACHE:{idFromName:k=>k,get:id=>{if(id==='internal-role-directory-v192')return {fetch:async()=>Response.json({value:{roles:{ADMINISTRADOR:[]}}})};if(id.startsWith('private-access-v201:'))return {fetch:async()=>Response.json({value:{state:{version:0}}})};calls++;return actor;}}});
  const run=async(query,rol='SUPERADMIN_PRINCIPAL',method='GET')=>{
-  const url='https://fixture.invalid/superadmin/publication/daily-recovery?'+query,headers={Authorization:'Bearer '+await issue2(env,{sid:'P',rol,persistent:true,sv:0})};
+  const url='https://fixture.invalid/superadmin/publication/daily-recovery?'+query,headers={Authorization:'Bearer '+await issue2(env,{sid:'P',rol,perfil:'ADMINISTRADOR',persistent:true,sv:0})};
   env.__gldBusinessActor143={businessCommand143:{url,headers,identity:{kind:'admin',value:{ok:true,rol}}}};
   return hostingRecoveryRoute229(new Request(url,{headers,method}),env);
  };
@@ -381,6 +398,11 @@ test('280: detalle privado por página, autoridad principal, sin mutación ni le
  const a=await (await run('detalle=directory')).json(),b=await (await run('detalle=directory&desde=40')).json();
  assert.deepEqual([a.next,a.items.length,b.next,b.items.length,calls],[40,40,null,3,2]);
  assert.equal(new Set([...a.items,...b.items].map(r=>r.id)).size,43);
+ assert.equal((await run('detalle=indices','ADMIN_LOCAL')).status,403);
+ assert.equal((await run('detalle=indices',undefined,'POST')).status,405);
+ const proof=await (await run('detalle=indices')).json();
+ assert.deepEqual([proof.items.length,proof.reads],[8,0]);
+ assert.equal((await run('detalle=mapa-desconocido')).status,400);
 });
 test('280: configuración, relación cuenta-ficha, ciudad y publicación sin volcar documentos',t=>{
  const {q,read}=setup280(t);
@@ -400,4 +422,84 @@ test('280: configuración, relación cuenta-ficha, ciudad y publicación sin vol
  q("INSERT INTO hosting_cut_files223 VALUES(100,'/summary.json',0,?)",JSON.stringify({cutoff:100,cities:{C:{eventos_free:['E'],publicidad:['P']}}}));
  assert.deepEqual(read('edition',0,{cutoff:100}).items.map(i=>[i.cities[0],i.type,i.id]),[['Dolores','eventos_free','E'],['Dolores','publicidad','P']]);
  assert.equal(read('edition',0,{cutoff:99}).items.length,0);
+});
+
+test('281: ensayo acotado de origen y recuperación, sin escritura ni datos privados',async t=>{
+ const {q,env,actor,kv}=setup280(t);
+ const report={operations:{}};
+ for(let i=0;i<9;i++){
+  q("INSERT INTO gh_advertisers267 VALUES(?,?)",'A'+i,JSON.stringify({nombre:'privado'+i}));
+  q("INSERT INTO gh_index_backup276 VALUES('advertisers',?,'g',NULL)",'A'+i);
+ }
+ while(await flushIndexes276(q,env,report)){}
+ const check=(after=0)=>proof281(actor,'indices',after,0);
+ const first=await check();
+ assert.deepEqual([first.items.length,first.reads,first.metrics.rows_written],[8,8,0]);
+ assert(first.items.every(x=>x.primary&&x.secondary&&x.status==='ok'));
+ assert.doesNotMatch(JSON.stringify(first),/privado/);
+ assert.equal((await check(first.next)).reads,1);
+ q("UPDATE gh_advertisers267 SET value='{}' WHERE id='A0'");
+ q("DELETE FROM gh_advertisers267 WHERE id='A1'");
+ const keys=[...kv.keys()];
+ kv.delete(keys[2]);kv.set(keys[3],'{}');
+ const bad=await check();
+ assert.equal(bad.items.filter(x=>x.status!=='ok').length,4);
+ assert.equal(bad.items[1].primary,false);
+ assert.equal(q("SELECT * FROM gh_advertisers267 WHERE id='A1'").length,0);
+ const get=env.GLD_CACHE_KV.get;
+ env.GLD_CACHE_KV.get=async k=>{q("UPDATE gh_index_backup276 SET generation='otro' WHERE id='A0'");return get(k)};
+ await assert.rejects(check(),/manifiesto/);
+});
+test('281: configuración y roles se recuperan en memoria y respetan bloqueos',async t=>{
+ const {q,actor,env}=setup280(t);
+ q("INSERT INTO gh_parts267 VALUES('fixed',?)",JSON.stringify({version:169,pending267:[]}));
+ q("INSERT INTO gh_backup276 VALUES('fixed','g',NULL)");
+ await flushGhBackup276(q,env,{operations:{}});
+ assert.equal((await proof281(actor,'config',0,0)).items[0].status,'ok');
+ const storage=local278(t),r=storage.sql.exec,roles=new PrivateRoles192({storage},env);
+ r("INSERT INTO gh_roles192_rows VALUES('eventos','E',?)",JSON.stringify({id:'E'}));
+ r("INSERT INTO gh_roles192_meta VALUES('eventos/E','2026-12-31T10:00:00.000000000Z')");
+ r("INSERT INTO role_backup276 VALUES('eventos','E','g',NULL,NULL)");
+ await roles.flushBackups276({operations:{}});
+ const check=async()=> (await (await roles.fetch({kind:'system-status278',group:'privados'})).json()).value.items[0];
+ assert.equal((await check()).status,'ok');
+ r("INSERT INTO gh_roles192_meta VALUES('pending','[]')");
+ assert.match((await check()).status,/bloqueada/);
+});
+test('281: reconstrucción de ciudad activa y anterior, huella, revisión y corte',async t=>{
+ const {q,actor}=setup280(t);
+ q('CREATE TABLE city_book_state(slot,cutoff)');q('INSERT INTO city_book_state VALUES(1,200)');
+ q('CREATE TABLE city_book_gh_summary219(slot,metadata)');
+ q('CREATE TABLE hosting_cut_files223(cutoff,path,part,body)');
+ const ref=cutoff=>({cutoff,revisions:{D:cutoff}});
+ q('INSERT INTO city_book_gh_summary219 VALUES(1,?)',JSON.stringify(ref(200)));
+ q("INSERT INTO hosting_cut_files223 VALUES(0,'/confirmed/previous.json',0,?)",JSON.stringify({cutoff:100,gh_summary:ref(100)}));
+ for(const [group,cutoff] of [['actual',200],['anterior',100]]){
+  const path=archiveCityPath232('D',cutoff);
+  const body=JSON.stringify({city:'D',revision:cutoff,schema:{eventos:{field:'items',id:'id',metadata:[]}},modules:{eventos:{success:true,items:[]}}});
+  q('INSERT INTO hosting_cut_files223 VALUES(0,?,-1,?)',path,body.length+':2:'+await publicationBodyDigest232(body));
+  q('INSERT INTO hosting_cut_files223 VALUES(0,?,0,?),(0,?,1,?)',path,body.slice(0,7),path,body.slice(7));
+  const verify=async()=> (await proof281(actor,group,0,cutoff)).items[0].status;
+  assert.equal(await verify(),'ok');
+  await assert.rejects(proof281(actor,group,0,300));
+  q("UPDATE hosting_cut_files223 SET body='1234567' WHERE path=? AND part=0",path);
+  assert.match(await verify(),/Huella/);
+  q("DELETE FROM hosting_cut_files223 WHERE path=? AND part=0",path);
+  assert.match(await verify(),/fragmentos/);
+ }
+});
+
+test('281: el recorrido inverso descubre orígenes sin referencia y excluye datos reservados',async t=>{
+ const {q,actor,env}=setup280(t);
+ for(let i=0;i<41;i++)q("INSERT INTO gh_advertisers267 VALUES(?,?)",'A'+i,'{}');
+ const first=await proof281(actor,'mapa-advertisers',0,0);
+ assert.equal(first.items.length,40);
+ assert.equal(first.reads,0);
+ assert.match(first.items[0].status,/Falta/);
+ assert.equal((await proof281(actor,'mapa-advertisers',first.next,0)).items.length,1);
+ const storage=local278(t),r=storage.sql.exec,roles=new PrivateRoles192({storage},env);
+ r("INSERT INTO gh_roles192_rows VALUES('eventos','reservado',?),('eventos','E','{}')",JSON.stringify({clave:'privado'}));
+ const result=await proof281(roles,'mapa-roles',0,0);
+ assert.equal(result.items.length,1);
+ assert.doesNotMatch(JSON.stringify(result),/reservado|privado/);
 });

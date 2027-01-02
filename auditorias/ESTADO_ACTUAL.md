@@ -1,3 +1,26 @@
+## [PR #196](https://github.com/liqko/guia-local-dolores/pull/196) · 281 · ensayo de recuperación sobre a4169110
+
+**Presupuesto previo.** Consultar estado y abrir los desplegables no ejecutan ensayos. Cada paso solicitado por el administrador principal implica una petición autenticada y una llamada al actor de datos, además del control de acceso. Para N objetos privados con sello hacen falta N GET de KV, hasta ocho por paso y sin PUT. El recorrido inverso lee hasta 41 filas de origen y busca hasta 40 referencias locales por paso. Usuario lee la referencia y los fragmentos de una ciudad y los contrasta de nuevo contra cambios concurrentes, sin KV. El costo monetario depende de volumen, cuotas y CPU. No se ejecutó el ensayo en producción.
+
+**Control local.** En los 42 registros sintéticos (33 fichas, 6 cambios y 3 revisiones) se comprobaron seis lotes de 8, 8, 8, 8, 8 y 2 GET. SQLite de prueba devolvió 178 filas, sin escrituras del ensayo. Es un recuento de filas devueltas por el simulador, no facturación de Cloudflare. El ensayo en el panel presenta las lecturas por lote. No hay barrido automático ni persistencia de resultados.
+
+**Alcance de la evidencia.** La búsqueda inversa identifica orígenes sin referencia. El ensayo privado abre objetos con openPrivate276, valida la estructura, comprueba restricciones de recuperación y compara el contenido con el origen. El ensayo público reconstruye la ciudad activa o anterior, valida longitud, huella, identidad, revisión y contrato de módulos. Cada resultado se limita a los registros y al momento de lectura. No acredita una restauración escrita, la totalidad de una edición sin recorrerla ni la identidad de los 42 históricos. Sin acceso directo a Firestore ni cambios en las demás pantallas.
+
+## Estado del sistema · candidato 281 sobre 280 · revisión abierta
+
+Cambio limitado a ghRecuperacion229Mostrar y a la respuesta de Estado del sistema del Worker. El único consumo de copies.advertisers en las interfaces estaba en ese renderizador. Se retira la extracción JSON de la estadística, sin eliminar el resumen de Inicio ni tocar las fuentes de Anunciantes. El listado de fichas pendientes de respaldo se conserva. Sin nuevas consultas, servicios ni lecturas de KV. La revisión del formato del sello usa el mismo recorrido de gh_backup276 que contaba pendientes.
+
+| Indicador | Fuente y alcance |
+|---|---|
+| Corte y confirmación | Estado público del coordinador y lastConfirmed contrastados con city_book_state. Próximo horario calculado según los cortes de 01 y 13 ART. |
+| Gran Hermano | Cabecera publicada private_subscribers_daily195 y configuración fixed de gh_parts267. status279 fecha cambios registrados. |
+| Anunciante | Disponibilidad comprobada por requirePrivate267, bloqueos y cola de gh_roles192_meta. La ausencia de cambios pendientes no proporciona una fecha histórica. |
+| Sincronización e incidencias | noticeRecovery, city_book_shared, city_book_recovery y episodios del coordinador. El contenido preparado no identifica por sí solo la causa del fallo. |
+| Respaldos privados | gh_backup276, gh_index_backup276, role_backup276 y escrituras de status279. El formato del sello de configuración debe satisfacer el criterio de restoreGhParts276. Sin lectura de los objetos no se acredita su disponibilidad actual ni la restauración. |
+| Archivo público | Referencia anterior, edición activa y secuencia de fragmentos por revisión en hosting_cut_files223. Comprobación estructural sin reconstruir contenido. |
+
+Controles locales de la propuesta con 18 pruebas de estado y navegador en 390 y 1280 px sobre datos simulados. Sin instalación ni publicación. Sigue pendiente la comprobación de contenido recuperable en producción. Un reintento de lectura de todas las copias tendría consumo adicional y queda fuera de esta intervención.
+
 ## 01/01/2027 — Corte de la 01:00 ART confirmado con Worker 280 · cierre abierto
 
 Cloudflare Observability entre 03:59 y 04:13 UTC registró un gld_cut223 con worker_version 280 y estado 200. El corte posterior a la recuperación del 279 ya corresponde al 280, integrado en main por #195 (2c450bab). El evento registró 128 filas leídas y 124 escritas en hosting_coord223, cero PUT y cero fallos KV. No aparecieron eventos gld_index_backup279 ni gld_private_io276 en esa ventana. Estas métricas corresponden al evento del corte, sin estimar el costo total.
