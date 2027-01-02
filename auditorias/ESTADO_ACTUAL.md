@@ -1,3 +1,15 @@
+## 02/01/2027 — PR #196 · Worker 281 instalado y Administración publicada · cierre abierto
+
+**Versión y alcance.** El endpoint /__version y el código activo de login en Cloudflare acreditan 281. El módulo coincide con el de la integración 41387e5c salvo el salto final. [Publicación selectiva](https://github.com/liqko/guia-local-dolores/actions/runs/53309982727) desde 75f8c929, 11:26 ART. Hosting pasó de 0deccce035984477 a 5159c212c4b77f86 con la única ruta autorizada /plataforma/administracion.html. No se reinstaló el Worker ni se forzó un corte.
+
+**Comparación en producción.** SHA-256 servido antes 2cbff891ae0e3b45d5dc374e8ee5ce6f8bf852a1787d94b062c4b3eb3ecb6cef y después 65f2d6ea4cf72fb4f5a19fcb842612ec76ef64b20ea3d256644104d0353b517e. El renderizador publicado coincide con el aprobado. Al excluir ghRecuperacion229Mostrar y estilos exclusivos de #ghRecuperacion229Estado coinciden los 884886 bytes restantes, incluidas las vistas Inicio y Anunciantes y sus fuentes de datos. Queda pendiente contrastar sus valores en sesión.
+
+**Consumo observado.** El publicador registró 9 solicitudes, 349263 bytes de cuerpos enviados, 283238 recibidos y 167330 de carga. El coordinador registró 13 filas leídas y 5 escritas entre adquisición, renovación, activación y liberación. Estas medidas no corresponden al ensayo privado.
+
+**Último corte.** Cloudflare Observability desde 03:59 UTC hasta 14:23 UTC mostró un gld_cut223 del Worker 280 con estado 200, 61 filas leídas y 22 escritas en hosting_coord223, cero PUT y cero fallos KV. Sin eventos gld_index_backup279 o gld_private_io276 en esa ventana. El manifiesto público tenía cutoff 1798862400000 (01:00 ART). Los 13 archivos completos de ciudad (1704542 bytes) pasaron validArchivedCity232 con la ciudad y revisión publicadas. Próximo horario previsto 13:00 ART. No se atribuye ese corte al 281.
+
+**Pendiente de comprobación autenticada.** En este turno el control de Chrome compartido no estaba disponible. No se ejecutaron Consultar estado ni los ensayos privados. No hay evidencia nueva de sincronización, recuperación de las copias privadas, edición anterior, consumo por lote ni confirmación del próximo corte bajo 281. La validación pública no certifica restauración. Sin acceso directo a Firestore.
+
 ## [PR #196](https://github.com/liqko/guia-local-dolores/pull/196) · 281 · ensayo de recuperación sobre a4169110
 
 **Presupuesto previo.** Consultar estado y abrir los desplegables no ejecutan ensayos. Cada paso solicitado por el administrador principal implica una petición autenticada y una llamada al actor de datos, además del control de acceso. Para N objetos privados con sello hacen falta N GET de KV, hasta ocho por paso y sin PUT. El recorrido inverso lee hasta 41 filas de origen y busca hasta 40 referencias locales por paso. Usuario lee la referencia y los fragmentos de una ciudad y los contrasta de nuevo contra cambios concurrentes, sin KV. El costo monetario depende de volumen, cuotas y CPU. No se ejecutó el ensayo en producción.
